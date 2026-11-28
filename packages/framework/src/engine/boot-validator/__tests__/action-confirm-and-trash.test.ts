@@ -102,7 +102,7 @@ describe("disabledReason on section actions", () => {
   for (const place of ["rowActions", "toolbarActions", "actions"] as const) {
     test(`relatedList ${place}: disabledReason without disabled → boot error`, () => {
       expect(() => validateBoot([detailFeature({ disabledReason: "why" }, place)])).toThrow(
-        /section action "open" sets disabledReason without disabled/,
+        /ction "open" sets disabledReason without disabled/,
       );
     });
   }
@@ -116,6 +116,96 @@ describe("disabledReason on section actions", () => {
         ),
       ]),
     ).not.toThrow();
+  });
+});
+
+describe("typeToConfirm on section actions", () => {
+  const sectionFeature = (place: "rowActions" | "toolbarActions" | "actions", entry: object) =>
+    defineFeature("shop", (r) => {
+      registerStubQueryHandler(r, "order-detail");
+      registerStubQueryHandler(r, "order-positions");
+      r.screen({
+        id: "order-detail",
+        type: "projectionDetail",
+        query: "shop:query:order-detail",
+        layout: {
+          sections: [
+            {
+              kind: "relatedList",
+              title: "Positions",
+              query: "shop:query:order-positions",
+              columns: [{ field: "name" }],
+              [place]: [
+                {
+                  kind: "navigate",
+                  id: "open",
+                  label: "actions.open",
+                  screen: "order-detail",
+                  ...entry,
+                },
+              ],
+            },
+          ],
+        },
+      } as never);
+    });
+
+  for (const place of ["rowActions", "toolbarActions", "actions"] as const) {
+    test(`relatedList ${place}: typeToConfirm without confirm → boot error`, () => {
+      expect(() =>
+        validateBoot([sectionFeature(place, { typeToConfirm: { value: "x" } })]),
+      ).toThrow(/sets typeToConfirm without confirm/);
+    });
+  }
+
+  test("relatedList toolbarActions: { field } → boot error", () => {
+    expect(() =>
+      validateBoot([
+        sectionFeature("toolbarActions", { confirm: "c", typeToConfirm: { field: "name" } }),
+      ]),
+    ).toThrow(/typeToConfirm: \{ field \} but a toolbar action has no row/);
+  });
+
+  test("relatedList rowActions: confirm + { field } → boots", () => {
+    expect(() =>
+      validateBoot([
+        sectionFeature("rowActions", { confirm: "c", typeToConfirm: { field: "name" } }),
+      ]),
+    ).not.toThrow();
+  });
+
+  test("field-section action: typeToConfirm without confirm → boot error", () => {
+    const fieldFeature = defineFeature("shop", (r) => {
+      registerStubQueryHandler(r, "order-detail");
+      r.screen({
+        id: "order-detail",
+        type: "projectionDetail",
+        query: "shop:query:order-detail",
+        layout: {
+          sections: [
+            {
+              kind: "fields",
+              title: "Main",
+              fields: [
+                {
+                  field: "name",
+                  actions: [
+                    {
+                      kind: "navigate",
+                      id: "open",
+                      label: "actions.open",
+                      screen: "order-detail",
+                      typeToConfirm: { value: "x" },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      } as never);
+    });
+    expect(() => validateBoot([fieldFeature])).toThrow(/sets typeToConfirm without confirm/);
   });
 });
 
@@ -171,6 +261,21 @@ describe("typeToConfirm", () => {
     expect(() => validateBoot([bulk({ typeToConfirm: { value: "DELETE" } })])).toThrow(
       /sets typeToConfirm without confirm/,
     );
+  });
+
+  test("bulk action on a typeToConfirm row action without its own typeToConfirm → boot error", () => {
+    const guarded = { ...archive, confirm: "c", typeToConfirm: { field: "name" } } as const;
+    const bulk = (entry: Record<string, unknown>) =>
+      listFeature({
+        rowActions: [guarded],
+        bulkActions: [{ id: "archive", rowAction: "archive", ...entry }] as never,
+      });
+    expect(() => validateBoot([bulk({})])).toThrow(
+      /would skip the typed confirmation\. Set typeToConfirm: \{ value \} and confirm on the bulk action/,
+    );
+    expect(() =>
+      validateBoot([bulk({ confirm: "c", typeToConfirm: { value: "DELETE" } })]),
+    ).not.toThrow();
   });
 });
 

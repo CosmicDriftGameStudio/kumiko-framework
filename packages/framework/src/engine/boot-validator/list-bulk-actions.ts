@@ -212,14 +212,35 @@ function validateBulkFormTarget(
   validateBulkIdsBounded(where, bulkId, String(entry["idsField"]), form, featureMap);
 }
 
-function validateBulkTypeToConfirm(
+function rejectTypeToConfirmOnFormBulk(
   where: string,
   bulkId: string,
   entry: Readonly<Record<string, unknown>>,
 ): void {
+  if (!Object.hasOwn(entry, "typeToConfirm")) return;
+  throw bootRuleError(LIST_BULK_ACTION_RULES.typeToConfirmOnFormBulk, {
+    message: `${where} bulk action "${bulkId}" opens a form screen and has no confirm dialog, so typeToConfirm has no effect. Remove it and confirm inside the opened form.`,
+  });
+}
+
+function validateBulkTypeToConfirm(
+  where: string,
+  bulkId: string,
+  entry: Readonly<Record<string, unknown>>,
+  rowActions: readonly RowAction[],
+): void {
   const typeToConfirm = entry["typeToConfirm"];
-  // skip: no type-to-confirm declared
-  if (typeToConfirm === undefined) return;
+  if (typeToConfirm === undefined) {
+    const target = rowActions.find((action) => action.id === entry["rowAction"]);
+    if (target !== undefined && "typeToConfirm" in target && target.typeToConfirm !== undefined) {
+      throw bootRuleError(LIST_BULK_ACTION_RULES.bulkBypassesTypeToConfirm, {
+        message:
+          `${where} bulk action "${bulkId}" runs row action "${target.id}", which sets typeToConfirm, ` +
+          `so the bulk run would skip the typed confirmation. Set typeToConfirm: { value } and confirm on the bulk action.`,
+      });
+    }
+    return;
+  }
   if (entry["confirm"] === undefined) {
     throw bootRuleError(SCREEN_ACTION_RULES.typeToConfirmWithoutConfirm, {
       message: `${where} bulk action "${bulkId}" sets typeToConfirm without confirm — there is no dialog to type into. Add confirm or remove typeToConfirm.`,
@@ -267,6 +288,7 @@ export function validateListBulkActions(
       });
     seen.add(id);
     const opensForm = Object.hasOwn(entry, "screen");
+    if (opensForm) rejectTypeToConfirmOnFormBulk(where, id, entry);
     const allowedKeys: readonly string[] = opensForm
       ? LIST_BULK_FORM_ACTION_KEYS
       : LIST_BULK_ACTION_KEYS;
@@ -281,7 +303,7 @@ export function validateListBulkActions(
     if (opensForm) validateBulkFormTarget(where, id, entry, featureName, lookups, featureMap);
     else {
       validateBulkActionTarget(where, id, entry["rowAction"], rowActions ?? []);
-      validateBulkTypeToConfirm(where, id, entry);
+      validateBulkTypeToConfirm(where, id, entry, rowActions ?? []);
     }
   }
 }

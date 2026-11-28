@@ -43,7 +43,12 @@ describe("list-table-options recipe", () => {
       "task-board:screen:task-list",
     );
     expect(screen?.type === "entityList" ? screen.bulkActions : undefined).toEqual([
-      { id: "delete", rowAction: "delete" },
+      {
+        id: "delete",
+        rowAction: "delete",
+        confirm: "task-board:bulk.delete.confirm",
+        typeToConfirm: { value: "DELETE" },
+      },
       {
         id: "set-status",
         label: "Set status",

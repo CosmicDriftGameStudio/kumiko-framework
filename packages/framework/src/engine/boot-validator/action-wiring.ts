@@ -64,33 +64,40 @@ function validateDisabledReason(where: string, action: { readonly id: string }):
   }
 }
 
-function validateSectionActionDisabledReasons(
+function validateSectionActionOptions(
   featureName: string,
   screenId: string,
   section: EditSectionSpec,
 ): void {
-  const actionGroups: Array<readonly { readonly id: string }[]> = [];
-  if ("actions" in section && section.actions !== undefined) actionGroups.push(section.actions);
+  const groups: Array<{
+    readonly kind: "rowAction" | "toolbarAction" | "action";
+    readonly actions: readonly (RowAction | ToolbarAction)[];
+  }> = [];
+  if ("actions" in section && section.actions !== undefined) {
+    groups.push({ kind: "action", actions: section.actions });
+  }
   if (section.kind === "relatedList") {
-    actionGroups.push(section.rowActions ?? [], section.toolbarActions ?? []);
+    groups.push(
+      { kind: "rowAction", actions: section.rowActions ?? [] },
+      { kind: "toolbarAction", actions: section.toolbarActions ?? [] },
+    );
   }
   if (isFieldsEditSection(section)) {
     for (const spec of sectionFieldSpecs(section)) {
-      actionGroups.push(normalizeEditField(spec).actions ?? []);
+      groups.push({ kind: "action", actions: normalizeEditField(spec).actions ?? [] });
     }
   }
-  for (const action of actionGroups.flat()) {
-    validateDisabledReason(
-      `[Feature ${featureName}] Screen "${screenId}" section action "${action.id}"`,
-      action,
-    );
+  for (const { kind, actions } of groups) {
+    for (const action of actions) {
+      validateActionConfirmOptions(featureName, screenId, kind, action);
+    }
   }
 }
 
 function validateLayoutActionDisabledReasons(featureName: string, screen: ScreenDefinition): void {
   if (!isEditLayoutScreen(screen)) return;
   for (const section of screen.layout.sections) {
-    validateSectionActionDisabledReasons(featureName, screen.id, section);
+    validateSectionActionOptions(featureName, screen.id, section);
   }
 }
 

@@ -782,6 +782,7 @@
 
 | Rule | Summary | Fix | Source |
 | --- | --- | --- | --- |
+| <a id="list-bulk-bulk-bypasses-type-to-confirm"></a>`list-bulk/bulk-bypasses-type-to-confirm` | A bulk action whose row action sets typeToConfirm sets typeToConfirm too, or the bulk run skips the typed confirmation. | Set typeToConfirm: { value } and confirm on the bulk action. | `packages/framework/src/engine/boot-validator/list-bulk-actions-rules.ts` |
 | <a id="list-bulk-entry-not-object"></a>`list-bulk/entry-not-object` | Every bulkActions entry is an object with id and rowAction. | Write each entry as { id, rowAction }. | `packages/framework/src/engine/boot-validator/list-bulk-actions-rules.ts` |
 | <a id="list-bulk-form-ids-field-missing"></a>`list-bulk/form-ids-field-missing` | A bulk form action names the form field that receives the selected ids. | Set idsField to a field of the target form. | `packages/framework/src/engine/boot-validator/list-bulk-actions-rules.ts` |
 | <a id="list-bulk-form-ids-field-not-list"></a>`list-bulk/form-ids-field-not-list` | A bulk form action's idsField is a multiSelect field with display: "count". | Declare the field as { type: "multiSelect", options: [], display: "count" } on the target form. | `packages/framework/src/engine/boot-validator/list-bulk-actions-rules.ts` |
@@ -798,6 +799,7 @@
 | <a id="list-bulk-row-action-missing"></a>`list-bulk/row-action-missing` | A bulk action names the id of a row action in rowAction. | Set rowAction to the id of a declared row action. | `packages/framework/src/engine/boot-validator/list-bulk-actions-rules.ts` |
 | <a id="list-bulk-row-action-not-write-handler"></a>`list-bulk/row-action-not-write-handler` | Bulk actions run one server write per row, so they point at writeHandler row actions. | Point rowAction at a writeHandler row action. | `packages/framework/src/engine/boot-validator/list-bulk-actions-rules.ts` |
 | <a id="list-bulk-row-action-undeclared"></a>`list-bulk/row-action-undeclared` | A bulk action's rowAction is declared in the list's rowActions. | Declare the row action in rowActions or point rowAction at a declared one. | `packages/framework/src/engine/boot-validator/list-bulk-actions-rules.ts` |
+| <a id="list-bulk-type-to-confirm-on-form-bulk"></a>`list-bulk/type-to-confirm-on-form-bulk` | A bulk form action opens a screen and has no confirm dialog, so typeToConfirm has no effect. | Remove typeToConfirm from the form bulk action and confirm inside the opened form. | `packages/framework/src/engine/boot-validator/list-bulk-actions-rules.ts` |
 | <a id="list-bulk-unknown-key"></a>`list-bulk/unknown-key` | A bulk action uses only the allowed keys. | Remove the unknown keys. | `packages/framework/src/engine/boot-validator/list-bulk-actions-rules.ts` |
 
 ## list-defaults

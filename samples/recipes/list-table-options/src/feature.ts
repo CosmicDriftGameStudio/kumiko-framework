@@ -160,6 +160,9 @@ export function createTaskBoardFeature(
         "screen:task-edit.title": { en: "Task" },
         "screen:task-set-status.title": { en: "Set status" },
         "screen:task-status-link.title": { en: "Set status" },
+        "task-board:bulk.delete.confirm": {
+          en: "Delete the selected tasks? They move to the trash.",
+        },
         "task-board:nav.tasks": { en: "Tasks" },
         "task-board:nav.list": { en: "All tasks" },
         "task-board:nav.overdue": { en: "Overdue" },

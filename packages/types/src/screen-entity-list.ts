@@ -690,7 +690,7 @@ export type EntityListScreenDefinition = {
   readonly rowToneField?: string;
   /** Row field (boolean): a row with a true value is drawn entirely in the muted text colour. */
   readonly mutedRowField?: string;
-  /** Adds a "Trash" toggle to the filter row: it lists only the soft-deleted rows, each with a restore action. The entity needs `softDelete` and a restore handler. `retentionDays` adds the line "permanently deleted after N days" (display only; it does not purge). */
+  /** Adds a "Trash" toggle to the filter row: it lists only the soft-deleted rows, each with a restore action. The entity needs `softDelete` and a restore handler. `retentionDays` adds the line "permanently deleted after N days" (display only; the framework does not purge). Set it only if the app itself deletes the rows after N days, for example with a job. */
   readonly trash?: EntityListTrash;
   /** Computed row fields from an app query, readable by `rowToneField`, column `hint`, `linkScreenField`/`linkParamsField` and rowAction `visible`/`params`/`payload`; a column may name a decoration field. */
   readonly rowDecoration?: ListRowDecoration;

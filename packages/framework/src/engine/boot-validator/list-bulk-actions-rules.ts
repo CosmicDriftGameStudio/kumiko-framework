@@ -26,6 +26,18 @@ export const LIST_BULK_ACTION_RULES = {
     summary: "A bulk action uses only the allowed keys.",
     fix: "Remove the unknown keys.",
   },
+  bulkBypassesTypeToConfirm: {
+    id: "list-bulk/bulk-bypasses-type-to-confirm",
+    summary:
+      "A bulk action whose row action sets typeToConfirm sets typeToConfirm too, or the bulk run skips the typed confirmation.",
+    fix: "Set typeToConfirm: { value } and confirm on the bulk action.",
+  },
+  typeToConfirmOnFormBulk: {
+    id: "list-bulk/type-to-confirm-on-form-bulk",
+    summary:
+      "A bulk form action opens a screen and has no confirm dialog, so typeToConfirm has no effect.",
+    fix: "Remove typeToConfirm from the form bulk action and confirm inside the opened form.",
+  },
   rowActionMissing: {
     id: "list-bulk/row-action-missing",
     summary: "A bulk action names the id of a row action in rowAction.",

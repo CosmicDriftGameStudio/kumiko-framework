@@ -65,26 +65,41 @@ export function PlanCard({
   const compact = variant === "compact";
   const blocked = blockedReasons !== undefined && blockedReasons.length > 0;
 
+  const ctaTestId = testId !== undefined ? `${testId}-cta` : "plan-card-cta";
+  const compactBlockedTitle = compact && blocked ? blockedReasons.join("\n") : undefined;
+
   const footer =
     cta !== undefined || ctaLink !== undefined || secondaryAction !== undefined ? (
       <div className="flex w-full flex-col gap-2">
-        {ctaLink !== undefined && (
+        {ctaLink !== undefined && !blocked && (
           <Link
             href={ctaLink.href}
             variant="button"
             target={ctaLink.target}
             className="w-full justify-center"
-            testId={testId !== undefined ? `${testId}-cta` : "plan-card-cta"}
+            testId={ctaTestId}
           >
             {ctaLink.label}
           </Link>
+        )}
+        {ctaLink !== undefined && blocked && (
+          <Button
+            width="full"
+            disabled
+            onClick={() => {}}
+            title={compactBlockedTitle}
+            testId={ctaTestId}
+          >
+            {ctaLink.label}
+          </Button>
         )}
         {ctaLink === undefined && cta !== undefined && (
           <Button
             width="full"
             disabled={blocked || cta.disabled}
             onClick={cta.onClick}
-            testId={testId !== undefined ? `${testId}-cta` : "plan-card-cta"}
+            title={compactBlockedTitle}
+            testId={ctaTestId}
           >
             {cta.label}
           </Button>

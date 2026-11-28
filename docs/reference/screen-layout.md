@@ -213,7 +213,9 @@ toolbarActions: [
 
 - `typeToConfirm` needs `confirm`. Boot fails otherwise.
 - Row actions take `{ field }` (the row's value of that field) or `{ value }`. Toolbar and bulk actions take only `{ value }`, because there is no single row.
-- A bulk action does not take over its row action's `typeToConfirm`; set `bulkActions[].typeToConfirm: { value }` for a typed check on the bulk run.
+- A bulk action does not take over its row action's `typeToConfirm`. Boot fails when a bulk action points at a row action with `typeToConfirm` and sets none itself; set `confirm` and `bulkActions[].typeToConfirm: { value }` on the bulk action.
+- A bulk action that opens a form (`screen`) has no confirm dialog; boot fails if it sets `typeToConfirm`.
+- The same checks apply to section actions: actions of a relatedList (`rowActions`, `toolbarActions`), `actions` of a section and actions on a field. `typeToConfirm` without `confirm` and `disabledReason` without `disabled` fail at boot, and `toolbarActions` of a relatedList reject `{ field }`.
 - A custom native primitive has to render `DataTableRowAction.typeToConfirm` and `DialogProps.typeToConfirm` itself.
 
 See the [list table options recipe](/en/samples/recipes-list-table-options/).
@@ -227,7 +229,7 @@ trash: { retentionDays: 30 },
 ```
 
 - The entity needs `softDelete` and a registered restore handler, `<feature>:write:<entity>:restore`. `r.crud` registers it. Boot fails without `softDelete` on the entity or without the registered restore handler.
-- `retentionDays` is optional and only adds the hint that rows are deleted for good after that many days. It does not purge anything.
+- `retentionDays` is optional and only adds the hint that rows are deleted for good after that many days. The framework does not purge anything. Set `retentionDays` only if your app deletes the rows for good after that time itself (for example with a job).
 
 See the [list table options recipe](/en/samples/recipes-list-table-options/).
 

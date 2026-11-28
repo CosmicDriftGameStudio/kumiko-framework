@@ -145,6 +145,50 @@ describe("PlanCard blockedReasons", () => {
     expect(onClick).not.toHaveBeenCalled();
   });
 
+  test("a blocked ctaLink renders a disabled button, not a link", () => {
+    render(
+      <PlanCard
+        title="Solo"
+        blockedReasons={["Does not fit: 5 apps instead of 1"]}
+        ctaLink={{ label: "Contact sales", href: "/contact" }}
+        testId="plan-card-solo"
+      />,
+    );
+    const cta = screen.getByTestId("plan-card-solo-cta") as HTMLButtonElement;
+    expect(cta.tagName).toBe("BUTTON");
+    expect(cta.disabled).toBe(true);
+    expect(cta.textContent).toBe("Contact sales");
+    expect(document.querySelector("a[href='/contact']")).toBeNull();
+  });
+
+  test("an unblocked ctaLink stays a link", () => {
+    render(
+      <PlanCard
+        title="Solo"
+        ctaLink={{ label: "Contact sales", href: "/contact" }}
+        testId="plan-card-solo"
+      />,
+    );
+    expect(document.querySelector("a[href='/contact']")).not.toBeNull();
+  });
+
+  test("compact puts the reasons into the disabled cta title", () => {
+    render(
+      <PlanCard
+        title="Pack"
+        variant="compact"
+        blockedReasons={["Needs plan Pro", "Limit reached"]}
+        cta={{ label: "Buy", onClick: () => {} }}
+        testId="plan-card-pack"
+      />,
+    );
+    expect(screen.queryByTestId("plan-card-pack-blocked")).toBeNull();
+    const cta = screen.getByTestId("plan-card-pack-cta") as HTMLButtonElement;
+    expect(cta.disabled).toBe(true);
+    const tooltip = cta.closest("span[title]");
+    expect(tooltip?.getAttribute("title")).toBe("Needs plan Pro\nLimit reached");
+  });
+
   test("an empty list renders no block and keeps the cta enabled", () => {
     render(
       <PlanCard

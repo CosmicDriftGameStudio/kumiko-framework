@@ -91,7 +91,13 @@ export function createTaskListScreen(taskTable: ListTableOptions): ScreenDefinit
     ],
     // Row checkboxes and a selection bar; delete writes once per row, set-status once for all.
     bulkActions: [
-      { id: "delete", rowAction: "delete" },
+      // The row action asks for a typed title; a bulk run needs its own typed check, boot fails without it.
+      {
+        id: "delete",
+        rowAction: "delete",
+        confirm: "task-board:bulk.delete.confirm",
+        typeToConfirm: { value: "DELETE" },
+      },
       {
         id: "set-status",
         label: "Set status",

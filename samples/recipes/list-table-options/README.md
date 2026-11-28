@@ -36,11 +36,14 @@ the `table` block renders and behaves as before.
 - `trash: { retentionDays: 30 }` on the entity list: a "Trash" chip lists deleted rows and
   the row action becomes "Restore". The entity needs `softDelete: true` and a registered
   `task-board:write:task:restore` handler, which `r.crud` provides. `retentionDays` (optional) only shows the
-  line "Permanently deleted after 30 days" in the trash view; it does not purge rows.
+  line "Permanently deleted after 30 days" in the trash view; the framework does not purge rows. Set it only if
+  your app deletes them for good after that time itself (for example with a job).
 - Boolean columns with `trueTone`/`falseTone` draw a status pill (the workload `parked` column).
 - `bulkActions`: row checkboxes and a selection bar. "Delete" runs the delete
   row action once per selected row (done tasks are skipped). It does not take over the row
-  action's `typeToConfirm`; set `bulkActions[].typeToConfirm: { value }` for a typed check on the bulk run; "Set status" opens
+  action's `typeToConfirm`, so boot fails when a bulk action points at a row action with `typeToConfirm` and sets
+  none itself: set `confirm` and `bulkActions[].typeToConfirm: { value }` on the bulk action (the recipe uses `"DELETE"`).
+  A bulk action that opens a form (`screen`) takes no `typeToConfirm`; boot fails if it sets one. "Set status" opens
   an actionForm once for the whole selection. Its `taskIds` field is a
   `multiSelect` with `display: "count"`, and the `task:set-status` handler
   updates every id in one write, bounded by `.max(MAX_BULK_SELECTION)` and

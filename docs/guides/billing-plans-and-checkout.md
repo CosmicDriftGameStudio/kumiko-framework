@@ -68,7 +68,7 @@ const plan: BillingPlanView = {
 };
 ```
 
-Only the `cta` button is disabled, a `ctaLink` stays active; the compact variant disables without listing the reasons. Without the field nothing changes. The card only mirrors the rule, so the checkout and switch handlers must refuse a blocked plan themselves.
+A blocked card disables its `cta` button. A `ctaLink` is not rendered as a link while the card is blocked; it becomes a disabled button with the link's label. The compact variant does not list the reasons; it shows them as a tooltip on the disabled button. Without the field nothing changes. The card only mirrors the rule, so the checkout and switch handlers must refuse a blocked plan themselves.
 
 ## Plan switch with gross amounts
 
