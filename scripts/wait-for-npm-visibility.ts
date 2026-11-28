@@ -8,7 +8,7 @@
 // (fw#2644) — so Renovate silently skipped that one package while bumping
 // every other lockstep package, producing two kumiko-types copies and a
 // broken consumer typecheck. This polls the real packument's `dist-tags.latest`
-// — not `versions` — until every package published in this run is current.
+// — not `versions` — until every publishable workspace package is current.
 
 import { readFileSync } from "node:fs";
 import { parseJsonOrThrow } from "@cosmicdrift/kumiko-framework/utils";
@@ -31,44 +31,6 @@ function publishesUnderNonLatestTag(pkg: Record<string, unknown>): boolean {
   if (publishConfig === null || typeof publishConfig !== "object") return false;
   const tag = (publishConfig as Record<string, unknown>).tag;
   return typeof tag === "string" && tag !== "latest";
-}
-
-/** Parses the changesets action's `publishedPackages` output (JSON `[{name,version}]`).
- *  Returns null for unset/empty/malformed input so the caller falls back to the workspace scan. */
-export function parsePublishedPackages(raw: string | undefined): PublishablePackage[] | null {
-  if (raw === undefined || raw.trim() === "") return null;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return null;
-  }
-  if (!Array.isArray(parsed)) return null;
-  const packages: PublishablePackage[] = [];
-  for (const entry of parsed) {
-    if (entry === null || typeof entry !== "object") return null;
-    const { name, version } = entry as Record<string, unknown>;
-    if (typeof name !== "string" || typeof version !== "string") return null;
-    packages.push({ name, version });
-  }
-  return packages;
-}
-
-/** Drops packages the workspace publishes under another dist-tag: they never become `latest`,
- *  so waiting for them would run into the timeout. Names unknown to the workspace stay. */
-export function withoutNonLatestPackages(
-  published: readonly PublishablePackage[],
-  packagesDir: string,
-): PublishablePackage[] {
-  const nonLatestNames = new Set<string>();
-  for (const relPath of new Glob("*/package.json").scanSync(packagesDir)) {
-    const pkgPath = `${packagesDir}/${relPath}`;
-    const pkg = parseJsonOrThrow<Record<string, unknown>>(readFileSync(pkgPath, "utf-8"), pkgPath);
-    if (typeof pkg.name === "string" && publishesUnderNonLatestTag(pkg)) {
-      nonLatestNames.add(pkg.name);
-    }
-  }
-  return published.filter((pkg) => !nonLatestNames.has(pkg.name));
 }
 
 export function collectPublishablePackages(packagesDir: string): PublishablePackage[] {
@@ -173,13 +135,9 @@ export function parseTimeoutMs(raw: string | undefined): number {
 }
 
 if (import.meta.main) {
-  // Changesets path: only what this run actually published. The rescue path
-  // has no such output and falls back to every publishable workspace package.
-  const published = parsePublishedPackages(process.env.PUBLISHED_PACKAGES);
-  const packages =
-    published === null
-      ? collectPublishablePackages(PACKAGES_DIR)
-      : withoutNonLatestPackages(published, PACKAGES_DIR);
+  // Not the changesets action's `publishedPackages`: it lists only tagged
+  // packages, and lockstep followers get no tag.
+  const packages = collectPublishablePackages(PACKAGES_DIR);
   const timeoutMs = parseTimeoutMs(process.env.NPM_VISIBILITY_TIMEOUT_MS);
 
   const { ok, missing } = await waitForNpmVisibility(packages, { timeoutMs });

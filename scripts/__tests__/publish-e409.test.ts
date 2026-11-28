@@ -326,6 +326,7 @@ function runPublishOutcomeBranch(
     [
       "set -euo pipefail",
       "dist_tag=latest",
+      'lockstep_followers=""',
       EMIT_TAG_FN,
       REMOVE_TMP_TAG_FN,
       LIFT_NEXT_FN,
@@ -384,6 +385,7 @@ function runSkipBranch(
     [
       "set -euo pipefail",
       "dist_tag=latest",
+      'lockstep_followers=""',
       EMIT_TAG_FN,
       REMOVE_TMP_TAG_FN,
       'name="@cosmicdrift/kumiko-types"',

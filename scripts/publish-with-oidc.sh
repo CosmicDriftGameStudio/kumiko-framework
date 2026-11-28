@@ -23,7 +23,7 @@
 
 #
 # Output-Contract für changesets/action@v1:
-#   - stdout: pro publisheter package EINE Zeile `New tag: <name>@<version>`
+#   - stdout: pro getaggtem package EINE Zeile `New tag: <name>@<version>`
 #     (matched action-source-Regex /New tag:\s+(@[^/]+\/[^@]+|[^/]+)@([^\s]+)/
 #     — identisch zu dem was `yarn changeset publish` selbst emitted).
 #   - stdout (zusätzlich, optional): JSON-Summary für eigene downstream-tools.
@@ -61,6 +61,10 @@ published_json="[]"
 # version line (0.2.x) yet correctly pins dev-server@0.67.x.
 workspace_versions="$(jq -s 'map({(.name): .version}) | add' packages/*/package.json)"
 
+# The changesets `fixed` group shares one version, so only its first member is
+# tagged: one tag and one GitHub Release per release instead of one per package.
+lockstep_followers="$(jq -r '.fixed[]? | .[1:][]' .changeset/config.json)"
+
 # changesets/action creates tags + GitHub Releases only from `New tag:` lines and
 # pushes the local tag. A version that reached the registry without this run
 # confirming it (E403 rescue, staged, interrupted earlier run) would otherwise
@@ -69,6 +73,7 @@ emit_tag_unless_on_origin() {
   local name="$1" version="$2"
   # skip: canaries get neither git tags nor GitHub Releases
   if [ "$dist_tag" != "latest" ]; then return 0; fi
+  if grep -qxF -- "$name" <<<"$lockstep_followers"; then return 0; fi
   if [ -n "$(git ls-remote --tags origin "refs/tags/$name@$version" 2>/dev/null)" ]; then
     return 0
   fi
@@ -333,7 +338,7 @@ for pkg_json in packages/*/package.json; do
         --arg name "$name" --arg version "$version" \
         '. + [{name: $name, version: $version}]' <<<"$published_json")"
       # changesets/action@v1 parses one "New tag: <name>@<version>" line per
-      # package from stdout (regex: /New tag:\s+(@[^/]+\/[^@]+|[^/]+)@([^\s]+)/)
+      # tagged package from stdout (regex: /New tag:\s+(@[^/]+\/[^@]+|[^/]+)@([^\s]+)/)
       # and creates git tags + GitHub Releases from it. The JSON summary emitted
       # later is a trace for our own tooling, NOT an action input. Without these
       # marker lines (release 0.4.0..0.7.0) npm publish succeeded but no
