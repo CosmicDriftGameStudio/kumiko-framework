@@ -21,6 +21,7 @@ import {
   toAppSchema,
   UserRolesProvider,
   useContentEditor,
+  useNav,
 } from "../../index.ts";
 import { APP_SCHEMA_API_PATH } from "../app/app-schema-boot.tsx";
 import type { ClientFeatureDefinition } from "../app/client-plugin.tsx";
@@ -689,6 +690,36 @@ describe("createKumikoApp", () => {
     await screen.findByTestId("render-list-table-empty");
     // And definitely not the edit screen, which would be the default landing.
     expect(screen.queryByTestId("render-edit-form")).toBeNull();
+  });
+
+  test("at the root URL the shell sees the rendered fallback screen as nav.route", async () => {
+    mountRoot();
+    const rootNav: NavApi = {
+      route: undefined,
+      navigate: () => {},
+      replace: () => {},
+      hrefFor: () => "",
+      searchParams: {},
+      setSearchParams: () => {},
+    };
+    function RouteProbeShell({ children }: { readonly children: ReactNode }): ReactNode {
+      const nav = useNav();
+      return (
+        <div>
+          <span data-testid="probe-route">{nav.route?.screenId ?? "none"}</span>
+          {children}
+        </div>
+      );
+    }
+    await mountApp({
+      schema: baseSchema,
+      dispatcher: makeDispatcher(),
+      screenQn: "tasks:screen:task-list",
+      navAdapter: () => rootNav,
+      shell: RouteProbeShell,
+    });
+    await screen.findByTestId("render-list-table-empty");
+    expect(screen.getByTestId("probe-route").textContent).toBe("task-list");
   });
 
   // Default row-click target. A screen declaring `detailFor` for the

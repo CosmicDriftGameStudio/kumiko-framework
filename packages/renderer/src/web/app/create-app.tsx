@@ -862,7 +862,20 @@ function BrowserNavBoot({
     readonly schema: AppSchema;
   }) => ReactNode;
 }): ReactNode {
-  const navApi = useNavApi({ hasWorkspaces, features: app.features });
+  const browserNavApi = useNavApi({ hasWorkspaces, features: app.features });
+  const rootScreenId =
+    !hasWorkspaces && findOwnerFeature(app.features, fallbackQn) !== undefined
+      ? lastSegment(fallbackQn)
+      : undefined;
+  // At "/" RoutedScreen renders fallbackQn; the shell header and nav tree read
+  // nav.route, so expose that screen as the effective route.
+  const navApi = useMemo<NavApi>(
+    () =>
+      browserNavApi.route === undefined && rootScreenId !== undefined
+        ? { ...browserNavApi, route: { screenId: rootScreenId } }
+        : browserNavApi,
+    [browserNavApi, rootScreenId],
+  );
   const Shell = shell;
   const screen = (
     <RoutedScreen
