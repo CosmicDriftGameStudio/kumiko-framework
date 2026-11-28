@@ -596,7 +596,9 @@ test.describe("writeform-section — select options with hint and aside", () => 
   }) => {
     await page.goto("/");
     const triage = page.getByTestId("triage-screen");
-    await expect(triage.getByRole("radiogroup", { name: "Plan" }).getByRole("radio")).toHaveCount(3);
+    await expect(triage.getByRole("radiogroup", { name: "Plan" }).getByRole("radio")).toHaveCount(
+      3,
+    );
     await expect(triage.getByRole("radio", { name: /Enterprise/ })).toBeDisabled();
     await expect(triage.getByText("Needs a signed contract first")).toBeVisible();
     await expect(triage.getByText("12 €/month")).toBeVisible();
@@ -699,6 +701,7 @@ describe("writeform-section sample — registration", () => {
       editSection.kind === "extension" ||
       editSection.kind === "relatedList" ||
       editSection.kind === "stepList" ||
+      editSection.kind === "chart" ||
       detailSection?.kind !== "writeForm"
     ) {
       throw new Error("expected an entityEdit fields section and a writeForm section");
@@ -1419,7 +1422,8 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
     handler: async (event) => {
       // The renderer only greys a disabled option out; the write path has to refuse it too.
       const chosen = PLAN_OPTIONS.find((option) => option.value === event.payload.plan);
-      if (chosen?.disabled === true) throw new UnprocessableError("plan_unavailable");
+      if (chosen !== undefined && "disabled" in chosen)
+        throw new UnprocessableError("plan_unavailable");
       return { isSuccess: true as const, data: null };
     },
     ...open,

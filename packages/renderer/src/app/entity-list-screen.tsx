@@ -7,7 +7,14 @@ import type {
 import { evalFieldCondition } from "@cosmicdrift/kumiko-framework/ui-types";
 import { resolveActionIcon } from "@cosmicdrift/kumiko-types/action-icon";
 import { entityListDeclaresSearch } from "@cosmicdrift/kumiko-types/screen";
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  type ComponentProps,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { ListGroupPageBridges } from "../components/list-group-page-bridges.tsx";
 import { RenderList } from "../components/render-list.tsx";
 import { useOptionalDispatcher } from "../context/dispatcher-context.tsx";
@@ -139,6 +146,330 @@ function isEntityListSearchable(
   entity: EntityDefinition,
 ): boolean {
   return schema.searchAdapterMissing !== true && entityListDeclaresSearch(screen, entity);
+}
+
+type RenderListProps = Partial<ComponentProps<typeof RenderList>>;
+
+function facetPropsFor({
+  filterFacets,
+  range,
+  filterValues,
+  onFilterChange,
+  onFilterReset,
+}: {
+  readonly filterFacets: readonly DataTableFacet[];
+  readonly range: ReturnType<typeof useEntityRangeFacets>;
+  readonly filterValues: RenderListProps["filterValues"];
+  readonly onFilterChange: RenderListProps["onFilterChange"];
+  readonly onFilterReset: RenderListProps["onFilterReset"];
+}): RenderListProps {
+  const hasFacets = filterFacets.length > 0;
+  const hasRange = range.rangeFacets.length > 0;
+  return {
+    ...(hasFacets && { filterFacets, onFilterChange }),
+    ...(hasRange && { rangeFacets: range.rangeFacets, onRangeChange: range.onRangeChange }),
+    ...((hasFacets || hasRange) && { filterValues, onFilterReset }),
+  };
+}
+
+// The trash view lists deleted rows: no create button and no toolbar actions.
+function toolbarAndCreatePropsFor({
+  trashActive,
+  toolbarActions,
+  onCreate,
+}: {
+  readonly trashActive: boolean;
+  readonly toolbarActions: RenderListProps["toolbarActions"];
+  readonly onCreate: RenderListProps["onCreate"];
+}): RenderListProps {
+  if (trashActive) return {};
+  return {
+    ...(toolbarActions !== undefined && toolbarActions.length > 0 && { toolbarActions }),
+    ...(onCreate !== undefined && { onCreate }),
+  };
+}
+
+function expandableRowPropsFor({
+  trashActive,
+  expandableSection,
+  expandedRowIds,
+  onToggleRowExpanded,
+  renderExpandedRow,
+}: {
+  readonly trashActive: boolean;
+  readonly expandableSection: unknown;
+  readonly expandedRowIds: RenderListProps["expandedRowIds"];
+  readonly onToggleRowExpanded: RenderListProps["onToggleRowExpanded"];
+  readonly renderExpandedRow: RenderListProps["renderExpandedRow"];
+}): RenderListProps {
+  if (trashActive || expandableSection === undefined) return {};
+  return { expandedRowIds, onToggleRowExpanded, renderExpandedRow };
+}
+
+function buildNavigateRowAction(
+  action: RowActionNavigate,
+  translate: Translate,
+  runNavigate: RunNavigate,
+): DataTableRowAction {
+  const actionVisible = action.visible;
+  const actionIcon = resolveActionIcon(action.id, action.icon);
+  return {
+    id: action.id,
+    label: translate(action.label),
+    ...(action.style !== undefined && { style: action.style }),
+    ...(action.display !== undefined && { display: action.display }),
+    confirmRequired: false,
+    ...(action.rowClick === true && { rowClick: true }),
+    ...(action.inMenu === false && { inMenu: false as const }),
+    ...(actionIcon !== undefined && { icon: actionIcon }),
+    onTrigger: (row: ListRowViewModel) => runNavigate(action, row),
+    ...(actionVisible !== undefined && {
+      isVisible: (row: ListRowViewModel) => evalFieldCondition(actionVisible, row.values),
+    }),
+    ...rowDisabledPredicate(action, translate),
+  };
+}
+
+function buildListRowActions({
+  screen,
+  defaultEditScreen,
+  translate,
+  dispatcher,
+  clientActions,
+  runNavigate,
+  refresh,
+  openDrawer,
+}: {
+  readonly screen: EntityListScreenDefinition;
+  readonly defaultEditScreen: ReturnType<typeof findEditScreenFor>;
+  readonly translate: Translate;
+  readonly dispatcher: ReturnType<typeof useOptionalDispatcher>;
+  readonly clientActions: ReturnType<typeof useClientActionRuntime>;
+  readonly runNavigate: RunNavigate;
+  readonly refresh: () => Promise<void>;
+  readonly openDrawer: OpenDrawer;
+}): readonly DataTableRowAction[] | undefined {
+  const declared = screen.rowActions ?? [];
+  // Prepended unless a declared rowAction already has id "edit" — declared wins.
+  const declaredHasEdit = declared.some((a) => a.id === "edit");
+  const defaultEditRowAction =
+    declaredHasEdit || screen.allowEdit === false
+      ? undefined
+      : buildDefaultEditRowAction(defaultEditScreen);
+  const effectiveActions: readonly RowAction[] =
+    defaultEditRowAction !== undefined ? [defaultEditRowAction, ...declared] : declared;
+  if (effectiveActions.length === 0) return undefined;
+  return effectiveActions
+    .map((action: RowAction): DataTableRowAction | null => {
+      // The navigate variant needs no dispatcher; nav is always present
+      // (provider from createKumikoApp).
+      if (action.kind === "navigate") return buildNavigateRowAction(action, translate, runNavigate);
+      if (action.kind === "drawer") return buildDrawerRowAction(action, translate, openDrawer);
+      if (action.kind === "clientAction") {
+        return buildClientActionRowAction(action, translate, clientActions, refresh);
+      }
+      if (dispatcher === undefined) return null;
+      return buildWriteHandlerRowAction(action, translate, refresh, dispatcher);
+    })
+    .filter((a: DataTableRowAction | null): a is DataTableRowAction => a !== null);
+}
+
+type OpenDrawer = ReturnType<typeof useDrawerAction>["openDrawer"];
+type RunNavigate = (action: RowActionNavigate, row: ListRowViewModel) => void;
+
+// Shared navigate execution: the "..." action menu (rowActions) and the row
+// body click (rowClick) both go through it, so the two cannot drift apart.
+function useRowNavigateRunner({
+  schema,
+  entityName,
+}: {
+  readonly schema: FeatureSchema;
+  readonly entityName: string;
+}): RunNavigate {
+  const nav = useNav();
+  const host = useReturnHost();
+  const appFeatures = useAppFeatures();
+  return useCallback(
+    (action, row) => {
+      if (action.entity !== undefined) {
+        // Entity targets only resolve in the NavApi implementation
+        // against ALL features (resolveTarget in renderer/web/nav.tsx); this
+        // package only knows `schema` (the one calling feature) and cannot look up
+        // detailFor across features itself.
+        const explicit =
+          action.entityId !== undefined ? String(row.values[action.entityId] ?? "") : undefined;
+        // Same-entity only — cross-entity targets must declare entityId (boot-validator).
+        const fallback = action.entity === entityName ? String(row.values["id"] ?? "") : undefined;
+        const id = explicit ?? fallback ?? "";
+        if (id === "") return;
+        const params = navigateActionSearchParams(action, row.values);
+        navigateWithReturnTo(nav, { entity: action.entity, id }, host, params);
+      } else if (action.screen !== undefined) {
+        // Default entityId for entityEdit targets: row["id"] when no explicit
+        // entityId field name is set. Only for targets of the SAME entity, otherwise
+        // a cross-entity edit screen would get the wrong row.id injected.
+        const targetIsEntityEdit = isEntityEditScreenOfEntity(
+          entityName,
+          action.screen,
+          schema,
+          appFeatures,
+        );
+        const explicit =
+          action.entityId !== undefined ? String(row.values[action.entityId] ?? "") : undefined;
+        const fallback = targetIsEntityEdit ? String(row.values["id"] ?? "") : undefined;
+        const entityId = explicit ?? fallback;
+        const target: ScreenTarget = {
+          screenId: action.screen,
+          ...(entityId !== undefined && entityId !== "" && { entityId }),
+        };
+        // setSearchParams takes string|null, so complex values become strings (the
+        // reader only knows strings via the URL). Known edge: if the action targets
+        // the CURRENT pathname, the params merge onto the old ?-string (practically
+        // unreachable for row actions, the path differs).
+        const params = navigateActionSearchParams(action, row.values);
+        navigateWithReturnTo(nav, target, host, params);
+      }
+    },
+    [nav, schema, appFeatures, entityName, host],
+  );
+}
+
+// Trash view: rows only offer the entity's restore verb, plus the retention hint.
+function useTrashView({
+  screen,
+  trashActive,
+  featureName,
+  dispatcher,
+  translate,
+  refresh,
+}: {
+  readonly screen: EntityListScreenDefinition;
+  readonly trashActive: boolean;
+  readonly featureName: string;
+  readonly dispatcher: ReturnType<typeof useOptionalDispatcher>;
+  readonly translate: Translate;
+  readonly refresh: () => Promise<void>;
+}): {
+  readonly trashRowActions: readonly DataTableRowAction[] | undefined;
+  readonly trashHint: string | undefined;
+} {
+  const trashRowActions = useMemo(
+    () =>
+      dispatcher === undefined
+        ? undefined
+        : [
+            buildWriteHandlerRowAction(
+              {
+                id: "restore",
+                label: "kumiko.actions.restore",
+                handler: entityWriteCommand(featureName, screen.entity, "restore"),
+              },
+              translate,
+              refresh,
+              dispatcher,
+            ),
+          ],
+    [dispatcher, featureName, screen.entity, translate, refresh],
+  );
+  const retentionDays = screen.trash?.retentionDays;
+  const trashHint =
+    trashActive && retentionDays !== undefined
+      ? translate("kumiko.list.trash.retention", { days: retentionDays })
+      : undefined;
+  return { trashRowActions, trashHint };
+}
+
+// Expandable rows: open state is keyed by row id, so it survives refetch,
+// sort and page changes. Several rows can be open at once.
+function useExpandableRows({
+  expandableRow,
+  translate,
+  propTranslate,
+  featureName,
+  openDrawer,
+  onAfterWrite,
+}: {
+  readonly expandableRow: EntityListScreenDefinition["expandableRow"];
+  readonly translate: Translate;
+  readonly propTranslate: Translate | undefined;
+  readonly featureName: string;
+  readonly openDrawer: OpenDrawer;
+  readonly onAfterWrite: () => Promise<void>;
+}) {
+  const expandableSection = useMemo(
+    () =>
+      expandableRow !== undefined
+        ? computeRelatedListSectionViewModel(expandableRow, translate)
+        : undefined,
+    [expandableRow, translate],
+  );
+  const [expandedRowIds, setExpandedRowIds] = useState<ReadonlySet<string>>(() => new Set());
+  const toggleRowExpanded = useCallback((rowId: string) => {
+    setExpandedRowIds((prev) => toggleSetMember(prev, rowId));
+  }, []);
+  // Bumped after a write that ran outside the sub-list (drawer submit,
+  // title-row action) so open sub-lists remount and reload.
+  const [expansionNonce, setExpansionNonce] = useState(0);
+  const invalidateExpansions = useCallback(() => setExpansionNonce((n) => n + 1), []);
+  const renderExpandedRow = useCallback(
+    (row: ListRowViewModel): ReactNode =>
+      expandableSection === undefined ? null : (
+        <EntityListExpandedRow
+          section={expandableSection}
+          row={row}
+          featureName={featureName}
+          {...(propTranslate !== undefined && { translate: propTranslate })}
+          expansionNonce={expansionNonce}
+          openDrawer={openDrawer}
+          onAfterWrite={onAfterWrite}
+          onSubListInvalidated={invalidateExpansions}
+        />
+      ),
+    [
+      expandableSection,
+      featureName,
+      propTranslate,
+      expansionNonce,
+      openDrawer,
+      onAfterWrite,
+      invalidateExpansions,
+    ],
+  );
+  return {
+    expandableSection,
+    expandedRowIds,
+    toggleRowExpanded,
+    renderExpandedRow,
+    invalidateExpansions,
+  };
+}
+
+// RenderList's onRowClick is a 1-arg callback; KumikoScreen's 2-arg shape
+// (row, entityName) is the public surface. A navigate/drawer rowAction marked
+// rowClick wins over the app's onRowClick; the trash view has no row click.
+function rowClickHandlerFor({
+  trashActive,
+  rowClickAction,
+  runNavigate,
+  openDrawer,
+  onRowClick,
+  entityName,
+}: {
+  readonly trashActive: boolean;
+  readonly rowClickAction: ReturnType<typeof findRowClickAction>;
+  readonly runNavigate: RunNavigate;
+  readonly openDrawer: OpenDrawer;
+  readonly onRowClick: ((row: ListRowViewModel, entityName: string) => void) | undefined;
+  readonly entityName: string;
+}): ((row: ListRowViewModel) => void) | undefined {
+  if (trashActive) return undefined;
+  if (rowClickAction !== undefined) {
+    return (row) =>
+      rowClickAction.kind === "drawer"
+        ? runDrawerRowAction(rowClickAction, openDrawer, row)
+        : runNavigate(rowClickAction, row);
+  }
+  return onRowClick === undefined ? undefined : (row) => onRowClick(row, entityName);
 }
 
 function EntityListBody({
@@ -372,145 +703,39 @@ function EntityListBody({
       );
     }
   }, [hasRowActions, dispatcher, screen.id]);
-  // Discriminated union: writeHandler (default) dispatches a server
-  // handler, navigate calls nav.navigate(), possibly with URL search params
-  // from params(row). nav lives further down in the EntityListBody scope.
-  // Shared navigate execution: both the "..." action menu (rowActions) and the
-  // row body click (rowClick) go through it, one path so the two cannot
-  // drift apart.
-  const runNavigate = useCallback(
-    (action: RowActionNavigate, row: ListRowViewModel) => {
-      if (action.entity !== undefined) {
-        // Entity targets only resolve in the NavApi implementation
-        // against ALL features (resolveTarget in renderer/web/nav.tsx); this
-        // package only knows `schema` (the one calling feature) and cannot look up
-        // detailFor across features itself.
-        const explicit =
-          action.entityId !== undefined ? String(row.values[action.entityId] ?? "") : undefined;
-        // Same-entity only — cross-entity targets must declare entityId (boot-validator).
-        const fallback =
-          action.entity === screen.entity ? String(row.values["id"] ?? "") : undefined;
-        const id = explicit ?? fallback ?? "";
-        if (id === "") return;
-        const params = navigateActionSearchParams(action, row.values);
-        navigateWithReturnTo(nav, { entity: action.entity, id }, host, params);
-      } else if (action.screen !== undefined) {
-        // Default entityId for entityEdit targets: row["id"] when no explicit
-        // entityId field name is set. Only for targets of the SAME entity, otherwise
-        // a cross-entity edit screen would get the wrong row.id injected.
-        const targetIsEntityEdit = isEntityEditScreenOfEntity(
-          screen.entity,
-          action.screen,
-          schema,
-          appFeatures,
-        );
-        const explicit =
-          action.entityId !== undefined ? String(row.values[action.entityId] ?? "") : undefined;
-        const fallback = targetIsEntityEdit ? String(row.values["id"] ?? "") : undefined;
-        const entityId = explicit ?? fallback;
-        const target: ScreenTarget = {
-          screenId: action.screen,
-          ...(entityId !== undefined && entityId !== "" && { entityId }),
-        };
-        // setSearchParams takes string|null, so complex values become strings (the
-        // reader only knows strings via the URL). Known edge: if the action targets
-        // the CURRENT pathname, the params merge onto the old ?-string (practically
-        // unreachable for row actions, the path differs).
-        const params = navigateActionSearchParams(action, row.values);
-        navigateWithReturnTo(nav, target, host, params);
-      }
-    },
-    [nav, schema, appFeatures, screen.entity, host],
-  );
+  const runNavigate = useRowNavigateRunner({ schema, entityName: screen.entity });
 
-  const rowActions = useMemo(() => {
-    const declared = screen.rowActions ?? [];
-    // Prepended unless a declared rowAction already has id "edit" — declared wins.
-    const declaredHasEdit = declared.some((a) => a.id === "edit");
-    const defaultEditRowAction =
-      declaredHasEdit || screen.allowEdit === false
-        ? undefined
-        : buildDefaultEditRowAction(defaultEditScreen);
-    const effectiveActions: readonly RowAction[] =
-      defaultEditRowAction !== undefined ? [defaultEditRowAction, ...declared] : declared;
-    if (effectiveActions.length === 0) return undefined;
-    return effectiveActions
-      .map((action: RowAction): DataTableRowAction | null => {
-        // The navigate variant needs no dispatcher; nav is always present
-        // (provider from createKumikoApp).
-        if (action.kind === "navigate") {
-          const navigateAction = action;
-          const actionVisible = action.visible;
-          const actionIcon = resolveActionIcon(action.id, action.icon);
-          return {
-            id: action.id,
-            label: effectiveTranslate(action.label),
-            ...(action.style !== undefined && { style: action.style }),
-            ...(action.display !== undefined && { display: action.display }),
-            confirmRequired: false,
-            ...(navigateAction.rowClick === true && { rowClick: true }),
-            ...(navigateAction.inMenu === false && { inMenu: false as const }),
-            ...(actionIcon !== undefined && { icon: actionIcon }),
-            onTrigger: (row: ListRowViewModel) => runNavigate(navigateAction, row),
-            ...(actionVisible !== undefined && {
-              isVisible: (row: ListRowViewModel) => evalFieldCondition(actionVisible, row.values),
-            }),
-            ...rowDisabledPredicate(action, effectiveTranslate),
-          };
-        }
-        if (action.kind === "drawer") {
-          return buildDrawerRowAction(action, effectiveTranslate, openDrawer);
-        }
-        if (action.kind === "clientAction") {
-          return buildClientActionRowAction(
-            action,
-            effectiveTranslate,
-            clientActions,
-            refreshRowsAfterWrite,
-          );
-        }
-        if (dispatcher === undefined) return null;
-        return buildWriteHandlerRowAction(
-          action,
-          effectiveTranslate,
-          refreshRowsAfterWrite,
-          dispatcher,
-        );
-      })
-      .filter((a: DataTableRowAction | null): a is DataTableRowAction => a !== null);
-  }, [
-    screen.rowActions,
-    screen.allowEdit,
-    defaultEditScreen,
-    effectiveTranslate,
-    dispatcher,
-    clientActions,
-    runNavigate,
-    refreshRowsAfterWrite,
-    openDrawer,
-  ]);
-  const trashRowActions = useMemo(
+  const rowActions = useMemo(
     () =>
-      dispatcher === undefined
-        ? undefined
-        : [
-            buildWriteHandlerRowAction(
-              {
-                id: "restore",
-                label: "kumiko.actions.restore",
-                handler: entityWriteCommand(featureName, screen.entity, "restore"),
-              },
-              effectiveTranslate,
-              refreshRowsAfterWrite,
-              dispatcher,
-            ),
-          ],
-    [dispatcher, featureName, screen.entity, effectiveTranslate, refreshRowsAfterWrite],
+      buildListRowActions({
+        screen,
+        defaultEditScreen,
+        translate: effectiveTranslate,
+        dispatcher,
+        clientActions,
+        runNavigate,
+        refresh: refreshRowsAfterWrite,
+        openDrawer,
+      }),
+    [
+      screen,
+      defaultEditScreen,
+      effectiveTranslate,
+      dispatcher,
+      clientActions,
+      runNavigate,
+      refreshRowsAfterWrite,
+      openDrawer,
+    ],
   );
-  const trashHint =
-    trashActive && screen.trash?.retentionDays !== undefined
-      ? effectiveTranslate("kumiko.list.trash.retention", { days: screen.trash.retentionDays })
-      : undefined;
+  const { trashRowActions, trashHint } = useTrashView({
+    screen,
+    trashActive,
+    featureName,
+    dispatcher,
+    translate: effectiveTranslate,
+    refresh: refreshRowsAfterWrite,
+  });
   const declaredBulk = useListBulk({
     bulkActions: screen.bulkActions,
     rowActions: screen.rowActions,
@@ -558,48 +783,20 @@ function EntityListBody({
     onWriteSuccess: refreshRowsAfterWrite,
   });
 
-  // Expandable rows: open state is keyed by row id, so it survives refetch,
-  // sort and page changes. Several rows can be open at once.
-  const expandableRow = screen.expandableRow;
-  const expandableSection = useMemo(
-    () =>
-      expandableRow !== undefined
-        ? computeRelatedListSectionViewModel(expandableRow, effectiveTranslate)
-        : undefined,
-    [expandableRow, effectiveTranslate],
-  );
-  const [expandedRowIds, setExpandedRowIds] = useState<ReadonlySet<string>>(() => new Set());
-  const toggleRowExpanded = useCallback((rowId: string) => {
-    setExpandedRowIds((prev) => toggleSetMember(prev, rowId));
-  }, []);
-  // Bumped after a write that ran outside the sub-list (drawer submit,
-  // title-row action) so open sub-lists remount and reload.
-  const [expansionNonce, setExpansionNonce] = useState(0);
-  const invalidateExpansions = useCallback(() => setExpansionNonce((n) => n + 1), []);
-  const renderExpandedRow = useCallback(
-    (row: ListRowViewModel): ReactNode =>
-      expandableSection === undefined ? null : (
-        <EntityListExpandedRow
-          section={expandableSection}
-          row={row}
-          featureName={featureName}
-          {...(translate !== undefined && { translate })}
-          expansionNonce={expansionNonce}
-          openDrawer={openDrawer}
-          onAfterWrite={refreshRowsAfterWrite}
-          onSubListInvalidated={invalidateExpansions}
-        />
-      ),
-    [
-      expandableSection,
-      featureName,
-      translate,
-      expansionNonce,
-      openDrawer,
-      refreshRowsAfterWrite,
-      invalidateExpansions,
-    ],
-  );
+  const {
+    expandableSection,
+    expandedRowIds,
+    toggleRowExpanded,
+    renderExpandedRow,
+    invalidateExpansions,
+  } = useExpandableRows({
+    expandableRow: screen.expandableRow,
+    translate: effectiveTranslate,
+    propTranslate: translate,
+    featureName,
+    openDrawer,
+    onAfterWrite: refreshRowsAfterWrite,
+  });
 
   if (listRows.firstLoad) {
     return <QueryLoadingBanner />;
@@ -637,23 +834,35 @@ function EntityListBody({
   // (declared author intent "clicking the row does X"). Without the flag the
   // path is unchanged: create-app's entityEdit default or an onRowClick set
   // by the app author.
-  const rowClickAction = trashActive ? undefined : findRowClickAction(screen.rowActions);
-  const wrappedOnRowClick = trashActive
-    ? undefined
-    : rowClickAction
-      ? (row: ListRowViewModel) =>
-          rowClickAction.kind === "drawer"
-            ? runDrawerRowAction(rowClickAction, openDrawer, row)
-            : runNavigate(rowClickAction, row)
-      : onRowClick !== undefined
-        ? (row: ListRowViewModel) => onRowClick(row, screen.entity)
-        : undefined;
+  const wrappedOnRowClick = rowClickHandlerFor({
+    trashActive,
+    rowClickAction: findRowClickAction(screen.rowActions),
+    runNavigate,
+    openDrawer,
+    onRowClick,
+    entityName: screen.entity,
+  });
 
   // Assemble pager props only for pagination="pages". The server total
   // arrives async; until it is there RenderList renders the table without a
   // pager (the pager has its own total>0 guard).
   const pager = listPager({ usePager, page: listRows.page, limit, urlState });
   const shownRowActions = trashActive ? trashRowActions : rowActions;
+  const facetProps = facetPropsFor({
+    filterFacets,
+    range,
+    filterValues,
+    onFilterChange,
+    onFilterReset,
+  });
+  const toolbarAndCreateProps = toolbarAndCreatePropsFor({ trashActive, toolbarActions, onCreate });
+  const expandableRowProps = expandableRowPropsFor({
+    trashActive,
+    expandableSection,
+    expandedRowIds,
+    onToggleRowExpanded: toggleRowExpanded,
+    renderExpandedRow,
+  });
 
   return (
     <>
@@ -705,29 +914,13 @@ function EntityListBody({
         {...(shownRowActions !== undefined && { rowActions: shownRowActions })}
         {...(screen.rowActionMode !== undefined && { rowActionMode: screen.rowActionMode })}
         {...(bulk !== undefined && { bulk })}
-        {...(!trashActive &&
-          toolbarActions !== undefined &&
-          toolbarActions.length > 0 && { toolbarActions })}
+        {...toolbarAndCreateProps}
         {...listRows.infinite}
-        {...(!trashActive && onCreate !== undefined && { onCreate })}
         {...(translate !== undefined && { translate })}
         {...(wrappedOnRowClick !== undefined && { onRowClick: wrappedOnRowClick })}
-        {...(filterFacets.length > 0 && { filterFacets, onFilterChange })}
-        {...(range.rangeFacets.length > 0 && {
-          rangeFacets: range.rangeFacets,
-          onRangeChange: range.onRangeChange,
-        })}
-        {...((filterFacets.length > 0 || range.rangeFacets.length > 0) && {
-          filterValues,
-          onFilterReset,
-        })}
+        {...facetProps}
         {...listTable.props}
-        {...(!trashActive &&
-          expandableSection !== undefined && {
-            expandedRowIds,
-            onToggleRowExpanded: toggleRowExpanded,
-            renderExpandedRow,
-          })}
+        {...expandableRowProps}
       />
       {toolbarGateQueries}
       <DrawerHost
