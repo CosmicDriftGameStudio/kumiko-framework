@@ -48,7 +48,7 @@ describe("brandingAuthShell", () => {
   test("shows the logo above the card only when one is set", () => {
     const withoutLogo = render(<>{brandingAuthShell(<div data-testid="card">card</div>)}</>);
     expect(withoutLogo.container.querySelector("img")).toBeNull();
-    expect(withoutLogo.getByTestId("card")).not.toBeNull();
+    expect(withoutLogo.getByTestId("card").textContent).toBe("card");
     withoutLogo.unmount();
 
     tokens = { logoFile: FILE_ID };

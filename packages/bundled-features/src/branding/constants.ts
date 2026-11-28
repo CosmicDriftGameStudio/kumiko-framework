@@ -1,4 +1,8 @@
-export { BRANDING_FEATURE } from "./web/constants.ts";
+export {
+  BRANDING_FEATURE,
+  BRANDING_LOGO_ROUTE,
+  BRANDING_TOKENS_QUERY_QN,
+} from "./web/constants.ts";
 export const BRANDING_CSS_FEATURE = "branding-css" as const;
 export const LAYOUT_PRESETS = ["minimal", "centered", "wide"] as const;
 
@@ -27,13 +31,11 @@ export const LEGACY_BRANDING_QN = {
   customCss: "managed-pages:config:branding-custom-css",
 } as const;
 
-export const BRANDING_TOKENS_QUERY_QN = "branding:query:tokens" as const;
 export const BRANDING_SETTINGS_SCREEN_QN = "branding:screen:branding-settings" as const;
 
 export const BRANDING_LOGO_CONTENT_QN = "branding:query:logo-content" as const;
 export const BRANDING_LOGO_STORE_QN = "branding:write:logo-store" as const;
 export const BRANDING_LOGO_DISCARD_QN = "branding:write:logo-discard" as const;
-export const BRANDING_LOGO_ROUTE = "/branding/logo" as const;
 // A different path than the anonymous GET route, so the two route kinds never share one.
 export const BRANDING_LOGO_WRITE_ROUTE = "/branding/logo-write" as const;
 export const BRANDING_LOGO_WRITE_SECRET_ENV = "BRANDING_LOGO_WRITE_SECRET" as const;

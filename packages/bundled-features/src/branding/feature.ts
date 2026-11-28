@@ -4,7 +4,6 @@ import { RateLimitError } from "@cosmicdrift/kumiko-framework/errors";
 import {
   BRANDING_FEATURE,
   BRANDING_LOGO_CONTENT_QN,
-  BRANDING_LOGO_ROUTE,
   BRANDING_TOKENS_QUERY_QN,
 } from "./constants.ts";
 import { logoContentQuery, logoContentResultSchema } from "./handlers/logo-content.query.ts";
@@ -53,7 +52,8 @@ export function createBrandingFeature(opts: BrandingOptions = {}): FeatureDefini
     r.writeHandler(logoDiscardWrite);
     r.httpRoute({
       method: "GET",
-      path: BRANDING_LOGO_ROUTE,
+      // A string literal, not BRANDING_LOGO_ROUTE: the few-shot corpus extractor rejects a computed path.
+      path: "/branding/logo",
       anonymous: true,
       rateLimit: { per: "ip", limit: 120, windowSeconds: 60 },
       handler: async (c, { systemQuery, hostTenantId }) => {

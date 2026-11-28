@@ -4,7 +4,7 @@
 import { useOptionalDispatcher, useQuery } from "@cosmicdrift/kumiko-renderer";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import type { ReactNode } from "react";
-import { BRANDING_LOGO_ROUTE, BRANDING_TOKENS_QUERY_QN } from "../constants.ts";
+import { BRANDING_LOGO_ROUTE, BRANDING_TOKENS_QUERY_QN } from "./constants.ts";
 
 // The file id is the cache buster: a replaced logo is a new FileRef, so the URL changes with it.
 export function useBrandingLogoSrc(): string | null {
@@ -34,7 +34,7 @@ function LogoAbovePanel({ card }: { readonly card: ReactNode }): ReactNode {
   if (src === null) return <div className={SHELL_CLASS}>{card}</div>;
   return (
     <div className={`${SHELL_CLASS} flex-col gap-6`}>
-      <img alt="" src={src} className="max-h-16 max-w-48 object-contain" />
+      <img alt="" src={src} className="h-12 w-auto max-w-xs object-contain" />
       {card}
     </div>
   );
