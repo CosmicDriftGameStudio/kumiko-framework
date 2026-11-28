@@ -11,6 +11,9 @@ import {
 import { useDashboardFormats } from "../app/dashboard-shared.tsx";
 import { EmptyState } from "../widgets/states.tsx";
 
+// A dashboard line panel is a sparkline; a record section carries the chart as its content.
+const DETAIL_LINE_CHART_HEIGHT = { narrow: 160, wide: 220 } as const;
+
 export function DefaultChart({ spec, data, label, testId }: ChartProps): ReactNode {
   const translate = useTranslation();
   const formats = useDashboardFormats();
@@ -33,6 +36,7 @@ export function DefaultChart({ spec, data, label, testId }: ChartProps): ReactNo
         formats={formats}
         testId={testId === undefined ? "chart" : `${testId}-plot`}
         chartWindow={chartWindow}
+        timeseriesHeight={DETAIL_LINE_CHART_HEIGHT}
       />
     </div>
   );

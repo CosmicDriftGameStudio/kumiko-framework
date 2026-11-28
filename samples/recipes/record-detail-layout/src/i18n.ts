@@ -80,4 +80,8 @@ export const ORDER_DESK_I18N = {
   "order-desk.chart.outstanding-title": { en: "Outstanding amount" },
   "order-desk.chart.outstanding-subtitle": { en: "Per day since the order was placed" },
   "order-desk.chart.credit-limit": { en: "Credit limit" },
+  "order-desk:entity:__projection-detail__:field:orderNumber": { en: "Order number" },
+  "order-desk:entity:__projection-detail__:field:shippingAddress": { en: "Shipping address" },
+  "order-desk:entity:__projection-detail__:field:billingAddress": { en: "Billing address" },
+  "order-desk:entity:__projection-detail__:field:salesRep": { en: "Sales rep" },
 };

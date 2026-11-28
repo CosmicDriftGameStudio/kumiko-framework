@@ -494,7 +494,7 @@ export function answerOrderDetail(id: string) {
     placedAt: "2026-08-21",
     outstandingTrend: {
       windowStartMs: Date.UTC(2026, 7, 21),
-      windowEndMs: Date.UTC(2026, 7, 24, 12),
+      windowEndMs: Date.UTC(2026, 7, 23),
       points: [
         { atMs: Date.UTC(2026, 7, 21), value: 1248 },
         { atMs: Date.UTC(2026, 7, 22), value: 1248 },

@@ -40,6 +40,7 @@ import {
   StackedAreaChart,
   StackedBarChart,
   TimeseriesChart,
+  type TimeseriesHeight,
   type TimeseriesPoint,
 } from "../widgets/charts.tsx";
 import { FeedList, type FeedRow } from "../widgets/feed-list.tsx";
@@ -499,6 +500,7 @@ export function ChartPlot({
   testId,
   chartWindow,
   emptyLabel,
+  timeseriesHeight,
 }: {
   readonly spec: DashboardChartSpec;
   readonly data: ChartEnvelope;
@@ -508,6 +510,8 @@ export function ChartPlot({
   readonly testId: string;
   readonly chartWindow: ChartWindow;
   readonly emptyLabel?: string;
+  /** Replaces the sparkline height of a line chart; a record section has room for a real plot. */
+  readonly timeseriesHeight?: TimeseriesHeight;
 }): ReactNode {
   const t = useTranslation();
   const todayLabel = t("kumiko.dashboard.today");
@@ -641,6 +645,7 @@ export function ChartPlot({
         })),
         yHeadroom: THRESHOLD_Y_HEADROOM,
       })}
+      {...(timeseriesHeight !== undefined && { height: timeseriesHeight })}
       ariaLabel={label}
       testId={testId}
     />

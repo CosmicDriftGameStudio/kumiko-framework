@@ -66,7 +66,11 @@ function FacetChips({
           pressed={sameValueSet(selected, chip.values)}
           onClick={() => onChange(facet.field, chip.values)}
           testId={`facet-${facet.field}-${chip.id}`}
-          className="rounded-full"
+          className={cn(
+            "rounded-full",
+            // The shared pressed style (bg-accent) matches the secondary fill on the default theme, so a chip needs its own tint.
+            sameValueSet(selected, chip.values) && "border-primary bg-primary/10 text-primary",
+          )}
         >
           {chip.label}
           {facet.showCounts === true && chip.count !== undefined && (

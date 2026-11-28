@@ -129,6 +129,44 @@ export function createTaskBoardFeature(
   return defineFeature("task-board", (r) => {
     r.crud(taskEntity, { write: openAccess, read: openAccess });
 
+    r.translations({
+      keys: {
+        "task-board:entity:task:field:title": { en: "Title" },
+        "task-board:entity:task:field:status": { en: "Status" },
+        "task-board:entity:task:field:status:option:open": { en: "Open" },
+        "task-board:entity:task:field:status:option:inProgress": { en: "In progress" },
+        "task-board:entity:task:field:status:option:blocked": { en: "Blocked" },
+        "task-board:entity:task:field:status:option:done": { en: "Done" },
+        "task-board:entity:task:field:priority": { en: "Priority" },
+        "task-board:entity:task:field:priority:option:low": { en: "Low" },
+        "task-board:entity:task:field:priority:option:medium": { en: "Medium" },
+        "task-board:entity:task:field:priority:option:high": { en: "High" },
+        "task-board:entity:task:field:dueDate": { en: "Due date" },
+        "task-board:entity:task:field:plannedMonth": { en: "Planned month" },
+        "task-board:entity:task:field:assignee": { en: "Assignee" },
+        "task-board:entity:task:field:estimateHours": { en: "Estimate (h)" },
+        "task-board:entity:task:field:parked": { en: "Parked" },
+        "task-board:entity:task:field:note": { en: "Note" },
+        "task-board:entity:task:field:team": { en: "Team" },
+        "task-board:entity:task:field:teamTone": { en: "Team tone" },
+        "task-board:entity:task:field:teamTone:option:positive": { en: "Positive" },
+        "task-board:entity:task:field:teamTone:option:warn": { en: "Warning" },
+        "task-board:entity:task:field:teamTone:option:negative": { en: "Negative" },
+        "task-board:entity:task:field:teamTone:option:neutral": { en: "Neutral" },
+        "task-board:entity:task:field:lastUpdate": { en: "Last update" },
+        "screen:task-list.title": { en: "Tasks" },
+        "screen:task-overdue.title": { en: "Overdue tasks" },
+        "screen:task-workload.title": { en: "Workload" },
+        "screen:task-edit.title": { en: "Task" },
+        "screen:task-set-status.title": { en: "Set status" },
+        "screen:task-status-link.title": { en: "Set status" },
+        "task-board:nav.tasks": { en: "Tasks" },
+        "task-board:nav.list": { en: "All tasks" },
+        "task-board:nav.overdue": { en: "Overdue" },
+        "task-board:nav.workload": { en: "Workload" },
+      },
+    });
+
     r.screen(createTaskListScreen(taskTable));
 
     r.screen(taskEditScreen);
