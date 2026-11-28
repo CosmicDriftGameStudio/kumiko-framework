@@ -151,6 +151,34 @@ describe("followNextOrLandingAfterLogin", () => {
     expect(replace).toHaveBeenCalledWith("/a/settings");
   });
 
+  test("landingPath is followed when the login was opened on /", () => {
+    const { location, replace } = locationAt("/", "");
+
+    expect(followNextOrLandingAfterLogin("/a/vehicle-create", location)).toBe(true);
+    expect(replace).toHaveBeenCalledWith("/a/vehicle-create");
+  });
+
+  test("a login opened on a deep link stays on that page", () => {
+    const { location, replace } = locationAt("/members", "");
+
+    expect(followNextOrLandingAfterLogin("/a/vehicle-create", location)).toBe(false);
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  test("a valid returnTo keeps the page even on /", () => {
+    const { location, replace } = locationAt("/", "?returnTo=%2Fa%2Fsettings");
+
+    expect(followNextOrLandingAfterLogin("/a/vehicle-create", location)).toBe(false);
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  test("an unsafe next on / falls back to the landingPath", () => {
+    const { location, replace } = locationAt("/", "?next=https%3A%2F%2Fevil.example");
+
+    expect(followNextOrLandingAfterLogin("/a/vehicle-create", location)).toBe(true);
+    expect(replace).toHaveBeenCalledWith("/a/vehicle-create");
+  });
+
   test("no landingPath, an unsafe one, or one pointing at the current page does not navigate", () => {
     for (const landingPath of [undefined, "https://evil.example", "//evil.example", "/login"]) {
       const { location, replace } = locationAt("/login", "");
