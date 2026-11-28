@@ -75,6 +75,11 @@ beforeAll(() => {
   for (const script of COPIED_SCRIPTS) {
     copyFileSync(join(SCRIPTS_DIR, script), join(repoDir, "scripts", script));
   }
+  mkdirSync(join(repoDir, ".changeset"));
+  writeFileSync(
+    join(repoDir, ".changeset", "config.json"),
+    JSON.stringify({ fixed: [["@cosmicdrift/kumiko-framework", "@cosmicdrift/kumiko-types"]] }),
+  );
 });
 
 afterAll(() => {
@@ -133,7 +138,7 @@ function publishCalls(npmCalls: readonly string[]): string[] {
 }
 
 describe("publish-with-oidc.sh dist-tag channel", () => {
-  test("without an argument every package is published under latest and tagged", () => {
+  test("without an argument every package is published under latest and only the lockstep anchor is tagged", () => {
     const { exitCode, stdout, npmCalls } = runPublish("0.425.0", []);
 
     expect(exitCode).toBe(0);
@@ -141,6 +146,12 @@ describe("publish-with-oidc.sh dist-tag channel", () => {
     expect(publishes).toHaveLength(2);
     for (const call of publishes) expect(call).toEndWith("--provenance --access public --tag latest");
     expect(stdout).toContain("New tag: @cosmicdrift/kumiko-framework@0.425.0");
+    expect(stdout).not.toContain("New tag: @cosmicdrift/kumiko-types@");
+  });
+
+  test("the lockstep anchor stays the framework package, whose tag kumiko-platform docgen clones", () => {
+    const changesetConfig = readFileSync(join(SCRIPTS_DIR, "..", ".changeset", "config.json"), "utf-8");
+    expect(changesetConfig).toMatch(/"fixed":\s*\[\s*\[\s*"@cosmicdrift\/kumiko-framework"/);
   });
 
   test("a release lifts next past an older canary of the same release", () => {
