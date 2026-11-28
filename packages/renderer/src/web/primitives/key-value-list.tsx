@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { KeyValueListProps } from "../../index.ts";
 import { cn } from "../lib/cn.ts";
+import { CopyButton } from "./share-actions.tsx";
 
 export function DefaultKeyValueList({ rows }: KeyValueListProps): ReactNode {
   return (
@@ -16,7 +17,19 @@ export function DefaultKeyValueList({ rows }: KeyValueListProps): ReactNode {
           )}
         >
           <dt className={cn(row.emphasize !== true && "text-muted-foreground")}>{row.label}</dt>
-          <dd className="text-right tabular-nums">{row.value}</dd>
+          <dd className="flex items-center justify-end gap-2 text-right tabular-nums">
+            {row.value}
+            {row.copyable !== undefined && (
+              <CopyButton
+                text={row.value}
+                label={row.copyable.label}
+                copiedLabel={row.copyable.copiedLabel}
+                variant="secondary"
+                className="min-h-8"
+                testId={`key-value-copy-${row.key}`}
+              />
+            )}
+          </dd>
         </div>
       ))}
     </dl>

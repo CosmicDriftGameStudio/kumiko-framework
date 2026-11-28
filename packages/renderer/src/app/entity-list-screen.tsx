@@ -69,9 +69,11 @@ import {
 import { findEditScreenFor } from "./screen-access.ts";
 import {
   entityQueryCommand,
+  entityWriteCommand,
   isEntityEditScreenOfEntity,
   useNavigateToCreateFor,
 } from "./screen-shared.tsx";
+import { buildTrashFacet, TRASH_FACET_FIELD, withTrashValue } from "./trash-facet.ts";
 import { useEntityFacetValueCounts } from "./use-entity-facet-value-counts.ts";
 import { useEntityListPayload } from "./use-entity-list-payload.ts";
 import { useEntityRangeFacets } from "./use-entity-range-facets.ts";
@@ -214,7 +216,10 @@ function EntityListBody({
     urlState,
   });
 
-  const searchable = isEntityListSearchable(schema, screen, entity);
+  const [trashShown, setTrashShown] = useState(false);
+  const trashActive = screen.trash !== undefined && trashShown;
+  // The server rejects onlyDeleted together with a search term.
+  const searchable = !trashActive && isEntityListSearchable(schema, screen, entity);
 
   const { filterPayload, listPayloadFor, queryPayload, effectiveSort } = useEntityListPayload({
     screen,
@@ -223,6 +228,7 @@ function EntityListBody({
     urlState,
     rangeFilters: range.rangeFilters,
     activeNamedFilter,
+    onlyDeleted: trashActive,
     limit,
     usePager,
     useInfinite,
@@ -314,8 +320,10 @@ function EntityListBody({
         facetValueCounts,
       ),
       ...(namedFacet !== undefined ? [namedFacet] : []),
+      ...(screen.trash !== undefined ? [buildTrashFacet(effectiveTranslate)] : []),
     ];
   }, [
+    screen.trash,
     entityFacetSpecs,
     entityReferenceFacetOptions,
     screen.facets,
@@ -327,10 +335,21 @@ function EntityListBody({
     facetValueCounts,
   ]);
   const filterValues = useMemo(
-    () => withNamedFilterValues(urlState.filters, activeNamedFilter),
-    [urlState.filters, activeNamedFilter],
+    () => withTrashValue(withNamedFilterValues(urlState.filters, activeNamedFilter), trashActive),
+    [urlState.filters, activeNamedFilter, trashActive],
   );
-  const onFilterChange = useMemo(() => routeFacetChange(urlState), [urlState]);
+  const { setPage } = urlState;
+  const onFilterChange = useMemo(() => {
+    const routeToUrlState = routeFacetChange(urlState);
+    return (field: string, values: readonly string[]) => {
+      if (field !== TRASH_FACET_FIELD) {
+        routeToUrlState(field, values);
+        return;
+      }
+      setTrashShown((shown) => !shown);
+      setPage(1);
+    };
+  }, [urlState, setPage]);
 
   // Soft dispatcher: in tests that mount without a DispatcherProvider,
   // rowActions stays undefined instead of crashing. Real apps have the
@@ -431,7 +450,7 @@ function EntityListBody({
             ...(actionVisible !== undefined && {
               isVisible: (row: ListRowViewModel) => evalFieldCondition(actionVisible, row.values),
             }),
-            ...rowDisabledPredicate(action.disabled),
+            ...rowDisabledPredicate(action, effectiveTranslate),
           };
         }
         if (action.kind === "drawer") {
@@ -465,13 +484,36 @@ function EntityListBody({
     refreshRowsAfterWrite,
     openDrawer,
   ]);
-  const bulk = useListBulk({
+  const trashRowActions = useMemo(
+    () =>
+      dispatcher === undefined
+        ? undefined
+        : [
+            buildWriteHandlerRowAction(
+              {
+                id: "restore",
+                label: "kumiko.actions.restore",
+                handler: entityWriteCommand(featureName, screen.entity, "restore"),
+              },
+              effectiveTranslate,
+              refreshRowsAfterWrite,
+              dispatcher,
+            ),
+          ],
+    [dispatcher, featureName, screen.entity, effectiveTranslate, refreshRowsAfterWrite],
+  );
+  const trashHint =
+    trashActive && screen.trash?.retentionDays !== undefined
+      ? effectiveTranslate("kumiko.list.trash.retention", { days: screen.trash.retentionDays })
+      : undefined;
+  const declaredBulk = useListBulk({
     bulkActions: screen.bulkActions,
     rowActions: screen.rowActions,
     translate: effectiveTranslate,
     dispatcher,
     reload: refreshRowsAfterWrite,
   });
+  const bulk = trashActive ? undefined : declaredBulk;
 
   // ToolbarActions: Schema → Resolved-Form (analog rowActions), shared with
   // projectionList and relatedList sections via buildProjectionToolbarActions.
@@ -590,20 +632,23 @@ function EntityListBody({
   // (declared author intent "clicking the row does X"). Without the flag the
   // path is unchanged: create-app's entityEdit default or an onRowClick set
   // by the app author.
-  const rowClickAction = findRowClickAction(screen.rowActions);
-  const wrappedOnRowClick = rowClickAction
-    ? (row: ListRowViewModel) =>
-        rowClickAction.kind === "drawer"
-          ? runDrawerRowAction(rowClickAction, openDrawer, row)
-          : runNavigate(rowClickAction, row)
-    : onRowClick !== undefined
-      ? (row: ListRowViewModel) => onRowClick(row, screen.entity)
-      : undefined;
+  const rowClickAction = trashActive ? undefined : findRowClickAction(screen.rowActions);
+  const wrappedOnRowClick = trashActive
+    ? undefined
+    : rowClickAction
+      ? (row: ListRowViewModel) =>
+          rowClickAction.kind === "drawer"
+            ? runDrawerRowAction(rowClickAction, openDrawer, row)
+            : runNavigate(rowClickAction, row)
+      : onRowClick !== undefined
+        ? (row: ListRowViewModel) => onRowClick(row, screen.entity)
+        : undefined;
 
   // Assemble pager props only for pagination="pages". The server total
   // arrives async; until it is there RenderList renders the table without a
   // pager (the pager has its own total>0 guard).
   const pager = listPager({ usePager, page: listRows.page, limit, urlState });
+  const shownRowActions = trashActive ? trashRowActions : rowActions;
 
   return (
     <>
@@ -638,7 +683,9 @@ function EntityListBody({
         }
         namedFilterEmpty={namedFilterEmpty}
         defaultFilterActive={isDefaultFilterActive(urlState.q, urlState.filters, defaultFilters)}
-        {...(toolbarDescription !== undefined && { description: toolbarDescription })}
+        {...(trashHint !== undefined
+          ? { description: trashHint }
+          : toolbarDescription !== undefined && { description: toolbarDescription })}
         {...(emptyContent !== undefined && { emptyContent })}
         searchValue={urlState.q}
         onSearchChange={urlState.setQ}
@@ -650,12 +697,14 @@ function EntityListBody({
           : { screenPadding: true })}
         {...(screenFillsHeight(screen) && { scrollBody: true })}
         {...(pager !== undefined && { pager })}
-        {...(rowActions !== undefined && { rowActions })}
+        {...(shownRowActions !== undefined && { rowActions: shownRowActions })}
         {...(screen.rowActionMode !== undefined && { rowActionMode: screen.rowActionMode })}
         {...(bulk !== undefined && { bulk })}
-        {...(toolbarActions !== undefined && toolbarActions.length > 0 && { toolbarActions })}
+        {...(!trashActive &&
+          toolbarActions !== undefined &&
+          toolbarActions.length > 0 && { toolbarActions })}
         {...listRows.infinite}
-        {...(onCreate !== undefined && { onCreate })}
+        {...(!trashActive && onCreate !== undefined && { onCreate })}
         {...(translate !== undefined && { translate })}
         {...(wrappedOnRowClick !== undefined && { onRowClick: wrappedOnRowClick })}
         {...(filterFacets.length > 0 && { filterFacets, onFilterChange })}
@@ -668,11 +717,12 @@ function EntityListBody({
           onFilterReset: urlState.clearFilters,
         })}
         {...listTable.props}
-        {...(expandableSection !== undefined && {
-          expandedRowIds,
-          onToggleRowExpanded: toggleRowExpanded,
-          renderExpandedRow,
-        })}
+        {...(!trashActive &&
+          expandableSection !== undefined && {
+            expandedRowIds,
+            onToggleRowExpanded: toggleRowExpanded,
+            renderExpandedRow,
+          })}
       />
       {toolbarGateQueries}
       <DrawerHost

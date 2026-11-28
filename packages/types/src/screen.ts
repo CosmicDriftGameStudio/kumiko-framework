@@ -282,6 +282,9 @@ export type {
   DashboardChartPanel,
   DashboardChartRangeOption,
   DashboardChartRanges,
+  DashboardChartSpec,
+  DashboardChartThreshold,
+  DashboardChartThresholdTone,
   DashboardChartTone,
   DashboardCurrencyFormat,
   DashboardCustomPanel,
@@ -329,11 +332,13 @@ export type {
 } from "./screen-dashboard.ts";
 export {
   DASHBOARD_CHART_LAST_BUCKET_LABELS,
+  DASHBOARD_CHART_THRESHOLD_TONES,
   DASHBOARD_CHART_TONES,
   DASHBOARD_MIN_REFRESH_SECONDS,
   DASHBOARD_STAT_TONES,
 } from "./screen-dashboard.ts";
 export type {
+  EditChartSection,
   EditExtensionSection,
   EditFieldGroup,
   EditFieldPrefill,
@@ -374,6 +379,7 @@ export type {
   EntityListFacetConfig,
   EntityListFacetExtraOption,
   EntityListScreenDefinition,
+  EntityListTrash,
   ListBadgeTone,
   ListColumnDisplay,
   ListColumnEdit,
@@ -398,6 +404,8 @@ export type {
   ScreenFilter,
   ScreenFilterOp,
   ToolbarAction,
+  TypeToConfirm,
+  TypeToConfirmValue,
 } from "./screen-entity-list.ts";
 export type { EntityListExpandableRow, ExpandableRowGrouping } from "./screen-expandable-row.ts";
 export type {

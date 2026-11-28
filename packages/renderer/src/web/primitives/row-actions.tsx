@@ -126,6 +126,27 @@ export function RowActionsCell({
   );
 }
 
+// A disabled button takes no pointer events, so the tooltip sits on a wrapper; the sr-only copy is the button's accessible description.
+function DisabledReasonTip({
+  reason,
+  id,
+  children,
+}: {
+  readonly reason: string | undefined;
+  readonly id: string;
+  readonly children: ReactNode;
+}): ReactNode {
+  if (reason === undefined) return children;
+  return (
+    <span title={reason} className="inline-flex">
+      <span id={id} className="sr-only">
+        {reason}
+      </span>
+      {children}
+    </span>
+  );
+}
+
 // Shared trigger state between inline button + kebab item: busy flag
 // (while the async onTrigger runs) + confirm-pending action. Both
 // sub-components had duplicated the same state block in parallel to the
@@ -218,6 +239,8 @@ function RowActionButton({
 
   const isOutlinedIcon = display === "icon" && action.style === "secondary";
   const isDisabled = action.isDisabled?.(row) === true;
+  const disabledReason = isDisabled ? action.disabledReason : undefined;
+  const reasonId = `row-${row.id}-action-${action.id}-reason`;
   const pressable = action.isActive !== undefined;
   const isActive = action.isActive?.(row) === true;
 
@@ -245,54 +268,57 @@ function RowActionButton({
 
   return (
     <>
-      <button
-        type="button"
-        data-testid={`row-${row.id}-action-${action.id}`}
-        disabled={busy || isDisabled}
-        {...(pressable && { "aria-pressed": isActive })}
-        {...(showIconOnly && { "aria-label": action.label, title: action.label })}
-        onClick={(e) => {
-          e.stopPropagation();
-          if (needsActionConfirm(action)) {
-            setConfirmOpen(true);
-          } else {
-            void triggerNow(action);
-          }
-        }}
-        className={cn(
-          "inline-flex items-center justify-center gap-1.5 text-sm",
-          isSoftAiButton
-            ? "h-[26px] rounded-md px-2.5 text-[12.5px] font-semibold"
-            : isBorderedButton
-              ? small
-                ? cn("rounded-md font-medium", COMPACT_TAP_CLASSES)
-                : "h-8 rounded-md px-3 font-medium max-md:h-11"
-              : linkLike
+      <DisabledReasonTip reason={disabledReason} id={reasonId}>
+        <button
+          type="button"
+          data-testid={`row-${row.id}-action-${action.id}`}
+          disabled={busy || isDisabled}
+          {...(disabledReason !== undefined && { "aria-describedby": reasonId })}
+          {...(pressable && { "aria-pressed": isActive })}
+          {...(showIconOnly && { "aria-label": action.label, title: action.label })}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (needsActionConfirm(action)) {
+              setConfirmOpen(true);
+            } else {
+              void triggerNow(action);
+            }
+          }}
+          className={cn(
+            "inline-flex items-center justify-center gap-1.5 text-sm",
+            isSoftAiButton
+              ? "h-[26px] rounded-md px-2.5 text-[12.5px] font-semibold"
+              : isBorderedButton
                 ? small
-                  ? "h-8 rounded-md px-0 text-[13px] font-medium"
-                  : "h-7 rounded-md px-2.5 max-md:h-11"
-                : "h-8 rounded-sm max-md:h-11",
-          showIconOnly ? "w-8 max-md:w-11" : !linkLike && !isBorderedButton && "px-2",
-          "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
-          isActive
-            ? "disabled:pointer-events-none"
-            : "disabled:opacity-50 disabled:pointer-events-none",
-          variantClass,
-        )}
-      >
-        {busy ? (
-          <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-        ) : resolvedIcon === undefined || (linkLike && !showIconOnly) ? (
-          action.label
-        ) : showIconOnly ? (
-          <Icon name={resolvedIcon} className="size-4" />
-        ) : (
-          <>
+                  ? cn("rounded-md font-medium", COMPACT_TAP_CLASSES)
+                  : "h-8 rounded-md px-3 font-medium max-md:h-11"
+                : linkLike
+                  ? small
+                    ? "h-8 rounded-md px-0 text-[13px] font-medium"
+                    : "h-7 rounded-md px-2.5 max-md:h-11"
+                  : "h-8 rounded-sm max-md:h-11",
+            showIconOnly ? "w-8 max-md:w-11" : !linkLike && !isBorderedButton && "px-2",
+            "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+            isActive
+              ? "disabled:pointer-events-none"
+              : "disabled:opacity-50 disabled:pointer-events-none",
+            variantClass,
+          )}
+        >
+          {busy ? (
+            <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+          ) : resolvedIcon === undefined || (linkLike && !showIconOnly) ? (
+            action.label
+          ) : showIconOnly ? (
             <Icon name={resolvedIcon} className="size-4" />
-            {action.label}
-          </>
-        )}
-      </button>
+          ) : (
+            <>
+              <Icon name={resolvedIcon} className="size-4" />
+              {action.label}
+            </>
+          )}
+        </button>
+      </DisabledReasonTip>
       <DefaultDialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
@@ -301,6 +327,7 @@ function RowActionButton({
         confirmLabel={action.confirmLabel ?? action.label}
         {...(action.style === "danger" && { variant: "danger" as const })}
         onConfirm={() => triggerNow(action)}
+        {...(action.typeToConfirm !== undefined && { typeToConfirm: action.typeToConfirm(row) })}
         testId={`row-${row.id}-action-${action.id}-dialog`}
       />
     </>
@@ -362,8 +389,13 @@ function RowActionsKebab({
                 }
               }}
               className={cn(action.style === "danger" && "text-destructive focus:text-destructive")}
+              {...(action.isDisabled?.(row) === true &&
+                action.disabledReason !== undefined && { title: action.disabledReason })}
             >
               {action.label}
+              {action.isDisabled?.(row) === true && action.disabledReason !== undefined && (
+                <span className="block text-xs text-muted-foreground">{action.disabledReason}</span>
+              )}
             </DropdownMenuItem>
           ))}
         </DropdownMenuContent>
@@ -385,6 +417,9 @@ function RowActionsKebab({
             setPendingConfirm(null);
             await triggerNow(action);
           }}
+          {...(pendingConfirm.typeToConfirm !== undefined && {
+            typeToConfirm: pendingConfirm.typeToConfirm(row),
+          })}
           testId={`row-${row.id}-action-${pendingConfirm.id}-dialog`}
         />
       )}

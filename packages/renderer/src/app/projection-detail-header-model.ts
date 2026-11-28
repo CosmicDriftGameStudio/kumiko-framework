@@ -135,7 +135,7 @@ export function buildDetailTabItems(
     .filter((section, index) => section.id !== sections[index - 1]?.id)
     .map((section) => {
       const countField =
-        isWriteFormEditSection(section) || section.kind === "stepList"
+        isWriteFormEditSection(section) || section.kind === "stepList" || section.kind === "chart"
           ? undefined
           : section.countField;
       const countValue =

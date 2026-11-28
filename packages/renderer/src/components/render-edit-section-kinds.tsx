@@ -170,6 +170,27 @@ function renderStepListSection<TValues extends FormValues, TCtx>(
   );
 }
 
+function renderChartSection<TValues extends FormValues, TCtx>(
+  { model, sectionIndex }: SectionRenderContext<TValues, TCtx>,
+  section: Extract<EditSectionViewModel, { readonly kind: "chart" }>,
+): ReactNode {
+  const { Section, Chart } = model.engine.state.primitives;
+  if (Chart === undefined) return null;
+  return (
+    <Section
+      key={`chart-${section.id ?? ""}-${sectionIndex}`}
+      title={section.title}
+      {...(section.subtitle !== undefined && { subtitle: section.subtitle })}
+      {...(model.engine.props.recordSections?.labelTitles === true && {
+        titleStyle: "label" as const,
+      })}
+      testId="chart-section"
+    >
+      <Chart spec={section.chart} data={section.data} label={section.title} testId="chart" />
+    </Section>
+  );
+}
+
 function renderWriteFormSection<TValues extends FormValues, TCtx>(
   { model, sectionIndex, sectionActionsEl }: SectionRenderContext<TValues, TCtx>,
   section: WriteFormSectionModel,
@@ -207,6 +228,8 @@ function renderSectionByKind<TValues extends FormValues, TCtx>(
       return renderWriteFormSection(rc, section);
     case "stepList":
       return renderStepListSection(rc, section);
+    case "chart":
+      return renderChartSection(rc, section);
     case "fields":
       return renderFieldsSection(rc, section);
   }

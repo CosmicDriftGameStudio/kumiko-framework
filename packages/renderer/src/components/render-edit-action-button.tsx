@@ -37,6 +37,7 @@ export function RenderEditActionConfirmDialog({
       confirmLabel={action.confirmLabel ?? action.label}
       {...(action.style === "danger" && { variant: "danger" as const })}
       onConfirm={onConfirm}
+      {...(action.typeToConfirm !== undefined && { typeToConfirm: action.typeToConfirm })}
       testId={`render-edit-action-${action.id}-dialog`}
     />
   );
@@ -73,13 +74,18 @@ function actionButtonLookProps(
   return {
     variant: actionButtonVariant(action, outlinedDanger),
     ...(action.disabled === true && { disabled: true }),
+    ...(action.disabled === true &&
+      action.disabledReason !== undefined && { title: action.disabledReason }),
     ...(action.icon !== undefined && (!hideIcon || showIconOnly) && { icon: action.icon }),
     ...(!showIconOnly && size !== undefined && { size }),
     ...(buttonClassName !== "" && { className: buttonClassName }),
     ...(showIconOnly && {
       size: "icon" as const,
       ariaLabel: action.label,
-      title: action.label,
+      title:
+        action.disabled === true && action.disabledReason !== undefined
+          ? `${action.label}: ${action.disabledReason}`
+          : action.label,
     }),
   };
 }

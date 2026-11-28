@@ -28,6 +28,12 @@ export const DASHBOARD_CHART_RULES = {
       'Bar chart flags are booleans, lastBucketLabel is "today" or "date", layout is "rows".',
     fix: "Use true or false, or an allowed value.",
   },
+  chartThresholdInvalid: {
+    id: "dashboard/chart-threshold-invalid",
+    summary:
+      'Chart thresholds are only set on a "timeseries" chart, with a finite value and tone bad, warn or neutral.',
+    fix: "Use a finite value and an allowed tone, or remove thresholds.",
+  },
   chartSingleToneConflict: {
     id: "dashboard/chart-single-tone-conflict",
     summary: "singleTone is not combined with seriesTones or seriesColors.",

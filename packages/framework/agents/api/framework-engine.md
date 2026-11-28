@@ -557,6 +557,7 @@ type EditFieldSpec =
     hintField?: string; // Value field whose non-empty text shows as a muted small hint under the field (e.g. "From the buyer: Skoda Octavia").
     hideOnNarrow?: true; // Leaves the field out below `sm`; its value is still submitted.
     actions?: RowAction[]; // projectionDetail `fields` sections only: buttons right beside the value in the same cell, shown with an empty value too.
+    copyable?: boolean; // Read-only display (projectionDetail and entityEdit read mode): a copy button beside the value puts it on the clipboard.
     refEntity?: string; // Marks this field as a reference lookup instead of a plain value — for projectionDetail fields, which have no `EntityDefinition` to carry a real `reference` field type.
     refLabelField?: string; // Row field on the referenced entity shown as the label (default "id").
     format?: "email" | "phone"; // Text format for projectionDetail fields, which have no `EntityDefinition` to carry it: a read-only value renders as a `mailto:`/`tel:` link.
@@ -608,7 +609,7 @@ type EditRelatedListSection = EditSectionPresentation & {
     badgeFirst?: true; // On a phone (below `sm`) tiles whose `badgeField` has text come first, the rest keep their order; from `sm` up the natural order stays.
   }; // Draws the rows as a tile grid of images instead of a table.
 };
-type EditSectionSpec = EditFieldsSection | EditExtensionSection | EditRelatedListSection | EditWriteFormSection | EditStepListSection;
+type EditSectionSpec = EditFieldsSection | EditExtensionSection | EditRelatedListSection | EditWriteFormSection | EditStepListSection | EditChartSection;
 type EffectiveFeaturesResolver = ((tenantId: TenantId) => ReadonlySet<string>) & { // Resolver callback shape: synchronous (on the dispatcher's hot path), per tenant.
   trialGate?: TrialGate; // Optional live-trial gate, consulted by the dispatcher feature gate ONLY when the synchronous resolver reports a feature as disabled.
 };
@@ -700,6 +701,7 @@ type EntityListScreenDefinition = {
   columns: ListColumnSpec[];
   rowToneField?: string; // Row field holding a SelectOptionTone; the row is toned like relatedList `rowTone`, other values leave it untoned.
   mutedRowField?: string; // Row field (boolean): a row with a true value is drawn entirely in the muted text colour.
+  trash?: EntityListTrash; // Adds a "Trash" toggle to the filter row: it lists only the soft-deleted rows, each with a restore action.
   rowDecoration?: ListRowDecoration; // Computed row fields from an app query, readable by `rowToneField`, column `hint`, `linkScreenField`/`linkParamsField` and rowAction `visible`/`params`/`payload`; a column may name a decoration field.
   rowRenderer?: PlatformComponent;
   rowActions?: RowAction[]; // Per-row actions, rendered as an actions column on the right.
@@ -1700,9 +1702,11 @@ type RowActionWriteHandler = {
   handler: string; // Qualified name of the server handler, e.g. "publicstatus:write:maintenance:start".
   payload?: RowFieldExtractor; // Declarative payload per row.
   confirm?: string; // i18n key for the confirm dialog description.
+  typeToConfirm?: TypeToConfirm; // The confirm dialog also asks to type a value; confirming stays locked until the input matches exactly.
   confirmLabel?: string; // i18n key for the confirm button text in the dialog.
   visible?: FieldCondition; // Conditional visibility per row.
   disabled?: FieldCondition; // Shown but not clickable while the condition holds.
+  disabledReason?: string; // i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds.
   active?: RowActionActive; // Pressed look for an inline button while the row matches; keeps its full colour when also disabled.
   showOnTabs?: string[]; // projectionDetail header action only: shown while one of these tab (section) ids is active.
   style?: "primary" | "secondary" | "danger"; // Visual style.
@@ -1874,7 +1878,7 @@ type TierResolverPlugin = { // Plugin shape for the tier-resolver extension.
   build: (deps: { db: DbConnection; registry: Registry; cacheSync?: CacheSyncBus; }) => Promise<EffectiveFeaturesResolver>;
 };
 type ToggleReader = (featureName: string) => boolean | undefined;
-type ToolbarAction = ({ kind: "navigate"; id: string; label: string; screen: string; tab?: string; style?: "primary" | "secondary" | "danger"; } | { kind: "writeHandler"; id: string; label: string; handler: string; payload?: Record<string, unknown>; confirm?: string; confirmLabel?: string; style?: "primary" | "secondary" | "danger"; } | { kind: "drawer"; id: string; label: string; screen: string; style?: "primary" | "secondary" | "danger"; title?: string; subtitle?: string; width?: "wide" | "popup"; }) & {
+type ToolbarAction = ({ kind: "navigate"; id: string; label: string; screen: string; tab?: string; style?: "primary" | "secondary" | "danger"; } | { kind: "writeHandler"; id: string; label: string; handler: string; payload?: Record<string, unknown>; confirm?: string; typeToConfirm?: TypeToConfirmValue; confirmLabel?: string; style?: "primary" | "secondary" | "danger"; } | { kind: "drawer"; id: string; label: string; screen: string; style?: "primary" | "secondary" | "danger"; title?: string; subtitle?: string; width?: "wide" | "popup"; }) & {
   icon?: IconKey; // Icon of the button, in every list (entityList, projectionList, relatedList).
   visibleWhen?: DashboardPanelVisibility; // Shown only while the query's `field` equals `eq` (live, empty payload).
 };

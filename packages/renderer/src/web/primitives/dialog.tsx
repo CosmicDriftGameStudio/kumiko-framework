@@ -3,7 +3,7 @@
 
 import { Loader2 } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { DialogProps } from "../../index.ts";
 import { useTranslation } from "../../index.ts";
 import { cn } from "../lib/cn.ts";
@@ -20,16 +20,24 @@ export function DefaultDialog({
   variant = "default",
   initialFocus,
   onConfirm,
+  typeToConfirm,
   children,
   testId,
 }: DialogProps): ReactNode {
   const t = useTranslation();
   const [loading, setLoading] = useState(false);
+  const [typed, setTyped] = useState("");
+  const confirmLocked = typeToConfirm !== undefined && typed !== typeToConfirm;
+  useEffect(() => {
+    if (!open) setTyped("");
+  }, [open]);
   const confirmButtonRef = useRef<HTMLButtonElement>(null);
   const cancelButtonRef = useRef<HTMLButtonElement>(null);
   // A danger dialog defaults to the safe choice, so a reflexive Enter cannot run a destructive action.
   const defaultFocus = variant === "danger" ? "cancel" : "confirm";
-  const focusTarget = initialFocus ?? (children === undefined ? defaultFocus : undefined);
+  const focusTarget =
+    initialFocus ??
+    (children === undefined && typeToConfirm === undefined ? defaultFocus : undefined);
 
   const effectiveConfirmLabel = confirmLabel ?? t("kumiko.dialog.confirm");
   const effectiveCancelLabel = cancelLabel ?? t("kumiko.dialog.cancel");
@@ -77,6 +85,20 @@ export function DefaultDialog({
         )}
       </div>
       {children !== undefined && <div>{children}</div>}
+      {typeToConfirm !== undefined && (
+        <label className="grid gap-1.5 text-sm">
+          <span>{t("kumiko.dialog.typeToConfirm", { value: typeToConfirm })}</span>
+          <input
+            type="text"
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
+            autoComplete="off"
+            spellCheck={false}
+            data-testid={testId !== undefined ? `${testId}-type-to-confirm` : undefined}
+            className="h-9 rounded-md border border-input bg-background px-3 text-sm shadow-sm"
+          />
+        </label>
+      )}
       <div className="flex items-center justify-end gap-2">
         {!hideCancel && (
           <DialogPrimitive.Close asChild>
@@ -95,7 +117,7 @@ export function DefaultDialog({
           ref={confirmButtonRef}
           type="button"
           onClick={() => void handleConfirm()}
-          disabled={loading}
+          disabled={loading || confirmLocked}
           data-testid={testId !== undefined ? `${testId}-confirm` : undefined}
           className={cn(
             "inline-flex h-9 items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium",

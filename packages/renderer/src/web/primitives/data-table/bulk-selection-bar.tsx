@@ -190,6 +190,9 @@ export function BulkSelectionBar({
           variant={pendingAction.style === "danger" ? "danger" : "default"}
           // The run must not hold the dialog open: the bar shows its progress.
           onConfirm={() => onConfirm(pendingAction)}
+          {...(pendingAction.typeToConfirm !== undefined && {
+            typeToConfirm: pendingAction.typeToConfirm,
+          })}
           testId="bulk-confirm"
         />
       )}

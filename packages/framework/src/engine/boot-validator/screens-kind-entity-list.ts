@@ -428,6 +428,13 @@ export function validateEntityListScreen(
     });
   }
   validateToolbarOptions(where, screen);
+  if (screen.trash !== undefined && fields.entityDef.softDelete !== true) {
+    throw bootRuleError(SCREEN_ACTION_RULES.trashWithoutSoftDelete, {
+      message:
+        `${where} sets trash but entity "${screen.entity}" has no softDelete — there is nothing to ` +
+        `list or restore. Set softDelete: true on the entity (it brings the restore verb) or remove trash.`,
+    });
+  }
   if (screen.filter !== undefined) {
     validateEntityListFilter(featureName, screenId, screen.filter, fields);
   }

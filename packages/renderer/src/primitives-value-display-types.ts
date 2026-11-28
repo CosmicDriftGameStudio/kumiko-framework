@@ -30,5 +30,7 @@ export type KeyValueListProps = {
     readonly label: string;
     readonly value: string;
     readonly emphasize?: boolean;
+    /** Adds a copy button beside the value; a platform without a clipboard may leave it out. */
+    readonly copyable?: { readonly label: string; readonly copiedLabel: string };
   }[];
 };

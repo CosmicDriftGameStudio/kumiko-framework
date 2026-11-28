@@ -400,6 +400,10 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.workspace.select": "Select workspace",
 
     "kumiko.dialog.confirm": "Confirm",
+    "kumiko.dialog.typeToConfirm": "Type {value} to confirm",
+    "kumiko.actions.restore": "Restore",
+    "kumiko.list.trash.toggle": "Trash",
+    "kumiko.list.trash.retention": "Permanently deleted after {days} days",
     "kumiko.dialog.cancel": "Cancel",
     "kumiko.dialog.close": "Close",
     "kumiko.pageHelp.button": "Help for this page",

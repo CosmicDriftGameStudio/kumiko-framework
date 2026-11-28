@@ -13,6 +13,7 @@ import {
   type Translate,
 } from "../headless/index.ts";
 import { useQuery } from "../hooks/use-query.ts";
+import { useTranslation } from "../i18n.tsx";
 import { usePrimitives } from "../primitives.tsx";
 import { isMoneyValue } from "./entity-edit-prefill.ts";
 import { QueryLoadingBanner } from "./query-state-banners.tsx";
@@ -166,6 +167,7 @@ export type ResolvedSuccessFact = {
   /** Set for a `file` fact: stored file ids shown as a file list instead of lines. */
   readonly fileIds?: readonly string[];
   readonly emphasize?: boolean;
+  readonly copyable?: boolean;
 };
 
 export type ResolvedSuccessItem = {
@@ -233,6 +235,7 @@ export function resolveSuccessFacts(
         label: translate(fact.label),
         lines,
         ...(fact.emphasize === true && { emphasize: true }),
+        ...(fact.copyable === true && { copyable: true }),
       });
     }
   });
@@ -328,6 +331,11 @@ export function ActionFormFacts({
   readonly tiles?: boolean;
 }): ReactNode {
   const { FileValueList, Grid, KeyValueList, Metric, MetricBand, Text } = usePrimitives();
+  const t = useTranslation();
+  const copyLabels = {
+    label: t("kumiko.secretMint.copy"),
+    copiedLabel: t("kumiko.secretMint.copied"),
+  };
   return segmentFacts(facts).map((segment) => {
     if (segment.kind === "single-lines" && tiles) {
       return (
@@ -354,6 +362,7 @@ export function ActionFormFacts({
             label: fact.label,
             value: fact.lines[0],
             ...(fact.emphasize === true && { emphasize: true }),
+            ...(fact.copyable === true && { copyable: copyLabels }),
           }))}
         />
       );

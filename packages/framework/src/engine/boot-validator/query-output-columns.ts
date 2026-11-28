@@ -379,13 +379,13 @@ function checkDetailSectionFields(
       (conditionField) =>
         `${prefix} section "${section.title ?? section.id ?? "(untitled)"}" rowActionsWhen references field "${conditionField}" which is not present in query "${screen.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
     );
-    if (section.kind === "stepList") {
-      const stepField = section.field;
+    if (section.kind === "stepList" || section.kind === "chart") {
+      const dataField = section.field;
       checkFieldExists(
         recordShape,
-        stepField,
+        dataField,
         () =>
-          `${prefix} stepList section "${section.title ?? section.id ?? "(untitled)"}" references field "${stepField}" which is not present in query "${screen.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
+          `${prefix} ${section.kind} section "${section.title ?? section.id ?? "(untitled)"}" references field "${dataField}" which is not present in query "${screen.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
       );
       continue;
     }

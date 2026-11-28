@@ -14,6 +14,7 @@ import {
 } from "../screen-helpers.ts";
 import type { FeatureDefinition } from "../types/index.ts";
 import { type BootRule, bootRuleError } from "./boot-rule.ts";
+import { SCREEN_ACTION_RULES } from "./screens-actions-rules.ts";
 import { SCREEN_RULES } from "./screens-rules.ts";
 
 const FUNCTION_DROPPED_HINT =
@@ -53,20 +54,51 @@ function validateActionNoFunctions(
   }
 }
 
+function validateActionConfirmOptions(
+  featureName: string,
+  screenId: string,
+  actionKind: "rowAction" | "toolbarAction" | "action",
+  action: RowAction | ToolbarAction,
+): void {
+  const where = `[Feature ${featureName}] Screen "${screenId}" ${actionKind} "${action.id}"`;
+  if ("disabledReason" in action && action.disabledReason !== undefined) {
+    const disabled = "disabled" in action ? action.disabled : undefined;
+    if (disabled === undefined) {
+      throw bootRuleError(SCREEN_ACTION_RULES.disabledReasonWithoutDisabled, {
+        message: `${where} sets disabledReason without disabled — the reason would never show. Add disabled or remove disabledReason.`,
+      });
+    }
+  }
+  if (!("typeToConfirm" in action) || action.typeToConfirm === undefined) return;
+  if (!("confirm" in action) || action.confirm === undefined) {
+    throw bootRuleError(SCREEN_ACTION_RULES.typeToConfirmWithoutConfirm, {
+      message: `${where} sets typeToConfirm without confirm — there is no dialog to type into. Add confirm or remove typeToConfirm.`,
+    });
+  }
+  if (actionKind === "toolbarAction" && "field" in action.typeToConfirm) {
+    throw bootRuleError(SCREEN_ACTION_RULES.typeToConfirmFieldNotAllowed, {
+      message: `${where} uses typeToConfirm: { field } but a toolbar action has no row. Use { value }.`,
+    });
+  }
+}
+
 export function validateActionWiring(feature: FeatureDefinition): void {
   for (const screen of Object.values(feature.screens)) {
     if (screen.type === "projectionDetail") {
       for (const action of screen.actions ?? []) {
         validateActionNoFunctions(feature.name, screen.id, "action", action);
+        validateActionConfirmOptions(feature.name, screen.id, "action", action);
       }
       continue;
     }
     if (screen.type !== "entityList" && screen.type !== "projectionList") continue;
     for (const action of screen.rowActions ?? []) {
       validateActionNoFunctions(feature.name, screen.id, "rowAction", action);
+      validateActionConfirmOptions(feature.name, screen.id, "rowAction", action);
     }
     for (const action of screen.toolbarActions ?? []) {
       validateActionNoFunctions(feature.name, screen.id, "toolbarAction", action);
+      validateActionConfirmOptions(feature.name, screen.id, "toolbarAction", action);
     }
     if (screen.type === "entityList" && screen.expandableRow !== undefined) {
       validateColumnsNoFunctions(

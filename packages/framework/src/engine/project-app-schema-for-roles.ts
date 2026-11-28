@@ -495,6 +495,7 @@ function projectEditSection(
     case "relatedList":
       return projectRelatedListSection(section, feature, indices, keptScreenQns);
     case "stepList":
+    case "chart":
       return section;
     case "extension": {
       const { actions, ...rest } = section;

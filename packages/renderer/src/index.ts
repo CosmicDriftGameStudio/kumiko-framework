@@ -298,6 +298,7 @@ export type {
   CardOptions,
   CardProps,
   CardSlots,
+  ChartProps,
   CopyButtonProps,
   CorePrimitives,
   DataTableBulk,

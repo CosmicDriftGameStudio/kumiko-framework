@@ -18,6 +18,7 @@ import {
   type NavigateTargetLookups,
   renderedEditFieldNames,
 } from "./screens-actions.ts";
+import { SCREEN_ACTION_RULES } from "./screens-actions-rules.ts";
 
 function validateBulkActionTarget(
   where: string,
@@ -211,6 +212,26 @@ function validateBulkFormTarget(
   validateBulkIdsBounded(where, bulkId, String(entry["idsField"]), form, featureMap);
 }
 
+function validateBulkTypeToConfirm(
+  where: string,
+  bulkId: string,
+  entry: Readonly<Record<string, unknown>>,
+): void {
+  const typeToConfirm = entry["typeToConfirm"];
+  // skip: no type-to-confirm declared
+  if (typeToConfirm === undefined) return;
+  if (entry["confirm"] === undefined) {
+    throw bootRuleError(SCREEN_ACTION_RULES.typeToConfirmWithoutConfirm, {
+      message: `${where} bulk action "${bulkId}" sets typeToConfirm without confirm — there is no dialog to type into. Add confirm or remove typeToConfirm.`,
+    });
+  }
+  if (!isPlainObject(typeToConfirm) || !Object.hasOwn(typeToConfirm, "value")) {
+    throw bootRuleError(SCREEN_ACTION_RULES.typeToConfirmFieldNotAllowed, {
+      message: `${where} bulk action "${bulkId}" needs typeToConfirm: { value } — a bulk action has no single row to read a field from.`,
+    });
+  }
+}
+
 /** `where` is the full message prefix, e.g. `[Feature x] Screen "y" (entityList)`. */
 export function validateListBulkActions(
   where: string,
@@ -258,6 +279,9 @@ export function validateListBulkActions(
       });
     }
     if (opensForm) validateBulkFormTarget(where, id, entry, featureName, lookups, featureMap);
-    else validateBulkActionTarget(where, id, entry["rowAction"], rowActions ?? []);
+    else {
+      validateBulkActionTarget(where, id, entry["rowAction"], rowActions ?? []);
+      validateBulkTypeToConfirm(where, id, entry);
+    }
   }
 }

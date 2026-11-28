@@ -17,6 +17,8 @@ type EntityListPayloadInput = {
   readonly searchable: boolean;
   readonly rangeFilters: readonly RangeFilter[];
   readonly activeNamedFilter: string | undefined;
+  /** Trash view: the server lists only the soft-deleted rows. */
+  readonly onlyDeleted: boolean;
   readonly limit: number;
   readonly usePager: boolean;
   readonly useInfinite: boolean;
@@ -30,6 +32,7 @@ export function useEntityListPayload({
   searchable,
   rangeFilters,
   activeNamedFilter,
+  onlyDeleted,
   limit,
   usePager,
   useInfinite,
@@ -73,6 +76,7 @@ export function useEntityListPayload({
       const filters = [...filterPayloadFor(filtersFor(namedFilter)), ...rangeFilters];
       if (filters.length > 0) payload["filters"] = filters;
       if (namedFilter !== undefined) payload["namedFilter"] = namedFilter;
+      if (onlyDeleted) payload["onlyDeleted"] = true;
       return payload;
     },
     [
@@ -88,6 +92,7 @@ export function useEntityListPayload({
       filtersFor,
       filterPayloadFor,
       rangeFilters,
+      onlyDeleted,
     ],
   );
   const queryPayload = useMemo(

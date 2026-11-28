@@ -10,6 +10,7 @@ import type {
   RowActionWriteHandler,
   RowFieldExtractor,
   ToolbarAction,
+  TypeToConfirm,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { evalFieldCondition } from "@cosmicdrift/kumiko-framework/ui-types";
 import { resolveActionIcon } from "@cosmicdrift/kumiko-types/action-icon";
@@ -131,11 +132,32 @@ export function runProjectionRowNavigate(
   // shape (resolveRowActionNavigateTarget), so this only guards types.
 }
 
-export function rowDisabledPredicate(condition: RowAction["disabled"]): {
+export function rowDisabledPredicate(
+  action: Pick<RowAction, "disabled" | "disabledReason">,
+  translate: Translate,
+): {
   readonly isDisabled?: (row: ListRowViewModel) => boolean;
+  readonly disabledReason?: string;
 } {
+  const condition = action.disabled;
   if (condition === undefined) return {};
-  return { isDisabled: (row: ListRowViewModel) => evalFieldCondition(condition, row.values) };
+  return {
+    isDisabled: (row: ListRowViewModel) => evalFieldCondition(condition, row.values),
+    ...(action.disabledReason !== undefined && {
+      disabledReason: translate(action.disabledReason),
+    }),
+  };
+}
+
+function typeToConfirmText(spec: TypeToConfirm, values: Readonly<Record<string, unknown>>): string {
+  return "field" in spec ? String(values[spec.field] ?? "") : spec.value;
+}
+
+export function rowTypeToConfirm(spec: TypeToConfirm | undefined): {
+  readonly typeToConfirm?: (row: ListRowViewModel) => string;
+} {
+  if (spec === undefined) return {};
+  return { typeToConfirm: (row: ListRowViewModel) => typeToConfirmText(spec, row.values) };
 }
 
 export function rowActivePredicate(active: RowActionActive | undefined): {
@@ -152,10 +174,15 @@ export function rowActivePredicate(active: RowActionActive | undefined): {
 function recordActionDisabled(
   action: RowAction,
   record: Readonly<Record<string, unknown>>,
-): { readonly disabled?: true } {
-  return action.disabled !== undefined && evalFieldCondition(action.disabled, record)
-    ? { disabled: true }
-    : {};
+  translate: Translate,
+): { readonly disabled?: true; readonly disabledReason?: string } {
+  if (action.disabled === undefined || !evalFieldCondition(action.disabled, record)) return {};
+  return {
+    disabled: true,
+    ...(action.disabledReason !== undefined && {
+      disabledReason: translate(action.disabledReason),
+    }),
+  };
 }
 
 function navigationRowActionBase(
@@ -188,7 +215,7 @@ function buildNavigateRowAction(
     ...(visible !== undefined && {
       isVisible: (row: ListRowViewModel) => evalFieldCondition(visible, row.values),
     }),
-    ...rowDisabledPredicate(action.disabled),
+    ...rowDisabledPredicate(action, translate),
   };
 }
 
@@ -267,7 +294,7 @@ export function buildDrawerRowAction(
     ...(visible !== undefined && {
       isVisible: (row: ListRowViewModel) => evalFieldCondition(visible, row.values),
     }),
-    ...rowDisabledPredicate(action.disabled),
+    ...rowDisabledPredicate(action, translate),
     ...rowActivePredicate(action.active),
   };
 }
@@ -325,7 +352,8 @@ export function buildWriteHandlerRowAction(
     ...(writeVisible !== undefined && {
       isVisible: (row: ListRowViewModel) => evalFieldCondition(writeVisible, row.values),
     }),
-    ...rowDisabledPredicate(action.disabled),
+    ...rowDisabledPredicate(action, translate),
+    ...rowTypeToConfirm(action.typeToConfirm),
     ...rowActivePredicate(action.active),
   };
 }
@@ -367,7 +395,8 @@ export function buildClientActionRowAction(
     ...(visible !== undefined && {
       isVisible: (row: ListRowViewModel) => evalFieldCondition(visible, row.values),
     }),
-    ...rowDisabledPredicate(action.disabled),
+    ...rowDisabledPredicate(action, translate),
+    ...rowTypeToConfirm(action.typeToConfirm),
   };
 }
 
@@ -510,6 +539,7 @@ function buildWriteHandlerToolbarAction(
     ...(action.confirmLabel !== undefined && {
       confirmLabel: translate(action.confirmLabel),
     }),
+    ...(action.typeToConfirm !== undefined && { typeToConfirm: action.typeToConfirm.value }),
     onTrigger: async () => {
       const extracted =
         action.params !== undefined && record !== undefined
@@ -756,6 +786,7 @@ function confirmablePressAction(
   translate: Translate,
   actionIcon: IconKey | undefined,
   discardChanges: DiscardChanges | undefined,
+  record: Readonly<Record<string, unknown>>,
 ) {
   const confirm = withDiscardHint(
     action.confirm !== undefined ? translate(action.confirm) : undefined,
@@ -773,6 +804,9 @@ function confirmablePressAction(
     ...(actionIcon !== undefined && { icon: actionIcon }),
     ...(confirm !== undefined && { confirm }),
     ...(confirmLabel !== undefined && { confirmLabel }),
+    ...(action.typeToConfirm !== undefined && {
+      typeToConfirm: typeToConfirmText(action.typeToConfirm, record),
+    }),
   };
 }
 
@@ -798,7 +832,7 @@ function buildClientActionRecordAction(
     discardChanges,
   } = options;
   return {
-    ...confirmablePressAction(action, translate, actionIcon, discardChanges),
+    ...confirmablePressAction(action, translate, actionIcon, discardChanges, record),
     onPress: async () => {
       const succeeded = await runClientAction({
         action,
@@ -867,7 +901,7 @@ function buildWriteHandlerRecordAction(
   const discardChanges = sendsAllDirtyInput ? undefined : options.discardChanges;
   const shownRecordId = defaultWritePayloadId ?? record["id"];
   return {
-    ...confirmablePressAction(action, translate, actionIcon, discardChanges),
+    ...confirmablePressAction(action, translate, actionIcon, discardChanges, record),
     onPress: async () => {
       const ownPayload =
         action.payload !== undefined
@@ -994,7 +1028,7 @@ export function buildRecordActions(options: {
         ? undefined
         : resolveActionIcon(action.id, action.icon);
     const push = (built: RenderEditAction): void => {
-      out.push({ ...built, ...recordActionDisabled(action, record) });
+      out.push({ ...built, ...recordActionDisabled(action, record, translate) });
     };
     if (action.kind === "navigate") {
       const built = buildNavigateRecordAction(action, {

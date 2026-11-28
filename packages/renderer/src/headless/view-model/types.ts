@@ -1,4 +1,5 @@
 import type {
+  DashboardChartSpec,
   EditFieldSpec,
   EditRelatedListSection,
   EditSectionSpec,
@@ -433,6 +434,8 @@ export type EditFieldViewModel = {
   readonly hideOnNarrow?: true;
   /** From EditFieldSpec.actions, still untranslated RowActions. */
   readonly actions?: readonly RowAction[];
+  /** From EditFieldSpec.copyable. */
+  readonly copyable?: true;
   /** Only set for an embedded-LIST field (`multiple: true`) — the per-cell
    *  metadata the renderer needs to draw each column/cell. Absent for a
    *  plain (non-list) embedded field. */
@@ -493,6 +496,7 @@ export type EditSectionViewModel = (
   | EditRelatedListSectionViewModel
   | EditWriteFormSectionViewModel
   | EditStepListSectionViewModel
+  | EditChartSectionViewModel
 ) &
   EditSectionPresentationViewModel;
 
@@ -582,6 +586,17 @@ export type EditStepListSectionViewModel = {
     readonly statusTone?: SelectOptionTone;
     readonly description?: string;
   }[];
+  readonly actions?: undefined;
+};
+
+export type EditChartSectionViewModel = {
+  readonly kind: "chart";
+  readonly id?: string;
+  readonly title: string;
+  readonly subtitle?: string;
+  readonly chart: DashboardChartSpec;
+  /** The record's value of the section's `field`, handed to the chart as it is. */
+  readonly data: unknown;
   readonly actions?: undefined;
 };
 

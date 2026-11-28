@@ -311,6 +311,10 @@ export type RenderEditAction = {
   readonly align?: "start";
   /** Shown but not clickable. */
   readonly disabled?: true;
+  /** Translated reason shown as tooltip while the action is `disabled`. */
+  readonly disabledReason?: string;
+  /** The text the user has to type into the confirm dialog before it can be confirmed. */
+  readonly typeToConfirm?: string;
   /** Stays a visible button in the pinned footer below `sm` instead of folding into the "…" menu. */
   readonly pinnedOnPhone?: true;
 };

@@ -105,6 +105,7 @@ type ActionFormSuccessFact = { // One key figure of the success box, read from t
   type?: ActionFormValueType | "file"; // Format of the value (a money object, a date string, a number); default `text`.
   valueIsI18nKey?: boolean; // The value is an i18n key and is shown translated: for a result that names a case without knowing the reader's language.
   emphasize?: boolean; // Highlights the key figure, e.g. a total: bold with a rule above it.
+  copyable?: boolean; // Adds a copy button beside the value that puts its text on the clipboard (e.g. a reference number or IBAN).
 };
 type ActionFormSuccessItems = { // Per-entry hints of the success box, read from an array in the handler's success payload.
   field: string; // Flat field name of an array in the success payload.
@@ -149,13 +150,15 @@ type DashboardChartMarkerKind = { // Look of the markers whose `kind` matches: a
   color?: string;
   label?: string; // i18n key; with `markerLegend: "legend"` the chart legend lists the markers of this kind under it.
 };
-type DashboardChartPanel = DashboardPanelQueryOptions & DashboardPanelEmptyState & DashboardPanelGate & DashboardPanelNarrow & {
+type DashboardChartPanel = DashboardPanelQueryOptions & DashboardPanelEmptyState & DashboardPanelGate & DashboardPanelNarrow & DashboardChartSpec & {
   kind: "chart";
   id: string;
   label: string;
-  chart: DashboardChartKind;
   query: string;
   subtitle?: string; // i18n key under the title, e.g. "7 days, by creation day".
+};
+type DashboardChartSpec = { // Chart look and data contract shared by the dashboard chart panel and the projectionDetail chart section.
+  chart: DashboardChartKind;
   seriesTones?: Readonly<Record<string, DashboardChartTone>>; // Series/segment/line key -> tone; unmapped keys fall back to a palette.
   seriesColors?: Readonly<Record<string, string>>; // Series/segment/line key -> raw CSS color (e.g. "var(--color-debt)"); wins over `seriesTones`.
   singleTone?: DashboardChartTone; // Only for chart "segment-bars": every segment in this one tone, for dynamic segment keys that `seriesTones` cannot name.
@@ -177,6 +180,12 @@ type DashboardChartPanel = DashboardPanelQueryOptions & DashboardPanelEmptyState
   labelEveryBucket?: boolean; // Only for chart "stacked-bars": labels every bar instead of about eight evenly spaced ones.
   lastBucketLabel?: DashboardChartLastBucketLabel; // Only for chart "stacked-bars": "date" labels the last bar with its date instead of "Today".
   layout?: DashboardChartLayout; // Only for chart "segment-bars": "rows" draws one line per row, label left, bar in the middle, value right-aligned.
+  thresholds?: DashboardChartThreshold[]; // Only for chart "timeseries": dashed horizontal limit lines in the tone's theme color, each with an optional label at its left end; the y axis always reaches the highest one with some room above.
+};
+type DashboardChartThreshold = { // Horizontal limit line across the plot; `label` is an i18n key shown at the left end of the line, `tone` defaults to "neutral".
+  value: number;
+  label?: string;
+  tone?: DashboardChartThresholdTone;
 };
 type DashboardCurrencyFormat = { // Chart/stat values are minor units, formatted with the user locale.
   kind: "currency";
@@ -422,6 +431,16 @@ type DashboardTimeRangeDefinition = {
 type DerivedCellRoundingTarget = {
   type: EmbeddedSubFieldDef["type"];
   scale?: number;
+};
+type EditChartSection = EditSectionPresentation & { // Chart fed from one field of the detail query, same look and data shape as a dashboard chart panel (`DashboardChartSpec`).
+  id?: string;
+  visibleWhen?: Exclude<FieldCondition, boolean>;
+  kind: "chart";
+  title: string;
+  subtitle?: string; // i18n key under the title.
+  field: string; // Output field of the detail query holding the chart data in the shape the chart kind's query returns on a dashboard (e.g. `{ points, windowStartMs, windowEndMs }` for "timeseries").
+  chart: DashboardChartSpec;
+  actions?: undefined; // Present only so section-actions readers accept the union; a chart has no title-row actions.
 };
 type EditExtensionSection = EditSectionPresentation & {
   id?: string; // Kebab-case tab id, used as the `?tab=` value.
@@ -736,9 +755,11 @@ type RowActionClientAction = {
   action: string; // Registered client handler name, `<feature>:<kebab>`, e.g. "auth-email-password:request-password-reset".
   payload?: RowFieldExtractor; // Payload handed to the handler, picked from the row (or the shown record).
   confirm?: string; // i18n key for the confirm dialog description.
+  typeToConfirm?: TypeToConfirm; // The confirm dialog also asks to type a value; confirming stays locked until the input matches exactly.
   confirmLabel?: string; // i18n key for the confirm button, default `label`.
   visible?: FieldCondition; // Conditional visibility per row.
   disabled?: FieldCondition; // Shown but not clickable while the condition holds.
+  disabledReason?: string; // i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds.
   showOnTabs?: string[]; // projectionDetail header action only: shown while one of these tab (section) ids is active.
   style?: "primary" | "secondary" | "danger"; // Visual style.
   icon?: IconKey; // Overrides the id-based default icon, see `RowActionWriteHandler.icon`.
@@ -756,6 +777,7 @@ type RowActionDrawer = {
   params?: RowFieldExtractor; // Declarative prefill extracted from the clicked row.
   visible?: FieldCondition; // Per-row conditional visibility.
   disabled?: FieldCondition; // Shown but not clickable while the condition holds.
+  disabledReason?: string; // i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds.
   active?: RowActionActive; // Pressed look for an inline button while the row matches; keeps its full colour when also disabled.
   showOnTabs?: string[]; // projectionDetail header action only: shown while one of these tab (section) ids is active.
   style?: "primary" | "secondary" | "danger"; // Visual style only — unlike the writeHandler variants, "danger" does not force a confirm dialog here: the target form is the confirmation.
@@ -847,6 +869,14 @@ type TextFieldDef = PiiAndFieldState & {
   multiline?: boolean | { rows?: number; }; // Multiline text causes DefaultInput to render a <textarea> instead of <input type="text">.
 };
 type TranslationValue = string | PluralForms;
+type TypeToConfirm = // Value the user has to type to unlock a confirm dialog: a fixed `value`, or the `field` of the row (for header actions of a record: of the record).
+  | {
+    field: string;
+  }
+  | {
+    value: string;
+  }
+;
 type WorkspaceSchema = {
   definition: WorkspaceDefinition;
   navMembers: string[];

@@ -63,6 +63,7 @@ import type {
 import type { MetricBandProps, MetricProps } from "./metric-types.ts";
 import type { DrawerProps } from "./primitives-drawer-types.ts";
 import type {
+  ChartProps,
   PhotoGridProps,
   RecordBreadcrumbProps,
   RecordStepsProps,
@@ -818,6 +819,10 @@ export type DataTableRowAction = {
   /** Per-row visibility (e.g. show "Start" only when `status==="scheduled"`). */
   readonly isVisible?: (row: ListRowViewModel) => boolean;
   readonly isDisabled?: (row: ListRowViewModel) => boolean;
+  /** Translated sentence shown (tooltip and screen-reader hint) while `isDisabled` holds for the row. */
+  readonly disabledReason?: string;
+  /** The text the user has to type into the confirm dialog for this row before it can be confirmed. */
+  readonly typeToConfirm?: (row: ListRowViewModel) => string;
   /** Inline buttons only: true draws the button pressed (`aria-pressed`) and keeps its colour when also disabled. */
   readonly isActive?: (row: ListRowViewModel) => boolean;
   /** Fill of a pressed button: "danger" is solid destructive, unset an accent tint. */
@@ -859,6 +864,7 @@ export type {
 export type { MetricBandProps, MetricProps } from "./metric-types.ts";
 export type { DrawerProps } from "./primitives-drawer-types.ts";
 export type {
+  ChartProps,
   PhotoGridProps,
   RecordBreadcrumbProps,
   RecordStepsProps,
@@ -1297,6 +1303,8 @@ export type DialogProps = {
   /** Called when the user confirms. Async functions are supported; the dialog
    *  automatically sets a loading state and then calls `onOpenChange(false)`. */
   readonly onConfirm: () => void | Promise<void>;
+  /** Shows an input labelled "Type {value} to confirm"; the confirm button stays disabled until the input equals this text exactly. */
+  readonly typeToConfirm?: string;
   /** Optional additional content between the description and buttons, such as
    *  an input when the dialog also collects data. */
   readonly children?: ReactNode;
@@ -1631,6 +1639,8 @@ export type CorePrimitives = {
   readonly RecordSummary: ComponentType<RecordSummaryProps>;
   readonly PhotoGrid: ComponentType<PhotoGridProps>;
   readonly StepList: ComponentType<StepListProps>;
+  /** Optional: a platform without a chart implementation renders no chart sections. */
+  readonly Chart?: ComponentType<ChartProps>;
   readonly RecordSteps: ComponentType<RecordStepsProps>;
   readonly ActionOverflowMenu: ComponentType<ActionOverflowMenuProps>;
   readonly SecretReveal: ComponentType<SecretRevealProps>;

@@ -147,6 +147,7 @@ function layoutFieldNames(screen: ConfigEditScreenDefinition): ReadonlySet<strin
       isExtensionEditSection(section) ||
       section.kind === "relatedList" ||
       section.kind === "stepList" ||
+      section.kind === "chart" ||
       section.kind === "writeForm"
     ) {
       continue;

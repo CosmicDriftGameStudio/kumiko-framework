@@ -524,3 +524,67 @@ describe("validateBoot — actionForm summary.paramsFromLoad", () => {
     expect(bootRuleIds(withParams("ghost"))).toEqual(["query/output-field-missing"]);
   });
 });
+
+describe("validateBoot — projectionDetail chart section", () => {
+  const chartSection = (field: string, chart: Record<string, unknown>) => ({
+    id: "history",
+    kind: "chart",
+    title: "Trend",
+    field,
+    chart,
+  });
+
+  test("a chart reading an output field passes, a ghost field fails", () => {
+    const withField = (field: string): Feature =>
+      detailWithSections([OVERVIEW_FIELDS, chartSection(field, { chart: "timeseries" })]);
+    expect(bootRuleIds(withField("note"))).toEqual([]);
+    expect(bootRuleIds(withField("ghost"))).toEqual([expect.stringContaining("output")]);
+  });
+
+  test("thresholds on a timeseries pass, on another chart kind they are rejected", () => {
+    const thresholds = [{ value: 90, label: "Limit", tone: "bad" }];
+    expect(
+      bootRuleIds(
+        detailWithSections([
+          OVERVIEW_FIELDS,
+          chartSection("note", { chart: "timeseries", thresholds }),
+        ]),
+      ),
+    ).toEqual([]);
+    expect(
+      bootRuleIds(
+        detailWithSections([
+          OVERVIEW_FIELDS,
+          chartSection("note", { chart: "stacked-bars", thresholds }),
+        ]),
+      ),
+    ).toEqual(["dashboard/chart-threshold-invalid"]);
+  });
+
+  test("chart on an actionForm layout is rejected", () => {
+    expect(
+      bootRuleIds(
+        defineFeature("shop", (r) => {
+          r.writeHandler({
+            name: "approve",
+            schema: z.object({}),
+            handler: async () => ({ isSuccess: true as const, data: null }),
+            access: ACCESS,
+          });
+          r.screen({
+            id: "approve-form",
+            type: "actionForm",
+            handler: "shop:write:approve",
+            fields: { note: { type: "text" } } as never,
+            layout: {
+              sections: [
+                { title: "s", fields: ["note"] },
+                { kind: "chart", title: "Trend", field: "note", chart: { chart: "timeseries" } },
+              ],
+            } as never,
+          });
+        }),
+      ),
+    ).toEqual(["form/chart-section-unsupported"]);
+  });
+});

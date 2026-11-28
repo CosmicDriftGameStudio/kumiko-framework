@@ -1,14 +1,16 @@
 import type { TranslationEntry, TranslationKeys } from "@cosmicdrift/kumiko-types/config";
 import type { NavDefinition } from "@cosmicdrift/kumiko-types/nav";
 import type {
-  DashboardChartPanel,
+  DashboardChartSpec,
   DashboardFilterDefinition,
   DashboardPanelDefinition,
   DashboardScreenDefinition,
   DashboardText,
   DashboardTextPanel,
+  EditChartSection,
   EditFieldSpec,
   EditRelatedListSection,
+  EditStepListSection,
   EditWriteFormSection,
   EntityListExpandableRow,
   FieldTextRef,
@@ -206,7 +208,8 @@ function pushActionFormShapedKeys(
       pushKey(out, section.title);
       continue;
     }
-    if (section.kind === "relatedList" || section.kind === "stepList") continue; // rejected at boot, unreachable here
+    if (section.kind === "relatedList" || section.kind === "stepList" || section.kind === "chart")
+      continue; // rejected at boot, unreachable here
     pushSectionTitles(out, section);
     for (const f of sectionFieldSpecs(section)) {
       out.add(fieldLabelKey(featureName, ACTION_FORM_ENTITY, editFieldName(f)));
@@ -253,10 +256,7 @@ function pushDashboardPanelKeys(out: Set<string>, panel: DashboardPanelDefinitio
   if (panel.kind === "list") pushKey(out, panel.footerLink?.label);
   if (panel.kind === "stat-group") pushKey(out, panel.link?.label);
   if (panel.kind === "text") pushDashboardTextBlockKeys(out, panel);
-  if (panel.kind === "chart") {
-    pushKey(out, panel.unit);
-    pushDashboardChartRangeKeys(out, panel);
-  }
+  if (panel.kind === "chart") pushDashboardChartSpecKeys(out, panel);
   if (
     panel.kind === "chart" ||
     panel.kind === "list" ||
@@ -298,9 +298,22 @@ function pushDashboardTextBlockKeys(out: Set<string>, panel: DashboardTextPanel)
   }
 }
 
-function pushDashboardChartRangeKeys(out: Set<string>, panel: DashboardChartPanel): void {
-  for (const option of panel.ranges?.options ?? []) pushKey(out, option.label);
-  for (const kind of Object.values(panel.markerKinds ?? {})) pushKey(out, kind.label);
+function pushStepListOrChartSectionKeys(
+  out: Set<string>,
+  section: EditStepListSection | EditChartSection,
+): void {
+  pushKey(out, section.title);
+  if (section.kind === "chart") {
+    pushKey(out, section.subtitle);
+    pushDashboardChartSpecKeys(out, section.chart);
+  }
+}
+
+function pushDashboardChartSpecKeys(out: Set<string>, spec: DashboardChartSpec): void {
+  pushKey(out, spec.unit);
+  for (const option of spec.ranges?.options ?? []) pushKey(out, option.label);
+  for (const kind of Object.values(spec.markerKinds ?? {})) pushKey(out, kind.label);
+  for (const threshold of spec.thresholds ?? []) pushKey(out, threshold.label);
 }
 
 function pushDashboardFilterKeys(out: Set<string>, filter: DashboardFilterDefinition): void {
@@ -457,7 +470,8 @@ function pushEditLayoutSectionKeys(
       pushKey(ctx.out, section.title);
       continue;
     }
-    if (section.kind === "relatedList" || section.kind === "stepList") continue; // rejected at boot, unreachable here
+    if (section.kind === "relatedList" || section.kind === "stepList" || section.kind === "chart")
+      continue; // rejected at boot, unreachable here
     pushSectionTitles(ctx.out, section);
     for (const f of sectionFieldSpecs(section)) {
       pushEditFieldTextKeys(ctx.out, f);
@@ -554,7 +568,8 @@ function pushConfigEditSectionKeys(
       pushKey(out, section.title);
       continue;
     }
-    if (section.kind === "relatedList" || section.kind === "stepList") continue; // rejected at boot, unreachable here
+    if (section.kind === "relatedList" || section.kind === "stepList" || section.kind === "chart")
+      continue; // rejected at boot, unreachable here
     pushSectionTitles(out, section, treatDotFormAsKey);
     pushKey(out, section.description, treatDotFormAsKey);
     for (const f of sectionFieldSpecs(section)) {
@@ -644,8 +659,8 @@ function collectProjectionDetailKeys(
       for (const bulk of section.bulkActions ?? []) pushBulkActionKeys(ctx.out, bulk);
       continue;
     }
-    if (section.kind === "stepList") {
-      pushKey(ctx.out, section.title);
+    if (section.kind === "stepList" || section.kind === "chart") {
+      pushStepListOrChartSectionKeys(ctx.out, section);
       continue;
     }
     if (isWriteFormEditSection(section)) {
@@ -1014,7 +1029,8 @@ export function fieldValueTranslationKeysFromFeature(
         if (
           isExtensionEditSection(section) ||
           section.kind === "relatedList" ||
-          section.kind === "stepList"
+          section.kind === "stepList" ||
+          section.kind === "chart"
         ) {
           continue;
         }

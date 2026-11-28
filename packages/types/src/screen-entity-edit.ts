@@ -4,7 +4,7 @@ import type { AccessRule, AgentScreenHints } from "./handlers.ts";
 import type { IconKey } from "./nav-icon.ts";
 import type { FieldRenderer, PlatformComponent, ScreenNavSugar, ScreenSlots } from "./screen.ts";
 import type { ActionFormRedirect } from "./screen-action-form.ts";
-import type { ScreenVisibility } from "./screen-dashboard.ts";
+import type { DashboardChartSpec, ScreenVisibility } from "./screen-dashboard.ts";
 import type {
   ListColumnSpec,
   ListSortSpec,
@@ -86,6 +86,8 @@ export type EditFieldSpec =
       /** projectionDetail `fields` sections only: buttons right beside the value in the same cell,
        *  shown with an empty value too. Rejected on every other screen kind. */
       readonly actions?: readonly RowAction[];
+      /** Read-only display (projectionDetail and entityEdit read mode): a copy button beside the value puts it on the clipboard. Not shown for an empty value. */
+      readonly copyable?: boolean;
       /** Marks this field as a reference lookup instead of a plain value —
        *  for projectionDetail fields, which have no `EntityDefinition` to
        *  carry a real `reference` field type. Same target convention as
@@ -213,7 +215,8 @@ export type EditSectionSpec =
   | EditExtensionSection
   | EditRelatedListSection
   | EditWriteFormSection
-  | EditStepListSection;
+  | EditStepListSection
+  | EditChartSection;
 
 type EditFieldsSectionBase = EditSectionPresentation & {
   /** Kebab-case tab id, used as the `?tab=` value. Required by the
@@ -304,6 +307,23 @@ export type EditStepListSection = EditSectionPresentation & {
   /** Output field of the detail query holding a `StepListItem[]`. */
   readonly field: string;
   /** Present only so section-actions readers accept the union; a step list has no title-row actions. */
+  readonly actions?: undefined;
+};
+
+/** Chart fed from one field of the detail query, same look and data shape as a dashboard chart panel
+ *  (`DashboardChartSpec`). Only supported on projectionDetail. Several sections sharing one `id` stack
+ *  inside one tab, like `EditStepListSection`. */
+export type EditChartSection = EditSectionPresentation & {
+  readonly id?: string;
+  readonly visibleWhen?: Exclude<FieldCondition, boolean>;
+  readonly kind: "chart";
+  readonly title: string;
+  /** i18n key under the title. */
+  readonly subtitle?: string;
+  /** Output field of the detail query holding the chart data in the shape the chart kind's query returns on a dashboard (e.g. `{ points, windowStartMs, windowEndMs }` for "timeseries"). */
+  readonly field: string;
+  readonly chart: DashboardChartSpec;
+  /** Present only so section-actions readers accept the union; a chart has no title-row actions. */
   readonly actions?: undefined;
 };
 
