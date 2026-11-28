@@ -27,7 +27,8 @@ export function DefaultDialog({
   const t = useTranslation();
   const [loading, setLoading] = useState(false);
   const [typed, setTyped] = useState("");
-  const confirmLocked = typeToConfirm !== undefined && typed !== typeToConfirm;
+  const confirmLocked =
+    typeToConfirm !== undefined && (typeToConfirm === "" || typed !== typeToConfirm);
   useEffect(() => {
     if (!open) setTyped("");
   }, [open]);

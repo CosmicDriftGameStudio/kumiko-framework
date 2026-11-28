@@ -85,4 +85,22 @@ describe("row action typeToConfirm", () => {
     fireEvent.click(confirm);
     await waitFor(() => expect(onTrigger).toHaveBeenCalledTimes(1));
   });
+
+  test("an empty required text keeps confirming locked instead of opening it", async () => {
+    const onTrigger = mock(() => {});
+    renderTable({
+      id: "delete",
+      label: "Delete",
+      style: "danger",
+      confirm: "Really delete?",
+      typeToConfirm: () => "",
+      onTrigger,
+    });
+
+    fireEvent.click(screen.getByTestId("row-r1-action-delete"));
+    const confirm = await screen.findByTestId("row-r1-action-delete-dialog-confirm");
+    expect(confirm.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(confirm);
+    expect(onTrigger).not.toHaveBeenCalled();
+  });
 });

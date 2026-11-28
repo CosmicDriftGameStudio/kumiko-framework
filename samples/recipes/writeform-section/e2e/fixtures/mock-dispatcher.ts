@@ -19,9 +19,10 @@ import {
   type MockQueryHandler,
   type MockWriteHandler,
 } from "@cosmicdrift/kumiko-renderer/testing";
-import { NOTE_DETAIL_FIELDS } from "../../src/note-fixture";
+import { NOTE_DETAIL_FIELDS, PLAN_OPTIONS } from "../../src/note-fixture";
 
 const QUERY_NOTE_DETAIL = "note-desk:query:note:summary";
+const QUERY_PLAN_OPTIONS = "note-desk:query:note:plan-options";
 const WRITE_NOTE_COMMENT = "note-desk:write:note:comment";
 const WRITE_NOTE_CREATE = "note-desk:write:note:create";
 
@@ -52,6 +53,9 @@ export function createInMemoryDispatcher(): Dispatcher {
       const data = (payload ?? {}) as Record<string, unknown>; // @cast-boundary mock-dispatcher wire payload
       const id = (data["id"] as string | undefined) ?? "note-1";
       return { isSuccess: true, data: { id, ...NOTE_DETAIL_FIELDS } };
+    }
+    if (type === QUERY_PLAN_OPTIONS) {
+      return { isSuccess: true, data: { rows: PLAN_OPTIONS } };
     }
     throw new Error(`mock-dispatcher: unsupported query qn "${type}"`);
   };

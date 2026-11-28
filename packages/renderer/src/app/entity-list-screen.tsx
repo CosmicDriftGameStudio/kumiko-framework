@@ -350,6 +350,11 @@ function EntityListBody({
       setPage(1);
     };
   }, [urlState, setPage]);
+  const { clearFilters } = urlState;
+  const onFilterReset = useCallback(() => {
+    clearFilters();
+    setTrashShown(false);
+  }, [clearFilters]);
 
   // Soft dispatcher: in tests that mount without a DispatcherProvider,
   // rowActions stays undefined instead of crashing. Real apps have the
@@ -714,7 +719,7 @@ function EntityListBody({
         })}
         {...((filterFacets.length > 0 || range.rangeFacets.length > 0) && {
           filterValues,
-          onFilterReset: urlState.clearFilters,
+          onFilterReset,
         })}
         {...listTable.props}
         {...(!trashActive &&

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
+import { registerStubQueryHandler } from "../../__tests__/stub-query-handler.ts";
 import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { createEntity, createTextField } from "../../factories.ts";
@@ -11,11 +12,11 @@ function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
 }
 
 function listFeature(
-  options: { readonly softDelete?: boolean } & Partial<
+  options: { readonly softDelete?: boolean; readonly withRestoreHandler?: boolean } & Partial<
     Pick<EntityListScreenDefinition, "rowActions" | "toolbarActions" | "bulkActions" | "trash">
   >,
 ) {
-  const { softDelete = false, ...screenOptions } = options;
+  const { softDelete = false, withRestoreHandler = false, ...screenOptions } = options;
   return defineFeature("shop", (r) => {
     r.entity(
       createEntity({
@@ -24,7 +25,9 @@ function listFeature(
         fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
       }),
     );
-    for (const name of ["archive", "purge"]) {
+    for (const name of withRestoreHandler
+      ? ["archive", "purge", "product:restore"]
+      : ["archive", "purge"]) {
       r.writeHandler({
         name,
         schema: z.object({}),
@@ -59,6 +62,60 @@ describe("disabledReason", () => {
     expect(() =>
       validateBoot([listFeature({ rowActions: [{ ...archive, disabledReason: "why" }] })]),
     ).toThrow(/sets disabledReason without disabled/);
+  });
+});
+
+describe("disabledReason on section actions", () => {
+  const detailFeature = (
+    entry: Record<string, unknown>,
+    place: "rowActions" | "toolbarActions" | "actions",
+  ) =>
+    defineFeature("shop", (r) => {
+      registerStubQueryHandler(r, "order-detail");
+      registerStubQueryHandler(r, "order-positions");
+      r.screen({
+        id: "order-detail",
+        type: "projectionDetail",
+        query: "shop:query:order-detail",
+        layout: {
+          sections: [
+            {
+              kind: "relatedList",
+              title: "Positions",
+              query: "shop:query:order-positions",
+              columns: [{ field: "name" }],
+              [place]: [
+                {
+                  kind: "navigate",
+                  id: "open",
+                  label: "actions.open",
+                  screen: "order-detail",
+                  ...entry,
+                },
+              ],
+            },
+          ],
+        },
+      } as never);
+    });
+
+  for (const place of ["rowActions", "toolbarActions", "actions"] as const) {
+    test(`relatedList ${place}: disabledReason without disabled → boot error`, () => {
+      expect(() => validateBoot([detailFeature({ disabledReason: "why" }, place)])).toThrow(
+        /section action "open" sets disabledReason without disabled/,
+      );
+    });
+  }
+
+  test("relatedList rowActions: disabledReason with disabled → boots", () => {
+    expect(() =>
+      validateBoot([
+        detailFeature(
+          { disabled: { field: "name", eq: "x" }, disabledReason: "why" },
+          "rowActions",
+        ),
+      ]),
+    ).not.toThrow();
   });
 });
 
@@ -118,10 +175,18 @@ describe("typeToConfirm", () => {
 });
 
 describe("entityList trash", () => {
-  test("softDelete entity → boots", () => {
+  test("softDelete entity with its restore handler → boots", () => {
+    expect(() =>
+      validateBoot([
+        listFeature({ softDelete: true, withRestoreHandler: true, trash: { retentionDays: 30 } }),
+      ]),
+    ).not.toThrow();
+  });
+
+  test("softDelete entity without a restore handler → boot error with fix hint", () => {
     expect(() =>
       validateBoot([listFeature({ softDelete: true, trash: { retentionDays: 30 } })]),
-    ).not.toThrow();
+    ).toThrow(/restore write handler "shop:write:product:restore" is not registered[\s\S]*r\.crud/);
   });
 
   test("entity without softDelete → boot error with fix hint", () => {

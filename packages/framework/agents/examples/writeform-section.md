@@ -220,6 +220,7 @@ import { createInMemoryDispatcher } from "./mock-dispatcher";
 
 const NOTE_EDIT_SCREEN_QN = "note-desk:screen:note-edit";
 const NOTE_DETAIL_SCREEN_QN = "note-desk:screen:note-detail";
+const NOTE_TRIAGE_SCREEN_QN = "note-desk:screen:note-triage";
 
 function SideBySideShell({
   children,
@@ -236,6 +237,9 @@ function SideBySideShell({
         {feature !== undefined && (
           <KumikoScreen schema={feature} qn={NOTE_DETAIL_SCREEN_QN} entityId="note-1" />
         )}
+      </div>
+      <div data-testid="triage-screen" className="col-span-2">
+        {feature !== undefined && <KumikoScreen schema={feature} qn={NOTE_TRIAGE_SCREEN_QN} />}
       </div>
     </div>
   );
@@ -295,9 +299,10 @@ import {
   type MockQueryHandler,
   type MockWriteHandler,
 } from "@cosmicdrift/kumiko-renderer/testing";
-import { NOTE_DETAIL_FIELDS } from "../../src/note-fixture";
+import { NOTE_DETAIL_FIELDS, PLAN_OPTIONS } from "../../src/note-fixture";
 
 const QUERY_NOTE_DETAIL = "note-desk:query:note:summary";
+const QUERY_PLAN_OPTIONS = "note-desk:query:note:plan-options";
 const WRITE_NOTE_COMMENT = "note-desk:write:note:comment";
 const WRITE_NOTE_CREATE = "note-desk:write:note:create";
 
@@ -328,6 +333,9 @@ export function createInMemoryDispatcher(): Dispatcher {
       const data = (payload ?? {}) as Record<string, unknown>; // @cast-boundary mock-dispatcher wire payload
       const id = (data["id"] as string | undefined) ?? "note-1";
       return { isSuccess: true, data: { id, ...NOTE_DETAIL_FIELDS } };
+    }
+    if (type === QUERY_PLAN_OPTIONS) {
+      return { isSuccess: true, data: { rows: PLAN_OPTIONS } };
     }
     throw new Error(`mock-dispatcher: unsupported query qn "${type}"`);
   };
@@ -560,6 +568,24 @@ test.describe("writeform-section — layout parity with the established entityEd
     // animations: "disabled" jumps to end-state at the engine level — immune to CSS specificity, unlike an addStyleTag injection
     await page.screenshot({ path, fullPage: true, animations: "disabled" });
     expect(statSync(path).size).toBeGreaterThan(5 * 1024);
+  });
+});
+
+test.describe("writeform-section — select options with hint and aside", () => {
+  test("the plan field renders cards, the disabled option cannot be chosen, hint and aside show", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    const triage = page.getByTestId("triage-screen");
+    await expect(triage.getByRole("radiogroup", { name: "Plan" }).getByRole("radio")).toHaveCount(3);
+    await expect(triage.getByRole("radio", { name: /Enterprise/ })).toBeDisabled();
+    await expect(triage.getByText("Needs a signed contract first")).toBeVisible();
+    await expect(triage.getByText("12 €/month")).toBeVisible();
+
+    await triage.getByRole("radio", { name: /Pro/ }).click();
+    await expect(triage.getByRole("radio", { name: /Pro/ })).toBeChecked();
+    await triage.getByRole("radio", { name: /Enterprise/ }).click({ force: true });
+    await expect(triage.getByRole("radio", { name: /Pro/ })).toBeChecked();
   });
 });
 ```
@@ -1251,7 +1277,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
 import { z } from "zod";
-import { NOTE_DETAIL_FIELDS } from "./note-fixture";
+import { NOTE_DETAIL_FIELDS, PLAN_OPTIONS } from "./note-fixture";
 
 const NOTE_CATEGORIES = ["question", "bug", "idea"] as const;
 
@@ -1292,20 +1318,6 @@ const commentPayloadSchema = z.object({
   plan: z.string().optional(),
 });
 
-// The same rows feed the plan options query and the write guard below, so the renderer's
-// disabled radio and the server's refusal cannot drift apart.
-const PLAN_OPTIONS = [
-  { value: "free", label: "Free", aside: "0 €/month" },
-  { value: "pro", label: "Pro", aside: "12 €/month" },
-  {
-    value: "enterprise",
-    label: "Enterprise",
-    aside: "Price on request",
-    disabled: true,
-    hint: "Needs a signed contract first",
-  },
-] as const;
-
 const approvePayloadSchema = z.object({
   noteId: z.string(),
   title: z.string().optional(),
@@ -1330,6 +1342,11 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
       "note-desk:entity:__write-form-section__:field:body": { en: "Body" },
       "note-desk:entity:__write-form-section__:field:category": { en: "Category" },
       "note-desk:entity:__write-form-section__:field:priority": { en: "Priority" },
+      "note-desk:entity:__action-form__:field:plan": { en: "Plan" },
+      "note-desk:entity:__action-form__:field:title": { en: "Title" },
+      "note-desk:entity:__action-form__:field:body": { en: "Body" },
+      "note-desk:entity:__action-form__:field:category": { en: "Category" },
+      "note-desk:entity:__action-form__:field:priority": { en: "Priority" },
     },
   });
 
@@ -1560,4 +1577,18 @@ export const NOTE_DETAIL_FIELDS = {
   priority: 2,
   body: "...",
 };
+
+// The same rows feed the plan options query, the write guard and the e2e mock, so the renderer's
+// disabled radio and the server's refusal cannot drift apart.
+export const PLAN_OPTIONS = [
+  { value: "free", label: "Free", aside: "0 €/month" },
+  { value: "pro", label: "Pro", aside: "12 €/month" },
+  {
+    value: "enterprise",
+    label: "Enterprise",
+    aside: "Price on request",
+    disabled: true,
+    hint: "Needs a signed contract first",
+  },
+] as const;
 ```

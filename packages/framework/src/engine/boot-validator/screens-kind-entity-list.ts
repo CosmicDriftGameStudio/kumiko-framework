@@ -1,6 +1,7 @@
 import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
 import { isListFilterAllowed } from "../../db/entity-field-encryption.ts";
 import { rowMetaFieldNames } from "../../db/table-builder.ts";
+import { qualifyEntityName } from "../qualified-name.ts";
 import { getAllowedFilterOps, isFieldFilterable } from "../screen-filter-ops.ts";
 import { normalizeListColumn } from "../screen-helpers.ts";
 import type { EntityListScreenDefinition, RowAction, ToolbarAction } from "../types/screen.ts";
@@ -379,6 +380,31 @@ function validateToolbarOptions(where: string, screen: EntityListScreenDefinitio
   validateListToolbarOptions(where, screen);
 }
 
+function validateTrashOption(
+  ctx: ScreenValidationContext,
+  where: string,
+  screen: EntityListScreenDefinition,
+  entityDef: EntityDefinition,
+): void {
+  if (screen.trash === undefined) return;
+  if (entityDef.softDelete !== true) {
+    throw bootRuleError(SCREEN_ACTION_RULES.trashWithoutSoftDelete, {
+      message:
+        `${where} sets trash but entity "${screen.entity}" has no softDelete — there is nothing to ` +
+        `list or restore. Set softDelete: true on the entity (it brings the restore verb) or remove trash.`,
+    });
+  }
+  const restoreQn = qualifyEntityName(ctx.feature.name, "write", `${screen.entity}:restore`);
+  if (!ctx.allWriteHandlerQns.has(restoreQn)) {
+    throw bootRuleError(SCREEN_ACTION_RULES.trashWithoutRestoreHandler, {
+      message:
+        `${where} sets trash but the restore write handler "${restoreQn}" is not registered. ` +
+        `Register it with r.writeHandler(defineEntityWriteHandler("${screen.entity}:restore", ...)) ` +
+        `or declare the entity via r.crud(...).`,
+    });
+  }
+}
+
 export function validateEntityListScreen(
   ctx: ScreenValidationContext,
   screenId: string,
@@ -428,13 +454,7 @@ export function validateEntityListScreen(
     });
   }
   validateToolbarOptions(where, screen);
-  if (screen.trash !== undefined && fields.entityDef.softDelete !== true) {
-    throw bootRuleError(SCREEN_ACTION_RULES.trashWithoutSoftDelete, {
-      message:
-        `${where} sets trash but entity "${screen.entity}" has no softDelete — there is nothing to ` +
-        `list or restore. Set softDelete: true on the entity (it brings the restore verb) or remove trash.`,
-    });
-  }
+  validateTrashOption(ctx, where, screen, fields.entityDef);
   if (screen.filter !== undefined) {
     validateEntityListFilter(featureName, screenId, screen.filter, fields);
   }

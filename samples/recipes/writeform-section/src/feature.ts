@@ -14,7 +14,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
 import { z } from "zod";
-import { NOTE_DETAIL_FIELDS } from "./note-fixture";
+import { NOTE_DETAIL_FIELDS, PLAN_OPTIONS } from "./note-fixture";
 
 const NOTE_CATEGORIES = ["question", "bug", "idea"] as const;
 
@@ -55,20 +55,6 @@ const commentPayloadSchema = z.object({
   plan: z.string().optional(),
 });
 
-// The same rows feed the plan options query and the write guard below, so the renderer's
-// disabled radio and the server's refusal cannot drift apart.
-const PLAN_OPTIONS = [
-  { value: "free", label: "Free", aside: "0 €/month" },
-  { value: "pro", label: "Pro", aside: "12 €/month" },
-  {
-    value: "enterprise",
-    label: "Enterprise",
-    aside: "Price on request",
-    disabled: true,
-    hint: "Needs a signed contract first",
-  },
-] as const;
-
 const approvePayloadSchema = z.object({
   noteId: z.string(),
   title: z.string().optional(),
@@ -93,6 +79,11 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
       "note-desk:entity:__write-form-section__:field:body": { en: "Body" },
       "note-desk:entity:__write-form-section__:field:category": { en: "Category" },
       "note-desk:entity:__write-form-section__:field:priority": { en: "Priority" },
+      "note-desk:entity:__action-form__:field:plan": { en: "Plan" },
+      "note-desk:entity:__action-form__:field:title": { en: "Title" },
+      "note-desk:entity:__action-form__:field:body": { en: "Body" },
+      "note-desk:entity:__action-form__:field:category": { en: "Category" },
+      "note-desk:entity:__action-form__:field:priority": { en: "Priority" },
     },
   });
 

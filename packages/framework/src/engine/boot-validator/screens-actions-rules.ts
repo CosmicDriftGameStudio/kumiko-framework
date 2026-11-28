@@ -21,6 +21,11 @@ export const SCREEN_ACTION_RULES = {
     summary: "An entityList trash needs an entity with softDelete (it brings the restore verb).",
     fix: "Set softDelete: true on the entity or remove trash from the screen.",
   },
+  trashWithoutRestoreHandler: {
+    id: "screen/trash-without-restore-handler",
+    summary: "An entityList trash needs the entity's restore write handler registered.",
+    fix: "Register the restore handler (defineEntityWriteHandler or r.crud) or remove trash from the screen.",
+  },
   actionIcon: {
     id: "screen/action-icon",
     summary: "Every screen action resolves to a registered icon.",

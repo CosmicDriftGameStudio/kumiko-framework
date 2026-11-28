@@ -151,4 +151,18 @@ describe("entityList trash", () => {
     expect(captured.writes.map((w) => w.type)).toEqual(["notes:write:note:restore"]);
     expect(captured.writes[0]?.payload).toMatchObject({ id: "n-1" });
   });
+
+  test("resetting the filters switches the trash view off", async () => {
+    const captured = render_({ retentionDays: 30 });
+    await waitFor(() => expect(captured.table?.rowActions?.map((a) => a.id)).toEqual(["archive"]));
+    const trashFacet = captured.table?.filterFacets?.find((facet) => facet.chips !== undefined);
+    act(() => captured.table?.onFilterChange?.(trashFacet?.field ?? "", ["trash"]));
+    await waitFor(() => expect(captured.table?.rowActions?.map((a) => a.id)).toEqual(["restore"]));
+
+    expect(captured.table?.onFilterReset).toBeDefined();
+    act(() => captured.table?.onFilterReset?.());
+
+    await waitFor(() => expect(captured.table?.rowActions?.map((a) => a.id)).toEqual(["archive"]));
+    expect(captured.table?.filterValues?.[trashFacet?.field ?? ""] ?? []).toEqual([]);
+  });
 });

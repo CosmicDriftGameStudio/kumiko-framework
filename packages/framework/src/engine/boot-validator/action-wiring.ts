@@ -13,6 +13,7 @@ import {
   sectionFieldSpecs,
 } from "../screen-helpers.ts";
 import type { FeatureDefinition } from "../types/index.ts";
+import type { EditSectionSpec, ScreenDefinition } from "../types/screen.ts";
 import { type BootRule, bootRuleError } from "./boot-rule.ts";
 import { SCREEN_ACTION_RULES } from "./screens-actions-rules.ts";
 import { SCREEN_RULES } from "./screens-rules.ts";
@@ -54,6 +55,45 @@ function validateActionNoFunctions(
   }
 }
 
+function validateDisabledReason(where: string, action: { readonly id: string }): void {
+  if (!("disabledReason" in action) || action.disabledReason === undefined) return;
+  if (!("disabled" in action) || action.disabled === undefined) {
+    throw bootRuleError(SCREEN_ACTION_RULES.disabledReasonWithoutDisabled, {
+      message: `${where} sets disabledReason without disabled — the reason would never show. Add disabled or remove disabledReason.`,
+    });
+  }
+}
+
+function validateSectionActionDisabledReasons(
+  featureName: string,
+  screenId: string,
+  section: EditSectionSpec,
+): void {
+  const actionGroups: Array<readonly { readonly id: string }[]> = [];
+  if ("actions" in section && section.actions !== undefined) actionGroups.push(section.actions);
+  if (section.kind === "relatedList") {
+    actionGroups.push(section.rowActions ?? [], section.toolbarActions ?? []);
+  }
+  if (isFieldsEditSection(section)) {
+    for (const spec of sectionFieldSpecs(section)) {
+      actionGroups.push(normalizeEditField(spec).actions ?? []);
+    }
+  }
+  for (const action of actionGroups.flat()) {
+    validateDisabledReason(
+      `[Feature ${featureName}] Screen "${screenId}" section action "${action.id}"`,
+      action,
+    );
+  }
+}
+
+function validateLayoutActionDisabledReasons(featureName: string, screen: ScreenDefinition): void {
+  if (!isEditLayoutScreen(screen)) return;
+  for (const section of screen.layout.sections) {
+    validateSectionActionDisabledReasons(featureName, screen.id, section);
+  }
+}
+
 function validateActionConfirmOptions(
   featureName: string,
   screenId: string,
@@ -61,14 +101,7 @@ function validateActionConfirmOptions(
   action: RowAction | ToolbarAction,
 ): void {
   const where = `[Feature ${featureName}] Screen "${screenId}" ${actionKind} "${action.id}"`;
-  if ("disabledReason" in action && action.disabledReason !== undefined) {
-    const disabled = "disabled" in action ? action.disabled : undefined;
-    if (disabled === undefined) {
-      throw bootRuleError(SCREEN_ACTION_RULES.disabledReasonWithoutDisabled, {
-        message: `${where} sets disabledReason without disabled — the reason would never show. Add disabled or remove disabledReason.`,
-      });
-    }
-  }
+  validateDisabledReason(where, action);
   if (!("typeToConfirm" in action) || action.typeToConfirm === undefined) return;
   if (!("confirm" in action) || action.confirm === undefined) {
     throw bootRuleError(SCREEN_ACTION_RULES.typeToConfirmWithoutConfirm, {
@@ -84,6 +117,7 @@ function validateActionConfirmOptions(
 
 export function validateActionWiring(feature: FeatureDefinition): void {
   for (const screen of Object.values(feature.screens)) {
+    validateLayoutActionDisabledReasons(feature.name, screen);
     if (screen.type === "projectionDetail") {
       for (const action of screen.actions ?? []) {
         validateActionNoFunctions(feature.name, screen.id, "action", action);
