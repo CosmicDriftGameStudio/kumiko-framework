@@ -56,6 +56,14 @@ header, a metrics band, and a tabbed layout instead of one long stacked form.
   metrics below `sm`), `MetricSpec.visibleWhen`, field option `concealed` (muted value with a lock),
   section `hideOnNarrow` and `after` (a registered component under the items tab card), and a
   second screen `order-facts` with a stacked layout and `pageNavigation: false`
+- a `kind: "chart"` section on the payments tab: `field` names an output field of the detail
+  query that holds the series (same shape as a dashboard timeseries chart), `title` and
+  `subtitle` are i18n keys. `chart.thresholds` (timeseries only, boot fails on other chart kinds)
+  draws dashed reference lines: `value`, optional `label` (i18n key) and optional `tone` (`bad`, `warn`
+  or `neutral`, default `neutral`); the recipe marks the credit limit. A section placed directly after
+  another with the same `id` stacks in that tab.
+- `copyable: true` on a read-only detail field (`orderNumber` on the details tab): a copy button sits beside the
+  value. An empty value gets no button.
 - the payments tab tones its rows with a `rowTone` rule list (first match wins); the reminder-note
   drawer action is `width: "wide"` with `back: true` (back arrow left of the title closes just that drawer)
 - not shown: row action `active` (pressed button), `rowActionsWhen` and `allowEdit: false`, `photosBeside` (needs a stored image file for `photoGrid`) and `recordSections.omitFirstTitle`
@@ -139,6 +147,29 @@ test("board: order detail with a step reason open", async ({ page }, testInfo) =
     await page.setViewportSize({ width: viewport.width, height: PHONE_FULL_HEIGHT });
   }
   await page.screenshot({ path: testInfo.outputPath("order-detail.png"), fullPage: true });
+});
+
+test("detail: payments tab chart with its credit-limit line", async ({ page }, testInfo) => {
+  // The shell scrolls inside <main>, so a taller viewport is what shows the whole chart.
+  await page.setViewportSize({ width: 1440, height: 1400 });
+  await page.goto("/?tab=payments");
+  await expect(page.getByTestId("chart-section")).toBeVisible();
+  await expect(page.locator("[data-reference-label]")).toHaveText("Credit limit");
+  await page.screenshot({ path: testInfo.outputPath("payments-chart.png"), fullPage: true });
+});
+
+test("detail: copy button on the order number, before and after the click", async ({
+  page,
+  context,
+}, testInfo) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/?tab=details");
+  const copyButton = page.getByTestId("field-copy-orderNumber");
+  await expect(copyButton).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("details-copy-before.png"), fullPage: true });
+  await copyButton.click();
+  await expect(page.getByText("Copied").first()).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("details-copy-after.png"), fullPage: true });
 });
 ```
 
@@ -1906,6 +1937,10 @@ export const ORDER_DESK_I18N = {
   "order-desk.chart.outstanding-title": { en: "Outstanding amount" },
   "order-desk.chart.outstanding-subtitle": { en: "Per day since the order was placed" },
   "order-desk.chart.credit-limit": { en: "Credit limit" },
+  "order-desk:entity:__projection-detail__:field:orderNumber": { en: "Order number" },
+  "order-desk:entity:__projection-detail__:field:shippingAddress": { en: "Shipping address" },
+  "order-desk:entity:__projection-detail__:field:billingAddress": { en: "Billing address" },
+  "order-desk:entity:__projection-detail__:field:salesRep": { en: "Sales rep" },
 };
 ```
 
@@ -2408,7 +2443,7 @@ export function answerOrderDetail(id: string) {
     placedAt: "2026-08-21",
     outstandingTrend: {
       windowStartMs: Date.UTC(2026, 7, 21),
-      windowEndMs: Date.UTC(2026, 7, 24, 12),
+      windowEndMs: Date.UTC(2026, 7, 23),
       points: [
         { atMs: Date.UTC(2026, 7, 21), value: 1248 },
         { atMs: Date.UTC(2026, 7, 22), value: 1248 },

@@ -24,6 +24,12 @@ shared chrome (footer, submit button) can be compared side by side.
   options `badge` (`{ label, tone }`) and `hintField` (a value field as muted hint) and a
   `suffix` behind the number field. `FormProps.topBanner` is not shown: no screen
   declaration reaches it
+- `optionsQuery` rows with `disabled`, `hint` and `aside`: the `plan` field of `note-triage`
+  is a `display: "radio"` select fed by `note-desk:query:note:plan-options`. A row with
+  `disabled: true` is greyed out and cannot be picked (unless it is the stored value) and shows its `hint` as the reason ("Needs a signed contract
+  first"). `aside` is a right-aligned value such as a price; when any row has one, the radio
+  group renders as cards. The renderer only mirrors the rule and does not stop a direct write, so the write handler must
+  reject a disabled value itself (here it throws `plan_unavailable`).
 - an e2e layout-parity spec (`e2e/writeform-parity.spec.ts`) proving both
   submit buttons render the same width, sit right-aligned in their form's
   footer, and never stretch full-width — the regression this recipe guards
@@ -369,6 +375,8 @@ export function createInMemoryDispatcher(): Dispatcher {
 
 import { defineConfig, devices } from "@playwright/test";
 
+const WITH_PARITY_SCREENSHOTS = !!process.env["PADDING_PARITY_SCREENSHOTS"];
+
 const PORT = 4189;
 const BASE_URL = `http://localhost:${PORT}`;
 
@@ -395,8 +403,19 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
+      testIgnore: /writeform-screenshots\.spec\.ts$/,
       use: { ...devices["Desktop Chrome"], viewport: { width: 1920, height: 1080 } },
     },
+    // Screenshot-only spec for manual review; stays out of regular runs.
+    ...(WITH_PARITY_SCREENSHOTS
+      ? [
+          {
+            name: "chromium-desktop-screenshots",
+            testMatch: /writeform-screenshots\.spec\.ts$/,
+            use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
+          },
+        ]
+      : []),
   ],
 
   webServer: {
@@ -587,6 +606,25 @@ test.describe("writeform-section — select options with hint and aside", () => 
     await triage.getByRole("radio", { name: /Enterprise/ }).click({ force: true });
     await expect(triage.getByRole("radio", { name: /Pro/ })).toBeChecked();
   });
+});
+```
+
+### e2e/writeform-screenshots.spec.ts
+
+```ts
+// Manual visual evidence for the select-option cards (hint, aside, disabled option). Captures only;
+// the behaviour is asserted in writeform-parity.spec.ts. Runs only with PADDING_PARITY_SCREENSHOTS=1.
+
+import { expect, boundaryGuardedTest as test } from "@cosmicdrift/kumiko-testing/e2e";
+
+test("plan cards: aside price, disabled Enterprise with its hint", async ({ page }, testInfo) => {
+  await page.goto("/");
+  const triage = page.getByTestId("triage-screen");
+  await expect(triage.getByRole("radiogroup", { name: "Plan" })).toBeVisible();
+  await triage.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("plan-cards.png"), fullPage: true });
+  await triage.getByRole("radio", { name: /Pro/ }).click();
+  await triage.screenshot({ path: testInfo.outputPath("plan-cards-pro-chosen.png") });
 });
 ```
 

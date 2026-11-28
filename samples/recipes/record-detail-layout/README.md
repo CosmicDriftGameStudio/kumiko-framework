@@ -48,6 +48,14 @@ header, a metrics band, and a tabbed layout instead of one long stacked form.
   metrics below `sm`), `MetricSpec.visibleWhen`, field option `concealed` (muted value with a lock),
   section `hideOnNarrow` and `after` (a registered component under the items tab card), and a
   second screen `order-facts` with a stacked layout and `pageNavigation: false`
+- a `kind: "chart"` section on the payments tab: `field` names an output field of the detail
+  query that holds the series (same shape as a dashboard timeseries chart), `title` and
+  `subtitle` are i18n keys. `chart.thresholds` (timeseries only, boot fails on other chart kinds)
+  draws dashed reference lines: `value`, optional `label` (i18n key) and optional `tone` (`bad`, `warn`
+  or `neutral`, default `neutral`); the recipe marks the credit limit. A section placed directly after
+  another with the same `id` stacks in that tab.
+- `copyable: true` on a read-only detail field (`orderNumber` on the details tab): a copy button sits beside the
+  value. An empty value gets no button.
 - the payments tab tones its rows with a `rowTone` rule list (first match wins); the reminder-note
   drawer action is `width: "wide"` with `back: true` (back arrow left of the title closes just that drawer)
 - not shown: row action `active` (pressed button), `rowActionsWhen` and `allowEdit: false`, `photosBeside` (needs a stored image file for `photoGrid`) and `recordSections.omitFirstTitle`

@@ -1,7 +1,7 @@
 ---
 status: reference
-verified: 2026-11-17
-evidence: "packages/renderer/src/app/header-actions.ts; packages/renderer/src/components/list-empty-state.tsx; packages/renderer/src/app/facet-count-bridge.tsx (chip counts refresh after writes); packages/renderer/src/web/primitives/index.tsx (responsive row actions, 44px touch targets); kumiko-framework#3449 (step picker, phone footer); packages/renderer/src/web/primitives/narrow-pinned-footer.tsx; kumiko-framework#3421 (phone header overflow); kumiko-framework#3381 (fixed-height screens, board layouts, drawer row actions); kumiko-framework#3414 (expandable rows); packages/types/src/screen.ts; packages/renderer/src/screen-fills-height.ts; packages/renderer/src/components/render-edit.tsx; packages/renderer/src/components/write-form-section.tsx; packages/framework/src/engine/boot-validator/screens.ts; packages/renderer/src/app/config-edit-action-row.tsx; packages/renderer/src/app/__tests__/config-edit-actions.test.tsx; packages/framework/src/engine/boot-validator/screens-kind-config-edit.ts; packages/renderer/src/app/projection-detail-navigation.ts; packages/types/src/screen-projection.ts (footerActions, footerHint, initialTab); packages/types/src/screen-action-form.ts; packages/types/src/screen-entity-edit.ts (aiAssist, valueChips, stepList, photoGrid); packages/renderer/src/app/__tests__/projection-detail-subtitle-format.test.ts"
+verified: 2026-11-28
+evidence: "packages/renderer/src/app/header-actions.ts; packages/renderer/src/components/list-empty-state.tsx; packages/renderer/src/app/facet-count-bridge.tsx (chip counts refresh after writes); packages/renderer/src/web/primitives/index.tsx (responsive row actions, 44px touch targets); kumiko-framework#3449 (step picker, phone footer); packages/renderer/src/web/primitives/narrow-pinned-footer.tsx; kumiko-framework#3421 (phone header overflow); kumiko-framework#3381 (fixed-height screens, board layouts, drawer row actions); kumiko-framework#3414 (expandable rows); packages/types/src/screen.ts; packages/renderer/src/screen-fills-height.ts; packages/renderer/src/components/render-edit.tsx; packages/renderer/src/components/write-form-section.tsx; packages/framework/src/engine/boot-validator/screens.ts; packages/renderer/src/app/config-edit-action-row.tsx; packages/renderer/src/app/__tests__/config-edit-actions.test.tsx; packages/framework/src/engine/boot-validator/screens-kind-config-edit.ts; packages/renderer/src/app/projection-detail-navigation.ts; packages/types/src/screen-projection.ts (footerActions, footerHint, initialTab); packages/types/src/screen-action-form.ts; packages/types/src/screen-entity-edit.ts (aiAssist, valueChips, stepList, photoGrid); packages/renderer/src/app/__tests__/projection-detail-subtitle-format.test.ts; packages/framework/src/engine/boot-validator/action-wiring.ts; packages/framework/src/engine/boot-validator/screens-kind-entity-list.ts (trash); packages/renderer/src/web/primitives/dialog.tsx; packages/renderer/src/components/query-options-select.tsx; packages/renderer/src/components/render-edit-section-kinds.tsx; packages/renderer/src/app/use-projection-detail-data.ts"
 ---
 
 # Screen layout: fixed height, dimensions and declarative layout props
@@ -168,6 +168,68 @@ rowActions: [
 - A handler that throws, or a name no client feature registered, shows a generic error toast and logs the name to the console.
 - `confirm`, `confirmLabel`, `style: "danger"`, `visible`, `icon` and `display` work as on a write handler. There is no `redirect` and no `rowClick`.
 - Available on list, related list and record (header and section) actions, not on toolbar actions.
+
+## Disabled actions with a reason
+
+Use `disabledReason` when a row, header or section action (any `RowAction`) is disabled by a rule the user can fix or should understand. It is an i18n key shown as tooltip and accessible description while the action is disabled. In the row menu the reason also shows as a muted line under the label; an inline button shows it as tooltip only.
+
+```ts illustration
+rowActions: [
+  {
+    id: "delete",
+    label: "task-board.actions.delete",
+    handler: "task-board:write:task:delete",
+    disabled: { field: "status", eq: "blocked" },
+    disabledReason: "task-board.actions.delete-blocked",
+  },
+],
+```
+
+- `disabledReason` is only valid together with `disabled`. Boot fails otherwise.
+- The reason is display only. The write handler still has to refuse the action.
+- A custom native `DataTable` primitive has to render `DataTableRowAction.disabledReason` itself.
+
+See the [list table options recipe](/en/samples/recipes-list-table-options/).
+
+## Type to confirm
+
+Add `typeToConfirm` to an action that already has `confirm` when the action is hard to undo and a misclick must not be enough. The dialog shows an input, and the confirm button stays locked until the input matches exactly. If the expected text is empty (for `{ field }`: the row's field is empty), the confirm button stays locked, so that row cannot be confirmed through the dialog.
+
+```ts illustration
+rowActions: [
+  {
+    id: "delete",
+    label: "task-board.actions.delete",
+    handler: "task-board:write:task:delete",
+    style: "danger",
+    confirm: "task-board.actions.delete-confirm",
+    typeToConfirm: { field: "title" }, // the user types the row's title
+  },
+],
+toolbarActions: [
+  { /* ... */ confirm: "task-board.actions.purge-confirm", typeToConfirm: { value: "DELETE" } },
+],
+```
+
+- `typeToConfirm` needs `confirm`. Boot fails otherwise.
+- Row actions take `{ field }` (the row's value of that field) or `{ value }`. Toolbar and bulk actions take only `{ value }`, because there is no single row.
+- A bulk action does not take over its row action's `typeToConfirm`; set `bulkActions[].typeToConfirm: { value }` for a typed check on the bulk run.
+- A custom native primitive has to render `DataTableRowAction.typeToConfirm` and `DialogProps.typeToConfirm` itself.
+
+See the [list table options recipe](/en/samples/recipes-list-table-options/).
+
+## Trash view on an entityList
+
+Use `trash` when users should be able to get deleted rows back. It adds a "Trash" chip to the filter row that lists only the deleted rows. In that view the row action becomes "Restore"; search, bulk actions, create and row click are off.
+
+```ts illustration
+trash: { retentionDays: 30 },
+```
+
+- The entity needs `softDelete` and a registered restore handler, `<feature>:write:<entity>:restore`. `r.crud` registers it. Boot fails without `softDelete` on the entity or without the registered restore handler.
+- `retentionDays` is optional and only adds the hint that rows are deleted for good after that many days. It does not purge anything.
+
+See the [list table options recipe](/en/samples/recipes-list-table-options/).
 
 ## Expandable rows
 
@@ -380,6 +442,37 @@ initialTab: [{ when: { field: "status", eq: "open" }, tab: "overview" }],
 - Metrics with `format: "relativeTime"` use the UI locale unless the format sets its own.
 - Boot rejects a `stepList` or `visibleWhen` field that is not an output field of the detail query. `footerHint` needs `footerActions`.
 
+## Detail chart section
+
+Use a `kind: "chart"` section when a record has a series worth showing next to its fields, such as payments over time. `field` names an output field of the detail query that holds the chart data, and `chart` takes the same config as a dashboard chart panel.
+
+```ts illustration
+layout: {
+  mode: "tabs",
+  sections: [
+    { id: "payments", kind: "fields", title: "order.payments", fields: ["orderNumber"] },
+    {
+      id: "payments",
+      kind: "chart",
+      title: "order.payments.chart",
+      subtitle: "order.payments.chart-hint",
+      field: "paymentSeries",
+      chart: {
+        chart: "timeseries",
+        thresholds: [{ value: 5000, label: "order.limit", tone: "warn" }],
+      },
+    },
+  ],
+},
+```
+
+- The section is valid only on a projectionDetail. Boot rejects it elsewhere and rejects a `field` the query does not output. A section placed directly after another with the same `id` stacks in that tab.
+- The renderer draws it through the optional `Chart` primitive. A platform without one shows nothing.
+- `chart.thresholds` (timeseries only, boot fails on other chart kinds; see [UI widgets](/en/guides/widgets/#chart-thresholds)) work here as on a dashboard.
+- `copyable: true` on a read-only field entry (`{ field: "orderNumber", copyable: true }`) or on an actionForm `successFacts` or preview fact adds a copy button beside the value. An empty value gets none.
+
+See the [record detail layout recipe](/en/samples/recipes-record-detail-layout/).
+
 ## actionForm and form options
 
 | Option | On | Purpose |
@@ -415,6 +508,27 @@ aiAssist: {
 - A read-only config field offers no "reset override" button.
 - Boot rejects unknown fields, wrong field types, invalid chips, `contextFields` or `fieldBadges` that name no form field.
 - A client row action takes `successMessage: false` to show no toast.
+
+## Option rows with disabled, hint and aside
+
+Use these fields when the server knows which choices are currently allowed, for example plans a tenant cannot pick yet. Each row of an `optionsQuery` result can carry `disabled`, `hint` and `aside`. `hint` and `aside` are ready-made text from the query, not i18n keys; `disabled` is a boolean. multiSelect uses `disabled` and `hint`; `aside` only applies to a select.
+
+```ts illustration
+// optionsQuery result rows
+[
+  { value: "pro", label: "Pro", aside: "19 EUR / month" },
+  { value: "team", label: "Team", aside: "49 EUR / month", disabled: true, hint: "Remove 3 seats first" },
+]
+// on an actionForm field: { type: "select", options: [], optionsQuery: "note-desk:query:note:plan-options", display: "radio" }
+```
+
+- `optionsQuery` works on actionForm and configEdit fields and config keys, not on entity fields.
+- A disabled row cannot be chosen in the dropdown, the radio list or the radio card. `hint` shows under its label and replaces `description`.
+- A value that is already stored stays choosable, and a disabled `default` row is not suggested.
+- `aside` is the right-aligned text at the top of a radio card. A select with `display: "radio"` whose rows carry an `aside` renders as cards.
+- The renderer only mirrors the rule. A write that contains a disabled option is not stopped by it, so the write handler must refuse it.
+
+See the [writeForm section recipe](/en/samples/recipes-writeform-section/).
 
 ## List columns and rows
 
