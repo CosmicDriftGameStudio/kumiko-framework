@@ -69,6 +69,7 @@ export const AUDIT_EVENT_STANCES: Readonly<Record<string, AuditEventStance>> = {
   "tenant-lifecycle:event:tenant-destruction-completed": label("tenant-destruction-completed"),
   "tenant-lifecycle:event:tenant-destruction-failed": label("tenant-destruction-failed"),
   "tenant-handover:event:claimed": label("tenant-handover-claimed"),
+  "user-data-rights:event:deletion-requested-for-user": label("deletion-requested-for-user"),
   "waitlist:event:exported": label("waitlist-exported"),
   "waitlist:event:purged": label("waitlist-purged"),
   "feature-toggles:event:toggle-set": label("feature-toggle-set"),

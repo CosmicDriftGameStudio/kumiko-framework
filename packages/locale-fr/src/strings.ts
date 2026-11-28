@@ -1891,6 +1891,27 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Le téléchargement est actuellement indisponible en raison d'un problème de configuration du serveur. L'exploitant a été informé.",
   "userDataRights.errors.download.unavailable":
     "L'export n'est pas encore prêt ou a échoué. Veuillez consulter le point de terminaison de statut.",
+  "userDataRights.members.delete.confirm":
+    "Le compte sera supprimé après le délai de grâce. La personne reçoit un e-mail et peut annuler la suppression d'ici là. Si elle est aussi membre d'une autre entreprise, ce n'est pas possible ; retirez-la alors simplement de l'équipe.",
+  "userDataRights.members.delete.confirmLabel": "Lancer la suppression",
+  "userDataRights.members.delete.label": "Supprimer le compte",
+  "userDataRights.members.errors.memberOfOtherTenants":
+    "Cette personne est aussi membre d'une autre entreprise, le compte ne peut donc pas être supprimé. Retirez-la plutôt de l'équipe.",
+  "userDataRights.members.errors.notRestricted": "Le compte n'est pas restreint.",
+  "userDataRights.members.errors.restrictedMember":
+    "Le compte est restreint. Levez d'abord la restriction, vous pourrez ensuite le supprimer.",
+  "userDataRights.members.export.confirm":
+    "La personne reçoit un e-mail avec un lien de téléchargement vers toutes les données que l'application a enregistrées sur elle. Vous ne voyez pas les données.",
+  "userDataRights.members.export.confirmLabel": "Lancer l'export",
+  "userDataRights.members.export.label": "Exporter les données",
+  "userDataRights.members.lift.confirm":
+    "La personne peut de nouveau se connecter et ses données sont de nouveau traitées normalement.",
+  "userDataRights.members.lift.confirmLabel": "Lever",
+  "userDataRights.members.lift.label": "Lever la restriction",
+  "userDataRights.members.restrict.confirm":
+    "La personne est déconnectée et ne peut plus se reconnecter ; ses données ne sont plus traitées ni modifiées tant que vous ne levez pas la restriction.",
+  "userDataRights.members.restrict.confirmLabel": "Restreindre",
+  "userDataRights.members.restrict.label": "Restreindre le compte",
   "userDataRights.privacyCenter.deletion.cancel": "Annuler la suppression",
   "userDataRights.privacyCenter.deletion.delete": "Supprimer le compte",
   "userDataRights.privacyCenter.deletion.dialogDescription":
@@ -2632,6 +2653,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "audit.log.event.tenant-destruction-completed": "Suppression du locataire terminée",
   "audit.log.event.tenant-destruction-failed": "Suppression du locataire échouée",
   "audit.log.event.tenant-handover-claimed": "Transfert du locataire revendiqué",
+  "audit.log.event.deletion-requested-for-user":
+    "Suppression de compte demandée par un administrateur",
   "audit.log.event.waitlist-exported": "Liste d'attente exportée",
   "audit.log.event.waitlist-purged": "Liste d'attente purgée",
   "audit.log.event.feature-toggle-set": "Interrupteur de fonctionnalité modifié",
@@ -3352,7 +3375,13 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "user-data-rights:write:lift-restriction:title": "Lever la restriction du compte",
   "user-data-rights:write:lift-restriction:field:userId": "Utilisateur",
   "user-data-rights:write:request-deletion:title": "Demander la suppression du compte",
+  "user-data-rights:write:request-deletion-for-user:title":
+    "Demander la suppression du compte d'un membre",
+  "user-data-rights:write:request-deletion-for-user:field:userId": "Utilisateur",
   "user-data-rights:write:request-export:title": "Demander l'export des données",
+  "user-data-rights:write:request-export-for-user:title":
+    "Demander l'export des données d'un membre",
+  "user-data-rights:write:request-export-for-user:field:userId": "Utilisateur",
   "user-data-rights:write:restrict-account:title": "Restreindre le compte",
   "user-data-rights:write:restrict-account:field:userId": "Utilisateur",
   "billing-foundation:write:create-checkout-session:title": "Démarrer le paiement",

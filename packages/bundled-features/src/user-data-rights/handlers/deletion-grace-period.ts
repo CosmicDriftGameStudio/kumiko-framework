@@ -254,3 +254,56 @@ export async function sendDeletionRequestedNotification(
     });
   }
 }
+
+export type ArmDeletionResult =
+  | { readonly ok: true; readonly gracePeriodEnd: Instant }
+  | { readonly ok: false; readonly error: UnprocessableError };
+
+// Self-service and admin-for-user deletion share this: arm the grace period for `userId`, then
+// mail that user (never the actor) the confirmation with the cancel link. `tenantId` is the
+// acting session's tenant; it only seeds the grace-period lookup for a user without memberships
+// and the mail's tenant context. The calling handler must declare the systemIdentity and
+// unsafeRaw escapeHatch.
+export async function armDeletion(
+  ctx: HandlerContext,
+  args: { readonly userId: string; readonly tenantId: string },
+): Promise<StartGracePeriodResult> {
+  const runner = ctx.db.unsafeRawAllTenants();
+  return startDeletionGracePeriod(
+    ctx,
+    args.userId,
+    () => resolveDeletionGracePeriod(ctx, args.userId, args.tenantId, runner),
+    runner,
+  );
+}
+
+export async function notifyDeletionArmed(
+  ctx: HandlerContext,
+  opts: DeletionRequestedMailOptions,
+  args: { readonly userId: string; readonly tenantId: string; readonly logLabel: string },
+  armed: Extract<StartGracePeriodResult, { ok: true }>,
+): Promise<void> {
+  await sendDeletionRequestedNotification(
+    ctx,
+    opts,
+    {
+      userId: args.userId,
+      userEmail: armed.userEmail,
+      userLocale: armed.userLocale,
+      tenantId: args.tenantId,
+      gracePeriodEnd: armed.gracePeriodEnd,
+    },
+    args.logLabel,
+  );
+}
+
+export async function armDeletionAndNotify(
+  ctx: HandlerContext,
+  opts: DeletionRequestedMailOptions,
+  args: { readonly userId: string; readonly tenantId: string; readonly logLabel: string },
+): Promise<ArmDeletionResult> {
+  const res = await armDeletion(ctx, args);
+  if (!res.ok) return res;
+  await notifyDeletionArmed(ctx, opts, args, res);
+  return { ok: true, gracePeriodEnd: res.gracePeriodEnd };
+}

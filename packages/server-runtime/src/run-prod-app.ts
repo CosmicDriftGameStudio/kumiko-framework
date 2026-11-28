@@ -61,6 +61,7 @@ import {
 import type {
   FeatureDefinition,
   ListDefaultsOptions,
+  RowAction,
   ValidateBootOptions,
 } from "@cosmicdrift/kumiko-framework/engine";
 import type { AllInOneEntrypoint, ApiEntrypoint } from "@cosmicdrift/kumiko-framework/entrypoint";
@@ -419,6 +420,8 @@ export type AppRuntimeOptions = {
   readonly validateBootOptions?: ValidateBootOptions;
   /** One table block for every list of all composed features, see ComposeFeaturesOptions.listDefaults. */
   readonly listDefaults?: ListDefaultsOptions;
+  /** Extra row actions of the /members screen when tenant is auto-mounted, see ComposeFeaturesOptions.memberRowActions. */
+  readonly memberRowActions?: readonly RowAction[];
   /** Row level security mode of every connection; pass `appConfig.rowLevelSecurity`. Default "on". runDevApp applies it to the dev stack too, so tenant-isolation bugs show up in development. */
   readonly rowLevelSecurity?: RowLevelSecurityMode;
   /** Per-request head-metadata resolver (Open-Graph/title/description) for

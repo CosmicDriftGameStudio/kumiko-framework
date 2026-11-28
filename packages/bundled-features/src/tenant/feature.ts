@@ -12,6 +12,7 @@ import {
   EXT_ASSIGNABLE_ROLE,
   type FeatureDefinition,
   i18nKey,
+  type RowAction,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { TENANT_BOOT_RULES } from "./boot-rules.ts";
 import { companyDataConfig } from "./company-config.ts";
@@ -56,6 +57,10 @@ export type TenantFeatureOptions = {
    *  handler lookup fails). Off by default: `tenant` cannot see whether an
    *  app configured that optional auth-email-password flow. */
   readonly inviteScreen?: boolean;
+  /** Extra row actions appended to the /members menu. Their handlers must exist in the
+   *  app (boot rejects unknown handlers); apps that mount user-data-rights opt in
+   *  with user-data-rights' DATA_RIGHTS_MEMBER_ROW_ACTIONS. */
+  readonly memberRowActions?: readonly RowAction[];
   /** Screen options only — the elevation guard always reads the registry. */
   readonly assignableAppRoles?: AssignableAppRoles;
 };

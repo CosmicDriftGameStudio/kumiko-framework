@@ -19,6 +19,51 @@ export const USER_DATA_RIGHTS_I18N: Readonly<Record<string, LocalizedString>> = 
   "userDataRights.privacyCenter.subtitleWithoutDeletion": {
     en: "Download a copy of your data (Art. 20) or restrict processing of your account (Art. 18).",
   },
+  "userDataRights.members.delete.confirm": {
+    en: "The account will be deleted after the grace period. The person gets an email and can cancel the deletion until then. If they are also a member of another company this is not possible; remove them from the team instead.",
+  },
+  "userDataRights.members.delete.confirmLabel": {
+    en: "Start deletion",
+  },
+  "userDataRights.members.delete.label": {
+    en: "Delete account",
+  },
+  "userDataRights.members.errors.memberOfOtherTenants": {
+    en: "This person is also a member of another company, so the account cannot be deleted. Remove them from the team instead.",
+  },
+  "userDataRights.members.errors.notRestricted": {
+    en: "This account is not restricted.",
+  },
+  "userDataRights.members.errors.restrictedMember": {
+    en: "This account is restricted. Lift the restriction first, then you can delete it.",
+  },
+  "userDataRights.members.export.confirm": {
+    en: "The person gets an email with a download link to all data the app has stored about them. You do not see the data yourself.",
+  },
+  "userDataRights.members.export.confirmLabel": {
+    en: "Start export",
+  },
+  "userDataRights.members.export.label": {
+    en: "Export data",
+  },
+  "userDataRights.members.lift.confirm": {
+    en: "The person can sign in again and their data is processed normally again.",
+  },
+  "userDataRights.members.lift.confirmLabel": {
+    en: "Lift",
+  },
+  "userDataRights.members.lift.label": {
+    en: "Lift restriction",
+  },
+  "userDataRights.members.restrict.confirm": {
+    en: "The person is signed out and cannot sign in again; their data is no longer processed or changed until you lift the restriction.",
+  },
+  "userDataRights.members.restrict.confirmLabel": {
+    en: "Restrict",
+  },
+  "userDataRights.members.restrict.label": {
+    en: "Restrict account",
+  },
   "user-data-rights:entity:export-job:field:userId": { en: "User" },
   "user-data-rights:entity:export-job:field:status": { en: "Status" },
   "user-data-rights:entity:export-job:field:status:option:pending": { en: "Pending" },

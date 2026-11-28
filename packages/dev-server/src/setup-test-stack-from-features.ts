@@ -25,6 +25,7 @@ export type SetupTestStackFromFeaturesOptions = Omit<TestStackOptions, "features
   readonly includeBundled?: boolean;
   readonly authOptions?: ComposeFeaturesOptions["authOptions"];
   readonly listDefaults?: ComposeFeaturesOptions["listDefaults"];
+  readonly memberRowActions?: ComposeFeaturesOptions["memberRowActions"];
   readonly presets?: readonly TestStackPreset[];
 };
 
@@ -77,6 +78,7 @@ export async function setupTestStackFromFeatures(
     includeBundled = false,
     authOptions,
     listDefaults,
+    memberRowActions,
     presets = [],
     ...stackOptions
   } = options;
@@ -84,6 +86,7 @@ export async function setupTestStackFromFeatures(
     includeBundled,
     authOptions,
     ...(listDefaults && { listDefaults }),
+    ...(memberRowActions && { memberRowActions }),
   });
   const extraContext = mergeExtraContext(stackOptions.extraContext, presets);
 

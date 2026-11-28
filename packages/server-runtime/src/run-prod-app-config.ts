@@ -200,6 +200,7 @@ export function composeProdFeatures(
     bootOptionWiring.features,
     effectiveAuth,
     options.listDefaults,
+    options.memberRowActions,
   );
 
   const bootCrypto = resolveBootCrypto(envSource, options.masterKey);

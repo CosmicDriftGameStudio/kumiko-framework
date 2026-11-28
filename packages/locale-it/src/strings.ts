@@ -1871,6 +1871,27 @@ export const localeItBundle: Readonly<Record<string, string>> = {
     "Il download al momento non è disponibile a causa di un problema di configurazione del server. Il gestore è stato avvisato.",
   "userDataRights.errors.download.unavailable":
     "L'esportazione non è ancora pronta o non è riuscita. Controlla l'endpoint di stato.",
+  "userDataRights.members.delete.confirm":
+    "L'account verrà eliminato dopo il periodo di attesa. La persona riceve un'e-mail e può annullare l'eliminazione fino ad allora. Se è anche membro di un'altra azienda non è possibile; rimuovila invece solo dal team.",
+  "userDataRights.members.delete.confirmLabel": "Avvia eliminazione",
+  "userDataRights.members.delete.label": "Elimina account",
+  "userDataRights.members.errors.memberOfOtherTenants":
+    "La persona è anche membro di un'altra azienda, quindi l'account non può essere eliminato. Rimuovila invece dal team.",
+  "userDataRights.members.errors.notRestricted": "L'account non è limitato.",
+  "userDataRights.members.errors.restrictedMember":
+    "L'account è limitato. Rimuovi prima la limitazione, poi potrai eliminarlo.",
+  "userDataRights.members.export.confirm":
+    "La persona riceve un'e-mail con un link per scaricare tutti i dati che l'app ha salvato su di lei. Tu non vedi i dati.",
+  "userDataRights.members.export.confirmLabel": "Avvia esportazione",
+  "userDataRights.members.export.label": "Esporta dati",
+  "userDataRights.members.lift.confirm":
+    "La persona può accedere di nuovo e i suoi dati vengono di nuovo elaborati normalmente.",
+  "userDataRights.members.lift.confirmLabel": "Revoca",
+  "userDataRights.members.lift.label": "Revoca la limitazione",
+  "userDataRights.members.restrict.confirm":
+    "La persona viene disconnessa e non può più accedere; i suoi dati non vengono più elaborati o modificati finché non revochi la restrizione.",
+  "userDataRights.members.restrict.confirmLabel": "Limita",
+  "userDataRights.members.restrict.label": "Limita account",
   "userDataRights.privacyCenter.deletion.cancel": "Annulla l'eliminazione",
   "userDataRights.privacyCenter.deletion.delete": "Elimina l'account",
   "userDataRights.privacyCenter.deletion.dialogDescription":
@@ -2604,6 +2625,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "audit.log.event.tenant-destruction-completed": "Eliminazione dell'organizzazione completata",
   "audit.log.event.tenant-destruction-failed": "Eliminazione dell'organizzazione non riuscita",
   "audit.log.event.tenant-handover-claimed": "Passaggio dell'organizzazione richiesto",
+  "audit.log.event.deletion-requested-for-user":
+    "Eliminazione dell'account richiesta da un amministratore",
   "audit.log.event.waitlist-exported": "Lista d'attesa esportata",
   "audit.log.event.waitlist-purged": "Lista d'attesa ripulita",
   "audit.log.event.feature-toggle-set": "Interruttore di funzionalità modificato",
@@ -3325,7 +3348,13 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "user-data-rights:write:lift-restriction:title": "Revoca limitazione dell'account",
   "user-data-rights:write:lift-restriction:field:userId": "Utente",
   "user-data-rights:write:request-deletion:title": "Richiedi eliminazione dell'account",
+  "user-data-rights:write:request-deletion-for-user:title":
+    "Richiedi l'eliminazione dell'account di un membro",
+  "user-data-rights:write:request-deletion-for-user:field:userId": "Utente",
   "user-data-rights:write:request-export:title": "Richiedi esportazione dei dati",
+  "user-data-rights:write:request-export-for-user:title":
+    "Richiedi l'esportazione dei dati di un membro",
+  "user-data-rights:write:request-export-for-user:field:userId": "Utente",
   "user-data-rights:write:restrict-account:title": "Limita account",
   "user-data-rights:write:restrict-account:field:userId": "Utente",
   "billing-foundation:write:create-checkout-session:title": "Avvia pagamento",

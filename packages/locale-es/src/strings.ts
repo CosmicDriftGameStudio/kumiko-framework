@@ -1867,6 +1867,27 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
     "La descarga no está disponible por un problema de configuración del servidor. Se ha notificado al operador.",
   "userDataRights.errors.download.unavailable":
     "La exportación aún no está lista o ha fallado. Comprueba el estado.",
+  "userDataRights.members.delete.confirm":
+    "La cuenta se eliminará tras el plazo de espera. La persona recibe un correo y puede cancelar la eliminación hasta entonces. Si también es miembro de otra empresa, no es posible; en ese caso, quítala solo del equipo.",
+  "userDataRights.members.delete.confirmLabel": "Iniciar eliminación",
+  "userDataRights.members.delete.label": "Eliminar cuenta",
+  "userDataRights.members.errors.memberOfOtherTenants":
+    "La persona también es miembro de otra empresa, por lo que la cuenta no se puede eliminar. Quítala del equipo en su lugar.",
+  "userDataRights.members.errors.notRestricted": "La cuenta no está restringida.",
+  "userDataRights.members.errors.restrictedMember":
+    "La cuenta está restringida. Levanta primero la restricción y después podrás eliminarla.",
+  "userDataRights.members.export.confirm":
+    "La persona recibe un correo con un enlace de descarga de todos los datos que la app ha guardado sobre ella. Tú no ves los datos.",
+  "userDataRights.members.export.confirmLabel": "Iniciar exportación",
+  "userDataRights.members.export.label": "Exportar datos",
+  "userDataRights.members.lift.confirm":
+    "La persona podrá volver a iniciar sesión y sus datos se tratarán de nuevo con normalidad.",
+  "userDataRights.members.lift.confirmLabel": "Levantar",
+  "userDataRights.members.lift.label": "Levantar restricción",
+  "userDataRights.members.restrict.confirm":
+    "Se cierra la sesión de la persona y no podrá volver a iniciarla; sus datos dejan de tratarse o modificarse hasta que levantes la restricción.",
+  "userDataRights.members.restrict.confirmLabel": "Restringir",
+  "userDataRights.members.restrict.label": "Restringir cuenta",
   "userDataRights.privacyCenter.deletion.cancel": "Cancelar eliminación",
   "userDataRights.privacyCenter.deletion.delete": "Eliminar cuenta",
   "userDataRights.privacyCenter.deletion.dialogDescription":
@@ -2598,6 +2619,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "audit.log.event.tenant-destruction-completed": "Eliminación de organización completada",
   "audit.log.event.tenant-destruction-failed": "Eliminación de organización fallida",
   "audit.log.event.tenant-handover-claimed": "Traspaso de organización reclamado",
+  "audit.log.event.deletion-requested-for-user":
+    "Eliminación de cuenta solicitada por un administrador",
   "audit.log.event.waitlist-exported": "Lista de espera exportada",
   "audit.log.event.waitlist-purged": "Lista de espera depurada",
   "audit.log.event.feature-toggle-set": "Interruptor de función cambiado",
@@ -3316,7 +3339,13 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "user-data-rights:write:lift-restriction:title": "Levantar restricción de cuenta",
   "user-data-rights:write:lift-restriction:field:userId": "Usuario",
   "user-data-rights:write:request-deletion:title": "Solicitar eliminación de cuenta",
+  "user-data-rights:write:request-deletion-for-user:title":
+    "Solicitar la eliminación de la cuenta de un miembro",
+  "user-data-rights:write:request-deletion-for-user:field:userId": "Usuario",
   "user-data-rights:write:request-export:title": "Solicitar exportación de datos",
+  "user-data-rights:write:request-export-for-user:title":
+    "Solicitar la exportación de datos de un miembro",
+  "user-data-rights:write:request-export-for-user:field:userId": "Usuario",
   "user-data-rights:write:restrict-account:title": "Restringir cuenta",
   "user-data-rights:write:restrict-account:field:userId": "Usuario",
   "billing-foundation:write:create-checkout-session:title": "Iniciar pago",

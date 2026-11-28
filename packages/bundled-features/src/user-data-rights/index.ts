@@ -11,6 +11,7 @@ export { isSystemAdminActor } from "./lib/is-admin-actor.ts";
 // Reconcile existing data once before re-enabling read_users rebuilds.
 // See the library documentation for the required procedure.
 export { backfillUserLifecycleEvents, updateUserLifecycle } from "./lib/update-user-lifecycle.ts";
+export { DATA_RIGHTS_MEMBER_ROW_ACTIONS } from "./member-row-actions.ts";
 export type { UserDataRightsOptions } from "./options.ts";
 export type {
   SendExportFailedEmailFn,

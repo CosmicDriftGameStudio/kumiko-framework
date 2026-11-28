@@ -10,7 +10,15 @@ export const USER_DATA_RIGHTS_HANDLER_I18N = handlerTranslationKeys("user-data-r
       fields: { userId: { en: "User" } },
     },
     "request-deletion": { title: { en: "Request account deletion" } },
+    "request-deletion-for-user": {
+      title: { en: "Request account deletion for a member" },
+      fields: { userId: { en: "User" } },
+    },
     "request-export": { title: { en: "Request data export" } },
+    "request-export-for-user": {
+      title: { en: "Request data export for a member" },
+      fields: { userId: { en: "User" } },
+    },
     "restrict-account": {
       title: { en: "Restrict account" },
       fields: { userId: { en: "User" } },

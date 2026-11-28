@@ -11,6 +11,7 @@ type SetupTestStackFromFeaturesOptions = Omit<TestStackOptions, "features"> & {
   includeBundled?: boolean;
   authOptions?: ComposeFeaturesOptions["authOptions"];
   listDefaults?: ComposeFeaturesOptions["listDefaults"];
+  memberRowActions?: ComposeFeaturesOptions["memberRowActions"];
   presets?: TestStackPreset[];
 };
 type TestStackPreset = "config" | "template-resolver";

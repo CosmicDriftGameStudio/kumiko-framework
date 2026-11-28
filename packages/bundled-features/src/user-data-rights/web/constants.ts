@@ -51,7 +51,9 @@ export const UserDataRightsScreens = {
 
 export const UserDataRightsHandlers = {
   requestExport: "user-data-rights:write:request-export",
+  requestExportForUser: "user-data-rights:write:request-export-for-user",
   requestDeletion: "user-data-rights:write:request-deletion",
+  requestDeletionForUser: "user-data-rights:write:request-deletion-for-user",
   requestDeletionByEmail: "user-data-rights:write:request-deletion-by-email",
   confirmDeletionByToken: "user-data-rights:write:confirm-deletion-by-token",
   cancelDeletion: "user-data-rights:write:cancel-deletion",

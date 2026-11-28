@@ -1887,6 +1887,27 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Der Download ist derzeit nicht möglich. Wir wurden bereits informiert, bitte versuche es später erneut.",
   "userDataRights.errors.download.unavailable":
     "Der Export ist noch nicht fertig oder fehlgeschlagen. Bitte prüfe den Status.",
+  "userDataRights.members.delete.confirm":
+    "Das Konto wird nach der Wartefrist gelöscht. Die Person bekommt eine Mail und kann die Löschung bis dahin abbrechen. Ist sie auch in einer anderen Firma Mitglied, geht das nicht; entferne sie dann nur aus dem Team.",
+  "userDataRights.members.delete.confirmLabel": "Löschung anstoßen",
+  "userDataRights.members.delete.label": "Konto löschen",
+  "userDataRights.members.errors.memberOfOtherTenants":
+    "Die Person ist auch in einer anderen Firma Mitglied, das Konto lässt sich daher nicht löschen. Entferne sie stattdessen aus dem Team.",
+  "userDataRights.members.errors.notRestricted": "Das Konto ist nicht eingeschränkt.",
+  "userDataRights.members.errors.restrictedMember":
+    "Das Konto ist eingeschränkt. Heb die Einschränkung zuerst auf, dann kannst du es löschen.",
+  "userDataRights.members.export.confirm":
+    "Die Person bekommt eine Mail mit einem Download-Link zu allen Daten, die die App über sie gespeichert hat. Du selbst siehst die Daten nicht.",
+  "userDataRights.members.export.confirmLabel": "Export anstoßen",
+  "userDataRights.members.export.label": "Daten exportieren",
+  "userDataRights.members.lift.confirm":
+    "Die Person kann sich wieder anmelden, ihre Daten werden wieder normal verarbeitet.",
+  "userDataRights.members.lift.confirmLabel": "Aufheben",
+  "userDataRights.members.lift.label": "Einschränkung aufheben",
+  "userDataRights.members.restrict.confirm":
+    "Die Person wird abgemeldet und kann sich nicht mehr anmelden; ihre Daten werden nicht mehr verarbeitet oder geändert, bis du die Einschränkung aufhebst.",
+  "userDataRights.members.restrict.confirmLabel": "Einschränken",
+  "userDataRights.members.restrict.label": "Konto einschränken",
   "userDataRights.privacyCenter.deletion.cancel": "Löschung abbrechen",
   "userDataRights.privacyCenter.deletion.delete": "Konto löschen",
   "userDataRights.privacyCenter.deletion.dialogDescription":
@@ -2626,6 +2647,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "audit.log.event.tenant-destruction-completed": "Mandantenlöschung abgeschlossen",
   "audit.log.event.tenant-destruction-failed": "Mandantenlöschung fehlgeschlagen",
   "audit.log.event.tenant-handover-claimed": "Mandantenübergabe angenommen",
+  "audit.log.event.deletion-requested-for-user": "Kontolöschung durch Admin beantragt",
   "audit.log.event.waitlist-exported": "Warteliste exportiert",
   "audit.log.event.waitlist-purged": "Warteliste bereinigt",
   "audit.log.event.feature-toggle-set": "Funktionsschalter geändert",
@@ -3325,7 +3347,12 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "user-data-rights:write:lift-restriction:title": "Kontoeinschränkung aufheben",
   "user-data-rights:write:lift-restriction:field:userId": "Benutzer",
   "user-data-rights:write:request-deletion:title": "Kontolöschung beantragen",
+  "user-data-rights:write:request-deletion-for-user:title":
+    "Kontolöschung für ein Mitglied beantragen",
+  "user-data-rights:write:request-deletion-for-user:field:userId": "Benutzer",
   "user-data-rights:write:request-export:title": "Datenexport anfordern",
+  "user-data-rights:write:request-export-for-user:title": "Datenexport für ein Mitglied anfordern",
+  "user-data-rights:write:request-export-for-user:field:userId": "Benutzer",
   "user-data-rights:write:restrict-account:title": "Konto einschränken",
   "user-data-rights:write:restrict-account:field:userId": "Benutzer",
   "billing-foundation:write:create-checkout-session:title": "Bezahlvorgang starten",

@@ -1,0 +1,102 @@
+import {
+  access,
+  defineWriteHandler,
+  type EventDef,
+  emitEvent,
+} from "@cosmicdrift/kumiko-framework/engine";
+import { writeFailure } from "@cosmicdrift/kumiko-framework/errors";
+import { generateId } from "@cosmicdrift/kumiko-framework/utils";
+import * as z from "zod";
+import { USER_STATUS } from "../../user/index.ts";
+import {
+  DELETION_REQUEST_AGGREGATE_TYPE,
+  type DeletionRequestedForUserPayload,
+} from "../events.ts";
+import { denyIfMemberOfOtherTenants } from "../lib/deny-if-member-of-other-tenants.ts";
+import { denyIfRestrictedMember } from "../lib/deny-if-restricted-member.ts";
+import { denyIfTargetBeyondAdminReach } from "../lib/deny-if-target-beyond-admin-reach.ts";
+import {
+  armDeletion,
+  type DeletionRequestedMailOptions,
+  notifyDeletionArmed,
+} from "./deletion-grace-period.ts";
+
+// POST /api/user/request-deletion-for-user — GDPR Art. 17 on behalf of a member.
+//
+// For apps that switch the self-service privacy center off. Same grace period, same cancel mail
+// to the member as request-deletion (audit event before the mail); the admin is recorded in a deletion-requested-for-user event.
+// Deletion is user-wide, so a member of several tenants is refused (member_of_other_tenants), as is a restricted one (restricted_member).
+export function createRequestDeletionForUserHandler(
+  deletionRequestedForUser: EventDef<DeletionRequestedForUserPayload>,
+  opts: DeletionRequestedMailOptions = {},
+) {
+  return defineWriteHandler({
+    name: "request-deletion-for-user",
+    schema: z.object({ userId: z.string().uuid() }),
+    access: { roles: access.admin },
+    escapeHatch: {
+      grants: ["systemIdentity", "crossTenantReads", "unsafeRaw"],
+      reason:
+        "resolveDeletionGracePeriod reads the tenant compliance profiles via ctx.dispatch.queryAs(SYSTEM, " +
+        "...) and startDeletionGracePeriod appends the user lifecycle event on the SYSTEM_TENANT_ID user " +
+        "stream; the target's memberships and roles are read across tenants via crossTenantReads to check " +
+        "them against the admin's reach.",
+    },
+    description:
+      "Starts the GDPR Art. 17 deletion of a member of the admin's tenant by arming the grace period and mailing that member the cancel link; refused for a member of other tenants, and the admin is recorded as the requester.",
+    agent: { risk: "high" },
+    handler: async (event, ctx) => {
+      const targetUserId = event.payload.userId;
+
+      const otherTenants = await denyIfMemberOfOtherTenants(
+        ctx.crossTenantReads,
+        event.user,
+        targetUserId,
+      );
+      if (otherTenants) return otherTenants;
+
+      const outside = await denyIfTargetBeyondAdminReach(
+        ctx.crossTenantReads,
+        event.user,
+        targetUserId,
+        ctx.registry.features.has("user"),
+      );
+      if (outside) return outside;
+
+      const restricted = await denyIfRestrictedMember(ctx, targetUserId);
+      if (restricted) return restricted;
+
+      const target = { userId: targetUserId, tenantId: event.user.tenantId };
+      const res = await armDeletion(ctx, target);
+      if (!res.ok) return writeFailure(res.error);
+
+      const gracePeriodEnd = res.gracePeriodEnd.toString();
+      await emitEvent(ctx, deletionRequestedForUser, {
+        aggregateId: generateId(),
+        aggregateType: DELETION_REQUEST_AGGREGATE_TYPE,
+        payload: {
+          userId: targetUserId,
+          requestedBy: event.user.id,
+          tenantId: event.user.tenantId,
+          gracePeriodEnd,
+        },
+        expectedVersion: 0,
+      });
+      await notifyDeletionArmed(
+        ctx,
+        opts,
+        { ...target, logLabel: "request-deletion-for-user" },
+        res,
+      );
+
+      return {
+        isSuccess: true as const,
+        data: {
+          userId: targetUserId,
+          status: USER_STATUS.DeletionRequested,
+          gracePeriodEnd,
+        },
+      };
+    },
+  });
+}

@@ -4056,7 +4056,9 @@
         "user-data-rights:write:lift-restriction",
         "user-data-rights:write:request-deletion",
         "user-data-rights:write:request-deletion-by-email",
+        "user-data-rights:write:request-deletion-for-user",
         "user-data-rights:write:request-export",
+        "user-data-rights:write:request-export-for-user",
         "user-data-rights:write:restrict-account",
         "user-data-rights:write:run-forget-cleanup"
       ],

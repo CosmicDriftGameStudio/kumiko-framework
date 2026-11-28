@@ -315,6 +315,31 @@ const pdfEditorFlow = (stage: "edit" | "preview" | "overrides") => async (page: 
   await page.getByTestId("pdf-page-2").waitFor();
 };
 
+// tenant members — the row menu of an active member that is not the signed-in admin; the
+// seeded extra memberships carry no email, so "Admin" only appears in the admin's own row.
+const otherMemberRowMenu = async (page: Page) => {
+  await loginAsAdmin(page);
+  await page.goto("/tenant-admin/members");
+  const trigger = page
+    .getByRole("row")
+    .filter({ hasNotText: "Admin" })
+    .locator('[data-testid$="-actions-menu"]')
+    .first();
+  await trigger.click();
+  await page.locator('[data-testid$="-action-delete-member-account"]').waitFor();
+  return trigger;
+};
+
+const membersRowMenuFlow = () => async (page: Page) => {
+  await otherMemberRowMenu(page);
+};
+
+const membersDeleteDialogFlow = () => async (page: Page) => {
+  await otherMemberRowMenu(page);
+  await page.locator('[data-testid$="-action-delete-member-account"]').click();
+  await page.locator('[data-testid$="-action-delete-member-account-dialog"]').waitFor();
+};
+
 const SCENARIOS: readonly Scenario[] = [
   // auth-email-password — Login-Surface, ausgeloggt.
   { name: "auth-login", url: "/", waitFor: "form" },
@@ -337,6 +362,9 @@ const SCENARIOS: readonly Scenario[] = [
     url: "/account/delete",
     waitFor: "form",
   },
+  // user-data-rights — admin requests for a member: open row menu and the delete confirmation.
+  { name: "members-data-rights-menu", flow: membersRowMenuFlow() },
+  { name: "members-data-rights-delete-dialog", flow: membersDeleteDialogFlow() },
   // managed-pages — TenantAdmin entity-list (about + pricing seeded).
   { name: "managed-pages", flow: admin("/tenant-admin/page-list") },
   // managed-pages — edit screen of the seeded "About Acme" page (Markdown body).

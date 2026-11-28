@@ -12,12 +12,13 @@ import { createRendererFoundationFeature } from "@cosmicdrift/kumiko-bundled-fea
 import { createRendererMailHtmlFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-mail-html";
 import { createSessionsFeature } from "@cosmicdrift/kumiko-bundled-features/sessions";
 import { createTemplateResolverFeature } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
+import { DATA_RIGHTS_MEMBER_ROW_ACTIONS } from "@cosmicdrift/kumiko-bundled-features/user-data-rights";
 import {
   defineFeature,
   EXT_ASSIGNABLE_ROLE,
   validateBoot,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { composeFeatures } from "../compose-features.ts";
+import { type ComposeFeaturesOptions, composeFeatures } from "../compose-features.ts";
 
 const noopFeature = defineFeature("noop-app", () => {});
 
@@ -103,6 +104,26 @@ describe("composeFeatures", () => {
     );
     expect(optionsOf("invite-create", "role")).toContain("PropertyManager");
     expect(optionsOf("invite-create", "role")).not.toContain("Auditor");
+  });
+
+  test("memberRowActions land in the members screen of the bundled tenant, and only then", () => {
+    const rowActionIds = (memberRowActions?: ComposeFeaturesOptions["memberRowActions"]) => {
+      const features = composeFeatures([], {
+        includeBundled: true,
+        ...(memberRowActions && { memberRowActions }),
+      });
+      const members = features.find((f) => f.name === "tenant")?.screens["members"];
+      if (members?.type !== "projectionList") throw new Error("expected projectionList");
+      return (members.rowActions ?? []).map((a) => a.id);
+    };
+    expect(rowActionIds(DATA_RIGHTS_MEMBER_ROW_ACTIONS)).toEqual(
+      expect.arrayContaining([
+        "export-member-data",
+        "restrict-member-account",
+        "delete-member-account",
+      ]),
+    );
+    expect(rowActionIds()).not.toContain("delete-member-account");
   });
 
   test("authOptions.passwordReset → request-password-reset + reset-password handlers registriert", () => {

@@ -154,3 +154,59 @@ describe("user-profile screen (projectionDetail conversion)", () => {
     expect(screen.actions?.some((a) => a.id === "open-account-security")).toBe(false);
   });
 });
+
+describe("user-profile accountDeletionRequest: false", () => {
+  test("hides the delete button, keeps cancel, and boot-validates with self-service off", () => {
+    const f = createUserProfileFeature({ accountDeletionRequest: false });
+    const screen = f.screens["profile"];
+    if (screen?.type !== "projectionDetail") throw new Error("expected projectionDetail");
+    expect((screen.actions ?? []).map((a) => a.id)).toEqual(["cancel-deletion"]);
+
+    const dangerSection = screen.layout.sections.find(
+      (s) => "title" in s && s.title === "profile.danger.title",
+    );
+    expect(dangerSection).toMatchObject({
+      visibleWhen: { field: "status", eq: "deletionRequested" },
+    });
+    const defaultScreen = createUserProfileFeature().screens["profile"];
+    if (defaultScreen?.type !== "projectionDetail") throw new Error("expected projectionDetail");
+    const defaultDanger = defaultScreen.layout.sections.find(
+      (s) => "title" in s && s.title === "profile.danger.title",
+    );
+    expect(defaultDanger).not.toHaveProperty("visibleWhen");
+
+    const withoutSelfService = [
+      createConfigFeature(),
+      createUserFeature(),
+      createTenantFeature(),
+      createAuthEmailPasswordFeature(),
+      createDataRetentionFeature(),
+      createComplianceProfilesFeature(),
+      createAuthFoundationFeature(),
+      createSessionsFeature(),
+      createFilesFeature(),
+      createUserDataRightsFeature({ selfService: false }),
+      createUserDataRightsDefaultsFeature(),
+      f,
+    ];
+    expect(() => validateBoot(withoutSelfService)).not.toThrow();
+  });
+
+  test("without the option, self-service off fails boot because the delete action has no handler", () => {
+    const features = [
+      createConfigFeature(),
+      createUserFeature(),
+      createTenantFeature(),
+      createAuthEmailPasswordFeature(),
+      createDataRetentionFeature(),
+      createComplianceProfilesFeature(),
+      createAuthFoundationFeature(),
+      createSessionsFeature(),
+      createFilesFeature(),
+      createUserDataRightsFeature({ selfService: false }),
+      createUserDataRightsDefaultsFeature(),
+      createUserProfileFeature(),
+    ];
+    expect(() => validateBoot(features)).toThrow();
+  });
+});

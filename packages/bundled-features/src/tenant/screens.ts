@@ -6,6 +6,7 @@ import {
   type EntityListScreenDefinition,
   i18nKey,
   isAssignableByRole,
+  type RowAction,
   type ScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { memberRoleOptions } from "./member-role-options.ts";
@@ -81,6 +82,7 @@ export const tenantEditScreen: EntityEditScreenDefinition = {
 // without `invite`) keeps booting; apps that DO configure invite opt in.
 export function createMembersScreen(options?: {
   readonly inviteScreen?: boolean;
+  readonly memberRowActions?: readonly RowAction[];
 }): ScreenDefinition {
   return {
     id: MEMBERS_SCREEN_ID,
@@ -142,6 +144,7 @@ export function createMembersScreen(options?: {
         style: "danger",
         visible: { field: "status", eq: "pending" },
       },
+      ...(options?.memberRowActions ?? []),
     ],
     ...(options?.inviteScreen && {
       toolbarActions: [
