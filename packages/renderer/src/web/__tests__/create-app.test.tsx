@@ -232,6 +232,27 @@ describe("createKumikoApp", () => {
     expect(screen.queryByText(/does-not-exist/)).toBeNull();
   });
 
+  test("root URL renders the screenQn feature when two features share a screen short id", async () => {
+    mountRoot();
+    const featureA: FeatureSchema = {
+      featureName: "alpha",
+      entities: { task: taskEntity },
+      screens: [{ ...editScreen, id: "settings" }],
+    };
+    const featureB: FeatureSchema = {
+      featureName: "beta",
+      entities: { task: taskEntity },
+      screens: [{ ...listScreen, id: "settings" }],
+    };
+    await mountApp({
+      schema: { features: [featureA, featureB] },
+      dispatcher: makeDispatcher(),
+      screenQn: "beta:screen:settings",
+    });
+    await screen.findByTestId("render-list-table-empty");
+    expect(screen.queryByTestId("render-edit-form")).toBeNull();
+  });
+
   test("route to an unknown screen id → unavailable empty state without a wrong QN, home button navigates to landing", async () => {
     mountRoot();
     const navigate = mock((_target: unknown) => {});

@@ -863,10 +863,9 @@ function BrowserNavBoot({
   }) => ReactNode;
 }): ReactNode {
   const browserNavApi = useNavApi({ hasWorkspaces, features: app.features });
-  const rootScreenId =
-    !hasWorkspaces && findOwnerFeature(app.features, fallbackQn) !== undefined
-      ? lastSegment(fallbackQn)
-      : undefined;
+  const fallbackScreenId =
+    findOwnerFeature(app.features, fallbackQn) !== undefined ? lastSegment(fallbackQn) : undefined;
+  const rootScreenId = hasWorkspaces ? undefined : fallbackScreenId;
   // At "/" RoutedScreen renders fallbackQn; the shell header and nav tree read
   // nav.route, so expose that screen as the effective route.
   const navApi = useMemo<NavApi>(
@@ -877,23 +876,21 @@ function BrowserNavBoot({
     [browserNavApi, rootScreenId],
   );
   const Shell = shell;
+  // RoutedScreen must see the real route: the synthetic one would send "/" down
+  // the short-id branch, which picks the first feature with that screen id.
   const screen = (
-    <RoutedScreen
-      app={app}
-      fallbackQn={fallbackQn}
-      {...(translate !== undefined && { translate })}
-      {...(onRowClick !== undefined && { onRowClick })}
-    />
+    <NavProvider value={browserNavApi}>
+      <RoutedScreen
+        app={app}
+        fallbackQn={fallbackQn}
+        {...(translate !== undefined && { translate })}
+        {...(onRowClick !== undefined && { onRowClick })}
+      />
+    </NavProvider>
   );
   return (
     <NavProvider value={navApi}>
-      <HomeScreenProvider
-        homeScreenId={
-          findOwnerFeature(app.features, fallbackQn) !== undefined
-            ? lastSegment(fallbackQn)
-            : undefined
-        }
-      >
+      <HomeScreenProvider homeScreenId={fallbackScreenId}>
         {Shell !== undefined ? <Shell schema={app}>{screen}</Shell> : screen}
       </HomeScreenProvider>
     </NavProvider>
