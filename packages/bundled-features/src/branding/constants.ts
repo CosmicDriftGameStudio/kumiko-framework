@@ -29,3 +29,15 @@ export const LEGACY_BRANDING_QN = {
 
 export const BRANDING_TOKENS_QUERY_QN = "branding:query:tokens" as const;
 export const BRANDING_SETTINGS_SCREEN_QN = "branding:screen:branding-settings" as const;
+
+export const BRANDING_LOGO_CONTENT_QN = "branding:query:logo-content" as const;
+export const BRANDING_LOGO_STORE_QN = "branding:write:logo-store" as const;
+export const BRANDING_LOGO_DISCARD_QN = "branding:write:logo-discard" as const;
+export const BRANDING_LOGO_ROUTE = "/branding/logo" as const;
+// A different path than the anonymous GET route, so the two route kinds never share one.
+export const BRANDING_LOGO_WRITE_ROUTE = "/branding/logo-write" as const;
+export const BRANDING_LOGO_WRITE_SECRET_ENV = "BRANDING_LOGO_WRITE_SECRET" as const;
+export const LOGO_MAX_BYTES = 1_048_576;
+// No SVG: a stored SVG served from the app origin would be stored XSS.
+export const LOGO_ACCEPTED_MIME = ["image/png", "image/jpeg", "image/webp"] as const;
+export type LogoMimeType = (typeof LOGO_ACCEPTED_MIME)[number];
