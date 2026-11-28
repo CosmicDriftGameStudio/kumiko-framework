@@ -3,10 +3,8 @@ import { writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
 import { USER_STATUS } from "../../user/index.ts";
 import {
+  armDeletionAndNotify,
   type DeletionRequestedMailOptions,
-  resolveDeletionGracePeriod,
-  sendDeletionRequestedNotification,
-  startDeletionGracePeriod,
 } from "./deletion-grace-period.ts";
 
 // Sends a best-effort email after the deletion-requested status flip, following the
@@ -58,28 +56,12 @@ export function createRequestDeletionHandler(opts: RequestDeletionOptions = {}) 
       "Starts the GDPR Art. 17 deletion of the calling user's own account by arming the grace period from the tenant compliance profile and mailing a confirmation, after which only cancel-deletion can stop the erasure.",
     agent: { risk: "high" },
     handler: async (event, ctx) => {
-      const runner = ctx.db.unsafeRawAllTenants();
-      const res = await startDeletionGracePeriod(
-        ctx,
-        event.user.id,
-        () => resolveDeletionGracePeriod(ctx, event.user.id, event.user.tenantId, runner),
-        runner,
-      );
+      const res = await armDeletionAndNotify(ctx, opts, {
+        userId: event.user.id,
+        tenantId: event.user.tenantId,
+        logLabel: "request-deletion",
+      });
       if (!res.ok) return writeFailure(res.error);
-      const { gracePeriodEnd, userEmail, userLocale } = res;
-
-      await sendDeletionRequestedNotification(
-        ctx,
-        opts,
-        {
-          userId: event.user.id,
-          userEmail,
-          userLocale,
-          tenantId: event.user.tenantId,
-          gracePeriodEnd,
-        },
-        "request-deletion",
-      );
 
       // Returns the absolute gracePeriodEnd timestamp so the frontend, audit, and cleanup
       // runner all use the same value.
@@ -88,7 +70,7 @@ export function createRequestDeletionHandler(opts: RequestDeletionOptions = {}) 
         data: {
           userId: event.user.id,
           status: USER_STATUS.DeletionRequested,
-          gracePeriodEnd: gracePeriodEnd.toString(),
+          gracePeriodEnd: res.gracePeriodEnd.toString(),
         },
       };
     },

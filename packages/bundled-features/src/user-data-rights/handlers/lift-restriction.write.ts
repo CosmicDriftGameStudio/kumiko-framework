@@ -64,6 +64,7 @@ export const liftRestrictionWrite = defineWriteHandler({
     if (currentStatus !== USER_STATUS.Restricted) {
       return writeFailure(
         new UnprocessableError("not_restricted", {
+          i18nKey: "userDataRights.members.errors.notRestricted",
           details: { currentStatus },
         }),
       );

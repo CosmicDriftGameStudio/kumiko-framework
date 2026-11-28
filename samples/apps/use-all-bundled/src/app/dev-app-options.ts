@@ -21,6 +21,7 @@ import {
 } from "@cosmicdrift/kumiko-bundled-features/notes-history";
 import { createTagsFeature, TAGS_FEATURE_NAME } from "@cosmicdrift/kumiko-bundled-features/tags";
 import { createTemplateResolverApi } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
+import { DATA_RIGHTS_MEMBER_ROW_ACTIONS } from "@cosmicdrift/kumiko-bundled-features/user-data-rights";
 import type { RunDevAppOptions } from "@cosmicdrift/kumiko-dev-server";
 import {
   FILE_STORAGE_PROVIDER_ENV,
@@ -76,6 +77,7 @@ export const devAppOptions = {
     env: { [FILE_STORAGE_PROVIDER_ENV]: "inmemory", ...process.env },
   },
   listDefaults: LIST_DEFAULTS,
+  memberRowActions: DATA_RIGHTS_MEMBER_ROW_ACTIONS,
   port: Number.parseInt(process.env["PORT"] ?? "4186", 10),
   clientEntry: "./src/app/client.tsx",
   htmlPath: "./public/index.html",

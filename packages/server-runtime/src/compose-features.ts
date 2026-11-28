@@ -41,6 +41,7 @@ import {
   dedupeFeatures,
   type FeatureDefinition,
   type ListDefaultsOptions,
+  type RowAction,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { FILES_FEATURE } from "@cosmicdrift/kumiko-framework/files";
 import { applyListDefaults } from "./list-defaults.ts";
@@ -61,6 +62,8 @@ export type ComposeFeaturesOptions = {
   readonly authOptions?: AuthEmailPasswordOptions;
   /** One table block for every list screen and relatedList of all composed features; screen-own keys win. */
   readonly listDefaults?: ListDefaultsOptions;
+  /** Extra row actions of the /members screen; only applies with includeBundled, where tenant is built here. Apps that mount tenant themselves pass them to createTenantFeature. */
+  readonly memberRowActions?: readonly RowAction[];
 };
 
 // Output of a first composeFeatures pass comes back as app features when a caller composes twice (the app
@@ -108,6 +111,7 @@ export function composeFeatures(
     createTenantFeature({
       inviteScreen: Boolean(authOptions?.invite),
       assignableAppRoles: collectAssignableAppRoles(dedupedAppFeatures),
+      ...(options.memberRowActions && { memberRowActions: options.memberRowActions }),
     }),
     createAuthEmailPasswordFeature(authOptions ?? {}),
     // signup-request/signup-confirm are registered whenever authOptions.signup

@@ -185,6 +185,7 @@ export async function bootWorkerProcess(
     includeBundled,
     ...(profile.authOptions && { authOptions: profile.authOptions }),
     ...(options.listDefaults && { listDefaults: options.listDefaults }),
+    ...(options.memberRowActions && { memberRowActions: options.memberRowActions }),
   });
   const bootCrypto = resolveBootCrypto(envSource, options.masterKey);
   validateBootAndWarnTz(features, {

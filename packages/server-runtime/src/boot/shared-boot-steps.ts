@@ -32,6 +32,7 @@ import {
   findTierResolverUsage,
   type ListDefaultsOptions,
   type Registry,
+  type RowAction,
   requireTierResolverPlugin,
   type ValidateBootOptions,
   validateAppCustomScreenWriteQns,
@@ -64,12 +65,14 @@ export function composeAppFeatures(
   bootFeatures: readonly FeatureDefinition[],
   effectiveAuth: AuthOptionsCarrier | undefined,
   listDefaults?: ListDefaultsOptions,
+  memberRowActions?: readonly RowAction[],
 ): readonly FeatureDefinition[] {
   const composeAuthOptions = buildComposeAuthOptions(effectiveAuth);
   return composeFeatures([...appFeatures, ...bootFeatures], {
     includeBundled: !!effectiveAuth,
     ...(composeAuthOptions && { authOptions: composeAuthOptions }),
     ...(listDefaults && { listDefaults }),
+    ...(memberRowActions && { memberRowActions }),
   });
 }
 

@@ -2,6 +2,7 @@ import {
   createSystemConfig,
   defineFeature,
   type FeatureDefinition,
+  type FeatureRegistrar,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import {
@@ -10,6 +11,10 @@ import {
   validateGdprPiiHookCoverage,
 } from "./boot-checks.ts";
 import { deletionTokenSecretEnvSchema } from "./env.ts";
+import {
+  DELETION_REQUESTED_FOR_USER_EVENT_SHORT,
+  deletionRequestedForUserSchema,
+} from "./events.ts";
 import { registerExportDownloadRoutes } from "./export-download-routes.ts";
 import { cancelDeletionWrite } from "./handlers/cancel-deletion.write.ts";
 import { createCancelDeletionByTokenHandler } from "./handlers/cancel-deletion-by-token.write.ts";
@@ -25,7 +30,9 @@ import { listDownloadAttemptsQuery } from "./handlers/list-download-attempts.que
 import { myAuditLogQuery } from "./handlers/my-audit-log.query.ts";
 import { createRequestDeletionHandler } from "./handlers/request-deletion.write.ts";
 import { createRequestDeletionByEmailHandler } from "./handlers/request-deletion-by-email.write.ts";
+import { createRequestDeletionForUserHandler } from "./handlers/request-deletion-for-user.write.ts";
 import { requestExportWrite } from "./handlers/request-export.write.ts";
+import { requestExportForUserWrite } from "./handlers/request-export-for-user.write.ts";
 import { restrictAccountWrite } from "./handlers/restrict-account.write.ts";
 import { createRunForgetCleanupHandler } from "./handlers/run-forget-cleanup.write.ts";
 import { USER_DATA_RIGHTS_HANDLER_I18N } from "./i18n.ts";
@@ -65,11 +72,57 @@ function isMailTransportMountedWithoutDelivery(features: readonly FeatureDefinit
   );
 }
 
+function registerDeletionRequestHandlers(
+  r: FeatureRegistrar<"user-data-rights">,
+  opts: UserDataRightsOptions,
+  selfService: boolean,
+): void {
+  const tokenSecretOptions =
+    opts.deletionTokenSecret !== undefined ? { deletionTokenSecret: opts.deletionTokenSecret } : {};
+  const cancelLinkOptions = {
+    ...tokenSecretOptions,
+    ...(opts.deletionCancelUrl !== undefined && { deletionCancelUrl: opts.deletionCancelUrl }),
+  };
+
+  const deletionRequestedOptions = {
+    ...(opts.sendDeletionRequestedEmail && {
+      sendDeletionRequestedEmail: opts.sendDeletionRequestedEmail,
+    }),
+    ...(opts.mailDefaults && { mailDefaults: opts.mailDefaults }),
+    ...cancelLinkOptions,
+  };
+
+  if (selfService) r.writeHandler(createRequestDeletionHandler(deletionRequestedOptions));
+  const deletionRequestedForUser = r.defineEvent(
+    DELETION_REQUESTED_FOR_USER_EVENT_SHORT,
+    deletionRequestedForUserSchema,
+    { piiFields: "none" },
+  );
+  r.writeHandler(
+    createRequestDeletionForUserHandler(deletionRequestedForUser, deletionRequestedOptions),
+  );
+  r.writeHandler(cancelDeletionWrite);
+  r.writeHandler(createCancelDeletionByTokenHandler(tokenSecretOptions));
+
+  // Anonymous, email-verified deletion (lockout-safe): request-by-email sends a magic link, confirm-by-token starts the same grace period.
+  r.writeHandler(
+    createRequestDeletionByEmailHandler({
+      ...(opts.deletionTokenSecret !== undefined && {
+        deletionTokenSecret: opts.deletionTokenSecret,
+      }),
+      ...(opts.deletionVerifyUrl !== undefined && { deletionVerifyUrl: opts.deletionVerifyUrl }),
+      ...(opts.mailDefaults && { mailDefaults: opts.mailDefaults }),
+    }),
+  );
+  r.writeHandler(createConfirmDeletionByTokenHandler(deletionRequestedOptions));
+}
+
 export function createUserDataRightsFeature(opts: UserDataRightsOptions = {}): FeatureDefinition {
   // Warn once per process, not per daily run; the job closures share this state.
   const exportWarnings: ExportJobWarnings = { missingExportUrl: false };
   let warnedMissingMailDelivery = false;
   const showDeletion = opts.privacyCenterShowDeletion ?? true;
+  const selfService = opts.selfService ?? true;
   return defineFeature("user-data-rights", (r) => {
     r.describe(
       'Implements GDPR Art. 15 (access / `my-audit-log` query), Art. 17 (erasure / `request-deletion` + `cancel-deletion`, plus the anonymous email-verified `request-deletion-by-email` + `confirm-deletion-by-token` flow for lockout-safe self-service, + cron cleanup with grace period), Art. 18 (restriction / `restrict-account` + `lift-restriction`), and Art. 20 (portability / async `request-export` \u2192 ZIP via `file-foundation`, Magic-Link download) as first-class HTTP handlers and cron jobs. Each domain feature opts in by calling `r.applyExtension({ name: EXT_USER_DATA, entity: "<entity>", export, delete })` \u2014 the feature then orchestrates the export and forget pipelines across all registered hooks automatically. When `mail-foundation` and a `mail-transport-*` are mounted, it also sends the GDPR notifications (export ready/failed, deletion requested/executed) itself with no app callback code, rendered in each recipient’s locale. The anonymous deletion flow sends its verify mail itself through delivery. Requires `user`, `data-retention`, `compliance-profiles`, and `sessions`.',
@@ -133,46 +186,7 @@ export function createUserDataRightsFeature(opts: UserDataRightsOptions = {}): F
     r.writeHandler(restrictAccountWrite);
     r.writeHandler(liftRestrictionWrite);
 
-    const tokenSecretOptions =
-      opts.deletionTokenSecret !== undefined
-        ? { deletionTokenSecret: opts.deletionTokenSecret }
-        : {};
-    const cancelLinkOptions = {
-      ...tokenSecretOptions,
-      ...(opts.deletionCancelUrl !== undefined && { deletionCancelUrl: opts.deletionCancelUrl }),
-    };
-
-    r.writeHandler(
-      createRequestDeletionHandler({
-        ...(opts.sendDeletionRequestedEmail && {
-          sendDeletionRequestedEmail: opts.sendDeletionRequestedEmail,
-        }),
-        ...(opts.mailDefaults && { mailDefaults: opts.mailDefaults }),
-        ...cancelLinkOptions,
-      }),
-    );
-    r.writeHandler(cancelDeletionWrite);
-    r.writeHandler(createCancelDeletionByTokenHandler(tokenSecretOptions));
-
-    // Anonymous, email-verified deletion (lockout-safe): request-by-email sends a magic link, confirm-by-token starts the same grace period.
-    r.writeHandler(
-      createRequestDeletionByEmailHandler({
-        ...(opts.deletionTokenSecret !== undefined && {
-          deletionTokenSecret: opts.deletionTokenSecret,
-        }),
-        ...(opts.deletionVerifyUrl !== undefined && { deletionVerifyUrl: opts.deletionVerifyUrl }),
-        ...(opts.mailDefaults && { mailDefaults: opts.mailDefaults }),
-      }),
-    );
-    r.writeHandler(
-      createConfirmDeletionByTokenHandler({
-        ...(opts.sendDeletionRequestedEmail && {
-          sendDeletionRequestedEmail: opts.sendDeletionRequestedEmail,
-        }),
-        ...(opts.mailDefaults && { mailDefaults: opts.mailDefaults }),
-        ...cancelLinkOptions,
-      }),
-    );
+    registerDeletionRequestHandlers(r, opts, selfService);
 
     r.writeHandler(
       createRunForgetCleanupHandler({
@@ -184,7 +198,8 @@ export function createUserDataRightsFeature(opts: UserDataRightsOptions = {}): F
     );
     r.exposesApi("userDataRights.runForget");
 
-    r.writeHandler(requestExportWrite);
+    if (selfService) r.writeHandler(requestExportWrite);
+    r.writeHandler(requestExportForUserWrite);
     r.queryHandler(exportStatusQuery);
     r.exposesApi("userDataRights.runExport");
 
@@ -216,8 +231,10 @@ export function createUserDataRightsFeature(opts: UserDataRightsOptions = {}): F
     r.translations({ keys: USER_DATA_RIGHTS_HANDLER_I18N });
     registerGdprMails(r);
 
-    r.translations({ keys: PRIVACY_CENTER_TRANSLATIONS });
-    r.screen(privacyCenterScreen(showDeletion));
+    if (selfService) {
+      r.translations({ keys: PRIVACY_CENTER_TRANSLATIONS });
+      r.screen(privacyCenterScreen(showDeletion));
+    }
     registerExportDownloadRoutes(r);
     registerUserDataRightsJobs(r, opts, exportWarnings);
   });

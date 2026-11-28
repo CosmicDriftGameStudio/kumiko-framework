@@ -22,6 +22,7 @@ import type {
   FeatureDefinition,
   ListDefaultsOptions,
   Registry,
+  RowAction,
   ValidateBootOptions,
 } from "@cosmicdrift/kumiko-framework/engine";
 import type { WorkerEntrypoint } from "@cosmicdrift/kumiko-framework/entrypoint";
@@ -114,6 +115,8 @@ export type RunWorkerAppOptions = {
   readonly validateBootOptions?: ValidateBootOptions;
   /** One table block for every list of all composed features, see ComposeFeaturesOptions.listDefaults. Must match the API process. */
   readonly listDefaults?: ListDefaultsOptions;
+  /** Must match the API process, see ComposeFeaturesOptions.memberRowActions. */
+  readonly memberRowActions?: readonly RowAction[];
   /** Mount the auto-mixed config/user/tenant/auth-email-password features —
    *  MUST match the API process's `includeBundled` value, otherwise API
    *  and worker run with a diverging registry topology. Also controls

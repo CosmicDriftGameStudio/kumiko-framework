@@ -10,7 +10,10 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-import { createComplianceProfilesFeature } from "@cosmicdrift/kumiko-bundled-features/compliance-profiles";
+import {
+  createComplianceProfilesFeature,
+  tenantComplianceProfileEntity,
+} from "@cosmicdrift/kumiko-bundled-features/compliance-profiles";
 import { createDataRetentionFeature } from "@cosmicdrift/kumiko-bundled-features/data-retention";
 import { createSessionsFeature } from "@cosmicdrift/kumiko-bundled-features/sessions";
 import {
@@ -47,6 +50,7 @@ let TENANT_B = "";
 let ALICE_ID = "";
 let BOB_ID = "";
 let CAROL_ID = "";
+let ADMIN_ID = "";
 let ALICE_EMAIL = "";
 
 type Instant = InstanceType<ReturnType<typeof getTemporal>["Instant"]>;
@@ -66,6 +70,7 @@ beforeAll(async () => {
     ],
   });
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
+  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
 });
 
 afterAll(async () => {
@@ -80,6 +85,7 @@ beforeEach(() => {
   ALICE_ID = `11111111-1111-4111-8111-${suffix}`;
   BOB_ID = `22222222-2222-4222-8222-${suffix}`;
   CAROL_ID = `33333333-3333-4333-8333-${suffix}`;
+  ADMIN_ID = `44444444-4444-4444-8444-${suffix}`;
   ALICE_EMAIL = `alice-${testNumber}@recipe.test`;
 });
 
@@ -221,5 +227,26 @@ describe("forgetOwnRowsDeleteHook :: event-sourced mutes", () => {
     expect(remainingA.map((r) => r.id)).toEqual([unrelated]);
     const remainingB = await selectMany(stack.db, mutesTable, { tenantId: TENANT_B });
     expect(remainingB.map((r) => r.id)).toEqual([otherTenant]);
+  });
+});
+
+describe("admin-triggered deletion :: request-deletion-for-user feeds the same forget pipeline", () => {
+  test("a tenant admin arms Alice's deletion; after the grace period the forget cron removes her notes", async () => {
+    await seedAlice();
+    await seedNote(noteId(1), "first");
+
+    const result = await stack.http.writeOk<{ status: string }>(
+      "user-data-rights:write:request-deletion-for-user",
+      { userId: ALICE_ID },
+      { id: ADMIN_ID, tenantId: TENANT_A, roles: ["Admin"] },
+    );
+    expect(result.status).toBe(USER_STATUS.DeletionRequested);
+
+    const [armed] = await selectMany<{ status: string }>(stack.db, userTable, { id: ALICE_ID });
+    expect(armed?.status).toBe(USER_STATUS.DeletionRequested);
+
+    const afterGrace = getTemporal().Instant.fromEpochMilliseconds(Date.now() + 91 * 86_400_000);
+    await runForgetCleanup({ db: stack.db, registry: stack.registry, now: afterGrace });
+    expect(await selectMany(stack.db, notesTable, { authorId: ALICE_ID })).toHaveLength(0);
   });
 });

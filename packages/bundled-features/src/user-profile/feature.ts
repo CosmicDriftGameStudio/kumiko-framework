@@ -21,11 +21,15 @@ export type UserProfileFeatureOptions = {
    *  which offers MFA enable or disable by the user's status; needs the
    *  account-security feature mounted. */
   readonly linkAccountSecurity?: boolean;
+  /** Default true. false hides the "Delete account" button, for apps that mount
+   *  user-data-rights with `selfService: false`; cancelling a pending deletion stays. */
+  readonly accountDeletionRequest?: boolean;
 };
 
 export function createUserProfileFeature(options?: UserProfileFeatureOptions): FeatureDefinition {
   const allowEmailChange = options?.allowEmailChange ?? true;
   const linkAccountSecurity = options?.linkAccountSecurity ?? false;
+  const accountDeletionRequest = options?.accountDeletionRequest ?? true;
   return defineFeature("user-profile", (r) => {
     r.describe(
       "Self-service account page (fw#2312: declarative `projectionDetail` bound to " +
@@ -133,6 +137,10 @@ export function createUserProfileFeature(options?: UserProfileFeatureOptions): F
           {
             title: i18nKey("profile.danger.title"),
             description: i18nKey("profile.danger.explainer"),
+            // Without self-service deletion the zone only exists to cancel a request an admin started.
+            ...(!accountDeletionRequest && {
+              visibleWhen: { field: "status" as const, eq: "deletionRequested" },
+            }),
             // gracePeriodEnd is only meaningful once a deletion is actually
             // pending — hide it instead of showing an empty date when status
             // isn't deletionRequested (same rule as privacy-center).
@@ -159,14 +167,18 @@ export function createUserProfileFeature(options?: UserProfileFeatureOptions): F
               },
             ]
           : []),
-        {
-          id: "request-deletion",
-          label: i18nKey("profile.danger.delete"),
-          handler: UserDataRightsHandlers.requestDeletion,
-          confirm: i18nKey("profile.danger.dialogDescription"),
-          visible: { field: "status", ne: "deletionRequested" },
-          style: "danger",
-        },
+        ...(accountDeletionRequest
+          ? [
+              {
+                id: "request-deletion",
+                label: i18nKey("profile.danger.delete"),
+                handler: UserDataRightsHandlers.requestDeletion,
+                confirm: i18nKey("profile.danger.dialogDescription"),
+                visible: { field: "status" as const, ne: "deletionRequested" },
+                style: "danger" as const,
+              },
+            ]
+          : []),
         {
           id: "cancel-deletion",
           label: i18nKey("profile.danger.cancelDeletion"),

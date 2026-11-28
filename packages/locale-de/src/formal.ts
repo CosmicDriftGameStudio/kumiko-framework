@@ -297,6 +297,16 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Sie werden sofort abgemeldet und können sich nicht mehr anmelden, bis der Support die Einschränkung aufhebt.",
   "userDataRights.privacyCenter.restriction.explainer":
     "Die Verarbeitung Ihrer Daten wird pausiert, und Sie werden sofort abgemeldet. Nur der Support kann die Einschränkung danach wieder aufheben.",
+  "userDataRights.members.delete.confirm":
+    "Das Konto wird nach der Wartefrist gelöscht. Die Person bekommt eine Mail und kann die Löschung bis dahin abbrechen. Ist sie auch in einer anderen Firma Mitglied, geht das nicht; entfernen Sie sie dann nur aus dem Team.",
+  "userDataRights.members.errors.memberOfOtherTenants":
+    "Die Person ist auch in einer anderen Firma Mitglied, das Konto lässt sich daher nicht löschen. Entfernen Sie sie stattdessen aus dem Team.",
+  "userDataRights.members.errors.restrictedMember":
+    "Das Konto ist eingeschränkt. Heben Sie die Einschränkung zuerst auf, dann können Sie es löschen.",
+  "userDataRights.members.export.confirm":
+    "Die Person bekommt eine Mail mit einem Download-Link zu allen Daten, die die App über sie gespeichert hat. Sie selbst sehen die Daten nicht.",
+  "userDataRights.members.restrict.confirm":
+    "Die Person wird abgemeldet und kann sich nicht mehr anmelden; ihre Daten werden nicht mehr verarbeitet oder geändert, bis Sie die Einschränkung aufheben.",
   "pat.created.hint":
     "Kopieren Sie diesen Token jetzt. Aus Sicherheitsgründen wird er nur dieses eine Mal angezeigt.",
   "kumiko.list.empty.hint": "Legen Sie den ersten an, um loszulegen.",

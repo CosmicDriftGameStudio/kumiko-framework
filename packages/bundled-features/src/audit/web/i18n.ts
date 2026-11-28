@@ -59,6 +59,7 @@ export const AUDIT_I18N: Readonly<Record<string, LocalizedString>> = {
   "audit.log.event.tenant-destruction-completed": { en: "Tenant deletion completed" },
   "audit.log.event.tenant-destruction-failed": { en: "Tenant deletion failed" },
   "audit.log.event.tenant-handover-claimed": { en: "Tenant handover claimed" },
+  "audit.log.event.deletion-requested-for-user": { en: "Account deletion requested by admin" },
   "audit.log.event.waitlist-exported": { en: "Waitlist exported" },
   "audit.log.event.waitlist-purged": { en: "Waitlist purged" },
   "audit.log.event.feature-toggle-set": { en: "Feature toggle changed" },
