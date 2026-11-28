@@ -336,7 +336,7 @@
     },
     {
       "name": "branding",
-      "description": "Tenant branding tokens (title, description, site URL, accent colour, logo, layout preset, optional custom CSS) read by managed pages, mail and PDF renderers and the document designer; set via config:write:set on branding:config:*, read via branding:query:tokens. Keys are write-validated (hex colour, https URLs, FileRef id) and readable anonymously so public pages can render them; a configEdit self-service screen (`branding:screen:branding-settings`) edits them. Raw custom CSS exists only when the app passes allowCustomCss and is additionally gated per tenant by the branding-css toggle. Requires `config`.",
+      "description": "Tenant branding tokens (title, description, site URL, accent colour, logo, layout preset, optional custom CSS) read by managed pages, mail and PDF renderers and the document designer; set via config:write:set on branding:config:*, read via branding:query:tokens. Keys are write-validated (hex colour, https URLs, FileRef id) and readable anonymously so public pages can render them; a configEdit self-service screen (`branding:screen:branding-settings`) edits them. Raw custom CSS exists only when the app passes allowCustomCss and is additionally gated per tenant by the branding-css toggle. Requires `config`. A public `GET /branding/logo` (tenant from the host, png, jpeg or webp, revalidating cache) serves the file in `branding:config:logo-file`; `createBrandingLogoRoutes({ tenantId })` adds `PUT` and `DELETE /branding/logo-write` for it, guarded by a bearer secret from `BRANDING_LOGO_WRITE_SECRET` (at least 32 characters; without it the write routes do not exist), and the client exports `BrandingLogoTile` and `brandingAuthShell`.",
       "toggleableDefault": null,
       "requires": [
         "config"
@@ -542,7 +542,10 @@
         }
       ],
       "secrets": [],
-      "writeHandlers": [],
+      "writeHandlers": [
+        "branding:write:logo-discard",
+        "branding:write:logo-store"
+      ],
       "uiHints": {
         "displayLabel": "Branding",
         "category": "content",

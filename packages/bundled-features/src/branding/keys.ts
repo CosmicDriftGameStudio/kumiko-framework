@@ -43,7 +43,7 @@ const DESCRIPTION_PATTERN = { regex: "^[\\s\\S]{0,500}$" } as const;
 // there.
 const CUSTOM_CSS_PATTERN = { regex: "^[\\s\\S]{0,8000}$" } as const;
 
-// Empty or a FileRef id (UUID); the upload UI that fills it ships separately.
+// Empty or a FileRef id (UUID); createBrandingLogoRoutes fills it.
 const FILE_REF_ID_PATTERN = {
   regex: "^$|^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 } as const;
