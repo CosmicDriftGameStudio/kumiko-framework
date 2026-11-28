@@ -1,5 +1,6 @@
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineQueryHandler, SYSTEM_ROLE } from "@cosmicdrift/kumiko-framework/engine";
+import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
 import * as z from "zod";
 import { tenantMembershipsTable } from "../membership-table.ts";
 
@@ -23,23 +24,17 @@ export const resolveUserIdsQuery = defineQueryHandler({
     const { tenantId, userId, roles } = query.payload;
 
     if (tenantId !== undefined) {
-      if (roles === undefined) {
-        const rows = await selectMany<{ userId: number }>(db, tenantMembershipsTable, {
-          tenantId,
-        });
-        return rows.map((r) => r.userId);
-      }
-      // roles is a JSON-encoded string[] column and where has no OR: one substring match
-      // per role on the quoted JSON literal, merged.
-      const perRole = await Promise.all(
-        roles.map((role) =>
-          selectMany<{ userId: number }>(db, tenantMembershipsTable, {
-            tenantId,
-            roles: { contains: JSON.stringify(role) },
-          }),
-        ),
+      const rows = await selectMany<{ userId: number; roles: unknown }>(
+        db,
+        tenantMembershipsTable,
+        { tenantId },
       );
-      return [...new Set(perRole.flatMap((rows) => rows.map((r) => r.userId)))];
+      if (roles === undefined) return rows.map((r) => r.userId);
+      // ponytail: filters one tenant's memberships in memory; the roles column is serialized
+      // text, so parsing it is safer than matching its encoding in SQL.
+      return rows
+        .filter((row) => parseRoles(row.roles).some((role) => roles.includes(role)))
+        .map((row) => row.userId);
     }
 
     if (userId !== undefined) {

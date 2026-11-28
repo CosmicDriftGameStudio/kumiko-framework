@@ -34,15 +34,15 @@ export async function resolveUserIdsForTenant(
       "Tenant broadcast (to: { tenant, roles }) needs at least one role; omit roles to reach every member",
     );
   }
+  if (!tenantUserIdsQuery) {
+    throw new Error(
+      "Tenant broadcast (to: { tenant }) requires the tenant feature (default wiring) or an explicit tenantUserIdsQuery in DeliveryServiceOptions",
+    );
+  }
   if (roles !== undefined && tenantUserIdsQuery !== TenantQueries.resolveUserIds) {
     // A custom query cannot be proven to filter by role; failing beats mailing the wrong people.
     throw new Error(
       "Tenant broadcast by role (to: { tenant, roles }) needs the tenant feature's resolveUserIds query as tenantUserIdsQuery",
-    );
-  }
-  if (!tenantUserIdsQuery) {
-    throw new Error(
-      "Tenant broadcast (to: { tenant }) requires the tenant feature (default wiring) or an explicit tenantUserIdsQuery in DeliveryServiceOptions",
     );
   }
   const handler = registry.getQueryHandler(tenantUserIdsQuery);
