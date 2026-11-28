@@ -396,12 +396,12 @@ export type SelectFieldDef<TOptions extends readonly string[] = readonly string[
    *  dropdown otherwise). A `"radio"` group with many or long labels wraps —
    *  the author owns that trade-off, the renderer does not override it. */
   readonly display?: "radio" | "dropdown";
-  /** Status tone per option, shown as a toned badge with dot in lists and
-   *  detail bands. Options without an entry keep the renderer's own
-   *  value-based heuristic. */
+  /** `"card"` draws bordered option cards (label, description, `aside`); needs `display: "radio"`. */
+  readonly radioVariant?: "list" | "card";
+  /** Status tone per option (toned badge in lists and detail bands); unlisted options keep the value heuristic. */
   readonly optionTones?: { readonly [K in TOptions[number]]?: SelectOptionTone };
   /** Loads the options from this query (QN), labels shown verbatim: `{ rows: { value, label,
-   *  description?, group?, default?, disabled?, hint?, aside? }[] }`; description is a muted second line (`hint` replaces it), group a heading, `aside` a card's right-aligned text; a `disabled` row is not choosable, the write handler must reject it.
+   *  description?, group?, default?, disabled?, hint?, aside? }[] }`; description is a muted second line (`hint` replaces it), group a heading, `aside` the right-aligned text of a card (needs `radioVariant: "card"`); a `disabled` row is not choosable, the write handler must reject it.
    *  actionForm only: the first `default: true` row seeds an empty field like a prefill (not a
    *  change); set `submitPrefilled` to submit it unchanged. `options` must be empty when set.
    *  Only valid on configEdit/actionForm screen fields and config keys, not entity fields. */
@@ -465,8 +465,8 @@ export type MultiSelectFieldDef<TOptions extends readonly string[] = readonly st
    *  `hint` is ignored. Static `options` stay authoritative and the write path must
    *  enforce the same rule, the renderer only mirrors it. Called with an empty payload. */
   readonly optionsAvailabilityQuery?: string;
-  /** Options from a query handler instead of static `options` (rows `{ value, label, description? }`;
-   *  `default` is ignored). Only on actionForm/configEdit screen fields with `options: []`; entity
+  /** Options from a query handler instead of static `options` (rows `{ value, label, description?,
+   *  disabled?, hint? }`; `default` is ignored, `aside` only takes effect on select). Only on actionForm/configEdit screen fields with `options: []`; entity
    *  fields reject it at boot because the stored values would not be checked against the result.
    *  The write handler must check every submitted value against the same source itself. */
   readonly optionsQuery?: string;

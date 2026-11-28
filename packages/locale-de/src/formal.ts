@@ -164,6 +164,10 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Den Wirksamkeitszeitpunkt bestätigen wir Ihnen per E-Mail.",
   "billing-foundation.cancel.emailConfirmation": "Sie erhalten eine Bestätigung per E-Mail.",
   "billing-foundation.cancel.receivedAt": "Ihre Erklärung ist am {date} bei uns eingegangen.",
+  "billing-foundation.errors.planDoesNotFit":
+    "Sie nutzen {used} {label}, dieser Tarif erlaubt {limit}.",
+  "billing-foundation.plans.blockedByStockCap":
+    "Sie nutzen {used} {label}, dieser Tarif erlaubt {limit}.",
   "billing-foundation.consent.cancelAnytime":
     "Sie können jederzeit zum Ende des laufenden Zeitraums kündigen.",
   "billing-foundation.consent.renews.day": "Verlängert sich täglich, bis Sie kündigen.",

@@ -317,6 +317,8 @@ export type EditFieldViewModel = {
    *  `type: "select"` when SelectFieldDef.display is "radio" or "dropdown" —
    *  the renderer then skips its own radio-vs-dropdown heuristic. */
   readonly display?: "checkboxes" | "chips" | "dropdown" | "radio" | "count";
+  /** `type: "select"` with `display: "radio"` only: cards instead of a plain list. */
+  readonly radioVariant?: "list" | "card";
   /** `type: "select"` only: tone per option, shown on the selected radio segment. */
   readonly optionTones?: Readonly<Partial<Record<string, SelectOptionTone>>>;
   /** Set for `type: "multiSelect"` when MultiSelectFieldDef.columns is

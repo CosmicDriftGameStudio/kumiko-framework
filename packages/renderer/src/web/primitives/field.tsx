@@ -184,6 +184,11 @@ function DefaultFieldBody({
           {labelEl}
           {labelAppendix !== undefined && labelAppendix}
         </div>
+        {description !== undefined && (
+          <div id={fieldDescriptionId(id)} className="min-w-0 pl-6 text-sm text-muted-foreground">
+            {description}
+          </div>
+        )}
         {errorsEl}
       </div>
     );

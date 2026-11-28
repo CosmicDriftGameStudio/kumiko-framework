@@ -225,11 +225,11 @@ See the [list table options recipe](/en/samples/recipes-list-table-options/).
 Use `trash` when users should be able to get deleted rows back. It adds a "Trash" chip to the filter row that lists only the deleted rows. In that view the row action becomes "Restore"; search, bulk actions, create and row click are off.
 
 ```ts illustration
-trash: { retentionDays: 30 },
+trash: {},
 ```
 
 - The entity needs `softDelete` and a registered restore handler, `<feature>:write:<entity>:restore`. `r.crud` registers it. Boot fails without `softDelete` on the entity or without the registered restore handler.
-- `retentionDays` is optional and only adds the hint that rows are deleted for good after that many days. The framework does not purge anything. Set `retentionDays` only if your app deletes the rows for good after that time itself (for example with a job).
+- The trash view shows "Permanently deleted after N days". N is the tenant's soft-delete period, the config key `soft-delete:config:grace-days` (default 30, 30 for global entities). The list query returns it as `retentionDays` when `onlyDeleted` is set. The framework's `soft-delete:job:cleanup` job forgets rows after that period, so there is nothing to set on the screen.
 
 See the [list table options recipe](/en/samples/recipes-list-table-options/).
 
@@ -527,8 +527,16 @@ Use these fields when the server knows which choices are currently allowed, for 
 - `optionsQuery` works on actionForm and configEdit fields and config keys, not on entity fields.
 - A disabled row cannot be chosen in the dropdown, the radio list or the radio card. `hint` shows under its label and replaces `description`.
 - A value that is already stored stays choosable, and a disabled `default` row is not suggested.
-- `aside` is the right-aligned text at the top of a radio card. A select with `display: "radio"` whose rows carry an `aside` renders as cards.
+- `aside` is the right-aligned text at the top of a radio card. It only applies to a select; a row's `aside` does not turn the radio list into cards (see below).
 - The renderer only mirrors the rule. A write that contains a disabled option is not stopped by it, so the write handler must refuse it.
+
+## Radio cards
+
+A select shows its choices as cards with `display: "radio"` and `radioVariant: "card"`. It works for static `options` and for an `optionsQuery`, with or without `aside`. Without `radioVariant` (or with `"list"`) the choices stay a plain radio list, even when rows carry an `aside`. Boot fails for `radioVariant` without `display: "radio"`.
+
+```ts illustration
+{ type: "select", options: [], optionsQuery: "note-desk:query:note:plan-options", display: "radio", radioVariant: "card" }
+```
 
 See the [writeForm section recipe](/en/samples/recipes-writeform-section/).
 

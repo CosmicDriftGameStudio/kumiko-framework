@@ -8,6 +8,7 @@ import { bootRuleError } from "./boot-rule.ts";
 import { assertConditionShape } from "./condition-shape.ts";
 import { ENTITY_SELECT_IMAGE_RULES } from "./entity-select-image-rules.ts";
 import { assertNotDispatchOnlyQuery } from "./query-refs.ts";
+import { assertRadioVariantIsRadio } from "./screens-forms-layout-rules.ts";
 import { isSelectOptionTone } from "./select-option-tone.ts";
 
 // --- MultiSelect field validation ---
@@ -78,6 +79,10 @@ export function validateEntitySelectOptionsQuery(feature: FeatureDefinition): vo
     for (const [fieldName, field] of Object.entries(entity.fields)) {
       assertNoSelectOptionsQuery(field, `${entityName}.${fieldName}`, feature.name);
       assertSelectOptionTones(field, `${entityName}.${fieldName}`, feature.name);
+      assertRadioVariantIsRadio(
+        field,
+        `[Feature ${feature.name}] Entity select field "${entityName}.${fieldName}"`,
+      );
       if (field.type !== "embedded") continue;
       for (const [subName, subField] of Object.entries(field.schema ?? {})) {
         assertNoSelectOptionsQuery(subField, `${entityName}.${fieldName}.${subName}`, feature.name);

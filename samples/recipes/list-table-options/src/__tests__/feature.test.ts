@@ -238,7 +238,7 @@ describe("list-table-options disabled reason, type to confirm and trash", () => 
 
   test("the list declares the trash view on its softDelete entity", () => {
     const { screen } = deleteAction();
-    expect(screen?.type === "entityList" ? screen.trash : undefined).toEqual({ retentionDays: 30 });
+    expect(screen?.type === "entityList" ? screen.trash : undefined).toEqual({});
     expect(taskEntity.softDelete).toBe(true);
   });
 

@@ -430,6 +430,7 @@ type SelectFieldHints = Pick<
   | "options"
   | "optionLabels"
   | "display"
+  | "radioVariant"
   | "optionTones"
   | "columns"
   | "maxRows"
@@ -488,7 +489,7 @@ function selectableOptions(
 
 function deriveSelectDisplay(
   fieldDef: EntityFieldDef,
-): Pick<EditFieldViewModel, "display" | "optionTones"> {
+): Pick<EditFieldViewModel, "display" | "radioVariant" | "optionTones"> {
   const declaredDisplay =
     fieldDef.type === "multiSelect" || fieldDef.type === "select" ? fieldDef.display : undefined;
   // The renderer's heuristic counts options, so a filtered list would switch widgets with the discriminator.
@@ -497,6 +498,8 @@ function deriveSelectDisplay(
     (fieldDef.type === "select" && fieldDef.conditionalOptions ? "dropdown" : undefined);
   return {
     ...(display !== undefined && { display }),
+    ...(fieldDef.type === "select" &&
+      fieldDef.radioVariant !== undefined && { radioVariant: fieldDef.radioVariant }),
     ...(fieldDef.type === "select" &&
       fieldDef.optionTones !== undefined && { optionTones: fieldDef.optionTones }),
   };

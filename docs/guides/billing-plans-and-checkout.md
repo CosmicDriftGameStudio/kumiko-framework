@@ -59,16 +59,26 @@ The key belongs to the app's i18n. Without it the cards show no note.
 
 ### Blocked plans
 
-A plan the tenant cannot take yet can carry `blockedReasons`, a list of ready-made text. The card lists the reasons and disables its button. `BillingPlanView` takes the same optional field, and the billing plans panel passes it on. The bundled billing plans query does not compute `blockedReasons` today, so it only takes effect where the app builds the `PlanCard` props (or `BillingPlanView`) itself.
+A plan the tenant cannot take yet carries `blockedReasons`, a list of ready-made text. The card lists the reasons and disables its button. `catalog.fit` fills them from the stock caps the app already declares for its write guards. `defineBillingPlanFit` returns a function from tier to its limit checks:
 
 ```ts illustration
-const plan: BillingPlanView = {
-  /* ... */
-  blockedReasons: ["Remove 3 seats first", "Export your data first"],
-};
+createBillingFoundationFeature({
+  baseUrl,
+  catalog: {
+    /* ... */
+    fit: defineBillingPlanFit({
+      capsForTier: (tier) => TIER_CAPS[tier],
+      stockCaps: [APP_STOCK_CAP, SEAT_STOCK_CAP], // the StockCapSpec objects createStockCapGuard uses
+    }),
+  },
+});
 ```
 
-A blocked card disables its `cta` button. A `ctaLink` is not rendered as a link while the card is blocked; it becomes a disabled button with the link's label. The compact variant does not list the reasons; it shows them as a tooltip on the disabled button. Without the field nothing changes. The card only mirrors the rule, so the checkout and switch handlers must refuse a blocked plan themselves.
+For each tier except the current one the billing plans query counts every spec's rows for the tenant against `spec.limit(capsForTier(tier))`. A tenant with more rows than the tier allows gets a reason such as "You use 5 apps, this plan allows 1." The label is the translation of the spec's optional `label` (an i18n key, read in the tenant user's locale), else the field name. A tenant holding exactly the limit still fits.
+
+`start-plan-checkout` and `switch-plan` run the same check and answer 422 `plan_does_not_fit` (i18n key `billing-foundation.errors.planDoesNotFit`, with `used`, `limit` and `label`), so one spec protects creating rows and changing the plan. Without `fit` nothing changes. Reasons that are not stock caps are not covered: build the `BillingPlanView` or `PlanCard` props yourself for those.
+
+A blocked card disables its `cta` button. A `ctaLink` is not rendered as a link while the card is blocked; it becomes a disabled button with the link's label. The compact variant does not list the reasons; it shows them as a tooltip on the disabled button.
 
 ## Plan switch with gross amounts
 

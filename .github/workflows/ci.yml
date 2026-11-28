@@ -677,6 +677,7 @@ jobs:
             e2e/hero-demos/playwright.config.ts
             samples/recipes/apex-landing/playwright.config.ts
             samples/apps/config-demo/playwright.config.ts
+            samples/recipes/list-table-options/e2e/playwright.config.ts
           )
           shard_b=(
             packages/renderer/playwright.config.ts

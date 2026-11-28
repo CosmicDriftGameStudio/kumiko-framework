@@ -402,6 +402,10 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "billing-foundation.errors.alreadyOnPlan": "Cette organisation a déjà cette offre.",
   "billing-foundation.errors.cancellationScheduled":
     "Cet abonnement est programmé pour se terminer. Réactivez-le avant de changer d'offre.",
+  "billing-foundation.errors.planDoesNotFit":
+    "Vous utilisez {used} {label}, ce forfait en autorise {limit}.",
+  "billing-foundation.plans.blockedByStockCap":
+    "Vous utilisez {used} {label}, ce forfait en autorise {limit}.",
   "billing-foundation.errors.consentRequired":
     "Cochez les deux cases de consentement avant de continuer.",
   "billing-foundation.errors.consentTextOutdated":

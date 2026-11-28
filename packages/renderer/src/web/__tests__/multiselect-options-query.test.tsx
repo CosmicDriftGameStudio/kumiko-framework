@@ -15,7 +15,7 @@ const grantScreen: ActionFormScreenDefinition = {
   type: "actionForm",
   handler: "demo:write:grant",
   fields: {
-    kind: { type: "select", options: ["staff", "owner"], display: "dropdown" },
+    kind: { type: "select", options: ["staff", "owner", "admin"], display: "dropdown" },
     scopes: {
       type: "multiSelect",
       options: [],
@@ -39,15 +39,20 @@ function makeDispatcher() {
         typeof payload === "object" && payload !== null ? { ...payload } : {};
       queryPayloads.push(asked);
       const rows =
-        asked["kind"] === "owner"
+        asked["kind"] === "admin"
           ? [
-              { value: "lease-1", label: "Lease 1" },
-              { value: "lease-3", label: "Lease 3" },
+              { value: "lease-1", label: "Lease 1", hint: "Signed", aside: "9 €" },
+              { value: "lease-2", label: "Lease 2", disabled: true, hint: "Needs approval" },
             ]
-          : [
-              { value: "lease-1", label: "Lease 1" },
-              { value: "lease-2", label: "Lease 2" },
-            ];
+          : asked["kind"] === "owner"
+            ? [
+                { value: "lease-1", label: "Lease 1" },
+                { value: "lease-3", label: "Lease 3" },
+              ]
+            : [
+                { value: "lease-1", label: "Lease 1" },
+                { value: "lease-2", label: "Lease 2" },
+              ];
       return { isSuccess: true, data: { rows } };
     },
     write: async (type: string, payload: unknown) => {
@@ -83,6 +88,21 @@ describe("multiSelect optionsQuery on an actionForm", () => {
     await waitFor(() => expect(queryPayloads.at(-1)).toEqual({ kind: "staff", portal: "tenant" }));
     await screen.findByRole("checkbox", { name: "Lease 1" });
     await screen.findByRole("checkbox", { name: "Lease 2" });
+  });
+
+  test("a row's hint shows as its description, a disabled row is locked, aside is not rendered", async () => {
+    const { user } = await renderGrant();
+    await chooseKind(user, "admin");
+
+    await screen.findByText("Signed");
+    await screen.findByText("Needs approval");
+    expect((screen.getByRole("checkbox", { name: /Lease 2/ }) as HTMLInputElement).disabled).toBe(
+      true,
+    );
+    expect((screen.getByRole("checkbox", { name: /Lease 1/ }) as HTMLInputElement).disabled).toBe(
+      false,
+    );
+    expect(screen.queryByText("9 €")).toBeNull();
   });
 
   test("submitting writes the checked values", async () => {

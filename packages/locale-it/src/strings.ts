@@ -392,6 +392,10 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "billing-foundation.errors.alreadyOnPlan": "Questa organizzazione ha già questo piano.",
   "billing-foundation.errors.cancellationScheduled":
     "Questo abbonamento è programmato per terminare. Riattivalo prima di cambiare piano.",
+  "billing-foundation.errors.planDoesNotFit":
+    "Usi {used} {label}, questo piano ne consente {limit}.",
+  "billing-foundation.plans.blockedByStockCap":
+    "Usi {used} {label}, questo piano ne consente {limit}.",
   "billing-foundation.errors.consentRequired":
     "Seleziona entrambe le caselle di consenso prima di continuare.",
   "billing-foundation.errors.consentTextOutdated":

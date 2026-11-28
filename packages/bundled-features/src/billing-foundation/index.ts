@@ -45,6 +45,7 @@ export {
 } from "./events.ts";
 export { createBillingFoundationFeature } from "./feature.ts";
 export { getSubscriptionForTenant, type SubscriptionView } from "./get-subscription-for-tenant.ts";
+export { defineBillingPlanFit } from "./plan-fit.ts";
 export { paymentsProjectionTable, subscriptionsProjectionTable } from "./projection.ts";
 export { hasSeenProviderEvent } from "./provider-event-seen.ts";
 export {
@@ -67,6 +68,7 @@ export {
   type BillingPlanBenefit,
   type BillingPlanCatalog,
   type BillingPlanContactCard,
+  type BillingPlanFit,
   type BillingPlanPrice,
   type BillingPlansResult,
   type BillingPlanView,

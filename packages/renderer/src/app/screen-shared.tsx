@@ -326,11 +326,13 @@ export function entityQueryCommand(featureName: string, entity: string, verb: "l
 // Server-side entity-query-handlers return the paged envelope
 // `{ rows, nextCursor, total? }`. Narrow the useQuery generic to that
 // shape so RenderList gets plain rows. `total` is optional: the server
-// only returns it when the caller sets `totalCount: true`.
+// only returns it when the caller sets `totalCount: true`; `retentionDays`
+// only on a trash list (`onlyDeleted`).
 export type PagedRows = {
   readonly rows: Readonly<Record<string, unknown>>[];
   readonly nextCursor: string | null;
   readonly total?: number;
+  readonly retentionDays?: number;
 };
 
 // Payload for the server-side list query handler (LIST_PAYLOAD_SCHEMA):

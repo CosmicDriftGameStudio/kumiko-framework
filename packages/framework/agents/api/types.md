@@ -2332,6 +2332,7 @@ type EditFieldViewModel = {
     payload: OptionsQueryPayload;
   }; // Set for `type: "select"` / `"multiSelect"` when optionsAvailabilityQuery is set: the renderer loads `{ rows: { value, disabled?, hint?
   display?: "checkboxes" | "chips" | "dropdown" | "radio" | "count"; // Set for `type: "multiSelect"` when MultiSelectFieldDef.display is "checkboxes" — the renderer shows a checkbox grid with a select-all toggle instead of the default combobox dropdown.
+  radioVariant?: "list" | "card"; // `type: "select"` with `display: "radio"` only: cards instead of a plain list.
   optionTones?: Readonly<Partial<Record<string, SelectOptionTone>>>; // `type: "select"` only: tone per option, shown on the selected radio segment.
   columns?: 1 | 2 | 3 | 4; // Set for `type: "multiSelect"` when MultiSelectFieldDef.columns is defined — column count for the checkbox grid at the widest breakpoint.
   maxRows?: number; // Set for `type: "multiSelect"` when MultiSelectFieldDef.maxRows is defined — grid rows visible before the checkbox grid becomes scrollable.
@@ -4234,7 +4235,7 @@ type MultiSelectFieldDef<TOptions extends string[] = string[]> = PiiAndFieldStat
   columns?: 1 | 2 | 3 | 4; // Renderer metadata: column count for the `"checkboxes"` grid at the widest breakpoint; narrow viewports always collapse to one column.
   maxRows?: number; // Renderer metadata: how many grid rows stay visible before the `"checkboxes"` grid becomes scrollable.
   optionsAvailabilityQuery?: string; // Query returning `{ rows: { value, disabled?, hint?
-  optionsQuery?: string; // Options from a query handler instead of static `options` (rows `{ value, label, description?
+  optionsQuery?: string; // Options from a query handler instead of static `options` (rows `{ value, label, description?, disabled?, hint?
   optionsQueryPayload?: OptionsQueryPayload; // Sent with every optionsQuery call; `{ field }` takes the current value of a sibling form field.
 };
 type NumberFieldDef = PiiAndFieldState & { // Storage: `integer` flag decides the Postgres column type, not just Zod validation.
@@ -4315,7 +4316,8 @@ type SelectFieldDef<TOptions extends string[] = string[]> = PiiAndFieldState & {
   default?: TOptions[number];
   access?: FieldAccess;
   display?: "radio" | "dropdown"; // Renderer metadata: `"radio"` always renders the option set as a visible radio group, `"dropdown"` always renders the combobox.
-  optionTones?: { [K in TOptions[number]]?: SelectOptionTone; }; // Status tone per option, shown as a toned badge with dot in lists and detail bands.
+  radioVariant?: "list" | "card"; // `"card"` draws bordered option cards (label, description, `aside`); needs `display: "radio"`.
+  optionTones?: { [K in TOptions[number]]?: SelectOptionTone; }; // Status tone per option (toned badge in lists and detail bands); unlisted options keep the value heuristic.
   optionsQuery?: string; // Loads the options from this query (QN), labels shown verbatim: `{ rows: { value, label, description?, group?, default?, disabled?, hint?, aside?
   optionsQueryPayload?: OptionsQueryPayload; // Payload sent with every `optionsQuery` call.
   optionsAvailabilityQuery?: string; // Marks static options as unavailable per tenant (e.g. by tier).
@@ -5469,9 +5471,7 @@ type EntityListFacetExtraOption = { // An extra choice on a facet next to the fi
   position?: "start" | "end"; // Where the chip sits relative to the field's own options.
   separatorAfter?: boolean; // Draws a divider line below this choice in the select dropdown (e.g. after a "needs action" bundle).
 };
-type EntityListTrash = {
-  retentionDays?: number;
-};
+type EntityListTrash = Readonly<Record<string, never>>;
 type ListColumnDisplay = "bar" | "badge" | "datetime" | "button";
 type ListPaginationMode = "pages" | "infinite" | false;
 type RowActionNavigateBase = {

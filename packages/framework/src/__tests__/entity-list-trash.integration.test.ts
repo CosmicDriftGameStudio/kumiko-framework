@@ -35,7 +35,7 @@ const trashScreenFeature = defineFeature("trashscreen", (r) => {
     type: "entityList",
     entity: "gadget",
     columns: ["title"],
-    trash: { retentionDays: 30 },
+    trash: {},
   });
 });
 
@@ -52,7 +52,7 @@ afterAll(async () => {
   await stack.cleanup();
 });
 
-type ListResult = { rows: Array<Record<string, unknown>> };
+type ListResult = { rows: Array<Record<string, unknown>>; retentionDays?: number };
 const titles = (result: ListResult): unknown[] => result.rows.map((row) => row["title"]);
 
 describe("entityList trash", () => {
@@ -66,12 +66,15 @@ describe("entityList trash", () => {
 
     const live = await stack.http.queryOk<ListResult>("trashscreen:query:gadget:list", {}, admin);
     expect(titles(live)).not.toContain("Widget");
+    expect(live.retentionDays).toBeUndefined();
     const trash = await stack.http.queryOk<ListResult>(
       "trashscreen:query:gadget:list",
       { onlyDeleted: true },
       admin,
     );
     expect(titles(trash)).toContain("Widget");
+    // No config feature in this stack: the default period of the cleanup job.
+    expect(trash.retentionDays).toBe(30);
 
     await stack.http.writeOk("trashscreen:write:gadget:restore", { id: created.id }, admin);
 

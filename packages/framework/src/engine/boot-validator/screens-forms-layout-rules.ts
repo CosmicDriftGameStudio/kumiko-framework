@@ -1,4 +1,4 @@
-import type { BootRuleTable } from "./boot-rule.ts";
+import { type BootRuleTable, bootRuleError } from "./boot-rule.ts";
 
 export const FORM_LAYOUT_RULES = {
   tabsTooFewSections: {
@@ -152,4 +152,20 @@ export const FORM_LAYOUT_RULES = {
     summary: "A confirm.carry entry does not share a name with a confirm.fields entry.",
     fix: "Rename the carry entry or the field.",
   },
+  radioVariantWithoutRadio: {
+    id: "form/radio-variant-without-radio",
+    summary: 'A select sets radioVariant only together with display: "radio".',
+    fix: 'Set display: "radio" or remove radioVariant.',
+  },
 } as const satisfies BootRuleTable;
+
+export function assertRadioVariantIsRadio(
+  field: { readonly type: string; readonly display?: string; readonly radioVariant?: string },
+  where: string,
+): void {
+  if (field.type !== "select" || field.radioVariant === undefined) return;
+  if (field.display === "radio") return;
+  throw bootRuleError(FORM_LAYOUT_RULES.radioVariantWithoutRadio, {
+    message: `${where} sets radioVariant "${field.radioVariant}" without display: "radio". Set display: "radio" or remove radioVariant.`,
+  });
+}

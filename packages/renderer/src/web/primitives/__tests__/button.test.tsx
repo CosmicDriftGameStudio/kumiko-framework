@@ -216,3 +216,26 @@ describe("DefaultButton plain variant", () => {
     expect(clicks).toBe(0);
   });
 });
+
+describe("DefaultButton pressed", () => {
+  test("a pressed button is aria-pressed and carries the primary tint the idle one lacks", () => {
+    const { rerender } = render(
+      <Button pressed={false} testId="btn">
+        Chip
+      </Button>,
+    );
+    const idle = screen.getByTestId("btn");
+    expect(idle.getAttribute("aria-pressed")).toBe("false");
+    expect(idle.className).not.toContain("bg-primary/10");
+
+    rerender(
+      <Button pressed testId="btn">
+        Chip
+      </Button>,
+    );
+    const active = screen.getByTestId("btn");
+    expect(active.getAttribute("aria-pressed")).toBe("true");
+    expect(active.className).toContain("bg-primary/10");
+    expect(active.className).toContain("border-primary");
+  });
+});

@@ -47,7 +47,7 @@ export function createTaskListScreen(taskTable: ListTableOptions): ScreenDefinit
     searchable: true,
     table: taskTable,
     // A "Trash" chip lists the deleted tasks; their row action becomes "Restore".
-    trash: { retentionDays: 30 },
+    trash: {},
     mutedRowField: "parked",
     toolbarSort: true,
     sortOptions: [

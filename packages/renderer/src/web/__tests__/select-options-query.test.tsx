@@ -445,20 +445,38 @@ describe("config origin line for an optionsQuery select", () => {
 });
 
 describe("optionsQuery rows with disabled, hint and aside", () => {
-  const planScreen: ConfigEditScreenDefinition = {
-    id: "plan-settings",
-    type: "configEdit",
-    scope: "tenant",
-    configKeys: { plan: "demo:config:plan" },
-    fields: {
-      plan: { type: "select", options: [], optionsQuery: OPTIONS_QUERY, display: "radio" },
-      // @cast-boundary inline schema-author shape — FieldDefinition union too narrow
-    } as ConfigEditScreenDefinition["fields"],
-    layout: { sections: [{ title: "Plan", fields: ["plan"] }] },
+  type PlanField = {
+    readonly options: readonly string[];
+    readonly optionsQuery?: string;
+    readonly radioVariant?: "list" | "card";
   };
-  const planSchema: FeatureSchema = { featureName: "demo", entities: {}, screens: [planScreen] };
 
-  async function renderPlans(stored: string, rows: readonly Record<string, unknown>[]) {
+  function planSchemaFor(plan: PlanField): FeatureSchema {
+    const planScreen: ConfigEditScreenDefinition = {
+      id: "plan-settings",
+      type: "configEdit",
+      scope: "tenant",
+      configKeys: { plan: "demo:config:plan" },
+      fields: {
+        plan: { type: "select", display: "radio", ...plan },
+        // @cast-boundary inline schema-author shape — FieldDefinition union too narrow
+      } as ConfigEditScreenDefinition["fields"],
+      layout: { sections: [{ title: "Plan", fields: ["plan"] }] },
+    };
+    return { featureName: "demo", entities: {}, screens: [planScreen] };
+  }
+
+  const CARD_QUERY_FIELD: PlanField = {
+    options: [],
+    optionsQuery: OPTIONS_QUERY,
+    radioVariant: "card",
+  };
+
+  async function renderPlans(
+    stored: string,
+    rows: readonly Record<string, unknown>[],
+    plan: PlanField = CARD_QUERY_FIELD,
+  ) {
     const dispatcher: Dispatcher = createMockDispatcher({
       query: async (qn: string) =>
         qn === OPTIONS_QUERY
@@ -468,7 +486,7 @@ describe("optionsQuery rows with disabled, hint and aside", () => {
     });
     render(
       <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={planSchema} qn="demo:screen:plan-settings" />
+        <KumikoScreen schema={planSchemaFor(plan)} qn="demo:screen:plan-settings" />
       </DispatcherProvider>,
     );
     await waitFor(() => screen.getByTestId("render-edit-form"));
@@ -495,5 +513,27 @@ describe("optionsQuery rows with disabled, hint and aside", () => {
     const pro = (await screen.findByTestId("radio-list-kumiko-edit-plan-pro")) as HTMLInputElement;
     expect(pro.disabled).toBe(false);
     expect(pro.checked).toBe(true);
+  });
+
+  test("radioVariant card renders cards for query rows without an aside", async () => {
+    await renderPlans("free", [
+      { value: "free", label: "Free" },
+      { value: "pro", label: "Pro" },
+    ]);
+    await screen.findByTestId("radio-list-kumiko-edit-plan-pro");
+    expect(screen.getByText("Free").className).toContain("font-semibold");
+  });
+
+  test("an aside without radioVariant stays a plain list and shows no aside", async () => {
+    await renderPlans("free", ROWS, { options: [], optionsQuery: OPTIONS_QUERY });
+    await screen.findByTestId("radio-list-kumiko-edit-plan-pro");
+    expect(screen.getByText("Free").className).not.toContain("font-semibold");
+    expect(screen.queryByText("Preis offen")).toBeNull();
+  });
+
+  test("radioVariant card renders cards for static options", async () => {
+    await renderPlans("free", [], { options: ["free", "pro"], radioVariant: "card" });
+    await screen.findByTestId("radio-list-kumiko-edit-plan-pro");
+    expect(screen.getByText("free").className).toContain("font-semibold");
   });
 });

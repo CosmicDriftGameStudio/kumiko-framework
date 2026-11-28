@@ -105,6 +105,8 @@ export function renderSelectInput(
       onChange={(v) => onChange(v)}
       options={selectOptions}
       {...(display !== undefined && { display })}
+      {...(display === "radio" &&
+        field.radioVariant !== undefined && { radioVariant: field.radioVariant })}
       {...(field.optionTones !== undefined && { optionTones: field.optionTones })}
     />
   );
