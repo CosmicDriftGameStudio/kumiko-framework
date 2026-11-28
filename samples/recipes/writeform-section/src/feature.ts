@@ -118,7 +118,8 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
     handler: async (event) => {
       // The renderer only greys a disabled option out; the write path has to refuse it too.
       const chosen = PLAN_OPTIONS.find((option) => option.value === event.payload.plan);
-      if (chosen?.disabled === true) throw new UnprocessableError("plan_unavailable");
+      if (chosen !== undefined && "disabled" in chosen)
+        throw new UnprocessableError("plan_unavailable");
       return { isSuccess: true as const, data: null };
     },
     ...open,

@@ -161,7 +161,9 @@ test.describe("writeform-section — select options with hint and aside", () => 
   }) => {
     await page.goto("/");
     const triage = page.getByTestId("triage-screen");
-    await expect(triage.getByRole("radiogroup", { name: "Plan" }).getByRole("radio")).toHaveCount(3);
+    await expect(triage.getByRole("radiogroup", { name: "Plan" }).getByRole("radio")).toHaveCount(
+      3,
+    );
     await expect(triage.getByRole("radio", { name: /Enterprise/ })).toBeDisabled();
     await expect(triage.getByText("Needs a signed contract first")).toBeVisible();
     await expect(triage.getByText("12 €/month")).toBeVisible();

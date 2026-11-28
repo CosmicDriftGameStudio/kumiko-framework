@@ -396,7 +396,7 @@ describe("record-detail-layout showcase — chart section and copyable field", (
 
   test("the order number is a copyable detail field backed by the query row", () => {
     const details = detailLayout().find((section) => section.id === "details");
-    expect(details?.kind === "fields" ? details.fields : []).toContainEqual({
+    expect(details !== undefined && "fields" in details ? details.fields : []).toContainEqual({
       field: "orderNumber",
       copyable: true,
     });

@@ -66,6 +66,7 @@ describe("writeform-section sample — registration", () => {
       editSection.kind === "extension" ||
       editSection.kind === "relatedList" ||
       editSection.kind === "stepList" ||
+      editSection.kind === "chart" ||
       detailSection?.kind !== "writeForm"
     ) {
       throw new Error("expected an entityEdit fields section and a writeForm section");
