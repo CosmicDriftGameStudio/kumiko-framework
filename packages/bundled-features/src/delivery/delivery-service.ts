@@ -838,7 +838,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       if (typeof to === "string") {
         userIds = [to];
       } else if ("tenant" in to) {
-        userIds = await resolveUserIdsForTenant(tenantRecipientDeps, run.db, to.tenant);
+        userIds = await resolveUserIdsForTenant(tenantRecipientDeps, run.db, to.tenant, to.roles);
       } else {
         userIds = to;
       }

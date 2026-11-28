@@ -1,5 +1,6 @@
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineQueryHandler, SYSTEM_ROLE } from "@cosmicdrift/kumiko-framework/engine";
+import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
 import * as z from "zod";
 import { tenantMembershipsTable } from "../membership-table.ts";
 
@@ -11,6 +12,8 @@ export const resolveUserIdsQuery = defineQueryHandler({
   schema: z.object({
     tenantId: z.string().optional(),
     userId: z.string().optional(),
+    // With tenantId: only members holding at least one of these roles.
+    roles: z.array(z.string()).min(1).optional(),
   }),
   access: { roles: [SYSTEM_ROLE] },
   systemScope: true,
@@ -18,13 +21,20 @@ export const resolveUserIdsQuery = defineQueryHandler({
   handler: async (query, ctx) => {
     const { systemDb } = ctx;
     const db = systemDb.acknowledgeCrossTenant("cross-feature lookup by arbitrary tenantId/userId");
-    const { tenantId, userId } = query.payload;
+    const { tenantId, userId, roles } = query.payload;
 
     if (tenantId !== undefined) {
-      const rows = await selectMany<{ userId: number }>(db, tenantMembershipsTable, {
-        tenantId,
-      });
-      return rows.map((r) => r.userId);
+      const rows = await selectMany<{ userId: number; roles: unknown }>(
+        db,
+        tenantMembershipsTable,
+        { tenantId },
+      );
+      if (roles === undefined) return rows.map((r) => r.userId);
+      // ponytail: filters one tenant's memberships in memory; the roles column is serialized
+      // text, so parsing it is safer than matching its encoding in SQL.
+      return rows
+        .filter((row) => parseRoles(row.roles).some((role) => roles.includes(role)))
+        .map((row) => row.userId);
     }
 
     if (userId !== undefined) {
