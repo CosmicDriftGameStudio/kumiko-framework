@@ -1338,7 +1338,7 @@ type NotifyJobDispatcher = {
   dispatch(jobName: string, payload: Record<string, unknown>, meta?: { priority?: number; }): Promise<unknown>;
 };
 type NotifyOptions = {
-  to?: string | string[] | { tenant: TenantId; };
+  to?: string | string[] | { tenant: TenantId; roles?: string[]; };
   route?: Readonly<Record<string, string>>;
   channels?: string[];
   data?: Readonly<Record<string, unknown>>;

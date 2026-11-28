@@ -439,7 +439,10 @@ export type NotifyPriority = "critical" | "normal" | "low";
 // Options passed to a NotifyFn / DeliveryService.notify. Defined here so the
 // framework side and the concrete delivery implementation can't drift apart.
 export type NotifyOptions = {
-  readonly to?: string | readonly string[] | { readonly tenant: TenantId };
+  readonly to?:
+    | string
+    | readonly string[]
+    | { readonly tenant: TenantId; readonly roles?: readonly string[] };
   readonly route?: Readonly<Record<string, string>>;
   // Limits a `to` delivery to these channels (others get no row); ignored on `route`.
   readonly channels?: readonly string[];

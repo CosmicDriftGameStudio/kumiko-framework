@@ -11,6 +11,8 @@ export const resolveUserIdsQuery = defineQueryHandler({
   schema: z.object({
     tenantId: z.string().optional(),
     userId: z.string().optional(),
+    // With tenantId: only members holding at least one of these roles.
+    roles: z.array(z.string()).min(1).optional(),
   }),
   access: { roles: [SYSTEM_ROLE] },
   systemScope: true,
@@ -18,13 +20,26 @@ export const resolveUserIdsQuery = defineQueryHandler({
   handler: async (query, ctx) => {
     const { systemDb } = ctx;
     const db = systemDb.acknowledgeCrossTenant("cross-feature lookup by arbitrary tenantId/userId");
-    const { tenantId, userId } = query.payload;
+    const { tenantId, userId, roles } = query.payload;
 
     if (tenantId !== undefined) {
-      const rows = await selectMany<{ userId: number }>(db, tenantMembershipsTable, {
-        tenantId,
-      });
-      return rows.map((r) => r.userId);
+      if (roles === undefined) {
+        const rows = await selectMany<{ userId: number }>(db, tenantMembershipsTable, {
+          tenantId,
+        });
+        return rows.map((r) => r.userId);
+      }
+      // roles is a JSON-encoded string[] column and where has no OR: one substring match
+      // per role on the quoted JSON literal, merged.
+      const perRole = await Promise.all(
+        roles.map((role) =>
+          selectMany<{ userId: number }>(db, tenantMembershipsTable, {
+            tenantId,
+            roles: { contains: JSON.stringify(role) },
+          }),
+        ),
+      );
+      return [...new Set(perRole.flatMap((rows) => rows.map((r) => r.userId)))];
     }
 
     if (userId !== undefined) {

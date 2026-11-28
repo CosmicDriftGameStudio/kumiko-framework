@@ -13,6 +13,7 @@ import {
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import type { Logger } from "@cosmicdrift/kumiko-framework/logging";
 import { createEscapeHatchReporter } from "@cosmicdrift/kumiko-framework/pipeline";
+import { TenantQueries } from "../tenant/index.ts";
 
 export type TenantRecipientDeps = {
   readonly registry: Registry;
@@ -25,8 +26,20 @@ export async function resolveUserIdsForTenant(
   deps: TenantRecipientDeps,
   db: DbConnection,
   tenantId: TenantId,
+  roles?: readonly string[],
 ): Promise<readonly string[]> {
   const { registry, tenantUserIdsQuery, escapeHatchAuditSink, log } = deps;
+  if (roles !== undefined && roles.length === 0) {
+    throw new Error(
+      "Tenant broadcast (to: { tenant, roles }) needs at least one role; omit roles to reach every member",
+    );
+  }
+  if (roles !== undefined && tenantUserIdsQuery !== TenantQueries.resolveUserIds) {
+    // A custom query cannot be proven to filter by role; failing beats mailing the wrong people.
+    throw new Error(
+      "Tenant broadcast by role (to: { tenant, roles }) needs the tenant feature's resolveUserIds query as tenantUserIdsQuery",
+    );
+  }
   if (!tenantUserIdsQuery) {
     throw new Error(
       "Tenant broadcast (to: { tenant }) requires the tenant feature (default wiring) or an explicit tenantUserIdsQuery in DeliveryServiceOptions",
@@ -80,7 +93,11 @@ export async function resolveUserIdsForTenant(
   // db (with its outsideTransaction) wired directly.
   // @cast-boundary engine-payload — generic query-handler return for typed convention
   return (await handler.handler(
-    { type: tenantUserIdsQuery, payload: { tenantId }, user: systemUser },
+    {
+      type: tenantUserIdsQuery,
+      payload: roles === undefined ? { tenantId } : { tenantId, roles },
+      user: systemUser,
+    },
     {
       db: attachOutsideTransaction(tenantDb, tenantDb),
       systemDb: systemDbSourceTenantDb

@@ -12,7 +12,12 @@ import { AccessDeniedError, FrameworkReasons } from "../errors/index.ts";
 import { parseJsonOrThrow } from "../utils/safe-json.ts";
 import type { AfterCommitHook } from "./dispatcher-utils.ts";
 
-function isTenantBroadcast(to: NotifyOptions["to"]): to is { readonly tenant: TenantId } {
+type TenantBroadcastTarget = Extract<
+  NonNullable<NotifyOptions["to"]>,
+  { readonly tenant: TenantId }
+>;
+
+function isTenantBroadcast(to: NotifyOptions["to"]): to is TenantBroadcastTarget {
   return typeof to === "object" && to !== null && !Array.isArray(to) && "tenant" in to;
 }
 

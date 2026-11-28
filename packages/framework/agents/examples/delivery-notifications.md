@@ -20,6 +20,8 @@ Shows how a feature sends notifications to multiple channels (InApp + Email + Pu
 
 **Sending:** The write handler calls `ctx.notify(type, { to, data })`. The `data` keys are the template variables; sending fails loudly when a required variable is missing.
 
+**Recipients:** `to` takes a user id, a list of user ids or `{ tenant }` for every member of the caller's own tenant. `{ tenant, roles: ["Maintenance"] }` narrows that to members holding at least one of the roles; an empty `roles` array throws instead of sending to nobody. Roles work only with the standard `TenantQueries.resolveUserIds` query; with a custom `tenantUserIdsQuery` they throw instead of reaching everyone.
+
 **Swappable transports:** Email uses `InMemoryTransport` in tests; in a production setup it would be SMTP. Same interface, different implementation.
 
 ## Feature composition
