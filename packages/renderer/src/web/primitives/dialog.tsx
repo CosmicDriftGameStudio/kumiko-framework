@@ -9,6 +9,76 @@ import { useTranslation } from "../../index.ts";
 import { cn } from "../lib/cn.ts";
 import { ModalShell } from "./modal-shell.tsx";
 
+function TypeToConfirmField({
+  expected,
+  typed,
+  onTypedChange,
+}: {
+  readonly expected: string;
+  readonly typed: string;
+  readonly onTypedChange: (value: string) => void;
+}): ReactNode {
+  const t = useTranslation();
+  return (
+    <label className="grid gap-1.5 text-sm">
+      <span>{t("kumiko.dialog.typeToConfirm", { value: expected })}</span>
+      <input
+        type="text"
+        value={typed}
+        onChange={(event) => onTypedChange(event.target.value)}
+        autoComplete="off"
+        spellCheck={false}
+        className="h-9 rounded-md border border-input bg-background px-3 text-sm shadow-sm"
+      />
+    </label>
+  );
+}
+
+// A danger dialog defaults to the safe choice, so a reflexive Enter cannot run a destructive action.
+function initialFocusTarget({
+  initialFocus,
+  variant,
+  children,
+  typeToConfirm,
+}: Pick<DialogProps, "initialFocus" | "variant" | "children" | "typeToConfirm">):
+  | "cancel"
+  | "confirm"
+  | undefined {
+  if (initialFocus !== undefined) return initialFocus;
+  if (children !== undefined || typeToConfirm !== undefined) return undefined;
+  return variant === "danger" ? "cancel" : "confirm";
+}
+
+function useTypeToConfirm(open: boolean, expected: string | undefined) {
+  const [typed, setTyped] = useState("");
+  useEffect(() => {
+    if (!open) setTyped("");
+  }, [open]);
+  const confirmLocked = expected !== undefined && (expected === "" || typed !== expected);
+  return { typed, setTyped, confirmLocked };
+}
+
+function DialogHeading({
+  title,
+  description,
+}: {
+  readonly title: string;
+  readonly description: string | undefined;
+}): ReactNode {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <DialogPrimitive.Title className="text-lg font-semibold tracking-tight">
+        {title}
+      </DialogPrimitive.Title>
+      {description !== undefined && (
+        <DialogPrimitive.Description className="text-sm text-muted-foreground">
+          {description}
+        </DialogPrimitive.Description>
+      )}
+    </div>
+  );
+}
+
 export function DefaultDialog({
   open,
   onOpenChange,
@@ -26,19 +96,11 @@ export function DefaultDialog({
 }: DialogProps): ReactNode {
   const t = useTranslation();
   const [loading, setLoading] = useState(false);
-  const [typed, setTyped] = useState("");
-  const confirmLocked =
-    typeToConfirm !== undefined && (typeToConfirm === "" || typed !== typeToConfirm);
-  useEffect(() => {
-    if (!open) setTyped("");
-  }, [open]);
+  const { typed, setTyped, confirmLocked } = useTypeToConfirm(open, typeToConfirm);
   const confirmButtonRef = useRef<HTMLButtonElement>(null);
   const cancelButtonRef = useRef<HTMLButtonElement>(null);
   // A danger dialog defaults to the safe choice, so a reflexive Enter cannot run a destructive action.
-  const defaultFocus = variant === "danger" ? "cancel" : "confirm";
-  const focusTarget =
-    initialFocus ??
-    (children === undefined && typeToConfirm === undefined ? defaultFocus : undefined);
+  const focusTarget = initialFocusTarget({ initialFocus, variant, children, typeToConfirm });
 
   const effectiveConfirmLabel = confirmLabel ?? t("kumiko.dialog.confirm");
   const effectiveCancelLabel = cancelLabel ?? t("kumiko.dialog.cancel");
@@ -75,30 +137,10 @@ export function DefaultDialog({
         },
       })}
     >
-      <div className="flex flex-col gap-1.5">
-        <DialogPrimitive.Title className="text-lg font-semibold tracking-tight">
-          {title}
-        </DialogPrimitive.Title>
-        {description !== undefined && (
-          <DialogPrimitive.Description className="text-sm text-muted-foreground">
-            {description}
-          </DialogPrimitive.Description>
-        )}
-      </div>
+      <DialogHeading title={title} description={description} />
       {children !== undefined && <div>{children}</div>}
       {typeToConfirm !== undefined && (
-        <label className="grid gap-1.5 text-sm">
-          <span>{t("kumiko.dialog.typeToConfirm", { value: typeToConfirm })}</span>
-          <input
-            type="text"
-            value={typed}
-            onChange={(event) => setTyped(event.target.value)}
-            autoComplete="off"
-            spellCheck={false}
-            data-testid={testId !== undefined ? `${testId}-type-to-confirm` : undefined}
-            className="h-9 rounded-md border border-input bg-background px-3 text-sm shadow-sm"
-          />
-        </label>
+        <TypeToConfirmField expected={typeToConfirm} typed={typed} onTypedChange={setTyped} />
       )}
       <div className="flex items-center justify-end gap-2">
         {!hideCancel && (

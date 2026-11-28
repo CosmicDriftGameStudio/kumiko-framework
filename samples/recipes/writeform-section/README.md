@@ -29,7 +29,7 @@ shared chrome (footer, submit button) can be compared side by side.
 
 ## Source
 
-Feature entry point: `src/feature.ts`.
+Feature entry point: `src/feature.ts` (registration); the entity and payload schemas live in `src/schema/note.ts`.
 
 ## Tests
 

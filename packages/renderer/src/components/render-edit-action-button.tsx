@@ -71,23 +71,33 @@ function actionButtonLookProps(
   ]
     .filter((name) => name !== undefined)
     .join(" ");
+  const showIcon = action.icon !== undefined && (!hideIcon || showIconOnly);
   return {
     variant: actionButtonVariant(action, outlinedDanger),
-    ...(action.disabled === true && { disabled: true }),
-    ...(action.disabled === true &&
-      action.disabledReason !== undefined && { title: action.disabledReason }),
-    ...(action.icon !== undefined && (!hideIcon || showIconOnly) && { icon: action.icon }),
+    ...actionButtonDisabledProps(action),
+    ...(showIcon && { icon: action.icon }),
     ...(!showIconOnly && size !== undefined && { size }),
     ...(buttonClassName !== "" && { className: buttonClassName }),
     ...(showIconOnly && {
       size: "icon" as const,
       ariaLabel: action.label,
-      title:
-        action.disabled === true && action.disabledReason !== undefined
-          ? `${action.label}: ${action.disabledReason}`
-          : action.label,
+      title: iconOnlyTitle(action),
     }),
   };
+}
+
+function actionButtonDisabledProps(action: RenderEditAction) {
+  if (action.disabled !== true) return {};
+  return {
+    disabled: true,
+    ...(action.disabledReason !== undefined && { title: action.disabledReason }),
+  };
+}
+
+function iconOnlyTitle(action: RenderEditAction): string {
+  return action.disabled === true && action.disabledReason !== undefined
+    ? `${action.label}: ${action.disabledReason}`
+    : action.label;
 }
 
 // One header action + its own busy/confirm state — same pattern as

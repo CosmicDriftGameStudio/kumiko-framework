@@ -484,9 +484,7 @@ describe("optionsQuery rows with disabled, hint and aside", () => {
     const pro = (await screen.findByTestId("radio-list-kumiko-edit-plan-pro")) as HTMLInputElement;
     expect(pro.disabled).toBe(true);
     screen.getByText("Nur ab Starter");
-    expect(screen.getByTestId("radio-list-kumiko-edit-plan-pro-aside").textContent).toBe(
-      "Preis offen",
-    );
+    screen.getByText("Preis offen");
     expect(
       (screen.getByTestId("radio-list-kumiko-edit-plan-free") as HTMLInputElement).disabled,
     ).toBe(false);

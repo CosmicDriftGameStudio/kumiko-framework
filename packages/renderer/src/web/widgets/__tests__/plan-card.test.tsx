@@ -136,8 +136,7 @@ describe("PlanCard blockedReasons", () => {
         testId="plan-card-solo"
       />,
     );
-    const list = screen.getByTestId("plan-card-solo-blocked");
-    expect(list.querySelectorAll("li")).toHaveLength(2);
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
     screen.getByText("Does not fit: 5 apps instead of 1");
     const button = screen.getByText("Switch to Solo") as HTMLButtonElement;
     expect(button.disabled).toBe(true);
@@ -182,7 +181,7 @@ describe("PlanCard blockedReasons", () => {
         testId="plan-card-pack"
       />,
     );
-    expect(screen.queryByTestId("plan-card-pack-blocked")).toBeNull();
+    expect(screen.queryByRole("listitem")).toBeNull();
     const cta = screen.getByTestId("plan-card-pack-cta") as HTMLButtonElement;
     expect(cta.disabled).toBe(true);
     const tooltip = cta.closest("span[title]");
@@ -198,7 +197,7 @@ describe("PlanCard blockedReasons", () => {
         testId="plan-card-solo"
       />,
     );
-    expect(screen.queryByTestId("plan-card-solo-blocked")).toBeNull();
+    expect(screen.queryByRole("listitem")).toBeNull();
     expect((screen.getByText("Switch to Solo") as HTMLButtonElement).disabled).toBe(false);
   });
 });

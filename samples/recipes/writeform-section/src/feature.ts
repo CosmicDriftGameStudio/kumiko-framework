@@ -5,61 +5,17 @@
 // placement (see e2e/fixtures/client.tsx) is what makes a layout-parity
 // comparison between the two form kinds possible.
 
-import {
-  createEntity,
-  createNumberField,
-  createSelectField,
-  createTextField,
-  defineFeature,
-} from "@cosmicdrift/kumiko-framework/engine";
+import { createSelectField, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
 import { z } from "zod";
 import { NOTE_DETAIL_FIELDS, PLAN_OPTIONS } from "./note-fixture";
-
-const NOTE_CATEGORIES = ["question", "bug", "idea"] as const;
-
-const BODY_NOT_PERSONAL = {
-  personal: false,
-  reason: "is_business_data",
-} as const;
-
-// Shared by the entityEdit form and the writeForm section so the parity
-// comparison can't drift through one-sided edits.
-const NOTE_FIELDS = {
-  title: createTextField({ personal: false, reason: "is_business_data", required: true }),
-  body: createTextField(BODY_NOT_PERSONAL),
-  category: createSelectField({ options: NOTE_CATEGORIES, default: "question" }),
-  priority: createNumberField(),
-};
-
-const noteEntity = createEntity({
-  name: "note",
-  table: "read_sample_writeform_notes",
-  fields: NOTE_FIELDS,
-});
-
-const open = {
-  access: {
-    openToAll: {
-      reason:
-        "demo recipe: any signed-in user manages every note; there is no per-user ownership in this sample",
-    },
-  },
-} as const;
-
-const commentPayloadSchema = z.object({
-  title: z.string().optional(),
-  body: z.string().optional(),
-  category: z.enum(NOTE_CATEGORIES).optional(),
-  priority: z.number().optional(),
-  plan: z.string().optional(),
-});
-
-const approvePayloadSchema = z.object({
-  noteId: z.string(),
-  title: z.string().optional(),
-  body: z.string().optional(),
-});
+import {
+  approvePayloadSchema,
+  commentPayloadSchema,
+  NOTE_FIELDS,
+  noteEntity,
+  open,
+} from "./schema/note";
 
 export const noteDeskFeature = defineFeature("note-desk", (r) => {
   r.translations({

@@ -105,6 +105,40 @@ function planCta(
   };
 }
 
+// Billing off means "no price to show", not "price failed to load" —
+// undefined drops the price row entirely, distinct from the `null`
+// price-unavailable state resolvePlanPrices returns for a genuine
+// provider lookup failure.
+function planPriceProp({
+  shownPrice,
+  isFromPrice,
+  hidden,
+  priceNoteKey,
+  t,
+  locale,
+}: {
+  readonly shownPrice: BillingPlanView["price"];
+  readonly isFromPrice: boolean;
+  readonly hidden: boolean;
+  readonly priceNoteKey: string | undefined;
+  readonly t: UseTranslation;
+  readonly locale: string;
+}) {
+  if (hidden) return undefined;
+  if (shownPrice === null) return null;
+  const key = intervalKey(shownPrice);
+  return {
+    amount: formatMoney(shownPrice.unitAmount, shownPrice.currency, { locale }),
+    ...(isFromPrice && { prefix: t("billing-foundation.plans.priceFrom") }),
+    ...(priceNoteKey !== undefined && { note: t(priceNoteKey) }),
+    ...(key !== undefined && {
+      period: t(key, {
+        count: new Intl.NumberFormat(locale).format(shownPrice.intervalCount ?? 1),
+      }),
+    }),
+  };
+}
+
 export function BillingPlansPanel(_props: ExtensionSectionProps): ReactNode {
   const t = useTranslation();
   const locale = useLocale().locale();
@@ -222,7 +256,6 @@ export function BillingPlansPanel(_props: ExtensionSectionProps): ReactNode {
       providers !== undefined && providers.length > 1 ? tierPrices(providers, plan.tier) : [];
     const fromPrice = pricesDiffer(comparable) ? cheapestPrice(comparable) : undefined;
     const shownPrice = fromPrice ?? plan.price;
-    const key = intervalKey(shownPrice);
     return {
       title: t(plan.labelKey),
       description:
@@ -231,25 +264,14 @@ export function BillingPlansPanel(_props: ExtensionSectionProps): ReactNode {
           : undefined,
       current: plan.isCurrent,
       ...(plan.blockedReasons !== undefined && { blockedReasons: plan.blockedReasons }),
-      // Billing off means "no price to show", not "price failed to load" —
-      // undefined drops the price row entirely, distinct from the `null`
-      // price-unavailable state resolvePlanPrices returns for a genuine
-      // provider lookup failure.
-      price:
-        !result.enabled && plan.isCurrent
-          ? undefined
-          : shownPrice === null
-            ? null
-            : {
-                amount: formatMoney(shownPrice.unitAmount, shownPrice.currency, { locale }),
-                ...(fromPrice !== undefined && { prefix: t("billing-foundation.plans.priceFrom") }),
-                ...(result.priceNoteKey !== undefined && { note: t(result.priceNoteKey) }),
-                ...(key !== undefined && {
-                  period: t(key, {
-                    count: new Intl.NumberFormat(locale).format(shownPrice.intervalCount ?? 1),
-                  }),
-                }),
-              },
+      price: planPriceProp({
+        shownPrice,
+        isFromPrice: fromPrice !== undefined,
+        hidden: !result.enabled && plan.isCurrent,
+        priceNoteKey: result.priceNoteKey,
+        t,
+        locale,
+      }),
       features: plan.benefits.map((benefit) =>
         t(benefit.labelKey, localizedParams(benefit.params, locale)),
       ),

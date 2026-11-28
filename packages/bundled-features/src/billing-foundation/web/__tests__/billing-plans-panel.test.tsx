@@ -234,7 +234,7 @@ describe("BillingPlansPanel — blocked plan", () => {
     expect((screen.getByTestId("billing-plan-card-pro-cta") as HTMLButtonElement).disabled).toBe(
       false,
     );
-    expect(screen.queryByTestId("billing-plan-card-pro-blocked")).toBeNull();
+    expect(screen.getAllByText("Needs 5 apps, has 1")).toHaveLength(1);
   });
 });
 

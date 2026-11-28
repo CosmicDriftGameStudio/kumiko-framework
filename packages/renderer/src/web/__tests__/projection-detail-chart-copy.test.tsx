@@ -96,7 +96,6 @@ describe("projectionDetail chart section", () => {
     await screen.findByText("web-1");
     expect(screen.getByTestId("chart-section-title").textContent).toBe("Load");
     screen.getByText("Last days");
-    expect(await screen.findByTestId("chart-section")).toBeTruthy();
     const limit = await waitFor(() => {
       const el = document.querySelector("[data-reference-label]");
       if (el === null) throw new Error("no reference label");

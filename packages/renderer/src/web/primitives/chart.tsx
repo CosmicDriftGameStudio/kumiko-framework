@@ -22,7 +22,7 @@ export function DefaultChart({ spec, data, label, testId }: ChartProps): ReactNo
     return <EmptyState title={translate("kumiko.list.no-entries")} />;
   }
   return (
-    <div className="flex flex-col gap-3" data-testid={testId}>
+    <div className="flex flex-col gap-3">
       <ChartRangeSwitch
         window={chartWindow}
         label={label}

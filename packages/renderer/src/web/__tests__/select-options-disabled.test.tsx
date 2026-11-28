@@ -92,7 +92,7 @@ describe("select primitive with disabled options", () => {
         radioVariant="card"
       />,
     );
-    expect(screen.getByTestId("radio-list-plan-pro-aside").textContent).toBe("Preis offen");
+    screen.getByText("Preis offen");
     rerender(
       <Input
         kind="select"
@@ -104,7 +104,7 @@ describe("select primitive with disabled options", () => {
         display="radio"
       />,
     );
-    expect(screen.queryByTestId("radio-list-plan-pro-aside")).toBeNull();
+    expect(screen.queryByText("Preis offen")).toBeNull();
   });
 
   test("segmented control disables the segment and arrow keys skip it", () => {

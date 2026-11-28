@@ -138,10 +138,7 @@ export function PlanCard({
         <p className="mt-1 text-sm text-muted-foreground">{description}</p>
       )}
       {blocked && !compact && (
-        <ul
-          data-testid={testId !== undefined ? `${testId}-blocked` : "plan-card-blocked"}
-          className="mt-2 list-disc space-y-0.5 pl-5 text-sm text-destructive"
-        >
+        <ul className="mt-2 list-disc space-y-0.5 pl-5 text-sm text-destructive">
           {blockedReasons.map((reason) => (
             <li key={reason}>{reason}</li>
           ))}

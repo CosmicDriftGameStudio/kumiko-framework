@@ -73,7 +73,7 @@ describe("row action typeToConfirm", () => {
 
     fireEvent.click(screen.getByTestId("row-r1-action-delete"));
     const confirm = await screen.findByTestId("row-r1-action-delete-dialog-confirm");
-    const input = screen.getByTestId("row-r1-action-delete-dialog-type-to-confirm");
+    const input = screen.getByRole("textbox");
     expect(confirm.hasAttribute("disabled")).toBe(true);
 
     fireEvent.change(input, { target: { value: "alpha" } });

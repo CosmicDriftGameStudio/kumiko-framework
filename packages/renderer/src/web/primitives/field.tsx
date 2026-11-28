@@ -570,10 +570,7 @@ export function RadioListSelect({
                 )}
               </span>
               {card && opt.aside !== undefined && (
-                <span
-                  data-testid={`radio-list-${id}-${opt.value}-aside`}
-                  className="ml-auto shrink-0 text-sm font-semibold text-foreground"
-                >
+                <span className="ml-auto shrink-0 text-sm font-semibold text-foreground">
                   {opt.aside}
                 </span>
               )}

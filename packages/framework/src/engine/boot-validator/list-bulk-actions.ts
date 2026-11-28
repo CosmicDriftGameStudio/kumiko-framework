@@ -253,6 +253,34 @@ function validateBulkTypeToConfirm(
   }
 }
 
+function rejectUnknownBulkKeys(
+  where: string,
+  bulkId: string,
+  entry: Readonly<Record<string, unknown>>,
+  opensForm: boolean,
+): void {
+  const allowedKeys: readonly string[] = opensForm
+    ? LIST_BULK_FORM_ACTION_KEYS
+    : LIST_BULK_ACTION_KEYS;
+  const unknown = Object.keys(entry).filter((key) => !allowedKeys.includes(key));
+  if (unknown.length === 0) return;
+  throw bootRuleError(LIST_BULK_ACTION_RULES.unknownKey, {
+    message:
+      `${where} bulk action "${bulkId}" has unknown key(s) ${unknown.map((k) => `"${k}"`).join(", ")}. ` +
+      `Allowed keys: ${allowedKeys.join(", ")}.`,
+  });
+}
+
+function validateBulkRowActionEntry(
+  where: string,
+  bulkId: string,
+  entry: Readonly<Record<string, unknown>>,
+  rowActions: readonly RowAction[],
+): void {
+  validateBulkActionTarget(where, bulkId, entry["rowAction"], rowActions);
+  validateBulkTypeToConfirm(where, bulkId, entry, rowActions);
+}
+
 /** `where` is the full message prefix, e.g. `[Feature x] Screen "y" (entityList)`. */
 export function validateListBulkActions(
   where: string,
@@ -289,21 +317,8 @@ export function validateListBulkActions(
     seen.add(id);
     const opensForm = Object.hasOwn(entry, "screen");
     if (opensForm) rejectTypeToConfirmOnFormBulk(where, id, entry);
-    const allowedKeys: readonly string[] = opensForm
-      ? LIST_BULK_FORM_ACTION_KEYS
-      : LIST_BULK_ACTION_KEYS;
-    const unknown = Object.keys(entry).filter((key) => !allowedKeys.includes(key));
-    if (unknown.length > 0) {
-      throw bootRuleError(LIST_BULK_ACTION_RULES.unknownKey, {
-        message:
-          `${where} bulk action "${id}" has unknown key(s) ${unknown.map((k) => `"${k}"`).join(", ")}. ` +
-          `Allowed keys: ${allowedKeys.join(", ")}.`,
-      });
-    }
+    rejectUnknownBulkKeys(where, id, entry, opensForm);
     if (opensForm) validateBulkFormTarget(where, id, entry, featureName, lookups, featureMap);
-    else {
-      validateBulkActionTarget(where, id, entry["rowAction"], rowActions ?? []);
-      validateBulkTypeToConfirm(where, id, entry, rowActions ?? []);
-    }
+    else validateBulkRowActionEntry(where, id, entry, rowActions ?? []);
   }
 }

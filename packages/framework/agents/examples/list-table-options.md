@@ -90,7 +90,7 @@ the `table` block renders and behaves as before.
 
 ## Source
 
-Feature entry point: `src/feature.ts`.
+Feature entry point: `src/feature.ts`; the task entity lives in `src/schema/task-entity.ts`.
 
 ## Tests
 
@@ -1042,13 +1042,6 @@ import {
   createEventStoreExecutor,
 } from "@cosmicdrift/kumiko-framework/db";
 import {
-  createBooleanField,
-  createDateField,
-  createEntity,
-  createNumberField,
-  createSelectField,
-  createTextField,
-  createTimestampField,
   defineFeature,
   entityListSchema,
   type FeatureDefinition,
@@ -1057,6 +1050,7 @@ import { failNotFound, NotFoundError } from "@cosmicdrift/kumiko-framework/error
 import { type ListTableOptions, MAX_BULK_SELECTION } from "@cosmicdrift/kumiko-framework/ui-types";
 import { z } from "zod";
 import { openAccess } from "./access";
+import { taskEntity } from "./schema/task-entity";
 import {
   createTaskListScreen,
   taskEditScreen,
@@ -1066,50 +1060,7 @@ import {
   taskWorkloadScreen,
 } from "./screens";
 
-export const taskEntity = createEntity({
-  name: "task",
-  table: "read_list_table_tasks",
-  softDelete: true,
-  fields: {
-    title: createTextField({
-      personal: false,
-      reason: "is_business_data",
-      required: true,
-      searchable: true,
-      sortable: true,
-    }),
-    status: createSelectField({
-      options: ["open", "inProgress", "blocked", "done"] as const,
-      default: "open",
-      sortable: true,
-      filterable: true,
-    }),
-    priority: createSelectField({
-      options: ["low", "medium", "high"] as const,
-      default: "medium",
-      sortable: true,
-      filterable: true,
-    }),
-    dueDate: createDateField({ sortable: true }),
-    // Stored as YYYY-MM; the list shows it as month and year in the user's locale.
-    plannedMonth: createTextField({
-      format: "month",
-      maxLength: 7,
-      personal: false,
-      reason: "is_business_data",
-    }),
-    assignee: createTextField({ personal: false, reason: "is_business_data", sortable: true }),
-    estimateHours: createNumberField({ sortable: true, filterable: true }),
-    parked: createBooleanField({ default: false }),
-    note: createTextField({ personal: false, reason: "is_business_data" }),
-    team: createTextField({ personal: false, reason: "is_business_data" }),
-    teamTone: createSelectField({
-      options: ["positive", "warn", "negative", "neutral"] as const,
-      default: "neutral",
-    }),
-    lastUpdate: createTimestampField({ sortable: true }),
-  },
-});
+export { taskEntity };
 
 const setStatusInput = z.object({
   taskIds: z.array(z.uuid()).min(1).max(MAX_BULK_SELECTION),
@@ -1368,6 +1319,65 @@ export function createTaskBoardFeature(
     });
   });
 }
+```
+
+### src/schema/task-entity.ts
+
+```ts
+import {
+  createBooleanField,
+  createDateField,
+  createEntity,
+  createNumberField,
+  createSelectField,
+  createTextField,
+  createTimestampField,
+} from "@cosmicdrift/kumiko-framework/engine";
+
+export const taskEntity = createEntity({
+  name: "task",
+  table: "read_list_table_tasks",
+  softDelete: true,
+  fields: {
+    title: createTextField({
+      personal: false,
+      reason: "is_business_data",
+      required: true,
+      searchable: true,
+      sortable: true,
+    }),
+    status: createSelectField({
+      options: ["open", "inProgress", "blocked", "done"] as const,
+      default: "open",
+      sortable: true,
+      filterable: true,
+    }),
+    priority: createSelectField({
+      options: ["low", "medium", "high"] as const,
+      default: "medium",
+      sortable: true,
+      filterable: true,
+    }),
+    dueDate: createDateField({ sortable: true }),
+    // Stored as YYYY-MM; the list shows it as month and year in the user's locale.
+    plannedMonth: createTextField({
+      format: "month",
+      maxLength: 7,
+      personal: false,
+      reason: "is_business_data",
+    }),
+    assignee: createTextField({ personal: false, reason: "is_business_data", sortable: true }),
+    estimateHours: createNumberField({ sortable: true, filterable: true }),
+    parked: createBooleanField({ default: false }),
+    note: createTextField({ personal: false, reason: "is_business_data" }),
+    team: createTextField({ personal: false, reason: "is_business_data" }),
+    teamTone: createSelectField({
+      options: ["positive", "warn", "negative", "neutral"] as const,
+      default: "neutral",
+    }),
+    lastUpdate: createTimestampField({ sortable: true }),
+  },
+});
 ```
 
 ### src/screens.ts

@@ -1932,6 +1932,30 @@ type DataTableFacetChip = {
 };
 ```
 
+## packages/renderer/src/data-table-row-action-types.ts
+
+```ts
+type DataTableRowAction = {
+  id: string; // Stable ID for aria-labels and data-testids.
+  label: string; // Translated Label.
+  style?: "primary" | "secondary" | "danger"; // Visual style — "danger" renders the red variant in the default primitive.
+  confirm?: string | ((row: ListRowViewModel) => string); // Translated confirmation prompt (dialog description).
+  confirmLabel?: string; // Translated confirm-button label in the dialog.
+  confirmRequired?: boolean; // Overrides the default "danger implies a confirm dialog" rule.
+  onTrigger: (row: ListRowViewModel) => Promise<void> | void; // Called with the clicked row's `ListRowViewModel`.
+  isVisible?: (row: ListRowViewModel) => boolean; // Per-row visibility (e.g. show "Start" only when `status==="scheduled"`).
+  isDisabled?: (row: ListRowViewModel) => boolean;
+  disabledReason?: string; // Translated sentence shown (tooltip and screen-reader hint) while `isDisabled` holds for the row.
+  typeToConfirm?: (row: ListRowViewModel) => string; // The text the user has to type into the confirm dialog for this row before it can be confirmed.
+  isActive?: (row: ListRowViewModel) => boolean; // Inline buttons only: true draws the button pressed (`aria-pressed`) and keeps its colour when also disabled.
+  activeStyle?: "danger"; // Fill of a pressed button: "danger" is solid destructive, unset an accent tint.
+  rowClick?: boolean; // This action is what a click on the row does.
+  inMenu?: false; // `false`: never in the row menu or action column; the row click still runs it.
+  icon?: IconKey; // Resolved icon (author or id-derived default); drives the icon-left render and the icon-only collapse.
+  display?: RowActionDisplay; // Author-chosen inline form (`RowAction.display`).
+};
+```
+
 ## packages/renderer/src/data-table-view-types.ts
 
 ```ts
@@ -2706,25 +2730,6 @@ type ConfigSourceBadgeProps = { // Source-badge for one cascade step (User / Ten
   screenScope?: ConfigScope; // Scope of the hosting screen.
 };
 type DataAttributes = Readonly<Record<`data-${string}`, string>>; // Escape hatch for `data-*` test hooks (e.g. an E2E selector) that don't warrant a dedicated typed prop.
-type DataTableRowAction = {
-  id: string; // Stable ID for aria-labels and data-testids.
-  label: string; // Translated Label.
-  style?: "primary" | "secondary" | "danger"; // Visual style — "danger" renders the red variant in the default primitive.
-  confirm?: string | ((row: ListRowViewModel) => string); // Translated confirmation prompt (dialog description).
-  confirmLabel?: string; // Translated confirm-button label in the dialog.
-  confirmRequired?: boolean; // Overrides the default "danger implies a confirm dialog" rule.
-  onTrigger: (row: ListRowViewModel) => Promise<void> | void; // Called with the clicked row's `ListRowViewModel`.
-  isVisible?: (row: ListRowViewModel) => boolean; // Per-row visibility (e.g. show "Start" only when `status==="scheduled"`).
-  isDisabled?: (row: ListRowViewModel) => boolean;
-  disabledReason?: string; // Translated sentence shown (tooltip and screen-reader hint) while `isDisabled` holds for the row.
-  typeToConfirm?: (row: ListRowViewModel) => string; // The text the user has to type into the confirm dialog for this row before it can be confirmed.
-  isActive?: (row: ListRowViewModel) => boolean; // Inline buttons only: true draws the button pressed (`aria-pressed`) and keeps its colour when also disabled.
-  activeStyle?: "danger"; // Fill of a pressed button: "danger" is solid destructive, unset an accent tint.
-  rowClick?: boolean; // This action is what a click on the row does.
-  inMenu?: false; // `false`: never in the row menu or action column; the row click still runs it.
-  icon?: IconKey; // Resolved icon (author or id-derived default); drives the icon-left render and the icon-only collapse.
-  display?: RowActionDisplay; // Author-chosen inline form (`RowAction.display`).
-};
 type DataTableRowActionMode = "adaptive" | "inline" | "menu";
 type DataTableSort = {
   field: string;

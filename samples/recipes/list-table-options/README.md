@@ -82,7 +82,7 @@ the `table` block renders and behaves as before.
 
 ## Source
 
-Feature entry point: `src/feature.ts`.
+Feature entry point: `src/feature.ts`; the task entity lives in `src/schema/task-entity.ts`.
 
 ## Tests
 

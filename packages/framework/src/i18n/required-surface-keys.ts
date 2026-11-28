@@ -1006,6 +1006,44 @@ function pushFieldValueTranslationKeys(
   }
 }
 
+function pushEntityListValueKeys(
+  out: Set<string>,
+  feature: FeatureDefinition,
+  screen: ScreenOfKind["entityList"],
+): void {
+  const entity = feature.entities?.[screen.entity];
+  if (!entity) return;
+  for (const col of screen.columns) {
+    const { field } = normalizeListColumn(col);
+    const def = entity.fields[field];
+    if (def) pushFieldValueTranslationKeys(out, feature.name, screen.entity, field, def, false);
+  }
+}
+
+function pushEntityEditValueKeys(
+  out: Set<string>,
+  feature: FeatureDefinition,
+  screen: ScreenOfKind["entityEdit"],
+): void {
+  const entity = feature.entities?.[screen.entity];
+  if (!entity) return;
+  for (const section of screen.layout.sections) {
+    if (
+      isExtensionEditSection(section) ||
+      section.kind === "relatedList" ||
+      section.kind === "stepList" ||
+      section.kind === "chart"
+    ) {
+      continue;
+    }
+    for (const spec of sectionFieldSpecs(section)) {
+      const field = editFieldName(spec);
+      const def = entity.fields[field];
+      if (def) pushFieldValueTranslationKeys(out, feature.name, screen.entity, field, def, true);
+    }
+  }
+}
+
 /** Keys for select option labels and embedded-list cells that the screens of one feature
  *  display. Opt-in via `requireFieldValueTranslations`: without them the renderer falls back
  *  to the raw option value or sub-field name. */
@@ -1014,34 +1052,8 @@ export function fieldValueTranslationKeysFromFeature(
 ): readonly string[] {
   const out = new Set<string>();
   for (const screen of Object.values(feature.screens)) {
-    if (screen.type === "entityList") {
-      const entity = feature.entities?.[screen.entity];
-      if (!entity) continue;
-      for (const col of screen.columns) {
-        const { field } = normalizeListColumn(col);
-        const def = entity.fields[field];
-        if (def) pushFieldValueTranslationKeys(out, feature.name, screen.entity, field, def, false);
-      }
-    } else if (screen.type === "entityEdit") {
-      const entity = feature.entities?.[screen.entity];
-      if (!entity) continue;
-      for (const section of screen.layout.sections) {
-        if (
-          isExtensionEditSection(section) ||
-          section.kind === "relatedList" ||
-          section.kind === "stepList" ||
-          section.kind === "chart"
-        ) {
-          continue;
-        }
-        for (const spec of sectionFieldSpecs(section)) {
-          const field = editFieldName(spec);
-          const def = entity.fields[field];
-          if (def)
-            pushFieldValueTranslationKeys(out, feature.name, screen.entity, field, def, true);
-        }
-      }
-    }
+    if (screen.type === "entityList") pushEntityListValueKeys(out, feature, screen);
+    else if (screen.type === "entityEdit") pushEntityEditValueKeys(out, feature, screen);
   }
   return [...out];
 }
