@@ -23,6 +23,7 @@ import {
   readNextFromWindow,
 } from "./auth-redirect.ts";
 import { AuthQueries } from "./constants.ts";
+import { useKeepOpenedPage } from "./keep-opened-page-context.ts";
 import { useSession } from "./session.tsx";
 
 // Resend state for the confirmation mail offered under the error banner on reason=email_not_verified.
@@ -144,6 +145,7 @@ function LoginScreenBody({
   // would silently go to the edited, possibly mistyped address.
   const [failedLoginEmail, setFailedLoginEmail] = useState<string | null>(null);
   const basePath = useBasePath();
+  const keepOpenedPage = useKeepOpenedPage();
   // The page the user was sent away from rides along so the reset or signup mail leads back to it.
   const returnTo = readNextFromWindow();
   const effectiveForgotHref =
@@ -169,7 +171,8 @@ function LoginScreenBody({
     const res = await session.login({ email, password });
     setSubmitting(false);
     if (res.kind === "success") {
-      if (!keepCurrentPage) followNextOrLandingAfterLogin(res.data.landingPath);
+      if (!keepCurrentPage)
+        followNextOrLandingAfterLogin(res.data.landingPath, window.location, keepOpenedPage);
       return;
     }
     if (res.kind === "mfa-challenge") {

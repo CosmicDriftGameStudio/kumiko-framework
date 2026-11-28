@@ -294,6 +294,41 @@ describe("auth gate login route and builder", () => {
   });
 });
 
+describe("login over a deep link without loginUrl", () => {
+  async function submitLoginForm(): Promise<void> {
+    await waitFor(() => screen.getByLabelText(/^Email/));
+    fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: "u@example.com" } });
+    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: "pw-1234567" } });
+    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+  }
+  const loginBody = {
+    token: "t",
+    user: { id: "u1", email: "u@example.com", displayName: "U", roles: [] },
+    landingPath: "/a/home",
+  };
+
+  test("on /members the page is kept after login", async () => {
+    window.history.replaceState(null, "", "/members");
+    mockLoginBackend(loginBody);
+
+    renderGate({});
+    await submitLoginForm();
+
+    await waitFor(() => screen.getByTestId("protected"));
+    expect(replaceMock).not.toHaveBeenCalled();
+  });
+
+  test("on / the landingPath is followed", async () => {
+    window.history.replaceState(null, "", "/");
+    mockLoginBackend(loginBody);
+
+    renderGate({});
+    await submitLoginForm();
+
+    await waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/a/home"));
+  });
+});
+
 describe("logout target", () => {
   async function signInAndLogout(options: SessionAuthGateOptions): Promise<void> {
     setCsrfCookie("logout-test-token");

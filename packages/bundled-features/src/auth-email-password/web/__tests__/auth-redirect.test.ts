@@ -4,6 +4,7 @@ import {
   buildLoginRedirectUrl,
   followNextAfterLogin,
   followNextOrLandingAfterLogin,
+  isAppRootOrLoginPath,
   isSafeNextPath,
   readNextFromSearch,
 } from "../auth-redirect.ts";
@@ -158,18 +159,25 @@ describe("followNextOrLandingAfterLogin", () => {
     expect(replace).toHaveBeenCalledWith("/a/vehicle-create");
   });
 
-  test("a login opened on a deep link stays on that page", () => {
+  test("keepOpenedPage stays on the page without navigating", () => {
     const { location, replace } = locationAt("/members", "");
 
-    expect(followNextOrLandingAfterLogin("/a/vehicle-create", location)).toBe(false);
+    expect(followNextOrLandingAfterLogin("/a/vehicle-create", location, true)).toBe(false);
     expect(replace).not.toHaveBeenCalled();
   });
 
-  test("a valid returnTo keeps the page even on /", () => {
+  test("a valid next still wins with keepOpenedPage", () => {
+    const { location, replace } = locationAt("/members", "?next=%2Fa%2Fsettings");
+
+    expect(followNextOrLandingAfterLogin("/a/vehicle-create", location, true)).toBe(true);
+    expect(replace).toHaveBeenCalledWith("/a/settings");
+  });
+
+  test("returnTo is no deep-link signal: on / the landingPath is followed", () => {
     const { location, replace } = locationAt("/", "?returnTo=%2Fa%2Fsettings");
 
-    expect(followNextOrLandingAfterLogin("/a/vehicle-create", location)).toBe(false);
-    expect(replace).not.toHaveBeenCalled();
+    expect(followNextOrLandingAfterLogin("/a/vehicle-create", location)).toBe(true);
+    expect(replace).toHaveBeenCalledWith("/a/vehicle-create");
   });
 
   test("an unsafe next on / falls back to the landingPath", () => {
@@ -185,5 +193,27 @@ describe("followNextOrLandingAfterLogin", () => {
       expect(followNextOrLandingAfterLogin(landingPath, location)).toBe(false);
       expect(replace).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe("isAppRootOrLoginPath", () => {
+  test.each([
+    ["/", ""],
+    ["/login", ""],
+    ["/", "/a"],
+    ["/a", "/a"],
+    ["/a/", "/a"],
+    ["/a/login", "/a"],
+  ])("%s with basePath %j is a plain login", (pathname, basePath) => {
+    expect(isAppRootOrLoginPath(pathname, basePath)).toBe(true);
+  });
+
+  test.each([
+    ["/members", ""],
+    ["/a/members", "/a"],
+    ["/a/members", ""],
+    ["/members", "/a"],
+  ])("%s with basePath %j is a deep link", (pathname, basePath) => {
+    expect(isAppRootOrLoginPath(pathname, basePath)).toBe(false);
   });
 });

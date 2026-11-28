@@ -71,24 +71,26 @@ export function followNextAfterLogin(
   return true;
 }
 
-// The login gate shows over whatever page the visitor opened; only "/" and the
-// dedicated login page are a plain login, anything else (or a returnTo) is a deep link.
-function loginOpenedOnDeepLink(location: Pick<Location, "search" | "pathname">): boolean {
-  if (readReturnToFromSearch(location.search) !== null) return true;
-  return location.pathname !== "/" && location.pathname !== DEFAULT_LOGIN_PATH;
+// True for the app root (basePath-aware) and the built-in login route: a login shown
+// there is a plain login. Any other page is one the visitor opened on purpose.
+export function isAppRootOrLoginPath(pathname: string, basePath: string): boolean {
+  const roots = ["/", basePath, `${basePath}/`, `${basePath}${DEFAULT_LOGIN_PATH}`];
+  return roots.includes(pathname);
 }
 
 // An explicit `next` (the page the user was sent away from) beats the server's
-// landingPath (auth.postAuthLanding), and a login opened on a deep link keeps
-// that page; without either the caller keeps its own client-side routing.
+// landingPath (auth.postAuthLanding), and a login the gate shows over a deep link
+// (keepOpenedPage) keeps that page; without either the caller keeps its own
+// client-side routing.
 // landingPath is re-validated like `next`, so a misconfigured resolver cannot
 // turn the login into an open redirect.
 export function followNextOrLandingAfterLogin(
   landingPath: string | undefined,
   location: Pick<Location, "search" | "pathname" | "replace"> = window.location,
+  keepOpenedPage = false,
 ): boolean {
   if (followNextAfterLogin(location)) return true;
-  if (loginOpenedOnDeepLink(location)) return false;
+  if (keepOpenedPage) return false;
   if (landingPath === undefined || !isSafeNextPath(landingPath)) return false;
   if (new URL(landingPath, "https://next.invalid").pathname === location.pathname) return false;
   location.replace(landingPath);

@@ -8,13 +8,15 @@
 // prop). This lets the sample configure a custom login screen without
 // replacing the gate.
 
-import { useLocale } from "@cosmicdrift/kumiko-renderer";
+import { useBasePath, useLocale } from "@cosmicdrift/kumiko-renderer";
 import { type ComponentType, type ReactNode, useEffect, useMemo, useState } from "react";
 import {
   assertNavigableUrl,
   buildLoginRedirectUrl,
   followNextOrLandingAfterLogin,
+  isAppRootOrLoginPath,
 } from "./auth-redirect.ts";
+import { KeepOpenedPageProvider, useKeepOpenedPage } from "./keep-opened-page-context.ts";
 import { LoginScreen, type LoginScreenProps } from "./login-screen.tsx";
 import type { LoginUrlBuilder } from "./login-url.ts";
 
@@ -77,6 +79,7 @@ export function createLoginRoute(
   function LoginRoute(): ReactNode {
     const { status, refresh, bootstrapFailure, logout, inputKeptOnSessionEnd } = useSession();
     const { onAuthenticated } = opts;
+    const keepOpenedPage = useKeepOpenedPage();
     // Pending challenge-token from LoginScreen's onMfaChallenge. Lives here
     // (not in SessionState) because it's a UI-only transition — the server
     // never considers this session authenticated until verify succeeds.
@@ -119,7 +122,8 @@ export function createLoginRoute(
           onSuccess={(landingPath) => {
             setChallengeToken(null);
             // A kept app stays where it is; navigating would drop the unsaved input.
-            if (inputKeptOnSessionEnd !== true) followNextOrLandingAfterLogin(landingPath);
+            if (inputKeptOnSessionEnd !== true)
+              followNextOrLandingAfterLogin(landingPath, window.location, keepOpenedPage);
           }}
           onCancel={() => setChallengeToken(null)}
         />
@@ -140,7 +144,8 @@ export function createLoginRoute(
             // success path needs to clear setupRequest.
             void refresh().then(() => {
               setSetupRequest(null);
-              if (inputKeptOnSessionEnd !== true) followNextOrLandingAfterLogin(landingPath);
+              if (inputKeptOnSessionEnd !== true)
+                followNextOrLandingAfterLogin(landingPath, window.location, keepOpenedPage);
             });
           }}
           onCancel={() => setSetupRequest(null)}
@@ -231,6 +236,7 @@ export function makeAuthGate(opts: AuthGateOptions = {}): ComponentType<{
     const { status, inputKeptOnSessionEnd } = useSession();
     const loginOverApp = status === "unauthenticated" && inputKeptOnSessionEnd === true;
     const locale = useLocale().locale();
+    const basePath = useBasePath();
     const { origin, pathname, search, hash } = window.location;
     const loginRedirect = useMemo(
       () =>
@@ -262,7 +268,14 @@ export function makeAuthGate(opts: AuthGateOptions = {}): ComponentType<{
       );
     }
     if (redirectUrl !== null) return null;
-    return <LoginRoute />;
+    // No login redirect and not on the login route: the login covers the page the visitor
+    // opened, so a deep link survives the login. With a loginUrl, the login page is its own page.
+    const keepOpenedPage = loginRedirect === null && !isAppRootOrLoginPath(pathname, basePath);
+    return (
+      <KeepOpenedPageProvider value={keepOpenedPage}>
+        <LoginRoute />
+      </KeepOpenedPageProvider>
+    );
   }
   return AuthGate;
 }
