@@ -154,3 +154,23 @@ test.describe("writeform-section — layout parity with the established entityEd
     expect(statSync(path).size).toBeGreaterThan(5 * 1024);
   });
 });
+
+test.describe("writeform-section — select options with hint and aside", () => {
+  test("the plan field renders cards, the disabled option cannot be chosen, hint and aside show", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    const triage = page.getByTestId("triage-screen");
+    await expect(triage.getByRole("radiogroup", { name: "Plan" }).getByRole("radio")).toHaveCount(
+      3,
+    );
+    await expect(triage.getByRole("radio", { name: /Enterprise/ })).toBeDisabled();
+    await expect(triage.getByText("Needs a signed contract first")).toBeVisible();
+    await expect(triage.getByText("12 €/month")).toBeVisible();
+
+    await triage.getByRole("radio", { name: /Pro/ }).click();
+    await expect(triage.getByRole("radio", { name: /Pro/ })).toBeChecked();
+    await triage.getByRole("radio", { name: /Enterprise/ }).click({ force: true });
+    await expect(triage.getByRole("radio", { name: /Pro/ })).toBeChecked();
+  });
+});

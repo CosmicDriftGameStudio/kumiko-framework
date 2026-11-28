@@ -146,7 +146,7 @@ export function ScreenAccessDeniedBanner({
 export function entityWriteCommand(
   featureName: string,
   entity: string,
-  verb: "create" | "update" | "delete",
+  verb: "create" | "update" | "delete" | "restore",
 ): string {
   return `${toKebab(featureName)}:write:${toKebab(entity)}:${verb}`;
 }

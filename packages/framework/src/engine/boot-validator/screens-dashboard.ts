@@ -1,5 +1,6 @@
 import {
   DASHBOARD_CHART_LAST_BUCKET_LABELS,
+  DASHBOARD_CHART_THRESHOLD_TONES,
   DASHBOARD_CHART_TONES,
   DASHBOARD_MIN_REFRESH_SECONDS,
 } from "@cosmicdrift/kumiko-types/screen";
@@ -10,6 +11,7 @@ import type {
   DashboardChartMarkerKind,
   DashboardChartPanel,
   DashboardChartRanges,
+  DashboardChartSpec,
   DashboardCustomPanel,
   DashboardFilterDefinition,
   DashboardPanelDefinition,
@@ -581,7 +583,7 @@ function validateDashboardStatGroupPanel(
   }
 }
 
-function validateFromTodayWindowReach(where: string, panel: DashboardChartPanel): void {
+function validateFromTodayWindowReach(where: string, panel: DashboardChartSpec): void {
   if (panel.initialWindow === "from-today" && panel.ranges === undefined && panel.brush !== true) {
     throw bootRuleError(DASHBOARD_CHART_RULES.chartFromTodayUnreachable, {
       message: `${where}.initialWindow "from-today" needs ranges or brush, otherwise data before today is unreachable.`,
@@ -589,7 +591,7 @@ function validateFromTodayWindowReach(where: string, panel: DashboardChartPanel)
   }
 }
 
-function validateChartScrollableAndUnit(where: string, panel: DashboardChartPanel): void {
+function validateChartScrollableAndUnit(where: string, panel: DashboardChartSpec): void {
   if (panel.scrollable !== undefined && typeof panel.scrollable !== "boolean") {
     throw bootRuleError(DASHBOARD_CHART_RULES.chartFlagNonBoolean, {
       message: `${where} has a non-boolean scrollable. Use true or false.`,
@@ -619,8 +621,54 @@ function validateDashboardChartDisplay(
     panel.valueFormat,
     CHART_VALUE_FORMATS,
   );
-  const where = `[Feature ${featureName}] Screen "${screenId}" (dashboard) chart-panel "${panel.id}"`;
+  validateDashboardChartSpec(
+    `[Feature ${featureName}] Screen "${screenId}" (dashboard) chart-panel "${panel.id}"`,
+    panel,
+  );
+}
+
+export function validateDetailChartSection(
+  featureName: string,
+  screenId: string,
+  sectionLabel: string,
+  spec: DashboardChartSpec,
+): void {
+  validateDashboardValueFormat(
+    featureName,
+    screenId,
+    sectionLabel,
+    spec.valueFormat,
+    CHART_VALUE_FORMATS,
+  );
+  validateDashboardChartSpec(
+    `[Feature ${featureName}] Screen "${screenId}" (projectionDetail) chart section "${sectionLabel}"`,
+    spec,
+  );
+}
+
+function validateChartThresholds(where: string, panel: DashboardChartSpec): void {
+  // skip: thresholds are optional
+  if (panel.thresholds === undefined) return;
+  if (panel.chart !== "timeseries") {
+    throw bootRuleError(DASHBOARD_CHART_RULES.chartThresholdInvalid, {
+      message: `${where} sets thresholds on chart "${panel.chart}" — only "timeseries" supports them. Remove thresholds or change the chart kind.`,
+    });
+  }
+  for (const threshold of panel.thresholds) {
+    const toneInvalid =
+      threshold.tone !== undefined && !isOneOf(DASHBOARD_CHART_THRESHOLD_TONES, threshold.tone);
+    if (!Number.isFinite(threshold.value) || toneInvalid) {
+      throw bootRuleError(DASHBOARD_CHART_RULES.chartThresholdInvalid, {
+        message: `${where} has an invalid threshold (${JSON.stringify(threshold)}) — value must be a finite number and tone one of bad, warn, neutral.`,
+      });
+    }
+  }
+}
+
+/** Option checks shared by the dashboard chart panel and the projectionDetail chart section. */
+export function validateDashboardChartSpec(where: string, panel: DashboardChartSpec): void {
   validateChartScrollableAndUnit(where, panel);
+  validateChartThresholds(where, panel);
   validateStackedAreaOnlyProps(where, panel);
   validateBarChartOptions(where, panel);
   validateStackedAreaEnumProp(where, "dateFormat", panel.dateFormat, ["day", "month"]);
@@ -666,7 +714,7 @@ const BAR_BOOLEAN_OPTIONS = [
   "labelEveryBucket",
 ] as const;
 
-function misplacedBarOptions(panel: DashboardChartPanel): string[] {
+function misplacedBarOptions(panel: DashboardChartSpec): string[] {
   const misplaced: string[] = [];
   if (panel.chart !== "stacked-bars") {
     misplaced.push(...BAR_ONLY_OPTIONS.filter((prop) => panel[prop] !== undefined));
@@ -681,7 +729,7 @@ function misplacedBarOptions(panel: DashboardChartPanel): string[] {
   return misplaced;
 }
 
-function validateSingleTone(where: string, panel: DashboardChartPanel): void {
+function validateSingleTone(where: string, panel: DashboardChartSpec): void {
   if (panel.singleTone === undefined) return;
   if (panel.seriesTones !== undefined || panel.seriesColors !== undefined) {
     throw bootRuleError(DASHBOARD_CHART_RULES.chartSingleToneConflict, {
@@ -695,7 +743,7 @@ function validateSingleTone(where: string, panel: DashboardChartPanel): void {
   }
 }
 
-function validateBarOptionValues(where: string, panel: DashboardChartPanel): void {
+function validateBarOptionValues(where: string, panel: DashboardChartSpec): void {
   const nonBoolean = BAR_BOOLEAN_OPTIONS.find(
     (prop) => panel[prop] !== undefined && typeof panel[prop] !== "boolean",
   );
@@ -710,7 +758,7 @@ function validateBarOptionValues(where: string, panel: DashboardChartPanel): voi
   }
 }
 
-function validateBarChartOptions(where: string, panel: DashboardChartPanel): void {
+function validateBarChartOptions(where: string, panel: DashboardChartSpec): void {
   const misplaced = misplacedBarOptions(panel);
   validateSingleTone(where, panel);
   if (misplaced.length > 0) {
@@ -736,7 +784,7 @@ function validateStackedAreaEnumProp(
   }
 }
 
-function validateStackedAreaOnlyProps(where: string, panel: DashboardChartPanel): void {
+function validateStackedAreaOnlyProps(where: string, panel: DashboardChartSpec): void {
   // skip: stacked-area is the one chart kind that supports these props
   if (panel.chart === "stacked-area") return;
   const stackedAreaOnly = (

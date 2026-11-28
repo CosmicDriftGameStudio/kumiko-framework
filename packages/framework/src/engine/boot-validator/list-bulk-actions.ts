@@ -18,6 +18,7 @@ import {
   type NavigateTargetLookups,
   renderedEditFieldNames,
 } from "./screens-actions.ts";
+import { SCREEN_ACTION_RULES } from "./screens-actions-rules.ts";
 
 function validateBulkActionTarget(
   where: string,
@@ -211,6 +212,75 @@ function validateBulkFormTarget(
   validateBulkIdsBounded(where, bulkId, String(entry["idsField"]), form, featureMap);
 }
 
+function rejectTypeToConfirmOnFormBulk(
+  where: string,
+  bulkId: string,
+  entry: Readonly<Record<string, unknown>>,
+): void {
+  if (!Object.hasOwn(entry, "typeToConfirm")) return;
+  throw bootRuleError(LIST_BULK_ACTION_RULES.typeToConfirmOnFormBulk, {
+    message: `${where} bulk action "${bulkId}" opens a form screen and has no confirm dialog, so typeToConfirm has no effect. Remove it and confirm inside the opened form.`,
+  });
+}
+
+function validateBulkTypeToConfirm(
+  where: string,
+  bulkId: string,
+  entry: Readonly<Record<string, unknown>>,
+  rowActions: readonly RowAction[],
+): void {
+  const typeToConfirm = entry["typeToConfirm"];
+  if (typeToConfirm === undefined) {
+    const target = rowActions.find((action) => action.id === entry["rowAction"]);
+    if (target !== undefined && "typeToConfirm" in target && target.typeToConfirm !== undefined) {
+      throw bootRuleError(LIST_BULK_ACTION_RULES.bulkBypassesTypeToConfirm, {
+        message:
+          `${where} bulk action "${bulkId}" runs row action "${target.id}", which sets typeToConfirm, ` +
+          `so the bulk run would skip the typed confirmation. Set typeToConfirm: { value } and confirm on the bulk action.`,
+      });
+    }
+    return;
+  }
+  if (entry["confirm"] === undefined) {
+    throw bootRuleError(SCREEN_ACTION_RULES.typeToConfirmWithoutConfirm, {
+      message: `${where} bulk action "${bulkId}" sets typeToConfirm without confirm — there is no dialog to type into. Add confirm or remove typeToConfirm.`,
+    });
+  }
+  if (!isPlainObject(typeToConfirm) || !Object.hasOwn(typeToConfirm, "value")) {
+    throw bootRuleError(SCREEN_ACTION_RULES.typeToConfirmFieldNotAllowed, {
+      message: `${where} bulk action "${bulkId}" needs typeToConfirm: { value } — a bulk action has no single row to read a field from.`,
+    });
+  }
+}
+
+function rejectUnknownBulkKeys(
+  where: string,
+  bulkId: string,
+  entry: Readonly<Record<string, unknown>>,
+  opensForm: boolean,
+): void {
+  const allowedKeys: readonly string[] = opensForm
+    ? LIST_BULK_FORM_ACTION_KEYS
+    : LIST_BULK_ACTION_KEYS;
+  const unknown = Object.keys(entry).filter((key) => !allowedKeys.includes(key));
+  if (unknown.length === 0) return;
+  throw bootRuleError(LIST_BULK_ACTION_RULES.unknownKey, {
+    message:
+      `${where} bulk action "${bulkId}" has unknown key(s) ${unknown.map((k) => `"${k}"`).join(", ")}. ` +
+      `Allowed keys: ${allowedKeys.join(", ")}.`,
+  });
+}
+
+function validateBulkRowActionEntry(
+  where: string,
+  bulkId: string,
+  entry: Readonly<Record<string, unknown>>,
+  rowActions: readonly RowAction[],
+): void {
+  validateBulkActionTarget(where, bulkId, entry["rowAction"], rowActions);
+  validateBulkTypeToConfirm(where, bulkId, entry, rowActions);
+}
+
 /** `where` is the full message prefix, e.g. `[Feature x] Screen "y" (entityList)`. */
 export function validateListBulkActions(
   where: string,
@@ -246,18 +316,9 @@ export function validateListBulkActions(
       });
     seen.add(id);
     const opensForm = Object.hasOwn(entry, "screen");
-    const allowedKeys: readonly string[] = opensForm
-      ? LIST_BULK_FORM_ACTION_KEYS
-      : LIST_BULK_ACTION_KEYS;
-    const unknown = Object.keys(entry).filter((key) => !allowedKeys.includes(key));
-    if (unknown.length > 0) {
-      throw bootRuleError(LIST_BULK_ACTION_RULES.unknownKey, {
-        message:
-          `${where} bulk action "${id}" has unknown key(s) ${unknown.map((k) => `"${k}"`).join(", ")}. ` +
-          `Allowed keys: ${allowedKeys.join(", ")}.`,
-      });
-    }
+    if (opensForm) rejectTypeToConfirmOnFormBulk(where, id, entry);
+    rejectUnknownBulkKeys(where, id, entry, opensForm);
     if (opensForm) validateBulkFormTarget(where, id, entry, featureName, lookups, featureMap);
-    else validateBulkActionTarget(where, id, entry["rowAction"], rowActions ?? []);
+    else validateBulkRowActionEntry(where, id, entry, rowActions ?? []);
   }
 }

@@ -67,6 +67,30 @@ describe("hand-written list query with aggregate", () => {
   });
 });
 
+describe("trash view", () => {
+  test("a deleted task shows only in the onlyDeleted list and restore brings it back", async () => {
+    const created = await stack.http.writeOk<{ id: string }>(
+      "task-board:write:task:create",
+      { title: "Trash me" },
+      user,
+    );
+    await stack.http.writeOk("task-board:write:task:delete", { id: created.id }, user);
+    type Rows = { rows: { title: string }[] };
+    const live = await stack.http.queryOk<Rows>("task-board:query:task:list", {}, user);
+    expect(live.rows.map((row) => row.title)).not.toContain("Trash me");
+    const trash = await stack.http.queryOk<Rows>(
+      "task-board:query:task:list",
+      { onlyDeleted: true },
+      user,
+    );
+    expect(trash.rows.map((row) => row.title)).toContain("Trash me");
+
+    await stack.http.writeOk("task-board:write:task:restore", { id: created.id }, user);
+    const restored = await stack.http.queryOk<Rows>("task-board:query:task:list", {}, user);
+    expect(restored.rows.map((row) => row.title)).toContain("Trash me");
+  });
+});
+
 describe("form bulk action handler", () => {
   test("one write sets the status of every selected task", async () => {
     const created = await Promise.all(

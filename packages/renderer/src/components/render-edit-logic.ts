@@ -150,6 +150,7 @@ export function filterEditSections(
       section.kind === "extension" ||
       section.kind === "relatedList" ||
       section.kind === "stepList" ||
+      section.kind === "chart" ||
       section.kind === "writeForm"
     ) {
       result.push(section);

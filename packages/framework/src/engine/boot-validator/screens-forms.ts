@@ -873,6 +873,13 @@ function validateFormLayoutSections(
           `"${section.title ?? section.field}" is not supported — stepList is a projectionDetail-only primitive. Move the section to a projectionDetail screen or remove it.`,
       });
     }
+    if (section.kind === "chart") {
+      throw bootRuleError(FORM_LAYOUT_RULES.chartSectionUnsupported, {
+        message:
+          `[Feature ${featureName}] Screen "${screenId}" (${context}) chart section ` +
+          `"${section.title}" is not supported — chart is a projectionDetail-only primitive. Move the section to a projectionDetail screen or remove it.`,
+      });
+    }
     if (isWriteFormEditSection(section)) {
       throw bootRuleError(FORM_LAYOUT_RULES.writeFormSectionUnsupported, {
         message:

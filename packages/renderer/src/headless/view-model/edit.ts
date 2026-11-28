@@ -1,4 +1,5 @@
 import type {
+  EditChartSection,
   EditExtensionSection,
   EditFieldSpec,
   EditFieldsSection,
@@ -38,6 +39,7 @@ import { buildEmbeddedListCell } from "./embedded-list-cells.ts";
 import { resolveFieldText } from "./field-text.ts";
 import { buildOptionLabels, fieldLabelKey, fieldOptionLabelKey } from "./list.ts";
 import type {
+  EditChartSectionViewModel,
   EditFieldViewModel,
   EditRelatedListSectionViewModel,
   EditSectionViewModel,
@@ -220,6 +222,21 @@ export function computeStepListSectionViewModel(
   };
 }
 
+export function computeChartSectionViewModel(
+  sectionSpec: EditChartSection,
+  values: Readonly<Record<string, unknown>>,
+  translate: Translate,
+): EditChartSectionViewModel {
+  return {
+    kind: "chart" as const,
+    ...(sectionSpec.id !== undefined && { id: sectionSpec.id }),
+    title: translate(sectionSpec.title),
+    ...(sectionSpec.subtitle !== undefined && { subtitle: translate(sectionSpec.subtitle) }),
+    chart: sectionSpec.chart,
+    data: values[sectionSpec.field],
+  };
+}
+
 // relatedList runs its own query — nothing here to resolve against
 // entity/values, the spec passes through verbatim.
 export function computeRelatedListSectionViewModel(
@@ -330,6 +347,7 @@ type FieldAffixHints = Pick<
   | "hintField"
   | "hideOnNarrow"
   | "actions"
+  | "copyable"
 >;
 
 function contextDocumentHints(
@@ -403,6 +421,7 @@ function deriveFieldAffixHints(
     ...(normalized.hintField !== undefined && { hintField: normalized.hintField }),
     ...(normalized.hideOnNarrow === true && { hideOnNarrow: true as const }),
     ...(normalized.actions !== undefined && { actions: normalized.actions }),
+    ...(normalized.copyable === true && { copyable: true as const }),
   };
 }
 
@@ -825,6 +844,9 @@ function computeNonFieldsSectionViewModel(
   }
   if (sectionSpec.kind === "stepList") {
     return computeStepListSectionViewModel(sectionSpec, values, translate);
+  }
+  if (sectionSpec.kind === "chart") {
+    return computeChartSectionViewModel(sectionSpec, values, translate);
   }
   return computeRelatedListSectionViewModel(sectionSpec, translate);
 }

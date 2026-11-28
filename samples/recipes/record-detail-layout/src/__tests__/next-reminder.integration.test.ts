@@ -23,6 +23,17 @@ afterAll(async () => {
   await stack.cleanup();
 });
 
+describe("detail chart section over HTTP", () => {
+  test("the detail query answers the field the chart section reads in the timeseries shape", async () => {
+    const detail = await stack.http.queryOk<{
+      outstandingTrend: { windowStartMs: number; windowEndMs: number; points: { value: number }[] };
+    }>("order-desk:query:order:detail", { id: "o1" }, support);
+    const trend = detail.outstandingTrend;
+    expect(trend.windowEndMs).toBeGreaterThan(trend.windowStartMs);
+    expect(trend.points.map((point) => point.value)).toEqual([1248, 1248, 312]);
+  });
+});
+
 describe("emptyState.paramsQuery over HTTP", () => {
   test("the query the reminder-due empty state names answers the params of its description", async () => {
     const params = await stack.http.queryOk<{ customer: string; due: string }>(

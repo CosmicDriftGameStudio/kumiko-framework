@@ -66,6 +66,7 @@ describe("writeform-section sample — registration", () => {
       editSection.kind === "extension" ||
       editSection.kind === "relatedList" ||
       editSection.kind === "stepList" ||
+      editSection.kind === "chart" ||
       detailSection?.kind !== "writeForm"
     ) {
       throw new Error("expected an entityEdit fields section and a writeForm section");
@@ -84,6 +85,18 @@ describe("writeform-section sample — registration", () => {
     for (const spec of section.fields) {
       expect(Object.keys(section.fieldDefs)).toContain(fieldName(spec));
     }
+  });
+});
+
+describe("writeform-section sample — optionsQuery plan field", () => {
+  test("the triage form reads its plan choices from a registered query as a radio group", () => {
+    const screen = registry.getScreen("note-desk:screen:note-triage");
+    if (screen?.type !== "actionForm") throw new Error("expected actionForm");
+    expect(screen.fields["plan"]).toMatchObject({
+      type: "select",
+      optionsQuery: "note-desk:query:note:plan-options",
+      display: "radio",
+    });
   });
 });
 

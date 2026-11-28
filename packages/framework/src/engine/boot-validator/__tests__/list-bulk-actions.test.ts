@@ -331,6 +331,14 @@ describe("validateBoot — list bulkActions", () => {
       },
     );
 
+    test("typeToConfirm on a form action is rejected with its own rule", () => {
+      expect(() =>
+        validateBoot([
+          featureWith("entityList", [withEntry({ typeToConfirm: { value: "DELETE" } })]),
+        ]),
+      ).toThrow(/opens a form screen and has no confirm dialog, so typeToConfirm has no effect/);
+    });
+
     test("rowAction next to screen is an unknown key of the form variant", () => {
       expect(() =>
         validateBoot([featureWith("entityList", [withEntry({ rowAction: "archive" })])]),

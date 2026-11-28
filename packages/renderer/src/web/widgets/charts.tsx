@@ -227,6 +227,8 @@ export type TimeseriesReferenceLine = {
   /** Translated by the caller. */
   readonly label: string;
   readonly tone?: StatusTone;
+  /** Side of the plot the label sits on. Default "end" (right). */
+  readonly labelAlign?: "start" | "end";
 };
 
 /** Time-series line chart (smoothed line with area fill). The x-axis uses
@@ -245,6 +247,7 @@ export function TimeseriesChart({
   markers,
   formatMarkerTime,
   referenceLines,
+  yHeadroom = 0,
   emptyContent,
   testId,
 }: {
@@ -267,6 +270,8 @@ export function TimeseriesChart({
   /** Dashed horizontal threshold lines (e.g. p95); they extend the y-scale
    *  when above the data maximum. Non-finite and negative values are dropped. */
   readonly referenceLines?: readonly TimeseriesReferenceLine[];
+  /** Extra room above the highest value or reference line, as a fraction of it (0.1 = 10 %). Default 0. */
+  readonly yHeadroom?: number;
   /** Rendered instead of the chart when there is no value; a single value
    *  is drawn as a point. */
   readonly emptyContent?: ReactNode;
@@ -306,11 +311,13 @@ export function TimeseriesChart({
   const singleValue = values.length === 1 ? values[0] : undefined;
   // A lone value at the top edge would sit on the clip boundary; doubling the
   // scale centres it.
-  const dataMax = Math.max(
-    ...values.map((value) => (singleValue === undefined ? value : value * 2)),
-    ...drawableLines.map((line) => line.value),
-    1,
-  );
+  const dataMax =
+    Math.max(
+      ...values.map((value) => (singleValue === undefined ? value : value * 2)),
+      ...drawableLines.map((line) => line.value),
+      1,
+    ) *
+    (1 + yHeadroom);
   const yTicks = yAxis === undefined ? [] : niceYTicks(dataMax, yAxis.ticks);
   const maxValue = yTicks.length > 0 ? (yTicks[yTicks.length - 1] ?? dataMax) : dataMax;
   const yOf = (value: number) => chartHeight - (value / maxValue) * chartHeight;
@@ -405,21 +412,25 @@ export function TimeseriesChart({
       {hasReferenceLines ? (
         <div className="relative">
           {svg}
-          {drawableLines.map((line) => (
-            <span
-              key={`${line.value}:${line.label}`}
-              aria-hidden="true"
-              className={cn(
-                "absolute right-0 rounded bg-background/80 px-1 text-[11px]",
-                // A line near the top would push its label above the chart box.
-                yOf(line.value) >= chartHeight / 4 && "-translate-y-full",
-                STATUS_TONE_TEXT[line.tone ?? "muted"],
-              )}
-              style={{ top: `${(yOf(line.value) / chartHeight) * 100}%` }}
-            >
-              {line.label}
-            </span>
-          ))}
+          {drawableLines
+            .filter((line) => line.label !== "")
+            .map((line) => (
+              <span
+                key={`${line.value}:${line.label}`}
+                data-reference-label=""
+                aria-hidden="true"
+                className={cn(
+                  "absolute rounded bg-background/80 px-1 text-[11px]",
+                  line.labelAlign === "start" ? "left-0" : "right-0",
+                  // A line near the top would push its label above the chart box.
+                  yOf(line.value) >= chartHeight / 4 && "-translate-y-full",
+                  STATUS_TONE_TEXT[line.tone ?? "muted"],
+                )}
+                style={{ top: `${(yOf(line.value) / chartHeight) * 100}%` }}
+              >
+                {line.label}
+              </span>
+            ))}
         </div>
       ) : (
         svg

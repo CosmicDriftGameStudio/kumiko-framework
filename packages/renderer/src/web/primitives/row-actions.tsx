@@ -126,6 +126,27 @@ export function RowActionsCell({
   );
 }
 
+// A disabled button takes no pointer events, so the tooltip sits on a wrapper; the sr-only copy is the button's accessible description.
+function DisabledReasonTip({
+  reason,
+  id,
+  children,
+}: {
+  readonly reason: string | undefined;
+  readonly id: string;
+  readonly children: ReactNode;
+}): ReactNode {
+  if (reason === undefined) return children;
+  return (
+    <span title={reason} className="inline-flex">
+      <span id={id} className="sr-only">
+        {reason}
+      </span>
+      {children}
+    </span>
+  );
+}
+
 // Shared trigger state between inline button + kebab item: busy flag
 // (while the async onTrigger runs) + confirm-pending action. Both
 // sub-components had duplicated the same state block in parallel to the
@@ -172,6 +193,62 @@ function effectiveRowActionDisplay(
   return display;
 }
 
+type RowActionLook = {
+  readonly isActive: boolean;
+  readonly isSoftAiButton: boolean;
+  readonly isOutlinedIcon: boolean;
+  readonly isBorderedButton: boolean;
+  readonly linkLike: boolean;
+};
+
+function inactiveVariantClass(action: DataTableRowAction, look: RowActionLook): string {
+  if (look.isSoftAiButton) {
+    return "border border-transparent bg-primary/10 text-primary hover:bg-primary/15";
+  }
+  if (look.isOutlinedIcon) {
+    return "rounded-md border border-border-strong bg-card text-foreground hover:bg-accent";
+  }
+  if (look.isBorderedButton) {
+    if (action.style === "primary") {
+      return "border border-transparent bg-primary text-primary-foreground hover:bg-primary/90";
+    }
+    if (action.style === "danger") {
+      return "border border-destructive/40 bg-card text-destructive hover:bg-destructive/10";
+    }
+    return "border border-border-strong bg-card text-foreground hover:bg-accent";
+  }
+  if (action.style === "danger") return "text-destructive hover:bg-destructive/10";
+  if (look.linkLike) return "font-medium text-primary hover:bg-muted";
+  if (action.style === "primary") return "text-primary hover:bg-primary/10";
+  return "text-foreground hover:bg-accent";
+}
+
+function rowActionVariantClass(action: DataTableRowAction, look: RowActionLook): string {
+  if (!look.isActive) return inactiveVariantClass(action, look);
+  return action.activeStyle === "danger"
+    ? "border border-destructive bg-destructive text-destructive-foreground hover:bg-destructive/90"
+    : "border border-primary bg-accent text-primary hover:bg-accent";
+}
+
+function rowActionShapeClass(shape: {
+  readonly isSoftAiButton: boolean;
+  readonly isBorderedButton: boolean;
+  readonly linkLike: boolean;
+  readonly small: boolean;
+}): string {
+  if (shape.isSoftAiButton) return "h-[26px] rounded-md px-2.5 text-[12.5px] font-semibold";
+  if (shape.isBorderedButton) {
+    return shape.small
+      ? cn("rounded-md font-medium", COMPACT_TAP_CLASSES)
+      : "h-8 rounded-md px-3 font-medium max-md:h-11";
+  }
+  if (shape.linkLike) {
+    return shape.small
+      ? "h-8 rounded-md px-0 text-[13px] font-medium"
+      : "h-7 rounded-md px-2.5 max-md:h-11";
+  }
+  return "h-8 rounded-sm max-md:h-11";
+}
 function RowActionButton({
   row,
   action,
@@ -218,81 +295,63 @@ function RowActionButton({
 
   const isOutlinedIcon = display === "icon" && action.style === "secondary";
   const isDisabled = action.isDisabled?.(row) === true;
+  const disabledReason = isDisabled ? action.disabledReason : undefined;
+  const reasonId = `row-${row.id}-action-${action.id}-reason`;
   const pressable = action.isActive !== undefined;
   const isActive = action.isActive?.(row) === true;
 
-  const variantClass = isActive
-    ? action.activeStyle === "danger"
-      ? "border border-destructive bg-destructive text-destructive-foreground hover:bg-destructive/90"
-      : "border border-primary bg-accent text-primary hover:bg-accent"
-    : isSoftAiButton
-      ? "border border-transparent bg-primary/10 text-primary hover:bg-primary/15"
-      : isOutlinedIcon
-        ? "rounded-md border border-border-strong bg-card text-foreground hover:bg-accent"
-        : isBorderedButton
-          ? action.style === "primary"
-            ? "border border-transparent bg-primary text-primary-foreground hover:bg-primary/90"
-            : action.style === "danger"
-              ? "border border-destructive/40 bg-card text-destructive hover:bg-destructive/10"
-              : "border border-border-strong bg-card text-foreground hover:bg-accent"
-          : action.style === "danger"
-            ? "text-destructive hover:bg-destructive/10"
-            : linkLike
-              ? "font-medium text-primary hover:bg-muted"
-              : action.style === "primary"
-                ? "text-primary hover:bg-primary/10"
-                : "text-foreground hover:bg-accent";
+  const variantClass = rowActionVariantClass(action, {
+    isActive,
+    isSoftAiButton,
+    isOutlinedIcon,
+    isBorderedButton,
+    linkLike,
+  });
+  const shapeClass = rowActionShapeClass({ isSoftAiButton, isBorderedButton, linkLike, small });
 
   return (
     <>
-      <button
-        type="button"
-        data-testid={`row-${row.id}-action-${action.id}`}
-        disabled={busy || isDisabled}
-        {...(pressable && { "aria-pressed": isActive })}
-        {...(showIconOnly && { "aria-label": action.label, title: action.label })}
-        onClick={(e) => {
-          e.stopPropagation();
-          if (needsActionConfirm(action)) {
-            setConfirmOpen(true);
-          } else {
-            void triggerNow(action);
-          }
-        }}
-        className={cn(
-          "inline-flex items-center justify-center gap-1.5 text-sm",
-          isSoftAiButton
-            ? "h-[26px] rounded-md px-2.5 text-[12.5px] font-semibold"
-            : isBorderedButton
-              ? small
-                ? cn("rounded-md font-medium", COMPACT_TAP_CLASSES)
-                : "h-8 rounded-md px-3 font-medium max-md:h-11"
-              : linkLike
-                ? small
-                  ? "h-8 rounded-md px-0 text-[13px] font-medium"
-                  : "h-7 rounded-md px-2.5 max-md:h-11"
-                : "h-8 rounded-sm max-md:h-11",
-          showIconOnly ? "w-8 max-md:w-11" : !linkLike && !isBorderedButton && "px-2",
-          "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
-          isActive
-            ? "disabled:pointer-events-none"
-            : "disabled:opacity-50 disabled:pointer-events-none",
-          variantClass,
-        )}
-      >
-        {busy ? (
-          <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-        ) : resolvedIcon === undefined || (linkLike && !showIconOnly) ? (
-          action.label
-        ) : showIconOnly ? (
-          <Icon name={resolvedIcon} className="size-4" />
-        ) : (
-          <>
+      <DisabledReasonTip reason={disabledReason} id={reasonId}>
+        <button
+          type="button"
+          data-testid={`row-${row.id}-action-${action.id}`}
+          disabled={busy || isDisabled}
+          {...(disabledReason !== undefined && { "aria-describedby": reasonId })}
+          {...(pressable && { "aria-pressed": isActive })}
+          {...(showIconOnly && { "aria-label": action.label, title: action.label })}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (needsActionConfirm(action)) {
+              setConfirmOpen(true);
+            } else {
+              void triggerNow(action);
+            }
+          }}
+          className={cn(
+            "inline-flex items-center justify-center gap-1.5 text-sm",
+            shapeClass,
+            showIconOnly ? "w-8 max-md:w-11" : !linkLike && !isBorderedButton && "px-2",
+            "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+            isActive
+              ? "disabled:pointer-events-none"
+              : "disabled:opacity-50 disabled:pointer-events-none",
+            variantClass,
+          )}
+        >
+          {busy ? (
+            <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+          ) : resolvedIcon === undefined || (linkLike && !showIconOnly) ? (
+            action.label
+          ) : showIconOnly ? (
             <Icon name={resolvedIcon} className="size-4" />
-            {action.label}
-          </>
-        )}
-      </button>
+          ) : (
+            <>
+              <Icon name={resolvedIcon} className="size-4" />
+              {action.label}
+            </>
+          )}
+        </button>
+      </DisabledReasonTip>
       <DefaultDialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
@@ -301,6 +360,7 @@ function RowActionButton({
         confirmLabel={action.confirmLabel ?? action.label}
         {...(action.style === "danger" && { variant: "danger" as const })}
         onConfirm={() => triggerNow(action)}
+        {...(action.typeToConfirm !== undefined && { typeToConfirm: action.typeToConfirm(row) })}
         testId={`row-${row.id}-action-${action.id}-dialog`}
       />
     </>
@@ -362,8 +422,13 @@ function RowActionsKebab({
                 }
               }}
               className={cn(action.style === "danger" && "text-destructive focus:text-destructive")}
+              {...(action.isDisabled?.(row) === true &&
+                action.disabledReason !== undefined && { title: action.disabledReason })}
             >
               {action.label}
+              {action.isDisabled?.(row) === true && action.disabledReason !== undefined && (
+                <span className="block text-xs text-muted-foreground">{action.disabledReason}</span>
+              )}
             </DropdownMenuItem>
           ))}
         </DropdownMenuContent>
@@ -385,6 +450,9 @@ function RowActionsKebab({
             setPendingConfirm(null);
             await triggerNow(action);
           }}
+          {...(pendingConfirm.typeToConfirm !== undefined && {
+            typeToConfirm: pendingConfirm.typeToConfirm(row),
+          })}
           testId={`row-${row.id}-action-${pendingConfirm.id}-dialog`}
         />
       )}

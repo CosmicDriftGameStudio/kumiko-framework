@@ -110,7 +110,7 @@ export function DefaultButton({
     ) : IconStart !== undefined ? (
       <IconStart className="size-4" aria-hidden="true" />
     ) : null;
-  return (
+  const button = (
     <UiButton
       ref={ref}
       type={type}
@@ -131,5 +131,13 @@ export function DefaultButton({
       {collapseLabel === true ? <span className="max-sm:sr-only">{children}</span> : children}
       {IconEnd !== undefined && <IconEnd className="size-4" aria-hidden="true" />}
     </UiButton>
+  );
+  // A disabled button takes no pointer events, so its own title never shows; the wrapper carries the tooltip (e.g. a disabledReason).
+  return disabled === true && title !== undefined ? (
+    <span title={title} className={width === "full" ? "flex w-full" : "inline-flex"}>
+      {button}
+    </span>
+  ) : (
+    button
   );
 }

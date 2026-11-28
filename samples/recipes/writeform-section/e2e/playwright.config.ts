@@ -14,6 +14,8 @@
 
 import { defineConfig, devices } from "@playwright/test";
 
+const WITH_PARITY_SCREENSHOTS = !!process.env["PADDING_PARITY_SCREENSHOTS"];
+
 const PORT = 4189;
 const BASE_URL = `http://localhost:${PORT}`;
 
@@ -40,8 +42,19 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
+      testIgnore: /writeform-screenshots\.spec\.ts$/,
       use: { ...devices["Desktop Chrome"], viewport: { width: 1920, height: 1080 } },
     },
+    // Screenshot-only spec for manual review; stays out of regular runs.
+    ...(WITH_PARITY_SCREENSHOTS
+      ? [
+          {
+            name: "chromium-desktop-screenshots",
+            testMatch: /writeform-screenshots\.spec\.ts$/,
+            use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
+          },
+        ]
+      : []),
   ],
 
   webServer: {

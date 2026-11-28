@@ -71,13 +71,14 @@ describe("record-detail-layout showcase — registration", () => {
     ]);
   });
 
-  test("layout.mode is tabs with two relatedList sections, one fields section, and one extension section", () => {
+  test("layout.mode is tabs with two relatedList sections, a chart, a form, one fields section, and one extension section", () => {
     const screen = registry.getScreen("order-desk:screen:order-detail");
     if (screen?.type !== "projectionDetail") throw new Error("expected projectionDetail");
     expect(screen.layout.mode).toBe("tabs");
     expect(screen.layout.sections.map((s) => s.kind)).toEqual([
       "relatedList",
       "relatedList",
+      "chart",
       "writeForm",
       "fields",
       "extension",
@@ -371,6 +372,93 @@ describe("record-detail-layout showcase — payments row tone", () => {
     const attachments = registry.getScreen("order-desk:screen:attachment-list");
     if (attachments?.type !== "entityList") throw new Error("expected entityList");
     expect(attachments.allowEdit).toBe(false);
+  });
+});
+
+describe("record-detail-layout showcase — chart section and copyable field", () => {
+  function detailLayout() {
+    const detail = registry.getScreen("order-desk:screen:order-detail");
+    if (detail?.type !== "projectionDetail") throw new Error("expected projectionDetail");
+    return detail.layout.sections;
+  }
+
+  test("the chart section stacks in the payments tab and carries its threshold", () => {
+    const chart = detailLayout().find((section) => section.kind === "chart");
+    expect(chart).toMatchObject({
+      id: "payments",
+      field: "outstandingTrend",
+      chart: {
+        chart: "timeseries",
+        thresholds: [{ value: 1500, label: "order-desk.chart.credit-limit", tone: "bad" }],
+      },
+    });
+  });
+
+  test("the order number is a copyable detail field backed by the query row", () => {
+    const details = detailLayout().find((section) => section.id === "details");
+    expect(details !== undefined && "fields" in details ? details.fields : []).toContainEqual({
+      field: "orderNumber",
+      copyable: true,
+    });
+    expect(answerOrderDetail("o1").orderNumber).toBe("SO-10482");
+  });
+
+  test("a chart field the detail query does not output fails boot", () => {
+    const broken = defineFeature("broken-order-desk-chart", (r) => {
+      r.queryHandler({
+        name: "order:detail",
+        schema: z.object({ id: z.string() }),
+        handler: async () => ({ id: "1" }),
+        outputSchema: z.object({ id: z.string() }),
+        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+      });
+      r.screen({
+        id: "order-detail",
+        type: "projectionDetail",
+        query: "broken-order-desk-chart:query:order:detail",
+        layout: {
+          sections: [
+            { title: "Details", fields: ["id"] },
+            {
+              kind: "chart",
+              title: "Trend",
+              field: "missing",
+              chart: { chart: "timeseries" },
+            },
+          ],
+        },
+      });
+    });
+    expect(() => validateBoot([broken])).toThrow(/missing/);
+  });
+
+  test("thresholds on a chart kind other than timeseries fail boot", () => {
+    const broken = defineFeature("broken-order-desk-threshold", (r) => {
+      r.queryHandler({
+        name: "order:detail",
+        schema: z.object({ id: z.string() }),
+        handler: async () => ({ id: "1" }),
+        outputSchema: z.object({ id: z.string(), trend: z.unknown() }),
+        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+      });
+      r.screen({
+        id: "order-detail",
+        type: "projectionDetail",
+        query: "broken-order-desk-threshold:query:order:detail",
+        layout: {
+          sections: [
+            { title: "Details", fields: ["id"] },
+            {
+              kind: "chart",
+              title: "Trend",
+              field: "trend",
+              chart: { chart: "stacked-bars", thresholds: [{ value: 1 }] },
+            },
+          ],
+        },
+      });
+    });
+    expect(() => validateBoot([broken])).toThrow(/thresholds/);
   });
 });
 

@@ -585,6 +585,9 @@ export type BillingPlanView = {
   readonly benefits: readonly BillingPlanBenefit[];
   readonly isCurrent: boolean;
   readonly action: BillingPlanAction;
+  /** Ready-made reasons the plan is blocked for this tenant; the card lists them and
+   *  disables its button. The switch handler must enforce the same rule. */
+  readonly blockedReasons?: readonly string[];
 };
 
 export type BillingConsumerProtectionView = {

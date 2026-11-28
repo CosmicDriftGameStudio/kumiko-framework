@@ -24,6 +24,12 @@ shared chrome (footer, submit button) can be compared side by side.
   options `badge` (`{ label, tone }`) and `hintField` (a value field as muted hint) and a
   `suffix` behind the number field. `FormProps.topBanner` is not shown: no screen
   declaration reaches it
+- `optionsQuery` rows with `disabled`, `hint` and `aside`: the `plan` field of `note-triage`
+  is a `display: "radio"` select fed by `note-desk:query:note:plan-options`. A row with
+  `disabled: true` is greyed out and cannot be picked (unless it is the stored value) and shows its `hint` as the reason ("Needs a signed contract
+  first"). `aside` is a right-aligned value such as a price; when any row has one, the radio
+  group renders as cards. The renderer only mirrors the rule and does not stop a direct write, so the write handler must
+  reject a disabled value itself (here it throws `plan_unavailable`).
 - an e2e layout-parity spec (`e2e/writeform-parity.spec.ts`) proving both
   submit buttons render the same width, sit right-aligned in their form's
   footer, and never stretch full-width — the regression this recipe guards
@@ -31,7 +37,7 @@ shared chrome (footer, submit button) can be compared side by side.
 
 ## Source
 
-Feature entry point: `src/feature.ts`.
+Feature entry point: `src/feature.ts` (registration); the entity and payload schemas live in `src/schema/note.ts`.
 
 ## Tests
 
@@ -220,6 +226,7 @@ import { createInMemoryDispatcher } from "./mock-dispatcher";
 
 const NOTE_EDIT_SCREEN_QN = "note-desk:screen:note-edit";
 const NOTE_DETAIL_SCREEN_QN = "note-desk:screen:note-detail";
+const NOTE_TRIAGE_SCREEN_QN = "note-desk:screen:note-triage";
 
 function SideBySideShell({
   children,
@@ -236,6 +243,9 @@ function SideBySideShell({
         {feature !== undefined && (
           <KumikoScreen schema={feature} qn={NOTE_DETAIL_SCREEN_QN} entityId="note-1" />
         )}
+      </div>
+      <div data-testid="triage-screen" className="col-span-2">
+        {feature !== undefined && <KumikoScreen schema={feature} qn={NOTE_TRIAGE_SCREEN_QN} />}
       </div>
     </div>
   );
@@ -295,9 +305,10 @@ import {
   type MockQueryHandler,
   type MockWriteHandler,
 } from "@cosmicdrift/kumiko-renderer/testing";
-import { NOTE_DETAIL_FIELDS } from "../../src/note-fixture";
+import { NOTE_DETAIL_FIELDS, PLAN_OPTIONS } from "../../src/note-fixture";
 
 const QUERY_NOTE_DETAIL = "note-desk:query:note:summary";
+const QUERY_PLAN_OPTIONS = "note-desk:query:note:plan-options";
 const WRITE_NOTE_COMMENT = "note-desk:write:note:comment";
 const WRITE_NOTE_CREATE = "note-desk:write:note:create";
 
@@ -328,6 +339,9 @@ export function createInMemoryDispatcher(): Dispatcher {
       const data = (payload ?? {}) as Record<string, unknown>; // @cast-boundary mock-dispatcher wire payload
       const id = (data["id"] as string | undefined) ?? "note-1";
       return { isSuccess: true, data: { id, ...NOTE_DETAIL_FIELDS } };
+    }
+    if (type === QUERY_PLAN_OPTIONS) {
+      return { isSuccess: true, data: { rows: PLAN_OPTIONS } };
     }
     throw new Error(`mock-dispatcher: unsupported query qn "${type}"`);
   };
@@ -361,6 +375,8 @@ export function createInMemoryDispatcher(): Dispatcher {
 
 import { defineConfig, devices } from "@playwright/test";
 
+const WITH_PARITY_SCREENSHOTS = !!process.env["PADDING_PARITY_SCREENSHOTS"];
+
 const PORT = 4189;
 const BASE_URL = `http://localhost:${PORT}`;
 
@@ -387,8 +403,19 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
+      testIgnore: /writeform-screenshots\.spec\.ts$/,
       use: { ...devices["Desktop Chrome"], viewport: { width: 1920, height: 1080 } },
     },
+    // Screenshot-only spec for manual review; stays out of regular runs.
+    ...(WITH_PARITY_SCREENSHOTS
+      ? [
+          {
+            name: "chromium-desktop-screenshots",
+            testMatch: /writeform-screenshots\.spec\.ts$/,
+            use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
+          },
+        ]
+      : []),
   ],
 
   webServer: {
@@ -562,6 +589,45 @@ test.describe("writeform-section — layout parity with the established entityEd
     expect(statSync(path).size).toBeGreaterThan(5 * 1024);
   });
 });
+
+test.describe("writeform-section — select options with hint and aside", () => {
+  test("the plan field renders cards, the disabled option cannot be chosen, hint and aside show", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    const triage = page.getByTestId("triage-screen");
+    await expect(triage.getByRole("radiogroup", { name: "Plan" }).getByRole("radio")).toHaveCount(
+      3,
+    );
+    await expect(triage.getByRole("radio", { name: /Enterprise/ })).toBeDisabled();
+    await expect(triage.getByText("Needs a signed contract first")).toBeVisible();
+    await expect(triage.getByText("12 €/month")).toBeVisible();
+
+    await triage.getByRole("radio", { name: /Pro/ }).click();
+    await expect(triage.getByRole("radio", { name: /Pro/ })).toBeChecked();
+    await triage.getByRole("radio", { name: /Enterprise/ }).click({ force: true });
+    await expect(triage.getByRole("radio", { name: /Pro/ })).toBeChecked();
+  });
+});
+```
+
+### e2e/writeform-screenshots.spec.ts
+
+```ts
+// Manual visual evidence for the select-option cards (hint, aside, disabled option). Captures only;
+// the behaviour is asserted in writeform-parity.spec.ts. Runs only with PADDING_PARITY_SCREENSHOTS=1.
+
+import { expect, boundaryGuardedTest as test } from "@cosmicdrift/kumiko-testing/e2e";
+
+test("plan cards: aside price, disabled Enterprise with its hint", async ({ page }, testInfo) => {
+  await page.goto("/");
+  const triage = page.getByTestId("triage-screen");
+  await expect(triage.getByRole("radiogroup", { name: "Plan" })).toBeVisible();
+  await triage.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("plan-cards.png"), fullPage: true });
+  await triage.getByRole("radio", { name: /Pro/ }).click();
+  await triage.screenshot({ path: testInfo.outputPath("plan-cards-pro-chosen.png") });
+});
 ```
 
 ### src/__tests__/feature.test.ts
@@ -635,6 +701,7 @@ describe("writeform-section sample — registration", () => {
       editSection.kind === "extension" ||
       editSection.kind === "relatedList" ||
       editSection.kind === "stepList" ||
+      editSection.kind === "chart" ||
       detailSection?.kind !== "writeForm"
     ) {
       throw new Error("expected an entityEdit fields section and a writeForm section");
@@ -653,6 +720,18 @@ describe("writeform-section sample — registration", () => {
     for (const spec of section.fields) {
       expect(Object.keys(section.fieldDefs)).toContain(fieldName(spec));
     }
+  });
+});
+
+describe("writeform-section sample — optionsQuery plan field", () => {
+  test("the triage form reads its plan choices from a registered query as a radio group", () => {
+    const screen = registry.getScreen("note-desk:screen:note-triage");
+    if (screen?.type !== "actionForm") throw new Error("expected actionForm");
+    expect(screen.fields["plan"]).toMatchObject({
+      type: "select",
+      optionsQuery: "note-desk:query:note:plan-options",
+      display: "radio",
+    });
   });
 });
 
@@ -1171,6 +1250,55 @@ describe("writeform-section sample — footer writeForm and editable select cell
 });
 ```
 
+### src/__tests__/plan-options.integration.test.ts
+
+```ts
+// optionsQuery rows with disabled, hint and aside: the query hands the form its choices,
+// and the write handler refuses the disabled one the renderer only greys out.
+
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { noteDeskFeature } from "../feature";
+
+let stack: TestStack;
+const admin = TestUsers.admin;
+
+beforeAll(async () => {
+  stack = await setupTestStack({ features: [noteDeskFeature] });
+});
+
+afterAll(async () => {
+  await stack.cleanup();
+});
+
+describe("plan options query", () => {
+  test("answers every plan with its aside and marks the one that is not available", async () => {
+    const result = await stack.http.queryOk<{
+      rows: { value: string; aside: string; disabled?: boolean; hint?: string }[];
+    }>("note-desk:query:note:plan-options", {}, admin);
+    expect(result.rows.map((row) => [row.value, row.aside, row.disabled === true])).toEqual([
+      ["free", "0 €/month", false],
+      ["pro", "12 €/month", false],
+      ["enterprise", "Price on request", true],
+    ]);
+    expect(result.rows.find((row) => row.value === "enterprise")?.hint).toBe(
+      "Needs a signed contract first",
+    );
+  });
+
+  test("the write accepts an available plan and refuses the disabled one", async () => {
+    await stack.http.writeOk("note-desk:write:note:comment", { title: "Hi", plan: "pro" }, admin);
+    const refused = await stack.http.writeErr(
+      "note-desk:write:note:comment",
+      { title: "Hi", plan: "enterprise" },
+      admin,
+    );
+    expect(refused.code).toBe("unprocessable");
+  });
+});
+```
+
 ### src/feature.ts
 
 ```ts
@@ -1181,59 +1309,17 @@ describe("writeform-section sample — footer writeForm and editable select cell
 // placement (see e2e/fixtures/client.tsx) is what makes a layout-parity
 // comparison between the two form kinds possible.
 
-import {
-  createEntity,
-  createNumberField,
-  createSelectField,
-  createTextField,
-  defineFeature,
-} from "@cosmicdrift/kumiko-framework/engine";
+import { createSelectField, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
+import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
 import { z } from "zod";
-import { NOTE_DETAIL_FIELDS } from "./note-fixture";
-
-const NOTE_CATEGORIES = ["question", "bug", "idea"] as const;
-
-const BODY_NOT_PERSONAL = {
-  personal: false,
-  reason: "is_business_data",
-} as const;
-
-// Shared by the entityEdit form and the writeForm section so the parity
-// comparison can't drift through one-sided edits.
-const NOTE_FIELDS = {
-  title: createTextField({ personal: false, reason: "is_business_data", required: true }),
-  body: createTextField(BODY_NOT_PERSONAL),
-  category: createSelectField({ options: NOTE_CATEGORIES, default: "question" }),
-  priority: createNumberField(),
-};
-
-const noteEntity = createEntity({
-  name: "note",
-  table: "read_sample_writeform_notes",
-  fields: NOTE_FIELDS,
-});
-
-const open = {
-  access: {
-    openToAll: {
-      reason:
-        "demo recipe: any signed-in user manages every note; there is no per-user ownership in this sample",
-    },
-  },
-} as const;
-
-const commentPayloadSchema = z.object({
-  title: z.string().optional(),
-  body: z.string().optional(),
-  category: z.enum(NOTE_CATEGORIES).optional(),
-  priority: z.number().optional(),
-});
-
-const approvePayloadSchema = z.object({
-  noteId: z.string(),
-  title: z.string().optional(),
-  body: z.string().optional(),
-});
+import { NOTE_DETAIL_FIELDS, PLAN_OPTIONS } from "./note-fixture";
+import {
+  approvePayloadSchema,
+  commentPayloadSchema,
+  NOTE_FIELDS,
+  noteEntity,
+  open,
+} from "./schema/note";
 
 export const noteDeskFeature = defineFeature("note-desk", (r) => {
   r.translations({
@@ -1253,6 +1339,11 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
       "note-desk:entity:__write-form-section__:field:body": { en: "Body" },
       "note-desk:entity:__write-form-section__:field:category": { en: "Category" },
       "note-desk:entity:__write-form-section__:field:priority": { en: "Priority" },
+      "note-desk:entity:__action-form__:field:plan": { en: "Plan" },
+      "note-desk:entity:__action-form__:field:title": { en: "Title" },
+      "note-desk:entity:__action-form__:field:body": { en: "Body" },
+      "note-desk:entity:__action-form__:field:category": { en: "Category" },
+      "note-desk:entity:__action-form__:field:priority": { en: "Priority" },
     },
   });
 
@@ -1284,7 +1375,20 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
   r.writeHandler({
     name: "note:comment",
     schema: commentPayloadSchema,
-    handler: async () => ({ isSuccess: true as const, data: null }),
+    handler: async (event) => {
+      // The renderer only greys a disabled option out; the write path has to refuse it too.
+      const chosen = PLAN_OPTIONS.find((option) => option.value === event.payload.plan);
+      if (chosen !== undefined && "disabled" in chosen)
+        throw new UnprocessableError("plan_unavailable");
+      return { isSuccess: true as const, data: null };
+    },
+    ...open,
+  });
+
+  r.queryHandler({
+    name: "note:plan-options",
+    schema: z.object({}),
+    handler: async () => ({ rows: PLAN_OPTIONS }),
     ...open,
   });
 
@@ -1322,12 +1426,20 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
       body: NOTE_FIELDS.body,
       category: NOTE_FIELDS.category,
       priority: NOTE_FIELDS.priority,
+      // Rows may carry `disabled`, `hint` (the reason) and `aside` (right-aligned in the card);
+      // rows with an aside render the radio group as cards.
+      plan: createSelectField({
+        options: [],
+        optionsQuery: "note-desk:query:note:plan-options",
+        display: "radio",
+      }),
     },
     layout: {
       sections: [
         {
           columns: 1,
           fields: [
+            { field: "plan" },
             { field: "title", badge: { label: "note-desk:triage.badge-review", tone: "warn" } },
             { field: "category" },
             { field: "body", hintField: "category" },
@@ -1463,4 +1575,75 @@ export const NOTE_DETAIL_FIELDS = {
   priority: 2,
   body: "...",
 };
+
+// The same rows feed the plan options query, the write guard and the e2e mock, so the renderer's
+// disabled radio and the server's refusal cannot drift apart.
+export const PLAN_OPTIONS = [
+  { value: "free", label: "Free", aside: "0 €/month" },
+  { value: "pro", label: "Pro", aside: "12 €/month" },
+  {
+    value: "enterprise",
+    label: "Enterprise",
+    aside: "Price on request",
+    disabled: true,
+    hint: "Needs a signed contract first",
+  },
+] as const;
+```
+
+### src/schema/note.ts
+
+```ts
+import {
+  createEntity,
+  createNumberField,
+  createSelectField,
+  createTextField,
+} from "@cosmicdrift/kumiko-framework/engine";
+import { z } from "zod";
+
+export const NOTE_CATEGORIES = ["question", "bug", "idea"] as const;
+
+const BODY_NOT_PERSONAL = {
+  personal: false,
+  reason: "is_business_data",
+} as const;
+
+// Shared by the entityEdit form and the writeForm section so the parity
+// comparison can't drift through one-sided edits.
+export const NOTE_FIELDS = {
+  title: createTextField({ personal: false, reason: "is_business_data", required: true }),
+  body: createTextField(BODY_NOT_PERSONAL),
+  category: createSelectField({ options: NOTE_CATEGORIES, default: "question" }),
+  priority: createNumberField(),
+};
+
+export const noteEntity = createEntity({
+  name: "note",
+  table: "read_sample_writeform_notes",
+  fields: NOTE_FIELDS,
+});
+
+export const open = {
+  access: {
+    openToAll: {
+      reason:
+        "demo recipe: any signed-in user manages every note; there is no per-user ownership in this sample",
+    },
+  },
+} as const;
+
+export const commentPayloadSchema = z.object({
+  title: z.string().optional(),
+  body: z.string().optional(),
+  category: z.enum(NOTE_CATEGORIES).optional(),
+  priority: z.number().optional(),
+  plan: z.string().optional(),
+});
+
+export const approvePayloadSchema = z.object({
+  noteId: z.string(),
+  title: z.string().optional(),
+  body: z.string().optional(),
+});
 ```

@@ -1,12 +1,14 @@
 import type {
   DashboardChartMarkerKind,
   DashboardChartPanel,
+  DashboardChartSpec,
   DashboardCustomPanel,
   DashboardFeedPanel,
   DashboardProgressListPanel,
   DashboardProgressTone,
   DashboardStatPanel,
 } from "@cosmicdrift/kumiko-framework/ui-types";
+import type { DashboardChartThresholdTone } from "@cosmicdrift/kumiko-types/screen";
 import { DASHBOARD_STAT_TONES } from "@cosmicdrift/kumiko-types/screen";
 import { isOneOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { type ReactNode, useEffect, useState } from "react";
@@ -38,6 +40,7 @@ import {
   StackedAreaChart,
   StackedBarChart,
   TimeseriesChart,
+  type TimeseriesHeight,
   type TimeseriesPoint,
 } from "../widgets/charts.tsx";
 import { FeedList, type FeedRow } from "../widgets/feed-list.tsx";
@@ -52,6 +55,7 @@ import {
 } from "../widgets/stat.tsx";
 import { StatBoxCell } from "../widgets/stat-box-cell.tsx";
 import { EmptyState, LoadingState } from "../widgets/states.tsx";
+import type { StatusTone } from "../widgets/status-badge.tsx";
 import { optionalDashboardNavigationLink } from "./dashboard-navigation-link.ts";
 import {
   DAY_MS,
@@ -315,7 +319,12 @@ type SeriesEnvelope = {
 
 type LineEnvelope = SeriesEnvelope & { readonly dashed?: boolean };
 
-type ChartEnvelope = {
+// Every field is optional and read defensively, so any record is an acceptable (maybe empty) envelope.
+export function isChartEnvelope(value: unknown): value is ChartEnvelope {
+  return isRecord(value);
+}
+
+export type ChartEnvelope = {
   readonly points?: readonly TimeseriesPoint[];
   readonly series?: readonly SeriesEnvelope[];
   readonly rows?: readonly SegmentBarRow[];
@@ -369,6 +378,71 @@ function windowOf(
   return { startMs, endMs };
 }
 
+const THRESHOLD_STATUS_TONE: Record<DashboardChartThresholdTone, StatusTone> = {
+  bad: "bad",
+  warn: "warn",
+  neutral: "muted",
+};
+const THRESHOLD_Y_HEADROOM = 0.15;
+
+type ChartWindow = {
+  readonly ranges: StackedAreaRanges | undefined;
+  readonly windowSelection: ReturnType<typeof initialWindowSelection>;
+  readonly setWindowSelection: (selection: NonNullable<ChartWindow["windowSelection"]>) => void;
+};
+
+export function useChartWindow(spec: DashboardChartSpec, translate: Translate): ChartWindow {
+  const ranges: StackedAreaRanges | undefined =
+    spec.chart === "stacked-area" && spec.ranges !== undefined
+      ? {
+          default: spec.ranges.default,
+          options: spec.ranges.options.map((option) => ({
+            ...option,
+            label: translate(option.label),
+          })),
+        }
+      : undefined;
+  const [windowSelection, setWindowSelection] = useState(() =>
+    initialWindowSelection(ranges, spec.chart === "stacked-area" ? spec.initialWindow : undefined),
+  );
+  return { ranges, windowSelection, setWindowSelection };
+}
+
+export function ChartRangeSwitch({
+  window,
+  label,
+  testId,
+}: {
+  readonly window: ChartWindow;
+  readonly label: string;
+  readonly testId: string;
+}): ReactNode {
+  const { ranges, windowSelection, setWindowSelection } = window;
+  if (ranges === undefined) return null;
+  return (
+    <ModeSwitch
+      value={windowSelection?.kind === "range" ? windowSelection.value : null}
+      options={ranges.options.map((option) => ({
+        value: option.value,
+        label: option.label,
+      }))}
+      onChange={(value) => setWindowSelection({ kind: "range", value })}
+      ariaLabel={label}
+      variant="pill"
+      testId={testId}
+    />
+  );
+}
+
+export function isChartDataEmpty(
+  spec: DashboardChartSpec,
+  data: ChartEnvelope,
+  label: string,
+  translate: Translate,
+): boolean {
+  return isChartEmpty(spec.chart, data, chartSeries(data, label, translate));
+}
+
 export function ChartPanelBody({
   panel,
   label,
@@ -380,178 +454,201 @@ export function ChartPanelBody({
   readonly screenParams: ScreenParams;
   readonly translate: Translate;
 }): ReactNode {
-  const t = useTranslation();
-  const todayLabel = t("kumiko.dashboard.today");
-  const tones = panel.seriesTones;
-  const colors = panel.seriesColors;
+  const chartWindow = useChartWindow(panel, translate);
   const testId = `dashboard-chart-${panel.id}`;
-  const ranges: StackedAreaRanges | undefined =
-    panel.chart === "stacked-area" && panel.ranges !== undefined
-      ? {
-          default: panel.ranges.default,
-          options: panel.ranges.options.map((option) => ({
-            ...option,
-            label: translate(option.label),
-          })),
-        }
-      : undefined;
-  const [windowSelection, setWindowSelection] = useState(() =>
-    initialWindowSelection(
-      ranges,
-      panel.chart === "stacked-area" ? panel.initialWindow : undefined,
-    ),
-  );
-  const rangeSwitch =
-    ranges !== undefined ? (
-      <ModeSwitch
-        value={windowSelection?.kind === "range" ? windowSelection.value : null}
-        options={ranges.options.map((option) => ({
-          value: option.value,
-          label: option.label,
-        }))}
-        onChange={(value) => setWindowSelection({ kind: "range", value })}
-        ariaLabel={label}
-        variant="pill"
-        testId={`dashboard-chart-range-${panel.id}`}
-      />
-    ) : undefined;
   return (
     <QueryPanel<ChartEnvelope>
       panel={panel}
       label={label}
       subtitle={panel.subtitle !== undefined ? translate(panel.subtitle) : undefined}
-      action={rangeSwitch}
+      action={
+        chartWindow.ranges !== undefined ? (
+          <ChartRangeSwitch
+            window={chartWindow}
+            label={label}
+            testId={`dashboard-chart-range-${panel.id}`}
+          />
+        ) : undefined
+      }
       screenParams={screenParams}
       translate={translate}
       skeleton={panel.chart === "segment-bars" ? "segments" : "bars"}
-      isEmpty={(data) => isChartEmpty(panel.chart, data, chartSeries(data, label, translate))}
+      isEmpty={(data) => isChartDataEmpty(panel, data, label, translate)}
     >
-      {(data, formats) => {
-        const series = chartSeries(data, label, translate);
-        const { startMs, endMs } = windowOf(data, series);
-        const markers = resolveMarkers(data.markers, translate, formats, panel.markerKinds);
-        const formatValue = formats.formatPanelValue(panel.valueFormat);
-        if (panel.chart === "segment-bars") {
-          return (
-            <SegmentBarChart
-              rows={(data.rows ?? []).map((row) => ({
-                ...row,
-                label: translate(row.label),
-                segments: row.segments.map((seg) => ({ ...seg, label: translate(seg.label) })),
-              }))}
-              tones={tones}
-              colors={colors}
-              ariaLabel={label}
-              formatValue={formatValue}
-              {...(panel.layout !== undefined && { layout: panel.layout })}
-              hideLegend={panel.hideLegend === true}
-              {...(panel.singleTone !== undefined && { singleTone: panel.singleTone })}
-              testId={testId}
-            />
-          );
-        }
-        if (panel.chart === "stacked-bars") {
-          const times = series.flatMap((s) => s.points.map((p) => p.atMs));
-          const spacing = Math.min(
-            ...[...new Set(times)]
-              .sort((a, b) => a - b)
-              .flatMap((atMs, i, all) => {
-                const prev = all[i - 1];
-                return prev === undefined ? [] : [atMs - prev];
-              }),
-            DAY_MS,
-          );
-          return (
-            <StackedBarChart
-              series={series}
-              windowEndMs={endMs}
-              tones={tones}
-              colors={colors}
-              ariaLabel={label}
-              todayLabel={todayLabel}
-              formatBucketLabel={
-                spacing < DAY_MS - HOUR_MS ? formats.formatHour : formats.formatDay
-              }
-              formatValue={formatValue}
-              formatAxisValue={formats.formatPanelAxisValue(panel.valueFormat)}
-              valueLabels={panel.barValueLabels === true}
-              formatValueLabel={formats.formatPanelCompactNumber(panel.valueFormat)}
-              highlightLast={panel.highlightLast === true}
-              hideYAxis={panel.hideYAxis === true}
-              hideLegend={panel.hideLegend === true}
-              labelEveryBucket={panel.labelEveryBucket === true}
-              {...(panel.lastBucketLabel !== undefined && {
-                lastBucketLabel: panel.lastBucketLabel,
-              })}
-              testId={testId}
-            />
-          );
-        }
-        if (panel.chart === "stacked-area") {
-          const lines: readonly ChartLine[] = (data.lines ?? []).map((line) => ({
-            ...line,
-            label: translate(line.label),
-          }));
-          const todayMs = data.todayMs ?? undefined;
-          const formatDateByFormat = (atMs: number, format: StackedAreaDateFormat): string =>
-            format === "month" ? formats.formatMonth(atMs) : formats.formatDay(atMs);
-          return (
-            <StackedAreaChart
-              series={series}
-              lines={lines}
-              windowStartMs={startMs}
-              windowEndMs={endMs}
-              {...(todayMs !== undefined && { todayMs })}
-              tones={tones}
-              colors={colors}
-              markers={markers}
-              {...(ranges !== undefined && { ranges })}
-              brush={panel.brush === true}
-              windowSelection={windowSelection}
-              onWindowSelectionChange={setWindowSelection}
-              brushLabels={{
-                start: t("kumiko.dashboard.brush-start"),
-                end: t("kumiko.dashboard.brush-end"),
-              }}
-              ariaLabel={label}
-              todayLabel={todayLabel}
-              formatBucketLabel={formatDateByFormat}
-              formatValue={formatValue}
-              formatAxisValue={formats.formatPanelAxisValue(panel.valueFormat)}
-              markerLabels={panel.markerLabels === true}
-              formatMarkerTime={formatDateByFormat}
-              timeZone={formats.timeZone}
-              {...(panel.dateFormat !== undefined && { dateFormat: panel.dateFormat })}
-              {...(panel.markerLegend !== undefined && { markerLegend: panel.markerLegend })}
-              scrollable={panel.scrollable === true}
-              showLegendTotals={panel.legendTotals !== false}
-              emptyContent={
-                <EmptyState title={translate(panel.emptyLabel ?? "kumiko.list.no-entries")} />
-              }
-              testId={testId}
-            />
-          );
-        }
-        return (
-          <TimeseriesChart
-            points={data.points ?? []}
-            windowStartMs={startMs}
-            windowEndMs={endMs}
-            markers={markers}
-            formatMarkerTime={formats.formatDay}
-            {...((panel.valueFormat !== undefined || panel.unit !== undefined) && {
-              yAxis: {
-                ticks: 3,
-                format: formats.formatPanelAxisValue(panel.valueFormat),
-                ...(panel.unit !== undefined && { unit: translate(panel.unit) }),
-              },
-            })}
-            ariaLabel={label}
-            testId={testId}
-          />
-        );
-      }}
+      {(data, formats) => (
+        <ChartPlot
+          spec={panel}
+          data={data}
+          label={label}
+          translate={translate}
+          formats={formats}
+          testId={testId}
+          chartWindow={chartWindow}
+          {...(panel.emptyLabel !== undefined && { emptyLabel: panel.emptyLabel })}
+        />
+      )}
     </QueryPanel>
+  );
+}
+
+export function ChartPlot({
+  spec: panel,
+  data,
+  label,
+  translate,
+  formats,
+  testId,
+  chartWindow,
+  emptyLabel,
+  timeseriesHeight,
+}: {
+  readonly spec: DashboardChartSpec;
+  readonly data: ChartEnvelope;
+  readonly label: string;
+  readonly translate: Translate;
+  readonly formats: DashboardFormats;
+  readonly testId: string;
+  readonly chartWindow: ChartWindow;
+  readonly emptyLabel?: string;
+  /** Replaces the sparkline height of a line chart; a record section has room for a real plot. */
+  readonly timeseriesHeight?: TimeseriesHeight;
+}): ReactNode {
+  const t = useTranslation();
+  const todayLabel = t("kumiko.dashboard.today");
+  const tones = panel.seriesTones;
+  const colors = panel.seriesColors;
+  const { ranges, windowSelection, setWindowSelection } = chartWindow;
+  const thresholds = panel.thresholds ?? [];
+  const series = chartSeries(data, label, translate);
+  const { startMs, endMs } = windowOf(data, series);
+  const markers = resolveMarkers(data.markers, translate, formats, panel.markerKinds);
+  const formatValue = formats.formatPanelValue(panel.valueFormat);
+  if (panel.chart === "segment-bars") {
+    return (
+      <SegmentBarChart
+        rows={(data.rows ?? []).map((row) => ({
+          ...row,
+          label: translate(row.label),
+          segments: row.segments.map((seg) => ({ ...seg, label: translate(seg.label) })),
+        }))}
+        tones={tones}
+        colors={colors}
+        ariaLabel={label}
+        formatValue={formatValue}
+        {...(panel.layout !== undefined && { layout: panel.layout })}
+        hideLegend={panel.hideLegend === true}
+        {...(panel.singleTone !== undefined && { singleTone: panel.singleTone })}
+        testId={testId}
+      />
+    );
+  }
+  if (panel.chart === "stacked-bars") {
+    const times = series.flatMap((s) => s.points.map((p) => p.atMs));
+    const spacing = Math.min(
+      ...[...new Set(times)]
+        .sort((a, b) => a - b)
+        .flatMap((atMs, i, all) => {
+          const prev = all[i - 1];
+          return prev === undefined ? [] : [atMs - prev];
+        }),
+      DAY_MS,
+    );
+    return (
+      <StackedBarChart
+        series={series}
+        windowEndMs={endMs}
+        tones={tones}
+        colors={colors}
+        ariaLabel={label}
+        todayLabel={todayLabel}
+        formatBucketLabel={spacing < DAY_MS - HOUR_MS ? formats.formatHour : formats.formatDay}
+        formatValue={formatValue}
+        formatAxisValue={formats.formatPanelAxisValue(panel.valueFormat)}
+        valueLabels={panel.barValueLabels === true}
+        formatValueLabel={formats.formatPanelCompactNumber(panel.valueFormat)}
+        highlightLast={panel.highlightLast === true}
+        hideYAxis={panel.hideYAxis === true}
+        hideLegend={panel.hideLegend === true}
+        labelEveryBucket={panel.labelEveryBucket === true}
+        {...(panel.lastBucketLabel !== undefined && {
+          lastBucketLabel: panel.lastBucketLabel,
+        })}
+        testId={testId}
+      />
+    );
+  }
+  if (panel.chart === "stacked-area") {
+    const lines: readonly ChartLine[] = (data.lines ?? []).map((line) => ({
+      ...line,
+      label: translate(line.label),
+    }));
+    const todayMs = data.todayMs ?? undefined;
+    const formatDateByFormat = (atMs: number, format: StackedAreaDateFormat): string =>
+      format === "month" ? formats.formatMonth(atMs) : formats.formatDay(atMs);
+    return (
+      <StackedAreaChart
+        series={series}
+        lines={lines}
+        windowStartMs={startMs}
+        windowEndMs={endMs}
+        {...(todayMs !== undefined && { todayMs })}
+        tones={tones}
+        colors={colors}
+        markers={markers}
+        {...(ranges !== undefined && { ranges })}
+        brush={panel.brush === true}
+        windowSelection={windowSelection}
+        onWindowSelectionChange={setWindowSelection}
+        brushLabels={{
+          start: t("kumiko.dashboard.brush-start"),
+          end: t("kumiko.dashboard.brush-end"),
+        }}
+        ariaLabel={label}
+        todayLabel={todayLabel}
+        formatBucketLabel={formatDateByFormat}
+        formatValue={formatValue}
+        formatAxisValue={formats.formatPanelAxisValue(panel.valueFormat)}
+        markerLabels={panel.markerLabels === true}
+        formatMarkerTime={formatDateByFormat}
+        timeZone={formats.timeZone}
+        {...(panel.dateFormat !== undefined && { dateFormat: panel.dateFormat })}
+        {...(panel.markerLegend !== undefined && { markerLegend: panel.markerLegend })}
+        scrollable={panel.scrollable === true}
+        showLegendTotals={panel.legendTotals !== false}
+        emptyContent={<EmptyState title={translate(emptyLabel ?? "kumiko.list.no-entries")} />}
+        testId={testId}
+      />
+    );
+  }
+  return (
+    <TimeseriesChart
+      points={data.points ?? []}
+      windowStartMs={startMs}
+      windowEndMs={endMs}
+      markers={markers}
+      formatMarkerTime={formats.formatDay}
+      {...((panel.valueFormat !== undefined ||
+        panel.unit !== undefined ||
+        thresholds.length > 0) && {
+        yAxis: {
+          ticks: 3,
+          format: formats.formatPanelAxisValue(panel.valueFormat),
+          ...(panel.unit !== undefined && { unit: translate(panel.unit) }),
+        },
+      })}
+      {...(thresholds.length > 0 && {
+        referenceLines: thresholds.map((threshold) => ({
+          value: threshold.value,
+          label: threshold.label !== undefined ? translate(threshold.label) : "",
+          tone: THRESHOLD_STATUS_TONE[threshold.tone ?? "neutral"],
+          labelAlign: "start" as const,
+        })),
+        yHeadroom: THRESHOLD_Y_HEADROOM,
+      })}
+      {...(timeseriesHeight !== undefined && { height: timeseriesHeight })}
+      ariaLabel={label}
+      testId={testId}
+    />
   );
 }
 

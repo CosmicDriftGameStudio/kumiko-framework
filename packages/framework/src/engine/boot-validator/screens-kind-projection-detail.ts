@@ -35,6 +35,7 @@ import {
   validateNavigateActionTab,
   validatePrimaryActionTarget,
 } from "./screens-actions.ts";
+import { validateDetailChartSection } from "./screens-dashboard.ts";
 import { rejectFieldActions } from "./screens-field-actions.ts";
 import {
   rejectWriteOnlyFormField,
@@ -806,6 +807,8 @@ function validateProjectionDetailSection(
   } else if (section.kind === "stepList") {
     // field existence is checked against the outputSchema in query-output-columns
     return;
+  } else if (section.kind === "chart") {
+    validateDetailChartSection(featureName, screenId, editSectionLabel(section), section.chart);
   } else {
     validateProjectionDetailFieldsSection(ctx, screenId, screen, section);
   }

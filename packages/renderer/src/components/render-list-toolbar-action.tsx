@@ -13,6 +13,8 @@ export type ToolbarActionButton = {
   readonly style?: "primary" | "secondary" | "danger";
   readonly confirm?: string;
   readonly confirmLabel?: string;
+  /** The text the user has to type into the confirm dialog before it can be confirmed. */
+  readonly typeToConfirm?: string;
   /** Overrides the default "danger implies a confirm dialog" rule. Schema-driven
    *  navigate/drawer actions set it to false: the colour marks the action as
    *  destructive, but the target form is the confirmation. */
@@ -92,6 +94,7 @@ export function ToolbarActionView({
         confirmLabel={action.confirmLabel ?? action.label}
         {...(action.style === "danger" && { variant: "danger" as const })}
         onConfirm={trigger}
+        {...(action.typeToConfirm !== undefined && { typeToConfirm: action.typeToConfirm })}
         testId={`render-list-toolbar-action-${action.id}-dialog`}
       />
       {errorText !== null && (

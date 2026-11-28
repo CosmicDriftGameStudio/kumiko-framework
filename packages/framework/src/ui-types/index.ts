@@ -96,6 +96,8 @@ export type {
   CustomScreenDefinition,
   DashboardChartMarkerKind,
   DashboardChartPanel,
+  DashboardChartSpec,
+  DashboardChartThreshold,
   DashboardCurrencyFormat,
   DashboardCustomPanel,
   DashboardDateParam,
@@ -132,6 +134,7 @@ export type {
   DashboardTextPanel,
   DashboardTextParam,
   DashboardTimeRangeDefinition,
+  EditChartSection,
   EditExtensionSection,
   EditFieldSpec,
   EditFieldsSection,
@@ -214,6 +217,7 @@ export type {
   SecretsEditScreenDefinition,
   StepListItem,
   ToolbarAction,
+  TypeToConfirm,
 } from "../engine/types/screen.ts";
 export { MAX_BULK_SELECTION } from "../engine/types/screen.ts";
 export type { TargetRef } from "../engine/types/target-ref.ts";

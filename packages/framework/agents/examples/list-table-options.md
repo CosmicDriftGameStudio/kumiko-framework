@@ -32,9 +32,26 @@ the `table` block renders and behaves as before.
   file; `maxRows` lowers the default limit of 10000 rows.
   Reference columns export their label and timestamps use the browser time zone.
 - `rowActions[].inMenu: false` on the row-click "Open" action: it runs on a row click without adding a menu entry.
+- `disabled` plus `disabledReason` on the delete row action: a blocked task keeps its
+  Delete menu entry, locked, with the reason (an i18n key) as tooltip and a muted line under the label.
+  An inline button shows the reason as tooltip only.
+  `disabledReason` is only valid together with `disabled`; boot fails otherwise.
+- `typeToConfirm` on the same action: `{ field: "title" }` unlocks the confirm button once
+  the user types that row's title exactly, `{ value: "DELETE" }` asks for a fixed word.
+  It needs `confirm`, boot fails without it. Toolbar and bulk actions accept only
+  `{ value }`, since they have no single row. If the expected text is empty (for `{ field }`:
+  a row whose field is empty), the confirm button stays locked and that row cannot be deleted through the dialog.
+- `trash: { retentionDays: 30 }` on the entity list: a "Trash" chip lists deleted rows and
+  the row action becomes "Restore". The entity needs `softDelete: true` and a registered
+  `task-board:write:task:restore` handler, which `r.crud` provides. `retentionDays` (optional) only shows the
+  line "Permanently deleted after 30 days" in the trash view; the framework does not purge rows. Set it only if
+  your app deletes them for good after that time itself (for example with a job).
 - Boolean columns with `trueTone`/`falseTone` draw a status pill (the workload `parked` column).
 - `bulkActions`: row checkboxes and a selection bar. "Delete" runs the delete
-  row action once per selected row (done tasks are skipped); "Set status" opens
+  row action once per selected row (done tasks are skipped). It does not take over the row
+  action's `typeToConfirm`, so boot fails when a bulk action points at a row action with `typeToConfirm` and sets
+  none itself: set `confirm` and `bulkActions[].typeToConfirm: { value }` on the bulk action (the recipe uses `"DELETE"`).
+  A bulk action that opens a form (`screen`) takes no `typeToConfirm`; boot fails if it sets one. "Set status" opens
   an actionForm once for the whole selection. Its `taskIds` field is a
   `multiSelect` with `display: "count"`, and the `task:set-status` handler
   updates every id in one write, bounded by `.max(MAX_BULK_SELECTION)` and
@@ -73,7 +90,7 @@ the `table` block renders and behaves as before.
 
 ## Source
 
-Feature entry point: `src/feature.ts`.
+Feature entry point: `src/feature.ts`; the task entity lives in `src/schema/task-entity.ts`.
 
 ## Tests
 
@@ -95,6 +112,397 @@ the grouped sums and the filtered total, the preview query, and the handler's un
   `statusKey` the handler returns as a translated text instead of the raw key.
 
 ## Source files
+
+### e2e/build-server.ts
+
+```ts
+// Tiny Bun server that builds and serves the e2e bundle — same shape as
+// wizard-form/e2e/build-server.ts, radically stripped down (no Postgres, no
+// auth). The MockDispatcher (fixtures/mock-dispatcher.ts) replaces the
+// whole stack.
+//
+// Difference from the renderer/web blueprint: the AppSchema is NOT
+// duplicated in the client bundle (drift risk against the real feature
+// code). Instead this server process builds the schema from the real
+// src/feature.ts via createRegistry + buildAppSchema (both pure, no
+// DB/HTTP) and serves it as JSON over /schema.json — client.tsx fetches
+// it on boot. That keeps server-side framework code (defineFeature,
+// r.crud, r.screen) out of the browser bundle.
+//
+// Port 4191: 4172-4188 are taken by other samples/apps (see their
+// playwright.config.ts/package.json), 4191 is free.
+//
+// /styles.css is REALLY compiled from Tailwind (not stubbed) — the layout
+// parity spec checks real box-model properties (button width, footer
+// alignment). Without real CSS those would be fake assertions against
+// unstyled browser default flow. Entry stylesheet = fixtures/styles.css, a
+// local wrapper that re-exports renderer/web's styles.css and adds an
+// @source covering this e2e dir — renderer/web's own @source globs only
+// scan samples/**/src/**, which misses e2e/fixtures/client.tsx.
+//
+// One-shot build, no watcher (the server only runs for the test duration)
+// — same CLI-resolve mechanism as create-kumiko-server.ts, but without its
+// non-fatal degradation: if the CLI is missing or the build fails, the
+// server must die hard instead of serving an empty stylesheet stub and
+// letting the layout assertions pass vacuously.
+
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { buildAppSchema, createRegistry } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  canResolveTailwindStylesheet,
+  resolveTailwindCli,
+} from "@cosmicdrift/kumiko-server-runtime/resolve-tailwind-cli";
+import { createTaskBoardFeature } from "../src/feature";
+
+const HERE = resolve(import.meta.dir);
+const ENTRY = resolve(HERE, "fixtures/client.tsx");
+const HTML_PATH = resolve(HERE, "fixtures/index.html");
+
+async function buildStylesheet(): Promise<string> {
+  const cliPath = resolveTailwindCli({ bun: Bun, cwd: HERE });
+  if (cliPath === undefined) {
+    throw new Error(
+      "list-table-options/e2e: @tailwindcss/cli not resolvable — run `bun install` at the repo root.",
+    );
+  }
+  const entryCss = resolve(HERE, "fixtures/styles.css");
+  if (!canResolveTailwindStylesheet(entryCss, { bun: Bun, cwd: HERE })) {
+    throw new Error(
+      `list-table-options/e2e: tailwindcss not resolvable for ${entryCss} — peer dependency missing at the stylesheet's location.`,
+    );
+  }
+  const outDir = mkdtempSync(join(tmpdir(), "list-table-options-e2e-tw-"));
+  try {
+    const outPath = join(outDir, "styles.css");
+    const bunBin = process.argv[0] ?? "bun";
+    const build = Bun.spawnSync([bunBin, "run", cliPath, "-i", entryCss, "-o", outPath], {
+      cwd: HERE,
+    });
+    if (!build.success) {
+      throw new Error(
+        `list-table-options/e2e: tailwind build failed (exit ${build.exitCode})\n${build.stderr.toString()}`,
+      );
+    }
+    return await Bun.file(outPath).text();
+  } finally {
+    rmSync(outDir, { recursive: true, force: true });
+  }
+}
+
+const css = await buildStylesheet();
+
+const port = Number(process.env["PORT"] ?? 4191);
+
+// No grouping or totals here: those need the server-side aggregate answer the mock does not give.
+const registry = createRegistry([
+  createTaskBoardFeature({
+    rememberState: true,
+    columnPicker: true,
+    density: { default: "comfortable", userChoice: true },
+  }),
+]);
+const schema = buildAppSchema(registry);
+const schemaJson = JSON.stringify(schema);
+
+const built = await Bun.build({
+  entrypoints: [ENTRY],
+  target: "browser",
+  sourcemap: "linked",
+});
+
+if (!built.success) {
+  // biome-ignore lint/suspicious/noConsole: e2e build script — no logger wired
+  for (const log of built.logs) console.error(log);
+  throw new Error("list-table-options/e2e: client bundle failed");
+}
+
+const jsOutput = built.outputs.find((o) => o.path.endsWith(".js"));
+const mapOutput = built.outputs.find((o) => o.path.endsWith(".js.map"));
+if (!jsOutput) throw new Error("list-table-options/e2e: bundle has no .js output");
+
+const js = await jsOutput.text();
+const map = mapOutput ? await mapOutput.text() : "";
+const html = await Bun.file(HTML_PATH).text();
+
+Bun.serve({
+  port,
+  fetch(req: Request): Response {
+    const url = new URL(req.url);
+    if (url.pathname === "/client.js") {
+      return new Response(js, {
+        headers: { "Content-Type": "application/javascript; charset=utf-8" },
+      });
+    }
+    if (url.pathname === "/client.js.map") {
+      return new Response(map, { headers: { "Content-Type": "application/json; charset=utf-8" } });
+    }
+    if (url.pathname === "/schema.json") {
+      return new Response(schemaJson, {
+        headers: { "Content-Type": "application/json; charset=utf-8" },
+      });
+    }
+    if (url.pathname === "/styles.css") {
+      return new Response(css, { headers: { "Content-Type": "text/css; charset=utf-8" } });
+    }
+    if (url.pathname === "/api/sse" || url.pathname.startsWith("/sse")) {
+      // Long-lived empty stream in case some primitive/hook opens an
+      // EventSource after all — without a correct SSE response this
+      // would produce a "MIME type text/html" console error instead of a
+      // clean no-op.
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(": connected\n\n"));
+        },
+      });
+      return new Response(stream, {
+        headers: {
+          "Content-Type": "text/event-stream",
+          "Cache-Control": "no-cache",
+          Connection: "keep-alive",
+        },
+      });
+    }
+    return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8" } });
+  },
+});
+
+// biome-ignore lint/suspicious/noConsole: e2e build script — no logger wired
+console.log(`list-table-options/e2e build-server listening on http://localhost:${port}`);
+```
+
+### e2e/fixtures/client.tsx
+
+```tsx
+// Browser entry for list-table-options/e2e. Fetches the server-built AppSchema (see build-server.ts)
+// and mounts the task list screen against the in-memory dispatcher.
+
+import type { AppSchema } from "@cosmicdrift/kumiko-renderer";
+import { createKumikoApp } from "@cosmicdrift/kumiko-renderer/web";
+import { createInMemoryDispatcher } from "./mock-dispatcher";
+
+const TASK_LIST_SCREEN_QN = "task-board:screen:task-list";
+
+async function boot(): Promise<void> {
+  const root = document.getElementById("root");
+  if (root === null) throw new Error("list-table-options/e2e: #root not found");
+
+  const response = await fetch("/schema.json");
+  if (!response.ok) {
+    throw new Error(`list-table-options/e2e: /schema.json fetch failed with ${response.status}`);
+  }
+  const schema = (await response.json()) as AppSchema;
+
+  createKumikoApp({
+    schema,
+    dispatcher: createInMemoryDispatcher(),
+    shell: ({ children }) => <div className="p-6">{children}</div>,
+    screenQn: TASK_LIST_SCREEN_QN,
+  });
+}
+
+boot().catch((error: unknown) => {
+  const root = document.getElementById("root");
+  if (root !== null) {
+    root.textContent = `list-table-options/e2e: boot failed — ${String(error)}`;
+  }
+  throw error;
+});
+```
+
+### e2e/fixtures/mock-dispatcher.ts
+
+```ts
+// In-memory dispatcher for list-table-options/e2e: serves the task list from fixed rows, switches
+// to the soft-deleted rows for the trash chip, and accepts the delete and restore verbs.
+
+import type { Dispatcher } from "@cosmicdrift/kumiko-renderer/headless";
+import {
+  createMockDispatcher,
+  type MockBatchHandler,
+  type MockQueryHandler,
+  type MockWriteHandler,
+} from "@cosmicdrift/kumiko-renderer/testing";
+
+const QUERY_TASK_LIST = "task-board:query:task:list";
+
+type TaskRow = Readonly<Record<string, unknown>>;
+
+function taskRow(
+  id: string,
+  title: string,
+  status: string,
+  priority: string,
+  assignee: string,
+): TaskRow {
+  return {
+    id,
+    version: 1,
+    title,
+    status,
+    priority,
+    assignee,
+    team: "Finance",
+    teamTone: "neutral",
+    dueDate: "2026-12-04",
+    note: "",
+    estimateHours: 4,
+    parked: false,
+    lastUpdate: "2026-11-20T09:30:00.000Z",
+  };
+}
+
+const LIVE_TASKS: readonly TaskRow[] = [
+  taskRow("t1", "Quarterly VAT filing", "open", "high", "Ines"),
+  taskRow("t2", "Update supplier contract", "blocked", "medium", "Jonas"),
+  taskRow("t3", "Archive 2025 receipts", "done", "low", "Aiko"),
+];
+
+const TRASHED_TASKS: readonly TaskRow[] = [
+  taskRow("t9", "Old expense report", "open", "low", "Jonas"),
+  taskRow("t10", "Duplicate invoice check", "inProgress", "medium", "Ines"),
+];
+
+export function createInMemoryDispatcher(): Dispatcher {
+  const write: MockWriteHandler = async () => ({ isSuccess: true, data: null });
+
+  const query: MockQueryHandler = async (type, payload) => {
+    if (type !== QUERY_TASK_LIST)
+      throw new Error(`mock-dispatcher: unsupported query qn "${type}"`);
+    const request = (payload ?? {}) as Record<string, unknown>; // @cast-boundary mock-dispatcher wire payload
+    const rows = request["onlyDeleted"] === true ? TRASHED_TASKS : LIVE_TASKS;
+    return { isSuccess: true, data: { rows, nextCursor: null, total: rows.length } };
+  };
+
+  const batch: MockBatchHandler = async () => ({ isSuccess: true, results: [] });
+
+  return createMockDispatcher({ write, query, batch });
+}
+```
+
+### e2e/list-screenshots.spec.ts
+
+```ts
+// Manual visual evidence for the list blocks (disabledReason, typeToConfirm, trash chip). Captures
+// only. Runs only with PADDING_PARITY_SCREENSHOTS=1.
+
+import { expect, boundaryGuardedTest as test } from "@cosmicdrift/kumiko-testing/e2e";
+
+test("list: blocked row with its reason, type-to-confirm dialog, trash view", async ({
+  page,
+}, testInfo) => {
+  await page.goto("/");
+  await expect(page.getByText("Update supplier contract")).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("list-default.png"), fullPage: true });
+
+  // Row menu of the blocked task: the locked Delete entry carries the reason.
+  const blockedRow = page.getByRole("row").filter({ hasText: "Update supplier contract" });
+  await blockedRow
+    .getByRole("button", { name: /more|actions|menu/i })
+    .first()
+    .click();
+  await page.screenshot({ path: testInfo.outputPath("list-blocked-menu.png"), fullPage: true });
+  await page.keyboard.press("Escape");
+
+  const openRow = page.getByRole("row").filter({ hasText: "Quarterly VAT filing" });
+  await openRow
+    .getByRole("button", { name: /more|actions|menu/i })
+    .first()
+    .click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("confirm-empty.png"), fullPage: true });
+  await page.getByRole("dialog").getByRole("textbox").fill("Quarterly VAT filing");
+  await page.screenshot({ path: testInfo.outputPath("confirm-typed.png"), fullPage: true });
+  await page.keyboard.press("Escape");
+
+  const trashChip = page.getByRole("button", { name: /Trash/ });
+  await trashChip.click();
+  await expect(page.getByText("Old expense report")).toBeVisible();
+  await expect(trashChip).toHaveAttribute("aria-pressed", "true");
+  // animations: "disabled" jumps the chip colour transition to its end state.
+  await page.screenshot({
+    path: testInfo.outputPath("trash-view.png"),
+    fullPage: true,
+    animations: "disabled",
+  });
+});
+```
+
+### e2e/playwright.config.ts
+
+```ts
+// Playwright config for list-table-options/e2e. Boots the minimal
+// build-server (see e2e/build-server.ts) — a real browser + real React
+// bundle against a MockDispatcher, no full Kumiko stack. Pattern copied
+// from samples/recipes/wizard-form/e2e/playwright.config.ts.
+//
+// Port 4191: see the build-server.ts comment for the port allocation
+// overview of the other samples/apps ports.
+//
+// Config lives IN e2e/ itself — Playwright's webServer.command runs by
+// default with cwd = the config's directory, i.e. relative to e2e/ itself
+// (not to the package root). testDir therefore stays "." instead of
+// "./e2e", and webServer.command calls build-server.ts without an "e2e/"
+// prefix.
+
+import { defineConfig, devices } from "@playwright/test";
+
+const WITH_PARITY_SCREENSHOTS = !!process.env["PADDING_PARITY_SCREENSHOTS"];
+
+const PORT = 4191;
+const BASE_URL = `http://localhost:${PORT}`;
+
+export default defineConfig({
+  testDir: ".",
+  // build-server.ts + fixtures/* are not a test — Playwright must ignore the build path.
+  testIgnore: ["**/fixtures/**", "build-server.ts"],
+  fullyParallel: false,
+  forbidOnly: !!process.env["CI"],
+  retries: 0,
+  workers: 1,
+  reporter: [["list"]],
+  timeout: 15_000,
+  expect: { timeout: 3_000 },
+
+  use: {
+    baseURL: BASE_URL,
+    trace: "retain-on-failure",
+    screenshot: "only-on-failure",
+    actionTimeout: 5_000,
+    navigationTimeout: 10_000,
+  },
+
+  projects: [
+    {
+      name: "chromium",
+      testIgnore: /list-screenshots\.spec\.ts$/,
+      use: { ...devices["Desktop Chrome"], viewport: { width: 1920, height: 1080 } },
+    },
+    // Screenshot-only spec for manual review; stays out of regular runs.
+    ...(WITH_PARITY_SCREENSHOTS
+      ? [
+          {
+            name: "chromium-desktop-screenshots",
+            testMatch: /list-screenshots\.spec\.ts$/,
+            use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
+          },
+        ]
+      : []),
+  ],
+
+  webServer: {
+    command: "bun build-server.ts",
+    url: BASE_URL,
+    env: { PORT: String(PORT) },
+    reuseExistingServer: !process.env["CI"],
+    timeout: 30_000,
+    stdout: "pipe",
+    stderr: "pipe",
+  },
+});
+```
 
 ### src/__tests__/feature.test.ts
 
@@ -144,7 +552,12 @@ describe("list-table-options recipe", () => {
       "task-board:screen:task-list",
     );
     expect(screen?.type === "entityList" ? screen.bulkActions : undefined).toEqual([
-      { id: "delete", rowAction: "delete" },
+      {
+        id: "delete",
+        rowAction: "delete",
+        confirm: "task-board:bulk.delete.confirm",
+        typeToConfirm: { value: "DELETE" },
+      },
       {
         id: "set-status",
         label: "Set status",
@@ -315,6 +728,76 @@ describe("list-table-options recipe", () => {
   });
 });
 
+describe("list-table-options disabled reason, type to confirm and trash", () => {
+  function deleteAction() {
+    const screen = createRegistry([createTaskBoardFeature()]).getScreen(
+      "task-board:screen:task-list",
+    );
+    const actions = screen?.type === "entityList" ? (screen.rowActions ?? []) : [];
+    return { screen, action: actions.find((candidate) => candidate.id === "delete") };
+  }
+
+  test("the delete action carries its disabled condition, reason and typed confirmation", () => {
+    expect(deleteAction().action).toMatchObject({
+      disabled: { field: "status", eq: "blocked" },
+      disabledReason: "Resolve the blocker before deleting this task",
+      typeToConfirm: { field: "title" },
+    });
+  });
+
+  test("the list declares the trash view on its softDelete entity", () => {
+    const { screen } = deleteAction();
+    expect(screen?.type === "entityList" ? screen.trash : undefined).toEqual({ retentionDays: 30 });
+    expect(taskEntity.softDelete).toBe(true);
+  });
+
+  test("disabledReason without disabled is rejected", () => {
+    const feature = defineFeature("reason-bad", (r) => {
+      r.crud(taskEntity, { write: openAccess, read: openAccess });
+      r.screen({
+        id: "task-list",
+        type: "entityList",
+        entity: "task",
+        columns: ["title"],
+        rowActions: [
+          {
+            kind: "writeHandler",
+            id: "delete",
+            label: "Delete",
+            handler: "reason-bad:write:task:delete",
+            disabledReason: "Why",
+          },
+        ],
+        access: openAccess.access,
+      });
+    });
+    expect(() => validateBoot([feature])).toThrow(/disabledReason/);
+  });
+
+  test("typeToConfirm without confirm is rejected", () => {
+    const feature = defineFeature("confirm-bad", (r) => {
+      r.crud(taskEntity, { write: openAccess, read: openAccess });
+      r.screen({
+        id: "task-list",
+        type: "entityList",
+        entity: "task",
+        columns: ["title"],
+        rowActions: [
+          {
+            kind: "writeHandler",
+            id: "delete",
+            label: "Delete",
+            handler: "confirm-bad:write:task:delete",
+            typeToConfirm: { field: "title" },
+          },
+        ],
+        access: openAccess.access,
+      });
+    });
+    expect(() => validateBoot([feature])).toThrow(/typeToConfirm/);
+  });
+});
+
 describe("list-table-options month column", () => {
   // The renderer derives `{ format: "month" }` for this column from the field format.
   test("the planned month is a month-format text field listed without its own renderer", () => {
@@ -397,6 +880,30 @@ describe("hand-written list query with aggregate", () => {
       "Prepare audit",
       "Quarterly VAT filing",
     ]);
+  });
+});
+
+describe("trash view", () => {
+  test("a deleted task shows only in the onlyDeleted list and restore brings it back", async () => {
+    const created = await stack.http.writeOk<{ id: string }>(
+      "task-board:write:task:create",
+      { title: "Trash me" },
+      user,
+    );
+    await stack.http.writeOk("task-board:write:task:delete", { id: created.id }, user);
+    type Rows = { rows: { title: string }[] };
+    const live = await stack.http.queryOk<Rows>("task-board:query:task:list", {}, user);
+    expect(live.rows.map((row) => row.title)).not.toContain("Trash me");
+    const trash = await stack.http.queryOk<Rows>(
+      "task-board:query:task:list",
+      { onlyDeleted: true },
+      user,
+    );
+    expect(trash.rows.map((row) => row.title)).toContain("Trash me");
+
+    await stack.http.writeOk("task-board:write:task:restore", { id: created.id }, user);
+    const restored = await stack.http.queryOk<Rows>("task-board:query:task:list", {}, user);
+    expect(restored.rows.map((row) => row.title)).toContain("Trash me");
   });
 });
 
@@ -535,13 +1042,6 @@ import {
   createEventStoreExecutor,
 } from "@cosmicdrift/kumiko-framework/db";
 import {
-  createBooleanField,
-  createDateField,
-  createEntity,
-  createNumberField,
-  createSelectField,
-  createTextField,
-  createTimestampField,
   defineFeature,
   entityListSchema,
   type FeatureDefinition,
@@ -550,6 +1050,7 @@ import { failNotFound, NotFoundError } from "@cosmicdrift/kumiko-framework/error
 import { type ListTableOptions, MAX_BULK_SELECTION } from "@cosmicdrift/kumiko-framework/ui-types";
 import { z } from "zod";
 import { openAccess } from "./access";
+import { taskEntity } from "./schema/task-entity";
 import {
   createTaskListScreen,
   taskEditScreen,
@@ -559,49 +1060,7 @@ import {
   taskWorkloadScreen,
 } from "./screens";
 
-export const taskEntity = createEntity({
-  name: "task",
-  table: "read_list_table_tasks",
-  fields: {
-    title: createTextField({
-      personal: false,
-      reason: "is_business_data",
-      required: true,
-      searchable: true,
-      sortable: true,
-    }),
-    status: createSelectField({
-      options: ["open", "inProgress", "blocked", "done"] as const,
-      default: "open",
-      sortable: true,
-      filterable: true,
-    }),
-    priority: createSelectField({
-      options: ["low", "medium", "high"] as const,
-      default: "medium",
-      sortable: true,
-      filterable: true,
-    }),
-    dueDate: createDateField({ sortable: true }),
-    // Stored as YYYY-MM; the list shows it as month and year in the user's locale.
-    plannedMonth: createTextField({
-      format: "month",
-      maxLength: 7,
-      personal: false,
-      reason: "is_business_data",
-    }),
-    assignee: createTextField({ personal: false, reason: "is_business_data", sortable: true }),
-    estimateHours: createNumberField({ sortable: true, filterable: true }),
-    parked: createBooleanField({ default: false }),
-    note: createTextField({ personal: false, reason: "is_business_data" }),
-    team: createTextField({ personal: false, reason: "is_business_data" }),
-    teamTone: createSelectField({
-      options: ["positive", "warn", "negative", "neutral"] as const,
-      default: "neutral",
-    }),
-    lastUpdate: createTimestampField({ sortable: true }),
-  },
-});
+export { taskEntity };
 
 const setStatusInput = z.object({
   taskIds: z.array(z.uuid()).min(1).max(MAX_BULK_SELECTION),
@@ -658,6 +1117,47 @@ export function createTaskBoardFeature(
 ): FeatureDefinition {
   return defineFeature("task-board", (r) => {
     r.crud(taskEntity, { write: openAccess, read: openAccess });
+
+    r.translations({
+      keys: {
+        "task-board:entity:task:field:title": { en: "Title" },
+        "task-board:entity:task:field:status": { en: "Status" },
+        "task-board:entity:task:field:status:option:open": { en: "Open" },
+        "task-board:entity:task:field:status:option:inProgress": { en: "In progress" },
+        "task-board:entity:task:field:status:option:blocked": { en: "Blocked" },
+        "task-board:entity:task:field:status:option:done": { en: "Done" },
+        "task-board:entity:task:field:priority": { en: "Priority" },
+        "task-board:entity:task:field:priority:option:low": { en: "Low" },
+        "task-board:entity:task:field:priority:option:medium": { en: "Medium" },
+        "task-board:entity:task:field:priority:option:high": { en: "High" },
+        "task-board:entity:task:field:dueDate": { en: "Due date" },
+        "task-board:entity:task:field:plannedMonth": { en: "Planned month" },
+        "task-board:entity:task:field:assignee": { en: "Assignee" },
+        "task-board:entity:task:field:estimateHours": { en: "Estimate (h)" },
+        "task-board:entity:task:field:parked": { en: "Parked" },
+        "task-board:entity:task:field:note": { en: "Note" },
+        "task-board:entity:task:field:team": { en: "Team" },
+        "task-board:entity:task:field:teamTone": { en: "Team tone" },
+        "task-board:entity:task:field:teamTone:option:positive": { en: "Positive" },
+        "task-board:entity:task:field:teamTone:option:warn": { en: "Warning" },
+        "task-board:entity:task:field:teamTone:option:negative": { en: "Negative" },
+        "task-board:entity:task:field:teamTone:option:neutral": { en: "Neutral" },
+        "task-board:entity:task:field:lastUpdate": { en: "Last update" },
+        "screen:task-list.title": { en: "Tasks" },
+        "screen:task-overdue.title": { en: "Overdue tasks" },
+        "screen:task-workload.title": { en: "Workload" },
+        "screen:task-edit.title": { en: "Task" },
+        "screen:task-set-status.title": { en: "Set status" },
+        "screen:task-status-link.title": { en: "Set status" },
+        "task-board:bulk.delete.confirm": {
+          en: "Delete the selected tasks? They move to the trash.",
+        },
+        "task-board:nav.tasks": { en: "Tasks" },
+        "task-board:nav.list": { en: "All tasks" },
+        "task-board:nav.overdue": { en: "Overdue" },
+        "task-board:nav.workload": { en: "Workload" },
+      },
+    });
 
     r.screen(createTaskListScreen(taskTable));
 
@@ -821,6 +1321,65 @@ export function createTaskBoardFeature(
 }
 ```
 
+### src/schema/task-entity.ts
+
+```ts
+import {
+  createBooleanField,
+  createDateField,
+  createEntity,
+  createNumberField,
+  createSelectField,
+  createTextField,
+  createTimestampField,
+} from "@cosmicdrift/kumiko-framework/engine";
+
+export const taskEntity = createEntity({
+  name: "task",
+  table: "read_list_table_tasks",
+  softDelete: true,
+  fields: {
+    title: createTextField({
+      personal: false,
+      reason: "is_business_data",
+      required: true,
+      searchable: true,
+      sortable: true,
+    }),
+    status: createSelectField({
+      options: ["open", "inProgress", "blocked", "done"] as const,
+      default: "open",
+      sortable: true,
+      filterable: true,
+    }),
+    priority: createSelectField({
+      options: ["low", "medium", "high"] as const,
+      default: "medium",
+      sortable: true,
+      filterable: true,
+    }),
+    dueDate: createDateField({ sortable: true }),
+    // Stored as YYYY-MM; the list shows it as month and year in the user's locale.
+    plannedMonth: createTextField({
+      format: "month",
+      maxLength: 7,
+      personal: false,
+      reason: "is_business_data",
+    }),
+    assignee: createTextField({ personal: false, reason: "is_business_data", sortable: true }),
+    estimateHours: createNumberField({ sortable: true, filterable: true }),
+    parked: createBooleanField({ default: false }),
+    note: createTextField({ personal: false, reason: "is_business_data" }),
+    team: createTextField({ personal: false, reason: "is_business_data" }),
+    teamTone: createSelectField({
+      options: ["positive", "warn", "negative", "neutral"] as const,
+      default: "neutral",
+    }),
+    lastUpdate: createTimestampField({ sortable: true }),
+  },
+});
+```
+
 ### src/screens.ts
 
 ```ts
@@ -872,6 +1431,8 @@ export function createTaskListScreen(taskTable: ListTableOptions): ScreenDefinit
     defaultSort: { field: "dueDate", dir: "asc" },
     searchable: true,
     table: taskTable,
+    // A "Trash" chip lists the deleted tasks; their row action becomes "Restore".
+    trash: { retentionDays: 30 },
     mutedRowField: "parked",
     toolbarSort: true,
     sortOptions: [
@@ -905,11 +1466,23 @@ export function createTaskListScreen(taskTable: ListTableOptions): ScreenDefinit
         style: "danger",
         // Done tasks are skipped by the bulk run and counted as skipped.
         visible: { field: "status", ne: "done" },
+        // A blocked task stays visible but locked; the reason shows as tooltip and hint.
+        disabled: { field: "status", eq: "blocked" },
+        disabledReason: "Resolve the blocker before deleting this task",
+        // The confirm button unlocks once the row's title is typed exactly.
+        confirm: "Delete this task? It moves to the trash.",
+        typeToConfirm: { field: "title" },
       },
     ],
     // Row checkboxes and a selection bar; delete writes once per row, set-status once for all.
     bulkActions: [
-      { id: "delete", rowAction: "delete" },
+      // The row action asks for a typed title; a bulk run needs its own typed check, boot fails without it.
+      {
+        id: "delete",
+        rowAction: "delete",
+        confirm: "task-board:bulk.delete.confirm",
+        typeToConfirm: { value: "DELETE" },
+      },
       {
         id: "set-status",
         label: "Set status",

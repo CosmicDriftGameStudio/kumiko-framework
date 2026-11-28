@@ -68,24 +68,55 @@ function spanLongValue(field: EditFieldViewModel, columns: number): EditFieldVie
   return { ...field, span: columns };
 }
 
-function fieldValueActions<TValues extends FormValues, TCtx>(
-  { engine: { props, state } }: RenderEditModel<TValues, TCtx>,
+function copyableText(value: unknown): string | undefined {
+  if (typeof value === "number") return String(value);
+  return nonEmptyText(value);
+}
+
+function fieldCopyButton<TValues extends FormValues, TCtx>(
+  { engine: { state, form } }: RenderEditModel<TValues, TCtx>,
   field: EditFieldViewModel,
 ): ReactNode {
-  if (field.actions === undefined || field.actions.length === 0) return undefined;
+  if (field.copyable !== true || !field.readOnly) return undefined;
+  const text = copyableText(form.snapshot.values[field.field]);
+  if (text === undefined) return undefined;
+  const { CopyButton } = state.primitives;
+  return (
+    <CopyButton
+      key={`copy-${field.field}`}
+      text={text}
+      label={state.translate("kumiko.secretMint.copy")}
+      copiedLabel={state.translate("kumiko.secretMint.copied")}
+      variant="secondary"
+      className="min-h-8"
+      testId={`field-copy-${field.field}`}
+    />
+  );
+}
+
+function fieldValueActions<TValues extends FormValues, TCtx>(
+  model: RenderEditModel<TValues, TCtx>,
+  field: EditFieldViewModel,
+): ReactNode {
+  const { props, state } = model.engine;
   const { Button, Dialog } = state.primitives;
-  const buttons = props
-    .buildSectionActions?.(field.actions, { declaredIconsOnly: true })
-    ?.map((action) => (
-      <RenderEditActionButton
-        key={action.id}
-        action={action}
-        Button={Button}
-        Dialog={Dialog}
-        onError={state.setActionError}
-      />
-    ));
-  return buttons === undefined || buttons.length === 0 ? undefined : buttons;
+  const buttons =
+    field.actions === undefined || field.actions.length === 0
+      ? []
+      : (props.buildSectionActions?.(field.actions, { declaredIconsOnly: true }) ?? []).map(
+          (action) => (
+            <RenderEditActionButton
+              key={action.id}
+              action={action}
+              Button={Button}
+              Dialog={Dialog}
+              onError={state.setActionError}
+            />
+          ),
+        );
+  const copyButton = fieldCopyButton(model, field);
+  const all = copyButton === undefined ? buttons : [...buttons, copyButton];
+  return all.length === 0 ? undefined : all;
 }
 
 function createFieldCellRenderer<TValues extends FormValues, TCtx>(

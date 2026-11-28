@@ -141,6 +141,29 @@ describe("DefaultButton title and pressed", () => {
   });
 });
 
+describe("DefaultButton disabled tooltip wrapper", () => {
+  test("width full: the tooltip wrapper stretches with the button", () => {
+    render(
+      <Button disabled title="Why not" width="full" testId="btn">
+        Save
+      </Button>,
+    );
+    const wrapper = screen.getByTestId("btn").closest("span[title]");
+    expect(wrapper?.className).toContain("w-full");
+  });
+
+  test("default width: the wrapper stays inline-flex", () => {
+    render(
+      <Button disabled title="Why not" testId="btn">
+        Save
+      </Button>,
+    );
+    const wrapper = screen.getByTestId("btn").closest("span[title]");
+    expect(wrapper?.className).toContain("inline-flex");
+    expect(wrapper?.className).not.toContain("w-full");
+  });
+});
+
 describe("DefaultButton plain variant", () => {
   test("has no fixed height or nowrap, keeps left alignment and the focus ring, and clicks", () => {
     let clicks = 0;

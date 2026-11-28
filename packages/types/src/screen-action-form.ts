@@ -342,6 +342,8 @@ export type ActionFormSuccessFact = {
   readonly valueIsI18nKey?: boolean;
   /** Highlights the key figure, e.g. a total: bold with a rule above it. */
   readonly emphasize?: boolean;
+  /** Adds a copy button beside the value that puts its text on the clipboard (e.g. a reference number or IBAN). */
+  readonly copyable?: boolean;
 };
 
 /** Per-entry hints of the success box, read from an array in the handler's success payload. */

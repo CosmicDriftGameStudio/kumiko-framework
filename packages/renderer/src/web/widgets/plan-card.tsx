@@ -30,6 +30,9 @@ export type PlanCardProps = {
   readonly price?: PlanCardPrice | null;
   readonly features?: readonly ReactNode[];
   readonly current?: boolean;
+  /** Ready-made reasons this plan cannot be chosen (e.g. "Does not fit: 5 apps instead of 1");
+   *  listed on the card and the `cta` is disabled. Empty or omitted = not blocked. */
+  readonly blockedReasons?: readonly string[];
   readonly cta?: PlanCardActionSlot;
   /** Link-styled cta (e.g. contact sales); wins over `cta` when both are set. */
   readonly ctaLink?: PlanCardLinkSlot;
@@ -50,6 +53,7 @@ export function PlanCard({
   price,
   features,
   current = false,
+  blockedReasons,
   cta,
   ctaLink,
   secondaryAction,
@@ -59,27 +63,43 @@ export function PlanCard({
   const { Card, Button, Link } = usePrimitives();
   const t = useTranslation();
   const compact = variant === "compact";
+  const blocked = blockedReasons !== undefined && blockedReasons.length > 0;
+
+  const ctaTestId = testId !== undefined ? `${testId}-cta` : "plan-card-cta";
+  const compactBlockedTitle = compact && blocked ? blockedReasons.join("\n") : undefined;
 
   const footer =
     cta !== undefined || ctaLink !== undefined || secondaryAction !== undefined ? (
       <div className="flex w-full flex-col gap-2">
-        {ctaLink !== undefined && (
+        {ctaLink !== undefined && !blocked && (
           <Link
             href={ctaLink.href}
             variant="button"
             target={ctaLink.target}
             className="w-full justify-center"
-            testId={testId !== undefined ? `${testId}-cta` : "plan-card-cta"}
+            testId={ctaTestId}
           >
             {ctaLink.label}
           </Link>
         )}
+        {ctaLink !== undefined && blocked && (
+          <Button
+            width="full"
+            disabled
+            onClick={() => {}}
+            title={compactBlockedTitle}
+            testId={ctaTestId}
+          >
+            {ctaLink.label}
+          </Button>
+        )}
         {ctaLink === undefined && cta !== undefined && (
           <Button
             width="full"
-            disabled={cta.disabled}
+            disabled={blocked || cta.disabled}
             onClick={cta.onClick}
-            testId={testId !== undefined ? `${testId}-cta` : "plan-card-cta"}
+            title={compactBlockedTitle}
+            testId={ctaTestId}
           >
             {cta.label}
           </Button>
@@ -116,6 +136,13 @@ export function PlanCard({
       </div>
       {description !== undefined && !compact && (
         <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+      )}
+      {blocked && !compact && (
+        <ul className="mt-2 list-disc space-y-0.5 pl-5 text-sm text-destructive">
+          {blockedReasons.map((reason) => (
+            <li key={reason}>{reason}</li>
+          ))}
+        </ul>
       )}
       {price !== undefined && <PlanCardPriceRow price={price} compact={compact} testId={testId} />}
       {!compact && features !== undefined && features.length > 0 && (

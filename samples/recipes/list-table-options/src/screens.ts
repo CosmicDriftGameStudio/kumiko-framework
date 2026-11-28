@@ -46,6 +46,8 @@ export function createTaskListScreen(taskTable: ListTableOptions): ScreenDefinit
     defaultSort: { field: "dueDate", dir: "asc" },
     searchable: true,
     table: taskTable,
+    // A "Trash" chip lists the deleted tasks; their row action becomes "Restore".
+    trash: { retentionDays: 30 },
     mutedRowField: "parked",
     toolbarSort: true,
     sortOptions: [
@@ -79,11 +81,23 @@ export function createTaskListScreen(taskTable: ListTableOptions): ScreenDefinit
         style: "danger",
         // Done tasks are skipped by the bulk run and counted as skipped.
         visible: { field: "status", ne: "done" },
+        // A blocked task stays visible but locked; the reason shows as tooltip and hint.
+        disabled: { field: "status", eq: "blocked" },
+        disabledReason: "Resolve the blocker before deleting this task",
+        // The confirm button unlocks once the row's title is typed exactly.
+        confirm: "Delete this task? It moves to the trash.",
+        typeToConfirm: { field: "title" },
       },
     ],
     // Row checkboxes and a selection bar; delete writes once per row, set-status once for all.
     bulkActions: [
-      { id: "delete", rowAction: "delete" },
+      // The row action asks for a typed title; a bulk run needs its own typed check, boot fails without it.
+      {
+        id: "delete",
+        rowAction: "delete",
+        confirm: "task-board:bulk.delete.confirm",
+        typeToConfirm: { value: "DELETE" },
+      },
       {
         id: "set-status",
         label: "Set status",

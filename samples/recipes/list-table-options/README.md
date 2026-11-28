@@ -24,9 +24,26 @@ the `table` block renders and behaves as before.
   file; `maxRows` lowers the default limit of 10000 rows.
   Reference columns export their label and timestamps use the browser time zone.
 - `rowActions[].inMenu: false` on the row-click "Open" action: it runs on a row click without adding a menu entry.
+- `disabled` plus `disabledReason` on the delete row action: a blocked task keeps its
+  Delete menu entry, locked, with the reason (an i18n key) as tooltip and a muted line under the label.
+  An inline button shows the reason as tooltip only.
+  `disabledReason` is only valid together with `disabled`; boot fails otherwise.
+- `typeToConfirm` on the same action: `{ field: "title" }` unlocks the confirm button once
+  the user types that row's title exactly, `{ value: "DELETE" }` asks for a fixed word.
+  It needs `confirm`, boot fails without it. Toolbar and bulk actions accept only
+  `{ value }`, since they have no single row. If the expected text is empty (for `{ field }`:
+  a row whose field is empty), the confirm button stays locked and that row cannot be deleted through the dialog.
+- `trash: { retentionDays: 30 }` on the entity list: a "Trash" chip lists deleted rows and
+  the row action becomes "Restore". The entity needs `softDelete: true` and a registered
+  `task-board:write:task:restore` handler, which `r.crud` provides. `retentionDays` (optional) only shows the
+  line "Permanently deleted after 30 days" in the trash view; the framework does not purge rows. Set it only if
+  your app deletes them for good after that time itself (for example with a job).
 - Boolean columns with `trueTone`/`falseTone` draw a status pill (the workload `parked` column).
 - `bulkActions`: row checkboxes and a selection bar. "Delete" runs the delete
-  row action once per selected row (done tasks are skipped); "Set status" opens
+  row action once per selected row (done tasks are skipped). It does not take over the row
+  action's `typeToConfirm`, so boot fails when a bulk action points at a row action with `typeToConfirm` and sets
+  none itself: set `confirm` and `bulkActions[].typeToConfirm: { value }` on the bulk action (the recipe uses `"DELETE"`).
+  A bulk action that opens a form (`screen`) takes no `typeToConfirm`; boot fails if it sets one. "Set status" opens
   an actionForm once for the whole selection. Its `taskIds` field is a
   `multiSelect` with `display: "count"`, and the `task:set-status` handler
   updates every id in one write, bounded by `.max(MAX_BULK_SELECTION)` and
@@ -65,7 +82,7 @@ the `table` block renders and behaves as before.
 
 ## Source
 
-Feature entry point: `src/feature.ts`.
+Feature entry point: `src/feature.ts`; the task entity lives in `src/schema/task-entity.ts`.
 
 ## Tests
 

@@ -58,3 +58,26 @@ test("board: order detail with a step reason open", async ({ page }, testInfo) =
   }
   await page.screenshot({ path: testInfo.outputPath("order-detail.png"), fullPage: true });
 });
+
+test("detail: payments tab chart with its credit-limit line", async ({ page }, testInfo) => {
+  // The shell scrolls inside <main>, so a taller viewport is what shows the whole chart.
+  await page.setViewportSize({ width: 1440, height: 1400 });
+  await page.goto("/?tab=payments");
+  await expect(page.getByTestId("chart-section")).toBeVisible();
+  await expect(page.locator("[data-reference-label]")).toHaveText("Credit limit");
+  await page.screenshot({ path: testInfo.outputPath("payments-chart.png"), fullPage: true });
+});
+
+test("detail: copy button on the order number, before and after the click", async ({
+  page,
+  context,
+}, testInfo) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/?tab=details");
+  const copyButton = page.getByTestId("field-copy-orderNumber");
+  await expect(copyButton).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("details-copy-before.png"), fullPage: true });
+  await copyButton.click();
+  await expect(page.getByText("Copied").first()).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("details-copy-after.png"), fullPage: true });
+});

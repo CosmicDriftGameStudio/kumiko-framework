@@ -1,4 +1,8 @@
-import type { NavIconKey, SelectOptionTone } from "@cosmicdrift/kumiko-framework/ui-types";
+import type {
+  DashboardChartSpec,
+  NavIconKey,
+  SelectOptionTone,
+} from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactNode } from "react";
 import type { CellLink } from "./headless/index.ts";
 
@@ -46,6 +50,16 @@ export type StepListProps = {
     readonly statusTone?: SelectOptionTone;
     readonly description?: string;
   }[];
+  readonly testId?: string;
+};
+
+/** Chart of a record screen: `data` is the value the chart kind expects from a dashboard chart
+ *  query (e.g. `{ points, windowStartMs, windowEndMs }` for "timeseries"); labels are translated
+ *  by the primitive. A platform without a chart implementation leaves the primitive out. */
+export type ChartProps = {
+  readonly spec: DashboardChartSpec;
+  readonly data: unknown;
+  readonly label: string;
   readonly testId?: string;
 };
 

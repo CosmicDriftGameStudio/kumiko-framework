@@ -20,6 +20,7 @@ import { createInMemoryDispatcher } from "./mock-dispatcher";
 
 const NOTE_EDIT_SCREEN_QN = "note-desk:screen:note-edit";
 const NOTE_DETAIL_SCREEN_QN = "note-desk:screen:note-detail";
+const NOTE_TRIAGE_SCREEN_QN = "note-desk:screen:note-triage";
 
 function SideBySideShell({
   children,
@@ -36,6 +37,9 @@ function SideBySideShell({
         {feature !== undefined && (
           <KumikoScreen schema={feature} qn={NOTE_DETAIL_SCREEN_QN} entityId="note-1" />
         )}
+      </div>
+      <div data-testid="triage-screen" className="col-span-2">
+        {feature !== undefined && <KumikoScreen schema={feature} qn={NOTE_TRIAGE_SCREEN_QN} />}
       </div>
     </div>
   );

@@ -30,7 +30,10 @@ export type OpenBulkForm = (action: BulkFormAction, ids: readonly string[]) => v
 
 function asksForConfirm(bulk: BulkRowAction, rowAction: RowActionWriteHandler): boolean {
   return (
-    bulk.confirm !== undefined || rowAction.confirm !== undefined || rowAction.style === "danger"
+    bulk.confirm !== undefined ||
+    bulk.typeToConfirm !== undefined ||
+    rowAction.confirm !== undefined ||
+    rowAction.style === "danger"
   );
 }
 
@@ -71,6 +74,7 @@ function buildBulkAction(
     ...(rowAction.confirmLabel !== undefined && {
       confirmLabel: translate(rowAction.confirmLabel),
     }),
+    ...(bulk.typeToConfirm !== undefined && { typeToConfirm: bulk.typeToConfirm.value }),
     appliesTo: (row: ListRowViewModel) =>
       visible === undefined || evalFieldCondition(visible, row.values),
     writeRow: async (row: ListRowViewModel) => {

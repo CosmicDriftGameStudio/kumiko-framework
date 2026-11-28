@@ -1794,6 +1794,8 @@ type RenderEditAction = {
   icon?: IconKey; // Resolved icon (author `RowAction.icon` or the id-derived default) — drives both the icon-left-of-text render and the icon-only collapse rule (see `shouldRenderActionsIconOnly`).
   align?: "start"; // "start" sets the button apart on the left of the form footer.
   disabled?: true; // Shown but not clickable.
+  disabledReason?: string; // Translated reason shown as tooltip while the action is `disabled`.
+  typeToConfirm?: string; // The text the user has to type into the confirm dialog before it can be confirmed.
   pinnedOnPhone?: true; // Stays a visible button in the pinned footer below `sm` instead of folding into the "…" menu.
 };
 ```
@@ -1807,6 +1809,7 @@ type ToolbarActionButton = {
   style?: "primary" | "secondary" | "danger";
   confirm?: string;
   confirmLabel?: string;
+  typeToConfirm?: string; // The text the user has to type into the confirm dialog before it can be confirmed.
   confirmRequired?: boolean; // Overrides the default "danger implies a confirm dialog" rule.
   onTrigger: () => Promise<void> | void;
   icon?: IconKey; // The action's declared icon, else the id-derived default (ACTION_ICON_BY_ID).
@@ -1888,6 +1891,7 @@ type DataTableBulkActionBase = {
   icon?: IconKey;
   confirmText?: (count: number) => string; // Present: one confirm dialog for the whole selection, with this text for `count` rows.
   confirmLabel?: string;
+  typeToConfirm?: string; // The text the user has to type into the confirm dialog before it can be confirmed.
 };
 type DataTableBulkFormAction = DataTableBulkActionBase & {
   openForm: (rows: ListRowViewModel[]) => void; // Hands the whole selection to one form instead of running writes in the table.
@@ -1925,6 +1929,30 @@ type DataTableFacetChip = {
   values: string[]; // Selection a click sets; `[]` clears the facet.
   separatorAfter?: boolean; // Select display: a divider line follows this chip.
   count?: number; // Matching row count, undefined while unknown.
+};
+```
+
+## packages/renderer/src/data-table-row-action-types.ts
+
+```ts
+type DataTableRowAction = {
+  id: string; // Stable ID for aria-labels and data-testids.
+  label: string; // Translated Label.
+  style?: "primary" | "secondary" | "danger"; // Visual style — "danger" renders the red variant in the default primitive.
+  confirm?: string | ((row: ListRowViewModel) => string); // Translated confirmation prompt (dialog description).
+  confirmLabel?: string; // Translated confirm-button label in the dialog.
+  confirmRequired?: boolean; // Overrides the default "danger implies a confirm dialog" rule.
+  onTrigger: (row: ListRowViewModel) => Promise<void> | void; // Called with the clicked row's `ListRowViewModel`.
+  isVisible?: (row: ListRowViewModel) => boolean; // Per-row visibility (e.g. show "Start" only when `status==="scheduled"`).
+  isDisabled?: (row: ListRowViewModel) => boolean;
+  disabledReason?: string; // Translated sentence shown (tooltip and screen-reader hint) while `isDisabled` holds for the row.
+  typeToConfirm?: (row: ListRowViewModel) => string; // The text the user has to type into the confirm dialog for this row before it can be confirmed.
+  isActive?: (row: ListRowViewModel) => boolean; // Inline buttons only: true draws the button pressed (`aria-pressed`) and keeps its colour when also disabled.
+  activeStyle?: "danger"; // Fill of a pressed button: "danger" is solid destructive, unset an accent tint.
+  rowClick?: boolean; // This action is what a click on the row does.
+  inMenu?: false; // `false`: never in the row menu or action column; the row click still runs it.
+  icon?: IconKey; // Resolved icon (author or id-derived default); drives the icon-left render and the icon-only collapse.
+  display?: RowActionDisplay; // Author-chosen inline form (`RowAction.display`).
 };
 ```
 
@@ -2346,6 +2374,7 @@ type EditFieldViewModel = {
   hintField?: string; // From EditFieldSpec.hintField.
   hideOnNarrow?: true; // From EditFieldSpec.hideOnNarrow.
   actions?: RowAction[]; // From EditFieldSpec.actions, still untranslated RowActions.
+  copyable?: true; // From EditFieldSpec.copyable.
   embeddedListCells?: EmbeddedListCellViewModel[]; // Only set for an embedded-LIST field (`multiple: true`) — the per-cell metadata the renderer needs to draw each column/cell.
   embeddedListMinItems?: number; // Minimum row count for the embedded list.
   embeddedListMaxItems?: number; // Maximum row count for the embedded list.
@@ -2512,6 +2541,12 @@ type DrawerProps = { // Side panel hosting a self-contained form or detail witho
 ## packages/renderer/src/primitives-record-guidance.ts
 
 ```ts
+type ChartProps = { // Chart of a record screen: `data` is the value the chart kind expects from a dashboard chart query (e.g. `{ points, windowStartMs, windowEndMs }` for "timeseries"); labels are translated by the primitive.
+  spec: DashboardChartSpec;
+  data: unknown;
+  label: string;
+  testId?: string;
+};
 type PhotoGridProps = { // Grid of image tiles; each tile shows a stored file and its own action buttons underneath.
   tiles: { id: string; imageId?: string; caption?: string; badge?: string; leadsOnNarrow?: true; actions?: ReactNode; }[];
   testId?: string;
@@ -2631,7 +2666,7 @@ type JsonViewProps = { // Structured JSON display (audit payload/metadata, job l
   testId?: string;
 };
 type KeyValueListProps = { // Read-only name-value list: dimmed label on the left, value right-aligned in one column, evenly spaced rows.
-  rows: { key: string; label: string; value: string; emphasize?: boolean; }[];
+  rows: { key: string; label: string; value: string; emphasize?: boolean; copyable?: { label: string; copiedLabel: string; }; }[];
 };
 ```
 
@@ -2695,23 +2730,6 @@ type ConfigSourceBadgeProps = { // Source-badge for one cascade step (User / Ten
   screenScope?: ConfigScope; // Scope of the hosting screen.
 };
 type DataAttributes = Readonly<Record<`data-${string}`, string>>; // Escape hatch for `data-*` test hooks (e.g. an E2E selector) that don't warrant a dedicated typed prop.
-type DataTableRowAction = {
-  id: string; // Stable ID for aria-labels and data-testids.
-  label: string; // Translated Label.
-  style?: "primary" | "secondary" | "danger"; // Visual style — "danger" renders the red variant in the default primitive.
-  confirm?: string | ((row: ListRowViewModel) => string); // Translated confirmation prompt (dialog description).
-  confirmLabel?: string; // Translated confirm-button label in the dialog.
-  confirmRequired?: boolean; // Overrides the default "danger implies a confirm dialog" rule.
-  onTrigger: (row: ListRowViewModel) => Promise<void> | void; // Called with the clicked row's `ListRowViewModel`.
-  isVisible?: (row: ListRowViewModel) => boolean; // Per-row visibility (e.g. show "Start" only when `status==="scheduled"`).
-  isDisabled?: (row: ListRowViewModel) => boolean;
-  isActive?: (row: ListRowViewModel) => boolean; // Inline buttons only: true draws the button pressed (`aria-pressed`) and keeps its colour when also disabled.
-  activeStyle?: "danger"; // Fill of a pressed button: "danger" is solid destructive, unset an accent tint.
-  rowClick?: boolean; // This action is what a click on the row does.
-  inMenu?: false; // `false`: never in the row menu or action column; the row click still runs it.
-  icon?: IconKey; // Resolved icon (author or id-derived default); drives the icon-left render and the icon-only collapse.
-  display?: RowActionDisplay; // Author-chosen inline form (`RowAction.display`).
-};
 type DataTableRowActionMode = "adaptive" | "inline" | "menu";
 type DataTableSort = {
   field: string;
@@ -2730,6 +2748,7 @@ type DialogProps = { // Modal dialog for confirmations or compact sub-forms.
   variant?: "default" | "danger"; // `default` = Confirm primary, `danger` = Confirm danger.
   initialFocus?: "confirm" | "cancel"; // Which button takes focus on open.
   onConfirm: () => void | Promise<void>; // Called when the user confirms.
+  typeToConfirm?: string; // Shows an input labelled "Type {value} to confirm"; the confirm button stays disabled until the input equals this text exactly.
   children?: ReactNode; // Optional additional content between the description and buttons, such as an input when the dialog also collects data.
   testId?: string;
 };
@@ -4297,7 +4316,7 @@ type SelectFieldDef<TOptions extends string[] = string[]> = PiiAndFieldState & {
   access?: FieldAccess;
   display?: "radio" | "dropdown"; // Renderer metadata: `"radio"` always renders the option set as a visible radio group, `"dropdown"` always renders the combobox.
   optionTones?: { [K in TOptions[number]]?: SelectOptionTone; }; // Status tone per option, shown as a toned badge with dot in lists and detail bands.
-  optionsQuery?: string; // Loads the options from this query (QN), labels shown verbatim: `{ rows: { value, label, description?, group?, default?
+  optionsQuery?: string; // Loads the options from this query (QN), labels shown verbatim: `{ rows: { value, label, description?, group?, default?, disabled?, hint?, aside?
   optionsQueryPayload?: OptionsQueryPayload; // Payload sent with every `optionsQuery` call.
   optionsAvailabilityQuery?: string; // Marks static options as unavailable per tenant (e.g. by tier).
   conditionalOptions?: SelectConditionalOptions<TOptions[number]>[]; // Options that are only available while `when` holds for the row values; options in no rule are always available.
@@ -5335,6 +5354,7 @@ type SecretsEditSection = {
 
 ```ts
 const DASHBOARD_CHART_LAST_BUCKET_LABELS: ["today", "date"];
+const DASHBOARD_CHART_THRESHOLD_TONES: ["bad", "warn", "neutral"];
 const DASHBOARD_CHART_TONES: ["positive", "negative", "active", "neutral"];
 const DASHBOARD_STAT_TONES: ["default", "positive", "ok", "warn", "negative"];
 type DashboardChartKind = "timeseries" | "stacked-bars" | "segment-bars" | "stacked-area";
@@ -5349,6 +5369,7 @@ type DashboardChartRanges = {
   options: DashboardChartRangeOption[];
   default: string;
 };
+type DashboardChartThresholdTone = (typeof DASHBOARD_CHART_THRESHOLD_TONES)[number];
 type DashboardChartTone = (typeof DASHBOARD_CHART_TONES)[number];
 type DashboardHeaderSubtitle = {
   query: string;
@@ -5448,6 +5469,9 @@ type EntityListFacetExtraOption = { // An extra choice on a facet next to the fi
   position?: "start" | "end"; // Where the chip sits relative to the field's own options.
   separatorAfter?: boolean; // Draws a divider line below this choice in the select dropdown (e.g. after a "needs action" bundle).
 };
+type EntityListTrash = {
+  retentionDays?: number;
+};
 type ListColumnDisplay = "bar" | "badge" | "datetime" | "button";
 type ListPaginationMode = "pages" | "infinite" | false;
 type RowActionNavigateBase = {
@@ -5459,6 +5483,7 @@ type RowActionNavigateBase = {
   tab?: string; // Section id of the tab to activate on the target projectionDetail (layout.mode "tabs"); merged into the navigate search params next to returnTo.
   visible?: FieldCondition; // Conditional visibility per row.
   disabled?: FieldCondition; // Shown but not clickable while the condition holds.
+  disabledReason?: string; // i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds.
   showOnTabs?: string[]; // projectionDetail header action only: shown while one of these tab (section) ids is active.
   style?: "primary" | "secondary" | "danger"; // Visual style only — unlike the writeHandler variants, "danger" does not force a confirm dialog here: the target form is the confirmation.
   rowClick?: boolean; // When true, a click on the whole row (not just the action menu) triggers this navigate action.
@@ -5472,6 +5497,9 @@ type ScreenFilter = {
   value: unknown;
 };
 type ScreenFilterOp = "eq" | "ne" | "lt" | "gt" | "lte" | "gte" | "in";
+type TypeToConfirmValue = { // Toolbar and bulk actions have no row, so only a fixed value can be typed.
+  value: string;
+};
 ```
 
 ## packages/types/src/screen-expandable-row.ts
@@ -5501,6 +5529,7 @@ type ListBulkRowAction = { // Runs a writeHandler row action once per checkbox-s
   id: string; // Stable id, kebab-case, unique among the screen's bulk actions.
   rowAction: string; // Id of a writeHandler entry in the same screen's `rowActions`; it supplies handler, payload, label, style and `visible`.
   confirm?: string; // i18n key of the one confirm dialog for the whole selection; gets `{count}` and `{action}`.
+  typeToConfirm?: TypeToConfirmValue; // The confirm dialog also asks to type this fixed value; confirming stays locked until the input matches exactly.
 };
 ```
 

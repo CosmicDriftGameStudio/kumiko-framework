@@ -236,65 +236,82 @@ export type DashboardChartRanges = {
 //                   (lighter fill) with a vertical "today" line. `lines` are
 //                   drawn unstacked on the same y scale over the bands
 //                   (value=null leaves a gap).
+export const DASHBOARD_CHART_THRESHOLD_TONES = ["bad", "warn", "neutral"] as const;
+export type DashboardChartThresholdTone = (typeof DASHBOARD_CHART_THRESHOLD_TONES)[number];
+
+/** Horizontal limit line across the plot; `label` is an i18n key shown at the left end of the line, `tone` defaults to "neutral". */
+export type DashboardChartThreshold = {
+  readonly value: number;
+  readonly label?: string;
+  readonly tone?: DashboardChartThresholdTone;
+};
+
+/** Chart look and data contract shared by the dashboard chart panel and the projectionDetail chart section. */
+export type DashboardChartSpec = {
+  readonly chart: DashboardChartKind;
+  /** Series/segment/line key -> tone; unmapped keys fall back to a palette. */
+  readonly seriesTones?: Readonly<Record<string, DashboardChartTone>>;
+  /** Series/segment/line key -> raw CSS color (e.g. "var(--color-debt)"); wins over `seriesTones`. */
+  readonly seriesColors?: Readonly<Record<string, string>>;
+  /** Only for chart "segment-bars": every segment in this one tone, for dynamic segment keys that `seriesTones` cannot name. Not combinable with `seriesTones` or `seriesColors`. */
+  readonly singleTone?: DashboardChartTone;
+  /** Formats values as currency (minor units): y ticks, legend totals and tooltips on
+   *  stacked-bars/segment-bars/stacked-area, only the y ticks on timeseries. */
+  readonly valueFormat?: DashboardCurrencyFormat;
+  /** i18n key of a unit label. Only for chart "timeseries": shown once above the y ticks instead of on every tick. */
+  readonly unit?: string;
+  /** Only for chart "stacked-area": fixed width per bucket, plot scrolls horizontally. */
+  readonly scrollable?: boolean;
+  /** Only for chart "stacked-area": marker `kind` -> look. Markers without a
+   *  declared kind keep the neutral numbered pin. */
+  readonly markerKinds?: Readonly<Record<string, DashboardChartMarkerKind>>;
+  /** Only for chart "stacked-area": false hides the per-series sums in the
+   *  legend (they mean nothing for balances). Default true. */
+  readonly legendTotals?: boolean;
+  /** Only for chart "stacked-area": range switch in the panel header. */
+  readonly ranges?: DashboardChartRanges;
+  /** Only for chart "stacked-area": scrubber under the plot to drag the visible window; starts at today. */
+  readonly brush?: boolean;
+  /** Only for chart "stacked-area": date format of axis and marker labels.
+   *  Default automatic: day and month below 18 visible months, month and year above. */
+  readonly dateFormat?: "day" | "month";
+  /** Only for chart "stacked-area": window the uncontrolled chart starts in.
+   *  "from-today" starts at today even when `ranges.default` is set. Default "default-range". */
+  readonly initialWindow?: "default-range" | "from-today";
+  /** Only for chart "stacked-area": "legend" drops the numbered marker list; pins become
+   *  plain dots with a tooltip and the legend lists marker kinds (see `markerKinds[].label`). Default "list". */
+  readonly markerLegend?: "list" | "legend";
+  /** Only for chart "stacked-area": true writes each marker label vertically next to its guide line on wide panels; narrow panels keep the pins. Default false. */
+  readonly markerLabels?: boolean;
+  /** Only for chart "stacked-bars": writes the compact total (e.g. "21k", "21 mil") in the user locale above each bar. Default false. */
+  readonly barValueLabels?: boolean;
+  /** Only for chart "stacked-bars": the last bar keeps its full color, the others are drawn lighter in the same tone. Default false. */
+  readonly highlightLast?: boolean;
+  /** Only for chart "stacked-bars": drops the y-axis tick labels. Default false. */
+  readonly hideYAxis?: boolean;
+  /** Only for chart "stacked-bars" and "segment-bars": drops the legend, including its totals. Default false. */
+  readonly hideLegend?: boolean;
+  /** Only for chart "stacked-bars": labels every bar instead of about eight evenly spaced ones. Default false. */
+  readonly labelEveryBucket?: boolean;
+  /** Only for chart "stacked-bars": "date" labels the last bar with its date instead of "Today". Default "today". */
+  readonly lastBucketLabel?: DashboardChartLastBucketLabel;
+  /** Only for chart "segment-bars": "rows" draws one line per row, label left, bar in the middle, value right-aligned. Default: label and value above the bar. */
+  readonly layout?: DashboardChartLayout;
+  /** Only for chart "timeseries": dashed horizontal limit lines in the tone's theme color, each with an optional label at its left end; the y axis always reaches the highest one with some room above. */
+  readonly thresholds?: readonly DashboardChartThreshold[];
+};
+
 export type DashboardChartPanel = DashboardPanelQueryOptions &
   DashboardPanelEmptyState &
   DashboardPanelGate &
-  DashboardPanelNarrow & {
+  DashboardPanelNarrow &
+  DashboardChartSpec & {
     readonly kind: "chart";
     readonly id: string;
     readonly label: string;
-    readonly chart: DashboardChartKind;
     readonly query: string;
     /** i18n key under the title, e.g. "7 days, by creation day". */
     readonly subtitle?: string;
-    /** Series/segment/line key -> tone; unmapped keys fall back to a palette. */
-    readonly seriesTones?: Readonly<Record<string, DashboardChartTone>>;
-    /** Series/segment/line key -> raw CSS color (e.g. "var(--color-debt)"); wins over `seriesTones`. */
-    readonly seriesColors?: Readonly<Record<string, string>>;
-    /** Only for chart "segment-bars": every segment in this one tone, for dynamic segment keys that `seriesTones` cannot name. Not combinable with `seriesTones` or `seriesColors`. */
-    readonly singleTone?: DashboardChartTone;
-    /** Formats values as currency (minor units): y ticks, legend totals and tooltips on
-     *  stacked-bars/segment-bars/stacked-area, only the y ticks on timeseries. */
-    readonly valueFormat?: DashboardCurrencyFormat;
-    /** i18n key of a unit label. Only for chart "timeseries": shown once above the y ticks instead of on every tick. */
-    readonly unit?: string;
-    /** Only for chart "stacked-area": fixed width per bucket, plot scrolls horizontally. */
-    readonly scrollable?: boolean;
-    /** Only for chart "stacked-area": marker `kind` -> look. Markers without a
-     *  declared kind keep the neutral numbered pin. */
-    readonly markerKinds?: Readonly<Record<string, DashboardChartMarkerKind>>;
-    /** Only for chart "stacked-area": false hides the per-series sums in the
-     *  legend (they mean nothing for balances). Default true. */
-    readonly legendTotals?: boolean;
-    /** Only for chart "stacked-area": range switch in the panel header. */
-    readonly ranges?: DashboardChartRanges;
-    /** Only for chart "stacked-area": scrubber under the plot to drag the visible window; starts at today. */
-    readonly brush?: boolean;
-    /** Only for chart "stacked-area": date format of axis and marker labels.
-     *  Default automatic: day and month below 18 visible months, month and year above. */
-    readonly dateFormat?: "day" | "month";
-    /** Only for chart "stacked-area": window the uncontrolled chart starts in.
-     *  "from-today" starts at today even when `ranges.default` is set. Default "default-range". */
-    readonly initialWindow?: "default-range" | "from-today";
-    /** Only for chart "stacked-area": "legend" drops the numbered marker list; pins become
-     *  plain dots with a tooltip and the legend lists marker kinds (see `markerKinds[].label`). Default "list". */
-    readonly markerLegend?: "list" | "legend";
-    /** Only for chart "stacked-area": true writes each marker label vertically next to its guide line on wide panels; narrow panels keep the pins. Default false. */
-    readonly markerLabels?: boolean;
-    /** Only for chart "stacked-bars": writes the compact total (e.g. "21k", "21 mil") in the user locale above each bar. Default false. */
-    readonly barValueLabels?: boolean;
-    /** Only for chart "stacked-bars": the last bar keeps its full color, the others are drawn lighter in the same tone. Default false. */
-    readonly highlightLast?: boolean;
-    /** Only for chart "stacked-bars": drops the y-axis tick labels. Default false. */
-    readonly hideYAxis?: boolean;
-    /** Only for chart "stacked-bars" and "segment-bars": drops the legend, including its totals. Default false. */
-    readonly hideLegend?: boolean;
-    /** Only for chart "stacked-bars": labels every bar instead of about eight evenly spaced ones. Default false. */
-    readonly labelEveryBucket?: boolean;
-    /** Only for chart "stacked-bars": "date" labels the last bar with its date instead of "Today". Default "today". */
-    readonly lastBucketLabel?: DashboardChartLastBucketLabel;
-    /** Only for chart "segment-bars": "rows" draws one line per row, label left, bar in the middle, value right-aligned. Default: label and value above the bar. */
-    readonly layout?: DashboardChartLayout;
   };
 
 export const DASHBOARD_CHART_LAST_BUCKET_LABELS = ["today", "date"] as const;

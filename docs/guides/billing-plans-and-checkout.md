@@ -1,7 +1,7 @@
 ---
 status: reference
-verified: 2026-10-26
-evidence: "packages/bundled-features/src/subscription-paddle/feature.ts, constants.ts, plan-switch-methods.ts; packages/server-runtime/src/boot-options/billing-option.ts; packages/bundled-features/src/billing-foundation/types.ts, events.ts, one-off-checkout-gate.ts, plan-catalog.ts; packages/bundled-features/src/cap-overview/types.ts, handlers/caps-usage.query.ts; samples/apps/use-all-bundled/e2e-billing-docs/billing-docs.screenshots.spec.ts"
+verified: 2026-11-28
+evidence: "packages/bundled-features/src/subscription-paddle/feature.ts, constants.ts, plan-switch-methods.ts; packages/server-runtime/src/boot-options/billing-option.ts; packages/bundled-features/src/billing-foundation/types.ts, events.ts, one-off-checkout-gate.ts, plan-catalog.ts; packages/bundled-features/src/cap-overview/types.ts, handlers/caps-usage.query.ts; samples/apps/use-all-bundled/e2e-billing-docs/billing-docs.screenshots.spec.ts; packages/renderer/src/web/widgets/plan-card.tsx; packages/bundled-features/src/billing-foundation/web/billing-plans-panel.tsx"
 ---
 
 # Billing: plans, Paddle, one-off packs and the plan switch
@@ -56,6 +56,19 @@ createBillingFoundationFeature({
 ```
 
 The key belongs to the app's i18n. Without it the cards show no note.
+
+### Blocked plans
+
+A plan the tenant cannot take yet can carry `blockedReasons`, a list of ready-made text. The card lists the reasons and disables its button. `BillingPlanView` takes the same optional field, and the billing plans panel passes it on. The bundled billing plans query does not compute `blockedReasons` today, so it only takes effect where the app builds the `PlanCard` props (or `BillingPlanView`) itself.
+
+```ts illustration
+const plan: BillingPlanView = {
+  /* ... */
+  blockedReasons: ["Remove 3 seats first", "Export your data first"],
+};
+```
+
+A blocked card disables its `cta` button. A `ctaLink` is not rendered as a link while the card is blocked; it becomes a disabled button with the link's label. The compact variant does not list the reasons; it shows them as a tooltip on the disabled button. Without the field nothing changes. The card only mirrors the rule, so the checkout and switch handlers must refuse a blocked plan themselves.
 
 ## Plan switch with gross amounts
 

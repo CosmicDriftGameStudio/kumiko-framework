@@ -4,13 +4,6 @@ import {
   createEventStoreExecutor,
 } from "@cosmicdrift/kumiko-framework/db";
 import {
-  createBooleanField,
-  createDateField,
-  createEntity,
-  createNumberField,
-  createSelectField,
-  createTextField,
-  createTimestampField,
   defineFeature,
   entityListSchema,
   type FeatureDefinition,
@@ -19,6 +12,7 @@ import { failNotFound, NotFoundError } from "@cosmicdrift/kumiko-framework/error
 import { type ListTableOptions, MAX_BULK_SELECTION } from "@cosmicdrift/kumiko-framework/ui-types";
 import { z } from "zod";
 import { openAccess } from "./access";
+import { taskEntity } from "./schema/task-entity";
 import {
   createTaskListScreen,
   taskEditScreen,
@@ -28,49 +22,7 @@ import {
   taskWorkloadScreen,
 } from "./screens";
 
-export const taskEntity = createEntity({
-  name: "task",
-  table: "read_list_table_tasks",
-  fields: {
-    title: createTextField({
-      personal: false,
-      reason: "is_business_data",
-      required: true,
-      searchable: true,
-      sortable: true,
-    }),
-    status: createSelectField({
-      options: ["open", "inProgress", "blocked", "done"] as const,
-      default: "open",
-      sortable: true,
-      filterable: true,
-    }),
-    priority: createSelectField({
-      options: ["low", "medium", "high"] as const,
-      default: "medium",
-      sortable: true,
-      filterable: true,
-    }),
-    dueDate: createDateField({ sortable: true }),
-    // Stored as YYYY-MM; the list shows it as month and year in the user's locale.
-    plannedMonth: createTextField({
-      format: "month",
-      maxLength: 7,
-      personal: false,
-      reason: "is_business_data",
-    }),
-    assignee: createTextField({ personal: false, reason: "is_business_data", sortable: true }),
-    estimateHours: createNumberField({ sortable: true, filterable: true }),
-    parked: createBooleanField({ default: false }),
-    note: createTextField({ personal: false, reason: "is_business_data" }),
-    team: createTextField({ personal: false, reason: "is_business_data" }),
-    teamTone: createSelectField({
-      options: ["positive", "warn", "negative", "neutral"] as const,
-      default: "neutral",
-    }),
-    lastUpdate: createTimestampField({ sortable: true }),
-  },
-});
+export { taskEntity };
 
 const setStatusInput = z.object({
   taskIds: z.array(z.uuid()).min(1).max(MAX_BULK_SELECTION),
@@ -127,6 +79,47 @@ export function createTaskBoardFeature(
 ): FeatureDefinition {
   return defineFeature("task-board", (r) => {
     r.crud(taskEntity, { write: openAccess, read: openAccess });
+
+    r.translations({
+      keys: {
+        "task-board:entity:task:field:title": { en: "Title" },
+        "task-board:entity:task:field:status": { en: "Status" },
+        "task-board:entity:task:field:status:option:open": { en: "Open" },
+        "task-board:entity:task:field:status:option:inProgress": { en: "In progress" },
+        "task-board:entity:task:field:status:option:blocked": { en: "Blocked" },
+        "task-board:entity:task:field:status:option:done": { en: "Done" },
+        "task-board:entity:task:field:priority": { en: "Priority" },
+        "task-board:entity:task:field:priority:option:low": { en: "Low" },
+        "task-board:entity:task:field:priority:option:medium": { en: "Medium" },
+        "task-board:entity:task:field:priority:option:high": { en: "High" },
+        "task-board:entity:task:field:dueDate": { en: "Due date" },
+        "task-board:entity:task:field:plannedMonth": { en: "Planned month" },
+        "task-board:entity:task:field:assignee": { en: "Assignee" },
+        "task-board:entity:task:field:estimateHours": { en: "Estimate (h)" },
+        "task-board:entity:task:field:parked": { en: "Parked" },
+        "task-board:entity:task:field:note": { en: "Note" },
+        "task-board:entity:task:field:team": { en: "Team" },
+        "task-board:entity:task:field:teamTone": { en: "Team tone" },
+        "task-board:entity:task:field:teamTone:option:positive": { en: "Positive" },
+        "task-board:entity:task:field:teamTone:option:warn": { en: "Warning" },
+        "task-board:entity:task:field:teamTone:option:negative": { en: "Negative" },
+        "task-board:entity:task:field:teamTone:option:neutral": { en: "Neutral" },
+        "task-board:entity:task:field:lastUpdate": { en: "Last update" },
+        "screen:task-list.title": { en: "Tasks" },
+        "screen:task-overdue.title": { en: "Overdue tasks" },
+        "screen:task-workload.title": { en: "Workload" },
+        "screen:task-edit.title": { en: "Task" },
+        "screen:task-set-status.title": { en: "Set status" },
+        "screen:task-status-link.title": { en: "Set status" },
+        "task-board:bulk.delete.confirm": {
+          en: "Delete the selected tasks? They move to the trash.",
+        },
+        "task-board:nav.tasks": { en: "Tasks" },
+        "task-board:nav.list": { en: "All tasks" },
+        "task-board:nav.overdue": { en: "Overdue" },
+        "task-board:nav.workload": { en: "Workload" },
+      },
+    });
 
     r.screen(createTaskListScreen(taskTable));
 

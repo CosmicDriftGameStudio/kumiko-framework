@@ -492,6 +492,15 @@ export function answerOrderDetail(id: string) {
     itemsCount: 3,
     paymentsCount: 2,
     placedAt: "2026-08-21",
+    outstandingTrend: {
+      windowStartMs: Date.UTC(2026, 7, 21),
+      windowEndMs: Date.UTC(2026, 7, 23),
+      points: [
+        { atMs: Date.UTC(2026, 7, 21), value: 1248 },
+        { atMs: Date.UTC(2026, 7, 22), value: 1248 },
+        { atMs: Date.UTC(2026, 7, 23), value: 312 },
+      ],
+    },
     shippingAddress: "Karl-Marx-Straße 12, 12043 Berlin",
     billingAddress: "Karl-Marx-Straße 12, 12043 Berlin",
     salesRep: "Jonas Weber",

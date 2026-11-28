@@ -74,6 +74,7 @@ function useFilteredSections(
           section.kind === "extension" ||
           section.kind === "relatedList" ||
           section.kind === "stepList" ||
+          section.kind === "chart" ||
           section.kind === "writeForm" ||
           (section.fields.length === 0 && section.emptiedByWriteExclusion !== true) ||
           section.visible,

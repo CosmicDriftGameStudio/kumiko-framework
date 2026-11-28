@@ -8,6 +8,7 @@
 
 import { applyFormatSpec } from "../../headless/index.ts";
 import type { CorePrimitives } from "../../index.ts";
+import { DefaultChart } from "./chart.tsx";
 import { DefaultDialog } from "./dialog.tsx";
 import { DefaultDrawer } from "./drawer.tsx";
 import { EmbeddedListInput } from "./embedded-list-input.tsx";
@@ -95,6 +96,7 @@ export const defaultPrimitives: CorePrimitives = {
   RecordBreadcrumb: DefaultRecordBreadcrumb,
   PhotoGrid: DefaultPhotoGrid,
   StepList: DefaultStepList,
+  Chart: DefaultChart,
   RecordSummary: DefaultRecordSummary,
   RecordSteps: DefaultRecordSteps,
   PageHeader: DefaultPageHeader,

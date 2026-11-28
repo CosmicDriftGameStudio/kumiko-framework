@@ -129,7 +129,7 @@ function TextField(props: TextFieldProps): ReactNode; // Text field = Field + In
 function TextareaField(props: TextareaFieldProps): ReactNode; // Multi-line text field = Field + Input(kind:"textarea").
 function ThemeMenuItem(props: ThemeMenuItemProps): ReactNode; // Theme toggle as a dropdown entry, for a user menu that carries the shell controls.
 function ThemeToggle(props: ThemeToggleProps): ReactNode;
-function TimeseriesChart(props: { points: TimeseriesPoint[]; windowStartMs: number; windowEndMs: number; tone?: StatusTone; ariaLabel: string; axisLabels?: { start: string; mid?: string; end: string; }; xAxis?: TimeseriesXAxis; yAxis?: TimeseriesYAxis; height?: TimeseriesHeight; markers?: ChartMarker[]; formatMarkerTime?: (atMs: number) => string; referenceLines?: TimeseriesReferenceLine[]; emptyContent?: ReactNode; testId?: string; }): ReactNode; // Time-series line chart (smoothed line with area fill).
+function TimeseriesChart(props: { points: TimeseriesPoint[]; windowStartMs: number; windowEndMs: number; tone?: StatusTone; ariaLabel: string; axisLabels?: { start: string; mid?: string; end: string; }; xAxis?: TimeseriesXAxis; yAxis?: TimeseriesYAxis; height?: TimeseriesHeight; markers?: ChartMarker[]; formatMarkerTime?: (atMs: number) => string; referenceLines?: TimeseriesReferenceLine[]; yHeadroom?: number; emptyContent?: ReactNode; testId?: string; }): ReactNode; // Time-series line chart (smoothed line with area fill).
 function ToastProvider(props: ToastProviderProps): ReactNode;
 function TokensProvider(props: TokensProviderProps): ReactNode;
 function Topbar(props: TopbarProps): ReactNode;
@@ -414,6 +414,7 @@ type CorePrimitives = {
   RecordSummary: ComponentType<RecordSummaryProps>;
   PhotoGrid: ComponentType<PhotoGridProps>;
   StepList: ComponentType<StepListProps>;
+  Chart?: ComponentType<ChartProps>; // Optional: a platform without a chart implementation renders no chart sections.
   RecordSteps: ComponentType<RecordStepsProps>;
   ActionOverflowMenu: ComponentType<ActionOverflowMenuProps>;
   SecretReveal: ComponentType<SecretRevealProps>;
@@ -1004,7 +1005,7 @@ type InputProps =
     name: string;
     value: string;
     onChange: (v: string) => void;
-    options: string[] | { value: string; label: string; description?: string; group?: string; disabled?: boolean; }[]; // Allowed values.
+    options: string[] | { value: string; label: string; description?: string; group?: string; disabled?: boolean; aside?: string; }[]; // Allowed values.
     disabled?: boolean;
     required?: boolean;
     hasError?: boolean;
@@ -1351,6 +1352,7 @@ type PlanCardProps = {
   price?: PlanCardPrice | null; // null renders the price-unavailable state; undefined renders no price row.
   features?: ReactNode[];
   current?: boolean;
+  blockedReasons?: string[]; // Ready-made reasons this plan cannot be chosen (e.g. "Does not fit: 5 apps instead of 1"); listed on the card and the `cta` is disabled.
   cta?: PlanCardActionSlot;
   ctaLink?: PlanCardLinkSlot; // Link-styled cta (e.g. contact sales); wins over `cta` when both are set.
   secondaryAction?: PlanCardActionSlot;
@@ -1897,6 +1899,7 @@ type TimeseriesReferenceLine = {
   value: number; // Same unit as the point values (e.g. a p95 or SLO threshold in ms).
   label: string; // Translated by the caller.
   tone?: StatusTone;
+  labelAlign?: "start" | "end"; // Side of the plot the label sits on.
 };
 type TimeseriesXAxis = {
   ticks: number; // Number of evenly spaced time labels (min 2).

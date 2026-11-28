@@ -182,3 +182,19 @@ test.describe("record-detail-layout — header action per tab", () => {
     await expect(page.getByRole("menuitem", { name: recordPayment })).toHaveCount(0);
   });
 });
+
+test.describe("record-detail-layout — chart section and copyable field", () => {
+  test("the payments tab shows the outstanding chart with its credit-limit line", async ({
+    page,
+  }) => {
+    await page.goto("/?tab=payments");
+    await expect(page.getByTestId("chart-section")).toBeVisible();
+    await expect(page.getByTestId("chart-section-title")).toHaveText("Outstanding amount");
+    await expect(page.locator("[data-reference-label]")).toHaveText("Credit limit");
+  });
+
+  test("the order number on the details tab has a copy button", async ({ page }) => {
+    await page.goto("/?tab=details");
+    await expect(page.getByTestId("field-copy-orderNumber")).toBeVisible();
+  });
+});

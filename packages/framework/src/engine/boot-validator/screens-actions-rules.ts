@@ -1,6 +1,31 @@
 import type { BootRuleTable } from "./boot-rule.ts";
 
 export const SCREEN_ACTION_RULES = {
+  disabledReasonWithoutDisabled: {
+    id: "screen/disabled-reason-without-disabled",
+    summary: "An action sets disabledReason only together with disabled.",
+    fix: "Add disabled (a FieldCondition) to the action or remove disabledReason.",
+  },
+  typeToConfirmWithoutConfirm: {
+    id: "screen/type-to-confirm-without-confirm",
+    summary: "An action sets typeToConfirm only together with confirm.",
+    fix: "Add confirm (an i18n key) to the action or remove typeToConfirm.",
+  },
+  typeToConfirmFieldNotAllowed: {
+    id: "screen/type-to-confirm-field-not-allowed",
+    summary: "Toolbar and bulk actions have no row, so typeToConfirm takes only { value }.",
+    fix: 'Use typeToConfirm: { value: "..." } or move the action to a row action.',
+  },
+  trashWithoutSoftDelete: {
+    id: "screen/trash-without-soft-delete",
+    summary: "An entityList trash needs an entity with softDelete (it brings the restore verb).",
+    fix: "Set softDelete: true on the entity or remove trash from the screen.",
+  },
+  trashWithoutRestoreHandler: {
+    id: "screen/trash-without-restore-handler",
+    summary: "An entityList trash needs the entity's restore write handler registered.",
+    fix: "Register the restore handler (defineEntityWriteHandler or r.crud) or remove trash from the screen.",
+  },
   actionIcon: {
     id: "screen/action-icon",
     summary: "Every screen action resolves to a registered icon.",

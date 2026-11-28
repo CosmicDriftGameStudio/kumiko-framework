@@ -5,59 +5,17 @@
 // placement (see e2e/fixtures/client.tsx) is what makes a layout-parity
 // comparison between the two form kinds possible.
 
-import {
-  createEntity,
-  createNumberField,
-  createSelectField,
-  createTextField,
-  defineFeature,
-} from "@cosmicdrift/kumiko-framework/engine";
+import { createSelectField, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
+import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
 import { z } from "zod";
-import { NOTE_DETAIL_FIELDS } from "./note-fixture";
-
-const NOTE_CATEGORIES = ["question", "bug", "idea"] as const;
-
-const BODY_NOT_PERSONAL = {
-  personal: false,
-  reason: "is_business_data",
-} as const;
-
-// Shared by the entityEdit form and the writeForm section so the parity
-// comparison can't drift through one-sided edits.
-const NOTE_FIELDS = {
-  title: createTextField({ personal: false, reason: "is_business_data", required: true }),
-  body: createTextField(BODY_NOT_PERSONAL),
-  category: createSelectField({ options: NOTE_CATEGORIES, default: "question" }),
-  priority: createNumberField(),
-};
-
-const noteEntity = createEntity({
-  name: "note",
-  table: "read_sample_writeform_notes",
-  fields: NOTE_FIELDS,
-});
-
-const open = {
-  access: {
-    openToAll: {
-      reason:
-        "demo recipe: any signed-in user manages every note; there is no per-user ownership in this sample",
-    },
-  },
-} as const;
-
-const commentPayloadSchema = z.object({
-  title: z.string().optional(),
-  body: z.string().optional(),
-  category: z.enum(NOTE_CATEGORIES).optional(),
-  priority: z.number().optional(),
-});
-
-const approvePayloadSchema = z.object({
-  noteId: z.string(),
-  title: z.string().optional(),
-  body: z.string().optional(),
-});
+import { NOTE_DETAIL_FIELDS, PLAN_OPTIONS } from "./note-fixture";
+import {
+  approvePayloadSchema,
+  commentPayloadSchema,
+  NOTE_FIELDS,
+  noteEntity,
+  open,
+} from "./schema/note";
 
 export const noteDeskFeature = defineFeature("note-desk", (r) => {
   r.translations({
@@ -77,6 +35,11 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
       "note-desk:entity:__write-form-section__:field:body": { en: "Body" },
       "note-desk:entity:__write-form-section__:field:category": { en: "Category" },
       "note-desk:entity:__write-form-section__:field:priority": { en: "Priority" },
+      "note-desk:entity:__action-form__:field:plan": { en: "Plan" },
+      "note-desk:entity:__action-form__:field:title": { en: "Title" },
+      "note-desk:entity:__action-form__:field:body": { en: "Body" },
+      "note-desk:entity:__action-form__:field:category": { en: "Category" },
+      "note-desk:entity:__action-form__:field:priority": { en: "Priority" },
     },
   });
 
@@ -108,7 +71,20 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
   r.writeHandler({
     name: "note:comment",
     schema: commentPayloadSchema,
-    handler: async () => ({ isSuccess: true as const, data: null }),
+    handler: async (event) => {
+      // The renderer only greys a disabled option out; the write path has to refuse it too.
+      const chosen = PLAN_OPTIONS.find((option) => option.value === event.payload.plan);
+      if (chosen !== undefined && "disabled" in chosen)
+        throw new UnprocessableError("plan_unavailable");
+      return { isSuccess: true as const, data: null };
+    },
+    ...open,
+  });
+
+  r.queryHandler({
+    name: "note:plan-options",
+    schema: z.object({}),
+    handler: async () => ({ rows: PLAN_OPTIONS }),
     ...open,
   });
 
@@ -146,12 +122,20 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
       body: NOTE_FIELDS.body,
       category: NOTE_FIELDS.category,
       priority: NOTE_FIELDS.priority,
+      // Rows may carry `disabled`, `hint` (the reason) and `aside` (right-aligned in the card);
+      // rows with an aside render the radio group as cards.
+      plan: createSelectField({
+        options: [],
+        optionsQuery: "note-desk:query:note:plan-options",
+        display: "radio",
+      }),
     },
     layout: {
       sections: [
         {
           columns: 1,
           fields: [
+            { field: "plan" },
             { field: "title", badge: { label: "note-desk:triage.badge-review", tone: "warn" } },
             { field: "category" },
             { field: "body", hintField: "category" },

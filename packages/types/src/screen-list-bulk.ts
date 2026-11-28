@@ -1,6 +1,7 @@
 import type { IconKey } from "./nav-icon.ts";
+import type { TypeToConfirmValue } from "./screen-entity-list.ts";
 
-export const LIST_BULK_ACTION_KEYS = ["id", "rowAction", "confirm"] as const;
+export const LIST_BULK_ACTION_KEYS = ["id", "rowAction", "confirm", "typeToConfirm"] as const;
 
 export const LIST_BULK_FORM_ACTION_KEYS = ["id", "label", "icon", "screen", "idsField"] as const;
 
@@ -15,6 +16,8 @@ export type ListBulkRowAction = {
   readonly rowAction: string;
   /** i18n key of the one confirm dialog for the whole selection; gets `{count}` and `{action}`. Without it a `confirm` or `style: "danger"` on the row action still asks once with the default text. */
   readonly confirm?: string;
+  /** The confirm dialog also asks to type this fixed value; confirming stays locked until the input matches exactly. Needs `confirm`. */
+  readonly typeToConfirm?: TypeToConfirmValue;
 };
 
 /** Opens an `actionForm` screen for the whole selection. The ids of all selected rows land as one `string[]` in `idsField`, so the form's handler runs once for all of them. */

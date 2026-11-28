@@ -291,6 +291,12 @@ export type RowAction = (
   readonly align?: "start";
 };
 
+/** Value the user has to type to unlock a confirm dialog: a fixed `value`, or the `field` of the row (for header actions of a record: of the record). */
+export type TypeToConfirm = { readonly field: string } | { readonly value: string };
+
+/** Toolbar and bulk actions have no row, so only a fixed value can be typed. */
+export type TypeToConfirmValue = { readonly value: string };
+
 /** Draws an inline row-action button as pressed (`aria-pressed`) while the row matches `when`.
  *  `style: "danger"` fills it with the destructive colour, otherwise it gets an accent tint. */
 export type RowActionActive = {
@@ -318,6 +324,8 @@ export type RowActionWriteHandler = {
    *  `style: "danger"` this is the standard safety guard for destructive
    *  actions. */
   readonly confirm?: string;
+  /** The confirm dialog also asks to type a value; confirming stays locked until the input matches exactly. Needs `confirm`. */
+  readonly typeToConfirm?: TypeToConfirm;
   /** i18n key for the confirm button text in the dialog. Default = `label`
    *  (so "Delete" → "Delete" button in the confirm). Set it when the action
    *  has a long name ("Mark Subscription as Cancelled") and the button
@@ -327,6 +335,8 @@ export type RowActionWriteHandler = {
   readonly visible?: FieldCondition;
   /** Shown but not clickable while the condition holds. */
   readonly disabled?: FieldCondition;
+  /** i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds. Needs `disabled`. */
+  readonly disabledReason?: string;
   /** Pressed look for an inline button while the row matches; keeps its full colour when also disabled. */
   readonly active?: RowActionActive;
   /** projectionDetail header action only: shown while one of these tab (section) ids is active. Needs `layout.mode: "tabs"`; default every tab. */
@@ -373,6 +383,8 @@ export type RowActionNavigateBase = {
   readonly visible?: FieldCondition;
   /** Shown but not clickable while the condition holds. */
   readonly disabled?: FieldCondition;
+  /** i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds. Needs `disabled`. */
+  readonly disabledReason?: string;
   /** projectionDetail header action only: shown while one of these tab (section) ids is active. Needs `layout.mode: "tabs"`; default every tab. */
   readonly showOnTabs?: readonly string[];
   /** Visual style only — unlike the writeHandler variants, "danger" does not
@@ -438,6 +450,8 @@ export type RowActionDrawer = {
   readonly visible?: FieldCondition;
   /** Shown but not clickable while the condition holds. */
   readonly disabled?: FieldCondition;
+  /** i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds. Needs `disabled`. */
+  readonly disabledReason?: string;
   /** Pressed look for an inline button while the row matches; keeps its full colour when also disabled. */
   readonly active?: RowActionActive;
   /** projectionDetail header action only: shown while one of these tab (section) ids is active. Needs `layout.mode: "tabs"`; default every tab. */
@@ -484,12 +498,16 @@ export type RowActionClientAction = {
   readonly payload?: RowFieldExtractor;
   /** i18n key for the confirm dialog description. */
   readonly confirm?: string;
+  /** The confirm dialog also asks to type a value; confirming stays locked until the input matches exactly. Needs `confirm`. */
+  readonly typeToConfirm?: TypeToConfirm;
   /** i18n key for the confirm button, default `label`. */
   readonly confirmLabel?: string;
   /** Conditional visibility per row. */
   readonly visible?: FieldCondition;
   /** Shown but not clickable while the condition holds. */
   readonly disabled?: FieldCondition;
+  /** i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds. Needs `disabled`. */
+  readonly disabledReason?: string;
   /** projectionDetail header action only: shown while one of these tab (section) ids is active. Needs `layout.mode: "tabs"`; default every tab. */
   readonly showOnTabs?: readonly string[];
   /** Visual style. "danger" forces a confirm dialog, like a writeHandler. */
@@ -533,6 +551,8 @@ export type ToolbarAction = (
       /** i18n key for the confirm dialog description. When set AND/OR
        *  style="danger": modal before execution. */
       readonly confirm?: string;
+      /** The confirm dialog also asks to type this fixed value; confirming stays locked until the input matches exactly. Needs `confirm`. */
+      readonly typeToConfirm?: TypeToConfirmValue;
       /** i18n key for the confirm button text in the dialog. Default = `label`. */
       readonly confirmLabel?: string;
       readonly style?: "primary" | "secondary" | "danger";
@@ -633,6 +653,10 @@ export type EntityListFacetConfig = {
   readonly narrowPlacement?: "behind-filter";
 };
 
+export type EntityListTrash = {
+  readonly retentionDays?: number;
+};
+
 export type EntityListScreenDefinition = {
   readonly id: string;
   readonly type: "entityList";
@@ -666,6 +690,8 @@ export type EntityListScreenDefinition = {
   readonly rowToneField?: string;
   /** Row field (boolean): a row with a true value is drawn entirely in the muted text colour. */
   readonly mutedRowField?: string;
+  /** Adds a "Trash" toggle to the filter row: it lists only the soft-deleted rows, each with a restore action. The entity needs `softDelete` and a restore handler. `retentionDays` adds the line "permanently deleted after N days" (display only; the framework does not purge). Set it only if the app itself deletes the rows after N days, for example with a job. */
+  readonly trash?: EntityListTrash;
   /** Computed row fields from an app query, readable by `rowToneField`, column `hint`, `linkScreenField`/`linkParamsField` and rowAction `visible`/`params`/`payload`; a column may name a decoration field. */
   readonly rowDecoration?: ListRowDecoration;
   // Row renderer (Desktop) — when omitted, renderer draws the default table
