@@ -197,7 +197,8 @@ export function useFormality(): Formality {
 
 // Lookup order: (1) app resolver — it returns the key itself when it has no
 // entry, which is the invitation to try the plugin bundles; (2) the bundles in
-// array order per locale tier; (3) the key as-is. Under "formal" the formal
+// array order per locale stage (locale before bundle order, so an en-only
+// feature bundle never beats a later de bundle); (3) the key as-is. Under "formal" the formal
 // tier is searched across ALL bundles before any plain tier, so a plain "de"
 // app override never puts "du" on a formal page when locale-de has a formal
 // variant; an app rewording such a key must also ship its "de-x-formal" text.
@@ -211,8 +212,8 @@ function translateWithFallbacks(
   const resolved = ctx.resolver.translate(key, params);
   if (resolved !== key) return resolved;
   for (const localesToTry of bundleLocaleTiers(locale, ctx.fallbackLocale, formality)) {
-    for (const bundle of ctx.fallbackBundles) {
-      for (const localeToTry of localesToTry) {
+    for (const localeToTry of localesToTry) {
+      for (const bundle of ctx.fallbackBundles) {
         const value = bundle[localeToTry]?.[key];
         if (value !== undefined) return resolveTranslationValue(value, localeToTry, params);
       }

@@ -76,6 +76,26 @@ describe("useTranslation — lookup order", () => {
     });
     expect(result.current("greet")).toBe("Hello");
   });
+  test("preferred locale wins across bundles: an en-only bundle registered first does not beat a later de bundle", () => {
+    const bundles: TranslationsByLocale[] = [
+      { en: { greet: "Hello" } },
+      { de: { greet: "Hallo" }, en: { greet: "Hello (de bundle)" } },
+    ];
+    const { result } = renderHook(() => useTranslation(), {
+      wrapper: wrap(createStaticLocaleResolver({ locale: "de" }), bundles),
+    });
+    expect(result.current("greet")).toBe("Hallo");
+  });
+  test("within one locale the earlier bundle (app override) still wins", () => {
+    const bundles: TranslationsByLocale[] = [
+      { de: { greet: "Servus" } },
+      { de: { greet: "Hallo" }, en: { greet: "Hello" } },
+    ];
+    const { result } = renderHook(() => useTranslation(), {
+      wrapper: wrap(createStaticLocaleResolver({ locale: "de" }), bundles),
+    });
+    expect(result.current("greet")).toBe("Servus");
+  });
   test("returns key as-is when nothing resolves", () => {
     const resolver = createStaticLocaleResolver({ locale: "de" });
     const { result } = renderHook(() => useTranslation(), { wrapper: wrap(resolver) });

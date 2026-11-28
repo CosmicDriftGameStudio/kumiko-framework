@@ -29,6 +29,7 @@ import {
   userEntity,
   userTable,
 } from "@cosmicdrift/kumiko-bundled-features/user";
+import type { PostAuthLandingResolver } from "@cosmicdrift/kumiko-framework/api";
 import { KumikoBootError } from "@cosmicdrift/kumiko-framework/env";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { resetTestTables, updateRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
@@ -66,7 +67,7 @@ function featuresList() {
   ];
 }
 
-function authConfig(loginKey: string | undefined) {
+function authConfig(loginKey: string | undefined, postAuthLanding?: PostAuthLandingResolver) {
   const previewLogin = buildPreviewLoginConfig(
     loginKey === undefined ? undefined : { loginKey },
     OWNER_EMAIL,
@@ -75,11 +76,15 @@ function authConfig(loginKey: string | undefined) {
     membershipQuery: "tenant:query:memberships",
     loginHandler: AuthHandlers.login,
     ...(previewLogin && { previewLogin }),
+    ...(postAuthLanding && { postAuthLanding }),
   };
 }
 
 let withLink: TestStack;
 let withoutLink: TestStack;
+let withLanding: TestStack;
+const LANDING_PATH = "/app/orders";
+const landingStub = { returns: LANDING_PATH as string | undefined };
 
 beforeAll(async () => {
   withLink = await setupTestStack({
@@ -91,11 +96,17 @@ beforeAll(async () => {
     features: featuresList(),
     authConfig: authConfig(undefined),
   });
+  withLanding = await setupTestStack({
+    features: featuresList(),
+    extraContext: (deps) => createDeliveryTestContext(deps),
+    authConfig: authConfig(LOGIN_KEY, () => landingStub.returns),
+  });
 });
 
 afterAll(async () => {
   await withLink.cleanup();
   await withoutLink.cleanup();
+  await withLanding.cleanup();
 });
 
 function seedOwner(stack: TestStack) {
@@ -117,7 +128,7 @@ function seedOwner(stack: TestStack) {
 }
 
 beforeEach(async () => {
-  for (const stack of [withLink, withoutLink]) {
+  for (const stack of [withLink, withoutLink, withLanding]) {
     await resetTestTables(stack.db, [userTable, tenantMembershipsTable, eventsTable]);
   }
 });
@@ -160,6 +171,30 @@ describe("preview login", () => {
     expect(me.status).toBe(200);
     const body = await me.json();
     expect(body.data.id).toBe(TENANT_ID);
+  });
+
+  test("a configured postAuthLanding path is the redirect target", async () => {
+    await seedOwner(withLanding);
+    landingStub.returns = LANDING_PATH;
+
+    const res = await withLanding.http.raw("GET", link(freshExp()));
+
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe(LANDING_PATH);
+    expect(cookieHeader(res).cookie).toContain("kumiko_auth=");
+  });
+
+  test("an unsafe or absent postAuthLanding result falls back to /", async () => {
+    await seedOwner(withLanding);
+    for (const returns of ["//evil.example", "https://evil.example", undefined]) {
+      landingStub.returns = returns;
+
+      const res = await withLanding.http.raw("GET", link(freshExp()));
+
+      expect(res.status).toBe(302);
+      expect(res.headers.get("location")).toBe("/");
+    }
+    landingStub.returns = LANDING_PATH;
   });
 
   test("a wrong signature, an expired link and a far-future link answer 403", async () => {

@@ -21,6 +21,7 @@ import {
   toAppSchema,
   UserRolesProvider,
   useContentEditor,
+  useNav,
 } from "../../index.ts";
 import { APP_SCHEMA_API_PATH } from "../app/app-schema-boot.tsx";
 import type { ClientFeatureDefinition } from "../app/client-plugin.tsx";
@@ -88,6 +89,16 @@ async function mountApp(options: CreateKumikoAppOptions): Promise<void> {
 
 function FirstSwatch({ value }: ColumnRendererProps): ReactNode {
   return <span data-testid="ca-first">{String(value)}</span>;
+}
+
+function RouteProbeShell({ children }: { readonly children: ReactNode }): ReactNode {
+  const nav = useNav();
+  return (
+    <div>
+      <span data-testid="probe-route">{nav.route?.screenId ?? "none"}</span>
+      {children}
+    </div>
+  );
 }
 
 function DeliveryLog(): ReactNode {
@@ -229,6 +240,27 @@ describe("createKumikoApp", () => {
     });
     await screen.findByTestId("kumiko-screen-not-found");
     expect(screen.queryByText(/does-not-exist/)).toBeNull();
+  });
+
+  test("root URL renders the screenQn feature when two features share a screen short id", async () => {
+    mountRoot();
+    const featureA: FeatureSchema = {
+      featureName: "alpha",
+      entities: { task: taskEntity },
+      screens: [{ ...editScreen, id: "settings" }],
+    };
+    const featureB: FeatureSchema = {
+      featureName: "beta",
+      entities: { task: taskEntity },
+      screens: [{ ...listScreen, id: "settings" }],
+    };
+    await mountApp({
+      schema: { features: [featureA, featureB] },
+      dispatcher: makeDispatcher(),
+      screenQn: "beta:screen:settings",
+    });
+    await screen.findByTestId("render-list-table-empty");
+    expect(screen.queryByTestId("render-edit-form")).toBeNull();
   });
 
   test("route to an unknown screen id → unavailable empty state without a wrong QN, home button navigates to landing", async () => {
@@ -689,6 +721,27 @@ describe("createKumikoApp", () => {
     await screen.findByTestId("render-list-table-empty");
     // And definitely not the edit screen, which would be the default landing.
     expect(screen.queryByTestId("render-edit-form")).toBeNull();
+  });
+
+  test("at the root URL the shell sees the rendered fallback screen as nav.route", async () => {
+    mountRoot();
+    const rootNav: NavApi = {
+      route: undefined,
+      navigate: () => {},
+      replace: () => {},
+      hrefFor: () => "",
+      searchParams: {},
+      setSearchParams: () => {},
+    };
+    await mountApp({
+      schema: baseSchema,
+      dispatcher: makeDispatcher(),
+      screenQn: "tasks:screen:task-list",
+      navAdapter: () => rootNav,
+      shell: RouteProbeShell,
+    });
+    await screen.findByTestId("render-list-table-empty");
+    expect(screen.getByTestId("probe-route").textContent).toBe("task-list");
   });
 
   // Default row-click target. A screen declaring `detailFor` for the

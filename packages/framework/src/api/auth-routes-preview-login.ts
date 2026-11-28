@@ -5,6 +5,7 @@ import type { Dispatcher } from "../pipeline/dispatcher.ts";
 import { createAuthRouteContext } from "./auth-routes-context.ts";
 import type { AuthRoutesConfig } from "./auth-routes-types.ts";
 import type { JwtHelper } from "./jwt.ts";
+import { resolvePostAuthLandingPath } from "./post-auth-landing.ts";
 
 const log = createFallbackLogger("preview-login");
 
@@ -93,7 +94,12 @@ export function createPreviewLoginRoutes(
       c,
       Object.keys(claims).length > 0 ? { ...owner, claims } : owner,
     );
-    return c.redirect("/", 302);
+    const landingPath = resolvePostAuthLandingPath(config.postAuthLanding, {
+      flow: "login",
+      roles: owner.roles,
+      tenantId: owner.tenantId,
+    });
+    return c.redirect(landingPath ?? "/", 302);
   });
   return app;
 }
