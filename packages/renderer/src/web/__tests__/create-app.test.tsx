@@ -91,6 +91,16 @@ function FirstSwatch({ value }: ColumnRendererProps): ReactNode {
   return <span data-testid="ca-first">{String(value)}</span>;
 }
 
+function RouteProbeShell({ children }: { readonly children: ReactNode }): ReactNode {
+  const nav = useNav();
+  return (
+    <div>
+      <span data-testid="probe-route">{nav.route?.screenId ?? "none"}</span>
+      {children}
+    </div>
+  );
+}
+
 function DeliveryLog(): ReactNode {
   return <span data-testid="delivery-log-mounted" />;
 }
@@ -723,15 +733,6 @@ describe("createKumikoApp", () => {
       searchParams: {},
       setSearchParams: () => {},
     };
-    function RouteProbeShell({ children }: { readonly children: ReactNode }): ReactNode {
-      const nav = useNav();
-      return (
-        <div>
-          <span data-testid="probe-route">{nav.route?.screenId ?? "none"}</span>
-          {children}
-        </div>
-      );
-    }
     await mountApp({
       schema: baseSchema,
       dispatcher: makeDispatcher(),
