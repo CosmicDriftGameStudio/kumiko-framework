@@ -125,6 +125,40 @@ describe("PlanCard", () => {
   });
 });
 
+describe("PlanCard blockedReasons", () => {
+  test("lists the reasons and disables an otherwise enabled cta", () => {
+    const onClick = mock(() => {});
+    render(
+      <PlanCard
+        title="Solo"
+        blockedReasons={["Does not fit: 5 apps instead of 1", "Does not fit: 3 users instead of 1"]}
+        cta={{ label: "Switch to Solo", onClick }}
+        testId="plan-card-solo"
+      />,
+    );
+    const list = screen.getByTestId("plan-card-solo-blocked");
+    expect(list.querySelectorAll("li")).toHaveLength(2);
+    screen.getByText("Does not fit: 5 apps instead of 1");
+    const button = screen.getByText("Switch to Solo") as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  test("an empty list renders no block and keeps the cta enabled", () => {
+    render(
+      <PlanCard
+        title="Solo"
+        blockedReasons={[]}
+        cta={{ label: "Switch to Solo", onClick: () => {} }}
+        testId="plan-card-solo"
+      />,
+    );
+    expect(screen.queryByTestId("plan-card-solo-blocked")).toBeNull();
+    expect((screen.getByText("Switch to Solo") as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
 describe("PlanGrid", () => {
   test("renders its children inside a grid host", () => {
     const { container } = render(

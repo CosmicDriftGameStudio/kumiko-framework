@@ -613,6 +613,9 @@ export type InputProps =
             /** Not choosable and visibly muted. A disabled option that is the
              *  current `value` stays displayed as the selection. */
             readonly disabled?: boolean;
+            /** Right-aligned text at the top of a `radioVariant="card"` card (e.g. a
+             *  price); ignored by the other presentations. Ready text, not an i18n key. */
+            readonly aside?: string;
           }[];
       readonly disabled?: boolean;
       readonly required?: boolean;

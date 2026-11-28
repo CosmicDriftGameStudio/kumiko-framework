@@ -87,6 +87,18 @@ describe("writeform-section sample — registration", () => {
   });
 });
 
+describe("writeform-section sample — optionsQuery plan field", () => {
+  test("the triage form reads its plan choices from a registered query as a radio group", () => {
+    const screen = registry.getScreen("note-desk:screen:note-triage");
+    if (screen?.type !== "actionForm") throw new Error("expected actionForm");
+    expect(screen.fields["plan"]).toMatchObject({
+      type: "select",
+      optionsQuery: "note-desk:query:note:plan-options",
+      display: "radio",
+    });
+  });
+});
+
 describe("writeform-section sample — boot-validator catches author mistakes", () => {
   test("a writeForm field without its pseudo-entity translation key fails boot", () => {
     const broken = defineFeature("broken-note-desk", (r) => {

@@ -31,6 +31,7 @@ import {
 export const taskEntity = createEntity({
   name: "task",
   table: "read_list_table_tasks",
+  softDelete: true,
   fields: {
     title: createTextField({
       personal: false,

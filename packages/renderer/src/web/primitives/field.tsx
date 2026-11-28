@@ -508,6 +508,7 @@ export function RadioListSelect({
     readonly description?: string;
     readonly group?: string;
     readonly disabled?: boolean;
+    readonly aside?: string;
   }[];
   readonly variant?: "list" | "card";
   readonly disabled?: boolean;
@@ -568,6 +569,14 @@ export function RadioListSelect({
                   </span>
                 )}
               </span>
+              {card && opt.aside !== undefined && (
+                <span
+                  data-testid={`radio-list-${id}-${opt.value}-aside`}
+                  className="ml-auto shrink-0 text-sm font-semibold text-foreground"
+                >
+                  {opt.aside}
+                </span>
+              )}
             </label>
           ))}
         </Fragment>

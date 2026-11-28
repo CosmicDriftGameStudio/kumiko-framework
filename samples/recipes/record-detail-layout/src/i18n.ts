@@ -77,4 +77,7 @@ export const ORDER_DESK_I18N = {
   "order-desk.tab.internalNote": { en: "Internal note" },
   "order-desk.payments.empty": { en: "No payments yet" },
   "order-desk.payments.empty-pending": { en: "A payment is pending" },
+  "order-desk.chart.outstanding-title": { en: "Outstanding amount" },
+  "order-desk.chart.outstanding-subtitle": { en: "Per day since the order was placed" },
+  "order-desk.chart.credit-limit": { en: "Credit limit" },
 };

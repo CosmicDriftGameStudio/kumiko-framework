@@ -315,6 +315,76 @@ describe("list-table-options recipe", () => {
   });
 });
 
+describe("list-table-options disabled reason, type to confirm and trash", () => {
+  function deleteAction() {
+    const screen = createRegistry([createTaskBoardFeature()]).getScreen(
+      "task-board:screen:task-list",
+    );
+    const actions = screen?.type === "entityList" ? (screen.rowActions ?? []) : [];
+    return { screen, action: actions.find((candidate) => candidate.id === "delete") };
+  }
+
+  test("the delete action carries its disabled condition, reason and typed confirmation", () => {
+    expect(deleteAction().action).toMatchObject({
+      disabled: { field: "status", eq: "blocked" },
+      disabledReason: "Resolve the blocker before deleting this task",
+      typeToConfirm: { field: "title" },
+    });
+  });
+
+  test("the list declares the trash view on its softDelete entity", () => {
+    const { screen } = deleteAction();
+    expect(screen?.type === "entityList" ? screen.trash : undefined).toEqual({ retentionDays: 30 });
+    expect(taskEntity.softDelete).toBe(true);
+  });
+
+  test("disabledReason without disabled is rejected", () => {
+    const feature = defineFeature("reason-bad", (r) => {
+      r.crud(taskEntity, { write: openAccess, read: openAccess });
+      r.screen({
+        id: "task-list",
+        type: "entityList",
+        entity: "task",
+        columns: ["title"],
+        rowActions: [
+          {
+            kind: "writeHandler",
+            id: "delete",
+            label: "Delete",
+            handler: "reason-bad:write:task:delete",
+            disabledReason: "Why",
+          },
+        ],
+        access: openAccess.access,
+      });
+    });
+    expect(() => validateBoot([feature])).toThrow(/disabledReason/);
+  });
+
+  test("typeToConfirm without confirm is rejected", () => {
+    const feature = defineFeature("confirm-bad", (r) => {
+      r.crud(taskEntity, { write: openAccess, read: openAccess });
+      r.screen({
+        id: "task-list",
+        type: "entityList",
+        entity: "task",
+        columns: ["title"],
+        rowActions: [
+          {
+            kind: "writeHandler",
+            id: "delete",
+            label: "Delete",
+            handler: "confirm-bad:write:task:delete",
+            typeToConfirm: { field: "title" },
+          },
+        ],
+        access: openAccess.access,
+      });
+    });
+    expect(() => validateBoot([feature])).toThrow(/typeToConfirm/);
+  });
+});
+
 describe("list-table-options month column", () => {
   // The renderer derives `{ format: "month" }` for this column from the field format.
   test("the planned month is a month-format text field listed without its own renderer", () => {
@@ -397,6 +467,30 @@ describe("hand-written list query with aggregate", () => {
       "Prepare audit",
       "Quarterly VAT filing",
     ]);
+  });
+});
+
+describe("trash view", () => {
+  test("a deleted task shows only in the onlyDeleted list and restore brings it back", async () => {
+    const created = await stack.http.writeOk<{ id: string }>(
+      "task-board:write:task:create",
+      { title: "Trash me" },
+      user,
+    );
+    await stack.http.writeOk("task-board:write:task:delete", { id: created.id }, user);
+    type Rows = { rows: { title: string }[] };
+    const live = await stack.http.queryOk<Rows>("task-board:query:task:list", {}, user);
+    expect(live.rows.map((row) => row.title)).not.toContain("Trash me");
+    const trash = await stack.http.queryOk<Rows>(
+      "task-board:query:task:list",
+      { onlyDeleted: true },
+      user,
+    );
+    expect(trash.rows.map((row) => row.title)).toContain("Trash me");
+
+    await stack.http.writeOk("task-board:write:task:restore", { id: created.id }, user);
+    const restored = await stack.http.queryOk<Rows>("task-board:query:task:list", {}, user);
+    expect(restored.rows.map((row) => row.title)).toContain("Trash me");
   });
 });
 
@@ -562,6 +656,7 @@ import {
 export const taskEntity = createEntity({
   name: "task",
   table: "read_list_table_tasks",
+  softDelete: true,
   fields: {
     title: createTextField({
       personal: false,
@@ -872,6 +967,8 @@ export function createTaskListScreen(taskTable: ListTableOptions): ScreenDefinit
     defaultSort: { field: "dueDate", dir: "asc" },
     searchable: true,
     table: taskTable,
+    // A "Trash" chip lists the deleted tasks; their row action becomes "Restore".
+    trash: { retentionDays: 30 },
     mutedRowField: "parked",
     toolbarSort: true,
     sortOptions: [
@@ -905,6 +1002,12 @@ export function createTaskListScreen(taskTable: ListTableOptions): ScreenDefinit
         style: "danger",
         // Done tasks are skipped by the bulk run and counted as skipped.
         visible: { field: "status", ne: "done" },
+        // A blocked task stays visible but locked; the reason shows as tooltip and hint.
+        disabled: { field: "status", eq: "blocked" },
+        disabledReason: "Resolve the blocker before deleting this task",
+        // The confirm button unlocks once the row's title is typed exactly.
+        confirm: "Delete this task? It moves to the trash.",
+        typeToConfirm: { field: "title" },
       },
     ],
     // Row checkboxes and a selection bar; delete writes once per row, set-status once for all.

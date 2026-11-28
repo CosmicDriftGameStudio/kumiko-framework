@@ -656,6 +656,18 @@ describe("writeform-section sample — registration", () => {
   });
 });
 
+describe("writeform-section sample — optionsQuery plan field", () => {
+  test("the triage form reads its plan choices from a registered query as a radio group", () => {
+    const screen = registry.getScreen("note-desk:screen:note-triage");
+    if (screen?.type !== "actionForm") throw new Error("expected actionForm");
+    expect(screen.fields["plan"]).toMatchObject({
+      type: "select",
+      optionsQuery: "note-desk:query:note:plan-options",
+      display: "radio",
+    });
+  });
+});
+
 describe("writeform-section sample — boot-validator catches author mistakes", () => {
   test("a writeForm field without its pseudo-entity translation key fails boot", () => {
     const broken = defineFeature("broken-note-desk", (r) => {
@@ -1171,6 +1183,55 @@ describe("writeform-section sample — footer writeForm and editable select cell
 });
 ```
 
+### src/__tests__/plan-options.integration.test.ts
+
+```ts
+// optionsQuery rows with disabled, hint and aside: the query hands the form its choices,
+// and the write handler refuses the disabled one the renderer only greys out.
+
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { noteDeskFeature } from "../feature";
+
+let stack: TestStack;
+const admin = TestUsers.admin;
+
+beforeAll(async () => {
+  stack = await setupTestStack({ features: [noteDeskFeature] });
+});
+
+afterAll(async () => {
+  await stack.cleanup();
+});
+
+describe("plan options query", () => {
+  test("answers every plan with its aside and marks the one that is not available", async () => {
+    const result = await stack.http.queryOk<{
+      rows: { value: string; aside: string; disabled?: boolean; hint?: string }[];
+    }>("note-desk:query:note:plan-options", {}, admin);
+    expect(result.rows.map((row) => [row.value, row.aside, row.disabled === true])).toEqual([
+      ["free", "0 €/month", false],
+      ["pro", "12 €/month", false],
+      ["enterprise", "Price on request", true],
+    ]);
+    expect(result.rows.find((row) => row.value === "enterprise")?.hint).toBe(
+      "Needs a signed contract first",
+    );
+  });
+
+  test("the write accepts an available plan and refuses the disabled one", async () => {
+    await stack.http.writeOk("note-desk:write:note:comment", { title: "Hi", plan: "pro" }, admin);
+    const refused = await stack.http.writeErr(
+      "note-desk:write:note:comment",
+      { title: "Hi", plan: "enterprise" },
+      admin,
+    );
+    expect(refused.code).toBe("unprocessable");
+  });
+});
+```
+
 ### src/feature.ts
 
 ```ts
@@ -1188,6 +1249,7 @@ import {
   createTextField,
   defineFeature,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
 import { z } from "zod";
 import { NOTE_DETAIL_FIELDS } from "./note-fixture";
 
@@ -1227,7 +1289,22 @@ const commentPayloadSchema = z.object({
   body: z.string().optional(),
   category: z.enum(NOTE_CATEGORIES).optional(),
   priority: z.number().optional(),
+  plan: z.string().optional(),
 });
+
+// The same rows feed the plan options query and the write guard below, so the renderer's
+// disabled radio and the server's refusal cannot drift apart.
+const PLAN_OPTIONS = [
+  { value: "free", label: "Free", aside: "0 €/month" },
+  { value: "pro", label: "Pro", aside: "12 €/month" },
+  {
+    value: "enterprise",
+    label: "Enterprise",
+    aside: "Price on request",
+    disabled: true,
+    hint: "Needs a signed contract first",
+  },
+] as const;
 
 const approvePayloadSchema = z.object({
   noteId: z.string(),
@@ -1284,7 +1361,19 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
   r.writeHandler({
     name: "note:comment",
     schema: commentPayloadSchema,
-    handler: async () => ({ isSuccess: true as const, data: null }),
+    handler: async (event) => {
+      // The renderer only greys a disabled option out; the write path has to refuse it too.
+      const chosen = PLAN_OPTIONS.find((option) => option.value === event.payload.plan);
+      if (chosen?.disabled === true) throw new UnprocessableError("plan_unavailable");
+      return { isSuccess: true as const, data: null };
+    },
+    ...open,
+  });
+
+  r.queryHandler({
+    name: "note:plan-options",
+    schema: z.object({}),
+    handler: async () => ({ rows: PLAN_OPTIONS }),
     ...open,
   });
 
@@ -1322,12 +1411,20 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
       body: NOTE_FIELDS.body,
       category: NOTE_FIELDS.category,
       priority: NOTE_FIELDS.priority,
+      // Rows may carry `disabled`, `hint` (the reason) and `aside` (right-aligned in the card);
+      // rows with an aside render the radio group as cards.
+      plan: createSelectField({
+        options: [],
+        optionsQuery: "note-desk:query:note:plan-options",
+        display: "radio",
+      }),
     },
     layout: {
       sections: [
         {
           columns: 1,
           fields: [
+            { field: "plan" },
             { field: "title", badge: { label: "note-desk:triage.badge-review", tone: "warn" } },
             { field: "category" },
             { field: "body", hintField: "category" },

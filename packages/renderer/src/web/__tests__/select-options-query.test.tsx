@@ -443,3 +443,59 @@ describe("config origin line for an optionsQuery select", () => {
     expect(cascade.textContent).not.toContain("0b1c-uuid");
   });
 });
+
+describe("optionsQuery rows with disabled, hint and aside", () => {
+  const planScreen: ConfigEditScreenDefinition = {
+    id: "plan-settings",
+    type: "configEdit",
+    scope: "tenant",
+    configKeys: { plan: "demo:config:plan" },
+    fields: {
+      plan: { type: "select", options: [], optionsQuery: OPTIONS_QUERY, display: "radio" },
+      // @cast-boundary inline schema-author shape — FieldDefinition union too narrow
+    } as ConfigEditScreenDefinition["fields"],
+    layout: { sections: [{ title: "Plan", fields: ["plan"] }] },
+  };
+  const planSchema: FeatureSchema = { featureName: "demo", entities: {}, screens: [planScreen] };
+
+  async function renderPlans(stored: string, rows: readonly Record<string, unknown>[]) {
+    const dispatcher: Dispatcher = createMockDispatcher({
+      query: async (qn: string) =>
+        qn === OPTIONS_QUERY
+          ? { isSuccess: true, data: { rows } }
+          : { isSuccess: true, data: { "demo:config:plan": { value: stored, scope: "tenant" } } },
+      batch: async () => ({ isSuccess: true as const, results: [] }),
+    });
+    render(
+      <DispatcherProvider dispatcher={dispatcher}>
+        <KumikoScreen schema={planSchema} qn="demo:screen:plan-settings" />
+      </DispatcherProvider>,
+    );
+    await waitFor(() => screen.getByTestId("render-edit-form"));
+  }
+
+  const ROWS = [
+    { value: "free", label: "Free", aside: "0 €/Monat" },
+    { value: "pro", label: "Pro", aside: "Preis offen", disabled: true, hint: "Nur ab Starter" },
+  ];
+
+  test("a disabled row is not choosable, its hint shows below the label, aside sits in the card", async () => {
+    await renderPlans("free", ROWS);
+    const pro = (await screen.findByTestId("radio-list-kumiko-edit-plan-pro")) as HTMLInputElement;
+    expect(pro.disabled).toBe(true);
+    screen.getByText("Nur ab Starter");
+    expect(screen.getByTestId("radio-list-kumiko-edit-plan-pro-aside").textContent).toBe(
+      "Preis offen",
+    );
+    expect(
+      (screen.getByTestId("radio-list-kumiko-edit-plan-free") as HTMLInputElement).disabled,
+    ).toBe(false);
+  });
+
+  test("the stored value stays enabled even when its row is disabled", async () => {
+    await renderPlans("pro", ROWS);
+    const pro = (await screen.findByTestId("radio-list-kumiko-edit-plan-pro")) as HTMLInputElement;
+    expect(pro.disabled).toBe(false);
+    expect(pro.checked).toBe(true);
+  });
+});

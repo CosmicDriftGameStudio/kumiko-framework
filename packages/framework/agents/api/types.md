@@ -4311,7 +4311,7 @@ type SelectFieldDef<TOptions extends string[] = string[]> = PiiAndFieldState & {
   access?: FieldAccess;
   display?: "radio" | "dropdown"; // Renderer metadata: `"radio"` always renders the option set as a visible radio group, `"dropdown"` always renders the combobox.
   optionTones?: { [K in TOptions[number]]?: SelectOptionTone; }; // Status tone per option, shown as a toned badge with dot in lists and detail bands.
-  optionsQuery?: string; // Loads the options from this query (QN), labels shown verbatim: `{ rows: { value, label, description?, group?, default?
+  optionsQuery?: string; // Loads the options from this query (QN), labels shown verbatim: `{ rows: { value, label, description?, group?, default?, disabled?, hint?, aside?
   optionsQueryPayload?: OptionsQueryPayload; // Payload sent with every `optionsQuery` call.
   optionsAvailabilityQuery?: string; // Marks static options as unavailable per tenant (e.g. by tier).
   conditionalOptions?: SelectConditionalOptions<TOptions[number]>[]; // Options that are only available while `when` holds for the row values; options in no rule are always available.

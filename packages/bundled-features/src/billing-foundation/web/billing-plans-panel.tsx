@@ -230,6 +230,7 @@ export function BillingPlansPanel(_props: ExtensionSectionProps): ReactNode {
           ? t("billing-foundation.plans.paymentPending")
           : undefined,
       current: plan.isCurrent,
+      ...(plan.blockedReasons !== undefined && { blockedReasons: plan.blockedReasons }),
       // Billing off means "no price to show", not "price failed to load" —
       // undefined drops the price row entirely, distinct from the `null`
       // price-unavailable state resolvePlanPrices returns for a genuine

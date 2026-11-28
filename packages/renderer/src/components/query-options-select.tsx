@@ -11,7 +11,24 @@ type OptionRow = {
   readonly description?: string;
   readonly group?: string;
   readonly default?: boolean;
+  readonly disabled?: boolean;
+  readonly hint?: string;
+  readonly aside?: string;
 };
+
+// `hint` is the reason an option is unavailable and takes the description slot, like the
+// static availability merge. The stored value is never disabled, so it stays visibly selected.
+function toSelectOption(row: OptionRow, current: string) {
+  const description = row.hint ?? row.description;
+  return {
+    value: row.value,
+    label: row.label,
+    ...(description !== undefined && { description }),
+    ...(row.group !== undefined && { group: row.group }),
+    ...(row.disabled === true && row.value !== current && { disabled: true }),
+    ...(row.aside !== undefined && { aside: row.aside }),
+  };
+}
 
 type OptionsQueryResult = { readonly rows: readonly OptionRow[] };
 
@@ -84,7 +101,9 @@ export function QueryOptionsSelect({
     const discarded =
       payloadChanged && current !== "" && !data.rows.some((row) => row.value === current);
     const suggestion =
-      onSuggest === undefined ? undefined : data.rows.find((row) => row.default === true);
+      onSuggest === undefined
+        ? undefined
+        : data.rows.find((row) => row.default === true && row.disabled !== true);
     if (payloadChanged) {
       // The user's sibling edit caused this load, so the form is dirty anyway: a
       // discarded value is replaced by the suggestion in one change.
@@ -98,10 +117,11 @@ export function QueryOptionsSelect({
 
   // A stored value missing from the result (still loading, or dropped from the
   // catalog) must stay visible instead of silently turning into "nothing selected".
+  const rowOptions = rows.map((row) => toSelectOption(row, current));
   const options =
     current !== "" && !rows.some((row) => row.value === current)
-      ? [{ value: current, label: current }, ...rows]
-      : rows;
+      ? [{ value: current, label: current }, ...rowOptions]
+      : rowOptions;
   // Keeps the presentation stable: without it the empty loading state would pick
   // radio/dropdown by option count and jump once the rows arrive.
   const display =
@@ -118,6 +138,10 @@ export function QueryOptionsSelect({
       onChange={(v) => onChange(v)}
       options={options}
       display={display}
+      {...(display === "radio" &&
+        rows.some((row) => row.aside !== undefined) && {
+          radioVariant: "card" as const,
+        })}
     />
   );
 }
@@ -177,11 +201,15 @@ export function QueryOptionsMultiSelect({
   const missing = values.filter((value) => !rows.some((r) => r.value === value));
   const options: SelectOptionEntry[] = [
     ...missing.map((value) => ({ value, label: value })),
-    ...rows.map((r) => ({
-      value: r.value,
-      label: r.label,
-      ...(r.description !== undefined && { description: r.description }),
-    })),
+    ...rows.map((r) => {
+      const { value, label, description, disabled } = toSelectOption(r, "");
+      return {
+        value,
+        label,
+        ...(description !== undefined && { description }),
+        ...(disabled === true && !values.includes(value) && { disabled: true }),
+      };
+    }),
   ];
   return children(options);
 }

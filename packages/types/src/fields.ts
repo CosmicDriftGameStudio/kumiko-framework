@@ -401,7 +401,11 @@ export type SelectFieldDef<TOptions extends readonly string[] = readonly string[
    *  value-based heuristic. */
   readonly optionTones?: { readonly [K in TOptions[number]]?: SelectOptionTone };
   /** Loads the options from this query (QN), labels shown verbatim: `{ rows: { value, label,
-   *  description?, group?, default? }[] }`; description is a muted second line, group a heading.
+   *  description?, group?, default?, disabled?, hint?, aside? }[] }`; description is a muted second
+   *  line (`hint` replaces it: the ready-made reason a `disabled` row is not choosable; the stored
+   *  value is never disabled, a disabled `default` row is not suggested), group a heading, `aside`
+   *  the right-aligned text of a card (rows with `aside` and `display: "radio"` render as cards). The write handler must reject a
+   *  disabled value, the renderer only mirrors it.
    *  actionForm only: the first `default: true` row seeds an empty field like a prefill (not a
    *  change); set `submitPrefilled` to submit it unchanged. `options` must be empty when set.
    *  Only valid on configEdit/actionForm screen fields and config keys, not entity fields. */

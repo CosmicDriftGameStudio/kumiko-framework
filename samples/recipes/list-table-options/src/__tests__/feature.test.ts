@@ -214,6 +214,76 @@ describe("list-table-options recipe", () => {
   });
 });
 
+describe("list-table-options disabled reason, type to confirm and trash", () => {
+  function deleteAction() {
+    const screen = createRegistry([createTaskBoardFeature()]).getScreen(
+      "task-board:screen:task-list",
+    );
+    const actions = screen?.type === "entityList" ? (screen.rowActions ?? []) : [];
+    return { screen, action: actions.find((candidate) => candidate.id === "delete") };
+  }
+
+  test("the delete action carries its disabled condition, reason and typed confirmation", () => {
+    expect(deleteAction().action).toMatchObject({
+      disabled: { field: "status", eq: "blocked" },
+      disabledReason: "Resolve the blocker before deleting this task",
+      typeToConfirm: { field: "title" },
+    });
+  });
+
+  test("the list declares the trash view on its softDelete entity", () => {
+    const { screen } = deleteAction();
+    expect(screen?.type === "entityList" ? screen.trash : undefined).toEqual({ retentionDays: 30 });
+    expect(taskEntity.softDelete).toBe(true);
+  });
+
+  test("disabledReason without disabled is rejected", () => {
+    const feature = defineFeature("reason-bad", (r) => {
+      r.crud(taskEntity, { write: openAccess, read: openAccess });
+      r.screen({
+        id: "task-list",
+        type: "entityList",
+        entity: "task",
+        columns: ["title"],
+        rowActions: [
+          {
+            kind: "writeHandler",
+            id: "delete",
+            label: "Delete",
+            handler: "reason-bad:write:task:delete",
+            disabledReason: "Why",
+          },
+        ],
+        access: openAccess.access,
+      });
+    });
+    expect(() => validateBoot([feature])).toThrow(/disabledReason/);
+  });
+
+  test("typeToConfirm without confirm is rejected", () => {
+    const feature = defineFeature("confirm-bad", (r) => {
+      r.crud(taskEntity, { write: openAccess, read: openAccess });
+      r.screen({
+        id: "task-list",
+        type: "entityList",
+        entity: "task",
+        columns: ["title"],
+        rowActions: [
+          {
+            kind: "writeHandler",
+            id: "delete",
+            label: "Delete",
+            handler: "confirm-bad:write:task:delete",
+            typeToConfirm: { field: "title" },
+          },
+        ],
+        access: openAccess.access,
+      });
+    });
+    expect(() => validateBoot([feature])).toThrow(/typeToConfirm/);
+  });
+});
+
 describe("list-table-options month column", () => {
   // The renderer derives `{ format: "month" }` for this column from the field format.
   test("the planned month is a month-format text field listed without its own renderer", () => {

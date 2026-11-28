@@ -1074,13 +1074,14 @@ describe("record-detail-layout showcase — registration", () => {
     ]);
   });
 
-  test("layout.mode is tabs with two relatedList sections, one fields section, and one extension section", () => {
+  test("layout.mode is tabs with two relatedList sections, a chart, a form, one fields section, and one extension section", () => {
     const screen = registry.getScreen("order-desk:screen:order-detail");
     if (screen?.type !== "projectionDetail") throw new Error("expected projectionDetail");
     expect(screen.layout.mode).toBe("tabs");
     expect(screen.layout.sections.map((s) => s.kind)).toEqual([
       "relatedList",
       "relatedList",
+      "chart",
       "writeForm",
       "fields",
       "extension",
@@ -1377,6 +1378,93 @@ describe("record-detail-layout showcase — payments row tone", () => {
   });
 });
 
+describe("record-detail-layout showcase — chart section and copyable field", () => {
+  function detailLayout() {
+    const detail = registry.getScreen("order-desk:screen:order-detail");
+    if (detail?.type !== "projectionDetail") throw new Error("expected projectionDetail");
+    return detail.layout.sections;
+  }
+
+  test("the chart section stacks in the payments tab and carries its threshold", () => {
+    const chart = detailLayout().find((section) => section.kind === "chart");
+    expect(chart).toMatchObject({
+      id: "payments",
+      field: "outstandingTrend",
+      chart: {
+        chart: "timeseries",
+        thresholds: [{ value: 1500, label: "order-desk.chart.credit-limit", tone: "bad" }],
+      },
+    });
+  });
+
+  test("the order number is a copyable detail field backed by the query row", () => {
+    const details = detailLayout().find((section) => section.id === "details");
+    expect(details?.kind === "fields" ? details.fields : []).toContainEqual({
+      field: "orderNumber",
+      copyable: true,
+    });
+    expect(answerOrderDetail("o1").orderNumber).toBe("SO-10482");
+  });
+
+  test("a chart field the detail query does not output fails boot", () => {
+    const broken = defineFeature("broken-order-desk-chart", (r) => {
+      r.queryHandler({
+        name: "order:detail",
+        schema: z.object({ id: z.string() }),
+        handler: async () => ({ id: "1" }),
+        outputSchema: z.object({ id: z.string() }),
+        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+      });
+      r.screen({
+        id: "order-detail",
+        type: "projectionDetail",
+        query: "broken-order-desk-chart:query:order:detail",
+        layout: {
+          sections: [
+            { title: "Details", fields: ["id"] },
+            {
+              kind: "chart",
+              title: "Trend",
+              field: "missing",
+              chart: { chart: "timeseries" },
+            },
+          ],
+        },
+      });
+    });
+    expect(() => validateBoot([broken])).toThrow(/missing/);
+  });
+
+  test("thresholds on a chart kind other than timeseries fail boot", () => {
+    const broken = defineFeature("broken-order-desk-threshold", (r) => {
+      r.queryHandler({
+        name: "order:detail",
+        schema: z.object({ id: z.string() }),
+        handler: async () => ({ id: "1" }),
+        outputSchema: z.object({ id: z.string(), trend: z.unknown() }),
+        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+      });
+      r.screen({
+        id: "order-detail",
+        type: "projectionDetail",
+        query: "broken-order-desk-threshold:query:order:detail",
+        layout: {
+          sections: [
+            { title: "Details", fields: ["id"] },
+            {
+              kind: "chart",
+              title: "Trend",
+              field: "trend",
+              chart: { chart: "stacked-bars", thresholds: [{ value: 1 }] },
+            },
+          ],
+        },
+      });
+    });
+    expect(() => validateBoot([broken])).toThrow(/thresholds/);
+  });
+});
+
 describe("record-detail-layout showcase — boot-validator catches author mistakes", () => {
   test("metric with an empty label fails boot — no fallback to the raw column name", () => {
     const broken = defineFeature("broken-order-desk", (r) => {
@@ -1464,6 +1552,17 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await stack.cleanup();
+});
+
+describe("detail chart section over HTTP", () => {
+  test("the detail query answers the field the chart section reads in the timeseries shape", async () => {
+    const detail = await stack.http.queryOk<{
+      outstandingTrend: { windowStartMs: number; windowEndMs: number; points: { value: number }[] };
+    }>("order-desk:query:order:detail", { id: "o1" }, support);
+    const trend = detail.outstandingTrend;
+    expect(trend.windowEndMs).toBeGreaterThan(trend.windowStartMs);
+    expect(trend.points.map((point) => point.value)).toEqual([1248, 1248, 312]);
+  });
 });
 
 describe("emptyState.paramsQuery over HTTP", () => {
@@ -1788,6 +1887,9 @@ export const ORDER_DESK_I18N = {
   "order-desk.tab.internalNote": { en: "Internal note" },
   "order-desk.payments.empty": { en: "No payments yet" },
   "order-desk.payments.empty-pending": { en: "A payment is pending" },
+  "order-desk.chart.outstanding-title": { en: "Outstanding amount" },
+  "order-desk.chart.outstanding-subtitle": { en: "Per day since the order was placed" },
+  "order-desk.chart.credit-limit": { en: "Credit limit" },
 };
 ```
 
@@ -2288,6 +2390,15 @@ export function answerOrderDetail(id: string) {
     itemsCount: 3,
     paymentsCount: 2,
     placedAt: "2026-08-21",
+    outstandingTrend: {
+      windowStartMs: Date.UTC(2026, 7, 21),
+      windowEndMs: Date.UTC(2026, 7, 24, 12),
+      points: [
+        { atMs: Date.UTC(2026, 7, 21), value: 1248 },
+        { atMs: Date.UTC(2026, 7, 22), value: 1248 },
+        { atMs: Date.UTC(2026, 7, 23), value: 312 },
+      ],
+    },
     shippingAddress: "Karl-Marx-Straße 12, 12043 Berlin",
     billingAddress: "Karl-Marx-Straße 12, 12043 Berlin",
     salesRep: "Jonas Weber",
@@ -2780,6 +2891,19 @@ export const orderDetailScreen: ScreenDefinition = {
         },
       },
       {
+        // Same id as the payments list: both stack in the payments tab.
+        id: "payments",
+        kind: "chart",
+        title: "order-desk.chart.outstanding-title",
+        subtitle: "order-desk.chart.outstanding-subtitle",
+        // Output field of the detail query; same data shape as a dashboard timeseries.
+        field: "outstandingTrend",
+        chart: {
+          chart: "timeseries",
+          thresholds: [{ value: 1500, label: "order-desk.chart.credit-limit", tone: "bad" }],
+        },
+      },
+      {
         id: "attach",
         kind: "writeForm",
         title: "order-desk.tab.attach",
@@ -2794,6 +2918,8 @@ export const orderDetailScreen: ScreenDefinition = {
         kind: "fields",
         title: "order-desk.tab.details",
         fields: [
+          // A copy button beside the value; an empty value gets none.
+          { field: "orderNumber", copyable: true },
           "shippingAddress",
           { field: "billingAddress", concealed: true },
           {

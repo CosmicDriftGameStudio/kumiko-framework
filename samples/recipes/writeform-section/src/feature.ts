@@ -12,6 +12,7 @@ import {
   createTextField,
   defineFeature,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
 import { z } from "zod";
 import { NOTE_DETAIL_FIELDS } from "./note-fixture";
 
@@ -51,7 +52,22 @@ const commentPayloadSchema = z.object({
   body: z.string().optional(),
   category: z.enum(NOTE_CATEGORIES).optional(),
   priority: z.number().optional(),
+  plan: z.string().optional(),
 });
+
+// The same rows feed the plan options query and the write guard below, so the renderer's
+// disabled radio and the server's refusal cannot drift apart.
+const PLAN_OPTIONS = [
+  { value: "free", label: "Free", aside: "0 €/month" },
+  { value: "pro", label: "Pro", aside: "12 €/month" },
+  {
+    value: "enterprise",
+    label: "Enterprise",
+    aside: "Price on request",
+    disabled: true,
+    hint: "Needs a signed contract first",
+  },
+] as const;
 
 const approvePayloadSchema = z.object({
   noteId: z.string(),
@@ -108,7 +124,19 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
   r.writeHandler({
     name: "note:comment",
     schema: commentPayloadSchema,
-    handler: async () => ({ isSuccess: true as const, data: null }),
+    handler: async (event) => {
+      // The renderer only greys a disabled option out; the write path has to refuse it too.
+      const chosen = PLAN_OPTIONS.find((option) => option.value === event.payload.plan);
+      if (chosen?.disabled === true) throw new UnprocessableError("plan_unavailable");
+      return { isSuccess: true as const, data: null };
+    },
+    ...open,
+  });
+
+  r.queryHandler({
+    name: "note:plan-options",
+    schema: z.object({}),
+    handler: async () => ({ rows: PLAN_OPTIONS }),
     ...open,
   });
 
@@ -146,12 +174,20 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
       body: NOTE_FIELDS.body,
       category: NOTE_FIELDS.category,
       priority: NOTE_FIELDS.priority,
+      // Rows may carry `disabled`, `hint` (the reason) and `aside` (right-aligned in the card);
+      // rows with an aside render the radio group as cards.
+      plan: createSelectField({
+        options: [],
+        optionsQuery: "note-desk:query:note:plan-options",
+        display: "radio",
+      }),
     },
     layout: {
       sections: [
         {
           columns: 1,
           fields: [
+            { field: "plan" },
             { field: "title", badge: { label: "note-desk:triage.badge-review", tone: "warn" } },
             { field: "category" },
             { field: "body", hintField: "category" },

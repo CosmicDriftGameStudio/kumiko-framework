@@ -76,6 +76,37 @@ describe("select primitive with disabled options", () => {
     screen.getByText("ab Business");
   });
 
+  test("radio card shows the aside text top right; the list variant ignores it", () => {
+    const options = [
+      { value: "free", label: "Free", aside: "0 €" },
+      { value: "pro", label: "Pro", aside: "Preis offen" },
+    ];
+    const { rerender } = render(
+      <Input
+        kind="select"
+        id="plan"
+        name="plan"
+        value="free"
+        onChange={() => {}}
+        options={options}
+        radioVariant="card"
+      />,
+    );
+    expect(screen.getByTestId("radio-list-plan-pro-aside").textContent).toBe("Preis offen");
+    rerender(
+      <Input
+        kind="select"
+        id="plan"
+        name="plan"
+        value="free"
+        onChange={() => {}}
+        options={options}
+        display="radio"
+      />,
+    );
+    expect(screen.queryByTestId("radio-list-plan-pro-aside")).toBeNull();
+  });
+
   test("segmented control disables the segment and arrow keys skip it", () => {
     const picked: string[] = [];
     render(

@@ -445,6 +445,19 @@ export const orderDetailScreen: ScreenDefinition = {
         },
       },
       {
+        // Same id as the payments list: both stack in the payments tab.
+        id: "payments",
+        kind: "chart",
+        title: "order-desk.chart.outstanding-title",
+        subtitle: "order-desk.chart.outstanding-subtitle",
+        // Output field of the detail query; same data shape as a dashboard timeseries.
+        field: "outstandingTrend",
+        chart: {
+          chart: "timeseries",
+          thresholds: [{ value: 1500, label: "order-desk.chart.credit-limit", tone: "bad" }],
+        },
+      },
+      {
         id: "attach",
         kind: "writeForm",
         title: "order-desk.tab.attach",
@@ -459,6 +472,8 @@ export const orderDetailScreen: ScreenDefinition = {
         kind: "fields",
         title: "order-desk.tab.details",
         fields: [
+          // A copy button beside the value; an empty value gets none.
+          { field: "orderNumber", copyable: true },
           "shippingAddress",
           { field: "billingAddress", concealed: true },
           {

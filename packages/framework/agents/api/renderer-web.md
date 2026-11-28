@@ -1005,7 +1005,7 @@ type InputProps =
     name: string;
     value: string;
     onChange: (v: string) => void;
-    options: string[] | { value: string; label: string; description?: string; group?: string; disabled?: boolean; }[]; // Allowed values.
+    options: string[] | { value: string; label: string; description?: string; group?: string; disabled?: boolean; aside?: string; }[]; // Allowed values.
     disabled?: boolean;
     required?: boolean;
     hasError?: boolean;
@@ -1352,6 +1352,7 @@ type PlanCardProps = {
   price?: PlanCardPrice | null; // null renders the price-unavailable state; undefined renders no price row.
   features?: ReactNode[];
   current?: boolean;
+  blockedReasons?: string[]; // Ready-made reasons this plan cannot be chosen (e.g. "Does not fit: 5 apps instead of 1"); listed on the card and the `cta` is disabled.
   cta?: PlanCardActionSlot;
   ctaLink?: PlanCardLinkSlot; // Link-styled cta (e.g. contact sales); wins over `cta` when both are set.
   secondaryAction?: PlanCardActionSlot;

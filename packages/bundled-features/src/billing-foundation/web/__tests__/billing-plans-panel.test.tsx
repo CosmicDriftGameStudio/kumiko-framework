@@ -211,6 +211,33 @@ describe("BillingPlansPanel — price note", () => {
   });
 });
 
+describe("BillingPlansPanel — blocked plan", () => {
+  test("lists the reasons of a blocked plan and disables its button; other cards stay enabled", () => {
+    queryState = {
+      data: result({
+        plans: [
+          plan({
+            tier: "solo",
+            labelKey: "plan.solo.label",
+            blockedReasons: ["Needs 5 apps, has 1"],
+          }),
+          plan(),
+        ],
+      }),
+      loading: false,
+      error: null,
+    };
+    renderPanel();
+    screen.getByText("Needs 5 apps, has 1");
+    const blockedButton = screen.getByTestId("billing-plan-card-solo-cta") as HTMLButtonElement;
+    expect(blockedButton.disabled).toBe(true);
+    expect((screen.getByTestId("billing-plan-card-pro-cta") as HTMLButtonElement).disabled).toBe(
+      false,
+    );
+    expect(screen.queryByTestId("billing-plan-card-pro-blocked")).toBeNull();
+  });
+});
+
 describe("BillingPlansPanel — contact card", () => {
   const contact = {
     labelKey: "plan.enterprise.label",
