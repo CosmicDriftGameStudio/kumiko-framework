@@ -2,6 +2,7 @@ import type { Editor } from "@tiptap/core";
 import { NodeSelection } from "@tiptap/pm/state";
 import { BubbleMenu } from "@tiptap/react/menus";
 import type { ReactNode } from "react";
+import { isDateVariable } from "./date-variable-names.ts";
 import { DOCUMENT_BLOCK_ATTRIBUTE } from "./document-editor-extensions.ts";
 import {
   DIVIDER_WEIGHT_PT_RANGE,
@@ -230,7 +231,8 @@ function renderBlockOptionsBar(c: TiptapContext, selectedBlock: SelectedBlock): 
         renderImagePrintControls(c, selectedBlock)}
       {selectedBlock.type === "divider" && renderDividerControls(c, selectedBlock)}
       {selectedBlock.type === "variable" &&
-        c.dateVariables.includes(selectedBlock.detail) &&
+        (selectedBlock.dateStyle !== null ||
+          isDateVariable(c.dateVariables, selectedBlock.listName, selectedBlock.detail)) &&
         renderDateStyleControls(c, selectedBlock)}
       {selectedBlock.type === "resource" && c.hosted && c.print === "flow" && (
         <Button

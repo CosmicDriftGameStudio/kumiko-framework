@@ -29,6 +29,13 @@ describe("textFormattingPasteHtml", () => {
     expect(html).toBe("<p>a</p><p>b</p><p>c</p>");
   });
 
+  test("splits a cell at a line break instead of gluing the lines together", () => {
+    const html = textFormattingPasteHtml(
+      "<table><tbody><tr><td>Name<br>Street</td><td><p>a<br>b</p></td></tr></tbody></table>",
+    );
+    expect(html).toBe("<p>Name</p><p>Street</p><p>a</p><p>b</p>");
+  });
+
   test("emits the text of a nested table once", () => {
     const html = textFormattingPasteHtml(
       "<table><tbody><tr><td>outer<table><tbody><tr><td>inner</td></tr></tbody></table></td><td>next</td></tr></tbody></table>",

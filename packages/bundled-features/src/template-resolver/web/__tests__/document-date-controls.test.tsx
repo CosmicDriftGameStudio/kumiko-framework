@@ -84,6 +84,25 @@ describe("date format control", () => {
     expect(screen.queryByRole("button", { name: "Long" })).toBeNull();
   });
 
+  test("an editor without a variable schema offers the date format on every variable", async () => {
+    await renderEditor({});
+    await selectInsertedPlaceholder("note");
+    expect(await screen.findByRole("button", { name: "Short" })).toBeDefined();
+  });
+
+  test("a style that is already set stays changeable on a non-date variable", async () => {
+    await renderEditor({
+      value: '<p><span data-variable="note" data-date-style="short"></span></p>',
+      dateVariables: ["due"],
+    });
+    await screen.findByRole("button", { name: "Bold" });
+    const surface = document.querySelector(".ProseMirror");
+    if (!isTiptapSurface(surface)) throw new Error("editor surface not found");
+    surface.focus();
+    surface.editor.commands.setNodeSelection(1);
+    expect(await screen.findByRole("button", { name: "Long" })).toBeDefined();
+  });
+
   test("an unknown variable is treated like a text variable", async () => {
     await renderEditor({ dateVariables: [] });
     await selectInsertedPlaceholder("due");

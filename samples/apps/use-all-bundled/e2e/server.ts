@@ -24,7 +24,6 @@ import { isSeedModeEnabled } from "@cosmicdrift/kumiko-framework/event-store";
 import { createDistributedLock } from "@cosmicdrift/kumiko-framework/pipeline";
 import type * as z from "zod";
 import { devAppOptions } from "../src/app/dev-app-options";
-import { SHORTS_STAGE_ROLES } from "../src/app/shorts-demo-feature";
 import { INBOUND_MAIL_E2E_ROUTE, inboundMailScriptSchema } from "./_helpers/inbound-mail-script";
 
 let supervisor: InboundMailSupervisor | undefined;
@@ -67,11 +66,7 @@ const inboundMailScriptRoute = signatureRoute<z.infer<typeof inboundMailScriptSc
 
 await runDevApp({
   ...devAppOptions,
-  extraRoutes: [
-    ...devAppOptions.extraRoutes,
-    ...createE2eSeedRoutes({ extraRoles: SHORTS_STAGE_ROLES }),
-    inboundMailScriptRoute,
-  ],
+  extraRoutes: [...devAppOptions.extraRoutes, ...createE2eSeedRoutes(), inboundMailScriptRoute],
   wire: (deps) => {
     supervisor = createInboundMailSupervisor({
       providerCtx: { registry: deps.registry },

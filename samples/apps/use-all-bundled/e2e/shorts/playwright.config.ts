@@ -10,7 +10,7 @@ const SHORTS_PORT = E2E_PORTS["framework/use-all-bundled-shorts"];
 const RECORDING_TIMEOUT_MS = 15 * 60_000;
 
 const config = defineAppE2eConfig({
-  serverCommand: "cd ../.. && bun run e2e/server.ts",
+  serverCommand: "cd ../.. && bun run e2e/shorts/server.ts",
   port: SHORTS_PORT,
   testDir: ".",
   // Not *.spec.ts: the sample's regular e2e run must never pick the recording up.

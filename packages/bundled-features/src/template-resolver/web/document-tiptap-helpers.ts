@@ -343,6 +343,17 @@ function blockStyleOf(e: Editor): "1" | "2" | "3" | "paragraph" {
   return "paragraph";
 }
 
+// A chip inside a repeat row names an item field; its label is registered as `list.field`.
+export function repeatRowListAt(doc: ProseMirrorNode, position: number | undefined): string | null {
+  if (position === undefined) return null;
+  const resolved = doc.resolve(position);
+  for (let depth = resolved.depth; depth > 0; depth--) {
+    const each: unknown = resolved.node(depth).attrs["each"];
+    if (typeof each === "string" && each !== "") return each;
+  }
+  return null;
+}
+
 function selectedBlockOf(e: Editor): SelectedBlock | null {
   if (e.isActive("resource")) {
     const attrs = e.getAttributes("resource");
@@ -373,6 +384,7 @@ function selectedBlockOf(e: Editor): SelectedBlock | null {
     return {
       type: "variable",
       detail: String(attrs["name"]),
+      listName: repeatRowListAt(e.state.doc, e.state.selection.from),
       dateStyle: stringOrNull(attrs["dateStyle"]),
     };
   }
@@ -415,6 +427,7 @@ export type DividerBlock = {
 export type VariableBlock = {
   readonly type: "variable";
   readonly detail: string;
+  readonly listName: string | null;
   readonly dateStyle: string | null;
 };
 export type SelectedBlock = ResourceBlock | ButtonBlock | DividerBlock | VariableBlock;

@@ -12,7 +12,15 @@ function cellTexts(cell: HTMLTableCellElement): string[] {
   const looseCell = cell.ownerDocument.createElement("div");
   looseCell.innerHTML = cell.innerHTML;
   for (const block of looseCell.querySelectorAll(CELL_BLOCK_SELECTOR)) block.remove();
-  return [looseCell.textContent ?? "", ...blocks.map((block) => block.textContent ?? "")];
+  return [looseCell, ...blocks].flatMap(linesOf);
+}
+
+// A line break inside a cell separates two lines; textContent alone would glue them together.
+function linesOf(element: Element): string[] {
+  const copy = element.ownerDocument.createElement("div");
+  copy.innerHTML = element.innerHTML;
+  for (const lineBreak of copy.querySelectorAll("br")) lineBreak.replaceWith("\n");
+  return (copy.textContent ?? "").split("\n");
 }
 
 // A pasted table keeps its cell text as paragraphs, one per block in a cell; images, dividers and block nodes are dropped.
