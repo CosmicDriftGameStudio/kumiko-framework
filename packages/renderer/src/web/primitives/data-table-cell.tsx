@@ -1075,10 +1075,11 @@ function renderSelectTypeCell({
   }
   // One pill per picked value; a single pill would hold the whole joined list.
   if (type === "multiSelect" && Array.isArray(value) && value.length > 0) {
+    const pills = value.map((entry, position) => ({ entry, key: `${position}-${String(entry)}` }));
     return (
       <span className="flex flex-wrap gap-1">
-        {value.map((entry) => (
-          <Fragment key={String(entry)}>
+        {pills.map(({ entry, key }) => (
+          <Fragment key={key}>
             {selectPill(entry, optionLabels, optionTones, locale, RegisteredStatusBadge)}
           </Fragment>
         ))}
