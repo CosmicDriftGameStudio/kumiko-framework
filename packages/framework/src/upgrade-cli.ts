@@ -796,6 +796,7 @@ type UpgradeBaseline = {
   readonly currentVersion: string;
   readonly installedVersion: string | null;
   readonly markerRead: MarkerRead;
+  readonly explicitFrom: boolean;
 };
 
 type UpgradePlan = UpgradeBaseline & {
@@ -849,7 +850,10 @@ function resolveUpgradeBaseline(
       lines: [`Invalid version format: "${currentVersion}" — expected x.y.z or x.y.z-<prerelease>`],
     };
   }
-  return { kind: "ok", value: { currentVersion, installedVersion, markerRead } };
+  return {
+    kind: "ok",
+    value: { currentVersion, installedVersion, markerRead, explicitFrom: fromFlag !== undefined },
+  };
 }
 
 function collectAllChangelogEntries(cwd: string): Planned<readonly ChangelogEntry[]> {
@@ -886,10 +890,11 @@ function isDoneAtCanaryBaseline(
   baselineVersion: string,
   markerRead: MarkerRead,
   installedVersion: string | null,
+  explicitFrom: boolean,
 ): boolean {
   const baselineCore = releaseCoreOf(baselineVersion);
   if (baselineCore === baselineVersion || entry.version !== baselineCore) return false;
-  if (markerRead.kind === "missing") return baselineVersion === installedVersion;
+  if (markerRead.kind === "missing") return !explicitFrom && baselineVersion === installedVersion;
   if (markerRead.kind !== "ok") return false;
   const { codemods, pendingManual, resolvedManual } = markerRead.marker;
   const codemodRecorded =
@@ -907,7 +912,7 @@ function planUpgrade(args: ParsedArgs, cwd: string, targetDir: string): Planned<
   if (baseline.kind === "error") return baseline;
   const entries = collectAllChangelogEntries(cwd);
   if (entries.kind === "error") return entries;
-  const { currentVersion, installedVersion, markerRead } = baseline.value;
+  const { currentVersion, installedVersion, markerRead, explicitFrom } = baseline.value;
   const allEntries = entries.value;
   // Installed version of the target the marker belongs to (cwd unless --dir).
   const targetInstalledVersion = dirFlag ? readCurrentVersion(targetDir) : installedVersion;
@@ -922,7 +927,14 @@ function planUpgrade(args: ParsedArgs, cwd: string, targetDir: string): Planned<
         );
   const pending = sortEntries(
     filterEntriesAfter(installedEntries, currentVersion).filter(
-      (entry) => !isDoneAtCanaryBaseline(entry, currentVersion, markerRead, targetInstalledVersion),
+      (entry) =>
+        !isDoneAtCanaryBaseline(
+          entry,
+          currentVersion,
+          markerRead,
+          targetInstalledVersion,
+          explicitFrom,
+        ),
     ),
   );
   return {

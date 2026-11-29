@@ -46,6 +46,13 @@ describe("createJobLogger pod-log sink", () => {
     expect(out).not.toContain("eyJhbGciOi.eyJzdWIi.sig");
   });
 
+  test("free error text after the first colon-space stays out of the pod log", () => {
+    const { podLines, logs, jobLogger } = setup();
+    jobLogger.error("tier sync failed: Maria Mustermann has no valid subscription");
+    expect(podLines[0]?.msg).toBe("tier sync failed");
+    expect(logs[0]?.message).toContain("Maria Mustermann");
+  });
+
   test("data never reaches the pod log but stays in the run log", () => {
     const { podLines, logs, jobLogger } = setup();
     jobLogger.warn("lookup failed", { email: "x@y.z", token: "abc" });

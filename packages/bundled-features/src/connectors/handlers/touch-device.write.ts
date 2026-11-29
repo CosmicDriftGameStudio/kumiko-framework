@@ -80,12 +80,22 @@ export const touchDeviceWrite = defineWriteHandler({
         ? now
         : Temporal.Instant.from(event.payload.uploadDecidedAt);
     if (event.payload.upload === "quotaRejected") {
-      await updateMany(
+      // The stamp only moves forward (`where` has no OR: unset first, then older), so a later
+      // refusal that arrives after an earlier one is not shadowed by a late acceptance in between.
+      const stamped = await updateMany(
         ctx.db,
         deviceTable,
         { quotaRejectedAt: decidedAt },
         { id: deviceId, quotaRejectedAt: null },
       );
+      if (stamped.length === 0) {
+        await updateMany(
+          ctx.db,
+          deviceTable,
+          { quotaRejectedAt: decidedAt },
+          { id: deviceId, quotaRejectedAt: { lt: decidedAt } },
+        );
+      }
     } else if (event.payload.upload === "accepted") {
       await updateMany(
         ctx.db,

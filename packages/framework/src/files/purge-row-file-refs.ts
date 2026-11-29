@@ -1,7 +1,7 @@
 import type { DbRunner } from "@cosmicdrift/kumiko-types/db-connection";
 import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
 import type { TenantId } from "@cosmicdrift/kumiko-types/identifiers";
-import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
+import { isPlainObject, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { selectMany, type WhereObject } from "../db/query.ts";
 import type { Registry } from "../engine/types/index.ts";
 import { holdsFileRefs } from "./file-field-slots.ts";
@@ -181,7 +181,11 @@ async function firstSurvivingHolder(
     const pageWhere: WhereObject = { ...where };
     if (cursor !== undefined) {
       if (hidesSoftDeleted) pageWhere["isDeleted"] = cursor.softDeleted;
-      if (cursor.afterId !== undefined) pageWhere["id"] = { gt: cursor.afterId };
+      if (cursor.afterId !== undefined) {
+        // Keeps an `ne` exclusion of the purged row that `where` already put on the id.
+        const idCondition = isPlainObject(where["id"]) ? where["id"] : {};
+        pageWhere["id"] = { ...idCondition, gt: cursor.afterId };
+      }
     }
     const page = await selectMany<Record<string, unknown>>(db, holder.table, pageWhere, {
       limit: HOLDER_PAGE_SIZE,

@@ -118,7 +118,7 @@ export function createReceiveFileWrite(maxStoredBytes: number) {
       // Delivered and deleted again between the byte check and here: nothing was written, the satellite sends it again.
       if (event.prepared === null) {
         return unprocessable(
-          ConnectorErrors.uploadNotPrepared,
+          ConnectorErrors.uploadVanished,
           "errors.connectors.uploadNotPrepared",
         );
       }

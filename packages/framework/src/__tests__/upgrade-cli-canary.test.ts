@@ -138,6 +138,14 @@ describe("upgrade command — canary installs (0.425.0-next-<datetime>-<sha>)", 
     );
   });
 
+  test("an explicit --from equal to the installed canary does not mark its release as handled", async () => {
+    const cwd = canaryRepo(CANARY_A);
+
+    expect((await pendingTitles(cwd, ["--from", CANARY_A])).sort()).toEqual(
+      ["codemod of 0.425.0", "fix of 0.425.0", MANUAL_TITLE].sort(),
+    );
+  });
+
   test("an unreadable marker with --from a canary keeps the release entries pending", async () => {
     const cwd = canaryRepo(CANARY_B, { ".kumiko/upgrade-state.json": "{not json" });
 

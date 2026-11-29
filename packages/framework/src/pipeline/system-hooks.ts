@@ -502,6 +502,10 @@ export function createSearchEventConsumer(
             log.info(`search index of tenant ${tenantId} accepts writes again`);
           }
         } catch (e) {
+          // Only the first failure is rethrown; later ones would vanish without a trace.
+          if (unexpectedFailures.length > 0) {
+            log.error(`search index flush of tenant ${tenantId} failed unexpectedly`, { err: e });
+          }
           unexpectedFailures.push(e);
         }
       });

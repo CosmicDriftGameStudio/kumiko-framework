@@ -416,6 +416,9 @@ export function createJobRunner(options: JobRunnerOptions): JobRunner {
   // expects both ids of one job, so a leftover under that id goes without the orphan grace period.
   function cronSchedulerIdsForLane(lane: JobRunIn, superseded = false): Set<string> {
     const ids = new Set<string>();
+    // Expecting no ids lets the sweep treat a scheduler an earlier run without the flag left behind
+    // as an orphan, and keeps the seen stamps off ids that have no scheduler.
+    if (options.scheduleCronJobs === false) return ids;
     for (const [name, jobDef] of allJobs) {
       if (laneForJob(jobDef) === lane && isScheduledTrigger(jobDef.trigger)) {
         const wakesSleepingApp = jobDef.trigger.wakesSleepingApp !== false;
