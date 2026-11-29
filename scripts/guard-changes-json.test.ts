@@ -243,6 +243,16 @@ describe("findPrivateRepoReferences", () => {
     ]);
   });
 
+  it("matches the newer private repos and the workspace link", () => {
+    expect(findPrivateRepoReferences("timeline-murder-web/src/x and space-conquest-status/README.md")).toEqual([
+      "timeline-murder-web/src/x",
+      "space-conquest-status/README.md",
+    ]);
+    expect(findPrivateRepoReferences("github.com/CosmicDriftGameStudio/workspace/pull/1")).toEqual([
+      "github.com/CosmicDriftGameStudio/workspace/",
+    ]);
+  });
+
   it("does not flag ordinary prose containing a slash", () => {
     expect(findPrivateRepoReferences("the public website / docs")).toEqual([]);
     expect(findPrivateRepoReferences("infra and/or apps")).toEqual([]);
@@ -254,7 +264,7 @@ describe("findPrivateRepoReferences", () => {
     expect(findPrivateRepoReferences("kumiko-framework/docs")).toEqual([]);
     expect(findPrivateRepoReferences("@cosmicdrift/kumiko-guards/infra")).toEqual([]);
     expect(findPrivateRepoReferences("@cosmicdrift/solon-x/src")).toEqual([]);
-    expect(findPrivateRepoReferences("space-conquest-status/README.md")).toEqual([]);
+    expect(findPrivateRepoReferences("workspace/docs and the workspace")).toEqual([]);
   });
 });
 

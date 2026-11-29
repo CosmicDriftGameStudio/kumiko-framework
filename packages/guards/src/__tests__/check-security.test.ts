@@ -172,6 +172,29 @@ describe("runSecurityCheck", () => {
     expect(evaluation.usedExceptions).toEqual([renewedInRepo]);
   });
 
+  test("among active exceptions the latest-expiring one wins, so an early bundled date does not block", async () => {
+    const earlyBundled = securityException({
+      expires: "2026-10-26",
+      source: { file: "/pkg/dependency-security-exceptions.json", origin: "bundled" },
+    });
+    const lateRepo = securityException({ expires: "2026-12-31" });
+    const evaluation = evaluateSecurity(
+      parseAuditReport(report("high")),
+      [earlyBundled, lateRepo],
+      NOW,
+    );
+    expect(evaluation.usedExceptions).toEqual([lateRepo]);
+    expect(
+      await runSecurityCheck({
+        repoRoot: repoWithLockfile(),
+        reportOnly: false,
+        runAudit: async () => report("high"),
+        exceptions: [earlyBundled, lateRepo],
+        nowMs: NOW,
+      }),
+    ).toBe(0);
+  });
+
   describe("unused exception warning", () => {
     async function runAndCaptureLog(
       exceptions: SecurityException[],
