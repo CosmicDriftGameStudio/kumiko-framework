@@ -43,7 +43,7 @@ async function answerBearerProbe(
   }
 }
 
-export function registerLastActivityProbe(r: FeatureRegistrar, secret: string): void {
+export function registerSiblingProbes(r: FeatureRegistrar, secret: string): void {
   if (secret.length < MIN_PROBE_SECRET_LENGTH) {
     throw new Error(
       `sessions: lastActivityProbeSecret must be at least ${MIN_PROBE_SECRET_LENGTH} characters`,

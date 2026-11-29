@@ -31,6 +31,16 @@ export function assertNotifyTargetsOwnTenant(options: NotifyOptions, tenantId: T
   }
 }
 
+// Fail the write now: deferred, an empty role list would only fail in the after-commit log and reach nobody.
+function assertTenantBroadcastRolesNotEmpty(options: NotifyOptions): void {
+  const { to } = options;
+  if (isTenantBroadcast(to) && to.roles !== undefined && to.roles.length === 0) {
+    throw new Error(
+      "Tenant broadcast (to: { tenant, roles }) needs at least one role; omit roles to reach every member",
+    );
+  }
+}
+
 // Temporal values, functions and class instances in `data` are not structured-cloneable; the
 // job pipeline serializes them to JSON on enqueue anyway, so the JSON form is the faithful snapshot.
 function snapshotNotifyOptions(options: NotifyOptions): NotifyOptions {
@@ -66,6 +76,7 @@ export function createDeferringNotify(deps: DeferringNotifyDeps): NotifyFn {
     options: NotifyOptions,
   ): Promise<NotifyResult> {
     assertNotifyTargetsOwnTenant(options, tenantId);
+    assertTenantBroadcastRolesNotEmpty(options);
     // Fail the write now: after the commit the problem would only surface in the render job.
     if (registry) assertNotificationVariables(registry, notificationType, options.data);
     if (options.immediate === true) return notifyNow(notificationType, options);

@@ -7,6 +7,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/files";
 import * as z from "zod";
 import { currentCalendarMonthStartIso } from "../../cap-counter/index.ts";
+import { DELIVERY_FEATURE } from "../../delivery/web/public-names.ts";
 import { secretsMatch } from "./last-activity-probe.query.ts";
 
 export const USAGE_PROBE_QUERY = "sessions:query:usage-probe";
@@ -61,13 +62,8 @@ export function createUsageProbeQuery(secret: string) {
         fileBytes = sum?.value ?? 0;
       }
 
-      const [tableRow] = await unsafeReadRetrying<{ present: boolean }>(
-        ctx.db.unsafeRawAllTenants(),
-        "select to_regclass($1) is not null as present",
-        [DELIVERY_ATTEMPTS_TABLE],
-      );
       let mailsSentThisMonth: number | null = null;
-      if (tableRow?.present) {
+      if (ctx.registry.getFeature(DELIVERY_FEATURE) !== undefined) {
         const [mailRow] = await unsafeReadRetrying<{ total: string | number }>(
           ctx.db.unsafeRawAllTenants(),
           `select count(*) as total from ${DELIVERY_ATTEMPTS_TABLE} where channel = 'email' and status = 'sent' and created_at >= $1`,
