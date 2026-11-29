@@ -827,6 +827,9 @@ describe("generated default app actually boots", () => {
     }
   });
 
+  // Prefixes also drop the *_CIPHERTEXT twins and versions, which would flip the boot into the active-KMS branch.
+  const KMS_ENV_PREFIXES = ["PLATFORM_KEK", "SUBJECT_KEYS_DATABASE_URL", "KUMIKO_BLIND_INDEX_KEY"];
+
   test("KUMIKO_DRY_RUN_ENV=boot bun bin/main.ts exits 0 against the default scaffold", async () => {
     mkdirSync(FIXTURE_ROOT, { recursive: true });
     const cwd = mkdtempSync(join(FIXTURE_ROOT, "boot-"));
@@ -836,12 +839,13 @@ describe("generated default app actually boots", () => {
     await scaffoldApp({ name: "boot-fixture", destination: dest });
 
     // An empty KMS value is invalid under the crypto-shredding env contract; only absence means plaintext.
-    const {
-      PLATFORM_KEK: _kek,
-      SUBJECT_KEYS_DATABASE_URL: _keysDb,
-      KUMIKO_BLIND_INDEX_KEY: _blindIndexKey,
-      ...hostEnv
-    } = process.env;
+    const hostEnv = Object.fromEntries(
+      Object.entries(process.env).filter(
+        ([name]) =>
+          name !== "KUMIKO_DRY_RUN_ENV" &&
+          !KMS_ENV_PREFIXES.some((prefix) => name.startsWith(prefix)),
+      ),
+    );
     const proc = Bun.spawn({
       cmd: ["bun", "bin/main.ts"],
       cwd: dest,

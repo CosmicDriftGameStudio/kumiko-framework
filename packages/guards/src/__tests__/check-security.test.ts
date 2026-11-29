@@ -228,6 +228,24 @@ describe("runSecurityCheck", () => {
       }
     });
 
+    test("an early bundled exception shadowed by a later repo one does not trigger the 30-day warning", async () => {
+      const earlyBundled = securityException({
+        expires: "2026-10-26",
+        source: { file: "/pkg/dependency-security-exceptions.json", origin: "bundled" },
+      });
+      const lateRepo = securityException({ expires: "2026-12-31" });
+      const { exitCode, log } = await runAndCaptureLog([earlyBundled, lateRepo], report("high"));
+      expect(exitCode).toBe(0);
+      expect(log).not.toContain("expire within 30 days");
+    });
+
+    test("an unshadowed exception expiring within 30 days still warns", async () => {
+      const soon = securityException({ expires: "2026-10-26" });
+      const { exitCode, log } = await runAndCaptureLog([soon], {});
+      expect(exitCode).toBe(0);
+      expect(log).toContain("expire within 30 days");
+    });
+
     test("a used repo exception does not warn", async () => {
       const { exitCode, log } = await runAndCaptureLog([securityException({})], report("high"));
       expect(exitCode).toBe(0);

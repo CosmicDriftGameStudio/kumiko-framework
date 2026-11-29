@@ -658,7 +658,8 @@ describe("kumiko-pre-push", () => {
 
     test("test:lib-coverage runs after test when declared", () => {
       const worktreeDir = setupWorktree({
-        test: `echo test >> ${HOOK_LOG_NAME}`,
+        // The delay lets a parallel test:lib-coverage lane log first, so the order assertion catches that regression.
+        test: `sleep 0.3 && echo test >> ${HOOK_LOG_NAME}`,
         "test:lib-coverage": `echo test:lib-coverage >> ${HOOK_LOG_NAME}`,
       });
 

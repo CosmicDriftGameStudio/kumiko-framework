@@ -8,6 +8,7 @@
 // The same schema introspection (`classifyField`, `readKumikoMeta`) used
 // by parseEnv drives the output here — single source of truth.
 
+import { collapseLineBreaks } from "@cosmicdrift/kumiko-types/collapse-line-breaks";
 import type * as z from "zod";
 import { zodShape } from "./_zod-introspect.ts";
 import type { DryRunOptions } from "./dry-run-internals.ts";
@@ -162,7 +163,7 @@ function renderJson(fields: readonly EnvField[], options: DryRunOptions): string
 // A newline in a `.describe()` text would end the `#` comment, so the rest of
 // the description would run as a shell command or break the YAML.
 function oneLineDescription(f: EnvField): string | undefined {
-  return f.description?.replace(/(?<!\s)[^\S\n]*\n\s*/g, " ");
+  return f.description === undefined ? undefined : collapseLineBreaks(f.description, " ");
 }
 
 function pulumiConfigSetLine(f: EnvField, options: DryRunOptions): string {
