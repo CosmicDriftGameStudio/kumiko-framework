@@ -350,8 +350,8 @@ describe("findLockfileDir", () => {
 });
 
 describe("loadSecurityExceptions", () => {
-  test("the bundled default carries only the picomatch exception and the repo file is merged in", () => {
-    expect(loadSecurityExceptions([]).map((e) => e.advisory)).toEqual(["GHSA-FC5Q-39XC-VJPF"]);
+  test("the bundled default carries no exception and the repo file is merged in", () => {
+    expect(loadSecurityExceptions([])).toEqual([]);
     const repo = repoWithLockfile();
     writeFileSync(
       join(repo, "dependency-security-exceptions.json"),
@@ -359,8 +359,8 @@ describe("loadSecurityExceptions", () => {
       "utf-8",
     );
     const loaded = loadSecurityExceptions([repo]);
-    expect(loaded.map((e) => e.advisory)).toEqual(["GHSA-FC5Q-39XC-VJPF", "GHSA-aaaa-bbbb-cccc"]);
-    expect(loaded[1]?.source).toEqual({
+    expect(loaded.map((e) => e.advisory)).toEqual(["GHSA-aaaa-bbbb-cccc"]);
+    expect(loaded[0]?.source).toEqual({
       file: join(repo, "dependency-security-exceptions.json"),
       origin: "repo",
     });
@@ -373,6 +373,6 @@ describe("loadSecurityExceptions", () => {
       JSON.stringify({ exceptions: [securityException({ expires: "someday" })] }),
       "utf-8",
     );
-    expect(loadSecurityExceptions([repo]).map((e) => e.source.origin)).toEqual(["bundled"]);
+    expect(loadSecurityExceptions([repo])).toEqual([]);
   });
 });

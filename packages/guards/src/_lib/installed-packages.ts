@@ -1,11 +1,14 @@
 /**
- * Installed third-party packages of one repo, found the way Bun resolves them:
- * node_modules of the repo root, of its workspace members and of every
- * ancestor directory (a hoisted parent workspace or a `.wt/` worktree has no
- * node_modules of its own).
+ * Installed third-party packages of one repo: node_modules of the repo root,
+ * of its workspace members and of a parent workspace that lists the repo as a
+ * member (hoisted install). A repo without any node_modules of its own (a
+ * `.wt/` worktree before install) falls back to its nearest ancestor's. Other
+ * ancestors are never read: a sibling repo's install is not this repo's.
+ * Bun's isolated linker keeps packages in `node_modules/.bun/<id>/node_modules`,
+ * which is read too.
  */
 import { type Dirent, existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 export type InstalledPackage = {
   readonly name: string;
@@ -48,8 +51,18 @@ export function workspaceMemberDirs(repoRoot: string): string[] {
   return [...dirs];
 }
 
+function normalizedDir(dir: string): string {
+  try {
+    return realpathSync(dir);
+  } catch {
+    return resolve(dir);
+  }
+}
+
 /** `node_modules` directories Bun would load from for this repo, nearest first. */
-export function nodeModulesDirs(repoRoot: string): string[] {
+export function nodeModulesDirs(givenRepoRoot: string): string[] {
+  // Real path: Bun resolves a symlinked repo to its real location, so the ancestors are the real ones.
+  const repoRoot = normalizedDir(givenRepoRoot);
   const dirs: string[] = [];
   const add = (dir: string): void => {
     const nodeModules = join(dir, "node_modules");
@@ -57,8 +70,15 @@ export function nodeModulesDirs(repoRoot: string): string[] {
   };
   add(repoRoot);
   for (const member of workspaceMemberDirs(repoRoot)) add(member);
+  let fallbackTaken = existsSync(join(repoRoot, "node_modules"));
   for (let dir = dirname(repoRoot); ; dir = dirname(dir)) {
-    add(dir);
+    if (workspaceMemberDirs(dir).some((member) => normalizedDir(member) === repoRoot)) {
+      add(dir);
+      if (existsSync(join(dir, "node_modules"))) fallbackTaken = true;
+    } else if (!fallbackTaken && existsSync(join(dir, "node_modules"))) {
+      add(dir);
+      fallbackTaken = true;
+    }
     if (dirname(dir) === dir) break;
   }
   return dirs;
@@ -66,7 +86,8 @@ export function nodeModulesDirs(repoRoot: string): string[] {
 
 /** Directories whose node_modules a scan of `repoRoot` reads — also where their exception files live. */
 export function installationRoots(repoRoot: string): string[] {
-  return [repoRoot, ...nodeModulesDirs(repoRoot).map((dir) => dirname(dir))];
+  const root = normalizedDir(repoRoot);
+  return [...new Set([root, ...nodeModulesDirs(root).map((dir) => dirname(dir))])];
 }
 
 export function collectInstalledPackages(repoRoot: string): InstalledPackage[] {
@@ -97,8 +118,14 @@ function walkNodeModules(
   const entries = readUnvisitedDir(dir, visited);
   for (const entry of entries) {
     if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
-    if (entry.name.startsWith(".")) continue;
     const full = join(dir, entry.name);
+    if (entry.name === ".bun") {
+      for (const store of readUnvisitedDir(full, visited)) {
+        walkNodeModules(join(full, store.name, "node_modules"), seen, visited);
+      }
+      continue;
+    }
+    if (entry.name.startsWith(".")) continue;
     if (entry.name.startsWith("@")) {
       walkNodeModules(full, seen, visited);
       continue;
