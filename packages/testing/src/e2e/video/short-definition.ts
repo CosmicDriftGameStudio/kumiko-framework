@@ -137,9 +137,11 @@ export function titleLines(title: string): readonly string[] {
   const spaces = [...title.matchAll(/ /g)].flatMap((match) =>
     match.index === undefined ? [] : [match.index],
   );
-  if (spaces.length === 0) return [title];
-  const cut = spaces.reduce((best, at) =>
-    Math.abs(at - middle) < Math.abs(best - middle) ? at : best,
+  const [firstSpace, ...otherSpaces] = spaces;
+  if (firstSpace === undefined) return [title];
+  const cut = otherSpaces.reduce(
+    (best, at) => (Math.abs(at - middle) < Math.abs(best - middle) ? at : best),
+    firstSpace,
   );
   return [title.slice(0, cut), title.slice(cut + 1)];
 }
