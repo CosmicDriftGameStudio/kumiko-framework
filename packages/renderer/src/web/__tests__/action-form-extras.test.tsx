@@ -98,6 +98,24 @@ describe("actionForm preview banner title and action", () => {
     expect(navigated).toEqual([{ screenId: "set-status" }]);
   });
 
+  test("the banner title is translated with the banner params", async () => {
+    renderForm(
+      answering({
+        count: 1,
+        banner: { text: "Full", titleI18nKey: "tasks:banner.full", params: { total: 5 } },
+      }),
+      withPreview({ bannerField: "banner" }),
+      {
+        translate: (key, params) =>
+          key === "tasks:banner.full" ? `All ${params?.["total"] ?? "?"} in use` : key,
+      },
+    );
+    typeInto("status", "blocked");
+    expect((await screen.findByTestId("action-form-preview-banner-title")).textContent).toBe(
+      "All 5 in use",
+    );
+  });
+
   test("a banner without title or action has neither", async () => {
     renderForm(
       answering({ count: 1, banner: { text: "Plain" } }),

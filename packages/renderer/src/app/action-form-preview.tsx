@@ -229,7 +229,7 @@ function bannerTitle(banner: ActionFormPreviewBanner, translate: Translate): str
     translate,
     banner.title ?? banner.titleI18nKey ?? "",
     banner.titleI18nKey,
-    undefined,
+    banner.params,
   );
 }
 

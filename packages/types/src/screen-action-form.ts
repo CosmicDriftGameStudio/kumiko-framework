@@ -363,7 +363,7 @@ export type ActionFormPreview = {
 /** Banner a preview query sends: `i18nKey` (with `params`) is translated by the client, `text` is the literal fallback. */
 export type ActionFormPreviewBanner = {
   readonly tone?: "info" | "warn" | "danger";
-  /** Bold heading above the text; `titleI18nKey` is translated by the client and wins over it. */
+  /** Bold heading above the text; `titleI18nKey` is translated by the client with the same `params` and wins over it. */
   readonly title?: string;
   readonly titleI18nKey?: string;
   readonly text?: string;

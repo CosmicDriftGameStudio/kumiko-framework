@@ -95,7 +95,7 @@ type ActionFormPreview = { // Preview panel above the submit button: runs a quer
 };
 type ActionFormPreviewBanner = { // Banner a preview query sends: `i18nKey` (with `params`) is translated by the client, `text` is the literal fallback.
   tone?: "info" | "warn" | "danger";
-  title?: string; // Bold heading above the text; `titleI18nKey` is translated by the client and wins over it.
+  title?: string; // Bold heading above the text; `titleI18nKey` is translated by the client with the same `params` and wins over it.
   titleI18nKey?: string;
   text?: string;
   i18nKey?: string;
