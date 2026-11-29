@@ -109,8 +109,14 @@ function findSecurityException(
   matching: readonly SecurityException[],
   nowMs: number,
 ): SecurityException | undefined {
-  // An expired earlier entry (e.g. bundled) must not shadow a valid later one (e.g. repo-level).
-  return matching.find((ex) => isSecurityExceptionActive(ex, nowMs)) ?? matching[0];
+  // The latest-expiring active entry wins, so an early bundled date cannot shadow a later repo renewal (and trigger the expiring-soon block).
+  // Active entries carry a validated YYYY-MM-DD expiry, so the string order is the date order.
+  const active = matching.filter((ex) => isSecurityExceptionActive(ex, nowMs));
+  const latest = active.reduce<SecurityException | undefined>(
+    (best, ex) => (best === undefined || (ex.expires ?? "") > (best.expires ?? "") ? ex : best),
+    undefined,
+  );
+  return latest ?? matching[0];
 }
 
 // isExceptionValid() treats a missing expiry as "forever valid", which is wrong for security: such an exception would suppress a critical permanently.
