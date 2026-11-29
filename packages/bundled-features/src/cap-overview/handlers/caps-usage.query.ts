@@ -66,6 +66,7 @@ export function createCapsUsageQuery(
             ...(cap.unit !== undefined && { unit: cap.unit }),
             ...(cap.icon !== undefined && { icon: cap.icon }),
             ...(cap.accentColor !== undefined && { accentColor: cap.accentColor }),
+            ...(cap.subLabel !== undefined && { subLabel: cap.subLabel, subLabelParams: { tier } }),
           };
           if (used === null || cap.showLimit === false) {
             return { ...base, used, fraction: 0, tone: "default" as const, percent: null };

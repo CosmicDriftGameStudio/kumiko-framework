@@ -32,7 +32,7 @@ export type DataTableRowAction = {
   readonly isVisible?: (row: ListRowViewModel) => boolean;
   readonly isDisabled?: (row: ListRowViewModel) => boolean;
   /** Translated sentence shown (tooltip and screen-reader hint) while `isDisabled` holds for the row. */
-  readonly disabledReason?: string;
+  readonly disabledReason?: string | ((row: ListRowViewModel) => string);
   /** The text the user has to type into the confirm dialog for this row before it can be confirmed. */
   readonly typeToConfirm?: (row: ListRowViewModel) => string;
   /** Inline buttons only: true draws the button pressed (`aria-pressed`) and keeps its colour when also disabled. */

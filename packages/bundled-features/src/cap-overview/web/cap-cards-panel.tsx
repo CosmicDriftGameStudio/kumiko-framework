@@ -115,15 +115,30 @@ function CapUsageStat({
   // An unlimited, measured cap has neither a badge nor a bar; StatCard still
   // wraps any defined child in a spacing div, so pass undefined then.
   const notIncluded = isCapNotIncluded(cap.limit);
+  const subLabel =
+    cap.subLabel === undefined ? undefined : (
+      <div className="text-xs text-muted-foreground" data-testid="cap-card-sub-label">
+        {t(cap.subLabel, cap.subLabelParams)}
+      </div>
+    );
+  const footerWithSubLabel =
+    subLabel === undefined ? (
+      footer
+    ) : (
+      <>
+        {subLabel}
+        {footer}
+      </>
+    );
   const body =
     !notIncluded && (!isMeasured(cap) || cap.limit !== null) ? (
       <div className="flex flex-col gap-2">
         <CapUsageSummaryRow cap={cap} />
         <CapUsageBar usage={cap} showLabel={false} />
-        {footer}
+        {footerWithSubLabel}
       </div>
     ) : (
-      footer
+      footerWithSubLabel
     );
   return (
     <StatCard

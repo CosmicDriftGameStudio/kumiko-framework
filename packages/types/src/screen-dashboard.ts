@@ -1,7 +1,7 @@
 import type { SelectOptionTone } from "./fields.ts";
 import type { AccessRule, AgentScreenHints } from "./handlers.ts";
 import type { PlatformComponent, ScreenNavSugar, ScreenSlots } from "./screen.ts";
-import type { ListColumnSpec, RowAction } from "./screen-entity-list.ts";
+import type { ListColumnSpec, RowAction, ToolbarAction } from "./screen-entity-list.ts";
 import type { ScreenFallback } from "./screen-fallback.ts";
 
 // --- dashboard ---
@@ -515,7 +515,12 @@ export type DashboardCustomPanel = DashboardPanelNarrow & {
   /** Static author values laid over the screen's filterParams, like
    *  `DashboardPanelQueryOptions.params`; the panel wins on a name clash. */
   readonly params?: Readonly<Record<string, unknown>>;
+  /** Draws the panel only while the gate query answers `field == eq`, like on the other panel kinds. Fail-closed: hidden while loading or on error. */
+  readonly visibleWhen?: DashboardPanelVisibility;
 };
+
+/** A header link without a record: navigates to a screen, optionally locked like a toolbar action (`disabled` plus `disabledReason`). */
+export type DashboardNavigateAction = Extract<ToolbarAction, { readonly kind: "navigate" }>;
 
 // Text panel of static blocks, optionally replaced by a query's blocks. A string
 // `text`/`items` entry is an i18n key (a missing translation falls back to the
@@ -697,6 +702,8 @@ export type DashboardScreenDefinition = {
    *  query. After a success the record and all panels refetch. Needs `record`;
    *  no drawer, redirect or rowClick. */
   readonly actions?: readonly RowAction[];
+  /** Header buttons that only navigate and need no `record`; a `disabled` query gate reads the screen's own queries. */
+  readonly headerNavigation?: readonly DashboardNavigateAction[];
   readonly refresh?: DashboardRefresh;
   readonly filter?: DashboardFilterDefinition;
   /** Segmented control in the toolbar; the value lives in URL search param

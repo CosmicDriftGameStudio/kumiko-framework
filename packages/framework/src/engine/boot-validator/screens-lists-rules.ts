@@ -32,6 +32,11 @@ export const LIST_SCREEN_RULES = {
     summary: "relatedList toolbarActions use visible instead of visibleWhen.",
     fix: "Use visible, a condition on the enclosing record.",
   },
+  relatedToolbarDisabledQuery: {
+    id: "list/related-toolbar-disabled-query",
+    summary: "relatedList toolbarActions set disabled: true, never a query gate.",
+    fix: "Use disabled: true, or move the action to an entityList or projectionList toolbar.",
+  },
   columnEditInvalid: {
     id: "list/column-edit-invalid",
     summary:

@@ -140,8 +140,16 @@ function checkDashboardQueryRefs(
       () => `[Feature ${featureName}] Screen "${screenId}" (dashboard) headerSubtitle`,
     );
   }
+  for (const action of screen.headerNavigation ?? []) {
+    if (typeof action.disabled !== "object") continue;
+    checkVisibleWhenQueryRef(
+      queryHandlers,
+      action.disabled.query,
+      () =>
+        `[Feature ${featureName}] Screen "${screenId}" (dashboard) headerNavigation "${action.id}" disabled`,
+    );
+  }
   for (const panel of screen.panels) {
-    if (panel.kind === "custom") continue;
     if (panel.visibleWhen !== undefined) {
       checkVisibleWhenQueryRef(
         queryHandlers,
@@ -150,7 +158,7 @@ function checkDashboardQueryRefs(
           `[Feature ${featureName}] Screen "${screenId}" (dashboard) ${panel.kind === "screen" ? "screen-panel" : "panel"} "${panel.id}" visibleWhen`,
       );
     }
-    if (panel.kind === "screen") continue;
+    if (panel.kind === "screen" || panel.kind === "custom") continue;
     if (panel.kind === "stat-group") {
       for (const stat of panel.stats) {
         checkQueryRef(
@@ -322,13 +330,17 @@ function checkToolbarVisibleWhenQueryRefs(
   screen: Extract<ScreenDefinition, { readonly type: "projectionList" | "entityList" }>,
 ): void {
   for (const action of screen.toolbarActions ?? []) {
-    if (action.visibleWhen === undefined) continue;
-    checkVisibleWhenQueryRef(
-      queryHandlers,
-      action.visibleWhen.query,
-      () =>
-        `[Feature ${featureName}] Screen "${screenId}" (${screen.type}) toolbarAction "${action.id}" visibleWhen`,
-    );
+    const where = `[Feature ${featureName}] Screen "${screenId}" (${screen.type}) toolbarAction "${action.id}"`;
+    if (action.visibleWhen !== undefined) {
+      checkVisibleWhenQueryRef(
+        queryHandlers,
+        action.visibleWhen.query,
+        () => `${where} visibleWhen`,
+      );
+    }
+    if (typeof action.disabled === "object") {
+      checkVisibleWhenQueryRef(queryHandlers, action.disabled.query, () => `${where} disabled`);
+    }
   }
 }
 

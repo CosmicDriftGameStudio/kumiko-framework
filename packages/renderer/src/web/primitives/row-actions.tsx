@@ -58,6 +58,15 @@ function confirmTextOf(
   return typeof confirm === "function" ? confirm(row) : confirm;
 }
 
+function disabledReasonOf(action: DataTableRowAction, row: ListRowViewModel): string | undefined {
+  const { disabledReason } = action;
+  return typeof disabledReason === "function" ? disabledReason(row) : disabledReason;
+}
+
+function menuDisabledReason(action: DataTableRowAction, row: ListRowViewModel): string | undefined {
+  return action.isDisabled?.(row) === true ? disabledReasonOf(action, row) : undefined;
+}
+
 export function RowActionsCell({
   row,
   actions,
@@ -295,7 +304,7 @@ function RowActionButton({
 
   const isOutlinedIcon = display === "icon" && action.style === "secondary";
   const isDisabled = action.isDisabled?.(row) === true;
-  const disabledReason = isDisabled ? action.disabledReason : undefined;
+  const disabledReason = isDisabled ? disabledReasonOf(action, row) : undefined;
   const reasonId = `row-${row.id}-action-${action.id}-reason`;
   const pressable = action.isActive !== undefined;
   const isActive = action.isActive?.(row) === true;
@@ -422,12 +431,15 @@ function RowActionsKebab({
                 }
               }}
               className={cn(action.style === "danger" && "text-destructive focus:text-destructive")}
-              {...(action.isDisabled?.(row) === true &&
-                action.disabledReason !== undefined && { title: action.disabledReason })}
+              {...(menuDisabledReason(action, row) !== undefined && {
+                title: menuDisabledReason(action, row),
+              })}
             >
               {action.label}
-              {action.isDisabled?.(row) === true && action.disabledReason !== undefined && (
-                <span className="block text-xs text-muted-foreground">{action.disabledReason}</span>
+              {menuDisabledReason(action, row) !== undefined && (
+                <span className="block text-xs text-muted-foreground">
+                  {menuDisabledReason(action, row)}
+                </span>
               )}
             </DropdownMenuItem>
           ))}

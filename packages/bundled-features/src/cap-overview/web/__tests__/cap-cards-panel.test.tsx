@@ -167,6 +167,37 @@ describe("CapCardsPanel", () => {
     screen.getByText("7 / 20");
   });
 
+  test("shows the translated sub-label with its params under the card", () => {
+    queryState = {
+      data: {
+        rows: [
+          capRow({ subLabel: "cap.plan", subLabelParams: { tier: "Pro" } }),
+          capRow({ id: "c2", subLabel: "Literal text" }),
+        ],
+      },
+      loading: false,
+      error: null,
+    };
+
+    render(
+      <LocaleProvider
+        resolver={createStaticLocaleResolver({ locale: "en-US" })}
+        fallbackBundles={[{ en: { ...EN_COPY.en, "cap.plan": "Plan {tier}" } }]}
+      >
+        <NavProvider value={navApi}>
+          <PrimitivesProvider value={defaultPrimitives}>
+            <CapCardsPanel entityName="cap-overview-dashboard" entityId={null} />
+          </PrimitivesProvider>
+        </NavProvider>
+      </LocaleProvider>,
+    );
+
+    expect(screen.getAllByTestId("cap-card-sub-label").map((node) => node.textContent)).toEqual([
+      "Plan Pro",
+      "Literal text",
+    ]);
+  });
+
   test("maps the default tone to the muted StatusBadge tone", () => {
     queryState = {
       data: { rows: [capRow({ tone: "default", percent: 12 })] },

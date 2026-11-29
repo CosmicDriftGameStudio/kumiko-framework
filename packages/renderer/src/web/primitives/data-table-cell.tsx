@@ -952,6 +952,17 @@ function renderFormatSpecCell({
     value,
     translate,
   );
+  if (renderer.format === "chips" && Array.isArray(value)) {
+    return (
+      <span className="flex flex-wrap gap-1" data-testid="cell-chips">
+        {value.map((entry) => (
+          <Fragment key={String(entry)}>
+            {selectPill(entry, undefined, undefined, locale, RegisteredStatusBadge)}
+          </Fragment>
+        ))}
+      </span>
+    );
+  }
   const phoneHref = renderer.format === "phone" ? telHref(text) : undefined;
   if (phoneHref !== undefined) {
     return (

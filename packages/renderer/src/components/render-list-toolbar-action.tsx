@@ -22,6 +22,10 @@ export type ToolbarActionButton = {
   readonly onTrigger: () => Promise<void> | void;
   /** The action's declared icon, else the id-derived default (ACTION_ICON_BY_ID). */
   readonly icon?: IconKey;
+  /** Shown but not clickable. */
+  readonly disabled?: boolean;
+  /** Translated sentence shown as tooltip while `disabled` holds. */
+  readonly disabledReason?: string;
 };
 
 // ToolbarActionView renders one button per toolbar action, with a confirm
@@ -72,9 +76,19 @@ export function ToolbarActionView({
       <Button
         variant={variant}
         loading={busy}
+        {...(action.disabled === true && {
+          disabled: true,
+          ...(action.disabledReason !== undefined && { title: action.disabledReason }),
+        })}
         {...(action.icon !== undefined && { icon: action.icon })}
         size={showIconOnly ? "icon" : "md"}
-        {...(showIconOnly && { ariaLabel: action.label, title: action.label })}
+        {...(showIconOnly && {
+          ariaLabel: action.label,
+          title:
+            action.disabled === true && action.disabledReason !== undefined
+              ? `${action.label}: ${action.disabledReason}`
+              : action.label,
+        })}
         onClick={() => {
           if (needsConfirm) {
             setConfirmOpen(true);

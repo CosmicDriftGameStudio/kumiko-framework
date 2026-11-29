@@ -494,6 +494,11 @@ function validateRelatedListToolbarActions(
         message: `[Feature ${featureName}] Screen "${screenId}" (${screenType}) relatedList toolbarAction "${action.id}" sets visibleWhen, which only list-screen toolbars support. Use visible (a condition on the enclosing record) instead.`,
       });
     }
+    if (typeof action.disabled === "object") {
+      throw bootRuleError(LIST_SCREEN_RULES.relatedToolbarDisabledQuery, {
+        message: `[Feature ${featureName}] Screen "${screenId}" (${screenType}) relatedList toolbarAction "${action.id}" sets disabled to a query gate, which only list-screen toolbars support. Use disabled: true.`,
+      });
+    }
     if (action.kind === "drawer") {
       validateDrawerTargetAction(
         featureName,

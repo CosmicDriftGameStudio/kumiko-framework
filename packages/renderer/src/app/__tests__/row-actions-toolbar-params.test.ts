@@ -3,7 +3,7 @@ import type { RelatedListToolbarAction } from "@cosmicdrift/kumiko-framework/ui-
 import type { Dispatcher } from "../../headless/index.ts";
 import { createMockDispatcher } from "../../testing.ts";
 import type { NavApi } from "../nav.tsx";
-import { buildProjectionToolbarActions } from "../row-actions.ts";
+import { buildProjectionToolbarActions, rowDisabledPredicate } from "../row-actions.ts";
 
 const nav: NavApi = {
   route: undefined,
@@ -65,6 +65,49 @@ function build(
     ...(extra.openDrawer !== undefined && { openDrawer: extra.openDrawer }),
   });
 }
+
+describe("toolbar action disabled and disabledReason", () => {
+  test("a static disabled action stays in the toolbar, locked, with its translated reason", () => {
+    const actions = buildProjectionToolbarActions({
+      toolbarActions: [
+        {
+          kind: "navigate",
+          id: "export",
+          label: "actions.export",
+          screen: "export-screen",
+          disabled: true,
+          disabledReason: "reasons.noPlan",
+        },
+      ],
+      translate: (key) => `t(${key})`,
+      dispatcher: undefined,
+      nav,
+      refetch: async () => {},
+      host: undefined,
+    });
+
+    expect(actions?.[0]?.disabled).toBe(true);
+    expect(actions?.[0]?.disabledReason).toBe("t(reasons.noPlan)");
+  });
+});
+
+describe("row action text with row params", () => {
+  test("disabledReason and confirm resolve their placeholders from the row", () => {
+    const { isDisabled, disabledReason } = rowDisabledPredicate(
+      {
+        disabled: { field: "locked", eq: true },
+        disabledReason: { key: "reasons.inUse", params: { apps: "appNames" } },
+      },
+      (key, params) => `${key}:${String(params?.["apps"])}`,
+    );
+    const row = { id: "r1", values: { locked: true, appNames: "Shop, Blog" } };
+
+    expect(isDisabled?.(row)).toBe(true);
+    expect(typeof disabledReason === "function" && disabledReason(row)).toBe(
+      "reasons.inUse:Shop, Blog",
+    );
+  });
+});
 
 describe("relatedList toolbar params on drawer and writeHandler", () => {
   test("drawer opens with the values extracted from the parent record as prefill", () => {

@@ -1813,6 +1813,8 @@ type ToolbarActionButton = {
   confirmRequired?: boolean; // Overrides the default "danger implies a confirm dialog" rule.
   onTrigger: () => Promise<void> | void;
   icon?: IconKey; // The action's declared icon, else the id-derived default (ACTION_ICON_BY_ID).
+  disabled?: boolean; // Shown but not clickable.
+  disabledReason?: string; // Translated sentence shown as tooltip while `disabled` holds.
 };
 ```
 
@@ -1945,7 +1947,7 @@ type DataTableRowAction = {
   onTrigger: (row: ListRowViewModel) => Promise<void> | void; // Called with the clicked row's `ListRowViewModel`.
   isVisible?: (row: ListRowViewModel) => boolean; // Per-row visibility (e.g. show "Start" only when `status==="scheduled"`).
   isDisabled?: (row: ListRowViewModel) => boolean;
-  disabledReason?: string; // Translated sentence shown (tooltip and screen-reader hint) while `isDisabled` holds for the row.
+  disabledReason?: string | ((row: ListRowViewModel) => string); // Translated sentence shown (tooltip and screen-reader hint) while `isDisabled` holds for the row.
   typeToConfirm?: (row: ListRowViewModel) => string; // The text the user has to type into the confirm dialog for this row before it can be confirmed.
   isActive?: (row: ListRowViewModel) => boolean; // Inline buttons only: true draws the button pressed (`aria-pressed`) and keeps its colour when also disabled.
   activeStyle?: "danger"; // Fill of a pressed button: "danger" is solid destructive, unset an accent tint.
@@ -2468,6 +2470,7 @@ type ListColumnViewModel = {
   pillToneField?: string; // Row field naming the pill tone.
   emptyPlaceholder?: string | false; // An empty cell stays blank; a string is shown muted in its place.
   ellipsis?: true; // Mirrors `ListColumnSpec.ellipsis`: one line, cut with an ellipsis.
+  copyable?: true; // Mirrors `ListColumnSpec.copyable`: the table cell gets a copy button.
   multiline?: true; // Mirrors `ListColumnSpec.multiline`: `\n` in the value breaks the line.
   cardAbove?: true; // Mirrors `ListColumnSpec.cardAbove`.
   cardLabel?: true; // Mirrors `ListColumnSpec.cardLabel`.
@@ -5483,7 +5486,7 @@ type RowActionNavigateBase = {
   tab?: string; // Section id of the tab to activate on the target projectionDetail (layout.mode "tabs"); merged into the navigate search params next to returnTo.
   visible?: FieldCondition; // Conditional visibility per row.
   disabled?: FieldCondition; // Shown but not clickable while the condition holds.
-  disabledReason?: string; // i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds.
+  disabledReason?: string | RowI18nRef; // i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds.
   showOnTabs?: string[]; // projectionDetail header action only: shown while one of these tab (section) ids is active.
   style?: "primary" | "secondary" | "danger"; // Visual style only — unlike the writeHandler variants, "danger" does not force a confirm dialog here: the target form is the confirmation.
   rowClick?: boolean; // When true, a click on the whole row (not just the action menu) triggers this navigate action.

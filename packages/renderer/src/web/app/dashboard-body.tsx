@@ -84,6 +84,7 @@ import {
   renderRecordMissing,
   renderTitleRow,
 } from "./dashboard-header.tsx";
+import { DashboardHeaderNavigation } from "./dashboard-header-navigation.tsx";
 import { ListPanelBody } from "./dashboard-list-panel.tsx";
 import { HiddenOnNarrow } from "./dashboard-narrow-gate.tsx";
 import { panelsInNarrowOrder } from "./dashboard-narrow-order.ts";
@@ -342,7 +343,20 @@ export function WebDashboardBody({
     formatLongDate,
     belowSm,
   };
-  const headerActionsBar = renderHeaderActionsBar(model);
+  const recordActionsBar = renderHeaderActionsBar(model);
+  const headerActionsBar =
+    screen.headerNavigation === undefined ? (
+      recordActionsBar
+    ) : (
+      <>
+        <DashboardHeaderNavigation
+          screenId={screen.id}
+          actions={screen.headerNavigation}
+          translate={effectiveTranslate}
+        />
+        {recordActionsBar}
+      </>
+    );
   // The shell header owns the title; the badge and the actions sit in it there.
   const badgeInHeader = scopeBadge !== null && usesPageHeaderSlot;
   return (

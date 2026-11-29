@@ -39,6 +39,7 @@ import {
   validateClientActionName,
   validateRowActionNavigateParams,
 } from "./screens-actions.ts";
+import { SCREEN_ACTION_RULES } from "./screens-actions-rules.ts";
 import { DASHBOARD_CHART_RULES } from "./screens-dashboard-chart-rules.ts";
 import {
   validateDashboardPanelLink,
@@ -132,6 +133,20 @@ export function validateDashboardActions(
   lookups: DashboardActionNavLookups,
 ): void {
   const { allScreenQns, navTargetShortIds, screensByShortId, detailForScreens } = lookups;
+  for (const action of screen.headerNavigation ?? []) {
+    const where = `[Feature ${featureName}] Screen "${screenId}" (dashboard) headerNavigation "${action.id}"`;
+    if (
+      !allScreenQns.has(resolveScreenTargetQn(featureName, action.screen)) &&
+      !navTargetShortIds.has(action.screen)
+    ) {
+      throw bootRuleError(SCREEN_ACTION_RULES.navigateTargetUnresolved, {
+        message: `${where} navigate-target "${action.screen}" does not resolve to a registered screen in any feature. Use "<feature>:screen:<id>" of an existing screen.`,
+      });
+    }
+    if (typeof action.disabled === "object") {
+      validateDashboardPanelVisibleWhen(`${where} disabled`, action.disabled);
+    }
+  }
   // Header actions run on the bound record like projectionDetail's, minus
   // what needs a drawer host or a record screen to leave.
   for (const action of screen.actions ?? []) {
@@ -918,6 +933,10 @@ export function validateDashboardCustomPanel(
     });
   }
   validateDashboardPanelSpan(featureName, screenId, panel);
+  validateDashboardPanelVisibleWhen(
+    `[Feature ${featureName}] Screen "${screenId}" (dashboard) custom-panel "${panel.id}"`,
+    panel.visibleWhen,
+  );
 }
 
 function validateDashboardQueryPanel(

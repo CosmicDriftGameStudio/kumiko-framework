@@ -9,6 +9,7 @@ import type {
   RowActionNavigate,
   RowActionWriteHandler,
   RowFieldExtractor,
+  RowI18nRef,
   ToolbarAction,
   TypeToConfirm,
 } from "@cosmicdrift/kumiko-framework/ui-types";
@@ -132,19 +133,46 @@ export function runProjectionRowNavigate(
   // shape (resolveRowActionNavigateTarget), so this only guards types.
 }
 
+function rowParamText(value: unknown): string {
+  if (Array.isArray(value)) return value.map(String).join(", ");
+  return value === undefined || value === null ? "" : String(value);
+}
+
+function resolveRowText(
+  text: string | RowI18nRef,
+  translate: Translate,
+  values: Readonly<Record<string, unknown>>,
+): string {
+  if (typeof text === "string") return translate(text);
+  const params = Object.fromEntries(
+    Object.entries(text.params).map(([name, field]) => [name, rowParamText(values[field])]),
+  );
+  return translate(text.key, params);
+}
+
+// A plain key is translated once; a key with row params needs the row, so it becomes a function of it.
+function rowText(
+  text: string | RowI18nRef,
+  translate: Translate,
+): string | ((row: ListRowViewModel) => string) {
+  return typeof text === "string"
+    ? translate(text)
+    : (row: ListRowViewModel) => resolveRowText(text, translate, row.values);
+}
+
 export function rowDisabledPredicate(
   action: Pick<RowAction, "disabled" | "disabledReason">,
   translate: Translate,
 ): {
   readonly isDisabled?: (row: ListRowViewModel) => boolean;
-  readonly disabledReason?: string;
+  readonly disabledReason?: string | ((row: ListRowViewModel) => string);
 } {
   const condition = action.disabled;
   if (condition === undefined) return {};
   return {
     isDisabled: (row: ListRowViewModel) => evalFieldCondition(condition, row.values),
     ...(action.disabledReason !== undefined && {
-      disabledReason: translate(action.disabledReason),
+      disabledReason: rowText(action.disabledReason, translate),
     }),
   };
 }
@@ -180,7 +208,7 @@ function recordActionDisabled(
   return {
     disabled: true,
     ...(action.disabledReason !== undefined && {
-      disabledReason: translate(action.disabledReason),
+      disabledReason: resolveRowText(action.disabledReason, translate, record),
     }),
   };
 }
@@ -337,7 +365,7 @@ export function buildWriteHandlerRowAction(
     ...(action.style !== undefined && { style: action.style }),
     ...(action.display !== undefined && { display: action.display }),
     icon: resolveActionIcon(action.id, action.icon),
-    ...(action.confirm !== undefined && { confirm: translate(action.confirm) }),
+    ...(action.confirm !== undefined && { confirm: rowText(action.confirm, translate) }),
     ...(action.confirmLabel !== undefined && {
       confirmLabel: translate(action.confirmLabel),
     }),
@@ -381,7 +409,7 @@ export function buildClientActionRowAction(
     ...(action.style !== undefined && { style: action.style }),
     ...(action.display !== undefined && { display: action.display }),
     icon: resolveActionIcon(action.id, action.icon),
-    ...(action.confirm !== undefined && { confirm: translate(action.confirm) }),
+    ...(action.confirm !== undefined && { confirm: rowText(action.confirm, translate) }),
     ...(action.confirmLabel !== undefined && { confirmLabel: translate(action.confirmLabel) }),
     onTrigger: async (row: ListRowViewModel) => {
       const succeeded = await runClientAction({
@@ -466,6 +494,15 @@ type OpenToolbarDrawer = (
   initialValues?: Readonly<Record<string, unknown>>,
 ) => void;
 
+// `true` locks the button here; a query gate only carries the reason, the gate hook locks it while it holds.
+function toolbarDisabledProps(action: ToolbarAction, translate: Translate) {
+  return {
+    ...(action.disabled === true && { disabled: true as const }),
+    ...(action.disabled !== undefined &&
+      action.disabledReason !== undefined && { disabledReason: translate(action.disabledReason) }),
+  };
+}
+
 function buildNavigateToolbarAction(
   action: RelatedListToolbarAction & { readonly kind: "navigate" },
   translate: Translate,
@@ -482,6 +519,7 @@ function buildNavigateToolbarAction(
     ...(action.style !== undefined && { style: action.style }),
     confirmRequired: false,
     ...(actionIcon !== undefined && { icon: actionIcon }),
+    ...toolbarDisabledProps(action, translate),
     onTrigger: () => {
       // A declared `params` extractor (evaluated against the relatedList's
       // parent record) replaces the caller's implicit prefill (e.g. a
@@ -515,6 +553,7 @@ function buildDrawerToolbarAction(
     ...(action.style !== undefined && { style: action.style }),
     confirmRequired: false,
     ...(actionIcon !== undefined && { icon: actionIcon }),
+    ...toolbarDisabledProps(action, translate),
     onTrigger: () =>
       action.params !== undefined && record !== undefined
         ? openDrawer(action, evalRowExtractor(action.params, record))
@@ -540,6 +579,7 @@ function buildWriteHandlerToolbarAction(
       confirmLabel: translate(action.confirmLabel),
     }),
     ...(action.typeToConfirm !== undefined && { typeToConfirm: action.typeToConfirm.value }),
+    ...toolbarDisabledProps(action, translate),
     onTrigger: async () => {
       const extracted =
         action.params !== undefined && record !== undefined
@@ -789,7 +829,7 @@ function confirmablePressAction(
   record: Readonly<Record<string, unknown>>,
 ) {
   const confirm = withDiscardHint(
-    action.confirm !== undefined ? translate(action.confirm) : undefined,
+    action.confirm !== undefined ? resolveRowText(action.confirm, translate, record) : undefined,
     discardChanges,
   );
   // The discard label wins: the action then also throws away the unsaved input.

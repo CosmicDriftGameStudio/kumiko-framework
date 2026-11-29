@@ -42,9 +42,10 @@ function panelVisibilityGate(
   panel: DashboardPanelDefinition,
   screenParams: ScreenParams,
 ): VisibilityGate | undefined {
-  if (panel.kind === "custom" || panel.visibleWhen === undefined) return undefined;
+  if (panel.visibleWhen === undefined) return undefined;
   if (panel.kind === "screen") return visibilityGate(panel.visibleWhen.query, NO_GATE_PAYLOAD);
-  const dropsFilter = panel.kind !== "stat-group" && panel.ignoreScreenFilter === true;
+  const dropsFilter =
+    panel.kind !== "stat-group" && panel.kind !== "custom" && panel.ignoreScreenFilter === true;
   return visibilityGate(panel.visibleWhen.query, {
     ...(dropsFilter ? {} : screenParams.filterParams),
     ...screenParams.rangeParams,
@@ -157,7 +158,7 @@ export function GatedGridCell({
 }): ReactNode {
   const gate = panelVisibilityGate(panel, screenParams);
   const visibility = useContext(VisibilityQueryContext).get(gate?.key ?? "");
-  const visibleWhen = panel.kind === "custom" ? undefined : panel.visibleWhen;
+  const visibleWhen = panel.visibleWhen;
   if (visibleWhen !== undefined) {
     const verdict = evalVisibleWhen(visibleWhen, visibility);
     if (verdict === "error" && visibility?.error) {

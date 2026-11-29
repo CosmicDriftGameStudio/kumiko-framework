@@ -62,6 +62,8 @@ export type CapSpec = {
    *  `accentColor` (packages/types/src/screen.ts): a theme token
    *  (`var(--color-status-ok)`), not a literal palette hex. Optional. */
   readonly accentColor?: string;
+  /** Line under the card value, e.g. "Plan {tier}": an i18n key (a missing key shows as written) the client translates with `{ tier }`. */
+  readonly subLabel?: string;
 };
 
 export type CapUsageTone = "default" | "warn" | "danger";
@@ -83,4 +85,7 @@ export type CapUsageWithMeta = CapUsage & {
   readonly percent: number | null;
   readonly icon?: CapIconKey;
   readonly accentColor?: string;
+  readonly subLabel?: string;
+  /** Values for the placeholders of `subLabel`. */
+  readonly subLabelParams?: Readonly<Record<string, string>>;
 };

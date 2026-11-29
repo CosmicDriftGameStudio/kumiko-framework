@@ -12,6 +12,7 @@ import {
   NUMERIC_COLUMN_TYPES,
   TABULAR_COLUMN_TYPES,
 } from "../data-table-cell.tsx";
+import { CopyButton } from "../share-actions.tsx";
 import { stickyActionsCellClass } from "./actions-column.tsx";
 import { CellEditorSelect } from "./cell-editor-select.tsx";
 import { columnCellPresentationProps } from "./data-cell-props.ts";
@@ -114,6 +115,11 @@ function cellTextClass(
   return "text-foreground";
 }
 
+function copyableText(value: unknown): string | undefined {
+  if (typeof value === "string") return value === "" ? undefined : value;
+  return typeof value === "number" ? String(value) : undefined;
+}
+
 export function renderDataCell(
   m: DataTableModel,
   row: ListRowViewModel,
@@ -164,6 +170,16 @@ export function renderDataCell(
             {...(linksFirstCell && !wrapsCellInOpener && { onOpenRow: () => onRowClick?.(row) })}
           />
         </FirstCellLink>
+      )}
+      {col.copyable === true && copyableText(row.values[col.field]) !== undefined && (
+        <CopyButton
+          text={copyableText(row.values[col.field]) ?? ""}
+          label={tableTranslate?.("kumiko.secretMint.copy") ?? "Copy"}
+          copiedLabel={tableTranslate?.("kumiko.secretMint.copied") ?? "Copied"}
+          variant="secondary"
+          className="ml-2 min-h-0 px-2 py-0.5 text-xs"
+          testId={`cell-copy-${row.id}-${col.field}`}
+        />
       )}
     </TableCell>
   );

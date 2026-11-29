@@ -456,7 +456,13 @@ function formatRelativeTimeCell(
   });
 }
 
+// Plain-text form of a string[] (exports, native); the web table draws one pill per entry.
+function formatChipsCell(_spec: CellFormatSpec, value: unknown): string {
+  return Array.isArray(value) ? value.map(String).join(", ") : String(value);
+}
+
 const CELL_FORMATTERS = {
+  chips: formatChipsCell,
   timestamp: formatTemporalCell,
   date: formatTemporalCell,
   month: formatMonthCell,

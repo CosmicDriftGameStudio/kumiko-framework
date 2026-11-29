@@ -1,6 +1,9 @@
-import type { ActionFormPreview } from "@cosmicdrift/kumiko-framework/ui-types";
+import type {
+  ActionFormPreview,
+  ActionFormPreviewBanner,
+} from "@cosmicdrift/kumiko-framework/ui-types";
 import { isPlainObject, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useEffect, useMemo } from "react";
 import type { DataTableFooterRow } from "../data-table-view-types.ts";
 import {
   isCurrencyOnlyMoney,
@@ -13,10 +16,46 @@ import { useDebouncedValue } from "../hooks/use-debounced-value.ts";
 import { useQuery } from "../hooks/use-query.ts";
 import { usePrimitives } from "../primitives.tsx";
 import { ActionFormFacts, resolveSuccessFacts } from "./action-form-support.tsx";
+import { serverText } from "./projection-detail-guidance-data.ts";
 import { QueryLoadingBanner } from "./query-state-banners.tsx";
 import { dispatcherErrorText } from "./write-failed-error.ts";
 
 type FormValueMap = Readonly<Record<string, unknown>>;
+
+export type PreviewSubmitGate = { readonly blocked: boolean; readonly reason?: string };
+
+const PREVIEW_BANNER_VARIANT = { info: "info", warn: "warning", danger: "error" } as const;
+
+function readBanner(data: unknown, field: string | undefined): ActionFormPreviewBanner | undefined {
+  const raw = field === undefined ? undefined : propertyOf(data, field);
+  if (!isPlainObject(raw)) return undefined;
+  const { tone, text, i18nKey, params } = raw;
+  const hasText = typeof text === "string" || typeof i18nKey === "string";
+  if (!hasText) return undefined;
+  return {
+    ...(tone === "info" || tone === "warn" || tone === "danger" ? { tone } : {}),
+    ...(typeof text === "string" && { text }),
+    ...(typeof i18nKey === "string" && { i18nKey }),
+    ...(isPlainObject(params) && {
+      params: Object.fromEntries(
+        Object.entries(params).filter(
+          (entry): entry is [string, string | number] =>
+            typeof entry[1] === "string" || typeof entry[1] === "number",
+        ),
+      ),
+    }),
+  };
+}
+
+function readSubmitGate(data: unknown, preview: ActionFormPreview): PreviewSubmitGate | undefined {
+  if (preview.submitDisabledField === undefined) return undefined;
+  if (propertyOf(data, preview.submitDisabledField) !== true) return undefined;
+  const reason =
+    preview.submitDisabledReasonField === undefined
+      ? undefined
+      : propertyOf(data, preview.submitDisabledReasonField);
+  return { blocked: true, ...(typeof reason === "string" && reason !== "" && { reason }) };
+}
 
 function isEmptyValue(value: unknown): boolean {
   return (
@@ -68,7 +107,9 @@ export function ActionFormPreviewPanel({
   values,
   translate,
   locale,
+  onSubmitGate,
 }: {
+  readonly onSubmitGate?: (gate: PreviewSubmitGate | undefined) => void;
   readonly preview: ActionFormPreview;
   readonly fields: Readonly<Record<string, unknown>>;
   readonly values: FormValueMap;
@@ -126,6 +167,19 @@ export function ActionFormPreviewPanel({
     [preview.list, query.data, translate],
   );
 
+  const banner = useMemo(
+    () => readBanner(query.data, preview.bannerField),
+    [query.data, preview.bannerField],
+  );
+  const gate = useMemo(
+    () => (incomplete || query.error !== null ? undefined : readSubmitGate(query.data, preview)),
+    [incomplete, query.error, query.data, preview],
+  );
+  useEffect(() => {
+    onSubmitGate?.(gate);
+    return () => onSubmitGate?.(undefined);
+  }, [gate, onSubmitGate]);
+
   if (incomplete) return null;
   if (query.error !== null) {
     return (
@@ -142,6 +196,19 @@ export function ActionFormPreviewPanel({
       {...(preview.title !== undefined && { title: translate(preview.title) })}
     >
       <Grid columns={1}>
+        {banner !== undefined && (
+          <Banner
+            variant={PREVIEW_BANNER_VARIANT[banner.tone ?? "info"]}
+            testId="action-form-preview-banner"
+          >
+            {serverText(
+              translate,
+              banner.text ?? banner.i18nKey ?? "",
+              banner.i18nKey,
+              banner.params,
+            )}
+          </Banner>
+        )}
         <ActionFormFacts facts={facts} testIdPrefix="action-form-preview-fact" tiles />
         {preview.list !== undefined && (rows.length > 0 || facts.length === 0) && (
           <DataTable

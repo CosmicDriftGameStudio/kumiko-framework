@@ -200,6 +200,8 @@ function renderSubmitButton<TValues extends FormValues, TCtx>(
       <Button
         type="submit"
         disabled={isSubmitDisabled(model)}
+        {...(props.submitBlocked &&
+          props.submitBlockedReason !== undefined && { title: props.submitBlockedReason })}
         loading={state.isSubmitting}
         variant={props.submitVariant ?? "primary"}
         testId="render-edit-submit"

@@ -286,6 +286,12 @@ function validateEntityListToolbarAction(
     `[Feature ${featureName}] Screen "${screenId}" (entityList) toolbarAction "${action.id}"`,
     action.visibleWhen,
   );
+  if (typeof action.disabled === "object") {
+    validateDashboardPanelVisibleWhen(
+      `[Feature ${featureName}] Screen "${screenId}" (entityList) toolbarAction "${action.id}" disabled`,
+      action.disabled,
+    );
+  }
   if (action.kind === "navigate") {
     const candidateQn = resolveScreenTargetQn(featureName, action.screen);
     if (!ctx.allScreenQns.has(candidateQn) && !ctx.navTargetShortIds.has(action.screen)) {

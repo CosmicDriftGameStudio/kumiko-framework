@@ -27,6 +27,11 @@ export const ACTION_FORM_PREVIEW_RULES = {
     summary: "preview.section names a fields section of the layout.",
     fix: "Give a layout section that id, or drop section to show the preview below the form.",
   },
+  reasonWithoutGate: {
+    id: "action-form-preview/reason-without-gate",
+    summary: "preview.submitDisabledReasonField needs preview.submitDisabledField.",
+    fix: "Set submitDisabledField to the result field that locks the submit, or drop the reason field.",
+  },
   empty: {
     id: "action-form-preview/empty",
     summary: "A preview shows facts or a list.",
