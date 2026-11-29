@@ -36,6 +36,8 @@ export function useActionMenuItems({
     ...(action.icon !== undefined && { icon: action.icon }),
     variant: action.style === "danger" ? ("danger" as const) : ("default" as const),
     ...((busyActionId !== null || action.disabled === true) && { disabled: true }),
+    ...(action.disabled === true &&
+      action.disabledReason !== undefined && { disabledReason: action.disabledReason }),
     onSelect: () => {
       if (needsActionConfirm(action)) {
         setPendingAction(action);

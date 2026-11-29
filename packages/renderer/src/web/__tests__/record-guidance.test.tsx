@@ -4,7 +4,8 @@ import type {
   ProjectionDetailScreenDefinition,
   ProjectionListScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
-import { DispatcherProvider, KumikoScreen } from "../../index.ts";
+import type { NavApi } from "../../index.ts";
+import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
 import { DataTable } from "./_primitives-helpers.tsx";
 import {
   createMockDispatcher,
@@ -245,6 +246,103 @@ describe("projectionDetail record guidance blocks", () => {
     expect(screen.queryByTestId("kumiko-screen-projection-detail-summary")).toBeNull();
     expect(screen.queryByTestId("kumiko-screen-projection-detail-breadcrumb")).toBeNull();
     screen.getByTestId("kumiko-screen-projection-detail-steps");
+  });
+
+  test("banner layout stacked draws the title as a bold block, not the muted inline title", async () => {
+    renderDetail(FULL, undefined, {
+      ...detailScreen,
+      banner: { field: "notice", layout: "stacked" },
+    });
+    const banner = await screen.findByTestId("kumiko-screen-projection-detail-banner");
+    expect(banner.querySelector("div.font-semibold")?.textContent).toBe("Overdue");
+    expect(banner.querySelector("div.text-xs")).toBeNull();
+  });
+
+  test("the default banner keeps the muted inline title", async () => {
+    renderDetail(FULL);
+    const banner = await screen.findByTestId("kumiko-screen-projection-detail-banner");
+    expect(banner.querySelector("div.font-semibold")).toBeNull();
+    expect(banner.querySelector("div.text-xs")?.textContent).toBe("Overdue");
+  });
+
+  test("a busy notice spins its icon, a plain one keeps it still", async () => {
+    renderDetail({ ...FULL, notice: { title: "Syncing", tone: "neutral", busy: true } });
+    const busyBanner = await screen.findByTestId("kumiko-screen-projection-detail-banner");
+    expect(busyBanner.querySelector("svg")?.getAttribute("class")).toContain("animate-spin");
+  });
+
+  test("a notice without busy has no spinning icon", async () => {
+    renderDetail(FULL);
+    const banner = await screen.findByTestId("kumiko-screen-projection-detail-banner");
+    expect(banner.querySelector("svg")?.getAttribute("class") ?? "").not.toContain("animate-spin");
+  });
+
+  const metricsScreen: ProjectionDetailScreenDefinition = {
+    ...detailScreen,
+    metrics: [{ field: "name", label: "Name" }],
+  };
+
+  test("metrics sit before the banner by default", async () => {
+    renderDetail(FULL, undefined, metricsScreen);
+    const banner = await screen.findByTestId("kumiko-screen-projection-detail-banner");
+    const metric = screen.getByTestId("kumiko-screen-projection-detail-metric-name");
+    expect(metric.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  test("metricsPlacement.wide after-guidance puts the banner before the metric band", async () => {
+    renderDetail(FULL, undefined, {
+      ...metricsScreen,
+      metricsPlacement: { wide: "after-guidance" },
+    });
+    const banner = await screen.findByTestId("kumiko-screen-projection-detail-banner");
+    const metric = screen.getByTestId("kumiko-screen-projection-detail-metric-name");
+    expect(banner.compareDocumentPosition(metric) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  const tabbedSummary: ProjectionDetailScreenDefinition = {
+    ...detailScreen,
+    summary: { field: "line", showOnTabs: ["details"] },
+    layout: {
+      mode: "tabs",
+      sections: [
+        { id: "overview", title: "Overview", fields: ["name"] },
+        { id: "details", title: "Details", fields: ["name"] },
+      ],
+    },
+  };
+
+  function renderTabbedSummary(tab: string): void {
+    const query: MockQueryHandler = async () => ({ isSuccess: true, data: FULL });
+    const navApi: NavApi = {
+      route: undefined,
+      navigate: () => {},
+      replace: () => {},
+      hrefFor: () => "",
+      searchParams: { tab },
+      setSearchParams: () => {},
+    };
+    render(
+      <NavProvider value={navApi}>
+        <DispatcherProvider dispatcher={createMockDispatcher({ query })}>
+          <KumikoScreen
+            schema={{ featureName: "shop", entities: {}, screens: [tabbedSummary] }}
+            qn="shop:screen:order-detail"
+            entityId="o1"
+          />
+        </DispatcherProvider>
+      </NavProvider>,
+    );
+  }
+
+  test("summary showOnTabs shows the sentence on the listed tab", async () => {
+    renderTabbedSummary("details");
+    await screen.findByTestId("kumiko-screen-projection-detail-summary");
+  });
+
+  test("summary showOnTabs hides the sentence on another tab", async () => {
+    renderTabbedSummary("overview");
+    await waitFor(() => screen.getByTestId("kumiko-screen-projection-detail-banner"));
+    expect(screen.queryByTestId("kumiko-screen-projection-detail-summary")).toBeNull();
   });
 
   const CHAIN = {

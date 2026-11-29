@@ -61,7 +61,8 @@ describe("record-detail-layout showcase — registration", () => {
         { field: "placedAt", format: { format: "date", dateStyle: "medium" } },
       ],
       status: "status",
-      secondaryStatus: "totalNote",
+      secondaryStatus: "paymentState",
+      secondaryStatusFormat: { format: "enumOption", keyPrefix: "order-desk.payment-state" },
     });
     expect(screen.metrics?.map((metric) => metric.field)).toEqual([
       "totalAmount",
@@ -125,6 +126,7 @@ describe("record-detail-layout showcase — guidance", () => {
       field: "summaryLine",
       narrowField: "summaryShort",
       toneField: "summaryTone",
+      showOnTabs: ["items", "payments"],
     });
     expect(screen.banner?.field).toBe("notice");
     expect(screen.steps?.field).toBe("steps");
@@ -243,7 +245,7 @@ describe("record-detail-layout showcase — board gaps", () => {
     const detail = registry.getScreen("order-desk:screen:order-detail");
     if (detail?.type !== "projectionDetail") throw new Error("expected projectionDetail");
     expect(detail.progress?.placement).toBe("beside-steps");
-    expect(detail.metricsPlacement).toEqual({ narrow: "before-steps" });
+    expect(detail.metricsPlacement).toEqual({ narrow: "before-steps", wide: "after-guidance" });
     expect(detail.metrics?.map((metric) => metric.subField)).toContain("totalNote");
   });
 });

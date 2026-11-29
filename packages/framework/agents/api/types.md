@@ -2525,6 +2525,21 @@ type MetricProps = { // Compact label/value tile (record-detail metrics band).
 };
 ```
 
+## packages/renderer/src/primitives-action-menu-types.ts
+
+```ts
+type ActionMenuItemSpec = { // One item in an `ActionOverflowMenu` (header/row actions beyond the primary one collapse into this menu instead of a wall of buttons).
+  id: string;
+  label: string;
+  icon?: IconKey; // Icon name, resolved by the implementation (same names as row actions).
+  disabled?: boolean;
+  disabledReason?: string; // Already translated; shown under the label while the item is disabled, so the user learns why it is unavailable.
+  variant?: "default" | "danger";
+  testId?: string;
+  onSelect: () => void;
+};
+```
+
 ## packages/renderer/src/primitives-drawer-types.ts
 
 ```ts
@@ -2677,15 +2692,6 @@ type KeyValueListProps = { // Read-only name-value list: dimmed label on the lef
 ## packages/renderer/src/primitives.tsx
 
 ```ts
-type ActionMenuItemSpec = { // One item in an `ActionOverflowMenu` (header/row actions beyond the primary one collapse into this menu instead of a wall of buttons).
-  id: string;
-  label: string;
-  icon?: IconKey; // Icon name, resolved by the implementation (same names as row actions).
-  disabled?: boolean;
-  variant?: "default" | "danger";
-  testId?: string;
-  onSelect: () => void;
-};
 type ActionOverflowMenuProps = {
   items: ActionMenuItemSpec[];
   label: string; // aria-label for the three-dots trigger.
@@ -4972,6 +4978,7 @@ type NamedFilterFacetOptions = { // How the named filters appear in the toolbar:
   hideEmpty?: boolean; // Select entries with zero hits are left out (the active one and "all" stay).
   narrowPlacement?: "behind-filter"; // "behind-filter": the select opens behind the filter icon next to the search field instead of standing as a pill.
   label?: string; // i18n key for the select's label, e.g. "To do".
+  allChip?: boolean; // Chips display: a leading "All" chip that clears the named filter, so users need not press the active chip twice.
 };
 type NamedListFilterCondition = {
   field: string;
@@ -5437,7 +5444,8 @@ type EditFieldsSectionBase = EditSectionPresentation & {
   actions?: RowAction[]; // Rendered top-right in the section's Card title row — same navigate/drawer/writeHandler dispatch as `ProjectionDetailScreenDefinition.actions`, evaluated against the same record.
 };
 type EditSectionPresentation = { // Presentation options every section kind of a projectionDetail takes.
-  tabLabel?: string; // i18n key of the tab name when the layout is in tabs mode; the section `title` stays the card heading.
+  tabLabel?: string; // i18n key of the tab name when the layout is in tabs mode.
+  showTitleInTab?: true; // Keeps the section `title` as the card heading on a tab with this single section; by default that title is hidden because the tab name already says it.
   after?: PlatformComponent; // Component drawn directly under this section's card, in its column (also beside photos); same `{ react: { __component } }` form as `slots.afterForm`, receiving the same props.
   hideOnNarrow?: true; // Leaves the section out below `sm`.
   showOnNarrowOnly?: true; // Shows the section only below `sm` (e.g. a compact facts block for phones).
@@ -5480,7 +5488,7 @@ type ListPaginationMode = "pages" | "infinite" | false;
 type RowActionNavigateBase = {
   kind: "navigate";
   id: string;
-  label: string;
+  label: string | RowI18nRef; // Display text (i18n key); a `RowI18nRef` only on record and banner actions.
   entityId?: string; // Field name whose value is embedded as entityId in the URL path (`/<workspace>/<screen>/<entityId>`).
   params?: RowFieldExtractor; // Declarative URL search params extracted from the clicked row.
   tab?: string; // Section id of the tab to activate on the target projectionDetail (layout.mode "tabs"); merged into the navigate search params next to returnTo.
@@ -5582,6 +5590,7 @@ type MetricSpec = {
   icon?: NavIconKey; // Icon chip of the tile; only drawn with `metricsStyle: "tiles"`.
   format?: FormatSpec; // Formats the displayed value (e.g. `date`, `enumOption`); the tone still resolves on the raw value.
   visibleWhen?: Exclude<FieldCondition, boolean>; // Shows the metric only while the loaded record matches; same `{ field, eq | ne | in | notIn }` syntax as a section's `visibleWhen`.
+  showOnTabs?: string[]; // Section ids of the tabs the metric shows on, so tab-specific figures do not crowd unrelated tabs.
 };
 type RecordHeaderSpec = {
   title: string;
@@ -5591,6 +5600,7 @@ type RecordHeaderSpec = {
   narrowTitle?: string; // i18n key of a short title for the phone top bar ("Approval") instead of the record title.
   status?: string;
   secondaryStatus?: string; // Record field of a second badge after the `status` badge; text and tone resolve like `status` (same `statusTones`).
+  secondaryStatusFormat?: FormatSpec; // Formats the `secondaryStatus` badge text like `statusFormat` does for `status`, so the app needs no extra translated field.
   statusFormat?: FormatSpec; // Formats the badge text (typically `enumOption` with a `keyPrefix`); tones still resolve on the raw value.
   subtitleHref?: string; // Record field holding an absolute http(s) URL.
   statusToneField?: string; // Record field whose value selects the `statusTones` entry, for a badge text that carries more than the state (e.g. "Terminated on 31.03.2027").

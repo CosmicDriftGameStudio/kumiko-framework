@@ -19,11 +19,13 @@ import {
   serverText,
 } from "./projection-detail-guidance-data.ts";
 import type { DetailHeaderModel } from "./projection-detail-header.tsx";
+import { isShownOnTab } from "./projection-detail-header-model.ts";
 import type { ReferenceLinkResolver } from "./reference-link.ts";
 
 type GuidanceActions = NonNullable<RecordBannerSpec["actions"]>;
 
 export type DetailGuidanceModel = DetailHeaderModel & {
+  readonly activeSection?: { readonly id?: string } | undefined;
   readonly resolveReference: ReferenceLinkResolver;
   readonly buildItemActions: (
     actions: readonly RowAction[],
@@ -153,7 +155,9 @@ export function renderDetailBreadcrumb(model: DetailGuidanceModel): ReactNode {
 
 export function renderDetailSummary(model: DetailGuidanceModel): ReactNode {
   const spec = model.screen.summary;
-  if (spec === undefined) return undefined;
+  if (spec === undefined || !isShownOnTab(spec.showOnTabs, model.activeSection?.id)) {
+    return undefined;
+  }
   const text = model.record[spec.field];
   if (typeof text !== "string" || text === "") return undefined;
   const narrowRaw = spec.narrowField !== undefined ? model.record[spec.narrowField] : undefined;
@@ -185,11 +189,14 @@ function renderBanner(model: DetailGuidanceModel): ReactNode {
     GUIDANCE_INSET,
     <Banner
       variant={BANNER_VARIANT[notice.tone ?? "neutral"]}
-      {...(spec.iconless !== true && { icon: BANNER_ICON[notice.tone ?? "neutral"] })}
+      {...(spec.iconless !== true && {
+        icon: notice.busy === true ? "loader" : BANNER_ICON[notice.tone ?? "neutral"],
+      })}
+      {...(notice.busy === true && { busy: true })}
       title={serverText(t, notice.title, notice.i18nKey, notice.params)}
       {...(notice.narrowTitle !== undefined && { narrowTitle: notice.narrowTitle })}
       {...(notice.narrowText !== undefined && { narrowText: notice.narrowText })}
-      inline
+      {...(spec.layout !== "stacked" && { inline: true })}
       {...(actions !== undefined && { actions })}
       testId="kumiko-screen-projection-detail-banner"
     >

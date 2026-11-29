@@ -2,7 +2,8 @@
 
 import { describe, expect, test } from "bun:test";
 import type { ProjectionDetailScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
-import { DispatcherProvider, KumikoScreen } from "../../index.ts";
+import type { NavApi } from "../../index.ts";
+import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
 import {
   createMockDispatcher,
   type MockQueryHandler,
@@ -53,6 +54,47 @@ function renderTiles(
   );
 }
 
+const tabbedMetricsScreen: ProjectionDetailScreenDefinition = {
+  ...tilesScreen,
+  metrics: [
+    { field: "okCount", label: "Passed" },
+    { field: "failedCount", label: "Failed", showOnTabs: ["history"] },
+  ],
+  layout: {
+    mode: "tabs",
+    sections: [
+      { id: "overview", title: "Overview", fields: ["okCount"] },
+      { id: "history", title: "History", fields: ["failedCount"] },
+    ],
+  },
+};
+
+function renderTabbed(tab: string | undefined, detail: ProjectionDetailScreenDefinition): void {
+  const query: MockQueryHandler = async () => ({
+    isSuccess: true,
+    data: { okCount: 4, failedCount: 1 },
+  });
+  const navApi: NavApi = {
+    route: undefined,
+    navigate: () => {},
+    replace: () => {},
+    hrefFor: () => "",
+    searchParams: tab === undefined ? {} : { tab },
+    setSearchParams: () => {},
+  };
+  render(
+    <NavProvider value={navApi}>
+      <DispatcherProvider dispatcher={createMockDispatcher({ query })}>
+        <KumikoScreen
+          schema={{ featureName: "checks", entities: {}, screens: [detail] }}
+          qn="checks:screen:check-detail"
+          entityId="run-1"
+        />
+      </DispatcherProvider>
+    </NavProvider>,
+  );
+}
+
 function chipOf(testId: string): Element | null {
   return screen.getByTestId(testId).querySelector("svg")?.parentElement ?? null;
 }
@@ -90,6 +132,27 @@ describe("KumikoScreen / projectionDetail — metric tiles", () => {
     expect(chipOf("kumiko-screen-projection-detail-metric-openCount")?.className).toContain(
       "text-status-bad",
     );
+  });
+
+  test("showOnTabs shows a metric only on its tab", async () => {
+    renderTabbed("history", tabbedMetricsScreen);
+    await waitFor(() => screen.getByTestId("kumiko-screen-projection-detail-metric-failedCount"));
+    screen.getByTestId("kumiko-screen-projection-detail-metric-okCount");
+  });
+
+  test("showOnTabs hides the metric on another tab", async () => {
+    renderTabbed("overview", tabbedMetricsScreen);
+    await waitFor(() => screen.getByTestId("kumiko-screen-projection-detail-metric-okCount"));
+    expect(screen.queryByTestId("kumiko-screen-projection-detail-metric-failedCount")).toBeNull();
+  });
+
+  test("showOnTabs metric stays hidden while no tab is active, like a header action", async () => {
+    renderTabbed(undefined, {
+      ...tabbedMetricsScreen,
+      layout: { sections: tabbedMetricsScreen.layout.sections },
+    });
+    await waitFor(() => screen.getByTestId("kumiko-screen-projection-detail-metric-okCount"));
+    expect(screen.queryByTestId("kumiko-screen-projection-detail-metric-failedCount")).toBeNull();
   });
 
   test("an unknown or empty toneField value falls back to the static tone", async () => {

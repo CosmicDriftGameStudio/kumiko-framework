@@ -495,8 +495,12 @@ function projectEditSection(
     case "relatedList":
       return projectRelatedListSection(section, feature, indices, keptScreenQns);
     case "stepList":
-    case "chart":
       return section;
+    case "chart": {
+      const { actions, ...rest } = section;
+      const kept = projectActionArray(actions, feature, indices, keptScreenQns);
+      return kept === actions ? section : { ...rest, ...(kept !== undefined && { actions: kept }) };
+    }
     case "extension": {
       const { actions, ...rest } = section;
       const kept = projectActionArray(actions, feature, indices, keptScreenQns);

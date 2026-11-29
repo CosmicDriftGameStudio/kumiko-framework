@@ -494,3 +494,27 @@ describe("requiredKeysFromScreen reads section.groups", () => {
     expect(keys).toContain(fieldLabelKey("publicstatus", WRITE_FORM_SECTION_ENTITY, "body"));
   });
 });
+
+describe("requiredKeysFromScreen — FieldTextRef byField", () => {
+  test("actionForm fieldLabels and fieldDescriptions with byField require every key plus otherwise", () => {
+    const ref = (prefix: string) => ({
+      byField: "kind",
+      keys: { domain: `shop:${prefix}.domain`, egress: `shop:${prefix}.egress` },
+      otherwise: `shop:${prefix}.other`,
+    });
+    const keys = requiredKeysFromScreen("shop", {
+      id: "set-host",
+      type: "actionForm",
+      handler: "shop:write:set-host",
+      fields: { kind: { type: "text" }, host: { type: "text" } },
+      fieldLabels: { host: ref("label") },
+      fieldDescriptions: { host: ref("hint") },
+      layout: { sections: [{ fields: ["kind", "host"] }] },
+    });
+    for (const prefix of ["label", "hint"]) {
+      expect(keys).toContain(`shop:${prefix}.domain`);
+      expect(keys).toContain(`shop:${prefix}.egress`);
+      expect(keys).toContain(`shop:${prefix}.other`);
+    }
+  });
+});

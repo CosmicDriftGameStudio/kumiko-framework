@@ -413,6 +413,17 @@ describe("validateBoot — projectionDetail composite tabs, section visibleWhen,
     ).toEqual([expect.stringContaining("output")]);
   });
 
+  test("stepList titleField on a field the query does not output", () => {
+    expect(
+      bootRuleIds(
+        detailWithSections([
+          OVERVIEW_FIELDS,
+          { id: "history", kind: "stepList", title: "Steps", field: "note", titleField: "ghost" },
+        ]),
+      ),
+    ).toEqual(["query/output-field-missing"]);
+  });
+
   test("visibleWhen on a field the query outputs passes, on a ghost field it fails", () => {
     const withCondition = (field: string): Feature =>
       detailWithSections([
@@ -559,6 +570,29 @@ describe("validateBoot — projectionDetail chart section", () => {
         ]),
       ),
     ).toEqual(["dashboard/chart-threshold-invalid"]);
+  });
+
+  test("a chart section action is checked like any section action: icon required", () => {
+    const withAction = (action: Record<string, unknown>): Feature =>
+      detailWithSections([
+        OVERVIEW_FIELDS,
+        { ...chartSection("note", { chart: "timeseries" }), actions: [action] },
+      ]);
+    const navigate = { kind: "navigate", label: "Change size", screen: "order-detail" };
+    expect(bootRuleIds(withAction({ ...navigate, id: "xyzzy" }))).toEqual(["screen/action-icon"]);
+    expect(bootRuleIds(withAction({ ...navigate, id: "xyzzy", icon: "send" }))).toEqual([]);
+  });
+
+  test("yMax on a timeseries passes, on another chart kind or non-positive it is rejected", () => {
+    const withChart = (chart: Record<string, unknown>): Feature =>
+      detailWithSections([OVERVIEW_FIELDS, chartSection("note", chart)]);
+    expect(bootRuleIds(withChart({ chart: "timeseries", yMax: 100 }))).toEqual([]);
+    expect(bootRuleIds(withChart({ chart: "timeseries", yMax: 0 }))).toEqual([
+      "dashboard/chart-y-max-invalid",
+    ]);
+    expect(bootRuleIds(withChart({ chart: "stacked-bars", yMax: 100 }))).toEqual([
+      "dashboard/chart-y-max-invalid",
+    ]);
   });
 
   test("chart on an actionForm layout is rejected", () => {

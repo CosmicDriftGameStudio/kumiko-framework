@@ -25,6 +25,30 @@ describe("ActionOverflowMenu item testId", () => {
     expect(onSelect).toHaveBeenCalledTimes(1);
   });
 
+  test("a disabled item shows its reason under the label", async () => {
+    if (ActionOverflowMenu === undefined) throw new Error("ActionOverflowMenu primitive missing");
+    render(
+      <ActionOverflowMenu
+        label="More"
+        items={[
+          {
+            id: "a",
+            label: "Alpha",
+            disabled: true,
+            disabledReason: "Needs the larger plan",
+            onSelect: () => {},
+          },
+          { id: "b", label: "Beta", onSelect: () => {} },
+        ]}
+      />,
+    );
+    await userEvent.click(screen.getByTestId("action-overflow-menu-trigger"));
+    expect(screen.getByTestId("action-overflow-menu-item-a").textContent).toContain(
+      "Needs the larger plan",
+    );
+    expect(screen.getByTestId("action-overflow-menu-item-b").textContent).toBe("Beta");
+  });
+
   test("the trigger shares the icon Button sizing, including the phone touch target", () => {
     if (ActionOverflowMenu === undefined) throw new Error("ActionOverflowMenu primitive missing");
     render(<ActionOverflowMenu label="More" items={[]} />);

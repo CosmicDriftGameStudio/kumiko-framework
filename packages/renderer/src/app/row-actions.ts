@@ -138,7 +138,7 @@ function rowParamText(value: unknown): string {
   return value === undefined || value === null ? "" : String(value);
 }
 
-function resolveRowText(
+export function resolveRowText(
   text: string | RowI18nRef,
   translate: Translate,
   values: Readonly<Record<string, unknown>>,
@@ -220,7 +220,7 @@ function navigationRowActionBase(
   const actionIcon = resolveActionIcon(action.id, action.icon);
   return {
     id: action.id,
-    label: translate(action.label),
+    label: resolveRowText(action.label, translate, {}),
     ...(action.style !== undefined && { style: action.style }),
     ...(action.display !== undefined && { display: action.display }),
     confirmRequired: false as const,
@@ -361,7 +361,7 @@ export function buildWriteHandlerRowAction(
   const writeVisible = action.visible;
   return {
     id: action.id,
-    label: translate(action.label),
+    label: resolveRowText(action.label, translate, {}),
     ...(action.style !== undefined && { style: action.style }),
     ...(action.display !== undefined && { display: action.display }),
     icon: resolveActionIcon(action.id, action.icon),
@@ -405,7 +405,7 @@ export function buildClientActionRowAction(
   const { visible } = action;
   return {
     id: action.id,
-    label: translate(action.label),
+    label: resolveRowText(action.label, translate, {}),
     ...(action.style !== undefined && { style: action.style }),
     ...(action.display !== undefined && { display: action.display }),
     icon: resolveActionIcon(action.id, action.icon),
@@ -691,10 +691,11 @@ function navigateActionBase(
   action: RowActionNavigate,
   translate: Translate,
   actionIcon: IconKey | undefined,
+  record: Readonly<Record<string, unknown>>,
 ): Omit<RenderEditAction, "onPress"> {
   return {
     id: action.id,
-    label: translate(action.label),
+    label: resolveRowText(action.label, translate, record),
     ...(action.style !== undefined && { style: action.style }),
     ...(action.display !== undefined && { display: action.display }),
     confirmRequired: false,
@@ -710,7 +711,7 @@ function buildNavigateEntityAction(
   const { record, translate, nav, host, actionIcon } = options;
   const id = action.entityId !== undefined ? String(record[action.entityId] ?? "") : "";
   return {
-    ...navigateActionBase(action, translate, actionIcon),
+    ...navigateActionBase(action, translate, actionIcon, record),
     onPress: () => {
       // No entityId on record (id === "") → nothing to navigate to.
       if (id !== "") {
@@ -740,7 +741,7 @@ function buildNavigateScreenAction(
   const fallback = sameEntityScreenId?.(targetScreen) ?? defaultScreenTargetEntityId;
   const navEntityId = explicit ?? fallback;
   return {
-    ...navigateActionBase(action, translate, actionIcon),
+    ...navigateActionBase(action, translate, actionIcon, record),
     onPress: () => {
       const target: ScreenTarget = {
         screenId: targetScreen,
@@ -801,7 +802,7 @@ function buildDrawerRecordAction(
       : options.discardChanges;
   return {
     id: action.id,
-    label: translate(action.label),
+    label: resolveRowText(action.label, translate, record),
     ...(action.style !== undefined && { style: action.style }),
     ...(action.display !== undefined && { display: action.display }),
     confirmRequired: false,
@@ -838,7 +839,7 @@ function confirmablePressAction(
     (action.confirmLabel !== undefined ? translate(action.confirmLabel) : undefined);
   return {
     id: action.id,
-    label: translate(action.label),
+    label: resolveRowText(action.label, translate, record),
     ...(action.style !== undefined && { style: action.style }),
     ...(action.display !== undefined && { display: action.display }),
     ...(actionIcon !== undefined && { icon: actionIcon }),

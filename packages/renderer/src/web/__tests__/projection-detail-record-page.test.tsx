@@ -95,6 +95,52 @@ describe("tabLabel", () => {
   });
 });
 
+describe("section title on a single-section tab", () => {
+  const tabbed = (
+    tabLabel: string | undefined,
+    showTitleInTab?: true,
+  ): ProjectionDetailScreenDefinition => ({
+    id: "profile",
+    type: "projectionDetail",
+    query: "shop:query:profile",
+    layout: {
+      mode: "tabs",
+      sections: [
+        {
+          id: "bound",
+          title: "Bound resources",
+          ...(tabLabel !== undefined && { tabLabel }),
+          ...(showTitleInTab !== undefined && { showTitleInTab }),
+          fields: ["name"],
+        },
+        { id: "other", title: "Other", fields: ["name"] },
+      ],
+    },
+  });
+
+  test("with tabLabel the section title stays hidden as well", async () => {
+    renderScreen(tabbed("Resources"), record);
+    const tabs = await screen.findByTestId("kumiko-screen-projection-detail-tabs");
+    expect(tabs.textContent).toContain("Resources");
+    expect(screen.queryByText("Bound resources")).toBeNull();
+  });
+
+  test("showTitleInTab keeps the section title on the card next to the tab name", async () => {
+    renderScreen(tabbed("Resources", true), record);
+    const tabs = await screen.findByTestId("kumiko-screen-projection-detail-tabs");
+    expect(tabs.textContent).toContain("Resources");
+    expect(tabs.textContent).not.toContain("Bound resources");
+    screen.getByText("Bound resources");
+  });
+
+  test("without tabLabel the single section title stays hidden behind the tab name", async () => {
+    renderScreen(tabbed(undefined), record);
+    const tabs = await screen.findByTestId("kumiko-screen-projection-detail-tabs");
+    expect(tabs.textContent).toContain("Bound resources");
+    expect(screen.getAllByText("Bound resources")).toHaveLength(1);
+  });
+});
+
 describe("narrowTabs: false", () => {
   test("hides the tab strip on the phone and shows the other tabs' sections there only", async () => {
     renderScreen(approval, record);

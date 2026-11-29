@@ -202,10 +202,14 @@ export function computeStepListSectionViewModel(
 ): EditStepListSectionViewModel {
   const raw = values[sectionSpec.field];
   const items = Array.isArray(raw) ? raw : [];
+  const recordTitle =
+    sectionSpec.titleField === undefined ? undefined : values[sectionSpec.titleField];
+  const title =
+    typeof recordTitle === "string" && recordTitle !== "" ? recordTitle : sectionSpec.title;
   return {
     kind: "stepList" as const,
     ...(sectionSpec.id !== undefined && { id: sectionSpec.id }),
-    ...(sectionSpec.title !== undefined && { title: translate(sectionSpec.title) }),
+    ...(title !== undefined && { title: translate(title) }),
     items: items.flatMap((entry: unknown) => {
       const item = readStepListItem(entry);
       if (item === undefined) return [];
@@ -234,6 +238,7 @@ export function computeChartSectionViewModel(
     ...(sectionSpec.subtitle !== undefined && { subtitle: translate(sectionSpec.subtitle) }),
     chart: sectionSpec.chart,
     data: values[sectionSpec.field],
+    ...(sectionSpec.actions !== undefined && { actions: sectionSpec.actions }),
   };
 }
 

@@ -11,6 +11,16 @@ import { applyFormatSpec, type Translate } from "../headless/index.ts";
 import { type StatusBadgeOptionTone, statusToneForOption } from "../primitives.tsx";
 import { isAbsoluteHttpUrl, withUiLocale } from "./projection-detail-navigation.ts";
 
+/** `showOnTabs` of a header action, metric or summary: hidden while no tab is active. */
+export function isShownOnTab(
+  showOnTabs: readonly string[] | undefined,
+  activeTabId: string | undefined,
+): boolean {
+  return (
+    showOnTabs === undefined || (activeTabId !== undefined && showOnTabs.includes(activeTabId))
+  );
+}
+
 export function headerStatusTone(
   header: NonNullable<ProjectionDetailScreenDefinition["header"]>,
   record: Readonly<Record<string, unknown>>,
@@ -88,7 +98,7 @@ export function resolveHeaderSecondaryStatusText(
     record,
     translate,
     screen.header?.secondaryStatus,
-    undefined,
+    screen.header?.secondaryStatusFormat,
   );
 }
 

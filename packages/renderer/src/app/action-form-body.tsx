@@ -27,7 +27,11 @@ import { PageHeaderSlotAvailableProvider } from "../page-header-slot.ts";
 import { usePrimitives } from "../primitives.tsx";
 import { screenFillsHeight } from "../screen-fills-height.ts";
 import { statusToneForOptionTone } from "../status-tone.ts";
-import { ActionFormPreviewPanel, type PreviewSubmitGate } from "./action-form-preview.tsx";
+import {
+  ActionFormPreviewPanel,
+  type PreviewSubmitGate,
+  previewSlotProps,
+} from "./action-form-preview.tsx";
 import {
   actionFormSubmittableFields,
   synthesizeActionFormEntity,
@@ -64,6 +68,7 @@ import {
   useReturnHost,
   useReturnTarget,
 } from "./return-to.tsx";
+import { resolveRowText } from "./row-actions.ts";
 import { screenAccessAllows } from "./screen-access.ts";
 import {
   formatSummaryParams,
@@ -172,7 +177,12 @@ export function resolveDrawerHeading(input: {
     ...formatSummaryParams(initialValues, locale),
   };
   return {
-    title: translate(action.title ?? action.label, params),
+    title:
+      action.title !== undefined
+        ? translate(action.title, params)
+        : typeof action.label === "string"
+          ? translate(action.label, params)
+          : resolveRowText(action.label, translate, headingValues ?? {}),
     subtitle: action.subtitle === undefined ? undefined : translate(action.subtitle, params),
   };
 }
@@ -260,6 +270,7 @@ export function DrawerHost({
                   drawerScreen={drawerScreen}
                   {...(drawerInitialValues !== undefined && { drawerInitialValues })}
                   {...(drawerRecordId !== undefined && { drawerRecordId })}
+                  drawerHeadingValues={drawerHeadingValues}
                   {...(renderDetail !== undefined && { renderDetail })}
                   userRoles={userRoles}
                   {...(translate !== undefined && { translate })}
@@ -286,6 +297,7 @@ export function DrawerActionContent({
   drawerScreen,
   drawerInitialValues,
   drawerRecordId,
+  drawerHeadingValues,
   renderDetail,
   userRoles,
   translate,
@@ -298,6 +310,8 @@ export function DrawerActionContent({
   readonly drawerScreen: DrawerTargetScreen | undefined;
   readonly drawerInitialValues?: Readonly<Record<string, unknown>>;
   readonly drawerRecordId?: string;
+  /** Feeds the `{name}` placeholders of a `{ key, params }` action label used as submit label. */
+  readonly drawerHeadingValues?: Readonly<Record<string, unknown>> | undefined;
   readonly renderDetail?: DrawerDetailRenderer;
   readonly userRoles: readonly string[] | undefined;
   readonly translate?: Translate;
@@ -306,6 +320,7 @@ export function DrawerActionContent({
   /** The form always offers Cancel (through the host's close request), not only with `cancelInDrawer`. */
   readonly showCancel?: boolean;
 }): ReactNode {
+  const hookTranslate = useTranslation();
   if (drawerScreen === undefined) {
     return (
       <ScreenMissingState screenQn={drawerAction.screen} testId="kumiko-toolbar-drawer-not-found" />
@@ -338,7 +353,15 @@ export function DrawerActionContent({
       onSuccess={onFormSuccess}
       onDirtyChange={onDirtyChange}
       {...(showCancel === true && { showCancel })}
-      submitLabelFallback={drawerAction.label}
+      submitLabelFallback={
+        typeof drawerAction.label === "string"
+          ? drawerAction.label
+          : resolveRowText(
+              drawerAction.label,
+              translate ?? hookTranslate,
+              drawerHeadingValues ?? {},
+            )
+      }
     />
   );
 }
@@ -579,6 +602,7 @@ export function ActionFormBody({
   // re-seeds the form from `initial` (prefill kept, typed values cleared).
   const [formEpoch, setFormEpoch] = useState(0);
   const [previewGate, setPreviewGate] = useState<PreviewSubmitGate | undefined>(undefined);
+  const [previewSubmitLabel, setPreviewSubmitLabel] = useState<string | undefined>(undefined);
   // A slow label lookup of an earlier submit must not overwrite the banner of a later one.
   const successSequence = useRef(0);
   useEffect(
@@ -727,6 +751,7 @@ export function ActionFormBody({
     );
   }
   const { preview } = screen;
+  const submitLabel = previewSubmitLabel ?? screen.submitLabel ?? submitLabelFallback;
   const renderPreview = (values: FormValues): ReactNode =>
     preview === undefined ? null : (
       <ActionFormPreviewPanel
@@ -736,6 +761,7 @@ export function ActionFormBody({
         translate={effectiveTranslate}
         locale={locale}
         onSubmitGate={setPreviewGate}
+        onSubmitLabel={setPreviewSubmitLabel}
       />
     );
   return (
@@ -798,9 +824,7 @@ export function ActionFormBody({
         {...(handleCancel !== undefined && { onCancel: handleCancel })}
         onDirtyChange={handleDirtyChange}
         {...((insideDrawer || screenFillsHeight(screen)) && { fillScreenHeight: true })}
-        {...((screen.submitLabel ?? submitLabelFallback) !== undefined && {
-          submitLabel: screen.submitLabel ?? submitLabelFallback,
-        })}
+        {...(submitLabel !== undefined && { submitLabel })}
         {...(screen.submitStyle !== undefined && { submitVariant: screen.submitStyle })}
         {...(screen.footerActions !== undefined && { footerActions: screen.footerActions })}
         formErrorOnTop
@@ -819,13 +843,7 @@ export function ActionFormBody({
             submitBlockedReason: effectiveTranslate(previewGate.reason),
           }),
         })}
-        {...(preview !== undefined &&
-          (preview.section === undefined
-            ? { belowSections: renderPreview }
-            : {
-                afterSection: (sectionId: string, values: FormValues) =>
-                  sectionId === preview.section ? renderPreview(values) : undefined,
-              }))}
+        {...(preview !== undefined && previewSlotProps(preview, renderPreview))}
         {...(translate !== undefined && { translate })}
       />
     </AiAssistPayloadProvider>

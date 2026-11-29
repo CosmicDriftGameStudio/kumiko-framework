@@ -171,7 +171,7 @@ function renderStepListSection<TValues extends FormValues, TCtx>(
 }
 
 function renderChartSection<TValues extends FormValues, TCtx>(
-  { model, sectionIndex }: SectionRenderContext<TValues, TCtx>,
+  { model, sectionIndex, sectionActionsEl }: SectionRenderContext<TValues, TCtx>,
   section: Extract<EditSectionViewModel, { readonly kind: "chart" }>,
 ): ReactNode {
   const { Section, Chart } = model.engine.state.primitives;
@@ -184,6 +184,7 @@ function renderChartSection<TValues extends FormValues, TCtx>(
       {...(model.engine.props.recordSections?.labelTitles === true && {
         titleStyle: "label" as const,
       })}
+      {...(sectionActionsEl !== undefined && { actions: sectionActionsEl })}
       testId="chart-section"
     >
       <Chart spec={section.chart} data={section.data} label={section.title} testId="chart" />

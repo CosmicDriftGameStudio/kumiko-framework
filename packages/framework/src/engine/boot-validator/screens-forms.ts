@@ -41,6 +41,7 @@ import {
 } from "./screens-actions.ts";
 import { SCREEN_ACTION_RULES } from "./screens-actions-rules.ts";
 import { rejectFieldActions } from "./screens-field-actions.ts";
+import { validateActionFormFieldTexts } from "./screens-forms-field-texts.ts";
 import { assertRadioVariantIsRadio, FORM_LAYOUT_RULES } from "./screens-forms-layout-rules.ts";
 import { FORM_FIELD_RULES } from "./screens-forms-rules.ts";
 
@@ -999,64 +1000,6 @@ function validateInlineFormNavTargets(
 
 // actionForm/secretMint have no entity link, only a write-handler QN +
 // inline fields: checks handler registration, field types, layout refs, and nav targets.
-function assertActionFormKnownFields(
-  featureName: string,
-  screenId: string,
-  fieldNames: ReadonlySet<string>,
-  owner: string,
-  named: readonly string[],
-  rule: (typeof FORM_FIELD_RULES)[keyof typeof FORM_FIELD_RULES],
-): void {
-  for (const name of named) {
-    if (fieldNames.has(name)) continue;
-    throw bootRuleError(rule, {
-      message: `[Feature ${featureName}] Screen "${screenId}" (actionForm) ${owner} names unknown field "${name}". Known fields: ${[...fieldNames].sort().join(", ")}`,
-    });
-  }
-}
-
-function validateActionFormFieldTexts(
-  featureName: string,
-  screenId: string,
-  screen: ActionFormScreenDefinition,
-  fieldNames: ReadonlySet<string>,
-): void {
-  const assertKnown = (
-    owner: string,
-    named: readonly string[],
-    rule: (typeof FORM_FIELD_RULES)[keyof typeof FORM_FIELD_RULES],
-  ) => assertActionFormKnownFields(featureName, screenId, fieldNames, owner, named, rule);
-  assertKnown(
-    "fieldDescriptions",
-    Object.keys(screen.fieldDescriptions ?? {}),
-    FORM_FIELD_RULES.fieldDescriptionUnknownField,
-  );
-  for (const [owner, texts] of [
-    ["fieldLabels", screen.fieldLabels],
-    ["fieldDescriptions", screen.fieldDescriptions],
-  ] as const) {
-    for (const [fieldName, ref] of Object.entries(texts ?? {})) {
-      if (typeof ref === "string") continue;
-      for (const param of Object.values(ref.params)) {
-        if (fieldNames.has(param)) continue;
-        throw bootRuleError(FORM_FIELD_RULES.fieldTextParamUnknownField, {
-          message: `[Feature ${featureName}] Screen "${screenId}" (actionForm) ${owner}.${fieldName} param names unknown field "${param}". Known fields: ${[...fieldNames].sort().join(", ")}`,
-        });
-      }
-    }
-  }
-  assertKnown(
-    "fieldBadges",
-    Object.keys(screen.fieldBadges ?? {}),
-    FORM_FIELD_RULES.fieldBadgeUnknownField,
-  );
-  assertKnown(
-    "linkPrefillFields",
-    screen.linkPrefillFields ?? [],
-    FORM_FIELD_RULES.linkPrefillUnknownField,
-  );
-}
-
 function validateActionFormLabelEntity(
   feature: FeatureDefinition,
   screenId: string,

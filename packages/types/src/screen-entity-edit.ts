@@ -118,11 +118,18 @@ export type FieldBadge =
 
 export type FieldAffix = string | { readonly field: string };
 
-/** A label or help text: an i18n key, or a key whose `{placeholder}`s are filled from form values.
- *  `params` maps each placeholder to the name of a form field (hidden fields count). */
+/** A label or help text: an i18n key, a key whose `{placeholder}`s are filled from form values
+ *  (`params` maps each placeholder to the name of a form field, hidden fields count), or a key
+ *  picked by the current value of another form field (`byField`): `keys[value]`, else `otherwise`.
+ *  Why: an enum value cannot be a placeholder that yields a label. */
 export type FieldTextRef =
   | string
-  | { readonly key: string; readonly params: Readonly<Record<string, string>> };
+  | { readonly key: string; readonly params: Readonly<Record<string, string>> }
+  | {
+      readonly byField: string;
+      readonly keys: Readonly<Record<string, string>>;
+      readonly otherwise: string;
+    };
 
 /** One toggle chip: while active, its `params` are merged into the query payload. */
 export type FieldAiAssistChip = {
@@ -190,8 +197,10 @@ export type EditFieldPrefill =
 
 /** Presentation options every section kind of a projectionDetail takes. */
 export type EditSectionPresentation = {
-  /** i18n key of the tab name when the layout is in tabs mode; the section `title` stays the card heading. Without it the tab is named after the title of the first section with that tab id. */
+  /** i18n key of the tab name when the layout is in tabs mode. Without it the tab is named after the title of the first section with that tab id. */
   readonly tabLabel?: string;
+  /** Keeps the section `title` as the card heading on a tab with this single section; by default that title is hidden because the tab name already says it. */
+  readonly showTitleInTab?: true;
   /** Component drawn directly under this section's card, in its column (also beside photos); same `{ react: { __component } }` form as `slots.afterForm`, receiving the same props. */
   readonly after?: PlatformComponent;
   /** Leaves the section out below `sm`. Exclusive with `showOnNarrowOnly`. */
@@ -306,6 +315,8 @@ export type EditStepListSection = EditSectionPresentation & {
   readonly title?: string;
   /** Output field of the detail query holding a `StepListItem[]`. */
   readonly field: string;
+  /** Record field whose value (i18n key or literal text) is the section title, for a heading that depends on the record ("Rent increase 2027"). An empty value falls back to `title`. */
+  readonly titleField?: string;
   /** Present only so section-actions readers accept the union; a step list has no title-row actions. */
   readonly actions?: undefined;
 };
@@ -323,8 +334,8 @@ export type EditChartSection = EditSectionPresentation & {
   /** Output field of the detail query holding the chart data in the shape the chart kind's query returns on a dashboard (e.g. `{ points, windowStartMs, windowEndMs }` for "timeseries"). */
   readonly field: string;
   readonly chart: DashboardChartSpec;
-  /** Present only so section-actions readers accept the union; a chart has no title-row actions. */
-  readonly actions?: undefined;
+  /** Buttons in the chart card's title row, top right (e.g. "Change size" next to a usage chart). Same dispatch as `EditFieldsSection.actions`, evaluated against the loaded record. */
+  readonly actions?: readonly RowAction[];
 };
 
 export type EditExtensionSection = EditSectionPresentation & {

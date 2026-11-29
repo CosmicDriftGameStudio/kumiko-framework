@@ -185,6 +185,11 @@ function validateNamedFilterOptions(where: string, screen: RowGuidanceScreen): v
       message: `${where} sets defaultNamedFilter "${screen.defaultNamedFilter}" which is not one of its namedFilters. Name an id from namedFilters or remove defaultNamedFilter.`,
     });
   }
+  if (screen.namedFilterFacet?.allChip === true && screen.defaultNamedFilter !== undefined) {
+    throw bootRuleError(NAMED_FILTER_RULES.allChipWithDefault, {
+      message: `${where} sets namedFilterFacet.allChip together with defaultNamedFilter "${screen.defaultNamedFilter}" — the default would re-apply after "All". Remove allChip or defaultNamedFilter.`,
+    });
+  }
   for (const ref of screen.namedFilters ?? []) validateEmptyState(where, ref);
 }
 

@@ -70,6 +70,7 @@ import {
   buildWriteHandlerRowAction,
   findRowClickAction,
   navigateActionSearchParams,
+  resolveRowText,
   rowDisabledPredicate,
   runDrawerRowAction,
 } from "./row-actions.ts";
@@ -215,7 +216,7 @@ function buildNavigateRowAction(
   const actionIcon = resolveActionIcon(action.id, action.icon);
   return {
     id: action.id,
-    label: translate(action.label),
+    label: resolveRowText(action.label, translate, {}),
     ...(action.style !== undefined && { style: action.style }),
     ...(action.display !== undefined && { display: action.display }),
     confirmRequired: false,

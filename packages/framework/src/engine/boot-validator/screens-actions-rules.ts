@@ -16,6 +16,12 @@ export const SCREEN_ACTION_RULES = {
     summary: "Toolbar and bulk actions have no row, so typeToConfirm takes only { value }.",
     fix: 'Use typeToConfirm: { value: "..." } or move the action to a row action.',
   },
+  rowActionLabelRef: {
+    id: "screen/row-action-label-ref",
+    summary:
+      "A list row action label is an i18n key string; a { key, params } label only works on record and banner actions.",
+    fix: "Use a plain i18n key as the label, or move the action to a record header, banner or step.",
+  },
   trashWithoutSoftDelete: {
     id: "screen/trash-without-soft-delete",
     summary: "An entityList trash needs an entity with softDelete (it brings the restore verb).",

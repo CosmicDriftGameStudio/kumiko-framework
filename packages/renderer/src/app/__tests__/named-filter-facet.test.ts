@@ -94,6 +94,31 @@ describe("select display with counts", () => {
     expect(facet?.chips?.[0]?.count).toBeUndefined();
   });
 
+  test("chips display with allChip leads with an all chip and counts it", () => {
+    const facet = buildNamedFilterFacet(
+      [OPEN],
+      translate,
+      [],
+      { display: "chips", allChip: true, showCounts: true },
+      counts,
+    );
+    expect(facet?.display).toBeUndefined();
+    expect(facet?.chips?.map((chip) => [chip.id, chip.values, chip.count])).toEqual([
+      ["all", [], 8],
+      ["open", ["open"], 5],
+    ]);
+    const queries = buildNamedFilterCountQueries(
+      [OPEN],
+      [],
+      { display: "chips", allChip: true, showCounts: true },
+      () => ({}),
+    );
+    expect(queries.map((query) => query.key)).toEqual([
+      namedFilterCountKey(undefined),
+      namedFilterCountKey("open"),
+    ]);
+  });
+
   // Stands in for the list payload builder: defaultFilters apply only without a named filter.
   const listPayloadFor = (namedFilter: string | undefined): Record<string, unknown> => ({
     limit: 25,

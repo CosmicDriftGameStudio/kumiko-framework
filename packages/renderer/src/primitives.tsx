@@ -61,6 +61,7 @@ import type {
   RuntimeRenderer,
 } from "./headless/index.ts";
 import type { MetricBandProps, MetricProps } from "./metric-types.ts";
+import type { ActionMenuItemSpec } from "./primitives-action-menu-types.ts";
 import type { DrawerProps } from "./primitives-drawer-types.ts";
 import type {
   ChartProps,
@@ -234,6 +235,8 @@ export type BannerProps = {
     | "assist";
   /** Title and text run on one line (text right behind the bold title); the text is dropped below sm, so a phone shows title and actions only. */
   readonly inline?: boolean;
+  /** Spins the icon to show a running process; the spin stops under `prefers-reduced-motion`. */
+  readonly busy?: boolean;
   /** "compact" is one line: the title reads inline before the text. */
   readonly density?: "default" | "compact";
   /** Icon left of the text. */
@@ -814,6 +817,7 @@ export type {
 } from "./data-table-facet-types.ts";
 export type { DataTableRowAction } from "./data-table-row-action-types.ts";
 export type { MetricBandProps, MetricProps } from "./metric-types.ts";
+export type { ActionMenuItemSpec } from "./primitives-action-menu-types.ts";
 export type { DrawerProps } from "./primitives-drawer-types.ts";
 export type {
   ChartProps,
@@ -1507,19 +1511,6 @@ export type PageHeaderProps = {
   readonly hideBreadcrumb?: boolean;
   /** Label the breadcrumb with this screen (route id) instead of the routed one; wins over `hideBreadcrumb`. */
   readonly breadcrumbScreenId?: string;
-};
-
-/** One item in an `ActionOverflowMenu` (header/row actions beyond the
- *  primary one collapse into this menu instead of a wall of buttons). */
-export type ActionMenuItemSpec = {
-  readonly id: string;
-  readonly label: string;
-  /** Icon name, resolved by the implementation (same names as row actions). */
-  readonly icon?: IconKey;
-  readonly disabled?: boolean;
-  readonly variant?: "default" | "danger";
-  readonly testId?: string;
-  readonly onSelect: () => void;
 };
 
 export type ActionOverflowMenuProps = {

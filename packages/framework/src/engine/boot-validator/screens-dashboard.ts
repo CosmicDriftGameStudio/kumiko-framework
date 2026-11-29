@@ -661,7 +661,18 @@ export function validateDetailChartSection(
   );
 }
 
+function validateChartYMax(where: string, panel: DashboardChartSpec): void {
+  // skip: yMax is optional
+  if (panel.yMax === undefined) return;
+  if (panel.chart !== "timeseries" || !Number.isFinite(panel.yMax) || panel.yMax <= 0) {
+    throw bootRuleError(DASHBOARD_CHART_RULES.chartYMaxInvalid, {
+      message: `${where} sets yMax ${JSON.stringify(panel.yMax)} on chart "${panel.chart}" — only "timeseries" supports it, with a finite value above 0. Remove yMax or fix it.`,
+    });
+  }
+}
+
 function validateChartThresholds(where: string, panel: DashboardChartSpec): void {
+  validateChartYMax(where, panel);
   // skip: thresholds are optional
   if (panel.thresholds === undefined) return;
   if (panel.chart !== "timeseries") {

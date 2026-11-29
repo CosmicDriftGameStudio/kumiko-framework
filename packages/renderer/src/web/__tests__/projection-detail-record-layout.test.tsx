@@ -11,8 +11,10 @@ import type { Dispatcher } from "../../headless/index.ts";
 import type { FeatureSchema, NavApi } from "../../index.ts";
 import {
   AppFeaturesProvider,
+  createStaticLocaleResolver,
   DispatcherProvider,
   KumikoScreen,
+  LocaleProvider,
   NavProvider,
   PrimitivesProvider,
   UserRolesProvider,
@@ -683,6 +685,38 @@ describe("KumikoScreen / projectionDetail — record header + metrics band", () 
     expect(secondary.textContent).toBe("overdue");
     expect(secondary.className).toContain("text-status-bad");
     screen.getByTestId("kumiko-screen-projection-detail-status");
+  });
+
+  test("secondaryStatusFormat translates the second badge without a hidden field", async () => {
+    const headerScreen: ProjectionDetailScreenDefinition = {
+      ...baseScreen,
+      header: {
+        title: "tenantName",
+        status: "state",
+        secondaryStatus: "stage",
+        secondaryStatusFormat: { format: "enumOption", keyPrefix: "stage." },
+      },
+    };
+    const dispatcher = dispatcherReturning({ ...rowData, state: "overdue", stage: "first" });
+
+    render(
+      <LocaleProvider
+        resolver={createStaticLocaleResolver({ locale: "en" })}
+        fallbackBundles={[{ en: { "stage.first": "First reminder" } }]}
+      >
+        <DispatcherProvider dispatcher={dispatcher}>
+          <KumikoScreen
+            schema={schemaFor(headerScreen)}
+            qn="rentals:screen:rent-detail"
+            entityId="rent-1"
+          />
+        </DispatcherProvider>
+      </LocaleProvider>,
+    );
+
+    await waitFor(() => screen.getByTestId("render-edit-form"));
+    const secondary = screen.getByTestId("kumiko-screen-projection-detail-secondary-status");
+    expect(secondary.textContent).toBe("First reminder");
   });
 
   test("an unmapped status value falls back to the muted tone", async () => {

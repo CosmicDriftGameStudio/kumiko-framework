@@ -299,6 +299,8 @@ export type DashboardChartSpec = {
   readonly layout?: DashboardChartLayout;
   /** Only for chart "timeseries": dashed horizontal limit lines in the tone's theme color, each with an optional label at its left end; the y axis always reaches the highest one with some room above. */
   readonly thresholds?: readonly DashboardChartThreshold[];
+  /** Only for chart "timeseries": fixed top of the y axis, e.g. 100 for a percentage, so the axis reads 0 to 100 instead of following the data and thresholds. Replaces the headroom a threshold would add; a value above it is clipped at the top edge. */
+  readonly yMax?: number;
 };
 
 export type DashboardChartPanel = DashboardPanelQueryOptions &

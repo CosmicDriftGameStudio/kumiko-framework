@@ -54,6 +54,53 @@ describe("buildRecordActions default write payload", () => {
   });
 });
 
+describe("buildRecordActions ref label", () => {
+  const openGuest: RowAction = {
+    kind: "navigate",
+    id: "open-guest",
+    label: { key: "app:open-guest", params: { name: "guestName" } },
+    screen: "app:guest",
+  };
+  const archive: RowAction = {
+    id: "archive",
+    label: { key: "app:archive", params: { name: "guestName" } },
+    handler: "shop:write:order:archive",
+  };
+  const translate = (key: string, params?: Readonly<Record<string, unknown>>): string =>
+    `${key}(${String(params?.["name"] ?? "")})`;
+
+  test("navigate and write labels show the interpolated record value", () => {
+    const actions = buildRecordActions({
+      actions: [openGuest, archive],
+      record: { id: "r1", guestName: "Anna" },
+      translate,
+      nav,
+      host: undefined,
+      dispatcher: stubDispatcher().dispatcher,
+      openDrawer: () => {},
+      onWriteSuccess: async () => {},
+    });
+    expect(actions?.map((action) => action.label)).toEqual([
+      "app:open-guest(Anna)",
+      "app:archive(Anna)",
+    ]);
+  });
+
+  test("a plain string label is translated as before", () => {
+    const actions = buildRecordActions({
+      actions: [{ ...openGuest, label: "app:plain" }],
+      record: { id: "r1" },
+      translate,
+      nav,
+      host: undefined,
+      dispatcher: undefined,
+      openDrawer: () => {},
+      onWriteSuccess: async () => {},
+    });
+    expect(actions?.[0]?.label).toBe("app:plain()");
+  });
+});
+
 describe("buildProjectionToolbarActions conditional visibility", () => {
   const conditional: RelatedListToolbarAction = {
     kind: "navigate",

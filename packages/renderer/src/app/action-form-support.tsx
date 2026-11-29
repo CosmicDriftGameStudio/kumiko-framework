@@ -307,13 +307,16 @@ type SingleLineFact = ResolvedSuccessFact & { readonly lines: readonly [string] 
 // so prose such as a hint or a note goes to the block form with its label above.
 const NAME_VALUE_MAX_LENGTH = 40;
 
-function isSingleLineFact(fact: ResolvedSuccessFact): fact is SingleLineFact {
+function isSingleLineFact(
+  fact: ResolvedSuccessFact,
+  nameValueOnly: boolean,
+): fact is SingleLineFact {
   const [line] = fact.lines;
   return (
     fact.fileIds === undefined &&
     fact.lines.length === 1 &&
     line !== undefined &&
-    line.length <= NAME_VALUE_MAX_LENGTH
+    (nameValueOnly || line.length <= NAME_VALUE_MAX_LENGTH)
   );
 }
 
@@ -322,10 +325,13 @@ type FactSegment =
   | { readonly kind: "other"; readonly fact: ResolvedSuccessFact };
 
 // Consecutive single-line facts share one name-value list so values line up in one column.
-function segmentFacts(facts: readonly ResolvedSuccessFact[]): readonly FactSegment[] {
+function segmentFacts(
+  facts: readonly ResolvedSuccessFact[],
+  nameValueOnly: boolean,
+): readonly FactSegment[] {
   const segments: FactSegment[] = [];
   for (const fact of facts) {
-    if (!isSingleLineFact(fact)) {
+    if (!isSingleLineFact(fact, nameValueOnly)) {
       segments.push({ kind: "other", fact });
       continue;
     }
@@ -344,10 +350,13 @@ export function ActionFormFacts({
   testIdPrefix = "action-form-success-fact",
   facts,
   tiles = false,
+  nameValueOnly = false,
 }: {
   readonly facts: readonly ResolvedSuccessFact[];
   readonly testIdPrefix?: string;
   readonly tiles?: boolean;
+  /** Single-line facts stay name/value rows whatever their length; the value may wrap. */
+  readonly nameValueOnly?: boolean;
 }): ReactNode {
   const { FileValueList, Grid, KeyValueList, Metric, MetricBand, Text } = usePrimitives();
   const t = useTranslation();
@@ -355,7 +364,7 @@ export function ActionFormFacts({
     label: t("kumiko.secretMint.copy"),
     copiedLabel: t("kumiko.secretMint.copied"),
   };
-  return segmentFacts(facts).map((segment) => {
+  return segmentFacts(facts, nameValueOnly).map((segment) => {
     if (segment.kind === "single-lines" && tiles) {
       return (
         <MetricBand key={segment.facts[0]?.key} tiles flush>

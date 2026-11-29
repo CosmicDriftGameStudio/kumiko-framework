@@ -15,7 +15,12 @@ import type {
 import type { Dispatcher, ListRowViewModel, Translate } from "../headless/index.ts";
 import { useNavigateWithInitialValues } from "./nav.tsx";
 import { lastSegment } from "./qn.ts";
-import { isWriteHandlerRowAction, refetchAfterWrite, writeRowAction } from "./row-actions.ts";
+import {
+  isWriteHandlerRowAction,
+  refetchAfterWrite,
+  resolveRowText,
+  writeRowAction,
+} from "./row-actions.ts";
 import { dispatcherErrorText } from "./write-failed-error.ts";
 
 type BulkRowAction = Extract<ListBulkAction, { readonly rowAction: string }>;
@@ -60,7 +65,7 @@ function buildBulkAction(
   translate: Translate,
   dispatcher: Dispatcher,
 ): DataTableBulkWriteAction {
-  const label = translate(rowAction.label);
+  const label = resolveRowText(rowAction.label, translate, {});
   const visible = rowAction.visible;
   const confirmKey = bulk.confirm ?? "kumiko.list.bulk.confirm";
   return {
