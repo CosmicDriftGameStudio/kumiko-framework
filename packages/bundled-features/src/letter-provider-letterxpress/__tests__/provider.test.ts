@@ -288,16 +288,13 @@ describe("submit", () => {
       expect(waits).toEqual([60_000, 60_000]);
     });
 
-    test("a second throttled answer is a rejection, not an exception", async () => {
-      const { provider, requests } = await providerWith([throttled(), throttled()], {
-        wait: async () => {},
-      });
+    test("a second throttled answer is no rejection: the letter may be sent again after the wait", async () => {
+      const { provider, requests } = await providerWith(
+        [throttled({ "Retry-After": "7" }), throttled({ "Retry-After": "9" })],
+        { wait: async () => {} },
+      );
       const result = await provider.submit(submission());
-      expect(result).toMatchObject({ kind: "rejected", code: "refused-by-provider" });
-      if (result.kind === "rejected") {
-        expect(result.message).toContain("throttling");
-        expect(result.message).toContain("nothing was created");
-      }
+      expect(result).toEqual({ kind: "throttled", retryAfterMs: 9000 });
       expect(requests).toHaveLength(2);
     });
   });

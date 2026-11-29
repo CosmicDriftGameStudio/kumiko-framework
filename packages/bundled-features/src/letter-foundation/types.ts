@@ -98,6 +98,12 @@ export type LetterRejection = {
 /** A timeout or an unexpected error is no result: `submit` throws it, and the letter goes to `submission-unknown`. */
 export type LetterSubmitResult = LetterAcceptance | LetterRejection;
 
+/** Nothing was created at the provider: it is throttling and the same letter may be sent again after `retryAfterMs`. */
+export type LetterThrottled = {
+  readonly kind: "throttled";
+  readonly retryAfterMs: number;
+};
+
 export type LetterProof = {
   readonly fileName: string;
   readonly content: Uint8Array;
@@ -124,7 +130,7 @@ export type LetterProviderOrder = {
 
 export type LetterProvider = {
   quote(spec: LetterSpec): Promise<LetterQuote>;
-  submit(submission: LetterSubmission): Promise<LetterSubmitResult>;
+  submit(submission: LetterSubmission): Promise<LetterSubmitResult | LetterThrottled>;
   status(providerJobId: string): Promise<LetterProviderStatus>;
   cancel?(providerJobId: string): Promise<LetterCancelResult>;
   findByReference?(reference: string): Promise<LetterSubmitResult | null>;

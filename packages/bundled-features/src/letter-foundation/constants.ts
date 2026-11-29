@@ -51,7 +51,7 @@ export const LETTER_STATE = {
 export const LETTER_TRANSITIONS: Readonly<Record<LetterState, readonly LetterState[]>> = {
   "awaiting-approval": ["approved", "canceled"],
   approved: ["submitting", "failed", "canceled"],
-  submitting: ["accepted", "failed", "submission-unknown"],
+  submitting: ["accepted", "failed", "submission-unknown", "approved"],
   "submission-unknown": ["accepted", "failed"],
   accepted: ["on-hold", "sent", "failed", "canceled"],
   "on-hold": ["accepted", "sent", "failed", "canceled"],
@@ -185,6 +185,7 @@ export const LetterInternalHandlers = {
   recordRejection: `${LETTER_FEATURE}:write:record-rejection`,
   markSubmissionUnknown: `${LETTER_FEATURE}:write:mark-submission-unknown`,
   requestHandoverRestart: `${LETTER_FEATURE}:write:request-handover-restart`,
+  returnThrottledHandover: `${LETTER_FEATURE}:write:return-throttled-handover`,
   cancelBeforeHandover: `${LETTER_FEATURE}:write:cancel-before-handover`,
   applyProviderStatus: `${LETTER_FEATURE}:write:apply-provider-status`,
 } as const;

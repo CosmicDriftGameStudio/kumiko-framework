@@ -38,6 +38,7 @@ import { recordAcceptanceHandler } from "./handlers/record-acceptance.write.ts";
 import { recordRejectionHandler } from "./handlers/record-rejection.write.ts";
 import { requestHandoverRestartHandler } from "./handlers/request-handover-restart.write.ts";
 import { resolveUnknownHandler } from "./handlers/resolve-unknown.write.ts";
+import { returnThrottledHandoverHandler } from "./handlers/return-throttled-handover.write.ts";
 import { startSubmissionHandler } from "./handlers/start-submission.write.ts";
 import { LETTER_FOUNDATION_I18N } from "./i18n.ts";
 import { pollLetters } from "./jobs/poll-letters.job.ts";
@@ -137,6 +138,7 @@ export function createLetterFoundationFeature(options: LetterFoundationOptions =
       r.writeHandler(recordRejectionHandler);
       r.writeHandler(markSubmissionUnknownHandler);
       r.writeHandler(requestHandoverRestartHandler);
+      r.writeHandler(returnThrottledHandoverHandler);
       r.writeHandler(cancelBeforeHandoverHandler);
       r.writeHandler(applyProviderStatusHandler);
       r.job({

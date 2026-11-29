@@ -90,7 +90,7 @@ async function submitToProvider(
   provider: LetterProvider,
   letter: LetterRow,
   submission: LetterSubmission,
-): Promise<void> {
+): Promise<JobDeferral | undefined> {
   let result: Awaited<ReturnType<LetterProvider["submit"]>>;
   try {
     result = await provider.submit(submission);
@@ -103,7 +103,14 @@ async function submitToProvider(
     await dispatchApplied(ctx, LetterInternalHandlers.markSubmissionUnknown, {
       letterId: letter.id,
     });
-    return;
+    return undefined;
+  }
+  if (result.kind === "throttled") {
+    const returned = await dispatchApplied(ctx, LetterInternalHandlers.returnThrottledHandover, {
+      letterId: letter.id,
+    });
+    // Without a deferral left, the poll restarts the letter that is back in `approved`.
+    return returned && ctx.canDefer ? ctx.defer(result.retryAfterMs) : undefined;
   }
   if (result.kind === "rejected") {
     await failBeforeHandover(
@@ -112,7 +119,7 @@ async function submitToProvider(
       LETTER_FAILURE_REASON.rejectedByProvider,
       `${result.code}: ${result.message}`,
     );
-    return;
+    return undefined;
   }
   const applied = await dispatchApplied(ctx, LetterInternalHandlers.recordAcceptance, {
     letterId: letter.id,
@@ -134,6 +141,7 @@ async function submitToProvider(
       result.recognizedAddress,
     );
   }
+  return undefined;
 }
 
 /** The poll would catch the same mismatch, but only every five minutes while the cancel window is short.
@@ -259,7 +267,6 @@ export function createSubmitLetterRun(limitKey: ConfigKeyHandle<"number">, holdM
       return undefined;
     }
 
-    await submitToProvider(ctx, provider, letter, submission);
-    return undefined;
+    return submitToProvider(ctx, provider, letter, submission);
   };
 }

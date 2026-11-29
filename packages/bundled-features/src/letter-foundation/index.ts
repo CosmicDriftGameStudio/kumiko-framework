@@ -79,4 +79,5 @@ export {
   type LetterSpec,
   type LetterSubmission,
   type LetterSubmitResult,
+  type LetterThrottled,
 } from "./types.ts";

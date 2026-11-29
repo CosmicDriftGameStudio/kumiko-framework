@@ -32,6 +32,7 @@ import {
   LETTERXPRESS_MAX_BYTES,
   LETTERXPRESS_MAX_SHEETS,
   LETTERXPRESS_NO_TRACKING_STATUS,
+  LETTERXPRESS_RATE_LIMIT_DEFAULT_WAIT_MS,
   LETTERXPRESS_USERNAME_CONFIG,
   LETTERXPRESS_VAT_PERCENT,
   type LetterXpressJobStatus,
@@ -141,7 +142,9 @@ function isRefusedByProvider(failure: LetterXpressFailure): boolean {
   return failure.kind === "http-error" && REJECTING_HTTP_STATUSES.includes(failure.status);
 }
 
-function isThrottled(failure: LetterXpressFailure): boolean {
+function isThrottled(
+  failure: LetterXpressFailure,
+): failure is Extract<LetterXpressFailure, { kind: "http-error" }> {
   return failure.kind === "http-error" && failure.status === 429;
 }
 
@@ -242,9 +245,8 @@ export async function buildLetterXpressProvider(
       }
       if (isThrottled(result)) {
         return {
-          kind: "rejected",
-          code: "refused-by-provider",
-          message: "LetterXpress is throttling requests (429); nothing was created",
+          kind: "throttled",
+          retryAfterMs: result.retryAfterMs ?? LETTERXPRESS_RATE_LIMIT_DEFAULT_WAIT_MS,
         };
       }
       if (isRefusedByProvider(result)) return rejectionOf(result);

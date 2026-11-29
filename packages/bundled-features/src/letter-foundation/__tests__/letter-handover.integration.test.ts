@@ -222,6 +222,18 @@ describe("handover", () => {
     expect(await claimRows(letterId)).toHaveLength(0);
   });
 
+  test("a throttling provider does not fail the letter: it goes back to approved and is handed over on a later run", async () => {
+    letterSimulator.setScenario({ submit: { kind: "throttled", retryAfterMs: 50, times: 2 } });
+    const letterId = await handOver();
+
+    const row = await letterRow(letterId);
+    expect(row?.["status"]).toBe(LETTER_STATE.accepted);
+    expect(row?.["failureReason"] ?? null).toBeNull();
+    expect(letterSimulator.calls.submit).toBe(3);
+    expect(await usage()).toEqual({ cost: 109, count: 1, sheets: 2, pages: 3 });
+    expect(await claimRows(letterId)).toHaveLength(1);
+  });
+
   test("two acceptances of the same tenant at the same moment add up", async () => {
     letterSimulator.setScenario({ submit: { kind: "timeout-accepted" } });
     const first = await handOver();
