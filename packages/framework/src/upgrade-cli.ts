@@ -534,11 +534,20 @@ async function applyCodemods(
   previous: MarkerCarry,
   fromVersion: string,
   manualDetails: ManualDetails | undefined,
+  allEntries: readonly ChangelogEntry[],
 ): Promise<number> {
   if (pending.length === 0) {
     out.log("  ✓ Nothing new since your version.");
     if (!dryRun) {
-      const carried = carryOverManual(previous, []);
+      const afterAffectsScan = autoResolveUnaffected(
+        out,
+        targetDir,
+        [],
+        allEntries,
+        previous,
+        Temporal.Now.instant().toString(),
+      );
+      const carried = carryOverManual(afterAffectsScan, []);
       writeUpgradeMarker(targetDir, {
         version: markerVersion,
         appliedAt: Temporal.Now.instant().toString(),
@@ -578,6 +587,7 @@ async function applyCodemods(
         out,
         targetDir,
         manualEntries,
+        allEntries,
         previous,
         Temporal.Now.instant().toString(),
       );
@@ -643,6 +653,7 @@ async function applyCodemods(
     out,
     targetDir,
     manualEntries,
+    allEntries,
     previous,
     Temporal.Now.instant().toString(),
   );
@@ -949,6 +960,7 @@ async function applyPlannedUpgrade(
     carryOf(plan.markerRead),
     plan.currentVersion,
     getFlag(args, "verbose") ? manualDetailsOf(plan.allEntries) : undefined,
+    plan.allEntries,
   );
   out.log("");
   return code;

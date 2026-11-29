@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { ChangelogEntry } from "./engine/feature-changelog.ts";
 import type { UpgradeCliOut } from "./upgrade-cli-internals.ts";
 import {
@@ -9,38 +11,103 @@ import {
 } from "./upgrade-marker-parse.ts";
 
 const GIT_GREP_NO_MATCH = 1;
+const GIT_GREP_MAX_BUFFER = 256 * 1024 * 1024;
 
-const SCAN_EXCLUDES = [
-  ":(exclude).kumiko",
-  ":(exclude)CHANGELOG.md",
-  ":(exclude)**/CHANGELOG.md",
-  ":(exclude)**/changes.json",
-  ":(exclude)node_modules",
+// One list drives both scan paths: the git pathspecs and the file-walk fallback.
+const SCAN_EXCLUDED_ROOT_DIRS = [".kumiko"];
+const SCAN_EXCLUDED_DIRS = ["node_modules"];
+const SCAN_EXCLUDED_FILES = ["CHANGELOG.md", "changes.json"];
+
+const GIT_EXCLUDE_PATHSPECS = [
+  ...SCAN_EXCLUDED_ROOT_DIRS.map((dir) => `:(exclude)${dir}`),
+  // A wildcard pathspec loses git's leading-directory match, so the nested form needs the trailing /**.
+  ...SCAN_EXCLUDED_DIRS.flatMap((dir) => [`:(exclude)${dir}`, `:(exclude)**/${dir}/**`]),
+  ...SCAN_EXCLUDED_FILES.flatMap((file) => [`:(exclude)${file}`, `:(exclude)**/${file}`]),
 ];
 
-// Only git's "no match" exit code (1) counts as proof. Exit 0 is a hit and every other outcome
-// (not a git repo, git missing, a spawn error) proves nothing: a wrong not-applicable hides a
-// migration the app still needs, a missed one only costs a manual look.
-function appMentionsNone(targetDir: string, affects: readonly string[]): boolean {
+// Needles are matched on the lines `git grep` prints, not on its -o output: -o reports only
+// non-overlapping matches, so a needle overlapped by another one would be missed. -a keeps binary
+// hits printing their line instead of "Binary file matches".
+function gitMentionedNeedles(
+  targetDir: string,
+  needles: readonly string[],
+): ReadonlySet<string> | undefined {
   try {
     const grep = Bun.spawnSync(
       [
         "git",
         "grep",
-        "-q",
+        "-a",
+        "-h",
         "-F",
         "--untracked",
-        ...affects.flatMap((needle) => ["-e", needle]),
+        ...needles.flatMap((needle) => ["-e", needle]),
         "--",
         ".",
-        ...SCAN_EXCLUDES,
+        ...GIT_EXCLUDE_PATHSPECS,
       ],
-      { cwd: targetDir },
+      { cwd: targetDir, maxBuffer: GIT_GREP_MAX_BUFFER },
     );
-    return grep.exitCode === GIT_GREP_NO_MATCH;
+    if (grep.exitCode === GIT_GREP_NO_MATCH) return new Set();
+    if (grep.exitCode !== 0) return undefined;
+    const printed = grep.stdout.toString("utf-8");
+    return new Set(needles.filter((needle) => printed.includes(needle)));
   } catch {
-    return false;
+    return undefined;
   }
+}
+
+function isSkippedDirectory(name: string, isRoot: boolean): boolean {
+  return (
+    name === ".git" ||
+    SCAN_EXCLUDED_DIRS.includes(name) ||
+    (isRoot && SCAN_EXCLUDED_ROOT_DIRS.includes(name))
+  );
+}
+
+// Same question without git (the Studio builder has no repo and no git binary). The walk prunes
+// excluded directories on the way down instead of listing them first (node_modules is huge),
+// and every error makes the scan incomplete.
+function walkMentionedNeedles(
+  targetDir: string,
+  needles: readonly string[],
+): ReadonlySet<string> | undefined {
+  const remaining = new Set(needles);
+  const found = new Set<string>();
+  const visit = (dir: string, isRoot: boolean): void => {
+    for (const dirent of readdirSync(dir, { withFileTypes: true })) {
+      if (remaining.size === 0) return;
+      if (dirent.isSymbolicLink()) continue;
+      const fullPath = join(dir, dirent.name);
+      if (dirent.isDirectory()) {
+        if (!isSkippedDirectory(dirent.name, isRoot)) visit(fullPath, false);
+        continue;
+      }
+      if (!dirent.isFile() || SCAN_EXCLUDED_FILES.includes(dirent.name)) continue;
+      const text = readFileSync(fullPath, "utf-8");
+      for (const needle of remaining) {
+        if (!text.includes(needle)) continue;
+        remaining.delete(needle);
+        found.add(needle);
+      }
+    }
+  };
+  try {
+    visit(targetDir, true);
+    return found;
+  } catch {
+    return undefined;
+  }
+}
+
+// One scan per run for every needle of every entry. undefined means the scan was incomplete,
+// which proves nothing: a wrong not-applicable hides a migration the app still needs, a missed
+// one only costs a manual look.
+function mentionedNeedles(
+  targetDir: string,
+  needles: readonly string[],
+): ReadonlySet<string> | undefined {
+  return gitMentionedNeedles(targetDir, needles) ?? walkMentionedNeedles(targetDir, needles);
 }
 
 function notApplicableReason(affects: readonly string[]): string {
@@ -57,10 +124,17 @@ export function resolveUnaffectedEntries(
   resolvedAt: string,
 ): UpgradeMarkerResolvedManual[] {
   const resolved: UpgradeMarkerResolvedManual[] = [];
-  for (const entry of entries) {
-    const { affects } = entry;
-    if (affects === undefined || affects.length === 0) continue;
-    if (!appMentionsNone(targetDir, affects)) continue;
+  const scannable = entries.filter(
+    (entry) => entry.affects !== undefined && entry.affects.length > 0,
+  );
+  if (scannable.length === 0) return resolved;
+  const mentioned = mentionedNeedles(targetDir, [
+    ...new Set(scannable.flatMap((entry) => entry.affects ?? [])),
+  ]);
+  if (mentioned === undefined) return resolved;
+  for (const entry of scannable) {
+    const affects = entry.affects ?? [];
+    if (affects.some((needle) => mentioned.has(needle))) continue;
     resolved.push({
       id: manualEntryId(entry.version, entry.title),
       version: entry.version,
@@ -74,14 +148,27 @@ export function resolveUnaffectedEntries(
 }
 
 // Moves the entries the app provably never touches from open to resolved before the marker is written.
+// Entries still open from an earlier run are scanned again: that scan may have proven nothing
+// back then (no git repo) or the changelog may have gained or narrowed `affects` since.
 export function autoResolveUnaffected(
   out: UpgradeCliOut,
   targetDir: string,
   manualEntries: readonly ChangelogEntry[],
+  allEntries: readonly ChangelogEntry[],
   previous: MarkerCarry,
   resolvedAt: string,
 ): MarkerCarry {
-  const autoResolved = resolveUnaffectedEntries(targetDir, manualEntries, resolvedAt);
+  const newIds = new Set(manualEntries.map((entry) => manualEntryId(entry.version, entry.title)));
+  const openIds = new Set(previous.pendingManual.map((entry) => entry.id));
+  const reopened = allEntries.filter((entry) => {
+    const id = manualEntryId(entry.version, entry.title);
+    return openIds.has(id) && !newIds.has(id);
+  });
+  const autoResolved = resolveUnaffectedEntries(
+    targetDir,
+    [...manualEntries, ...reopened],
+    resolvedAt,
+  );
   for (const entry of autoResolved) {
     out.log(`  ✓ ${entry.version} · ${entry.title}: not applicable, ${entry.reason}`);
   }
