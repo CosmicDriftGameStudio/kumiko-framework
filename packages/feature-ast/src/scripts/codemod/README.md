@@ -1,6 +1,6 @@
 # Codemods
 
-The codemods a guard points to, plus the upgrade codemods `kumiko-upgrade --apply` runs for releases after 0.420.0. `kumiko codemod <name>` runs the guard ones (preview unless `--write`). Upgrade codemods of a release are deleted once every app is past it (docs/reference/decisions.md, 2026-11-17).
+The codemods a guard points to, plus the upgrade codemods `kumiko-upgrade --apply` runs: those of releases after 0.420.0 and `scaffold-kms-mode` (0.417.0), which Studio apps scaffolded before 0.416.0 still need. `kumiko codemod <name>` runs the guard ones (preview unless `--write`). Upgrade codemods of a release are deleted once every app, Studio customer apps included, is past it; the deleted codemod's `changes.json` entry loses its `codemod` field in the same change (docs/reference/decisions.md, 2026-11-17 and 2026-11-29).
 
 ## import-extensions
 
