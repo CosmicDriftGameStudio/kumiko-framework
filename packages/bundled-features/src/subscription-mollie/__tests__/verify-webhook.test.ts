@@ -8,7 +8,7 @@ import {
   SubscriptionEventTypes,
   SubscriptionStatuses,
 } from "@cosmicdrift/kumiko-bundled-features/billing-foundation";
-import { ClientError } from "mollie-api-typescript/models/errors";
+import { ClientError, ResponseValidationError } from "mollie-api-typescript/models/errors";
 import {
   extractMollieId,
   type MollieClientShape,
@@ -55,6 +55,7 @@ function buildClient(
     /** Existing subscriptions returned by `customerSubscriptions.list` (for
      * mandate-setup idempotency tests). */
     listResolve?: ReturnType<typeof buildMockSubscription>[];
+    listReject?: Error;
     /** What `customerSubscriptions.create` returns. Default: a newly
      * created subscription with metadata from the payment. */
     createResolve?: ReturnType<typeof buildMockSubscription>;
@@ -72,7 +73,10 @@ function buildClient(
         if (overrides.subReject) throw overrides.subReject;
         return overrides.subResolve ?? buildMockSubscription();
       }),
-      list: mock(async () => overrides.listResolve ?? []),
+      list: mock(async () => {
+        if (overrides.listReject) throw overrides.listReject;
+        return overrides.listResolve ?? [];
+      }),
       create: mock(
         async () => overrides.createResolve ?? buildMockSubscription({ id: "sub_just_created" }),
       ),
@@ -316,6 +320,58 @@ describe("verifyAndParseMollieWebhook — error + ignore paths", () => {
   test("non-404 failure of the payment fetch is rethrown (Mollie must redeliver)", async () => {
     const client = buildClient({ paymentReject: new Error("socket hang up") });
     await expect(verify(client)("id=tr_garbage", {})).rejects.toThrow("socket hang up");
+  });
+
+  test("subscription fetch of an existing subscriptionId: 404 → null", async () => {
+    const client = buildClient({
+      paymentResolve: buildMockPayment({ subscriptionId: "sub_x" }),
+      subReject: new ClientError("not found", {
+        request: new Request(
+          "https://api.mollie.com/v2/customers/cst_test_001/subscriptions/sub_x",
+        ),
+        response: new Response(null, { status: 404 }),
+        body: "",
+      }),
+    });
+    expect(await verify(client)("id=tr_test_001", {})).toBeNull();
+  });
+
+  test("subscription fetch of an existing subscriptionId: non-404 failure is rethrown", async () => {
+    const client = buildClient({
+      paymentResolve: buildMockPayment({ subscriptionId: "sub_x" }),
+      subReject: new Error("socket hang up"),
+    });
+    await expect(verify(client)("id=tr_test_001", {})).rejects.toThrow("socket hang up");
+  });
+
+  test("mandate setup: a Mollie response failing schema validation is logged with ids and rethrown", async () => {
+    const client = buildClient({
+      paymentResolve: buildMockPayment({
+        id: "tr_drift",
+        subscriptionId: null,
+        sequenceType: "first",
+        status: "paid",
+        metadata: { tenantId: "tenant-test", priceId: "plan_pro" },
+      }),
+      listReject: new ResponseValidationError("response validation failed", {
+        request: new Request("https://api.mollie.com/v2/customers/cst_test_001/subscriptions"),
+        response: new Response(null, { status: 200 }),
+        body: "",
+        cause: new Error("missing _links"),
+        rawValue: {},
+        rawMessage: "missing _links",
+      }),
+    });
+    const error = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(verify(client)("id=tr_drift", {})).rejects.toBeInstanceOf(
+        ResponseValidationError,
+      );
+      expect(error).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(error.mock.calls[0])).toContain("cst_test_001");
+    } finally {
+      error.mockRestore();
+    }
   });
 
   test("payment without subscriptionId AND not first-payment-paid → null (= one-shot, not our domain)", async () => {

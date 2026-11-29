@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, PDFXRefStreamParser } from "pdf-lib";
 import { loadPdfWithinDecodeBudget, PdfDecodeLimitError } from "../pdf-load.ts";
 import {
   BOMB_DECODED_BYTES,
@@ -110,6 +110,22 @@ describe("loadPdfWithinDecodeBudget", () => {
     ["a huge /Index length", xrefStreamPdf({ size: "5", index: "[0 2000000000]" })],
   ])("refuses an xref stream that declares %s", async (_label, pdf) => {
     await expect(loadPdfWithinDecodeBudget(pdf)).rejects.toBeInstanceOf(PdfDecodeLimitError);
+  });
+
+  test("refuses the load when pdf-lib no longer exposes the xref stream fields", async () => {
+    await loadPdfWithinDecodeBudget(xrefStreamPdf({ size: "1" })).catch(() => undefined);
+    const installed = PDFXRefStreamParser.prototype.parseIntoContext;
+    PDFXRefStreamParser.prototype.parseIntoContext = function (this: PDFXRefStreamParser) {
+      Reflect.deleteProperty(this, "subsections");
+      return installed.call(this);
+    };
+    try {
+      await expect(loadPdfWithinDecodeBudget(xrefStreamPdf({ size: "1" }))).rejects.toBeInstanceOf(
+        PdfDecodeLimitError,
+      );
+    } finally {
+      PDFXRefStreamParser.prototype.parseIntoContext = installed;
+    }
   });
 
   test("refuses a page tree that fans out over shared kids", async () => {

@@ -94,9 +94,11 @@ function installXRefEntryLimit(): void {
 // Takes the parser as unknown: its fields are declared private, so narrowing the typed `this` yields `never` under tsc.
 function assertXRefEntriesFitStream(parser: unknown, budget: DecodeBudget): void {
   if (!isXRefStreamShape(parser)) {
-    throw new Error(
+    // pdf-lib swallows errors thrown here while parsing; only budget.failure makes the load fail.
+    budget.failure = new PdfDecodeLimitError(
       "pdf-lib changed the PDFXRefStreamParser fields; the PDF decode budget cannot check it",
     );
+    throw budget.failure;
   }
   // /Size and /Index are free numbers: the entry array is sized by them, not by the bytes the stream holds.
   const declared = parser.subsections.reduce((sum, section) => sum + section.length, 0);
