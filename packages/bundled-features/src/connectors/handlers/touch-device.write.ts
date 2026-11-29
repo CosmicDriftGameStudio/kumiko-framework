@@ -80,23 +80,37 @@ export const touchDeviceWrite = defineWriteHandler({
         ? now
         : Temporal.Instant.from(event.payload.uploadDecidedAt);
     if (event.payload.upload === "quotaRejected") {
-      // The stamp only moves forward (`where` has no OR: unset first, then older), so a later
-      // refusal that arrives after an earlier one is not shadowed by a late acceptance in between.
+      // Both stamps only move forward and a refusal must be newer than the last acceptance, so a
+      // late touch cannot revive a refusal an acceptance already superseded. `where` has no OR:
+      // the (unset | older) x (unset | older) combinations are tried in turn.
+      const rejectedBefore = [{ quotaRejectedAt: null }, { quotaRejectedAt: { lt: decidedAt } }];
+      const acceptedBefore = [{ quotaAcceptedAt: null }, { quotaAcceptedAt: { lt: decidedAt } }];
+      stamp: for (const rejected of rejectedBefore) {
+        for (const accepted of acceptedBefore) {
+          const stamped = await updateMany(
+            ctx.db,
+            deviceTable,
+            { quotaRejectedAt: decidedAt },
+            { id: deviceId, ...rejected, ...accepted },
+          );
+          if (stamped.length > 0) break stamp;
+        }
+      }
+    } else if (event.payload.upload === "accepted") {
       const stamped = await updateMany(
         ctx.db,
         deviceTable,
-        { quotaRejectedAt: decidedAt },
-        { id: deviceId, quotaRejectedAt: null },
+        { quotaAcceptedAt: decidedAt },
+        { id: deviceId, quotaAcceptedAt: null },
       );
       if (stamped.length === 0) {
         await updateMany(
           ctx.db,
           deviceTable,
-          { quotaRejectedAt: decidedAt },
-          { id: deviceId, quotaRejectedAt: { lt: decidedAt } },
+          { quotaAcceptedAt: decidedAt },
+          { id: deviceId, quotaAcceptedAt: { lt: decidedAt } },
         );
       }
-    } else if (event.payload.upload === "accepted") {
       await updateMany(
         ctx.db,
         deviceTable,

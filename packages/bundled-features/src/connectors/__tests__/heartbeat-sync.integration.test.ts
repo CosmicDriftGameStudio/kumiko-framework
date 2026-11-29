@@ -191,6 +191,66 @@ describe("the storage-full flag survives touches that arrive out of order", () =
     });
   });
 
+  describe("decisions that are touched in any order end in the state of the last decision", () => {
+    const decide = (
+      small: TestStack,
+      deviceId: string,
+      upload: "accepted" | "quotaRejected",
+      uploadDecidedAt: string,
+    ) =>
+      small.dispatcher.write(
+        ConnectorHandlers.touchDevice,
+        { deviceId, upload, uploadDecidedAt },
+        createSystemUser(SYSTEM_TENANT_ID),
+      );
+    const t = (n: number) => `2000-01-01T00:00:0${n}Z`;
+
+    async function withDevice(
+      run: (ctx: {
+        small: TestStack;
+        deviceId: string;
+        detail: () => Promise<unknown>;
+      }) => Promise<void>,
+    ) {
+      const small = await setupConnectorsStack();
+      try {
+        const paired = await pairDevice(small);
+        const resolved = (await small.dispatcher.query(
+          ConnectorQueries.resolveDevice,
+          { tokenHash: hashDeviceSecret(paired.token) },
+          createSystemUser(SYSTEM_TENANT_ID),
+        )) as { deviceId: string };
+        await run({
+          small,
+          deviceId: resolved.deviceId,
+          detail: async () =>
+            (await listConnectors(small)).find((c) => c.id === paired.connectorId)?.syncDetail,
+        });
+      } finally {
+        await teardownConnectorsStack(small);
+      }
+    }
+
+    test("a refusal at t0 and t2, then a late acceptance at t1, stays refused", async () => {
+      await withDevice(async ({ small, deviceId, detail }) => {
+        await decide(small, deviceId, "quotaRejected", t(0));
+        await decide(small, deviceId, "quotaRejected", t(2));
+        await decide(small, deviceId, "accepted", t(1));
+        expect(await detail()).toEqual({ i18nKey: "connectors.sync.detail.storageFull" });
+      });
+    });
+
+    test("an acceptance at t3 that arrives before the touch of a refusal at t2 stays accepted", async () => {
+      await withDevice(async ({ small, deviceId, detail }) => {
+        await decide(small, deviceId, "accepted", t(3));
+        await decide(small, deviceId, "quotaRejected", t(2));
+        expect(await detail()).toBeNull();
+        await decide(small, deviceId, "quotaRejected", t(4));
+        expect(await detail()).toEqual({ i18nKey: "connectors.sync.detail.storageFull" });
+      });
+    });
+  });
+
   test("a duplicate delivery of a stored file does not clear the flag", async () => {
     await withFullStorage(async ({ small, token, detail }) => {
       const again = await uploadConnectorFile(small, token, {
