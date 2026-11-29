@@ -57,9 +57,9 @@ describe("Button", () => {
     const on = screen.getByTestId("on");
     const off = screen.getByTestId("off");
     expect(on.getAttribute("aria-pressed")).toBe("true");
-    expect(on.className).toContain("bg-accent");
+    expect(on.className).toContain("bg-primary/10");
     expect(off.getAttribute("aria-pressed")).toBe("false");
-    expect(off.className).not.toContain("ring-primary/30");
+    expect(off.className).not.toContain("bg-primary/10");
   });
 
   test("disabled: attribute set + Tailwind classes for pointer-events/opacity", () => {

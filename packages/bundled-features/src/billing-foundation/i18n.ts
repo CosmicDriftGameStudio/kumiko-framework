@@ -62,6 +62,9 @@ export const BILLING_FOUNDATION_I18N: Readonly<Record<string, LocalizedString>> 
   "billing-foundation.plans.subscriptionPending": {
     en: "Your plan change is being processed.",
   },
+  "billing-foundation.plans.blockedByStockCap": {
+    en: "You use {used} {label}, this plan allows {limit}.",
+  },
   "billing-foundation.consent.title": { en: "Review your order" },
   "billing-foundation.consent.cancelAnytime": {
     en: "You can cancel at any time, effective at the end of the current period.",
@@ -160,6 +163,9 @@ export const BILLING_FOUNDATION_I18N: Readonly<Record<string, LocalizedString>> 
   },
   "billing-foundation.errors.priceUnavailable": {
     en: "This plan's price is temporarily unavailable.",
+  },
+  "billing-foundation.errors.planDoesNotFit": {
+    en: "You use {used} {label}, this plan allows {limit}.",
   },
   "billing-foundation.errors.consentRequired": {
     en: "Confirm both consent boxes before you continue.",

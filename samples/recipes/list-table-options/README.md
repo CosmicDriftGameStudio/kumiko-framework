@@ -33,11 +33,11 @@ the `table` block renders and behaves as before.
   It needs `confirm`, boot fails without it. Toolbar and bulk actions accept only
   `{ value }`, since they have no single row. If the expected text is empty (for `{ field }`:
   a row whose field is empty), the confirm button stays locked and that row cannot be deleted through the dialog.
-- `trash: { retentionDays: 30 }` on the entity list: a "Trash" chip lists deleted rows and
+- `trash: {}` on the entity list: a "Trash" chip lists deleted rows and
   the row action becomes "Restore". The entity needs `softDelete: true` and a registered
-  `task-board:write:task:restore` handler, which `r.crud` provides. `retentionDays` (optional) only shows the
-  line "Permanently deleted after 30 days" in the trash view; the framework does not purge rows. Set it only if
-  your app deletes them for good after that time itself (for example with a job).
+  `task-board:write:task:restore` handler, which `r.crud` provides. The trash view shows
+  "Permanently deleted after N days" with the tenant's soft-delete period
+  (`soft-delete:config:grace-days`, default 30), which the framework's cleanup job enforces.
 - Boolean columns with `trueTone`/`falseTone` draw a status pill (the workload `parked` column).
 - `bulkActions`: row checkboxes and a selection bar. "Delete" runs the delete
   row action once per selected row (done tasks are skipped). It does not take over the row

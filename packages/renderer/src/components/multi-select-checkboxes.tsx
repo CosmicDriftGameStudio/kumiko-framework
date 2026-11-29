@@ -6,6 +6,7 @@ import { usePrimitives } from "../primitives.tsx";
 export type MultiSelectCheckboxOption = {
   readonly value: string;
   readonly label: string;
+  readonly description?: string;
   readonly disabled?: boolean;
 };
 
@@ -84,7 +85,12 @@ export function MultiSelectCheckboxes({
       >
         {options.map((opt) => (
           <GridCell key={opt.value}>
-            <Field id={`${id}-${opt.value}`} label={opt.label} layout="inline">
+            <Field
+              id={`${id}-${opt.value}`}
+              label={opt.label}
+              layout="inline"
+              {...(opt.description !== undefined && { description: opt.description })}
+            >
               <Input
                 kind="boolean"
                 id={`${id}-${opt.value}`}

@@ -653,9 +653,7 @@ export type EntityListFacetConfig = {
   readonly narrowPlacement?: "behind-filter";
 };
 
-export type EntityListTrash = {
-  readonly retentionDays?: number;
-};
+export type EntityListTrash = Readonly<Record<string, never>>;
 
 export type EntityListScreenDefinition = {
   readonly id: string;
@@ -690,7 +688,7 @@ export type EntityListScreenDefinition = {
   readonly rowToneField?: string;
   /** Row field (boolean): a row with a true value is drawn entirely in the muted text colour. */
   readonly mutedRowField?: string;
-  /** Adds a "Trash" toggle to the filter row: it lists only the soft-deleted rows, each with a restore action. The entity needs `softDelete` and a restore handler. `retentionDays` adds the line "permanently deleted after N days" (display only; the framework does not purge). Set it only if the app itself deletes the rows after N days, for example with a job. */
+  /** Adds a "Trash" toggle to the filter row: it lists only the soft-deleted rows, each with a restore action. The entity needs `softDelete` and a restore handler. `trash: {}` is the opt-in. The view shows "permanently deleted after N days" with the tenant's soft-delete period (`soft-delete:config:grace-days`, default 30), which the framework's cleanup job enforces. */
   readonly trash?: EntityListTrash;
   /** Computed row fields from an app query, readable by `rowToneField`, column `hint`, `linkScreenField`/`linkParamsField` and rowAction `visible`/`params`/`payload`; a column may name a decoration field. */
   readonly rowDecoration?: ListRowDecoration;

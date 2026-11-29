@@ -139,9 +139,7 @@ export function QueryOptionsSelect({
       options={options}
       display={display}
       {...(display === "radio" &&
-        rows.some((row) => row.aside !== undefined) && {
-          radioVariant: "card" as const,
-        })}
+        field.radioVariant !== undefined && { radioVariant: field.radioVariant })}
     />
   );
 }

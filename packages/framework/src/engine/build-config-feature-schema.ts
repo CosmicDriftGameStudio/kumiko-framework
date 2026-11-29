@@ -16,6 +16,7 @@
 // refs (buildNavRegistrySliceForApp qualifies them itself).
 
 import type { ExtensionSelectorPanel } from "@cosmicdrift/kumiko-types/config";
+import { collectDeclaredTranslations } from "../i18n/declared-i18n.ts";
 import { CONFIG_EDIT_ENTITY, fieldLabelKey } from "../i18n/required-surface-keys.ts";
 import type { WorkspaceSchema } from "../ui-types/index.ts";
 import { bootRuleError } from "./boot-validator/boot-rule.ts";
@@ -161,20 +162,6 @@ type HubContext = {
   readonly selectorOptionFeatures: ReadonlyMap<string, ReadonlyMap<string, string>>;
   readonly translationsByKey: ReadonlyMap<string, TranslationEntry>;
 };
-
-// Verbatim (unprefixed) keys as the client sees them — NOT getAllTranslations()
-// (server-merged, "feature:"-prefixed, see build-app-schema.ts:77-81).
-// Merged per locale: a locale feature (localeDe) declares the same key with only its
-// own language, and mounted first it must not drop the owning feature's en text.
-function collectDeclaredTranslations(registry: Registry): ReadonlyMap<string, TranslationEntry> {
-  const declared = new Map<string, TranslationEntry>();
-  for (const f of registry.features.values()) {
-    for (const [key, values] of Object.entries(f.translations ?? {})) {
-      declared.set(key, { ...values, ...declared.get(key) });
-    }
-  }
-  return declared;
-}
 
 // A selector whose plugins are all hidden from settings still renders as a select
 // (with no option), never as a free text field.

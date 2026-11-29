@@ -7,6 +7,7 @@ import {
   createTextField,
   defineEntityCreateHandler,
   defineEntityDeleteHandler,
+  defineEntityListHandler,
   defineFeature,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { runSeedWritesAt, SEED_MODE_ENV } from "@cosmicdrift/kumiko-framework/event-store";
@@ -19,7 +20,7 @@ import {
   unsafeCreateEntityTable,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigFeature } from "../feature.ts";
+import { createConfigAccessorFactory, createConfigFeature } from "../feature.ts";
 import { createConfigResolver } from "../resolver.ts";
 import { configValuesTable } from "../table.ts";
 
@@ -40,6 +41,7 @@ const feature = defineFeature("sdgd", (r) => {
   r.entity(thingEntity);
   r.writeHandler(defineEntityCreateHandler("thing", thingEntity, { access: { roles: ["Admin"] } }));
   r.writeHandler(defineEntityDeleteHandler("thing", thingEntity, { access: { roles: ["Admin"] } }));
+  r.queryHandler(defineEntityListHandler("thing", thingEntity, { access: { roles: ["Admin"] } }));
 });
 
 let stack: TestStack;
@@ -47,7 +49,13 @@ let stack: TestStack;
 beforeAll(async () => {
   stack = await setupTestStack({
     features: [createConfigFeature(), feature],
-    extraContext: () => ({ configResolver: createConfigResolver() }),
+    extraContext: (deps) => {
+      const resolver = createConfigResolver();
+      return {
+        configResolver: resolver,
+        configAccessorFactory: createConfigAccessorFactory(deps.registry, resolver),
+      };
+    },
     jobs: {
       consumerLane: "worker",
       getActiveTenantIds: async () => [TestUsers.admin.tenantId, TestUsers.otherTenant.tenantId],
@@ -96,5 +104,32 @@ describe("soft-delete cleanup honours the per-tenant grace days", () => {
       expect(await selectMany(stack.db, thingTable, { id: ownId })).toHaveLength(0);
     });
     expect(await selectMany(stack.db, thingTable, { id: otherId })).toHaveLength(1);
+  });
+});
+
+describe("the trash list reports the tenant's grace days", () => {
+  type TrashList = { rows: unknown[]; retentionDays?: number };
+
+  test("a tenant override is returned with the onlyDeleted list, the default for a tenant without one, nothing for the live list", async () => {
+    await stack.http.writeOk(
+      "config:write:set",
+      { key: GRACE_DAYS_KEY, value: 14 },
+      TestUsers.systemAdmin,
+    );
+
+    const trash = await stack.http.queryOk<TrashList>(
+      "sdgd:query:thing:list",
+      { onlyDeleted: true },
+      TestUsers.admin,
+    );
+    expect(trash.retentionDays).toBe(14);
+    const otherTrash = await stack.http.queryOk<TrashList>(
+      "sdgd:query:thing:list",
+      { onlyDeleted: true },
+      TestUsers.otherTenant,
+    );
+    expect(otherTrash.retentionDays).toBe(30);
+    const live = await stack.http.queryOk<TrashList>("sdgd:query:thing:list", {}, TestUsers.admin);
+    expect(live.retentionDays).toBeUndefined();
   });
 });

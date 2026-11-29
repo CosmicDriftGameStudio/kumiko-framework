@@ -123,11 +123,12 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
       category: NOTE_FIELDS.category,
       priority: NOTE_FIELDS.priority,
       // Rows may carry `disabled`, `hint` (the reason) and `aside` (right-aligned in the card);
-      // rows with an aside render the radio group as cards.
+      // the cards come from `radioVariant`, not from the aside.
       plan: createSelectField({
         options: [],
         optionsQuery: "note-desk:query:note:plan-options",
         display: "radio",
+        radioVariant: "card",
       }),
     },
     layout: {

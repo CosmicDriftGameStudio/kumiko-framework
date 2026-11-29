@@ -282,16 +282,14 @@ describe("typeToConfirm", () => {
 describe("entityList trash", () => {
   test("softDelete entity with its restore handler → boots", () => {
     expect(() =>
-      validateBoot([
-        listFeature({ softDelete: true, withRestoreHandler: true, trash: { retentionDays: 30 } }),
-      ]),
+      validateBoot([listFeature({ softDelete: true, withRestoreHandler: true, trash: {} })]),
     ).not.toThrow();
   });
 
   test("softDelete entity without a restore handler → boot error with fix hint", () => {
-    expect(() =>
-      validateBoot([listFeature({ softDelete: true, trash: { retentionDays: 30 } })]),
-    ).toThrow(/restore write handler "shop:write:product:restore" is not registered[\s\S]*r\.crud/);
+    expect(() => validateBoot([listFeature({ softDelete: true, trash: {} })])).toThrow(
+      /restore write handler "shop:write:product:restore" is not registered[\s\S]*r\.crud/,
+    );
   });
 
   test("entity without softDelete → boot error with fix hint", () => {

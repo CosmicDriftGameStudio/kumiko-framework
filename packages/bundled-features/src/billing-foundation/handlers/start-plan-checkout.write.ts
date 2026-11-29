@@ -24,6 +24,7 @@ import {
   recordConsent,
 } from "../consumer-protection/consent-gate.ts";
 import { purchaseRolesOf, resolvePlanPrices } from "../plan-catalog.ts";
+import { assertPlanFits } from "../plan-fit.ts";
 import type { BillingPlanCatalog, ResolvedBillingFoundationOptions } from "../types.ts";
 import { BILLING_FOUNDATION_FEATURE } from "../web/constants.ts";
 
@@ -89,6 +90,7 @@ export function createStartPlanCheckoutHandler(
       await assertBillingEnabled(ctx, plugin, "start-plan-checkout");
 
       const existing = await assertNoActiveSubscription(ctx, options.now());
+      await assertPlanFits(ctx, catalog, payload.tier);
 
       const prices = await resolvePlanPrices(ctx, plugin, catalog);
       const resolved = prices.get(payload.tier);

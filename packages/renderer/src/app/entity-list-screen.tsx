@@ -338,6 +338,7 @@ function useRowNavigateRunner({
 function useTrashView({
   screen,
   trashActive,
+  retentionDays,
   featureName,
   dispatcher,
   translate,
@@ -345,6 +346,7 @@ function useTrashView({
 }: {
   readonly screen: EntityListScreenDefinition;
   readonly trashActive: boolean;
+  readonly retentionDays: number | undefined;
   readonly featureName: string;
   readonly dispatcher: ReturnType<typeof useOptionalDispatcher>;
   readonly translate: Translate;
@@ -371,7 +373,6 @@ function useTrashView({
           ],
     [dispatcher, featureName, screen.entity, translate, refresh],
   );
-  const retentionDays = screen.trash?.retentionDays;
   const trashHint =
     trashActive && retentionDays !== undefined
       ? translate("kumiko.list.trash.retention", { days: retentionDays })
@@ -731,6 +732,7 @@ function EntityListBody({
   const { trashRowActions, trashHint } = useTrashView({
     screen,
     trashActive,
+    retentionDays: listRows.page?.retentionDays,
     featureName,
     dispatcher,
     translate: effectiveTranslate,

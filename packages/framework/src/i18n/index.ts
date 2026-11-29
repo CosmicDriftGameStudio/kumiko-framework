@@ -4,6 +4,7 @@ import type { Registry } from "../engine/types/index.ts";
 import { resolveTranslationValue } from "../ui-types/plural.ts";
 import type { I18n, I18nOptions } from "./internals.ts";
 
+export { createDeclaredI18n, type DeclaredI18n } from "./declared-i18n.ts";
 export {
   hasMailTranslationKey,
   hasMailTranslations,

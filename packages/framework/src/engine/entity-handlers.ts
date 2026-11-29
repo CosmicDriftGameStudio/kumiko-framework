@@ -47,6 +47,11 @@ import { dropEmptyWriteOnlyValues } from "./field-access.ts";
 import { instructionFieldNames } from "./instruction-fields.ts";
 import { resolveNamedListFilters } from "./resolve-named-list-filters.ts";
 import { buildInsertSchema, buildUpdateSchema } from "./schema-builder.ts";
+import {
+  DEFAULT_GRACE_DAYS,
+  isSystemScopedSoftDeleteTable,
+  readSoftDeleteGraceDays,
+} from "./soft-delete-cleanup.ts";
 import type {
   EntityCrudRegistrar,
   EntityCrudVerb,
@@ -105,6 +110,7 @@ type ListPayload = {
   // pager must render "Page X of Y". Omit it for infinite scrolling or when
   // the total is not needed to avoid the COUNT cost.
   totalCount?: boolean;
+  onlyDeleted?: boolean;
   // Screen-level filter—an author-declared WHERE clause applied server-side.
   // It provides three buckets of the same entity without custom pages: each
   // screen has its own filter while all use the same query handler.
@@ -654,9 +660,19 @@ export function defineEntityQueryHandler(
         const enrichedRows = hasRefFields
           ? await enrichWithReferences(result.rows, entity, resolveEntity, db, eagerLoadViewer)
           : result.rows;
+        // The trash hint shows the period the cleanup job enforces; global entities have no tenant config, so the job uses the default.
+        const retention =
+          listPayload.onlyDeleted === true
+            ? {
+                retentionDays: isSystemScopedSoftDeleteTable(table, entity)
+                  ? DEFAULT_GRACE_DAYS
+                  : await readSoftDeleteGraceDays(ctx.config),
+              }
+            : {};
         // JS derives read fields the selection may have left out.
         return {
           ...result,
+          ...retention,
           rows:
             listPayload.fields === undefined
               ? augmentDerivedFields(enrichedRows, entity, ctx.tz.now())

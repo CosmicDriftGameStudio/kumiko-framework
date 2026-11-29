@@ -29,7 +29,7 @@ type Captured = {
   writes: { type: string; payload: unknown }[];
 };
 
-function render_(trash: EntityListScreenDefinition["trash"]): Captured {
+function render_(trash: EntityListScreenDefinition["trash"], retentionDays = 30): Captured {
   const captured: Captured = { table: undefined, queryPayloads: [], writes: [] };
   const captureTable: ComponentType<DataTableProps> = (props) => {
     captured.table = props;
@@ -61,10 +61,16 @@ function render_(trash: EntityListScreenDefinition["trash"]): Captured {
       return { isSuccess: true, data: {} };
     },
     query: async (_type, payload) => {
-      captured.queryPayloads.push(payload as Record<string, unknown>);
+      const request = payload as Record<string, unknown>;
+      captured.queryPayloads.push(request);
       return {
         isSuccess: true,
-        data: { rows: [{ id: "n-1", title: "Old note" }], nextCursor: null, total: 1 },
+        data: {
+          rows: [{ id: "n-1", title: "Old note" }],
+          nextCursor: null,
+          total: 1,
+          ...(request["onlyDeleted"] === true && { retentionDays }),
+        },
       };
     },
     batch: async () => ({ isSuccess: true, results: [] }),
@@ -130,9 +136,10 @@ describe("entityList trash", () => {
   });
 
   test("the toggle lists only deleted rows server-side and restore calls the restore verb", async () => {
-    const captured = render_({ retentionDays: 30 });
+    const captured = render_({}, 14);
     await waitFor(() => expect(captured.table?.rowActions?.map((a) => a.id)).toEqual(["archive"]));
     expect(captured.queryPayloads.every((p) => p["onlyDeleted"] === undefined)).toBe(true);
+    expect(captured.table?.toolbarDescription).toBeUndefined();
 
     const trashFacet = captured.table?.filterFacets?.find((facet) => facet.chips !== undefined);
     expect(trashFacet?.chips?.[0]?.label).toBe("Trash");
@@ -143,6 +150,9 @@ describe("entityList trash", () => {
     await waitFor(() => expect(captured.queryPayloads.at(-1)?.["onlyDeleted"]).toBe(true));
     await waitFor(() => expect(captured.table?.rowActions?.map((a) => a.id)).toEqual(["restore"]));
     expect(captured.table?.filterValues?.[trashFacet?.field ?? ""]).toEqual(["trash"]);
+    await waitFor(() =>
+      expect(captured.table?.toolbarDescription).toBe("Permanently deleted after 14 days"),
+    );
 
     const restore = captured.table?.rowActions?.[0];
     await act(async () => {
@@ -153,7 +163,7 @@ describe("entityList trash", () => {
   });
 
   test("resetting the filters switches the trash view off", async () => {
-    const captured = render_({ retentionDays: 30 });
+    const captured = render_({});
     await waitFor(() => expect(captured.table?.rowActions?.map((a) => a.id)).toEqual(["archive"]));
     const trashFacet = captured.table?.filterFacets?.find((facet) => facet.chips !== undefined);
     act(() => captured.table?.onFilterChange?.(trashFacet?.field ?? "", ["trash"]));

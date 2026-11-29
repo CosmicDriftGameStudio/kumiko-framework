@@ -6,6 +6,7 @@
 import type { HandlerContext } from "@cosmicdrift/kumiko-framework/engine";
 import { isPluginBillingEnabled } from "./checkout-core.ts";
 import { getSubscriptionForTenant } from "./get-subscription-for-tenant.ts";
+import { blockedReasonsByTier } from "./plan-fit.ts";
 import {
   type BillingPlanCatalog,
   type BillingPlansResult,
@@ -214,6 +215,8 @@ export async function buildProviderPlanViews(
       ? await resolvePlanPrices(ctx, plugin, catalog)
       : new Map<string, ResolvedPlanPrice>(catalog.plans.map((tier) => [tier, null]));
 
+  const blockedByTier = await blockedReasonsByTier(ctx, catalog, currentTierValue);
+
   const plans: BillingPlanView[] = catalog.plans.map((tier) => {
     const isCurrent = tier === currentTierValue;
     const resolved = resolvedPrices.get(tier) ?? null;
@@ -236,6 +239,8 @@ export async function buildProviderPlanViews(
       plugin,
     );
 
+    const blockedReasons = blockedByTier.get(tier);
+
     return {
       tier,
       labelKey: catalog.tierLabelKey(tier),
@@ -243,6 +248,7 @@ export async function buildProviderPlanViews(
       benefits: catalog.benefits(tier),
       isCurrent,
       action,
+      ...(blockedReasons !== undefined && { blockedReasons }),
     };
   });
 

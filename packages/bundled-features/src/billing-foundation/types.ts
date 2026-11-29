@@ -29,6 +29,7 @@ import type { SignatureExtraRouteDeps } from "@cosmicdrift/kumiko-framework/api"
 import type { TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import type { HandlerContext, TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import type { SecretsContext } from "@cosmicdrift/kumiko-framework/secrets";
+import type { StockCapSpec } from "../cap-counter/index.ts";
 import type { OrderItem } from "./consumer-protection/consent-gate.ts";
 import {
   type BillingEventKinds,
@@ -432,6 +433,17 @@ export type BillingPlanContactCard = {
   readonly href: string;
 };
 
+/** One live-counted stock a tier limits; `field` doubles as the i18n key of its label in the reason text. */
+export type BillingPlanFitCheck = Pick<
+  StockCapSpec<unknown>,
+  "table" | "where" | "field" | "label"
+> & {
+  readonly limit: number;
+};
+
+/** Build with `defineBillingPlanFit`: it keeps the app's caps type out of the catalog type. */
+export type BillingPlanFit = (tier: string) => readonly BillingPlanFitCheck[];
+
 export type BillingPlanCatalog<TTier extends string = string> = {
   /** Purchasable tiers, in display order. */
   readonly plans: readonly TTier[];
@@ -462,6 +474,9 @@ export type BillingPlanCatalog<TTier extends string = string> = {
   readonly contact?: BillingPlanContactCard;
   /** App i18n key for a small note under every card's price, e.g. "plus VAT" when catalog prices are net. */
   readonly priceNoteKey?: string;
+  /** Blocks a plan whose limits the tenant's current stock exceeds: the plans query lists the
+   *  reasons as `blockedReasons`, start-plan-checkout and switch-plan answer 422 `plan_does_not_fit`. */
+  readonly fit?: BillingPlanFit;
 };
 
 export type LegalLinkSet = {
@@ -586,7 +601,7 @@ export type BillingPlanView = {
   readonly isCurrent: boolean;
   readonly action: BillingPlanAction;
   /** Ready-made reasons the plan is blocked for this tenant; the card lists them and
-   *  disables its button. The switch handler must enforce the same rule. */
+   *  disables its button. Filled from `catalog.fit`, which start-plan-checkout and switch-plan enforce too. */
   readonly blockedReasons?: readonly string[];
 };
 

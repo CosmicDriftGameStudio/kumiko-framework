@@ -93,9 +93,8 @@ export function DefaultButton({
       : "",
     variant === "ghost" ? "text-primary hover:text-primary hover:bg-primary/10" : "",
     variant === "secondary" ? SECONDARY_BUTTON_EXTRA_CLASSES : "",
-    pressed === true
-      ? "border-primary/40 bg-accent text-accent-foreground ring-1 ring-primary/30"
-      : "",
+    // Primary tint, not bg-accent: accent equals the secondary fill on the default theme, so a pressed button would look idle.
+    pressed === true ? "border-primary bg-primary/10 text-primary" : "",
     width === "full" ? "w-full" : "",
     collapseLabel === true ? "max-sm:size-10 max-sm:px-0" : "",
     className,

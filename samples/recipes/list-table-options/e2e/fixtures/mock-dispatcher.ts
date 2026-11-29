@@ -55,8 +55,12 @@ export function createInMemoryDispatcher(): Dispatcher {
     if (type !== QUERY_TASK_LIST)
       throw new Error(`mock-dispatcher: unsupported query qn "${type}"`);
     const request = (payload ?? {}) as Record<string, unknown>; // @cast-boundary mock-dispatcher wire payload
-    const rows = request["onlyDeleted"] === true ? TRASHED_TASKS : LIVE_TASKS;
-    return { isSuccess: true, data: { rows, nextCursor: null, total: rows.length } };
+    const trash = request["onlyDeleted"] === true;
+    const rows = trash ? TRASHED_TASKS : LIVE_TASKS;
+    return {
+      isSuccess: true,
+      data: { rows, nextCursor: null, total: rows.length, ...(trash && { retentionDays: 14 }) },
+    };
   };
 
   const batch: MockBatchHandler = async () => ({ isSuccess: true, results: [] });

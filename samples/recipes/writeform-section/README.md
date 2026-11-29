@@ -17,10 +17,10 @@ shared chrome (footer, submit button) can be compared side by side.
   `suffix` behind the number field. `FormProps.topBanner` is not shown: no screen
   declaration reaches it
 - `optionsQuery` rows with `disabled`, `hint` and `aside`: the `plan` field of `note-triage`
-  is a `display: "radio"` select fed by `note-desk:query:note:plan-options`. A row with
+  is a `display: "radio"` select with `radioVariant: "card"` fed by `note-desk:query:note:plan-options`. A row with
   `disabled: true` is greyed out and cannot be picked (unless it is the stored value) and shows its `hint` as the reason ("Needs a signed contract
-  first"). `aside` is a right-aligned value such as a price; when any row has one, the radio
-  group renders as cards. The renderer only mirrors the rule and does not stop a direct write, so the write handler must
+  first"). `aside` is a right-aligned value such as a price on a card (select only, needs
+  `radioVariant: "card"`; multiSelect rows take `disabled` and `hint`, not `aside`). The renderer only mirrors the rule and does not stop a direct write, so the write handler must
   reject a disabled value itself (here it throws `plan_unavailable`).
 - an e2e layout-parity spec (`e2e/writeform-parity.spec.ts`) proving both
   submit buttons render the same width, sit right-aligned in their form's

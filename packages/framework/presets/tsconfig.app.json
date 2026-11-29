@@ -1,4 +1,5 @@
 {
+  "files": ["./asset-modules.d.ts"],
   "compilerOptions": {
     "strict": true,
     "noUncheckedIndexedAccess": true,

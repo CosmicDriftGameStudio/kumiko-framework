@@ -45,6 +45,8 @@ export type StockCapSpec<TCaps> = {
   readonly code: string;
   readonly i18nKey: string;
   readonly field: string;
+  /** i18n key naming the counted rows in messages ("5 apps"); billing plan fit falls back to `field`. */
+  readonly label?: string;
 };
 
 // Lock on the counted set, not on `code`: two handlers capping the same rows under

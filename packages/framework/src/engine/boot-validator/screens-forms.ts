@@ -41,7 +41,7 @@ import {
 } from "./screens-actions.ts";
 import { SCREEN_ACTION_RULES } from "./screens-actions-rules.ts";
 import { rejectFieldActions } from "./screens-field-actions.ts";
-import { FORM_LAYOUT_RULES } from "./screens-forms-layout-rules.ts";
+import { assertRadioVariantIsRadio, FORM_LAYOUT_RULES } from "./screens-forms-layout-rules.ts";
 import { FORM_FIELD_RULES } from "./screens-forms-rules.ts";
 
 function assertKnownSubFields(
@@ -714,6 +714,7 @@ export function validateFormSelectOptions(
 ): void {
   if (fdef.type === "select") {
     const where = `[Feature ${featureName}] Screen "${screenId}" (${context}) select field "${fieldName}"`;
+    assertRadioVariantIsRadio(fdef, where);
     if (fdef.conditionalOptions !== undefined) {
       throw bootRuleError(FORM_FIELD_RULES.selectConditionalOptions, {
         message: `${where} declares conditionalOptions — ${CONDITIONAL_OPTIONS_ENTITY_ONLY}. Remove conditionalOptions from this field.`,
