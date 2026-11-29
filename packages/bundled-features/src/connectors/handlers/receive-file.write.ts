@@ -117,10 +117,7 @@ export function createReceiveFileWrite(maxStoredBytes: number) {
         return { isSuccess: true as const, data: { id: liveId, duplicate: true } };
       // Delivered and deleted again between the byte check and here: nothing was written, the satellite sends it again.
       if (event.prepared === null) {
-        return unprocessable(
-          ConnectorErrors.uploadVanished,
-          "errors.connectors.uploadNotPrepared",
-        );
+        return unprocessable(ConnectorErrors.uploadVanished, "errors.connectors.uploadNotPrepared");
       }
       const fileRef =
         event.prepared === undefined
