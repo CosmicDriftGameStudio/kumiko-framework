@@ -89,6 +89,33 @@ describe("sendLetter and approval", () => {
   });
 });
 
+describe("duplex letters of several files", () => {
+  async function approvedRow(duplex: boolean) {
+    await setLimit(100_000);
+    const fileRefIds = [
+      await seedDocument(await pdfBytes(1)),
+      await seedDocument(await pdfBytes(2)),
+    ];
+    const { letterId } = await send(await letterInput({ fileRefIds, duplex }));
+    await stack.http.writeOk(LetterHandlers.approve, { letterId }, APPROVER);
+    return letterRow(letterId);
+  }
+
+  test("each file starts on a new sheet, so the blank page counts in pages, sheets and price", async () => {
+    const row = await approvedRow(true);
+    expect(row?.["pageCount"]).toBe(4);
+    expect(row?.["sheetCount"]).toBe(2);
+    expect(Number(row?.["quotedNet"])).toBe(85 + 2 * 12);
+  });
+
+  test("simplex adds no blank page", async () => {
+    const row = await approvedRow(false);
+    expect(row?.["pageCount"]).toBe(3);
+    expect(row?.["sheetCount"]).toBe(3);
+    expect(Number(row?.["quotedNet"])).toBe(85 + 3 * 12);
+  });
+});
+
 describe("approval and the monthly limit", () => {
   test("approval is refused without a limit and the letter keeps waiting", async () => {
     const { letterId } = await send(await letterInput());
