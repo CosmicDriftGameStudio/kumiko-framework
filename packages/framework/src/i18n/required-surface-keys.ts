@@ -512,7 +512,8 @@ function pushPreviewKeys(
   for (const fact of preview?.facts ?? []) pushKey(ctx.out, fact.label);
   for (const column of preview?.list?.columns ?? []) pushKey(ctx.out, column.label);
   pushKey(ctx.out, preview?.bannerAction?.label);
-  pushKey(ctx.out, preview?.lockedWhileIncomplete?.reasonI18nKey);
+  const locked = preview?.lockedWhileIncomplete;
+  if (typeof locked === "object") pushKey(ctx.out, locked.reasonI18nKey);
   const emptyText = preview?.list?.emptyText;
   if (typeof emptyText === "string") pushKey(ctx.out, emptyText);
 }

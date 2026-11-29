@@ -165,7 +165,7 @@ export function validateActionFormPreview(
     });
   }
   if (
-    preview.lockedWhileIncomplete !== undefined &&
+    typeof preview.lockedWhileIncomplete === "object" &&
     isBlank(preview.lockedWhileIncomplete.reasonI18nKey)
   ) {
     throw bootRuleError(ACTION_FORM_PREVIEW_RULES.lockedReasonBlank, {
