@@ -490,6 +490,9 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
       "Found an open draft for this form. Do you want to resume it?",
     "kumiko.form.draft.start-new": "Start new",
 
+    "kumiko.copy.copy": "Copy",
+    "kumiko.copy.copied": "Copied",
+
     "kumiko.secretMint.title": "Your new secret",
     "kumiko.secretMint.warning":
       "Copy this now — it is shown only this once and cannot be retrieved later.",

@@ -77,6 +77,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth-mfa:entity:__action-form__:field:code": "Code aus der Authenticator-App",
   "auth.errors.accountLocked": "Konto vorübergehend gesperrt.",
   "auth.errors.accountLockedRetry": "Konto gesperrt. Neuer Versuch in {minutes} Minuten.",
+  "auth.errors.rateLimitedRetry": "Zu viele Anfragen. Neuer Versuch in {minutes} Minuten.",
   "auth.errors.accountRestricted":
     "Konto nach Art. 18 DSGVO eingeschränkt. Hebe die Einschränkung auf, um dich wieder anzumelden.",
   "auth.errors.emailNotVerified": "E-Mail-Adresse noch nicht bestätigt.",
@@ -1123,6 +1124,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.clientAction.unregistered": "Diese Aktion ist in dieser App nicht verfügbar.",
   "kumiko.clientAction.failed": "Die Aktion konnte nicht ausgeführt werden.",
   "kumiko.secretMint.confirm": "Ich habe es kopiert",
+  "kumiko.copy.copied": "Kopiert",
+  "kumiko.copy.copy": "Kopieren",
   "kumiko.secretMint.copied": "Kopiert",
   "kumiko.secretMint.copy": "Kopieren",
   "kumiko.secretMint.done": "Fertig.",

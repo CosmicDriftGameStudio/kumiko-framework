@@ -86,6 +86,12 @@ export const LIST_SCREEN_RULES = {
       "boolean column trueTone/falseTone is a known select option tone and has its own label.",
     fix: "Set trueLabel with trueTone and falseLabel with falseTone, and use only the allowed tones (SELECT_OPTION_TONES).",
   },
+  formatSpecOptionsInvalid: {
+    id: "list/format-spec-options-invalid",
+    summary:
+      "currency amountIn is minor or major, and minimumFractionDigits/maximumFractionDigits are integers from 0 to 20 with min not above max.",
+    fix: 'Set amountIn to "minor" or "major" and the fraction digits to integers within range.',
+  },
   refTargetFeatureNotMounted: {
     id: "list/ref-target-feature-not-mounted",
     summary: "An entity reference target belongs to a mounted feature.",

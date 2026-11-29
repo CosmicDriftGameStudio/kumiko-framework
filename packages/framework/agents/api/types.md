@@ -2708,6 +2708,7 @@ type ButtonBaseProps = {
   size?: "sm" | "md" | "icon"; // Size—default="md".
   ariaLabel?: string; // Accessible label—required for icon-only buttons (when children contain only an icon or character), otherwise the button has no accessible name.
   title?: string; // Tooltip — rendered as the `title` attribute.
+  disabledReason?: string; // Why a disabled button is disabled; shown as a tooltip on a wrapper because a disabled button takes no pointer events.
   collapseLabel?: boolean; // Below the `sm` breakpoint only the icon shows (in a square), the label stays the accessible name.
   pressed?: boolean; // Toggle state for toggle buttons — web sets `aria-pressed`; leave unset for plain buttons.
   expanded?: boolean; // Disclosure state for buttons that open a menu or panel — web sets `aria-expanded`.

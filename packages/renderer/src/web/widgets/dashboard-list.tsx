@@ -82,7 +82,10 @@ export function dashboardListCellText(
     const atMs = timestampMsOf(raw);
     return Number.isFinite(atMs) ? formats.formatDateTime(atMs) : undefined;
   }
-  if (raw === undefined || raw === null || raw === "") return undefined;
+  // A renderValue sees empty values too: a format spec's emptyLabel shows in the line like in the table.
+  if (column.renderValue === undefined && (raw === undefined || raw === null || raw === "")) {
+    return undefined;
+  }
   if (column.renderValue === undefined && typeof raw === "number") return formats.formatNumber(raw);
   const text =
     column.renderValue !== undefined
@@ -90,7 +93,7 @@ export function dashboardListCellText(
       : typeof raw === "string"
         ? raw
         : undefined;
-  if (text === undefined) return undefined;
+  if (text === undefined || text === "") return undefined;
   return I18N_KEY_SHAPE.test(text) ? translate(text) : text;
 }
 

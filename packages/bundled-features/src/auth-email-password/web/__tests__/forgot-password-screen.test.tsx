@@ -70,4 +70,25 @@ describe("ForgotPasswordScreen", () => {
     });
     expect(screen.queryByText("Email sent")).toBeNull();
   });
+
+  test("429 with retryAfterSeconds → throttled-request text, not the account-locked text", async () => {
+    globalThis.fetch = mock(
+      async () =>
+        new Response(JSON.stringify({ error: { details: { retryAfterSeconds: 180 } } }), {
+          status: 429,
+        }),
+    ) as unknown as typeof fetch;
+
+    renderWithProviders(<ForgotPasswordScreen />);
+    fireEvent.change(screen.getByLabelText(/^Email/), {
+      target: { value: "user@example.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Request link" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert").textContent).toBe(
+        "Too many requests. Try again in 3 minutes.",
+      );
+    });
+  });
 });

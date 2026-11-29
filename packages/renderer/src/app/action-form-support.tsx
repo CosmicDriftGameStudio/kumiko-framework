@@ -361,8 +361,8 @@ export function ActionFormFacts({
   const { FileValueList, Grid, KeyValueList, Metric, MetricBand, Text } = usePrimitives();
   const t = useTranslation();
   const copyLabels = {
-    label: t("kumiko.secretMint.copy"),
-    copiedLabel: t("kumiko.secretMint.copied"),
+    label: t("kumiko.copy.copy"),
+    copiedLabel: t("kumiko.copy.copied"),
   };
   return segmentFacts(facts, nameValueOnly).map((segment) => {
     if (segment.kind === "single-lines" && tiles) {

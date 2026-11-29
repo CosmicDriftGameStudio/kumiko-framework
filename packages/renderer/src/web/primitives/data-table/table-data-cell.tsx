@@ -134,8 +134,8 @@ function CellCopyButton({
   return (
     <CopyButton
       text={text}
-      label={translate?.("kumiko.secretMint.copy") ?? "Copy"}
-      copiedLabel={translate?.("kumiko.secretMint.copied") ?? "Copied"}
+      label={translate?.("kumiko.copy.copy") ?? "Copy"}
+      copiedLabel={translate?.("kumiko.copy.copied") ?? "Copied"}
       variant="secondary"
       className="ml-2 min-h-0 px-2 py-0.5 text-xs"
       testId={`cell-copy-${row.id}-${field}`}

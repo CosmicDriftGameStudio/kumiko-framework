@@ -646,7 +646,6 @@ export function StackedBarChart({
                       height: valueLabels
                         ? `calc((100% - 1rem) * ${Math.min(1, total / max)})`
                         : percent(total / max),
-                      ...(highlightLast && i !== lastIdx && { opacity: 0.4 }),
                     }}
                   >
                     {valueLabels && total > 0 && (
@@ -664,6 +663,8 @@ export function StackedBarChart({
                           style={{
                             height: percent(value / (totals[i] ?? 1)),
                             backgroundColor: chartColor(s.key, si, tones, colors),
+                            // Only the bars fade: dimming the container would drag the value label below WCAG contrast.
+                            ...(highlightLast && i !== lastIdx && { opacity: 0.4 }),
                           }}
                         />
                       );

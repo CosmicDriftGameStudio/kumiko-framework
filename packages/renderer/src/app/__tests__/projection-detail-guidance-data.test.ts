@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { readSteps, serverText } from "../projection-detail-guidance-data.ts";
+import {
+  isRecordProgressArray,
+  readSteps,
+  serverText,
+} from "../projection-detail-guidance-data.ts";
 import { uniqueLabelKeys } from "../unique-label-keys.ts";
 
 describe("readSteps", () => {
@@ -33,6 +37,24 @@ describe("server-sent i18n text", () => {
     expect(serverText(translate, step?.title ?? "", step?.i18nKey, step?.params)).toBe("Title 2");
     expect(serverText(translate, "Fallback", step?.detailI18nKey, step?.params)).toBe("Fallback");
     expect(serverText(translate, "Plain", undefined, undefined)).toBe("Plain");
+  });
+});
+
+describe("isRecordProgressArray", () => {
+  const chain = (params: unknown): unknown => [
+    {
+      title: "Setup",
+      currentIndex: 0,
+      steps: [{ id: "a", label: "A", done: false, i18nKey: "k.a", params }],
+    },
+  ];
+
+  test("accepts string and number params", () => {
+    expect(isRecordProgressArray(chain({ name: "x", n: 2 }))).toBe(true);
+  });
+
+  test("rejects a param that would render as [object Object]", () => {
+    expect(isRecordProgressArray(chain({ n: { a: 1 } }))).toBe(false);
   });
 });
 

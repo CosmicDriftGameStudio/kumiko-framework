@@ -30,12 +30,12 @@ export type ToolbarActionButton = {
 
 function disabledButtonProps(action: ToolbarActionButton): {
   readonly disabled?: true;
-  readonly title?: string;
+  readonly disabledReason?: string;
 } {
   if (action.disabled !== true) return {};
   return {
     disabled: true,
-    ...(action.disabledReason !== undefined && { title: action.disabledReason }),
+    ...(action.disabledReason !== undefined && { disabledReason: action.disabledReason }),
   };
 }
 

@@ -45,7 +45,7 @@ export function ForgotPasswordScreen({
         successTitle: "auth.forgotPassword.successTitle",
         successBody: "auth.forgotPassword.successBody",
         backToLogin: "auth.forgotPassword.backToLogin",
-        rateLimitedWithMinutes: "auth.errors.accountLockedRetry",
+        rateLimitedWithMinutes: "auth.errors.rateLimitedRetry",
       }}
       submitEmail={(email) => requestPasswordReset(email, resolveReturnTo(returnTo))}
     />

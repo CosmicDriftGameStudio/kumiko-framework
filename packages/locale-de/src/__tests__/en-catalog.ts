@@ -31,6 +31,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "audit.log.details": "Details",
   "auth.errors.accountLocked": "Account temporarily locked.",
   "auth.errors.accountLockedRetry": "Account locked. Try again in {minutes} minutes.",
+  "auth.errors.rateLimitedRetry": "Too many requests. Try again in {minutes} minutes.",
   "auth.errors.accountRestricted":
     "Account paused (GDPR Art. 18). Please lift the restriction to sign in again.",
   "auth.errors.emailNotVerified": "Email address not yet verified.",

@@ -118,10 +118,25 @@ describe("dashboard design options", () => {
   test("highlightLast dims every bar but the last", async () => {
     renderDashboard(chartScreen("stacked-bars", { highlightLast: true }), barHandler);
     await waitFor(() => screen.getByTestId("dashboard-chart-main"));
-    const bars = screen
-      .getAllByTestId("chart-bar-segment-ok")
-      .map((n) => (n.parentElement as HTMLElement).style.opacity);
+    const bars = screen.getAllByTestId("chart-bar-segment-ok").map((n) => n.style.opacity);
     expect(bars).toEqual(["0.4", "0.4", ""]);
+  });
+
+  test("highlightLast keeps the value labels fully opaque", async () => {
+    renderDashboard(
+      chartScreen("stacked-bars", { highlightLast: true, barValueLabels: true, hideYAxis: true }),
+      barHandler,
+    );
+    await waitFor(() => screen.getByTestId("dashboard-chart-main"));
+    for (const total of ["3", "4", "5"]) {
+      for (
+        let node: HTMLElement | null = screen.getByText(total);
+        node !== null;
+        node = node.parentElement
+      ) {
+        expect(node.style.opacity).toBe("");
+      }
+    }
   });
 
   test("hideLegend removes the legend line with series label and total", async () => {

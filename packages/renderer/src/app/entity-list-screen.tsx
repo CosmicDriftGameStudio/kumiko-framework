@@ -637,6 +637,7 @@ function EntityListBody({
       fields: entity.fields,
       rangeFilters: range.rangeFilters,
       activeNamedFilter,
+      onlyDeleted: trashActive,
     },
   );
   const filterFacets = useMemo<DataTableFacet[]>(() => {

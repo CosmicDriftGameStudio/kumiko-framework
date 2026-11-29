@@ -90,7 +90,7 @@ function actionButtonDisabledProps(action: RenderEditAction) {
   if (action.disabled !== true) return {};
   return {
     disabled: true,
-    ...(action.disabledReason !== undefined && { title: action.disabledReason }),
+    ...(action.disabledReason !== undefined && { disabledReason: action.disabledReason }),
   };
 }
 

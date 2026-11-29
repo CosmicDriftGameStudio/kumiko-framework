@@ -576,6 +576,7 @@ export function validateColumnRendererForm(
   }
   validateEnumOptionTones(`[Feature ${featureName}] Screen "${screenId}"`, column);
   validateBooleanTones(`[Feature ${featureName}] Screen "${screenId}"`, column);
+  validateFormatSpecOptions(`[Feature ${featureName}] Screen "${screenId}"`, column);
   validateRelativeTimeFormat(
     `[Feature ${featureName}] Screen "${screenId}"`,
     `column "${column.field}"`,
@@ -681,6 +682,54 @@ export function validateBooleanTones(
           `each tone needs its own label.`,
       });
     }
+  }
+}
+
+const MAX_FORMAT_FRACTION_DIGITS = 20;
+
+// A typo'd amountIn silently reads major units as minor (money shown 100 times too small),
+// and an out-of-range digit option is dropped by the renderer without a trace.
+export function validateFormatSpecOptions(
+  prefix: string,
+  column: { readonly field: string; readonly renderer?: unknown },
+): void {
+  const { renderer } = column;
+  // skip: only a format spec object carries these options.
+  if (typeof renderer !== "object" || renderer === null) return;
+  const where = `${prefix} column "${column.field}"`;
+  const amountIn = propertyOf(renderer, "amountIn");
+  if (
+    propertyOf(renderer, "format") === "currency" &&
+    amountIn !== undefined &&
+    amountIn !== "minor" &&
+    amountIn !== "major"
+  ) {
+    throw bootRuleError(LIST_SCREEN_RULES.formatSpecOptionsInvalid, {
+      message: `${where} has amountIn ${String(amountIn)} — expected "minor" or "major".`,
+    });
+  }
+  const digits = {
+    minimumFractionDigits: propertyOf(renderer, "minimumFractionDigits"),
+    maximumFractionDigits: propertyOf(renderer, "maximumFractionDigits"),
+  };
+  for (const [name, value] of Object.entries(digits)) {
+    if (
+      value !== undefined &&
+      (typeof value !== "number" ||
+        !Number.isInteger(value) ||
+        value < 0 ||
+        value > MAX_FORMAT_FRACTION_DIGITS)
+    ) {
+      throw bootRuleError(LIST_SCREEN_RULES.formatSpecOptionsInvalid, {
+        message: `${where} has ${name} ${String(value)} — expected an integer from 0 to ${MAX_FORMAT_FRACTION_DIGITS}.`,
+      });
+    }
+  }
+  const { minimumFractionDigits: min, maximumFractionDigits: max } = digits;
+  if (typeof min === "number" && typeof max === "number" && min > max) {
+    throw bootRuleError(LIST_SCREEN_RULES.formatSpecOptionsInvalid, {
+      message: `${where} has minimumFractionDigits ${min} above maximumFractionDigits ${max}.`,
+    });
   }
 }
 

@@ -170,9 +170,11 @@ export function findEntityListScreen(
 export function RecordNotFoundState({
   translate,
   onBack,
+  testId = "kumiko-screen-record-missing",
 }: {
   readonly translate: Translate;
   readonly onBack?: () => void;
+  readonly testId?: string;
 }): ReactNode {
   const { Text, Button } = usePrimitives();
   return (
@@ -187,7 +189,7 @@ export function RecordNotFoundState({
           </Button>
         ) : undefined
       }
-      testId="kumiko-screen-record-missing"
+      testId={testId}
     />
   );
 }

@@ -148,6 +148,13 @@ export function readSteps(value: unknown): RecordStep[] {
   return steps;
 }
 
+function isTextParams(value: unknown): value is RecordTextParams {
+  return (
+    isPlainObject(value) &&
+    Object.values(value).every((param) => typeof param === "string" || typeof param === "number")
+  );
+}
+
 function isRecordProgress(value: unknown): value is RecordProgress {
   if (!isPlainObject(value)) return false;
   const { title, steps, currentIndex } = value;
@@ -165,7 +172,7 @@ function isRecordProgress(value: unknown): value is RecordProgress {
         (step["detail"] === undefined || typeof step["detail"] === "string") &&
         (step["i18nKey"] === undefined || typeof step["i18nKey"] === "string") &&
         (step["detailI18nKey"] === undefined || typeof step["detailI18nKey"] === "string") &&
-        (step["params"] === undefined || isPlainObject(step["params"])),
+        (step["params"] === undefined || isTextParams(step["params"])),
     )
   );
 }

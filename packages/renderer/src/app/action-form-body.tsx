@@ -8,6 +8,7 @@ import { AiAssistPayloadProvider } from "../components/ai-assist-payload.tsx";
 import { withDerivedValues } from "../components/form-derivation-patch.ts";
 import { RenderEdit } from "../components/render-edit.tsx";
 import { useDispatcher } from "../context/dispatcher-context.tsx";
+import { rendererWarn } from "../dev-console.ts";
 import {
   type FormSnapshot,
   type FormValues,
@@ -74,6 +75,7 @@ import {
   formatSummaryParams,
   navigateAfterDrawerSubmit,
   navigateToRedirectTarget,
+  RecordNotFoundState,
   redirectScreenTarget,
   redirectTargetAvailable,
   resolveActionFormSummary,
@@ -336,6 +338,7 @@ export function DrawerActionContent({
   }
   if (drawerScreen.type === "projectionDetail") {
     return renderDetailTarget({
+      actionId: drawerAction.id,
       schema,
       screen: drawerScreen,
       translate,
@@ -366,7 +369,30 @@ export function DrawerActionContent({
   );
 }
 
+// The detail screen exists, but the row that opened it carried no record id.
+function DrawerDetailWithoutRecord({
+  actionId,
+  translate,
+}: {
+  readonly actionId: string;
+  readonly translate: Translate | undefined;
+}): ReactNode {
+  const hookTranslate = useTranslation();
+  useEffect(() => {
+    rendererWarn(
+      `[kumiko] drawer action "${actionId}" opened a detail screen without a record id.`,
+    );
+  }, [actionId]);
+  return (
+    <RecordNotFoundState
+      translate={translate ?? hookTranslate}
+      testId="kumiko-toolbar-drawer-detail-no-record-id"
+    />
+  );
+}
+
 function renderDetailTarget(input: {
+  readonly actionId: string;
   readonly schema: FeatureSchema;
   readonly screen: ProjectionDetailScreenWithTarget;
   readonly translate: Translate | undefined;
@@ -374,11 +400,14 @@ function renderDetailTarget(input: {
   readonly renderDetail: DrawerDetailRenderer | undefined;
   readonly onDirtyChange: (dirty: boolean) => void;
 }): ReactNode {
-  const { schema, screen, translate, entityId, renderDetail, onDirtyChange } = input;
-  if (renderDetail === undefined || entityId === undefined) {
+  const { actionId, schema, screen, translate, entityId, renderDetail, onDirtyChange } = input;
+  if (renderDetail === undefined) {
     return (
       <ScreenMissingState screenQn={screen.id} testId="kumiko-toolbar-drawer-detail-unavailable" />
     );
+  }
+  if (entityId === undefined) {
+    return <DrawerDetailWithoutRecord actionId={actionId} translate={translate} />;
   }
   return renderDetail({ schema, screen, translate, entityId, onDirtyChange });
 }

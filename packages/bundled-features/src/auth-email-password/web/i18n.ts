@@ -32,6 +32,7 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.errors.noMembership": "This account has no tenant access.",
     "auth.errors.accountLocked": "Account temporarily locked.",
     "auth.errors.accountLockedRetry": "Account locked. Try again in {minutes} minutes.",
+    "auth.errors.rateLimitedRetry": "Too many requests. Try again in {minutes} minutes.",
     "auth.errors.emailNotVerified": "Email address not yet verified.",
     "auth.errors.accountRestricted":
       "Account paused (GDPR Art. 18). Please lift the restriction to sign in again.",

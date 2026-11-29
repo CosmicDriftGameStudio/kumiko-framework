@@ -96,6 +96,16 @@ describe("useTranslation — lookup order", () => {
     });
     expect(result.current("greet")).toBe("Servus");
   });
+  test("an app override in the language root beats a feature bundle in the regional locale", () => {
+    const bundles: TranslationsByLocale[] = [
+      { de: { greet: "Servus" } },
+      { "de-AT": { greet: "Griaß di" }, de: { greet: "Hallo" } },
+    ];
+    const { result } = renderHook(() => useTranslation(), {
+      wrapper: wrap(createStaticLocaleResolver({ locale: "de-AT" }), bundles),
+    });
+    expect(result.current("greet")).toBe("Servus");
+  });
   test("returns key as-is when nothing resolves", () => {
     const resolver = createStaticLocaleResolver({ locale: "de" });
     const { result } = renderHook(() => useTranslation(), { wrapper: wrap(resolver) });

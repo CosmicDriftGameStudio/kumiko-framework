@@ -17,6 +17,7 @@ export function useEntityFacetValueCounts(args: {
   readonly fields: EntityDefinition["fields"];
   readonly rangeFilters: readonly RangeFilter[];
   readonly activeNamedFilter: string | undefined;
+  readonly onlyDeleted: boolean;
 }): {
   readonly valueCountQueries: FacetValueCountQuery[];
   readonly facetValueCounts: Readonly<Record<string, FacetValueCounts>>;
@@ -31,6 +32,7 @@ export function useEntityFacetValueCounts(args: {
     fields,
     rangeFilters,
     activeNamedFilter,
+    onlyDeleted,
   } = args;
   const valueCountQueries = useMemo<FacetValueCountQuery[]>(
     () =>
@@ -50,10 +52,21 @@ export function useEntityFacetValueCounts(args: {
             ...(screenFilter !== undefined && { filter: screenFilter }),
             ...(filters.length > 0 && { filters }),
             ...(activeNamedFilter !== undefined && { namedFilter: activeNamedFilter }),
+            ...(onlyDeleted && { onlyDeleted }),
           },
         };
       }),
-    [specs, facets, urlFilters, search, screenFilter, fields, rangeFilters, activeNamedFilter],
+    [
+      specs,
+      facets,
+      urlFilters,
+      search,
+      screenFilter,
+      fields,
+      rangeFilters,
+      activeNamedFilter,
+      onlyDeleted,
+    ],
   );
   const [facetValueCounts, setFacetValueCounts] = useState<Record<string, FacetValueCounts>>({});
   const handleFacetValueCounts = useCallback(

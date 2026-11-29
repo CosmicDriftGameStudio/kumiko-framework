@@ -334,6 +334,68 @@ describe("dashboard list texts and row link", () => {
     expect(screen.getByTestId("dashboard-panel-open").textContent).not.toContain("2026-11-16");
   });
 
+  test("narrow.field on a date FormatSpec with an empty value leaves no dangling separator", async () => {
+    const panel = textList({
+      columns: [
+        { field: "title" },
+        { field: "due", renderer: { format: "date", dateStyle: "medium" } },
+      ],
+      narrow: { layout: "line", field: "due" },
+    });
+    setViewportWidth(PHONE_WIDTH);
+    renderDashboard(dashboardOf(panel), {
+      "demo:query:task:list": () => ok({ rows: [{ id: "t0", title: "Task 0", due: null }] }),
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("dashboard-panel-open").textContent).toContain("Open tasks"),
+    );
+    expect(screen.getByTestId("dashboard-panel-open").textContent).not.toContain("·");
+  });
+
+  test("narrow.field on a timestamp FormatSpec shows its emptyLabel for an empty value", async () => {
+    const panel = textList({
+      columns: [
+        { field: "title" },
+        { field: "due", renderer: { format: "timestamp", emptyLabel: "Never" } },
+      ],
+      narrow: { layout: "line", field: "due" },
+    });
+    setViewportWidth(PHONE_WIDTH);
+    renderDashboard(dashboardOf(panel), {
+      "demo:query:task:list": () => ok({ rows: [{ id: "t0", title: "Task 0", due: null }] }),
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("dashboard-panel-open").textContent).toContain("Never"),
+    );
+  });
+
+  test("phone cards format a FormatSpec column and keep an empty cell empty with emptyPlaceholder false", async () => {
+    const panel = textList({
+      columns: [
+        { field: "title" },
+        {
+          field: "due",
+          renderer: { format: "date", dateStyle: "medium" },
+          emptyPlaceholder: false,
+        },
+      ],
+      narrow: { layout: "cards" },
+    });
+    setViewportWidth(PHONE_WIDTH);
+    renderDashboard(dashboardOf(panel), {
+      "demo:query:task:list": () =>
+        ok({
+          rows: [
+            { id: "t0", title: "Task 0", due: "2026-11-16" },
+            { id: "t1", title: "Task 1", due: null },
+          ],
+        }),
+    });
+    await waitFor(() => screen.getByText("Nov 16, 2026"));
+    expect(screen.queryByText("2026-11-16")).toBeNull();
+    expect(screen.queryByText(EMPTY_VALUE_PLACEHOLDER)).toBeNull();
+  });
+
   test("narrow.field with a non-text value draws no text instead of [object Object]", async () => {
     const panel = textList({
       columns: [{ field: "title" }, { field: "nested" }],
