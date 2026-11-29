@@ -3,6 +3,7 @@
 // the render logic itself (that's an integration test).
 
 import { describe, expect, test } from "bun:test";
+import { createHmac } from "node:crypto";
 import type { ServiceConfig } from "../config";
 import { InvalidPdfError, RasterizeTimeoutError } from "../rasterize";
 import type { RenderResult } from "../render";
@@ -18,6 +19,8 @@ const CONFIG: ServiceConfig = {
   maxConcurrentRenders: 4,
   browserIdleTimeoutMs: 300_000,
   puppeteerExecutablePath: undefined,
+  appTokenKey: undefined,
+  blockedAppIds: new Set(),
 };
 
 function makeAuthHeader(): { Authorization: string } {
@@ -85,6 +88,36 @@ describe("POST /render — Auth", () => {
       body: JSON.stringify({ kind: "document-pdf", html: "<p>test</p>" }),
     });
     expect(res.status).toBe(401);
+  });
+
+  describe("per-app token", () => {
+    const APP_TOKEN_KEY = "k".repeat(32);
+    const appConfig: ServiceConfig = {
+      ...CONFIG,
+      appTokenKey: APP_TOKEN_KEY,
+      blockedAppIds: new Set(["blocked-app"]),
+    };
+    const appBearer = (appId: string, key = APP_TOKEN_KEY) =>
+      `Bearer ${appId}.${createHmac("sha256", key).update(appId).digest("base64url")}`;
+    // Invalid JSON answers 400 only once auth let the request through, so no browser is launched.
+    const post = (authorization: string) =>
+      createApp(appConfig).app.request("/render", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: authorization },
+        body: "not json{{{",
+      });
+
+    test("valid app token passes auth", async () => {
+      expect((await post(appBearer("app-a"))).status).toBe(400);
+    });
+
+    test("blocked appId → 401", async () => {
+      expect((await post(appBearer("blocked-app"))).status).toBe(401);
+    });
+
+    test("wrong signature → 401", async () => {
+      expect((await post(appBearer("app-a", "x".repeat(32)))).status).toBe(401);
+    });
   });
 });
 

@@ -72,6 +72,8 @@ Chromium läuft ohne Sandbox unter derselben UID wie der Service. `child-env.ts`
 |---|---|---|
 | `PORT` | `3000` | HTTP-Listen-Port |
 | `PUPPETEER_AUTH_TOKEN` | **required** | Shared Secret mit Plugin (>=16 chars) |
+| `PUPPETEER_APP_TOKEN_KEY` | optional | HMAC-Key (>=32 chars) für Tokens je Kunden-App: `<appId>.<base64url(HMAC-SHA256(key, appId))>`. Ohne Key gilt nur das geteilte Token |
+| `PUPPETEER_BLOCKED_APP_IDS` | optional | Komma-Liste gesperrter App-IDs; deren App-Token bekommt 401 |
 | `RENDER_TIMEOUT_MS` | `30000` | Per-Render-Timeout |
 | `MAX_HTML_BYTES` | `2000000` | Maximum HTML-Größe (2 MB default) |
 | `MAX_PDF_BYTES` | `10000000` | Maximale PDF-Größe für `/rasterize` (10 MB default) |

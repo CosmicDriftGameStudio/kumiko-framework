@@ -20,6 +20,8 @@
 export type ServiceConfig = {
   readonly port: number;
   readonly authToken: string;
+  readonly appTokenKey: string | undefined;
+  readonly blockedAppIds: ReadonlySet<string>;
   readonly renderTimeoutMs: number;
   readonly maxHtmlBytes: number;
   readonly maxPdfBytes: number;
@@ -30,6 +32,8 @@ export type ServiceConfig = {
 };
 
 export const AUTH_TOKEN_ENV_VAR = "PUPPETEER_AUTH_TOKEN";
+export const APP_TOKEN_KEY_ENV_VAR = "PUPPETEER_APP_TOKEN_KEY";
+export const BLOCKED_APP_IDS_ENV_VAR = "PUPPETEER_BLOCKED_APP_IDS";
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServiceConfig {
   const authToken = env[AUTH_TOKEN_ENV_VAR];
@@ -38,9 +42,23 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServiceConfig 
       "PUPPETEER_AUTH_TOKEN missing or too short (need >=16 chars). Set via K8s Secret.",
     );
   }
+  const appTokenKey = env[APP_TOKEN_KEY_ENV_VAR] || undefined;
+  if (appTokenKey !== undefined && appTokenKey.length < 32) {
+    throw new Error(
+      "PUPPETEER_APP_TOKEN_KEY too short (need >=32 chars when set). Set via K8s Secret.",
+    );
+  }
+  const blockedAppIds = new Set(
+    (env[BLOCKED_APP_IDS_ENV_VAR] ?? "")
+      .split(",")
+      .map((id) => id.trim())
+      .filter((id) => id !== ""),
+  );
   return {
     port: parseIntEnv(env["PORT"], 3000),
     authToken,
+    appTokenKey,
+    blockedAppIds,
     renderTimeoutMs: parseIntEnv(env["RENDER_TIMEOUT_MS"], 30_000),
     maxHtmlBytes: parseIntEnv(env["MAX_HTML_BYTES"], 2_000_000),
     maxPdfBytes: parseIntEnv(env["MAX_PDF_BYTES"], 10_000_000),

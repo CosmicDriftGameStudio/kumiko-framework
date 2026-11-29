@@ -56,6 +56,28 @@ describe("loadConfig", () => {
     );
   });
 
+  test("app token key and blocked list are optional", () => {
+    const config = loadConfig({ PUPPETEER_AUTH_TOKEN: VALID_TOKEN });
+    expect(config.appTokenKey).toBeUndefined();
+    expect(config.blockedAppIds.size).toBe(0);
+  });
+
+  test("app token key shorter than 32 chars throws", () => {
+    expect(() =>
+      loadConfig({ PUPPETEER_AUTH_TOKEN: VALID_TOKEN, PUPPETEER_APP_TOKEN_KEY: "short" }),
+    ).toThrow(/32 chars/);
+  });
+
+  test("parses app token key and blocked list", () => {
+    const config = loadConfig({
+      PUPPETEER_AUTH_TOKEN: VALID_TOKEN,
+      PUPPETEER_APP_TOKEN_KEY: "k".repeat(32),
+      PUPPETEER_BLOCKED_APP_IDS: "a, b,,",
+    });
+    expect(config.appTokenKey).toBe("k".repeat(32));
+    expect([...config.blockedAppIds]).toEqual(["a", "b"]);
+  });
+
   test("optional executablePath remains undefined", () => {
     const config = loadConfig({ PUPPETEER_AUTH_TOKEN: VALID_TOKEN });
     expect(config.puppeteerExecutablePath).toBeUndefined();
