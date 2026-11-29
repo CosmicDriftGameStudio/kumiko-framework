@@ -357,6 +357,16 @@ describe("bootstrap admin set-password mail", () => {
     expect(creatorMails()).toHaveLength(0);
   });
 
+  test("an owner row an interrupted boot left without membership is completed and mailed once", async () => {
+    await seedUser(stack.db, { email: CREATOR_EMAIL, displayName: "Admin" });
+
+    await bootSeeds(withCreator, { sendSetPasswordMail: true });
+    expect(creatorMails()).toHaveLength(1);
+
+    await bootSeeds(withCreator, { sendSetPasswordMail: true });
+    expect(creatorMails()).toHaveLength(1);
+  });
+
   test("a second boot with the same owner sends no second mail", async () => {
     await bootSeeds(withCreator, { sendSetPasswordMail: true });
     await bootSeeds(withCreator, { sendSetPasswordMail: true });
