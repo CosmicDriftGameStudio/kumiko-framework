@@ -49,6 +49,14 @@ describe("evalFieldCondition()", () => {
     expect(evalFieldCondition({ field: "status", in: ["active"] }, values)).toBe(false);
     expect(evalFieldCondition({ field: "status", notIn: ["active"] }, values)).toBe(true);
   });
+
+  test('a missing field counts as null: notIn [null, ""] and ne null are false, eq null is true', () => {
+    const values: Record<string, unknown> = {};
+    expect(evalFieldCondition({ field: "iban", notIn: [null, ""] }, values)).toBe(false);
+    expect(evalFieldCondition({ field: "iban", ne: null }, values)).toBe(false);
+    expect(evalFieldCondition({ field: "iban", eq: null }, values)).toBe(true);
+    expect(evalFieldCondition({ field: "iban", notIn: [null, ""] }, { iban: "DE00" })).toBe(true);
+  });
 });
 
 describe("resolveNavParentScreen()", () => {
