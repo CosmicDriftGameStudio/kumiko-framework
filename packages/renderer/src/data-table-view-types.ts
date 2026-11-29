@@ -137,5 +137,7 @@ export type DataTableCellEditor = {
   readonly required: boolean;
   readonly placeholder: string;
   readonly ariaLabel: string;
+  /** A write for this cell is in flight; the select is locked so a second choice cannot overtake the first. */
+  readonly disabled?: boolean;
   readonly onChange: (value: string) => void;
 };

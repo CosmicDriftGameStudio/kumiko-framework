@@ -160,6 +160,13 @@ function rowText(
     : (row: ListRowViewModel) => resolveRowText(text, translate, row.values);
 }
 
+export function isRowActionDisabled(
+  action: Pick<RowAction, "disabled">,
+  row: ListRowViewModel,
+): boolean {
+  return action.disabled !== undefined && evalFieldCondition(action.disabled, row.values);
+}
+
 export function rowDisabledPredicate(
   action: Pick<RowAction, "disabled" | "disabledReason">,
   translate: Translate,
@@ -167,10 +174,9 @@ export function rowDisabledPredicate(
   readonly isDisabled?: (row: ListRowViewModel) => boolean;
   readonly disabledReason?: string | ((row: ListRowViewModel) => string);
 } {
-  const condition = action.disabled;
-  if (condition === undefined) return {};
+  if (action.disabled === undefined) return {};
   return {
-    isDisabled: (row: ListRowViewModel) => evalFieldCondition(condition, row.values),
+    isDisabled: (row: ListRowViewModel) => isRowActionDisabled(action, row),
     ...(action.disabledReason !== undefined && {
       disabledReason: rowText(action.disabledReason, translate),
     }),

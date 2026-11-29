@@ -48,4 +48,45 @@ describe("ActionFormPreviewPanel banner and submit gate", () => {
     expect(banner.textContent).toContain("Ends in 3 days");
     await waitFor(() => expect(gates.at(-1)).toEqual({ reason: "k.reason" }));
   });
+
+  test("locks the submit from the moment a value changes until the answer for the new value arrives", async () => {
+    let releaseSecondAnswer: (() => void) | undefined;
+    const dispatcher = createMockDispatcher({
+      query: async (_type: string, payload: unknown) => {
+        const { amount } = payload as { amount: string };
+        if (amount === "2") {
+          await new Promise<void>((resolve) => {
+            releaseSecondAnswer = resolve;
+          });
+          return { isSuccess: true, data: { total: 2, blocked: true, blockedReason: "k.reason" } };
+        }
+        return { isSuccess: true, data: { total: 1, blocked: false } };
+      },
+    });
+    const gates: (PreviewSubmitGate | undefined)[] = [];
+    const tree = (amount: string) => (
+      <DispatcherProvider dispatcher={dispatcher}>
+        <ActionFormPreviewPanel
+          preview={{ ...preview, fields: ["amount"] }}
+          fields={{}}
+          values={{ amount }}
+          translate={(key) => key}
+          locale="en-US"
+          onSubmitGate={(gate) => gates.push(gate)}
+        />
+      </DispatcherProvider>
+    );
+    const { rerender } = render(tree("1"));
+    await waitFor(() => expect(gates.at(-1)).toBeUndefined());
+
+    rerender(tree("2"));
+
+    // Debounce window and in-flight request: the old answer (not blocked) must not unlock.
+    await waitFor(() => expect(gates.at(-1)).toEqual({}));
+    await waitFor(() => expect(releaseSecondAnswer).toBeDefined());
+    expect(gates.at(-1)).toEqual({});
+
+    releaseSecondAnswer?.();
+    await waitFor(() => expect(gates.at(-1)).toEqual({ reason: "k.reason" }));
+  });
 });

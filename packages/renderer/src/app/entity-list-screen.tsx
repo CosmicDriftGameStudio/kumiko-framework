@@ -69,6 +69,7 @@ import {
   buildProjectionToolbarActions,
   buildWriteHandlerRowAction,
   findRowClickAction,
+  isRowActionDisabled,
   navigateActionSearchParams,
   resolveRowText,
   rowDisabledPredicate,
@@ -466,10 +467,11 @@ function rowClickHandlerFor({
 }): ((row: ListRowViewModel) => void) | undefined {
   if (trashActive) return undefined;
   if (rowClickAction !== undefined) {
-    return (row) =>
-      rowClickAction.kind === "drawer"
-        ? runDrawerRowAction(rowClickAction, openDrawer, row)
-        : runNavigate(rowClickAction, row);
+    return (row) => {
+      if (isRowActionDisabled(rowClickAction, row)) return;
+      if (rowClickAction.kind === "drawer") runDrawerRowAction(rowClickAction, openDrawer, row);
+      else runNavigate(rowClickAction, row);
+    };
   }
   return onRowClick === undefined ? undefined : (row) => onRowClick(row, entityName);
 }

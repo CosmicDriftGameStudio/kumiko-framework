@@ -255,11 +255,15 @@ function previewKeyValueRows(
 ): readonly { readonly key: string; readonly label: string; readonly value: string }[] {
   const [nameColumn, valueColumn] = preview.list?.columns ?? [];
   if (nameColumn === undefined || valueColumn === undefined) return [];
-  return rows.map((row) => ({
-    key: row.id,
-    label: serverText(translate, String(row.values[nameColumn.field] ?? ""), undefined, undefined),
-    value: String(row.values[valueColumn.field] ?? ""),
-  }));
+  return rows.map((row) => {
+    // The name is an i18n key or a literal, like titleField: an untranslated key falls back to itself.
+    const name = String(row.values[nameColumn.field] ?? "");
+    return {
+      key: row.id,
+      label: serverText(translate, name, name, undefined),
+      value: String(row.values[valueColumn.field] ?? ""),
+    };
+  });
 }
 
 function PreviewResultView({
@@ -343,17 +347,20 @@ export function ActionFormPreviewPanel({
 }): ReactNode {
   const { Banner } = usePrimitives();
   const fieldNames = useMemo(() => preview.fields ?? Object.keys(fields), [preview.fields, fields]);
-  const serialized = useDebouncedValue(
-    JSON.stringify(pickPayload(values, fieldNames)),
-    REFERENCE_SEARCH_DEBOUNCE_MS,
-  );
+  const liveSerialized = JSON.stringify(pickPayload(values, fieldNames));
+  const serialized = useDebouncedValue(liveSerialized, REFERENCE_SEARCH_DEBOUNCE_MS);
   const payload = useMemo(() => parsePayload(serialized), [serialized]);
   const incomplete = missingRequired(payload, fieldNames, fields);
   const query = useQuery<unknown>(preview.query, payload, { enabled: !incomplete });
-  const gate = useMemo(
-    () => (incomplete || query.error !== null ? undefined : readSubmitGate(query.data, preview)),
-    [incomplete, query.error, query.data, preview],
-  );
+  // query.data keeps the previous values' answer until the new one settles, so a gate read in
+  // that window could unlock the submit for values the server would block. A failed query stays a
+  // hint only; the write handler enforces the rule.
+  const answerPending = liveSerialized !== serialized || query.loading;
+  const gate = useMemo(() => {
+    if (incomplete || query.error !== null) return undefined;
+    if (preview.submitDisabledField !== undefined && answerPending) return {};
+    return readSubmitGate(query.data, preview);
+  }, [incomplete, query.error, query.data, preview, answerPending]);
   useReportedSubmitGate(gate, onSubmitGate);
   usePreviewSubmitLabel({
     data: query.data,

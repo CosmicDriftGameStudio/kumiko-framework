@@ -20,7 +20,14 @@ function buildCellEditor(args: {
   readonly feature: string | undefined;
   readonly entityName: string | undefined;
   readonly translate: Translate;
-  readonly write: (handler: string, payload: Record<string, unknown>) => Promise<void>;
+  // Cell keys (row id + edited field) with a write in flight: shown optimistically and locked.
+  readonly pending: ReadonlyMap<string, string>;
+  readonly write: (
+    handler: string,
+    payload: Record<string, unknown>,
+    pendingKey: string,
+    pendingValue: string,
+  ) => Promise<void>;
 }): DataTableProps["cellEditor"] {
   const edits = new Map<string, ListColumnEdit>();
   for (const column of args.columns) {
@@ -43,7 +50,9 @@ function buildCellEditor(args: {
       const translated = translate(key);
       return translated === key ? value : translated;
     };
-    const current = row.values[editField];
+    const pendingKey = `${row.id}\u0000${editField}`;
+    const pendingValue = args.pending.get(pendingKey);
+    const current = pendingValue ?? row.values[editField];
     const labelKey =
       feature !== undefined && entityName !== undefined
         ? fieldLabelKey(feature, entityName, editField)
@@ -55,8 +64,10 @@ function buildCellEditor(args: {
       required: edit.required === true,
       placeholder: EMPTY_VALUE_PLACEHOLDER,
       ariaLabel: translatedLabel === labelKey ? editField : translatedLabel,
+      disabled: pendingValue !== undefined,
       onChange: (value) => {
-        void args.write(edit.handler, { id: row.id, [editField]: value });
+        if (args.pending.has(pendingKey)) return;
+        void args.write(edit.handler, { id: row.id, [editField]: value }, pendingKey, value);
       },
     };
   };
@@ -77,6 +88,7 @@ export function useRelatedListCellEditor(args: {
   const { columns, sourceEntity, feature, entityName, translate, refetch } = args;
   const dispatcher = useOptionalDispatcher();
   const [cellEditError, setCellEditError] = useState<ErrorNotice | null>(null);
+  const [pending, setPending] = useState<ReadonlyMap<string, string>>(new Map());
   const cellEditor = useMemo(
     () =>
       buildCellEditor({
@@ -85,8 +97,10 @@ export function useRelatedListCellEditor(args: {
         feature,
         entityName,
         translate,
-        write: async (handler, payload) => {
+        pending,
+        write: async (handler, payload, pendingKey, pendingValue) => {
           if (dispatcher === undefined) return;
+          setPending((prev) => new Map(prev).set(pendingKey, pendingValue));
           try {
             const result = await dispatcher.write(handler, payload);
             if (!result.isSuccess) {
@@ -99,10 +113,16 @@ export function useRelatedListCellEditor(args: {
             await refetch();
           } catch (error) {
             setCellEditError(errorNoticeOf(error));
+          } finally {
+            setPending((prev) => {
+              const next = new Map(prev);
+              next.delete(pendingKey);
+              return next;
+            });
           }
         },
       }),
-    [columns, sourceEntity, feature, entityName, translate, dispatcher, refetch],
+    [columns, sourceEntity, feature, entityName, translate, dispatcher, refetch, pending],
   );
   return { cellEditor, cellEditError };
 }

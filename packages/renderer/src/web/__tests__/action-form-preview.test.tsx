@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { ActionFormScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { Dispatcher } from "../../headless/index.ts";
-import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
+import {
+  createStaticLocaleResolver,
+  DispatcherProvider,
+  KumikoScreen,
+  kumikoDefaultTranslations,
+  LocaleProvider,
+  NavProvider,
+} from "../../index.ts";
 import { clearFileMetaCache } from "../primitives/file-thumbnail.tsx";
 import {
   createMockDispatcher,
@@ -510,6 +517,60 @@ describe("actionForm preview display, placement and result-driven texts", () => 
     expect(panel.querySelector("table")).toBeNull();
     expect(panel.textContent).toContain("Time tracking");
     expect(panel.textContent).toContain("Locked");
+  });
+
+  test("display list translates a name column that holds an i18n key and keeps a literal", async () => {
+    render(
+      <LocaleProvider
+        resolver={createStaticLocaleResolver()}
+        fallbackBundles={[kumikoDefaultTranslations, { en: { "tasks:task:offers": "Quotes" } }]}
+      >
+        <DispatcherProvider
+          dispatcher={answering({
+            tasks: [
+              { title: "tasks:task:offers", after: "Active" },
+              { title: "Time tracking", after: "Locked" },
+            ],
+          })}
+        >
+          <NavProvider value={memoryNav}>
+            <KumikoScreen
+              schema={{
+                featureName: "tasks",
+                entities: {},
+                screens: [
+                  {
+                    ...form,
+                    preview: {
+                      query: "tasks:query:set-status-preview",
+                      fields: ["status"],
+                      display: "list",
+                      list: {
+                        field: "tasks",
+                        columns: [
+                          { field: "title", label: "Task" },
+                          { field: "after", label: "New status" },
+                        ],
+                      },
+                    },
+                  },
+                ],
+              }}
+              qn="tasks:screen:set-status"
+            />
+          </NavProvider>
+        </DispatcherProvider>
+      </LocaleProvider>,
+    );
+
+    typeInto("status", "blocked");
+    const panel = await waitFor(() => screen.getByTestId("action-form-preview"));
+    await waitFor(() =>
+      expect([...panel.querySelectorAll("dt")].map((dt) => dt.textContent)).toEqual([
+        "Quotes",
+        "Time tracking",
+      ]),
+    );
   });
 
   test("placement beforeFields renders the panel before the first field", async () => {

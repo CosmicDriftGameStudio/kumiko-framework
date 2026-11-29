@@ -36,6 +36,7 @@ import {
   buildProjectionToolbarActions,
   buildRecordActions,
   findRowClickAction,
+  isRowActionDisabled,
   runDrawerRowAction,
   runProjectionRowNavigate,
 } from "../app/row-actions.ts";
@@ -321,6 +322,7 @@ function buildRelatedListRowClick(
   nav: ReturnType<typeof useNav>,
   host: ReturnType<typeof useReturnHost>,
   onOpenDrawer: Parameters<typeof runDrawerRowAction>[1] | undefined,
+  rowActionsEnabled: boolean,
 ): ((row: ListRowViewModel) => void) | undefined {
   const rowClick = section.rowClick;
   if (rowClick !== undefined) {
@@ -333,6 +335,8 @@ function buildRelatedListRowClick(
   const rowClickAction = findRowClickAction(section.rowActions);
   if (rowClickAction === undefined) return undefined;
   return (row) => {
+    // rowActionsWhen locks writing row actions, so a rowClick action must not bypass it.
+    if (!rowActionsEnabled || isRowActionDisabled(rowClickAction, row)) return;
     if (rowClickAction.kind === "navigate") {
       runProjectionRowNavigate(nav, rowClickAction, row, host);
     } else if (onOpenDrawer !== undefined) {
@@ -617,8 +621,6 @@ export function RelatedListSection({
   );
   const onFilterReset = useCallback(() => setFilters({}), [setFilters]);
 
-  const onRowClick = buildRelatedListRowClick(section, nav, host, onOpenDrawer);
-
   // Same execution path as projectionList's rowActions (kumiko-screen.tsx) —
   // a relatedList row has the identical "no guaranteed id field" shape a
   // query-projection row has, so navigate/writeHandler dispatch is shared
@@ -626,6 +628,7 @@ export function RelatedListSection({
   const rowActionsEnabled =
     section.rowActionsWhen === undefined ||
     evalFieldCondition(section.rowActionsWhen, { ...record });
+  const onRowClick = buildRelatedListRowClick(section, nav, host, onOpenDrawer, rowActionsEnabled);
   const { cellEditor: declaredCellEditor, cellEditError } = useRelatedListCellEditor({
     columns: section.columns,
     sourceEntity,

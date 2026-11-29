@@ -108,6 +108,10 @@ export type RenderEditProps<TValues extends FormValues, TCtx = unknown> = {
    *  "Save" can be replaced by domain-specific strings ("Approve" /
    *  "Dispatch" / etc.). */
   readonly submitLabel?: string;
+  /** Submit button text that is already translated (e.g. built from the record); shown as is and
+   *  wins over `submitLabel`. Why: running a finished text through `translate` again would
+   *  re-interpolate `{...}` and could hit an unrelated key. */
+  readonly submitLabelText?: string;
   /** Set by submitPrefilled screens: defined shows the submit button even when no field is
    *  editable (all hidden or read-only); `true` also enables it while the form is unchanged. */
   readonly submitWithoutChanges?: boolean;
