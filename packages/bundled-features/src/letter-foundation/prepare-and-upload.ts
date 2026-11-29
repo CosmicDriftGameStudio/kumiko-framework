@@ -51,3 +51,17 @@ export async function prepareAndUploadLetter(
     ...(uploaded.release !== undefined && { release: uploaded.release }),
   };
 }
+
+/** Removes an upload the handler does not turn into a file ref although the transaction commits; the upload's
+ *  own release only runs when the transaction does not commit. */
+export function discardUnusedUpload(
+  ctx: Pick<HandlerContext, "services" | "lifecycle">,
+  uploaded: UploadedFileBytes,
+): void {
+  const { files } = ctx.services;
+  if (files === undefined) return;
+  ctx.lifecycle.afterCommit?.(async () => {
+    await files.ref(uploaded.storageKey).delete();
+    await files.forgetUploadBytes(uploaded.storageKey);
+  });
+}

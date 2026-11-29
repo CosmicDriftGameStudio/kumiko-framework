@@ -14,7 +14,11 @@ import {
 import { letterExecutor } from "../entity.ts";
 import { monthlyLimitFailure, readLetterBudget } from "../letter-usage.ts";
 import { LetterIdSchema } from "../payloads.ts";
-import { prepareAndUploadLetter, type UploadedLetterDocument } from "../prepare-and-upload.ts";
+import {
+  discardUnusedUpload,
+  prepareAndUploadLetter,
+  type UploadedLetterDocument,
+} from "../prepare-and-upload.ts";
 import { isLetterPrepared } from "../row-guards.ts";
 import { transitionLetter } from "../transitions.ts";
 
@@ -85,6 +89,10 @@ export function createApproveHandler(limitKey: ConfigKeyHandle<"number">) {
             preparationIssue: null,
           },
         });
+      }
+
+      if (storedPrice !== undefined && prepared?.kind === "upload") {
+        discardUnusedUpload(ctx, prepared.uploaded);
       }
 
       // Nested runs skip beforeTransaction, and a letter prepared in the meantime needs no upload either.

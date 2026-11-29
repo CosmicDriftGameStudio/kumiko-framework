@@ -58,7 +58,16 @@ export async function readLetterBudget(
   };
 }
 
-/** Not atomic: two approvals at once can both pass. The reservation at handover stays the binding check. */
+const BUDGET_LOCK_NAMESPACE = 0x6c_62_64_67; // 'lbdg'
+
+/** Serialises budget decisions of one tenant and month until the transaction ends: whoever waits on the lock
+ *  reads the budget after the earlier decision committed. */
+export async function lockMonthlyBudget(ctx: Pick<HandlerContext, "db" | "tz">): Promise<void> {
+  await ctx.db.advisoryXactLock(BUDGET_LOCK_NAMESPACE, currentCalendarMonthStartIso(ctx.tz.now()));
+}
+
+/** Not atomic on its own: pair it with `lockMonthlyBudget` when the decision must hold. Manual approvals do not lock;
+ *  the reservation at handover stays the binding check. */
 export function monthlyLimitFailure(
   budget: LetterBudget,
   priceCents: number,

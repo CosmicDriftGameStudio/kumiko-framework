@@ -5,9 +5,13 @@ import type { BeforeTransactionResult } from "@cosmicdrift/kumiko-types/handlers
 import { LETTER_STATE, LetterErrors } from "../constants.ts";
 import { documentIssueOf, type LetterDocumentIssue } from "../document-preparation.ts";
 import { letterExecutor } from "../entity.ts";
-import { readLetterBudget } from "../letter-usage.ts";
+import { lockMonthlyBudget, readLetterBudget } from "../letter-usage.ts";
 import { LetterIdSchema } from "../payloads.ts";
-import { prepareAndUploadLetter, type UploadedLetterDocument } from "../prepare-and-upload.ts";
+import {
+  discardUnusedUpload,
+  prepareAndUploadLetter,
+  type UploadedLetterDocument,
+} from "../prepare-and-upload.ts";
 import { isLetterPrepared } from "../row-guards.ts";
 import { transitionLetter } from "../transitions.ts";
 import { APPLIED, internalAccess, NOT_APPLIED } from "./internal-shared.ts";
@@ -60,6 +64,7 @@ export function createPrepareHandler(limitKey: ConfigKeyHandle<"number">) {
         letter.status !== LETTER_STATE.awaitingApproval ||
         isLetterPrepared(letter)
       ) {
+        if (prepared.kind === "uploaded") discardUnusedUpload(ctx, prepared.uploaded);
         return NOT_APPLIED;
       }
       const stillWaiting = {
@@ -92,6 +97,7 @@ export function createPrepareHandler(limitKey: ConfigKeyHandle<"number">) {
 
       let preparationIssue: string | null = null;
       if (letter.approvalMode === "auto") {
+        await lockMonthlyBudget(ctx);
         const { limitCents, usedCents } = await readLetterBudget(ctx, limitKey, letter.id);
         if (usedCents + price.amount <= limitCents) {
           const approved = await transitionLetter(ctx, event.user, {
