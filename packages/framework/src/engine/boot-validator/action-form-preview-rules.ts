@@ -32,6 +32,17 @@ export const ACTION_FORM_PREVIEW_RULES = {
     summary: 'preview.display "list" with a list needs two or three columns and no footer.',
     fix: 'Give list two columns (name, value) or three (type, name, value) and drop footer, or use display "tiles".',
   },
+  hideZeroOnCardType: {
+    id: "action-form-preview/hide-zero-on-card-type",
+    summary: "preview.list column hideZeroOnCard needs type number or money.",
+    fix: "Set the column type to number or money, or drop hideZeroOnCard.",
+  },
+  cardTitleOption: {
+    id: "action-form-preview/card-title-option",
+    summary:
+      "preview.list columns that become the phone card title take no emphasize or hideZeroOnCard.",
+    fix: "Move the option to a later column, or drop it from the card title column (the first text column).",
+  },
   emptyTextBlank: {
     id: "action-form-preview/empty-text-blank",
     summary: "preview.list.emptyText is a non-empty text or false.",

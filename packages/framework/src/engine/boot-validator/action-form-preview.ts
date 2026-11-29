@@ -1,3 +1,4 @@
+import { cardColumnRoles } from "../../ui-types/card-column-roles.ts";
 import { isFieldsEditSection } from "../screen-helpers.ts";
 import type { ActionFormPreview, ActionFormScreenDefinition } from "../types/screen.ts";
 import { ACTION_FORM_PREVIEW_RULES } from "./action-form-preview-rules.ts";
@@ -61,6 +62,30 @@ function validateFacts(where: string, facts: NonNullable<ActionFormPreview["fact
   }
 }
 
+// The renderer maps preview columns to list columns the same way (file -> text with a file display);
+// the title column is whatever cardColumnRoles picks there, where both options have no effect.
+function validateCardOptions(where: string, list: NonNullable<ActionFormPreview["list"]>): void {
+  const mapped = list.columns.map((column) => ({
+    source: column,
+    field: column.field,
+    type: column.type === "file" ? "text" : (column.type ?? "text"),
+    ...(column.type === "file" && { fileDisplay: { kind: "file" } }),
+  }));
+  const title = cardColumnRoles(mapped).title?.source;
+  for (const column of list.columns) {
+    if (column.hideZeroOnCard === true && column.type !== "number" && column.type !== "money") {
+      throw bootRuleError(ACTION_FORM_PREVIEW_RULES.hideZeroOnCardType, {
+        message: `${where} list column "${column.field}" sets hideZeroOnCard but has type "${column.type ?? "text"}"; only a zero number or money amount is left out. Use type number or money, or drop hideZeroOnCard.`,
+      });
+    }
+    if (column === title && (column.emphasize === true || column.hideZeroOnCard === true)) {
+      throw bootRuleError(ACTION_FORM_PREVIEW_RULES.cardTitleOption, {
+        message: `${where} list column "${column.field}" becomes the phone card title, where emphasize and hideZeroOnCard have no effect. Put the option on a later column.`,
+      });
+    }
+  }
+}
+
 function validateList(where: string, list: NonNullable<ActionFormPreview["list"]>): void {
   if (isBlank(list.field) || list.columns.length === 0) {
     throw bootRuleError(ACTION_FORM_PREVIEW_RULES.listFieldMissing, {
@@ -73,6 +98,7 @@ function validateList(where: string, list: NonNullable<ActionFormPreview["list"]
       message: `${where} list column "${column.field}" needs label: the i18n key of its header.`,
     });
   }
+  validateCardOptions(where, list);
   if (list.emptyText === "") {
     throw bootRuleError(ACTION_FORM_PREVIEW_RULES.emptyTextBlank, {
       message: `${where} list emptyText is an empty string; use an i18n key or text, or false to hide the empty list.`,
