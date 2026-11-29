@@ -32,7 +32,7 @@ export function RenderEditActionConfirmDialog({
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title={action.label}
+      title={action.confirmTitle ?? action.label}
       {...(action.confirm !== undefined && { description: action.confirm })}
       confirmLabel={action.confirmLabel ?? action.label}
       {...(action.style === "danger" && { variant: "danger" as const })}

@@ -53,6 +53,24 @@ export const SCREEN_ACTION_RULES = {
     summary: "A rowAction with inMenu: false is the rowClick action, or it would be unreachable.",
     fix: "Set rowClick: true on it, or remove inMenu.",
   },
+  confirmTitleWithoutDialog: {
+    id: "screen/confirm-title-without-dialog",
+    summary:
+      "An action sets confirmTitle only together with confirm or style: danger, or no confirm dialog shows the heading.",
+    fix: "Add confirm (or style: danger) to the action or remove confirmTitle.",
+  },
+  headingFieldsOutsideRelatedList: {
+    id: "screen/heading-fields-outside-related-list",
+    summary:
+      "headingFields on a toolbar drawer action needs an enclosing record, which only a relatedList toolbar has.",
+    fix: "Move the action into a relatedList toolbarActions or remove headingFields.",
+  },
+  inMenuTrueWithoutRowClick: {
+    id: "screen/in-menu-true-without-row-click",
+    summary:
+      "inMenu: true only matters on the rowClick action (others already sit in the menu), so elsewhere it does nothing.",
+    fix: "Set rowClick: true on it or remove inMenu.",
+  },
   navigateParamsDashboardNoReader: {
     id: "screen/navigate-params-dashboard-no-reader",
     summary:

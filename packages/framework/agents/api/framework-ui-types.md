@@ -84,13 +84,19 @@ type ActionFormPreview = { // Preview panel above the submit button: runs a quer
   facts?: ActionFormSuccessFact[]; // Key figures from the query result, shown like the success box facts.
   list?: ActionFormPreviewList; // Table of rows from the query result.
   bannerField?: string; // Flat result field holding an `ActionFormPreviewBanner` (null or missing: no banner); shown above the facts.
-  assistField?: string; // Flat result field holding an `ActionFormPreviewBanner` (its `tone` is ignored), shown as a blue assist banner with a sparkles icon below the facts and list.
+  bannerAction?: ActionFormSuccessLink; // Link in the `bannerField` banner, e.g. "Open the contract".
+  assistField?: string; // Flat result field holding an `ActionFormPreviewBanner`, shown as an assist banner with a sparkles icon below the facts and list.
   submitLabelField?: string; // Flat result field holding the submit button label (i18n key or literal).
   submitDisabledField?: string; // Flat result field holding a boolean: while true the submit button is locked.
   submitDisabledReasonField?: string; // Flat result field holding the sentence (i18n key or literal) that says why the submit is locked; shown as the button's tooltip.
+  lockedWhileIncomplete?: {
+    reasonI18nKey: string;
+  }; // While a required field of the form is empty the preview cannot run: the submit stays locked and the reason (i18n key) shows in the panel's place.
 };
 type ActionFormPreviewBanner = { // Banner a preview query sends: `i18nKey` (with `params`) is translated by the client, `text` is the literal fallback.
   tone?: "info" | "warn" | "danger";
+  title?: string; // Bold heading above the text; `titleI18nKey` is translated by the client and wins over it.
+  titleI18nKey?: string;
   text?: string;
   i18nKey?: string;
   params?: Readonly<Record<string, string | number>>;
@@ -104,6 +110,8 @@ type ActionFormPreviewList = { // Rows of the preview panel, read from an array 
   field: string; // Flat field name of an array in the query result; an entry that is no object is skipped.
   columns: { field: string; label: string; type?: ActionFormValueType | "file"; emphasize?: boolean; hideZeroOnCard?: boolean; }[];
   footer?: ActionFormPreviewFooterRow[]; // Rows under the table body, e.g. sums.
+  emptyText?: string | false; // Text shown while the list has no rows (i18n key or literal; default "No entries yet."); `false` hides the list at zero rows.
+  showHeader?: false; // `false` drops the header row of the table; `display: "list"` has none anyway.
 };
 type ActionFormRedirect = { // Redirect target plus the success-payload field carrying the navigation id.
   screen: string; // Same target forms as the string `redirect`: short screen ID (same-feature) or a fully-qualified cross-feature screen QN.
@@ -502,6 +510,8 @@ type EditStepListSection = EditSectionPresentation & { // Vertical numbered step
   title?: string;
   field: string; // Output field of the detail query holding a `StepListItem[]`.
   titleField?: string; // Record field whose value (i18n key or literal text) is the section title, for a heading that depends on the record ("Rent increase 2027").
+  subtitle?: string; // i18n key (or literal text) under the section title, like a chart section's `subtitle`.
+  subtitleField?: string; // Record field whose value (i18n key or literal text) is the subtitle, for a line that depends on the record.
   actions?: undefined; // Present only so section-actions readers accept the union; a step list has no title-row actions.
 };
 type EditWriteFormFooterSection = EditWriteFormShared & { // A writeForm pinned under the tab content on every tab (projectionDetail only, at most one per screen).
@@ -758,6 +768,7 @@ type RecordStepsSpec = {
   narrowLimit?: number; // Below `sm` only the first n steps show; the rest sits behind a "k more steps" toggle.
   narrowMoreLabel?: string; // Plural base key for the toggle of the hidden rest: define `<key>.one` and `<key>.other` (the latter with `{count}`).
   moreActionsLabel?: string; // i18n key of a short label before each step's further actions ("Clarify first?").
+  disabledReasonVisible?: true; // A disabled step action also shows its `disabledReason` as a muted line under the button, not only as the tooltip.
   visibleWhen?: Exclude<FieldCondition, boolean>; // The whole panel is drawn only while the condition holds on the record.
   actions?: RecordGuidanceAction[];
 };
@@ -767,6 +778,7 @@ type RecordSummarySpec = { // One emphasized sentence below the header; `field` 
   narrowField?: string; // Row field with a shorter sentence shown instead of `field` below `sm`.
   icon?: IconKey; // Draws the sentence as plain text led by this icon (e.g. "sparkles" for an AI statement) instead of the bordered box.
   showOnTabs?: string[]; // Section ids of the tabs the sentence shows on, so a tab-specific statement does not hover over unrelated tabs.
+  placement?: "after-metrics"; // `"after-metrics"` draws the sentence below the metric band instead of above it (with a page header and title block); without a page header the sentence stands after the metrics anyway.
 };
 type RecordTextParams = Readonly<Record<string, string | number>>; // Values for the `{name}` placeholders of a server-sent i18n key.
 type RelatedListEmptyStateSpec = ListEmptyStateSpec & { // The first `variants` entry whose `when` holds for the parent record replaces `title` and `description`; `action` stays.
@@ -795,6 +807,7 @@ type RowActionClientAction = {
   confirm?: string | RowI18nRef; // i18n key for the confirm dialog description.
   typeToConfirm?: TypeToConfirm; // The confirm dialog also asks to type a value; confirming stays locked until the input matches exactly.
   confirmLabel?: string; // i18n key for the confirm button, default `label`.
+  confirmTitle?: string; // i18n key for the confirm dialog heading, default `label`.
   visible?: FieldCondition; // Conditional visibility per row.
   disabled?: FieldCondition; // Shown but not clickable while the condition holds.
   disabledReason?: string | RowI18nRef; // i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds.
@@ -825,7 +838,7 @@ type RowActionDrawer = {
   subtitle?: string; // Line under the drawer heading (i18n key or a bare `{name}` template), resolved like `title`.
   headingFields?: string[]; // Row fields that only feed `{name}` placeholders in `title` and `subtitle`.
   rowClick?: boolean; // Clicking the row opens this drawer with that row's `params`.
-  inMenu?: false; // `false` keeps this action out of the row menu and action column in every row action mode, so a `rowClick` action does not leave a "..." column behind; the row click still runs it.
+  inMenu?: boolean; // `false` keeps this action out of the row menu and action column in every row action mode, so a `rowClick` action does not leave a "..." column behind; the row click still runs it.
 };
 type RowActionMode = "adaptive" | "inline" | "menu"; // Row-action column layout.
 type RowActionNavigate = RowActionNavigateBase & ({ screen: string; entity?: never; } | { entity: string; screen?: never; }); // Exactly one of `screen` / `entity` — mutual exclusivity is type-enforced (boot validator still rejects both/neither for untyped schemas).

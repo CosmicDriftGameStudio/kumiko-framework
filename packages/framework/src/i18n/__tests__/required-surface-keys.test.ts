@@ -227,6 +227,30 @@ describe("requiredKeysFromScreen — field texts and success links", () => {
     expect(keys).not.toContain("Open shop");
   });
 
+  test("actionForm preview requires banner action, locked reason and empty text keys", () => {
+    const keys = requiredKeysFromScreen("shop", {
+      id: "shop-form",
+      type: "actionForm",
+      handler: "shop:write:create",
+      fields: { slug: { type: "text" } },
+      layout: { sections: [{ fields: ["slug"] }] },
+      preview: {
+        query: "shop:query:preview",
+        bannerField: "banner",
+        bannerAction: { screen: "shop-list", label: "shop:preview:open" },
+        lockedWhileIncomplete: { reasonI18nKey: "shop:preview:locked" },
+        list: {
+          field: "rows",
+          columns: [{ field: "name", label: "shop:preview:name" }],
+          emptyText: "shop:preview:empty",
+        },
+      },
+    } as unknown as Parameters<typeof requiredKeysFromScreen>[1]);
+    expect(keys).toEqual(
+      expect.arrayContaining(["shop:preview:open", "shop:preview:locked", "shop:preview:empty"]),
+    );
+  });
+
   test("entityEdit requires the same field texts", () => {
     const keys = requiredKeysFromScreen("shop", {
       id: "shop-edit",

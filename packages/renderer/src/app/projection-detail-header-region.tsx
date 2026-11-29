@@ -271,6 +271,7 @@ function renderPageHeaderBranch(
   const titleText = header !== undefined ? String(record[header.title] ?? "") : undefined;
   // The title block owns chip and subtitle, so neither the shell header nor the band repeats them.
   const hasTitleBlock = titleText !== undefined;
+  const summaryAfterMetrics = screen.summary?.placement === "after-metrics";
   const bandSubtitle = pageHeaderBandSubtitle(model, pieces);
   return (
     <>
@@ -284,10 +285,10 @@ function renderPageHeaderBranch(
           false,
         )}
       {hasTitleBlock && renderMobileSummary(model)}
-      {hasTitleBlock && renderDetailSummary(model)}
+      {hasTitleBlock && !summaryAfterMetrics && renderDetailSummary(model)}
       {renderPageHeaderBand(model, pieces, headerSlot, bandSubtitle)}
       {!hasTitleBlock && renderMobileSummary(model)}
-      {!hasTitleBlock && renderDetailSummary(model)}
+      {(!hasTitleBlock || summaryAfterMetrics) && renderDetailSummary(model)}
       {pieces.actionErrorBanner}
     </>
   );

@@ -933,6 +933,19 @@ function redirectHasOnlyWith(redirect: string | ActionFormRedirect): boolean {
   return typeof redirect !== "string" && redirect.onlyWith !== undefined;
 }
 
+function validatePreviewBannerAction(
+  feature: FeatureDefinition,
+  screenId: string,
+  kind: "actionForm" | "secretMint",
+  screen: ActionFormScreenDefinition | SecretMintScreenDefinition,
+  lookups: NavigateTargetLookups,
+): void {
+  if (screen.type !== "actionForm") return;
+  const link = screen.preview?.bannerAction;
+  if (link === undefined) return;
+  validateSuccessLink(feature, screenId, kind, link, lookups, "preview.bannerAction");
+}
+
 function validateInlineFormNavTargets(
   feature: FeatureDefinition,
   screenId: string,
@@ -965,6 +978,7 @@ function validateInlineFormNavTargets(
       validateSuccessLink(feature, screenId, kind, link, lookups, `successLinks[${index}]`);
     });
   }
+  validatePreviewBannerAction(feature, screenId, kind, screen, lookups);
   if (screen.type === "actionForm" && screen.successItems !== undefined) {
     if (redirectAlwaysLeaves) {
       throw bootRuleError(SCREEN_ACTION_RULES.actionFormSuccessItemsRedirect, {

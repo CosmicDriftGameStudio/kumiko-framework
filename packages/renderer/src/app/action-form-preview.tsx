@@ -15,9 +15,17 @@ import { REFERENCE_SEARCH_DEBOUNCE_MS } from "../hooks/reference-limits.ts";
 import { useDebouncedValue } from "../hooks/use-debounced-value.ts";
 import { useQuery } from "../hooks/use-query.ts";
 import { usePrimitives } from "../primitives.tsx";
-import { ActionFormFacts, resolveSuccessFacts } from "./action-form-support.tsx";
+import {
+  ActionFormFacts,
+  type ResolvedSuccessLink,
+  resolveSuccessFacts,
+} from "./action-form-support.tsx";
+import { useAppFeatures } from "./app-features-context.tsx";
+import type { FeatureSchema } from "./feature-schema.ts";
+import { useNav } from "./nav.tsx";
 import { serverText } from "./projection-detail-guidance-data.ts";
 import { QueryLoadingBanner } from "./query-state-banners.tsx";
+import { resolveSuccessLinks } from "./screen-shared.tsx";
 import { dispatcherErrorText } from "./write-failed-error.ts";
 
 type FormValueMap = Readonly<Record<string, unknown>>;
@@ -30,11 +38,13 @@ const PREVIEW_BANNER_VARIANT = { info: "info", warn: "warning", danger: "error" 
 function readBanner(data: unknown, field: string | undefined): ActionFormPreviewBanner | undefined {
   const raw = field === undefined ? undefined : propertyOf(data, field);
   if (!isPlainObject(raw)) return undefined;
-  const { tone, text, i18nKey, params } = raw;
+  const { tone, text, i18nKey, params, title, titleI18nKey } = raw;
   const hasText = typeof text === "string" || typeof i18nKey === "string";
   if (!hasText) return undefined;
   return {
     ...(tone === "info" || tone === "warn" || tone === "danger" ? { tone } : {}),
+    ...(typeof title === "string" && { title }),
+    ...(typeof titleI18nKey === "string" && { titleI18nKey }),
     ...(typeof text === "string" && { text }),
     ...(typeof i18nKey === "string" && { i18nKey }),
     ...(isPlainObject(params) && {
@@ -212,17 +222,43 @@ function bannerText(banner: ActionFormPreviewBanner, translate: Translate): stri
   return serverText(translate, banner.text ?? banner.i18nKey ?? "", banner.i18nKey, banner.params);
 }
 
+function bannerTitle(banner: ActionFormPreviewBanner, translate: Translate): string | undefined {
+  if (banner.title === undefined && banner.titleI18nKey === undefined) return undefined;
+  return serverText(
+    translate,
+    banner.title ?? banner.titleI18nKey ?? "",
+    banner.titleI18nKey,
+    undefined,
+  );
+}
+
 function PreviewBannerView({
   banner,
+  action,
   translate,
 }: {
   readonly banner: ActionFormPreviewBanner;
+  readonly action: ResolvedSuccessLink | undefined;
   readonly translate: Translate;
 }): ReactNode {
-  const { Banner } = usePrimitives();
+  const { Banner, Link } = usePrimitives();
+  const title = bannerTitle(banner, translate);
   return (
     <Banner
       variant={PREVIEW_BANNER_VARIANT[banner.tone ?? "info"]}
+      {...(title !== undefined && { title, titleTestId: "action-form-preview-banner-title" })}
+      {...(action !== undefined && {
+        actions: (
+          <Link
+            href={action.href}
+            onPress={action.onPress}
+            className="underline"
+            testId="action-form-preview-banner-action"
+          >
+            {action.label}
+          </Link>
+        ),
+      })}
       testId="action-form-preview-banner"
     >
       {bannerText(banner, translate)}
@@ -240,48 +276,55 @@ function PreviewAssistView({
 }): ReactNode {
   const { Banner } = usePrimitives();
   return (
-    <Banner variant="assist" icon="sparkles" density="compact" testId="action-form-preview-assist">
+    <Banner
+      variant={banner.tone === undefined ? "assist" : PREVIEW_BANNER_VARIANT[banner.tone]}
+      icon="sparkles"
+      density="compact"
+      testId="action-form-preview-assist"
+    >
       {bannerText(banner, translate)}
     </Banner>
   );
 }
 
 // ponytail: values render as plain strings here, so column formats (money, number, date, file) do not apply with display "list".
-/** A list column pair as name/value rows: first column is the name, second the value. */
+/** A list as name/value rows: two columns are name and value; with three, the first is a type shown before the name ("Postgres · Portal"). */
 function previewKeyValueRows(
   preview: ActionFormPreview,
   rows: readonly ListRowViewModel[],
   translate: Translate,
 ): readonly { readonly key: string; readonly label: string; readonly value: string }[] {
-  const [nameColumn, valueColumn] = preview.list?.columns ?? [];
+  const columns = preview.list?.columns ?? [];
+  const [typeColumn, nameColumn, valueColumn] =
+    columns.length === 3 ? columns : [undefined, ...columns];
   if (nameColumn === undefined || valueColumn === undefined) return [];
-  return rows.map((row) => {
-    // The name is an i18n key or a literal, like titleField: an untranslated key falls back to itself.
-    const name = String(row.values[nameColumn.field] ?? "");
-    return {
-      key: row.id,
-      label: serverText(translate, name, name, undefined),
-      value: String(row.values[valueColumn.field] ?? ""),
-    };
-  });
+  // Name and type are i18n keys or literals, like titleField: an untranslated key falls back to itself.
+  const textOf = (row: ListRowViewModel, field: string): string => {
+    const raw = String(row.values[field] ?? "");
+    return serverText(translate, raw, raw, undefined);
+  };
+  return rows.map((row) => ({
+    key: row.id,
+    label:
+      typeColumn === undefined
+        ? textOf(row, nameColumn.field)
+        : `${textOf(row, typeColumn.field)} · ${textOf(row, nameColumn.field)}`,
+    value: String(row.values[valueColumn.field] ?? ""),
+  }));
 }
 
-function PreviewResultView({
+function PreviewListView({
   preview,
   data,
+  hasFacts,
   translate,
-  locale,
 }: {
   readonly preview: ActionFormPreview;
   readonly data: unknown;
+  readonly hasFacts: boolean;
   readonly translate: Translate;
-  readonly locale: string;
 }): ReactNode {
-  const { DataTable, Grid, KeyValueList, Section } = usePrimitives();
-  const facts = useMemo(
-    () => resolveSuccessFacts(preview.facts, data, translate, locale),
-    [preview.facts, data, translate, locale],
-  );
+  const { DataTable, KeyValueList, Text } = usePrimitives();
   const columns = useMemo(() => previewColumns(preview, translate), [preview, translate]);
   const rows = useMemo(
     () => (preview.list === undefined ? [] : previewRows(data, preview.list.field)),
@@ -291,35 +334,90 @@ function PreviewResultView({
     () => previewFooterRows(preview, data, translate),
     [preview, data, translate],
   );
-  const banner = useMemo(() => readBanner(data, preview.bannerField), [data, preview.bannerField]);
-  const assist = useMemo(() => readBanner(data, preview.assistField), [data, preview.assistField]);
   const asList = preview.display === "list";
   const keyValueRows = useMemo(
     () => (asList ? previewKeyValueRows(preview, rows, translate) : []),
     [asList, preview, rows, translate],
   );
+  const emptyText = preview.list?.emptyText;
+  const showsList =
+    preview.list !== undefined && (rows.length > 0 || (!hasFacts && emptyText !== false));
+  if (!showsList) return null;
+  const emptyStateText =
+    typeof emptyText === "string"
+      ? serverText(translate, emptyText, emptyText, undefined)
+      : undefined;
+  const emptyNote =
+    emptyStateText === undefined ? undefined : (
+      <Text testId="action-form-preview-empty">{emptyStateText}</Text>
+    );
+  if (asList) {
+    if (keyValueRows.length > 0) return <KeyValueList rows={keyValueRows} />;
+    return emptyNote ?? null;
+  }
+  return (
+    <DataTable
+      columns={columns}
+      rows={rows}
+      screenPadding={false}
+      {...(preview.list?.showHeader === false && { showHeader: false as const })}
+      {...(emptyNote !== undefined && { emptyState: emptyNote })}
+      {...(rows.length > 0 && footerRows.length > 0 && { footerRows })}
+    />
+  );
+}
+
+function PreviewResultView({
+  preview,
+  schema,
+  data,
+  translate,
+  locale,
+}: {
+  readonly preview: ActionFormPreview;
+  /** Needed to resolve `bannerAction`; without it the banner has no link. */
+  readonly schema?: FeatureSchema;
+  readonly data: unknown;
+  readonly translate: Translate;
+  readonly locale: string;
+}): ReactNode {
+  const { Grid, Section } = usePrimitives();
+  const nav = useNav();
+  const appFeatures = useAppFeatures();
+  const facts = useMemo(
+    () => resolveSuccessFacts(preview.facts, data, translate, locale),
+    [preview.facts, data, translate, locale],
+  );
+  const banner = useMemo(() => readBanner(data, preview.bannerField), [data, preview.bannerField]);
+  const assist = useMemo(() => readBanner(data, preview.assistField), [data, preview.assistField]);
+  const bannerAction = useMemo(
+    () =>
+      preview.bannerAction === undefined || schema === undefined
+        ? undefined
+        : resolveSuccessLinks([preview.bannerAction], data, schema, appFeatures, nav, translate)[0],
+    [preview.bannerAction, data, schema, appFeatures, nav, translate],
+  );
+  const asList = preview.display === "list";
   const title = previewTitle(data, preview, translate);
-  const showsList = preview.list !== undefined && (rows.length > 0 || facts.length === 0);
   return (
     // A sibling of the form's sections (also with preview.section), so a Section never nests in another.
     <Section testId="action-form-preview" {...(title !== undefined && { title })}>
       <Grid columns={1}>
-        {banner !== undefined && <PreviewBannerView banner={banner} translate={translate} />}
+        {banner !== undefined && (
+          <PreviewBannerView banner={banner} action={bannerAction} translate={translate} />
+        )}
         <ActionFormFacts
           facts={facts}
           testIdPrefix="action-form-preview-fact"
           tiles={!asList}
           nameValueOnly={asList}
         />
-        {showsList && asList && keyValueRows.length > 0 && <KeyValueList rows={keyValueRows} />}
-        {showsList && !asList && (
-          <DataTable
-            columns={columns}
-            rows={rows}
-            screenPadding={false}
-            {...(rows.length > 0 && footerRows.length > 0 && { footerRows })}
-          />
-        )}
+        <PreviewListView
+          preview={preview}
+          data={data}
+          hasFacts={facts.length > 0}
+          translate={translate}
+        />
         {assist !== undefined && <PreviewAssistView banner={assist} translate={translate} />}
       </Grid>
     </Section>
@@ -329,6 +427,7 @@ function PreviewResultView({
 /** Shows what the submit would do, from a query over the live form values. A failed query is a hint only. */
 export function ActionFormPreviewPanel({
   preview,
+  schema,
   fields,
   values,
   translate,
@@ -340,6 +439,8 @@ export function ActionFormPreviewPanel({
   /** Reports the label from `submitLabelField`; undefined while the preview is incomplete or failed. */
   readonly onSubmitLabel?: (label: string | undefined) => void;
   readonly preview: ActionFormPreview;
+  /** Needed to resolve `bannerAction`; without it the banner has no link. */
+  readonly schema?: FeatureSchema;
   readonly fields: Readonly<Record<string, unknown>>;
   readonly values: FormValueMap;
   readonly translate: Translate;
@@ -357,7 +458,12 @@ export function ActionFormPreviewPanel({
   // hint only; the write handler enforces the rule.
   const answerPending = liveSerialized !== serialized || query.loading;
   const gate = useMemo(() => {
-    if (incomplete || query.error !== null) return undefined;
+    if (incomplete) {
+      return preview.lockedWhileIncomplete === undefined
+        ? undefined
+        : { reason: preview.lockedWhileIncomplete.reasonI18nKey };
+    }
+    if (query.error !== null) return undefined;
     if (preview.submitDisabledField !== undefined && answerPending) return {};
     return readSubmitGate(query.data, preview);
   }, [incomplete, query.error, query.data, preview, answerPending]);
@@ -370,7 +476,14 @@ export function ActionFormPreviewPanel({
     onSubmitLabel,
   });
 
-  if (incomplete) return null;
+  if (incomplete) {
+    if (preview.lockedWhileIncomplete === undefined) return null;
+    return (
+      <Banner variant="info" testId="action-form-preview-locked">
+        {translate(preview.lockedWhileIncomplete.reasonI18nKey)}
+      </Banner>
+    );
+  }
   if (query.error !== null) {
     return (
       <Banner variant="warning" testId="action-form-preview-error">
@@ -380,6 +493,12 @@ export function ActionFormPreviewPanel({
   }
   if (query.data === null) return query.loading ? <QueryLoadingBanner /> : null;
   return (
-    <PreviewResultView preview={preview} data={query.data} translate={translate} locale={locale} />
+    <PreviewResultView
+      preview={preview}
+      schema={schema}
+      data={query.data}
+      translate={translate}
+      locale={locale}
+    />
   );
 }

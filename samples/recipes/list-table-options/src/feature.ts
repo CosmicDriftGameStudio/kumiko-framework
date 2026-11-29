@@ -18,6 +18,7 @@ import {
   taskEditScreen,
   taskOverdueScreen,
   taskSetStatusScreen,
+  taskSetStatusStrictScreen,
   taskStatusLinkScreen,
   taskWorkloadScreen,
 } from "./screens";
@@ -255,6 +256,7 @@ export function createTaskBoardFeature(
     });
 
     r.screen(taskSetStatusScreen);
+    r.screen(taskSetStatusStrictScreen);
     r.screen(taskStatusLinkScreen);
 
     r.nav({ id: "tasks", label: "task-board:nav.tasks", icon: "list", order: 10 });

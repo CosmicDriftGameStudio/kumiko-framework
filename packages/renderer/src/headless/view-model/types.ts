@@ -161,6 +161,8 @@ export type ListColumnViewModel = {
   readonly emptyPlaceholder?: string | false;
   /** Mirrors `ListColumnSpec.ellipsis`: one line, cut with an ellipsis. */
   readonly ellipsis?: true;
+  /** Mirrors `ListColumnSpec.concealed`: the table cell shows its value muted with a lock icon. */
+  readonly concealed?: true;
   /** Mirrors `ListColumnSpec.copyable`: the table cell gets a copy button. */
   readonly copyable?: true;
   /** Mirrors `ListColumnSpec.multiline`: `\n` in the value breaks the line. */
@@ -584,6 +586,8 @@ export type EditStepListSectionViewModel = {
   readonly kind: "stepList";
   readonly id?: string;
   readonly title?: string;
+  /** Translated `EditStepListSection.subtitle`, or the record's `subtitleField` value. */
+  readonly subtitle?: string;
   /** Read from the record at view-model time; texts are already translated. */
   readonly items: readonly {
     readonly title: string;

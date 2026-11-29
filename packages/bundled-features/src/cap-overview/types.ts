@@ -64,6 +64,8 @@ export type CapSpec = {
   readonly accentColor?: string;
   /** Line under the card value, e.g. "Plan {tier}": an i18n key (a missing key shows as written) the client translates with `{ tier }`. */
   readonly subLabel?: string;
+  /** Display names per tier code, e.g. `{ pro: "Professional" }`. caps:usage passes the entry as `{tierLabel}` next to `{tier}` in `subLabelParams`; a tier without an entry falls back to its code. Literal text: the server does not translate it. */
+  readonly tierLabels?: Readonly<Record<string, string>>;
 };
 
 export type CapUsageTone = "default" | "warn" | "danger";

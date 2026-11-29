@@ -309,6 +309,8 @@ export type RenderEditAction = {
   readonly display?: RowActionDisplay;
   readonly confirm?: string;
   readonly confirmLabel?: string;
+  /** Heading of the confirm dialog; defaults to `label`. */
+  readonly confirmTitle?: string;
   /** Overrides the default "danger implies a confirm dialog" rule. Schema-driven
    *  navigate/drawer actions set it to false: the colour marks the action as
    *  destructive, but the target form is the confirmation. */

@@ -52,6 +52,17 @@ export function validateAtMostOneRowClick(
       message: `[Feature ${featureName}] Screen "${screenId}" (${screenType}) rowAction "${orphan.id}" sets inMenu: false without rowClick: true, so no control would trigger it. Set rowClick: true or remove inMenu.`,
     });
   }
+  const uselessInMenu = rowActions.find(
+    (action) =>
+      (action.kind === "navigate" || action.kind === "drawer") &&
+      action.inMenu === true &&
+      !isRowClickAction(action),
+  );
+  if (uselessInMenu !== undefined) {
+    throw bootRuleError(SCREEN_ACTION_RULES.inMenuTrueWithoutRowClick, {
+      message: `[Feature ${featureName}] Screen "${screenId}" (${screenType}) rowAction "${uselessInMenu.id}" sets inMenu: true without rowClick: true — it already sits in the menu. Set rowClick: true or remove inMenu.`,
+    });
+  }
   if (rowClickActions.length > 1) {
     throw bootRuleError(SCREEN_ACTION_RULES.rowClickAtMostOne, {
       message:

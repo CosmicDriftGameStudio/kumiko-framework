@@ -126,7 +126,7 @@ export function renderTableView(m: DataTableModel): ReactNode {
         {...(sizing?.tableStyle !== undefined && { style: sizing.tableStyle })}
       >
         {renderColumnWidths(m)}
-        {renderTableHeader(m)}
+        {m.showHeader !== false && renderTableHeader(m)}
         {m.isEmpty ? renderEmptyBody(m) : renderTableBody(m)}
         {m.isEmpty ? null : renderTableFooter(m)}
       </TableRoot>

@@ -283,7 +283,7 @@ type ActionFormScreenDefinition = {
   writeExcludedFields?: string[]; // Derived by buildAppSchema from the `excludedFields` of the called `handler`; the form shows these fields read-only, not required and never in the payload.
   submitPrefilled?: boolean; // Submit is enabled without edits: values seeded from navigate `params` count as the user's intent.
   handler: string; // Write-handler QN called on submit.
-  fields: Readonly<Record<string, FormFieldDefinition>>; // Form shape: field map by name.
+  fields: Readonly<Record<string, ActionFormFieldDefinition>>; // Form shape: field map by name.
   derive?: Readonly<Record<string, FormFieldDerivation>>; // Fields computed from other fields, shown read-only and recomputed on every change.
   layout: EditLayout; // Layout analogous to EntityEditScreen: sections with fields from the fields map above.
   fieldLabels?: Readonly<Record<string, FieldTextRef>>; // Per-field label i18n key override, same type/semantics as `EntityEditScreenDefinition.fieldLabels`.
@@ -308,6 +308,7 @@ type ActionFormScreenDefinition = {
   successFacts?: ActionFormSuccessFact[]; // Key figures from the handler's success payload, shown in the success box while the screen stays put (e.g. charged/skipped/failed of a batch run).
   successItems?: ActionFormSuccessItems; // One hint per entry of a success-payload array, each with its own link (e.g. "this file is already in the inbox" with "Open" per uploaded file).
   preview?: ActionFormPreview; // Preview of what the submit will do, computed by a query from the current form values.
+  typeToConfirm?: string | { field: string; }; // Submit stays locked until the user types this text exactly: a fixed string, or the current value of a `text` form field (e.g. the name of the record about to be deleted).
   valueDisplay?: "form" | "text"; // "text" shows a `readOnly` field as plain text instead of a disabled input (a value to read, not a field to fill).
   resetOnSuccess?: boolean; // Reset the form to its initial values after a successful submit (prefill kept, typed values cleared).
   load?: ActionFormLoad; // Load the initial values from a query.
@@ -1115,6 +1116,7 @@ type ListColumnSpec =
     multiline?: true; // Free text: the cell wraps instead of ending in "…", and a line break (`\n`) in the value starts a new line (table and phone card).
     cardAbove?: true; // Phone card: the column's line stands above the title (muted, e.g. "date, channel") instead of below it.
     cardLabel?: true; // Phone card: the line starts with the column label ("Current value: …"), and the value moves below the label as a whole before it breaks inside.
+    concealed?: true; // The cell shows the value muted with a lock icon, for a value the viewer may not see (the value or the mask the query returns), like a concealed field in a record.
     copyable?: true; // Adds a copy button beside the cell value that puts its text on the clipboard (e.g. a reference number or IBAN).
     emphasis?: true; // Cell text in medium weight and foreground colour, like the title column of a board.
     tone?: "muted"; // `"muted"` draws every cell of the column in the muted text colour (e.g. a free-text message beside primary columns).
@@ -1708,6 +1710,7 @@ type RowActionWriteHandler = {
   confirm?: string | RowI18nRef; // i18n key for the confirm dialog description.
   typeToConfirm?: TypeToConfirm; // The confirm dialog also asks to type a value; confirming stays locked until the input matches exactly.
   confirmLabel?: string; // i18n key for the confirm button text in the dialog.
+  confirmTitle?: string; // i18n key for the confirm dialog heading.
   visible?: FieldCondition; // Conditional visibility per row.
   disabled?: FieldCondition; // Shown but not clickable while the condition holds.
   disabledReason?: string | RowI18nRef; // i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds.
@@ -1882,7 +1885,7 @@ type TierResolverPlugin = { // Plugin shape for the tier-resolver extension.
   build: (deps: { db: DbConnection; registry: Registry; cacheSync?: CacheSyncBus; }) => Promise<EffectiveFeaturesResolver>;
 };
 type ToggleReader = (featureName: string) => boolean | undefined;
-type ToolbarAction = ({ kind: "navigate"; id: string; label: string; screen: string; tab?: string; style?: "primary" | "secondary" | "danger"; } | { kind: "writeHandler"; id: string; label: string; handler: string; payload?: Record<string, unknown>; confirm?: string; typeToConfirm?: TypeToConfirmValue; confirmLabel?: string; style?: "primary" | "secondary" | "danger"; } | { kind: "drawer"; id: string; label: string; screen: string; style?: "primary" | "secondary" | "danger"; title?: string; subtitle?: string; width?: "wide" | "popup"; }) & {
+type ToolbarAction = ({ kind: "navigate"; id: string; label: string; screen: string; tab?: string; style?: "primary" | "secondary" | "danger"; } | { kind: "writeHandler"; id: string; label: string; handler: string; payload?: Record<string, unknown>; confirm?: string; typeToConfirm?: TypeToConfirmValue; confirmLabel?: string; confirmTitle?: string; style?: "primary" | "secondary" | "danger"; } | { kind: "drawer"; id: string; label: string; screen: string; style?: "primary" | "secondary" | "danger"; title?: string; subtitle?: string; headingFields?: string[]; width?: "wide" | "popup"; }) & {
   icon?: IconKey; // Icon of the button, in every list (entityList, projectionList, relatedList).
   visibleWhen?: DashboardPanelVisibility; // Shown only while the query's `field` equals `eq` (live, empty payload).
   disabled?: true | DashboardPanelVisibility; // Shown but not clickable.

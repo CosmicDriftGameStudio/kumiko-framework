@@ -184,7 +184,7 @@ export function BulkSelectionBar({
           onOpenChange={(open) => {
             if (!open) onConfirmClose();
           }}
-          title={pendingAction.label}
+          title={pendingAction.confirmTitle ?? pendingAction.label}
           {...(confirmText !== undefined && { description: confirmText })}
           confirmLabel={pendingAction.confirmLabel ?? pendingAction.label}
           variant={pendingAction.style === "danger" ? "danger" : "default"}

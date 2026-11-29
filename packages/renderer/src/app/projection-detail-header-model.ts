@@ -132,6 +132,7 @@ export type DetailTabItem = {
   readonly id: string;
   readonly label: string;
   readonly count?: number;
+  readonly badge?: string;
 };
 
 export function buildDetailTabItems(
@@ -152,6 +153,9 @@ export function buildDetailTabItems(
         countField !== undefined ? record[countField] : queryCounts[section.id ?? ""];
       const count =
         typeof countValue === "number" && Number.isFinite(countValue) ? countValue : undefined;
+      const badgeKey = sections.find(
+        (s) => s.id === section.id && s.tabBadge !== undefined,
+      )?.tabBadge;
       return {
         id: section.id ?? "",
         label: translate(
@@ -161,6 +165,7 @@ export function buildDetailTabItems(
             "",
         ),
         ...(count !== undefined && { count }),
+        ...(badgeKey !== undefined && { badge: translate(badgeKey) }),
       };
     });
 }

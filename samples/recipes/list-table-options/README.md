@@ -23,7 +23,9 @@ the `table` block renders and behaves as before.
 - `table.export`: an Export button downloads the whole filtered list as an XLSX
   file; `maxRows` lowers the default limit of 10000 rows.
   Reference columns export their label and timestamps use the browser time zone.
-- `rowActions[].inMenu: false` on the row-click "Open" action: it runs on a row click without adding a menu entry.
+- `rowActions[].inMenu: false` on the row-click "Open" action: it runs on a row click without adding a menu entry (`true` would keep it in the menu as well).
+- `confirmTitle` on the delete row action: the heading of the confirm dialog.
+- `concealed: true` on the `estimateHours` column: the cell shows the value muted with a lock icon.
 - `disabled` plus `disabledReason` on the delete row action: a blocked task keeps its
   Delete menu entry, locked, with the reason (an i18n key) as tooltip and a muted line under the label.
   An inline button shows the reason as tooltip only.

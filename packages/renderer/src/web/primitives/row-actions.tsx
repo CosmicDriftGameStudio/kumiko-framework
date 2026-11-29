@@ -364,7 +364,7 @@ function RowActionButton({
       <DefaultDialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
-        title={action.label}
+        title={action.confirmTitle ?? action.label}
         {...(action.confirm !== undefined && { description: confirmTextOf(action.confirm, row) })}
         confirmLabel={action.confirmLabel ?? action.label}
         {...(action.style === "danger" && { variant: "danger" as const })}
@@ -451,7 +451,7 @@ function RowActionsKebab({
           onOpenChange={(open) => {
             if (!open) setPendingConfirm(null);
           }}
-          title={pendingConfirm.label}
+          title={pendingConfirm.confirmTitle ?? pendingConfirm.label}
           {...(pendingConfirm.confirm !== undefined && {
             description: confirmTextOf(pendingConfirm.confirm, row),
           })}

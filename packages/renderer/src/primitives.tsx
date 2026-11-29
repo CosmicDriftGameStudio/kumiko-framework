@@ -52,6 +52,7 @@ import type { CardOptions } from "./card-options.ts";
 import type { DataTableBulk } from "./data-table-bulk-types.ts";
 import type { DataTableDateRangeFacet, DataTableFacet } from "./data-table-facet-types.ts";
 import type { DataTableRowAction } from "./data-table-row-action-types.ts";
+import type { DataTableRowActionMode, DataTableSort } from "./data-table-sort-types.ts";
 import type { DataTableCellEditor, DataTableTableBlock } from "./data-table-view-types.ts";
 import type { EmbeddedListInputProps } from "./embedded-list-types.ts";
 import type {
@@ -782,19 +783,6 @@ export type InputProps =
       readonly onKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
     };
 
-// Sort wire format. `null` distinguishes “the user has not sorted yet” from
-// “sort by X”; this is required for the 3-state toggle
-// (asc → desc → null → asc …). The renderer reads the current sort and calls
-// onSortChange when the user clicks a sortable header.
-export type DataTableSortDir = "asc" | "desc";
-export type DataTableSort = {
-  readonly field: string;
-  readonly dir: DataTableSortDir;
-};
-
-// Rendering mode for the row-action column (see DataTableProps.rowActionMode).
-export type DataTableRowActionMode = "adaptive" | "inline" | "menu";
-
 /** Teil-C action-icon collapse rule: a group of more than two actions where
  *  every member carries an icon renders icon-only instead of wall-to-wall
  *  text buttons; any icon-less member keeps the whole group on text so it
@@ -816,6 +804,11 @@ export type {
   DataTableFacetChip,
 } from "./data-table-facet-types.ts";
 export type { DataTableRowAction } from "./data-table-row-action-types.ts";
+export type {
+  DataTableRowActionMode,
+  DataTableSort,
+  DataTableSortDir,
+} from "./data-table-sort-types.ts";
 export type { MetricBandProps, MetricProps } from "./metric-types.ts";
 export type { ActionMenuItemSpec } from "./primitives-action-menu-types.ts";
 export type { DrawerProps } from "./primitives-drawer-types.ts";
@@ -948,6 +941,8 @@ export type DataTableProps = {
   readonly chromeless?: boolean;
   /** "muted": the header row gets the muted background (tabs-mode related list). */
   readonly headerTone?: "muted";
+  /** `false` draws the table without its header row (a short read-only list whose columns explain themselves). */
+  readonly showHeader?: false;
   /** Fills the available height of its flex container and scrolls rows
    *  internally instead of growing with row count — for a host that would
    *  otherwise have a long table stretch the whole page, or a short table
@@ -1464,6 +1459,8 @@ export type TabsProps = {
     readonly icon?: ReactNode;
     /** Small muted text after the label, e.g. "4 Seiten". */
     readonly detail?: string;
+    /** Short text mark drawn as a pill after the label and count (e.g. "New"). */
+    readonly badge?: string;
   }[];
   readonly activeId: string;
   readonly onSelect: (id: string) => void;

@@ -398,3 +398,40 @@ describe("entityList drawer rowAction headingFields", () => {
     );
   });
 });
+
+describe("entityList rowAction inMenu true", () => {
+  function makeFeature(action: Record<string, unknown>) {
+    return defineFeature("shop", (r) => {
+      r.entity(
+        createEntity({
+          name: "product",
+          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+        }),
+      );
+      r.screen({ id: "product-editor", type: "custom", renderer: { react: "stub" } });
+      r.screen({
+        id: "product-list",
+        type: "entityList",
+        entity: "product",
+        columns: ["name"],
+        rowActions: [
+          {
+            kind: "navigate",
+            id: "open",
+            label: "actions.edit",
+            screen: "product-editor",
+            ...action,
+          },
+        ] as never,
+      });
+    });
+  }
+
+  test("inMenu true on the rowClick action passes boot", () => {
+    expect(() => validateBoot([makeFeature({ rowClick: true, inMenu: true })])).not.toThrow();
+  });
+
+  test("inMenu true without rowClick is rejected", () => {
+    expect(() => validateBoot([makeFeature({ inMenu: true })])).toThrow(/inMenu: true/);
+  });
+});

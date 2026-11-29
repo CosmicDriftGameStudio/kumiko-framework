@@ -41,6 +41,12 @@ export type FormFieldDerivation =
 
 export type FormFieldDerivationWithoutList = Extract<FormFieldDerivation, { from: unknown }>;
 
+/** A form field plus the actionForm-only `markRequired`. */
+export type ActionFormFieldDefinition = FormFieldDefinition & {
+  /** Draws the required asterisk without making the field required: no validation, no submit gate, and the preview runs without it. Why: a field the handler tolerates empty but the author wants flagged as expected. */
+  readonly markRequired?: true;
+};
+
 export type ActionFormScreenDefinition = {
   readonly id: string;
   readonly type: "actionForm";
@@ -80,7 +86,7 @@ export type ActionFormScreenDefinition = {
    *
    *  A `money` field here must name its own currency source: this screen
    *  has no entity whose `defaultCurrency` it could inherit. */
-  readonly fields: Readonly<Record<string, FormFieldDefinition>>;
+  readonly fields: Readonly<Record<string, ActionFormFieldDefinition>>;
   /** Fields computed from other fields, shown read-only and recomputed on every
    *  change. A `listSum` over an empty list without `whenEmpty` leaves the field
    *  a normal input, and then the client value counts. Otherwise the client value
@@ -173,6 +179,8 @@ export type ActionFormScreenDefinition = {
   readonly successItems?: ActionFormSuccessItems;
   /** Preview of what the submit will do, computed by a query from the current form values. */
   readonly preview?: ActionFormPreview;
+  /** Submit stays locked until the user types this text exactly: a fixed string, or the current value of a `text` form field (e.g. the name of the record about to be deleted). Shows an input "Type {value} to confirm" in the form. Boot rejects an empty string, an unknown field and a field that is not `text`. */
+  readonly typeToConfirm?: string | { readonly field: string };
   /** "text" shows a `readOnly` field as plain text instead of a disabled input (a value to read, not a field to fill). Default "form". */
   readonly valueDisplay?: "form" | "text";
   /** Reset the form to its initial values after a successful submit (prefill
@@ -306,6 +314,10 @@ export type ActionFormPreviewList = {
   }[];
   /** Rows under the table body, e.g. sums. */
   readonly footer?: readonly ActionFormPreviewFooterRow[];
+  /** Text shown while the list has no rows (i18n key or literal; default "No entries yet."); `false` hides the list at zero rows. */
+  readonly emptyText?: string | false;
+  /** `false` drops the header row of the table; `display: "list"` has none anyway. */
+  readonly showHeader?: false;
 };
 
 /** Preview panel above the submit button: runs a query over the current form values and shows
@@ -325,7 +337,7 @@ export type ActionFormPreview = {
   readonly section?: string;
   /** `beforeFields`: the panel renders above all fields instead of below the form. Why: `section` cannot place it when every field of a section is hidden, as the section then renders nothing. Excludes `section`. */
   readonly placement?: "beforeFields";
-  /** `tiles` (default): facts as KPI tiles, the list as a table. `list`: facts always as name/value rows, however long, and the list as name/value rows too. Why: long values break the tile and 40-character name/value rules. Constraint: with a list it needs exactly two columns and no footer. */
+  /** `tiles` (default): facts as KPI tiles, the list as a table. `list`: facts always as name/value rows, however long, and the list as name/value rows too. Why: long values break the tile and 40-character name/value rules. Constraint: with a list it needs two columns (name, value) or three (type prefix, name, value, shown as "Prefix · Name") and no footer. */
   readonly display?: "tiles" | "list";
   /** Key figures from the query result, shown like the success box facts. */
   readonly facts?: readonly ActionFormSuccessFact[];
@@ -333,7 +345,9 @@ export type ActionFormPreview = {
   readonly list?: ActionFormPreviewList;
   /** Flat result field holding an `ActionFormPreviewBanner` (null or missing: no banner); shown above the facts. */
   readonly bannerField?: string;
-  /** Flat result field holding an `ActionFormPreviewBanner` (its `tone` is ignored), shown as a blue assist banner with a sparkles icon below the facts and list. Why: a dynamic hint can sit next to a warning `bannerField` above. */
+  /** Link in the `bannerField` banner, e.g. "Open the contract". Target and `params` resolve like `successLinks`, but read from the query result; boot checks the target screen. Hidden while a needed result field is missing. */
+  readonly bannerAction?: ActionFormSuccessLink;
+  /** Flat result field holding an `ActionFormPreviewBanner`, shown as an assist banner with a sparkles icon below the facts and list. Without `tone` it is the blue assist look; with `tone` the banner takes that tone's color. Why: a dynamic hint can sit next to a warning `bannerField` above. */
   readonly assistField?: string;
   /** Flat result field holding the submit button label (i18n key or literal). It wins over `submitLabel`; a failed or incomplete preview falls back to `submitLabel`. Why: only the preview query knows which action the submit is. */
   readonly submitLabelField?: string;
@@ -341,11 +355,16 @@ export type ActionFormPreview = {
   readonly submitDisabledField?: string;
   /** Flat result field holding the sentence (i18n key or literal) that says why the submit is locked; shown as the button's tooltip. Needs `submitDisabledField`. */
   readonly submitDisabledReasonField?: string;
+  /** While a required field of the form is empty the preview cannot run: the submit stays locked and the reason (i18n key) shows in the panel's place. Without it an incomplete form leaves the submit as it is. */
+  readonly lockedWhileIncomplete?: { readonly reasonI18nKey: string };
 };
 
 /** Banner a preview query sends: `i18nKey` (with `params`) is translated by the client, `text` is the literal fallback. */
 export type ActionFormPreviewBanner = {
   readonly tone?: "info" | "warn" | "danger";
+  /** Bold heading above the text; `titleI18nKey` is translated by the client and wins over it. */
+  readonly title?: string;
+  readonly titleI18nKey?: string;
   readonly text?: string;
   readonly i18nKey?: string;
   readonly params?: Readonly<Record<string, string | number>>;

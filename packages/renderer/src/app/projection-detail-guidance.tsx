@@ -45,10 +45,10 @@ const BANNER_VARIANT: Record<SelectOptionTone, NonNullable<BannerProps["variant"
 const BANNER_ICON: Record<SelectOptionTone, NonNullable<BannerProps["icon"]>> = {
   neutral: "info",
   accent: "info",
-  ok: "info",
-  warn: "info",
-  bad: "info",
-  critical: "info",
+  ok: "check-circle",
+  warn: "alert-triangle",
+  bad: "alert-triangle",
+  critical: "alert-triangle",
 };
 
 // The app layer may not render DOM tags, so layout classes ride on FillContainer.
@@ -65,20 +65,40 @@ function renderActionButtons(
   model: DetailGuidanceModel,
   resolved: readonly RenderEditAction[],
   specs: GuidanceActions | undefined,
+  showDisabledReason = false,
 ): ReactNode {
-  const { Button, Dialog, Grid } = model.primitives;
+  const { Button, Dialog, Grid, Text } = model.primitives;
   const hiddenIconIds = hiddenIconIdsOf(specs);
-  const button = (action: RenderEditAction, hideIcon = hiddenIconIds.has(action.id)): ReactNode => (
-    <RenderEditActionButton
-      key={action.id}
-      action={action}
-      size="sm"
-      hideIcon={hideIcon}
-      Button={Button}
-      Dialog={Dialog}
-      onError={model.setActionError}
-    />
-  );
+  const button = (action: RenderEditAction, hideIcon = hiddenIconIds.has(action.id)): ReactNode => {
+    const actionButton = (
+      <RenderEditActionButton
+        key={action.id}
+        action={action}
+        size="sm"
+        hideIcon={hideIcon}
+        Button={Button}
+        Dialog={Dialog}
+        onError={model.setActionError}
+      />
+    );
+    if (!showDisabledReason || action.disabled !== true || action.disabledReason === undefined) {
+      return actionButton;
+    }
+    return (
+      <Fragment key={action.id}>
+        {wrapLayout(
+          model.primitives,
+          "items-start gap-1",
+          <>
+            {actionButton}
+            <Text variant="muted" testId={`render-edit-action-${action.id}-disabled-reason`}>
+              {action.disabledReason}
+            </Text>
+          </>,
+        )}
+      </Fragment>
+    );
+  };
   return (
     <Grid columns="auto">
       {resolved.map((action) => {
@@ -226,10 +246,20 @@ function buildStepItem(
     ...(step.why !== undefined && step.whyOpen === true && { reasonOpen: true as const }),
     ...(step.why !== undefined && step.whyTitle !== undefined && { reasonTitle: step.whyTitle }),
     ...(mainAction !== undefined && {
-      actions: renderActionButtons(model, [mainAction], spec.actions),
+      actions: renderActionButtons(
+        model,
+        [mainAction],
+        spec.actions,
+        spec.disabledReasonVisible === true,
+      ),
     }),
     ...(otherActions.length > 0 && {
-      moreActions: renderActionButtons(model, otherActions, spec.actions),
+      moreActions: renderActionButtons(
+        model,
+        otherActions,
+        spec.actions,
+        spec.disabledReasonVisible === true,
+      ),
     }),
   };
 }

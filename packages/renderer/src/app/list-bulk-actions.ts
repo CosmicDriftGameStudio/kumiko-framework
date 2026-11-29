@@ -79,6 +79,9 @@ function buildBulkAction(
     ...(rowAction.confirmLabel !== undefined && {
       confirmLabel: translate(rowAction.confirmLabel),
     }),
+    ...(rowAction.confirmTitle !== undefined && {
+      confirmTitle: translate(rowAction.confirmTitle),
+    }),
     ...(bulk.typeToConfirm !== undefined && { typeToConfirm: bulk.typeToConfirm.value }),
     appliesTo: (row: ListRowViewModel) =>
       visible === undefined || evalFieldCondition(visible, row.values),

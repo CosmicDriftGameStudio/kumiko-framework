@@ -83,6 +83,8 @@ export type RecordSummarySpec = {
   readonly icon?: IconKey;
   /** Section ids of the tabs the sentence shows on, so a tab-specific statement does not hover over unrelated tabs. Like a header action's `showOnTabs`, it stays hidden while no tab is active. Needs `layout.mode: "tabs"`; ids must exist. */
   readonly showOnTabs?: readonly string[];
+  /** `"after-metrics"` draws the sentence below the metric band instead of above it (with a page header and title block); without a page header the sentence stands after the metrics anyway. Needs `metrics` on the screen. */
+  readonly placement?: "after-metrics";
 };
 
 export type RecordBannerSpec = {
@@ -110,6 +112,8 @@ export type RecordStepsSpec = {
   readonly narrowMoreLabel?: string;
   /** i18n key of a short label before each step's further actions ("Clarify first?"). */
   readonly moreActionsLabel?: string;
+  /** A disabled step action also shows its `disabledReason` as a muted line under the button, not only as the tooltip. Only has an effect on actions that set `disabled` and `disabledReason`. */
+  readonly disabledReasonVisible?: true;
   /** The whole panel is drawn only while the condition holds on the record. Default: always. */
   readonly visibleWhen?: Exclude<FieldCondition, boolean>;
   readonly actions?: readonly RecordGuidanceAction[];

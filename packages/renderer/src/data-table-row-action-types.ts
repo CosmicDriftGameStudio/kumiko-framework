@@ -21,6 +21,8 @@ export type DataTableRowAction = {
   /** Translated confirm-button label in the dialog. Defaults to `label`
    *  (the action label is reused). */
   readonly confirmLabel?: string;
+  /** Translated heading of the confirm dialog. Defaults to `label`. */
+  readonly confirmTitle?: string;
   /** Overrides the default "danger implies a confirm dialog" rule. Schema-driven
    *  navigate/drawer actions set it to false: the colour marks the action as
    *  destructive, but the target form is the confirmation. */
@@ -43,8 +45,8 @@ export type DataTableRowAction = {
    *  (except `"inline"` mode or editable cells) and the card layout drop it
    *  from the row menu, since the row itself is already the click target. */
   readonly rowClick?: boolean;
-  /** `false`: never in the row menu or action column; the row click still runs it. Ignored with editable cells. */
-  readonly inMenu?: false;
+  /** `false`: never in the row menu or action column; the row click still runs it. Ignored with editable cells. `true` keeps the `rowClick` action in the menu of a clickable row. */
+  readonly inMenu?: boolean;
   /** Resolved icon (author or id-derived default); drives the icon-left render and the icon-only collapse. */
   readonly icon?: IconKey;
   /** Author-chosen inline form (`RowAction.display`). Set: the action stays

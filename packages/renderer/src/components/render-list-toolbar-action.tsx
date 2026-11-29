@@ -13,6 +13,8 @@ export type ToolbarActionButton = {
   readonly style?: "primary" | "secondary" | "danger";
   readonly confirm?: string;
   readonly confirmLabel?: string;
+  /** Heading of the confirm dialog; defaults to `label`. */
+  readonly confirmTitle?: string;
   /** The text the user has to type into the confirm dialog before it can be confirmed. */
   readonly typeToConfirm?: string;
   /** Overrides the default "danger implies a confirm dialog" rule. Schema-driven
@@ -111,7 +113,7 @@ export function ToolbarActionView({
       <Dialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
-        title={action.label}
+        title={action.confirmTitle ?? action.label}
         {...(action.confirm !== undefined && { description: action.confirm })}
         confirmLabel={action.confirmLabel ?? action.label}
         {...(action.style === "danger" && { variant: "danger" as const })}

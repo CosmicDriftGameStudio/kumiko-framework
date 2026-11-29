@@ -114,6 +114,16 @@ function validateActionConfirmOptions(
       message: `${where} sets a { key, params } label — list rows take a plain i18n key. Use a string label or move the action to a record header, banner or step.`,
     });
   }
+  if (
+    "confirmTitle" in action &&
+    action.confirmTitle !== undefined &&
+    action.confirm === undefined &&
+    action.style !== "danger"
+  ) {
+    throw bootRuleError(SCREEN_ACTION_RULES.confirmTitleWithoutDialog, {
+      message: `${where} sets confirmTitle without confirm or style: "danger" — no confirm dialog opens, so the heading would never show. Add confirm or remove confirmTitle.`,
+    });
+  }
   if (!("typeToConfirm" in action) || action.typeToConfirm === undefined) return;
   if (!("confirm" in action) || action.confirm === undefined) {
     throw bootRuleError(SCREEN_ACTION_RULES.typeToConfirmWithoutConfirm, {
@@ -125,6 +135,17 @@ function validateActionConfirmOptions(
       message: `${where} uses typeToConfirm: { field } but a toolbar action has no row. Use { value }.`,
     });
   }
+}
+
+function validateNoHeadingFields(
+  featureName: string,
+  screenId: string,
+  action: ToolbarAction,
+): void {
+  if (!("headingFields" in action) || action.headingFields === undefined) return;
+  throw bootRuleError(SCREEN_ACTION_RULES.headingFieldsOutsideRelatedList, {
+    message: `[Feature ${featureName}] Screen "${screenId}" toolbarAction "${action.id}" sets headingFields on a list toolbar — there is no enclosing record, so the placeholders would render empty. Use it in a relatedList toolbar or remove headingFields.`,
+  });
 }
 
 export function validateActionWiring(feature: FeatureDefinition): void {
@@ -145,6 +166,7 @@ export function validateActionWiring(feature: FeatureDefinition): void {
     for (const action of screen.toolbarActions ?? []) {
       validateActionNoFunctions(feature.name, screen.id, "toolbarAction", action);
       validateActionConfirmOptions(feature.name, screen.id, "toolbarAction", action);
+      validateNoHeadingFields(feature.name, screen.id, action);
     }
     if (screen.type === "entityList" && screen.expandableRow !== undefined) {
       validateColumnsNoFunctions(

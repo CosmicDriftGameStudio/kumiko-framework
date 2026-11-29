@@ -184,7 +184,10 @@ function renderStepListSection<TValues extends FormValues, TCtx>(
     return (
       <Card
         key={section.title ?? `step-list-${sectionIndex}`}
-        slots={cardHeaderSlots(section, undefined)}
+        slots={{
+          ...cardHeaderSlots(section, undefined),
+          ...(section.subtitle !== undefined && { subtitle: section.subtitle }),
+        }}
         testId="step-list-section"
       >
         <StepList items={items} testId="step-list" />
@@ -199,6 +202,7 @@ function renderStepListSection<TValues extends FormValues, TCtx>(
       !(sectionIndex === 0 && model.engine.props.recordSections?.omitFirstTitle === true)
         ? { title: section.title }
         : {})}
+      {...(section.subtitle !== undefined && { subtitle: section.subtitle })}
       {...(model.engine.props.recordSections?.labelTitles === true && {
         titleStyle: "label" as const,
       })}

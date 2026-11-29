@@ -24,6 +24,35 @@ function validateGuidanceAction(
   }
 }
 
+function validateGuidanceOptions(
+  ctx: ScreenValidationContext,
+  screenId: string,
+  screen: ProjectionDetailScreenDefinition,
+): void {
+  if (screen.progress?.placement === "beside-steps" && screen.steps === undefined) {
+    throw bootRuleError(PROJECTION_DETAIL_RULES.progressBesideStepsWithoutSteps, {
+      message:
+        `[Feature ${ctx.feature.name}] Screen "${screenId}" (projectionDetail) sets progress.placement ` +
+        `"beside-steps" without steps. Add steps or remove the placement.`,
+    });
+  }
+  if (screen.summary?.placement === "after-metrics" && (screen.metrics?.length ?? 0) === 0) {
+    throw bootRuleError(PROJECTION_DETAIL_RULES.summaryAfterMetricsWithoutMetrics, {
+      message:
+        `[Feature ${ctx.feature.name}] Screen "${screenId}" (projectionDetail) sets summary.placement ` +
+        `"after-metrics" without metrics. Add metrics or remove the placement.`,
+    });
+  }
+  const narrowLimit = screen.steps?.narrowLimit;
+  if (narrowLimit !== undefined && (!Number.isInteger(narrowLimit) || narrowLimit < 1)) {
+    throw bootRuleError(PROJECTION_DETAIL_RULES.stepsNarrowLimitInvalid, {
+      message:
+        `[Feature ${ctx.feature.name}] Screen "${screenId}" (projectionDetail) sets steps.narrowLimit ` +
+        `"${String(narrowLimit)}", which is not a positive integer. Set a whole number of at least 1.`,
+    });
+  }
+}
+
 // Field existence is pinned against the query's outputSchema in query-output-columns.ts.
 export function validateProjectionDetailGuidance(
   ctx: ScreenValidationContext,
@@ -39,21 +68,7 @@ export function validateProjectionDetailGuidance(
       });
     }
   }
-  if (screen.progress?.placement === "beside-steps" && screen.steps === undefined) {
-    throw bootRuleError(PROJECTION_DETAIL_RULES.progressBesideStepsWithoutSteps, {
-      message:
-        `[Feature ${ctx.feature.name}] Screen "${screenId}" (projectionDetail) sets progress.placement ` +
-        `"beside-steps" without steps. Add steps or remove the placement.`,
-    });
-  }
-  const narrowLimit = screen.steps?.narrowLimit;
-  if (narrowLimit !== undefined && (!Number.isInteger(narrowLimit) || narrowLimit < 1)) {
-    throw bootRuleError(PROJECTION_DETAIL_RULES.stepsNarrowLimitInvalid, {
-      message:
-        `[Feature ${ctx.feature.name}] Screen "${screenId}" (projectionDetail) sets steps.narrowLimit ` +
-        `"${String(narrowLimit)}", which is not a positive integer. Set a whole number of at least 1.`,
-    });
-  }
+  validateGuidanceOptions(ctx, screenId, screen);
   for (const action of screen.banner?.actions ?? []) {
     validateGuidanceAction(ctx, screenId, screen, "banner", action);
   }

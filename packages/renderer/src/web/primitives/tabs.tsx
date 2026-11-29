@@ -4,6 +4,7 @@ import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "
 import type { TabsProps } from "../../index.ts";
 import { cn } from "../lib/cn.ts";
 import { Tabs, TabsList, TabsTrigger } from "../ui/tabs.tsx";
+import { StatusBadge } from "../widgets/status-badge.tsx";
 
 // The underline is a real border-b-2 (board) instead of the vendored ::after bar, so the
 // vendored active/dark border resets are overridden with identical variant chains.
@@ -201,6 +202,16 @@ export function DefaultTabs({
                 >
                   {item.count}
                 </span>
+              )}
+              {item.badge !== undefined && (
+                <StatusBadge
+                  tone="accent"
+                  dot={false}
+                  className="ml-1.5"
+                  testId={testId !== undefined ? `${testId}-${item.id}-badge` : undefined}
+                >
+                  {item.badge}
+                </StatusBadge>
               )}
             </TabsTrigger>
           ))}

@@ -520,6 +520,8 @@ export function RelatedListSection({
   readonly onOpenDrawer?: (
     action: RowActionDrawer,
     initialValues: Readonly<Record<string, unknown>> | undefined,
+    recordId?: string,
+    headingValues?: Readonly<Record<string, unknown>>,
   ) => void;
   /** section.actions, already resolved into buttons by the caller —
    *  rendered in the Section's title row. Only reachable in the standalone

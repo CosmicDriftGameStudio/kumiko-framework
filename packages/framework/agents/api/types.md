@@ -1790,6 +1790,7 @@ type RenderEditAction = {
   display?: RowActionDisplay; // `"link"` draws the action as a text link; `style: "danger"` keeps its colour.
   confirm?: string;
   confirmLabel?: string;
+  confirmTitle?: string; // Heading of the confirm dialog; defaults to `label`.
   confirmRequired?: boolean; // Overrides the default "danger implies a confirm dialog" rule.
   icon?: IconKey; // Resolved icon (author `RowAction.icon` or the id-derived default) — drives both the icon-left-of-text render and the icon-only collapse rule (see `shouldRenderActionsIconOnly`).
   align?: "start"; // "start" sets the button apart on the left of the form footer.
@@ -1809,6 +1810,7 @@ type ToolbarActionButton = {
   style?: "primary" | "secondary" | "danger";
   confirm?: string;
   confirmLabel?: string;
+  confirmTitle?: string; // Heading of the confirm dialog; defaults to `label`.
   typeToConfirm?: string; // The text the user has to type into the confirm dialog before it can be confirmed.
   confirmRequired?: boolean; // Overrides the default "danger implies a confirm dialog" rule.
   onTrigger: () => Promise<void> | void;
@@ -1893,6 +1895,7 @@ type DataTableBulkActionBase = {
   icon?: IconKey;
   confirmText?: (count: number) => string; // Present: one confirm dialog for the whole selection, with this text for `count` rows.
   confirmLabel?: string;
+  confirmTitle?: string; // Heading of the confirm dialog; defaults to `label`.
   typeToConfirm?: string; // The text the user has to type into the confirm dialog before it can be confirmed.
 };
 type DataTableBulkFormAction = DataTableBulkActionBase & {
@@ -1943,6 +1946,7 @@ type DataTableRowAction = {
   style?: "primary" | "secondary" | "danger"; // Visual style — "danger" renders the red variant in the default primitive.
   confirm?: string | ((row: ListRowViewModel) => string); // Translated confirmation prompt (dialog description).
   confirmLabel?: string; // Translated confirm-button label in the dialog.
+  confirmTitle?: string; // Translated heading of the confirm dialog.
   confirmRequired?: boolean; // Overrides the default "danger implies a confirm dialog" rule.
   onTrigger: (row: ListRowViewModel) => Promise<void> | void; // Called with the clicked row's `ListRowViewModel`.
   isVisible?: (row: ListRowViewModel) => boolean; // Per-row visibility (e.g. show "Start" only when `status==="scheduled"`).
@@ -1952,10 +1956,21 @@ type DataTableRowAction = {
   isActive?: (row: ListRowViewModel) => boolean; // Inline buttons only: true draws the button pressed (`aria-pressed`) and keeps its colour when also disabled.
   activeStyle?: "danger"; // Fill of a pressed button: "danger" is solid destructive, unset an accent tint.
   rowClick?: boolean; // This action is what a click on the row does.
-  inMenu?: false; // `false`: never in the row menu or action column; the row click still runs it.
+  inMenu?: boolean; // `false`: never in the row menu or action column; the row click still runs it.
   icon?: IconKey; // Resolved icon (author or id-derived default); drives the icon-left render and the icon-only collapse.
   display?: RowActionDisplay; // Author-chosen inline form (`RowAction.display`).
 };
+```
+
+## packages/renderer/src/data-table-sort-types.ts
+
+```ts
+type DataTableRowActionMode = "adaptive" | "inline" | "menu";
+type DataTableSort = {
+  field: string;
+  dir: DataTableSortDir;
+};
+type DataTableSortDir = "asc" | "desc";
 ```
 
 ## packages/renderer/src/data-table-view-types.ts
@@ -2471,6 +2486,7 @@ type ListColumnViewModel = {
   pillToneField?: string; // Row field naming the pill tone.
   emptyPlaceholder?: string | false; // An empty cell stays blank; a string is shown muted in its place.
   ellipsis?: true; // Mirrors `ListColumnSpec.ellipsis`: one line, cut with an ellipsis.
+  concealed?: true; // Mirrors `ListColumnSpec.concealed`: the table cell shows its value muted with a lock icon.
   copyable?: true; // Mirrors `ListColumnSpec.copyable`: the table cell gets a copy button.
   multiline?: true; // Mirrors `ListColumnSpec.multiline`: `\n` in the value breaks the line.
   cardAbove?: true; // Mirrors `ListColumnSpec.cardAbove`.
@@ -2742,12 +2758,6 @@ type ConfigSourceBadgeProps = { // Source-badge for one cascade step (User / Ten
   screenScope?: ConfigScope; // Scope of the hosting screen.
 };
 type DataAttributes = Readonly<Record<`data-${string}`, string>>; // Escape hatch for `data-*` test hooks (e.g. an E2E selector) that don't warrant a dedicated typed prop.
-type DataTableRowActionMode = "adaptive" | "inline" | "menu";
-type DataTableSort = {
-  field: string;
-  dir: DataTableSortDir;
-};
-type DataTableSortDir = "asc" | "desc";
 type DataTableTableBlockProps = Pick<DataTableProps, keyof DataTableTableBlock>;
 type DialogProps = { // Modal dialog for confirmations or compact sub-forms.
   open: boolean;
@@ -2872,7 +2882,7 @@ type StepBarProps = { // Wizard step overview — numbered chips, one per step l
   compactTestId?: string;
 };
 type TabsProps = { // Tab strip for a projectionDetail `layout.mode: "tabs"`.
-  items: { id: string; label: string; count?: number; icon?: ReactNode; detail?: string; }[];
+  items: { id: string; label: string; count?: number; icon?: ReactNode; detail?: string; badge?: string; }[];
   activeId: string;
   onSelect: (id: string) => void;
   appearance?: "pill" | "plain" | "filter"; // "pill" (default) = count badge, 44px strip.
@@ -5323,6 +5333,9 @@ type ColumnHandle = {
 ## packages/types/src/screen-action-form.ts
 
 ```ts
+type ActionFormFieldDefinition = FormFieldDefinition & { // A form field plus the actionForm-only `markRequired`.
+  markRequired?: true; // Draws the required asterisk without making the field required: no validation, no submit gate, and the preview runs without it.
+};
 type FormFieldDerivation = // A form field computed from other fields of the same form.
   | {
     op: "sum" | "subtract" | "multiply" | "percent";
@@ -5447,6 +5460,7 @@ type EditFieldsSectionBase = EditSectionPresentation & {
 };
 type EditSectionPresentation = { // Presentation options every section kind of a projectionDetail takes.
   tabLabel?: string; // i18n key of the tab name when the layout is in tabs mode.
+  tabBadge?: string; // i18n key of a short text mark drawn as a pill beside the tab name (e.g. "New"), next to the count.
   showTitleInTab?: true; // Keeps the section `title` as the card heading on a tab with this single section; by default that title is hidden because the tab name already says it.
   after?: PlatformComponent; // Component drawn directly under this section's card, in its column (also beside photos); same `{ react: { __component } }` form as `slots.afterForm`, receiving the same props.
   hideOnNarrow?: true; // Leaves the section out below `sm`.
@@ -5501,7 +5515,7 @@ type RowActionNavigateBase = {
   showOnTabs?: string[]; // projectionDetail header action only: shown while one of these tab (section) ids is active.
   style?: "primary" | "secondary" | "danger"; // Visual style only — unlike the writeHandler variants, "danger" does not force a confirm dialog here: the target form is the confirmation.
   rowClick?: boolean; // When true, a click on the whole row (not just the action menu) triggers this navigate action.
-  inMenu?: false; // `false` keeps this action out of the row menu and action column in every row action mode, so a `rowClick` action does not leave a "..." column behind; the row click still runs it.
+  inMenu?: boolean; // `false` keeps this action out of the row menu and action column in every row action mode, so a `rowClick` action does not leave a "..." column behind; the row click still runs it.
   icon?: IconKey | false; // Overrides the id-based default icon (see ACTION_ICON_BY_ID in kumiko-renderer) — closed IconKey vocabulary into the ICONS registry (renderer/web), analogous to EditFieldSpec.icon.
   display?: RowActionDisplay; // Inline render form in the row-action column — see `RowActionDisplay`.
 };

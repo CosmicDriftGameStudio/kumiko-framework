@@ -28,6 +28,7 @@ import { PageHeaderSlotAvailableProvider } from "../page-header-slot.ts";
 import { usePrimitives } from "../primitives.tsx";
 import { screenFillsHeight } from "../screen-fills-height.ts";
 import { statusToneForOptionTone } from "../status-tone.ts";
+import { useActionFormConfirmAndLabels } from "./action-form-extras.tsx";
 import {
   ActionFormPreviewPanel,
   type PreviewSubmitGate,
@@ -511,7 +512,7 @@ export function ActionFormBody({
   const insideDrawer = useInsideDrawer();
   const requestDrawerClose = useDrawerCloseRequest();
   const locale = useLocale().locale();
-  const { Banner, StatusBadge } = usePrimitives();
+  const { Banner, StatusBadge, Text } = usePrimitives();
   // Unused when drawer-hosted — onSuccess wins below first.
   const returnTarget = useReturnTarget(screen.id);
   const submittableFields = useMemo(() => actionFormSubmittableFields(screen), [screen]);
@@ -644,6 +645,12 @@ export function ActionFormBody({
   const [formEpoch, setFormEpoch] = useState(0);
   const [previewGate, setPreviewGate] = useState<PreviewSubmitGate | undefined>(undefined);
   const [previewSubmitLabel, setPreviewSubmitLabel] = useState<string | undefined>(undefined);
+  const confirmAndLabels = useActionFormConfirmAndLabels(
+    screen,
+    schema.featureName,
+    effectiveTranslate,
+  );
+  const { resetConfirmation } = confirmAndLabels;
   // A slow label lookup of an earlier submit must not overwrite the banner of a later one.
   const successSequence = useRef(0);
   useEffect(
@@ -658,6 +665,7 @@ export function ActionFormBody({
       const sequence = successSequence.current;
       setSuccess(undefined);
       if (!result.isSuccess) return;
+      resetConfirmation();
       // An onlyWith redirect whose payload field is missing keeps the form open on its success box.
       const redirect =
         screen.redirect !== undefined && redirectTargetAvailable(screen.redirect, result.data)
@@ -734,6 +742,7 @@ export function ActionFormBody({
       effectiveTranslate,
       refetchLoadedValues,
       handoff,
+      resetConfirmation,
     ],
   );
   // The success box disappears with the next edit; a submit clears it itself.
@@ -801,6 +810,7 @@ export function ActionFormBody({
     preview === undefined ? null : (
       <ActionFormPreviewPanel
         preview={preview}
+        schema={schema}
         fields={screen.fields}
         values={values}
         translate={effectiveTranslate}
@@ -809,6 +819,23 @@ export function ActionFormBody({
         onSubmitLabel={setPreviewSubmitLabel}
       />
     );
+  const markedRequiredFields = new Set(
+    Object.entries(screen.fields).flatMap(([name, def]) =>
+      def.markRequired === true ? [name] : [],
+    ),
+  );
+  const previewSlots: ReturnType<typeof previewSlotProps> =
+    preview === undefined ? {} : previewSlotProps(preview, renderPreview);
+  const { extras } = confirmAndLabels;
+  const belowSections =
+    extras === undefined
+      ? undefined
+      : (values: FormValues): ReactNode => (
+          <>
+            {previewSlots.belowSections?.(values)}
+            {extras(values)}
+          </>
+        );
   return (
     <AiAssistPayloadProvider value={aiAssistPayload}>
       <RenderEdit
@@ -846,16 +873,26 @@ export function ActionFormBody({
             </>
           ),
         })}
-        {...(screen.fieldBadges !== undefined && {
+        {...((screen.fieldBadges !== undefined || markedRequiredFields.size > 0) && {
           labelAppendix: (fieldName: string) => {
             const badge = screen.fieldBadges?.[fieldName];
-            if (badge === undefined) return undefined;
+            const marked = markedRequiredFields.has(fieldName);
+            if (badge === undefined && !marked) return undefined;
             return (
-              <StatusBadge
-                value={effectiveTranslate(badge.label)}
-                tone={statusToneForOptionTone(badge.tone) ?? "muted"}
-                testId={`field-badge-${fieldName}`}
-              />
+              <>
+                {marked && (
+                  <Text variant="required-mark" testId={`field-mark-required-${fieldName}`}>
+                    *
+                  </Text>
+                )}
+                {badge !== undefined && (
+                  <StatusBadge
+                    value={effectiveTranslate(badge.label)}
+                    tone={statusToneForOptionTone(badge.tone) ?? "muted"}
+                    testId={`field-badge-${fieldName}`}
+                  />
+                )}
+              </>
             );
           },
         })}
@@ -877,18 +914,23 @@ export function ActionFormBody({
           fieldDescription: (fieldName: string, values: FormValues) => {
             const ref = screen.fieldDescriptions?.[fieldName];
             if (ref === undefined) return undefined;
-            const { text, complete } = resolveFieldText(ref, values, effectiveTranslate);
+            const { text, complete } = resolveFieldText(
+              ref,
+              confirmAndLabels.labelledValues(values),
+              effectiveTranslate,
+            );
             return complete ? text : undefined;
           },
         })}
         {...(summary !== undefined && { summary })}
-        {...(previewGate !== undefined && {
+        {...((previewGate !== undefined || confirmAndLabels.confirmBlocked) && {
           submitBlocked: true,
-          ...(previewGate.reason !== undefined && {
-            submitBlockedReason: effectiveTranslate(previewGate.reason),
-          }),
         })}
-        {...(preview !== undefined && previewSlotProps(preview, renderPreview))}
+        {...(previewGate?.reason !== undefined && {
+          submitBlockedReason: effectiveTranslate(previewGate.reason),
+        })}
+        {...previewSlots}
+        {...(belowSections !== undefined && { belowSections })}
         {...(translate !== undefined && { translate })}
       />
     </AiAssistPayloadProvider>

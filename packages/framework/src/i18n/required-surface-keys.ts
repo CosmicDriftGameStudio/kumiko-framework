@@ -231,6 +231,7 @@ function pushRowActionKeys(out: Set<string>, action: RowAction): void {
   ) {
     pushKey(out, typeof action.confirm === "object" ? action.confirm.key : action.confirm);
     pushKey(out, action.confirmLabel);
+    pushKey(out, action.confirmTitle);
   }
   if (action.kind === "clientAction" && action.successMessage !== false) {
     pushKey(out, action.successMessage);
@@ -308,8 +309,8 @@ function pushStepListOrChartSectionKeys(
   section: EditStepListSection | EditChartSection,
 ): void {
   pushKey(out, section.title);
+  pushKey(out, section.subtitle);
   if (section.kind === "chart") {
-    pushKey(out, section.subtitle);
     pushDashboardChartSpecKeys(out, section.chart);
     for (const action of section.actions ?? []) pushRowActionKeys(out, action);
   }
@@ -335,6 +336,7 @@ function pushToolbarActionKeys(out: Set<string>, action: ToolbarAction): void {
   if (action.kind === "writeHandler") {
     pushKey(out, action.confirm);
     pushKey(out, action.confirmLabel);
+    pushKey(out, action.confirmTitle);
   }
   // drawer-kind carries no confirm/confirmLabel — action.label is the
   // toolbar button and the Drawer title unless `title` overrides it.
@@ -506,6 +508,10 @@ function pushPreviewKeys(
   pushKey(ctx.out, preview?.title);
   for (const fact of preview?.facts ?? []) pushKey(ctx.out, fact.label);
   for (const column of preview?.list?.columns ?? []) pushKey(ctx.out, column.label);
+  pushKey(ctx.out, preview?.bannerAction?.label);
+  pushKey(ctx.out, preview?.lockedWhileIncomplete?.reasonI18nKey);
+  const emptyText = preview?.list?.emptyText;
+  if (typeof emptyText === "string") pushKey(ctx.out, emptyText);
 }
 
 function actionFormTextEntityOf(
@@ -650,6 +656,7 @@ function collectProjectionDetailKeys(
   pushPageHelpKeys(ctx.out, detail.pageHelp);
   for (const section of detail.layout.sections) {
     pushKey(ctx.out, section.tabLabel);
+    pushKey(ctx.out, section.tabBadge);
     if ("descriptionNarrow" in section) pushKey(ctx.out, section.descriptionNarrow);
   }
   pushDetailGuidanceKeys(

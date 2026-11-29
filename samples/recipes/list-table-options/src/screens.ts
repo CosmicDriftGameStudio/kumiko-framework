@@ -38,8 +38,8 @@ export function createTaskListScreen(taskTable: ListTableOptions): ScreenDefinit
       },
       // Recent edits show date and time, older ones the date only.
       { field: "lastUpdate", dateOnlyAfterDays: 7, hideOnNarrow: true },
-      // Starts hidden; the user can add it back in the view menu.
-      { field: "estimateHours", hidden: true, hideOnNarrow: true },
+      // Muted with a lock icon: the effort is not for every viewer's eyes.
+      { field: "estimateHours", concealed: true, hideOnNarrow: true },
       { field: "plannedMonth", hidden: true, hideOnNarrow: true },
     ],
     facets: { status: { display: "chips" }, priority: {}, estimateHours: { display: "range" } },
@@ -86,6 +86,7 @@ export function createTaskListScreen(taskTable: ListTableOptions): ScreenDefinit
         disabledReason: "Resolve the blocker before deleting this task",
         // The confirm button unlocks once the row's title is typed exactly.
         confirm: "Delete this task? It moves to the trash.",
+        confirmTitle: "Delete task",
         typeToConfirm: { field: "title" },
       },
     ],
@@ -205,6 +206,46 @@ export const taskSetStatusScreen: ScreenDefinition = {
         },
         // A FileRef id (null here) is shown with file name and download link.
         { field: "attachmentId", label: "Attachment", type: "file" },
+      ],
+    },
+  },
+};
+
+// The same handler behind a stricter form: the submit stays locked, with a visible reason, until
+// the status is chosen and the word is typed; the note carries a required asterisk without being required.
+export const taskSetStatusStrictScreen: ScreenDefinition = {
+  id: "task-set-status-strict",
+  type: "actionForm",
+  dormant: true,
+  handler: "task-board:write:task:set-status",
+  listScreenId: "task-list",
+  labelEntity: "task",
+  typeToConfirm: "CONFIRM",
+  fields: {
+    taskIds: { type: "multiSelect", options: [], display: "count" },
+    status: createSelectField({
+      options: ["open", "inProgress", "blocked", "done"] as const,
+      required: true,
+    }),
+    note: {
+      ...createTextField({ personal: false, reason: "is_business_data" }),
+      markRequired: true,
+    },
+  },
+  layout: { sections: [{ fields: ["taskIds", "status", "note"] }] },
+  preview: {
+    query: "task-board:query:task:set-status-preview",
+    fields: ["taskIds", "status"],
+    display: "list",
+    lockedWhileIncomplete: { reasonI18nKey: "Choose a status to see what changes." },
+    list: {
+      field: "tasks",
+      emptyText: "No task changes.",
+      // Type prefix, name, value: "Open · Quarterly VAT filing" with the new status as value.
+      columns: [
+        { field: "before", label: "Now" },
+        { field: "title", label: "Task" },
+        { field: "after", label: "New" },
       ],
     },
   },
