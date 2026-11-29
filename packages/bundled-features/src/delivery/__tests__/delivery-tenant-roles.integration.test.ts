@@ -3,7 +3,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { createSystemUser, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  createSystemUser,
+  defineFeature,
+  defineWriteHandler,
+  type NotifyFn,
+  type TenantId,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { expectSuccess } from "@cosmicdrift/kumiko-testing/helpers";
 import {
@@ -12,6 +18,7 @@ import {
   unsafeCreateEntityTable,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
+import * as z from "zod";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
 import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
 import { createConfigFeature } from "../../config/feature.ts";
@@ -25,13 +32,39 @@ import { TenantQueries } from "../../tenant/web/constants.ts";
 import { collectChannels, createDeliveryService } from "../delivery-service.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import { notificationPreferencesTable } from "../tables.ts";
+import { createDeliveryTestContext } from "../testing.ts";
 
 const NOTIFICATION_TYPE = "app:notify:tenant-alert";
 const roleTenantId = "00000000-0000-4000-8000-0000000d15e0" as TenantId;
 const admin = TestUsers.admin;
+const tenantAdminInRoleTenant = createTestUser({
+  id: 954,
+  roles: ["TenantAdmin"],
+  tenantId: roleTenantId,
+});
 const maintenanceLead = createTestUser({ id: 951, roles: ["User"], tenantId: roleTenantId });
 const maintenanceAndAuditor = createTestUser({ id: 952, roles: ["User"], tenantId: roleTenantId });
 const auditorOnly = createTestUser({ id: 953, roles: ["User"], tenantId: roleTenantId });
+
+// The consumer path: a write handler calls ctx.notify, delivery is deferred until after commit.
+const roleProbeFeature = defineFeature("role-probe", (r) => {
+  r.requires({ features: ["delivery"] });
+  r.writeHandler(
+    defineWriteHandler({
+      name: "alert-maintenance",
+      schema: z.object({ title: z.string() }),
+      access: { roles: ["TenantAdmin"] },
+      handler: async (event, ctx) => {
+        const notify = ctx.notify as NotifyFn;
+        await notify(NOTIFICATION_TYPE, {
+          to: { tenant: event.user.tenantId, roles: ["Maintenance"] },
+          data: { title: event.payload.title, body: "X" },
+        });
+        return { isSuccess: true as const, data: { ok: true } };
+      },
+    }),
+  );
+});
 
 let stack: TestStack;
 let db: DbConnection;
@@ -85,7 +118,10 @@ beforeAll(async () => {
       createRendererFoundationFeature(),
       createDeliveryFeature(),
       createChannelInAppFeature(),
+      roleProbeFeature,
     ],
+    extraContext: (deps) =>
+      createDeliveryTestContext(deps, { tenantUserIdsQuery: TenantQueries.resolveUserIds }),
   });
   db = stack.db;
   await unsafePushTables(db, {
@@ -143,6 +179,18 @@ describe("to { tenant, roles }", () => {
       broadcast("custom:query:user-ids", { tenant: roleTenantId, roles: ["Maintenance"] }, title),
     ).rejects.toThrow(/resolveUserIds query/);
     expect(await recipientsOf(title)).toEqual([]);
+  });
+
+  test("ctx.notify from a write handler keeps roles through the deferred after-commit delivery", async () => {
+    const title = "role-broadcast-ctx-notify";
+    await stack.http.writeOk(
+      "role-probe:write:alert-maintenance",
+      { title },
+      tenantAdminInRoleTenant,
+    );
+    expect([...(await recipientsOf(title))].sort()).toEqual(
+      [maintenanceLead.id, maintenanceAndAuditor.id].sort(),
+    );
   });
 
   test("an empty roles array is rejected", async () => {
