@@ -19,7 +19,8 @@ const SCAN_EXCLUDED_FILES = ["CHANGELOG.md", "changes.json"];
 
 const GIT_EXCLUDE_PATHSPECS = [
   ...SCAN_EXCLUDED_ROOT_DIRS.map((dir) => `:(exclude)${dir}`),
-  ...SCAN_EXCLUDED_DIRS.flatMap((dir) => [`:(exclude)${dir}`, `:(exclude)**/${dir}`]),
+  // A wildcard pathspec loses git's leading-directory match, so the nested form needs the trailing /**.
+  ...SCAN_EXCLUDED_DIRS.flatMap((dir) => [`:(exclude)${dir}`, `:(exclude)**/${dir}/**`]),
   ...SCAN_EXCLUDED_FILES.flatMap((file) => [`:(exclude)${file}`, `:(exclude)**/${file}`]),
 ];
 

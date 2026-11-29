@@ -78,6 +78,17 @@ describe("upgrade --apply: affects scan re-checks entries still open from earlie
     expectResolved(await applyAndReadMarker(app({ gitInit: true })));
   });
 
+  test("git: mentions only in nested node_modules and CHANGELOG.md do not count", async () => {
+    const cwd = app({
+      files: {
+        "web/node_modules/x/index.js": "fooBar();\n",
+        "web/CHANGELOG.md": "renamed fooBar\n",
+      },
+      gitInit: true,
+    });
+    expectResolved(await applyAndReadMarker(cwd));
+  });
+
   test("git: an open entry the app mentions stays pending", async () => {
     const cwd = app({ files: { "src/feature.ts": "fooBar();\n" }, gitInit: true });
     expectStillPending(await applyAndReadMarker(cwd));
