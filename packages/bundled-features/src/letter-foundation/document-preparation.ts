@@ -10,6 +10,7 @@ import { checkPostalPdf, mergePdfs, PdfPageLimitError, unprocessable } from "../
 import { LetterErrors, LetterI18n } from "./constants.ts";
 import type { LetterRow } from "./entity.ts";
 import {
+  LetterProviderBudgetExhaustedError,
   type ResolvedLetterProvider,
   resolveLetterProviderOrFailure,
 } from "./provider-resolver.ts";
@@ -134,8 +135,14 @@ async function quoteWithProvider(
       maxSheets,
     });
   }
-  const quote = await resolved.provider.quote({ ...spec, sheetCount });
-  return { isSuccess: true, data: { quote, sheetCount } };
+  try {
+    const quote = await resolved.provider.quote({ ...spec, sheetCount });
+    return { isSuccess: true, data: { quote, sheetCount } };
+  } catch (error) {
+    // Not a fault of the document: the prepare job repeats it, a caller can try again later.
+    if (!(error instanceof LetterProviderBudgetExhaustedError)) throw error;
+    return unprocessable(LetterErrors.providerBusy, LetterI18n.providerBusy);
+  }
 }
 
 /** The price of a letter that does not exist yet, so an app can show it in its send form. */

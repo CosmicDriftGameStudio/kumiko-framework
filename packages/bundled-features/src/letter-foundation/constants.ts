@@ -292,6 +292,7 @@ export const LetterErrors = {
   cancelUnknownJob: "letter_cancel_unknown_job",
   providerJobMismatch: "letter_provider_job_mismatch",
   providerChanged: "letter_provider_changed",
+  providerBusy: "letter_provider_busy",
 } as const;
 
 export const LetterI18n = {
@@ -319,6 +320,7 @@ export const LetterI18n = {
   cancelUnknownJob: "letter-foundation.errors.cancelUnknownJob",
   providerJobMismatch: "letter-foundation.errors.providerJobMismatch",
   providerChanged: "letter-foundation.errors.providerChanged",
+  providerBusy: "letter-foundation.errors.providerBusy",
 } as const;
 
 export const LETTER_CLAIM_STATUS = {

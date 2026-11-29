@@ -253,7 +253,8 @@ export function buildStaticFallback(
     extraHeaders?: Record<string, string>,
     status?: number,
   ): Response {
-    const robotsHeader = html.robots === undefined ? {} : { "x-robots-tag": html.robots };
+    const robotsHeader: Record<string, string> =
+      typeof html.robots === "string" ? { "x-robots-tag": html.robots } : {};
     // A not-found page carries no validator: a matching If-None-Match must
     // never turn a 404 into a bodyless 304.
     if (status === 404) {

@@ -72,7 +72,10 @@ export type LetterXpressClientOptions = {
 export type LetterXpressClient = {
   price(request: PriceRequest): Promise<LetterXpressResult<LetterXpressPrice>>;
   createPrintJob(request: CreatePrintJobRequest): Promise<LetterXpressResult<LetterXpressPrintJob>>;
-  getPrintJob(id: string): Promise<LetterXpressResult<LetterXpressPrintJob>>;
+  getPrintJob(
+    id: string,
+    options?: { readonly exemptFromBudget?: boolean },
+  ): Promise<LetterXpressResult<LetterXpressPrintJob>>;
   listPrintJobs(
     filter: LetterXpressListFilter,
     page: number,
@@ -116,8 +119,9 @@ export function createLetterXpressClient(options: LetterXpressClientOptions): Le
     body: Record<string, unknown>,
     schema: z.ZodType<T>,
     timeoutMs: number = LETTERXPRESS_TIMEOUT_MS,
+    exemptFromBudget = false,
   ): Promise<LetterXpressResult<T>> {
-    const refusal = await options.beforeRequest?.();
+    const refusal = exemptFromBudget ? undefined : await options.beforeRequest?.();
     if (refusal !== undefined)
       return { kind: "budget-exhausted", retryAfterMs: refusal.retryAfterMs };
     let response: Response;
@@ -214,9 +218,18 @@ export function createLetterXpressClient(options: LetterXpressClientOptions): Le
       }
       return result.kind === "ok" ? { kind: "ok", data: result.data.data } : result;
     },
-    getPrintJob: (id) =>
+    getPrintJob: (id, readOptions) =>
       withValidId(id, () =>
-        unwrapData(call("GET", `/printjobs/${id}`, {}, envelopeOf(printJobSchema))),
+        unwrapData(
+          call(
+            "GET",
+            `/printjobs/${id}`,
+            {},
+            envelopeOf(printJobSchema),
+            LETTERXPRESS_TIMEOUT_MS,
+            readOptions?.exemptFromBudget === true,
+          ),
+        ),
       ),
     listPrintJobs: (filter, page) =>
       unwrapData(
@@ -224,7 +237,7 @@ export function createLetterXpressClient(options: LetterXpressClientOptions): Le
       ),
     deletePrintJob: async (id) => {
       const result = await withValidId(id, () =>
-        call("DELETE", `/printjobs/${id}`, {}, z.object({})),
+        call("DELETE", `/printjobs/${id}`, {}, z.object({}), LETTERXPRESS_TIMEOUT_MS, true),
       );
       return result.kind === "ok" ? { kind: "ok", data: null } : result;
     },

@@ -398,7 +398,7 @@ describe("orphan job schedulers while the runner keeps running", () => {
       await runner.start();
       const client = await workerQueue.client;
       const lockKey = schedulerRecreateLockKey(workerQueue, "orphan:job:kept");
-      await client.set(lockKey, "another-runner", "PX", 60_000);
+      await client.set(lockKey, "1", { PX: 60_000 });
       await workerQueue.removeJobScheduler(keptId);
 
       await waitForRefreshTicks(workerQueue, seenKey, keptId);
@@ -571,11 +571,11 @@ describe("claimSchedulerRecreate", () => {
     const queue = rawQueue(prefix, "worker");
     try {
       const claims = await Promise.all([
-        claimSchedulerRecreate(queue, "orphan:job:probe", "runner-a"),
-        claimSchedulerRecreate(queue, "orphan:job:probe", "runner-b"),
+        claimSchedulerRecreate(queue, "orphan:job:probe"),
+        claimSchedulerRecreate(queue, "orphan:job:probe"),
       ]);
       expect(claims.filter(Boolean)).toHaveLength(1);
-      expect(await claimSchedulerRecreate(queue, "orphan:job:other", "runner-b")).toBe(true);
+      expect(await claimSchedulerRecreate(queue, "orphan:job:other")).toBe(true);
     } finally {
       await queue.close();
       await purgeRawRedisKeys(redisUrl, `bull:${prefix}-worker:*`);

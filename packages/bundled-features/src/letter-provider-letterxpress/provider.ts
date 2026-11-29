@@ -209,11 +209,17 @@ function accountBudgetGate(
   rateLimit: RateLimitResolver,
 ): NonNullable<LetterXpressClientOptions["beforeRequest"]> {
   return async () => {
-    const decision = await rateLimit.check(
-      LETTERXPRESS_ACCOUNT_BUCKET,
-      LETTERXPRESS_ACCOUNT_BUDGET,
-    );
-    return decision.allowed ? undefined : { retryAfterMs: decision.retryAfterSeconds * 1000 };
+    try {
+      const decision = await rateLimit.check(
+        LETTERXPRESS_ACCOUNT_BUCKET,
+        LETTERXPRESS_ACCOUNT_BUDGET,
+      );
+      return decision.allowed ? undefined : { retryAfterMs: decision.retryAfterSeconds * 1000 };
+    } catch {
+      // An unreachable counter reads as a spent budget: the request is not sent, so a submit stays
+      // throttled instead of becoming an unknown handover.
+      return { retryAfterMs: LETTERXPRESS_RATE_LIMIT_DEFAULT_WAIT_MS };
+    }
   };
 }
 
@@ -303,7 +309,7 @@ export async function buildLetterXpressProvider(
       // Refused credentials say nothing about the order, so they must not read as a closed window.
       if (result.kind !== "unauthorized" && isRefusedByProvider(result)) {
         // The refusal body is undocumented, so the order status tells "done" from a closed window.
-        const job = await client.getPrintJob(providerJobId);
+        const job = await client.getPrintJob(providerJobId, { exemptFromBudget: true });
         if (job.kind === "not-found") return { kind: "refused", reason: "unknown_job" };
         const reason = unwrap(job).status === "done" ? "already_processed" : "window_closed";
         return { kind: "refused", reason };

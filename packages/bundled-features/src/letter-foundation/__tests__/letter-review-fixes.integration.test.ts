@@ -28,6 +28,7 @@ import {
   LetterJobs,
 } from "../constants.ts";
 import { letterSubmissionTable } from "../entity.ts";
+import { LetterProviderBudgetExhaustedError } from "../provider-resolver.ts";
 import {
   APPROVER,
   CLERK,
@@ -478,6 +479,27 @@ describe("a letter that stays in approved", () => {
 
     clock().advance({ seconds: 2 });
     await harness.runJobWithoutEventDelivery(LetterJobs.poll);
+    expect(await restartRequests()).toBe(1);
+  });
+
+  test("a provider budget spent in the first poll group does not stop the restart of an approved letter", async () => {
+    await approveWithFailedRun();
+    letterSimulator.setScenario({ submit: { kind: "timeout-lost" } });
+    expect(await statusOf(await handOver())).toBe(LETTER_STATE.submissionUnknown);
+    letterSimulator.setScenario({});
+    clock().advance({ milliseconds: HOLD_MS + LETTER_APPROVED_STALE_MS + 1_000 });
+
+    const { provider } = letterSimulator;
+    const findByReference = provider.findByReference;
+    provider.findByReference = async () => {
+      throw new LetterProviderBudgetExhaustedError(1_000);
+    };
+    try {
+      await harness.runJobWithoutEventDelivery(LetterJobs.poll);
+    } finally {
+      provider.findByReference = findByReference;
+    }
+
     expect(await restartRequests()).toBe(1);
   });
 });

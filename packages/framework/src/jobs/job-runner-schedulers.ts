@@ -190,18 +190,18 @@ export function schedulerRecreateLockKey(queue: Queue, jobName: string): string 
 // Only the lock holder re-creates; the other sees the id on its next tick. The lock is left to
 // expire instead of released: a runner that listed before the holder finished would otherwise
 // claim it right after and create its own id as well.
-export async function claimSchedulerRecreate(
-  queue: Queue,
-  jobName: string,
-  runnerId: string,
-): Promise<boolean> {
+// BullMQ's client interface has no SET ... NX, so the claim runs as a one-line script.
+const CLAIM_LOCK_COMMAND = "kumikoClaimSchedulerRecreate";
+
+export async function claimSchedulerRecreate(queue: Queue, jobName: string): Promise<boolean> {
   const client = await queue.client;
-  const claimed = await client.set(
+  client.defineCommand(CLAIM_LOCK_COMMAND, {
+    numberOfKeys: 1,
+    lua: "return redis.call('SET', KEYS[1], '1', 'PX', ARGV[1], 'NX')",
+  });
+  const claimed = await client.runCommand(CLAIM_LOCK_COMMAND, [
     schedulerRecreateLockKey(queue, jobName),
-    runnerId,
-    "PX",
     SCHEDULER_RECREATE_LOCK_MS,
-    "NX",
-  );
+  ]);
   return claimed === "OK";
 }

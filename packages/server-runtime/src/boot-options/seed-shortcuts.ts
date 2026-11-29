@@ -84,7 +84,7 @@ export type SeedFollowUp = (deps: {
 export type DbSeedFn = (db: DbConnection) => Promise<SeedFollowUp | undefined>;
 
 const OWNER_WITHOUT_MAIL_HINT =
-  "bootstrap admin: the owner has no password and no set-password mail was sent; use Forgot password or restart the app";
+  "bootstrap admin: the owner has no password yet and the set-password mail may not have been delivered; use Forgot password";
 
 function sendSetPasswordMail(email: string, tenantId: TenantId): SeedFollowUp {
   return async ({ dispatcher, registry }) => {
@@ -255,7 +255,7 @@ function buildBootstrapAdminSeed(
     }
     // A passwordless owner of an earlier boot whose mail never went out (killed before the follow-up
     // ran) is not detectable here, so every boot that finds it passwordless says so.
-    if (options.sendSetPasswordMail && "created" in seeded) log.error(OWNER_WITHOUT_MAIL_HINT);
+    if (options.sendSetPasswordMail && "created" in seeded) log.warn(OWNER_WITHOUT_MAIL_HINT);
     return undefined;
   };
 }

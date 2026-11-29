@@ -613,6 +613,44 @@ describe("account-wide request budget", () => {
     expect(requests).toHaveLength(0);
   });
 
+  test("a cancel and the status read inside it go out with a spent budget", async () => {
+    const { resolver, checked } = budgetOf(0);
+    const { provider, requests } = await providerWith(
+      [{ http_status: 403, body: { status: 403, message: "Forbidden" } }, jobWithStatus("done")],
+      { rateLimit: resolver },
+    );
+
+    expect(await provider.cancel?.("10000001")).toEqual({
+      kind: "refused",
+      reason: "already_processed",
+    });
+    expect(requests).toHaveLength(2);
+    expect(checked).toHaveLength(0);
+  });
+
+  test("a counter that throws throttles a submit and sends nothing", async () => {
+    const unsupported = (): never => {
+      throw new Error("not used by the provider");
+    };
+    const resolver: RateLimitResolver = {
+      async check() {
+        throw new Error("redis is down");
+      },
+      enforce: unsupported,
+      enforceAll: unsupported,
+      peek: unsupported,
+    };
+    const { provider, requests } = await providerWith([fixture("d-submit-std")], {
+      rateLimit: resolver,
+    });
+
+    const result = await provider.submit(submission());
+
+    expect(result.kind).toBe("throttled");
+    expect(requests).toHaveLength(0);
+    await expect(provider.status("1")).rejects.toBeInstanceOf(LetterProviderBudgetExhaustedError);
+  });
+
   test("without a resolver the requests are not gated", async () => {
     const { provider, requests } = await providerWith([jobWithStatus("queue")]);
 

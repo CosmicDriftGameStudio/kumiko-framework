@@ -19,6 +19,7 @@ import {
   LetterJobs,
   LetterQueries,
 } from "../constants.ts";
+import { LetterProviderBudgetExhaustedError } from "../provider-resolver.ts";
 import {
   APPROVER,
   CLERK,
@@ -79,6 +80,26 @@ describe("preparation after send", () => {
     expect(Number(row?.["quotedNet"])).toBe(LETTER_PRICE);
     expect(row?.["preparationIssue"] ?? null).toBeNull();
     expect(row?.["approvalMode"]).toBe("manual");
+  });
+
+  test("a spent provider budget while pricing is a retryable domain error, not a 500, and no issue is stored", async () => {
+    const { letterId } = await send(await letterInput(), CLERK);
+    const { provider } = letterSimulator;
+    const quote = provider.quote.bind(provider);
+    provider.quote = async () => {
+      throw new LetterProviderBudgetExhaustedError(1_000);
+    };
+    try {
+      const error = await stack.http.queryErr(LetterQueries.preview, { letterId }, APPROVER);
+      expect(error.httpStatus).toBe(422);
+      expect(error.i18nKey).toBe(LetterI18n.providerBusy);
+    } finally {
+      provider.quote = quote;
+    }
+
+    const row = await letterRow(letterId);
+    expect(row?.["preparationIssue"] ?? null).toBeNull();
+    expect(row?.["mergedFileRefId"] ?? null).toBeNull();
   });
 
   test("the preview reads the stored values and does not ask the provider again", async () => {

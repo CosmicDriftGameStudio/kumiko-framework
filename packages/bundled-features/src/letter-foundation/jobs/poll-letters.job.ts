@@ -456,8 +456,8 @@ export async function pollLetters(ctx: JobContext, options: PollOptions): Promis
       budget -= await pollGroup(ctx, poll, group, Math.min(cap, budget), deadlineMs);
     } catch (error) {
       if (!(error instanceof LetterProviderBudgetExhaustedError)) throw error;
-      ctx.obs.log.info("[letter-foundation:poll] provider request budget spent, run stops early");
-      return;
+      // Groups that need no provider (stuck handovers, approved letters) still run after this one.
+      ctx.obs.log.info("[letter-foundation:poll] provider request budget spent, group stops early");
     }
   }
 }
