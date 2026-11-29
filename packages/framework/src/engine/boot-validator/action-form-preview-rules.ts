@@ -52,6 +52,11 @@ export const ACTION_FORM_PREVIEW_RULES = {
     summary: "actionForm typeToConfirm.field names a text field.",
     fix: "Name a text field, whose value the user can type, or give typeToConfirm a fixed string.",
   },
+  typeToConfirmInputFieldType: {
+    id: "action-form-preview/type-to-confirm-input-field-type",
+    summary: "actionForm typeToConfirm.inputField names a text field of the form.",
+    fix: "Name an existing text field of the form, or drop inputField to get the built-in input.",
+  },
   typeToConfirmFieldUnknown: {
     id: "action-form-preview/type-to-confirm-field-unknown",
     summary: "actionForm typeToConfirm.field names a field of the form.",

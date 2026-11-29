@@ -238,7 +238,9 @@ describe("list-table-options disabled reason, type to confirm and trash", () => 
 
   test("the list shows the new row action and column options", () => {
     const { screen, action } = deleteAction();
-    expect(action).toMatchObject({ confirmTitle: "Delete task" });
+    expect(action).toMatchObject({
+      confirmTitle: { key: "task-board:action:delete-title", params: { title: "title" } },
+    });
     if (screen?.type !== "entityList") throw new Error("expected entityList");
     expect(screen.rowActions?.find((candidate) => candidate.id === "open")).toMatchObject({
       rowClick: true,

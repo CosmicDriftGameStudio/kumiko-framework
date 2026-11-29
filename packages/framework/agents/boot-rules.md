@@ -22,6 +22,7 @@
 | <a id="action-form-preview-type-to-confirm-blank"></a>`action-form-preview/type-to-confirm-blank` | actionForm typeToConfirm is a non-empty string or names a form field. | Give typeToConfirm the text to type, or { field } of a form field. | `packages/framework/src/engine/boot-validator/action-form-preview-rules.ts` |
 | <a id="action-form-preview-type-to-confirm-field-type"></a>`action-form-preview/type-to-confirm-field-type` | actionForm typeToConfirm.field names a text field. | Name a text field, whose value the user can type, or give typeToConfirm a fixed string. | `packages/framework/src/engine/boot-validator/action-form-preview-rules.ts` |
 | <a id="action-form-preview-type-to-confirm-field-unknown"></a>`action-form-preview/type-to-confirm-field-unknown` | actionForm typeToConfirm.field names a field of the form. | Name an existing field of the form. | `packages/framework/src/engine/boot-validator/action-form-preview-rules.ts` |
+| <a id="action-form-preview-type-to-confirm-input-field-type"></a>`action-form-preview/type-to-confirm-input-field-type` | actionForm typeToConfirm.inputField names a text field of the form. | Name an existing text field of the form, or drop inputField to get the built-in input. | `packages/framework/src/engine/boot-validator/action-form-preview-rules.ts` |
 
 ## agent-effect
 

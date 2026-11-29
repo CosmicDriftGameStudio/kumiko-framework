@@ -80,7 +80,7 @@ function buildBulkAction(
       confirmLabel: translate(rowAction.confirmLabel),
     }),
     ...(rowAction.confirmTitle !== undefined && {
-      confirmTitle: translate(rowAction.confirmTitle),
+      confirmTitle: resolveRowText(rowAction.confirmTitle, translate, {}),
     }),
     ...(bulk.typeToConfirm !== undefined && { typeToConfirm: bulk.typeToConfirm.value }),
     appliesTo: (row: ListRowViewModel) =>
