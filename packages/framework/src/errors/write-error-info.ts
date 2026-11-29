@@ -1,4 +1,5 @@
 import type { WriteResult } from "@cosmicdrift/kumiko-types/handlers";
+import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import type {
   WriteErrorInfo,
   WriteFailure,
@@ -32,6 +33,15 @@ export function writeFailure(err: KumikoError): WriteFailure {
 // code is the only marker left; callers retry or re-check on it instead of comparing strings.
 export function isVersionConflict<TData>(result: WriteResult<TData>): result is WriteFailure {
   return !result.isSuccess && result.error.code === VERSION_CONFLICT_CODE;
+}
+
+// The executor reports a unique-index race as a WriteFailure(unique_violation)
+// whose details name the violated constraint.
+export function isUniqueConstraintFailure(failure: WriteFailure, constraint: string): boolean {
+  return (
+    propertyOf(failure.error, "code") === "unique_violation" &&
+    propertyOf(propertyOf(failure.error, "details"), "constraintName") === constraint
+  );
 }
 
 // Focused convenience for the two most common handler failures: "X not found"

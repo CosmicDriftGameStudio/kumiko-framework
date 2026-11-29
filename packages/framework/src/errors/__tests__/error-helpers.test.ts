@@ -1,8 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { NotFoundError } from "../classes.ts";
+import { NotFoundError, UniqueViolationError } from "../classes.ts";
 import { AgentReasons, AgentReasons as BarrelAgentReasons, FrameworkReasons } from "../reasons.ts";
 import { buildInvalidTransitionDetails } from "../transition-details.ts";
-import { reraiseAsKumikoError, toWriteErrorInfo, writeFailure } from "../write-error-info.ts";
+import {
+  failNotFound,
+  isUniqueConstraintFailure,
+  reraiseAsKumikoError,
+  toWriteErrorInfo,
+  writeFailure,
+} from "../write-error-info.ts";
 
 describe("writeFailure", () => {
   test("wraps KumikoError into WriteFailure envelope", () => {
@@ -52,5 +58,23 @@ describe("AgentReasons", () => {
 
   test("is importable from the errors barrel", () => {
     expect(BarrelAgentReasons).toBe(AgentReasons);
+  });
+});
+
+describe("isUniqueConstraintFailure", () => {
+  const failure = writeFailure(
+    new UniqueViolationError({ entityName: "draft", constraintName: "draft_unique_key" }),
+  );
+
+  test("matches the named constraint on a unique_violation failure", () => {
+    expect(isUniqueConstraintFailure(failure, "draft_unique_key")).toBe(true);
+  });
+
+  test("rejects another constraint name", () => {
+    expect(isUniqueConstraintFailure(failure, "other_key")).toBe(false);
+  });
+
+  test("rejects failures that are not unique violations", () => {
+    expect(isUniqueConstraintFailure(failNotFound("draft", "d-1"), "draft_unique_key")).toBe(false);
   });
 });

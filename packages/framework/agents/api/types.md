@@ -3758,7 +3758,7 @@ type ListAggregateRequest = {
 };
 type ListFilterOption = {
   field: string;
-  op: "eq" | "ne" | "lt" | "gt" | "lte" | "gte" | "in";
+  op: "eq" | "ne" | "lt" | "gt" | "lte" | "gte" | "in" | "containsIgnoreCase";
   value: unknown;
 };
 type ListRuntimeOptions = {

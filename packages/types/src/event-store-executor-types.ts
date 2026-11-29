@@ -133,10 +133,11 @@ export type ListRuntimeOptions = {
 };
 
 // `value: null` with `eq`/`ne` filters on IS NULL / IS NOT NULL. `filter` and `filters` are
-// AND-joined; there is no OR and no exists filter.
+// AND-joined; there is no OR and no exists filter. `containsIgnoreCase` is a case-insensitive
+// substring match on text fields (any other field type matches nothing).
 export type ListFilterOption = {
   readonly field: string;
-  readonly op: "eq" | "ne" | "lt" | "gt" | "lte" | "gte" | "in";
+  readonly op: "eq" | "ne" | "lt" | "gt" | "lte" | "gte" | "in" | "containsIgnoreCase";
   readonly value: unknown;
 };
 

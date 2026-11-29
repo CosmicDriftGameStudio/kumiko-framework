@@ -845,3 +845,36 @@ describe("event-store-executor.list — keyset cursor with custom sort", () => {
     expect(returnedIds).toEqual(created.slice(1));
   });
 });
+
+describe("event-store-executor.list — containsIgnoreCase filter", () => {
+  const exec = createEventStoreExecutor(table, entity, { entityName: "pagerItem" });
+
+  async function titlesMatching(field: string, value: unknown): Promise<string[]> {
+    const res = await exec.list(
+      {
+        limit: 50,
+        sort: "title",
+        sortDirection: "asc",
+        filter: { field, op: "containsIgnoreCase", value },
+      },
+      admin,
+      tdb,
+    );
+    return res.rows.map((r) => String(r["title"]));
+  }
+
+  test("matches a substring regardless of case and treats LIKE wildcards literally", async () => {
+    for (const title of ["Alpha Invoice", "beta INVOICE", "Gamma", "100% done", "100 done"]) {
+      await exec.create({ title, rank: 1 }, admin, tdb);
+    }
+    expect(await titlesMatching("title", "invoice")).toEqual(["Alpha Invoice", "beta INVOICE"]);
+    expect(await titlesMatching("title", "100%")).toEqual(["100% done"]);
+    expect(await titlesMatching("title", "_amma")).toEqual([]);
+  });
+
+  test("matches nothing on a non-text field or a non-string needle", async () => {
+    await exec.create({ title: "Alpha", rank: 15 }, admin, tdb);
+    expect(await titlesMatching("rank", "1")).toEqual([]);
+    expect(await titlesMatching("title", 5)).toEqual([]);
+  });
+});
