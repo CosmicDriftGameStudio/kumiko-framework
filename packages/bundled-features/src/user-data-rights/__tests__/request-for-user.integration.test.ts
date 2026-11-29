@@ -236,6 +236,7 @@ describe("request-deletion-for-user", () => {
       tenantId: TENANT_A,
       gracePeriodEnd: result.gracePeriodEnd,
     });
+    expect(JSON.stringify(audit[0]?.["payload"])).not.toContain(ALICE_EMAIL);
 
     await stack.http.writeOk(UserDataRightsHandlers.cancelDeletion, {}, alice);
     expect(await aliceStatus()).toBe(USER_STATUS.Active);
@@ -288,6 +289,10 @@ describe("request-deletion-for-user", () => {
     expect(reasonOf(err)).toBe("restricted_member");
     expect(await aliceStatus()).toBe(USER_STATUS.Restricted);
     expect(deletionMails).toHaveLength(0);
+    const audit = (await selectMany(stack.db, eventsTable, {})).filter(
+      (e) => e["type"] === DELETION_REQUESTED_FOR_USER_EVENT_QN,
+    );
+    expect(audit).toHaveLength(0);
   });
 
   test("lifting the restriction over HTTP lets the admin start the deletion", async () => {
