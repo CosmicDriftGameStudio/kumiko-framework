@@ -15,9 +15,18 @@ describe("uploadFailureResponse", () => {
     expect(
       await answerTo({
         code: "UNPROCESSABLE",
-        details: { reason: ConnectorErrors.uploadNotPrepared },
+        details: { reason: ConnectorErrors.uploadVanished },
       }),
     ).toEqual({ status: 409, body: { error: "retry" } });
+  });
+
+  test("a broken upload pipeline stays a 500 so the satellite does not resend forever", async () => {
+    expect(
+      await answerTo({
+        code: "UNPROCESSABLE",
+        details: { reason: ConnectorErrors.uploadNotPrepared },
+      }),
+    ).toEqual({ status: 500, body: { error: "server_error" } });
   });
 
   test("an unknown failure stays a 500", async () => {

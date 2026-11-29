@@ -51,12 +51,18 @@ export function stampGatedWriteOrigin(data: Record<string, unknown>): void {
 }
 
 // The run log keeps data for the tenant-visible run record; the pod log gets only the
-// redacted message plus job/runId/level, because stdout outlives crypto-shredded payloads.
+// redacted message template plus job/runId/level, because stdout outlives crypto-shredded payloads.
+// Callers append free error text after the first ": "; a bare ":" keeps "[feature:part]" prefixes. The tail never reaches stdout.
 export type JobLogSink = {
   readonly logger: Pick<Logger, "warn" | "error">;
   readonly job: string;
   readonly runId: string;
 };
+
+function messageTemplate(msg: string): string {
+  const separator = msg.indexOf(": ");
+  return separator === -1 ? msg : msg.slice(0, separator);
+}
 
 export function createJobLogger(
   logs: JobLogEntry[],
@@ -68,7 +74,7 @@ export function createJobLogger(
     const message = Object.keys(merged).length > 0 ? `${msg} ${JSON.stringify(merged)}` : msg;
     logs.push({ level, message, timestamp: Temporal.Now.instant() });
     if (sink && level !== "info") {
-      sink.logger[level](scrubLogText(redactErrorText(msg)), {
+      sink.logger[level](scrubLogText(redactErrorText(messageTemplate(msg))), {
         job: sink.job,
         runId: sink.runId,
         level,

@@ -51,6 +51,15 @@ const docFeature = defineFeature("holder-probe", (r) => {
 const PDF = new TextEncoder().encode("%PDF-1.4 holder fixture");
 const admin = TestUsers.admin;
 const provider = createInMemoryFileProvider();
+let failDeletes = false;
+// The storage outage is switched on per test; the plain provider stays readable for the assertions.
+const failingProvider = {
+  ...provider,
+  delete: async (key: string) => {
+    if (failDeletes) throw new Error("storage unavailable");
+    return provider.delete(key);
+  },
+};
 let stack: TestStack;
 
 withEnvForSuite({ [SEED_MODE_ENV]: "1" });
@@ -59,7 +68,7 @@ beforeAll(async () => {
   patchFileInstanceofForBunTest();
   stack = await setupTestStack({
     features: [createFilesFeature(), docFeature],
-    files: { storageProvider: provider },
+    files: { storageProvider: failingProvider },
     jobs: { consumerLane: "worker", getActiveTenantIds: async () => [admin.tenantId] },
   });
 });
@@ -69,6 +78,7 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
+  failDeletes = false;
   for (const key of provider.keys()) void provider.delete(key);
 });
 
@@ -147,6 +157,20 @@ describe("soft-delete cleanup of a row's file", () => {
     expect(provider.keys()).not.toContain(storageKey);
     expect(provider.keys()).not.toContain(derivativeKey);
     expect(await fileRefRow(fileRefId)).toBeUndefined();
+  });
+
+  test("a failing byte delete keeps the expired row, its bytes and its fileRef", async () => {
+    const fileRefId = await uploadBoundToDoc();
+    const docId = await createDoc("storage down", fileRefId);
+    const storageKey = await storageKeyOf(fileRefId);
+    await softDeleteDoc(docId, 400);
+    failDeletes = true;
+
+    await runCleanup();
+
+    expect(await selectMany(stack.db, buildEntityTable(docEntity), { id: docId })).toHaveLength(1);
+    expect(provider.keys()).toContain(storageKey);
+    expect(await fileRefRow(fileRefId)).toBeDefined();
   });
 
   test("a soft-deleted row inside the grace period keeps its file", async () => {

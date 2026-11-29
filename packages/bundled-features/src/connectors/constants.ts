@@ -115,5 +115,6 @@ export const ConnectorErrors = {
   connectorNotFound: "connector_not_found",
   connectorRevoked: "connector_revoked",
   uploadNotPrepared: "upload_not_prepared",
+  uploadVanished: "upload_vanished",
   storageQuotaExceeded: "storage_quota_exceeded",
 } as const;

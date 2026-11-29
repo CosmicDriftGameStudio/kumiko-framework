@@ -12,6 +12,7 @@ import { Queue } from "bullmq";
 import { createRegistry, defineFeature } from "../../engine/index.ts";
 import type { AppContext } from "../../engine/types/index.ts";
 import { createJobRunner, schedulerIdForJobName } from "../job-runner.ts";
+import { ORPHAN_SCHEDULER_GRACE_MS } from "../job-runner-schedulers.ts";
 import { purgeRawRedisKeys } from "./purge-raw-redis-keys.ts";
 
 let testRedis: TestRedis;
@@ -92,6 +93,27 @@ describe("schedulers that do not wake a sleeping app", () => {
       async (queue) => {
         expect(await schedulerKeys(queue)).toEqual([]);
         expect(await queue.getDelayed()).toHaveLength(0);
+      },
+      false,
+    );
+  });
+
+  test("with scheduleCronJobs false a scheduler an earlier run left under the cron id is swept after the grace period", async () => {
+    const cronId = schedulerIdForJobName("sleepy:job:sweep", false);
+    await withRunner(
+      async (queue) => {
+        await queue.upsertJobScheduler(
+          cronId,
+          { pattern: "0 * * * *" },
+          { name: "sleepy:job:sweep", data: {} },
+        );
+        const client = await queue.client;
+        await client.hset(queue.toKey("kumiko-scheduler-seen"), {
+          [cronId]: String(Date.now() - ORPHAN_SCHEDULER_GRACE_MS - 1000),
+        });
+      },
+      async (queue) => {
+        expect(await schedulerKeys(queue)).toEqual([]);
       },
       false,
     );

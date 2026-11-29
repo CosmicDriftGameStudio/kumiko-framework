@@ -219,7 +219,7 @@ export function uploadFailureResponse(
   }
   if (reason === FrameworkReasons.fileRejected) return c.json({ error: "file_rejected" }, 422);
   // Delivered and deleted again between the byte check and the write: the satellite sends it again.
-  if (reason === ConnectorErrors.uploadNotPrepared) return c.json({ error: "retry" }, 409);
+  if (reason === ConnectorErrors.uploadVanished) return c.json({ error: "retry" }, 409);
   return c.json({ error: "server_error" }, 500);
 }
 
