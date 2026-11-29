@@ -103,7 +103,14 @@ const screen: EntityEditScreenDefinition = {
 };
 
 // Mirrors projectionDetail: a host reload bumps the refreshToken the lists watch.
-function Host({ onReload }: { readonly onReload: () => void }): ReactNode {
+// `reloadChangesToken: false` is a host whose reload failed or changed nothing: the token stays.
+function Host({
+  onReload,
+  reloadChangesToken,
+}: {
+  readonly onReload: () => void;
+  readonly reloadChangesToken: boolean;
+}): ReactNode {
   const [nonce, setNonce] = useState(0);
   return (
     <RenderEdit
@@ -115,19 +122,29 @@ function Host({ onReload }: { readonly onReload: () => void }): ReactNode {
       refreshToken={nonce}
       onReload={() => {
         onReload();
-        setNonce((n) => n + 1);
+        if (reloadChangesToken) setNonce((n) => n + 1);
       }}
     />
   );
 }
 
-function setup() {
+function setup(
+  options: { readonly reloadChangesToken?: boolean; readonly holdWrites?: boolean } = {},
+) {
   const writes: string[] = [];
+  let releaseWrite: () => void = () => {};
+  const writeGate =
+    options.holdWrites === true
+      ? new Promise<void>((resolve) => {
+          releaseWrite = resolve;
+        })
+      : Promise.resolve();
   let listQueries = 0;
   let reloads = 0;
   const dispatcher = createMockDispatcher({
     write: async (type) => {
       writes.push(type);
+      await writeGate;
       return { isSuccess: true, data: null };
     },
     query: async () => {
@@ -174,6 +191,7 @@ function setup() {
         <PrimitivesProvider value={primitives}>
           <NavProvider value={nav}>
             <Host
+              reloadChangesToken={options.reloadChangesToken ?? true}
               onReload={() => {
                 reloads += 1;
               }}
@@ -183,7 +201,7 @@ function setup() {
       </DispatcherProvider>
     </LocaleProvider>,
   );
-  return { writes, listQueries: () => listQueries, reloads: () => reloads };
+  return { writes, listQueries: () => listQueries, reloads: () => reloads, releaseWrite };
 }
 
 describe("RenderEdit relatedList row actions", () => {
@@ -214,6 +232,34 @@ describe("RenderEdit relatedList row actions", () => {
     expect(run.listQueries()).toBe(2);
     expect(run.reloads()).toBe(0);
     expect((rtlScreen.getByTestId("kumiko-edit-name") as HTMLInputElement).value).toBe("draft");
+  });
+
+  test("a host reload that leaves the token unchanged still refetches the list", async () => {
+    const run = setup({ reloadChangesToken: false });
+    await waitFor(() => rtlScreen.getByTestId("action-undo-r1"));
+
+    rtlScreen.getByTestId("action-undo-r1").click();
+
+    await waitFor(() => expect(run.reloads()).toBe(1));
+    await settle();
+    expect(run.listQueries()).toBe(2);
+  });
+
+  test("input typed while the row write runs is kept: no host reload", async () => {
+    const run = setup({ holdWrites: true });
+    await waitFor(() => rtlScreen.getByTestId("action-undo-r1"));
+
+    rtlScreen.getByTestId("action-undo-r1").click();
+    await waitFor(() => expect(run.writes).toEqual(["widgets:write:undo"]));
+    fireEvent.change(rtlScreen.getByTestId("kumiko-edit-name"), { target: { value: "typed" } });
+    await act(async () => {
+      run.releaseWrite();
+    });
+    await settle();
+
+    expect(run.reloads()).toBe(0);
+    expect((rtlScreen.getByTestId("kumiko-edit-name") as HTMLInputElement).value).toBe("typed");
+    expect(run.listQueries()).toBe(2);
   });
 
   test("struckWhen reaches the table and strikes only the matching rows", async () => {

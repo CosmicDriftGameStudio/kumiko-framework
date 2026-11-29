@@ -123,11 +123,12 @@ export function useRelatedListRows(args: {
       await refetchOwn();
       return;
     }
+    const tokenBefore = lastRefreshTokenRef.current;
     await onAfterWrite();
-    // A host that passes a refreshToken changes it when it reloads, and that change
-    // refetches the list; refetching here too would query it twice per write.
-    if (refreshToken === undefined) await refetchOwn();
-  }, [refetchOwn, onAfterWrite, refreshToken]);
+    // A host that reloads changes the refreshToken and that refetches the list; refetching here too
+    // would query twice per write. A host that skipped or failed its reload leaves the token, so the list reloads itself.
+    if (lastRefreshTokenRef.current === tokenBefore) await refetchOwn();
+  }, [refetchOwn, onAfterWrite]);
 
   const sortAccessors = useMemo(() => {
     const accessors: Record<string, (row: Row) => string | number | null> = {};
