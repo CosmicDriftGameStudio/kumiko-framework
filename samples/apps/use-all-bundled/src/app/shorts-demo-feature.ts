@@ -17,6 +17,7 @@ import {
   EXT_USER_DATA,
   type FeatureDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { NotFoundError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
 
 export const SHORTS_DEMO_FEATURE = "shorts-demo";
@@ -32,6 +33,8 @@ const SUPPLIER_ACCESS = { roles: [ROLES.TenantAdmin, ACCOUNTANT_ROLE, ROLES.Syst
 const PRIVACY_ACCESS = {
   roles: [ROLES.TenantAdmin, ROLES.DataProtectionOfficer, ROLES.SystemAdmin],
 } as const;
+// Same roles as the bundled forget-subject command the erase handler dispatches to.
+const ERASE_ACCESS = { roles: [ROLES.DataProtectionOfficer, ROLES.SystemAdmin] } as const;
 const TENANT_ADMIN_WORKSPACE = ["admin-shell:workspace:tenant-admin"];
 
 export const supplierEntity = createEntity({
@@ -141,6 +144,7 @@ const supplierEditScreen: EntityEditScreenDefinition = {
   access: SUPPLIER_ACCESS,
 };
 
+const CUSTOMER_DETAIL = `${SHORTS_DEMO_FEATURE}:query:customer:detail`;
 const FORGET_CUSTOMER = `${SHORTS_DEMO_FEATURE}:write:customer:erase`;
 
 const customerListScreen: EntityListScreenDefinition = {
@@ -206,11 +210,16 @@ export const shortsDemoFeature: FeatureDefinition = defineFeature(SHORTS_DEMO_FE
     defineWriteHandler({
       name: "customer:erase",
       schema: forgetCustomerSchema,
-      access: PRIVACY_ACCESS,
+      access: ERASE_ACCESS,
       description:
         "Erases the encryption key of one customer on request (Art. 17), through the bundled forget-subject command; used by the forget row action of the customer list.",
       agent: { expose: false, risk: "high" },
       handler: async (event, ctx) => {
+        // An id that is no customer of this tenant must not reach forget-subject: that would destroy another user's key.
+        const customer = await ctx.dispatch.query(CUSTOMER_DETAIL, { id: event.payload.id });
+        if (customer === null) {
+          return writeFailure(new NotFoundError(CUSTOMER_ENTITY, event.payload.id));
+        }
         const forgotten = await ctx.dispatch.write(
           `${CRYPTO_SHREDDING_FEATURE_NAME}:write:forget-subject`,
           { subject: { kind: "user", userId: event.payload.id }, reason: FORGET_AUDIT_TEXT },
