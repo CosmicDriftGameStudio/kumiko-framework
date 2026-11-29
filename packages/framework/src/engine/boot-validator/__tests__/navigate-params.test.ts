@@ -20,6 +20,7 @@ describe("submitPrefilled on navigate targets", () => {
     readonly targetFields?: Record<string, unknown>;
     readonly layoutFields?: readonly unknown[];
     readonly targetScreen?: string;
+    readonly actionKind?: "navigate" | "drawer";
   }) {
     const targetType = opts.targetType ?? "secretMint";
     const params = opts.params === undefined ? { pick: ["id"] } : opts.params;
@@ -43,7 +44,7 @@ describe("submitPrefilled on navigate targets", () => {
         columns: ["name"],
         rowActions: [
           {
-            kind: "navigate",
+            kind: opts.actionKind ?? "navigate",
             id: "rotate",
             label: "actions.rotate",
             screen: opts.targetScreen ?? "rotate-form",
@@ -79,6 +80,32 @@ describe("submitPrefilled on navigate targets", () => {
       ).not.toThrow();
     });
   }
+
+  test("a drawer rowAction's params.map seeds the hidden required field → no throw", () => {
+    expect(() =>
+      validateBoot([
+        makeFeature({
+          submitPrefilled: true,
+          targetType: "actionForm",
+          actionKind: "drawer",
+          params: { map: { id: "id" } },
+        }),
+      ]),
+    ).not.toThrow();
+  });
+
+  test("a drawer rowAction without the hidden required field in params → throw", () => {
+    expect(() =>
+      validateBoot([
+        makeFeature({
+          submitPrefilled: true,
+          targetType: "actionForm",
+          actionKind: "drawer",
+          params: null,
+        }),
+      ]),
+    ).toThrow(/hides required field "id"/);
+  });
 
   test("a navigate target given as a QN seeds the hidden required field → no throw", () => {
     expect(() =>

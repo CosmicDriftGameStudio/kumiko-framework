@@ -28,6 +28,23 @@ export type ToolbarActionButton = {
   readonly disabledReason?: string;
 };
 
+function disabledButtonProps(action: ToolbarActionButton): {
+  readonly disabled?: true;
+  readonly title?: string;
+} {
+  if (action.disabled !== true) return {};
+  return {
+    disabled: true,
+    ...(action.disabledReason !== undefined && { title: action.disabledReason }),
+  };
+}
+
+function iconOnlyTitle(action: ToolbarActionButton): string {
+  return action.disabled === true && action.disabledReason !== undefined
+    ? `${action.label}: ${action.disabledReason}`
+    : action.label;
+}
+
 // ToolbarActionView renders one button per toolbar action, with a confirm
 // dialog when required. It follows the inline RowAction pattern but has no
 // row context. The busy state covers async onTrigger; the dialog opens before
@@ -76,19 +93,10 @@ export function ToolbarActionView({
       <Button
         variant={variant}
         loading={busy}
-        {...(action.disabled === true && {
-          disabled: true,
-          ...(action.disabledReason !== undefined && { title: action.disabledReason }),
-        })}
+        {...disabledButtonProps(action)}
         {...(action.icon !== undefined && { icon: action.icon })}
         size={showIconOnly ? "icon" : "md"}
-        {...(showIconOnly && {
-          ariaLabel: action.label,
-          title:
-            action.disabled === true && action.disabledReason !== undefined
-              ? `${action.label}: ${action.disabledReason}`
-              : action.label,
-        })}
+        {...(showIconOnly && { ariaLabel: action.label, title: iconOnlyTitle(action) })}
         onClick={() => {
           if (needsConfirm) {
             setConfirmOpen(true);

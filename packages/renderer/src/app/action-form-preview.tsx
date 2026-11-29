@@ -100,6 +100,70 @@ function previewRows(data: unknown, listField: string): readonly ListRowViewMode
   );
 }
 
+function previewColumns(
+  preview: ActionFormPreview,
+  translate: Translate,
+): readonly ListColumnViewModel[] {
+  return (preview.list?.columns ?? []).map((column) => ({
+    field: column.field,
+    label: translate(column.label),
+    ...(column.type === "file"
+      ? { type: "text", fileDisplay: { kind: "file" } }
+      : { type: column.type ?? "text" }),
+    sortable: false,
+    // A preview has no column header on a phone card; a bare amount there says nothing.
+    cardLabel: true,
+    ...(column.emphasize === true && { cardTotal: true }),
+    ...(column.hideZeroOnCard === true && { cardHideZero: true }),
+  }));
+}
+
+function previewFooterRows(
+  preview: ActionFormPreview,
+  data: unknown,
+  translate: Translate,
+): readonly DataTableFooterRow[] {
+  return (preview.list?.footer ?? []).map((row, index) => ({
+    key: String(index),
+    label: translate(row.label),
+    values: Object.fromEntries(
+      Object.entries(row.cells).flatMap(([columnField, resultField]) => {
+        const value = propertyOf(data, resultField);
+        return value === undefined ? [] : [[columnField, value]];
+      }),
+    ),
+    ...(row.emphasize === true && { emphasize: true }),
+  }));
+}
+
+function useReportedSubmitGate(
+  gate: PreviewSubmitGate | undefined,
+  onSubmitGate: ((gate: PreviewSubmitGate | undefined) => void) | undefined,
+): void {
+  useEffect(() => {
+    onSubmitGate?.(gate);
+    return () => onSubmitGate?.(undefined);
+  }, [gate, onSubmitGate]);
+}
+
+function PreviewBannerView({
+  banner,
+  translate,
+}: {
+  readonly banner: ActionFormPreviewBanner;
+  readonly translate: Translate;
+}): ReactNode {
+  const { Banner } = usePrimitives();
+  return (
+    <Banner
+      variant={PREVIEW_BANNER_VARIANT[banner.tone ?? "info"]}
+      testId="action-form-preview-banner"
+    >
+      {serverText(translate, banner.text ?? banner.i18nKey ?? "", banner.i18nKey, banner.params)}
+    </Banner>
+  );
+}
+
 /** Shows what the submit would do, from a query over the live form values. A failed query is a hint only. */
 export function ActionFormPreviewPanel({
   preview,
@@ -130,41 +194,15 @@ export function ActionFormPreviewPanel({
     () => resolveSuccessFacts(preview.facts, query.data, translate, locale),
     [preview.facts, query.data, translate, locale],
   );
-  const columns = useMemo<readonly ListColumnViewModel[]>(
-    () =>
-      (preview.list?.columns ?? []).map((column) => ({
-        field: column.field,
-        label: translate(column.label),
-        ...(column.type === "file"
-          ? { type: "text", fileDisplay: { kind: "file" } }
-          : { type: column.type ?? "text" }),
-        sortable: false,
-        // A preview has no column header on a phone card; a bare amount there says nothing.
-        cardLabel: true,
-        ...(column.emphasize === true && { cardTotal: true }),
-        ...(column.hideZeroOnCard === true && { cardHideZero: true }),
-      })),
-    [preview.list, translate],
-  );
+  const columns = useMemo(() => previewColumns(preview, translate), [preview, translate]);
   const rows = useMemo(
     () => (preview.list === undefined ? [] : previewRows(query.data, preview.list.field)),
     [preview.list, query.data],
   );
 
-  const footerRows = useMemo<readonly DataTableFooterRow[]>(
-    () =>
-      (preview.list?.footer ?? []).map((row, index) => ({
-        key: String(index),
-        label: translate(row.label),
-        values: Object.fromEntries(
-          Object.entries(row.cells).flatMap(([columnField, resultField]) => {
-            const value = propertyOf(query.data, resultField);
-            return value === undefined ? [] : [[columnField, value]];
-          }),
-        ),
-        ...(row.emphasize === true && { emphasize: true }),
-      })),
-    [preview.list, query.data, translate],
+  const footerRows = useMemo(
+    () => previewFooterRows(preview, query.data, translate),
+    [preview, query.data, translate],
   );
 
   const banner = useMemo(
@@ -175,10 +213,7 @@ export function ActionFormPreviewPanel({
     () => (incomplete || query.error !== null ? undefined : readSubmitGate(query.data, preview)),
     [incomplete, query.error, query.data, preview],
   );
-  useEffect(() => {
-    onSubmitGate?.(gate);
-    return () => onSubmitGate?.(undefined);
-  }, [gate, onSubmitGate]);
+  useReportedSubmitGate(gate, onSubmitGate);
 
   if (incomplete) return null;
   if (query.error !== null) {
@@ -196,19 +231,7 @@ export function ActionFormPreviewPanel({
       {...(preview.title !== undefined && { title: translate(preview.title) })}
     >
       <Grid columns={1}>
-        {banner !== undefined && (
-          <Banner
-            variant={PREVIEW_BANNER_VARIANT[banner.tone ?? "info"]}
-            testId="action-form-preview-banner"
-          >
-            {serverText(
-              translate,
-              banner.text ?? banner.i18nKey ?? "",
-              banner.i18nKey,
-              banner.params,
-            )}
-          </Banner>
-        )}
+        {banner !== undefined && <PreviewBannerView banner={banner} translate={translate} />}
         <ActionFormFacts facts={facts} testIdPrefix="action-form-preview-fact" tiles />
         {preview.list !== undefined && (rows.length > 0 || facts.length === 0) && (
           <DataTable

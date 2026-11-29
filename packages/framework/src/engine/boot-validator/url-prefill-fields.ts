@@ -25,6 +25,8 @@ type NavigateParamsSource = {
   readonly params: RowFieldExtractor;
   readonly sourceScreenEntity: string | undefined;
   readonly sourceLabel: string;
+  /** Drawer keys are already validated by validateDrawerTargetAction. */
+  readonly viaDrawer: boolean;
 };
 
 type NavigateActionLike = {
@@ -48,6 +50,10 @@ type ScopedNavigateAction = {
 
 function isNavigateKind(action: NavigateActionLike): boolean {
   return action.kind === undefined || action.kind === "navigate";
+}
+// A drawer action hands its `params` to the drawer's actionForm exactly like a navigate does.
+function isDrawerKind(action: NavigateActionLike): boolean {
+  return action.kind === "drawer";
 }
 function scopeActions(
   actions: readonly NavigateActionLike[] | undefined,
@@ -128,6 +134,7 @@ function toNavigateParamsSource(
     params,
     sourceScreenEntity,
     sourceLabel,
+    viaDrawer: isDrawerKind(action),
   };
 }
 
@@ -141,7 +148,7 @@ function navigateParamsSources(
   sourceLabel: string,
 ): NavigateParamsSource[] {
   return navigateActionsOf(screen).flatMap(({ action, sourceScreenEntity, implicitParams }) => {
-    if (!isNavigateKind(action)) return [];
+    if (!isNavigateKind(action) && !isDrawerKind(action)) return [];
     const params = action.params ?? implicitParams;
     return params === undefined
       ? []
@@ -279,6 +286,28 @@ function assertHiddenRequiredFieldsSeeded(
   }
 }
 
+function validateSubmitPrefilledScreen(
+  featureName: string,
+  screenId: string,
+  screen: Extract<ScreenDefinition, { type: "actionForm" | "secretMint" }>,
+  sources: readonly NavigateParamsSource[],
+): void {
+  for (const source of sources) {
+    if (source.viaDrawer) continue;
+    validateDrawerPrefillKeys(
+      source.sourceLabel,
+      "navigate-target",
+      screenId,
+      screen,
+      source.params,
+    );
+  }
+  // A `load` form is seeded from the loaded record, not from navigate params.
+  if (screen.type === "actionForm" && screen.load !== undefined) return;
+  const seeded = new Set(sources.flatMap((source) => rowFieldExtractorKeys(source.params)));
+  assertHiddenRequiredFieldsSeeded(featureName, screenId, screen, seeded);
+}
+
 // submitPrefilled lets an unchanged form submit, so a required field the layout
 // hides must be seeded by a navigate param — nothing else can ever fill it. The
 // param keys of every source (incl. metric/subtitle navigates and the implicit
@@ -290,21 +319,7 @@ export function validateSubmitPrefilledHiddenFields(features: readonly FeatureDe
       if (screen.type !== "actionForm" && screen.type !== "secretMint") continue;
       if (screen.submitPrefilled !== true) continue;
       const sources = sourcesByScreenQn.get(qualifyEntityName(feature.name, "screen", screenId));
-      for (const source of sources ?? []) {
-        validateDrawerPrefillKeys(
-          source.sourceLabel,
-          "navigate-target",
-          screenId,
-          screen,
-          source.params,
-        );
-      }
-      const seeded = new Set(
-        (sources ?? []).flatMap((source) => rowFieldExtractorKeys(source.params)),
-      );
-      // A `load` form is seeded from the loaded record, not from navigate params.
-      if (screen.type === "actionForm" && screen.load !== undefined) continue;
-      assertHiddenRequiredFieldsSeeded(feature.name, screenId, screen, seeded);
+      validateSubmitPrefilledScreen(feature.name, screenId, screen, sources ?? []);
     }
   }
 }

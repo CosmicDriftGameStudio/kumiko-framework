@@ -5,7 +5,7 @@
 "@cosmicdrift/kumiko-bundled-features": patch
 ---
 
-Renderer gaps from studio#629: translatable server hints, preview banner and submit lock, disabled toolbar actions, fact-label params, row params, copyable and chips columns, cap card sub-label, record-less dashboard header links and custom-panel visibleWhen.
+Renderer gaps from studio#629: `submit-prefilled-hidden-required` now counts drawer row actions with `params` as a source of the hidden required field, like navigate actions; translatable server hints, preview banner and submit lock, disabled toolbar actions, fact-label params, row params, copyable and chips columns, cap card sub-label, record-less dashboard header links and custom-panel visibleWhen.
 
 <!-- kumiko-changes
 feature: renderer
