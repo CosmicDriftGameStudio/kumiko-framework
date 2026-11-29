@@ -53,6 +53,13 @@ describe("createJobLogger pod-log sink", () => {
     expect(logs[0]?.message).toContain("Maria Mustermann");
   });
 
+  test("a colon inside a prefix does not cut the message, only the first colon-space does", () => {
+    const { podLines, logs, jobLogger } = setup();
+    jobLogger.warn("[letter-foundation:poll] provider failed: Maria Mustermann");
+    expect(podLines[0]?.msg).toBe("[letter-foundation:poll] provider failed");
+    expect(logs[0]?.message).toContain("Maria Mustermann");
+  });
+
   test("data never reaches the pod log but stays in the run log", () => {
     const { podLines, logs, jobLogger } = setup();
     jobLogger.warn("lookup failed", { email: "x@y.z", token: "abc" });

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { EditFieldSpec } from "@cosmicdrift/kumiko-types/screen";
+import type { EditFieldSpec, FieldCondition } from "@cosmicdrift/kumiko-types/screen";
 import { validateBoot } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
 import {
@@ -11,7 +11,7 @@ import {
 
 function featureWith(
   field: Exclude<EditFieldSpec, string>,
-  screenExtras: { readonly readOnly?: { readonly field: string; readonly eq: unknown } } = {},
+  screenExtras: { readonly readOnly?: FieldCondition } = {},
 ) {
   return defineFeature("demo", (r) => {
     r.entity(
@@ -122,5 +122,12 @@ describe("validateBoot — entityEdit embeddedList / prefill / readOnly", () => 
   test("screen readOnly condition on an unknown field fails", () => {
     const feature = featureWith({ field: "inspector" }, { readOnly: { field: "ghost", eq: true } });
     expect(() => validateBoot([feature])).toThrow(/readOnly condition field "ghost"/);
+  });
+});
+
+describe("validateBoot — entityEdit readOnly condition shape", () => {
+  test("an empty all in readOnly fails instead of reading as always true", () => {
+    const feature = featureWith({ field: "inspector" }, { readOnly: { all: [] } });
+    expect(() => validateBoot([feature])).toThrow(/readOnly has an "all" condition with 0 entries/);
   });
 });

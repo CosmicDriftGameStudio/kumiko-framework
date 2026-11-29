@@ -1967,6 +1967,7 @@ type DataTableCellEditor = { // An editable select cell: the table draws a nativ
   required: boolean; // An empty value is drawn as an error.
   placeholder: string;
   ariaLabel: string;
+  disabled?: boolean; // A write for this cell is in flight; the select is locked so a second choice cannot overtake the first.
   onChange: (value: string) => void;
 };
 type DataTableColumnPin = ListColumnPin;

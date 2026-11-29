@@ -1,4 +1,5 @@
-import type { ActionFormScreenDefinition } from "../types/screen.ts";
+import type { FieldDefinition } from "@cosmicdrift/kumiko-types/fields";
+import type { ActionFormScreenDefinition, FieldTextRef } from "../types/screen.ts";
 import { bootRuleError } from "./boot-rule.ts";
 import { FORM_FIELD_RULES } from "./screens-forms-rules.ts";
 
@@ -15,6 +16,33 @@ function assertActionFormKnownFields(
     throw bootRuleError(rule, {
       message: `[Feature ${featureName}] Screen "${screenId}" (actionForm) ${owner} names unknown field "${name}". Known fields: ${[...fieldNames].sort().join(", ")}`,
     });
+  }
+}
+
+// resolveFieldText falls back to `otherwise` silently, so a misspelled key or an
+// empty text would only show at runtime.
+function validateByFieldTextRef(
+  where: string,
+  ref: Extract<FieldTextRef, { readonly byField: string }>,
+  byFieldDef: FieldDefinition | undefined,
+): void {
+  const fail = (detail: string): never => {
+    throw bootRuleError(FORM_FIELD_RULES.fieldTextByFieldInvalid, {
+      message: `${where} ${detail}`,
+    });
+  };
+  if (ref.otherwise === "") fail("has an empty otherwise text. Set the fallback i18n key.");
+  const keyed = Object.entries(ref.keys);
+  for (const [value, text] of keyed) {
+    if (text === "") fail(`maps value "${value}" to an empty text. Set an i18n key.`);
+  }
+  // skip: only a static option list can be checked; optionsQuery options arrive at runtime
+  if (byFieldDef?.type !== "select" || byFieldDef.optionsQuery !== undefined) return;
+  for (const [value] of keyed) {
+    if (byFieldDef.options.includes(value)) continue;
+    fail(
+      `keys "${value}", which is not an option of select field "${ref.byField}" (options: ${byFieldDef.options.join(", ")}).`,
+    );
   }
 }
 
@@ -41,10 +69,17 @@ export function validateActionFormFieldTexts(
     for (const [fieldName, ref] of Object.entries(texts ?? {})) {
       if (typeof ref === "string") continue;
       if ("byField" in ref) {
-        if (fieldNames.has(ref.byField)) continue;
-        throw bootRuleError(FORM_FIELD_RULES.fieldTextParamUnknownField, {
-          message: `[Feature ${featureName}] Screen "${screenId}" (actionForm) ${owner}.${fieldName} byField names unknown field "${ref.byField}". Known fields: ${[...fieldNames].sort().join(", ")}`,
-        });
+        if (!fieldNames.has(ref.byField)) {
+          throw bootRuleError(FORM_FIELD_RULES.fieldTextParamUnknownField, {
+            message: `[Feature ${featureName}] Screen "${screenId}" (actionForm) ${owner}.${fieldName} byField names unknown field "${ref.byField}". Known fields: ${[...fieldNames].sort().join(", ")}`,
+          });
+        }
+        validateByFieldTextRef(
+          `[Feature ${featureName}] Screen "${screenId}" (actionForm) ${owner}.${fieldName}`,
+          ref,
+          screen.fields[ref.byField],
+        );
+        continue;
       }
       for (const param of Object.values(ref.params)) {
         if (fieldNames.has(param)) continue;

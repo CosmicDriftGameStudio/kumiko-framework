@@ -11,6 +11,7 @@ import type * as z from "zod";
 export type ZodDef = {
   readonly innerType?: z.ZodType;
   readonly in?: z.ZodType;
+  readonly out?: z.ZodType;
   readonly element?: z.ZodType;
   readonly options?: readonly z.ZodType[];
   readonly defaultValue?: unknown;
@@ -59,6 +60,9 @@ export function zodArrayMaximum(array: z.ZodArray): number {
     const def = check._zod.def;
     if (def.check === "max_length" && "maximum" in def && typeof def.maximum === "number") {
       smallest = Math.min(smallest, def.maximum);
+    }
+    if (def.check === "length_equals" && "length" in def && typeof def.length === "number") {
+      smallest = Math.min(smallest, def.length);
     }
   }
   return smallest;

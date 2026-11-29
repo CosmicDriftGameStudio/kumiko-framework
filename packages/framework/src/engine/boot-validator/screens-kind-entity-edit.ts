@@ -7,6 +7,7 @@ import {
 } from "../screen-helpers.ts";
 import type { EditSectionSpec, EntityEditScreenDefinition } from "../types/screen.ts";
 import { bootRuleError } from "./boot-rule.ts";
+import { assertConditionShape } from "./condition-shape.ts";
 import { validateRedirectTarget } from "./screens-actions.ts";
 import { rejectFieldActions } from "./screens-field-actions.ts";
 import {
@@ -119,6 +120,12 @@ export function validateEntityEditScreen(
         `"${screen.recordTitleField}" is not a field of entity "${screen.entity}" ` +
         `(known: ${[...fieldNames].sort().join(", ")}).`,
     });
+  }
+  if (screen.readOnly !== undefined) {
+    assertConditionShape(
+      `[Feature ${featureName}] Screen "${screenId}" (entityEdit) readOnly`,
+      screen.readOnly,
+    );
   }
   const unknownReadOnlyField =
     typeof screen.readOnly === "object"

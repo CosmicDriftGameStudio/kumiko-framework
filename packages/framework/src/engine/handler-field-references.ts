@@ -59,6 +59,32 @@ export function unwrapSchemaTo<T extends z.ZodType>(
   return undefined;
 }
 
+// A `.transform()` validates its input in the pipe's `in`, a `z.preprocess` in its `out`;
+// either way the other side is a transform with nothing to read.
+export function unwrapSchemaThroughPipesTo<T extends z.ZodType>(
+  schema: z.ZodType,
+  guard: (candidate: z.ZodType) => candidate is T,
+  pipeDepth = 0,
+): T | undefined {
+  let current: z.ZodType | undefined = schema;
+  for (let depth = 0; depth < MAX_WRAPPER_DEPTH && current !== undefined; depth++) {
+    if (guard(current)) return current;
+    const def = zodDef(current);
+    if (def?.innerType !== undefined) {
+      current = def.innerType;
+      continue;
+    }
+    if (pipeDepth >= MAX_WRAPPER_DEPTH) return undefined;
+    for (const side of [def?.in, def?.out]) {
+      const found =
+        side === undefined ? undefined : unwrapSchemaThroughPipesTo(side, guard, pipeDepth + 1);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  }
+  return undefined;
+}
+
 function isObjectSchema(candidate: z.ZodType): candidate is z.ZodObject {
   return candidate instanceof z.ZodObject;
 }

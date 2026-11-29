@@ -148,7 +148,7 @@ function checkDetailNavigate(feature: FeatureDefinition, screen: EntityListScree
   );
   if (!hasNavigate) {
     throw bootRuleError(ENTITY_LIST_RULES.detailWithoutNavigate, {
-      message: `${screenPrefix(feature, screen)}: detail screen exists — add a navigate rowAction with id "view" or "edit", or a rowClick drawer rowAction onto a projectionDetail with detailFor "${screen.entity}"`,
+      message: `${screenPrefix(feature, screen)}: detail screen exists — add a navigate rowAction with id "view" or "edit", or a rowClick drawer rowAction onto a projectionDetail with detailFor "${screen.entity}" (or without detailFor, then its query names the record)`,
     });
   }
 }

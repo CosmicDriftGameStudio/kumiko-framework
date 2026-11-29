@@ -133,8 +133,15 @@ export function validateDashboardActions(
   lookups: DashboardActionNavLookups,
 ): void {
   const { allScreenQns, navTargetShortIds, screensByShortId, detailForScreens } = lookups;
+  const headerNavigationIds = new Set<string>();
   for (const action of screen.headerNavigation ?? []) {
     const where = `[Feature ${featureName}] Screen "${screenId}" (dashboard) headerNavigation "${action.id}"`;
+    if (headerNavigationIds.has(action.id)) {
+      throw bootRuleError(DASHBOARD_RULES.duplicateHeaderNavigationId, {
+        message: `${where} is declared twice. Give each headerNavigation entry a unique id.`,
+      });
+    }
+    headerNavigationIds.add(action.id);
     if (
       !allScreenQns.has(resolveScreenTargetQn(featureName, action.screen)) &&
       !navTargetShortIds.has(action.screen)
@@ -146,6 +153,7 @@ export function validateDashboardActions(
     if (typeof action.disabled === "object") {
       validateDashboardPanelVisibleWhen(`${where} disabled`, action.disabled);
     }
+    validateDashboardPanelVisibleWhen(where, action.visibleWhen);
   }
   // Header actions run on the bound record like projectionDetail's, minus
   // what needs a drawer host or a record screen to leave.

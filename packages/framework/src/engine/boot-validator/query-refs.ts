@@ -141,13 +141,17 @@ function checkDashboardQueryRefs(
     );
   }
   for (const action of screen.headerNavigation ?? []) {
-    if (typeof action.disabled !== "object") continue;
-    checkVisibleWhenQueryRef(
-      queryHandlers,
-      action.disabled.query,
-      () =>
-        `[Feature ${featureName}] Screen "${screenId}" (dashboard) headerNavigation "${action.id}" disabled`,
-    );
+    const where = `[Feature ${featureName}] Screen "${screenId}" (dashboard) headerNavigation "${action.id}"`;
+    if (typeof action.disabled === "object") {
+      checkVisibleWhenQueryRef(queryHandlers, action.disabled.query, () => `${where} disabled`);
+    }
+    if (action.visibleWhen !== undefined) {
+      checkVisibleWhenQueryRef(
+        queryHandlers,
+        action.visibleWhen.query,
+        () => `${where} visibleWhen`,
+      );
+    }
   }
   for (const panel of screen.panels) {
     if (panel.visibleWhen !== undefined) {

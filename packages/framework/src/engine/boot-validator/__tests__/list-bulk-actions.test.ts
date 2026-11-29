@@ -77,6 +77,30 @@ function featureWith(kind: ScreenKind, bulkActions: unknown) {
       access: OPEN_TO_ALL,
     });
     const bounded = z.array(z.string()).max(MAX_BULK_SELECTION);
+    const pipedSchemas = {
+      "bulk-transform-bounded": z
+        .object({ ids: bounded, name: z.string() })
+        .transform((value) => ({ ...value, name: value.name.trim() })),
+      "bulk-preprocess-bounded": z.preprocess(
+        (value) => value,
+        z.object({ ids: bounded, name: z.string() }),
+      ),
+      "bulk-transform-unbounded": z
+        .object({ ids: z.array(z.string()), name: z.string() })
+        .transform((value) => value),
+      "bulk-length-exact": z.object({
+        ids: z.array(z.string()).length(MAX_BULK_SELECTION),
+        name: z.string(),
+      }),
+    };
+    for (const [name, schema] of Object.entries(pipedSchemas)) {
+      r.writeHandler({
+        name: `item:${name}`,
+        schema,
+        handler: async () => ({ isSuccess: true as const, data: {} }),
+        access: OPEN_TO_ALL,
+      });
+    }
     const unionSchemas = {
       "bulk-union-unbounded": z.union([
         z.object({ ids: bounded, name: z.string() }),
@@ -103,6 +127,7 @@ function featureWith(kind: ScreenKind, bulkActions: unknown) {
     const idsScreenNames = [
       ...Object.keys(idsSchemas),
       ...Object.keys(unionSchemas),
+      ...Object.keys(pipedSchemas),
       "bulk-missing-ids",
     ];
     for (const name of idsScreenNames) {
@@ -320,7 +345,22 @@ describe("validateBoot — list bulkActions", () => {
       ).toThrow(/bound\s+on that field cannot be read/);
     });
 
-    test.each(["bulk-rename", "bulk-optional", "bulk-union-bounded"])(
+    test("a transform on an unbounded schema is still rejected", () => {
+      expect(() =>
+        validateBoot([
+          featureWith("entityList", [withEntry({ screen: "item-ids-bulk-transform-unbounded" })]),
+        ]),
+      ).toThrow(/does not bound that field/);
+    });
+
+    test.each([
+      "bulk-rename",
+      "bulk-optional",
+      "bulk-union-bounded",
+      "bulk-transform-bounded",
+      "bulk-preprocess-bounded",
+      "bulk-length-exact",
+    ])(
       "a handler schema bounding idsField to exactly MAX_BULK_SELECTION passes (%s)",
       (handlerName) => {
         expect(() =>

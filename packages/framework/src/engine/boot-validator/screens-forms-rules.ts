@@ -51,6 +51,12 @@ export const FORM_FIELD_RULES = {
     summary: "actionForm fieldDescriptions keys name fields of the form.",
     fix: "Name a field of the form or remove the entry.",
   },
+  fieldTextByFieldInvalid: {
+    id: "form/field-text-by-field-invalid",
+    summary:
+      "A byField text ref has a non-empty otherwise and non-empty key texts, and each key is an option of a select byField.",
+    fix: "Fix the misspelled key, or fill the empty otherwise or keys text.",
+  },
   fieldTextParamUnknownField: {
     id: "form/field-text-param-unknown-field",
     summary:

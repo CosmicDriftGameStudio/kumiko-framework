@@ -114,6 +114,38 @@ describe("validateBoot — dashboard screens", () => {
     expect(keys).toContain("demo:dashboard:col:name");
   });
 
+  test("requiredKeysFromScreen collects headerNavigation label and disabledReason, and row action disabledReason", () => {
+    const screen: DashboardScreenDefinition = {
+      id: "overview",
+      type: "dashboard",
+      panels: [STAT_PANEL],
+      headerNavigation: [
+        {
+          kind: "navigate",
+          id: "go",
+          label: "demo:dashboard:nav:go",
+          screen: "other",
+          disabled: true,
+          disabledReason: "demo:dashboard:nav:go-reason",
+        },
+      ],
+      actions: [
+        {
+          kind: "clientAction",
+          id: "copy",
+          label: "demo:dashboard:action:copy",
+          action: "demo:copy",
+          disabled: true,
+          disabledReason: { key: "demo:dashboard:action:copy-reason", params: {} },
+        },
+      ],
+    };
+    const keys = requiredKeysFromScreen("demo", screen);
+    expect(keys).toContain("demo:dashboard:nav:go");
+    expect(keys).toContain("demo:dashboard:nav:go-reason");
+    expect(keys).toContain("demo:dashboard:action:copy-reason");
+  });
+
   test("accepts a stat-group, feed, progress-list and custom panel", () => {
     const feature = dashboardFeature(
       [
@@ -204,6 +236,59 @@ describe("validateBoot — dashboard screens", () => {
       /headerNavigation "go" disabled/,
     );
     expect(() => validateBoot([nav("ghost-screen", gate)])).toThrow(/headerNavigation "go"/);
+  });
+
+  describe("headerNavigation visibleWhen and ids", () => {
+    const gate = { query: "demo:query:incident:open-count", field: "count", eq: 0 };
+    const nav = (...entries: ReadonlyArray<Record<string, unknown>>) =>
+      dashboardFeature([STAT_PANEL], undefined, {
+        headerNavigation: entries.map((entry) => ({
+          kind: "navigate" as const,
+          id: "go",
+          label: "demo:dashboard:panel:latest",
+          screen: "overview",
+          ...entry,
+        })),
+      });
+
+    test("accepts a valid visibleWhen gate", () => {
+      expect(() => validateBoot([nav({ visibleWhen: gate })])).not.toThrow();
+    });
+
+    test("rejects a visibleWhen on an unregistered query", () => {
+      expect(() =>
+        validateBoot([nav({ visibleWhen: { ...gate, query: "demo:query:ghost" } })]),
+      ).toThrow(/headerNavigation "go" visibleWhen/);
+    });
+
+    test("rejects a visibleWhen field the query does not output", () => {
+      const typedCatalog = defineFeature("catalog", (r) => {
+        r.queryHandler({
+          name: "items:status",
+          schema: z.object({}),
+          handler: async () => ({ enabled: true }),
+          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+          outputSchema: z.object({ enabled: z.boolean() }),
+        });
+      });
+      const typed = (field: string) =>
+        nav({ visibleWhen: { query: "catalog:query:items:status", field, eq: true } });
+      expect(() => validateBoot([typed("enabled"), typedCatalog])).not.toThrow();
+      expect(() => validateBoot([typed("ghost"), typedCatalog])).toThrow(
+        /headerNavigation "go" visibleWhen references field "ghost"/,
+      );
+    });
+
+    test("rejects an incomplete visibleWhen", () => {
+      expect(() => validateBoot([nav({ visibleWhen: { ...gate, field: "" } })])).toThrow(
+        /headerNavigation "go" visibleWhen needs a non-empty query and field/,
+      );
+    });
+
+    test("rejects duplicate headerNavigation ids", () => {
+      expect(() => validateBoot([nav({}, {})])).toThrow(/headerNavigation "go" is declared twice/);
+      expect(() => validateBoot([nav({}, { id: "other" })])).not.toThrow();
+    });
   });
 
   test("rejects a custom panel without a react/native component", () => {

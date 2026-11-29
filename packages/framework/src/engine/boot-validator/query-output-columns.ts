@@ -24,6 +24,7 @@ import {
 } from "../screen-helpers.ts";
 import type { FeatureDefinition } from "../types/index.ts";
 import { bootRuleError } from "./boot-rule.ts";
+import { assertConditionShape } from "./condition-shape.ts";
 import { buildQueryHandlerMap } from "./projection-list-screens.ts";
 import { detailGuidanceFieldRefs, listGuidanceFieldRefs } from "./query-output-guidance.ts";
 import { QUERY_RULES } from "./query-rules.ts";
@@ -179,6 +180,12 @@ function checkEditLayoutOutputColumns(
           `[Feature ${featureName}] Screen "${screenId}" (${screenType}) relatedList section "${section.title}" column "${field}" is not present in query "${section.query}"'s outputSchema — check for a typo, or set virtual: true on it to mark it a virtual/computed column.`,
       );
     }
+    checkRelatedListColumnEditFields(
+      rowShape,
+      section,
+      (rule, field) =>
+        `[Feature ${featureName}] Screen "${screenId}" (${screenType}) relatedList section "${section.title}" ${rule} references field "${field}" which is not present in query "${section.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
+    );
     for (const { option, field } of listGuidanceFieldRefs({ columns: section.columns })) {
       checkFieldExists(
         rowShape,
@@ -196,6 +203,27 @@ function checkEditLayoutOutputColumns(
   }
 }
 
+// buildCellEditor reads the edited value, the `when` fields and row.id from the
+// section query's rows; a missing one leaves placeholder cells, an editor
+// writing { id: "" } or a `when` that evaluates against undefined.
+function checkRelatedListColumnEditFields(
+  rowShape: ShapeLookup | undefined,
+  section: EditRelatedListSection,
+  describe: (rule: string, field: string) => string,
+): void {
+  for (const column of section.columns) {
+    const { edit, field } = normalizeListColumn(column);
+    if (edit === undefined) continue;
+    const label = `column "${field}" edit`;
+    const editField = edit.field ?? field;
+    checkFieldExists(rowShape, editField, () => describe(`${label}.field`, editField));
+    checkFieldExists(rowShape, "id", () => describe(label, "id"));
+    checkVisibleWhenFields(rowShape, edit.when, `${label}.when`, (name) =>
+      describe(`${label}.when`, name),
+    );
+  }
+}
+
 // rowTone rules and rowAction `active` read the section's own row, like columns do.
 function checkRelatedListRowConditions(
   rowShape: ShapeLookup | undefined,
@@ -204,22 +232,29 @@ function checkRelatedListRowConditions(
 ): void {
   for (const action of section.rowActions ?? []) {
     if (action.kind === "navigate" || action.kind === "clientAction") continue;
-    checkVisibleWhenFields(rowShape, action.active?.when, (field) =>
-      describe(`rowAction "${action.id}" active.field`, field),
+    checkVisibleWhenFields(
+      rowShape,
+      action.active?.when,
+      `rowAction "${action.id}" active.when`,
+      (field) => describe(`rowAction "${action.id}" active.field`, field),
     );
   }
   const toneRules = section.rowTone === undefined ? [] : [section.rowTone].flat();
   for (const rule of toneRules) {
-    checkVisibleWhenFields(rowShape, rule, (field) => describe("rowTone", field));
+    checkVisibleWhenFields(rowShape, rule, "rowTone", (field) => describe("rowTone", field));
   }
 }
 
+// The shape check runs first: an empty `all` has no fields, so the field check
+// below would pass it and `evalFieldCondition` would treat it as true.
 function checkVisibleWhenFields(
   shape: ShapeLookup | undefined,
-  visibleWhen: Exclude<FieldCondition, boolean> | undefined,
+  visibleWhen: FieldCondition | undefined,
+  where: string,
   describe: (field: string) => string,
 ): void {
-  if (visibleWhen === undefined) return;
+  if (visibleWhen === undefined || typeof visibleWhen === "boolean") return;
+  assertConditionShape(where, visibleWhen);
   for (const field of conditionFields(visibleWhen)) {
     checkFieldExists(shape, field, () => describe(field));
   }
@@ -302,6 +337,7 @@ function checkProjectionDetailOutputFields(
     checkVisibleWhenFields(
       recordShape,
       metric.visibleWhen,
+      `${prefix} metric "${field}" visibleWhen`,
       (conditionField) =>
         `${prefix} metric "${field}" visibleWhen references field "${conditionField}" which is not present in query "${screen.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
     );
@@ -370,12 +406,14 @@ function checkDetailSectionFields(
     checkVisibleWhenFields(
       recordShape,
       section.visibleWhen,
+      `${prefix} section "${section.title ?? section.id ?? "(untitled)"}" visibleWhen`,
       (conditionField) =>
         `${prefix} section "${section.title ?? section.id ?? "(untitled)"}" visibleWhen references field "${conditionField}" which is not present in query "${screen.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
     );
     checkVisibleWhenFields(
       recordShape,
       section.kind === "relatedList" ? section.rowActionsWhen : undefined,
+      `${prefix} section "${section.title ?? section.id ?? "(untitled)"}" rowActionsWhen`,
       (conditionField) =>
         `${prefix} section "${section.title ?? section.id ?? "(untitled)"}" rowActionsWhen references field "${conditionField}" which is not present in query "${screen.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
     );
@@ -589,12 +627,11 @@ function checkDashboardOutputFields(
     );
   }
   for (const action of screen.headerNavigation ?? []) {
-    if (typeof action.disabled !== "object") continue;
-    checkVisibleWhenField(
-      queryHandlers,
-      action.disabled,
-      `[Feature ${featureName}] Screen "${screenId}" (dashboard) headerNavigation "${action.id}" disabled`,
-    );
+    const where = `[Feature ${featureName}] Screen "${screenId}" (dashboard) headerNavigation "${action.id}"`;
+    if (typeof action.disabled === "object") {
+      checkVisibleWhenField(queryHandlers, action.disabled, `${where} disabled`);
+    }
+    checkVisibleWhenField(queryHandlers, action.visibleWhen, where);
   }
   for (const panel of screen.panels) {
     checkDashboardPanelOutputFields(queryHandlers, featureName, screenId, panel);
