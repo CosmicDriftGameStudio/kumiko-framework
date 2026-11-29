@@ -19,11 +19,11 @@ import {
   type RowDecorationFields,
   resolveRowDecorationFields,
 } from "./row-decoration.ts";
+import { validateActionFieldRefs } from "./screens-action-field-refs.ts";
 import {
   assertWriteHandlerRegistered,
   resolveRowActionNavigateTarget,
   resolveScreenTargetQn,
-  validateActionFieldRefs,
   validateAtMostOneRowClick,
   validateDrawerTargetAction,
 } from "./screens-actions.ts";

@@ -2706,7 +2706,7 @@ type ButtonBaseProps = {
   loading?: boolean; // Render a spinner instead of the children.
   variant?: "primary" | "secondary" | "danger" | "link" | "danger-ghost" | "ghost" | "plain"; // Semantic class — default="primary".
   size?: "sm" | "md" | "icon"; // Size—default="md".
-  ariaLabel?: string; // Accessible label—required for icon-only buttons (when children contain only an icon or character), otherwise the button has no accessible name.
+  ariaLabel?: string; // Accessible label—required for icon-only buttons (children are only an icon or character).
   title?: string; // Tooltip — rendered as the `title` attribute.
   disabledReason?: string; // Why a disabled button is disabled; shown as a tooltip on a wrapper because a disabled button takes no pointer events.
   collapseLabel?: boolean; // Below the `sm` breakpoint only the icon shows (in a square), the label stays the accessible name.

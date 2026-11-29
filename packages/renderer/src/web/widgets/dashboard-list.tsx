@@ -97,6 +97,79 @@ export function dashboardListCellText(
   return I18N_KEY_SHAPE.test(text) ? translate(text) : text;
 }
 
+function isBlankCellValue(raw: unknown): boolean {
+  return raw === undefined || raw === null || raw === "";
+}
+
+function BarCell({
+  column,
+  fraction,
+  formatPercent,
+}: {
+  readonly column: DashboardListColumn;
+  readonly fraction: number;
+  readonly formatPercent: (fraction: number) => string;
+}): ReactNode {
+  return (
+    <div className="flex items-center gap-2">
+      <div
+        role="progressbar"
+        aria-valuenow={Math.round(fraction * 100)}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-label={column.label}
+        className="h-1 min-w-16 flex-1 overflow-hidden rounded-full bg-border"
+      >
+        <div
+          className="h-full rounded-full bg-status-active"
+          style={{ width: `${fraction * 100}%` }}
+        />
+      </div>
+      <span className="w-10 shrink-0 text-right tabular-nums text-muted-foreground">
+        {formatPercent(fraction)}
+      </span>
+    </div>
+  );
+}
+
+function badgeCell(column: DashboardListColumn, row: Row, raw: unknown, empty: string): ReactNode {
+  if (isBlankCellValue(raw)) return empty;
+  const toneKey = column.badgeToneField !== undefined ? row[column.badgeToneField] : undefined;
+  const isAi = column.badgeIcon === "sparkles";
+  const tone = isAi
+    ? "accent"
+    : ((typeof toneKey === "string" ? LIST_BADGE_TONE[toneKey] : undefined) ?? "muted");
+  return (
+    <StatusBadge tone={tone} dot={!isAi && column.badgeDot !== false}>
+      {isAi && <Sparkles className="size-3" aria-hidden="true" />}
+      {String(raw)}
+    </StatusBadge>
+  );
+}
+
+function buttonCell(
+  column: DashboardListColumn,
+  row: Row,
+  raw: unknown,
+  empty: string,
+  translate: (key: string) => string,
+): ReactNode {
+  const link = column.linkFor?.(raw, row);
+  if (isBlankCellValue(raw)) return empty;
+  const text = column.renderValue?.(raw, row) ?? String(raw);
+  const label = I18N_KEY_SHAPE.test(text) ? translate(text) : text;
+  return link === undefined ? (
+    label
+  ) : (
+    <CellTextLink
+      link={link}
+      className={column.buttonVariant === "primary" ? LINK_BUTTON_PRIMARY_CLASS : LINK_BUTTON_CLASS}
+    >
+      {label}
+    </CellTextLink>
+  );
+}
+
 export function DashboardListCell({
   column,
   row,
@@ -122,65 +195,26 @@ export function DashboardListCell({
     return <HintCell value={raw} row={row} hint={column.hint} leading={leading} />;
   }
   if (column.display === "bar") {
-    const fraction = fractionOf(raw);
-    return (
-      <div className="flex items-center gap-2">
-        <div
-          role="progressbar"
-          aria-valuenow={Math.round(fraction * 100)}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-label={column.label}
-          className="h-1 min-w-16 flex-1 overflow-hidden rounded-full bg-border"
-        >
-          <div
-            className="h-full rounded-full bg-status-active"
-            style={{ width: `${fraction * 100}%` }}
-          />
-        </div>
-        <span className="w-10 shrink-0 text-right tabular-nums text-muted-foreground">
-          {formatPercent(fraction)}
-        </span>
-      </div>
-    );
+    return <BarCell column={column} fraction={fractionOf(raw)} formatPercent={formatPercent} />;
   }
-  if (column.display === "badge") {
-    if (raw === undefined || raw === null || raw === "") return empty;
-    const toneKey = column.badgeToneField !== undefined ? row[column.badgeToneField] : undefined;
-    const isAi = column.badgeIcon === "sparkles";
-    const tone = isAi
-      ? "accent"
-      : ((typeof toneKey === "string" ? LIST_BADGE_TONE[toneKey] : undefined) ?? "muted");
-    return (
-      <StatusBadge tone={tone} dot={!isAi && column.badgeDot !== false}>
-        {isAi && <Sparkles className="size-3" aria-hidden="true" />}
-        {String(raw)}
-      </StatusBadge>
-    );
-  }
+  if (column.display === "badge") return badgeCell(column, row, raw, empty);
   if (column.display === "datetime") {
     const atMs = timestampMsOf(raw);
     if (!Number.isFinite(atMs)) return empty;
     return <span className="font-mono text-[12.5px] tabular-nums">{formatDateTime(atMs)}</span>;
   }
-  if (column.display === "button") {
-    const link = column.linkFor?.(raw, row);
-    if (raw === undefined || raw === null || raw === "") return empty;
-    const text = column.renderValue?.(raw, row) ?? String(raw);
-    const label = I18N_KEY_SHAPE.test(text) ? translate(text) : text;
-    return link === undefined ? (
-      label
-    ) : (
-      <CellTextLink
-        link={link}
-        className={
-          column.buttonVariant === "primary" ? LINK_BUTTON_PRIMARY_CLASS : LINK_BUTTON_CLASS
-        }
-      >
-        {label}
-      </CellTextLink>
-    );
-  }
+  if (column.display === "button") return buttonCell(column, row, raw, empty, translate);
+  return valueCell(column, row, raw, empty, formatNumber, translate);
+}
+
+function valueCell(
+  column: DashboardListColumn,
+  row: Row,
+  raw: unknown,
+  empty: string,
+  formatNumber: (value: number) => string,
+  translate: (key: string) => string,
+): ReactNode {
   if (column.renderValue !== undefined) {
     const text = column.renderValue(raw, row);
     if (text === "") return empty;
@@ -192,7 +226,7 @@ export function DashboardListCell({
     const number = <span className="tabular-nums">{formatNumber(raw)}</span>;
     return link === undefined ? number : <CellTextLink link={link}>{number}</CellTextLink>;
   }
-  if (raw === undefined || raw === null || raw === "") return empty;
+  if (isBlankCellValue(raw)) return empty;
   const text = String(raw);
   const shown = I18N_KEY_SHAPE.test(text) ? translate(text) : text;
   return link === undefined ? shown : <CellTextLink link={link}>{shown}</CellTextLink>;

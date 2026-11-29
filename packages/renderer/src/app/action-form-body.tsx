@@ -391,6 +391,18 @@ function DrawerDetailWithoutRecord({
   );
 }
 
+// previewSubmitLabel and submitLabelFallback are finished texts; only the screen's label is a key.
+function resolveSubmitLabelProps(input: {
+  readonly previewSubmitLabel: string | undefined;
+  readonly screenSubmitLabelKey: string | undefined;
+  readonly submitLabelFallback: string | undefined;
+}): { readonly submitLabel?: string; readonly submitLabelText?: string } {
+  const { previewSubmitLabel, screenSubmitLabelKey, submitLabelFallback } = input;
+  if (previewSubmitLabel !== undefined) return { submitLabelText: previewSubmitLabel };
+  if (screenSubmitLabelKey !== undefined) return { submitLabel: screenSubmitLabelKey };
+  return submitLabelFallback === undefined ? {} : { submitLabelText: submitLabelFallback };
+}
+
 function renderDetailTarget(input: {
   readonly actionId: string;
   readonly schema: FeatureSchema;
@@ -780,10 +792,11 @@ export function ActionFormBody({
     );
   }
   const { preview } = screen;
-  // previewSubmitLabel and submitLabelFallback are finished texts; only screen.submitLabel is a key.
-  const submitLabelText =
-    previewSubmitLabel ?? (screen.submitLabel === undefined ? submitLabelFallback : undefined);
-  const submitLabelKey = previewSubmitLabel === undefined ? screen.submitLabel : undefined;
+  const submitLabelProps = resolveSubmitLabelProps({
+    previewSubmitLabel,
+    screenSubmitLabelKey: screen.submitLabel,
+    submitLabelFallback,
+  });
   const renderPreview = (values: FormValues): ReactNode =>
     preview === undefined ? null : (
       <ActionFormPreviewPanel
@@ -856,8 +869,7 @@ export function ActionFormBody({
         {...(handleCancel !== undefined && { onCancel: handleCancel })}
         onDirtyChange={handleDirtyChange}
         {...((insideDrawer || screenFillsHeight(screen)) && { fillScreenHeight: true })}
-        {...(submitLabelKey !== undefined && { submitLabel: submitLabelKey })}
-        {...(submitLabelText !== undefined && { submitLabelText })}
+        {...submitLabelProps}
         {...(screen.submitStyle !== undefined && { submitVariant: screen.submitStyle })}
         {...(screen.footerActions !== undefined && { footerActions: screen.footerActions })}
         formErrorOnTop

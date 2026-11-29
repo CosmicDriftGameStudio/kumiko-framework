@@ -385,6 +385,63 @@ function checkFieldActionFields(
   }
 }
 
+type DetailSection = ProjectionDetailScreenDefinition["layout"]["sections"][number];
+
+function checkSeriesSectionFields(
+  recordShape: ShapeLookup | undefined,
+  prefix: string,
+  screen: ProjectionDetailScreenDefinition,
+  section: Extract<DetailSection, { kind: "stepList" | "chart" }>,
+): void {
+  const dataField = section.field;
+  checkFieldExists(
+    recordShape,
+    dataField,
+    () =>
+      `${prefix} ${section.kind} section "${section.title ?? section.id ?? "(untitled)"}" references field "${dataField}" which is not present in query "${screen.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
+  );
+  const titleField = section.kind === "stepList" ? section.titleField : undefined;
+  if (titleField !== undefined) {
+    checkFieldExists(
+      recordShape,
+      titleField,
+      () =>
+        `${prefix} stepList section "${section.title ?? section.id ?? "(untitled)"}" titleField references field "${titleField}" which is not present in query "${screen.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
+    );
+  }
+}
+
+function checkSectionConditionFields(
+  recordShape: ShapeLookup | undefined,
+  prefix: string,
+  screen: ProjectionDetailScreenDefinition,
+  section: DetailSection,
+): void {
+  const countField = "countField" in section ? section.countField : undefined;
+  if (countField !== undefined) {
+    checkFieldExists(
+      recordShape,
+      countField,
+      () =>
+        `${prefix} section "${section.title ?? "(untitled)"}" countField references field "${countField}" which is not present in query "${screen.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
+    );
+  }
+  checkVisibleWhenFields(
+    recordShape,
+    section.visibleWhen,
+    `${prefix} section "${section.title ?? section.id ?? "(untitled)"}" visibleWhen`,
+    (conditionField) =>
+      `${prefix} section "${section.title ?? section.id ?? "(untitled)"}" visibleWhen references field "${conditionField}" which is not present in query "${screen.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
+  );
+  checkVisibleWhenFields(
+    recordShape,
+    section.kind === "relatedList" ? section.rowActionsWhen : undefined,
+    `${prefix} section "${section.title ?? section.id ?? "(untitled)"}" rowActionsWhen`,
+    (conditionField) =>
+      `${prefix} section "${section.title ?? section.id ?? "(untitled)"}" rowActionsWhen references field "${conditionField}" which is not present in query "${screen.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
+  );
+}
+
 // Field-grid sections read the enclosing record (the query result), so a typo
 // is a silently-empty cell. writeForm sections are skipped on purpose: their
 // fields are form inputs defined by `fieldDefs`, not necessarily record keys.
@@ -394,46 +451,9 @@ function checkDetailSectionFields(
   screen: ProjectionDetailScreenDefinition,
 ): void {
   for (const section of screen.layout.sections) {
-    const countField = "countField" in section ? section.countField : undefined;
-    if (countField !== undefined) {
-      checkFieldExists(
-        recordShape,
-        countField,
-        () =>
-          `${prefix} section "${section.title ?? "(untitled)"}" countField references field "${countField}" which is not present in query "${screen.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
-      );
-    }
-    checkVisibleWhenFields(
-      recordShape,
-      section.visibleWhen,
-      `${prefix} section "${section.title ?? section.id ?? "(untitled)"}" visibleWhen`,
-      (conditionField) =>
-        `${prefix} section "${section.title ?? section.id ?? "(untitled)"}" visibleWhen references field "${conditionField}" which is not present in query "${screen.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
-    );
-    checkVisibleWhenFields(
-      recordShape,
-      section.kind === "relatedList" ? section.rowActionsWhen : undefined,
-      `${prefix} section "${section.title ?? section.id ?? "(untitled)"}" rowActionsWhen`,
-      (conditionField) =>
-        `${prefix} section "${section.title ?? section.id ?? "(untitled)"}" rowActionsWhen references field "${conditionField}" which is not present in query "${screen.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
-    );
+    checkSectionConditionFields(recordShape, prefix, screen, section);
     if (section.kind === "stepList" || section.kind === "chart") {
-      const dataField = section.field;
-      checkFieldExists(
-        recordShape,
-        dataField,
-        () =>
-          `${prefix} ${section.kind} section "${section.title ?? section.id ?? "(untitled)"}" references field "${dataField}" which is not present in query "${screen.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
-      );
-      const titleField = section.kind === "stepList" ? section.titleField : undefined;
-      if (titleField !== undefined) {
-        checkFieldExists(
-          recordShape,
-          titleField,
-          () =>
-            `${prefix} stepList section "${section.title ?? section.id ?? "(untitled)"}" titleField references field "${titleField}" which is not present in query "${screen.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
-        );
-      }
+      checkSeriesSectionFields(recordShape, prefix, screen, section);
       continue;
     }
     if (section.kind !== undefined && section.kind !== "fields") continue;

@@ -34,7 +34,6 @@
       "FeaturePattern": 1
     },
     "packages/dev-server/src/scaffold-app.ts": {
-      "(...args: unknown[]) => FeatureDefinition": 1,
       "FeatureDefinition": 1,
       "Record<string, unknown>": 1
     },
