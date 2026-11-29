@@ -88,6 +88,14 @@
       "reason": "Metrically compatible free substitute fonts (Arimo, Tinos, Cousine, Carlito, Caladea) for the PDF reproduction of uploaded templates. OFL-1.1 allows bundling, embedding and redistribution with the software; only selling the font on its own and the Reserved Font Names are restricted. Used unmodified.",
       "reviewedBy": "Marc, 2026-11-10",
       "expires": "2027-11-10"
+    },
+    {
+      "package": "mollie-api-typescript",
+      "version": "1.x",
+      "license": "BSD-2-Clause",
+      "reason": "Official Mollie SDK, transitive via @cosmicdrift/kumiko-bundled-features. Its package.json has no license field; the shipped LICENSE.md is BSD 2-Clause.",
+      "reviewedBy": "Marc, 2026-11-29",
+      "expires": "2027-11-29"
     }
   ]
 }
