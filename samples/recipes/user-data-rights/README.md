@@ -47,7 +47,7 @@ defineFeature("notes", (r) => {
 
 A tenant admin can start both requests for a member of the tenant: `request-export-for-user` and `request-deletion-for-user` (payload `{ userId }`). The export link and the deletion cancel mail go to the member, and a member of several tenants is refused for deletion (`member_of_other_tenants`). Apps opt in to the matching entries in the team list with `createTenantFeature({ memberRowActions: DATA_RIGHTS_MEMBER_ROW_ACTIONS })`.
 
-Apps that let only admins start these requests set `createUserDataRightsFeature({ selfService: false })` and `createUserProfileFeature({ accountDeletionRequest: false })`. That drops the privacy-center screen and the member's own `request-export` / `request-deletion`; cancelling a deletion, the token links and downloading the export keep working.
+Apps that let only admins start these requests set `createUserDataRightsFeature({ selfService: false })` and `createUserProfileFeature({ accountDeletionRequest: false })`. That drops the privacy-center screen and the member's own `request-export` / `request-deletion` and the anonymous `request-deletion-by-email` / `confirm-deletion-by-token`; cancelling a deletion (also through the cancel link) and downloading the export keep working.
 
 ## Strategy-aware delete
 

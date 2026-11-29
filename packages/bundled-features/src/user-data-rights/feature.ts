@@ -104,6 +104,8 @@ function registerDeletionRequestHandlers(
   r.writeHandler(cancelDeletionWrite);
   r.writeHandler(createCancelDeletionByTokenHandler(tokenSecretOptions));
 
+  if (!selfService) return;
+
   // Anonymous, email-verified deletion (lockout-safe): request-by-email sends a magic link, confirm-by-token starts the same grace period.
   r.writeHandler(
     createRequestDeletionByEmailHandler({

@@ -85,9 +85,10 @@ export type UserDataRightsOptions = {
    *  must move it here. */
   readonly privacyCenterShowDeletion?: boolean;
   /** Default `true`. `false` switches off the member's own start of an export or deletion: no
-   *  privacy-center screen, and `request-export` / `request-deletion` are not registered, so
-   *  `user-profile` needs `accountDeletionRequest: false` next to it. Tenant admins still start both
-   *  through `request-export-for-user` / `request-deletion-for-user`, and the member can still cancel
-   *  a deletion, use the token links and download the export. `restrict-account` stays. */
+   *  privacy-center screen, and `request-export`, `request-deletion`, `request-deletion-by-email` and
+   *  `confirm-deletion-by-token` are not registered, so `user-profile` needs `accountDeletionRequest: false`
+   *  next to it. Tenant admins still start both through `request-export-for-user` /
+   *  `request-deletion-for-user`, and the member can still cancel a deletion (also through the cancel
+   *  link) and download the export. `restrict-account` stays. */
   readonly selfService?: boolean;
 };
