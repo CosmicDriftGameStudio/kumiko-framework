@@ -5,6 +5,7 @@ import {
   FILES_STORAGE_TRACKING_FEATURE,
   tenantStorageUsageTable,
 } from "@cosmicdrift/kumiko-framework/files";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { currentCalendarMonthStartIso } from "../../cap-counter/index.ts";
 import { secretsMatch } from "./last-activity-probe.query.ts";
@@ -28,7 +29,12 @@ export const usageProbeAnswerSchema = z.object({
 
 export type UsageProbeAnswer = z.infer<typeof usageProbeAnswerSchema>;
 
+// The mail count scans every tenant and no index leads with created_at, so a sibling poller must not
+// trigger a scan per call.
+const MAIL_COUNT_CACHE_SECONDS = 60;
+
 export function createUsageProbeQuery(secret: string) {
+  let cachedMailCount: { readonly total: number; readonly countedAt: Temporal.Instant } | undefined;
   return defineQueryHandler({
     name: "usage-probe",
     schema: z.object({ bearerToken: z.string().min(1).max(512) }),
@@ -64,12 +70,22 @@ export function createUsageProbeQuery(secret: string) {
 
       let mailsSentThisMonth: number | null = null;
       if (ctx.registry.getFeature(DELIVERY_FEATURE) !== undefined) {
-        const [mailRow] = await unsafeReadRetrying<{ total: string | number }>(
-          ctx.db.unsafeRawAllTenants(),
-          `select count(*) as total from ${DELIVERY_ATTEMPTS_TABLE} where channel = 'email' and status = 'sent' and created_at >= $1`,
-          [currentCalendarMonthStartIso()],
-        );
-        mailsSentThisMonth = Number(mailRow?.total ?? 0);
+        const now = ctx.tz.now();
+        if (
+          cachedMailCount === undefined ||
+          Temporal.Instant.compare(
+            now,
+            cachedMailCount.countedAt.add({ seconds: MAIL_COUNT_CACHE_SECONDS }),
+          ) >= 0
+        ) {
+          const [mailRow] = await unsafeReadRetrying<{ total: string | number }>(
+            ctx.db.unsafeRawAllTenants(),
+            `select count(*) as total from ${DELIVERY_ATTEMPTS_TABLE} where channel = 'email' and status = 'sent' and created_at >= $1`,
+            [currentCalendarMonthStartIso(now)],
+          );
+          cachedMailCount = { total: Number(mailRow?.total ?? 0), countedAt: now };
+        }
+        mailsSentThisMonth = cachedMailCount.total;
       }
 
       return { dbBytes: Number(sizeRow.size), fileBytes, mailsSentThisMonth };

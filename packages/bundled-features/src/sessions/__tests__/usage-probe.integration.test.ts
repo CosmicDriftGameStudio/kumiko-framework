@@ -19,6 +19,7 @@ import {
   type TestStack,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { configValuesTable } from "../../config/table.ts";
@@ -108,17 +109,28 @@ describe("sessions usage probe with files-storage-tracking and delivery mounted"
     expect(res.status).toBe(201);
   }
 
-  async function attempt(status: "sent" | "failed"): Promise<void> {
+  async function attempt(status: "sent" | "failed", channel = "email"): Promise<void> {
     await logAttempt(stack.db, stack.registry, {
       tenantId: TestUsers.admin.tenantId,
       notificationType: "usage-probe:test",
-      channel: "email",
+      channel,
       recipientId: null,
       recipientAddress: "someone@example.com",
       status,
       error: status === "failed" ? "send_failed" : null,
       priority: "normal",
     });
+  }
+
+  function advanceClock(step: { minutes?: number; seconds?: number; hours?: number }): void {
+    if (!stack.clock) throw new Error("test stack has no manual clock");
+    stack.clock.advance(step);
+  }
+
+  async function mailsSentThisMonth() {
+    const response = await probe(stack, `Bearer ${SECRET}`);
+    expect(response.status).toBe(200);
+    return usageProbeAnswerSchema.parse(await response.json());
   }
 
   beforeAll(async () => {
@@ -137,6 +149,7 @@ describe("sessions usage probe with files-storage-tracking and delivery mounted"
       ],
       extraContext,
       files: { storageProvider: createInMemoryFileProvider() },
+      now: Temporal.Now.instant(),
     });
     await unsafePushTables(stack.db, { configValuesTable, deliveryAttemptsTable });
   });
@@ -152,11 +165,29 @@ describe("sessions usage probe with files-storage-tracking and delivery mounted"
     await attempt("sent");
     await attempt("sent");
     await attempt("failed");
+    await attempt("sent", "push");
 
-    const response = await probe(stack, `Bearer ${SECRET}`);
-    expect(response.status).toBe(200);
-    const answer = usageProbeAnswerSchema.parse(await response.json());
+    const answer = await mailsSentThisMonth();
     expect(answer.fileBytes).toBe(SMALL.length + LARGE.length);
     expect(answer.mailsSentThisMonth).toBe(2);
+  });
+
+  test("the mail count is cached for 60 seconds, then counted again", async () => {
+    // Own clock position: the cache of the test above has expired.
+    advanceClock({ minutes: 5 });
+    const before = (await mailsSentThisMonth()).mailsSentThisMonth;
+    await attempt("sent");
+    advanceClock({ seconds: 59 });
+    expect((await mailsSentThisMonth()).mailsSentThisMonth).toBe(before);
+    advanceClock({ seconds: 2 });
+    expect((await mailsSentThisMonth()).mailsSentThisMonth).toBe(Number(before) + 1);
+  });
+
+  test("attempts of the previous calendar month do not count", async () => {
+    advanceClock({ minutes: 5 });
+    expect((await mailsSentThisMonth()).mailsSentThisMonth).toBeGreaterThan(0);
+    // 40 days on, every attempt so far was created in an earlier month.
+    advanceClock({ hours: 24 * 40 });
+    expect((await mailsSentThisMonth()).mailsSentThisMonth).toBe(0);
   });
 });
