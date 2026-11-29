@@ -21,8 +21,8 @@ export type DataTableRowAction = {
   /** Translated confirm-button label in the dialog. Defaults to `label`
    *  (the action label is reused). */
   readonly confirmLabel?: string;
-  /** Translated heading of the confirm dialog. Defaults to `label`. */
-  readonly confirmTitle?: string;
+  /** Translated heading of the confirm dialog, or a function of the row for per-row params. Defaults to `label`. */
+  readonly confirmTitle?: string | ((row: ListRowViewModel) => string);
   /** Overrides the default "danger implies a confirm dialog" rule. Schema-driven
    *  navigate/drawer actions set it to false: the colour marks the action as
    *  destructive, but the target form is the confirmation. */

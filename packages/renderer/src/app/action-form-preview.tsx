@@ -43,6 +43,7 @@ function readBanner(data: unknown, field: string | undefined): ActionFormPreview
   if (!hasText) return undefined;
   return {
     ...(tone === "info" || tone === "warn" || tone === "danger" ? { tone } : {}),
+    ...(raw["showAction"] === true && { showAction: true as const }),
     ...(typeof title === "string" && { title }),
     ...(typeof titleI18nKey === "string" && { titleI18nKey }),
     ...(typeof text === "string" && { text }),
@@ -404,7 +405,11 @@ function PreviewResultView({
     <Section testId="action-form-preview" {...(title !== undefined && { title })}>
       <Grid columns={1}>
         {banner !== undefined && (
-          <PreviewBannerView banner={banner} action={bannerAction} translate={translate} />
+          <PreviewBannerView
+            banner={banner}
+            action={banner.showAction === true ? bannerAction : undefined}
+            translate={translate}
+          />
         )}
         <ActionFormFacts
           facts={facts}

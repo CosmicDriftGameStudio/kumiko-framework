@@ -383,7 +383,9 @@ export function buildWriteHandlerRowAction(
     ...(action.confirmLabel !== undefined && {
       confirmLabel: translate(action.confirmLabel),
     }),
-    ...(action.confirmTitle !== undefined && { confirmTitle: translate(action.confirmTitle) }),
+    ...(action.confirmTitle !== undefined && {
+      confirmTitle: rowText(action.confirmTitle, translate),
+    }),
     onTrigger: async (row: ListRowViewModel) => {
       const result = await writeRowAction(action, row, dispatcher);
       // write() does not throw: an unthrown failure would close the confirm dialog silently.
@@ -426,7 +428,9 @@ export function buildClientActionRowAction(
     icon: resolveActionIcon(action.id, action.icon),
     ...(action.confirm !== undefined && { confirm: rowText(action.confirm, translate) }),
     ...(action.confirmLabel !== undefined && { confirmLabel: translate(action.confirmLabel) }),
-    ...(action.confirmTitle !== undefined && { confirmTitle: translate(action.confirmTitle) }),
+    ...(action.confirmTitle !== undefined && {
+      confirmTitle: rowText(action.confirmTitle, translate),
+    }),
     onTrigger: async (row: ListRowViewModel) => {
       const succeeded = await runClientAction({
         action,
@@ -871,7 +875,9 @@ function confirmablePressAction(
     ...(actionIcon !== undefined && { icon: actionIcon }),
     ...(confirm !== undefined && { confirm }),
     ...(confirmLabel !== undefined && { confirmLabel }),
-    ...(action.confirmTitle !== undefined && { confirmTitle: translate(action.confirmTitle) }),
+    ...(action.confirmTitle !== undefined && {
+      confirmTitle: resolveRowText(action.confirmTitle, translate, record),
+    }),
     ...(action.typeToConfirm !== undefined && {
       typeToConfirm: typeToConfirmText(action.typeToConfirm, record),
     }),

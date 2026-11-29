@@ -308,7 +308,7 @@ type ActionFormScreenDefinition = {
   successFacts?: ActionFormSuccessFact[]; // Key figures from the handler's success payload, shown in the success box while the screen stays put (e.g. charged/skipped/failed of a batch run).
   successItems?: ActionFormSuccessItems; // One hint per entry of a success-payload array, each with its own link (e.g. "this file is already in the inbox" with "Open" per uploaded file).
   preview?: ActionFormPreview; // Preview of what the submit will do, computed by a query from the current form values.
-  typeToConfirm?: string | { field: string; }; // Submit stays locked until the user types this text exactly: a fixed string, or the current value of a `text` form field (e.g. the name of the record about to be deleted).
+  typeToConfirm?: string | { field: string; inputField?: string; }; // Submit stays locked until the user types this text exactly: a fixed string, or the current value of a `text` form field (e.g. the name of the record about to be deleted).
   valueDisplay?: "form" | "text"; // "text" shows a `readOnly` field as plain text instead of a disabled input (a value to read, not a field to fill).
   resetOnSuccess?: boolean; // Reset the form to its initial values after a successful submit (prefill kept, typed values cleared).
   load?: ActionFormLoad; // Load the initial values from a query.
@@ -1710,7 +1710,7 @@ type RowActionWriteHandler = {
   confirm?: string | RowI18nRef; // i18n key for the confirm dialog description.
   typeToConfirm?: TypeToConfirm; // The confirm dialog also asks to type a value; confirming stays locked until the input matches exactly.
   confirmLabel?: string; // i18n key for the confirm button text in the dialog.
-  confirmTitle?: string; // i18n key for the confirm dialog heading.
+  confirmTitle?: string | RowI18nRef; // i18n key for the confirm dialog heading.
   visible?: FieldCondition; // Conditional visibility per row.
   disabled?: FieldCondition; // Shown but not clickable while the condition holds.
   disabledReason?: string | RowI18nRef; // i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds.

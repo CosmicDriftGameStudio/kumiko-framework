@@ -32,7 +32,7 @@ the `table` block renders and behaves as before.
   file; `maxRows` lowers the default limit of 10000 rows.
   Reference columns export their label and timestamps use the browser time zone.
 - `rowActions[].inMenu: false` on the row-click "Open" action: it runs on a row click without adding a menu entry (`true` would keep it in the menu as well).
-- `confirmTitle` on the delete row action: the heading of the confirm dialog.
+- `confirmTitle` on the delete row action: the heading of the confirm dialog; a `{ key, params }` form fills placeholders from the row (here the task title).
 - `concealed: true` on the `estimateHours` column: the cell shows the value muted with a lock icon.
 - `disabled` plus `disabledReason` on the delete row action: a blocked task keeps its
   Delete menu entry, locked, with the reason (an i18n key) as tooltip and a muted line under the label.
@@ -434,7 +434,7 @@ test("list: blocked row with its reason, type-to-confirm dialog, trash view", as
   await page.getByRole("menuitem", { name: "Delete" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByText("Delete task", { exact: true })).toBeVisible();
+  await expect(dialog.getByText('Delete "Quarterly VAT filing"?', { exact: true })).toBeVisible();
   const confirmButton = dialog.getByRole("button", { name: /delete|confirm/i }).last();
   await expect(confirmButton).toBeDisabled();
   await capture(page, testInfo, "confirm-empty.png");
@@ -756,7 +756,9 @@ describe("list-table-options disabled reason, type to confirm and trash", () => 
 
   test("the list shows the new row action and column options", () => {
     const { screen, action } = deleteAction();
-    expect(action).toMatchObject({ confirmTitle: "Delete task" });
+    expect(action).toMatchObject({
+      confirmTitle: { key: "task-board:action:delete-title", params: { title: "title" } },
+    });
     if (screen?.type !== "entityList") throw new Error("expected entityList");
     expect(screen.rowActions?.find((candidate) => candidate.id === "open")).toMatchObject({
       rowClick: true,
@@ -1179,6 +1181,7 @@ export function createTaskBoardFeature(
         "task-board:entity:task:field:teamTone:option:negative": { en: "Negative" },
         "task-board:entity:task:field:teamTone:option:neutral": { en: "Neutral" },
         "task-board:entity:task:field:lastUpdate": { en: "Last update" },
+        "task-board:action:delete-title": { en: 'Delete "{title}"?' },
         "screen:task-list.title": { en: "Tasks" },
         "screen:task-overdue.title": { en: "Overdue tasks" },
         "screen:task-workload.title": { en: "Workload" },
@@ -1508,7 +1511,8 @@ export function createTaskListScreen(taskTable: ListTableOptions): ScreenDefinit
         disabledReason: "Resolve the blocker before deleting this task",
         // The confirm button unlocks once the row's title is typed exactly.
         confirm: "Delete this task? It moves to the trash.",
-        confirmTitle: "Delete task",
+        // Placeholders come from the row: {title} is its title field.
+        confirmTitle: { key: "task-board:action:delete-title", params: { title: "title" } },
         typeToConfirm: { field: "title" },
       },
     ],

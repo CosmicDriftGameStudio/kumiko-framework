@@ -52,7 +52,7 @@ function primaryRowAction(actions: readonly DataTableRowAction[]): DataTableRowA
 // reaches render. If every action is hidden, the cell stays empty (no
 // phantom column).
 function confirmTextOf(
-  confirm: NonNullable<DataTableRowAction["confirm"]>,
+  confirm: NonNullable<DataTableRowAction["confirm"] | DataTableRowAction["confirmTitle"]>,
   row: ListRowViewModel,
 ): string {
   return typeof confirm === "function" ? confirm(row) : confirm;
@@ -364,7 +364,9 @@ function RowActionButton({
       <DefaultDialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
-        title={action.confirmTitle ?? action.label}
+        title={
+          action.confirmTitle !== undefined ? confirmTextOf(action.confirmTitle, row) : action.label
+        }
         {...(action.confirm !== undefined && { description: confirmTextOf(action.confirm, row) })}
         confirmLabel={action.confirmLabel ?? action.label}
         {...(action.style === "danger" && { variant: "danger" as const })}
@@ -451,7 +453,11 @@ function RowActionsKebab({
           onOpenChange={(open) => {
             if (!open) setPendingConfirm(null);
           }}
-          title={pendingConfirm.confirmTitle ?? pendingConfirm.label}
+          title={
+            pendingConfirm.confirmTitle !== undefined
+              ? confirmTextOf(pendingConfirm.confirmTitle, row)
+              : pendingConfirm.label
+          }
           {...(pendingConfirm.confirm !== undefined && {
             description: confirmTextOf(pendingConfirm.confirm, row),
           })}
