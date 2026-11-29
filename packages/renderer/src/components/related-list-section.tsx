@@ -269,6 +269,50 @@ function EmbeddedRelatedListCard({
   );
 }
 
+function chromelessProp(
+  embedded: boolean | undefined,
+  framedCard: boolean | undefined,
+): { readonly chromeless?: true } {
+  return embedded === true || framedCard === true ? { chromeless: true } : {};
+}
+
+// A framed card shows the description as its subtitle, so the table must not repeat it.
+function tableDescriptionProp(
+  description: string | undefined,
+  framedCard: boolean | undefined,
+): { readonly description?: string } {
+  return description !== undefined && framedCard !== true ? { description } : {};
+}
+
+function FramedRelatedListCard({
+  title,
+  subtitle,
+  actions,
+  testId,
+  children,
+}: {
+  readonly title: string;
+  readonly subtitle: string | undefined;
+  readonly actions: ReactNode;
+  readonly testId: string;
+  readonly children: ReactNode;
+}): ReactNode {
+  const { Card } = usePrimitives();
+  return (
+    <Card
+      options={{ padded: false }}
+      slots={{
+        title,
+        ...(subtitle !== undefined && { subtitle }),
+        ...(actions !== undefined && { headerActions: actions }),
+      }}
+      testId={testId}
+    >
+      {children}
+    </Card>
+  );
+}
+
 // A row-body click target comes from EITHER the legacy `rowClick` field OR
 // a `rowActions` entry marked rowClick:true — the boot-validator rejects
 // both being set, so this order is just a fallback, not a precedence rule.
@@ -449,6 +493,7 @@ export function RelatedListSection({
   actions,
   anchorId,
   embedded,
+  framedCard,
   onAfterWrite,
   refreshToken,
 }: {
@@ -483,6 +528,8 @@ export function RelatedListSection({
    *  document flow (no Section card, no scrollBody), with its own title row
    *  carrying `actions`. */
   readonly embedded?: boolean;
+  /** projectionDetail `sectionStyle: "cards"`: the table sits in a framed card whose header carries title and `actions`. */
+  readonly framedCard?: boolean;
   /** Runs after this section's own refetch once a write action (row action,
    *  toolbar action, emptyState action) succeeded — lets a host reload data
    *  the write also changed. */
@@ -718,7 +765,7 @@ export function RelatedListSection({
             rows={listRows.rows}
             featureName={listFeatureName ?? featureName}
             translate={effectiveTranslate}
-            {...(section.description !== undefined && { description: section.description })}
+            {...tableDescriptionProp(section.description, framedCard)}
             {...(section.itemNoun !== undefined && { itemNounKey: section.itemNoun })}
             sort={sort}
             onSortChange={setSort}
@@ -757,7 +804,7 @@ export function RelatedListSection({
               hideCountFooter: true,
               plainPhoneCards: true,
             })}
-            {...(embedded === true && { chromeless: true })}
+            {...chromelessProp(embedded, framedCard)}
           />
         </PageHeaderSlotAvailableProvider>
       )}
@@ -791,6 +838,22 @@ export function RelatedListSection({
         >
           {content}
         </EmbeddedRelatedListCard>
+      </>
+    );
+  }
+
+  if (framedCard === true) {
+    return (
+      <>
+        {bridges}
+        <FramedRelatedListCard
+          title={section.title}
+          subtitle={section.description}
+          actions={actions}
+          testId={`related-list-${section.title}`}
+        >
+          {content}
+        </FramedRelatedListCard>
       </>
     );
   }

@@ -153,7 +153,11 @@ export function deriveTitles<TValues extends FormValues, TCtx>(
     titleInHeaderRegion: headerRegion !== undefined && state.pageHeaderSlotAvailable,
     stepRail: state.isWizard && layout.isScreenForm,
     sectionNavItems:
-      layout.isScreenForm && !state.isStepped && props.recordSections?.pageNavigation !== false
+      layout.isScreenForm &&
+      !state.isStepped &&
+      props.recordSections?.pageNavigation !== false &&
+      // A Card carries no anchor id, so the "on this page" links would have no target.
+      props.recordSections?.cards !== true
         ? deriveSectionNavItems(filteredSections, formTitle)
         : [],
     compactStepLabel: deriveCompactStepLabel(

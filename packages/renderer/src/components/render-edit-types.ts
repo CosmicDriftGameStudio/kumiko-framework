@@ -236,6 +236,8 @@ export type RenderEditProps<TValues extends FormValues, TCtx = unknown> = {
     readonly pageNavigation?: false;
     /** Fields sections and the photo-grid relatedList sit side by side from `lg` up. */
     readonly photosBeside?: true;
+    /** Every section is a framed card with its title in the card header; `width: "half"` sections pair up from `lg`. */
+    readonly cards?: true;
   };
   /** Screen body fills the shell height: the form gets `fillHeight` and
    *  `stickyActions` (sections scroll, footer pinned). Set by KumikoScreen for

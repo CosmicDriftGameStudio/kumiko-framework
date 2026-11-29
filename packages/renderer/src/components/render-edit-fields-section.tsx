@@ -221,6 +221,26 @@ function renderDefaultFieldsSection<TValues extends FormValues, TCtx>(
   return rc.wrapWizardStep(sectionKey, sectionEl);
 }
 
+function renderCardFieldsSection<TValues extends FormValues, TCtx>(
+  rc: SectionRenderContext<TValues, TCtx>,
+  section: FieldsSection,
+  sectionKey: string,
+): ReactNode {
+  const { Card } = rc.model.engine.state.primitives;
+  const subtitle = narrowAwareDescription(section.description, section.descriptionNarrow);
+  const slots = {
+    ...(section.title !== undefined && { title: section.title }),
+    ...(subtitle !== undefined && { subtitle }),
+    ...(rc.sectionActionsEl !== undefined && { headerActions: rc.sectionActionsEl }),
+  };
+  return rc.wrapWizardStep(
+    sectionKey,
+    <Card key={sectionKey} slots={slots} testId={`section-${sectionKey}`}>
+      {renderSectionFieldBody(rc.model, section, sectionKey)}
+    </Card>,
+  );
+}
+
 export function renderFieldsSection<TValues extends FormValues, TCtx>(
   rc: SectionRenderContext<TValues, TCtx>,
   section: FieldsSection,
@@ -235,6 +255,9 @@ export function renderFieldsSection<TValues extends FormValues, TCtx>(
   // borderless divider when rendered inside this component's own
   // `<Form>` (InsideFormContext), even with `chromeless` set, so it
   // cannot stand in for the tabs-mode card here.
+  if (rc.model.engine.props.recordSections?.cards === true) {
+    return renderCardFieldsSection(rc, section, sectionKey);
+  }
   return rc.model.engine.props.hideSectionTitles === true
     ? renderTabbedFieldsSection(rc, section, sectionKey)
     : renderDefaultFieldsSection(rc, section, sectionKey);

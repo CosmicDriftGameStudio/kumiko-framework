@@ -492,6 +492,7 @@ export type EditSectionPresentationViewModel = {
   readonly after?: PlatformComponent;
   readonly hideOnNarrow?: true;
   readonly showOnNarrowOnly?: true;
+  readonly width?: "half";
 };
 
 export type EditSectionViewModel = (

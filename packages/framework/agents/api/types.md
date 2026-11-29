@@ -5450,6 +5450,7 @@ type EditSectionPresentation = { // Presentation options every section kind of a
   hideOnNarrow?: true; // Leaves the section out below `sm`.
   showOnNarrowOnly?: true; // Shows the section only below `sm` (e.g. a compact facts block for phones).
   titleOnNarrow?: false; // `false` leaves the section title out below `sm` (phone); the title stays from `sm` up.
+  width?: "half"; // Needs `layout.sectionStyle: "cards"`.
 };
 type EditWriteFormShared = EditSectionPresentation & {
   id?: string; // Kebab-case tab id, used as the `?tab=` value.
