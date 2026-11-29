@@ -39,11 +39,11 @@ import {
   validateScreenHasNavArea,
 } from "./screens-lists.ts";
 
+export { validateActionFieldRefs } from "./screens-action-field-refs.ts";
 export {
   readsNavigateParamsAsFormPrefill,
   resolveScreenTargetQn,
   rowFieldExtractorKeys,
-  validateActionFieldRefs,
   validateActionHasIcon,
   validateDrawerPrefillKeys,
   validateScreenShortIdCollisions,

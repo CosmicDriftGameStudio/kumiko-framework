@@ -166,6 +166,22 @@ const LIVE_FIRST_ORDER = [{ col: "isDeleted" }, { col: "id" }] as const;
 
 type HolderCursor = { readonly softDeleted: boolean; readonly afterId: unknown };
 
+function holderPageWhere(
+  where: WhereObject,
+  cursor: HolderCursor | undefined,
+  hidesSoftDeleted: boolean,
+): WhereObject {
+  const pageWhere: WhereObject = { ...where };
+  if (cursor === undefined) return pageWhere;
+  if (hidesSoftDeleted) pageWhere["isDeleted"] = cursor.softDeleted;
+  if (cursor.afterId !== undefined) {
+    // Keeps an `ne` exclusion of the purged row that `where` already put on the id.
+    const idCondition = isPlainObject(where["id"]) ? where["id"] : {};
+    pageWhere["id"] = { ...idCondition, gt: cursor.afterId };
+  }
+  return pageWhere;
+}
+
 // One query per page, live rows before soft-deleted ones. Paged by id because rows the
 // predicate skips (purged in the same sweep) must not hide a surviving holder behind them.
 async function firstSurvivingHolder(
@@ -178,15 +194,7 @@ async function firstSurvivingHolder(
   const { hidesSoftDeleted } = holder;
   let cursor: HolderCursor | undefined;
   for (;;) {
-    const pageWhere: WhereObject = { ...where };
-    if (cursor !== undefined) {
-      if (hidesSoftDeleted) pageWhere["isDeleted"] = cursor.softDeleted;
-      if (cursor.afterId !== undefined) {
-        // Keeps an `ne` exclusion of the purged row that `where` already put on the id.
-        const idCondition = isPlainObject(where["id"]) ? where["id"] : {};
-        pageWhere["id"] = { ...idCondition, gt: cursor.afterId };
-      }
-    }
+    const pageWhere = holderPageWhere(where, cursor, hidesSoftDeleted);
     const page = await selectMany<Record<string, unknown>>(db, holder.table, pageWhere, {
       limit: HOLDER_PAGE_SIZE,
       orderBy: hidesSoftDeleted ? LIVE_FIRST_ORDER : { col: "id" },

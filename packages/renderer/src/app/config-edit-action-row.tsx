@@ -64,7 +64,8 @@ export function ConfigEditActionRow({
           variant="secondary"
           disabled={dirty || busy}
           loading={busy}
-          title={dirty ? saveFirst : translateKey(action.buttonLabel)}
+          title={translateKey(action.buttonLabel)}
+          disabledReason={dirty ? saveFirst : undefined}
           onClick={run}
           testId={`config-edit-action-${action.id}-button`}
         >

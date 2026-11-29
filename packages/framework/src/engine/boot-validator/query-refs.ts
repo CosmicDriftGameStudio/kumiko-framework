@@ -140,6 +140,24 @@ function checkDashboardQueryRefs(
       () => `[Feature ${featureName}] Screen "${screenId}" (dashboard) headerSubtitle`,
     );
   }
+  checkDashboardHeaderNavigationQueryRefs(queryHandlers, featureName, screenId, screen);
+  checkDashboardPanelQueryRefs(queryHandlers, featureName, screenId, screen);
+  if (screen.filter?.optionsQuery !== undefined) {
+    checkQueryRef(
+      queryHandlers,
+      screen.filter.optionsQuery,
+      () =>
+        `[Feature ${featureName}] Screen "${screenId}" (dashboard) filter "${screen.filter?.id}"`,
+    );
+  }
+}
+
+function checkDashboardHeaderNavigationQueryRefs(
+  queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
+  featureName: string,
+  screenId: string,
+  screen: DashboardScreenDefinition,
+): void {
   for (const action of screen.headerNavigation ?? []) {
     const where = `[Feature ${featureName}] Screen "${screenId}" (dashboard) headerNavigation "${action.id}"`;
     if (typeof action.disabled === "object") {
@@ -153,6 +171,14 @@ function checkDashboardQueryRefs(
       );
     }
   }
+}
+
+function checkDashboardPanelQueryRefs(
+  queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
+  featureName: string,
+  screenId: string,
+  screen: DashboardScreenDefinition,
+): void {
   for (const panel of screen.panels) {
     if (panel.visibleWhen !== undefined) {
       checkVisibleWhenQueryRef(
@@ -180,14 +206,6 @@ function checkDashboardQueryRefs(
       queryHandlers,
       panel.query,
       () => `[Feature ${featureName}] Screen "${screenId}" (dashboard) panel "${panel.id}"`,
-    );
-  }
-  if (screen.filter?.optionsQuery !== undefined) {
-    checkQueryRef(
-      queryHandlers,
-      screen.filter.optionsQuery,
-      () =>
-        `[Feature ${featureName}] Screen "${screenId}" (dashboard) filter "${screen.filter?.id}"`,
     );
   }
 }

@@ -919,9 +919,7 @@ async function instantiateScaffoldFeatures(
     }
     if (typeof exp === "function") {
       // A stack factory such as composeSecurityStack returns several features.
-      const made = (
-        exp as (...args: unknown[]) => FeatureDefinition | readonly FeatureDefinition[]
-      )(...(entry.callArgs ?? []));
+      const made: FeatureDefinition | readonly FeatureDefinition[] = exp(...(entry.callArgs ?? []));
       instances.push(...(Array.isArray(made) ? made : [made]));
     } else {
       instances.push(exp as FeatureDefinition);

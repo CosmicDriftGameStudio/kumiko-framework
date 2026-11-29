@@ -687,6 +687,19 @@ export function validateBooleanTones(
 
 const MAX_FORMAT_FRACTION_DIGITS = 20;
 
+function isValidFractionDigits(value: unknown): boolean {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value <= MAX_FORMAT_FRACTION_DIGITS
+  );
+}
+
+function isKnownAmountIn(amountIn: unknown): boolean {
+  return amountIn === undefined || amountIn === "minor" || amountIn === "major";
+}
+
 // A typo'd amountIn silently reads major units as minor (money shown 100 times too small),
 // and an out-of-range digit option is dropped by the renderer without a trace.
 export function validateFormatSpecOptions(
@@ -698,12 +711,7 @@ export function validateFormatSpecOptions(
   if (typeof renderer !== "object" || renderer === null) return;
   const where = `${prefix} column "${column.field}"`;
   const amountIn = propertyOf(renderer, "amountIn");
-  if (
-    propertyOf(renderer, "format") === "currency" &&
-    amountIn !== undefined &&
-    amountIn !== "minor" &&
-    amountIn !== "major"
-  ) {
+  if (propertyOf(renderer, "format") === "currency" && !isKnownAmountIn(amountIn)) {
     throw bootRuleError(LIST_SCREEN_RULES.formatSpecOptionsInvalid, {
       message: `${where} has amountIn ${String(amountIn)} — expected "minor" or "major".`,
     });
@@ -713,13 +721,7 @@ export function validateFormatSpecOptions(
     maximumFractionDigits: propertyOf(renderer, "maximumFractionDigits"),
   };
   for (const [name, value] of Object.entries(digits)) {
-    if (
-      value !== undefined &&
-      (typeof value !== "number" ||
-        !Number.isInteger(value) ||
-        value < 0 ||
-        value > MAX_FORMAT_FRACTION_DIGITS)
-    ) {
+    if (value !== undefined && !isValidFractionDigits(value)) {
       throw bootRuleError(LIST_SCREEN_RULES.formatSpecOptionsInvalid, {
         message: `${where} has ${name} ${String(value)} — expected an integer from 0 to ${MAX_FORMAT_FRACTION_DIGITS}.`,
       });

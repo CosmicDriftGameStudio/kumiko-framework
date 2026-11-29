@@ -66,7 +66,7 @@ export function PlanCard({
   const blocked = blockedReasons !== undefined && blockedReasons.length > 0;
 
   const ctaTestId = testId !== undefined ? `${testId}-cta` : "plan-card-cta";
-  const compactBlockedTitle = compact && blocked ? blockedReasons.join("\n") : undefined;
+  const compactBlockedReason = compact && blocked ? blockedReasons.join("\n") : undefined;
 
   const footer =
     cta !== undefined || ctaLink !== undefined || secondaryAction !== undefined ? (
@@ -87,7 +87,7 @@ export function PlanCard({
             width="full"
             disabled
             onClick={() => {}}
-            title={compactBlockedTitle}
+            disabledReason={compactBlockedReason}
             testId={ctaTestId}
           >
             {ctaLink.label}
@@ -98,7 +98,7 @@ export function PlanCard({
             width="full"
             disabled={blocked || cta.disabled}
             onClick={cta.onClick}
-            title={compactBlockedTitle}
+            disabledReason={compactBlockedReason}
             testId={ctaTestId}
           >
             {cta.label}

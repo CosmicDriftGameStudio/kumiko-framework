@@ -156,11 +156,9 @@ type ButtonBaseProps = {
     | "danger-ghost"
     | "ghost"
     | "plain";
-  /** Size—default="md". "sm" is for compact inline actions (toolbars,
-   *  list rows); "icon" is for square icon-only buttons. */
+  /** Size—default="md". "sm" is for compact inline actions, "icon" for square icon-only buttons. */
   readonly size?: "sm" | "md" | "icon";
-  /** Accessible label—required for icon-only buttons (when children contain
-   *  only an icon or character), otherwise the button has no accessible name. */
+  /** Accessible label—required for icon-only buttons (children are only an icon or character). */
   readonly ariaLabel?: string;
   /** Tooltip — rendered as the `title` attribute. */
   readonly title?: string;

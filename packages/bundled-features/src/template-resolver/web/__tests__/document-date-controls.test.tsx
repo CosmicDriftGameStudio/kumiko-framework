@@ -87,7 +87,9 @@ describe("date format control", () => {
   test("an editor without a variable schema offers the date format on every variable", async () => {
     await renderEditor({});
     await selectInsertedPlaceholder("note");
-    expect(await screen.findByRole("button", { name: "Short" })).toBeDefined();
+    const short = await screen.findByRole("button", { name: "Short" });
+    expect(short.textContent).toBe("Short");
+    expect(screen.getByRole("button", { name: "Long" }).textContent).toBe("Long");
   });
 
   test("a style that is already set stays changeable on a non-date variable", async () => {
@@ -100,7 +102,9 @@ describe("date format control", () => {
     if (!isTiptapSurface(surface)) throw new Error("editor surface not found");
     surface.focus();
     surface.editor.commands.setNodeSelection(1);
-    expect(await screen.findByRole("button", { name: "Long" })).toBeDefined();
+    const long = await screen.findByRole("button", { name: "Long" });
+    expect(long.textContent).toBe("Long");
+    expect(screen.getByRole("button", { name: "Short" }).getAttribute("aria-pressed")).toBe("true");
   });
 
   test("an unknown variable is treated like a text variable", async () => {
