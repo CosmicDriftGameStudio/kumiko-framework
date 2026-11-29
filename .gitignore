@@ -60,3 +60,6 @@ e2e/hero-demos/.tmp/
 # scripts/stage-samples-package.ts swaps them for real copies during pack.
 
 *.tgz
+
+# Leftover temp files from an interrupted `bun pack`.
+.bun-pack.*.tmp
