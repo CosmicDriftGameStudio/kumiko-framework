@@ -6,7 +6,7 @@
     "packages/bundled-features/src/delivery/__tests__/delivery.integration.test.ts": 2903,
     "packages/feature-ast/src/__tests__/parse.test.ts": 2747,
     "packages/feature-ast/src/pattern-change-schema.ts": 1221,
-    "packages/framework/src/__tests__/upgrade-cli.test.ts": 1883,
+    "packages/framework/src/__tests__/upgrade-cli.test.ts": 1878,
     "packages/framework/src/engine/__tests__/build-app-schema.test.ts": 1560,
     "packages/framework/src/engine/__tests__/engine.test.ts": 2685,
     "packages/framework/src/engine/__tests__/screen.test.ts": 1801,
