@@ -227,3 +227,43 @@ describe("validateBoot — entityEdit recordTitleField", () => {
     expect(() => validateBoot([featureWithRecordTitleField("name")])).not.toThrow();
   });
 });
+
+describe("validateBoot — entityEdit cards options", () => {
+  function featureWithLayout(layout: Record<string, unknown>) {
+    return defineFeature("demo", (r) => {
+      r.entity(
+        createEntity({
+          name: "item",
+          table: "Items",
+          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+        }),
+      );
+      r.screen({
+        id: "item-edit",
+        type: "entityEdit",
+        entity: "item",
+        layout,
+      } as never);
+      r.translations({
+        keys: {
+          "screen:item-edit.title": { de: "Edit", en: "Edit" },
+          "demo:entity:item:field:name": { de: "Name", en: "Name" },
+        },
+      });
+    });
+  }
+
+  test("layout.sectionStyle fails boot", () => {
+    expect(() =>
+      validateBoot([
+        featureWithLayout({ sectionStyle: "cards", sections: [{ fields: ["name"] }] }),
+      ]),
+    ).toThrow(/sets layout\.sectionStyle/);
+  });
+
+  test("a section width fails boot", () => {
+    expect(() =>
+      validateBoot([featureWithLayout({ sections: [{ fields: ["name"], width: "half" }] })]),
+    ).toThrow(/sets width/);
+  });
+});

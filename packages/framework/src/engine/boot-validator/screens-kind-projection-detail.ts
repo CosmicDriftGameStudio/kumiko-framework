@@ -170,6 +170,7 @@ function validateSectionPresentationFlags(
   label: string,
   section: DetailSection,
   isTabs: boolean,
+  screenSectionStyle: "cards" | undefined,
 ): void {
   if (section.tabLabel !== undefined && !isTabs) {
     throw bootRuleError(PROJECTION_DETAIL_RULES.presentationOptionInvalid, {
@@ -179,6 +180,16 @@ function validateSectionPresentationFlags(
   if (section.hideOnNarrow === true && section.showOnNarrowOnly === true) {
     throw bootRuleError(PROJECTION_DETAIL_RULES.presentationOptionInvalid, {
       message: `${where} section "${label}" sets both hideOnNarrow and showOnNarrowOnly — the section would never show.`,
+    });
+  }
+  if (section.width !== undefined && screenSectionStyle !== "cards") {
+    throw bootRuleError(PROJECTION_DETAIL_RULES.presentationOptionInvalid, {
+      message: `${where} section "${label}" sets width without layout.sectionStyle "cards".`,
+    });
+  }
+  if (section.width === "half" && section.showOnNarrowOnly === true) {
+    throw bootRuleError(PROJECTION_DETAIL_RULES.presentationOptionInvalid, {
+      message: `${where} section "${label}" sets width "half" with showOnNarrowOnly — it never shows from lg up, so it can't share a half row.`,
     });
   }
   if (
@@ -254,10 +265,15 @@ function validateProjectionDetailPresentation(
       message: `${where} sets layout.narrowTabs without layout.mode "tabs".`,
     });
   }
+  if (screen.layout.sectionStyle === "cards" && screen.photosBeside === true) {
+    throw bootRuleError(PROJECTION_DETAIL_RULES.presentationOptionInvalid, {
+      message: `${where} sets photosBeside with layout.sectionStyle "cards" — cards mode stacks the sections and ignores photosBeside.`,
+    });
+  }
   const submitWithIds = new Set<string>();
   for (const section of screen.layout.sections) {
     const label = editSectionLabel(section);
-    validateSectionPresentationFlags(where, label, section, isTabs);
+    validateSectionPresentationFlags(where, label, section, isTabs, screen.layout.sectionStyle);
     if (!isWriteFormEditSection(section) || section.submitWith === undefined) continue;
     validateSubmitWithSection(
       where,

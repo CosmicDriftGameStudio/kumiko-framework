@@ -209,6 +209,8 @@ export type EditSectionPresentation = {
   readonly showOnNarrowOnly?: true;
   /** `false` leaves the section title out below `sm` (phone); the title stays from `sm` up. */
   readonly titleOnNarrow?: false;
+  /** Needs `layout.sectionStyle: "cards"`. From `lg` up, two consecutive rendered sections with `"half"` share one row; a lone half section stays half width, left. Below `lg` every section is full width. Not with `showOnNarrowOnly`. */
+  readonly width?: "half";
 };
 
 // A section is a normal field-grid (default — `kind` omitted keeps every
@@ -695,6 +697,8 @@ export type EditLayout = {
   readonly mode?: "single" | "wizard" | "tabs";
   /** `false` (tabs mode): below `sm` there is no tab strip, the visible sections of every tab stand one under the other. */
   readonly narrowTabs?: false;
+  /** projectionDetail only: every section is a framed card with its title in the card header, also in tabs mode and for a section alone in its tab. Default: unframed blocks with an uppercase label. */
+  readonly sectionStyle?: "cards";
   /** "settings-list" lays each section out as a band with a title column on
    *  the left and one hairline-separated row per field (label + help left,
    *  control right) — the familiar settings pattern, for screens that are a

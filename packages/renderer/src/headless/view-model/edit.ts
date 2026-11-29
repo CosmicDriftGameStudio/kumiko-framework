@@ -1106,6 +1106,7 @@ function withSectionPresentation(
     ...(spec.hideOnNarrow === true && { hideOnNarrow: true as const }),
     ...(spec.showOnNarrowOnly === true && { showOnNarrowOnly: true as const }),
     ...(spec.titleOnNarrow === false && { titleOnNarrow: false as const }),
+    ...(spec.width === "half" && { width: "half" as const }),
   };
 }
 

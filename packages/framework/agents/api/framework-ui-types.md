@@ -481,6 +481,7 @@ type EditLayout = {
   width?: FormWidth; // Default "4xl" (a centered column, narrower than list chrome), unless the app overrides it via `createKumikoApp({ screenWidth })`.
   mode?: "single" | "wizard" | "tabs"; // Default "single".
   narrowTabs?: false; // `false` (tabs mode): below `sm` there is no tab strip, the visible sections of every tab stand one under the other.
+  sectionStyle?: "cards"; // projectionDetail only: every section is a framed card with its title in the card header, also in tabs mode and for a section alone in its tab.
   variant?: "form" | "settings-list"; // "settings-list" lays each section out as a band with a title column on the left and one hairline-separated row per field (label + help left, control right) — the familiar settings pattern, for screens that are a list of independent preferences rather than one record form.
   hideRequiredMarker?: boolean; // Hides the asterisk after required field labels.
   allRequiredHint?: false; // `false` switches off the "all fields are required" hint when every field is required; each label then carries its own asterisk.

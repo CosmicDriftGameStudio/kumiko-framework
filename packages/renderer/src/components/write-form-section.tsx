@@ -52,6 +52,8 @@ export type WriteFormSectionProps = {
   readonly hideTitle?: boolean;
   /** Small uppercase label instead of a heading (record pages). */
   readonly labelTitle?: boolean;
+  /** projectionDetail `sectionStyle: "cards"`: framed card with the title in its header. */
+  readonly framedCard?: boolean;
   /** Fired after a successful submit, once this section reset itself to its
    *  initial values — projectionDetail refetches its record (a new one now
    *  exists), see ProjectionDetailBody's reloadNonce in kumiko-screen.tsx. */
@@ -150,6 +152,7 @@ export function WriteFormSection({
   translate,
   hideTitle,
   labelTitle,
+  framedCard,
   onSubmitted,
   recordValues,
   actions,
@@ -313,6 +316,7 @@ export function WriteFormSection({
       section={section}
       hideTitle={hideTitle}
       labelTitle={labelTitle}
+      framedCard={framedCard}
       actions={actions}
       testId={sectionTestId}
     >
@@ -362,6 +366,7 @@ function WriteFormSectionFrame({
   section,
   hideTitle,
   labelTitle,
+  framedCard,
   actions,
   testId,
   children,
@@ -369,11 +374,29 @@ function WriteFormSectionFrame({
   readonly section: WriteFormSectionProps["section"];
   readonly hideTitle: boolean | undefined;
   readonly labelTitle: boolean | undefined;
+  readonly framedCard: boolean | undefined;
   readonly actions: ReactNode;
   readonly testId: string;
   readonly children: ReactNode;
 }): ReactNode {
   const { Section, Card } = usePrimitives();
+
+  if (framedCard === true) {
+    return (
+      <Card
+        slots={{
+          ...(section.title !== undefined && { title: section.title }),
+          ...(section.description !== undefined && {
+            subtitle: narrowAwareDescription(section.description, section.descriptionNarrow),
+          }),
+          ...(actions !== undefined && { headerActions: actions }),
+        }}
+        testId={testId}
+      >
+        {children}
+      </Card>
+    );
+  }
 
   // Section always flattens to a borderless divider when rendered inside
   // RenderEdit's own <Form> in tabs mode (hideTitle) — an unframed Card panel

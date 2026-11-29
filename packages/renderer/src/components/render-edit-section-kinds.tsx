@@ -1,6 +1,7 @@
-import type { ReactNode } from "react";
+import type { ComponentType, ReactNode } from "react";
 import { ExtensionFormRegistryProvider } from "../app/extension-form-submit.tsx";
 import type { EditSectionViewModel, FormValues } from "../headless/index.ts";
+import type { FillContainerProps } from "../primitives.tsx";
 import { EditSlotMount, ExtensionSectionMount } from "./edit-mounts.tsx";
 import { RelatedListSection } from "./related-list-section.tsx";
 import { RenderEditActionButton } from "./render-edit-action-button.tsx";
@@ -14,12 +15,36 @@ type ExtensionSection = Extract<EditSectionViewModel, { readonly kind: "extensio
 type RelatedListSectionModel = Extract<EditSectionViewModel, { readonly kind: "relatedList" }>;
 type WriteFormSectionModel = Extract<EditSectionViewModel, { readonly kind: "writeForm" }>;
 
+function isCardsMode<TValues extends FormValues, TCtx>(
+  model: RenderEditModel<TValues, TCtx>,
+): boolean {
+  return model.engine.props.recordSections?.cards === true;
+}
+
+function cardFrameProp<TValues extends FormValues, TCtx>(
+  model: RenderEditModel<TValues, TCtx>,
+): { readonly framedCard?: true } {
+  return isCardsMode(model) ? { framedCard: true } : {};
+}
+
+// Cards mode: the section card carries title, subtitle and actions; the inner content renders bare.
+function cardHeaderSlots(
+  section: EditSectionViewModel,
+  sectionActionsEl: ReactNode,
+): { readonly title?: string; readonly headerActions?: ReactNode } {
+  return {
+    ...(section.title !== undefined && { title: section.title }),
+    ...(sectionActionsEl !== undefined && { headerActions: sectionActionsEl }),
+  };
+}
+
 function renderExtensionSection<TValues extends FormValues, TCtx>(
   { model, sectionIndex, sectionActionsEl, wrapWizardStep }: SectionRenderContext<TValues, TCtx>,
   section: ExtensionSection,
 ): ReactNode {
   const { props, state, form, draft, sections } = model.engine;
-  const { hideSectionTitles } = props;
+  const cards = isCardsMode(model);
+  const hideSectionTitles = props.hideSectionTitles === true || cards;
   const { Card } = state.primitives;
   const anchorId = sectionNavAnchorId(model.titles.sectionNavItems, sectionIndex);
   const sectionMount = (
@@ -63,20 +88,23 @@ function renderExtensionSection<TValues extends FormValues, TCtx>(
   // edge nor touches the tab strip. testId stays only on the inner
   // Section — giving the wrapper the same one would register two
   // elements under one id.
-  const wrapped =
-    hideSectionTitles !== true ? (
-      mount
-    ) : (
-      <Card
-        key={section.title}
-        options={{ framed: false }}
-        {...(sectionActionsEl !== undefined && {
-          slots: { headerActions: sectionActionsEl },
-        })}
-      >
-        {mount}
-      </Card>
-    );
+  const wrapped = !hideSectionTitles ? (
+    mount
+  ) : (
+    <Card
+      key={section.title}
+      {...(cards
+        ? { slots: cardHeaderSlots(section, sectionActionsEl) }
+        : {
+            options: { framed: false },
+            ...(sectionActionsEl !== undefined && {
+              slots: { headerActions: sectionActionsEl },
+            }),
+          })}
+    >
+      {mount}
+    </Card>
+  );
   return wrapWizardStep(section.title, wrapped);
 }
 
@@ -118,6 +146,7 @@ function renderRelatedListSection<TValues extends FormValues, TCtx>(
       featureName={props.featureName}
       translate={model.engine.state.translate}
       hideTitle={hideSectionTitles}
+      {...cardFrameProp(model)}
       {...(props.recordSections?.labelTitles === true && { labelTitle: true })}
       {...(sectionIndex === 0 &&
         props.recordSections?.omitFirstTitle === true && { omitTitle: true })}
@@ -148,9 +177,20 @@ function renderStepListSection<TValues extends FormValues, TCtx>(
   { model, sectionIndex }: SectionRenderContext<TValues, TCtx>,
   section: Extract<EditSectionViewModel, { readonly kind: "stepList" }>,
 ): ReactNode {
-  const { Section, StepList } = model.engine.state.primitives;
+  const { Section, StepList, Card } = model.engine.state.primitives;
   if (section.items.length === 0) return null;
   const items = section.items.map((item, index) => ({ id: String(index), ...item }));
+  if (isCardsMode(model)) {
+    return (
+      <Card
+        key={section.title ?? `step-list-${sectionIndex}`}
+        slots={cardHeaderSlots(section, undefined)}
+        testId="step-list-section"
+      >
+        <StepList items={items} testId="step-list" />
+      </Card>
+    );
+  }
   return (
     <Section
       key={section.title ?? `step-list-${sectionIndex}`}
@@ -174,8 +214,22 @@ function renderChartSection<TValues extends FormValues, TCtx>(
   { model, sectionIndex, sectionActionsEl }: SectionRenderContext<TValues, TCtx>,
   section: Extract<EditSectionViewModel, { readonly kind: "chart" }>,
 ): ReactNode {
-  const { Section, Chart } = model.engine.state.primitives;
+  const { Section, Chart, Card } = model.engine.state.primitives;
   if (Chart === undefined) return null;
+  if (isCardsMode(model)) {
+    return (
+      <Card
+        key={`chart-${section.id ?? ""}-${sectionIndex}`}
+        slots={{
+          ...cardHeaderSlots(section, sectionActionsEl),
+          ...(section.subtitle !== undefined && { subtitle: section.subtitle }),
+        }}
+        testId="chart-section"
+      >
+        <Chart spec={section.chart} data={section.data} label={section.title} testId="chart" />
+      </Card>
+    );
+  }
   return (
     <Section
       key={`chart-${section.id ?? ""}-${sectionIndex}`}
@@ -207,6 +261,7 @@ function renderWriteFormSection<TValues extends FormValues, TCtx>(
       featureName={props.featureName}
       translate={state.translate}
       hideTitle={props.hideSectionTitles}
+      {...cardFrameProp(model)}
       {...(props.recordSections?.labelTitles === true && { labelTitle: true })}
       onSubmitted={() => props.onReload?.()}
       recordValues={model.engine.form.snapshot.values}
@@ -343,6 +398,42 @@ function withSectionPresentation<TValues extends FormValues, TCtx>(
   );
 }
 
+type RenderedSection = { readonly section: EditSectionViewModel; readonly node: ReactNode };
+
+// Two consecutive rendered `width: "half"` sections (hidden and empty ones skipped) share one row from `lg` up; a lone one keeps the left half.
+function groupHalfWidthRows(
+  rendered: readonly RenderedSection[],
+  FillContainer: ComponentType<FillContainerProps>,
+): ReactNode[] {
+  const out: ReactNode[] = [];
+  let openRow: RenderedSection[] = [];
+  const closeRow = (): void => {
+    if (openRow.length === 0) return;
+    out.push(
+      <FillContainer
+        key={`half-row-${out.length}`}
+        testId="section-half-row"
+        className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
+      >
+        {openRow.map(({ node }) => node)}
+      </FillContainer>,
+    );
+    openRow = [];
+  };
+  for (const item of rendered) {
+    if (item.node === null) continue;
+    if (item.section.width !== "half") {
+      closeRow();
+      out.push(item.node);
+      continue;
+    }
+    openRow.push(item);
+    if (openRow.length === 2) closeRow();
+  }
+  closeRow();
+  return out;
+}
+
 export function renderEditSections<TValues extends FormValues, TCtx>(
   model: RenderEditModel<TValues, TCtx>,
 ): ReactNode {
@@ -366,6 +457,7 @@ export function renderEditSections<TValues extends FormValues, TCtx>(
     }),
   );
   const { FillContainer } = model.engine.state.primitives;
+  if (isCardsMode(model)) return groupHalfWidthRows(rendered, FillContainer);
   if (model.engine.props.recordSections?.photosBeside !== true) {
     return rendered.map(({ node }) => node);
   }

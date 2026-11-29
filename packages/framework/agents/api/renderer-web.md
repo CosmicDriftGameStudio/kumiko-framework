@@ -1515,6 +1515,7 @@ type RenderEditProps<TValues extends FormValues, TCtx = unknown> = {
     omitFirstTitle?: true; // The first section's title is the tab label right above it and is left out.
     pageNavigation?: false; // `false` leaves out the "On this page" navigation.
     photosBeside?: true; // Fields sections and the photo-grid relatedList sit side by side from `lg` up.
+    cards?: true; // Every section is a framed card with its title in the card header; `width: "half"` sections pair up from `lg`.
   }; // Record-view look of a projectionDetail; each key is opt-in.
   fillScreenHeight?: boolean; // Screen body fills the shell height: the form gets `fillHeight` and `stickyActions` (sections scroll, footer pinned).
   leadContent?: ReactNode; // Rendered first inside the form, above the sections, in the same column and rhythm — for content that belongs to the form but is no field (e.g. the secret a confirm step refers to).

@@ -14,16 +14,46 @@ export function detailEditLayoutProps(args: {
   readonly footerHint?: string;
   readonly hideSectionTitles?: true;
   readonly recordSections: {
-    readonly labelTitles: true;
+    readonly labelTitles?: true;
+    readonly cards?: true;
     readonly omitFirstTitle?: true;
     readonly pageNavigation?: false;
     readonly photosBeside?: true;
   };
   readonly fillScreenHeight?: true;
 } {
-  const { screen, hasTabs, activeSections, translate } = args;
+  const { screen, translate } = args;
+  const titles = sectionTitleProps(args);
   return {
     ...(screen.footerHint !== undefined && { footerHint: translate(screen.footerHint) }),
+    ...(titles.hideSectionTitles === true && { hideSectionTitles: true as const }),
+    recordSections: {
+      ...titles.recordSections,
+      ...(screen.pageNavigation === false && { pageNavigation: false as const }),
+      ...(screen.photosBeside === true && { photosBeside: true as const }),
+    },
+    ...(screenFillsHeight(screen) && { fillScreenHeight: true as const }),
+  };
+}
+
+type TitleProps = {
+  readonly hideSectionTitles?: true;
+  readonly recordSections: {
+    readonly labelTitles?: true;
+    readonly cards?: true;
+    readonly omitFirstTitle?: true;
+  };
+};
+
+// Cards keep every title in their own header, so neither the tab-mode hiding nor the label style applies.
+function sectionTitleProps(args: {
+  readonly screen: ProjectionDetailScreenWithTarget;
+  readonly hasTabs: boolean;
+  readonly activeSections: DetailSections;
+}): TitleProps {
+  const { screen, hasTabs, activeSections } = args;
+  if (screen.layout.sectionStyle === "cards") return { recordSections: { cards: true } };
+  return {
     ...(hasTabs &&
       activeSections.length === 1 &&
       activeSections[0]?.showTitleInTab !== true &&
@@ -33,9 +63,6 @@ export function detailEditLayoutProps(args: {
       ...(hasTabs &&
         activeSections.length > 1 &&
         activeSections[0]?.tabLabel === undefined && { omitFirstTitle: true as const }),
-      ...(screen.pageNavigation === false && { pageNavigation: false as const }),
-      ...(screen.photosBeside === true && { photosBeside: true as const }),
     },
-    ...(screenFillsHeight(screen) && { fillScreenHeight: true as const }),
   };
 }
