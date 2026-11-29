@@ -49,6 +49,51 @@ describe("ActionOverflowMenu item testId", () => {
     expect(screen.getByTestId("action-overflow-menu-item-b").textContent).toBe("Beta");
   });
 
+  test("a disabled item keeps its reason out of the dimmed label", async () => {
+    if (ActionOverflowMenu === undefined) throw new Error("ActionOverflowMenu primitive missing");
+    render(
+      <ActionOverflowMenu
+        label="More"
+        items={[
+          {
+            id: "a",
+            label: "Alpha",
+            disabled: true,
+            disabledReason: "Needs the larger plan",
+            onSelect: () => {},
+          },
+          { id: "b", label: "Beta", onSelect: () => {} },
+        ]}
+      />,
+    );
+    await userEvent.click(screen.getByTestId("action-overflow-menu-trigger"));
+    const item = screen.getByTestId("action-overflow-menu-item-a");
+    expect(item.className).toContain("flex-col");
+    expect(item.getAttribute("title")).toBe("Needs the larger plan");
+    expect(screen.getByText("Needs the larger plan").closest(".opacity-50")).toBeNull();
+    expect(screen.getByText("Alpha").className).toContain("opacity-50");
+    const plain = screen.getByTestId("action-overflow-menu-item-b");
+    expect(plain.className).not.toContain("flex-col");
+    expect(plain.hasAttribute("title")).toBe(false);
+  });
+
+  test("an enabled item with a stray reason stays a plain, undimmed entry", async () => {
+    if (ActionOverflowMenu === undefined) throw new Error("ActionOverflowMenu primitive missing");
+    render(
+      <ActionOverflowMenu
+        label="More"
+        items={[
+          { id: "a", label: "Alpha", disabledReason: "Needs the larger plan", onSelect: () => {} },
+        ]}
+      />,
+    );
+    await userEvent.click(screen.getByTestId("action-overflow-menu-trigger"));
+    const item = screen.getByTestId("action-overflow-menu-item-a");
+    expect(item.className).not.toContain("flex-col");
+    expect(item.textContent).toBe("Alpha");
+    expect(item.querySelector(".opacity-50")).toBeNull();
+  });
+
   test("the trigger shares the icon Button sizing, including the phone touch target", () => {
     if (ActionOverflowMenu === undefined) throw new Error("ActionOverflowMenu primitive missing");
     render(<ActionOverflowMenu label="More" items={[]} />);

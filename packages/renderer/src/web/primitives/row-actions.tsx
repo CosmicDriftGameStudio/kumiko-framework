@@ -1,6 +1,6 @@
 import type { RowActionDisplay } from "@cosmicdrift/kumiko-framework/ui-types";
 import { ChevronDown, Loader2, MoreHorizontal, Plus } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ComponentPropsWithoutRef, type ReactNode, useState } from "react";
 import { COMPACT_TAP_CLASSES } from "../../compact-tap-classes.ts";
 import type { ListRowViewModel } from "../../headless/index.ts";
 import type { DataTableRowAction, DataTableRowActionMode } from "../../index.ts";
@@ -133,6 +133,49 @@ export function RowActionsCell({
       {rest.length > 0 && <RowActionsKebab row={row} actions={rest} />}
     </div>
   );
+}
+
+// The base item dims everything when disabled; with a reason only the label dims, so the reason stays readable.
+function MenuItemWithReason({
+  label,
+  reason,
+  icon,
+  className,
+  ...props
+}: Omit<ComponentPropsWithoutRef<typeof DropdownMenuItem>, "children" | "title"> & {
+  readonly label: string;
+  readonly reason: string | undefined;
+  readonly icon?: ReactNode;
+}): ReactNode {
+  if (reason === undefined || props.disabled !== true) {
+    return (
+      <DropdownMenuItem className={className} {...props}>
+        {icon}
+        {label}
+      </DropdownMenuItem>
+    );
+  }
+  return (
+    <DropdownMenuItem
+      className={cn(
+        "flex-col items-start gap-0.5 max-w-[18rem] data-[disabled]:opacity-100",
+        className,
+      )}
+      title={reason}
+      {...props}
+    >
+      <span className="flex items-center gap-2 opacity-50">
+        {icon}
+        {label}
+      </span>
+      <span className="block text-xs text-muted-foreground whitespace-normal">{reason}</span>
+    </DropdownMenuItem>
+  );
+}
+
+function RowActionMenuIcon({ icon }: { readonly icon: DataTableRowAction["icon"] }): ReactNode {
+  const resolvedIcon = actionIconFor(icon);
+  return resolvedIcon === undefined ? null : <Icon name={resolvedIcon} className="size-4" />;
 }
 
 // A disabled button takes no pointer events, so the tooltip sits on a wrapper; the sr-only copy is the button's accessible description.
@@ -413,13 +456,14 @@ function RowActionsKebab({
         </DropdownMenuTrigger>
         <DropdownMenuContent
           align="end"
+          className="shadow-lg min-w-[12rem]"
           // Radix refocuses the trigger after the exit animation, which by then sits behind the confirm dialog's aria-hidden.
           onCloseAutoFocus={(e) => {
             if (pendingConfirm !== null) e.preventDefault();
           }}
         >
           {actions.map((action) => (
-            <DropdownMenuItem
+            <MenuItemWithReason
               key={action.id}
               data-testid={`row-${row.id}-action-${action.id}`}
               disabled={action.isDisabled?.(row) === true}
@@ -433,17 +477,10 @@ function RowActionsKebab({
                 }
               }}
               className={cn(action.style === "danger" && "text-destructive focus:text-destructive")}
-              {...(menuDisabledReason(action, row) !== undefined && {
-                title: menuDisabledReason(action, row),
-              })}
-            >
-              {action.label}
-              {menuDisabledReason(action, row) !== undefined && (
-                <span className="block text-xs text-muted-foreground">
-                  {menuDisabledReason(action, row)}
-                </span>
-              )}
-            </DropdownMenuItem>
+              label={action.label}
+              reason={menuDisabledReason(action, row)}
+              icon={<RowActionMenuIcon icon={action.icon} />}
+            />
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
@@ -515,7 +552,7 @@ export function ActionOverflowMenu({
         {items.map((item: ActionMenuItemSpec) => {
           const resolvedIcon = actionIconFor(item.icon);
           return (
-            <DropdownMenuItem
+            <MenuItemWithReason
               key={item.id}
               data-testid={item.testId ?? `${testId ?? "action-overflow-menu"}-item-${item.id}`}
               disabled={item.disabled === true}
@@ -525,14 +562,14 @@ export function ActionOverflowMenu({
                 item.onSelect();
               }}
               className={cn(item.variant === "danger" && "text-destructive focus:text-destructive")}
-              {...(item.disabledReason !== undefined && { title: item.disabledReason })}
-            >
-              {resolvedIcon !== undefined && <Icon name={resolvedIcon} className="size-4" />}
-              {item.label}
-              {item.disabledReason !== undefined && (
-                <span className="block text-xs text-muted-foreground">{item.disabledReason}</span>
-              )}
-            </DropdownMenuItem>
+              label={item.label}
+              reason={item.disabledReason}
+              icon={
+                resolvedIcon !== undefined ? (
+                  <Icon name={resolvedIcon} className="size-4" />
+                ) : undefined
+              }
+            />
           );
         })}
       </DropdownMenuContent>
