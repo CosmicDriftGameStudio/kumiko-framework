@@ -5,6 +5,7 @@ export type MemberUserRow = {
   readonly id: unknown;
   readonly email?: unknown;
   readonly displayName?: unknown;
+  readonly status?: unknown;
 };
 
 export async function decryptMemberUsers(

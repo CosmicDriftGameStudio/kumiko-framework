@@ -67,15 +67,30 @@ describe("tenant members screen with data-rights row actions", () => {
       UserDataRightsHandlers.requestDeletionForUser,
     ]);
     for (const action of added) {
-      expect(action).toMatchObject({
-        payload: { map: { userId: "userId" } },
-        visible: { field: "status", eq: "active" },
-      });
+      expect(action).toMatchObject({ payload: { map: { userId: "userId" } } });
       if (action.kind !== "writeHandler") throw new Error("expected writeHandler");
       expect(typeof action.confirm).toBe("string");
       expect(typeof action.confirmLabel).toBe("string");
     }
     expect(added[3]).toMatchObject({ style: "danger" });
+  });
+
+  test("visibility follows the user status on top of the active membership", () => {
+    const actions = memberRowActionsOf(
+      createTenantFeature({ memberRowActions: DATA_RIGHTS_MEMBER_ROW_ACTIONS }),
+    ).slice(2);
+    const membership = { field: "status", eq: "active" };
+    const visibleOf = (id: string) => actions.find((a) => a.id === id)?.visible;
+    expect(visibleOf("export-member-data")).toEqual(membership);
+    expect(visibleOf("restrict-member-account")).toEqual({
+      all: [membership, { field: "userStatus", eq: "active" }],
+    });
+    expect(visibleOf("delete-member-account")).toEqual({
+      all: [membership, { field: "userStatus", eq: "active" }],
+    });
+    expect(visibleOf("lift-member-restriction")).toEqual({
+      all: [membership, { field: "userStatus", eq: "restricted" }],
+    });
   });
 
   test("boots next to user-data-rights, which owns the handlers", () => {
