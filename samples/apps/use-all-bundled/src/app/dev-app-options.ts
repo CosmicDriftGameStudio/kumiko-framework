@@ -12,6 +12,10 @@
 
 import { createConnectorRoutes } from "@cosmicdrift/kumiko-bundled-features/connectors";
 import {
+  createFieldApprovalFeature,
+  FIELD_APPROVAL_FEATURE_NAME,
+} from "@cosmicdrift/kumiko-bundled-features/field-approval";
+import {
   createFoldersFeature,
   FOLDERS_FEATURE_NAME,
 } from "@cosmicdrift/kumiko-bundled-features/folders";
@@ -41,6 +45,7 @@ import { invoiceReportsFeature } from "./invoice-reports-feature";
 import { notesFeature } from "./notes-feature";
 import { appScreensFeature } from "./screens-feature";
 import { seedScreenshotData } from "./seed";
+import { ACCOUNTANT_ROLE, SUPPLIER_ENTITY, shortsDemoFeature } from "./shorts-demo-feature";
 
 // tier-admin renders the honest empty state ("no TierMap configured") with the
 // bare createTierEngineFeature() (from APP_FEATURES). A configured tierMap
@@ -53,6 +58,7 @@ const DEV_HOST_FEATURES: ReadonlySet<string> = new Set([
   TAGS_FEATURE_NAME,
   FOLDERS_FEATURE_NAME,
   NOTES_HISTORY_FEATURE_NAME,
+  FIELD_APPROVAL_FEATURE_NAME,
 ]);
 const DEV_JOIN_HOSTS = [...BUNDLED_JOIN_HOSTS, "note"];
 
@@ -65,6 +71,12 @@ export const devAppOptions = {
     createTagsFeature({ roles: TAGS_NOTES_ROLES, parents: DEV_JOIN_HOSTS }),
     createNotesHistoryFeature({ roles: TAGS_NOTES_ROLES, parents: DEV_JOIN_HOSTS }),
     createFoldersFeature({ parents: DEV_JOIN_HOSTS }),
+    // The shorts stage hosts a supplier whose IBAN an accountant approves.
+    createFieldApprovalFeature({
+      roles: [...TAGS_NOTES_ROLES, ACCOUNTANT_ROLE],
+      parents: [...BUNDLED_JOIN_HOSTS, SUPPLIER_ENTITY],
+    }),
+    shortsDemoFeature,
     appScreensFeature,
     notesFeature,
     invoiceReportsFeature,
