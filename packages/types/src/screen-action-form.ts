@@ -356,8 +356,8 @@ export type ActionFormPreview = {
   readonly submitDisabledField?: string;
   /** Flat result field holding the sentence (i18n key or literal) that says why the submit is locked; shown as the button's tooltip. Needs `submitDisabledField`. */
   readonly submitDisabledReasonField?: string;
-  /** While a required field of the form is empty the preview cannot run: the submit stays locked and the reason (i18n key) shows in the panel's place. Without it an incomplete form leaves the submit as it is. */
-  readonly lockedWhileIncomplete?: { readonly reasonI18nKey: string };
+  /** While a required field of the form is empty the preview cannot run: the submit stays locked and the reason (i18n key) shows in the panel's place. `true` locks without a reason panel, for a form whose field hint already says what is missing. Without it an incomplete form leaves the submit as it is. */
+  readonly lockedWhileIncomplete?: true | { readonly reasonI18nKey: string };
 };
 
 /** Banner a preview query sends: `i18nKey` (with `params`) is translated by the client, `text` is the literal fallback. */

@@ -257,6 +257,17 @@ describe("actionForm preview lockedWhileIncomplete", () => {
     await waitFor(() => expect(submitDisabled()).toBe(false));
   });
 
+  test("true locks the submit without a reason panel", async () => {
+    renderForm(answering({ count: 1 }), withPreview({ lockedWhileIncomplete: true }));
+
+    typeInto("note", "something");
+    await waitFor(() => expect(submitDisabled()).toBe(true));
+    expect(screen.queryByTestId("action-form-preview-locked")).toBeNull();
+
+    typeInto("status", "blocked");
+    await waitFor(() => expect(submitDisabled()).toBe(false));
+  });
+
   test("without it an incomplete form leaves the submit alone", async () => {
     renderForm(answering({ count: 1 }), withPreview({}));
     typeInto("note", "something");

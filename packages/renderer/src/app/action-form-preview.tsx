@@ -464,9 +464,9 @@ export function ActionFormPreviewPanel({
   const answerPending = liveSerialized !== serialized || query.loading;
   const gate = useMemo(() => {
     if (incomplete) {
-      return preview.lockedWhileIncomplete === undefined
-        ? undefined
-        : { reason: preview.lockedWhileIncomplete.reasonI18nKey };
+      const locked = preview.lockedWhileIncomplete;
+      if (locked === undefined) return undefined;
+      return locked === true ? {} : { reason: locked.reasonI18nKey };
     }
     if (query.error !== null) return undefined;
     if (preview.submitDisabledField !== undefined && answerPending) return {};
@@ -482,10 +482,11 @@ export function ActionFormPreviewPanel({
   });
 
   if (incomplete) {
-    if (preview.lockedWhileIncomplete === undefined) return null;
+    const locked = preview.lockedWhileIncomplete;
+    if (locked === undefined || locked === true) return null;
     return (
       <Banner variant="info" testId="action-form-preview-locked">
-        {translate(preview.lockedWhileIncomplete.reasonI18nKey)}
+        {translate(locked.reasonI18nKey)}
       </Banner>
     );
   }

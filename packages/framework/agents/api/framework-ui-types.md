@@ -89,9 +89,7 @@ type ActionFormPreview = { // Preview panel above the submit button: runs a quer
   submitLabelField?: string; // Flat result field holding the submit button label (i18n key or literal).
   submitDisabledField?: string; // Flat result field holding a boolean: while true the submit button is locked.
   submitDisabledReasonField?: string; // Flat result field holding the sentence (i18n key or literal) that says why the submit is locked; shown as the button's tooltip.
-  lockedWhileIncomplete?: {
-    reasonI18nKey: string;
-  }; // While a required field of the form is empty the preview cannot run: the submit stays locked and the reason (i18n key) shows in the panel's place.
+  lockedWhileIncomplete?: true | { reasonI18nKey: string; }; // While a required field of the form is empty the preview cannot run: the submit stays locked and the reason (i18n key) shows in the panel's place.
 };
 type ActionFormPreviewBanner = { // Banner a preview query sends: `i18nKey` (with `params`) is translated by the client, `text` is the literal fallback.
   tone?: "info" | "warn" | "danger";
