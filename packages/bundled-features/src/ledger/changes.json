@@ -57,8 +57,7 @@
     "type": "breaking",
     "title": "The deprecated ledgerFeature constant is removed",
     "detail": "ledgerFeature was kept next to createLedgerFeature() for one release. Mount the feature by calling createLedgerFeature().",
-    "migration": "Run bun kumiko-upgrade --apply. It replaces ledgerFeature with createLedgerFeature().",
-    "codemod": "scripts/codemod/feature-factory.ts"
+    "migration": "Replace ledgerFeature with createLedgerFeature() by hand."
   },
   {
     "version": "0.364.0",

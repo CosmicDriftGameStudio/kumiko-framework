@@ -351,8 +351,7 @@
     "type": "breaking",
     "title": "The deprecated inboundMailFoundationFeature constant is removed",
     "detail": "inboundMailFoundationFeature was kept next to createInboundMailFoundationFeature() for one release. Mount the feature by calling createInboundMailFoundationFeature().",
-    "migration": "Run bun kumiko-upgrade --apply. It replaces inboundMailFoundationFeature with createInboundMailFoundationFeature().",
-    "codemod": "scripts/codemod/feature-factory.ts"
+    "migration": "Replace inboundMailFoundationFeature with createInboundMailFoundationFeature() by hand."
   },
   {
     "version": "0.366.0",

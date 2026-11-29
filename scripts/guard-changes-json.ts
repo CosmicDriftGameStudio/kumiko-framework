@@ -158,7 +158,8 @@ function parseEntryArray(raw: string): Record<string, unknown>[] | undefined {
 
 // Entries have no id field, so identity is the position: same length, and per position every field
 // except the prose fields (title, detail, migration) must be identical. A changed version, type,
-// codemod or any other field is not text maintenance.
+// codemod or any other field is not text maintenance. A dropped codemod whose script no longer exists
+// is maintenance too (decisions.md 2026-11-29); kumiko-upgrade resolves the path under packages/feature-ast/src.
 const EDITABLE_TEXT_FIELDS: ReadonlySet<string> = new Set(["title", "detail", "migration"]);
 
 export function isTextOnlyChangesEdit(repoRoot: string, file: string): boolean {
@@ -175,8 +176,14 @@ export function isTextOnlyChangesEdit(repoRoot: string, file: string): boolean {
   return before.every((entry, index) => {
     const next = after[index];
     if (!next) return false;
-    const keys = Object.keys(entry).sort();
-    if (JSON.stringify(keys) !== JSON.stringify(Object.keys(next).sort())) return false;
+    const codemod = entry["codemod"];
+    const droppedDeadCodemod =
+      typeof codemod === "string" &&
+      !("codemod" in next) &&
+      !existsSync(join(repoRoot, "packages/feature-ast/src", codemod));
+    const removable = droppedDeadCodemod ? new Set(["codemod", "manualAfterCodemod"]) : new Set<string>();
+    const keys = Object.keys(entry).filter((key) => !(removable.has(key) && !(key in next)));
+    if (JSON.stringify([...keys].sort()) !== JSON.stringify(Object.keys(next).sort())) return false;
     return keys.every(
       (key) => EDITABLE_TEXT_FIELDS.has(key) || JSON.stringify(entry[key]) === JSON.stringify(next[key]),
     );

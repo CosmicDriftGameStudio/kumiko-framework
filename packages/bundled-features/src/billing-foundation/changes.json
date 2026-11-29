@@ -215,8 +215,7 @@
     "type": "breaking",
     "title": "The deprecated billingFoundationFeature constant is removed",
     "detail": "billingFoundationFeature was kept next to createBillingFoundationFeature() for one release. Mount the feature by calling createBillingFoundationFeature().",
-    "migration": "Run bun kumiko-upgrade --apply. It replaces billingFoundationFeature with createBillingFoundationFeature().",
-    "codemod": "scripts/codemod/feature-factory.ts"
+    "migration": "Replace billingFoundationFeature with createBillingFoundationFeature() by hand."
   },
   {
     "version": "0.365.0",

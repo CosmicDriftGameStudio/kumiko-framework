@@ -14,8 +14,7 @@
     "type": "breaking",
     "title": "The deprecated mailTransportSmtpFeature constant is removed",
     "detail": "mailTransportSmtpFeature was kept next to createMailTransportSmtpFeature() for one release. Mount the feature by calling createMailTransportSmtpFeature().",
-    "migration": "Run bun kumiko-upgrade --apply. It replaces mailTransportSmtpFeature with createMailTransportSmtpFeature().",
-    "codemod": "scripts/codemod/feature-factory.ts"
+    "migration": "Replace mailTransportSmtpFeature with createMailTransportSmtpFeature() by hand."
   },
   {
     "version": "0.369.0",

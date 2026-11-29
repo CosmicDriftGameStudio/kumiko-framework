@@ -59,8 +59,7 @@
     "type": "breaking",
     "title": "The deprecated capCounterFeature constant is removed",
     "detail": "capCounterFeature was kept next to createCapCounterFeature() for one release. Mount the feature by calling createCapCounterFeature().",
-    "migration": "Run bun kumiko-upgrade --apply. It replaces capCounterFeature with createCapCounterFeature().",
-    "codemod": "scripts/codemod/feature-factory.ts"
+    "migration": "Replace capCounterFeature with createCapCounterFeature() by hand."
   },
   {
     "version": "0.368.0",

@@ -470,6 +470,50 @@ describe("findChangesetViolations", () => {
       expect(isTextOnlyChangesEdit(root, file)).toBe(false);
     });
 
+    describe("dropped codemod field", () => {
+      const withCodemod = (codemod: string) => ({ ...baseEntries[1], codemod, manualAfterCodemod: true });
+      const writeScript = (root: string, rel: string) => {
+        mkdirSync(join(root, "packages/feature-ast/src/scripts/codemod"), { recursive: true });
+        writeFileSync(join(root, "packages/feature-ast/src", rel), "");
+      };
+
+      it("allows dropping a codemod whose script no longer exists, with its manualAfterCodemod", () => {
+        const root = buildRepoWithBase([withCodemod("scripts/codemod/gone.ts")]);
+        editEntries(root, [baseEntries[1]]);
+
+        expect(isTextOnlyChangesEdit(root, file)).toBe(true);
+      });
+
+      it("rejects dropping a codemod whose script still exists", () => {
+        const root = buildRepoWithBase([withCodemod("scripts/codemod/live.ts")]);
+        writeScript(root, "scripts/codemod/live.ts");
+        editEntries(root, [baseEntries[1]]);
+
+        expect(isTextOnlyChangesEdit(root, file)).toBe(false);
+      });
+
+      it("rejects adding a codemod", () => {
+        const root = buildRepoWithBase([baseEntries[1]]);
+        editEntries(root, [{ ...baseEntries[1], codemod: "scripts/codemod/new.ts" }]);
+
+        expect(isTextOnlyChangesEdit(root, file)).toBe(false);
+      });
+
+      it("rejects dropping a dead codemod together with a changed version", () => {
+        const root = buildRepoWithBase([withCodemod("scripts/codemod/gone.ts")]);
+        editEntries(root, [{ ...baseEntries[1], version: "9.9.9" }]);
+
+        expect(isTextOnlyChangesEdit(root, file)).toBe(false);
+      });
+
+      it("rejects dropping only manualAfterCodemod while the codemod stays", () => {
+        const root = buildRepoWithBase([withCodemod("scripts/codemod/gone.ts")]);
+        editEntries(root, [{ ...baseEntries[1], codemod: "scripts/codemod/gone.ts" }]);
+
+        expect(isTextOnlyChangesEdit(root, file)).toBe(false);
+      });
+    });
+
     it("allows moving a changes.json unchanged with its renamed feature folder", () => {
       const root = buildRepoWithBase();
       const moved = "packages/renamed-feature/src/changes.json";

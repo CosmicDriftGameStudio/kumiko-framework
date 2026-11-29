@@ -21,8 +21,7 @@
     "type": "breaking",
     "title": "The deprecated formDraftFeature constant is removed",
     "detail": "formDraftFeature was kept next to createFormDraftFeature() for one release. Mount the feature by calling createFormDraftFeature().",
-    "migration": "Run bun kumiko-upgrade --apply. It replaces formDraftFeature with createFormDraftFeature().",
-    "codemod": "scripts/codemod/feature-factory.ts"
+    "migration": "Replace formDraftFeature with createFormDraftFeature() by hand."
   },
   {
     "version": "0.353.0",

@@ -10,7 +10,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { compareVersions } from "../engine/index.ts";
 import {
   findFeaturesDirs,
   findPackageChangelogFiles,
@@ -1244,9 +1243,6 @@ describe("upgrade command — filter baseline is the marker, not the installed v
   });
 });
 
-// Upgrade codemods up to this version are deleted once every app marker is past it (decisions.md 2026-11-17); their changes.json fields stay as history.
-const CODEMODS_REMOVED_THROUGH = "0.420.0";
-
 describe("changes.json codemod fields resolve to real published scripts", () => {
   test("every codemod field is a scripts/codemod/*.ts path that resolves to an existing published script", () => {
     const changesJsonFiles = [
@@ -1270,7 +1266,6 @@ describe("changes.json codemod fields resolve to real published scripts", () => 
       }>;
       for (const entry of entries) {
         if (typeof entry.codemod !== "string") continue;
-        if (compareVersions(entry.version, CODEMODS_REMOVED_THROUGH) <= 0) continue;
         if (/\s/.test(entry.codemod)) {
           offenders.push(
             `${file} · ${entry.version} "${entry.title}": codemod is a shell command, not a path: "${entry.codemod}"`,

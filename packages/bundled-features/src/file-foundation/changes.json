@@ -17,8 +17,7 @@
     "type": "breaking",
     "title": "The deprecated fileFoundationFeature constant is removed",
     "detail": "fileFoundationFeature was kept next to createFileFoundationFeature() for one release. Mount the feature by calling createFileFoundationFeature().",
-    "migration": "Run bun kumiko-upgrade --apply. It replaces fileFoundationFeature with createFileFoundationFeature().",
-    "codemod": "scripts/codemod/feature-factory.ts"
+    "migration": "Replace fileFoundationFeature with createFileFoundationFeature() by hand."
   },
   {
     "version": "0.364.0",
