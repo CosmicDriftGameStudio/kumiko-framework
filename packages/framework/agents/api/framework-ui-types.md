@@ -80,6 +80,15 @@ type ActionFormPreview = { // Preview panel above the submit button: runs a quer
   section?: string; // Id of a layout section: the panel renders at the end of that section instead of below the form.
   facts?: ActionFormSuccessFact[]; // Key figures from the query result, shown like the success box facts.
   list?: ActionFormPreviewList; // Table of rows from the query result.
+  bannerField?: string; // Flat result field holding an `ActionFormPreviewBanner` (null or missing: no banner); shown above the facts.
+  submitDisabledField?: string; // Flat result field holding a boolean: while true the submit button is locked.
+  submitDisabledReasonField?: string; // Flat result field holding the sentence (i18n key or literal) that says why the submit is locked; shown as the button's tooltip.
+};
+type ActionFormPreviewBanner = { // Banner a preview query sends: `i18nKey` (with `params`) is translated by the client, `text` is the literal fallback.
+  tone?: "info" | "warn" | "danger";
+  text?: string;
+  i18nKey?: string;
+  params?: Readonly<Record<string, string | number>>;
 };
 type ActionFormPreviewFooterRow = { // One footer row under the preview table, e.g. a sum row or the total claim.
   label: string; // Label in the first column (i18n key).
@@ -102,6 +111,7 @@ type ActionFormRedirect = { // Redirect target plus the success-payload field ca
 type ActionFormSuccessFact = { // One key figure of the success box, read from the handler's success payload.
   field: string; // Flat field name in the handler's success payload.
   label: string; // Label (i18n key).
+  labelParams?: Readonly<Record<string, string | { field: string; type?: ActionFormValueType; }>>; // Values for the `{name}` placeholders of `label` ("Until {date}"): each reads a flat field of the payload, a string or number as it is or, as `{ field, type }`, formatted like a fact value.
   type?: ActionFormValueType | "file"; // Format of the value (a money object, a date string, a number); default `text`.
   valueIsI18nKey?: boolean; // The value is an i18n key and is shown translated: for a result that names a case without knowing the reader's language.
   emphasize?: boolean; // Highlights the key figure, e.g. a total: bold with a rule above it.
@@ -251,6 +261,7 @@ type DashboardMoneyParam = { // Minor units (like Money fields), formatted with 
   amountMinor: number;
   currency: string;
 };
+type DashboardNavigateAction = Extract<ToolbarAction, { kind: "navigate"; }>; // A header link without a record: navigates to a screen, optionally locked like a toolbar action (`disabled` plus `disabledReason`).
 type DashboardPanelColumn = "side" | "top"; // "top" spans both columns above the main and side column, in declared order.
 type DashboardPanelDefinition = DashboardStatPanel | DashboardStatGroupPanel | DashboardChartPanel | DashboardListPanel | DashboardFeedPanel | DashboardProgressListPanel | DashboardTextPanel | DashboardCustomPanel | DashboardScreenPanel;
 type DashboardPanelEmptyState = {
@@ -315,6 +326,7 @@ type DashboardScreenDefinition = {
   sideWidth?: "wide"; // Only with `layout: "main-side"`: "wide" gives the side column 2/5 of the width (main 3/5) instead of 1/3.
   record?: DashboardRecordBinding; // Binds the dashboard to one record via a URL search param, see DashboardRecordBinding.
   actions?: RowAction[]; // Header actions on the bound record (writeHandler, navigate, clientAction).
+  headerNavigation?: DashboardNavigateAction[]; // Header buttons that only navigate and need no `record`; a `disabled` query gate reads the screen's own queries.
   refresh?: DashboardRefresh;
   filter?: DashboardFilterDefinition;
   timeRange?: DashboardTimeRangeDefinition; // Segmented control in the toolbar; the value lives in URL search param `id` and is merged into EVERY panel query (also ignoreScreenFilter ones).
@@ -680,7 +692,10 @@ type RecordHeaderSubtitlePart =
 ;
 type RecordNotice = {
   title: string;
+  i18nKey?: string; // i18n key of the title; the client translates it with `params`, `title` stays the fallback for a missing key.
   text?: string;
+  textI18nKey?: string; // i18n key of the text, translated with `params`; `text` is the fallback.
+  params?: RecordTextParams;
   narrowTitle?: string; // Shown instead of `title` below `sm`.
   narrowText?: string; // Shown instead of `text` below `sm`.
   tone?: SelectOptionTone;
@@ -699,12 +714,18 @@ type RecordProgressSpec = {
 type RecordProgressStep = {
   id: string;
   label: string;
+  i18nKey?: string; // i18n key of the label; the client translates it with `params`, `label` stays the fallback for a missing key.
   done: boolean;
   detail?: string;
+  detailI18nKey?: string; // i18n key of the detail, translated with `params`; `detail` is the fallback.
+  params?: RecordTextParams;
 };
 type RecordStep = {
   id: string;
   title: string;
+  i18nKey?: string; // i18n key of the title; the client translates it with `params`, `title` stays the fallback for a missing key.
+  detailI18nKey?: string; // i18n key of the detail, translated with `params`; `detail` is the fallback.
+  params?: RecordTextParams;
   narrowTitle?: string; // Shown instead of `title` below `sm`.
   detail?: string;
   narrowDetail?: string; // Shown instead of `detail` below `sm`.
@@ -731,6 +752,7 @@ type RecordSummarySpec = { // One emphasized sentence below the header; `field` 
   narrowField?: string; // Row field with a shorter sentence shown instead of `field` below `sm`.
   icon?: IconKey; // Draws the sentence as plain text led by this icon (e.g. "sparkles" for an AI statement) instead of the bordered box.
 };
+type RecordTextParams = Readonly<Record<string, string | number>>; // Values for the `{name}` placeholders of a server-sent i18n key.
 type RelatedListEmptyStateSpec = ListEmptyStateSpec & { // The first `variants` entry whose `when` holds for the parent record replaces `title` and `description`; `action` stays.
   variants?: RelatedListEmptyStateVariant[];
 };
@@ -754,12 +776,12 @@ type RowActionClientAction = {
   label: string;
   action: string; // Registered client handler name, `<feature>:<kebab>`, e.g. "auth-email-password:request-password-reset".
   payload?: RowFieldExtractor; // Payload handed to the handler, picked from the row (or the shown record).
-  confirm?: string; // i18n key for the confirm dialog description.
+  confirm?: string | RowI18nRef; // i18n key for the confirm dialog description.
   typeToConfirm?: TypeToConfirm; // The confirm dialog also asks to type a value; confirming stays locked until the input matches exactly.
   confirmLabel?: string; // i18n key for the confirm button, default `label`.
   visible?: FieldCondition; // Conditional visibility per row.
   disabled?: FieldCondition; // Shown but not clickable while the condition holds.
-  disabledReason?: string; // i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds.
+  disabledReason?: string | RowI18nRef; // i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds.
   showOnTabs?: string[]; // projectionDetail header action only: shown while one of these tab (section) ids is active.
   style?: "primary" | "secondary" | "danger"; // Visual style.
   icon?: IconKey; // Overrides the id-based default icon, see `RowActionWriteHandler.icon`.
@@ -777,7 +799,7 @@ type RowActionDrawer = {
   params?: RowFieldExtractor; // Declarative prefill extracted from the clicked row.
   visible?: FieldCondition; // Per-row conditional visibility.
   disabled?: FieldCondition; // Shown but not clickable while the condition holds.
-  disabledReason?: string; // i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds.
+  disabledReason?: string | RowI18nRef; // i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds.
   active?: RowActionActive; // Pressed look for an inline button while the row matches; keeps its full colour when also disabled.
   showOnTabs?: string[]; // projectionDetail header action only: shown while one of these tab (section) ids is active.
   style?: "primary" | "secondary" | "danger"; // Visual style only — unlike the writeHandler variants, "danger" does not force a confirm dialog here: the target form is the confirmation.
@@ -799,6 +821,10 @@ type RowFieldExtractor = // Declarative row-field extractor — JSON-safe (no fu
     map: Readonly<Record<string, string>>;
   }
 ;
+type RowI18nRef = { // An i18n key whose `{name}` placeholders are filled per row: `params` maps a placeholder name to a field of the row (of the shown record for header and section actions).
+  key: string;
+  params: Readonly<Record<string, string>>;
+};
 type ScreenFallback = string | ScreenFallbackByReason; // Screen-level `fallback`: one screen for every reason, or one per reason.
 type ScreenFallbackByReason = { [Reason in ScreenFallbackReason]?: string; }; // Per-reason fallback screens (same-feature short id or cross-feature QN).
 type ScreenFallbackReason = "hidden" | "forbidden" | "notFound" | "error"; // Why a screen gate is not open.

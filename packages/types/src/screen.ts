@@ -150,6 +150,8 @@ export interface FieldFormatRegistry {
   /** Value is a `DashboardI18nText` (`{ i18nKey, i18nParams }`) a query built
    *  server-side, or a plain i18n key, translated in the user's language. */
   i18nText: Record<never, never>;
+  /** A list of names (`string[]`) drawn as one neutral pill per entry in list cells; elsewhere the entries are joined with ", ". */
+  chips: Record<never, never>;
   /** JSON-safe structured value rendered as indented text. */
   json: { readonly indent?: number };
   /** List cell: FileRef id (or id array) as a thumbnail. `variant` names an
@@ -251,6 +253,7 @@ export type {
   ActionFormFooterAction,
   ActionFormLoad,
   ActionFormPreview,
+  ActionFormPreviewBanner,
   ActionFormPreviewFooterRow,
   ActionFormPreviewList,
   ActionFormRedirect,
@@ -299,6 +302,7 @@ export type {
   DashboardListRowLink,
   DashboardListRowToneMarker,
   DashboardMoneyParam,
+  DashboardNavigateAction,
   DashboardPanelColumn,
   DashboardPanelDefinition,
   DashboardPanelEmptyState,
@@ -401,6 +405,7 @@ export type {
   RowActionNavigateBase,
   RowActionWriteHandler,
   RowFieldExtractor,
+  RowI18nRef,
   ScreenFilter,
   ScreenFilterOp,
   ToolbarAction,
@@ -475,4 +480,5 @@ export type {
   RecordStep,
   RecordStepsSpec,
   RecordSummarySpec,
+  RecordTextParams,
 } from "./screen-record-guidance.ts";

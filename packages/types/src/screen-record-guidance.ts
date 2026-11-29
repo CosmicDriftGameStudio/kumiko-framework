@@ -23,9 +23,17 @@ export type RecordGuidanceAction = RowAction & {
   readonly narrowLabel?: string;
 };
 
+/** Values for the `{name}` placeholders of a server-sent i18n key. */
+export type RecordTextParams = Readonly<Record<string, string | number>>;
+
 export type RecordNotice = {
   readonly title: string;
+  /** i18n key of the title; the client translates it with `params`, `title` stays the fallback for a missing key. */
+  readonly i18nKey?: string;
   readonly text?: string;
+  /** i18n key of the text, translated with `params`; `text` is the fallback. */
+  readonly textI18nKey?: string;
+  readonly params?: RecordTextParams;
   /** Shown instead of `title` below `sm`. */
   readonly narrowTitle?: string;
   /** Shown instead of `text` below `sm`. */
@@ -38,6 +46,11 @@ export type RecordNotice = {
 export type RecordStep = {
   readonly id: string;
   readonly title: string;
+  /** i18n key of the title; the client translates it with `params`, `title` stays the fallback for a missing key. */
+  readonly i18nKey?: string;
+  /** i18n key of the detail, translated with `params`; `detail` is the fallback. */
+  readonly detailI18nKey?: string;
+  readonly params?: RecordTextParams;
   /** Shown instead of `title` below `sm`. */
   readonly narrowTitle?: string;
   readonly detail?: string;
@@ -99,8 +112,13 @@ export type RecordStepsSpec = {
 export type RecordProgressStep = {
   readonly id: string;
   readonly label: string;
+  /** i18n key of the label; the client translates it with `params`, `label` stays the fallback for a missing key. */
+  readonly i18nKey?: string;
   readonly done: boolean;
   readonly detail?: string;
+  /** i18n key of the detail, translated with `params`; `detail` is the fallback. */
+  readonly detailI18nKey?: string;
+  readonly params?: RecordTextParams;
 };
 
 /** A process chain the record is part of. `currentIndex` points at the first open step. */

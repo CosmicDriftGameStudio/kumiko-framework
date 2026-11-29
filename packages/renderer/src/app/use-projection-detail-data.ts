@@ -69,7 +69,7 @@ export function useProjectionDetailData(input: DetailDataInput) {
     const source =
       activeSections.length > 0
         ? { ...screen, layout: { ...screen.layout, sections: activeSections } }
-        : screen;
+        : { ...screen, layout: { ...screen.layout, sections: visibleSections } };
     return synthesizeProjectionDetailScreen(source);
   }, [screen, activeSections, visibleSections]);
 

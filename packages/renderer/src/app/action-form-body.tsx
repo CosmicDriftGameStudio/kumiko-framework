@@ -27,7 +27,7 @@ import { PageHeaderSlotAvailableProvider } from "../page-header-slot.ts";
 import { usePrimitives } from "../primitives.tsx";
 import { screenFillsHeight } from "../screen-fills-height.ts";
 import { statusToneForOptionTone } from "../status-tone.ts";
-import { ActionFormPreviewPanel } from "./action-form-preview.tsx";
+import { ActionFormPreviewPanel, type PreviewSubmitGate } from "./action-form-preview.tsx";
 import {
   actionFormSubmittableFields,
   synthesizeActionFormEntity,
@@ -578,6 +578,7 @@ export function ActionFormBody({
   // Bumped after a successful submit with resetOnSuccess: remounts RenderEdit, which
   // re-seeds the form from `initial` (prefill kept, typed values cleared).
   const [formEpoch, setFormEpoch] = useState(0);
+  const [previewGate, setPreviewGate] = useState<PreviewSubmitGate | undefined>(undefined);
   // A slow label lookup of an earlier submit must not overwrite the banner of a later one.
   const successSequence = useRef(0);
   useEffect(
@@ -734,6 +735,7 @@ export function ActionFormBody({
         values={values}
         translate={effectiveTranslate}
         locale={locale}
+        onSubmitGate={setPreviewGate}
       />
     );
   return (
@@ -811,6 +813,12 @@ export function ActionFormBody({
           },
         })}
         {...(summary !== undefined && { summary })}
+        {...(previewGate !== undefined && {
+          submitBlocked: true,
+          ...(previewGate.reason !== undefined && {
+            submitBlockedReason: effectiveTranslate(previewGate.reason),
+          }),
+        })}
         {...(preview !== undefined &&
           (preview.section === undefined
             ? { belowSections: renderPreview }

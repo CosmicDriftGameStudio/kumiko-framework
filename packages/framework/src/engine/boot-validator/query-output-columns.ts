@@ -579,6 +579,14 @@ function checkDashboardOutputFields(
         `[Feature ${featureName}] Screen "${screenId}" (dashboard) headerSubtitle references field "${headerSubtitle.field}" which is not present in query "${headerSubtitle.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
     );
   }
+  for (const action of screen.headerNavigation ?? []) {
+    if (typeof action.disabled !== "object") continue;
+    checkVisibleWhenField(
+      queryHandlers,
+      action.disabled,
+      `[Feature ${featureName}] Screen "${screenId}" (dashboard) headerNavigation "${action.id}" disabled`,
+    );
+  }
   for (const panel of screen.panels) {
     checkDashboardPanelOutputFields(queryHandlers, featureName, screenId, panel);
   }
@@ -590,13 +598,11 @@ function checkDashboardPanelOutputFields(
   screenId: string,
   panel: DashboardScreenDefinition["panels"][number],
 ): void {
-  if (panel.kind !== "custom") {
-    checkVisibleWhenField(
-      queryHandlers,
-      panel.visibleWhen,
-      `[Feature ${featureName}] Screen "${screenId}" (dashboard) ${panel.kind === "screen" ? "screen-panel" : "panel"} "${panel.id}"`,
-    );
-  }
+  checkVisibleWhenField(
+    queryHandlers,
+    panel.visibleWhen,
+    `[Feature ${featureName}] Screen "${screenId}" (dashboard) ${panel.kind === "screen" ? "screen-panel" : "panel"} "${panel.id}"`,
+  );
   if (panel.kind === "stat") {
     checkDashboardStatPanelFields(queryHandlers, featureName, screenId, panel);
   } else if (panel.kind === "stat-group") {
@@ -631,11 +637,11 @@ function checkToolbarVisibleWhenFields(
   screen: Extract<ScreenDefinition, { readonly type: "projectionList" | "entityList" }>,
 ): void {
   for (const action of screen.toolbarActions ?? []) {
-    checkVisibleWhenField(
-      queryHandlers,
-      action.visibleWhen,
-      `[Feature ${featureName}] Screen "${screenId}" (${screen.type}) toolbarAction "${action.id}"`,
-    );
+    const owner = `[Feature ${featureName}] Screen "${screenId}" (${screen.type}) toolbarAction "${action.id}"`;
+    checkVisibleWhenField(queryHandlers, action.visibleWhen, owner);
+    if (typeof action.disabled === "object") {
+      checkVisibleWhenField(queryHandlers, action.disabled, owner);
+    }
   }
 }
 

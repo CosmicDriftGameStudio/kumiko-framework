@@ -99,6 +99,16 @@ describe("section titles and page navigation", () => {
     expect(screen.queryByTestId("form-section-nav")).not.toBeNull();
   });
 
+  test("a section hidden by visibleWhen is left out of the body and the page navigation", async () => {
+    renderScreen({}, [
+      { title: "Alpha", fields: ["make"] },
+      { title: "Hidden", fields: ["model"], visibleWhen: { field: "status", eq: "done" } },
+    ]);
+    await screen.findByText("VW");
+    expect(screen.queryByText("Golf")).toBeNull();
+    expect(screen.queryByText("Hidden")).toBeNull();
+  });
+
   test("pageNavigation false leaves it out", async () => {
     renderScreen({ pageNavigation: false }, stacked);
     await screen.findByText("Golf");

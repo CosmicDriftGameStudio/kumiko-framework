@@ -257,6 +257,8 @@ export type RenderEditProps<TValues extends FormValues, TCtx = unknown> = {
    *  `disabled`, which locks the whole form. For a gate the host owns, e.g.
    *  an acknowledgement checkbox in `leadContent`. */
   readonly submitBlocked?: boolean;
+  /** Shown as the submit button's tooltip while `submitBlocked` holds. */
+  readonly submitBlockedReason?: string;
   /** actionForm `derive`: derived fields are recomputed into the form state on every
    *  change and render read-only. */
   readonly formDerivation?: FormDerivationScreen;

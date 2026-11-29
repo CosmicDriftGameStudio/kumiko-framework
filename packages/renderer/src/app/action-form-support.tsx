@@ -207,20 +207,39 @@ function factLine(entry: unknown, locale: string): string | undefined {
   return undefined;
 }
 
+function factLabel(
+  fact: ActionFormSuccessFact,
+  data: unknown,
+  translate: (key: string, params?: Readonly<Record<string, unknown>>) => string,
+  locale: string,
+): string {
+  if (fact.labelParams === undefined) return translate(fact.label);
+  const params = Object.fromEntries(
+    Object.entries(fact.labelParams).map(([name, source]) => {
+      const { field, type } =
+        typeof source === "string" ? { field: source, type: undefined } : source;
+      const entry = propertyOf(data, field);
+      return [name, formatTypedFact(entry, type, locale) ?? factLine(entry, locale) ?? ""];
+    }),
+  );
+  return translate(fact.label, params);
+}
+
 export function resolveSuccessFacts(
   facts: readonly ActionFormSuccessFact[] | undefined,
   data: unknown,
-  translate: (key: string) => string,
+  translate: (key: string, params?: Readonly<Record<string, unknown>>) => string,
   locale: string,
 ): readonly ResolvedSuccessFact[] {
   const resolved: ResolvedSuccessFact[] = [];
   (facts ?? []).forEach((fact, index) => {
     const value = propertyOf(data, fact.field);
     const valueType = fact.type;
+    const label = factLabel(fact, data, translate, locale);
     if (valueType === "file") {
       const fileIds = fileIdsOf(value);
       if (fileIds.length > 0) {
-        resolved.push({ key: String(index), label: translate(fact.label), lines: [], fileIds });
+        resolved.push({ key: String(index), label, lines: [], fileIds });
       }
       return;
     }
@@ -228,11 +247,11 @@ export function resolveSuccessFacts(
     const rawLines = entries.flatMap(
       (entry) => formatTypedFact(entry, valueType, locale) ?? factLine(entry, locale) ?? [],
     );
-    const lines = fact.valueIsI18nKey === true ? rawLines.map(translate) : rawLines;
+    const lines = fact.valueIsI18nKey === true ? rawLines.map((line) => translate(line)) : rawLines;
     if (lines.length > 0) {
       resolved.push({
         key: String(index),
-        label: translate(fact.label),
+        label,
         lines,
         ...(fact.emphasize === true && { emphasize: true }),
         ...(fact.copyable === true && { copyable: true }),

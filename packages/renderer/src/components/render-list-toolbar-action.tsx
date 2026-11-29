@@ -22,7 +22,28 @@ export type ToolbarActionButton = {
   readonly onTrigger: () => Promise<void> | void;
   /** The action's declared icon, else the id-derived default (ACTION_ICON_BY_ID). */
   readonly icon?: IconKey;
+  /** Shown but not clickable. */
+  readonly disabled?: boolean;
+  /** Translated sentence shown as tooltip while `disabled` holds. */
+  readonly disabledReason?: string;
 };
+
+function disabledButtonProps(action: ToolbarActionButton): {
+  readonly disabled?: true;
+  readonly title?: string;
+} {
+  if (action.disabled !== true) return {};
+  return {
+    disabled: true,
+    ...(action.disabledReason !== undefined && { title: action.disabledReason }),
+  };
+}
+
+function iconOnlyTitle(action: ToolbarActionButton): string {
+  return action.disabled === true && action.disabledReason !== undefined
+    ? `${action.label}: ${action.disabledReason}`
+    : action.label;
+}
 
 // ToolbarActionView renders one button per toolbar action, with a confirm
 // dialog when required. It follows the inline RowAction pattern but has no
@@ -72,9 +93,10 @@ export function ToolbarActionView({
       <Button
         variant={variant}
         loading={busy}
+        {...disabledButtonProps(action)}
         {...(action.icon !== undefined && { icon: action.icon })}
         size={showIconOnly ? "icon" : "md"}
-        {...(showIconOnly && { ariaLabel: action.label, title: action.label })}
+        {...(showIconOnly && { ariaLabel: action.label, title: iconOnlyTitle(action) })}
         onClick={() => {
           if (needsConfirm) {
             setConfirmOpen(true);

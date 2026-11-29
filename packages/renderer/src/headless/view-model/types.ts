@@ -161,6 +161,8 @@ export type ListColumnViewModel = {
   readonly emptyPlaceholder?: string | false;
   /** Mirrors `ListColumnSpec.ellipsis`: one line, cut with an ellipsis. */
   readonly ellipsis?: true;
+  /** Mirrors `ListColumnSpec.copyable`: the table cell gets a copy button. */
+  readonly copyable?: true;
   /** Mirrors `ListColumnSpec.multiline`: `\n` in the value breaks the line. */
   readonly multiline?: true;
   /** Mirrors `ListColumnSpec.cardAbove`. */

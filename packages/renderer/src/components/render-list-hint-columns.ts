@@ -99,6 +99,7 @@ export function withCellStyleColumns(
     if (spec === undefined) return col;
     const {
       ellipsis,
+      copyable,
       multiline,
       cardAbove,
       cardLabel,
@@ -110,6 +111,7 @@ export function withCellStyleColumns(
     return {
       ...col,
       ...(ellipsis !== undefined && { ellipsis }),
+      ...(copyable !== undefined && { copyable }),
       ...(multiline !== undefined && { multiline }),
       ...(cardAbove !== undefined && { cardAbove }),
       ...(cardLabel !== undefined && { cardLabel }),

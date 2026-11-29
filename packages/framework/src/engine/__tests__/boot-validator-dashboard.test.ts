@@ -171,6 +171,41 @@ describe("validateBoot — dashboard screens", () => {
     expect(() => validateBoot([feature])).toThrow(/duplicate panel id/);
   });
 
+  test("checks a custom panel's visibleWhen and a record-less headerNavigation gate against registered queries", () => {
+    const gate = { query: "demo:query:incident:open-count", field: "count", eq: 0 };
+    const custom = (visibleWhen: typeof gate) =>
+      dashboardFeature([
+        {
+          kind: "custom",
+          id: "c",
+          component: { react: { __component: "demo-custom" } },
+          visibleWhen,
+        },
+      ]);
+    const nav = (target: string, disabled: typeof gate) =>
+      dashboardFeature([STAT_PANEL], undefined, {
+        headerNavigation: [
+          {
+            kind: "navigate",
+            id: "go",
+            label: "demo:dashboard:panel:latest",
+            screen: target,
+            disabled,
+            disabledReason: "demo:dashboard:panel:latest",
+          },
+        ],
+      });
+    expect(() => validateBoot([custom(gate)])).not.toThrow();
+    expect(() => validateBoot([custom({ ...gate, query: "demo:query:ghost" })])).toThrow(
+      /custom-panel|panel "c" visibleWhen/,
+    );
+    expect(() => validateBoot([nav("overview", gate)])).not.toThrow();
+    expect(() => validateBoot([nav("overview", { ...gate, query: "demo:query:ghost" })])).toThrow(
+      /headerNavigation "go" disabled/,
+    );
+    expect(() => validateBoot([nav("ghost-screen", gate)])).toThrow(/headerNavigation "go"/);
+  });
+
   test("rejects a custom panel without a react/native component", () => {
     const feature = dashboardFeature([{ kind: "custom", id: "custom-panel", component: {} }]);
     expect(() => validateBoot([feature])).toThrow(/has no component/);

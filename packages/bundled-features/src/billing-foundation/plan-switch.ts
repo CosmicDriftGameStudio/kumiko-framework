@@ -12,7 +12,7 @@ import {
 } from "./checkout-core.ts";
 import { getSubscriptionForTenant, type SubscriptionView } from "./get-subscription-for-tenant.ts";
 import { type ResolvedPlanPrice, resolvePlanPrices } from "./plan-catalog.ts";
-import { assertPlanFits, blockedReasonsByTier } from "./plan-fit.ts";
+import { blockedTiersWithShortfalls, planDoesNotFitError } from "./plan-fit.ts";
 import { type BillingPlanCatalog, canSwitchPlans } from "./types.ts";
 import { isSwitchableSubscriptionStatus } from "./web/constants.ts";
 
@@ -78,10 +78,11 @@ export async function preparePlanSwitch(
       message: `subscription-foundation: no live price resolved for tier "${tier}"`,
     });
   }
-  await assertPlanFits(ctx, catalog, tier);
+  const blockedTiers = await blockedTiersWithShortfalls(ctx, catalog, subscription.tier);
+  const targetShortfalls = blockedTiers.get(tier);
+  if (targetShortfalls !== undefined) throw planDoesNotFitError(tier, targetShortfalls);
   // The provider's page can let the customer pick another listed plan, so a tier the stock
   // exceeds is not listed there either.
-  const blockedTiers = await blockedReasonsByTier(ctx, catalog, subscription.tier);
   const allowedPriceIds = [...prices.entries()]
     .filter(([priceTier]) => !blockedTiers.has(priceTier))
     .flatMap(([, price]) => (price === null ? [] : [price.priceId]));

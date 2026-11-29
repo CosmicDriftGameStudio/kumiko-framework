@@ -41,8 +41,19 @@ function gatesById(
   return gates;
 }
 
+function disabledGatesById(
+  toolbarActions: readonly ToolbarAction[] | undefined,
+): ReadonlyMap<string, DashboardPanelVisibility> {
+  const gates = new Map<string, DashboardPanelVisibility>();
+  for (const action of toolbarActions ?? []) {
+    if (typeof action.disabled === "object") gates.set(action.id, action.disabled);
+  }
+  return gates;
+}
+
 // Fail-closed: a gated button shows only after its query answered with a match; while the
-// query loads or after it failed it stays hidden.
+// query loads or after it failed it stays hidden. A `disabled` gate is fail-closed the other way:
+// the button stays locked unless the query answered without a match.
 export function useGatedToolbarActions(
   toolbarActions: readonly ToolbarAction[] | undefined,
   resolved: readonly ToolbarActionButton[] | undefined,
@@ -64,19 +75,29 @@ export function useGatedToolbarActions(
   }, []);
 
   const gates = useMemo(() => gatesById(toolbarActions), [toolbarActions]);
+  const disabledGates = useMemo(() => disabledGatesById(toolbarActions), [toolbarActions]);
   const distinctQueries = useMemo(
-    () => [...new Set([...gates.values()].map((gate) => gate.query))],
-    [gates],
+    () => [...new Set([...gates.values(), ...disabledGates.values()].map((gate) => gate.query))],
+    [gates, disabledGates],
   );
 
   const actions = useMemo(() => {
-    if (gates.size === 0) return resolved;
-    const visible = resolved?.filter((action) => {
-      const gate = gates.get(action.id);
-      return gate === undefined || evalVisibleWhen(gate, results.get(gate.query)) === "visible";
-    });
+    if (gates.size === 0 && disabledGates.size === 0) return resolved;
+    const visible = resolved
+      ?.filter((action) => {
+        const gate = gates.get(action.id);
+        return gate === undefined || evalVisibleWhen(gate, results.get(gate.query)) === "visible";
+      })
+      .map((action) => {
+        const gate = disabledGates.get(action.id);
+        const answer = gate === undefined ? undefined : results.get(gate.query);
+        return gate !== undefined &&
+          (answer === undefined || evalVisibleWhen(gate, answer) !== "hidden")
+          ? { ...action, disabled: true }
+          : action;
+      });
     return visible !== undefined && visible.length > 0 ? visible : undefined;
-  }, [gates, resolved, results]);
+  }, [gates, disabledGates, resolved, results]);
 
   const gateQueries = distinctQueries.map((query) => (
     <GateQuery key={query} query={query} onResult={report} onForget={forget} />

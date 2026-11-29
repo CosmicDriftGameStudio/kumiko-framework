@@ -325,6 +325,20 @@ export type ActionFormPreview = {
   readonly facts?: readonly ActionFormSuccessFact[];
   /** Table of rows from the query result. */
   readonly list?: ActionFormPreviewList;
+  /** Flat result field holding an `ActionFormPreviewBanner` (null or missing: no banner); shown above the facts. */
+  readonly bannerField?: string;
+  /** Flat result field holding a boolean: while true the submit button is locked. */
+  readonly submitDisabledField?: string;
+  /** Flat result field holding the sentence (i18n key or literal) that says why the submit is locked; shown as the button's tooltip. Needs `submitDisabledField`. */
+  readonly submitDisabledReasonField?: string;
+};
+
+/** Banner a preview query sends: `i18nKey` (with `params`) is translated by the client, `text` is the literal fallback. */
+export type ActionFormPreviewBanner = {
+  readonly tone?: "info" | "warn" | "danger";
+  readonly text?: string;
+  readonly i18nKey?: string;
+  readonly params?: Readonly<Record<string, string | number>>;
 };
 
 /** One key figure of the success box, read from the handler's success payload. */
@@ -335,6 +349,10 @@ export type ActionFormSuccessFact = {
   readonly field: string;
   /** Label (i18n key). */
   readonly label: string;
+  /** Values for the `{name}` placeholders of `label` ("Until {date}"): each reads a flat field of the payload, a string or number as it is or, as `{ field, type }`, formatted like a fact value. A missing field leaves the placeholder empty. */
+  readonly labelParams?: Readonly<
+    Record<string, string | { readonly field: string; readonly type?: ActionFormValueType }>
+  >;
   /** Format of the value (a money object, a date string, a number); default `text`. Used by the preview facts and the success box alike.
    *  `file`: a FileRef id or an array of them, shown with name, download link and PDF preview. */
   readonly type?: ActionFormValueType | "file";

@@ -1520,6 +1520,7 @@ type RenderEditProps<TValues extends FormValues, TCtx = unknown> = {
   belowSections?: (values: Readonly<Record<string, unknown>>) => ReactNode; // Rendered after the sections, above the form actions, with the live form values.
   afterSection?: (sectionId: string, values: Readonly<Record<string, unknown>>) => ReactNode; // Rendered at the end of the fields section with this id, with the live form values.
   submitBlocked?: boolean; // Blocks submit (button and Enter) while fields stay editable — unlike `disabled`, which locks the whole form.
+  submitBlockedReason?: string; // Shown as the submit button's tooltip while `submitBlocked` holds.
   formDerivation?: FormDerivationScreen; // actionForm `derive`: derived fields are recomputed into the form state on every change and render read-only.
   actionFormScreenQn?: string; // QN of the actionForm screen this form renders; its file fields upload as pending for that screen.
   dirtyFooter?: boolean; // Show the unsaved-changes footer (count, Discard, "Save changes") even without an entity id or a screen-height form — for hosts that edit an existing server-side record through `customSubmit` (configEdit, also when embedded as a dashboard panel).

@@ -92,7 +92,15 @@ export function validateActionFormPreview(
   validateSentFields(where, preview, fieldNames);
   validateSection(where, preview, screen);
   const facts = preview.facts ?? [];
-  if (facts.length === 0 && preview.list === undefined) {
+  if (
+    preview.submitDisabledReasonField !== undefined &&
+    preview.submitDisabledField === undefined
+  ) {
+    throw bootRuleError(ACTION_FORM_PREVIEW_RULES.reasonWithoutGate, {
+      message: `${where} sets submitDisabledReasonField without submitDisabledField, so the reason would never show. Add submitDisabledField.`,
+    });
+  }
+  if (facts.length === 0 && preview.list === undefined && preview.bannerField === undefined) {
     throw bootRuleError(ACTION_FORM_PREVIEW_RULES.empty, {
       message: `${where} has neither facts nor list, so the panel would stay empty. Add facts: [{ field, label }] or list: { field, columns }.`,
     });

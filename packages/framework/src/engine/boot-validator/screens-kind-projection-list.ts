@@ -51,6 +51,12 @@ function validateProjectionListToolbarActions(
       `[Feature ${featureName}] Screen "${screenId}" (projectionList) toolbarAction "${action.id}"`,
       action.visibleWhen,
     );
+    if (typeof action.disabled === "object") {
+      validateDashboardPanelVisibleWhen(
+        `[Feature ${featureName}] Screen "${screenId}" (projectionList) toolbarAction "${action.id}" disabled`,
+        action.disabled,
+      );
+    }
     if (action.kind === "drawer") {
       validateDrawerTargetAction(
         featureName,

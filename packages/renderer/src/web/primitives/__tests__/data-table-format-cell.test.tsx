@@ -59,6 +59,30 @@ describe("DataTable format cells", () => {
     expect(pill?.className).toContain("text-primary");
   });
 
+  test("chips draws one pill per entry and copyable adds a copy button", () => {
+    render(
+      <DataTable
+        columns={[
+          {
+            field: "apps",
+            label: "Apps",
+            type: "text",
+            sortable: false,
+            renderer: { format: "chips" },
+          },
+          { field: "key", label: "Key", type: "text", sortable: false, copyable: true },
+        ]}
+        rows={[{ id: "r1", values: { apps: ["Shop", "Blog"], key: "abc-123" } }]}
+        testId="t"
+      />,
+    );
+
+    screen.getByText("Shop");
+    screen.getByText("Blog");
+    screen.getByTestId("cell-copy-r1-key");
+    expect(screen.queryByTestId("cell-copy-r1-apps")).toBeNull();
+  });
+
   test("a formatted cell with a link renders the text as a link", () => {
     render(
       <DataTable

@@ -504,6 +504,7 @@ type DashboardCustomPanel = DashboardPanelNarrow & {
   component: PlatformComponent;
   span?: DashboardPanelSpan; // Grid width like the other panels; default is the full row.
   params?: Readonly<Record<string, unknown>>; // Static author values laid over the screen's filterParams, like `DashboardPanelQueryOptions.params`; the panel wins on a name clash.
+  visibleWhen?: DashboardPanelVisibility; // Draws the panel only while the gate query answers `field == eq`, like on the other panel kinds.
 };
 type DashboardI18nText = { // Text a query handler can send untranslated: the renderer translates it.
   i18nKey: string;
@@ -927,6 +928,7 @@ interface FieldFormatRegistry {
   };
   enumOption: { keyPrefix: string; optionsOf?: never; tones?: Readonly<Partial<Record<string, SelectOptionTone>>>; } | { optionsOf: string; keyPrefix?: never; tones?: Readonly<Partial<Record<string, SelectOptionTone>>>; };
   i18nText: Record<never, never>; // Value is a `DashboardI18nText` (`{ i18nKey, i18nParams }`) a query built server-side, or a plain i18n key, translated in the user's language.
+  chips: Record<never, never>; // A list of names (`string[]`) drawn as one neutral pill per entry in list cells; elsewhere the entries are joined with ", ".
   json: {
     indent?: number;
   }; // JSON-safe structured value rendered as indented text.
@@ -1113,6 +1115,7 @@ type ListColumnSpec =
     multiline?: true; // Free text: the cell wraps instead of ending in "…", and a line break (`\n`) in the value starts a new line (table and phone card).
     cardAbove?: true; // Phone card: the column's line stands above the title (muted, e.g. "date, channel") instead of below it.
     cardLabel?: true; // Phone card: the line starts with the column label ("Current value: …"), and the value moves below the label as a whole before it breaks inside.
+    copyable?: true; // Adds a copy button beside the cell value that puts its text on the clipboard (e.g. a reference number or IBAN).
     emphasis?: true; // Cell text in medium weight and foreground colour, like the title column of a board.
     tone?: "muted"; // `"muted"` draws every cell of the column in the muted text colour (e.g. a free-text message beside primary columns).
     cardBadge?: true; // The phone card shows this column as its badge: right of the title, as an outlined neutral pill (a `display: "badge"` column keeps its own pill).
@@ -1701,12 +1704,12 @@ type RowActionWriteHandler = {
   label: string; // Display text (i18n key).
   handler: string; // Qualified name of the server handler, e.g. "publicstatus:write:maintenance:start".
   payload?: RowFieldExtractor; // Declarative payload per row.
-  confirm?: string; // i18n key for the confirm dialog description.
+  confirm?: string | RowI18nRef; // i18n key for the confirm dialog description.
   typeToConfirm?: TypeToConfirm; // The confirm dialog also asks to type a value; confirming stays locked until the input matches exactly.
   confirmLabel?: string; // i18n key for the confirm button text in the dialog.
   visible?: FieldCondition; // Conditional visibility per row.
   disabled?: FieldCondition; // Shown but not clickable while the condition holds.
-  disabledReason?: string; // i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds.
+  disabledReason?: string | RowI18nRef; // i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds.
   active?: RowActionActive; // Pressed look for an inline button while the row matches; keeps its full colour when also disabled.
   showOnTabs?: string[]; // projectionDetail header action only: shown while one of these tab (section) ids is active.
   style?: "primary" | "secondary" | "danger"; // Visual style.
@@ -1881,6 +1884,8 @@ type ToggleReader = (featureName: string) => boolean | undefined;
 type ToolbarAction = ({ kind: "navigate"; id: string; label: string; screen: string; tab?: string; style?: "primary" | "secondary" | "danger"; } | { kind: "writeHandler"; id: string; label: string; handler: string; payload?: Record<string, unknown>; confirm?: string; typeToConfirm?: TypeToConfirmValue; confirmLabel?: string; style?: "primary" | "secondary" | "danger"; } | { kind: "drawer"; id: string; label: string; screen: string; style?: "primary" | "secondary" | "danger"; title?: string; subtitle?: string; width?: "wide" | "popup"; }) & {
   icon?: IconKey; // Icon of the button, in every list (entityList, projectionList, relatedList).
   visibleWhen?: DashboardPanelVisibility; // Shown only while the query's `field` equals `eq` (live, empty payload).
+  disabled?: true | DashboardPanelVisibility; // Shown but not clickable.
+  disabledReason?: string; // i18n key of the sentence that says why the action is disabled; shown as tooltip while `disabled` holds.
 };
 type TransferAdjacency = ReadonlyMap<string, TransferEdge[]>; // Outgoing edges per type: keyed by the type an edge hangs off, so the mover can ask "what hangs off the rows I just moved" for any type it reaches, at any depth, as often as it reaches it.
 type TransferEdge = {

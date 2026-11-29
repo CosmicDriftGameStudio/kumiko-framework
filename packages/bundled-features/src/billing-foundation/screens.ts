@@ -4,10 +4,13 @@ import { BILLING_PLANS_PANEL_COMPONENT, BILLING_PLANS_SCREEN_ID } from "./web/co
 /** The billing-plans panel, meant to be dropped into an app's own dashboard
  *  screen alongside its own panels — not just the dormant single-panel
  *  screen below. */
-export function billingPlansPanel(): DashboardCustomPanel {
+export function billingPlansPanel(
+  options: Pick<DashboardCustomPanel, "visibleWhen"> = {},
+): DashboardCustomPanel {
   return {
     kind: "custom",
     id: "billing-plans",
+    ...(options.visibleWhen !== undefined && { visibleWhen: options.visibleWhen }),
     component: { react: { __component: BILLING_PLANS_PANEL_COMPONENT } },
   };
 }

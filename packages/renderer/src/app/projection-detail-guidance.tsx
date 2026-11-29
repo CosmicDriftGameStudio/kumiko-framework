@@ -1,6 +1,7 @@
 import {
   evalFieldCondition,
   type RecordBannerSpec,
+  type RecordProgressStep,
   type RowAction,
   type SelectOptionTone,
 } from "@cosmicdrift/kumiko-framework/ui-types";
@@ -15,6 +16,7 @@ import {
   readNotice,
   readSteps,
   readTone,
+  serverText,
 } from "./projection-detail-guidance-data.ts";
 import type { DetailHeaderModel } from "./projection-detail-header.tsx";
 import type { ReferenceLinkResolver } from "./reference-link.ts";
@@ -176,6 +178,7 @@ function renderBanner(model: DetailGuidanceModel): ReactNode {
   const notice = readNotice(model.record[spec.field]);
   if (notice === undefined) return undefined;
   const { Banner } = model.primitives;
+  const t = model.effectiveTranslate;
   const actions = renderItemActions(model, spec.actions, notice);
   return wrapLayout(
     model.primitives,
@@ -183,14 +186,16 @@ function renderBanner(model: DetailGuidanceModel): ReactNode {
     <Banner
       variant={BANNER_VARIANT[notice.tone ?? "neutral"]}
       {...(spec.iconless !== true && { icon: BANNER_ICON[notice.tone ?? "neutral"] })}
-      title={notice.title}
+      title={serverText(t, notice.title, notice.i18nKey, notice.params)}
       {...(notice.narrowTitle !== undefined && { narrowTitle: notice.narrowTitle })}
       {...(notice.narrowText !== undefined && { narrowText: notice.narrowText })}
       inline
       {...(actions !== undefined && { actions })}
       testId="kumiko-screen-projection-detail-banner"
     >
-      {notice.text}
+      {notice.text === undefined
+        ? undefined
+        : serverText(t, notice.text, notice.textI18nKey, notice.params)}
     </Banner>,
   );
 }
@@ -203,9 +208,11 @@ function buildStepItem(
   const [mainAction, ...otherActions] = resolveItemActions(model, spec.actions, step);
   return {
     id: step.id,
-    title: step.title,
+    title: serverText(model.effectiveTranslate, step.title, step.i18nKey, step.params),
     ...(step.narrowTitle !== undefined && { narrowTitle: step.narrowTitle }),
-    ...(step.detail !== undefined && { detail: step.detail }),
+    ...(step.detail !== undefined && {
+      detail: serverText(model.effectiveTranslate, step.detail, step.detailI18nKey, step.params),
+    }),
     ...(step.narrowDetail !== undefined && { narrowDetail: step.narrowDetail }),
     ...(step.tone !== undefined && { tone: step.tone }),
     ...(step.why !== undefined && { reason: step.why }),
@@ -275,6 +282,12 @@ function renderProgress(model: DetailGuidanceModel, stacked: boolean): ReactNode
     return undefined;
   }
   const t = model.effectiveTranslate;
+  const labelOf = (step: RecordProgressStep): string =>
+    serverText(t, step.label, step.i18nKey, step.params);
+  const detailOf = (step: RecordProgressStep): string | undefined =>
+    step.detail === undefined
+      ? undefined
+      : serverText(t, step.detail, step.detailI18nKey, step.params);
   const cards = chains.flatMap((chain, index) => {
     if (chain.steps.length === 0) return [];
     const currentIndex = Math.min(
@@ -300,25 +313,25 @@ function renderProgress(model: DetailGuidanceModel, stacked: boolean): ReactNode
         testId={testId}
       >
         <StepBar
-          steps={chain.steps.map((step) => step.label)}
+          steps={chain.steps.map(labelOf)}
           currentIndex={currentIndex}
           doneSteps={chain.steps.map((step) => step.done)}
           narrowLayout="steps"
           {...(stacked && {
             orientation: "stacked" as const,
-            subtitles: chain.steps.map((step) => step.detail),
+            subtitles: chain.steps.map(detailOf),
           })}
           compactLabel={t("kumiko.wizard.step-with-title", {
             current: currentIndex + 1,
             total: chain.steps.length,
-            title: current?.label ?? "",
+            title: current === undefined ? "" : labelOf(current),
           })}
           testId={`${testId}-bar`}
         />
         {!stacked && current !== undefined && (
           <Text variant="muted" testId={`${testId}-up-next`}>
-            {t("kumiko.wizard.up-next")}: {current.label}
-            {current.detail !== undefined ? ` · ${current.detail}` : ""}
+            {t("kumiko.wizard.up-next")}: {labelOf(current)}
+            {detailOf(current) !== undefined ? ` · ${detailOf(current)}` : ""}
           </Text>
         )}
       </Card>,

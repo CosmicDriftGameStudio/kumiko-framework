@@ -17,7 +17,13 @@ export function dashboardFeature(
   extra: Partial<
     Pick<
       DashboardScreenDefinition,
-      "timeRange" | "scope" | "record" | "actions" | "refresh" | "headerSubtitle"
+      | "timeRange"
+      | "scope"
+      | "record"
+      | "actions"
+      | "refresh"
+      | "headerSubtitle"
+      | "headerNavigation"
     >
   > = {},
 ) {

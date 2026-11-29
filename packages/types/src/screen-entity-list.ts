@@ -91,6 +91,8 @@ export type ListColumnSpec =
       readonly cardAbove?: true;
       /** Phone card: the line starts with the column label ("Current value: …"), and the value moves below the label as a whole before it breaks inside. A number or money column on its own line instead puts the label left and the figure right-aligned; `narrowInline` and text columns keep "Label: value". The table shows the label in the header only. */
       readonly cardLabel?: true;
+      /** Adds a copy button beside the cell value that puts its text on the clipboard (e.g. a reference number or IBAN). The table draws it; the phone card does not. */
+      readonly copyable?: true;
       /** Cell text in medium weight and foreground colour, like the title column of a board. */
       readonly emphasis?: true;
       /** `"muted"` draws every cell of the column in the muted text colour (e.g. a free-text message beside primary columns). */
@@ -297,6 +299,13 @@ export type TypeToConfirm = { readonly field: string } | { readonly value: strin
 /** Toolbar and bulk actions have no row, so only a fixed value can be typed. */
 export type TypeToConfirmValue = { readonly value: string };
 
+/** An i18n key whose `{name}` placeholders are filled per row: `params` maps a placeholder name to a field of the row
+ *  (of the shown record for header and section actions). A missing field leaves the placeholder empty. */
+export type RowI18nRef = {
+  readonly key: string;
+  readonly params: Readonly<Record<string, string>>;
+};
+
 /** Draws an inline row-action button as pressed (`aria-pressed`) while the row matches `when`.
  *  `style: "danger"` fills it with the destructive colour, otherwise it gets an accent tint. */
 export type RowActionActive = {
@@ -323,7 +332,7 @@ export type RowActionWriteHandler = {
    *  before execution — the user must confirm explicitly. Together with
    *  `style: "danger"` this is the standard safety guard for destructive
    *  actions. */
-  readonly confirm?: string;
+  readonly confirm?: string | RowI18nRef;
   /** The confirm dialog also asks to type a value; confirming stays locked until the input matches exactly. Needs `confirm`. */
   readonly typeToConfirm?: TypeToConfirm;
   /** i18n key for the confirm button text in the dialog. Default = `label`
@@ -336,7 +345,7 @@ export type RowActionWriteHandler = {
   /** Shown but not clickable while the condition holds. */
   readonly disabled?: FieldCondition;
   /** i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds. Needs `disabled`. */
-  readonly disabledReason?: string;
+  readonly disabledReason?: string | RowI18nRef;
   /** Pressed look for an inline button while the row matches; keeps its full colour when also disabled. */
   readonly active?: RowActionActive;
   /** projectionDetail header action only: shown while one of these tab (section) ids is active. Needs `layout.mode: "tabs"`; default every tab. */
@@ -384,7 +393,7 @@ export type RowActionNavigateBase = {
   /** Shown but not clickable while the condition holds. */
   readonly disabled?: FieldCondition;
   /** i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds. Needs `disabled`. */
-  readonly disabledReason?: string;
+  readonly disabledReason?: string | RowI18nRef;
   /** projectionDetail header action only: shown while one of these tab (section) ids is active. Needs `layout.mode: "tabs"`; default every tab. */
   readonly showOnTabs?: readonly string[];
   /** Visual style only — unlike the writeHandler variants, "danger" does not
@@ -451,7 +460,7 @@ export type RowActionDrawer = {
   /** Shown but not clickable while the condition holds. */
   readonly disabled?: FieldCondition;
   /** i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds. Needs `disabled`. */
-  readonly disabledReason?: string;
+  readonly disabledReason?: string | RowI18nRef;
   /** Pressed look for an inline button while the row matches; keeps its full colour when also disabled. */
   readonly active?: RowActionActive;
   /** projectionDetail header action only: shown while one of these tab (section) ids is active. Needs `layout.mode: "tabs"`; default every tab. */
@@ -497,7 +506,7 @@ export type RowActionClientAction = {
    *  Default `{ id: row.id }`, like a writeHandler. */
   readonly payload?: RowFieldExtractor;
   /** i18n key for the confirm dialog description. */
-  readonly confirm?: string;
+  readonly confirm?: string | RowI18nRef;
   /** The confirm dialog also asks to type a value; confirming stays locked until the input matches exactly. Needs `confirm`. */
   readonly typeToConfirm?: TypeToConfirm;
   /** i18n key for the confirm button, default `label`. */
@@ -507,7 +516,7 @@ export type RowActionClientAction = {
   /** Shown but not clickable while the condition holds. */
   readonly disabled?: FieldCondition;
   /** i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds. Needs `disabled`. */
-  readonly disabledReason?: string;
+  readonly disabledReason?: string | RowI18nRef;
   /** projectionDetail header action only: shown while one of these tab (section) ids is active. Needs `layout.mode: "tabs"`; default every tab. */
   readonly showOnTabs?: readonly string[];
   /** Visual style. "danger" forces a confirm dialog, like a writeHandler. */
@@ -585,6 +594,11 @@ export type ToolbarAction = (
    *  query loads and when it fails. Named like the screen and panel gates because it is
    *  query-based; a list toolbar has no record to evaluate a row condition against. */
   readonly visibleWhen?: DashboardPanelVisibility;
+  /** Shown but not clickable. `true` locks it for good; a query gate locks it while the query's `field` equals `eq`
+   *  (live, empty payload) and, fail-closed, while the query loads or fails. */
+  readonly disabled?: true | DashboardPanelVisibility;
+  /** i18n key of the sentence that says why the action is disabled; shown as tooltip while `disabled` holds. Needs `disabled`. */
+  readonly disabledReason?: string;
 };
 
 // relatedList-only extension of ToolbarAction:

@@ -39,7 +39,7 @@ describe("connector list screen", () => {
     expect(revoke.style).toBe("danger");
     expect(revoke.visible).toEqual({ field: "status", ne: "revoked" });
     expect(revoke.confirm).toBe("connectors.list.revoke.confirm");
-    expect(CONNECTORS_I18N[revoke.confirm ?? ""]?.de).toBe(
+    expect(CONNECTORS_I18N[typeof revoke.confirm === "string" ? revoke.confirm : ""]?.de).toBe(
       "Diesen Anschluss sperren? Das Gerät kann sofort keine Dateien mehr liefern.",
     );
   });
