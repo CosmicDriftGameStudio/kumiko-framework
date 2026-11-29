@@ -2,9 +2,9 @@
 // query, start-plan-checkout and switch-plan refuse the same tiers. Internal except
 // `defineBillingPlanFit`.
 
-import type { HandlerContext } from "@cosmicdrift/kumiko-framework/engine";
+import type { HandlerContext, Registry } from "@cosmicdrift/kumiko-framework/engine";
 import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
-import { createDeclaredI18n } from "@cosmicdrift/kumiko-framework/i18n";
+import { createDeclaredI18n, type DeclaredI18n } from "@cosmicdrift/kumiko-framework/i18n";
 import { countedSetKey, type StockCapSpec } from "../cap-counter/index.ts";
 import type { BillingPlanCatalog, BillingPlanFit, BillingPlanFitCheck } from "./types.ts";
 
@@ -32,9 +32,18 @@ export function defineBillingPlanFit<TCaps>(input: {
 
 type Translate = (key: string, params?: Readonly<Record<string, unknown>>) => string;
 
-function translatorFor(ctx: HandlerContext): Translate {
-  const i18n = createDeclaredI18n(ctx.registry);
-  return (key, params) => i18n.t(key, ctx.locale, params);
+// The registry is immutable after boot, so the declared translations are collected once per
+// registry, not on every plans query, checkout and switch.
+const declaredI18nByRegistry = new WeakMap<Registry, DeclaredI18n>();
+
+export function translatorFor(registry: Registry, locale: string): Translate {
+  let declared = declaredI18nByRegistry.get(registry);
+  if (declared === undefined) {
+    declared = createDeclaredI18n(registry);
+    declaredI18nByRegistry.set(registry, declared);
+  }
+  const i18n = declared;
+  return (key, params) => i18n.t(key, locale, params);
 }
 
 type PlanShortfall = {
@@ -100,7 +109,7 @@ export async function blockedTiersWithShortfalls(
   return shortfallsByTier(
     ctx,
     fit,
-    translatorFor(ctx),
+    translatorFor(ctx.registry, ctx.locale),
     catalog.plans.filter((tier) => tier !== currentTier),
   );
 }
@@ -111,7 +120,7 @@ export async function blockedReasonsByTier(
   catalog: Pick<BillingPlanCatalog, "fit" | "plans">,
   currentTier: string,
 ): Promise<ReadonlyMap<string, readonly string[]>> {
-  const translate = translatorFor(ctx);
+  const translate = translatorFor(ctx.registry, ctx.locale);
   const blocked = await blockedTiersWithShortfalls(ctx, catalog, currentTier);
   return new Map(
     [...blocked].map(([tier, shortfalls]) => [
@@ -142,8 +151,8 @@ export async function assertPlanFits(
   tier: string,
 ): Promise<void> {
   if (catalog.fit === undefined) return;
-  const shortfalls = (await shortfallsByTier(ctx, catalog.fit, translatorFor(ctx), [tier])).get(
-    tier,
-  );
+  const shortfalls = (
+    await shortfallsByTier(ctx, catalog.fit, translatorFor(ctx.registry, ctx.locale), [tier])
+  ).get(tier);
   if (shortfalls !== undefined) throw planDoesNotFitError(tier, shortfalls);
 }
