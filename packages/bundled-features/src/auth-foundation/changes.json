@@ -22,7 +22,7 @@
     "type": "breaking",
     "title": "The deprecated authFoundationFeature constant is removed",
     "detail": "authFoundationFeature was kept next to createAuthFoundationFeature() for one release. Mount the feature by calling createAuthFoundationFeature().",
-    "migration": "Run bun kumiko-upgrade --apply. It replaces authFoundationFeature with createAuthFoundationFeature()."
+    "migration": "Replace authFoundationFeature with createAuthFoundationFeature() by hand."
   },
   {
     "version": "0.165.1",

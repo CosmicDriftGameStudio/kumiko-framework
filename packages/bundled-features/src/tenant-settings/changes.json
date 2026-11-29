@@ -4,6 +4,6 @@
     "type": "breaking",
     "title": "The deprecated tenantSettingsFeature constant is removed",
     "detail": "tenantSettingsFeature was kept next to createTenantSettingsFeature() for one release. Mount the feature by calling createTenantSettingsFeature().",
-    "migration": "Run bun kumiko-upgrade --apply. It replaces tenantSettingsFeature with createTenantSettingsFeature()."
+    "migration": "Replace tenantSettingsFeature with createTenantSettingsFeature() by hand."
   }
 ]

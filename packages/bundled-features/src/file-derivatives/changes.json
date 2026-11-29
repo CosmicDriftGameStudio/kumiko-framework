@@ -9,7 +9,7 @@
     "type": "breaking",
     "title": "The deprecated fileDerivativesFeature constant is removed",
     "detail": "fileDerivativesFeature was kept next to createFileDerivativesFeature() for one release. Mount the feature by calling createFileDerivativesFeature().",
-    "migration": "Run bun kumiko-upgrade --apply. It replaces fileDerivativesFeature with createFileDerivativesFeature()."
+    "migration": "Replace fileDerivativesFeature with createFileDerivativesFeature() by hand."
   },
   {
     "version": "0.313.0",

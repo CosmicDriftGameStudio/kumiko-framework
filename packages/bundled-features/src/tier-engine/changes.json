@@ -44,7 +44,7 @@
     "type": "breaking",
     "title": "The deprecated tierEngineFeature constant is removed",
     "detail": "tierEngineFeature was kept next to createTierEngineFeature() for one release. Mount the feature by calling createTierEngineFeature().",
-    "migration": "Run bun kumiko-upgrade --apply. It replaces tierEngineFeature with createTierEngineFeature()."
+    "migration": "Replace tierEngineFeature with createTierEngineFeature() by hand."
   },
   {
     "version": "0.365.0",

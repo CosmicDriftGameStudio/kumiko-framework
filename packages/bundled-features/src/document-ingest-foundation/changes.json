@@ -59,7 +59,7 @@
     "type": "breaking",
     "title": "The deprecated documentIngestFoundationFeature constant is removed",
     "detail": "documentIngestFoundationFeature was kept next to createDocumentIngestFoundationFeature() for one release. Mount the feature by calling createDocumentIngestFoundationFeature().",
-    "migration": "Run bun kumiko-upgrade --apply. It replaces documentIngestFoundationFeature with createDocumentIngestFoundationFeature()."
+    "migration": "Replace documentIngestFoundationFeature with createDocumentIngestFoundationFeature() by hand."
   },
   {
     "version": "0.365.0",

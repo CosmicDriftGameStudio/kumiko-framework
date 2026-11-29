@@ -12,7 +12,7 @@
     "type": "breaking",
     "title": "The deprecated notesHistoryFeature constant is removed",
     "detail": "notesHistoryFeature was kept next to createNotesHistoryFeature() for one release. Mount the feature by calling createNotesHistoryFeature().",
-    "migration": "Run bun kumiko-upgrade --apply. It replaces notesHistoryFeature with createNotesHistoryFeature()."
+    "migration": "Replace notesHistoryFeature with createNotesHistoryFeature() by hand."
   },
   {
     "version": "0.358.0",

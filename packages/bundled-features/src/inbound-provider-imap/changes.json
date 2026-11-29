@@ -81,7 +81,7 @@
     "type": "breaking",
     "title": "The deprecated inboundProviderImapFeature constant is removed",
     "detail": "inboundProviderImapFeature was kept next to createInboundProviderImapFeature() for one release. Mount the feature by calling createInboundProviderImapFeature().",
-    "migration": "Run bun kumiko-upgrade --apply. It replaces inboundProviderImapFeature with createInboundProviderImapFeature()."
+    "migration": "Replace inboundProviderImapFeature with createInboundProviderImapFeature() by hand."
   },
   {
     "version": "0.354.0",

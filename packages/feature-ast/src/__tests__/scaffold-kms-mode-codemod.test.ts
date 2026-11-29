@@ -10,16 +10,26 @@ const MAIN_FILE = "/app/bin/main.ts";
 const CLI_FILE = "/app/bin/kumiko.ts";
 
 const SCAFFOLDS = [
-  { name: "demo main", file: MAIN_FILE, old: "old-demo-main.txt", current: "new-demo-main.txt" },
-  { name: "blank main", file: MAIN_FILE, old: "old-blank-main.txt", current: "new-blank-main.txt" },
-  { name: "kumiko cli", file: CLI_FILE, old: "old-kumiko.txt", current: "new-kumiko.txt" },
+  {
+    name: "demo main",
+    file: MAIN_FILE,
+    old: "old-demo-main.txt",
+    expected: "kms-required-demo-main.txt",
+  },
+  {
+    name: "blank main",
+    file: MAIN_FILE,
+    old: "old-blank-main.txt",
+    expected: "kms-required-blank-main.txt",
+  },
+  { name: "kumiko cli", file: CLI_FILE, old: "old-kumiko.txt", expected: "new-kumiko.txt" },
 ] as const;
 
 describe("scaffold-kms-mode codemod", () => {
   for (const scaffold of SCAFFOLDS) {
-    it(`${scaffold.name}: old scaffold becomes the current scaffold, a second run is a no-op`, () => {
+    it(`${scaffold.name}: old scaffold becomes the expected output, a second run is a no-op`, () => {
       const first = transformScaffoldKmsModeSource(fixture(scaffold.old), scaffold.file);
-      expect(first.output).toBe(fixture(scaffold.current));
+      expect(first.output).toBe(fixture(scaffold.expected));
       expect(first.rewrites.length).toBeGreaterThan(0);
       expect(first.manual).toEqual([]);
 

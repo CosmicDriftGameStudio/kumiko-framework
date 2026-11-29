@@ -4,7 +4,7 @@
     "type": "breaking",
     "title": "The deprecated derivativesSharpFeature constant is removed",
     "detail": "derivativesSharpFeature was kept next to createDerivativesSharpFeature() for one release. Mount the feature by calling createDerivativesSharpFeature().",
-    "migration": "Run bun kumiko-upgrade --apply. It replaces derivativesSharpFeature with createDerivativesSharpFeature()."
+    "migration": "Replace derivativesSharpFeature with createDerivativesSharpFeature() by hand."
   },
   {
     "version": "0.352.0",

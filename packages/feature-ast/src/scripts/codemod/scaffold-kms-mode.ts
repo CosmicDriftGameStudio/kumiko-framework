@@ -1,6 +1,5 @@
 #!/usr/bin/env bun
-// scaffold-kms-mode — brings apps scaffolded before kumiko-framework 0.416.0 in line with the
-// current scaffold, so production boots accept `*_CIPHERTEXT` Key Manager keys:
+// scaffold-kms-mode — brings apps scaffolded before kumiko-framework 0.416.0 to the 0.417 kmsMode shape; moving kmsMode into kumiko.config.ts is the manual step of a later entry:
 //   bin/main.ts   requireKmsWiring(process.env, opts)   -> { kmsMode: "required" as const }
 //   bin/kumiko.ts kmsSlotsOf(envSchema.schema)          -> union with kmsSlotsOf(kmsEnvSchema)
 // Only the exact scaffold shape is rewritten; a hand-edited file is reported as manual.

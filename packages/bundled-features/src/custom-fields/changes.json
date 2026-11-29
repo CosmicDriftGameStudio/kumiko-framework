@@ -76,7 +76,7 @@
     "type": "breaking",
     "title": "The deprecated customFieldsFeature constant is removed",
     "detail": "customFieldsFeature was kept next to createCustomFieldsFeature() for one release. Mount the feature by calling createCustomFieldsFeature().",
-    "migration": "Run bun kumiko-upgrade --apply. It replaces customFieldsFeature with createCustomFieldsFeature()."
+    "migration": "Replace customFieldsFeature with createCustomFieldsFeature() by hand."
   },
   {
     "version": "0.364.0",
