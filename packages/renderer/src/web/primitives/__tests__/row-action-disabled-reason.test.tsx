@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import {
   createStaticLocaleResolver,
   kumikoDefaultTranslations,
@@ -56,6 +57,75 @@ describe("row action disabledReason", () => {
     const button = screen.getByTestId("row-r1-action-archive");
     expect(button.hasAttribute("aria-describedby")).toBe(false);
     expect(button.closest("[title]")).toBeNull();
+  });
+});
+
+describe("row action menu disabledReason", () => {
+  async function openMenu(actions: readonly DataTableRowAction[]): Promise<void> {
+    render(
+      <LocaleProvider
+        resolver={createStaticLocaleResolver({ locale: "en" })}
+        fallbackBundles={[kumikoDefaultTranslations]}
+      >
+        <DataTable columns={columns} rows={rows} testId="t" rowActions={actions} />
+      </LocaleProvider>,
+    );
+    await userEvent.setup().click(screen.getByTestId("row-r1-actions-menu"));
+  }
+
+  test("a disabled menu entry keeps its reason out of the dimmed label", async () => {
+    await openMenu([
+      { id: "edit", label: "Edit", onTrigger: () => {} },
+      {
+        id: "archive",
+        label: "Archive",
+        onTrigger: () => {},
+        isDisabled: () => true,
+        disabledReason: "Still has open invoices",
+      },
+    ]);
+
+    const item = await screen.findByTestId("row-r1-action-archive");
+    expect(item.className).toContain("flex-col");
+    expect(item.getAttribute("title")).toBe("Still has open invoices");
+    const reason = screen.getByText("Still has open invoices");
+    expect(reason.closest(".opacity-50")).toBeNull();
+    expect(screen.getByText("Archive").className).toContain("opacity-50");
+  });
+
+  test("an action icon renders in the label line with and without a reason", async () => {
+    await openMenu([
+      { id: "edit", label: "Edit", onTrigger: () => {} },
+      { id: "duplicate", label: "Duplicate", icon: "copy", onTrigger: () => {} },
+      {
+        id: "archive",
+        label: "Archive",
+        icon: "archive",
+        onTrigger: () => {},
+        isDisabled: () => true,
+        disabledReason: "Still has open invoices",
+      },
+    ]);
+
+    const plain = await screen.findByTestId("row-r1-action-duplicate");
+    expect(plain.getAttribute("role")).toBe("menuitem");
+    expect(plain.querySelector("svg")).not.toBeNull();
+    const dimmedLabel = screen.getByText("Archive");
+    expect(dimmedLabel.className).toContain("opacity-50");
+    expect(dimmedLabel.querySelector("svg")).not.toBeNull();
+  });
+
+  test("a menu entry without a reason keeps the plain markup", async () => {
+    await openMenu([
+      { id: "edit", label: "Edit", onTrigger: () => {} },
+      { id: "archive", label: "Archive", onTrigger: () => {}, isDisabled: () => true },
+    ]);
+
+    const item = await screen.findByTestId("row-r1-action-archive");
+    expect(item.className).not.toContain("flex-col");
+    expect(item.hasAttribute("title")).toBe(false);
+    expect(item.textContent).toBe("Archive");
+    expect(item.querySelector("span")).toBeNull();
   });
 });
 
