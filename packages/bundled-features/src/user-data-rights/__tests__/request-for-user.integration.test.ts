@@ -56,6 +56,7 @@ const otherTenantAdmin = createTestUser({
   roles: ["Admin"],
 });
 const alice = createTestUser({ id: testUserId(40), tenantId: TENANT_A, roles: ["Member"] });
+const OWNER_ID = testUserId(41);
 const ALICE_EMAIL = "alice.admin-request@example.test";
 
 const exportMails: Parameters<SendExportReadyEmailFn>[0][] = [];
@@ -275,6 +276,23 @@ describe("request-deletion-for-user", () => {
     expect(reasonOf(err)).toBe("member_of_other_tenants");
     expect(await aliceStatus()).toBe(USER_STATUS.Active);
     expect(deletionMails).toHaveLength(0);
+  });
+
+  test("a target who outranks the admin gets the reach error, not member_of_other_tenants", async () => {
+    await seedRowViaEventStore(stack.db, tenantMembershipsTable, {
+      tenantId: TENANT_A,
+      userId: OWNER_ID,
+      roles: '["TenantAdmin"]',
+    });
+    await seedMembership(OWNER_ID, TENANT_B);
+
+    const err = await stack.http.writeErr(
+      UserDataRightsHandlers.requestDeletionForUser,
+      { userId: OWNER_ID },
+      admin,
+    );
+    expect(err.httpStatus).toBe(403);
+    expect(reasonOf(err)).toBe("target_user_outranks_actor");
   });
 
   test("a restricted member is refused with restricted_member and gets no mail", async () => {
