@@ -36,6 +36,25 @@ describe("row action confirmTitle", () => {
     expect(within(dialog).queryByRole("heading", { name: /Mark Subscription/ })).toBeNull();
   });
 
+  test("a confirmTitle function resolves with the values of its row", async () => {
+    const user = userEvent.setup();
+    render(
+      <DataTable
+        columns={columns}
+        rows={rows}
+        testId="dt"
+        rowActions={cancelAction({
+          confirmTitle: (row: { values: Record<string, unknown> }) =>
+            `Cancel ${String(row.values["name"])}?`,
+        })}
+      />,
+    );
+    await user.click(screen.getByTestId("row-r1-action-cancel-sub"));
+    within(screen.getByTestId("row-r1-action-cancel-sub-dialog")).getByRole("heading", {
+      name: "Cancel Alpha?",
+    });
+  });
+
   test("without confirmTitle the heading stays the action label", async () => {
     const user = userEvent.setup();
     render(<DataTable columns={columns} rows={rows} testId="dt" rowActions={cancelAction({})} />);

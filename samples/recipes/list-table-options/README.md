@@ -24,7 +24,7 @@ the `table` block renders and behaves as before.
   file; `maxRows` lowers the default limit of 10000 rows.
   Reference columns export their label and timestamps use the browser time zone.
 - `rowActions[].inMenu: false` on the row-click "Open" action: it runs on a row click without adding a menu entry (`true` would keep it in the menu as well).
-- `confirmTitle` on the delete row action: the heading of the confirm dialog.
+- `confirmTitle` on the delete row action: the heading of the confirm dialog; a `{ key, params }` form fills placeholders from the row (here the task title).
 - `concealed: true` on the `estimateHours` column: the cell shows the value muted with a lock icon.
 - `disabled` plus `disabledReason` on the delete row action: a blocked task keeps its
   Delete menu entry, locked, with the reason (an i18n key) as tooltip and a muted line under the label.

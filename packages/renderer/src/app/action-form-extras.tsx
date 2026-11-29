@@ -16,7 +16,7 @@ export function typeToConfirmExpected(
   return typeof spec === "string" ? spec : String(values[spec.field] ?? "");
 }
 
-/** Input the user must fill with the exact expected text before the form can submit; reports whether the submit is still blocked. */
+/** Input the user must fill with the exact expected text before the form can submit; reports whether the submit is still blocked. With `inputField` the user types into that form field instead and this renders no input. */
 export function ActionFormTypeToConfirm({
   spec,
   values,
@@ -29,13 +29,16 @@ export function ActionFormTypeToConfirm({
   readonly onBlockedChange: (blocked: boolean) => void;
 }): ReactNode {
   const { Field, Input } = usePrimitives();
-  const [typed, setTyped] = useState("");
+  const [ownTyped, setTyped] = useState("");
   const expected = typeToConfirmExpected(spec, values);
+  const inputField = typeof spec === "string" ? undefined : spec.inputField;
+  const typed = inputField === undefined ? ownTyped : String(values[inputField] ?? "");
   const blocked = expected === "" || typed !== expected;
   useEffect(() => {
     onBlockedChange(blocked);
     return () => onBlockedChange(false);
   }, [blocked, onBlockedChange]);
+  if (inputField !== undefined) return null;
   return (
     <Field
       id={TYPE_TO_CONFIRM_FIELD_ID}

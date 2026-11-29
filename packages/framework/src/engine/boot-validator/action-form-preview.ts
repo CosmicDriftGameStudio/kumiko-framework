@@ -122,9 +122,17 @@ function validateTypeToConfirm(
     });
   }
   const fieldType = screen.fields[typeToConfirm.field]?.type;
-  if (fieldType === "text") return;
-  throw bootRuleError(ACTION_FORM_PREVIEW_RULES.typeToConfirmFieldType, {
-    message: `${where} names field "${typeToConfirm.field}" of type "${fieldType}"; only a text field has a value the user can type. Use a text field or a fixed string.`,
+  if (fieldType !== "text") {
+    throw bootRuleError(ACTION_FORM_PREVIEW_RULES.typeToConfirmFieldType, {
+      message: `${where} names field "${typeToConfirm.field}" of type "${fieldType}"; only a text field has a value the user can type. Use a text field or a fixed string.`,
+    });
+  }
+  const { inputField } = typeToConfirm;
+  if (inputField === undefined) return;
+  const inputType = screen.fields[inputField]?.type;
+  if (inputType === "text") return;
+  throw bootRuleError(ACTION_FORM_PREVIEW_RULES.typeToConfirmInputFieldType, {
+    message: `${where} inputField "${inputField}" ${inputType === undefined ? "is not a field of the form" : `has type "${inputType}"`}; it must be a text field the user types into. Form fields: ${[...fieldNames].sort().join(", ") || "(none)"}.`,
   });
 }
 

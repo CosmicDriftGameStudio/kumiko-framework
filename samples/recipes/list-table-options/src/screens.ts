@@ -86,7 +86,8 @@ export function createTaskListScreen(taskTable: ListTableOptions): ScreenDefinit
         disabledReason: "Resolve the blocker before deleting this task",
         // The confirm button unlocks once the row's title is typed exactly.
         confirm: "Delete this task? It moves to the trash.",
-        confirmTitle: "Delete task",
+        // Placeholders come from the row: {title} is its title field.
+        confirmTitle: { key: "task-board:action:delete-title", params: { title: "title" } },
         typeToConfirm: { field: "title" },
       },
     ],

@@ -42,7 +42,7 @@ test("list: blocked row with its reason, type-to-confirm dialog, trash view", as
   await page.getByRole("menuitem", { name: "Delete" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByText("Delete task", { exact: true })).toBeVisible();
+  await expect(dialog.getByText('Delete "Quarterly VAT filing"?', { exact: true })).toBeVisible();
   const confirmButton = dialog.getByRole("button", { name: /delete|confirm/i }).last();
   await expect(confirmButton).toBeDisabled();
   await capture(page, testInfo, "confirm-empty.png");

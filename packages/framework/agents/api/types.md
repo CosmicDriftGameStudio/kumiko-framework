@@ -1946,7 +1946,7 @@ type DataTableRowAction = {
   style?: "primary" | "secondary" | "danger"; // Visual style — "danger" renders the red variant in the default primitive.
   confirm?: string | ((row: ListRowViewModel) => string); // Translated confirmation prompt (dialog description).
   confirmLabel?: string; // Translated confirm-button label in the dialog.
-  confirmTitle?: string; // Translated heading of the confirm dialog.
+  confirmTitle?: string | ((row: ListRowViewModel) => string); // Translated heading of the confirm dialog, or a function of the row for per-row params.
   confirmRequired?: boolean; // Overrides the default "danger implies a confirm dialog" rule.
   onTrigger: (row: ListRowViewModel) => Promise<void> | void; // Called with the clicked row's `ListRowViewModel`.
   isVisible?: (row: ListRowViewModel) => boolean; // Per-row visibility (e.g. show "Start" only when `status==="scheduled"`).

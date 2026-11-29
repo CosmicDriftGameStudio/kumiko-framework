@@ -47,6 +47,26 @@ describe("confirmTitle", () => {
     expect(actions?.find((a) => a.id === "plain")?.confirmTitle).toBeUndefined();
   });
 
+  test("a { key, params } confirmTitle on a row action resolves with the row values", () => {
+    const actions = buildProjectionRowActions({
+      rowActions: [
+        {
+          ...writeWithTitle,
+          confirmTitle: { key: "confirm.named", params: { name: "title" } },
+        },
+      ],
+      translate: (key, params) => `t(${key},${String(params?.["name"])})`,
+      dispatcher,
+      nav,
+      refetch: async () => {},
+      host: undefined,
+    });
+    const title = actions?.[0]?.confirmTitle;
+    expect(typeof title === "function" && title({ id: "r1", values: { title: "Alte" } })).toBe(
+      "t(confirm.named,Alte)",
+    );
+  });
+
   test("a toolbar writeHandler action carries the translated dialog heading", () => {
     const buttons = buildProjectionToolbarActions({
       toolbarActions: [

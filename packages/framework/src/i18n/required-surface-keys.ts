@@ -231,7 +231,10 @@ function pushRowActionKeys(out: Set<string>, action: RowAction): void {
   ) {
     pushKey(out, typeof action.confirm === "object" ? action.confirm.key : action.confirm);
     pushKey(out, action.confirmLabel);
-    pushKey(out, action.confirmTitle);
+    pushKey(
+      out,
+      typeof action.confirmTitle === "object" ? action.confirmTitle.key : action.confirmTitle,
+    );
   }
   if (action.kind === "clientAction" && action.successMessage !== false) {
     pushKey(out, action.successMessage);

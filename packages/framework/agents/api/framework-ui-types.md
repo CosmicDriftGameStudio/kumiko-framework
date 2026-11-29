@@ -100,6 +100,7 @@ type ActionFormPreviewBanner = { // Banner a preview query sends: `i18nKey` (wit
   text?: string;
   i18nKey?: string;
   params?: Readonly<Record<string, string | number>>;
+  showAction?: true; // Shows `preview.bannerAction` on this banner.
 };
 type ActionFormPreviewFooterRow = { // One footer row under the preview table, e.g. a sum row or the total claim.
   label: string; // Label in the first column (i18n key).
@@ -807,7 +808,7 @@ type RowActionClientAction = {
   confirm?: string | RowI18nRef; // i18n key for the confirm dialog description.
   typeToConfirm?: TypeToConfirm; // The confirm dialog also asks to type a value; confirming stays locked until the input matches exactly.
   confirmLabel?: string; // i18n key for the confirm button, default `label`.
-  confirmTitle?: string; // i18n key for the confirm dialog heading, default `label`.
+  confirmTitle?: string | RowI18nRef; // i18n key for the confirm dialog heading, default `label`.
   visible?: FieldCondition; // Conditional visibility per row.
   disabled?: FieldCondition; // Shown but not clickable while the condition holds.
   disabledReason?: string | RowI18nRef; // i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds.

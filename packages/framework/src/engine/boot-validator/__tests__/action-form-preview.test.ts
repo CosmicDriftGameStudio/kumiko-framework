@@ -394,6 +394,18 @@ describe("actionForm typeToConfirm", () => {
     );
   });
 
+  test("inputField must be an existing text field", () => {
+    expect(() =>
+      validateBoot([featureWithTypeToConfirm({ field: "status", inputField: "count" })]),
+    ).toThrow(/inputField "count" has type "number"/);
+    expect(() =>
+      validateBoot([featureWithTypeToConfirm({ field: "status", inputField: "nope" })]),
+    ).toThrow(/inputField "nope" is not a field of the form/);
+    expect(() =>
+      validateBoot([featureWithTypeToConfirm({ field: "status", inputField: "status" })]),
+    ).not.toThrow();
+  });
+
   test("a field that is not text is rejected", () => {
     expect(() => validateBoot([featureWithTypeToConfirm({ field: "count" })])).toThrow(
       /typeToConfirm names field "count" of type "number"/,

@@ -106,6 +106,7 @@ export function createTaskBoardFeature(
         "task-board:entity:task:field:teamTone:option:negative": { en: "Negative" },
         "task-board:entity:task:field:teamTone:option:neutral": { en: "Neutral" },
         "task-board:entity:task:field:lastUpdate": { en: "Last update" },
+        "task-board:action:delete-title": { en: 'Delete "{title}"?' },
         "screen:task-list.title": { en: "Tasks" },
         "screen:task-overdue.title": { en: "Overdue tasks" },
         "screen:task-workload.title": { en: "Workload" },

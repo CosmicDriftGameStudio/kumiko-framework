@@ -79,7 +79,7 @@ describe("actionForm preview banner title and action", () => {
     renderForm(
       answering({
         count: 1,
-        banner: { tone: "warn", text: "Check the contract", title: "Heads up" },
+        banner: { tone: "warn", text: "Check the contract", title: "Heads up", showAction: true },
       }),
       withPreview({
         bannerField: "banner",
@@ -155,6 +155,26 @@ describe("actionForm typeToConfirm", () => {
     fireEvent.change(screen.getByTestId("action-form-type-to-confirm-input"), {
       target: { value: "blocked" },
     });
+    await waitFor(() => expect(submitDisabled()).toBe(false));
+  });
+});
+
+describe("actionForm typeToConfirm with inputField", () => {
+  const boundForm: ActionFormScreenDefinition = {
+    ...baseForm,
+    fields: { ...baseForm.fields, confirmName: { type: "text" } },
+    layout: { sections: [{ fields: ["status", "confirmName"] }] },
+    typeToConfirm: { field: "status", inputField: "confirmName" },
+  };
+
+  test("no second input; the submit unlocks once the bound field equals the value", async () => {
+    renderForm(answering({ count: 1 }), boundForm);
+
+    typeInto("status", "blocked");
+    expect(screen.queryByTestId("action-form-type-to-confirm-input")).toBeNull();
+    typeInto("confirmName", "other");
+    expect(submitDisabled()).toBe(true);
+    typeInto("confirmName", "blocked");
     await waitFor(() => expect(submitDisabled()).toBe(false));
   });
 });

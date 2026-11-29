@@ -179,8 +179,9 @@ export type ActionFormScreenDefinition = {
   readonly successItems?: ActionFormSuccessItems;
   /** Preview of what the submit will do, computed by a query from the current form values. */
   readonly preview?: ActionFormPreview;
-  /** Submit stays locked until the user types this text exactly: a fixed string, or the current value of a `text` form field (e.g. the name of the record about to be deleted). Shows an input "Type {value} to confirm" in the form. Boot rejects an empty string, an unknown field and a field that is not `text`. */
-  readonly typeToConfirm?: string | { readonly field: string };
+  /** Submit stays locked until the user types this text exactly: a fixed string, or the current value of a `text` form field (e.g. the name of the record about to be deleted). Shows an input "Type {value} to confirm" in the form. Boot rejects an empty string, an unknown field and a field that is not `text`.
+   *  `inputField` names an existing `text` field of the form that the user types the text into (e.g. a `confirmName` field the handler also checks): no extra input is shown and the submit stays locked until that field equals the `field` value. The bound field keeps its value after a successful submit unless `resetOnSuccess` or a `redirect` clears the form. Boot rejects an unknown or non-`text` `inputField`. */
+  readonly typeToConfirm?: string | { readonly field: string; readonly inputField?: string };
   /** "text" shows a `readOnly` field as plain text instead of a disabled input (a value to read, not a field to fill). Default "form". */
   readonly valueDisplay?: "form" | "text";
   /** Reset the form to its initial values after a successful submit (prefill
@@ -345,7 +346,7 @@ export type ActionFormPreview = {
   readonly list?: ActionFormPreviewList;
   /** Flat result field holding an `ActionFormPreviewBanner` (null or missing: no banner); shown above the facts. */
   readonly bannerField?: string;
-  /** Link in the `bannerField` banner, e.g. "Open the contract". Target and `params` resolve like `successLinks`, but read from the query result; boot checks the target screen. Hidden while a needed result field is missing. */
+  /** Link in the `bannerField` banner, e.g. "Open the contract". Target and `params` resolve like `successLinks`, but read from the query result; boot checks the target screen. Hidden while a needed result field is missing. Shown only when the banner the query returns sets `showAction: true`. */
   readonly bannerAction?: ActionFormSuccessLink;
   /** Flat result field holding an `ActionFormPreviewBanner`, shown as an assist banner with a sparkles icon below the facts and list. Without `tone` it is the blue assist look; with `tone` the banner takes that tone's color. Why: a dynamic hint can sit next to a warning `bannerField` above. */
   readonly assistField?: string;
@@ -368,6 +369,8 @@ export type ActionFormPreviewBanner = {
   readonly text?: string;
   readonly i18nKey?: string;
   readonly params?: Readonly<Record<string, string | number>>;
+  /** Shows `preview.bannerAction` on this banner. Why: one banner slot carries several states (available, taken, shared) and the link belongs to one of them. */
+  readonly showAction?: true;
 };
 
 /** One key figure of the success box, read from the handler's success payload. */
