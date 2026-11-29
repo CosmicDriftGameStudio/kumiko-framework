@@ -51,10 +51,33 @@ const projectionListScreen: ProjectionListScreenDefinition = {
   rowActions: [rowClickDrawer],
 };
 
+const lockedRowClickDrawer = {
+  ...rowClickDrawer,
+  disabled: { field: "title", eq: "Alpha" },
+} as const;
+
+const lockedEntityListScreen: EntityListScreenDefinition = {
+  ...entityListScreen,
+  id: "task-list-locked",
+  rowActions: [lockedRowClickDrawer],
+};
+
+const lockedProjectionListScreen: ProjectionListScreenDefinition = {
+  ...projectionListScreen,
+  id: "task-projection-locked",
+  rowActions: [lockedRowClickDrawer],
+};
+
 const schema: FeatureSchema = {
   featureName: "tasks",
   entities: { task: taskEntity },
-  screens: [entityListScreen, projectionListScreen, renameForm],
+  screens: [
+    entityListScreen,
+    projectionListScreen,
+    lockedEntityListScreen,
+    lockedProjectionListScreen,
+    renameForm,
+  ],
 };
 
 function makeDispatcher(): Dispatcher {
@@ -92,5 +115,18 @@ describe("drawer rowAction with rowClick", () => {
   test("clicking a projectionList row opens the drawer with that row's params", async () => {
     await clickRowBody("tasks:screen:task-projection");
     await expectDrawerPrefilledFromRow();
+  });
+});
+
+describe("drawer rowAction with rowClick and a matching disabled condition", () => {
+  test.each([
+    ["entityList", "tasks:screen:task-list-locked"],
+    ["projectionList", "tasks:screen:task-projection-locked"],
+  ])("clicking a %s row body does not open the drawer", async (_kind, qn) => {
+    await clickRowBody(qn);
+
+    // The click handler is synchronous; a drawer would be mounted on the next tick.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByTestId("toolbar-drawer-rename")).toBeNull();
   });
 });

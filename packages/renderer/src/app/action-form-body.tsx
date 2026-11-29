@@ -355,7 +355,7 @@ export function DrawerActionContent({
       {...(showCancel === true && { showCancel })}
       submitLabelFallback={
         typeof drawerAction.label === "string"
-          ? drawerAction.label
+          ? (translate ?? hookTranslate)(drawerAction.label)
           : resolveRowText(
               drawerAction.label,
               translate ?? hookTranslate,
@@ -462,7 +462,7 @@ export function ActionFormBody({
   readonly onDirtyChange?: (dirty: boolean) => void;
   /** Drawer-hosted usage: Cancel (through the host's close request) even without `cancelInDrawer`. */
   readonly showCancel?: boolean;
-  /** Drawer-hosted usage: submit label when the screen declares none (the opening action's label). */
+  /** Drawer-hosted usage: submit label when the screen declares none (the opening action's label), already translated. */
   readonly submitLabelFallback?: string;
 }): ReactNode {
   const nav = useNav();
@@ -751,7 +751,10 @@ export function ActionFormBody({
     );
   }
   const { preview } = screen;
-  const submitLabel = previewSubmitLabel ?? screen.submitLabel ?? submitLabelFallback;
+  // previewSubmitLabel and submitLabelFallback are finished texts; only screen.submitLabel is a key.
+  const submitLabelText =
+    previewSubmitLabel ?? (screen.submitLabel === undefined ? submitLabelFallback : undefined);
+  const submitLabelKey = previewSubmitLabel === undefined ? screen.submitLabel : undefined;
   const renderPreview = (values: FormValues): ReactNode =>
     preview === undefined ? null : (
       <ActionFormPreviewPanel
@@ -824,7 +827,8 @@ export function ActionFormBody({
         {...(handleCancel !== undefined && { onCancel: handleCancel })}
         onDirtyChange={handleDirtyChange}
         {...((insideDrawer || screenFillsHeight(screen)) && { fillScreenHeight: true })}
-        {...(submitLabel !== undefined && { submitLabel })}
+        {...(submitLabelKey !== undefined && { submitLabel: submitLabelKey })}
+        {...(submitLabelText !== undefined && { submitLabelText })}
         {...(screen.submitStyle !== undefined && { submitVariant: screen.submitStyle })}
         {...(screen.footerActions !== undefined && { footerActions: screen.footerActions })}
         formErrorOnTop

@@ -190,6 +190,15 @@ export function resolveSubmitLabelKey<TValues extends FormValues, TCtx>({
   return footer.hasDirtyFooter ? "kumiko.form.saveChanges" : "kumiko.actions.save";
 }
 
+/** The submit button text: an already translated `submitLabelText`, else the translated label key. */
+export function resolveSubmitLabelText<TValues extends FormValues, TCtx>(
+  model: RenderEditModel<TValues, TCtx>,
+): string {
+  return (
+    model.engine.props.submitLabelText ?? model.engine.state.translate(resolveSubmitLabelKey(model))
+  );
+}
+
 function renderSubmitButton<TValues extends FormValues, TCtx>(
   model: RenderEditModel<TValues, TCtx>,
 ): ReactNode {
@@ -206,7 +215,7 @@ function renderSubmitButton<TValues extends FormValues, TCtx>(
         variant={props.submitVariant ?? "primary"}
         testId="render-edit-submit"
       >
-        {state.translate(resolveSubmitLabelKey(model))}
+        {resolveSubmitLabelText(model)}
       </Button>
     )
   );

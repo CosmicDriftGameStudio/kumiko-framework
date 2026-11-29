@@ -3,7 +3,7 @@ import {
   EMPTY_VALUE_PLACEHOLDER,
   type FormValues,
 } from "../headless/index.ts";
-import { resolveSubmitLabelKey } from "./render-edit-form-actions.tsx";
+import { resolveSubmitLabelText } from "./render-edit-form-actions.tsx";
 import type { RenderEditModel } from "./render-edit-render-model.ts";
 import { readOnlyDisplayText } from "./render-field-read-only.tsx";
 
@@ -80,7 +80,7 @@ export function deriveWizardRail<TValues extends FormValues, TCtx>(
   } else if (wizard.aside.finishDescription !== undefined) {
     upNext = {
       heading,
-      title: translate(resolveSubmitLabelKey(model)),
+      title: resolveSubmitLabelText(model),
       subtitle: translate(wizard.aside.finishDescription),
     };
   }

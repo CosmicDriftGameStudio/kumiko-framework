@@ -4,7 +4,7 @@ import type {
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ListRowViewModel } from "../headless/index.ts";
 import type { useDrawerAction } from "./action-form-body.tsx";
-import { findRowClickAction, runDrawerRowAction } from "./row-actions.ts";
+import { findRowClickAction, isRowActionDisabled, runDrawerRowAction } from "./row-actions.ts";
 
 type RowClickInput = {
   readonly screen: ProjectionListScreenDefinition;
@@ -20,10 +20,11 @@ export function resolveWrappedRowClick(
   const { screen, onRowClick, entityName, openDrawer, runNavigate } = input;
   const rowClickAction = findRowClickAction(screen.rowActions);
   if (rowClickAction) {
-    return (row: ListRowViewModel) =>
-      rowClickAction.kind === "drawer"
-        ? runDrawerRowAction(rowClickAction, openDrawer, row)
-        : runNavigate(rowClickAction, row);
+    return (row: ListRowViewModel) => {
+      if (isRowActionDisabled(rowClickAction, row)) return;
+      if (rowClickAction.kind === "drawer") runDrawerRowAction(rowClickAction, openDrawer, row);
+      else runNavigate(rowClickAction, row);
+    };
   }
   // skip: no row-click wiring when neither the screen nor the host supplies a handler
   if (onRowClick === undefined) return undefined;

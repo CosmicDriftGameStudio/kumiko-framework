@@ -10,6 +10,7 @@ export function CellEditorSelect({ editor }: { readonly editor: DataTableCellEdi
       aria-label={editor.ariaLabel}
       aria-invalid={invalid ? true : undefined}
       required={editor.required}
+      disabled={editor.disabled}
       value={editor.value ?? ""}
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => e.stopPropagation()}

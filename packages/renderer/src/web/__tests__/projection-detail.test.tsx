@@ -1389,7 +1389,12 @@ describe("KumikoScreen / projectionDetail relatedList rowActions drawer-kind", (
     await waitFor(() => expect(paymentsQueryCount).toBeGreaterThan(queriesBeforeSubmit));
   });
 
-  test("a relatedList drawer action marked rowClick opens the drawer from a click on the row body", async () => {
+  async function renderRowClickDetail(
+    override: {
+      readonly rowActionDisabled?: { readonly field: string; readonly eq: string };
+      readonly rowActionsWhen?: { readonly field: string; readonly eq: string };
+    } = {},
+  ): Promise<void> {
     const [detailSection] = detailWithDrawerRow.layout.sections.slice(-1);
     if (detailSection === undefined || detailSection.kind !== "relatedList") {
       throw new Error("expected the relatedList section last");
@@ -1401,9 +1406,15 @@ describe("KumikoScreen / projectionDetail relatedList rowActions drawer-kind", (
           ...detailScreen.layout.sections,
           {
             ...detailSection,
+            ...(override.rowActionsWhen !== undefined && {
+              rowActionsWhen: override.rowActionsWhen,
+            }),
             rowActions: (detailSection.rowActions ?? []).map((action) => ({
               ...action,
               rowClick: true,
+              ...(override.rowActionDisabled !== undefined && {
+                disabled: override.rowActionDisabled,
+              }),
             })),
           },
         ],
@@ -1433,12 +1444,29 @@ describe("KumikoScreen / projectionDetail relatedList rowActions drawer-kind", (
       </DispatcherProvider>,
     );
     await waitFor(() => screen.getByTestId("row-pay-1"));
-
     fireEvent.click(screen.getByTestId("row-pay-1"));
+  }
+
+  test("a relatedList drawer action marked rowClick opens the drawer from a click on the row body", async () => {
+    await renderRowClickDetail();
 
     const drawer = await waitFor(() => screen.getByTestId("toolbar-drawer-annotate"));
     const paymentIdInput = within(drawer).getByTestId("field-paymentId").querySelector("input");
     expect(paymentIdInput?.value).toBe("pay-1");
+  });
+
+  test("a rowClick drawer action whose disabled condition matches the row does not open from the row body", async () => {
+    await renderRowClickDetail({ rowActionDisabled: { field: "amount", eq: "42" } });
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByTestId("toolbar-drawer-annotate")).toBeNull();
+  });
+
+  test("a rowClick drawer action does not open from the row body while rowActionsWhen locks the section", async () => {
+    await renderRowClickDetail({ rowActionsWhen: { field: "userId", eq: "someone-else" } });
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByTestId("toolbar-drawer-annotate")).toBeNull();
   });
 });
 

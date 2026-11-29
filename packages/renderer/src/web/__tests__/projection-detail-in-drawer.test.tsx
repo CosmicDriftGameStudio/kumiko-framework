@@ -3,6 +3,8 @@
 import { describe, expect, mock, test } from "bun:test";
 import type {
   ActionFormScreenDefinition,
+  EntityDefinition,
+  EntityListScreenDefinition,
   ProjectionDetailScreenDefinition,
   ProjectionListScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
@@ -645,5 +647,87 @@ describe("actionForm cancelInDrawer", () => {
     await user.click(within(noteDrawer).getByTestId("render-edit-cancel"));
     await waitFor(() => screen.getByTestId("drawer-discard-dialog"));
     screen.getByTestId("toolbar-drawer-add-note");
+  });
+});
+
+describe("entityList row click opens the projectionDetail in a drawer", () => {
+  const offerEntityList: EntityListScreenDefinition = {
+    id: "offer-entity-list",
+    type: "entityList",
+    entity: "offer",
+    columns: ["title"],
+    rowActions: [
+      {
+        kind: "drawer",
+        id: "open-offer",
+        label: "offers:action:open",
+        screen: "offer-detail",
+        rowClick: true,
+        inMenu: false,
+      },
+    ],
+  };
+  const entitySchema: FeatureSchema = {
+    featureName: "offers",
+    entities: { offer: { fields: { title: { type: "text" } } } as unknown as EntityDefinition },
+    screens: [offerEntityList, offerDetail, positionNote],
+  };
+
+  function renderEntityList(): {
+    readonly queries: { readonly type: string; readonly payload: unknown }[];
+    readonly navigate: ReturnType<typeof mock<NavApi["navigate"]>>;
+  } {
+    const queries: { type: string; payload: unknown }[] = [];
+    const query: MockQueryHandler = async (type: string, payload: unknown) => {
+      queries.push({ type, payload });
+      return type === "offers:query:offer:detail"
+        ? { isSuccess: true, data: { id: "o1", status: "draft" } }
+        : { isSuccess: true, data: { rows: [{ id: "o1", title: "Offer 1" }], nextCursor: null } };
+    };
+    const navigate = mock<NavApi["navigate"]>(() => {});
+    const nav: NavApi = {
+      route: { screenId: "offers:screen:offer-entity-list" },
+      navigate,
+      replace: () => {},
+      hrefFor: () => "",
+      searchParams: {},
+      setSearchParams: () => {},
+    };
+    render(
+      <NavProvider value={nav}>
+        <DispatcherProvider dispatcher={createMockDispatcher({ query })}>
+          <KumikoScreen schema={entitySchema} qn="offers:screen:offer-entity-list" />
+        </DispatcherProvider>
+      </NavProvider>,
+    );
+    return { queries, navigate };
+  }
+
+  test("a row click opens the detail with the row id, without navigating to the edit screen", async () => {
+    const { queries, navigate } = renderEntityList();
+    await openDetail();
+
+    const drawer = screen.getByTestId(DETAIL_DRAWER);
+    await waitFor(() => within(drawer).getByTestId("field-value-status"));
+    expect(queries.find((q) => q.type === "offers:query:offer:detail")?.payload).toEqual({
+      offerId: "o1",
+    });
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  test("closing the drawer queries the list again", async () => {
+    const { queries } = renderEntityList();
+    await openDetail();
+    const drawer = screen.getByTestId(DETAIL_DRAWER);
+    await waitFor(() => within(drawer).getByTestId("field-value-status"));
+    const isListQuery = (q: { type: string }): boolean => q.type !== "offers:query:offer:detail";
+    const listQueriesBefore = queries.filter(isListQuery).length;
+
+    await userEvent.setup().click(within(drawer).getByRole("button", { name: /close|schlie/i }));
+
+    await waitFor(() => expect(screen.queryByTestId(DETAIL_DRAWER)).toBeNull());
+    await waitFor(() =>
+      expect(queries.filter(isListQuery).length).toBeGreaterThan(listQueriesBefore),
+    );
   });
 });
