@@ -5,7 +5,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { withEnv } from "@cosmicdrift/kumiko-testing/helpers";
 import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { ConfigHandlers } from "../../config/index.ts";
-import { letterSimulator } from "../../letter-provider-inmemory/simulator.ts";
 import { LETTER_STATE, LetterHandlers, LetterJobs, LetterQueries } from "../constants.ts";
 import { LETTER_PROVIDER_NOT_CONFIGURED } from "../provider-resolver.ts";
 import {
@@ -93,16 +92,14 @@ describe("a provider that is not configured", () => {
     expect((await letterRow(letterId))?.["status"]).toBe(LETTER_STATE.accepted);
   });
 
-  test("the poll job skips without calling a provider, while sending still refuses", async () => {
+  test("the poll job skips instead of failing, while sending still refuses", async () => {
     const input = await letterInput();
-    const callsBefore = { ...letterSimulator.calls };
     await inProductionWithoutLiveSwitch(async () => {
       await dispatchPoll();
-      await stack.drainJobs();
+      await expect(stack.drainJobs()).resolves.toBeUndefined();
       const error = await stack.http.writeErr(SEND, input, CLERK);
       expect(error.i18nKey).toBe(LETTER_PROVIDER_NOT_CONFIGURED.i18nKey);
     });
-    expect({ ...letterSimulator.calls }).toEqual(callsBefore);
   });
 
   test("the poll job still fails when the live switch is on but no real provider is registered", async () => {

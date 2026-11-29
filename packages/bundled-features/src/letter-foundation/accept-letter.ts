@@ -7,7 +7,13 @@ import {
   releaseCapUsage,
 } from "../cap-counter/index.ts";
 import { unprocessable } from "../shared/index.ts";
-import { LETTER_STATE, LetterErrors, LetterI18n, type LetterState } from "./constants.ts";
+import {
+  LETTER_CLAIM_STATUS,
+  LETTER_STATE,
+  LetterErrors,
+  LetterI18n,
+  type LetterState,
+} from "./constants.ts";
 import { type LetterRow, letterSubmissionTable } from "./entity.ts";
 import {
   applyAcceptedUsage,
@@ -85,7 +91,7 @@ export async function acceptLetter(
     releaseReservationAfterCommit(ctx, claim);
     await ctx.db.updateMany(
       letterSubmissionTable,
-      { status: "submitted", providerJobId: acceptance.providerJobId },
+      { status: LETTER_CLAIM_STATUS.submitted, providerJobId: acceptance.providerJobId },
       { id: claim.id },
     );
   }

@@ -337,6 +337,31 @@ export type PollOptions = {
   readonly giveUpMs: number;
 };
 
+async function countLettersInFlight(ctx: JobContext): Promise<number> {
+  const sentSince = ctx.tz
+    .now()
+    .subtract({ hours: LETTER_SENT_TRACKING_DAYS * 24 })
+    .toString();
+  const count = async (group: PollGroup): Promise<number> => {
+    const counted = await letterExecutor.list(
+      {
+        filters: [{ field: "status", op: "in", value: group.statuses }, ...(group.where ?? [])],
+        limit: 1,
+        totalCount: true,
+      },
+      ctx.systemUser,
+      ctx.db,
+    );
+    return counted.total ?? 0;
+  };
+  const atProvider = await count({ statuses: [LETTER_STATE.accepted, LETTER_STATE.onHold] });
+  const sent = await count({
+    statuses: [LETTER_STATE.sent],
+    where: [{ field: "sentAt", op: "gte", value: sentSince }],
+  });
+  return atProvider + sent;
+}
+
 /** Brings letters in flight up to date. Unknown and stuck handovers get a small budget of their own, so a
  *  provider outage that fills them cannot starve letters at the provider; the rest of the run goes to
  *  letters at the provider, then to sent ones still inside the tracking window. */
@@ -344,7 +369,18 @@ export async function pollLetters(ctx: JobContext, options: PollOptions): Promis
   const deadlineMs = Temporal.Now.instant().epochMilliseconds + LETTER_POLL_RUN_BUDGET_MS;
   // skip: production with the live switch off has no provider to ask; sending refuses on its own
   if (await isProductionWithLiveSwitchOff(ctx)) {
-    ctx.obs.log.info("[letter-foundation:poll] live switch off, skipping poll");
+    const lettersInFlight = await countLettersInFlight(ctx);
+    if (lettersInFlight > 0) {
+      // These letters get no status updates while the switch is off and may outlive their tracking window.
+      ctx.obs.log.warn(
+        "[letter-foundation:poll] live switch off, letters in flight are not tracked",
+        {
+          lettersInFlight,
+        },
+      );
+    } else {
+      ctx.obs.log.info("[letter-foundation:poll] live switch off, skipping poll");
+    }
     return;
   }
   const { name, provider, capabilities } = await resolveLetterProvider(ctx);

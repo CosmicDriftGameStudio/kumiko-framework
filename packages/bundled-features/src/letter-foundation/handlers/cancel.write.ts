@@ -84,6 +84,10 @@ export const cancelHandler = defineWriteHandler({
     if (isCancelableBeforeHandover(letter.status)) {
       const canceled = await cancelBeforeHandoverInFeature(ctx, event.user, letter.id);
       if (!canceled.isSuccess) return canceled;
+      // The handover job may have moved the letter between our read and the helper's own read.
+      if (!canceled.data.canceled) {
+        return unprocessable(LetterErrors.stateChanged, LetterI18n.stateChanged);
+      }
       return {
         isSuccess: true,
         data: { letterId: letter.id, status: LETTER_STATE.canceled },
