@@ -31,6 +31,7 @@ export type LetterXpressFailure =
       /** Only on 429: how long the provider asks to wait, already capped. */
       readonly retryAfterMs?: number;
     }
+  | { readonly kind: "budget-exhausted"; readonly retryAfterMs: number }
   | { readonly kind: "invalid-response" }
   | { readonly kind: "timeout" }
   | { readonly kind: "unreachable" };
@@ -64,6 +65,8 @@ export type LetterXpressClientOptions = {
   readonly apiKey: string;
   readonly mode: LetterXpressMode;
   readonly wait?: (ms: number) => Promise<void>;
+  /** Runs before every request; a refusal skips the request and surfaces as `budget-exhausted`. */
+  readonly beforeRequest?: () => Promise<{ readonly retryAfterMs: number } | undefined>;
 };
 
 export type LetterXpressClient = {
@@ -114,6 +117,9 @@ export function createLetterXpressClient(options: LetterXpressClientOptions): Le
     schema: z.ZodType<T>,
     timeoutMs: number = LETTERXPRESS_TIMEOUT_MS,
   ): Promise<LetterXpressResult<T>> {
+    const refusal = await options.beforeRequest?.();
+    if (refusal !== undefined)
+      return { kind: "budget-exhausted", retryAfterMs: refusal.retryAfterMs };
     let response: Response;
     let text: string;
     try {

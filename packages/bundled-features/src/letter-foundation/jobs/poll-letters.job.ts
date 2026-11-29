@@ -23,6 +23,7 @@ import { type LetterRow, letterExecutor } from "../entity.ts";
 import {
   isForeignProvider,
   isProductionWithLiveSwitchOff,
+  LetterProviderBudgetExhaustedError,
   resolveLetterProvider,
 } from "../provider-resolver.ts";
 import { isLetterPrepared } from "../row-guards.ts";
@@ -323,6 +324,7 @@ async function pollGroup(
     try {
       await pollLetter(ctx, poll, letter);
     } catch (error) {
+      if (error instanceof LetterProviderBudgetExhaustedError) throw error;
       warn(ctx, "[letter-foundation:poll] a letter could not be updated", letter, error);
     }
   }
@@ -450,6 +452,12 @@ export async function pollLetters(ctx: JobContext, options: PollOptions): Promis
   ];
   let budget = limitPerRun;
   for (const { group, cap } of steps) {
-    budget -= await pollGroup(ctx, poll, group, Math.min(cap, budget), deadlineMs);
+    try {
+      budget -= await pollGroup(ctx, poll, group, Math.min(cap, budget), deadlineMs);
+    } catch (error) {
+      if (!(error instanceof LetterProviderBudgetExhaustedError)) throw error;
+      ctx.obs.log.info("[letter-foundation:poll] provider request budget spent, run stops early");
+      return;
+    }
   }
 }

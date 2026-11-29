@@ -1,14 +1,22 @@
 import { describe, expect, test } from "bun:test";
 import {
+  LetterProviderBudgetExhaustedError,
   type LetterProviderContext,
   LetterProviderNotConfiguredError,
   type LetterShippingMode,
   type LetterSpec,
   type LetterSubmission,
 } from "@cosmicdrift/kumiko-bundled-features/letter-foundation";
+import type {
+  RateLimitConfig,
+  RateLimitDecision,
+  RateLimitResolver,
+} from "@cosmicdrift/kumiko-types/rate-limit-types";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { fakeConfigAccessor } from "../../letter-foundation/__tests__/fake-config.ts";
 import {
+  LETTERXPRESS_ACCOUNT_BUCKET,
+  LETTERXPRESS_ACCOUNT_BUDGET,
   LETTERXPRESS_API_KEY_CONFIG,
   LETTERXPRESS_FIND_MAX_PAGES,
   LETTERXPRESS_USERNAME_CONFIG,
@@ -63,6 +71,7 @@ async function providerWith(
   options: {
     live?: boolean;
     config?: LetterProviderContext["config"];
+    rateLimit?: RateLimitResolver;
     wait?: (ms: number) => Promise<void>;
   } = {},
 ) {
@@ -71,6 +80,7 @@ async function providerWith(
     live: options.live ?? false,
     config: "config" in options ? options.config : credentials(),
     egress: stub.egress,
+    ...(options.rateLimit !== undefined && { rateLimit: options.rateLimit }),
   };
   const provider = await buildLetterXpressProvider(ctx, {
     now: () => ACCEPTED_AT,
@@ -542,5 +552,72 @@ describe("findByJobId", () => {
   test("a failing call throws", async () => {
     const { provider } = await providerWith([fixture("i1-wrong-apikey")]);
     await expect(provider.findByJobId?.("10000001")).rejects.toThrow("401");
+  });
+});
+
+describe("account-wide request budget", () => {
+  function budgetOf(requests: number) {
+    const checked: { bucket: string; config: RateLimitConfig }[] = [];
+    const unsupported = (): never => {
+      throw new Error("not used by the provider");
+    };
+    const resolver: RateLimitResolver = {
+      async check(bucket, config) {
+        checked.push({ bucket, config });
+        const allowed = checked.length <= requests;
+        const decision: RateLimitDecision = {
+          allowed,
+          limit: config.limit,
+          remaining: 0,
+          retryAfterSeconds: allowed ? 0 : 12,
+          windowSeconds: config.windowSeconds,
+          resetAt: ACCEPTED_AT,
+        };
+        return decision;
+      },
+      enforce: unsupported,
+      enforceAll: unsupported,
+      peek: unsupported,
+    };
+    return { resolver, checked };
+  }
+
+  test("requests stop at the budget and the next one is refused before it leaves", async () => {
+    const { resolver, checked } = budgetOf(2);
+    const { provider, requests } = await providerWith(
+      [jobWithStatus("queue"), jobWithStatus("queue"), jobWithStatus("queue")],
+      { rateLimit: resolver },
+    );
+
+    await provider.status("1");
+    await provider.status("1");
+    const refused = provider.status("1");
+
+    await expect(refused).rejects.toBeInstanceOf(LetterProviderBudgetExhaustedError);
+    expect(requests).toHaveLength(2);
+    expect(checked[0]).toEqual({
+      bucket: LETTERXPRESS_ACCOUNT_BUCKET,
+      config: LETTERXPRESS_ACCOUNT_BUDGET,
+    });
+  });
+
+  test("a submit over the budget is throttled and nothing is sent", async () => {
+    const { resolver } = budgetOf(0);
+    const { provider, requests } = await providerWith([fixture("d-submit-std")], {
+      rateLimit: resolver,
+    });
+
+    const result = await provider.submit(submission());
+
+    expect(result).toEqual({ kind: "throttled", retryAfterMs: 12_000 });
+    expect(requests).toHaveLength(0);
+  });
+
+  test("without a resolver the requests are not gated", async () => {
+    const { provider, requests } = await providerWith([jobWithStatus("queue")]);
+
+    await provider.status("1");
+
+    expect(requests).toHaveLength(1);
   });
 });

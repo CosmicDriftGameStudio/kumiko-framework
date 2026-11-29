@@ -1,6 +1,7 @@
 import type { MoneyRead } from "@cosmicdrift/kumiko-framework/db";
 import type { egress } from "@cosmicdrift/kumiko-framework/http";
 import type { ConfigAccessor } from "@cosmicdrift/kumiko-types/config";
+import type { RateLimitResolver } from "@cosmicdrift/kumiko-types/rate-limit-types";
 import type { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import type {
   LetterCancelRefusalReason,
@@ -54,6 +55,8 @@ export type LetterProviderContext = {
   readonly config: ConfigAccessor | undefined;
   /** Binds an egress policy for the provider's host; every call to the provider goes through it. */
   readonly egress: typeof egress;
+  /** Account-wide request budget shared by every pod and tenant. Absent without the rate-limiting feature; reactive 429 handling stays the only protection. */
+  readonly rateLimit?: RateLimitResolver | undefined;
 };
 
 export type LetterSpec = {
