@@ -3,6 +3,7 @@ import type { Extensions, NodeViewRenderer } from "@tiptap/core";
 import { ListKeymap } from "@tiptap/extension-list";
 import { Dropcursor, Gapcursor, Placeholder, UndoRedo } from "@tiptap/extensions";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { isDateVariable } from "./date-variable-names.ts";
 import type { DocumentFrameControl } from "./document-frame-control.ts";
 import { createFrameView, type FrameViewLabels } from "./document-frame-node-view.tsx";
 import { DocumentPrintEditing, loadDocumentEditorFonts } from "./document-print-decorations.ts";
@@ -21,6 +22,7 @@ import {
 } from "./document-schema.ts";
 import { readDocumentStepsAttribute } from "./document-steps.ts";
 import { documentImageCss } from "./document-style-css.ts";
+import { repeatRowListAt } from "./document-tiptap-helpers.ts";
 import type { DocumentPrintMode, DocumentResourcePreview } from "./document-toolbar-blocks.ts";
 
 const DOCUMENT_RESOURCE_SIZE_TOKEN = "{size}";
@@ -37,7 +39,7 @@ export type DocumentEditorLabels = {
   readonly imageBlock?: string;
   readonly variableLabels?: Readonly<Record<string, string>>;
   readonly systemVariables?: readonly string[];
-  /** Variable names of type date; only these show their date format on the chip. */
+  /** Variable keys of type date (`list.field` inside repeat rows); when omitted, every variable may show its date format. */
   readonly dateVariables?: readonly string[];
   readonly resourcePreviews?: Readonly<Record<string, DocumentResourcePreview>>;
   /** Canvas chrome labels every block with its type. */
@@ -64,17 +66,6 @@ const CHIP_CLASS = "mx-0.5 inline-flex items-center gap-1 rounded border px-1.5 
 const USER_CHIP_CLASS = `${CHIP_CLASS} border-primary/30 bg-primary/10 text-primary`;
 const SYSTEM_CHIP_CLASS = `${CHIP_CLASS} border-input bg-muted text-muted-foreground`;
 
-// A chip inside a repeat row names an item field; its label is registered as `list.field`.
-function repeatRowListAt(doc: ProseMirrorNode, position: number | undefined): string | null {
-  if (position === undefined) return null;
-  const resolved = doc.resolve(position);
-  for (let depth = resolved.depth; depth > 0; depth--) {
-    const each: unknown = resolved.node(depth).attrs["each"];
-    if (typeof each === "string" && each !== "") return each;
-  }
-  return null;
-}
-
 // Language-neutral: the real value is formatted per locale at render time.
 const DATE_STYLE_CHIP_HINTS = { short: "15.01.2026", long: "15. Jan 2026" } as const;
 
@@ -83,7 +74,7 @@ const DATE_STYLE_CHIP_HINTS = { short: "15.01.2026", long: "15. Jan 2026" } as c
 export function createVariableView(
   variableLabels: Readonly<Record<string, string>>,
   systemVariables: readonly string[],
-  dateVariables: readonly string[] = [],
+  dateVariables?: readonly string[],
 ): NodeViewRenderer {
   return ({ node, editor, getPos }) => {
     const name = String(node.attrs["name"]);
@@ -102,7 +93,7 @@ export function createVariableView(
     const dateStyle: unknown = node.attrs["dateStyle"];
     if (isOneOf(DOCUMENT_DATE_STYLES, dateStyle)) {
       dom.setAttribute("data-date-style", dateStyle);
-      if (dateVariables.includes(name)) {
+      if (isDateVariable(dateVariables, listName, name)) {
         dom.append(document.createTextNode(` · ${DATE_STYLE_CHIP_HINTS[dateStyle]}`));
       }
     }
@@ -295,7 +286,7 @@ export function createDocumentEditorExtensions(labels: DocumentEditorLabels): Ex
             createVariableView(
               labels.variableLabels ?? {},
               labels.systemVariables ?? [],
-              labels.dateVariables ?? [],
+              labels.dateVariables,
             ),
         });
       case DocumentResource.name:

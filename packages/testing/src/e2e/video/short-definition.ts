@@ -23,7 +23,7 @@ export type ShortLocale = (typeof SHORT_LOCALES)[number];
 export { SHORT_COLORS };
 
 export interface ShortTexts {
-  readonly hook: readonly string[];
+  readonly hook: readonly [string, string, string];
   readonly title: string;
   readonly claim: string;
   readonly shots: readonly [string, string, string];
@@ -221,10 +221,9 @@ function appShotCard(
   return `<div style="position:absolute;left:${(STAGE_WIDTH - CARD_WIDTH_PX) / 2}px;top:${CARD_TOP_PX}px;width:${CARD_WIDTH_PX}px;height:${cardHeight}px;--tilt:${tiltDeg}deg;animation: short-card-in 560ms cubic-bezier(.2,.8,.2,1) both"><div style="position:relative;width:100%;height:100%;transform-origin:${origin};--zoom:${zoomFor(box)};animation: short-zoom ${Math.round(totalMs)}ms linear 560ms both"><div style="position:relative;width:100%;height:100%;box-sizing:border-box;border:10px solid ${SHORT_COLORS.ink};border-radius:20px;overflow:hidden;box-shadow:24px 24px 0 ${SHORT_COLORS.ink};background:#fff"><img src="${escapeHtml(snapshot)}" style="display:block;width:100%;height:100%" />${ring}</div></div></div>`;
 }
 
-// assetsDir holds the downloaded panels and music (see downloadShortAssets).
+// assetsDir holds the downloaded panels and music (see downloadShortAssets). Panels are read per
+// scene, not at definition time, so collecting tests without downloaded assets does not throw.
 export function defineShort(short: ShortDefinition, assetsDir: string): VideoDefinition {
-  const problemImage = imageDataUrl(join(assetsDir, shortProblemPanelAsset(short.id)));
-  const benefitImage = imageDataUrl(join(assetsDir, SHORT_BENEFIT_PANEL_ASSET));
   const totalOf = (ctx: VideoSceneContext): number => ctx.speechMs + SCENE_TAIL_MS;
   const play = async (ctx: VideoSceneContext, bodyHtml: string): Promise<void> => {
     await ctx.tools.stage(stageDocument(bodyHtml, SHORT_CSS));
@@ -279,6 +278,7 @@ export function defineShort(short: ShortDefinition, assetsDir: string): VideoDef
               320,
             );
           });
+          const problemImage = imageDataUrl(join(assetsDir, shortProblemPanelAsset(short.id)));
           await play(ctx, panel(problemImage, total) + halftone(0.16) + stamps.join(""));
         },
       },
@@ -306,6 +306,7 @@ export function defineShort(short: ShortDefinition, assetsDir: string): VideoDef
         do: async (_page, ctx) => {
           const t = textsOf(short, ctx.locale);
           const total = totalOf(ctx);
+          const benefitImage = imageDataUrl(join(assetsDir, SHORT_BENEFIT_PANEL_ASSET));
           await play(
             ctx,
             panel(benefitImage, total, "out") +

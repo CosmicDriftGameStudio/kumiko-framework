@@ -52,7 +52,7 @@ function useDocumentExtensions(input: {
   readonly repeatHeaderLabel: string;
   readonly variableLabels: Readonly<Record<string, string>>;
   readonly systemVariables: readonly string[];
-  readonly dateVariables: readonly string[];
+  readonly dateVariables: readonly string[] | undefined;
   readonly resourcePreviews: Readonly<Record<string, DocumentResourcePreview>>;
 }) {
   const {
@@ -78,7 +78,7 @@ function useDocumentExtensions(input: {
   } = input.labels;
   const stableLabels = useStableByKey(variableLabels, JSON.stringify(variableLabels));
   const stableSystem = useStableByKey(systemVariables, systemVariables.join("\n"));
-  const stableDates = useStableByKey(dateVariables, dateVariables.join("\n"));
+  const stableDates = useStableByKey(dateVariables, JSON.stringify(dateVariables ?? null));
   const stablePreviews = useStableByKey(resourcePreviews, previewsKey(resourcePreviews));
   const extensions = useMemo(
     () =>
@@ -136,7 +136,7 @@ export type DocumentTiptapModelInput = Pick<
   readonly print: DocumentPrintMode;
   readonly variableLabels: Readonly<Record<string, string>>;
   readonly systemVariables: readonly string[];
-  readonly dateVariables: readonly string[];
+  readonly dateVariables: readonly string[] | undefined;
   readonly resourcePreviews: Readonly<Record<string, DocumentResourcePreview>>;
   readonly canvas: boolean;
 };

@@ -35,7 +35,7 @@ export default function DocumentTiptapEditor({
   imageVariables = NO_NAMES,
   variableLabels = NO_LABELS,
   systemVariables = NO_NAMES,
-  dateVariables = NO_NAMES,
+  dateVariables,
   resourcePreviews = NO_PREVIEWS,
   chrome = "default",
   layoutValues = NO_LAYOUT_VALUES,

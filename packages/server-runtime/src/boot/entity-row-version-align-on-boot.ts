@@ -17,7 +17,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/db";
 import type { Registry } from "@cosmicdrift/kumiko-framework/engine";
 import { runInSystemRowLevelSecurityScope } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
-import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
+import { createFallbackLogger, errorKindOf } from "@cosmicdrift/kumiko-framework/logging";
 
 export const ENTITY_ROW_REPAIR_LOCK_KEY = 0x65_72_72_70; // 'errp'
 
@@ -66,7 +66,7 @@ export async function alignEntityRowVersionsOnBoot(
         return { alignedRows, failedTables, lockTimeoutTables, aborted: true };
       }
     } catch (e) {
-      failedTables.push({ tableName, error: e instanceof Error ? e.message : String(e) });
+      failedTables.push({ tableName, error: errorKindOf(e) });
     }
   }
   return { alignedRows, failedTables, lockTimeoutTables, aborted: false };
@@ -159,7 +159,7 @@ export function startEntityRowRepairsOnBoot(opts: {
       () => undefined,
       (e: unknown) => {
         log.error("entity row repairs crashed; they are retried by the next run", {
-          error: e instanceof Error ? e.message : String(e),
+          error: errorKindOf(e),
         });
       },
     );

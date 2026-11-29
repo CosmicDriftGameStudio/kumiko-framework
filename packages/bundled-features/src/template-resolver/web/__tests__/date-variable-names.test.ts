@@ -1,17 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { dateVariableNames } from "../date-variable-names.ts";
+import { dateVariableNames, isDateVariable } from "../date-variable-names.ts";
 
 describe("dateVariableNames", () => {
-  test("lists top-level date variables and date item fields of repeat variables by bare name", () => {
+  test("lists top-level date variables by name and date item fields of repeat variables as list.field", () => {
     const names = dateVariableNames({
       invoiceDate: { type: "date" },
       title: { type: "text" },
       lines: { type: "list", item: { servedOn: { type: "date" }, label: { type: "text" } } },
     });
-    expect([...names].sort()).toEqual(["invoiceDate", "servedOn"]);
+    expect([...names].sort()).toEqual(["invoiceDate", "lines.servedOn"]);
   });
 
-  test("lists a name once and ignores malformed definitions", () => {
+  test("ignores malformed definitions", () => {
     expect(
       dateVariableNames({
         due: { type: "date" },
@@ -19,6 +19,22 @@ describe("dateVariableNames", () => {
         broken: "date",
         nothing: null,
       }),
-    ).toEqual(["due"]);
+    ).toEqual(["due", "lines.due"]);
+  });
+});
+
+describe("isDateVariable", () => {
+  const names = dateVariableNames({
+    date: { type: "text" },
+    items: { type: "list", item: { date: { type: "date" } } },
+  });
+
+  test("a date item field does not mark a top-level variable of the same name", () => {
+    expect(isDateVariable(names, null, "date")).toBe(false);
+    expect(isDateVariable(names, "items", "date")).toBe(true);
+  });
+
+  test("without a variable schema every variable may be a date", () => {
+    expect(isDateVariable(undefined, null, "anything")).toBe(true);
   });
 });

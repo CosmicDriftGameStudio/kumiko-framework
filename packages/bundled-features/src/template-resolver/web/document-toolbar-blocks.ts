@@ -44,7 +44,7 @@ export type DocumentEditorProps = ContentEditorProps & {
   readonly variableLabels?: Readonly<Record<string, string>>;
   /** Variable names rendered as system chips (a different tint). */
   readonly systemVariables?: readonly string[];
-  /** Names of the template's date variables; only these offer the short/long date format. */
+  /** Keys of the template's date variables (`list.field` for repeat item fields); when given, only these offer the short/long date format. Omitted: every variable does. */
   readonly dateVariables?: readonly string[];
   /** Image previews by resource key; resources without one show a key placeholder. */
   readonly resourcePreviews?: Readonly<Record<string, DocumentResourcePreview>>;
