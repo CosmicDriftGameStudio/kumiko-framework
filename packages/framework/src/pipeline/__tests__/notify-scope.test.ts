@@ -51,4 +51,20 @@ describe("createDeferringNotify", () => {
     expect(delivered).toHaveLength(1);
     expect(String(delivered[0]?.data?.["dueAt"])).toBe("2026-10-22T08:00:00Z");
   });
+
+  test("rejects a tenant broadcast with an empty roles list before anything is deferred", async () => {
+    const scheduled: AfterCommitHook[] = [];
+    const notify = createDeferringNotify({
+      registry: undefined,
+      tenantId: testTenantId(1),
+      notifyAfterCommit: async () => ({ kind: "dispatched", deliveries: [] }),
+      notifyNow: async () => ({ kind: "dispatched", deliveries: [] }),
+      scheduleAfterCommit: (hook) => scheduled.push(hook),
+    });
+
+    await expect(
+      notify("any-type", { to: { tenant: testTenantId(1), roles: [] } }),
+    ).rejects.toThrow("needs at least one role");
+    expect(scheduled).toHaveLength(0);
+  });
 });

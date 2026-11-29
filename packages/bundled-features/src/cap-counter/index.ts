@@ -56,6 +56,7 @@ export { readPayloadField } from "./payload-field.ts";
 export {
   type CapGuardContext,
   type CapLimitContext,
+  countedSetKey,
   createStockCapGuard,
   type StockCapGuard,
   type StockCapSpec,

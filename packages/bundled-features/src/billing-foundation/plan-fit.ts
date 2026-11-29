@@ -4,9 +4,9 @@
 
 import type { HandlerContext } from "@cosmicdrift/kumiko-framework/engine";
 import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
-import { createDeclaredI18n } from "@cosmicdrift/kumiko-framework/i18n";
-import type { StockCapSpec } from "../cap-counter/index.ts";
-import type { BillingPlanCatalog, BillingPlanFit } from "./types.ts";
+import { createDeclaredI18n, type DeclaredI18n } from "@cosmicdrift/kumiko-framework/i18n";
+import { countedSetKey, type StockCapSpec } from "../cap-counter/index.ts";
+import type { BillingPlanCatalog, BillingPlanFit, BillingPlanFitCheck } from "./types.ts";
 
 export const PLAN_DOES_NOT_FIT_CODE = "plan_does_not_fit";
 const BLOCKED_REASON_KEY = "billing-foundation.plans.blockedByStockCap";
@@ -32,9 +32,17 @@ export function defineBillingPlanFit<TCaps>(input: {
 
 type Translate = (key: string, params?: Readonly<Record<string, unknown>>) => string;
 
+// The registry is immutable after boot, so its declared translations are collected once.
+const declaredI18nByRegistry = new WeakMap<HandlerContext["registry"], DeclaredI18n>();
+
 function translatorFor(ctx: HandlerContext): Translate {
-  const i18n = createDeclaredI18n(ctx.registry);
-  return (key, params) => i18n.t(key, ctx.locale, params);
+  let i18n = declaredI18nByRegistry.get(ctx.registry);
+  if (i18n === undefined) {
+    i18n = createDeclaredI18n(ctx.registry);
+    declaredI18nByRegistry.set(ctx.registry, i18n);
+  }
+  const declared = i18n;
+  return (key, params) => declared.t(key, ctx.locale, params);
 }
 
 type PlanShortfall = {
@@ -53,17 +61,28 @@ async function shortfallsByTier(
   tiers: readonly string[],
 ): Promise<ReadonlyMap<string, readonly PlanShortfall[]>> {
   const result = new Map<string, readonly PlanShortfall[]>();
-  const [firstTier] = tiers;
-  if (firstTier === undefined) return result;
   const checksByTier = tiers.map((tier) => fit(tier));
-  const used: number[] = [];
-  for (const check of fit(firstTier)) {
-    used.push(await ctx.db.count(check.table, { ...check.where, tenantId: ctx.db.tenantId }));
+  // Keyed by counted set, not by position: a hand-written `fit` may list different checks per tier.
+  const distinctChecks = new Map<string, BillingPlanFitCheck>();
+  for (const check of checksByTier.flat()) {
+    const key = countedSetKey(check);
+    if (!distinctChecks.has(key)) distinctChecks.set(key, check);
   }
+  const used = new Map(
+    await Promise.all(
+      [...distinctChecks].map(
+        async ([key, check]) =>
+          [
+            key,
+            await ctx.db.count(check.table, { ...check.where, tenantId: ctx.db.tenantId }),
+          ] as const,
+      ),
+    ),
+  );
   tiers.forEach((tier, tierIndex) => {
     const shortfalls: PlanShortfall[] = [];
-    (checksByTier[tierIndex] ?? []).forEach((check, checkIndex) => {
-      const count = used[checkIndex] ?? 0;
+    (checksByTier[tierIndex] ?? []).forEach((check) => {
+      const count = used.get(countedSetKey(check)) ?? 0;
       if (count > check.limit) {
         // An unknown key comes back unchanged, so a spec without a translation shows its field name.
         shortfalls.push({

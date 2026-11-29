@@ -18,7 +18,7 @@ import { cleanupJob } from "./handlers/cleanup.job.ts";
 import { createDetailQuery } from "./handlers/detail.query.ts";
 import {
   readProbeSecretFromEnv,
-  registerLastActivityProbe,
+  registerSiblingProbes,
 } from "./handlers/last-activity-probe.route.ts";
 import { createListQuery } from "./handlers/list.query.ts";
 import { mineQuery } from "./handlers/mine.query.ts";
@@ -51,7 +51,8 @@ export type SessionsFeatureOptions = {
   readonly adminArea?: AdminNavArea;
   // Real time unless a test injects a manual clock; makes session times deterministic.
   readonly clock?: Clock;
-  // Opt-in: serves GET /sessions/last-activity to a sibling app presenting this secret as a
+  // Opt-in: serves GET /sessions/last-activity and GET /sessions/usage (database size, file bytes,
+  // mails sent this month) to a sibling app presenting this secret as a
   // Bearer token. Answers the newest session activity across every tenant of this app.
   // Unset: falls back to the SESSIONS_LAST_ACTIVITY_PROBE_SECRET env (min. 32 characters).
   readonly lastActivityProbeSecret?: string;
@@ -182,7 +183,7 @@ export function createSessionsFeature(options?: SessionsFeatureOptions): Feature
       });
 
       const probeSecret = options?.lastActivityProbeSecret ?? readProbeSecretFromEnv();
-      if (probeSecret !== undefined) registerLastActivityProbe(r, probeSecret);
+      if (probeSecret !== undefined) registerSiblingProbes(r, probeSecret);
 
       r.translations({ keys: { ...SESSIONS_I18N, ...SESSIONS_HANDLER_I18N } });
 
