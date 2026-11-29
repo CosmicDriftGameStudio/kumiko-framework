@@ -118,8 +118,7 @@
   {
     "version": "0.417.0",
     "type": "fix",
-    "title": "kumiko-upgrade migrates older scaffolds to Key Manager ciphertext keys",
-    "codemod": "scripts/codemod/scaffold-kms-mode.ts"
+    "title": "kumiko-upgrade migrates older scaffolds to Key Manager ciphertext keys"
   },
   {
     "version": "0.416.0",

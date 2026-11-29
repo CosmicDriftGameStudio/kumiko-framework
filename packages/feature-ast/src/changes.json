@@ -76,8 +76,7 @@
     "version": "0.390.0",
     "type": "fix",
     "title": "ctx-namespaces codemod follows structural context types through aliases and intersections",
-    "migration": "Run kumiko-upgrade --apply again; the ctx-namespaces codemod now picks up structural context parameter types. Types it reports as manual (declared in another file) get their moved members nested by hand.",
-    "codemod": "scripts/codemod/ctx-namespaces.ts"
+    "migration": "Run kumiko-upgrade --apply again; the ctx-namespaces codemod now picks up structural context parameter types. Types it reports as manual (declared in another file) get their moved members nested by hand."
   },
   {
     "version": "0.390.0",

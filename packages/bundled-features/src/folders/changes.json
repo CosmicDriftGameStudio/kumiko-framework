@@ -41,8 +41,7 @@
     "type": "breaking",
     "title": "The deprecated foldersFeature constant is removed",
     "detail": "foldersFeature was kept next to createFoldersFeature() for one release. Mount the feature by calling createFoldersFeature().",
-    "migration": "Run bun kumiko-upgrade --apply. It replaces foldersFeature with createFoldersFeature().",
-    "codemod": "scripts/codemod/feature-factory.ts"
+    "migration": "Run bun kumiko-upgrade --apply. It replaces foldersFeature with createFoldersFeature()."
   },
   {
     "version": "0.354.0",

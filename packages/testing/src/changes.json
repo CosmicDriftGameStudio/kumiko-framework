@@ -394,8 +394,7 @@
     "type": "breaking",
     "title": "Test stack and seed helpers moved to @cosmicdrift/kumiko-dev-server/testing",
     "detail": "setupAppTestStack, SetupAppTestStackOptions, seedTenant, persistTenantRows and createE2eSeedRoutes are no longer exported from @cosmicdrift/kumiko-testing; the bundled-features and dev-server optional peers are gone.",
-    "migration": "Import the five names from @cosmicdrift/kumiko-dev-server/testing and add @cosmicdrift/kumiko-dev-server to your dependencies; run bun kumiko-upgrade --apply to rewrite the imports. Namespace imports are listed as manual.",
-    "codemod": "scripts/codemod/testing-injection.ts"
+    "migration": "Import the five names from @cosmicdrift/kumiko-dev-server/testing and add @cosmicdrift/kumiko-dev-server to your dependencies; run bun kumiko-upgrade --apply to rewrite the imports. Namespace imports are listed as manual."
   },
   {
     "version": "0.372.0",
