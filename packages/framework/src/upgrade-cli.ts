@@ -8,6 +8,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { collapseLineBreaks } from "@cosmicdrift/kumiko-types/collapse-line-breaks";
 import { getFlag, getStringFlag, type ParsedArgs, parseArgs } from "./arg-parser.ts";
 import { sortEntries } from "./engine/feature-changelog.ts";
 import {
@@ -431,7 +432,7 @@ function logOpenManual(
     out.log(`    ${printable(entry.id)} · ${printable(entry.version)} · ${printable(entry.title)}`);
     const entryDetails = details?.get(entry.id);
     if (entryDetails?.detail)
-      out.log(`      ${printable(entryDetails.detail.replace(/(?<!\s)[^\S\n]*\n\s*/g, " "))}`);
+      out.log(`      ${printable(collapseLineBreaks(entryDetails.detail, " "))}`);
     if (entryDetails?.migration) out.log(`      → Migration: ${printable(entryDetails.migration)}`);
   }
   out.log(

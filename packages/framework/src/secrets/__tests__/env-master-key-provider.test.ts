@@ -59,7 +59,7 @@ describe("EnvMasterKeyProvider — keyring loading", () => {
     ).toThrow(/currentVersion=7 not present/);
   });
 
-  test("lists keyring versions in numeric order when CURRENT_VERSION is absent", () => {
+  test("lists keyring versions in numeric order when CURRENT_VERSION is not in the keyring", () => {
     expect(() =>
       createEnvMasterKeyProvider({
         env: env({

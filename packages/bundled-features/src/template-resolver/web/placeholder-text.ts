@@ -1,3 +1,4 @@
+import { collapseLineBreaks } from "@cosmicdrift/kumiko-types/collapse-line-breaks";
 import type { JSONContent } from "@tiptap/core";
 import { type DocumentDateStyle, isDocumentReferenceName } from "./document-schema.ts";
 
@@ -35,7 +36,7 @@ export function contentToLine(nodes: readonly JSONContent[] | undefined): string
 }
 
 export function singleLine(text: string): string {
-  return text.replace(/(?<!\s)[^\S\r\n]*[\r\n]\s*/g, " ");
+  return collapseLineBreaks(text, " ");
 }
 
 // Index-based instead of /<[^>]*>/g: an unclosed "<" would rescan the rest of the input each time.

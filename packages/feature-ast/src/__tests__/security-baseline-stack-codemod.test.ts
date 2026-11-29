@@ -128,6 +128,25 @@ describe("security-baseline-stack codemod", () => {
     expect(result.manual).toHaveLength(1);
   });
 
+  it("does not take kms in a comment, an unrelated object or a type annotation as the option", () => {
+    writeMain(
+      `// kmsMode: required later\nconst other = { kms: adapter };\nconst typed: { kms: KmsAdapter } = other;\nawait runProdApp({ features: APP_FEATURES });\n`,
+    );
+    const result = transformSecurityBaselineStackSource(STUDIO_RUN_CONFIG, runConfig);
+    expect(result.rewrites).toHaveLength(0);
+    expect(result.manual).toHaveLength(1);
+  });
+
+  it("reports manual when runProdApp options are not an object literal", () => {
+    writeMain(
+      `const options = { features: APP_FEATURES, kms: adapter };\nawait runProdApp(options);\n`,
+    );
+    const result = transformSecurityBaselineStackSource(STUDIO_RUN_CONFIG, runConfig);
+    expect(result.rewrites).toHaveLength(0);
+    expect(result.manual).toHaveLength(1);
+    expect(result.manual[0]?.description).toContain("object literal");
+  });
+
   it("ignores files other than src/run-config.ts", () => {
     writeMain(MAIN_WITH_KMS);
     const result = transformSecurityBaselineStackSource(

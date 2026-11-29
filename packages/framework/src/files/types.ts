@@ -128,6 +128,7 @@ function extensionsForMimeType(mimeType: string): readonly string[] {
 // application/octet-stream in resolveServedContentType below — this also
 // guarantees text/html and image/svg+xml are never served inline, even for
 // an honestly-declared upload.
+const PDF_MIME_TYPE = "application/pdf";
 const DOCX_MIME_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 const MAGIC_BYTE_SIGNATURES: ReadonlyArray<{
@@ -169,7 +170,7 @@ const MAGIC_BYTE_SIGNATURES: ReadonlyArray<{
     matches: (bytes) => startsWithBytes(bytes, [0x50, 0x4b, 0x03, 0x04]),
   },
   // Last, so a file with an exact signature at byte 0 never sniffs as PDF from an embedded header.
-  { mimeType: "application/pdf", matches: hasPdfHeader },
+  { mimeType: PDF_MIME_TYPE, matches: hasPdfHeader },
 ];
 
 const PDF_HEADER = "%PDF-";
@@ -264,6 +265,18 @@ function startsWithAscii(bytes: Uint8Array, ascii: string, offset = 0): boolean 
 export function sniffMimeType(bytes: Uint8Array): string | null {
   for (const signature of MAGIC_BYTE_SIGNATURES) {
     if (signature.matches(bytes)) return signature.mimeType;
+  }
+  return null;
+}
+
+// Text formats must not be refused for quoting a PDF header in a cell, so PDF counts only at byte 0 here.
+function sniffSignatureAtStart(bytes: Uint8Array): string | null {
+  for (const signature of MAGIC_BYTE_SIGNATURES) {
+    const matches =
+      signature.mimeType === PDF_MIME_TYPE
+        ? startsWithAscii(bytes, PDF_HEADER)
+        : signature.matches(bytes);
+    if (matches) return signature.mimeType;
   }
   return null;
 }
@@ -377,7 +390,7 @@ export function validateFileContent(
   // validateFile accepts aliased declared MIMEs (csv as vnd.ms-excel) on
   // metadata alone, so the byte check has to live on this exported path too:
   // a text-format extension with an alias must never carry a binary signature.
-  if (Object.hasOwn(EXTENSION_MIME_ALIASES, ext) && sniffMimeType(content) !== null) {
+  if (Object.hasOwn(EXTENSION_MIME_ALIASES, ext) && sniffSignatureAtStart(content) !== null) {
     return {
       kind: "rejected",
       error: `content_mismatch: ".${ext}" upload bytes are a binary format`,

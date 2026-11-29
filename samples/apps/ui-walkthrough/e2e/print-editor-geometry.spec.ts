@@ -115,12 +115,14 @@ test("layout editor: header text lies in the top margin, a click in the footer a
   // Both boxes in one call: the toolbar of the active region mounts late and moves the paper.
   const regionTopMm = await page
     .getByTestId("document-designer-region-header")
-    .evaluate((regionElement) => {
+    .evaluate((regionElement, widthMm) => {
       const paperElement = regionElement.closest('[data-testid="document-designer-paper"]');
       if (paperElement === null) throw new Error("header region outside the paper");
       const paperBox = paperElement.getBoundingClientRect();
-      return ((regionElement.getBoundingClientRect().top - paperBox.top) * 210) / paperBox.width;
-    });
+      return (
+        ((regionElement.getBoundingClientRect().top - paperBox.top) * widthMm) / paperBox.width
+      );
+    }, A4_WIDTH_MM);
   expect(regionTopMm).toBeLessThan(HEADER_REGION_MAX_TOP_MM);
 
   const footer = page.getByTestId("document-designer-region-footer");

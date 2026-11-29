@@ -1,5 +1,6 @@
 // Server-only (happy-dom). Frames are read from the stored body for page planning, and flattened
 // for the editor preview, which shows the body outside a page where absolute coordinates mean nothing.
+import { collapseLineBreaks } from "@cosmicdrift/kumiko-types/collapse-line-breaks";
 import type { Element as ScanElement, Node as ScanNode } from "happy-dom";
 import { appendStyle } from "./compile-document-styles.ts";
 import { withParsedDocument } from "./document-sanitizer.ts";
@@ -73,7 +74,7 @@ export function flattenAddressSenderLine(compiledHtml: string): string {
     for (const paragraph of Array.from(body.querySelectorAll(ADDRESS_FIRST_PARAGRAPH_SELECTOR))) {
       if (!isSenderLine(paragraph)) continue;
       for (const text of textNodesBetweenFirstAndLastText(paragraph)) {
-        text.textContent = (text.textContent ?? "").replace(/(?<!\s)[^\S\n]*\n\s*/g, " · ");
+        text.textContent = collapseLineBreaks(text.textContent ?? "", " · ");
       }
       appendStyle(paragraph, addressParagraphCss(true));
       changed = true;

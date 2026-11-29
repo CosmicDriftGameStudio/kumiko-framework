@@ -34,6 +34,10 @@
       "types": "./src/kebab-case.ts",
       "default": "./src/kebab-case.ts"
     },
+    "./collapse-line-breaks": {
+      "types": "./src/collapse-line-breaks.ts",
+      "default": "./src/collapse-line-breaks.ts"
+    },
     "./minor-units": {
       "types": "./src/minor-units.ts",
       "default": "./src/minor-units.ts"
@@ -352,6 +356,10 @@
       "./kebab-case": {
         "types": "./dist/kebab-case.d.ts",
         "default": "./dist/kebab-case.js"
+      },
+      "./collapse-line-breaks": {
+        "types": "./dist/collapse-line-breaks.d.ts",
+        "default": "./dist/collapse-line-breaks.js"
       },
       "./minor-units": {
         "types": "./dist/minor-units.d.ts",

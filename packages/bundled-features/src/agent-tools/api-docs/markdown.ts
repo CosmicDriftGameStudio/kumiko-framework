@@ -1,7 +1,7 @@
-const TABLE_CELL_BREAKS = /(?<!\s)[^\S\r\n]*[\r\n]\s*/g;
+import { collapseLineBreaks } from "@cosmicdrift/kumiko-types/collapse-line-breaks";
 
 export function escapeCell(text: string): string {
-  return text.replace(TABLE_CELL_BREAKS, " ").replace(/\|/g, "\\|");
+  return collapseLineBreaks(text, " ").replace(/\|/g, "\\|");
 }
 
 export function table(header: readonly string[], rows: readonly (readonly string[])[]): string {
