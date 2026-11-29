@@ -562,6 +562,8 @@ export type PageHeadMeta = {
   readonly canonicalUrl?: string;
   readonly siteName?: string;
   readonly locale?: string;
+  /** Robots meta content (e.g. "noindex, nofollow"). Omit = no tag; the prod static server also sends it as `X-Robots-Tag`. */
+  readonly robots?: string;
 };
 
 // Matches bundled-features' shared/system-query.ts SystemQueryFn shape
@@ -670,6 +672,7 @@ function toApexHead(meta: PageHeadMeta): ApexHead {
     ...(meta.ogImage !== undefined ? { ogImage: meta.ogImage } : {}),
     ...(meta.siteName !== undefined ? { siteName: meta.siteName } : {}),
     ...(meta.locale !== undefined ? { locale: meta.locale } : {}),
+    ...(meta.robots !== undefined ? { robots: meta.robots } : {}),
   };
 }
 

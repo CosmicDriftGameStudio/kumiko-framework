@@ -43,6 +43,15 @@ describe("resolveAndInjectPageHead", () => {
     expect(out).toContain('<meta property="og:image" content="https://x/i.png" />');
   });
 
+  test("meta.robots lands as a robots meta tag in the index HTML", async () => {
+    const out = await resolveAndInjectPageHead(
+      HTML,
+      async () => ({ title: "Draft", robots: "noindex, nofollow" }),
+      input,
+    );
+    expect(out).toContain('<meta name="robots" content="noindex, nofollow" />');
+  });
+
   test("the resolver receives the preferred locales of the request", async () => {
     let seen: readonly string[] | undefined;
     await resolveAndInjectPageHead(

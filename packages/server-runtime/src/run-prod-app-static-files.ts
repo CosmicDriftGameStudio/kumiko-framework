@@ -188,7 +188,14 @@ export function mimeTypeFor(filePath: string): string {
 // `mtimeMs` is absent once page head was injected: the bytes then depend on
 // DB-resolved metadata, so a shell-file mtime must not drive If-Modified-Since
 // 304s (crawlers sending only that header would keep stale link previews).
-type HtmlPayload = { bytes: ArrayBuffer; mime: string; etag: string; mtimeMs?: number };
+type HtmlPayload = {
+  bytes: ArrayBuffer;
+  mime: string;
+  etag: string;
+  mtimeMs?: number;
+  /** Resolved page-head robots value, sent as `X-Robots-Tag` so crawlers that skip the HTML still obey it. */
+  robots?: string;
+};
 
 export type PageHeadOptions = {
   readonly resolvePageHead: PageHeadResolver;
@@ -246,12 +253,18 @@ export function buildStaticFallback(
     extraHeaders?: Record<string, string>,
     status?: number,
   ): Response {
+    const robotsHeader = html.robots === undefined ? {} : { "x-robots-tag": html.robots };
     // A not-found page carries no validator: a matching If-None-Match must
     // never turn a 404 into a bodyless 304.
     if (status === 404) {
       return new Response(req.method === "HEAD" ? null : html.bytes, {
         status,
-        headers: { "content-type": html.mime, "cache-control": "no-store", ...extraHeaders },
+        headers: {
+          "content-type": html.mime,
+          "cache-control": "no-store",
+          ...robotsHeader,
+          ...extraHeaders,
+        },
       });
     }
     return cachedResponse(req, {
@@ -259,7 +272,7 @@ export function buildStaticFallback(
       body: html.bytes,
       etag: html.etag,
       cache: staticCachePolicy(pathname),
-      headers: { "content-type": html.mime, ...extraHeaders },
+      headers: { "content-type": html.mime, ...robotsHeader, ...extraHeaders },
       lastModified: html.mtimeMs === undefined ? undefined : new Date(html.mtimeMs),
     });
   }
@@ -291,7 +304,14 @@ export function buildStaticFallback(
       socketAddress,
     });
     const text = new TextDecoder().decode(html.bytes);
-    const injected = await resolveAndInjectPageHead(text, pageHead.resolvePageHead, {
+    // The injector only returns HTML; the header needs the resolved meta, so read it off the resolver.
+    let robots: string | undefined;
+    const resolvePageHead: PageHeadResolver = async (resolverInput) => {
+      const meta = await pageHead.resolvePageHead(resolverInput);
+      robots = meta?.robots;
+      return meta;
+    };
+    const injected = await resolveAndInjectPageHead(text, resolvePageHead, {
       path: url.pathname,
       host,
       preferredLocales: rankPreferredLocales({
@@ -301,12 +321,14 @@ export function buildStaticFallback(
       systemQuery,
       requestSignal: req.signal,
     });
-    if (injected === text) return html;
+    const withRobots = robots === undefined ? {} : { robots };
+    if (injected === text) return robots === undefined ? html : { ...html, ...withRobots };
     const encoded = new TextEncoder().encode(injected);
     return {
       bytes: encoded.buffer,
       mime: html.mime,
       etag: computeStrongEtag(encoded),
+      ...withRobots,
     };
   }
 
