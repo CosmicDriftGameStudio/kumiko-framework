@@ -156,6 +156,6 @@ describe("loadLicenseExceptions", () => {
       expect(entry.reviewedBy).not.toBe("");
       expect(Number.isNaN(Date.parse(entry.expires))).toBe(false);
     }
-    expect(loadLicenseExceptions([])).toHaveLength(11);
+    expect(loadLicenseExceptions([])).toHaveLength(12);
   });
 });
