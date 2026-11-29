@@ -28,6 +28,7 @@ import { attachOutsideTransaction } from "../pipeline/attach-outside-transaction
 import type { DistributedLock } from "../pipeline/distributed-lock.ts";
 import { createDistributedLock } from "../pipeline/distributed-lock.ts";
 import { RedisKeys } from "../pipeline/redis-keys.ts";
+import { generateId } from "../utils/index.ts";
 import { isScheduledTrigger, scheduleRepeatOptions } from "./cron-repeat-options.ts";
 import { applyConcurrencyMode, buildEnqueueInputs } from "./job-runner-dispatch.ts";
 import { createJobEventTriggers } from "./job-runner-event-triggers.ts";
@@ -58,6 +59,7 @@ import {
 import {
   ACTIVE_TENANT_IDS_QUERY_NAME,
   bootJobIdForJobName,
+  claimSchedulerRecreate,
   DEFAULT_QUEUE_NAME_PREFIX,
   listJobSchedulerIds,
   markSchedulersSeen,
@@ -428,9 +430,12 @@ export function createJobRunner(options: JobRunnerOptions): JobRunner {
     return ids;
   }
 
+  const recreateClaimant = generateId();
+
   // With `skipIfPresent` only jobs with neither id in that set are upserted:
   // the other wake flag's id belongs to a runner of another version, and
-  // re-creating ours beside it would fire the job twice.
+  // re-creating ours beside it would fire the job twice. Those jobs also need the re-create lock,
+  // so a concurrent runner of the other flag cannot create its id in the same tick.
   async function upsertCronSchedulers(
     queue: Queue,
     lane: JobRunIn,
@@ -445,6 +450,12 @@ export function createJobRunner(options: JobRunnerOptions): JobRunner {
         const schedulerId = schedulerIdForJobName(name, wakesSleepingApp);
         const otherFlagId = schedulerIdForJobName(name, !wakesSleepingApp);
         if (skipIfPresent?.has(schedulerId) || skipIfPresent?.has(otherFlagId)) continue;
+        if (
+          skipIfPresent !== undefined &&
+          !(await claimSchedulerRecreate(queue, name, recreateClaimant))
+        ) {
+          continue;
+        }
         upserted.push({ schedulerId, otherFlagSchedulerId: otherFlagId });
         await queue.upsertJobScheduler(
           schedulerId,

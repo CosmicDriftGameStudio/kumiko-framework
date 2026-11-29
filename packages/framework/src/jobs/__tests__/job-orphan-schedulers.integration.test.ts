@@ -17,7 +17,11 @@ import {
   ORPHAN_SCHEDULER_GRACE_MS,
   schedulerIdForJobName,
 } from "../job-runner.ts";
-import { removeRecreatedSchedulersBesideOtherFlag } from "../job-runner-schedulers.ts";
+import {
+  claimSchedulerRecreate,
+  removeRecreatedSchedulersBesideOtherFlag,
+  schedulerRecreateLockKey,
+} from "../job-runner-schedulers.ts";
 import { purgeRawRedisKeys } from "./purge-raw-redis-keys.ts";
 
 let testRedis: TestRedis;
@@ -384,6 +388,57 @@ describe("orphan job schedulers while the runner keeps running", () => {
     }
   });
 
+  test("a missing scheduler is not re-created while another runner holds the re-create lock, and is once the lock is gone", async () => {
+    const prefix = uniquePrefix();
+    const runner = runnerWithCronJob(prefix, "kept");
+    const keptId = schedulerIdForJobName("orphan:job:kept");
+    const workerQueue = rawQueue(prefix, "worker");
+    const seenKey = workerQueue.toKey("kumiko-scheduler-seen");
+    try {
+      await runner.start();
+      const client = await workerQueue.client;
+      const lockKey = schedulerRecreateLockKey(workerQueue, "orphan:job:kept");
+      await client.set(lockKey, "another-runner", "PX", 60_000);
+      await workerQueue.removeJobScheduler(keptId);
+
+      await waitForRefreshTicks(workerQueue, seenKey, keptId);
+      expect(await schedulerKeys(workerQueue)).toEqual([]);
+
+      await client.del(lockKey);
+      await waitFor(async () => (await schedulerKeys(workerQueue)).includes(keptId));
+    } finally {
+      await runner.stop();
+      await workerQueue.close();
+      await purgeRawRedisKeys(redisUrl, `bull:${prefix}-worker:*`);
+      await purgeRawRedisKeys(redisUrl, `bull:${prefix}-api:*`);
+    }
+  });
+
+  test("two runners with different wake flags re-creating the same missing scheduler leave exactly one", async () => {
+    const prefix = uniquePrefix();
+    const older = runnerWithCronJob(prefix, "probe");
+    const newer = runnerWithCronJob(prefix, "probe", false);
+    const workerQueue = rawQueue(prefix, "worker");
+    const seenKey = workerQueue.toKey("kumiko-scheduler-seen");
+    const newerId = schedulerIdForJobName("orphan:job:probe", false);
+    try {
+      await older.start();
+      await newer.start();
+      await workerQueue.removeJobScheduler(newerId);
+
+      await waitFor(async () => (await schedulerKeys(workerQueue)).length === 1);
+      await waitForRefreshTicks(workerQueue, seenKey, newerId);
+
+      expect(await schedulerKeys(workerQueue)).toHaveLength(1);
+    } finally {
+      await newer.stop();
+      await older.stop();
+      await workerQueue.close();
+      await purgeRawRedisKeys(redisUrl, `bull:${prefix}-worker:*`);
+      await purgeRawRedisKeys(redisUrl, `bull:${prefix}-api:*`);
+    }
+  });
+
   test("a scheduler without a seen entry, upserted after the start sweep, is stamped by a refresh tick instead of removed", async () => {
     const prefix = uniquePrefix();
     const runner = runnerWithCronJob(prefix, "kept");
@@ -507,5 +562,23 @@ describe("a re-created scheduler beside the other wake flag's scheduler", () => 
       expect(yielded).toEqual([]);
       expect(await schedulerKeys(queue)).toEqual([ownId]);
     });
+  });
+});
+
+describe("claimSchedulerRecreate", () => {
+  test("of two concurrent claims for the same job exactly one wins; another job is independent", async () => {
+    const prefix = uniquePrefix();
+    const queue = rawQueue(prefix, "worker");
+    try {
+      const claims = await Promise.all([
+        claimSchedulerRecreate(queue, "orphan:job:probe", "runner-a"),
+        claimSchedulerRecreate(queue, "orphan:job:probe", "runner-b"),
+      ]);
+      expect(claims.filter(Boolean)).toHaveLength(1);
+      expect(await claimSchedulerRecreate(queue, "orphan:job:other", "runner-b")).toBe(true);
+    } finally {
+      await queue.close();
+      await purgeRawRedisKeys(redisUrl, `bull:${prefix}-worker:*`);
+    }
   });
 });

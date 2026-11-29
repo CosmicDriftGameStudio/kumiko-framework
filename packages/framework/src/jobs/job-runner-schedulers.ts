@@ -178,3 +178,30 @@ export function perTenantChildJobId(wrapperJobId: string, tenantId: string): str
   const sanitize = (value: string) => value.replace(/[.:]/g, "-");
   return `child-${sanitize(wrapperJobId)}-${sanitize(tenantId)}`;
 }
+
+const SCHEDULER_RECREATE_LOCK_MS = 30_000;
+
+export function schedulerRecreateLockKey(queue: Queue, jobName: string): string {
+  return queue.toKey(`sched-recreate:${jobName}`);
+}
+
+// Two runners with different wake flags that re-create the same missing cron scheduler in one tick
+// both yield to each other's id in removeRecreatedSchedulersBesideOtherFlag, and the cron is gone.
+// Only the lock holder re-creates; the other sees the id on its next tick. The lock is left to
+// expire instead of released: a runner that listed before the holder finished would otherwise
+// claim it right after and create its own id as well.
+export async function claimSchedulerRecreate(
+  queue: Queue,
+  jobName: string,
+  runnerId: string,
+): Promise<boolean> {
+  const client = await queue.client;
+  const claimed = await client.set(
+    schedulerRecreateLockKey(queue, jobName),
+    runnerId,
+    "PX",
+    SCHEDULER_RECREATE_LOCK_MS,
+    "NX",
+  );
+  return claimed === "OK";
+}
