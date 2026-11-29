@@ -17,11 +17,7 @@ import {
 } from "./auth-client.ts";
 import { AuthCard } from "./auth-form-primitives.tsx";
 import { DEFAULT_AUTH_PATHS, DEFAULT_FORGOT_PASSWORD_PATH } from "./auth-paths.ts";
-import {
-  appendReturnTo,
-  followNextOrLandingAfterLogin,
-  readNextFromWindow,
-} from "./auth-redirect.ts";
+import { appendReturnTo, followAfterLogin, readNextFromWindow } from "./auth-redirect.ts";
 import { AuthQueries } from "./constants.ts";
 import { useSession } from "./session.tsx";
 
@@ -75,6 +71,9 @@ export type LoginScreenProps = {
    *  handler, the user sees a "setup required, contact your administrator"
    *  error. */
   readonly onMfaSetupRequired?: (preauthSetupToken: string, accountLabel: string) => void;
+  /** Set by the auth gate when it shows this screen on a deep link: after login only a `next` in
+   *  the URL is followed, the postAuthLanding would replace the requested page. */
+  readonly keepCurrentPageAfterLogin?: boolean;
 };
 
 // Maps login-handler reason codes to i18n keys and optional interpolation parameters.
@@ -130,6 +129,7 @@ function LoginScreenBody({
   legalLinks,
   onMfaChallenge,
   onMfaSetupRequired,
+  keepCurrentPageAfterLogin = false,
   loginOptions,
 }: LoginScreenProps & { readonly loginOptions: LoginOptions | null }): ReactNode {
   const t = useTranslation();
@@ -169,7 +169,7 @@ function LoginScreenBody({
     const res = await session.login({ email, password });
     setSubmitting(false);
     if (res.kind === "success") {
-      if (!keepCurrentPage) followNextOrLandingAfterLogin(res.data.landingPath);
+      if (!keepCurrentPage) followAfterLogin(res.data.landingPath, keepCurrentPageAfterLogin);
       return;
     }
     if (res.kind === "mfa-challenge") {
