@@ -322,3 +322,67 @@ describe("entityList trash", () => {
     );
   });
 });
+
+describe("confirmTitle", () => {
+  test("row action: with confirm boots, with style danger boots, bare confirmTitle fails", () => {
+    const withTitle = { ...archive, confirmTitle: "actions.archive-title" };
+    expect(() =>
+      validateBoot([listFeature({ rowActions: [{ ...withTitle, confirm: "actions.sure" }] })]),
+    ).not.toThrow();
+    expect(() =>
+      validateBoot([listFeature({ rowActions: [{ ...withTitle, style: "danger" }] })]),
+    ).not.toThrow();
+    expect(() => validateBoot([listFeature({ rowActions: [withTitle] })])).toThrow(
+      /sets confirmTitle without confirm/,
+    );
+  });
+
+  test("toolbar action: bare confirmTitle fails", () => {
+    expect(() =>
+      validateBoot([
+        listFeature({
+          toolbarActions: [
+            {
+              kind: "writeHandler",
+              id: "purge",
+              label: "actions.purge",
+              handler: "shop:write:purge",
+              confirmTitle: "actions.purge-title",
+            },
+          ],
+        }),
+      ]),
+    ).toThrow(/sets confirmTitle without confirm/);
+  });
+});
+
+describe("headingFields on a list toolbar", () => {
+  test("a top-level entityList toolbar drawer action with headingFields fails boot", () => {
+    const feature = defineFeature("shop", (r) => {
+      r.entity(
+        createEntity({
+          name: "product",
+          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+        }),
+      );
+      r.screen({ id: "product-form", type: "custom", renderer: { react: "stub" } });
+      r.screen({
+        id: "product-list",
+        type: "entityList",
+        entity: "product",
+        columns: ["name"],
+        toolbarActions: [
+          {
+            kind: "navigate",
+            id: "open-form",
+            label: "actions.open",
+            screen: "product-form",
+            subtitle: "{name}",
+            headingFields: ["name"],
+          },
+        ] as never,
+      });
+    });
+    expect(() => validateBoot([feature])).toThrow(/sets headingFields on a list toolbar/);
+  });
+});

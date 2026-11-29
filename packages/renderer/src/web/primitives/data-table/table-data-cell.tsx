@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { ListColumnViewModel, ListRowViewModel } from "../../../headless/index.ts";
+import { Icon } from "../../icons.tsx";
 import { cn } from "../../lib/cn.ts";
 import { TableCell } from "../../ui/table.tsx";
 import {
@@ -108,11 +109,27 @@ function cellTextClass(
   ) {
     return "text-muted-foreground line-through";
   }
-  if (col.tone === "muted") return "text-muted-foreground";
+  if (col.concealed === true || col.tone === "muted") return "text-muted-foreground";
   if (col.emphasis === true) return "font-semibold text-foreground";
   if (isMutedRow(m, row)) return "text-muted-foreground";
   if (colIndex === 0 && !m.hasEmphasisColumn) return "font-medium text-foreground";
   return "text-foreground";
+}
+
+function ConcealedCell({
+  concealed,
+  children,
+}: {
+  readonly concealed: boolean;
+  readonly children: ReactNode;
+}): ReactNode {
+  if (!concealed) return children;
+  return (
+    <span data-concealed="" className="inline-flex items-center gap-1.5">
+      <Icon name="lock" className="size-3.5 shrink-0" />
+      {children}
+    </span>
+  );
 }
 
 function copyableText(value: unknown): string | undefined {
@@ -174,24 +191,26 @@ export function renderDataCell(
           emptyLabel={m.rowClickLabel}
           emptyPlaceholder={col.emptyPlaceholder}
         >
-          <DataTableCell
-            value={row.values[col.field]}
-            row={row.values}
-            field={col.field}
-            type={col.type}
-            renderer={col.renderer}
-            translate={tableTranslate}
-            locale={tableLocale}
-            {...columnCellPresentationProps(col)}
-            {...(col.fileDisplay !== undefined && {
-              fileDisplay: col.fileDisplay,
-            })}
-            {...(onCellChange !== undefined && {
-              onChange: (value: unknown) => onCellChange(row.id, col.field, value),
-            })}
-            {...cellLinkProp(col, row, !linksFirstCell)}
-            {...(linksFirstCell && !wrapsCellInOpener && { onOpenRow: () => onRowClick?.(row) })}
-          />
+          <ConcealedCell concealed={col.concealed === true}>
+            <DataTableCell
+              value={row.values[col.field]}
+              row={row.values}
+              field={col.field}
+              type={col.type}
+              renderer={col.renderer}
+              translate={tableTranslate}
+              locale={tableLocale}
+              {...columnCellPresentationProps(col)}
+              {...(col.fileDisplay !== undefined && {
+                fileDisplay: col.fileDisplay,
+              })}
+              {...(onCellChange !== undefined && {
+                onChange: (value: unknown) => onCellChange(row.id, col.field, value),
+              })}
+              {...cellLinkProp(col, row, !linksFirstCell)}
+              {...(linksFirstCell && !wrapsCellInOpener && { onOpenRow: () => onRowClick?.(row) })}
+            />
+          </ConcealedCell>
         </FirstCellLink>
       )}
       {col.copyable === true && (

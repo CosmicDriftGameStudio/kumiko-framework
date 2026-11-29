@@ -236,6 +236,19 @@ describe("list-table-options disabled reason, type to confirm and trash", () => 
     });
   });
 
+  test("the list shows the new row action and column options", () => {
+    const { screen, action } = deleteAction();
+    expect(action).toMatchObject({ confirmTitle: "Delete task" });
+    if (screen?.type !== "entityList") throw new Error("expected entityList");
+    expect(screen.rowActions?.find((candidate) => candidate.id === "open")).toMatchObject({
+      rowClick: true,
+      inMenu: false,
+    });
+    expect(screen.columns).toContainEqual(
+      expect.objectContaining({ field: "estimateHours", concealed: true }),
+    );
+  });
+
   test("the list declares the trash view on its softDelete entity", () => {
     const { screen } = deleteAction();
     expect(screen?.type === "entityList" ? screen.trash : undefined).toEqual({});
@@ -298,5 +311,18 @@ describe("list-table-options month column", () => {
     );
     const columns = screen?.type === "entityList" ? screen.columns : [];
     expect(columns).toContainEqual({ field: "plannedMonth", hidden: true, hideOnNarrow: true });
+  });
+});
+
+describe("list-table-options strict status form", () => {
+  test("the form with type-to-confirm, locked preview and three-column list boots", () => {
+    const feature = createTaskBoardFeature();
+    expect(() => validateBoot([feature])).not.toThrow();
+    const screen = createRegistry([feature]).getScreen("task-board:screen:task-set-status-strict");
+    expect(screen?.type === "actionForm" ? screen.typeToConfirm : undefined).toBe("CONFIRM");
+    expect(screen?.type === "actionForm" ? screen.preview?.display : undefined).toBe("list");
+    expect(screen?.type === "actionForm" ? screen.preview?.list?.columns.length : undefined).toBe(
+      3,
+    );
   });
 });

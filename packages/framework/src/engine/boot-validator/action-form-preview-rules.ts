@@ -29,8 +29,33 @@ export const ACTION_FORM_PREVIEW_RULES = {
   },
   listDisplayColumns: {
     id: "action-form-preview/list-display-columns",
-    summary: 'preview.display "list" with a list needs exactly two columns and no footer.',
-    fix: 'Give list two columns (name, value) and drop footer, or use display "tiles".',
+    summary: 'preview.display "list" with a list needs two or three columns and no footer.',
+    fix: 'Give list two columns (name, value) or three (type, name, value) and drop footer, or use display "tiles".',
+  },
+  emptyTextBlank: {
+    id: "action-form-preview/empty-text-blank",
+    summary: "preview.list.emptyText is a non-empty text or false.",
+    fix: "Set emptyText to an i18n key or text, to false to hide the empty list, or drop it.",
+  },
+  lockedReasonBlank: {
+    id: "action-form-preview/locked-reason-blank",
+    summary: "preview.lockedWhileIncomplete names the reason i18n key.",
+    fix: "Set lockedWhileIncomplete.reasonI18nKey to the i18n key of the sentence, or drop lockedWhileIncomplete.",
+  },
+  typeToConfirmBlank: {
+    id: "action-form-preview/type-to-confirm-blank",
+    summary: "actionForm typeToConfirm is a non-empty string or names a form field.",
+    fix: "Give typeToConfirm the text to type, or { field } of a form field.",
+  },
+  typeToConfirmFieldType: {
+    id: "action-form-preview/type-to-confirm-field-type",
+    summary: "actionForm typeToConfirm.field names a text field.",
+    fix: "Name a text field, whose value the user can type, or give typeToConfirm a fixed string.",
+  },
+  typeToConfirmFieldUnknown: {
+    id: "action-form-preview/type-to-confirm-field-unknown",
+    summary: "actionForm typeToConfirm.field names a field of the form.",
+    fix: "Name an existing field of the form.",
   },
   placementWithSection: {
     id: "action-form-preview/placement-with-section",

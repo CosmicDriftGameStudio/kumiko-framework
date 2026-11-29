@@ -91,6 +91,8 @@ export type ListColumnSpec =
       readonly cardAbove?: true;
       /** Phone card: the line starts with the column label ("Current value: …"), and the value moves below the label as a whole before it breaks inside. A number or money column on its own line instead puts the label left and the figure right-aligned; `narrowInline` and text columns keep "Label: value". The table shows the label in the header only. */
       readonly cardLabel?: true;
+      /** The cell shows the value muted with a lock icon, for a value the viewer may not see (the value or the mask the query returns), like a concealed field in a record. The table draws it; the phone card does not. */
+      readonly concealed?: true;
       /** Adds a copy button beside the cell value that puts its text on the clipboard (e.g. a reference number or IBAN). The table draws it; the phone card does not. */
       readonly copyable?: true;
       /** Cell text in medium weight and foreground colour, like the title column of a board. */
@@ -340,6 +342,8 @@ export type RowActionWriteHandler = {
    *  has a long name ("Mark Subscription as Cancelled") and the button
    *  should be shorter ("Cancel Subscription"). */
   readonly confirmLabel?: string;
+  /** i18n key for the confirm dialog heading. Default = `label`. Needs `confirm` or `style: "danger"`. Also the heading of the bulk confirm built from this action. */
+  readonly confirmTitle?: string;
   /** Conditional visibility per row. */
   readonly visible?: FieldCondition;
   /** Shown but not clickable while the condition holds. */
@@ -405,8 +409,8 @@ export type RowActionNavigateBase = {
    *  Only on navigate — a row click must not trigger a (possibly destructive,
    *  unconfirmed) write, hence not on writeHandler actions. */
   readonly rowClick?: boolean;
-  /** `false` keeps this action out of the row menu and action column in every row action mode, so a `rowClick` action does not leave a "..." column behind; the row click still runs it. Ignored on lists with editable cells, where the menu is the only keyboard path to the action. */
-  readonly inMenu?: false;
+  /** `false` keeps this action out of the row menu and action column in every row action mode, so a `rowClick` action does not leave a "..." column behind; the row click still runs it. Ignored on lists with editable cells, where the menu is the only keyboard path to the action. `true` on the `rowClick` action keeps it in the row menu although the row click runs it too (dropped there by default). */
+  readonly inMenu?: boolean;
   /** Overrides the id-based default icon (see ACTION_ICON_BY_ID in
    *  kumiko-renderer) — closed IconKey vocabulary into the ICONS registry
    *  (renderer/web), analogous to EditFieldSpec.icon. `false` draws no icon at all, not even the
@@ -492,8 +496,8 @@ export type RowActionDrawer = {
    *  `rowClick` action (navigate or drawer) per list; rejected on
    *  projectionDetail header actions, like navigate's. */
   readonly rowClick?: boolean;
-  /** `false` keeps this action out of the row menu and action column in every row action mode, so a `rowClick` action does not leave a "..." column behind; the row click still runs it. Ignored on lists with editable cells, where the menu is the only keyboard path to the action. */
-  readonly inMenu?: false;
+  /** `false` keeps this action out of the row menu and action column in every row action mode, so a `rowClick` action does not leave a "..." column behind; the row click still runs it. Ignored on lists with editable cells, where the menu is the only keyboard path to the action. `true` on the `rowClick` action keeps it in the row menu although the row click runs it too (dropped there by default). */
+  readonly inMenu?: boolean;
 };
 
 export type RowActionClientAction = {
@@ -514,6 +518,8 @@ export type RowActionClientAction = {
   readonly typeToConfirm?: TypeToConfirm;
   /** i18n key for the confirm button, default `label`. */
   readonly confirmLabel?: string;
+  /** i18n key for the confirm dialog heading, default `label`. Needs `confirm` or `style: "danger"`. */
+  readonly confirmTitle?: string;
   /** Conditional visibility per row. */
   readonly visible?: FieldCondition;
   /** Shown but not clickable while the condition holds. */
@@ -567,6 +573,8 @@ export type ToolbarAction = (
       readonly typeToConfirm?: TypeToConfirmValue;
       /** i18n key for the confirm button text in the dialog. Default = `label`. */
       readonly confirmLabel?: string;
+      /** i18n key for the confirm dialog heading. Default = `label`. Needs `confirm` or `style: "danger"`. */
+      readonly confirmTitle?: string;
       readonly style?: "primary" | "secondary" | "danger";
     }
   | {
@@ -585,8 +593,10 @@ export type ToolbarAction = (
       readonly style?: "primary" | "secondary" | "danger";
       /** Drawer heading (i18n key) instead of `label`. */
       readonly title?: string;
-      /** Line under the drawer heading (i18n key). */
+      /** Line under the drawer heading (i18n key or a bare `{name}` template); `{name}` placeholders resolve from `headingFields`. */
       readonly subtitle?: string;
+      /** Fields of the enclosing record that only feed `{name}` placeholders in `title` and `subtitle`; never prefilled into the form or sent. Only a relatedList toolbar has an enclosing record (the parent record); elsewhere the placeholders render empty. A missing value renders as an empty string. */
+      readonly headingFields?: readonly string[];
       /** `"wide"` opens a broad panel (up to 1280px) instead of the standard width; `"popup"` fills the viewport minus a 24px margin. */
       readonly width?: "wide" | "popup";
     }

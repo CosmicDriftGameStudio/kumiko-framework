@@ -199,6 +199,8 @@ export type EditFieldPrefill =
 export type EditSectionPresentation = {
   /** i18n key of the tab name when the layout is in tabs mode. Without it the tab is named after the title of the first section with that tab id. */
   readonly tabLabel?: string;
+  /** i18n key of a short text mark drawn as a pill beside the tab name (e.g. "New"), next to the count. Like `tabLabel`, the first section with that tab id that sets it wins. Only on the tabs of a projectionDetail. */
+  readonly tabBadge?: string;
   /** Keeps the section `title` as the card heading on a tab with this single section; by default that title is hidden because the tab name already says it. */
   readonly showTitleInTab?: true;
   /** Component drawn directly under this section's card, in its column (also beside photos); same `{ react: { __component } }` form as `slots.afterForm`, receiving the same props. */
@@ -319,6 +321,10 @@ export type EditStepListSection = EditSectionPresentation & {
   readonly field: string;
   /** Record field whose value (i18n key or literal text) is the section title, for a heading that depends on the record ("Rent increase 2027"). An empty value falls back to `title`. */
   readonly titleField?: string;
+  /** i18n key (or literal text) under the section title, like a chart section's `subtitle`. */
+  readonly subtitle?: string;
+  /** Record field whose value (i18n key or literal text) is the subtitle, for a line that depends on the record. An empty value falls back to `subtitle`. */
+  readonly subtitleField?: string;
   /** Present only so section-actions readers accept the union; a step list has no title-row actions. */
   readonly actions?: undefined;
 };

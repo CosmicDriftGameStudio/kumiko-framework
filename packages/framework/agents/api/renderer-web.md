@@ -524,6 +524,7 @@ type DataTableProps = DataTableTableBlock & {
   getCellTestId?: (row: ListRowViewModel, field: string) => string; // Overrides the cell `data-testid` (default `cell-${row.id}-${field}`).
   chromeless?: boolean; // Drops the table's own rounded/border/card background — for a host that already provides the surrounding boundary (a tab panel) and would otherwise show a card nested inside that boundary.
   headerTone?: "muted"; // "muted": the header row gets the muted background (tabs-mode related list).
+  showHeader?: false; // `false` draws the table without its header row (a short read-only list whose columns explain themselves).
   scrollBody?: boolean; // Fills the available height of its flex container and scrolls rows internally instead of growing with row count — for a host that would otherwise have a long table stretch the whole page, or a short table leave dead space below it (a tab panel).
   hideCountFooter?: boolean; // Drops the "n entries" footer of a `scrollBody` table (a pager stays).
   plainPhoneCards?: boolean; // Phone cards as a plain feed: no sort line, the above-title meta joined with commas, the last meta line in the text colour.

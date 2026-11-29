@@ -72,7 +72,7 @@ describe("record-detail-layout showcase — registration", () => {
     ]);
   });
 
-  test("layout.mode is tabs with two relatedList sections, a chart, a form, one fields section, and one extension section", () => {
+  test("layout.mode is tabs with two relatedList sections, a chart, a form, one fields section, a step list, and one extension section", () => {
     const screen = registry.getScreen("order-desk:screen:order-detail");
     if (screen?.type !== "projectionDetail") throw new Error("expected projectionDetail");
     expect(screen.layout.mode).toBe("tabs");
@@ -82,6 +82,7 @@ describe("record-detail-layout showcase — registration", () => {
       "chart",
       "writeForm",
       "fields",
+      "stepList",
       "extension",
     ]);
   });
@@ -127,9 +128,17 @@ describe("record-detail-layout showcase — guidance", () => {
       narrowField: "summaryShort",
       toneField: "summaryTone",
       showOnTabs: ["items", "payments"],
+      placement: "after-metrics",
     });
     expect(screen.banner?.field).toBe("notice");
     expect(screen.steps?.field).toBe("steps");
+    expect(screen.steps?.disabledReasonVisible).toBe(true);
+    const sections = screen.layout.sections;
+    expect(sections.find((s) => "tabBadge" in s)?.tabBadge).toBe("order-desk.tab.attach-badge");
+    expect(sections.find((s) => s.kind === "stepList")).toMatchObject({
+      subtitle: "order-desk.steplist.subtitle",
+      subtitleField: "summaryLine",
+    });
     expect(screen.progress?.field).toBe("progress");
   });
 });

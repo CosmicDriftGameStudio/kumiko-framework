@@ -81,6 +81,18 @@ describe("projectionDetail record guidance blocks", () => {
     expect(ruleIdsOf([detailFeature({ ...besideSteps, steps: { field: "steps" } })])).toEqual([]);
   });
 
+  test('summary.placement "after-metrics" without metrics is projection-detail/summary-after-metrics-without-metrics', () => {
+    const afterMetrics = { summary: { field: "line", placement: "after-metrics" } };
+    expect(ruleIdsOf([detailFeature(afterMetrics)])).toContain(
+      "projection-detail/summary-after-metrics-without-metrics",
+    );
+    expect(
+      ruleIdsOf([
+        detailFeature({ ...afterMetrics, metrics: [{ field: "title", label: "Title" }] }),
+      ]),
+    ).toEqual([]);
+  });
+
   test("rowClick on a steps action is screen/header-action-row-click", () => {
     const feature = defineFeature("shop", (r) => {
       r.queryHandler({

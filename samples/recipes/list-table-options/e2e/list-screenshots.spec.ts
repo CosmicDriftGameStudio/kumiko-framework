@@ -21,6 +21,7 @@ test("list: blocked row with its reason, type-to-confirm dialog, trash view", as
 }, testInfo) => {
   await page.goto("/");
   await expect(page.getByText("Update supplier contract")).toBeVisible();
+  await expect(page.locator("[data-concealed]").first()).toBeVisible();
   await capture(page, testInfo, "list-default.png");
 
   // Row menu of the blocked task: the locked Delete entry carries the reason.
@@ -41,6 +42,7 @@ test("list: blocked row with its reason, type-to-confirm dialog, trash view", as
   await page.getByRole("menuitem", { name: "Delete" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("Delete task", { exact: true })).toBeVisible();
   const confirmButton = dialog.getByRole("button", { name: /delete|confirm/i }).last();
   await expect(confirmButton).toBeDisabled();
   await capture(page, testInfo, "confirm-empty.png");

@@ -75,6 +75,11 @@ export const PROJECTION_DETAIL_RULES = {
       "The field names of breadcrumb, summary, banner, steps and progress are non-empty strings.",
     fix: "Name a query output field or remove the block.",
   },
+  summaryAfterMetricsWithoutMetrics: {
+    id: "projection-detail/summary-after-metrics-without-metrics",
+    summary: 'summary.placement "after-metrics" needs metrics to sit below.',
+    fix: "Add metrics to the projectionDetail or remove summary.placement.",
+  },
   progressBesideStepsWithoutSteps: {
     id: "projection-detail/progress-beside-steps-without-steps",
     summary: 'progress.placement "beside-steps" needs a steps block to sit next to.',

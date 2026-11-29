@@ -356,6 +356,8 @@ export const orderDetailScreen: ScreenDefinition = {
     toneField: "summaryTone",
     // About payments, so it stays off the details, attachment and note tabs.
     showOnTabs: ["items", "payments"],
+    // Below the figures instead of above them (page header with title block).
+    placement: "after-metrics",
   },
   banner: {
     field: "notice",
@@ -380,6 +382,8 @@ export const orderDetailScreen: ScreenDefinition = {
     narrowLimit: 3,
     title: "order-desk.steps.title",
     emptyLabel: "order-desk.steps.empty",
+    // The lock reason of a disabled step action shows as a line, not only as a tooltip.
+    disabledReasonVisible: true,
     actions: [
       {
         kind: "navigate",
@@ -396,6 +400,17 @@ export const orderDetailScreen: ScreenDefinition = {
         display: "link",
         icon: "sparkles",
         visible: { field: "canPrepare", eq: true },
+      },
+      {
+        kind: "writeHandler",
+        id: "remind-step",
+        label: "order-desk.action.remind",
+        handler: "order-desk:write:order:remind",
+        display: "link",
+        icon: "bell",
+        // Only the first step is ready; the others say why not.
+        disabled: { field: "canPrepare", eq: false },
+        disabledReason: "order-desk.action.remind-blocked",
       },
     ],
   },
@@ -512,6 +527,8 @@ export const orderDetailScreen: ScreenDefinition = {
         id: "attach",
         kind: "writeForm",
         title: "order-desk.tab.attach",
+        // A pill beside the tab name.
+        tabBadge: "order-desk.tab.attach-badge",
         fieldDefs: { attachment: createFileField() },
         // The upload is stored as this entity's file field, so the handler can bind it.
         uploadEntity: "order-attachment",
@@ -544,6 +561,16 @@ export const orderDetailScreen: ScreenDefinition = {
             ],
           },
         ],
+      },
+      {
+        // Same id as the details fields: the step list stacks under them.
+        id: "details",
+        kind: "stepList",
+        title: "order-desk.steplist.title",
+        field: "steps",
+        subtitle: "order-desk.steplist.subtitle",
+        // A record value (here the summary line) replaces the fixed subtitle.
+        subtitleField: "summaryLine",
       },
       {
         id: "internal-note",

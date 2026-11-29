@@ -231,7 +231,7 @@ function navigationRowActionBase(
     ...(action.display !== undefined && { display: action.display }),
     confirmRequired: false as const,
     ...(action.rowClick === true && { rowClick: true as const }),
-    ...(action.inMenu === false && { inMenu: false as const }),
+    ...(action.inMenu !== undefined && { inMenu: action.inMenu }),
     ...(actionIcon !== undefined && { icon: actionIcon }),
   };
 }
@@ -262,12 +262,20 @@ type OpenDrawer = (
 
 // Only feeds the drawer heading; a missing value becomes "" so no "undefined" or raw
 // "{name}" ever shows.
+function headingValuesFrom(
+  headingFields: readonly string[],
+  values: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> {
+  return Object.fromEntries(headingFields.map((field) => [field, values[field] ?? ""]));
+}
+
 function headingValuesOf(
   action: RowActionDrawer,
   values: Readonly<Record<string, unknown>>,
 ): Readonly<Record<string, unknown>> | undefined {
-  if (action.headingFields === undefined) return undefined;
-  return Object.fromEntries(action.headingFields.map((field) => [field, values[field] ?? ""]));
+  return action.headingFields === undefined
+    ? undefined
+    : headingValuesFrom(action.headingFields, values);
 }
 
 // Dedupes the "openDrawer not wired" warning per action id, since the
@@ -375,6 +383,7 @@ export function buildWriteHandlerRowAction(
     ...(action.confirmLabel !== undefined && {
       confirmLabel: translate(action.confirmLabel),
     }),
+    ...(action.confirmTitle !== undefined && { confirmTitle: translate(action.confirmTitle) }),
     onTrigger: async (row: ListRowViewModel) => {
       const result = await writeRowAction(action, row, dispatcher);
       // write() does not throw: an unthrown failure would close the confirm dialog silently.
@@ -417,6 +426,7 @@ export function buildClientActionRowAction(
     icon: resolveActionIcon(action.id, action.icon),
     ...(action.confirm !== undefined && { confirm: rowText(action.confirm, translate) }),
     ...(action.confirmLabel !== undefined && { confirmLabel: translate(action.confirmLabel) }),
+    ...(action.confirmTitle !== undefined && { confirmTitle: translate(action.confirmTitle) }),
     onTrigger: async (row: ListRowViewModel) => {
       const succeeded = await runClientAction({
         action,
@@ -498,6 +508,8 @@ export function buildProjectionRowActions(options: {
 type OpenToolbarDrawer = (
   action: ToolbarAction & { readonly kind: "drawer" },
   initialValues?: Readonly<Record<string, unknown>>,
+  recordId?: string,
+  headingValues?: Readonly<Record<string, unknown>>,
 ) => void;
 
 // `true` locks the button here; a query gate only carries the reason, the gate hook locks it while it holds.
@@ -560,10 +572,17 @@ function buildDrawerToolbarAction(
     confirmRequired: false,
     ...(actionIcon !== undefined && { icon: actionIcon }),
     ...toolbarDisabledProps(action, translate),
-    onTrigger: () =>
-      action.params !== undefined && record !== undefined
-        ? openDrawer(action, evalRowExtractor(action.params, record))
-        : openDrawer(action),
+    onTrigger: () => {
+      const initialValues =
+        action.params !== undefined && record !== undefined
+          ? evalRowExtractor(action.params, record)
+          : undefined;
+      const headingValues =
+        action.headingFields !== undefined && record !== undefined
+          ? headingValuesFrom(action.headingFields, record)
+          : undefined;
+      openDrawer(action, initialValues, undefined, headingValues);
+    },
   };
 }
 
@@ -584,6 +603,7 @@ function buildWriteHandlerToolbarAction(
     ...(action.confirmLabel !== undefined && {
       confirmLabel: translate(action.confirmLabel),
     }),
+    ...(action.confirmTitle !== undefined && { confirmTitle: translate(action.confirmTitle) }),
     ...(action.typeToConfirm !== undefined && { typeToConfirm: action.typeToConfirm.value }),
     ...toolbarDisabledProps(action, translate),
     onTrigger: async () => {
@@ -851,6 +871,7 @@ function confirmablePressAction(
     ...(actionIcon !== undefined && { icon: actionIcon }),
     ...(confirm !== undefined && { confirm }),
     ...(confirmLabel !== undefined && { confirmLabel }),
+    ...(action.confirmTitle !== undefined && { confirmTitle: translate(action.confirmTitle) }),
     ...(action.typeToConfirm !== undefined && {
       typeToConfirm: typeToConfirmText(action.typeToConfirm, record),
     }),

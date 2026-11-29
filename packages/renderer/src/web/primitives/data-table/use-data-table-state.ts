@@ -81,7 +81,7 @@ function resolveRowActions({
       : rowActions?.filter((action) => action.inMenu !== false);
   const menuActions =
     shownActions !== undefined && onRowClick !== undefined && rowActionMode !== "menu"
-      ? shownActions.filter((action) => action.rowClick !== true)
+      ? shownActions.filter((action) => action.rowClick !== true || action.inMenu === true)
       : shownActions;
   // The table keeps every action in "inline" mode, and with editable cells the
   // first cell is not a keyboard link (FirstCellLink is off), so the kebab is

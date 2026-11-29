@@ -19,7 +19,7 @@ function featureWithPreview(preview: unknown) {
       handler: async () => ({ count: 0, items: [] }),
       outputSchema: z.object({
         count: z.number(),
-        items: z.array(z.object({ name: z.string(), qty: z.number() })),
+        items: z.array(z.object({ name: z.string(), qty: z.number(), kind: z.string() })),
       }),
       access: OPEN_TO_ALL,
     });
@@ -186,7 +186,28 @@ describe("actionForm preview display and placement", () => {
     };
     expect(() =>
       validateBoot([featureWithPreview({ ...FULL_PREVIEW, display: "list", list })]),
-    ).toThrow(/exactly two columns and no footer/);
+    ).toThrow(/two columns \(name, value\) or three .* and no footer/);
+  });
+
+  test("display list with a three-column list passes, four columns are rejected", () => {
+    const threeColumns = {
+      field: "items",
+      columns: [
+        { field: "kind", label: "shop:preview.kind" },
+        { field: "name", label: "shop:preview.name" },
+        { field: "qty", label: "shop:preview.qty" },
+      ],
+    };
+    expect(() =>
+      validateBoot([featureWithPreview({ ...FULL_PREVIEW, display: "list", list: threeColumns })]),
+    ).not.toThrow();
+    const fourColumns = {
+      ...threeColumns,
+      columns: [...threeColumns.columns, { field: "extra", label: "shop:preview.extra" }],
+    };
+    expect(() =>
+      validateBoot([featureWithPreview({ ...FULL_PREVIEW, display: "list", list: fourColumns })]),
+    ).toThrow(/it has 4 column\(s\)/);
   });
 
   test("placement together with section is rejected by placement-with-section", () => {
@@ -276,5 +297,106 @@ describe("actionForm fieldLabels byField keys and texts", () => {
     expect(() =>
       validateBoot([featureWithRef({ keys: { mail: "" }, otherwise: "shop:host" })]),
     ).toThrow(/maps value "mail" to an empty text/);
+  });
+});
+
+describe("actionForm preview extras", () => {
+  const nameList = { field: "items", columns: [{ field: "name", label: "shop:preview.name" }] };
+
+  test("list emptyText as text or false passes, an empty string is rejected", () => {
+    for (const emptyText of ["shop:preview.none", false]) {
+      expect(() =>
+        validateBoot([
+          featureWithPreview({
+            ...FULL_PREVIEW,
+            list: { ...nameList, emptyText, showHeader: false },
+          }),
+        ]),
+      ).not.toThrow();
+    }
+    expect(() =>
+      validateBoot([featureWithPreview({ ...FULL_PREVIEW, list: { ...nameList, emptyText: "" } })]),
+    ).toThrow(/emptyText is an empty string/);
+  });
+
+  test("lockedWhileIncomplete needs a reason key", () => {
+    expect(() =>
+      validateBoot([
+        featureWithPreview({
+          ...FULL_PREVIEW,
+          lockedWhileIncomplete: { reasonI18nKey: "shop:preview.locked" },
+        }),
+      ]),
+    ).not.toThrow();
+    expect(() =>
+      validateBoot([
+        featureWithPreview({ ...FULL_PREVIEW, lockedWhileIncomplete: { reasonI18nKey: "" } }),
+      ]),
+    ).toThrow(/lockedWhileIncomplete needs reasonI18nKey/);
+  });
+
+  test("bannerAction must target a registered screen", () => {
+    expect(() =>
+      validateBoot([
+        featureWithPreview({
+          ...FULL_PREVIEW,
+          bannerField: "banner",
+          bannerAction: { screen: "set-status", label: "shop:preview.open" },
+        }),
+      ]),
+    ).not.toThrow();
+    expect(() =>
+      validateBoot([
+        featureWithPreview({
+          ...FULL_PREVIEW,
+          bannerField: "banner",
+          bannerAction: { screen: "nowhere", label: "shop:preview.open" },
+        }),
+      ]),
+    ).toThrow(/preview\.bannerAction/);
+  });
+});
+
+describe("actionForm typeToConfirm", () => {
+  function featureWithTypeToConfirm(typeToConfirm: unknown) {
+    return defineFeature("shop", (r) => {
+      r.writeHandler({
+        name: "item:set-status",
+        schema: z.object({ status: z.string() }),
+        handler: async () => ({ isSuccess: true as const, data: {} }),
+        access: OPEN_TO_ALL,
+      });
+      r.screen({
+        id: "set-status",
+        type: "actionForm",
+        handler: "shop:write:item:set-status",
+        fields: { status: { type: "text" }, count: { type: "number" } },
+        layout: { sections: [{ title: "Status", fields: ["status", "count"] }] },
+        typeToConfirm,
+      } as never);
+    });
+  }
+
+  test("a fixed text or an existing field passes", () => {
+    expect(() => validateBoot([featureWithTypeToConfirm("DELETE")])).not.toThrow();
+    expect(() => validateBoot([featureWithTypeToConfirm({ field: "status" })])).not.toThrow();
+  });
+
+  test("an empty text is rejected", () => {
+    expect(() => validateBoot([featureWithTypeToConfirm("")])).toThrow(
+      /typeToConfirm is an empty string/,
+    );
+  });
+
+  test("an unknown field is rejected with the form fields", () => {
+    expect(() => validateBoot([featureWithTypeToConfirm({ field: "nope" })])).toThrow(
+      /typeToConfirm names field "nope".*Form fields: count, status/,
+    );
+  });
+
+  test("a field that is not text is rejected", () => {
+    expect(() => validateBoot([featureWithTypeToConfirm({ field: "count" })])).toThrow(
+      /typeToConfirm names field "count" of type "number"/,
+    );
   });
 });

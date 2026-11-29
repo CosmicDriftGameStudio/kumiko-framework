@@ -44,9 +44,10 @@ function validateDisplayAndPlacement(where: string, preview: ActionFormPreview):
   }
   if (preview.display !== "list" || preview.list === undefined) return;
   const footerRows = preview.list.footer?.length ?? 0;
-  if (preview.list.columns.length !== 2 || footerRows > 0) {
+  const columnCount = preview.list.columns.length;
+  if ((columnCount !== 2 && columnCount !== 3) || footerRows > 0) {
     throw bootRuleError(ACTION_FORM_PREVIEW_RULES.listDisplayColumns, {
-      message: `${where} display "list" shows the list as name/value rows, so it needs exactly two columns and no footer; it has ${preview.list.columns.length} column(s) and ${footerRows} footer row(s).`,
+      message: `${where} display "list" shows the list as name/value rows, so it needs two columns (name, value) or three (type, name, value) and no footer; it has ${columnCount} column(s) and ${footerRows} footer row(s).`,
     });
   }
 }
@@ -72,6 +73,11 @@ function validateList(where: string, list: NonNullable<ActionFormPreview["list"]
       message: `${where} list column "${column.field}" needs label: the i18n key of its header.`,
     });
   }
+  if (list.emptyText === "") {
+    throw bootRuleError(ACTION_FORM_PREVIEW_RULES.emptyTextBlank, {
+      message: `${where} list emptyText is an empty string; use an i18n key or text, or false to hide the empty list.`,
+    });
+  }
   const columnFields = new Set(list.columns.map((column) => column.field));
   const firstColumnField = list.columns[0]?.field;
   for (const row of list.footer ?? []) {
@@ -94,12 +100,41 @@ function validateList(where: string, list: NonNullable<ActionFormPreview["list"]
   }
 }
 
+function validateTypeToConfirm(
+  featureName: string,
+  screenId: string,
+  screen: ActionFormScreenDefinition,
+  fieldNames: ReadonlySet<string>,
+): void {
+  const { typeToConfirm } = screen;
+  // skip: no confirmation text declared
+  if (typeToConfirm === undefined) return;
+  const where = `[Feature ${featureName}] Screen "${screenId}" (actionForm) typeToConfirm`;
+  if (typeof typeToConfirm === "string") {
+    if (typeToConfirm !== "") return;
+    throw bootRuleError(ACTION_FORM_PREVIEW_RULES.typeToConfirmBlank, {
+      message: `${where} is an empty string, which nobody could type. Give the text to type, or { field }.`,
+    });
+  }
+  if (!fieldNames.has(typeToConfirm.field)) {
+    throw bootRuleError(ACTION_FORM_PREVIEW_RULES.typeToConfirmFieldUnknown, {
+      message: `${where} names field "${typeToConfirm.field}", which the form does not declare. Form fields: ${[...fieldNames].sort().join(", ") || "(none)"}.`,
+    });
+  }
+  const fieldType = screen.fields[typeToConfirm.field]?.type;
+  if (fieldType === "text") return;
+  throw bootRuleError(ACTION_FORM_PREVIEW_RULES.typeToConfirmFieldType, {
+    message: `${where} names field "${typeToConfirm.field}" of type "${fieldType}"; only a text field has a value the user can type. Use a text field or a fixed string.`,
+  });
+}
+
 export function validateActionFormPreview(
   featureName: string,
   screenId: string,
   screen: ActionFormScreenDefinition,
   fieldNames: ReadonlySet<string>,
 ): void {
+  validateTypeToConfirm(featureName, screenId, screen, fieldNames);
   const { preview } = screen;
   // skip: no preview declared
   if (preview === undefined) return;
@@ -119,6 +154,14 @@ export function validateActionFormPreview(
   if (facts.length === 0 && preview.list === undefined && preview.bannerField === undefined) {
     throw bootRuleError(ACTION_FORM_PREVIEW_RULES.empty, {
       message: `${where} has neither facts nor list, so the panel would stay empty. Add facts: [{ field, label }] or list: { field, columns }.`,
+    });
+  }
+  if (
+    preview.lockedWhileIncomplete !== undefined &&
+    isBlank(preview.lockedWhileIncomplete.reasonI18nKey)
+  ) {
+    throw bootRuleError(ACTION_FORM_PREVIEW_RULES.lockedReasonBlank, {
+      message: `${where} lockedWhileIncomplete needs reasonI18nKey: the sentence shown while the submit is locked.`,
     });
   }
   validateFacts(where, facts);

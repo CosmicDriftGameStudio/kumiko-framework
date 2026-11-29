@@ -14,6 +14,8 @@ type DataTableBulkActionBase = {
   /** Present: one confirm dialog for the whole selection, with this text for `count` rows. */
   readonly confirmText?: (count: number) => string;
   readonly confirmLabel?: string;
+  /** Heading of the confirm dialog; defaults to `label`. */
+  readonly confirmTitle?: string;
   /** The text the user has to type into the confirm dialog before it can be confirmed. */
   readonly typeToConfirm?: string;
 };

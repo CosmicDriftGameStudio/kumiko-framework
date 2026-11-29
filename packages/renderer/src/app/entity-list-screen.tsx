@@ -222,7 +222,7 @@ function buildNavigateRowAction(
     ...(action.display !== undefined && { display: action.display }),
     confirmRequired: false,
     ...(action.rowClick === true && { rowClick: true }),
-    ...(action.inMenu === false && { inMenu: false as const }),
+    ...(action.inMenu !== undefined && { inMenu: action.inMenu }),
     ...(actionIcon !== undefined && { icon: actionIcon }),
     onTrigger: (row: ListRowViewModel) => runNavigate(action, row),
     ...(actionVisible !== undefined && {

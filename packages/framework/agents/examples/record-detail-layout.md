@@ -619,6 +619,24 @@ export function createInMemoryDispatcher(): Dispatcher {
 }
 ```
 
+### e2e/guidance-options.spec.ts
+
+```ts
+import { expect, boundaryGuardedTest as test } from "@cosmicdrift/kumiko-testing/e2e";
+
+test("record-detail-layout — tab badge and the visible lock reason of a step action", async ({
+  page,
+}) => {
+  await page.goto("/?guidance=1");
+  await expect(page.getByTestId("kumiko-screen-projection-detail-tabs-attach-badge")).toHaveText(
+    "New",
+  );
+  await expect(
+    page.getByTestId("render-edit-action-remind-step-disabled-reason").first(),
+  ).toHaveText("Finish the earlier steps first");
+});
+```
+
 ### e2e/height.spec.ts
 
 ```ts
@@ -1132,7 +1150,7 @@ describe("record-detail-layout showcase — registration", () => {
     ]);
   });
 
-  test("layout.mode is tabs with two relatedList sections, a chart, a form, one fields section, and one extension section", () => {
+  test("layout.mode is tabs with two relatedList sections, a chart, a form, one fields section, a step list, and one extension section", () => {
     const screen = registry.getScreen("order-desk:screen:order-detail");
     if (screen?.type !== "projectionDetail") throw new Error("expected projectionDetail");
     expect(screen.layout.mode).toBe("tabs");
@@ -1142,6 +1160,7 @@ describe("record-detail-layout showcase — registration", () => {
       "chart",
       "writeForm",
       "fields",
+      "stepList",
       "extension",
     ]);
   });
@@ -1187,9 +1206,17 @@ describe("record-detail-layout showcase — guidance", () => {
       narrowField: "summaryShort",
       toneField: "summaryTone",
       showOnTabs: ["items", "payments"],
+      placement: "after-metrics",
     });
     expect(screen.banner?.field).toBe("notice");
     expect(screen.steps?.field).toBe("steps");
+    expect(screen.steps?.disabledReasonVisible).toBe(true);
+    const sections = screen.layout.sections;
+    expect(sections.find((s) => "tabBadge" in s)?.tabBadge).toBe("order-desk.tab.attach-badge");
+    expect(sections.find((s) => s.kind === "stepList")).toMatchObject({
+      subtitle: "order-desk.steplist.subtitle",
+      subtitleField: "summaryLine",
+    });
     expect(screen.progress?.field).toBe("progress");
   });
 });
@@ -1948,6 +1975,10 @@ export const ORDER_DESK_I18N = {
   "order-desk.action.downloadInvoice": { en: "Download invoice" },
   "order-desk.steps.title": { en: "Next steps" },
   "order-desk.steps.empty": { en: "Nothing left to do" },
+  "order-desk.action.remind-blocked": { en: "Finish the earlier steps first" },
+  "order-desk.tab.attach-badge": { en: "New" },
+  "order-desk.steplist.title": { en: "Order steps" },
+  "order-desk.steplist.subtitle": { en: "All steps of this order" },
   "order-desk.metric.totalAmount": { en: "Total" },
   "order-desk.metric.outstandingAmount": { en: "Outstanding" },
   "order-desk.metric.itemCount": { en: "Items" },
@@ -2937,6 +2968,8 @@ export const orderDetailScreen: ScreenDefinition = {
     toneField: "summaryTone",
     // About payments, so it stays off the details, attachment and note tabs.
     showOnTabs: ["items", "payments"],
+    // Below the figures instead of above them (page header with title block).
+    placement: "after-metrics",
   },
   banner: {
     field: "notice",
@@ -2961,6 +2994,8 @@ export const orderDetailScreen: ScreenDefinition = {
     narrowLimit: 3,
     title: "order-desk.steps.title",
     emptyLabel: "order-desk.steps.empty",
+    // The lock reason of a disabled step action shows as a line, not only as a tooltip.
+    disabledReasonVisible: true,
     actions: [
       {
         kind: "navigate",
@@ -2977,6 +3012,17 @@ export const orderDetailScreen: ScreenDefinition = {
         display: "link",
         icon: "sparkles",
         visible: { field: "canPrepare", eq: true },
+      },
+      {
+        kind: "writeHandler",
+        id: "remind-step",
+        label: "order-desk.action.remind",
+        handler: "order-desk:write:order:remind",
+        display: "link",
+        icon: "bell",
+        // Only the first step is ready; the others say why not.
+        disabled: { field: "canPrepare", eq: false },
+        disabledReason: "order-desk.action.remind-blocked",
       },
     ],
   },
@@ -3093,6 +3139,8 @@ export const orderDetailScreen: ScreenDefinition = {
         id: "attach",
         kind: "writeForm",
         title: "order-desk.tab.attach",
+        // A pill beside the tab name.
+        tabBadge: "order-desk.tab.attach-badge",
         fieldDefs: { attachment: createFileField() },
         // The upload is stored as this entity's file field, so the handler can bind it.
         uploadEntity: "order-attachment",
@@ -3125,6 +3173,16 @@ export const orderDetailScreen: ScreenDefinition = {
             ],
           },
         ],
+      },
+      {
+        // Same id as the details fields: the step list stacks under them.
+        id: "details",
+        kind: "stepList",
+        title: "order-desk.steplist.title",
+        field: "steps",
+        subtitle: "order-desk.steplist.subtitle",
+        // A record value (here the summary line) replaces the fixed subtitle.
+        subtitleField: "summaryLine",
       },
       {
         id: "internal-note",

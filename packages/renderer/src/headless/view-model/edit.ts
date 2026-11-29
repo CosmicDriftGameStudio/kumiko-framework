@@ -206,10 +206,17 @@ export function computeStepListSectionViewModel(
     sectionSpec.titleField === undefined ? undefined : values[sectionSpec.titleField];
   const title =
     typeof recordTitle === "string" && recordTitle !== "" ? recordTitle : sectionSpec.title;
+  const recordSubtitle =
+    sectionSpec.subtitleField === undefined ? undefined : values[sectionSpec.subtitleField];
+  const subtitle =
+    typeof recordSubtitle === "string" && recordSubtitle !== ""
+      ? recordSubtitle
+      : sectionSpec.subtitle;
   return {
     kind: "stepList" as const,
     ...(sectionSpec.id !== undefined && { id: sectionSpec.id }),
     ...(title !== undefined && { title: translate(title) }),
+    ...(subtitle !== undefined && { subtitle: translate(subtitle) }),
     items: items.flatMap((entry: unknown) => {
       const item = readStepListItem(entry);
       if (item === undefined) return [];

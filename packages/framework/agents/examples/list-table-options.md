@@ -31,7 +31,9 @@ the `table` block renders and behaves as before.
 - `table.export`: an Export button downloads the whole filtered list as an XLSX
   file; `maxRows` lowers the default limit of 10000 rows.
   Reference columns export their label and timestamps use the browser time zone.
-- `rowActions[].inMenu: false` on the row-click "Open" action: it runs on a row click without adding a menu entry.
+- `rowActions[].inMenu: false` on the row-click "Open" action: it runs on a row click without adding a menu entry (`true` would keep it in the menu as well).
+- `confirmTitle` on the delete row action: the heading of the confirm dialog.
+- `concealed: true` on the `estimateHours` column: the cell shows the value muted with a lock icon.
 - `disabled` plus `disabledReason` on the delete row action: a blocked task keeps its
   Delete menu entry, locked, with the reason (an i18n key) as tooltip and a muted line under the label.
   An inline button shows the reason as tooltip only.
@@ -411,6 +413,7 @@ test("list: blocked row with its reason, type-to-confirm dialog, trash view", as
 }, testInfo) => {
   await page.goto("/");
   await expect(page.getByText("Update supplier contract")).toBeVisible();
+  await expect(page.locator("[data-concealed]").first()).toBeVisible();
   await capture(page, testInfo, "list-default.png");
 
   // Row menu of the blocked task: the locked Delete entry carries the reason.
@@ -431,6 +434,7 @@ test("list: blocked row with its reason, type-to-confirm dialog, trash view", as
   await page.getByRole("menuitem", { name: "Delete" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("Delete task", { exact: true })).toBeVisible();
   const confirmButton = dialog.getByRole("button", { name: /delete|confirm/i }).last();
   await expect(confirmButton).toBeDisabled();
   await capture(page, testInfo, "confirm-empty.png");
@@ -750,6 +754,19 @@ describe("list-table-options disabled reason, type to confirm and trash", () => 
     });
   });
 
+  test("the list shows the new row action and column options", () => {
+    const { screen, action } = deleteAction();
+    expect(action).toMatchObject({ confirmTitle: "Delete task" });
+    if (screen?.type !== "entityList") throw new Error("expected entityList");
+    expect(screen.rowActions?.find((candidate) => candidate.id === "open")).toMatchObject({
+      rowClick: true,
+      inMenu: false,
+    });
+    expect(screen.columns).toContainEqual(
+      expect.objectContaining({ field: "estimateHours", concealed: true }),
+    );
+  });
+
   test("the list declares the trash view on its softDelete entity", () => {
     const { screen } = deleteAction();
     expect(screen?.type === "entityList" ? screen.trash : undefined).toEqual({});
@@ -812,6 +829,19 @@ describe("list-table-options month column", () => {
     );
     const columns = screen?.type === "entityList" ? screen.columns : [];
     expect(columns).toContainEqual({ field: "plannedMonth", hidden: true, hideOnNarrow: true });
+  });
+});
+
+describe("list-table-options strict status form", () => {
+  test("the form with type-to-confirm, locked preview and three-column list boots", () => {
+    const feature = createTaskBoardFeature();
+    expect(() => validateBoot([feature])).not.toThrow();
+    const screen = createRegistry([feature]).getScreen("task-board:screen:task-set-status-strict");
+    expect(screen?.type === "actionForm" ? screen.typeToConfirm : undefined).toBe("CONFIRM");
+    expect(screen?.type === "actionForm" ? screen.preview?.display : undefined).toBe("list");
+    expect(screen?.type === "actionForm" ? screen.preview?.list?.columns.length : undefined).toBe(
+      3,
+    );
   });
 });
 ```
@@ -1061,6 +1091,7 @@ import {
   taskEditScreen,
   taskOverdueScreen,
   taskSetStatusScreen,
+  taskSetStatusStrictScreen,
   taskStatusLinkScreen,
   taskWorkloadScreen,
 } from "./screens";
@@ -1298,6 +1329,7 @@ export function createTaskBoardFeature(
     });
 
     r.screen(taskSetStatusScreen);
+    r.screen(taskSetStatusStrictScreen);
     r.screen(taskStatusLinkScreen);
 
     r.nav({ id: "tasks", label: "task-board:nav.tasks", icon: "list", order: 10 });
@@ -1428,8 +1460,8 @@ export function createTaskListScreen(taskTable: ListTableOptions): ScreenDefinit
       },
       // Recent edits show date and time, older ones the date only.
       { field: "lastUpdate", dateOnlyAfterDays: 7, hideOnNarrow: true },
-      // Starts hidden; the user can add it back in the view menu.
-      { field: "estimateHours", hidden: true, hideOnNarrow: true },
+      // Muted with a lock icon: the effort is not for every viewer's eyes.
+      { field: "estimateHours", concealed: true, hideOnNarrow: true },
       { field: "plannedMonth", hidden: true, hideOnNarrow: true },
     ],
     facets: { status: { display: "chips" }, priority: {}, estimateHours: { display: "range" } },
@@ -1476,6 +1508,7 @@ export function createTaskListScreen(taskTable: ListTableOptions): ScreenDefinit
         disabledReason: "Resolve the blocker before deleting this task",
         // The confirm button unlocks once the row's title is typed exactly.
         confirm: "Delete this task? It moves to the trash.",
+        confirmTitle: "Delete task",
         typeToConfirm: { field: "title" },
       },
     ],
@@ -1595,6 +1628,46 @@ export const taskSetStatusScreen: ScreenDefinition = {
         },
         // A FileRef id (null here) is shown with file name and download link.
         { field: "attachmentId", label: "Attachment", type: "file" },
+      ],
+    },
+  },
+};
+
+// The same handler behind a stricter form: the submit stays locked, with a visible reason, until
+// the status is chosen and the word is typed; the note carries a required asterisk without being required.
+export const taskSetStatusStrictScreen: ScreenDefinition = {
+  id: "task-set-status-strict",
+  type: "actionForm",
+  dormant: true,
+  handler: "task-board:write:task:set-status",
+  listScreenId: "task-list",
+  labelEntity: "task",
+  typeToConfirm: "CONFIRM",
+  fields: {
+    taskIds: { type: "multiSelect", options: [], display: "count" },
+    status: createSelectField({
+      options: ["open", "inProgress", "blocked", "done"] as const,
+      required: true,
+    }),
+    note: {
+      ...createTextField({ personal: false, reason: "is_business_data" }),
+      markRequired: true,
+    },
+  },
+  layout: { sections: [{ fields: ["taskIds", "status", "note"] }] },
+  preview: {
+    query: "task-board:query:task:set-status-preview",
+    fields: ["taskIds", "status"],
+    display: "list",
+    lockedWhileIncomplete: { reasonI18nKey: "Choose a status to see what changes." },
+    list: {
+      field: "tasks",
+      emptyText: "No task changes.",
+      // Type prefix, name, value: "Open · Quarterly VAT filing" with the new status as value.
+      columns: [
+        { field: "before", label: "Now" },
+        { field: "title", label: "Task" },
+        { field: "after", label: "New" },
       ],
     },
   },
