@@ -1,4 +1,4 @@
-import { defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
+import { access, defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
 import {
   FileRefTooLargeError,
@@ -25,7 +25,7 @@ export type LogoContentResult = NonNullable<z.infer<typeof logoContentResultSche
 export const logoContentQuery = defineQueryHandler({
   name: "logo-content",
   schema: z.object({}),
-  access: { roles: ["anonymous"], anySignedIn: true },
+  access: { roles: access.anonymous, anySignedIn: true },
   rateLimit: { per: "ip+handler", limit: 120, windowSeconds: 60 },
   agent: { expose: false },
   description:

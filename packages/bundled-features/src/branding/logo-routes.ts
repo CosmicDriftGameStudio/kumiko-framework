@@ -143,7 +143,13 @@ export function createBrandingLogoRoutes(
   opts: BrandingLogoRoutesOptions,
 ): readonly ExtraRouteDefinition[] {
   const secret = process.env[BRANDING_LOGO_WRITE_SECRET_ENV];
-  if (secret === undefined || secret.length < MIN_WRITE_SECRET_LENGTH) return [];
+  if (secret === undefined) return [];
+  if (secret.length < MIN_WRITE_SECRET_LENGTH) {
+    log.warn(
+      `${BRANDING_LOGO_WRITE_SECRET_ENV} is shorter than ${MIN_WRITE_SECRET_LENGTH} characters; logo write routes are disabled`,
+    );
+    return [];
+  }
 
   const verify = async ({ headers }: { readonly headers: Readonly<Record<string, string>> }) => {
     if (!bearerMatches(headers, secret)) {

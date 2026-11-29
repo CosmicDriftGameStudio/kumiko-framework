@@ -28,7 +28,7 @@ import type {
   PaymentResponse as MolliePayment,
   SubscriptionResponse,
 } from "mollie-api-typescript/models";
-import { ClientError } from "mollie-api-typescript/models/errors";
+import { ClientError, ResponseValidationError } from "mollie-api-typescript/models/errors";
 import { MOLLIE_PROVIDER_NAME } from "./constants.ts";
 import type { MolliePriceConfig } from "./plugin-methods.ts";
 
@@ -180,6 +180,32 @@ async function ensureSubscriptionForMandate(
     return null;
   }
 
+  try {
+    return await findOrCreateMandateSubscription(
+      client,
+      { ...priceCfg, interval: priceCfg.interval },
+      { customerId, tenantId, priceId },
+    );
+  } catch (error) {
+    // Schema drift fails the same way on every redelivery, so a subscription Mollie already
+    // created stays unmatched; the log is the only trace of it.
+    if (error instanceof ResponseValidationError) {
+      log.error("Mollie response failed schema validation during mandate setup", {
+        paymentId: payment.id,
+        customerId,
+        tenantId,
+      });
+    }
+    throw error;
+  }
+}
+
+async function findOrCreateMandateSubscription(
+  client: MollieClientShape,
+  priceCfg: MolliePriceConfig & { readonly interval: string },
+  ids: { readonly customerId: string; readonly tenantId: string; readonly priceId: string },
+): Promise<MollieSubscription> {
+  const { customerId, tenantId, priceId } = ids;
   const existing = await client.customerSubscriptions.list(customerId);
   const matchingExisting = existing.find(
     (sub) =>
