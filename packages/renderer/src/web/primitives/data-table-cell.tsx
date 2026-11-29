@@ -956,7 +956,7 @@ function renderFormatSpecCell({
     // Duplicates are legal in a string[], so the position is part of the key.
     const chips = value.map((entry, position) => ({ entry, key: `${position}-${String(entry)}` }));
     return (
-      <span className="flex flex-wrap gap-1" data-testid="cell-chips">
+      <span className="flex flex-wrap gap-1">
         {chips.map(({ entry, key }) => (
           <Fragment key={key}>
             {selectPill(entry, undefined, undefined, locale, RegisteredStatusBadge)}

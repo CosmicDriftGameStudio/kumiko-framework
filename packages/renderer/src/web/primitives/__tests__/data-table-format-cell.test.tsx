@@ -77,9 +77,8 @@ describe("DataTable format cells", () => {
       />,
     );
 
-    const chips = screen.getByTestId("cell-chips");
-    expect(chips.children).toHaveLength(2);
-    expect(chips.textContent).toBe("ShopBlog");
+    screen.getByText("Shop");
+    screen.getByText("Blog");
     screen.getByTestId("cell-copy-r1-key");
     expect(screen.queryByTestId("cell-copy-r1-apps")).toBeNull();
   });

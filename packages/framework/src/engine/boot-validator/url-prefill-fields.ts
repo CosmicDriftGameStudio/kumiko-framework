@@ -201,13 +201,16 @@ function collectUrlPrefillSourcesByScreenQn(
 }
 
 // Per target screen QN, the union of field names any navigate `params` may
-// prefill from the URL.
+// prefill from the URL. Drawer params only count for the submitPrefilled boot rule: a drawer
+// hands them to its form directly, not through the page URL.
 export function collectUrlPrefillFieldsByScreenQn(
   features: readonly FeatureDefinition[],
 ): Map<string, Set<string>> {
   const result = new Map<string, Set<string>>();
   for (const [qn, sources] of collectUrlPrefillSourcesByScreenQn(features)) {
-    result.set(qn, new Set(sources.flatMap((source) => rowFieldExtractorKeys(source.params))));
+    const urlSources = sources.filter((source) => !source.viaDrawer);
+    if (urlSources.length === 0) continue;
+    result.set(qn, new Set(urlSources.flatMap((source) => rowFieldExtractorKeys(source.params))));
   }
   for (const [qn, names] of collectRedirectPrefillFieldsByScreenQn(features)) {
     result.set(qn, new Set([...(result.get(qn) ?? []), ...names]));

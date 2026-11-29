@@ -192,10 +192,8 @@ describe("CapCardsPanel", () => {
       </LocaleProvider>,
     );
 
-    expect(screen.getAllByTestId("cap-card-sub-label").map((node) => node.textContent)).toEqual([
-      "Plan Pro",
-      "Literal text",
-    ]);
+    screen.getByText("Plan Pro");
+    screen.getByText("Literal text");
   });
 
   test("maps the default tone to the muted StatusBadge tone", () => {

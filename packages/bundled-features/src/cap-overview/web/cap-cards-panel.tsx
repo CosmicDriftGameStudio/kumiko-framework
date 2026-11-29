@@ -117,9 +117,7 @@ function CapUsageStat({
   const notIncluded = isCapNotIncluded(cap.limit);
   const subLabel =
     cap.subLabel === undefined ? undefined : (
-      <div className="text-xs text-muted-foreground" data-testid="cap-card-sub-label">
-        {t(cap.subLabel, cap.subLabelParams)}
-      </div>
+      <div className="text-xs text-muted-foreground">{t(cap.subLabel, cap.subLabelParams)}</div>
     );
   const footerWithSubLabel =
     subLabel === undefined ? (
