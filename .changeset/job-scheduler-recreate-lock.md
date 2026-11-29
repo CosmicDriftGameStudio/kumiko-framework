@@ -1,5 +1,6 @@
 ---
 "@cosmicdrift/kumiko-framework": patch
+"@cosmicdrift/kumiko-bundled-features": patch
 ---
 
 Two job runners with different wake flags no longer remove a cron scheduler they re-create in the same tick.
