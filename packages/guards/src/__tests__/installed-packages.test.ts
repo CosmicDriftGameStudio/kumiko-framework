@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -89,6 +89,7 @@ describe("collectInstalledPackages", () => {
   test("the same name@version found twice is reported once", () => {
     const parent = tempDir();
     const repo = join(parent, "repo");
+    writeJson(join(parent, "package.json"), { name: "parent", workspaces: ["repo"] });
     writeJson(join(repo, "package.json"), { name: "repo" });
     install(parent, "dup");
     install(repo, "dup");
@@ -96,11 +97,86 @@ describe("collectInstalledPackages", () => {
   });
 });
 
-describe("installationRoots", () => {
-  test("lists the repo root and every ancestor that has a node_modules", () => {
+describe("scope of the scan", () => {
+  test("a parent that does not list the repo as a workspace member is not read when the repo has its own install", () => {
     const parent = tempDir();
     const repo = join(parent, "repo");
+    writeJson(join(parent, "package.json"), { name: "parent", workspaces: ["other"] });
     writeJson(join(repo, "package.json"), { name: "repo" });
+    install(parent, "foreign");
+    install(repo, "own");
+    expect(names(repo)).toEqual(["own"]);
+  });
+
+  test("a parent workspace that includes the repo is read", () => {
+    const parent = tempDir();
+    const repo = join(parent, "apps", "repo");
+    writeJson(join(parent, "package.json"), { name: "parent", workspaces: ["apps/*"] });
+    writeJson(join(repo, "package.json"), { name: "repo" });
+    install(parent, "hoisted");
+    install(repo, "own");
+    expect(names(repo)).toEqual(["hoisted", "own"]);
+  });
+
+  test("a repo without node_modules falls back to the nearest ancestor install only", () => {
+    const grand = tempDir();
+    const parent = join(grand, "parent");
+    const repo = join(parent, "repo");
+    writeJson(join(repo, "package.json"), { name: "repo" });
+    install(parent, "near");
+    install(grand, "far");
+    expect(names(repo)).toEqual(["near"]);
+  });
+
+  test("a hoisting parent with node_modules stops the fallback: stray installs further up are not read", () => {
+    const grand = tempDir();
+    const parent = join(grand, "parent");
+    const repo = join(parent, "repo");
+    writeJson(join(parent, "package.json"), { name: "parent", workspaces: ["repo"] });
+    writeJson(join(repo, "package.json"), { name: "repo" });
+    install(parent, "hoisted");
+    install(grand, "stray-pkg");
+    expect(names(repo)).toEqual(["hoisted"]);
+  });
+
+  test("the hoisting parent is found through a trailing slash and a symlinked repo path", () => {
+    const parent = tempDir();
+    const repo = join(parent, "repo");
+    writeJson(join(parent, "package.json"), { name: "parent", workspaces: ["repo"] });
+    writeJson(join(repo, "package.json"), { name: "repo" });
+    install(repo, "own");
+    install(parent, "hoisted");
+    const link = join(tempDir(), "link");
+    symlinkSync(repo, link);
+    expect(names(`${repo}/`)).toEqual(["hoisted", "own"]);
+    expect(names(link)).toEqual(["hoisted", "own"]);
+    expect(installationRoots(link)).toEqual([realpathSync(repo), realpathSync(parent)]);
+    expect(installationRoots(`${repo}/`)).toEqual([realpathSync(repo), realpathSync(parent)]);
+  });
+
+  test("packages in Bun's isolated store under node_modules/.bun are found", () => {
+    const repo = tempDir();
+    writeJson(join(repo, "package.json"), { name: "repo" });
+    writeJson(
+      join(repo, "node_modules", ".bun", "foo@1.0.0", "node_modules", "foo", "package.json"),
+      {
+        name: "foo",
+        version: "1.0.0",
+        license: "MIT",
+      },
+    );
+    mkdirSync(join(repo, "node_modules", ".cache", "x"), { recursive: true });
+    expect(names(repo)).toEqual(["foo"]);
+  });
+});
+
+describe("installationRoots", () => {
+  test("lists the repo root and a hoisting parent workspace", () => {
+    const parent = tempDir();
+    const repo = join(parent, "repo");
+    writeJson(join(parent, "package.json"), { name: "parent", workspaces: ["repo"] });
+    writeJson(join(repo, "package.json"), { name: "repo" });
+    install(repo, "own");
     install(parent, "x");
     expect(installationRoots(repo)).toEqual([repo, parent]);
   });

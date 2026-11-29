@@ -59,7 +59,20 @@
       "assist": { "enabled": false }
     },
     {
-      "includes": ["bin/**", "scripts/**", "**/bin/**", "**/scripts/**"],
+      "includes": [
+        "bin/**",
+        "scripts/**",
+        "**/bin/**",
+        "**/scripts/**",
+        "seeds/**",
+        "videos/**",
+        "playwright.videos.config.ts",
+        "playwright.screenshots.config.ts",
+        "**/seeds/**",
+        "**/videos/**",
+        "**/playwright.videos.config.ts",
+        "**/playwright.screenshots.config.ts"
+      ],
       "linter": {
         "rules": {
           "suspicious": {
