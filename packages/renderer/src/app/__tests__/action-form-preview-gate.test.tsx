@@ -46,6 +46,6 @@ describe("ActionFormPreviewPanel banner and submit gate", () => {
 
     const banner = await findByTestId("action-form-preview-banner");
     expect(banner.textContent).toContain("Ends in 3 days");
-    await waitFor(() => expect(gates.at(-1)).toEqual({ blocked: true, reason: "k.reason" }));
+    await waitFor(() => expect(gates.at(-1)).toEqual({ reason: "k.reason" }));
   });
 });

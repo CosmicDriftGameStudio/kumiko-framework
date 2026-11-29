@@ -43,26 +43,55 @@ type PlanShortfall = {
   readonly label: string;
 };
 
-// A tenant holding exactly the limit still fits; only rows above it block the plan.
-async function planShortfalls(
+// table/where come from the stock spec, not the tier, so each stock is counted once and the
+// tiers differ only in `limit`. A tenant holding exactly the limit still fits; only rows
+// above it block the plan.
+async function shortfallsByTier(
   ctx: HandlerContext,
   fit: BillingPlanFit,
   translate: Translate,
-  tier: string,
-): Promise<readonly PlanShortfall[]> {
-  const shortfalls: PlanShortfall[] = [];
-  for (const check of fit(tier)) {
-    const used = await ctx.db.count(check.table, { ...check.where, tenantId: ctx.db.tenantId });
-    if (used > check.limit) {
-      // An unknown key comes back unchanged, so a spec without a translation shows its field name.
-      shortfalls.push({
-        used,
-        limit: check.limit,
-        label: translate(check.label ?? check.field),
-      });
-    }
+  tiers: readonly string[],
+): Promise<ReadonlyMap<string, readonly PlanShortfall[]>> {
+  const result = new Map<string, readonly PlanShortfall[]>();
+  const [firstTier] = tiers;
+  if (firstTier === undefined) return result;
+  const checksByTier = tiers.map((tier) => fit(tier));
+  const used: number[] = [];
+  for (const check of fit(firstTier)) {
+    used.push(await ctx.db.count(check.table, { ...check.where, tenantId: ctx.db.tenantId }));
   }
-  return shortfalls;
+  tiers.forEach((tier, tierIndex) => {
+    const shortfalls: PlanShortfall[] = [];
+    (checksByTier[tierIndex] ?? []).forEach((check, checkIndex) => {
+      const count = used[checkIndex] ?? 0;
+      if (count > check.limit) {
+        // An unknown key comes back unchanged, so a spec without a translation shows its field name.
+        shortfalls.push({
+          used: count,
+          limit: check.limit,
+          label: translate(check.label ?? check.field),
+        });
+      }
+    });
+    if (shortfalls.length > 0) result.set(tier, shortfalls);
+  });
+  return result;
+}
+
+/** Shortfalls per blocked tier; tiers that fit, and the tenant's current tier, have no entry. */
+export async function blockedTiersWithShortfalls(
+  ctx: HandlerContext,
+  catalog: Pick<BillingPlanCatalog, "fit" | "plans">,
+  currentTier: string,
+): Promise<ReadonlyMap<string, readonly PlanShortfall[]>> {
+  const { fit } = catalog;
+  if (fit === undefined) return new Map();
+  return shortfallsByTier(
+    ctx,
+    fit,
+    translatorFor(ctx),
+    catalog.plans.filter((tier) => tier !== currentTier),
+  );
 }
 
 /** Reasons per blocked tier; tiers that fit, and the tenant's current tier, have no entry. */
@@ -71,21 +100,29 @@ export async function blockedReasonsByTier(
   catalog: Pick<BillingPlanCatalog, "fit" | "plans">,
   currentTier: string,
 ): Promise<ReadonlyMap<string, readonly string[]>> {
-  const reasons = new Map<string, readonly string[]>();
-  const { fit } = catalog;
-  if (fit === undefined) return reasons;
   const translate = translatorFor(ctx);
-  for (const tier of catalog.plans) {
-    if (tier === currentTier) continue;
-    const shortfalls = await planShortfalls(ctx, fit, translate, tier);
-    if (shortfalls.length > 0) {
-      reasons.set(
-        tier,
-        shortfalls.map((shortfall) => translate(BLOCKED_REASON_KEY, shortfall)),
-      );
-    }
-  }
-  return reasons;
+  const blocked = await blockedTiersWithShortfalls(ctx, catalog, currentTier);
+  return new Map(
+    [...blocked].map(([tier, shortfalls]) => [
+      tier,
+      shortfalls.map((shortfall) => translate(BLOCKED_REASON_KEY, shortfall)),
+    ]),
+  );
+}
+
+export function planDoesNotFitError(
+  tier: string,
+  shortfalls: readonly PlanShortfall[],
+): UnprocessableError {
+  const first = shortfalls[0];
+  return new UnprocessableError(PLAN_DOES_NOT_FIT_CODE, {
+    i18nKey: PLAN_DOES_NOT_FIT_KEY,
+    ...(first !== undefined && { i18nParams: first }),
+    message: `billing-foundation: tier "${tier}" does not fit the tenant's current stock${
+      first === undefined ? "" : ` (${first.used} of ${first.limit} ${first.label})`
+    }`,
+    details: { tier, shortfalls },
+  });
 }
 
 export async function assertPlanFits(
@@ -94,13 +131,8 @@ export async function assertPlanFits(
   tier: string,
 ): Promise<void> {
   if (catalog.fit === undefined) return;
-  const shortfalls = await planShortfalls(ctx, catalog.fit, translatorFor(ctx), tier);
-  const [first] = shortfalls;
-  if (first === undefined) return;
-  throw new UnprocessableError(PLAN_DOES_NOT_FIT_CODE, {
-    i18nKey: PLAN_DOES_NOT_FIT_KEY,
-    i18nParams: first,
-    message: `billing-foundation: tier "${tier}" does not fit the tenant's current stock (${first.used} of ${first.limit} ${first.label})`,
-    details: { tier, shortfalls },
-  });
+  const shortfalls = (await shortfallsByTier(ctx, catalog.fit, translatorFor(ctx), [tier])).get(
+    tier,
+  );
+  if (shortfalls !== undefined) throw planDoesNotFitError(tier, shortfalls);
 }

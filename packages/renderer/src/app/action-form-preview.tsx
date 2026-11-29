@@ -22,7 +22,8 @@ import { dispatcherErrorText } from "./write-failed-error.ts";
 
 type FormValueMap = Readonly<Record<string, unknown>>;
 
-export type PreviewSubmitGate = { readonly blocked: boolean; readonly reason?: string };
+/** Present means the submit is blocked. */
+export type PreviewSubmitGate = { readonly reason?: string };
 
 const PREVIEW_BANNER_VARIANT = { info: "info", warn: "warning", danger: "error" } as const;
 
@@ -54,7 +55,7 @@ function readSubmitGate(data: unknown, preview: ActionFormPreview): PreviewSubmi
     preview.submitDisabledReasonField === undefined
       ? undefined
       : propertyOf(data, preview.submitDisabledReasonField);
-  return { blocked: true, ...(typeof reason === "string" && reason !== "" && { reason }) };
+  return { ...(typeof reason === "string" && reason !== "" && { reason }) };
 }
 
 function isEmptyValue(value: unknown): boolean {
