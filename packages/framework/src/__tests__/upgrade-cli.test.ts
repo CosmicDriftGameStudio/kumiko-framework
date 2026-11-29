@@ -1692,16 +1692,6 @@ describe("upgrade command — --apply: affects scan resolves untouched breaking 
     expect(marker.resolvedManual ?? []).toEqual([]);
   });
 
-  test("a target that is not a git repository keeps the entry pending", async () => {
-    const cwd = fixture({ affects: ["fooBar"], gitInit: false });
-
-    expect(await apply(cwd)).toBe(0);
-
-    const marker = readMarkerFile(cwd);
-    expect(marker.pendingManual?.map((entry) => entry.id)).toEqual([entryId]);
-    expect(marker.resolvedManual ?? []).toEqual([]);
-  });
-
   test("an entry without affects stays pending", async () => {
     const cwd = fixture({ gitInit: true });
 

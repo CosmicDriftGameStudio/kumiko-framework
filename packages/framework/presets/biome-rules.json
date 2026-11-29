@@ -365,6 +365,7 @@
         "!**/packages/framework/src/schema-cli/*.ts",
         "!**/packages/framework/src/upgrade-cli.ts",
         "!**/packages/framework/src/upgrade-cli-internals.ts",
+        "!**/packages/framework/src/upgrade-affects.ts",
         "!**/packages/framework/src/es-ops/runner.ts",
         "!**/packages/framework/src/db/migrate-generator.ts",
         "!**/packages/framework/src/db/migrate-runner.ts",
