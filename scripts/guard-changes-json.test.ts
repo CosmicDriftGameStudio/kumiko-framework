@@ -499,6 +499,13 @@ describe("findChangesetViolations", () => {
         expect(isTextOnlyChangesEdit(root, file)).toBe(false);
       });
 
+      it("rejects dropping a dead codemod together with a changed version", () => {
+        const root = buildRepoWithBase([withCodemod("scripts/codemod/gone.ts")]);
+        editEntries(root, [{ ...baseEntries[1], version: "9.9.9" }]);
+
+        expect(isTextOnlyChangesEdit(root, file)).toBe(false);
+      });
+
       it("rejects dropping only manualAfterCodemod while the codemod stays", () => {
         const root = buildRepoWithBase([withCodemod("scripts/codemod/gone.ts")]);
         editEntries(root, [{ ...baseEntries[1], codemod: "scripts/codemod/gone.ts" }]);
