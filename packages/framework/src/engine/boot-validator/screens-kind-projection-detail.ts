@@ -361,6 +361,13 @@ function validateProjectionDetailStatusFormat(
         `without header.status — there is no status badge to format. Set header.status or remove statusFormat.`,
     });
   }
+  if (header?.secondaryStatusFormat !== undefined && header.secondaryStatus === undefined) {
+    throw bootRuleError(PROJECTION_DETAIL_RULES.statusFormatWithoutStatus, {
+      message:
+        `[Feature ${featureName}] Screen "${screenId}" (projectionDetail) sets header.secondaryStatusFormat ` +
+        `without header.secondaryStatus — there is no second badge to format. Set header.secondaryStatus or remove secondaryStatusFormat.`,
+    });
+  }
 }
 
 function validateProjectionDetailSubtitleParts(
@@ -814,21 +821,23 @@ function validateProjectionDetailSection(
   }
 }
 
-function validateHeaderActionShowOnTabs(
+// One check for every showOnTabs owner on the screen (header actions, metrics, summary).
+function validateShowOnTabs(
   featureName: string,
   screenId: string,
   screen: ProjectionDetailScreenDefinition,
-  action: RowAction,
+  owner: string,
+  showOnTabs: readonly string[] | undefined,
 ): void {
-  // skip: no showOnTabs declared, the action is shown on every tab
-  if (action.showOnTabs === undefined) return;
+  // skip: no showOnTabs declared, the owner is shown on every tab
+  if (showOnTabs === undefined) return;
   const sectionIds = screen.layout.sections.map((section) => section.id);
-  const unknownTab = action.showOnTabs.find((tab) => !sectionIds.includes(tab));
-  if (screen.layout.mode !== "tabs" || action.showOnTabs.length === 0 || unknownTab !== undefined) {
+  const unknownTab = showOnTabs.find((tab) => !sectionIds.includes(tab));
+  if (screen.layout.mode !== "tabs" || showOnTabs.length === 0 || unknownTab !== undefined) {
     throw bootRuleError(PROJECTION_DETAIL_RULES.actionShowOnTabsInvalid, {
       message:
-        `[Feature ${featureName}] Screen "${screenId}" (projectionDetail) action "${action.id}" ` +
-        `sets showOnTabs ${JSON.stringify(action.showOnTabs)}` +
+        `[Feature ${featureName}] Screen "${screenId}" (projectionDetail) ${owner} ` +
+        `sets showOnTabs ${JSON.stringify(showOnTabs)}` +
         (unknownTab !== undefined
           ? `, but "${unknownTab}" is not a section id on this screen`
           : "") +
@@ -861,7 +870,15 @@ export function validateProjectionDetailScreen(
   validateProjectionDetailPresentation(featureName, screenId, screen);
   for (const metric of screen.metrics ?? []) {
     validateProjectionDetailMetric(ctx, screenId, screen, metric);
+    validateShowOnTabs(
+      featureName,
+      screenId,
+      screen,
+      `metric "${metric.field}"`,
+      metric.showOnTabs,
+    );
   }
+  validateShowOnTabs(featureName, screenId, screen, "summary", screen.summary?.showOnTabs);
   validateProjectionDetailStatusTones(featureName, screenId, screen);
   validateProjectionDetailStatusFormat(featureName, screenId, screen);
   validateProjectionDetailSubtitle(ctx, screenId, screen);
@@ -872,7 +889,7 @@ export function validateProjectionDetailScreen(
   for (const action of screen.actions ?? []) {
     validateActionHasIcon(featureName, screenId, "projectionDetail", "action", action);
     validateRecordHeaderAction(ctx, screenId, "projectionDetail", screen.detailFor, action);
-    validateHeaderActionShowOnTabs(featureName, screenId, screen, action);
+    validateShowOnTabs(featureName, screenId, screen, `action "${action.id}"`, action.showOnTabs);
   }
   validateProjectionDetailGuidance(ctx, screenId, screen);
 }

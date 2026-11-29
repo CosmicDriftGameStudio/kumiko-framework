@@ -38,6 +38,11 @@ export const NAMED_FILTER_RULES = {
     summary: "defaultNamedFilter is the id of one of the screen's namedFilters.",
     fix: "Name an id from namedFilters or remove defaultNamedFilter.",
   },
+  allChipWithDefault: {
+    id: "list/named-filter-all-chip-with-default",
+    summary: "allChip and defaultNamedFilter do not combine: the default would re-apply after All.",
+    fix: "Remove allChip or defaultNamedFilter.",
+  },
   emptyStateTitleEmpty: {
     id: "list/named-filter-empty-state-title-empty",
     summary: "A named filter's emptyState.title is a non-empty i18n key.",

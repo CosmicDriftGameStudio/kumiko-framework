@@ -460,6 +460,7 @@ function HeaderOverflow({
                 type="button"
                 role="menuitem"
                 disabled={item.disabled === true}
+                {...(item.disabledReason !== undefined && { title: item.disabledReason })}
                 data-testid={item.testId ?? `shell-header-overflow-item-${item.id}`}
                 onClick={() => {
                   setOpen(false);
@@ -473,7 +474,14 @@ function HeaderOverflow({
                 {item.icon !== undefined && Object.hasOwn(NAV_ICONS, item.icon) && (
                   <Icon name={item.icon} className="size-4 shrink-0" />
                 )}
-                {item.label}
+                {item.disabledReason === undefined ? (
+                  item.label
+                ) : (
+                  <span className="flex min-w-0 flex-col items-start text-left">
+                    {item.label}
+                    <span className="text-xs text-muted-foreground">{item.disabledReason}</span>
+                  </span>
+                )}
               </button>
             ))}
           </div>

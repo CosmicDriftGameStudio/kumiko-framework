@@ -27,6 +27,16 @@ export const ACTION_FORM_PREVIEW_RULES = {
     summary: "preview.section names a fields section of the layout.",
     fix: "Give a layout section that id, or drop section to show the preview below the form.",
   },
+  listDisplayColumns: {
+    id: "action-form-preview/list-display-columns",
+    summary: 'preview.display "list" with a list needs exactly two columns and no footer.',
+    fix: 'Give list two columns (name, value) and drop footer, or use display "tiles".',
+  },
+  placementWithSection: {
+    id: "action-form-preview/placement-with-section",
+    summary: "preview.placement and preview.section exclude each other.",
+    fix: "Drop section to place the panel above the fields, or drop placement.",
+  },
   reasonWithoutGate: {
     id: "action-form-preview/reason-without-gate",
     summary: "preview.submitDisabledReasonField needs preview.submitDisabledField.",

@@ -18,6 +18,7 @@ import type { useAppFeatures } from "./app-features-context.tsx";
 import type { useClientActionRuntime } from "./client-actions.tsx";
 import type { FeatureSchema } from "./feature-schema.ts";
 import type { NavApi, ScreenTarget } from "./nav.tsx";
+import { isShownOnTab } from "./projection-detail-header-model.ts";
 import type { ProjectionDetailScreenWithTarget } from "./projection-detail-states.tsx";
 import { lastSegment } from "./qn.ts";
 import {
@@ -52,13 +53,6 @@ type DetailActionsInput = {
   /** `actions` of the screen's footer writeForm, which sends the form with each writeHandler action. */
   readonly footerFormActions: readonly RowAction[] | undefined;
 };
-
-function isShownOnTab(action: RowAction, activeTabId: string | undefined): boolean {
-  return (
-    action.showOnTabs === undefined ||
-    (activeTabId !== undefined && action.showOnTabs.includes(activeTabId))
-  );
-}
 
 export function useProjectionDetailActions(input: DetailActionsInput) {
   const {
@@ -277,7 +271,7 @@ export function useProjectionDetailActions(input: DetailActionsInput) {
   const recordActions = useMemo((): readonly RenderEditAction[] | undefined => {
     const declaredHasEdit = screen.actions?.some((a) => a.id === "edit") === true;
     const resolved = buildRecordActions({
-      actions: (screen.actions ?? []).filter((a) => isShownOnTab(a, activeTabId)),
+      actions: (screen.actions ?? []).filter((a) => isShownOnTab(a.showOnTabs, activeTabId)),
       record: detailQuery.data ?? {},
       translate: effectiveTranslate,
       nav,

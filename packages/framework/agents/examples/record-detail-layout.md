@@ -66,7 +66,17 @@ header, a metrics band, and a tabbed layout instead of one long stacked form.
   value. An empty value gets no button.
 - the payments tab tones its rows with a `rowTone` rule list (first match wins); the reminder-note
   drawer action is `width: "wide"` with `back: true` (back arrow left of the title closes just that drawer)
-- not shown: row action `active` (pressed button), `rowActionsWhen` and `allowEdit: false`, `photosBeside` (needs a stored image file for `photoGrid`) and `recordSections.omitFirstTitle`
+- round 8 (renderer gaps), in `src/screens.ts`:
+  - `order-remind` (actionForm): a `preview` with `display: "list"`, `placement: "beforeFields"`,
+    `titleField`, `assistField` and `submitLabelField`, answered by `order:remind-preview`; the
+    `note` field takes its `fieldLabels` and `fieldDescriptions` from `{ byField: "channel", keys, otherwise }`
+  - `orders-by-chip`: `namedFilterFacet.allChip: true` with chips (no `defaultNamedFilter`)
+  - payments chart section: `actions` in the card title row and `chart.yMax`
+  - `order-detail`: `showOnTabs` on the `itemCount` metric and on `summary`,
+    `metricsPlacement.wide: "after-guidance"`, banner `layout: "stacked"` with a `busy` notice (from
+    `answerOrderDetail`), `header.secondaryStatusFormat`, and the download-invoice
+    action with a `{ key, params }` label plus `disabledReason` (shown under the label in the overflow menu)
+- not shown: row action `active` (pressed button), `rowActionsWhen` and `allowEdit: false`, `photosBeside` (needs a stored image file for `photoGrid`), `recordSections.omitFirstTitle` and `stepList.titleField` (this page has no `stepList` section)
   (a renderer prop, not reachable from a screen declaration)
 - boot-validator catching two common author mistakes: a `metrics` entry
   with an empty `label`, and a `tabs` layout with fewer than two
@@ -1111,7 +1121,8 @@ describe("record-detail-layout showcase — registration", () => {
         { field: "placedAt", format: { format: "date", dateStyle: "medium" } },
       ],
       status: "status",
-      secondaryStatus: "totalNote",
+      secondaryStatus: "paymentState",
+      secondaryStatusFormat: { format: "enumOption", keyPrefix: "order-desk.payment-state" },
     });
     expect(screen.metrics?.map((metric) => metric.field)).toEqual([
       "totalAmount",
@@ -1175,6 +1186,7 @@ describe("record-detail-layout showcase — guidance", () => {
       field: "summaryLine",
       narrowField: "summaryShort",
       toneField: "summaryTone",
+      showOnTabs: ["items", "payments"],
     });
     expect(screen.banner?.field).toBe("notice");
     expect(screen.steps?.field).toBe("steps");
@@ -1293,7 +1305,7 @@ describe("record-detail-layout showcase — board gaps", () => {
     const detail = registry.getScreen("order-desk:screen:order-detail");
     if (detail?.type !== "projectionDetail") throw new Error("expected projectionDetail");
     expect(detail.progress?.placement).toBe("beside-steps");
-    expect(detail.metricsPlacement).toEqual({ narrow: "before-steps" });
+    expect(detail.metricsPlacement).toEqual({ narrow: "before-steps", wide: "after-guidance" });
     expect(detail.metrics?.map((metric) => metric.subField)).toContain("totalNote");
   });
 });
@@ -1689,13 +1701,17 @@ import {
   answerOrderDetail,
   answerOrderList,
   answerOrderSummary,
+  answerRemindPreview,
   orderListSchema,
   orderSummarySchema,
+  remindChannelSchema,
+  remindPreviewSchema,
 } from "./order-board.ts";
 import {
   orderDetailScreen,
   orderFactsScreen,
   orderRemindScreen,
+  ordersByChipScreen,
   ordersScreen,
   todayScreen,
 } from "./screens.ts";
@@ -1816,9 +1832,20 @@ export function createOrderDeskFeature(): FeatureDefinition {
       access: accessRoles,
     });
 
+    r.queryHandler({
+      name: "order:remind-preview",
+      schema: remindPreviewSchema,
+      handler: async (query) => answerRemindPreview(query.payload),
+      access: accessRoles,
+    });
+
     r.writeHandler({
       name: "order:remind",
-      schema: rowIdSchema,
+      schema: z.object({
+        id: z.string(),
+        channel: remindChannelSchema.optional(),
+        note: z.string().optional(),
+      }),
       handler: async (event) => ({ isSuccess: true as const, data: { id: event.payload.id } }),
       access: accessRoles,
     });
@@ -1844,6 +1871,7 @@ export function createOrderDeskFeature(): FeatureDefinition {
     });
 
     r.screen(ordersScreen);
+    r.screen(ordersByChipScreen);
     r.screen(orderRemindScreen);
     r.screen(todayScreen);
     r.screen(orderDetailScreen);
@@ -1937,6 +1965,27 @@ export const ORDER_DESK_I18N = {
   "order-desk.chart.outstanding-title": { en: "Outstanding amount" },
   "order-desk.chart.outstanding-subtitle": { en: "Per day since the order was placed" },
   "order-desk.chart.credit-limit": { en: "Credit limit" },
+  "screen:orders-by-chip.title": { en: "Orders by chip" },
+  "order-desk.payment-state.partial": { en: "Partly paid" },
+  "order-desk.action.downloadInvoiceFor": { en: "Download invoice {orderNumber}" },
+  "order-desk.action.downloadInvoiceDisabled": { en: "Available once the first payment is in." },
+  "order-desk.remind.note": { en: "Note" },
+  "order-desk.remind.note-mail": { en: "Mail text" },
+  "order-desk.remind.note-phone": { en: "Call notes" },
+  "order-desk.remind.note-hint": { en: "Kept with the reminder." },
+  "order-desk.remind.note-mail-hint": { en: "Added below the standard reminder text." },
+  "order-desk.remind.note-phone-hint": { en: "What to say, and what to ask for." },
+  "order-desk.remind-preview.title": { en: "What happens" },
+  "order-desk.remind-preview.title-mail": { en: "A reminder mail goes out" },
+  "order-desk.remind-preview.title-phone": { en: "A call is scheduled" },
+  "order-desk.remind-preview.submit-mail": { en: "Send reminder mail" },
+  "order-desk.remind-preview.submit-phone": { en: "Schedule call" },
+  "order-desk.remind-preview.assist": {
+    en: "This customer ignored {count} earlier reminders. A call may work better.",
+  },
+  "order-desk.remind-preview.open-amount": { en: "Open amount" },
+  "order-desk.remind-preview.what": { en: "What" },
+  "order-desk.remind-preview.value": { en: "Value" },
   "order-desk:entity:__projection-detail__:field:orderNumber": { en: "Order number" },
   "order-desk:entity:__projection-detail__:field:shippingAddress": { en: "Shipping address" },
   "order-desk:entity:__projection-detail__:field:billingAddress": { en: "Billing address" },
@@ -2424,9 +2473,39 @@ export function answerMoney() {
   };
 }
 
+export const remindChannelSchema = z.enum(["mail", "phone"]);
+
+export const remindPreviewSchema = z.object({
+  id: z.string(),
+  channel: remindChannelSchema.optional(),
+});
+export type RemindPreviewPayload = z.infer<typeof remindPreviewSchema>;
+
+// What a reminder would do. Title, assist hint and submit label depend on the channel, which is
+// why the form reads them from result fields instead of declaring one fixed text.
+export function answerRemindPreview(payload: RemindPreviewPayload) {
+  const byPhone = payload.channel === "phone";
+  return {
+    previewTitle: byPhone
+      ? "order-desk.remind-preview.title-phone"
+      : "order-desk.remind-preview.title-mail",
+    submitLabel: byPhone
+      ? "order-desk.remind-preview.submit-phone"
+      : "order-desk.remind-preview.submit-mail",
+    assist: { i18nKey: "order-desk.remind-preview.assist", params: { count: 2 } },
+    openAmount: "€ 312.00",
+    recipient: [
+      { label: "Customer", value: "Aiko Tanaka" },
+      { label: "Reachable by", value: byPhone ? "+49 30 1234567" : "aiko.tanaka@example.com" },
+      { label: "Earlier reminders", value: "2" },
+    ],
+  };
+}
+
 export function answerOrderDetail(id: string) {
   return {
     id,
+    paymentState: "partial",
     customerName: "Aiko Tanaka",
     orderNumber: "SO-10482",
     shortTitle: "SO-10482",
@@ -2459,7 +2538,12 @@ export function answerOrderDetail(id: string) {
     mobileLine: "€ 312.00 open of € 1,248.00",
     summaryTone: "warn",
     narrowSubtitle: "SO-10482 · placed 21 Aug",
-    notice: { title: "Payment overdue", text: "312 EUR is 14 days overdue", tone: "bad" },
+    notice: {
+      title: "Reminder is being sent",
+      text: "312 EUR is 14 days overdue",
+      tone: "warn",
+      busy: true,
+    },
     steps: [
       {
         id: "remind",
@@ -2495,7 +2579,12 @@ export function answerOrderDetail(id: string) {
 ### src/screens.ts
 
 ```ts
-import { createFileField, type ScreenDefinition } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  createFileField,
+  createSelectField,
+  createTextField,
+  type ScreenDefinition,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { accessRoles, ORDER_LIST_QUERY } from "./order-board.ts";
 
 export const ordersScreen: ScreenDefinition = {
@@ -2626,6 +2715,27 @@ export const ordersScreen: ScreenDefinition = {
       params: { pick: ["id"] },
     },
   ],
+  access: accessRoles,
+};
+
+// Same query and filters as `orders`, as chips: "chips" is the display that takes `allChip`, and the
+// leading "All" chip needs the list to have no `defaultNamedFilter`.
+export const ordersByChipScreen: ScreenDefinition = {
+  id: "orders-by-chip",
+  type: "projectionList",
+  query: ORDER_LIST_QUERY,
+  columns: [
+    { field: "orderNumber", label: "order-desk.col.order" },
+    { field: "customerName", label: "order-desk.col.customer" },
+    { field: "openAmount", label: "order-desk.col.open-amount" },
+  ],
+  namedFilters: [
+    { id: "action-needed", label: "order-desk.filter.action-needed" },
+    { id: "reminder-due", label: "order-desk.filter.reminder-due" },
+    { id: "ending-soon", label: "order-desk.filter.ending-soon" },
+  ],
+  defaultSort: { field: "urgency", dir: "desc" },
+  namedFilterFacet: { display: "chips", showCounts: true, allChip: true },
   access: accessRoles,
 };
 
@@ -2816,13 +2926,23 @@ export const orderDetailScreen: ScreenDefinition = {
     ],
     status: "status",
     // A second badge beside `status`; it resolves its text and tone the same way.
-    secondaryStatus: "totalNote",
+    secondaryStatus: "paymentState",
+    // Turns the raw state ("partial") into text; no extra translated query field needed.
+    secondaryStatusFormat: { format: "enumOption", keyPrefix: "order-desk.payment-state" },
   },
   breadcrumb: { field: "path" },
-  summary: { field: "summaryLine", narrowField: "summaryShort", toneField: "summaryTone" },
+  summary: {
+    field: "summaryLine",
+    narrowField: "summaryShort",
+    toneField: "summaryTone",
+    // About payments, so it stays off the details, attachment and note tabs.
+    showOnTabs: ["items", "payments"],
+  },
   banner: {
     field: "notice",
     iconless: true,
+    // The title carries the message ("Reminder is being sent"), so it gets its own bold line.
+    layout: "stacked",
     actions: [
       {
         kind: "navigate",
@@ -2862,7 +2982,8 @@ export const orderDetailScreen: ScreenDefinition = {
   },
   mobileSummary: "mobileLine",
   metricsStyle: "tiles",
-  metricsPlacement: { narrow: "before-steps" },
+  // Wide screens read the banner and steps before the figures too.
+  metricsPlacement: { narrow: "before-steps", wide: "after-guidance" },
   metrics: [
     {
       field: "totalAmount",
@@ -2882,6 +3003,8 @@ export const orderDetailScreen: ScreenDefinition = {
     {
       field: "itemCount",
       label: "order-desk.metric.itemCount",
+      // A count of items is noise on the payments and details tabs.
+      showOnTabs: ["items"],
       navigate: { tab: "items" },
     },
     { field: "placedAt", label: "order-desk.metric.placedAt", hideOnNarrow: true },
@@ -2949,8 +3072,20 @@ export const orderDetailScreen: ScreenDefinition = {
         subtitle: "order-desk.chart.outstanding-subtitle",
         // Output field of the detail query; same data shape as a dashboard timeseries.
         field: "outstandingTrend",
+        // Top right in the card title row, like the actions of a fields section.
+        actions: [
+          {
+            kind: "navigate",
+            id: "chart-refresh",
+            label: "order-desk.action.refreshOrder",
+            screen: "order-detail",
+            icon: "refresh",
+          },
+        ],
         chart: {
           chart: "timeseries",
+          // Fixed axis end just above the credit limit, so the line does not jump with the data.
+          yMax: 1600,
           thresholds: [{ value: 1500, label: "order-desk.chart.credit-limit", tone: "bad" }],
         },
       },
@@ -3012,11 +3147,17 @@ export const orderDetailScreen: ScreenDefinition = {
     {
       kind: "navigate",
       id: "download-invoice",
-      label: "order-desk.action.downloadInvoice",
+      // `{ key, params }` maps the placeholder to a field of the loaded record.
+      label: {
+        key: "order-desk.action.downloadInvoiceFor",
+        params: { orderNumber: "orderNumber" },
+      },
       screen: "order-detail",
       icon: "download",
       // Shown but not clickable until the order has a payment.
       disabled: { field: "paymentsCount", eq: 0 },
+      // Names why in the tooltip, and under the label when the page header folds it into its menu.
+      disabledReason: "order-desk.action.downloadInvoiceDisabled",
     },
     {
       kind: "navigate",
@@ -3062,7 +3203,54 @@ export const orderRemindScreen: ScreenDefinition = {
   id: "order-remind",
   type: "actionForm",
   handler: "order-desk:write:order:remind",
-  fields: { id: { type: "text" } },
-  layout: { sections: [{ fields: [{ field: "id", readOnly: true }] }] },
+  fields: {
+    id: { type: "text" },
+    channel: createSelectField({ options: ["mail", "phone"] as const }),
+    note: createTextField({ personal: false, reason: "is_business_data" }),
+  },
+  layout: {
+    sections: [{ fields: [{ field: "id", readOnly: true }, "channel", "note"] }],
+  },
+  // The note is a mail text or call notes, depending on the channel picked above it.
+  fieldLabels: {
+    note: {
+      byField: "channel",
+      keys: {
+        mail: "order-desk.remind.note-mail",
+        phone: "order-desk.remind.note-phone",
+      },
+      otherwise: "order-desk.remind.note",
+    },
+  },
+  fieldDescriptions: {
+    note: {
+      byField: "channel",
+      keys: {
+        mail: "order-desk.remind.note-mail-hint",
+        phone: "order-desk.remind.note-phone-hint",
+      },
+      otherwise: "order-desk.remind.note-hint",
+    },
+  },
+  preview: {
+    query: "order-desk:query:order:remind-preview",
+    fields: ["id", "channel"],
+    // The panel reads before the fields: the user sees who is reminded, then writes the note.
+    placement: "beforeFields",
+    // Name/value rows, because the recipient values are long.
+    display: "list",
+    title: "order-desk.remind-preview.title",
+    titleField: "previewTitle",
+    assistField: "assist",
+    submitLabelField: "submitLabel",
+    facts: [{ field: "openAmount", label: "order-desk.remind-preview.open-amount" }],
+    list: {
+      field: "recipient",
+      columns: [
+        { field: "label", label: "order-desk.remind-preview.what" },
+        { field: "value", label: "order-desk.remind-preview.value" },
+      ],
+    },
+  },
 };
 ```

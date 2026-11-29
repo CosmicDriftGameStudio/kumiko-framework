@@ -222,6 +222,26 @@ describe("validateBoot — named list filters", () => {
       expect(() => validateBoot([feature])).not.toThrow();
     });
 
+    test("rejects allChip together with defaultNamedFilter", () => {
+      const feature = ledgerFeature(
+        {
+          namedFilters: SORTED_OPEN,
+          namedFilterFacet: { display: "chips", allChip: true },
+          defaultNamedFilter: "open",
+        },
+        true,
+      );
+      expect(() => validateBoot([feature])).toThrow(/allChip together with defaultNamedFilter/);
+    });
+
+    test("accepts allChip without defaultNamedFilter", () => {
+      const feature = ledgerFeature(
+        { namedFilters: SORTED_OPEN, namedFilterFacet: { display: "chips", allChip: true } },
+        true,
+      );
+      expect(() => validateBoot([feature])).not.toThrow();
+    });
+
     test("rejects a filter emptyState with a blank title", () => {
       const feature = ledgerFeature({
         namedFilters: [

@@ -39,6 +39,8 @@ export type RecordNotice = {
   /** Shown instead of `text` below `sm`. */
   readonly narrowText?: string;
   readonly tone?: SelectOptionTone;
+  /** Marks a running process: the banner icon becomes a spinner so the user sees work in progress instead of a static state. */
+  readonly busy?: true;
   // Extra row fields feed the banner actions' show/enabled predicates only; they are never rendered.
   readonly [field: string]: unknown;
 };
@@ -79,6 +81,8 @@ export type RecordSummarySpec = {
   readonly narrowField?: string;
   /** Draws the sentence as plain text led by this icon (e.g. "sparkles" for an AI statement) instead of the bordered box. */
   readonly icon?: IconKey;
+  /** Section ids of the tabs the sentence shows on, so a tab-specific statement does not hover over unrelated tabs. Like a header action's `showOnTabs`, it stays hidden while no tab is active. Needs `layout.mode: "tabs"`; ids must exist. */
+  readonly showOnTabs?: readonly string[];
 };
 
 export type RecordBannerSpec = {
@@ -86,6 +90,8 @@ export type RecordBannerSpec = {
   readonly field: string;
   /** Draws the notice without the tone icon. */
   readonly iconless?: true;
+  /** `"stacked"` draws the title as a bold line above the text instead of the muted inline title, for banners whose title carries the message. */
+  readonly layout?: "stacked";
   readonly actions?: readonly RecordGuidanceAction[];
 };
 

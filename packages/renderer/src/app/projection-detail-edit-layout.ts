@@ -26,6 +26,7 @@ export function detailEditLayoutProps(args: {
     ...(screen.footerHint !== undefined && { footerHint: translate(screen.footerHint) }),
     ...(hasTabs &&
       activeSections.length === 1 &&
+      activeSections[0]?.showTitleInTab !== true &&
       screen.layout.narrowTabs !== false && { hideSectionTitles: true as const }),
     recordSections: {
       labelTitles: true,

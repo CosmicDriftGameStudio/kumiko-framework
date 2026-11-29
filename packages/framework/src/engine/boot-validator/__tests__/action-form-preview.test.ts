@@ -157,3 +157,82 @@ describe("actionForm preview", () => {
     );
   });
 });
+
+describe("actionForm preview display and placement", () => {
+  const twoColumns = {
+    field: "items",
+    columns: [
+      { field: "name", label: "shop:preview.name" },
+      { field: "qty", label: "shop:preview.qty" },
+    ],
+  };
+
+  test("display list with a two-column list passes", () => {
+    expect(() =>
+      validateBoot([featureWithPreview({ ...FULL_PREVIEW, display: "list", list: twoColumns })]),
+    ).not.toThrow();
+  });
+
+  test("display list with one column is rejected by list-display-columns", () => {
+    expect(() => validateBoot([featureWithPreview({ ...FULL_PREVIEW, display: "list" })])).toThrow(
+      /action-form-preview\/list-display-columns|exactly two columns/,
+    );
+  });
+
+  test("display list with a footer is rejected", () => {
+    const list = {
+      ...twoColumns,
+      footer: [{ label: "shop:preview.sum", cells: { qty: "count" } }],
+    };
+    expect(() =>
+      validateBoot([featureWithPreview({ ...FULL_PREVIEW, display: "list", list })]),
+    ).toThrow(/exactly two columns and no footer/);
+  });
+
+  test("placement together with section is rejected by placement-with-section", () => {
+    expect(() =>
+      validateBoot([
+        featureWithPreview({ ...FULL_PREVIEW, placement: "beforeFields", section: "main" }),
+      ]),
+    ).toThrow(/placement "beforeFields" and section "main"/);
+  });
+
+  test("placement alone passes", () => {
+    expect(() =>
+      validateBoot([featureWithPreview({ ...FULL_PREVIEW, placement: "beforeFields" })]),
+    ).not.toThrow();
+  });
+});
+
+describe("actionForm fieldLabels byField", () => {
+  function featureWithLabelRef(byField: string) {
+    return defineFeature("shop", (r) => {
+      r.writeHandler({
+        name: "item:set-status",
+        schema: z.object({ kind: z.string(), host: z.string() }),
+        handler: async () => ({ isSuccess: true as const, data: {} }),
+        access: OPEN_TO_ALL,
+      });
+      r.screen({
+        id: "set-host",
+        type: "actionForm",
+        handler: "shop:write:item:set-status",
+        fields: { kind: { type: "text" }, host: { type: "text" } },
+        fieldLabels: {
+          host: { byField, keys: { domain: "shop:host.domain" }, otherwise: "shop:host" },
+        },
+        layout: { sections: [{ title: "Host", fields: ["kind", "host"] }] },
+      } as never);
+    });
+  }
+
+  test("a byField naming a form field passes", () => {
+    expect(() => validateBoot([featureWithLabelRef("kind")])).not.toThrow();
+  });
+
+  test("an unknown byField is rejected", () => {
+    expect(() => validateBoot([featureWithLabelRef("nope")])).toThrow(
+      /fieldLabels\.host byField names unknown field "nope"/,
+    );
+  });
+});

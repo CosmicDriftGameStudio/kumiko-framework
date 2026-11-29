@@ -35,7 +35,7 @@ export const PROJECTION_DETAIL_RULES = {
   actionShowOnTabsInvalid: {
     id: "projection-detail/action-show-on-tabs-invalid",
     summary:
-      'A header action showOnTabs is non-empty, names section ids of the screen and needs layout.mode "tabs".',
+      'A showOnTabs on a header action, metric or summary is non-empty, names section ids of the screen and needs layout.mode "tabs".',
     fix: "List existing section ids or remove showOnTabs.",
   },
   metricLabelMissing: {
@@ -50,8 +50,9 @@ export const PROJECTION_DETAIL_RULES = {
   },
   statusFormatWithoutStatus: {
     id: "projection-detail/status-format-without-status",
-    summary: "header.statusFormat is only set together with header.status.",
-    fix: "Set header.status or remove statusFormat.",
+    summary:
+      "header.statusFormat is only set together with header.status, header.secondaryStatusFormat with header.secondaryStatus.",
+    fix: "Set the matching status field or remove the format.",
   },
   subtitleHrefWithMultiPart: {
     id: "projection-detail/subtitle-href-with-multi-part",

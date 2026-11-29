@@ -129,7 +129,7 @@ function TextField(props: TextFieldProps): ReactNode; // Text field = Field + In
 function TextareaField(props: TextareaFieldProps): ReactNode; // Multi-line text field = Field + Input(kind:"textarea").
 function ThemeMenuItem(props: ThemeMenuItemProps): ReactNode; // Theme toggle as a dropdown entry, for a user menu that carries the shell controls.
 function ThemeToggle(props: ThemeToggleProps): ReactNode;
-function TimeseriesChart(props: { points: TimeseriesPoint[]; windowStartMs: number; windowEndMs: number; tone?: StatusTone; ariaLabel: string; axisLabels?: { start: string; mid?: string; end: string; }; xAxis?: TimeseriesXAxis; yAxis?: TimeseriesYAxis; height?: TimeseriesHeight; markers?: ChartMarker[]; formatMarkerTime?: (atMs: number) => string; referenceLines?: TimeseriesReferenceLine[]; yHeadroom?: number; emptyContent?: ReactNode; testId?: string; }): ReactNode; // Time-series line chart (smoothed line with area fill).
+function TimeseriesChart(props: { points: TimeseriesPoint[]; windowStartMs: number; windowEndMs: number; tone?: StatusTone; ariaLabel: string; axisLabels?: { start: string; mid?: string; end: string; }; xAxis?: TimeseriesXAxis; yAxis?: TimeseriesYAxis; height?: TimeseriesHeight; markers?: ChartMarker[]; formatMarkerTime?: (atMs: number) => string; referenceLines?: TimeseriesReferenceLine[]; yHeadroom?: number; yMax?: number; emptyContent?: ReactNode; testId?: string; }): ReactNode; // Time-series line chart (smoothed line with area fill).
 function ToastProvider(props: ToastProviderProps): ReactNode;
 function TokensProvider(props: TokensProviderProps): ReactNode;
 function Topbar(props: TopbarProps): ReactNode;
@@ -283,6 +283,7 @@ type AvatarSize = "xs" | "sm" | "md" | "lg";
 type BannerProps = { // Banner for an inline message or page state (for example, "Loading…" or "Screen not found").
   variant?: "error" | "info" | "loading" | "warning" | "primary" | "hint" | "ok" | "assist"; // "error" for alerts (conflict, network error), "info" for neutral placeholders (not-found, loading), "loading" for load states, "warning" for a non-blocking but attention-grabbing notice (e.g. secretMint's "this is shown only once"), "primary" for a call-to-action notice (neutral background, accent in the primary color; pair it with `title` and `actions`), "hint" for a quiet aside on a muted background (e.g. per-entry results of a submit, with an "Open" link in `actions`), "ok" for a completed state (e.g. "Done"), "assist" for an AI hint: soft primary surface, primary text, no border.
   inline?: boolean; // Title and text run on one line (text right behind the bold title); the text is dropped below sm, so a phone shows title and actions only.
+  busy?: boolean; // Spins the icon to show a running process; the spin stops under `prefers-reduced-motion`.
   density?: "default" | "compact"; // "compact" is one line: the title reads inline before the text.
   icon?: NavIconKey; // Icon left of the text.
   title?: ReactNode; // Bold heading above `children`, inside the text column.
@@ -1517,6 +1518,7 @@ type RenderEditProps<TValues extends FormValues, TCtx = unknown> = {
   }; // Record-view look of a projectionDetail; each key is opt-in.
   fillScreenHeight?: boolean; // Screen body fills the shell height: the form gets `fillHeight` and `stickyActions` (sections scroll, footer pinned).
   leadContent?: ReactNode; // Rendered first inside the form, above the sections, in the same column and rhythm — for content that belongs to the form but is no field (e.g. the secret a confirm step refers to).
+  aboveSections?: (values: Readonly<Record<string, unknown>>) => ReactNode; // Rendered before the sections, right after `leadContent`, with the live form values.
   belowSections?: (values: Readonly<Record<string, unknown>>) => ReactNode; // Rendered after the sections, above the form actions, with the live form values.
   afterSection?: (sectionId: string, values: Readonly<Record<string, unknown>>) => ReactNode; // Rendered at the end of the fields section with this id, with the live form values.
   submitBlocked?: boolean; // Blocks submit (button and Enter) while fields stay editable — unlike `disabled`, which locks the whole form.

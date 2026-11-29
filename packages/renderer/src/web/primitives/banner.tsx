@@ -205,6 +205,7 @@ export function DefaultBanner({
   actionsPlacement = "end",
   padded,
   inline = false,
+  busy = false,
   testId,
   id,
 }: BannerProps): ReactNode {
@@ -228,7 +229,14 @@ export function DefaultBanner({
       className={bannerLayoutClass(variant, compact, actionsBelow, wrapsActions)}
     >
       {icon !== undefined && (
-        <Icon name={icon} className={cn("size-3.5 shrink-0", ICON_COLOR_CLASS[variant])} />
+        <Icon
+          name={icon}
+          className={cn(
+            "size-3.5 shrink-0",
+            ICON_COLOR_CLASS[variant],
+            busy && "motion-safe:animate-spin",
+          )}
+        />
       )}
       <BannerText
         compact={compact}

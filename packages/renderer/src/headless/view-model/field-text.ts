@@ -1,8 +1,10 @@
 import type { FieldTextRef } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { Translate } from "./types.ts";
 
+/** The key shown when no form value decides: the plain key, or `otherwise` of a `byField` ref. */
 export function fieldTextKey(ref: FieldTextRef): string {
-  return typeof ref === "string" ? ref : ref.key;
+  if (typeof ref === "string") return ref;
+  return "byField" in ref ? ref.otherwise : ref.key;
 }
 
 /** Translates a label or help text, filling `{placeholder}`s from the form values (hidden
@@ -13,6 +15,12 @@ export function resolveFieldText(
   translate: Translate,
 ): { readonly text: string; readonly complete: boolean } {
   if (typeof ref === "string") return { text: translate(ref), complete: true };
+  if ("byField" in ref) {
+    const value = values[ref.byField];
+    const key = value === undefined || value === null ? undefined : String(value);
+    const picked = key !== undefined && Object.hasOwn(ref.keys, key) ? ref.keys[key] : undefined;
+    return { text: translate(picked ?? ref.otherwise), complete: true };
+  }
   const params: Record<string, string> = {};
   let complete = true;
   for (const [placeholder, fieldName] of Object.entries(ref.params)) {

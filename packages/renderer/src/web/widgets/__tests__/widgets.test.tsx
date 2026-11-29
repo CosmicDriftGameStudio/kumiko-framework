@@ -765,6 +765,12 @@ describe("TimeseriesChart axes and height", () => {
     expect(labels).toEqual(["0", "0.2", "0.4", "0.6", "0.8", "1"]);
   });
 
+  test("yMax is the top tick and the ticks are evenly spaced up to it", () => {
+    const { container } = render(<TimeseriesChart {...base} yMax={7} yAxis={{ ticks: 3 }} />);
+    const labels = [...container.querySelectorAll("[data-y-label]")].map((n) => n.textContent);
+    expect(labels).toEqual(["0", "3.5", "7"]);
+  });
+
   test("xAxis renders n date labels across the window", () => {
     const { container } = render(
       <TimeseriesChart {...base} xAxis={{ ticks: 5, format: (ms) => `t${ms}` }} />,
@@ -970,6 +976,21 @@ describe("TimeseriesChart", () => {
     expect(container.querySelector("path[fill='none']")?.getAttribute("d")).toContain(
       "L 300.0 32.0",
     );
+  });
+
+  test("yMax fixes the top of the scale: a line at yMax sits on the top edge despite headroom", () => {
+    const { container } = render(
+      <TimeseriesChart
+        points={flatSeries(40)}
+        windowStartMs={0}
+        windowEndMs={1000}
+        ariaLabel="Auslastung"
+        referenceLines={[{ value: 100, label: "limit" }]}
+        yHeadroom={0.15}
+        yMax={100}
+      />,
+    );
+    expect(container.querySelector("line[data-reference-line]")?.getAttribute("y1")).toBe("0");
   });
 
   test("aria-describedby points to desc with the line labels", () => {

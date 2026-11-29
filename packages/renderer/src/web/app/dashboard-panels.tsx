@@ -629,6 +629,7 @@ export function ChartPlot({
       formatMarkerTime={formats.formatDay}
       {...((panel.valueFormat !== undefined ||
         panel.unit !== undefined ||
+        panel.yMax !== undefined ||
         thresholds.length > 0) && {
         yAxis: {
           ticks: 3,
@@ -645,6 +646,7 @@ export function ChartPlot({
         })),
         yHeadroom: THRESHOLD_Y_HEADROOM,
       })}
+      {...(panel.yMax !== undefined && { yMax: panel.yMax })}
       {...(timeseriesHeight !== undefined && { height: timeseriesHeight })}
       ariaLabel={label}
       testId={testId}

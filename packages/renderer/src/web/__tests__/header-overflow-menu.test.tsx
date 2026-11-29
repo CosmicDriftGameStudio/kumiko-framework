@@ -90,6 +90,31 @@ describe("header overflow menu", () => {
     expect(onSelect).toHaveBeenCalledTimes(1);
   });
 
+  test("a disabled item lists its reason under the label", () => {
+    setViewportWidth(PHONE);
+    renderWithSidebar(
+      <PageHeaderSlotProvider>
+        <ShellHeader schema={emptySchema} />
+        <HeaderItems
+          items={[
+            {
+              id: "export",
+              label: "Export",
+              disabled: true,
+              disabledReason: "Needs the larger plan",
+              onSelect: () => {},
+            },
+            { id: "plain", label: "Plain", onSelect: () => {} },
+          ]}
+        />
+      </PageHeaderSlotProvider>,
+    );
+    const row = screen.getByTestId("shell-header-overflow-item-export");
+    expect(row.textContent).toContain("Needs the larger plan");
+    expect((row as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId("shell-header-overflow-item-plain").textContent).toBe("Plain");
+  });
+
   test("is a right-aligned menu with menuitem rows, not a full-width panel", () => {
     setViewportWidth(PHONE);
     renderHeader(() => {});

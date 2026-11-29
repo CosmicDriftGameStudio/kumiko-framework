@@ -519,9 +519,13 @@ export function ActionOverflowMenu({
                 item.onSelect();
               }}
               className={cn(item.variant === "danger" && "text-destructive focus:text-destructive")}
+              {...(item.disabledReason !== undefined && { title: item.disabledReason })}
             >
               {resolvedIcon !== undefined && <Icon name={resolvedIcon} className="size-4" />}
               {item.label}
+              {item.disabledReason !== undefined && (
+                <span className="block text-xs text-muted-foreground">{item.disabledReason}</span>
+              )}
             </DropdownMenuItem>
           );
         })}

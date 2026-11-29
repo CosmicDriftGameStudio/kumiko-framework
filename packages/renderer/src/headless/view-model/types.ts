@@ -601,7 +601,8 @@ export type EditChartSectionViewModel = {
   readonly chart: DashboardChartSpec;
   /** The record's value of the section's `field`, handed to the chart as it is. */
   readonly data: unknown;
-  readonly actions?: undefined;
+  /** From `EditChartSection.actions`. */
+  readonly actions?: readonly RowAction[];
 };
 
 export type EditRelatedListSectionViewModel = Pick<

@@ -28,6 +28,10 @@ function offeredRefs(
   return allRefs?.filter((ref) => isUiAccessGranted(ref.access, userRoles)) ?? [];
 }
 
+function hasAllEntry(options: NamedFilterFacetOptions | undefined): boolean {
+  return options?.display === "select" || options?.allChip === true;
+}
+
 /** One toggle chip (or one select entry) per named filter the user may open, rendered by the facet row. */
 export function buildNamedFilterFacet(
   allRefs: readonly NamedListFilterRef[] | undefined,
@@ -59,7 +63,7 @@ export function buildNamedFilterFacet(
         ? translate(options.label)
         : refs.map((ref) => translate(ref.label)).join(" / "),
     options: refs.map((ref) => ({ value: ref.id, label: translate(ref.label) })),
-    chips: isSelect
+    chips: hasAllEntry(options)
       ? [
           {
             id: NAMED_FILTER_ALL_CHIP_ID,
@@ -99,7 +103,7 @@ export function buildNamedFilterCountQueries(
   const refs = offeredRefs(allRefs, userRoles);
   if (refs.length === 0) return [];
   const ids: readonly (string | undefined)[] = [
-    ...(options.display === "select" ? [undefined] : []),
+    ...(hasAllEntry(options) ? [undefined] : []),
     ...refs.map((ref) => ref.id),
   ];
   return ids.map((id) => ({

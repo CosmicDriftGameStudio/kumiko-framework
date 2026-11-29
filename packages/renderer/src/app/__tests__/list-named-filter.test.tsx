@@ -285,6 +285,25 @@ describe("entityList namedFilters", () => {
     expect(JSON.stringify(queryCalls)).not.toContain("__namedFilter");
   });
 
+  test("allChip puts an all chip first; pressing it clears the active filter", async () => {
+    reset();
+    renderScreen(
+      taskSchema({ namedFilters: OVERDUE, namedFilterFacet: { display: "chips", allChip: true } }),
+      QN,
+      { "task-list.filter": "overdue" },
+    );
+    const props = await capturedTable();
+    const facet = props.filterFacets?.find((f) => f.field === "__namedFilter");
+    expect(facet?.chips?.map((chip) => chip.id)).toEqual(["all", "overdue"]);
+
+    const before = queryCalls.length;
+    await act(async () => {
+      props.onFilterChange?.("__namedFilter", []);
+    });
+    await waitFor(() => expect(queryCalls.length).toBeGreaterThan(before));
+    expect(namedFilterOf(queryCalls[queryCalls.length - 1]?.payload)).toBeUndefined();
+  });
+
   test("defaultFilters are not applied while a named filter is active", async () => {
     reset();
     renderScreen(taskSchema({ namedFilters: OVERDUE, defaultFilters: { status: ["open"] } }), QN, {

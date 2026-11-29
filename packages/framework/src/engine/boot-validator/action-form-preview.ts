@@ -36,6 +36,21 @@ function validateSection(
   });
 }
 
+function validateDisplayAndPlacement(where: string, preview: ActionFormPreview): void {
+  if (preview.placement !== undefined && preview.section !== undefined) {
+    throw bootRuleError(ACTION_FORM_PREVIEW_RULES.placementWithSection, {
+      message: `${where} sets placement "${preview.placement}" and section "${preview.section}"; the panel can have only one place. Drop one.`,
+    });
+  }
+  if (preview.display !== "list" || preview.list === undefined) return;
+  const footerRows = preview.list.footer?.length ?? 0;
+  if (preview.list.columns.length !== 2 || footerRows > 0) {
+    throw bootRuleError(ACTION_FORM_PREVIEW_RULES.listDisplayColumns, {
+      message: `${where} display "list" shows the list as name/value rows, so it needs exactly two columns and no footer; it has ${preview.list.columns.length} column(s) and ${footerRows} footer row(s).`,
+    });
+  }
+}
+
 function validateFacts(where: string, facts: NonNullable<ActionFormPreview["facts"]>): void {
   for (const fact of facts) {
     if (!isBlank(fact.label)) continue;
@@ -90,6 +105,7 @@ export function validateActionFormPreview(
   if (preview === undefined) return;
   const where = `[Feature ${featureName}] Screen "${screenId}" (actionForm) preview`;
   validateSentFields(where, preview, fieldNames);
+  validateDisplayAndPlacement(where, preview);
   validateSection(where, preview, screen);
   const facts = preview.facts ?? [];
   if (

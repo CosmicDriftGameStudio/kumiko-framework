@@ -85,6 +85,50 @@ function renderRequest(state: string, tab?: string): void {
   );
 }
 
+describe("stepList titleField", () => {
+  const titled = (heading: unknown): void => {
+    const stepScreen: ProjectionDetailScreenDefinition = {
+      id: "request-detail",
+      type: "projectionDetail",
+      query: "swap:query:request:detail",
+      layout: {
+        sections: [
+          {
+            kind: "stepList",
+            title: "How a swap works",
+            titleField: "heading",
+            field: "steps",
+          },
+        ],
+      },
+    };
+    const query: MockQueryHandler = async () => ({
+      isSuccess: true,
+      data: { id: "r1", heading, steps: [{ title: "Offer sent" }] },
+    });
+    render(
+      <DispatcherProvider dispatcher={createMockDispatcher({ query })}>
+        <KumikoScreen
+          schema={{ featureName: "swap", entities: {}, screens: [stepScreen] }}
+          qn="swap:screen:request-detail"
+          entityId="r1"
+        />
+      </DispatcherProvider>,
+    );
+  };
+
+  test("the record field replaces the static title", async () => {
+    titled("Rent increase 2027");
+    await screen.findByText("Rent increase 2027");
+    expect(screen.queryByText("How a swap works")).toBeNull();
+  });
+
+  test("an empty record field falls back to the static title", async () => {
+    titled("");
+    await screen.findByText("How a swap works");
+  });
+});
+
 describe("projectionDetail composite tab", () => {
   test("the first tab shows fields, related list and numbered steps together", async () => {
     renderRequest("open");

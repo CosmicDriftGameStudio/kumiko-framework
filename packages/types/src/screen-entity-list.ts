@@ -319,8 +319,8 @@ export type RowActionWriteHandler = {
   readonly kind?: "writeHandler";
   /** Stable id per screen — kebab-case, unique within the action set. */
   readonly id: string;
-  /** Display text (i18n key). */
-  readonly label: string;
+  /** Display text (i18n key). A `RowI18nRef` fills placeholders from the record; only valid on record and banner actions, a list-row action is rejected at boot. */
+  readonly label: string | RowI18nRef;
   /** Qualified name of the server handler, e.g.
    *  "publicstatus:write:maintenance:start". Dispatched via
    *  useDispatcher. */
@@ -372,7 +372,8 @@ export type RowActionWriteHandler = {
 export type RowActionNavigateBase = {
   readonly kind: "navigate";
   readonly id: string;
-  readonly label: string;
+  /** Display text (i18n key); a `RowI18nRef` only on record and banner actions. */
+  readonly label: string | RowI18nRef;
   /** Field name whose value is embedded as entityId in the URL path
    *  (`/<workspace>/<screen>/<entityId>`). entityEdit reads the id
    *  EXCLUSIVELY from the path. Default: "id" if the target screen is an
@@ -437,7 +438,8 @@ export type RowActionNavigate = RowActionNavigateBase &
 export type RowActionDrawer = {
   readonly kind: "drawer";
   readonly id: string;
-  readonly label: string;
+  /** Display text (i18n key); a `RowI18nRef` only on record and banner actions. */
+  readonly label: string | RowI18nRef;
   /** Short, unqualified id of an `actionForm` or `projectionDetail` screen in
    *  the same feature. A projectionDetail target opens that record's detail
    *  (tabs, related lists, actions) in the drawer; the clicked row's `id` is
@@ -497,7 +499,8 @@ export type RowActionDrawer = {
 export type RowActionClientAction = {
   readonly kind: "clientAction";
   readonly id: string;
-  readonly label: string;
+  /** Display text (i18n key); a `RowI18nRef` only on record and banner actions. */
+  readonly label: string | RowI18nRef;
   /** Registered client handler name, `<feature>:<kebab>`, e.g.
    *  "auth-email-password:request-password-reset". Resolved when the action is
    *  triggered; a name no client feature registered shows an error toast. */

@@ -219,7 +219,7 @@ function pushActionFormShapedKeys(
 }
 
 function pushRowActionKeys(out: Set<string>, action: RowAction): void {
-  pushKey(out, action.label);
+  pushKey(out, typeof action.label === "object" ? action.label.key : action.label);
   if (
     action.kind === "writeHandler" ||
     action.kind === "clientAction" ||
@@ -306,6 +306,7 @@ function pushStepListOrChartSectionKeys(
   if (section.kind === "chart") {
     pushKey(out, section.subtitle);
     pushDashboardChartSpecKeys(out, section.chart);
+    for (const action of section.actions ?? []) pushRowActionKeys(out, action);
   }
 }
 
@@ -398,8 +399,9 @@ type ScreenKeyCollectors = {
 
 type FieldLabelOverrides = Readonly<Record<string, FieldTextRef>> | undefined;
 
-function fieldTextRefKey(ref: FieldTextRef): string {
-  return typeof ref === "string" ? ref : ref.key;
+function fieldTextRefKeys(ref: FieldTextRef): readonly string[] {
+  if (typeof ref === "string") return [ref];
+  return "byField" in ref ? [...Object.values(ref.keys), ref.otherwise] : [ref.key];
 }
 
 function pushFieldLabelOrOverrideKey(
@@ -410,8 +412,9 @@ function pushFieldLabelOrOverrideKey(
   treatAsKey = false,
 ): void {
   const override = fieldLabels?.[fieldName];
-  if (override !== undefined) pushKey(ctx.out, fieldTextRefKey(override), treatAsKey);
-  else ctx.out.add(fieldLabelKey(ctx.featureName, labelEntity, fieldName));
+  if (override !== undefined) {
+    for (const key of fieldTextRefKeys(override)) pushKey(ctx.out, key, treatAsKey);
+  } else ctx.out.add(fieldLabelKey(ctx.featureName, labelEntity, fieldName));
 }
 
 function pushListChromeKeys(
@@ -522,7 +525,7 @@ function collectActionFormKeys(
   pushKey(ctx.out, form.summary?.subtitle);
   for (const action of form.footerActions ?? []) pushKey(ctx.out, action.label);
   for (const ref of Object.values(form.fieldDescriptions ?? {})) {
-    pushKey(ctx.out, fieldTextRefKey(ref));
+    for (const key of fieldTextRefKeys(ref)) pushKey(ctx.out, key);
   }
   pushKey(ctx.out, form.infoBand);
   for (const badge of Object.values(form.fieldBadges ?? {})) pushKey(ctx.out, badge.label);

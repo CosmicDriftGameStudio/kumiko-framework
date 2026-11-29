@@ -1468,6 +1468,7 @@ type ProjectionDetailScreenDefinition = {
   metricsStyle?: "band" | "tiles"; // "tiles" draws the metrics as the dashboard KPI tiles (StatCard) instead of the plain band.
   metricsPlacement?: {
     narrow?: "after-guidance" | "before-steps";
+    wide?: "after-guidance"; // `"after-guidance"` also on md and wider: the band leaves the header and sits below the summary, banner and steps, ahead of the tabs, so a banner is read before the figures.
   }; // On screens under md, `narrow: "after-guidance"` moves the metrics below the summary, banner and steps, ahead of the tabs; `"before-steps"` puts them below the summary and banner, ahead of the next step.
   mobileSummary?: string; // Record field holding one line of text shown instead of the metrics below `sm`.
   pageNavigation?: false; // `false` leaves out the "On this page" navigation of a stacked (non-tabs) layout.
@@ -1701,7 +1702,7 @@ type RowAction = (RowActionWriteHandler | RowActionNavigate | RowActionDrawer | 
 type RowActionWriteHandler = {
   kind?: "writeHandler"; // Default for RowActions without an explicitly set `kind` — backwards-compatible form.
   id: string; // Stable id per screen — kebab-case, unique within the action set.
-  label: string; // Display text (i18n key).
+  label: string | RowI18nRef; // Display text (i18n key).
   handler: string; // Qualified name of the server handler, e.g. "publicstatus:write:maintenance:start".
   payload?: RowFieldExtractor; // Declarative payload per row.
   confirm?: string | RowI18nRef; // i18n key for the confirm dialog description.

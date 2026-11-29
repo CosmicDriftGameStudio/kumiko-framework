@@ -54,13 +54,17 @@ import {
   answerOrderDetail,
   answerOrderList,
   answerOrderSummary,
+  answerRemindPreview,
   orderListSchema,
   orderSummarySchema,
+  remindChannelSchema,
+  remindPreviewSchema,
 } from "./order-board.ts";
 import {
   orderDetailScreen,
   orderFactsScreen,
   orderRemindScreen,
+  ordersByChipScreen,
   ordersScreen,
   todayScreen,
 } from "./screens.ts";
@@ -181,9 +185,20 @@ export function createOrderDeskFeature(): FeatureDefinition {
       access: accessRoles,
     });
 
+    r.queryHandler({
+      name: "order:remind-preview",
+      schema: remindPreviewSchema,
+      handler: async (query) => answerRemindPreview(query.payload),
+      access: accessRoles,
+    });
+
     r.writeHandler({
       name: "order:remind",
-      schema: rowIdSchema,
+      schema: z.object({
+        id: z.string(),
+        channel: remindChannelSchema.optional(),
+        note: z.string().optional(),
+      }),
       handler: async (event) => ({ isSuccess: true as const, data: { id: event.payload.id } }),
       access: accessRoles,
     });
@@ -209,6 +224,7 @@ export function createOrderDeskFeature(): FeatureDefinition {
     });
 
     r.screen(ordersScreen);
+    r.screen(ordersByChipScreen);
     r.screen(orderRemindScreen);
     r.screen(todayScreen);
     r.screen(orderDetailScreen);

@@ -237,6 +237,8 @@ export type RecordHeaderSpec = {
   readonly status?: string;
   /** Record field of a second badge after the `status` badge; text and tone resolve like `status` (same `statusTones`). */
   readonly secondaryStatus?: string;
+  /** Formats the `secondaryStatus` badge text like `statusFormat` does for `status`, so the app needs no extra translated field. Without it, the field's layout renderer is used when it is `enumOption` or `i18nText`. */
+  readonly secondaryStatusFormat?: FormatSpec;
   /** Formats the badge text (typically `enumOption` with a `keyPrefix`); tones still resolve on the raw value. Needs `status`. Without it, the `status` field's layout renderer is used when it is `enumOption` or `i18nText`. */
   readonly statusFormat?: FormatSpec;
   /** Record field holding an absolute http(s) URL. When present and the
@@ -287,6 +289,8 @@ export type MetricSpec = {
   readonly format?: FormatSpec;
   /** Shows the metric only while the loaded record matches; same `{ field, eq | ne | in | notIn }` syntax as a section's `visibleWhen`. `field` must be an output field of the detail query. */
   readonly visibleWhen?: Exclude<FieldCondition, boolean>;
+  /** Section ids of the tabs the metric shows on, so tab-specific figures do not crowd unrelated tabs. Like a header action's `showOnTabs`, it stays hidden while no tab is active. Needs `layout.mode: "tabs"`; ids must exist. */
+  readonly showOnTabs?: readonly string[];
 };
 
 export type ProjectionDetailScreenDefinition = {
@@ -346,7 +350,11 @@ export type ProjectionDetailScreenDefinition = {
   /** "tiles" draws the metrics as the dashboard KPI tiles (StatCard) instead of the plain band. */
   readonly metricsStyle?: "band" | "tiles";
   /** On screens under md, `narrow: "after-guidance"` moves the metrics below the summary, banner and steps, ahead of the tabs; `"before-steps"` puts them below the summary and banner, ahead of the next step. Works with the page header and the head card; only the metric tiles move, the subtitle and status line stay under the title. */
-  readonly metricsPlacement?: { readonly narrow?: "after-guidance" | "before-steps" };
+  readonly metricsPlacement?: {
+    readonly narrow?: "after-guidance" | "before-steps";
+    /** `"after-guidance"` also on md and wider: the band leaves the header and sits below the summary, banner and steps, ahead of the tabs, so a banner is read before the figures. */
+    readonly wide?: "after-guidance";
+  };
   /** Record field holding one line of text shown instead of the metrics below `sm`. The metrics stay on larger screens; an empty value keeps them on phones too. */
   readonly mobileSummary?: string;
   /** `false` leaves out the "On this page" navigation of a stacked (non-tabs) layout. */

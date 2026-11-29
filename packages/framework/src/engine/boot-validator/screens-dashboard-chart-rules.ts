@@ -28,6 +28,11 @@ export const DASHBOARD_CHART_RULES = {
       'Bar chart flags are booleans, lastBucketLabel is "today" or "date", layout is "rows".',
     fix: "Use true or false, or an allowed value.",
   },
+  chartYMaxInvalid: {
+    id: "dashboard/chart-y-max-invalid",
+    summary: 'yMax is only set on a "timeseries" chart, as a finite number above 0.',
+    fix: "Remove yMax, or set it to a finite number above 0 on a timeseries chart.",
+  },
   chartThresholdInvalid: {
     id: "dashboard/chart-threshold-invalid",
     summary:

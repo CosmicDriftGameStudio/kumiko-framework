@@ -67,4 +67,6 @@ export type NamedFilterFacetOptions = {
   readonly narrowPlacement?: "behind-filter";
   /** i18n key for the select's label, e.g. "To do". */
   readonly label?: string;
+  /** Chips display: a leading "All" chip that clears the named filter, so users need not press the active chip twice. Select always has it. Not combinable with `defaultNamedFilter`, which would re-apply the default after "All". */
+  readonly allChip?: boolean;
 };

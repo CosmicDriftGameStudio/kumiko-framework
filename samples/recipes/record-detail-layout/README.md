@@ -58,7 +58,17 @@ header, a metrics band, and a tabbed layout instead of one long stacked form.
   value. An empty value gets no button.
 - the payments tab tones its rows with a `rowTone` rule list (first match wins); the reminder-note
   drawer action is `width: "wide"` with `back: true` (back arrow left of the title closes just that drawer)
-- not shown: row action `active` (pressed button), `rowActionsWhen` and `allowEdit: false`, `photosBeside` (needs a stored image file for `photoGrid`) and `recordSections.omitFirstTitle`
+- round 8 (renderer gaps), in `src/screens.ts`:
+  - `order-remind` (actionForm): a `preview` with `display: "list"`, `placement: "beforeFields"`,
+    `titleField`, `assistField` and `submitLabelField`, answered by `order:remind-preview`; the
+    `note` field takes its `fieldLabels` and `fieldDescriptions` from `{ byField: "channel", keys, otherwise }`
+  - `orders-by-chip`: `namedFilterFacet.allChip: true` with chips (no `defaultNamedFilter`)
+  - payments chart section: `actions` in the card title row and `chart.yMax`
+  - `order-detail`: `showOnTabs` on the `itemCount` metric and on `summary`,
+    `metricsPlacement.wide: "after-guidance"`, banner `layout: "stacked"` with a `busy` notice (from
+    `answerOrderDetail`), `header.secondaryStatusFormat`, and the download-invoice
+    action with a `{ key, params }` label plus `disabledReason` (shown under the label in the overflow menu)
+- not shown: row action `active` (pressed button), `rowActionsWhen` and `allowEdit: false`, `photosBeside` (needs a stored image file for `photoGrid`), `recordSections.omitFirstTitle` and `stepList.titleField` (this page has no `stepList` section)
   (a renderer prop, not reachable from a screen declaration)
 - boot-validator catching two common author mistakes: a `metrics` entry
   with an empty `label`, and a `tabs` layout with fewer than two

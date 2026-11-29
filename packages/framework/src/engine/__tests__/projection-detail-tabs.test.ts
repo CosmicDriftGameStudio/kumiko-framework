@@ -372,6 +372,70 @@ describe("header action showOnTabs", () => {
   });
 });
 
+describe("metric and summary showOnTabs", () => {
+  function screenWith(
+    extra: { readonly metric?: readonly string[]; readonly summary?: readonly string[] },
+    mode: "tabs" | "none" = "tabs",
+  ) {
+    return defineFeature("app", (r) => {
+      r.queryHandler({
+        name: "rent:detail",
+        schema: z.object({}),
+        handler: async () => ({ description: "x" }),
+        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+      });
+      r.screen({
+        id: "rent-detail",
+        type: "projectionDetail",
+        query: "app:query:rent:detail",
+        metrics: [
+          {
+            field: "balance",
+            label: "rent.balance",
+            ...(extra.metric !== undefined && { showOnTabs: extra.metric }),
+          },
+        ],
+        fieldLabels: { balance: "rent.balance" },
+        summary: {
+          field: "line",
+          ...(extra.summary !== undefined && { showOnTabs: extra.summary }),
+        },
+        layout: {
+          ...(mode !== "none" && { mode }),
+          sections: [
+            { id: "overview", title: "Overview", fields: ["description"] },
+            { id: "history", title: "History", fields: ["notes"] },
+          ],
+        },
+      });
+    });
+  }
+
+  test("known tab ids boot cleanly", () => {
+    expect(() =>
+      validateBoot([screenWith({ metric: ["history"], summary: ["overview"] })]),
+    ).not.toThrow();
+  });
+
+  test("an unknown metric tab id fails boot", () => {
+    expect(() => validateBoot([screenWith({ metric: ["nope"] })])).toThrow(
+      /metric "balance" sets showOnTabs \["nope"\], but "nope" is not a section id/,
+    );
+  });
+
+  test("an unknown summary tab id fails boot", () => {
+    expect(() => validateBoot([screenWith({ summary: ["nope"] })])).toThrow(
+      /summary sets showOnTabs \["nope"\], but "nope" is not a section id/,
+    );
+  });
+
+  test("showOnTabs without tabs mode fails boot", () => {
+    expect(() => validateBoot([screenWith({ metric: ["history"] }, "none")])).toThrow(
+      /needs layout.mode "tabs"/,
+    );
+  });
+});
+
 describe("initialTab and footerHint", () => {
   function screenWith(extra: Record<string, unknown>, mode: "tabs" | "single" = "tabs") {
     return defineFeature("app", (r) => {

@@ -205,6 +205,7 @@ export function renderEditLayout<TValues extends FormValues, TCtx>(
             >
               {showsIntroBox(model) && renderIntroBox(model)}
               {props.leadContent}
+              {props.aboveSections?.(form.snapshot.values)}
               {sections.showsAllRequiredHint &&
                 !state.insideDrawer &&
                 !showsIntroBox(model) &&

@@ -453,3 +453,130 @@ describe("actionForm preview", () => {
     }
   });
 });
+
+function previewWith(extra: Partial<NonNullable<ActionFormScreenDefinition["preview"]>>) {
+  return {
+    ...form,
+    preview: {
+      query: "tasks:query:set-status-preview",
+      fields: ["status"],
+      facts: [{ field: "count", label: "Affected tasks", type: "number" as const }],
+      ...extra,
+    },
+  };
+}
+
+function answering(data: Record<string, unknown>): Dispatcher {
+  return createMockDispatcher({ query: async () => ({ isSuccess: true, data }) });
+}
+
+describe("actionForm preview display, placement and result-driven texts", () => {
+  restoreViewportWidthAfterEach();
+
+  test("display list keeps a fact over 40 characters a name/value row and renders the list without a table", async () => {
+    const longValue = "api.lexoffice.io:443 is the only target this app reaches afterwards";
+    renderForm(
+      answering({
+        count: 2,
+        note: longValue,
+        tasks: [
+          { title: "Offers", after: "Active" },
+          { title: "Time tracking", after: "Locked" },
+        ],
+      }),
+      previewWith({
+        display: "list",
+        facts: [
+          { field: "count", label: "Affected tasks", type: "number" },
+          { field: "note", label: "Note" },
+        ],
+        list: {
+          field: "tasks",
+          columns: [
+            { field: "title", label: "Task" },
+            { field: "after", label: "New status" },
+          ],
+        },
+      }),
+    );
+
+    typeInto("status", "blocked");
+    await waitFor(() => screen.getByTestId("action-form-preview"));
+    const panel = screen.getByTestId("action-form-preview");
+    const names = [...panel.querySelectorAll("dt")].map((dt) => dt.textContent);
+    expect(names).toEqual(["Affected tasks", "Note", "Offers", "Time tracking"]);
+    const noteValue = [...panel.querySelectorAll("dt")].find((dt) => dt.textContent === "Note");
+    expect(noteValue?.nextElementSibling?.textContent).toBe(longValue);
+    expect(panel.querySelector("table")).toBeNull();
+    expect(panel.textContent).toContain("Time tracking");
+    expect(panel.textContent).toContain("Locked");
+  });
+
+  test("placement beforeFields renders the panel before the first field", async () => {
+    renderForm(answering({ count: 1 }), previewWith({ placement: "beforeFields" }));
+
+    typeInto("status", "blocked");
+    const panel = await waitFor(() => screen.getByTestId("action-form-preview"));
+    const firstField = document.querySelector("#kumiko-edit-status") as HTMLElement;
+    expect(
+      panel.compareDocumentPosition(firstField) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  test("titleField beats title", async () => {
+    renderForm(
+      answering({ count: 1, heading: "What changes for Acme" }),
+      previewWith({ title: "Preview", titleField: "heading" }),
+    );
+    typeInto("status", "blocked");
+    await waitFor(() => screen.getByTestId("action-form-preview"));
+    expect(screen.getByTestId("action-form-preview").textContent).toContain(
+      "What changes for Acme",
+    );
+  });
+
+  test("an empty titleField value shows the static title", async () => {
+    renderForm(
+      answering({ count: 1, heading: "" }),
+      previewWith({ title: "Preview", titleField: "heading" }),
+    );
+    typeInto("status", "blocked");
+    await waitFor(() => screen.getByTestId("action-form-preview"));
+    expect(screen.getByTestId("action-form-preview").textContent).toContain("Preview");
+  });
+
+  test("assistField shows a sparkles banner after the facts", async () => {
+    renderForm(
+      answering({ count: 1, hint: { text: "Plan costs 10 EUR more" } }),
+      previewWith({ assistField: "hint" }),
+    );
+    typeInto("status", "blocked");
+    const assist = await waitFor(() => screen.getByTestId("action-form-preview-assist"));
+    expect(assist.textContent).toContain("Plan costs 10 EUR more");
+    expect(assist.querySelector("svg")).not.toBeNull();
+    const fact = screen.getByTestId("action-form-preview-fact-0");
+    expect(fact.compareDocumentPosition(assist) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  test("without the assistField value no assist banner shows", async () => {
+    renderForm(answering({ count: 1 }), previewWith({ assistField: "hint" }));
+    typeInto("status", "blocked");
+    await waitFor(() => screen.getByTestId("action-form-preview"));
+    expect(screen.queryByTestId("action-form-preview-assist")).toBeNull();
+  });
+
+  test("submitLabelField sets the button text, the static submitLabel applies while the preview is incomplete", async () => {
+    renderForm(answering({ count: 1, buttonLabel: "Change, with cost" }), {
+      ...previewWith({ submitLabelField: "buttonLabel" }),
+      submitLabel: "Change",
+    });
+    const submit = screen.getByTestId("render-edit-submit");
+    expect(submit.textContent).toContain("Change");
+    expect(submit.textContent).not.toContain("with cost");
+
+    typeInto("status", "blocked");
+    await waitFor(() =>
+      expect(screen.getByTestId("render-edit-submit").textContent).toContain("Change, with cost"),
+    );
+  });
+});

@@ -102,8 +102,14 @@ const NARROW_METRICS_ORDER = "max-md:order-1";
 const NARROW_TABS_ORDER = "max-md:order-2";
 const NARROW_TABS_ORDER_AFTER_STEPS = "max-md:order-3";
 
+// `wide` supersedes `narrow`: the band then sits after the guidance in the DOM on every viewport.
+function placesMetricsAfterGuidance(model: DetailRegionModel): boolean {
+  return model.hasMetrics && model.screen.metricsPlacement?.wide === "after-guidance";
+}
+
 function usesNarrowMetricsOrder(model: DetailRegionModel): boolean {
-  return model.screen.metricsPlacement?.narrow !== undefined;
+  const placement = model.screen.metricsPlacement;
+  return placement?.narrow !== undefined && placement.wide === undefined;
 }
 
 function narrowTabsOrder(model: DetailRegionModel): string {
@@ -125,6 +131,44 @@ function wrapTabStrip(model: DetailRegionModel, strip: ReactNode): ReactNode {
   return classes.length === 0 ? strip : wrapLayout(model.primitives, classes.join(" "), strip);
 }
 
+function renderLeadBand(model: DetailRegionModel, subtitle: ReactNode, lead: ReactNode): ReactNode {
+  const { MetricBand } = model.primitives;
+  return (
+    <MetricBand
+      testId="kumiko-screen-projection-detail-metrics-lead"
+      subtitle={subtitle}
+      splitPart="lead"
+      {...(lead !== undefined && { lead })}
+    >
+      {undefined}
+    </MetricBand>
+  );
+}
+
+// The page-header band shows no subtitle of its own when the title block owns it.
+function pageHeaderBandSubtitle(model: DetailRegionModel, pieces: DetailRegionPieces): ReactNode {
+  return model.screen.header !== undefined ? undefined : pieces.bandSubtitle;
+}
+
+// Tiles of `metricsPlacement.wide`: rendered between the guidance and the tabs.
+function renderMetricsAfterGuidance(
+  model: DetailRegionModel,
+  pieces: DetailRegionPieces,
+  headerSlot: ReactNode | undefined,
+): ReactNode {
+  if (!placesMetricsAfterGuidance(model)) return undefined;
+  const splitsBand =
+    pieces.PageHeader !== undefined &&
+    (pageHeaderBandSubtitle(model, pieces) !== undefined || headerSlot !== undefined);
+  return renderMetricsBlock(
+    model,
+    pieces.metricItems,
+    undefined,
+    undefined,
+    splitsBand ? "tiles" : undefined,
+  );
+}
+
 // Only the metric tiles move below the guidance on narrow screens; the lead and the
 // subtitle/status line stay under the title, so they get their own tile-less band.
 function renderBandWithNarrowMetrics(
@@ -133,24 +177,14 @@ function renderBandWithNarrowMetrics(
   subtitle: ReactNode,
   lead: ReactNode,
 ): ReactNode {
-  const { hasMetrics, primitives } = model;
-  const { MetricBand } = primitives;
+  const { hasMetrics } = model;
   if (!usesNarrowMetricsOrder(model) || !hasMetrics) {
     return renderMetricsBlock(model, metricItems, subtitle, lead);
   }
   const splitsBand = subtitle !== undefined || lead !== undefined;
   return (
     <>
-      {splitsBand && (
-        <MetricBand
-          testId="kumiko-screen-projection-detail-metrics-lead"
-          subtitle={subtitle}
-          splitPart="lead"
-          {...(lead !== undefined && { lead })}
-        >
-          {undefined}
-        </MetricBand>
-      )}
+      {splitsBand && renderLeadBand(model, subtitle, lead)}
       {wrapNarrowOrder(
         model,
         NARROW_METRICS_ORDER,
@@ -211,6 +245,11 @@ function renderPageHeaderBand(
   headerSlot: ReactNode | undefined,
   bandSubtitle: ReactNode,
 ): ReactNode {
+  if (placesMetricsAfterGuidance(model)) {
+    return bandSubtitle !== undefined || headerSlot !== undefined
+      ? renderLeadBand(model, bandSubtitle, headerSlot)
+      : undefined;
+  }
   return (
     <>
       {(model.hasMetrics || bandSubtitle !== undefined || headerSlot !== undefined) &&
@@ -232,7 +271,7 @@ function renderPageHeaderBranch(
   const titleText = header !== undefined ? String(record[header.title] ?? "") : undefined;
   // The title block owns chip and subtitle, so neither the shell header nor the band repeats them.
   const hasTitleBlock = titleText !== undefined;
-  const bandSubtitle = hasTitleBlock ? undefined : pieces.bandSubtitle;
+  const bandSubtitle = pageHeaderBandSubtitle(model, pieces);
   return (
     <>
       {renderPageHeaderElement(model, pieces, PageHeader, titleText)}
@@ -273,7 +312,8 @@ function renderHeaderCardBranch(
       headerActionsContent
     );
   // Metrics must leave the head card to take part in the narrow reordering.
-  const metricsOutsideCard = usesNarrowMetricsOrder(model) && hasMetrics;
+  const metricsOutsideCard =
+    hasMetrics && (usesNarrowMetricsOrder(model) || placesMetricsAfterGuidance(model));
   return (
     <>
       {hasHeaderCard || headerSlot !== undefined || recordTitle !== undefined ? (
@@ -296,6 +336,7 @@ function renderHeaderCardBranch(
       {renderMobileSummary(model)}
       {renderDetailSummary(model)}
       {metricsOutsideCard &&
+        !placesMetricsAfterGuidance(model) &&
         wrapNarrowOrder(model, NARROW_METRICS_ORDER, renderMetricsBlock(model, pieces.metricItems))}
     </>
   );
@@ -405,6 +446,7 @@ export function renderDetailHeaderContent(
         ? renderPageHeaderBranch(model, pieces, headerSlot, PageHeader)
         : renderHeaderCardBranch(model, pieces, headerSlot)}
       {renderDetailGuidance(model)}
+      {renderMetricsAfterGuidance(model, pieces, headerSlot)}
       {hasTabs &&
         activeSection !== undefined &&
         wrapTabStrip(model, renderDetailTabs(model, activeSection, Tabs))}

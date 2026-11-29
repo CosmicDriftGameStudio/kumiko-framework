@@ -27,6 +27,7 @@ import {
   useDetailScreenWithoutFooter,
 } from "./projection-detail-footer.tsx";
 import { hasRecordGuidance } from "./projection-detail-guidance-data.ts";
+import { isShownOnTab } from "./projection-detail-header-model.ts";
 import {
   type DetailRegionModel,
   deriveDetailRegionPieces,
@@ -218,7 +219,7 @@ export function ProjectionDetailBody({
   if (!record) {
     return renderRecordNotFound({ schema, screen, nav, returnTarget, effectiveTranslate });
   }
-  const visibleMetrics = visibleMetricsOf(screen, record);
+  const visibleMetrics = visibleMetricsOf(screen, record, activeSection?.id);
   const regionModel: DetailRegionModel = {
     screen: {
       ...screen,
@@ -403,10 +404,12 @@ function renderDetailUnavailableState(input: {
 function visibleMetricsOf(
   screen: ProjectionDetailScreenWithTarget,
   record: Readonly<Record<string, unknown>>,
+  activeTabId: string | undefined,
 ): ProjectionDetailScreenWithTarget["metrics"] {
   return screen.metrics?.filter(
     (metric) =>
-      metric.visibleWhen === undefined || evalFieldCondition(metric.visibleWhen, { ...record }),
+      isShownOnTab(metric.showOnTabs, activeTabId) &&
+      (metric.visibleWhen === undefined || evalFieldCondition(metric.visibleWhen, { ...record })),
   );
 }
 

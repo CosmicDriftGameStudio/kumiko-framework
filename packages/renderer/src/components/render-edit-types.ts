@@ -246,6 +246,8 @@ export type RenderEditProps<TValues extends FormValues, TCtx = unknown> = {
    *  rhythm — for content that belongs to the form but is no field (e.g. the
    *  secret a confirm step refers to). */
   readonly leadContent?: ReactNode;
+  /** Rendered before the sections, right after `leadContent`, with the live form values. Why: `leadContent` is static and gets no values; `afterSection` fails for a section whose fields are all hidden. */
+  readonly aboveSections?: (values: Readonly<Record<string, unknown>>) => ReactNode;
   /** Rendered after the sections, above the form actions, with the live form values. */
   readonly belowSections?: (values: Readonly<Record<string, unknown>>) => ReactNode;
   /** Rendered at the end of the fields section with this id, with the live form values. */

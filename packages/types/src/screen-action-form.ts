@@ -319,14 +319,24 @@ export type ActionFormPreview = {
   readonly fields?: readonly string[];
   /** Panel title (i18n key). Without it the panel has no title row. */
   readonly title?: string;
+  /** Flat result field holding the panel title (i18n key or literal). It wins over `title`; a missing or empty value falls back to `title`. Why: the title depends on what the query found. The field is unknown at boot, so it is not checked there. */
+  readonly titleField?: string;
   /** Id of a layout section: the panel renders at the end of that section instead of below the form. */
   readonly section?: string;
+  /** `beforeFields`: the panel renders above all fields instead of below the form. Why: `section` cannot place it when every field of a section is hidden, as the section then renders nothing. Excludes `section`. */
+  readonly placement?: "beforeFields";
+  /** `tiles` (default): facts as KPI tiles, the list as a table. `list`: facts always as name/value rows, however long, and the list as name/value rows too. Why: long values break the tile and 40-character name/value rules. Constraint: with a list it needs exactly two columns and no footer. */
+  readonly display?: "tiles" | "list";
   /** Key figures from the query result, shown like the success box facts. */
   readonly facts?: readonly ActionFormSuccessFact[];
   /** Table of rows from the query result. */
   readonly list?: ActionFormPreviewList;
   /** Flat result field holding an `ActionFormPreviewBanner` (null or missing: no banner); shown above the facts. */
   readonly bannerField?: string;
+  /** Flat result field holding an `ActionFormPreviewBanner` (its `tone` is ignored), shown as a blue assist banner with a sparkles icon below the facts and list. Why: a dynamic hint can sit next to a warning `bannerField` above. */
+  readonly assistField?: string;
+  /** Flat result field holding the submit button label (i18n key or literal). It wins over `submitLabel`; a failed or incomplete preview falls back to `submitLabel`. Why: only the preview query knows which action the submit is. */
+  readonly submitLabelField?: string;
   /** Flat result field holding a boolean: while true the submit button is locked. */
   readonly submitDisabledField?: string;
   /** Flat result field holding the sentence (i18n key or literal) that says why the submit is locked; shown as the button's tooltip. Needs `submitDisabledField`. */

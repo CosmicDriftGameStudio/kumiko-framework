@@ -475,9 +475,39 @@ export function answerMoney() {
   };
 }
 
+export const remindChannelSchema = z.enum(["mail", "phone"]);
+
+export const remindPreviewSchema = z.object({
+  id: z.string(),
+  channel: remindChannelSchema.optional(),
+});
+export type RemindPreviewPayload = z.infer<typeof remindPreviewSchema>;
+
+// What a reminder would do. Title, assist hint and submit label depend on the channel, which is
+// why the form reads them from result fields instead of declaring one fixed text.
+export function answerRemindPreview(payload: RemindPreviewPayload) {
+  const byPhone = payload.channel === "phone";
+  return {
+    previewTitle: byPhone
+      ? "order-desk.remind-preview.title-phone"
+      : "order-desk.remind-preview.title-mail",
+    submitLabel: byPhone
+      ? "order-desk.remind-preview.submit-phone"
+      : "order-desk.remind-preview.submit-mail",
+    assist: { i18nKey: "order-desk.remind-preview.assist", params: { count: 2 } },
+    openAmount: "€ 312.00",
+    recipient: [
+      { label: "Customer", value: "Aiko Tanaka" },
+      { label: "Reachable by", value: byPhone ? "+49 30 1234567" : "aiko.tanaka@example.com" },
+      { label: "Earlier reminders", value: "2" },
+    ],
+  };
+}
+
 export function answerOrderDetail(id: string) {
   return {
     id,
+    paymentState: "partial",
     customerName: "Aiko Tanaka",
     orderNumber: "SO-10482",
     shortTitle: "SO-10482",
@@ -510,7 +540,12 @@ export function answerOrderDetail(id: string) {
     mobileLine: "€ 312.00 open of € 1,248.00",
     summaryTone: "warn",
     narrowSubtitle: "SO-10482 · placed 21 Aug",
-    notice: { title: "Payment overdue", text: "312 EUR is 14 days overdue", tone: "bad" },
+    notice: {
+      title: "Reminder is being sent",
+      text: "312 EUR is 14 days overdue",
+      tone: "warn",
+      busy: true,
+    },
     steps: [
       {
         id: "remind",

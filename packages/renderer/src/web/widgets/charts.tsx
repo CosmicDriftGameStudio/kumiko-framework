@@ -248,6 +248,7 @@ export function TimeseriesChart({
   formatMarkerTime,
   referenceLines,
   yHeadroom = 0,
+  yMax,
   emptyContent,
   testId,
 }: {
@@ -272,6 +273,8 @@ export function TimeseriesChart({
   readonly referenceLines?: readonly TimeseriesReferenceLine[];
   /** Extra room above the highest value or reference line, as a fraction of it (0.1 = 10 %). Default 0. */
   readonly yHeadroom?: number;
+  /** Fixed top of the y scale (e.g. 100 for percentages); wins over the data maximum, the reference lines and `yHeadroom`. */
+  readonly yMax?: number;
   /** Rendered instead of the chart when there is no value; a single value
    *  is drawn as a point. */
   readonly emptyContent?: ReactNode;
@@ -312,13 +315,19 @@ export function TimeseriesChart({
   // A lone value at the top edge would sit on the clip boundary; doubling the
   // scale centres it.
   const dataMax =
+    yMax ??
     Math.max(
       ...values.map((value) => (singleValue === undefined ? value : value * 2)),
       ...drawableLines.map((line) => line.value),
       1,
     ) *
-    (1 + yHeadroom);
-  const yTicks = yAxis === undefined ? [] : niceYTicks(dataMax, yAxis.ticks);
+      (1 + yHeadroom);
+  const yTicks =
+    yAxis === undefined
+      ? []
+      : yMax === undefined
+        ? niceYTicks(dataMax, yAxis.ticks)
+        : linearYTicks(yMax, yAxis.ticks);
   const maxValue = yTicks.length > 0 ? (yTicks[yTicks.length - 1] ?? dataMax) : dataMax;
   const yOf = (value: number) => chartHeight - (value / maxValue) * chartHeight;
   const span = Math.max(1, windowEndMs - windowStartMs);
@@ -533,6 +542,12 @@ function niceYTicks(max: number, tickCount: number): readonly number[] {
   const step = niceCeil(max / (count - 1));
   // toPrecision strips float noise such as 3 * 0.2 = 0.6000000000000001 from labels and keys.
   return Array.from({ length: count }, (_, i) => Number((i * step).toPrecision(12)));
+}
+
+// An explicit yMax is the top tick as given; rounding it up to a nice step would move the scale the app pinned.
+function linearYTicks(max: number, tickCount: number): readonly number[] {
+  const count = clampTickCount(tickCount);
+  return Array.from({ length: count }, (_, i) => Number(((i * max) / (count - 1)).toPrecision(12)));
 }
 
 const BAR_LABEL_TARGET = 8;

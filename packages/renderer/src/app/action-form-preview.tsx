@@ -58,6 +58,11 @@ function readSubmitGate(data: unknown, preview: ActionFormPreview): PreviewSubmi
   return { ...(typeof reason === "string" && reason !== "" && { reason }) };
 }
 
+function readText(data: unknown, field: string | undefined): string | undefined {
+  const raw = field === undefined ? undefined : propertyOf(data, field);
+  return typeof raw === "string" && raw !== "" ? raw : undefined;
+}
+
 function isEmptyValue(value: unknown): boolean {
   return (
     value === undefined ||
@@ -147,6 +152,66 @@ function useReportedSubmitGate(
   }, [gate, onSubmitGate]);
 }
 
+function useReportedSubmitLabel(
+  label: string | undefined,
+  onSubmitLabel: ((label: string | undefined) => void) | undefined,
+): void {
+  useEffect(() => {
+    onSubmitLabel?.(label);
+    return () => onSubmitLabel?.(undefined);
+  }, [label, onSubmitLabel]);
+}
+
+/** Where the preview mounts in the form: after its named section, above all sections, or below them. */
+export function previewSlotProps(
+  preview: ActionFormPreview,
+  renderPreview: (values: FormValueMap) => ReactNode,
+): {
+  readonly afterSection?: (sectionId: string, values: FormValueMap) => ReactNode;
+  readonly aboveSections?: (values: FormValueMap) => ReactNode;
+  readonly belowSections?: (values: FormValueMap) => ReactNode;
+} {
+  if (preview.section !== undefined) {
+    return {
+      afterSection: (sectionId, values) =>
+        sectionId === preview.section ? renderPreview(values) : undefined,
+    };
+  }
+  return preview.placement === "beforeFields"
+    ? { aboveSections: renderPreview }
+    : { belowSections: renderPreview };
+}
+
+function usePreviewSubmitLabel(input: {
+  readonly data: unknown;
+  readonly preview: ActionFormPreview;
+  readonly unavailable: boolean;
+  readonly translate: Translate;
+  readonly onSubmitLabel: ((label: string | undefined) => void) | undefined;
+}): void {
+  const { data, preview, unavailable, translate, onSubmitLabel } = input;
+  const dynamic = readText(data, preview.submitLabelField);
+  const label =
+    unavailable || dynamic === undefined
+      ? undefined
+      : serverText(translate, dynamic, dynamic, undefined);
+  useReportedSubmitLabel(label, onSubmitLabel);
+}
+
+function previewTitle(
+  data: unknown,
+  preview: ActionFormPreview,
+  translate: Translate,
+): string | undefined {
+  const dynamic = readText(data, preview.titleField);
+  if (dynamic !== undefined) return serverText(translate, dynamic, dynamic, undefined);
+  return preview.title === undefined ? undefined : translate(preview.title);
+}
+
+function bannerText(banner: ActionFormPreviewBanner, translate: Translate): string {
+  return serverText(translate, banner.text ?? banner.i18nKey ?? "", banner.i18nKey, banner.params);
+}
+
 function PreviewBannerView({
   banner,
   translate,
@@ -160,8 +225,100 @@ function PreviewBannerView({
       variant={PREVIEW_BANNER_VARIANT[banner.tone ?? "info"]}
       testId="action-form-preview-banner"
     >
-      {serverText(translate, banner.text ?? banner.i18nKey ?? "", banner.i18nKey, banner.params)}
+      {bannerText(banner, translate)}
     </Banner>
+  );
+}
+
+/** Dynamic counterpart of the form's `infoBand`: same assist look, text from the query. */
+function PreviewAssistView({
+  banner,
+  translate,
+}: {
+  readonly banner: ActionFormPreviewBanner;
+  readonly translate: Translate;
+}): ReactNode {
+  const { Banner } = usePrimitives();
+  return (
+    <Banner variant="assist" icon="sparkles" density="compact" testId="action-form-preview-assist">
+      {bannerText(banner, translate)}
+    </Banner>
+  );
+}
+
+// ponytail: values render as plain strings here, so column formats (money, number, date, file) do not apply with display "list".
+/** A list column pair as name/value rows: first column is the name, second the value. */
+function previewKeyValueRows(
+  preview: ActionFormPreview,
+  rows: readonly ListRowViewModel[],
+  translate: Translate,
+): readonly { readonly key: string; readonly label: string; readonly value: string }[] {
+  const [nameColumn, valueColumn] = preview.list?.columns ?? [];
+  if (nameColumn === undefined || valueColumn === undefined) return [];
+  return rows.map((row) => ({
+    key: row.id,
+    label: serverText(translate, String(row.values[nameColumn.field] ?? ""), undefined, undefined),
+    value: String(row.values[valueColumn.field] ?? ""),
+  }));
+}
+
+function PreviewResultView({
+  preview,
+  data,
+  translate,
+  locale,
+}: {
+  readonly preview: ActionFormPreview;
+  readonly data: unknown;
+  readonly translate: Translate;
+  readonly locale: string;
+}): ReactNode {
+  const { DataTable, Grid, KeyValueList, Section } = usePrimitives();
+  const facts = useMemo(
+    () => resolveSuccessFacts(preview.facts, data, translate, locale),
+    [preview.facts, data, translate, locale],
+  );
+  const columns = useMemo(() => previewColumns(preview, translate), [preview, translate]);
+  const rows = useMemo(
+    () => (preview.list === undefined ? [] : previewRows(data, preview.list.field)),
+    [preview.list, data],
+  );
+  const footerRows = useMemo(
+    () => previewFooterRows(preview, data, translate),
+    [preview, data, translate],
+  );
+  const banner = useMemo(() => readBanner(data, preview.bannerField), [data, preview.bannerField]);
+  const assist = useMemo(() => readBanner(data, preview.assistField), [data, preview.assistField]);
+  const asList = preview.display === "list";
+  const keyValueRows = useMemo(
+    () => (asList ? previewKeyValueRows(preview, rows, translate) : []),
+    [asList, preview, rows, translate],
+  );
+  const title = previewTitle(data, preview, translate);
+  const showsList = preview.list !== undefined && (rows.length > 0 || facts.length === 0);
+  return (
+    // A sibling of the form's sections (also with preview.section), so a Section never nests in another.
+    <Section testId="action-form-preview" {...(title !== undefined && { title })}>
+      <Grid columns={1}>
+        {banner !== undefined && <PreviewBannerView banner={banner} translate={translate} />}
+        <ActionFormFacts
+          facts={facts}
+          testIdPrefix="action-form-preview-fact"
+          tiles={!asList}
+          nameValueOnly={asList}
+        />
+        {showsList && asList && keyValueRows.length > 0 && <KeyValueList rows={keyValueRows} />}
+        {showsList && !asList && (
+          <DataTable
+            columns={columns}
+            rows={rows}
+            screenPadding={false}
+            {...(rows.length > 0 && footerRows.length > 0 && { footerRows })}
+          />
+        )}
+        {assist !== undefined && <PreviewAssistView banner={assist} translate={translate} />}
+      </Grid>
+    </Section>
   );
 }
 
@@ -173,15 +330,18 @@ export function ActionFormPreviewPanel({
   translate,
   locale,
   onSubmitGate,
+  onSubmitLabel,
 }: {
   readonly onSubmitGate?: (gate: PreviewSubmitGate | undefined) => void;
+  /** Reports the label from `submitLabelField`; undefined while the preview is incomplete or failed. */
+  readonly onSubmitLabel?: (label: string | undefined) => void;
   readonly preview: ActionFormPreview;
   readonly fields: Readonly<Record<string, unknown>>;
   readonly values: FormValueMap;
   readonly translate: Translate;
   readonly locale: string;
 }): ReactNode {
-  const { Banner, DataTable, Grid, Section } = usePrimitives();
+  const { Banner } = usePrimitives();
   const fieldNames = useMemo(() => preview.fields ?? Object.keys(fields), [preview.fields, fields]);
   const serialized = useDebouncedValue(
     JSON.stringify(pickPayload(values, fieldNames)),
@@ -190,31 +350,18 @@ export function ActionFormPreviewPanel({
   const payload = useMemo(() => parsePayload(serialized), [serialized]);
   const incomplete = missingRequired(payload, fieldNames, fields);
   const query = useQuery<unknown>(preview.query, payload, { enabled: !incomplete });
-
-  const facts = useMemo(
-    () => resolveSuccessFacts(preview.facts, query.data, translate, locale),
-    [preview.facts, query.data, translate, locale],
-  );
-  const columns = useMemo(() => previewColumns(preview, translate), [preview, translate]);
-  const rows = useMemo(
-    () => (preview.list === undefined ? [] : previewRows(query.data, preview.list.field)),
-    [preview.list, query.data],
-  );
-
-  const footerRows = useMemo(
-    () => previewFooterRows(preview, query.data, translate),
-    [preview, query.data, translate],
-  );
-
-  const banner = useMemo(
-    () => readBanner(query.data, preview.bannerField),
-    [query.data, preview.bannerField],
-  );
   const gate = useMemo(
     () => (incomplete || query.error !== null ? undefined : readSubmitGate(query.data, preview)),
     [incomplete, query.error, query.data, preview],
   );
   useReportedSubmitGate(gate, onSubmitGate);
+  usePreviewSubmitLabel({
+    data: query.data,
+    preview,
+    unavailable: incomplete || query.error !== null,
+    translate,
+    onSubmitLabel,
+  });
 
   if (incomplete) return null;
   if (query.error !== null) {
@@ -226,23 +373,6 @@ export function ActionFormPreviewPanel({
   }
   if (query.data === null) return query.loading ? <QueryLoadingBanner /> : null;
   return (
-    // A sibling of the form's sections (also with preview.section), so a Section never nests in another.
-    <Section
-      testId="action-form-preview"
-      {...(preview.title !== undefined && { title: translate(preview.title) })}
-    >
-      <Grid columns={1}>
-        {banner !== undefined && <PreviewBannerView banner={banner} translate={translate} />}
-        <ActionFormFacts facts={facts} testIdPrefix="action-form-preview-fact" tiles />
-        {preview.list !== undefined && (rows.length > 0 || facts.length === 0) && (
-          <DataTable
-            columns={columns}
-            rows={rows}
-            screenPadding={false}
-            {...(rows.length > 0 && footerRows.length > 0 && { footerRows })}
-          />
-        )}
-      </Grid>
-    </Section>
+    <PreviewResultView preview={preview} data={query.data} translate={translate} locale={locale} />
   );
 }

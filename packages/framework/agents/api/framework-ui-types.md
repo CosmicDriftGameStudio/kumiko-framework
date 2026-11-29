@@ -77,10 +77,15 @@ type ActionFormPreview = { // Preview panel above the submit button: runs a quer
   query: string; // Query QN.
   fields?: string[]; // Form fields sent to the query; they also trigger a rerun when they change.
   title?: string; // Panel title (i18n key).
+  titleField?: string; // Flat result field holding the panel title (i18n key or literal).
   section?: string; // Id of a layout section: the panel renders at the end of that section instead of below the form.
+  placement?: "beforeFields"; // `beforeFields`: the panel renders above all fields instead of below the form.
+  display?: "tiles" | "list"; // `tiles` (default): facts as KPI tiles, the list as a table.
   facts?: ActionFormSuccessFact[]; // Key figures from the query result, shown like the success box facts.
   list?: ActionFormPreviewList; // Table of rows from the query result.
   bannerField?: string; // Flat result field holding an `ActionFormPreviewBanner` (null or missing: no banner); shown above the facts.
+  assistField?: string; // Flat result field holding an `ActionFormPreviewBanner` (its `tone` is ignored), shown as a blue assist banner with a sparkles icon below the facts and list.
+  submitLabelField?: string; // Flat result field holding the submit button label (i18n key or literal).
   submitDisabledField?: string; // Flat result field holding a boolean: while true the submit button is locked.
   submitDisabledReasonField?: string; // Flat result field holding the sentence (i18n key or literal) that says why the submit is locked; shown as the button's tooltip.
 };
@@ -191,6 +196,7 @@ type DashboardChartSpec = { // Chart look and data contract shared by the dashbo
   lastBucketLabel?: DashboardChartLastBucketLabel; // Only for chart "stacked-bars": "date" labels the last bar with its date instead of "Today".
   layout?: DashboardChartLayout; // Only for chart "segment-bars": "rows" draws one line per row, label left, bar in the middle, value right-aligned.
   thresholds?: DashboardChartThreshold[]; // Only for chart "timeseries": dashed horizontal limit lines in the tone's theme color, each with an optional label at its left end; the y axis always reaches the highest one with some room above.
+  yMax?: number; // Only for chart "timeseries": fixed top of the y axis, e.g. 100 for a percentage, so the axis reads 0 to 100 instead of following the data and thresholds.
 };
 type DashboardChartThreshold = { // Horizontal limit line across the plot; `label` is an i18n key shown at the left end of the line, `tone` defaults to "neutral".
   value: number;
@@ -452,7 +458,7 @@ type EditChartSection = EditSectionPresentation & { // Chart fed from one field 
   subtitle?: string; // i18n key under the title.
   field: string; // Output field of the detail query holding the chart data in the shape the chart kind's query returns on a dashboard (e.g. `{ points, windowStartMs, windowEndMs }` for "timeseries").
   chart: DashboardChartSpec;
-  actions?: undefined; // Present only so section-actions readers accept the union; a chart has no title-row actions.
+  actions?: RowAction[]; // Buttons in the chart card's title row, top right (e.g. "Change size" next to a usage chart).
 };
 type EditExtensionSection = EditSectionPresentation & {
   id?: string; // Kebab-case tab id, used as the `?tab=` value.
@@ -494,6 +500,7 @@ type EditStepListSection = EditSectionPresentation & { // Vertical numbered step
   kind: "stepList";
   title?: string;
   field: string; // Output field of the detail query holding a `StepListItem[]`.
+  titleField?: string; // Record field whose value (i18n key or literal text) is the section title, for a heading that depends on the record ("Rent increase 2027").
   actions?: undefined; // Present only so section-actions readers accept the union; a step list has no title-row actions.
 };
 type EditWriteFormFooterSection = EditWriteFormShared & { // A writeForm pinned under the tab content on every tab (projectionDetail only, at most one per screen).
@@ -578,11 +585,16 @@ type FieldFillAction = {
 };
 type FieldIconKey = "mail" | "lock" | "hash" | "search" | "user" | "phone" | "calendar" | "link" | "tag" | "building" | "globe" | "key" | "map-pin";
 type FieldRenderer = PlatformComponent | string | FormatSpec;
-type FieldTextRef = // A label or help text: an i18n key, or a key whose `{placeholder}`s are filled from form values.
+type FieldTextRef = // A label or help text: an i18n key, a key whose `{placeholder}`s are filled from form values (`params` maps each placeholder to the name of a form field, hidden fields count), or a key picked by the current value of another form field (`byField`): `keys[value]`, else `otherwise`.
   | string
   | {
     key: string;
     params: Readonly<Record<string, string>>;
+  }
+  | {
+    byField: string;
+    keys: Readonly<Record<string, string>>;
+    otherwise: string;
   }
 ;
 type FieldValueChips = {
@@ -671,6 +683,7 @@ type QualifiedContentCollection = ContentCollectionDefinition & {
 type RecordBannerSpec = {
   field: string; // Holds `RecordNotice | null`; null shows no banner.
   iconless?: true; // Draws the notice without the tone icon.
+  layout?: "stacked"; // `"stacked"` draws the title as a bold line above the text instead of the muted inline title, for banners whose title carries the message.
   actions?: RecordGuidanceAction[];
 };
 type RecordBreadcrumbItem = {
@@ -699,6 +712,7 @@ type RecordNotice = {
   narrowTitle?: string; // Shown instead of `title` below `sm`.
   narrowText?: string; // Shown instead of `text` below `sm`.
   tone?: SelectOptionTone;
+  busy?: true; // Marks a running process: the banner icon becomes a spinner so the user sees work in progress instead of a static state.
   [field: string]: unknown;
 };
 type RecordProgress = { // A process chain the record is part of.
@@ -751,6 +765,7 @@ type RecordSummarySpec = { // One emphasized sentence below the header; `field` 
   toneField?: string; // Row field holding a SelectOptionTone for the sentence's accent.
   narrowField?: string; // Row field with a shorter sentence shown instead of `field` below `sm`.
   icon?: IconKey; // Draws the sentence as plain text led by this icon (e.g. "sparkles" for an AI statement) instead of the bordered box.
+  showOnTabs?: string[]; // Section ids of the tabs the sentence shows on, so a tab-specific statement does not hover over unrelated tabs.
 };
 type RecordTextParams = Readonly<Record<string, string | number>>; // Values for the `{name}` placeholders of a server-sent i18n key.
 type RelatedListEmptyStateSpec = ListEmptyStateSpec & { // The first `variants` entry whose `when` holds for the parent record replaces `title` and `description`; `action` stays.
@@ -773,7 +788,7 @@ type RowActionActive = { // Draws an inline row-action button as pressed (`aria-
 type RowActionClientAction = {
   kind: "clientAction";
   id: string;
-  label: string;
+  label: string | RowI18nRef; // Display text (i18n key); a `RowI18nRef` only on record and banner actions.
   action: string; // Registered client handler name, `<feature>:<kebab>`, e.g. "auth-email-password:request-password-reset".
   payload?: RowFieldExtractor; // Payload handed to the handler, picked from the row (or the shown record).
   confirm?: string | RowI18nRef; // i18n key for the confirm dialog description.
@@ -792,7 +807,7 @@ type RowActionDisplay = "button" | "link" | "icon" | "responsive" | "text"; // H
 type RowActionDrawer = {
   kind: "drawer";
   id: string;
-  label: string;
+  label: string | RowI18nRef; // Display text (i18n key); a `RowI18nRef` only on record and banner actions.
   screen: string; // Short, unqualified id of an `actionForm` or `projectionDetail` screen in the same feature.
   width?: "wide" | "popup"; // `"wide"` opens a broad panel (up to 1280px) instead of the standard width; `"popup"` fills the viewport minus a 24px margin like a large popup.
   back?: true; // The drawer header shows a back arrow left of the title instead of the close cross; it closes only this drawer, returning to the one underneath.

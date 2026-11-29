@@ -47,6 +47,20 @@ function listFeature(
 
 const archive = { id: "archive", label: "actions.archive", handler: "shop:write:archive" } as const;
 
+describe("row action label ref", () => {
+  const refLabel = { key: "actions.archive-named", params: { name: "name" } };
+
+  test("a { key, params } label on a list row action fails boot", () => {
+    expect(() =>
+      validateBoot([listFeature({ rowActions: [{ ...archive, label: refLabel }] })]),
+    ).toThrow(/sets a \{ key, params \} label/);
+  });
+
+  test("a plain string label boots", () => {
+    expect(() => validateBoot([listFeature({ rowActions: [archive] })])).not.toThrow();
+  });
+});
+
 describe("disabledReason", () => {
   test("with disabled → boots", () => {
     expect(() =>

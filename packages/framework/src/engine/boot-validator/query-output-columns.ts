@@ -387,6 +387,15 @@ function checkDetailSectionFields(
         () =>
           `${prefix} ${section.kind} section "${section.title ?? section.id ?? "(untitled)"}" references field "${dataField}" which is not present in query "${screen.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
       );
+      const titleField = section.kind === "stepList" ? section.titleField : undefined;
+      if (titleField !== undefined) {
+        checkFieldExists(
+          recordShape,
+          titleField,
+          () =>
+            `${prefix} stepList section "${section.title ?? section.id ?? "(untitled)"}" titleField references field "${titleField}" which is not present in query "${screen.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
+        );
+      }
       continue;
     }
     if (section.kind !== undefined && section.kind !== "fields") continue;

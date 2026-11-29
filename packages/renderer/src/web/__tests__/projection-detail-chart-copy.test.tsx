@@ -53,6 +53,9 @@ const detail = {
         title: "Load",
         subtitle: "Last days",
         field: "load",
+        actions: [
+          { kind: "navigate", id: "change-size", label: "Change size", screen: "server-resize" },
+        ],
         chart: {
           chart: "timeseries",
           thresholds: [{ value: 90, label: "Limit", tone: "bad" }],
@@ -102,6 +105,14 @@ describe("projectionDetail chart section", () => {
       return el;
     });
     expect(limit.textContent).toBe("Limit");
+  });
+
+  test("puts the section action button in the chart card's title row", async () => {
+    renderDetail();
+    await screen.findByText("web-1");
+    const title = screen.getByTestId("chart-section-title");
+    const button = await screen.findByRole("button", { name: /Change size/ });
+    expect(title.parentElement?.parentElement?.contains(button)).toBe(true);
   });
 });
 

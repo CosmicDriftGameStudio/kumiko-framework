@@ -109,6 +109,11 @@ function validateActionConfirmOptions(
 ): void {
   const where = `[Feature ${featureName}] Screen "${screenId}" ${actionKind} "${action.id}"`;
   validateDisabledReason(where, action);
+  if (actionKind === "rowAction" && typeof action.label !== "string") {
+    throw bootRuleError(SCREEN_ACTION_RULES.rowActionLabelRef, {
+      message: `${where} sets a { key, params } label — list rows take a plain i18n key. Use a string label or move the action to a record header, banner or step.`,
+    });
+  }
   if (!("typeToConfirm" in action) || action.typeToConfirm === undefined) return;
   if (!("confirm" in action) || action.confirm === undefined) {
     throw bootRuleError(SCREEN_ACTION_RULES.typeToConfirmWithoutConfirm, {
