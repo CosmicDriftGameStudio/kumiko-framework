@@ -68,25 +68,21 @@ function spanLongValue(field: EditFieldViewModel, columns: number): EditFieldVie
   return { ...field, span: columns };
 }
 
-function copyableText(value: unknown): string | undefined {
-  if (typeof value === "number") return String(value);
-  return nonEmptyText(value);
-}
-
 function fieldCopyButton<TValues extends FormValues, TCtx>(
   { engine: { state, form } }: RenderEditModel<TValues, TCtx>,
   field: EditFieldViewModel,
 ): ReactNode {
-  if (field.copyable !== true || !field.readOnly) return undefined;
-  const text = copyableText(form.snapshot.values[field.field]);
+  // The raw value of number, money and select fields differs from the displayed text (minor units, option keys).
+  if (field.copyable !== true || !field.readOnly || field.type !== "text") return undefined;
+  const text = nonEmptyText(form.snapshot.values[field.field]);
   if (text === undefined) return undefined;
   const { CopyButton } = state.primitives;
   return (
     <CopyButton
       key={`copy-${field.field}`}
       text={text}
-      label={state.translate("kumiko.secretMint.copy")}
-      copiedLabel={state.translate("kumiko.secretMint.copied")}
+      label={state.translate("kumiko.copy.copy")}
+      copiedLabel={state.translate("kumiko.copy.copied")}
       variant="secondary"
       className="min-h-8"
       testId={`field-copy-${field.field}`}

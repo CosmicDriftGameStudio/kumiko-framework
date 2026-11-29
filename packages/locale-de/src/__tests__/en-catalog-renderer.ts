@@ -367,6 +367,8 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.clientAction.unregistered": "This action is not available in this app.",
   "kumiko.clientAction.failed": "The action could not be completed.",
   "kumiko.secretMint.confirm": "I have copied it",
+  "kumiko.copy.copied": "Copied",
+  "kumiko.copy.copy": "Copy",
   "kumiko.secretMint.copied": "Copied",
   "kumiko.secretMint.copy": "Copy",
   "kumiko.secretMint.done": "Done.",

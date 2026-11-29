@@ -61,7 +61,7 @@ function SignupScreenBody({
         const minutes = retryAfterMinutes(res.error.retryAfterSeconds);
         setError(
           minutes !== undefined
-            ? t("auth.errors.accountLockedRetry", { minutes })
+            ? t("auth.errors.rateLimitedRetry", { minutes })
             : t("auth.errors.rateLimited"),
         );
       } else {

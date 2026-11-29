@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { validateBooleanTones, validateEnumOptionTones } from "../screens-lists.ts";
+import {
+  validateBooleanTones,
+  validateEnumOptionTones,
+  validateFormatSpecOptions,
+} from "../screens-lists.ts";
 
 describe("validateEnumOptionTones", () => {
   test("accepts known tones", () => {
@@ -46,5 +50,48 @@ describe("validateBooleanTones", () => {
         column({ format: "boolean", trueLabel: "Yes", trueTone: "danger" }),
       ),
     ).toThrow(/trueTone danger/);
+  });
+});
+
+describe("validateFormatSpecOptions", () => {
+  const column = (renderer: object) => ({ field: "total", renderer });
+
+  test("accepts known amountIn values and a valid digit range", () => {
+    expect(() =>
+      validateFormatSpecOptions(
+        "p",
+        column({ format: "currency", currency: "BRL", amountIn: "major" }),
+      ),
+    ).not.toThrow();
+    expect(() =>
+      validateFormatSpecOptions(
+        "p",
+        column({ format: "unit", unit: "kg", minimumFractionDigits: 1, maximumFractionDigits: 3 }),
+      ),
+    ).not.toThrow();
+  });
+
+  test("rejects a typo'd amountIn", () => {
+    expect(() =>
+      validateFormatSpecOptions(
+        "p",
+        column({ format: "currency", currency: "BRL", amountIn: "Major" }),
+      ),
+    ).toThrow(/amountIn Major/);
+  });
+
+  test("rejects out-of-range and inverted fraction digits", () => {
+    expect(() =>
+      validateFormatSpecOptions(
+        "p",
+        column({ format: "unit", unit: "kg", maximumFractionDigits: 21 }),
+      ),
+    ).toThrow(/maximumFractionDigits 21/);
+    expect(() =>
+      validateFormatSpecOptions(
+        "p",
+        column({ format: "unit", unit: "kg", minimumFractionDigits: 3, maximumFractionDigits: 1 }),
+      ),
+    ).toThrow(/minimumFractionDigits 3 above maximumFractionDigits 1/);
   });
 });

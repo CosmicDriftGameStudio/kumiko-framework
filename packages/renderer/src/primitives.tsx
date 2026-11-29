@@ -164,6 +164,8 @@ type ButtonBaseProps = {
   readonly ariaLabel?: string;
   /** Tooltip — rendered as the `title` attribute. */
   readonly title?: string;
+  /** Why a disabled button is disabled; shown as a tooltip on a wrapper because a disabled button takes no pointer events. */
+  readonly disabledReason?: string;
   /** Below the `sm` breakpoint only the icon shows (in a square), the label stays the accessible name. */
   readonly collapseLabel?: boolean;
   /** Toggle state for toggle buttons — web sets `aria-pressed`; leave unset for plain buttons. */

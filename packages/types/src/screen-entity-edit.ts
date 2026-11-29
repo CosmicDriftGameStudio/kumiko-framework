@@ -86,7 +86,7 @@ export type EditFieldSpec =
       /** projectionDetail `fields` sections only: buttons right beside the value in the same cell,
        *  shown with an empty value too. Rejected on every other screen kind. */
       readonly actions?: readonly RowAction[];
-      /** Read-only display (projectionDetail and entityEdit read mode): a copy button beside the value puts it on the clipboard. Not shown for an empty value. */
+      /** Read-only display (projectionDetail and entityEdit read mode): a copy button beside the value puts it on the clipboard. Only for `text` fields (other types would copy the raw value, not the displayed one). Not shown for an empty value. */
       readonly copyable?: boolean;
       /** Marks this field as a reference lookup instead of a plain value —
        *  for projectionDetail fields, which have no `EntityDefinition` to

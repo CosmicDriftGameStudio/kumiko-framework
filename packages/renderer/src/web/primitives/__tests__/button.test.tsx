@@ -144,7 +144,7 @@ describe("DefaultButton title and pressed", () => {
 describe("DefaultButton disabled tooltip wrapper", () => {
   test("width full: the tooltip wrapper stretches with the button", () => {
     render(
-      <Button disabled title="Why not" width="full" testId="btn">
+      <Button disabled disabledReason="Why not" width="full" testId="btn">
         Save
       </Button>,
     );
@@ -152,9 +152,20 @@ describe("DefaultButton disabled tooltip wrapper", () => {
     expect(wrapper?.className).toContain("w-full");
   });
 
+  test("a plain title on a disabled button adds no wrapper, so layout classes keep acting on the button", () => {
+    render(
+      <Button disabled title="Mute" className="ml-auto" testId="btn">
+        Save
+      </Button>,
+    );
+    const button = screen.getByTestId("btn");
+    expect(button.closest("span[title]")).toBeNull();
+    expect(button.getAttribute("title")).toBe("Mute");
+  });
+
   test("default width: the wrapper stays inline-flex", () => {
     render(
-      <Button disabled title="Why not" testId="btn">
+      <Button disabled disabledReason="Why not" testId="btn">
         Save
       </Button>,
     );

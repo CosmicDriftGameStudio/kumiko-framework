@@ -76,6 +76,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth-mfa:entity:__action-form__:field:code": "Código de tu app de autenticación",
   "auth.errors.accountLocked": "Cuenta bloqueada temporalmente.",
   "auth.errors.accountLockedRetry": "Cuenta bloqueada. Vuelve a intentarlo en {minutes} minutos.",
+  "auth.errors.rateLimitedRetry":
+    "Demasiadas solicitudes. Vuelve a intentarlo en {minutes} minutos.",
   "auth.errors.accountRestricted":
     "Cuenta pausada (protección de datos, art. 18). Levanta la pausa para volver a iniciar sesión.",
   "auth.errors.emailNotVerified": "El correo electrónico aún no está confirmado.",
@@ -1114,6 +1116,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.clientAction.unregistered": "Esta acción no está disponible en esta aplicación.",
   "kumiko.clientAction.failed": "No se pudo completar la acción.",
   "kumiko.secretMint.confirm": "Lo he copiado",
+  "kumiko.copy.copied": "Copiado",
+  "kumiko.copy.copy": "Copiar",
   "kumiko.secretMint.copied": "Copiado",
   "kumiko.secretMint.copy": "Copiar",
   "kumiko.secretMint.done": "Listo.",

@@ -2,7 +2,7 @@ import type { FieldCondition } from "./field-state-conditions.ts";
 import type { SelectOptionTone } from "./fields.ts";
 import type { AccessRule, AgentScreenHints } from "./handlers.ts";
 import type { NamedFilterFacetOptions, NamedListFilterRef } from "./named-list-filters.ts";
-import type { NavIconKey } from "./nav-icon.ts";
+import type { IconKey, NavIconKey } from "./nav-icon.ts";
 import type { FormatSpec, PlatformComponent, ScreenNavSugar, ScreenSlots } from "./screen.ts";
 import type { DashboardStatTone, ScreenVisibility } from "./screen-dashboard.ts";
 import type {
@@ -156,7 +156,7 @@ export type ProjectionListScreenDefinition = {
   /** i18n key for the primary create button label (default `kumiko.actions.create`). */
   readonly createLabel?: string;
   /** Icon of the create button, default "plus". */
-  readonly createIcon?: NavIconKey;
+  readonly createIcon?: IconKey;
   /** i18n key of the plural noun for the list size in the phone sort line ('{count}' pluralised, e.g. "contract"/"contracts"). Default `<feature>:entity:<entity>:noun`, which a projectionList has no entity for. */
   readonly itemNounKey?: string;
   /** i18n key for the search field placeholder (default `kumiko.list.search-placeholder`). */

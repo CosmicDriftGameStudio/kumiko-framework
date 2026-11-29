@@ -29,7 +29,11 @@ type Captured = {
   writes: { type: string; payload: unknown }[];
 };
 
-function render_(trash: EntityListScreenDefinition["trash"], retentionDays = 30): Captured {
+function render_(
+  trash: EntityListScreenDefinition["trash"],
+  retentionDays = 30,
+  withStatusFacet = false,
+): Captured {
   const captured: Captured = { table: undefined, queryPayloads: [], writes: [] };
   const captureTable: ComponentType<DataTableProps> = (props) => {
     captured.table = props;
@@ -87,6 +91,7 @@ function render_(trash: EntityListScreenDefinition["trash"], retentionDays = 30)
         searchable: false,
         sortable: false,
       },
+      status: { type: "select", options: ["open", "done"], filterable: true, required: false },
     },
   };
   const listScreen: EntityListScreenDefinition = {
@@ -94,6 +99,7 @@ function render_(trash: EntityListScreenDefinition["trash"], retentionDays = 30)
     type: "entityList",
     entity: "note",
     columns: ["title"],
+    ...(withStatusFacet && { facets: { status: { display: "chips", showCounts: true } } }),
     ...(trash !== undefined && { trash }),
     rowActions: [{ id: "archive", label: "Archive", handler: "notes:write:note:archive" }],
   };
@@ -160,6 +166,20 @@ describe("entityList trash", () => {
     });
     expect(captured.writes.map((w) => w.type)).toEqual(["notes:write:note:restore"]);
     expect(captured.writes[0]?.payload).toMatchObject({ id: "n-1" });
+  });
+
+  test("facet value counts ask for deleted rows only while the trash view is on", async () => {
+    const captured = render_({}, 30, true);
+    const groupPayloads = (): Record<string, unknown>[] =>
+      captured.queryPayloads.filter((p) => p["aggregate"] !== undefined);
+    await waitFor(() => expect(groupPayloads().length).toBeGreaterThan(0));
+    expect(groupPayloads().every((p) => p["onlyDeleted"] === undefined)).toBe(true);
+
+    const trashFacet = captured.table?.filterFacets?.find((facet) =>
+      facet.chips?.some((chip) => chip.label === "Trash"),
+    );
+    act(() => captured.table?.onFilterChange?.(trashFacet?.field ?? "", ["trash"]));
+    await waitFor(() => expect(groupPayloads().at(-1)?.["onlyDeleted"]).toBe(true));
   });
 
   test("resetting the filters switches the trash view off", async () => {

@@ -27,6 +27,13 @@ describe("synthesizeProjectionScreen toolbar options", () => {
     expect(synthesizeProjectionScreen(base).narrowFacets).toBeUndefined();
   });
 
+  test("passes createIcon to the list screen and omits the key without one", () => {
+    expect(synthesizeProjectionScreen({ ...base, createIcon: "calendar" }).createIcon).toBe(
+      "calendar",
+    );
+    expect("createIcon" in synthesizeProjectionScreen(base)).toBe(false);
+  });
+
   test("leaves both unset by default", () => {
     const synthesized = synthesizeProjectionScreen(base);
     expect(synthesized.toolbarSort).toBeUndefined();
