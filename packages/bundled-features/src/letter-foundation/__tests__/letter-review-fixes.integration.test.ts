@@ -18,6 +18,7 @@ import { unprocessable } from "../../shared/index.ts";
 import { cancelLetterBeforeHandover } from "../cancel-before-handover.ts";
 import {
   LETTER_APPROVED_STALE_MS,
+  LETTER_CANCEL_RATE_LIMIT,
   LETTER_FAILURE_REASON,
   LETTER_HANDOVER_GIVE_UP_MS,
   LETTER_STATE,
@@ -571,5 +572,20 @@ describe("cancelLetterBeforeHandover from another feature", () => {
       expect(refused.httpStatus).toBe(404);
     }
     expect(await statusOf(letterId)).toBe(LETTER_STATE.awaitingApproval);
+  });
+});
+
+describe("cancel rate limit", () => {
+  test("the calls over the per-tenant limit are refused as rate limited", async () => {
+    await stack.redis.flushNamespace();
+    const cancelUnknown = () =>
+      stack.http.writeErr(LetterHandlers.cancel, { letterId: crypto.randomUUID() }, CLERK);
+
+    for (let call = 0; call < LETTER_CANCEL_RATE_LIMIT.limit; call++) {
+      expect((await cancelUnknown()).httpStatus).toBe(404);
+    }
+    const refused = await cancelUnknown();
+
+    expect(refused.httpStatus).toBe(429);
   });
 });

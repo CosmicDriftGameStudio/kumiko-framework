@@ -208,8 +208,14 @@ async function readCredentials(config: LetterProviderContext["config"]): Promise
 function accountBudgetGate(
   rateLimit: RateLimitResolver,
 ): NonNullable<LetterXpressClientOptions["beforeRequest"]> {
-  return async () => {
+  return async ({ exempt }) => {
     try {
+      // An exempt request (cancel, its status read) is never refused, but it still drains the
+      // shared bucket so a burst of cancels cannot hide from the requests that are gated.
+      if (exempt) {
+        await rateLimit.charge?.(LETTERXPRESS_ACCOUNT_BUCKET, LETTERXPRESS_ACCOUNT_BUDGET);
+        return undefined;
+      }
       const decision = await rateLimit.check(
         LETTERXPRESS_ACCOUNT_BUCKET,
         LETTERXPRESS_ACCOUNT_BUDGET,
@@ -217,7 +223,8 @@ function accountBudgetGate(
       return decision.allowed ? undefined : { retryAfterMs: decision.retryAfterSeconds * 1000 };
     } catch {
       // An unreachable counter reads as a spent budget: the request is not sent, so a submit stays
-      // throttled instead of becoming an unknown handover.
+      // throttled instead of becoming an unknown handover. An exempt request still goes out.
+      if (exempt) return undefined;
       return { retryAfterMs: LETTERXPRESS_RATE_LIMIT_DEFAULT_WAIT_MS };
     }
   };

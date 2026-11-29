@@ -558,6 +558,7 @@ describe("findByJobId", () => {
 describe("account-wide request budget", () => {
   function budgetOf(requests: number) {
     const checked: { bucket: string; config: RateLimitConfig }[] = [];
+    const charged: { bucket: string; config: RateLimitConfig }[] = [];
     const unsupported = (): never => {
       throw new Error("not used by the provider");
     };
@@ -575,11 +576,22 @@ describe("account-wide request budget", () => {
         };
         return decision;
       },
+      async charge(bucket, config) {
+        charged.push({ bucket, config });
+        return {
+          allowed: false,
+          limit: config.limit,
+          remaining: 0,
+          retryAfterSeconds: 12,
+          windowSeconds: config.windowSeconds,
+          resetAt: ACCEPTED_AT,
+        };
+      },
       enforce: unsupported,
       enforceAll: unsupported,
       peek: unsupported,
     };
-    return { resolver, checked };
+    return { resolver, checked, charged };
   }
 
   test("requests stop at the budget and the next one is refused before it leaves", async () => {
@@ -613,8 +625,8 @@ describe("account-wide request budget", () => {
     expect(requests).toHaveLength(0);
   });
 
-  test("a cancel and the status read inside it go out with a spent budget", async () => {
-    const { resolver, checked } = budgetOf(0);
+  test("a cancel and the status read inside it go out with a spent budget and are counted", async () => {
+    const { resolver, checked, charged } = budgetOf(0);
     const { provider, requests } = await providerWith(
       [{ http_status: 403, body: { status: 403, message: "Forbidden" } }, jobWithStatus("done")],
       { rateLimit: resolver },
@@ -626,6 +638,54 @@ describe("account-wide request budget", () => {
     });
     expect(requests).toHaveLength(2);
     expect(checked).toHaveLength(0);
+    expect(charged).toEqual([
+      { bucket: LETTERXPRESS_ACCOUNT_BUCKET, config: LETTERXPRESS_ACCOUNT_BUDGET },
+      { bucket: LETTERXPRESS_ACCOUNT_BUCKET, config: LETTERXPRESS_ACCOUNT_BUDGET },
+    ]);
+  });
+
+  test("cancel requests drain the shared bucket, so the next gated request is refused", async () => {
+    let tokens = 2;
+    const decisionOf = (config: RateLimitConfig, allowed: boolean): RateLimitDecision => ({
+      allowed,
+      limit: config.limit,
+      remaining: tokens,
+      retryAfterSeconds: allowed ? 0 : 12,
+      windowSeconds: config.windowSeconds,
+      resetAt: ACCEPTED_AT,
+    });
+    const unsupported = (): never => {
+      throw new Error("not used by the provider");
+    };
+    const resolver: RateLimitResolver = {
+      async check(_bucket, config) {
+        const allowed = tokens >= 1;
+        if (allowed) tokens -= 1;
+        return decisionOf(config, allowed);
+      },
+      async charge(_bucket, config) {
+        const allowed = tokens >= 1;
+        tokens = Math.max(0, tokens - 1);
+        return decisionOf(config, allowed);
+      },
+      enforce: unsupported,
+      enforceAll: unsupported,
+      peek: unsupported,
+    };
+    const { provider, requests } = await providerWith(
+      [
+        { http_status: 403, body: { status: 403, message: "Forbidden" } },
+        jobWithStatus("done"),
+        jobWithStatus("queue"),
+      ],
+      { rateLimit: resolver },
+    );
+
+    await provider.cancel?.("10000001");
+    const refused = provider.status("1");
+
+    await expect(refused).rejects.toBeInstanceOf(LetterProviderBudgetExhaustedError);
+    expect(requests).toHaveLength(2);
   });
 
   test("a counter that throws throttles a submit and sends nothing", async () => {

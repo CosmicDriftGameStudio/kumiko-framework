@@ -65,8 +65,13 @@ export type LetterXpressClientOptions = {
   readonly apiKey: string;
   readonly mode: LetterXpressMode;
   readonly wait?: (ms: number) => Promise<void>;
-  /** Runs before every request; a refusal skips the request and surfaces as `budget-exhausted`. */
-  readonly beforeRequest?: () => Promise<{ readonly retryAfterMs: number } | undefined>;
+  /**
+   * Runs before every request; a refusal skips the request and surfaces as `budget-exhausted`.
+   * `exempt` requests are counted against the budget but must never be refused by it.
+   */
+  readonly beforeRequest?: (request: {
+    readonly exempt: boolean;
+  }) => Promise<{ readonly retryAfterMs: number } | undefined>;
 };
 
 export type LetterXpressClient = {
@@ -121,7 +126,7 @@ export function createLetterXpressClient(options: LetterXpressClientOptions): Le
     timeoutMs: number = LETTERXPRESS_TIMEOUT_MS,
     exemptFromBudget = false,
   ): Promise<LetterXpressResult<T>> {
-    const refusal = exemptFromBudget ? undefined : await options.beforeRequest?.();
+    const refusal = await options.beforeRequest?.({ exempt: exemptFromBudget });
     if (refusal !== undefined)
       return { kind: "budget-exhausted", retryAfterMs: refusal.retryAfterMs };
     let response: Response;

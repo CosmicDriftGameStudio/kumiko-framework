@@ -57,7 +57,7 @@ The provider has no idempotency key. `findByReference` lists orders and matches 
 - HTTP 5xx, timeout, network error or an unreadable answer on `submit`: throws, and `letter-foundation` resolves the outcome through `findByReference`.
 - Timeouts: 30 seconds, 120 seconds for `submit`.
 - Messages and errors never contain the request body, the user name or the key.
-- LetterXpress allows 120 requests per minute. With the rate-limiting feature mounted, all pods and tenants share one account budget of 100 per minute: a request over it is not sent (a submit is `throttled`, reads throw a budget-exhausted error that the poll retries later). `cancel` and the status read inside it ignore the budget. Without the feature only the provider's 429 protects the account.
+- LetterXpress allows 120 requests per minute. With the rate-limiting feature mounted, all pods and tenants share one account budget of 100 per minute: a request over it is not sent (a submit is `throttled`, reads throw a budget-exhausted error that the poll retries later). `cancel` and the status read inside it are never refused by the budget but still count against it, so a burst of cancels shrinks what submits and reads may use; the `cancel` handler is limited to 30 calls per minute per tenant. Without the feature only the provider's 429 protects the account.
 
 ## What was observed and what is from the documentation
 

@@ -258,6 +258,13 @@ export const LETTER_FAILURE_REASON = {
   providerChanged: "provider-changed",
 } as const satisfies Record<string, LetterFailureReason>;
 
+// Cancel can reach the provider, whose account budget is shared by all tenants.
+export const LETTER_CANCEL_RATE_LIMIT = {
+  per: "tenant+handler",
+  limit: 30,
+  windowSeconds: 60,
+} as const;
+
 export const LetterQueries = {
   preview: `${LETTER_FEATURE}:query:preview`,
   budget: `${LETTER_FEATURE}:query:budget`,

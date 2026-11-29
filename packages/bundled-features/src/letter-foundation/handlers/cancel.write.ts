@@ -9,6 +9,7 @@ import {
   isCancelableBeforeHandover,
 } from "../cancel-before-handover.ts";
 import {
+  LETTER_CANCEL_RATE_LIMIT,
   LETTER_ENTITY,
   LETTER_ROLES,
   LETTER_STATE,
@@ -49,6 +50,7 @@ export const cancelHandler = defineWriteHandler({
   schema: LetterIdSchema,
   access: { roles: [LETTER_ROLES.approver, ...access.admin] },
   agent: { risk: "mid" },
+  rateLimit: LETTER_CANCEL_RATE_LIMIT,
   beforeTransactionWhenNested: "skip",
   description:
     "Cancels a letter. Before the handover the provider is not called; after acceptance the provider cancels it while its cancel window is open and the counters go back. Refused with a reason when the provider cannot cancel any more.",
