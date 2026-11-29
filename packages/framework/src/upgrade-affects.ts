@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ChangelogEntry } from "./engine/feature-changelog.ts";
 import type { UpgradeCliOut } from "./upgrade-cli-internals.ts";
@@ -11,6 +11,7 @@ import {
 } from "./upgrade-marker-parse.ts";
 
 const GIT_GREP_NO_MATCH = 1;
+const GIT_GREP_MAX_BUFFER = 256 * 1024 * 1024;
 
 // One list drives both scan paths: the git pathspecs and the file-walk fallback.
 const SCAN_EXCLUDED_ROOT_DIRS = [".kumiko"];
@@ -24,64 +25,89 @@ const GIT_EXCLUDE_PATHSPECS = [
   ...SCAN_EXCLUDED_FILES.flatMap((file) => [`:(exclude)${file}`, `:(exclude)**/${file}`]),
 ];
 
-// The file walk also skips .git; git grep never looks there.
-function isExcludedFromScan(relativePath: string): boolean {
-  const segments = relativePath.split(/[\\/]/);
-  const fileName = segments[segments.length - 1] ?? "";
-  const dirs = segments.slice(0, -1);
-  return (
-    SCAN_EXCLUDED_FILES.includes(fileName) ||
-    dirs.includes(".git") ||
-    dirs.some((dir) => SCAN_EXCLUDED_DIRS.includes(dir)) ||
-    SCAN_EXCLUDED_ROOT_DIRS.includes(dirs[0] ?? "")
-  );
-}
-
-// Exit 0 = hit, 1 = clean, anything else (no repo, git missing) = no verdict.
-function gitGrepVerdict(targetDir: string, affects: readonly string[]): boolean | undefined {
+// Needles are matched on the lines `git grep` prints, not on its -o output: -o reports only
+// non-overlapping matches, so a needle overlapped by another one would be missed. -a keeps binary
+// hits printing their line instead of "Binary file matches".
+function gitMentionedNeedles(
+  targetDir: string,
+  needles: readonly string[],
+): ReadonlySet<string> | undefined {
   try {
     const grep = Bun.spawnSync(
       [
         "git",
         "grep",
-        "-q",
+        "-a",
+        "-h",
         "-F",
         "--untracked",
-        ...affects.flatMap((needle) => ["-e", needle]),
+        ...needles.flatMap((needle) => ["-e", needle]),
         "--",
         ".",
         ...GIT_EXCLUDE_PATHSPECS,
       ],
-      { cwd: targetDir },
+      { cwd: targetDir, maxBuffer: GIT_GREP_MAX_BUFFER },
     );
-    if (grep.exitCode === GIT_GREP_NO_MATCH) return true;
-    return grep.exitCode === 0 ? false : undefined;
+    if (grep.exitCode === GIT_GREP_NO_MATCH) return new Set();
+    if (grep.exitCode !== 0) return undefined;
+    const printed = grep.stdout.toString("utf-8");
+    return new Set(needles.filter((needle) => printed.includes(needle)));
   } catch {
     return undefined;
   }
 }
 
-// Same question without git (the Studio builder has no repo and no git binary). Any read error
-// counts as "mentioned": the scan is only a proof when it completed.
-function fileWalkMentionsNone(targetDir: string, affects: readonly string[]): boolean {
-  try {
-    const files = new Bun.Glob("**/*").scanSync({ cwd: targetDir, dot: true, onlyFiles: true });
-    for (const relativePath of files) {
-      if (isExcludedFromScan(relativePath)) continue;
-      const text = readFileSync(join(targetDir, relativePath), "utf-8");
-      if (affects.some((needle) => text.includes(needle))) return false;
+function isSkippedDirectory(name: string, isRoot: boolean): boolean {
+  return (
+    name === ".git" ||
+    SCAN_EXCLUDED_DIRS.includes(name) ||
+    (isRoot && SCAN_EXCLUDED_ROOT_DIRS.includes(name))
+  );
+}
+
+// Same question without git (the Studio builder has no repo and no git binary). The walk prunes
+// excluded directories on the way down instead of listing them first (node_modules is huge),
+// and every error makes the scan incomplete.
+function walkMentionedNeedles(
+  targetDir: string,
+  needles: readonly string[],
+): ReadonlySet<string> | undefined {
+  const remaining = new Set(needles);
+  const found = new Set<string>();
+  const visit = (dir: string, isRoot: boolean): void => {
+    for (const dirent of readdirSync(dir, { withFileTypes: true })) {
+      if (remaining.size === 0) return;
+      if (dirent.isSymbolicLink()) continue;
+      const fullPath = join(dir, dirent.name);
+      if (dirent.isDirectory()) {
+        if (!isSkippedDirectory(dirent.name, isRoot)) visit(fullPath, false);
+        continue;
+      }
+      if (!dirent.isFile() || SCAN_EXCLUDED_FILES.includes(dirent.name)) continue;
+      const text = readFileSync(fullPath, "utf-8");
+      for (const needle of remaining) {
+        if (!text.includes(needle)) continue;
+        remaining.delete(needle);
+        found.add(needle);
+      }
     }
-    return true;
+  };
+  try {
+    visit(targetDir, true);
+    return found;
   } catch {
-    return false;
+    return undefined;
   }
 }
 
-// Only a complete scan counts as proof, via git grep or the file walk. A hit or an incomplete
-// scan proves nothing: a wrong not-applicable hides a migration the app still needs, a missed
+// One scan per run for every needle of every entry. undefined means the scan was incomplete,
+// which proves nothing: a wrong not-applicable hides a migration the app still needs, a missed
 // one only costs a manual look.
-function appMentionsNone(targetDir: string, affects: readonly string[]): boolean {
-  return gitGrepVerdict(targetDir, affects) ?? fileWalkMentionsNone(targetDir, affects);
+function mentionedNeedles(
+  targetDir: string,
+  needles: readonly string[],
+): ReadonlySet<string> | undefined {
+  return gitMentionedNeedles(targetDir, needles) ?? walkMentionedNeedles(targetDir, needles);
 }
 
 function notApplicableReason(affects: readonly string[]): string {
@@ -98,10 +124,17 @@ export function resolveUnaffectedEntries(
   resolvedAt: string,
 ): UpgradeMarkerResolvedManual[] {
   const resolved: UpgradeMarkerResolvedManual[] = [];
-  for (const entry of entries) {
-    const { affects } = entry;
-    if (affects === undefined || affects.length === 0) continue;
-    if (!appMentionsNone(targetDir, affects)) continue;
+  const scannable = entries.filter(
+    (entry) => entry.affects !== undefined && entry.affects.length > 0,
+  );
+  if (scannable.length === 0) return resolved;
+  const mentioned = mentionedNeedles(targetDir, [
+    ...new Set(scannable.flatMap((entry) => entry.affects ?? [])),
+  ]);
+  if (mentioned === undefined) return resolved;
+  for (const entry of scannable) {
+    const affects = entry.affects ?? [];
+    if (affects.some((needle) => mentioned.has(needle))) continue;
     resolved.push({
       id: manualEntryId(entry.version, entry.title),
       version: entry.version,
