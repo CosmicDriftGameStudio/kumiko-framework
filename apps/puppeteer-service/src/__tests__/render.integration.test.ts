@@ -21,6 +21,8 @@ const CONFIG: ServiceConfig = {
   maxConcurrentRenders: 4,
   browserIdleTimeoutMs: 300_000,
   puppeteerExecutablePath: undefined,
+  appTokenKey: undefined,
+  blockedAppIds: new Set(),
 };
 
 afterAll(async () => {

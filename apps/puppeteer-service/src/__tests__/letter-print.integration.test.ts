@@ -31,6 +31,8 @@ const SERVICE_CONFIG: ServiceConfig = {
   maxConcurrentRenders: 4,
   browserIdleTimeoutMs: 300_000,
   puppeteerExecutablePath: undefined,
+  appTokenKey: undefined,
+  blockedAppIds: new Set(),
 };
 
 const RED_SVG = `data:image/svg+xml;utf8,${encodeURIComponent(

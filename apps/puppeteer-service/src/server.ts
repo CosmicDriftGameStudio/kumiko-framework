@@ -9,10 +9,10 @@
 // the monitoring namespace, allowed via NetworkPolicy. /render and /rasterize check
 // the token before reading the body.
 
-import { createHash, timingSafeEqual } from "node:crypto";
 import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { TimeoutError } from "puppeteer";
+import { verifyBearer } from "./auth";
 import type { ServiceConfig } from "./config";
 import {
   DEFAULT_RASTER_DPI,
@@ -24,12 +24,6 @@ import {
   rasterizeRequestSchema,
 } from "./rasterize";
 import { isBrowserRunning, type RenderRequest, render, renderRequestSchema } from "./render";
-
-// Hashing first gives timingSafeEqual equal-length inputs without leaking the token length.
-function isAuthorized(authHeader: string | undefined, authToken: string): boolean {
-  const digest = (value: string) => createHash("sha256").update(value).digest();
-  return timingSafeEqual(digest(authHeader ?? ""), digest(`Bearer ${authToken}`));
-}
 
 type Metrics = {
   rendersTotal: { pdf: number; image: number; rasterize: number };
@@ -58,7 +52,7 @@ export function createApp(
 
   // Auth runs before the body limit so an unauthenticated caller cannot make the service buffer a body.
   const requireAuth: MiddlewareHandler = async (c, next) => {
-    if (!isAuthorized(c.req.header("Authorization"), config.authToken)) {
+    if (!verifyBearer(c.req.header("Authorization"), config)) {
       return c.json({ error: "unauthorized" }, 401);
     }
     await next();
