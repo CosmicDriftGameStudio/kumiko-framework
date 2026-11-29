@@ -81,13 +81,8 @@ const RUNTIME_EXTERNALS = [
 // framework's meilisearch adapter, so every bundle carries `from "meilisearch"` and the scan
 // would install it for every app; offline customer builds then fail on the missing lock entry.
 // An app without the declaration that configures search gets resolveSearchOption's error.
-const SCANNED_OPTIONAL_EXTERNALS = ["postgres"] as const;
-const DECLARATION_ONLY_EXTERNALS = ["meilisearch", "pino-pretty"] as const;
-const OPTIONAL_RUNTIME_EXTERNALS = [
-  ...DECLARATION_ONLY_EXTERNALS,
-  ...SCANNED_OPTIONAL_EXTERNALS,
-] as const;
-const SCANNED_OPTIONAL_EXTERNAL_NAMES: ReadonlySet<string> = new Set(SCANNED_OPTIONAL_EXTERNALS);
+const DECLARATION_ONLY_EXTERNALS: ReadonlySet<string> = new Set(["meilisearch", "pino-pretty"]);
+const OPTIONAL_RUNTIME_EXTERNALS: readonly string[] = [...DECLARATION_ONLY_EXTERNALS, "postgres"];
 
 // Packages that appear only in the build stack (transitive framework imports),
 // but are not referenced by app code. Without the external marker,
@@ -271,7 +266,7 @@ export async function buildServerBundle(
   const neededOptionalExternals = OPTIONAL_RUNTIME_EXTERNALS.filter(
     (pkg) =>
       declaredAppDependencies.has(pkg) ||
-      (SCANNED_OPTIONAL_EXTERNAL_NAMES.has(pkg) &&
+      (!DECLARATION_ONLY_EXTERNALS.has(pkg) &&
         emittedCode.some((code) => importsBarePackage(code, pkg))),
   );
   const runtimeDeps = await resolveRuntimeDepsVersions(cwd, repoRoot, [

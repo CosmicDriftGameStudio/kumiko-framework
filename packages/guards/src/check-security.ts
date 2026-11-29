@@ -85,9 +85,13 @@ function printExceptionWarnings(
 ): void {
   const keyOf = (ex: SecurityException): string => `${ex.package}|${ex.advisory}`;
   const urgentKeys = new Set(expiringUrgent.map(keyOf));
-  const latestUsedEndMs = new Map(
-    evaluation.usedExceptions.map((ex) => [keyOf(ex), expiryEndMs(ex.expires) ?? 0]),
-  );
+  const latestUsedEndMs = new Map<string, number>();
+  for (const ex of evaluation.usedExceptions) {
+    latestUsedEndMs.set(
+      keyOf(ex),
+      Math.max(latestUsedEndMs.get(keyOf(ex)) ?? 0, expiryEndMs(ex.expires) ?? 0),
+    );
+  }
   // An exception that a later-expiring used one shadows needs no re-review.
   const isShadowed = (ex: SecurityException): boolean =>
     (latestUsedEndMs.get(keyOf(ex)) ?? 0) > (expiryEndMs(ex.expires) ?? 0);

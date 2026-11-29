@@ -7,7 +7,6 @@ import {
 } from "@cosmicdrift/kumiko-framework/files";
 import * as z from "zod";
 import { currentCalendarMonthStartIso } from "../../cap-counter/index.ts";
-import { DELIVERY_FEATURE } from "../../delivery/web/public-names.ts";
 import { secretsMatch } from "./last-activity-probe.query.ts";
 
 export const USAGE_PROBE_QUERY = "sessions:query:usage-probe";
@@ -17,6 +16,7 @@ const USAGE_ESCAPE_HATCH_REASON =
 
 // sessions must not import delivery (cycle sessions -> delivery -> user -> sessions), so the table
 // is addressed by name; the integration test pins it against the real delivery table.
+const DELIVERY_FEATURE = "delivery";
 const DELIVERY_ATTEMPTS_TABLE = "store_delivery_attempts";
 
 // null = the app does not mount the feature that measures it.

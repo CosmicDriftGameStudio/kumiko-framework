@@ -100,6 +100,30 @@ describe("a provider that is not configured", () => {
       const error = await stack.http.writeErr(SEND, input, CLERK);
       expect(error.i18nKey).toBe(LETTER_PROVIDER_NOT_CONFIGURED.i18nKey);
     });
+    const logs = harness.logsOfCompletedRuns(LetterJobs.poll);
+    expect(logs.map((entry) => entry.level)).toEqual(["info"]);
+    expect(logs[0]?.message).toContain("skipping poll");
+  });
+
+  test("the poll job warns that letters in flight are not tracked", async () => {
+    const { letterId } = await send(await letterInput());
+    await harness.approve(letterId);
+    stack.clock?.advance({ seconds: 1 });
+    await stack.drainJobs();
+    expect((await letterRow(letterId))?.["status"]).toBe(LETTER_STATE.accepted);
+
+    await inProductionWithoutLiveSwitch(async () => {
+      await dispatchPoll();
+      await stack.drainJobs();
+    });
+
+    const warnings = harness
+      .logsOfCompletedRuns(LetterJobs.poll)
+      .filter((entry) => entry.level === "warn");
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.message).toContain("letters in flight are not tracked");
+    expect(warnings[0]?.message).toMatch(/lettersInFlight\W+[1-9]/);
+    expect((await letterRow(letterId))?.["status"]).toBe(LETTER_STATE.accepted);
   });
 
   test("the poll job still fails when the live switch is on but no real provider is registered", async () => {

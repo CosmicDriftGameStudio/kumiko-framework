@@ -17,6 +17,7 @@ import {
   fileRefEntity,
   fileRefsTable,
 } from "@cosmicdrift/kumiko-framework/files";
+import type { JobLogEntry } from "@cosmicdrift/kumiko-framework/jobs";
 import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secrets";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import {
@@ -161,6 +162,7 @@ export function createLetterHarness(
   }
 
   let limitReadSlot: ParkingSlot | undefined;
+  let completedJobLogs: { readonly jobName: string; readonly logs: readonly JobLogEntry[] }[] = [];
   let secretsContext: SecretsContext | undefined;
 
   // Parks the next read of the monthly limit: the handover run has inserted its claim but reserved nothing yet.
@@ -248,6 +250,11 @@ export function createLetterHarness(
         consumerLane: "worker",
         getActiveTenantIds: async () => [TENANT],
         scheduleCronJobs: false,
+        runLogger: () => ({
+          onJobComplete: (jobName, _jobId, _durationMs, logs) => {
+            completedJobLogs.push({ jobName, logs });
+          },
+        }),
       },
       extraContext: (deps) => {
         secretsContext = createSecretsContext({
@@ -278,6 +285,7 @@ export function createLetterHarness(
   async function reset(): Promise<void> {
     const s = current();
     letterSimulator.reset();
+    completedJobLogs = [];
     letterSimulator.setClock(() => current().clock?.now() ?? Temporal.Now.instant());
     s.clock?.set(Temporal.Instant.from(START_INSTANT));
     fileProvider.clear();
@@ -433,6 +441,11 @@ export function createLetterHarness(
     };
   }
 
+  /** What the completed runs of one job logged since the last reset. */
+  function logsOfCompletedRuns(jobName: string): readonly JobLogEntry[] {
+    return completedJobLogs.filter((run) => run.jobName === jobName).flatMap((run) => run.logs);
+  }
+
   async function approve(letterId: string): Promise<void> {
     await current().http.writeOk(LetterHandlers.approve, { letterId }, APPROVER);
   }
@@ -474,6 +487,7 @@ export function createLetterHarness(
     parkNextDocumentRead,
     parkNextLimitRead,
     runJobWithoutEventDelivery,
+    logsOfCompletedRuns,
     seedTenant,
   };
 }

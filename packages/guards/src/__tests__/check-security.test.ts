@@ -239,6 +239,17 @@ describe("runSecurityCheck", () => {
       expect(log).not.toContain("expire within 30 days");
     });
 
+    test("a late-expiring used exception shadows an early one regardless of order", async () => {
+      const lateBundled = securityException({
+        expires: "2026-12-31",
+        source: { file: "/pkg/dependency-security-exceptions.json", origin: "bundled" },
+      });
+      const earlyRepo = securityException({ expires: "2026-10-26" });
+      const { exitCode, log } = await runAndCaptureLog([lateBundled, earlyRepo], report("high"));
+      expect(exitCode).toBe(0);
+      expect(log).not.toContain("expire within 30 days");
+    });
+
     test("an unshadowed exception expiring within 30 days still warns", async () => {
       const soon = securityException({ expires: "2026-10-26" });
       const { exitCode, log } = await runAndCaptureLog([soon], {});

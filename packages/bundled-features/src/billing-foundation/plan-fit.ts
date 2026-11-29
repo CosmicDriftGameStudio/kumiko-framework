@@ -4,7 +4,7 @@
 
 import type { HandlerContext } from "@cosmicdrift/kumiko-framework/engine";
 import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
-import { createDeclaredI18n, type DeclaredI18n } from "@cosmicdrift/kumiko-framework/i18n";
+import { createDeclaredI18n } from "@cosmicdrift/kumiko-framework/i18n";
 import { countedSetKey, type StockCapSpec } from "../cap-counter/index.ts";
 import type { BillingPlanCatalog, BillingPlanFit, BillingPlanFitCheck } from "./types.ts";
 
@@ -32,17 +32,9 @@ export function defineBillingPlanFit<TCaps>(input: {
 
 type Translate = (key: string, params?: Readonly<Record<string, unknown>>) => string;
 
-// The registry is immutable after boot, so its declared translations are collected once.
-const declaredI18nByRegistry = new WeakMap<HandlerContext["registry"], DeclaredI18n>();
-
 function translatorFor(ctx: HandlerContext): Translate {
-  let i18n = declaredI18nByRegistry.get(ctx.registry);
-  if (i18n === undefined) {
-    i18n = createDeclaredI18n(ctx.registry);
-    declaredI18nByRegistry.set(ctx.registry, i18n);
-  }
-  const declared = i18n;
-  return (key, params) => declared.t(key, ctx.locale, params);
+  const i18n = createDeclaredI18n(ctx.registry);
+  return (key, params) => i18n.t(key, ctx.locale, params);
 }
 
 type PlanShortfall = {
