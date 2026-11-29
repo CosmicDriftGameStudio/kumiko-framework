@@ -1,5 +1,5 @@
 import { updateMany } from "@cosmicdrift/kumiko-framework/db";
-import { access, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
+import { access, defineWriteHandler, type HandlerDb } from "@cosmicdrift/kumiko-framework/engine";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { HEARTBEAT_MIN_INTERVAL_MINUTES, SYNC_STATE } from "../constants.ts";
@@ -13,6 +13,53 @@ export const syncReportSchema = z.object({
   failed: z.number().int().min(0),
   lastSyncAt: z.iso.datetime().optional(),
 });
+
+async function stampQuotaOutcome(
+  db: HandlerDb,
+  deviceId: string,
+  upload: z.infer<typeof uploadOutcomeSchema> | undefined,
+  decidedAt: Temporal.Instant,
+): Promise<void> {
+  if (upload === "quotaRejected") {
+    // Both stamps only move forward and a refusal must be newer than the last acceptance, so a
+    // late touch cannot revive a refusal an acceptance already superseded. `where` has no OR:
+    // the (unset | older) x (unset | older) combinations are tried in turn.
+    const rejectedBefore = [{ quotaRejectedAt: null }, { quotaRejectedAt: { lt: decidedAt } }];
+    const acceptedBefore = [{ quotaAcceptedAt: null }, { quotaAcceptedAt: { lt: decidedAt } }];
+    for (const rejected of rejectedBefore) {
+      for (const accepted of acceptedBefore) {
+        const stamped = await updateMany(
+          db,
+          deviceTable,
+          { quotaRejectedAt: decidedAt },
+          { id: deviceId, ...rejected, ...accepted },
+        );
+        if (stamped.length > 0) return;
+      }
+    }
+  } else if (upload === "accepted") {
+    const stamped = await updateMany(
+      db,
+      deviceTable,
+      { quotaAcceptedAt: decidedAt },
+      { id: deviceId, quotaAcceptedAt: null },
+    );
+    if (stamped.length === 0) {
+      await updateMany(
+        db,
+        deviceTable,
+        { quotaAcceptedAt: decidedAt },
+        { id: deviceId, quotaAcceptedAt: { lt: decidedAt } },
+      );
+    }
+    await updateMany(
+      db,
+      deviceTable,
+      { quotaRejectedAt: null },
+      { id: deviceId, quotaRejectedAt: { lt: decidedAt } },
+    );
+  }
+}
 
 // Throttled: a device that uploads in bursts must not rewrite its row per file. `where` has no OR,
 // so each way to qualify is its own conditional update: never seen, seen long ago, or a reported
@@ -79,45 +126,7 @@ export const touchDeviceWrite = defineWriteHandler({
       event.payload.uploadDecidedAt === undefined
         ? now
         : Temporal.Instant.from(event.payload.uploadDecidedAt);
-    if (event.payload.upload === "quotaRejected") {
-      // Both stamps only move forward and a refusal must be newer than the last acceptance, so a
-      // late touch cannot revive a refusal an acceptance already superseded. `where` has no OR:
-      // the (unset | older) x (unset | older) combinations are tried in turn.
-      const rejectedBefore = [{ quotaRejectedAt: null }, { quotaRejectedAt: { lt: decidedAt } }];
-      const acceptedBefore = [{ quotaAcceptedAt: null }, { quotaAcceptedAt: { lt: decidedAt } }];
-      stamp: for (const rejected of rejectedBefore) {
-        for (const accepted of acceptedBefore) {
-          const stamped = await updateMany(
-            ctx.db,
-            deviceTable,
-            { quotaRejectedAt: decidedAt },
-            { id: deviceId, ...rejected, ...accepted },
-          );
-          if (stamped.length > 0) break stamp;
-        }
-      }
-    } else if (event.payload.upload === "accepted") {
-      const stamped = await updateMany(
-        ctx.db,
-        deviceTable,
-        { quotaAcceptedAt: decidedAt },
-        { id: deviceId, quotaAcceptedAt: null },
-      );
-      if (stamped.length === 0) {
-        await updateMany(
-          ctx.db,
-          deviceTable,
-          { quotaAcceptedAt: decidedAt },
-          { id: deviceId, quotaAcceptedAt: { lt: decidedAt } },
-        );
-      }
-      await updateMany(
-        ctx.db,
-        deviceTable,
-        { quotaRejectedAt: null },
-        { id: deviceId, quotaRejectedAt: { lt: decidedAt } },
-      );
-    }
+    await stampQuotaOutcome(ctx.db, deviceId, event.payload.upload, decidedAt);
     // One conditional update: of two parallel heartbeats only one clears the flag and gets `retry`.
     const retry =
       event.payload.consumeRetry === true &&

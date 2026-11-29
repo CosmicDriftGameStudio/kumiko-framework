@@ -244,6 +244,7 @@ exports[`use-all-bundled agent exposure every bundled handler keeps its recorded
   "letter-foundation:write:record-rejection expose=false risk=mid",
   "letter-foundation:write:request-handover-restart expose=false risk=mid",
   "letter-foundation:write:resolve-unknown expose=true risk=mid",
+  "letter-foundation:write:return-throttled-handover expose=false risk=mid",
   "letter-foundation:write:start-submission expose=false risk=mid",
   "managed-pages:query:by-slug expose=true risk=low",
   "managed-pages:query:by-tenant-published expose=true risk=low",

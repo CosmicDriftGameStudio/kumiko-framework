@@ -2088,6 +2088,7 @@
         "letter-foundation:write:record-rejection",
         "letter-foundation:write:request-handover-restart",
         "letter-foundation:write:resolve-unknown",
+        "letter-foundation:write:return-throttled-handover",
         "letter-foundation:write:start-submission"
       ],
       "uiHints": {
