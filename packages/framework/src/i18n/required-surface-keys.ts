@@ -220,6 +220,10 @@ function pushActionFormShapedKeys(
 
 function pushRowActionKeys(out: Set<string>, action: RowAction): void {
   pushKey(out, typeof action.label === "object" ? action.label.key : action.label);
+  pushKey(
+    out,
+    typeof action.disabledReason === "object" ? action.disabledReason.key : action.disabledReason,
+  );
   if (
     action.kind === "writeHandler" ||
     action.kind === "clientAction" ||
@@ -244,6 +248,7 @@ function pushDashboardScreenKeys(out: Set<string>, dashboard: DashboardScreenDef
   pushKey(out, dashboard.scope?.badge);
   pushKey(out, dashboard.scope?.notice);
   for (const action of dashboard.actions ?? []) pushRowActionKeys(out, action);
+  for (const action of dashboard.headerNavigation ?? []) pushToolbarActionKeys(out, action);
 }
 
 function pushDashboardPanelKeys(out: Set<string>, panel: DashboardPanelDefinition): void {
@@ -326,6 +331,7 @@ function pushDashboardFilterKeys(out: Set<string>, filter: DashboardFilterDefini
 
 function pushToolbarActionKeys(out: Set<string>, action: ToolbarAction): void {
   pushKey(out, action.label);
+  pushKey(out, action.disabledReason);
   if (action.kind === "writeHandler") {
     pushKey(out, action.confirm);
     pushKey(out, action.confirmLabel);

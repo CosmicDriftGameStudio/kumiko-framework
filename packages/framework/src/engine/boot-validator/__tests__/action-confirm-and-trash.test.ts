@@ -234,6 +234,16 @@ describe("typeToConfirm", () => {
     ).not.toThrow();
   });
 
+  test("row action with { field } naming no entity field → boot error", () => {
+    expect(() =>
+      validateBoot([
+        listFeature({
+          rowActions: [{ ...archive, confirm: "c", typeToConfirm: { field: "nmae" } }],
+        }),
+      ]),
+    ).toThrow(/typeToConfirm\.field references unknown field "nmae"/);
+  });
+
   test("row action without confirm → boot error", () => {
     expect(() =>
       validateBoot([listFeature({ rowActions: [{ ...archive, typeToConfirm: { value: "x" } }] })]),

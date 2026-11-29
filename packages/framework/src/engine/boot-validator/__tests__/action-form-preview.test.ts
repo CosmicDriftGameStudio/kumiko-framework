@@ -236,3 +236,45 @@ describe("actionForm fieldLabels byField", () => {
     );
   });
 });
+
+describe("actionForm fieldLabels byField keys and texts", () => {
+  function featureWithRef(ref: { keys: Record<string, string>; otherwise: string }) {
+    return defineFeature("shop", (r) => {
+      r.writeHandler({
+        name: "item:set-status",
+        schema: z.object({ kind: z.string(), host: z.string() }),
+        handler: async () => ({ isSuccess: true as const, data: {} }),
+        access: OPEN_TO_ALL,
+      });
+      r.screen({
+        id: "set-host",
+        type: "actionForm",
+        handler: "shop:write:item:set-status",
+        fields: { kind: { type: "select", options: ["mail", "phone"] }, host: { type: "text" } },
+        fieldLabels: { host: { byField: "kind", ...ref } },
+        layout: { sections: [{ title: "Host", fields: ["kind", "host"] }] },
+      } as never);
+    });
+  }
+
+  test("keys that are options of the select pass", () => {
+    expect(() =>
+      validateBoot([featureWithRef({ keys: { mail: "shop:host.mail" }, otherwise: "shop:host" })]),
+    ).not.toThrow();
+  });
+
+  test("a misspelled option key is rejected", () => {
+    expect(() =>
+      validateBoot([featureWithRef({ keys: { mial: "shop:host.mail" }, otherwise: "shop:host" })]),
+    ).toThrow(/keys "mial", which is not an option of select field "kind"/);
+  });
+
+  test("an empty otherwise or key text is rejected", () => {
+    expect(() =>
+      validateBoot([featureWithRef({ keys: { mail: "shop:host.mail" }, otherwise: "" })]),
+    ).toThrow(/empty otherwise text/);
+    expect(() =>
+      validateBoot([featureWithRef({ keys: { mail: "" }, otherwise: "shop:host" })]),
+    ).toThrow(/maps value "mail" to an empty text/);
+  });
+});

@@ -1,7 +1,7 @@
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import * as z from "zod";
 import { zodArrayMaximum, zodDef, zodShapeField } from "../../env/_zod-introspect.ts";
-import { unwrapSchemaTo } from "../handler-field-references.ts";
+import { unwrapSchemaThroughPipesTo } from "../handler-field-references.ts";
 import { isKebabSegment, isValidQn, parseQn } from "../qualified-name.ts";
 import type { FeatureDefinition } from "../types/index.ts";
 import {
@@ -147,7 +147,7 @@ function isObjectOrUnionSchema(candidate: z.ZodType): candidate is z.ZodObject |
 
 // Every option of a (discriminated) union is a possible input; undefined when any branch is no object.
 function objectBranchesOf(schema: z.ZodType): readonly z.ZodObject[] | undefined {
-  const resolved = unwrapSchemaTo(schema, isObjectOrUnionSchema);
+  const resolved = unwrapSchemaThroughPipesTo(schema, isObjectOrUnionSchema);
   if (resolved === undefined) return undefined;
   if (resolved instanceof z.ZodObject) return [resolved];
   const branches: z.ZodObject[] = [];
@@ -161,7 +161,7 @@ function objectBranchesOf(schema: z.ZodType): readonly z.ZodObject[] | undefined
 
 function isIdsFieldBounded(branch: z.ZodObject, idsField: string): boolean {
   const field = zodShapeField(branch, idsField);
-  const array = field === undefined ? undefined : unwrapSchemaTo(field, isArraySchema);
+  const array = field === undefined ? undefined : unwrapSchemaThroughPipesTo(field, isArraySchema);
   return array !== undefined && zodArrayMaximum(array) <= MAX_BULK_SELECTION;
 }
 

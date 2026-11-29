@@ -378,6 +378,18 @@ export function validateActionFieldRefs(
   checkVisibleFieldRef(site, disabled, fieldNames, rowMeta, derivedFieldNames, "disabled");
   const activeWhen = "active" in action ? action.active?.when : undefined;
   checkVisibleFieldRef(site, activeWhen, fieldNames, rowMeta, derivedFieldNames, "active");
+  const typeToConfirm = "typeToConfirm" in action ? action.typeToConfirm : undefined;
+  if (typeToConfirm !== undefined && "field" in typeToConfirm) {
+    const name = typeToConfirm.field;
+    if (!rowMeta.has(name) && !fieldNames.has(name) && !derivedFieldNames.has(name)) {
+      throw bootRuleError(SCREEN_ACTION_RULES.typeToConfirmUnknownField, {
+        message:
+          `[Feature ${featureName}] Screen "${screenId}" ${actionKind} "${actionId}" ` +
+          `typeToConfirm.field references unknown field "${name}" — the confirm dialog would stay locked. ` +
+          `Known fields: ${sortedOrNone([...fieldNames, ...derivedFieldNames])}.`,
+      });
+    }
+  }
   if (entityId !== undefined && entityId !== "id" && !fieldNames.has(entityId)) {
     throw bootRuleError(SCREEN_ACTION_RULES.actionEntityIdUnknownField, {
       message:

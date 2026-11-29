@@ -189,4 +189,21 @@ describe("projectionDetail record guidance blocks", () => {
     );
     expect(ruleIdsOf([detailFeature(metric({ field: "tone", eq: "x" }))])).toEqual([]);
   });
+
+  test("an empty all in a metric or section visibleWhen is field-condition/all-needs-two-conditions", () => {
+    expect(
+      ruleIdsOf([
+        detailFeature({
+          metrics: [{ field: "title", label: "shop:metric:title", visibleWhen: { all: [] } }],
+        }),
+      ]),
+    ).toContain("field-condition/all-needs-two-conditions");
+    expect(
+      ruleIdsOf([
+        detailFeature({
+          layout: { sections: [{ title: "s", fields: ["title"], visibleWhen: { all: [] } }] },
+        }),
+      ]),
+    ).toContain("field-condition/all-needs-two-conditions");
+  });
 });

@@ -11,6 +11,11 @@ export const DASHBOARD_RULES = {
     summary: "Panel ids (including stat-group children) are unique within a dashboard.",
     fix: "Give each panel a unique id.",
   },
+  duplicateHeaderNavigationId: {
+    id: "dashboard/duplicate-header-navigation-id",
+    summary: "headerNavigation ids are unique within a dashboard.",
+    fix: "Give each headerNavigation entry a unique id.",
+  },
   actionRowClick: {
     id: "dashboard/action-row-click",
     summary: "A dashboard action does not set rowClick.",

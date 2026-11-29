@@ -16,6 +16,12 @@ export const SCREEN_ACTION_RULES = {
     summary: "Toolbar and bulk actions have no row, so typeToConfirm takes only { value }.",
     fix: 'Use typeToConfirm: { value: "..." } or move the action to a row action.',
   },
+  typeToConfirmUnknownField: {
+    id: "screen/type-to-confirm-unknown-field",
+    summary:
+      "typeToConfirm: { field } names a field of the row; an unknown one leaves the confirm dialog locked for good.",
+    fix: "Point typeToConfirm.field at a field of the entity or of the query output.",
+  },
   rowActionLabelRef: {
     id: "screen/row-action-label-ref",
     summary:
