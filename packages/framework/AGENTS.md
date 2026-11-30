@@ -172,7 +172,8 @@ Files whose first line reads `kumiko-managed` (deploy/, `.github/workflows/`,
 `.husky/pre-push`, the bunfigs, `kumiko/schema.ts`) belong to the framework.
 `bun run check` reports drift against the installed version and
 `bunx kumiko sync-managed --write` restores them. Keep a deliberate change with
-`# kumiko-managed: local <reason>` on line 2. `biome.json` and `tsconfig.json`
+`# kumiko-managed: local <reason>` on line 2. In a monorepo subfolder the app
+has no `.github/workflows` or `.husky` of its own. `biome.json` and `tsconfig.json`
 extend `@cosmicdrift/kumiko-framework/biome` and `.../tsconfig.app.json`; put
 app overrides next to `extends`.
 
