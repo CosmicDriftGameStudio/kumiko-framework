@@ -30,8 +30,8 @@ import type {
   SaveContext,
   SessionUser,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { isUniqueConstraintFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
-import { isUniqueConstraintFailure } from "../../shared/index.ts";
 import {
   ACTIVE_JOB_CONSTRAINT,
   EXPORT_JOB_STATUS,

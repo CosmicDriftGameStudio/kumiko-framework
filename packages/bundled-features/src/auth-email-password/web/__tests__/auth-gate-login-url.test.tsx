@@ -294,6 +294,80 @@ describe("auth gate login route and builder", () => {
   });
 });
 
+describe("login on a deep link without loginUrl", () => {
+  const loginBody = {
+    token: "t",
+    user: { id: "u1", email: "u@example.com", displayName: "U", roles: [] },
+    landingPath: "/home",
+  };
+
+  async function submitLogin(): Promise<void> {
+    await waitFor(() => screen.getByLabelText(/^Email/));
+    fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: "u@example.com" } });
+    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: "pw-1234567" } });
+    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+  }
+
+  test("on /members the page is kept after login", async () => {
+    window.history.replaceState(null, "", "/members");
+    mockLoginBackend(loginBody);
+
+    renderGate({});
+    await submitLogin();
+
+    await waitFor(() => screen.getByTestId("protected"));
+    expect(replaceMock).not.toHaveBeenCalled();
+  });
+
+  test("on /members a next in the URL still wins", async () => {
+    window.history.replaceState(null, "", "/members?next=%2Fmembers%2F7");
+    mockLoginBackend(loginBody);
+
+    renderGate({});
+    await submitLogin();
+
+    await waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/members/7"));
+  });
+
+  test("on / the postAuthLanding wins", async () => {
+    window.history.replaceState(null, "", "/");
+    mockLoginBackend(loginBody);
+
+    renderGate({});
+    await submitLogin();
+
+    await waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/home"));
+  });
+
+  test("on the built-in login route the postAuthLanding wins", async () => {
+    window.history.replaceState(null, "", "/login");
+    mockLoginBackend(loginBody);
+
+    renderGate({});
+    await submitLogin();
+
+    await waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/home"));
+  });
+
+  test("a successful MFA verify on /members keeps the page", async () => {
+    window.history.replaceState(null, "", "/members");
+    mockLoginBackend({ mfaRequired: true, challengeToken: "ch-1" });
+
+    renderGate({
+      mfaVerifyScreen: ({ onSuccess }) => (
+        <button type="button" onClick={() => onSuccess?.("/home")}>
+          verify-mfa
+        </button>
+      ),
+    });
+    await submitLogin();
+    fireEvent.click(await screen.findByRole("button", { name: "verify-mfa" }));
+
+    await act(async () => {});
+    expect(replaceMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("logout target", () => {
   async function signInAndLogout(options: SessionAuthGateOptions): Promise<void> {
     setCsrfCookie("logout-test-token");

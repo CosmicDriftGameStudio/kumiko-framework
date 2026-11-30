@@ -16,6 +16,7 @@ import {
   type LetterSpec,
   type LetterSubmission,
   type LetterSubmitResult,
+  type LetterThrottled,
 } from "@cosmicdrift/kumiko-bundled-features/letter-foundation";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { PDFDocument } from "pdf-lib";
@@ -51,12 +52,14 @@ const DEFAULT_CAPABILITIES: LetterProviderCapabilities = {
 export const INMEMORY_CAPABILITIES: MutableCapabilities = { ...DEFAULT_CAPABILITIES };
 
 /** What the provider answers to `submit`. `timeout-*` throw like a lost connection; the order is
- *  then missing (`timeout-lost`) or placed anyway (`timeout-accepted`, found by `findByReference`). */
+ *  then missing (`timeout-lost`) or placed anyway (`timeout-accepted`, found by `findByReference`).
+ *  `throttled` answers the first `times` submits with a retry wait and accepts after that. */
 export type SubmitBehavior =
   | { readonly kind: "accept" }
   | { readonly kind: "reject"; readonly code: LetterRejectionCode; readonly message: string }
   | { readonly kind: "timeout-lost" }
-  | { readonly kind: "timeout-accepted" };
+  | { readonly kind: "timeout-accepted" }
+  | { readonly kind: "throttled"; readonly retryAfterMs: number; readonly times: number };
 
 /** The state an accepted order reaches once its cancel window has passed. */
 export type FinalProviderState = "sent" | "on-hold" | "failed" | "returned";
@@ -151,6 +154,7 @@ export function createLetterSimulator() {
   const quotedSpecs: LetterSpec[] = [];
   let cancelRefusal: LetterCancelRefusalReason | undefined;
   let keepDocuments = false;
+  let throttledAnswers = 0;
 
   function storedSubmission(submission: LetterSubmission): StoredSubmission {
     const { reference, spec, pdf } = submission;
@@ -209,11 +213,15 @@ export function createLetterSimulator() {
       quotedSpecs.push(spec);
       return { net: money(netCentsFor(spec)), priceSource: "simulated" };
     },
-    async submit(submission): Promise<LetterSubmitResult> {
+    async submit(submission): Promise<LetterSubmitResult | LetterThrottled> {
       calls.submit += 1;
       const { submit } = scenario;
       if (submit.kind === "reject") {
         return { kind: "rejected", code: submit.code, message: submit.message };
+      }
+      if (submit.kind === "throttled" && throttledAnswers < submit.times) {
+        throttledAnswers += 1;
+        return { kind: "throttled", retryAfterMs: submit.retryAfterMs };
       }
       if (submit.kind === "timeout-lost") throw new Error("letter provider timed out");
       const order = placeOrder(submission);
@@ -286,6 +294,7 @@ export function createLetterSimulator() {
     statusCallsFor: (providerJobId: string): number => statusCallsByJob.get(providerJobId) ?? 0,
     setScenario(next: Partial<LetterScenario>): void {
       scenario = { ...DEFAULT_SCENARIO, ...next };
+      throttledAnswers = 0;
     },
     /** The order comes back undelivered after it was sent. */
     returnOrder(providerJobId: string): void {
@@ -313,6 +322,7 @@ export function createLetterSimulator() {
       quotedSpecs.length = 0;
       cancelRefusal = undefined;
       keepDocuments = false;
+      throttledAnswers = 0;
       Object.assign(calls, NO_CALLS);
     },
   };

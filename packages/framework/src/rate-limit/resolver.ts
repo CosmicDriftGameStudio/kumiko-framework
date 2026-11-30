@@ -35,6 +35,7 @@ import { toPublicBucketName } from "./bucket.ts";
 // ARGV[3] — cost (tokens to deduct, default 1)
 // ARGV[4] — nowMs (server time, passed in for testability + drift safety)
 // ARGV[5] — ttlSeconds (key TTL)
+// ARGV[6] — floor (1 = charge: deduct even when short, clamped at 0, never refused)
 //
 // Returns: { allowed (1|0), remainingTokens (int floor), retryAfterMs (int) }
 //
@@ -49,6 +50,7 @@ local refillRatePerMs = tonumber(ARGV[2])
 local cost = tonumber(ARGV[3])
 local nowMs = tonumber(ARGV[4])
 local ttl = tonumber(ARGV[5])
+local floor = tonumber(ARGV[6]) == 1
 
 local data = redis.call('HMGET', key, 'tokens', 'ts')
 local tokens = tonumber(data[1])
@@ -68,6 +70,8 @@ local retryAfterMs = 0
 if tokens >= cost then
   tokens = tokens - cost
   allowed = 1
+elseif floor then
+  tokens = 0
 else
   -- Time until enough tokens accumulate to satisfy this request.
   local deficit = cost - tokens
@@ -205,6 +209,7 @@ type CommandClient = Redis & {
     cost: string,
     nowMs: string,
     ttlSeconds: string,
+    floor: string,
   ): Promise<LuaResult>;
   kumikoRateLimitPeek(
     key: string,
@@ -247,7 +252,11 @@ export function createRateLimitResolver(opts: RateLimitResolverOptions): RateLim
   const prefix = opts.keyPrefix ?? RedisKeys.rateLimit;
   const now = opts.nowMs ?? (() => Date.now());
 
-  async function check(bucket: string, config: RateLimitConfig): Promise<RateLimitDecision> {
+  async function deduct(
+    bucket: string,
+    config: RateLimitConfig,
+    floor: boolean,
+  ): Promise<RateLimitDecision> {
     assertRedisReady(opts.redis);
     const cost = config.cost ?? 1;
     const refillRatePerMs = config.limit / (config.windowSeconds * 1000);
@@ -261,6 +270,7 @@ export function createRateLimitResolver(opts: RateLimitResolverOptions): RateLim
       String(cost),
       String(nowMs),
       String(ttlSeconds),
+      floor ? "1" : "0",
     );
 
     const retryAfterSeconds = Math.ceil(retryAfterMs / 1000);
@@ -275,6 +285,9 @@ export function createRateLimitResolver(opts: RateLimitResolverOptions): RateLim
       resetAt,
     };
   }
+
+  const check = (bucket: string, config: RateLimitConfig) => deduct(bucket, config, false);
+  const charge = (bucket: string, config: RateLimitConfig) => deduct(bucket, config, true);
 
   async function enforce(bucket: string, config: RateLimitConfig): Promise<RateLimitDecision> {
     const decision = await check(bucket, config);
@@ -374,5 +387,5 @@ export function createRateLimitResolver(opts: RateLimitResolverOptions): RateLim
     };
   }
 
-  return { check, enforce, enforceAll, peek };
+  return { check, charge, enforce, enforceAll, peek };
 }

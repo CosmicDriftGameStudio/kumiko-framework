@@ -14,7 +14,10 @@ import {
 } from "../events.ts";
 import { denyIfMemberOfOtherTenants } from "../lib/deny-if-member-of-other-tenants.ts";
 import { denyIfRestrictedMember } from "../lib/deny-if-restricted-member.ts";
-import { denyIfTargetBeyondAdminReach } from "../lib/deny-if-target-beyond-admin-reach.ts";
+import {
+  resolveAdminReachOverUser,
+  TARGET_USER_IN_OTHER_TENANTS,
+} from "../lib/deny-if-target-beyond-admin-reach.ts";
 import {
   armDeletion,
   type DeletionRequestedMailOptions,
@@ -48,20 +51,25 @@ export function createRequestDeletionForUserHandler(
     handler: async (event, ctx) => {
       const targetUserId = event.payload.userId;
 
+      // Reach first: the member_of_other_tenants answer reveals a second membership, which an admin
+      // may only learn about a target within reach. Only that denial falls through to it.
+      const reach = await resolveAdminReachOverUser(
+        ctx.crossTenantReads,
+        event.user,
+        targetUserId,
+        ctx.registry.features.has("user"),
+      );
+      if (reach.kind === "beyond-reach" && reach.reason !== TARGET_USER_IN_OTHER_TENANTS) {
+        return reach.denial;
+      }
+
       const otherTenants = await denyIfMemberOfOtherTenants(
         ctx.crossTenantReads,
         event.user,
         targetUserId,
       );
       if (otherTenants) return otherTenants;
-
-      const outside = await denyIfTargetBeyondAdminReach(
-        ctx.crossTenantReads,
-        event.user,
-        targetUserId,
-        ctx.registry.features.has("user"),
-      );
-      if (outside) return outside;
+      if (reach.kind === "beyond-reach") return reach.denial;
 
       const restricted = await denyIfRestrictedMember(ctx, targetUserId);
       if (restricted) return restricted;

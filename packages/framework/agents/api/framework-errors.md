@@ -12,6 +12,7 @@ function failNotFound(entity: string, id?: number | string): WriteFailure;
 function failTransition(from: string, to: string, allowed: string[]): WriteFailure; // Convenience for state-transition rejects: produces a WriteFailure with reason="invalid_transition", a structured `from`/`to`/`allowed` detail block, and a readable message.
 function failUnprocessable(reason: string, details?: Readonly<Record<string, unknown>> & { reason?: never; }): WriteFailure;
 function isKumikoError(e: unknown): e is KumikoError;
+function isUniqueConstraintFailure(failure: WriteFailure, constraint: string): boolean;
 function isVersionConflict<TData>(result: WriteResult<TData>): result is WriteFailure;
 function reraiseAsKumikoError(info: WriteErrorInfo): KumikoError;
 function retryOnVersionConflict<T>(attempt: () => Promise<WriteResult<T>>, options?: { maxAttempts?: number; }): Promise<WriteResult<T>>;

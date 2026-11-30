@@ -461,7 +461,7 @@ describe("navigateWithReturnTo — carried input", () => {
     return { questions };
   }
 
-  test("leaves a dirty form without asking and hands the input back on return, once", () => {
+  test("leaves a dirty form without asking and hands the input back on return", () => {
     const { questions } = dirtyFormWithConfirmer();
     const { nav, navigateCalls } = fakeNav();
     navigateWithReturnTo(nav, editor, host, undefined, { envelope: "large" });
@@ -474,7 +474,6 @@ describe("navigateWithReturnTo — carried input", () => {
     for (const cleanup of cleanups.splice(0)) cleanup();
     navigateToReturn(fakeNav().nav, host);
     expect(readCarried(host)).toEqual({ envelope: "large" });
-    expect(readCarried(host)).toBeUndefined();
   });
 
   test("another record's form does not receive the carried input", () => {

@@ -84,3 +84,12 @@ export function followNextOrLandingAfterLogin(
   location.replace(landingPath);
   return true;
 }
+
+// Behind a gate that rendered the login on a deep link (`/members`), the landing would replace the
+// page the visitor asked for; there only an explicit `next` is followed.
+export function followAfterLogin(
+  landingPath: string | undefined,
+  keepCurrentPage: boolean,
+): boolean {
+  return keepCurrentPage ? followNextAfterLogin() : followNextOrLandingAfterLogin(landingPath);
+}

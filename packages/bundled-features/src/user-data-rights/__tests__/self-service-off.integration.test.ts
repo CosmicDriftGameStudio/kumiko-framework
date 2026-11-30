@@ -140,11 +140,14 @@ describe("createUserDataRightsFeature({ selfService: false })", () => {
     const handlerNames = Object.keys(feature.writeHandlers);
     expect(handlerNames).not.toContain("request-export");
     expect(handlerNames).not.toContain("request-deletion");
+    expect(handlerNames).not.toContain("request-deletion-by-email");
+    expect(handlerNames).not.toContain("confirm-deletion-by-token");
     expect(handlerNames).toEqual(
       expect.arrayContaining([
         "request-export-for-user",
         "request-deletion-for-user",
         "cancel-deletion",
+        "cancel-deletion-by-token",
         "restrict-account",
       ]),
     );
@@ -162,6 +165,22 @@ describe("createUserDataRightsFeature({ selfService: false })", () => {
       alice,
     );
     expect(deletionErr.httpStatus).toBeGreaterThanOrEqual(400);
+    expect(await aliceStatus()).toBe(USER_STATUS.Active);
+  });
+
+  test("the anonymous email-verified deletion is rejected too", async () => {
+    const byEmailErr = await stack.http.writeErr(
+      UserDataRightsHandlers.requestDeletionByEmail,
+      { email: ALICE_EMAIL },
+      alice,
+    );
+    expect(byEmailErr.httpStatus).toBeGreaterThanOrEqual(400);
+    const confirmErr = await stack.http.writeErr(
+      UserDataRightsHandlers.confirmDeletionByToken,
+      { token: "irrelevant" },
+      alice,
+    );
+    expect(confirmErr.httpStatus).toBeGreaterThanOrEqual(400);
     expect(await aliceStatus()).toBe(USER_STATUS.Active);
   });
 

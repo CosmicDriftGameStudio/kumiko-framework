@@ -51,7 +51,7 @@ export const LETTER_STATE = {
 export const LETTER_TRANSITIONS: Readonly<Record<LetterState, readonly LetterState[]>> = {
   "awaiting-approval": ["approved", "canceled"],
   approved: ["submitting", "failed", "canceled"],
-  submitting: ["accepted", "failed", "submission-unknown"],
+  submitting: ["accepted", "failed", "submission-unknown", "approved"],
   "submission-unknown": ["accepted", "failed"],
   accepted: ["on-hold", "sent", "failed", "canceled"],
   "on-hold": ["accepted", "sent", "failed", "canceled"],
@@ -185,6 +185,7 @@ export const LetterInternalHandlers = {
   recordRejection: `${LETTER_FEATURE}:write:record-rejection`,
   markSubmissionUnknown: `${LETTER_FEATURE}:write:mark-submission-unknown`,
   requestHandoverRestart: `${LETTER_FEATURE}:write:request-handover-restart`,
+  returnThrottledHandover: `${LETTER_FEATURE}:write:return-throttled-handover`,
   cancelBeforeHandover: `${LETTER_FEATURE}:write:cancel-before-handover`,
   applyProviderStatus: `${LETTER_FEATURE}:write:apply-provider-status`,
 } as const;
@@ -257,6 +258,13 @@ export const LETTER_FAILURE_REASON = {
   providerChanged: "provider-changed",
 } as const satisfies Record<string, LetterFailureReason>;
 
+// Cancel can reach the provider, whose account budget is shared by all tenants.
+export const LETTER_CANCEL_RATE_LIMIT = {
+  per: "tenant+handler",
+  limit: 30,
+  windowSeconds: 60,
+} as const;
+
 export const LetterQueries = {
   preview: `${LETTER_FEATURE}:query:preview`,
   budget: `${LETTER_FEATURE}:query:budget`,
@@ -291,6 +299,7 @@ export const LetterErrors = {
   cancelUnknownJob: "letter_cancel_unknown_job",
   providerJobMismatch: "letter_provider_job_mismatch",
   providerChanged: "letter_provider_changed",
+  providerBusy: "letter_provider_busy",
 } as const;
 
 export const LetterI18n = {
@@ -318,6 +327,7 @@ export const LetterI18n = {
   cancelUnknownJob: "letter-foundation.errors.cancelUnknownJob",
   providerJobMismatch: "letter-foundation.errors.providerJobMismatch",
   providerChanged: "letter-foundation.errors.providerChanged",
+  providerBusy: "letter-foundation.errors.providerBusy",
 } as const;
 
 export const LETTER_CLAIM_STATUS = {

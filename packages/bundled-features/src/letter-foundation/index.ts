@@ -38,6 +38,7 @@ export { createLetterFoundationFeature, type LetterFoundationOptions } from "./f
 export { LetterAddressSchema, type SendLetterInput, SendLetterInputSchema } from "./payloads.ts";
 export {
   LETTER_PROVIDER_NOT_CONFIGURED,
+  LetterProviderBudgetExhaustedError,
   LetterProviderNotConfiguredError,
   type LetterProviderSelectionContext,
   type ResolvedLetterProvider,
@@ -79,4 +80,5 @@ export {
   type LetterSpec,
   type LetterSubmission,
   type LetterSubmitResult,
+  type LetterThrottled,
 } from "./types.ts";

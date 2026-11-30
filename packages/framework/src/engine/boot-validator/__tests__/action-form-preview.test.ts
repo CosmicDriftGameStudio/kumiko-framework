@@ -158,6 +158,61 @@ describe("actionForm preview", () => {
   });
 });
 
+describe("actionForm preview card options", () => {
+  const listWith = (second: Record<string, unknown>) => ({
+    ...FULL_PREVIEW,
+    list: {
+      field: "items",
+      columns: [
+        { field: "name", label: "shop:preview.name" },
+        { field: "qty", label: "shop:preview.qty", ...second },
+      ],
+    },
+  });
+
+  test("hideZeroOnCard and emphasize on a later number column pass", () => {
+    expect(() =>
+      validateBoot([
+        featureWithPreview(listWith({ type: "number", hideZeroOnCard: true, emphasize: true })),
+      ]),
+    ).not.toThrow();
+  });
+
+  test("hideZeroOnCard on a text column is rejected", () => {
+    expect(() => validateBoot([featureWithPreview(listWith({ hideZeroOnCard: true }))])).toThrow(
+      /action-form-preview\/hide-zero-on-card-type|only a zero number or money amount/,
+    );
+  });
+
+  test("emphasize on the card title column is rejected", () => {
+    const preview = {
+      ...FULL_PREVIEW,
+      list: {
+        field: "items",
+        columns: [{ field: "name", label: "shop:preview.name", emphasize: true }],
+      },
+    };
+    expect(() => validateBoot([featureWithPreview(preview)])).toThrow(
+      /becomes the phone card title/,
+    );
+  });
+
+  test("hideZeroOnCard on a number title column is rejected", () => {
+    const preview = {
+      ...FULL_PREVIEW,
+      list: {
+        field: "items",
+        columns: [
+          { field: "qty", label: "shop:preview.qty", type: "number", hideZeroOnCard: true },
+        ],
+      },
+    };
+    expect(() => validateBoot([featureWithPreview(preview)])).toThrow(
+      /becomes the phone card title/,
+    );
+  });
+});
+
 describe("actionForm preview display and placement", () => {
   const twoColumns = {
     field: "items",

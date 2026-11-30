@@ -83,10 +83,13 @@ export type SeedFollowUp = (deps: {
 
 export type DbSeedFn = (db: DbConnection) => Promise<SeedFollowUp | undefined>;
 
+const OWNER_WITHOUT_MAIL_HINT =
+  "bootstrap admin: the owner has no password yet and the set-password mail may not have been delivered; use Forgot password";
+
 function sendSetPasswordMail(email: string, tenantId: TenantId): SeedFollowUp {
   return async ({ dispatcher, registry }) => {
     if (!registry.getWriteHandler(AuthHandlers.requestInitialPassword)) {
-      log.info("bootstrap admin: no password-reset flow configured, set-password mail skipped");
+      log.error(`${OWNER_WITHOUT_MAIL_HINT} (no password-reset flow configured)`);
       return;
     }
     try {
@@ -97,13 +100,11 @@ function sendSetPasswordMail(email: string, tenantId: TenantId): SeedFollowUp {
         createSystemUser(tenantId),
       );
       if (!result.isSuccess) {
-        log.warn(`bootstrap admin: set-password mail failed (${result.error.code})`);
+        log.error(`${OWNER_WITHOUT_MAIL_HINT} (${result.error.code})`);
       }
     } catch (error) {
       // Name only: the message of a transport error can carry the recipient address.
-      log.warn(
-        `bootstrap admin: set-password mail failed (${error instanceof Error ? error.name : "unknown"})`,
-      );
+      log.error(`${OWNER_WITHOUT_MAIL_HINT} (${error instanceof Error ? error.name : "unknown"})`);
     }
   };
 }
@@ -252,6 +253,9 @@ function buildBootstrapAdminSeed(
     if (options.sendSetPasswordMail && createdInThisProcess) {
       return sendSetPasswordMail(email, tenant.id);
     }
+    // A passwordless owner of an earlier boot whose mail never went out (killed before the follow-up
+    // ran) is not detectable here, so every boot that finds it passwordless says so.
+    if (options.sendSetPasswordMail && "created" in seeded) log.warn(OWNER_WITHOUT_MAIL_HINT);
     return undefined;
   };
 }

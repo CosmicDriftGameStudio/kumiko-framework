@@ -19,6 +19,7 @@ import {
   LetterJobs,
   LetterQueries,
 } from "../constants.ts";
+import { LetterProviderBudgetExhaustedError } from "../provider-resolver.ts";
 import {
   APPROVER,
   CLERK,
@@ -79,6 +80,26 @@ describe("preparation after send", () => {
     expect(Number(row?.["quotedNet"])).toBe(LETTER_PRICE);
     expect(row?.["preparationIssue"] ?? null).toBeNull();
     expect(row?.["approvalMode"]).toBe("manual");
+  });
+
+  test("a spent provider budget while pricing is a retryable domain error, not a 500, and no issue is stored", async () => {
+    const { letterId } = await send(await letterInput(), CLERK);
+    const { provider } = letterSimulator;
+    const quote = provider.quote.bind(provider);
+    provider.quote = async () => {
+      throw new LetterProviderBudgetExhaustedError(1_000);
+    };
+    try {
+      const error = await stack.http.queryErr(LetterQueries.preview, { letterId }, APPROVER);
+      expect(error.httpStatus).toBe(422);
+      expect(error.i18nKey).toBe(LetterI18n.providerBusy);
+    } finally {
+      provider.quote = quote;
+    }
+
+    const row = await letterRow(letterId);
+    expect(row?.["preparationIssue"] ?? null).toBeNull();
+    expect(row?.["mergedFileRefId"] ?? null).toBeNull();
   });
 
   test("the preview reads the stored values and does not ask the provider again", async () => {
@@ -159,6 +180,28 @@ describe("automatic approval", () => {
     expect(approved?.["preparationIssue"] ?? null).toBeNull();
   });
 
+  test("letters of one batch prepared in parallel never approve past the monthly limit", async () => {
+    const batchSize = 6;
+    const coveredLetters = 2;
+    await setLimit(coveredLetters * LETTER_PRICE + 10);
+    const letterIds: string[] = [];
+    for (let index = 0; index < batchSize; index += 1) {
+      letterIds.push((await send(await letterInput(), CLERK, "auto")).letterId);
+    }
+    await Promise.all(
+      letterIds.map((letterId) => stack.jobRunner?.dispatch(LetterJobs.prepare, { letterId })),
+    );
+    await stack.drainJobs();
+
+    const rows = await Promise.all(letterIds.map((letterId) => letterRow(letterId)));
+    const waiting = rows.filter((row) => row?.["status"] === LETTER_STATE.awaitingApproval);
+    expect(rows.length - waiting.length).toBeLessThanOrEqual(coveredLetters);
+    expect(waiting.length).toBeGreaterThanOrEqual(batchSize - coveredLetters);
+    for (const row of waiting) {
+      expect(row?.["preparationIssue"]).toBe(LetterErrors.monthlyLimitNotCovered);
+    }
+  });
+
   test("an approval sent in the payload of an app handler is ignored", async () => {
     await setLimit(100_000);
     const input = { ...(await letterInput()), approval: "auto" };
@@ -203,6 +246,43 @@ describe("a letter the prepare job never reached", () => {
     const row = await letterRow(letterId);
     expect(row?.["mergedFileRefId"]).toBeTruthy();
     expect(Number(row?.["quotedNet"])).toBe(LETTER_PRICE);
+  });
+});
+
+describe("an upload that the run does not use", () => {
+  // Runs `intervene` once the next stored file has landed in storage, i.e. between the run's upload and its transaction.
+  function afterNextUpload(intervene: () => Promise<void>): void {
+    const original = harness.fileProvider.write.bind(harness.fileProvider);
+    harness.fileProvider.write = async (...args) => {
+      harness.fileProvider.write = original;
+      await original(...args);
+      await intervene();
+    };
+  }
+
+  test("is removed when the preparation job stored its result first", async () => {
+    await setLimit(100_000);
+    const { letterId } = await send(await letterInput(), CLERK);
+    afterNextUpload(() => stack.drainJobs());
+
+    await harness.approve(letterId);
+
+    const row = await letterRow(letterId);
+    expect(row?.["status"]).toBe(LETTER_STATE.approved);
+    expect(row?.["mergedFileRefId"]).toBeTruthy();
+    expect(harness.fileProvider.keys().length).toBe(await storedFileCount());
+  });
+
+  test("is removed when the letter left the waiting state during preparation", async () => {
+    const { letterId } = await send(await letterInput(), CLERK);
+    afterNextUpload(async () => {
+      await stack.http.writeOk(LetterHandlers.cancel, { letterId }, CLERK);
+    });
+
+    await stack.drainJobs();
+
+    expect((await letterRow(letterId))?.["status"]).toBe(LETTER_STATE.canceled);
+    expect(harness.fileProvider.keys().length).toBe(await storedFileCount());
   });
 });
 

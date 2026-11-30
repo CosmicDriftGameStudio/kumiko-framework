@@ -1,6 +1,7 @@
 import type { ListFilterOption } from "@cosmicdrift/kumiko-types/event-store-executor-types";
 import type { EntityDefinition, FieldDefinition } from "@cosmicdrift/kumiko-types/fields";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
+import { escapeLikePattern } from "../crypto/ciphertext-pattern.ts";
 import { computeBlindIndex, configuredBlindIndexKey } from "../crypto/index.ts";
 import { type OwnershipClause, shiftParams } from "../engine/ownership.ts";
 
@@ -125,8 +126,9 @@ function applyScreenFilter(
   whereSql: string[],
   params: unknown[],
   f: ListFilterOption,
+  op: Exclude<ListFilterOption["op"], "containsIgnoreCase">,
 ): void {
-  const screen = buildFilterWhere(f.field, f.op, f.value);
+  const screen = buildFilterWhere(f.field, op, f.value);
   if (screen === null) {
     whereSql.push("FALSE");
     // skip: filter is unsatisfiable → emit FALSE, no params to bind
@@ -276,10 +278,23 @@ export function applyListFilter(
     });
   }
   if (readClause.kind === "sql") appendShiftedClause(where, readClause);
+  const { op } = f;
+  if (op === "containsIgnoreCase") {
+    const isMatchable = entity.fields[f.field]?.type === "text" && typeof f.value === "string";
+    if (!isMatchable) {
+      where.whereSql.push("FALSE");
+      // skip: non-text column (jsonb, number, ...) or non-string needle matches nothing
+      return;
+    }
+    where.params.push(`%${escapeLikePattern(f.value)}%`);
+    where.whereSql.push(`lower(${where.colSql(f.field)}) LIKE lower($${where.params.length})`);
+    // skip: pattern condition pushed — buildFilterWhere has no contains op
+    return;
+  }
   if (isJsonbArrayField(entity.fields[f.field])) {
     applyMultiSelectFilter(where.colSql, where.whereSql, where.params, f);
     // skip: jsonb-array field already handled — don't fall through to applyScreenFilter
     return;
   }
-  applyScreenFilter(table, where.colSql, where.whereSql, where.params, f);
+  applyScreenFilter(table, where.colSql, where.whereSql, where.params, f, op);
 }

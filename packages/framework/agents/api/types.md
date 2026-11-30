@@ -3758,7 +3758,7 @@ type ListAggregateRequest = {
 };
 type ListFilterOption = {
   field: string;
-  op: "eq" | "ne" | "lt" | "gt" | "lte" | "gte" | "in";
+  op: "eq" | "ne" | "lt" | "gt" | "lte" | "gte" | "in" | "containsIgnoreCase";
   value: unknown;
 };
 type ListRuntimeOptions = {
@@ -5284,6 +5284,7 @@ type RateLimitDecision = {
 };
 type RateLimitResolver = {
   check(bucket: string, config: RateLimitConfig): Promise<RateLimitDecision>;
+  charge?(bucket: string, config: RateLimitConfig): Promise<RateLimitDecision>;
   enforce(bucket: string, config: RateLimitConfig): Promise<RateLimitDecision>;
   enforceAll(requests: RateLimitBucketRequest[]): Promise<RateLimitDecision[]>;
   peek(bucket: string, config: Omit<RateLimitConfig, "cost">): Promise<RateLimitDecision>;

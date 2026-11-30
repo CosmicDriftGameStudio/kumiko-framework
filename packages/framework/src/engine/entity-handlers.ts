@@ -187,7 +187,7 @@ export const entityListSchema = z.object({
   filter: z
     .object({
       field: z.string(),
-      op: z.enum(["eq", "ne", "lt", "gt", "lte", "gte", "in"]),
+      op: z.enum(["eq", "ne", "lt", "gt", "lte", "gte", "in", "containsIgnoreCase"]),
       // `unknown` at compile time; the server checks while building the WHERE
       // clause that the value's type matches the field. z.unknown() accepts
       // everything, so the type check occurs in executor.list.
@@ -200,7 +200,7 @@ export const entityListSchema = z.object({
     .array(
       z.object({
         field: z.string(),
-        op: z.enum(["eq", "ne", "lt", "gt", "lte", "gte", "in"]),
+        op: z.enum(["eq", "ne", "lt", "gt", "lte", "gte", "in", "containsIgnoreCase"]),
         value: z.unknown(),
       }),
     )

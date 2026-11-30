@@ -12,17 +12,24 @@ import type {
   LetterSpec,
   LetterSubmitResult,
 } from "@cosmicdrift/kumiko-bundled-features/letter-foundation";
-import { LetterProviderNotConfiguredError } from "@cosmicdrift/kumiko-bundled-features/letter-foundation";
+import {
+  LetterProviderBudgetExhaustedError,
+  LetterProviderNotConfiguredError,
+} from "@cosmicdrift/kumiko-bundled-features/letter-foundation";
+import type { RateLimitResolver } from "@cosmicdrift/kumiko-types/rate-limit-types";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import type { LetterXpressPrintJob } from "./api-schemas.ts";
 import {
   createLetterXpressClient,
   type LetterXpressClient,
+  type LetterXpressClientOptions,
   type LetterXpressFailure,
   type LetterXpressResult,
   type LetterXpressSpecification,
 } from "./client.ts";
 import {
+  LETTERXPRESS_ACCOUNT_BUCKET,
+  LETTERXPRESS_ACCOUNT_BUDGET,
   LETTERXPRESS_API_KEY_CONFIG,
   LETTERXPRESS_C4_MAX_SHEETS,
   LETTERXPRESS_CANCEL_WINDOW_SECONDS,
@@ -32,6 +39,7 @@ import {
   LETTERXPRESS_MAX_BYTES,
   LETTERXPRESS_MAX_SHEETS,
   LETTERXPRESS_NO_TRACKING_STATUS,
+  LETTERXPRESS_RATE_LIMIT_DEFAULT_WAIT_MS,
   LETTERXPRESS_USERNAME_CONFIG,
   LETTERXPRESS_VAT_PERCENT,
   type LetterXpressJobStatus,
@@ -111,6 +119,8 @@ function describeFailure(failure: LetterXpressFailure): string {
   switch (failure.kind) {
     case "http-error":
       return `LetterXpress answered HTTP ${failure.status}${failure.message === "" ? "" : `: ${failure.message}`}`;
+    case "budget-exhausted":
+      return "the shared LetterXpress request budget is spent";
     case "unauthorized":
       return "LetterXpress refused the credentials (401)";
     case "not-found":
@@ -124,9 +134,15 @@ function describeFailure(failure: LetterXpressFailure): string {
   }
 }
 
+function failureError(failure: LetterXpressFailure): Error {
+  return failure.kind === "budget-exhausted"
+    ? new LetterProviderBudgetExhaustedError(failure.retryAfterMs)
+    : new Error(describeFailure(failure));
+}
+
 function unwrap<T>(result: LetterXpressResult<T>): T {
   if (result.kind === "ok") return result.data;
-  throw new Error(describeFailure(result));
+  throw failureError(result);
 }
 
 function refusalMessageOf(failure: LetterXpressFailure): string {
@@ -141,7 +157,9 @@ function isRefusedByProvider(failure: LetterXpressFailure): boolean {
   return failure.kind === "http-error" && REJECTING_HTTP_STATUSES.includes(failure.status);
 }
 
-function isThrottled(failure: LetterXpressFailure): boolean {
+function isThrottled(
+  failure: LetterXpressFailure,
+): failure is Extract<LetterXpressFailure, { kind: "http-error" }> {
   return failure.kind === "http-error" && failure.status === 429;
 }
 
@@ -187,6 +205,31 @@ async function readCredentials(config: LetterProviderContext["config"]): Promise
   return { username, apiKey };
 }
 
+function accountBudgetGate(
+  rateLimit: RateLimitResolver,
+): NonNullable<LetterXpressClientOptions["beforeRequest"]> {
+  return async ({ exempt }) => {
+    try {
+      // An exempt request (cancel, its status read) is never refused, but it still drains the
+      // shared bucket so a burst of cancels cannot hide from the requests that are gated.
+      if (exempt) {
+        await rateLimit.charge?.(LETTERXPRESS_ACCOUNT_BUCKET, LETTERXPRESS_ACCOUNT_BUDGET);
+        return undefined;
+      }
+      const decision = await rateLimit.check(
+        LETTERXPRESS_ACCOUNT_BUCKET,
+        LETTERXPRESS_ACCOUNT_BUDGET,
+      );
+      return decision.allowed ? undefined : { retryAfterMs: decision.retryAfterSeconds * 1000 };
+    } catch {
+      // An unreachable counter reads as a spent budget: the request is not sent, so a submit stays
+      // throttled instead of becoming an unknown handover. An exempt request still goes out.
+      if (exempt) return undefined;
+      return { retryAfterMs: LETTERXPRESS_RATE_LIMIT_DEFAULT_WAIT_MS };
+    }
+  };
+}
+
 export async function buildLetterXpressProvider(
   ctx: LetterProviderContext,
   options: {
@@ -203,6 +246,7 @@ export async function buildLetterXpressProvider(
     apiKey,
     mode,
     ...(options.wait !== undefined && { wait: options.wait }),
+    ...(ctx.rateLimit !== undefined && { beforeRequest: accountBudgetGate(ctx.rateLimit) }),
   });
 
   // The doc names no signal for an empty balance, so `insufficient-balance` is never returned: open question for the test account.
@@ -240,15 +284,17 @@ export async function buildLetterXpressProvider(
           now().add({ seconds: LETTERXPRESS_CANCEL_WINDOW_SECONDS }),
         );
       }
+      if (result.kind === "budget-exhausted") {
+        return { kind: "throttled", retryAfterMs: result.retryAfterMs };
+      }
       if (isThrottled(result)) {
         return {
-          kind: "rejected",
-          code: "refused-by-provider",
-          message: "LetterXpress is throttling requests (429); nothing was created",
+          kind: "throttled",
+          retryAfterMs: result.retryAfterMs ?? LETTERXPRESS_RATE_LIMIT_DEFAULT_WAIT_MS,
         };
       }
       if (isRefusedByProvider(result)) return rejectionOf(result);
-      throw new Error(describeFailure(result));
+      throw failureError(result);
     },
 
     async status(providerJobId) {
@@ -270,12 +316,12 @@ export async function buildLetterXpressProvider(
       // Refused credentials say nothing about the order, so they must not read as a closed window.
       if (result.kind !== "unauthorized" && isRefusedByProvider(result)) {
         // The refusal body is undocumented, so the order status tells "done" from a closed window.
-        const job = await client.getPrintJob(providerJobId);
+        const job = await client.getPrintJob(providerJobId, { exemptFromBudget: true });
         if (job.kind === "not-found") return { kind: "refused", reason: "unknown_job" };
         const reason = unwrap(job).status === "done" ? "already_processed" : "window_closed";
         return { kind: "refused", reason };
       }
-      throw new Error(describeFailure(result));
+      throw failureError(result);
     },
 
     // ponytail: scans at most LETTERXPRESS_FIND_MAX_PAGES pages (50 orders each, newest first) per list.
@@ -306,7 +352,7 @@ export async function buildLetterXpressProvider(
   };
 }
 
-// ponytail: no rate limiter; the provider allows 120 requests per minute and the foundation caps the poll run below that.
+// ponytail: the 120 requests per minute of the account are shared through ctx.rateLimit (100 per minute, all pods and tenants). Without the rate-limiting feature only the provider's 429 protects the account.
 export const letterXpressPlugin: LetterProviderPlugin = {
   capabilities: letterXpressCapabilities,
   build: (ctx) => buildLetterXpressProvider(ctx),

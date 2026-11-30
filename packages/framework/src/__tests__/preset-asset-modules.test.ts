@@ -31,4 +31,11 @@ describe("tsconfig.app.json asset modules", () => {
     expect(result.output).not.toContain("Duplicate identifier");
     expect(result.exitCode).toBe(0);
   });
+
+  // Metro resolves a png import to a number; the preset must leave that declaration to the app.
+  test("an app-side *.png declaration typed as number does not collide with the preset", async () => {
+    const result = await typecheck("tsconfig.collision.json");
+    expect(result.output).not.toContain("png-consumer");
+    expect(result.exitCode).toBe(0);
+  });
 });

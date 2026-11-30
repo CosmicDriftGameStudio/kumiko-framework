@@ -110,12 +110,18 @@ function renderExtensionSection<TValues extends FormValues, TCtx>(
 
 // A row write can change the host record (e.g. a field a header action's
 // visibility depends on), so the host reloads like after a drawer form.
-// Not with unsaved input: the reload remounts the form and would drop it.
+// Not with unsaved input: the reload remounts the form and would drop it. The input is checked
+// when the write has finished, not when the click rendered: the user may type while the write runs.
 function hostReloadAfterRowWrite(
   onReload: (() => void) | undefined,
-  hasUnsavedInput: boolean,
+  hasUnsavedInputNow: () => boolean,
 ): { readonly onAfterWrite?: () => void } {
-  return onReload === undefined || hasUnsavedInput ? {} : { onAfterWrite: onReload };
+  if (onReload === undefined) return {};
+  return {
+    onAfterWrite: () => {
+      if (!hasUnsavedInputNow()) onReload();
+    },
+  };
 }
 
 function renderRelatedListSection<TValues extends FormValues, TCtx>(
@@ -127,7 +133,7 @@ function renderRelatedListSection<TValues extends FormValues, TCtx>(
   const { hideSectionTitles, fillScreenHeight, refreshToken, onRelatedListDrawerAction } = props;
   const hostReload = hostReloadAfterRowWrite(
     props.onReload,
-    form.snapshot.isDirty || state.extensionDirty,
+    () => form.controller.getSnapshot().isDirty || state.extensionDirtyRef.current,
   );
   // parentId is the displayed record's id — without it there's no
   // parent row whose related rows could be queried.

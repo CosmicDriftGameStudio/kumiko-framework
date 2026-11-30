@@ -70,3 +70,7 @@ export const LETTERXPRESS_REGISTERED = ["r1", "r2"] as const;
 export type LetterXpressRegistered = (typeof LETTERXPRESS_REGISTERED)[number];
 
 export const LETTERXPRESS_NO_TRACKING_STATUS = "--";
+
+// The account allows 120 requests per minute across every pod and tenant; the shared bucket keeps some headroom for manual use.
+export const LETTERXPRESS_ACCOUNT_BUCKET = "letterxpress:account";
+export const LETTERXPRESS_ACCOUNT_BUDGET = { limit: 100, windowSeconds: 60 } as const;

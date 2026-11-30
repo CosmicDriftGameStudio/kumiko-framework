@@ -231,7 +231,7 @@ Set the limit through the config feature with the key `LETTER_MONTHLY_COST_LIMIT
 
 A provider is a feature that registers a `LetterProviderPlugin` on the `letterProvider` extension:
 `capabilities` plus `build(ctx)`, which returns `quote`, `submit`, `status` and optionally `cancel`,
-`findByReference` and `findByJobId`. `submit` returns `accepted` or `rejected`; a timeout or an unexpected
+`findByReference` and `findByJobId`. `submit` returns `accepted`, `rejected` or `throttled` (nothing created, send again after `retryAfterMs`); a timeout or an unexpected
 answer is thrown, which moves the letter to `submission-unknown`. Set `lookupRequestsPerLetter` in the
 capabilities when `findByReference` needs more than one request per letter. Call the provider only through
 `ctx.egress`. `letter-provider-letterxpress` is the reference, `letter-provider-inmemory` the simulator

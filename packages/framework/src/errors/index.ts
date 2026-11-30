@@ -25,6 +25,7 @@ export {
   failNotFound,
   failTransition,
   failUnprocessable,
+  isUniqueConstraintFailure,
   isVersionConflict,
   reraiseAsKumikoError,
   writeFailure,

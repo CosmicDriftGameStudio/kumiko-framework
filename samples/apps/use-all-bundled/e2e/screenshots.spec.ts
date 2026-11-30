@@ -316,7 +316,7 @@ const pdfEditorFlow = (stage: "edit" | "preview" | "overrides") => async (page: 
 };
 
 // tenant members — the row menu of an active member that is not the signed-in admin; the
-// seeded extra memberships carry no email, so "Admin" only appears in the admin's own row.
+// seeded extra members have emails without "admin", so "Admin" only appears in the admin's own row.
 const otherMemberRowMenu = async (page: Page) => {
   await loginAsAdmin(page);
   await page.goto("/tenant-admin/members");

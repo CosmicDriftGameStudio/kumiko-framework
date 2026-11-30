@@ -32,6 +32,9 @@ export const LETTER_FOUNDATION_I18N = {
   [LetterI18n.documentUnreadable]: {
     en: "A document of the letter cannot be read as a PDF.",
   },
+  [LetterI18n.providerBusy]: {
+    en: "The print provider is busy right now. Try again in a few minutes.",
+  },
   [LETTER_PROVIDER_NOT_CONFIGURED.i18nKey]: {
     en: "Letter sending is not configured on this server. Ask the operator to set the letter provider.",
   },

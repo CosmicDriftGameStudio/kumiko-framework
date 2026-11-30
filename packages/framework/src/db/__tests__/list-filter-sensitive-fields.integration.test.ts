@@ -130,6 +130,14 @@ describe("list() rejects filters that probe stored ciphertext", () => {
       "email",
     );
     await expectNotFilterable({ filter: { field: "email", op: "ne", value: "x" } }, "email");
+    await expectNotFilterable(
+      { filter: { field: "email", op: "containsIgnoreCase", value: "a@" } },
+      "email",
+    );
+    await expectNotFilterable(
+      { filter: { field: "apiKey", op: "containsIgnoreCase", value: "key" } },
+      "apiKey",
+    );
   });
 
   test("a plain field filters as before and unknown fields are still dropped", async () => {

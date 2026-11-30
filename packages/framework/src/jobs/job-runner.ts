@@ -58,6 +58,7 @@ import {
 import {
   ACTIVE_TENANT_IDS_QUERY_NAME,
   bootJobIdForJobName,
+  claimSchedulerRecreate,
   DEFAULT_QUEUE_NAME_PREFIX,
   listJobSchedulerIds,
   markSchedulersSeen,
@@ -430,7 +431,8 @@ export function createJobRunner(options: JobRunnerOptions): JobRunner {
 
   // With `skipIfPresent` only jobs with neither id in that set are upserted:
   // the other wake flag's id belongs to a runner of another version, and
-  // re-creating ours beside it would fire the job twice.
+  // re-creating ours beside it would fire the job twice. Those jobs also need the re-create lock,
+  // so a concurrent runner of the other flag cannot create its id in the same tick.
   async function upsertCronSchedulers(
     queue: Queue,
     lane: JobRunIn,
@@ -445,6 +447,9 @@ export function createJobRunner(options: JobRunnerOptions): JobRunner {
         const schedulerId = schedulerIdForJobName(name, wakesSleepingApp);
         const otherFlagId = schedulerIdForJobName(name, !wakesSleepingApp);
         if (skipIfPresent?.has(schedulerId) || skipIfPresent?.has(otherFlagId)) continue;
+        if (skipIfPresent !== undefined && !(await claimSchedulerRecreate(queue, name))) {
+          continue;
+        }
         upserted.push({ schedulerId, otherFlagSchedulerId: otherFlagId });
         await queue.upsertJobScheduler(
           schedulerId,

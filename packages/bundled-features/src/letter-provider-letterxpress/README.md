@@ -53,11 +53,11 @@ The provider has no idempotency key. `findByReference` lists orders and matches 
 ## Failure handling
 
 - HTTP 400, 401, 403, 405 on `submit`: `rejected` with `refused-by-provider`. For 401 and 403 the message says the credentials were rejected.
-- HTTP 429 on `submit`: no order was created. The provider waits once, for the time in `Retry-After` (at most one minute, one minute without the header, because the provider limits per minute), and sends again. A second 429 ends as `rejected` with a message that the provider throttles and nothing was created. Other calls are not repeated.
+- HTTP 429 on `submit`: no order was created. The provider waits once, for the time in `Retry-After` (at most one minute, one minute without the header, because the provider limits per minute), and sends again. A second 429 ends as `throttled`: the letter returns to `approved` and is handed over again after the wait. Other calls are not repeated.
 - HTTP 5xx, timeout, network error or an unreadable answer on `submit`: throws, and `letter-foundation` resolves the outcome through `findByReference`.
 - Timeouts: 30 seconds, 120 seconds for `submit`.
 - Messages and errors never contain the request body, the user name or the key.
-- The provider has no rate limiter. LetterXpress allows 120 requests per minute.
+- LetterXpress allows 120 requests per minute. With the rate-limiting feature mounted, all pods and tenants share one account budget of 100 per minute: a request over it is not sent (a submit is `throttled`, reads throw a budget-exhausted error that the poll retries later). `cancel` and the status read inside it are never refused by the budget but still count against it, so a burst of cancels shrinks what submits and reads may use; the `cancel` handler is limited to 30 calls per minute per tenant. Without the feature only the provider's 429 protects the account.
 
 ## What was observed and what is from the documentation
 

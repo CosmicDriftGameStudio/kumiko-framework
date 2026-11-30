@@ -26,6 +26,12 @@ export type RateLimitResolver = {
   // — caller decides whether to throw RateLimitError or proceed.
   check(bucket: string, config: RateLimitConfig): Promise<RateLimitDecision>;
 
+  // Deducts the cost like check() but never refuses: a short bucket drops to zero.
+  // For traffic that must go out regardless yet should still shrink the budget
+  // of everyone else sharing the bucket. `allowed` tells whether the bucket
+  // had enough tokens. Optional so existing resolver fakes stay valid.
+  charge?(bucket: string, config: RateLimitConfig): Promise<RateLimitDecision>;
+
   // Convenience: throws RateLimitError when blocked. Useful inside the
   // dispatcher / middleware code-paths where the failure shape is fixed.
   enforce(bucket: string, config: RateLimitConfig): Promise<RateLimitDecision>;

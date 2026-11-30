@@ -24,6 +24,8 @@ type TeamRow = {
   readonly displayName: string | null;
   readonly roles: readonly string[];
   readonly status: TeamStatus;
+  // The user's lifecycle status (active, restricted, ...), unlike `status` which is the membership/invitation state.
+  readonly userStatus: string | null;
   readonly createdAt: Temporal.Instant;
   readonly lastSeenAt: Temporal.Instant | null;
   readonly expiresAt: Temporal.Instant | null;
@@ -145,6 +147,10 @@ export const teamListQuery = definePagedQueryHandler({
     // (await, not Promise.all), so combined concurrency never exceeds 4.
     const decryptedByUserId = await decryptMemberUsers(users, "tenant:team-list");
 
+    const userStatusById = new Map(
+      users.map((user) => [String(user.id), typeof user.status === "string" ? user.status : null]),
+    );
+
     const memberRows: TeamRow[] = membershipRows.map((row) => {
       const userId = String(row["userId"]);
       const decrypted = decryptedByUserId.get(userId);
@@ -156,6 +162,7 @@ export const teamListQuery = definePagedQueryHandler({
         displayName: decrypted?.displayName ?? null,
         roles: parseRoles(row["roles"]),
         status: "active",
+        userStatus: userStatusById.get(userId) ?? null,
         createdAt: createdAt instanceof Temporal.Instant ? createdAt : Temporal.Now.instant(),
         lastSeenAt: lastSeenByUserId.get(userId) ?? null,
         expiresAt: null,
@@ -189,6 +196,7 @@ export const teamListQuery = definePagedQueryHandler({
           displayName: null,
           roles: typeof row["role"] === "string" ? [row["role"]] : [],
           status: "pending",
+          userStatus: null,
           createdAt: createdAt instanceof Temporal.Instant ? createdAt : Temporal.Now.instant(),
           lastSeenAt: null,
           expiresAt: expiresAt instanceof Temporal.Instant ? expiresAt : null,

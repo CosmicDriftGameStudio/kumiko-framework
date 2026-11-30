@@ -2404,6 +2404,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Le document ne peut pas être envoyé comme lettre. Vérifiez le format de page (A4, portrait) et la taille du fichier.",
   "letter-foundation.errors.documentUnreadable":
     "Un document de la lettre ne peut pas être lu comme PDF.",
+  "letter-foundation.errors.providerBusy":
+    "Le prestataire d'impression est actuellement occupé. Réessayez dans quelques minutes.",
   "letter-foundation.errors.providerNotConfigured":
     "L'envoi de lettres n'est pas configuré sur ce serveur. Demande à l'exploitant de définir le prestataire de lettres.",
   "letter-foundation.errors.noFiles": "La lettre n'a pas de document.",

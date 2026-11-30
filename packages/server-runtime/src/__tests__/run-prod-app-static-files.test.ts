@@ -326,6 +326,24 @@ describe("buildStaticFallback resolvePageHead", () => {
     expect(text).toContain('<meta property="og:image" content="https://x/i.png" />');
   });
 
+  test("meta.robots is sent as X-Robots-Tag and as a meta tag; without it no header", async () => {
+    const handler = buildStaticFallback(
+      () => noRouteMatchedResponse(),
+      tmp,
+      () => ({ kind: "html", file: "tenant.html" }),
+      {
+        resolvePageHead: async ({ path }) =>
+          path === "/hidden" ? { title: "Hidden", robots: "noindex, nofollow" } : { title: "Open" },
+        dispatcher: stubDispatcher(),
+      },
+    );
+    const hidden = await handler(new Request("http://t/hidden"));
+    expect(hidden.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    expect(await hidden.text()).toContain('<meta name="robots" content="noindex, nofollow" />');
+    const open = await handler(new Request("http://t/open"));
+    expect(open.headers.get("x-robots-tag")).toBeNull();
+  });
+
   test("resolver throws → 200 with the unchanged shell", async () => {
     const handler = buildStaticFallback(
       () => noRouteMatchedResponse(),

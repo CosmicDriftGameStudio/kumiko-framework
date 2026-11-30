@@ -1,7 +1,7 @@
 import type { ScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
-import { createContext, type ReactNode, useContext, useMemo, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { useUserRoles } from "../context/user-roles-context.tsx";
-import { leaveWithoutAsking, requestLeave } from "../leave-guard.ts";
+import { leaveWithoutAsking, requestLeave, useUnsavedInputSource } from "../leave-guard.ts";
 import { useAppFeatures } from "./app-features-context.tsx";
 import type { FeatureSchema } from "./feature-schema.ts";
 import {
@@ -157,18 +157,27 @@ export function navigateWithReturnTo(
   else requestLeave(go);
 }
 
-/** The input a host form carried away via navigateWithReturnTo, once the user is back on that host; read once per mount. */
+/** The input a host form carried away via navigateWithReturnTo, once the user is back on that host; read once per mount.
+ *  The initializer only reads (StrictMode calls it twice); the effect consumes. */
 export function useCarriedReturnInput(
   host: ReturnHost | undefined,
 ): Readonly<Record<string, unknown>> | undefined {
   const [values] = useState(() => {
     if (host === undefined || carriedInput?.ready !== true) return undefined;
     if (carriedInput.host !== formatReturnTo(host)) return undefined;
-    const taken = carriedInput.values;
-    carriedInput = undefined;
-    return taken;
+    return carriedInput.values;
   });
+  useEffect(() => {
+    if (values !== undefined && carriedInput?.values === values) carriedInput = undefined;
+  }, [values]);
   return values;
+}
+
+// True while a target screen shows a returnTo whose host input still lives only in memory: leaving
+// the target any way but the jump back (which sets `ready`) would lose it.
+function carriedInputPendingFor(rawReturnTo: string | undefined): boolean {
+  if (rawReturnTo === undefined || carriedInput === undefined || carriedInput.ready) return false;
+  return splitReturnTo(rawReturnTo).path === carriedInput.host;
 }
 
 /** Jumps back to an already-validated returnTo target and restores the host
@@ -180,13 +189,20 @@ export function navigateToReturn(nav: NavApi, target: ScreenTarget): void {
   // target elsewhere must not inherit it.
   const returnTo = raw === undefined ? undefined : splitReturnTo(raw);
   const state = returnTo?.path === formatReturnTo(target) ? returnTo.state : NO_RETURN_STATE;
-  requestLeave(() => {
-    if (carriedInput?.host === formatReturnTo(target)) carriedInput.ready = true;
-    nav.navigate(target);
-    // The explicit null drops this screen's own returnTo on nav impls whose
-    // navigate keeps the query.
-    nav.setSearchParams({ ...state, [RETURN_TO_PARAM]: state[RETURN_TO_PARAM] ?? null });
-  });
+  // Ready before the question so the carry itself does not count as unsaved input; a declined leave takes it back.
+  const carry = carriedInput?.host === formatReturnTo(target) ? carriedInput : undefined;
+  if (carry !== undefined) carry.ready = true;
+  requestLeave(
+    () => {
+      nav.navigate(target);
+      // The explicit null drops this screen's own returnTo on nav impls whose
+      // navigate keeps the query.
+      nav.setSearchParams({ ...state, [RETURN_TO_PARAM]: state[RETURN_TO_PARAM] ?? null });
+    },
+    () => {
+      if (carry !== undefined) carry.ready = false;
+    },
+  );
 }
 
 export function navigateToReturnOr(
@@ -279,6 +295,7 @@ export function useReturnTarget(ownScreenId: string): ScreenTarget | undefined {
   const features = useAppFeatures();
   const userRoles = useUserRoles();
   const raw = nav.searchParams[RETURN_TO_PARAM];
+  useUnsavedInputSource(() => carriedInputPendingFor(raw));
   return useMemo(
     () => resolveReturnTarget(raw, ownScreenId, features, userRoles),
     [raw, ownScreenId, features, userRoles],

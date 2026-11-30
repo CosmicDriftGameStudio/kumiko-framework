@@ -1,7 +1,14 @@
 import { i18nKey, type RowAction } from "@cosmicdrift/kumiko-framework/engine";
+import { USER_STATUS } from "../user/index.ts";
 import { UserDataRightsHandlers } from "./web/constants.ts";
 
 const ACTIVE_MEMBER_ROW = { field: "status", eq: "active" } as const;
+const ACTIVE_USER_ON_ACTIVE_MEMBER_ROW = {
+  all: [ACTIVE_MEMBER_ROW, { field: "userStatus", eq: USER_STATUS.Active }],
+} as const;
+const RESTRICTED_USER_ON_ACTIVE_MEMBER_ROW = {
+  all: [ACTIVE_MEMBER_ROW, { field: "userStatus", eq: USER_STATUS.Restricted }],
+} as const;
 
 export const DATA_RIGHTS_MEMBER_ROW_ACTIONS: readonly RowAction[] = [
   {
@@ -22,7 +29,7 @@ export const DATA_RIGHTS_MEMBER_ROW_ACTIONS: readonly RowAction[] = [
     payload: { map: { userId: "userId" } },
     confirm: i18nKey("userDataRights.members.restrict.confirm"),
     confirmLabel: i18nKey("userDataRights.members.restrict.confirmLabel"),
-    visible: ACTIVE_MEMBER_ROW,
+    visible: ACTIVE_USER_ON_ACTIVE_MEMBER_ROW,
   },
   {
     kind: "writeHandler",
@@ -32,7 +39,7 @@ export const DATA_RIGHTS_MEMBER_ROW_ACTIONS: readonly RowAction[] = [
     payload: { map: { userId: "userId" } },
     confirm: i18nKey("userDataRights.members.lift.confirm"),
     confirmLabel: i18nKey("userDataRights.members.lift.confirmLabel"),
-    visible: ACTIVE_MEMBER_ROW,
+    visible: RESTRICTED_USER_ON_ACTIVE_MEMBER_ROW,
   },
   {
     kind: "writeHandler",
@@ -43,6 +50,6 @@ export const DATA_RIGHTS_MEMBER_ROW_ACTIONS: readonly RowAction[] = [
     confirm: i18nKey("userDataRights.members.delete.confirm"),
     confirmLabel: i18nKey("userDataRights.members.delete.confirmLabel"),
     style: "danger",
-    visible: ACTIVE_MEMBER_ROW,
+    visible: ACTIVE_USER_ON_ACTIVE_MEMBER_ROW,
   },
 ];

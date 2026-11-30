@@ -8,13 +8,10 @@
 // prop). This lets the sample configure a custom login screen without
 // replacing the gate.
 
-import { useLocale } from "@cosmicdrift/kumiko-renderer";
+import { stripBasePath, useBasePath, useLocale } from "@cosmicdrift/kumiko-renderer";
 import { type ComponentType, type ReactNode, useEffect, useMemo, useState } from "react";
-import {
-  assertNavigableUrl,
-  buildLoginRedirectUrl,
-  followNextOrLandingAfterLogin,
-} from "./auth-redirect.ts";
+import { DEFAULT_LOGIN_PATH } from "./auth-paths.ts";
+import { assertNavigableUrl, buildLoginRedirectUrl, followAfterLogin } from "./auth-redirect.ts";
 import { LoginScreen, type LoginScreenProps } from "./login-screen.tsx";
 import type { LoginUrlBuilder } from "./login-url.ts";
 
@@ -43,6 +40,11 @@ export type MfaSetupComponentProps = {
   readonly onCancel?: () => void;
 };
 
+export type LoginRouteProps = {
+  /** The gate shows the login on a deep link: after login (and MFA) only `next` is followed, not the postAuthLanding. */
+  readonly keepCurrentPageAfterLogin?: boolean;
+};
+
 export type LoginRouteOptions = {
   readonly loginScreen?: ComponentType<LoginScreenProps>;
   readonly loginScreenProps?: LoginScreenProps;
@@ -66,15 +68,13 @@ export type LoginRouteOptions = {
 // MFA still only actually works once a consumer wires `mfaVerifyScreen` —
 // omitting it is a silent no-MFA fallback, not something this route can catch
 // on its own (auth-mfa is a separate, optional package).
-export function createLoginRoute(
-  opts: LoginRouteOptions = {},
-): ComponentType<Record<string, never>> {
+export function createLoginRoute(opts: LoginRouteOptions = {}): ComponentType<LoginRouteProps> {
   const LoginComponent = opts.loginScreen ?? LoginScreen;
   const MfaVerifyComponent = opts.mfaVerifyScreen;
   const MfaSetupComponent = opts.mfaSetupScreen;
 
   // biome-ignore lint/correctness/noComponentHookFactories: setup-time factory (module scope or makeAuthGate); the route takes no props, so opts are bound here
-  function LoginRoute(): ReactNode {
+  function LoginRoute({ keepCurrentPageAfterLogin = false }: LoginRouteProps): ReactNode {
     const { status, refresh, bootstrapFailure, logout, inputKeptOnSessionEnd } = useSession();
     const { onAuthenticated } = opts;
     // Pending challenge-token from LoginScreen's onMfaChallenge. Lives here
@@ -119,7 +119,8 @@ export function createLoginRoute(
           onSuccess={(landingPath) => {
             setChallengeToken(null);
             // A kept app stays where it is; navigating would drop the unsaved input.
-            if (inputKeptOnSessionEnd !== true) followNextOrLandingAfterLogin(landingPath);
+            if (inputKeptOnSessionEnd !== true)
+              followAfterLogin(landingPath, keepCurrentPageAfterLogin);
           }}
           onCancel={() => setChallengeToken(null)}
         />
@@ -140,7 +141,8 @@ export function createLoginRoute(
             // success path needs to clear setupRequest.
             void refresh().then(() => {
               setSetupRequest(null);
-              if (inputKeptOnSessionEnd !== true) followNextOrLandingAfterLogin(landingPath);
+              if (inputKeptOnSessionEnd !== true)
+                followAfterLogin(landingPath, keepCurrentPageAfterLogin);
             });
           }}
           onCancel={() => setSetupRequest(null)}
@@ -149,6 +151,7 @@ export function createLoginRoute(
     }
     return (
       <LoginComponent
+        keepCurrentPageAfterLogin={keepCurrentPageAfterLogin}
         {...opts.loginScreenProps}
         onMfaChallenge={
           MfaVerifyComponent ? setChallengeToken : opts.loginScreenProps?.onMfaChallenge
@@ -220,6 +223,11 @@ function resolveLoginRedirectOrNull(
   }
 }
 
+function isDeepLinkPath(appPath: string): boolean {
+  const trimmed = appPath.replace(/\/+$/, "");
+  return trimmed !== "" && trimmed !== DEFAULT_LOGIN_PATH;
+}
+
 export function makeAuthGate(opts: AuthGateOptions = {}): ComponentType<{
   children: ReactNode;
 }> {
@@ -232,6 +240,11 @@ export function makeAuthGate(opts: AuthGateOptions = {}): ComponentType<{
     const loginOverApp = status === "unauthenticated" && inputKeptOnSessionEnd === true;
     const locale = useLocale().locale();
     const { origin, pathname, search, hash } = window.location;
+    const basePath = useBasePath();
+    // Without loginUrl the gate renders the login in place on whatever URL was requested; with it the
+    // screen only shows on the login route itself, where the landing is wanted.
+    const keepCurrentPageAfterLogin =
+      loginUrl === undefined && isDeepLinkPath(stripBasePath(pathname, basePath) ?? pathname);
     const loginRedirect = useMemo(
       () =>
         loginUrl !== undefined && status === "unauthenticated" && !loginOverApp
@@ -262,7 +275,7 @@ export function makeAuthGate(opts: AuthGateOptions = {}): ComponentType<{
       );
     }
     if (redirectUrl !== null) return null;
-    return <LoginRoute />;
+    return <LoginRoute keepCurrentPageAfterLogin={keepCurrentPageAfterLogin} />;
   }
   return AuthGate;
 }

@@ -24,6 +24,7 @@ export type AdminReach =
   | {
       readonly kind: "beyond-reach";
       readonly denial: WriteFailure;
+      readonly reason: string;
       // No membership in any tenant: not a real user, e.g. a share-token recipient.
       readonly hasNoMembership: boolean;
     };
@@ -34,6 +35,7 @@ function beyondReach(reason: string, hasNoMembership = false): AdminReach {
   return {
     kind: "beyond-reach",
     denial: writeFailure(new AccessDeniedError({ details: { reason } })),
+    reason,
     hasNoMembership,
   };
 }
@@ -62,22 +64,24 @@ export async function resolveAdminReachOverUser(
 
   const actorMembership = memberships.find((m) => m.tenantId === actor.tenantId);
   if (!actorMembership) return beyondReach(TARGET_USER_NOT_IN_ADMIN_TENANT);
-  if (memberships.length > 1) return beyondReach(TARGET_USER_IN_OTHER_TENANTS);
 
+  // Outranking is decided before the other-tenants answer: that answer reveals a second membership,
+  // which an admin must not learn about a target above their reach.
   // SystemAdmin is a global role on the user row, invisible to the membership checks above.
   const globalRoles = userRow ? parseRoles(userRow.roles) : [];
   if (isSystemAdminActor({ roles: globalRoles })) return beyondReach(TARGET_USER_OUTRANKS_ACTOR);
 
   // A DPO has no rank (rank -1 would make every member outrank it); only platform roles are off limits.
-  if (!isAdminActor(actor)) return WITHIN_REACH;
+  if (isAdminActor(actor)) {
+    const outrankingRole = findForbiddenRoleAssignment(
+      actor.roles,
+      [],
+      [...globalRoles, ...parseRoles(actorMembership.roles)],
+    );
+    if (outrankingRole !== undefined) return beyondReach(TARGET_USER_OUTRANKS_ACTOR);
+  }
 
-  const outrankingRole = findForbiddenRoleAssignment(
-    actor.roles,
-    [],
-    [...globalRoles, ...parseRoles(actorMembership.roles)],
-  );
-  if (outrankingRole !== undefined) return beyondReach(TARGET_USER_OUTRANKS_ACTOR);
-
+  if (memberships.length > 1) return beyondReach(TARGET_USER_IN_OTHER_TENANTS);
   return WITHIN_REACH;
 }
 

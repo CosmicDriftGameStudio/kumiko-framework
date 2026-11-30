@@ -2,6 +2,7 @@ import type { Registry } from "@cosmicdrift/kumiko-framework/engine";
 import { egress } from "@cosmicdrift/kumiko-framework/http";
 import type { ConfigAccessor } from "@cosmicdrift/kumiko-types/config";
 import type { WriteResult } from "@cosmicdrift/kumiko-types/handlers";
+import type { RateLimitResolver } from "@cosmicdrift/kumiko-types/rate-limit-types";
 import { unprocessable } from "../shared/index.ts";
 import {
   LETTER_INMEMORY_PROVIDER,
@@ -24,6 +25,7 @@ type ExtensionRegistry = Pick<Registry, "getExtensionUsages">;
 export type LetterProviderSelectionContext = {
   readonly registry: ExtensionRegistry;
   readonly config?: ConfigAccessor | undefined;
+  readonly services?: { readonly rateLimit?: RateLimitResolver | undefined } | undefined;
 };
 
 export type SelectedLetterProvider = {
@@ -45,6 +47,13 @@ export const LETTER_PROVIDER_NOT_CONFIGURED = {
 } as const;
 
 export class LetterProviderNotConfiguredError extends Error {}
+
+/** The provider-wide request budget is spent: the call was not made and the work stays for a later run. */
+export class LetterProviderBudgetExhaustedError extends Error {
+  constructor(readonly retryAfterMs: number) {
+    super("letter provider request budget exhausted");
+  }
+}
 
 type ProviderUsage = ReturnType<ExtensionRegistry["getExtensionUsages"]>[number];
 
@@ -117,7 +126,12 @@ export async function resolveLetterProvider(
   ctx: LetterProviderSelectionContext,
 ): Promise<ResolvedLetterProvider> {
   const { name, live, plugin } = await selectLetterProvider(ctx);
-  const context: LetterProviderContext = { live, config: ctx.config, egress };
+  const context: LetterProviderContext = {
+    live,
+    config: ctx.config,
+    egress,
+    rateLimit: ctx.services?.rateLimit,
+  };
   return { name, live, capabilities: plugin.capabilities, provider: await plugin.build(context) };
 }
 

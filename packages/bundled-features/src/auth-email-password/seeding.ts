@@ -468,6 +468,23 @@ function hasPassword(row: Record<string, unknown>): boolean {
   return typeof row["passwordHash"] === "string" && row["passwordHash"] !== "";
 }
 
+async function someMembershipMissing(
+  db: DbRunner,
+  userId: string,
+  tenantIds: readonly TenantId[],
+): Promise<boolean> {
+  for (const tenantId of tenantIds) {
+    const [membership] = await selectMany(
+      db,
+      tenantMembershipsTable,
+      { userId, tenantId },
+      { fields: ["id"], limit: 1 },
+    );
+    if (membership === undefined) return true;
+  }
+  return false;
+}
+
 /** Tenant already has a member other than `ownUserId` (soft-deleted memberships count). */
 async function tenantHasForeignMember(
   db: DbRunner,
@@ -489,7 +506,9 @@ async function tenantHasForeignMember(
  * an escalation) and when the target tenant already has another member (owner
  * deleted or changed their email: re-seeding would mint a new passwordless
  * SystemAdmin). Only our own passwordless account is completed, so a partial
- * earlier seed converges. `created` is true only when this call inserted the account.
+ * earlier seed converges. `created` is true when this call inserted the account or completed a
+ * partial seed of it (account without its membership), so the caller still mails the owner who
+ * never got a mail from the interrupted boot.
  */
 export async function seedBootstrapAdmin(
   db: DbRunner,
@@ -507,6 +526,13 @@ export async function seedBootstrapAdmin(
       return { skipped: "tenant-has-members" };
     }
   }
+  const completesPartialSeed =
+    ownUserId !== undefined &&
+    (await someMembershipMissing(
+      db,
+      ownUserId,
+      options.memberships.map((m) => m.tenantId),
+    ));
   let passwordAppeared = false;
   const seeded = await seedAdminGuarded(db, options, (row) => {
     passwordAppeared = hasPassword(row);
@@ -516,7 +542,7 @@ export async function seedBootstrapAdmin(
     log.info("seedBootstrapAdmin: the account got a password meanwhile, bootstrap seed skipped");
     return { skipped: "has-password" };
   }
-  return { ...seeded, created: existing === undefined };
+  return { ...seeded, created: existing === undefined || completesPartialSeed };
 }
 
 /**

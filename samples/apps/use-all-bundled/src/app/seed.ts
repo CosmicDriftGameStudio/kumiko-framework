@@ -23,6 +23,7 @@ import {
   tierAssignmentEntity,
 } from "@cosmicdrift/kumiko-bundled-features/tier-engine";
 import { userTable } from "@cosmicdrift/kumiko-bundled-features/user";
+import { seedUser } from "@cosmicdrift/kumiko-bundled-features/user/seeding";
 import type { SeedFn } from "@cosmicdrift/kumiko-dev-server";
 
 import {
@@ -426,20 +427,20 @@ export const seedScreenshotData: SeedFn = async (stack) => {
   // enough extra members to land clearly under the 80% warn threshold
   // (dev: 2/5 = 40%, beta: 3/20 = 15%), so all three CapUsageTone states
   // (default/warn/danger) are visible in one dashboard alongside notes'
-  // 120% danger and tags' 80% warn. Synthetic ids: cap usage only counts
-  // rows, it never resolves the member's user record (mfa-login.spec.ts
-  // now seeds its own tenant/user via seedTenant(), no fixed account here).
-  await seedTenantMembership(stack.db, {
-    userId: generateId(),
-    tenantId: devTenant,
-    roles: ["User"],
-  });
-  for (let i = 0; i < 2; i++) {
-    await seedTenantMembership(stack.db, {
-      userId: generateId(),
-      tenantId: betaTenant,
-      roles: ["User"],
+  // 120% danger and tags' 80% warn. The members are real users: /members only
+  // offers the data-rights row actions for a member whose user is active.
+  // Emails avoid "admin" so e2e can tell these rows from the admin's own row.
+  const extraMembers: readonly { readonly tenantId: TenantId; readonly name: string }[] = [
+    { tenantId: devTenant, name: "member-dev-1" },
+    { tenantId: betaTenant, name: "member-beta-1" },
+    { tenantId: betaTenant, name: "member-beta-2" },
+  ];
+  for (const { tenantId, name } of extraMembers) {
+    const { id: userId } = await seedUser(stack.db, {
+      email: `${name}@example.test`,
+      displayName: name,
     });
+    await seedTenantMembership(stack.db, { userId, tenantId, roles: ["User"] });
   }
 
   // custom-fields + folders extension sections on note-edit.

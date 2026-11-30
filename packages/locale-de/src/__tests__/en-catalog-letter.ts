@@ -30,6 +30,8 @@ export const letterEnCatalog: Readonly<Record<string, string>> = {
     "The document cannot be sent as a letter. Check the page format (A4, portrait) and the file size.",
   "letter-foundation.errors.documentUnreadable":
     "A document of the letter cannot be read as a PDF.",
+  "letter-foundation.errors.providerBusy":
+    "The print provider is busy right now. Try again in a few minutes.",
   "letter-foundation.errors.providerNotConfigured":
     "Letter sending is not configured on this server. Ask the operator to set the letter provider.",
   "letter-foundation.errors.noFiles": "The letter has no document.",

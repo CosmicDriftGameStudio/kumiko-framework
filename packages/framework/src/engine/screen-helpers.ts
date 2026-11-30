@@ -208,7 +208,8 @@ export function instantSortKey(value: string): string | undefined {
 export function evalFieldCondition(cond: FieldCondition, values: Record<string, unknown>): boolean {
   if (typeof cond === "boolean") return cond;
   if ("all" in cond) return cond.all.every((part) => evalFieldCondition(part, values));
-  const val = values[cond.field];
+  // A missing field is null, so `eq: null`, `ne: null` and `notIn: [null, ""]` treat it like an empty one.
+  const val = values[cond.field] ?? null;
   if ("eq" in cond) return val === cond.eq;
   if ("in" in cond) return cond.in.includes(val);
   if ("notIn" in cond) return !cond.notIn.includes(val);

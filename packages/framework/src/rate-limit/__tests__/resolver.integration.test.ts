@@ -169,6 +169,37 @@ describe("createRateLimitResolver — peek", () => {
   });
 });
 
+describe("createRateLimitResolver — charge", () => {
+  const charge = (bucket: string, config: { limit: number; windowSeconds: number }) => {
+    if (resolver.charge === undefined) throw new Error("charge missing");
+    return resolver.charge(bucket, config);
+  };
+
+  test("charge on an empty bucket is not refused but keeps the bucket empty for check()", async () => {
+    const config = { limit: 2, windowSeconds: 60 };
+    await resolver.check("charge:a", config);
+    await resolver.check("charge:a", config);
+
+    const charged = await charge("charge:a", config);
+
+    expect(charged.allowed).toBe(false);
+    expect(charged.remaining).toBe(0);
+    expect((await resolver.check("charge:a", config)).allowed).toBe(false);
+  });
+
+  test("charge deducts from a bucket that has tokens, so later checks see less", async () => {
+    const config = { limit: 3, windowSeconds: 60 };
+
+    const first = await charge("charge:b", config);
+    await charge("charge:b", config);
+    await charge("charge:b", config);
+
+    expect(first.allowed).toBe(true);
+    expect(first.remaining).toBe(2);
+    expect((await resolver.check("charge:b", config)).allowed).toBe(false);
+  });
+});
+
 describe("createRateLimitResolver — no ambient Temporal global", () => {
   test("check() and peek() compute resetAt without relying on globalThis.Temporal", async () => {
     const config = { limit: 5, windowSeconds: 60 };

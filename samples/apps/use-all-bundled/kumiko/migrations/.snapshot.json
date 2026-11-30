@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-23T17:36:48.340Z",
+  "generatedAt": "2026-11-29T23:14:58.786Z",
   "tables": [
     {
       "tableName": "file_refs",
@@ -5834,6 +5834,11 @@
         },
         {
           "name": "quota_rejected_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "quota_accepted_at",
           "pgType": "timestamptz",
           "notNull": false
         },

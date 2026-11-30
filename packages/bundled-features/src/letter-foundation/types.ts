@@ -1,6 +1,7 @@
 import type { MoneyRead } from "@cosmicdrift/kumiko-framework/db";
 import type { egress } from "@cosmicdrift/kumiko-framework/http";
 import type { ConfigAccessor } from "@cosmicdrift/kumiko-types/config";
+import type { RateLimitResolver } from "@cosmicdrift/kumiko-types/rate-limit-types";
 import type { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import type {
   LetterCancelRefusalReason,
@@ -54,6 +55,8 @@ export type LetterProviderContext = {
   readonly config: ConfigAccessor | undefined;
   /** Binds an egress policy for the provider's host; every call to the provider goes through it. */
   readonly egress: typeof egress;
+  /** Account-wide request budget shared by every pod and tenant. Absent without the rate-limiting feature; reactive 429 handling stays the only protection. */
+  readonly rateLimit?: RateLimitResolver | undefined;
 };
 
 export type LetterSpec = {
@@ -98,6 +101,12 @@ export type LetterRejection = {
 /** A timeout or an unexpected error is no result: `submit` throws it, and the letter goes to `submission-unknown`. */
 export type LetterSubmitResult = LetterAcceptance | LetterRejection;
 
+/** Nothing was created at the provider: it is throttling and the same letter may be sent again after `retryAfterMs`. */
+export type LetterThrottled = {
+  readonly kind: "throttled";
+  readonly retryAfterMs: number;
+};
+
 export type LetterProof = {
   readonly fileName: string;
   readonly content: Uint8Array;
@@ -124,7 +133,7 @@ export type LetterProviderOrder = {
 
 export type LetterProvider = {
   quote(spec: LetterSpec): Promise<LetterQuote>;
-  submit(submission: LetterSubmission): Promise<LetterSubmitResult>;
+  submit(submission: LetterSubmission): Promise<LetterSubmitResult | LetterThrottled>;
   status(providerJobId: string): Promise<LetterProviderStatus>;
   cancel?(providerJobId: string): Promise<LetterCancelResult>;
   findByReference?(reference: string): Promise<LetterSubmitResult | null>;
