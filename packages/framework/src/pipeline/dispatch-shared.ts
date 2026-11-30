@@ -705,13 +705,16 @@ export async function enforcePayloadRateLimits(
 }
 
 // Build the per-hook context every auth-claims invocation gets. Claims
-// hooks run OUTSIDE any request transaction (login is itself the root
-// operation, not a nested call) and read-only — so the TenantDb is
-// scoped as "tenant" and no tx is threaded through. Cross-tenant lookups
+// hooks are read-only, so the TenantDb is scoped as "tenant"; it reads
+// through the calling handler's tx when there is one. Cross-tenant lookups
 // are denied: queryAs only reaches the claims user itself (no escapeHatch declaration site here).
-function buildAuthClaimsContext(ctx: DispatchContext, user: SessionUser): AuthClaimsContext {
+function buildAuthClaimsContext(
+  ctx: DispatchContext,
+  user: SessionUser,
+  tx: DbTx | undefined,
+): AuthClaimsContext {
   const { appContext: context } = ctx;
-  const dbSource = resolveDbSource(ctx, undefined);
+  const dbSource = resolveDbSource(ctx, tx);
   if (!dbSource) {
     throw new InternalError({
       message: "dispatcher.resolveAuthClaims requires a database connection — none is configured.",
@@ -746,7 +749,7 @@ function buildAuthClaimsContext(ctx: DispatchContext, user: SessionUser): AuthCl
   const identitySwitch = createGatedIdentitySwitch("r.authClaims hook", user, false, {
     // Login is itself the root operation; the hook context is read-only.
     queryAs: (asUser: SessionUser, qn: string, payload: unknown) =>
-      executeQuery(ctx, qn, payload, asUser, rootWriteOrigin(ctx.registry, qn, asUser)),
+      executeQuery(ctx, qn, payload, asUser, rootWriteOrigin(ctx.registry, qn, asUser), tx),
     writeAs: async () => {
       throw new InternalError({
         message: "r.authClaims hook context has no writeAs — auth-claims hooks are read-only.",
@@ -764,16 +767,18 @@ function buildAuthClaimsContext(ctx: DispatchContext, user: SessionUser): AuthCl
 export function resolveAuthClaimsFn(
   ctx: DispatchContext,
   user: SessionUser,
+  tx?: DbTx,
 ): Promise<Record<string, unknown>> {
   return runInSystemRowLevelSecurityScope(
     "auth claims resolution reads memberships before a tenant is known",
-    () => resolveAuthClaimsInScope(ctx, user),
+    () => resolveAuthClaimsInScope(ctx, user, tx),
   );
 }
 
 async function resolveAuthClaimsInScope(
   ctx: DispatchContext,
   user: SessionUser,
+  tx: DbTx | undefined,
 ): Promise<Record<string, unknown>> {
   const { registry, appContext: context } = ctx;
   const hooks = registry.getAuthClaimsHooks();
@@ -781,7 +786,7 @@ async function resolveAuthClaimsInScope(
   return runAuthClaimsResolver({
     user,
     hooks,
-    contextFactory: (claimsUser: SessionUser) => buildAuthClaimsContext(ctx, claimsUser),
+    contextFactory: (claimsUser: SessionUser) => buildAuthClaimsContext(ctx, claimsUser, tx),
     ...(context.log && { log: context.log }),
   });
 }
