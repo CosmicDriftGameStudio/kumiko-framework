@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
+import { buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
+import { createEntity, createTextField, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import {
@@ -508,6 +509,85 @@ describe("scenario 3: a broken claims hook does not break login", () => {
       expect(threwLog).toBeDefined();
       expect(threwLog?.data?.["featureName"]).toBe("broken");
       expect(threwLog?.data?.["err"]).toBe("pretend the DB exploded");
+    } finally {
+      await localStack.cleanup();
+    }
+  });
+});
+
+const missingProbeTable = buildEntityTable(
+  createEntity({
+    name: "missing-claims-probe",
+    table: "read_missing_claims_probe",
+    fields: {
+      note: createTextField({ required: true, personal: false, reason: "technical_reference" }),
+    },
+  }),
+);
+
+describe("scenario 3b: a claims hook with failing SQL does not poison the login transaction", () => {
+  test("broken SQL in one hook → login 200, the healthy hook's claim is present, the broken one absent", async () => {
+    const localResolver = createConfigResolver({ cipher: createTestEnvelopeCipher(encryptionKey) });
+    const password = "pw-long-enough";
+
+    const brokenSqlFeature = defineFeature("brokensql", (r) => {
+      r.authClaims(async (_user, ctx) => {
+        await ctx.db.selectMany(missingProbeTable);
+        return { never: "reached" };
+      });
+    });
+    const membershipCountFeature = defineFeature("memberships", (r) => {
+      r.authClaims(async (_user, ctx) => {
+        const rows = await ctx.db.selectMany(tenantMembershipsTable);
+        return { count: rows.length };
+      });
+    });
+
+    const localStack = await setupTestStack({
+      features: [
+        createConfigFeature(),
+        createUserFeature(),
+        createTenantFeature(),
+        createAuthEmailPasswordFeature(),
+        brokenSqlFeature,
+        membershipCountFeature,
+      ],
+      extraContext: { configResolver: localResolver },
+      authConfig: {
+        membershipQuery: "tenant:query:memberships",
+        loginHandler: AuthHandlers.login,
+      },
+    });
+    try {
+      await unsafeCreateEntityTable(localStack.db, userEntity);
+      await unsafeCreateEntityTable(localStack.db, tenantEntity);
+      await unsafePushTables(localStack.db, { configValuesTable, tenantMembershipsTable });
+
+      const created = await localStack.http.writeOk<{ id: string }>(
+        UserHandlers.create,
+        {
+          email: "sql@example.com",
+          passwordHash: await hashPassword(password),
+          displayName: "Sql",
+        },
+        systemAdmin,
+      );
+      await seedTenantMembership(localStack.db, {
+        userId: created.id,
+        tenantId: tenantA,
+        roles: ["User"],
+      });
+
+      const res = await localStack.http.raw("POST", "/api/auth/login", {
+        email: "sql@example.com",
+        password,
+      });
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.isSuccess).toBe(true);
+
+      const payload = await localStack.jwt.verify(body.token);
+      expect(payload.claims).toEqual({ "memberships:count": 1 });
     } finally {
       await localStack.cleanup();
     }

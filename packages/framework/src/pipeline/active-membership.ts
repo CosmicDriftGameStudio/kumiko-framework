@@ -2,7 +2,7 @@
 // tenant-lifecycle checks so login, switch-tenant and MFA completion can't independently drift.
 
 import type { ActiveMembershipResult } from "@cosmicdrift/kumiko-types/handlers";
-import type { DbConnection } from "../db/connection.ts";
+import type { DbConnection, DbTx } from "../db/connection.ts";
 import { runInSystemRowLevelSecurityScope } from "../db/row-level-security-scope.ts";
 import {
   isPrincipalStatusPlugin,
@@ -63,15 +63,17 @@ async function findMembership(
   ctx: DispatchContext,
   userId: string,
   tenantId: TenantId,
+  tx: DbTx | undefined,
 ): Promise<RawMembershipRow | undefined> {
   const membershipUser = createSystemUser(tenantId);
-  // Auth-flow entry point with no enclosing handler, so it is its own root.
+  // Auth-flow entry point, so it is its own root; tx is the calling handler's, if any.
   const rawMemberships = await executeQuery(
     ctx,
     ctx.membershipQuery,
     { userId },
     membershipUser,
     rootWriteOrigin(ctx.registry, ctx.membershipQuery, membershipUser),
+    tx,
   );
   if (!Array.isArray(rawMemberships) || !rawMemberships.every(isMembershipRow)) {
     throw new InternalError({
@@ -142,10 +144,11 @@ export function resolveActiveMembershipFn(
   userId: string,
   tenantId: TenantId,
   policy: ActiveMembershipPolicy,
+  tx?: DbTx,
 ): Promise<ActiveMembershipResult> {
   return runInSystemRowLevelSecurityScope(
     "active membership lookup runs before the request tenant is established",
-    () => resolveActiveMembershipInScope(ctx, userId, tenantId, policy),
+    () => resolveActiveMembershipInScope(ctx, userId, tenantId, policy, tx),
   );
 }
 
@@ -154,24 +157,25 @@ async function resolveActiveMembershipInScope(
   userId: string,
   tenantId: TenantId,
   policy: ActiveMembershipPolicy,
+  tx: DbTx | undefined,
 ): Promise<ActiveMembershipResult> {
   const { registry } = ctx;
 
-  const membership = await findMembership(ctx, userId, tenantId);
+  const membership = await findMembership(ctx, userId, tenantId, tx);
   if (!membership) {
     return { kind: "rejected", reason: "not_a_member" };
   }
 
   const principalPlugin = resolvePrincipalPlugin(registry);
-  const dbSource = resolveDbSource(ctx, undefined);
+  const dbSource = resolveDbSource(ctx, tx);
   if (!dbSource) {
     throw new InternalError({
       message:
         "dispatcher.resolveActiveMembership requires a database connection — none is configured.",
     });
   }
-  // resolveDbSource(ctx, undefined) never returns a tx, only AppContext.db —
-  // the dispatcher boundary holds that as the root DbConnection, same as buildAuthClaimsContext.
+  // Plugins only read, which a handler tx supports like the root connection; reading through
+  // it keeps a login handler from needing a second pool connection while it holds its own.
   const db = dbSource as DbConnection; // @cast-boundary db-operator
 
   const principalStatus = await principalPlugin.resolveStatus(userId, { db });

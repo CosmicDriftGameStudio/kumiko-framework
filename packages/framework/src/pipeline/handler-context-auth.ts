@@ -1,4 +1,5 @@
 import type { MemberReader } from "@cosmicdrift/kumiko-types/handlers";
+import type { DbTx } from "../db/connection.ts";
 import type { TenantId } from "../engine/types/identifiers.ts";
 import type { HandlerAuth, SessionUser } from "../engine/types/index.ts";
 
@@ -10,6 +11,7 @@ import { createGatedMemberReader, systemIdentitySwitchDenied } from "./system-id
 export type ResolveAuthClaimsFn = (
   ctx: HandlerContextScope["ctx"],
   user: SessionUser,
+  tx?: DbTx,
 ) => Promise<Record<string, unknown>>;
 
 export function buildAuthFacet(
@@ -39,7 +41,7 @@ export function buildAuthFacet(
     // handler surface just forwards the call so both entry points (login
     // handler via ctx.auth.resolveClaims, switch-tenant route via
     // dispatcher.resolveAuthClaims) cannot drift.
-    resolveClaims: (claimsUser: SessionUser) => resolveAuthClaimsFn(ctx, claimsUser),
+    resolveClaims: (claimsUser: SessionUser) => resolveAuthClaimsFn(ctx, claimsUser, tx),
 
     // Thin pass-through, same reasoning as resolveClaims above — one
     // resolve impl lives on the dispatcher so callers can't drift apart.
@@ -47,7 +49,7 @@ export function buildAuthFacet(
     // as a SYSTEM queryAs/writeAs (r.systemScope() or escapeHatch).
     resolveActiveMembership: (userId: string, tenantId: TenantId) => {
       if (!hasIdentitySwitchGrant) throw systemIdentitySwitchDenied(`handler "${type}"`);
-      return resolveActiveMembershipFn(ctx, userId, tenantId, INTERACTIVE_SIGN_IN_POLICY);
+      return resolveActiveMembershipFn(ctx, userId, tenantId, INTERACTIVE_SIGN_IN_POLICY, tx);
     },
   };
   return {

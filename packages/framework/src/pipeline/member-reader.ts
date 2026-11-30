@@ -35,24 +35,31 @@ function memberResolutionDenied(): AccessDeniedError {
   });
 }
 
-// Membership/principal/lifecycle resolve on the root connection, outside the
-// caller's tx — only the target query runs inside it (via the `tx` argument).
+// Inside a handler, membership/principal/lifecycle read through its tx — a second pool
+// connection per in-flight handler could exhaust the pool; without tx they use the root connection.
 async function resolveMember(
   ctx: DispatchContext,
   tenantId: TenantId,
   userId: string,
+  tx: DbTx | undefined,
 ): Promise<SessionUser> {
-  const membership = await resolveActiveMembershipFn(ctx, userId, tenantId, BACKGROUND_READ_POLICY);
+  const membership = await resolveActiveMembershipFn(
+    ctx,
+    userId,
+    tenantId,
+    BACKGROUND_READ_POLICY,
+    tx,
+  );
   if (membership.kind === "rejected") throw memberResolutionDenied();
 
   const principalPlugin = resolvePrincipalPlugin(ctx.registry);
-  const dbSource = resolveDbSource(ctx, undefined);
+  const dbSource = resolveDbSource(ctx, tx);
   if (!dbSource) {
     throw new InternalError({
       message: "ctx.dispatch.queryAsMember requires a database connection — none is configured.",
     });
   }
-  // resolveDbSource(ctx, undefined) never returns a tx, only AppContext.db.
+  // The plugin only reads, which a tx supports like the root connection.
   const db = dbSource as DbConnection; // @cast-boundary db-operator
 
   // The user row lives on the system tenant, which a tenant scope no longer reads.
@@ -76,7 +83,7 @@ async function resolveMember(
   // membership half, not globalRoles — a resolved principal must never be SYSTEM.
   if (isSystemIdentity(base)) throw memberResolutionDenied();
 
-  const claims = await resolveAuthClaimsFn(ctx, base);
+  const claims = await resolveAuthClaimsFn(ctx, base, tx);
   return Object.keys(claims).length > 0 ? { ...base, claims } : base;
 }
 
@@ -101,7 +108,7 @@ export function createMemberReaderFn(
   function resolve(userId: string): Promise<SessionUser> {
     const cached = cache.get(userId);
     if (cached !== undefined) return cached;
-    const pending = resolveMember(ctx, tenantId, userId);
+    const pending = resolveMember(ctx, tenantId, userId, tx);
     cache.set(userId, pending);
     pending.catch(() => {
       cache.delete(userId);
