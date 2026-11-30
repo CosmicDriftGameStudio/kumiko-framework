@@ -6,23 +6,37 @@ import { cn } from "../lib/cn.ts";
 import { Tabs, TabsList, TabsTrigger } from "../ui/tabs.tsx";
 import { StatusBadge } from "../widgets/status-badge.tsx";
 
-// The underline is a real border-b-2 (board) instead of the vendored ::after bar, so the
-// vendored active/dark border resets are overridden with identical variant chains.
+// The vendored ring/outline is neutralised and redrawn on a rounded ::before; the same ::before is the
+// hover wash. The ring is ring-inset because the overflow-x-auto scroller clips an outer box-shadow at
+// the first and last tab. -z-10 inside an isolated trigger keeps it behind icon, label and count.
+// pb-0.5 keeps the label where the former border-b-2 put it. transition-colors replaces the vendored
+// transition-all, which animated font-weight and let the indicator measure the pre-bold width.
+// outline-hidden keeps a transparent outline that forced-colors mode paints, where box-shadow rings vanish.
+// Radix focuses the trigger from script on mousedown, which Chromium counts as :focus-visible, so a
+// mouse click would leave the keyboard ring behind; data-pointer-focus lives from mousedown to blur.
 const TAB_TRIGGER_CLASS =
-  "h-full shrink-0 flex-none whitespace-nowrap rounded-none border-0 border-b-2 border-transparent focus-visible:border-transparent bg-transparent px-0 py-0 text-sm font-medium text-foreground-secondary after:hidden hover:text-foreground data-[state=active]:border-primary data-[state=active]:focus-visible:border-primary data-[state=active]:bg-transparent data-[state=active]:font-semibold data-[state=active]:text-foreground dark:text-foreground-secondary dark:data-[state=active]:border-primary dark:data-[state=active]:bg-transparent dark:data-[state=active]:text-foreground dark:group-data-[variant=line]/tabs-list:data-[state=active]:border-primary";
+  "isolate h-full shrink-0 flex-none whitespace-nowrap rounded-none border-0 focus-visible:border-transparent bg-transparent px-0 pt-0 pb-0.5 text-sm font-medium text-foreground-secondary transition-colors after:hidden hover:text-foreground focus-visible:ring-0 focus-visible:outline-hidden focus-visible:-outline-offset-2 before:absolute before:inset-y-1.5 before:-z-10 before:rounded-md before:transition-colors before:duration-150 hover:before:bg-foreground/[0.07] dark:hover:before:bg-foreground/[0.10] focus-visible:before:ring-2 focus-visible:before:ring-inset focus-visible:before:ring-ring data-[pointer-focus]:focus-visible:before:ring-0 data-[state=active]:bg-transparent data-[state=active]:font-semibold data-[state=active]:text-foreground dark:text-foreground-secondary dark:data-[state=active]:bg-transparent dark:data-[state=active]:text-foreground";
 
 // Strip inset and tab spacing per appearance. The muted looks pad each tab instead of the strip, so a
 // tab's hover and underline span its label plus 10px; "filter" insets the strip so its first label
 // lines up with a list pane's search field, "plain" sits flush with the content it switches.
+// Pill tabs have no padding of their own on desktop, so the hover/focus ::before overhangs the label by
+// 6px (-inset-x-1.5). It must not grow: the scroller inset is 6px and clips anything beyond it at the
+// first and last tab, and the base gap is 8px. On the phone the trigger has its own px-2.5, so the
+// wash stays flush there.
 const STRIP_SPACING = {
   pill: {
     scroller: "px-1.5 @lg:px-6 max-sm:px-0",
     list: "h-11 gap-2 @lg:gap-6 max-sm:gap-0.5",
     // Phone viewport, not pane width: four counted tabs must still fit a 400px pane on a desktop.
-    trigger: "max-sm:px-2.5 max-sm:text-[13px]",
+    trigger: "before:-inset-x-1.5 max-sm:before:inset-x-0 max-sm:px-2.5 max-sm:text-[13px]",
   },
-  plain: { scroller: "px-0", list: "h-10 gap-1", trigger: "px-2.5 font-normal" },
-  filter: { scroller: "px-1.5", list: "h-10 gap-0", trigger: "px-2.5 font-normal" },
+  plain: { scroller: "px-0", list: "h-10 gap-1", trigger: "before:inset-x-0 px-2.5 font-normal" },
+  filter: {
+    scroller: "px-1.5",
+    list: "h-10 gap-0",
+    trigger: "before:inset-x-0 px-2.5 font-normal",
+  },
 } as const;
 
 // A single fade-width both edges share — mask-image needs the same offset
@@ -44,7 +58,10 @@ function scrollActiveTabIntoView(scroller: HTMLElement): void {
   // TabsTrigger wrapper for every item.
   const trigger = scroller.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
   if (trigger === null) return;
-  const triggerStart = trigger.offsetLeft;
+  // The list is the positioned offsetParent (it hosts the indicator), so add its inset in the scroller.
+  const list = trigger.offsetParent;
+  const triggerStart =
+    trigger.offsetLeft + (list instanceof HTMLElement && list !== scroller ? list.offsetLeft : 0);
   const triggerEnd = triggerStart + trigger.offsetWidth;
   // scrollIntoView would also scroll the page vertically to reveal the
   // trigger — setting scrollLeft directly touches only this strip.
@@ -53,6 +70,14 @@ function scrollActiveTabIntoView(scroller: HTMLElement): void {
   } else if (triggerEnd > scroller.scrollLeft + scroller.clientWidth) {
     scroller.scrollLeft = triggerEnd - scroller.clientWidth;
   }
+}
+
+// Full trigger width, like the border-b-2 it replaces. Width 0 means the strip is not laid out
+// (display:none ancestor), which counts as no measurement.
+function measureActiveTab(list: HTMLElement): { left: number; width: number } | null {
+  const trigger = list.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+  if (trigger === null || trigger.offsetWidth === 0) return null;
+  return { left: trigger.offsetLeft, width: trigger.offsetWidth };
 }
 
 export function DefaultTabs({
@@ -70,6 +95,44 @@ export function DefaultTabs({
   // value stops changing.
   const [scrollStart, setScrollStart] = useState(false);
   const [scrollEnd, setScrollEnd] = useState(false);
+
+  const [indicatorLeft, setIndicatorLeft] = useState(0);
+  const [indicatorWidth, setIndicatorWidth] = useState(0);
+  const [indicatorVisible, setIndicatorVisible] = useState(false);
+  const [indicatorAnimated, setIndicatorAnimated] = useState(false);
+  const lastIndicatorRef = useRef<{ left: number; width: number } | null>(null);
+  const lastMeasuredActiveIdRef = useRef<string | null>(null);
+  const isPill = appearance === "pill";
+
+  // Only the activeId effect passes an id and may glide, and only with a valid earlier measurement
+  // and a changed id. Resize, count loads and re-showing a hidden strip reposition instantly.
+  const measureIndicator = useCallback((changedToId: string | null) => {
+    const list = scrollerRef.current?.firstElementChild;
+    const measured = list instanceof HTMLElement ? measureActiveTab(list) : null;
+    const last = lastIndicatorRef.current;
+    let glide = false;
+    if (changedToId !== null) {
+      // Recorded even when the measurement is invalid, so a later valid one never glides from nothing.
+      glide = measured !== null && last !== null && lastMeasuredActiveIdRef.current !== changedToId;
+      lastMeasuredActiveIdRef.current = changedToId;
+    }
+    if (measured === null) {
+      lastIndicatorRef.current = null;
+      setIndicatorVisible(false);
+      setIndicatorAnimated(false);
+      return;
+    }
+    if (glide) {
+      setIndicatorAnimated(true);
+    } else if (last === null || last.left !== measured.left || last.width !== measured.width) {
+      // An unchanged measurement keeps the flag: dropping the class mid-glide would cut it short.
+      setIndicatorAnimated(false);
+    }
+    lastIndicatorRef.current = measured;
+    setIndicatorLeft(measured.left);
+    setIndicatorWidth(measured.width);
+    setIndicatorVisible(true);
+  }, []);
 
   const updateScrollEdges = useCallback(() => {
     const el = scrollerRef.current;
@@ -98,6 +161,7 @@ export function DefaultTabs({
     if (el === null) return;
     scrollActiveTabIntoView(el);
     updateScrollEdges();
+    measureIndicator(activeId);
   }, [activeId]);
 
   // Edge-fade measurement stays independent of activeId: a changing item
@@ -107,7 +171,8 @@ export function DefaultTabs({
   // biome-ignore lint/correctness/useExhaustiveDependencies: items.length is the intended re-run trigger even though the effect body doesn't reference it directly.
   useLayoutEffect(() => {
     updateScrollEdges();
-  }, [items.length, updateScrollEdges]);
+    measureIndicator(null);
+  }, [items.length, updateScrollEdges, measureIndicator]);
 
   useLayoutEffect(() => {
     const el = scrollerRef.current;
@@ -122,6 +187,7 @@ export function DefaultTabs({
     const observer = new ResizeObserver(() => {
       scrollActiveTabIntoView(el);
       updateScrollEdges();
+      measureIndicator(null);
     });
     observer.observe(el);
     const list = el.firstElementChild;
@@ -130,11 +196,10 @@ export function DefaultTabs({
       el.removeEventListener("scroll", updateScrollEdges);
       observer.disconnect();
     };
-  }, [updateScrollEdges]);
+  }, [updateScrollEdges, measureIndicator]);
 
   const maskImage = edgeFadeMaskImage(scrollStart, scrollEnd);
   const spacing = STRIP_SPACING[appearance];
-  const isPill = appearance === "pill";
 
   return (
     <Tabs
@@ -154,7 +219,17 @@ export function DefaultTabs({
         )}
         style={maskImage !== undefined ? { maskImage, WebkitMaskImage: maskImage } : undefined}
       >
-        <TabsList variant="line" className={cn("p-0", spacing.list)}>
+        <TabsList variant="line" className={cn("relative p-0", spacing.list)}>
+          <span
+            aria-hidden="true"
+            className={cn(
+              "pointer-events-none absolute bottom-0 left-0 h-0.5 rounded-full bg-primary",
+              indicatorVisible ? "opacity-100" : "opacity-0",
+              indicatorAnimated &&
+                "transition-[transform,width] duration-300 ease-out motion-reduce:transition-none",
+            )}
+            style={{ transform: `translateX(${indicatorLeft}px)`, width: indicatorWidth }}
+          />
           {items.map((item) => (
             <TabsTrigger
               key={item.id}
@@ -163,6 +238,12 @@ export function DefaultTabs({
               // The strip renders no TabsContent (the caller mounts the panel), so Radix's
               // auto aria-controls would point at a panel id that never exists.
               aria-controls={undefined}
+              onMouseDown={(event) => {
+                // Same condition as Radix's mousedown focus; other presses never focus, so no blur would clear it.
+                if (event.button === 0 && !event.ctrlKey)
+                  event.currentTarget.setAttribute("data-pointer-focus", "");
+              }}
+              onBlur={(event) => event.currentTarget.removeAttribute("data-pointer-focus")}
               data-testid={testId !== undefined ? `${testId}-${item.id}` : undefined}
             >
               {item.icon !== undefined && (
