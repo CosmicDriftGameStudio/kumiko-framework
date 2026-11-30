@@ -4,6 +4,7 @@ import { checkCommand } from "./check";
 import { codemodCommand } from "./codemod";
 import { consumerCommand } from "./consumer";
 import { handbuchCommand } from "./handbuch";
+import { kekCommand } from "./kek";
 import { opsCommand } from "./ops";
 import { portsCommand } from "./ports";
 import { projectCommand } from "./project";
@@ -20,6 +21,7 @@ export const APP_COMMANDS: ReadonlyArray<CliCommand> = [
   projectCommand,
   consumerCommand,
   handbuchCommand,
+  kekCommand,
   opsCommand,
 ];
 
@@ -43,6 +45,7 @@ export {
   codemodCommand,
   consumerCommand,
   handbuchCommand,
+  kekCommand,
   opsCommand,
   portsCommand,
   projectCommand,

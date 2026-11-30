@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { createDbConnection, type DbConnectionHandle } from "../db/connection.ts";
 import { isUniqueViolation } from "../db/pg-error.ts";
+import { type KekSideSource, resolveKekSide } from "./kek-rewrap.ts";
 import {
   KeyAlreadyExistsError,
   KeyErasedError,
@@ -208,15 +209,45 @@ export function createPgKmsAdapter(options: PgKmsAdapterOptions): PgKmsAdapter {
   return new PgKmsAdapter(options);
 }
 
-export interface RewrapOptions {
-  readonly databaseUrl: string;
+export type RewrapKekPlaintext = {
   /** Older KEKs by version — every version still present in the table must be covered. */
   readonly fromKeks: Readonly<Record<number, string>>;
   /** The new active KEK and its version (previous active version + 1). */
   readonly toKek: string;
   readonly toKekVersion: number;
+};
+
+// Each side is a plaintext KEK or KMS wiring (see KekSideSource); the KEKs are
+// resolved in-process and never leave it.
+export type RewrapKekSources = {
+  readonly fromSource: KekSideSource;
+  readonly toSource: KekSideSource;
+};
+
+export type RewrapOptions = {
+  readonly databaseUrl: string;
   readonly batchSize?: number;
   readonly dryRun?: boolean;
+} & (RewrapKekPlaintext | RewrapKekSources);
+
+async function resolveRewrapKeks(options: RewrapOptions): Promise<RewrapKekPlaintext> {
+  if (!("fromSource" in options)) return options;
+  const [from, to] = await Promise.all([
+    resolveKekSide(options.fromSource),
+    resolveKekSide(options.toSource),
+  ]);
+  // Rows already on the target version are never selected, so equal versions
+  // would report success while rewrapping nothing.
+  if (from.activeVersion === to.activeVersion) {
+    throw new Error(
+      `Source and target KEK share version ${to.activeVersion}; give them distinct PLATFORM_KEK_VERSION values.`,
+    );
+  }
+  return {
+    fromKeks: { ...from.previousKeks, [from.activeVersion]: from.activeKek },
+    toKek: to.activeKek,
+    toKekVersion: to.activeVersion,
+  };
 }
 
 export interface RewrapResult {
@@ -233,9 +264,11 @@ export interface RewrapResult {
 // never touched. The UPDATE is guarded on the row's old kek_version, so a
 // concurrent app writing fresh keys on the new version is never clobbered.
 export async function rewrapSubjectKeys(options: RewrapOptions): Promise<RewrapResult> {
-  const toKek = decodePlatformKek(options.toKek);
+  const keks = await resolveRewrapKeks(options);
+  const toKekVersion = keks.toKekVersion;
+  const toKek = decodePlatformKek(keks.toKek);
   const fromKeks = new Map<number, Buffer>();
-  for (const [version, kek] of Object.entries(options.fromKeks)) {
+  for (const [version, kek] of Object.entries(keks.fromKeks)) {
     fromKeks.set(Number(version), decodePlatformKek(kek));
   }
   const batchSize = options.batchSize ?? 200;
@@ -256,7 +289,7 @@ export async function rewrapSubjectKeys(options: RewrapOptions): Promise<RewrapR
       >`
         SELECT subject_id, cipher_key, kek_version
         FROM kumiko_subject_keys
-        WHERE kek_version <> ${options.toKekVersion} AND subject_id > ${cursor}
+        WHERE kek_version <> ${toKekVersion} AND subject_id > ${cursor}
         ORDER BY subject_id ASC
         LIMIT ${batchSize}`;
       if (rows.length === 0) break;
@@ -276,7 +309,7 @@ export async function rewrapSubjectKeys(options: RewrapOptions): Promise<RewrapR
           if (!options.dryRun) {
             await sql`
               UPDATE kumiko_subject_keys
-              SET cipher_key = ${rewrapped}, kek_version = ${options.toKekVersion}
+              SET cipher_key = ${rewrapped}, kek_version = ${toKekVersion}
               WHERE subject_id = ${row.subject_id} AND kek_version = ${row.kek_version}`;
           }
           result.rewrapped++;
