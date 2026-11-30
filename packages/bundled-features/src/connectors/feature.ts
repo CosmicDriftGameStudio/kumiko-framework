@@ -140,22 +140,16 @@ export function createConnectorsFeature(options: ConnectorsFeatureOptions = {}):
     });
 
     // One-off cleanup of items delivered once per path before the identity became connector and hash; it deletes only items that repeat another item's content.
-    // The boot marker is set when the job is enqueued, not after it succeeded: a pod that dies mid-run does not get another boot run, so the same handler is also a manual job to dispatch again.
-    for (const [name, runOnBoot] of [
-      ["merge-duplicate-items", true],
-      ["merge-duplicate-items-rerun", false],
-    ] as const) {
-      r.job({
-        name,
-        trigger: { manual: true },
-        runOnBoot,
-        perTenant: true,
-        concurrency: "skip",
-        retries: 3,
-        irreversibleWithoutEntryHandler: "high-risk-or-cron-pipeline",
-        handler: (_payload, ctx) => mergeDuplicateItemsJob(ctx, DUPLICATE_MERGE_BATCH_SIZE),
-      });
-    }
+    // The boot marker is set when the job is enqueued, not after it succeeded, so a pod that dies mid-run gets no second boot run. A manual dispatch does not look at the marker: the same job restarts it.
+    r.job({
+      name: "merge-duplicate-items",
+      trigger: { manual: true },
+      runOnBoot: true,
+      perTenant: true,
+      retries: 3,
+      irreversibleWithoutEntryHandler: "high-risk-or-cron-pipeline",
+      handler: (_payload, ctx) => mergeDuplicateItemsJob(ctx, DUPLICATE_MERGE_BATCH_SIZE),
+    });
 
     r.screen(connectorListScreen);
     r.screen(connectorPairScreen);

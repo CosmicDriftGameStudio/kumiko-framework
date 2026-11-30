@@ -122,8 +122,18 @@ export function createReceiveFileWrite(maxStoredBytes: number) {
           ctx.db,
           event.user,
           { id: live.id, connectorId: payload.connectorId },
-          payload.relativePath,
+          {
+            relativePath: payload.relativePath,
+            sourceModifiedAt: Temporal.Instant.from(payload.sourceModifiedAt),
+          },
         );
+        // Deleted between the lookup and the move: nothing is stored, the satellite sends it again.
+        if (moved.isSuccess && moved.gone) {
+          return unprocessable(
+            ConnectorErrors.uploadVanished,
+            "errors.connectors.uploadNotPrepared",
+          );
+        }
         // A concurrent change won the item's version: its path stays, the delivery is a duplicate all the same.
         if (!moved.isSuccess && moved.error.code !== VERSION_CONFLICT_CODE) return moved;
         return { isSuccess: true as const, data: { id: live.id, duplicate: true } };

@@ -13,6 +13,8 @@ export const CONNECTOR_ENTITY = "connector";
 export const INBOUND_ITEM_ENTITY = "inbound-item";
 // The executor writes under the entity name, so the event type is that name plus the verb.
 export const INBOUND_ITEM_CREATED_EVENT = entityEventName(INBOUND_ITEM_ENTITY, "created");
+// A move to a new path or source time arrives as this event, not as a second created one.
+export const INBOUND_ITEM_UPDATED_EVENT = entityEventName(INBOUND_ITEM_ENTITY, "updated");
 export const INBOUND_FOLDER_ENTITY = "inbound-folder";
 
 export const CONNECTOR_KIND = { satellite: "satellite" } as const;

@@ -13,18 +13,38 @@ type ItemRow = {
   readonly fileRefId: string | null;
   readonly sizeBytes: number;
   readonly insertedAt: Temporal.Instant;
+  // Set by the first update; a moved or renamed item is newer than its created event says.
+  readonly modifiedAt: Temporal.Instant | null;
+  readonly sourceModifiedAt: Temporal.Instant;
 };
 
 type MergeCounts = { groups: number; deletedItems: number; freedBytes: number };
 
-const ITEM_FIELDS = ["id", "sha256", "folderId", "fileRefId", "sizeBytes", "insertedAt"];
+const ITEM_FIELDS = [
+  "id",
+  "sha256",
+  "folderId",
+  "fileRefId",
+  "sizeBytes",
+  "insertedAt",
+  "modifiedAt",
+  "sourceModifiedAt",
+];
 
 function oldestFirst(a: ItemRow, b: ItemRow): number {
   return Temporal.Instant.compare(a.insertedAt, b.insertedAt) || a.id.localeCompare(b.id);
 }
 
+const lastTouched = (row: ItemRow): Temporal.Instant => row.modifiedAt ?? row.insertedAt;
+
+function mostRecentlyTouched(a: ItemRow, b: ItemRow): number {
+  return Temporal.Instant.compare(lastTouched(a), lastTouched(b)) || a.id.localeCompare(b.id);
+}
+
 // Older data holds one item per path for the same content. The oldest item stays, takes the path of
-// the newest one (what the source has now) and the others are deleted with their bytes.
+// the most recently touched one (what the source delivered last, also when a delivery moved an item
+// before this ran) and the others are deleted with their bytes.
+// An item that vanishes meanwhile (a parallel run, a delete) counts as done: its group is skipped.
 // Items in a folder being deleted are left to that sweep. Pages are read by sha256 cursor, so a rerun
 // after a crash starts over, finds what is left and ends quietly.
 export async function mergeDuplicateItemsJob(ctx: JobContext, pageSize: number): Promise<void> {
@@ -86,22 +106,36 @@ async function mergeGroups(
   for (const group of groups.values()) {
     if (group.length < 2) continue;
     const [oldest, ...others] = [...group].sort(oldestFirst);
-    const newest = others.at(-1);
-    if (oldest === undefined || newest === undefined) continue;
-    const newestItem = await inboundItemExecutor.detail({ id: newest.id }, ctx.systemUser, ctx.db);
-    if (!newestItem) throw new Error(`inbound item ${newest.id} vanished during the merge`);
-    const moved = await moveInboundItem(
-      ctx.db,
-      ctx.systemUser,
-      { id: oldest.id, connectorId },
-      String(newestItem["relativePath"]),
-    );
-    if (!moved.isSuccess) throw new Error(`moving inbound item ${oldest.id} failed`);
+    const target = [...group].sort(mostRecentlyTouched).at(-1);
+    if (oldest === undefined || target === undefined) continue;
+    if (target.id !== oldest.id) {
+      const targetItem = await inboundItemExecutor.detail(
+        { id: target.id },
+        ctx.systemUser,
+        ctx.db,
+      );
+      if (!targetItem) continue;
+      const moved = await moveInboundItem(
+        ctx.db,
+        ctx.systemUser,
+        { id: oldest.id, connectorId },
+        {
+          relativePath: String(targetItem["relativePath"]),
+          sourceModifiedAt: target.sourceModifiedAt,
+        },
+      );
+      if (!moved.isSuccess) throw new Error(`moving inbound item ${oldest.id} failed`);
+      if (moved.gone) continue;
+    }
     for (const duplicate of others) {
       const removed = await deleteInboundItem(ctx, ctx.systemUser, duplicate);
-      if (!removed.isSuccess) throw new Error(`deleting inbound item ${duplicate.id} failed`);
-      counts.deletedItems += 1;
-      counts.freedBytes += duplicate.sizeBytes;
+      if (!removed.isSuccess && removed.error.code !== "not_found") {
+        throw new Error(`deleting inbound item ${duplicate.id} failed`);
+      }
+      if (removed.isSuccess) {
+        counts.deletedItems += 1;
+        counts.freedBytes += duplicate.sizeBytes;
+      }
     }
     counts.groups += 1;
   }

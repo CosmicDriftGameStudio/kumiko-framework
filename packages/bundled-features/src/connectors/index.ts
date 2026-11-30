@@ -8,6 +8,7 @@ export {
   ConnectorQueries,
   INBOUND_ITEM_CREATED_EVENT,
   INBOUND_ITEM_ENTITY,
+  INBOUND_ITEM_UPDATED_EVENT,
 } from "./constants.ts";
 export { createConnectorsFeature } from "./feature.ts";
 export {

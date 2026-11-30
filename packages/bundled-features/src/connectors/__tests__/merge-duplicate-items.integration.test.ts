@@ -6,7 +6,7 @@ import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
 import { ConnectorHandlers, ConnectorQueries } from "../constants.ts";
 import { inboundItemTable } from "../schema/inbound-item.ts";
-import { sha256Hex } from "../testing.ts";
+import { sha256Hex, uploadConnectorFile } from "../testing.ts";
 import {
   pairDevice,
   setupConnectorsStack,
@@ -17,11 +17,12 @@ import { ItemProbe, itemProbeFeature } from "./item-probe-feature.ts";
 
 // Two merged duplicates plus the doomed copy the folder sweep removes while the jobs drain.
 const SWEPT_AND_MERGED = 3;
-const MERGE_JOB = "connectors:job:merge-duplicate-items-rerun";
+const MERGE_JOB = "connectors:job:merge-duplicate-items";
 
 const provider = createInMemoryFileProvider();
 let stack: TestStack;
 let connectorId: string;
+let token: string;
 let otherConnectorId: string;
 
 type ItemRow = { id: string; sizeBytes: number };
@@ -59,7 +60,7 @@ beforeAll(async () => {
     { id: tenantAdmin.tenantId, key: "connectors-merge", name: "Tenant" },
     TestUsers.systemAdmin,
   );
-  ({ connectorId } = await pairDevice(stack, "Main"));
+  ({ connectorId, token } = await pairDevice(stack, "Main"));
   ({ connectorId: otherConnectorId } = await pairDevice(stack, "Other"));
 });
 afterAll(() => teardownConnectorsStack(stack));
@@ -106,5 +107,19 @@ describe("merge-duplicate-items", () => {
     await runMerge();
     expect((await items()).map((row) => row.id).sort()).toEqual(snapshot);
     expect((await provider.list("")).length).toBe(bytesBefore - SWEPT_AND_MERGED);
+  });
+
+  test("a delivery that moved an item before the job ran keeps its path", async () => {
+    const content = Uint8Array.from([0x61, 0x62, 0x63]);
+    const first = await seedLegacy(connectorId, "L1/c.bin", content);
+    const second = await seedLegacy(connectorId, "L2/c.bin", content);
+    const moved = await uploadConnectorFile(stack, token, { path: "P3/c.bin", bytes: content });
+    expect(moved.status).toBe(200);
+    expect(((await moved.json()) as { id: string }).id).toBe(first);
+
+    await runMerge();
+
+    expect((await probe(first))?.relativePath).toBe("P3/c.bin");
+    expect(await probe(second)).toBeNull();
   });
 });
