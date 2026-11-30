@@ -391,15 +391,11 @@ const PIN_SOURCE_PACKAGES = [
   "@cosmicdrift/kumiko-bundled-features",
 ] as const;
 
-// A package no source knows is an error: a "*" range lets the lock resolve to a new major
-// at image-build time (bullmq 6 instead of 5 broke prod).
 async function resolveRuntimeDepsVersions(
   cwd: string,
   repoRoot: string | undefined,
   packages: readonly string[],
 ): Promise<Record<string, string>> {
-  const out: Record<string, string> = {};
-
   const pinSources = [
     ...(repoRoot
       ? [
@@ -448,6 +444,18 @@ async function resolveRuntimeDepsVersions(
       if (allDeps[name] === undefined) allDeps[name] = ver;
     }
   }
+  const searched = `node_modules from ${cwd} upwards for ${PIN_SOURCE_PACKAGES.join(" and ")}${repoRoot ? `, ${repoRoot}/packages` : ""} and ${appPkg}`;
+  return pickPinnedVersions(packages, allDeps, searched);
+}
+
+// A package no source knows is an error: a "*" range lets the lock resolve to a new major
+// at image-build time (bullmq 6 instead of 5 broke prod).
+function pickPinnedVersions(
+  packages: readonly string[],
+  allDeps: Readonly<Record<string, string>>,
+  searched: string,
+): Record<string, string> {
+  const out: Record<string, string> = {};
   const missing: string[] = [];
   for (const pkg of packages) {
     const version = allDeps[pkg];
@@ -456,7 +464,7 @@ async function resolveRuntimeDepsVersions(
   }
   if (missing.length > 0) {
     throw new Error(
-      `No version pin for runtime dependencies: ${missing.join(", ")}. Searched node_modules from ${cwd} upwards for ${PIN_SOURCE_PACKAGES.join(" and ")}${repoRoot ? `, ${repoRoot}/packages` : ""} and ${appPkg}. Install both packages (a hoisted parent node_modules counts) or declare the missing ones in the app's package.json.`,
+      `No version pin for runtime dependencies: ${missing.join(", ")}. Searched ${searched}. Install both packages (a hoisted parent node_modules counts) or declare the missing ones in the app's package.json.`,
     );
   }
   return out;
