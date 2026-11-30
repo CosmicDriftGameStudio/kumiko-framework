@@ -104,39 +104,51 @@ async function mergeGroups(
     groups.set(row.sha256, [...(groups.get(row.sha256) ?? []), row]);
   }
   for (const group of groups.values()) {
-    if (group.length < 2) continue;
-    const [oldest, ...others] = [...group].sort(oldestFirst);
-    const target = [...group].sort(mostRecentlyTouched).at(-1);
-    if (oldest === undefined || target === undefined) continue;
-    if (target.id !== oldest.id) {
-      const targetItem = await inboundItemExecutor.detail(
-        { id: target.id },
-        ctx.systemUser,
-        ctx.db,
-      );
-      if (!targetItem) continue;
-      const moved = await moveInboundItem(
-        ctx.db,
-        ctx.systemUser,
-        { id: oldest.id, connectorId },
-        {
-          relativePath: String(targetItem["relativePath"]),
-          sourceModifiedAt: target.sourceModifiedAt,
-        },
-      );
-      if (!moved.isSuccess) throw new Error(`moving inbound item ${oldest.id} failed`);
-      if (moved.gone) continue;
+    if (group.length >= 2) await mergeOneGroup(ctx, connectorId, group, counts);
+  }
+}
+
+async function mergeOneGroup(
+  ctx: JobContext,
+  connectorId: string,
+  group: readonly ItemRow[],
+  counts: MergeCounts,
+): Promise<void> {
+  const [oldest, ...others] = [...group].sort(oldestFirst);
+  const target = [...group].sort(mostRecentlyTouched).at(-1);
+  if (oldest === undefined || target === undefined) return;
+  if (target.id !== oldest.id) {
+    const targetItem = await inboundItemExecutor.detail({ id: target.id }, ctx.systemUser, ctx.db);
+    if (!targetItem) return;
+    const moved = await moveInboundItem(
+      ctx.db,
+      ctx.systemUser,
+      { id: oldest.id, connectorId },
+      {
+        relativePath: String(targetItem["relativePath"]),
+        sourceModifiedAt: target.sourceModifiedAt,
+      },
+    );
+    if (!moved.isSuccess) throw new Error(`moving inbound item ${oldest.id} failed`);
+    if (moved.gone) return;
+  }
+  await deleteDuplicates(ctx, others, counts);
+  counts.groups += 1;
+}
+
+async function deleteDuplicates(
+  ctx: JobContext,
+  duplicates: readonly ItemRow[],
+  counts: MergeCounts,
+): Promise<void> {
+  for (const duplicate of duplicates) {
+    const removed = await deleteInboundItem(ctx, ctx.systemUser, duplicate);
+    if (!removed.isSuccess && removed.error.code !== "not_found") {
+      throw new Error(`deleting inbound item ${duplicate.id} failed`);
     }
-    for (const duplicate of others) {
-      const removed = await deleteInboundItem(ctx, ctx.systemUser, duplicate);
-      if (!removed.isSuccess && removed.error.code !== "not_found") {
-        throw new Error(`deleting inbound item ${duplicate.id} failed`);
-      }
-      if (removed.isSuccess) {
-        counts.deletedItems += 1;
-        counts.freedBytes += duplicate.sizeBytes;
-      }
+    if (removed.isSuccess) {
+      counts.deletedItems += 1;
+      counts.freedBytes += duplicate.sizeBytes;
     }
-    counts.groups += 1;
   }
 }
