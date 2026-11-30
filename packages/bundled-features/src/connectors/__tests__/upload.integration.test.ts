@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import {
   createInMemoryFileProvider,
   type InMemoryFileProvider,
 } from "@cosmicdrift/kumiko-framework/files";
 import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
-import { ConnectorHandlers } from "../constants.ts";
+import { ConnectorHandlers, ConnectorQueries, INBOUND_ITEM_CREATED_EVENT } from "../constants.ts";
 import { inboundItemTable } from "../schema/inbound-item.ts";
 import { uploadConnectorFile } from "../testing.ts";
 import {
@@ -18,6 +19,7 @@ import {
   teardownConnectorsStack,
   tenantAdmin,
 } from "./connectors-stack.ts";
+import { ItemProbe, itemProbeFeature } from "./item-probe-feature.ts";
 
 const MAX_UPLOAD = 4096;
 // Not valid UTF-8: the route must hand the bytes through untouched.
@@ -31,9 +33,29 @@ let connectorId: string;
 type UploadAnswer = { id: string; duplicate: boolean };
 
 const itemCount = async () => (await selectMany(stack.db, inboundItemTable, {})).length;
+const probe = (id: string) =>
+  stack.http.queryOk<{ relativePath: string; folderId: string | null } | null>(
+    ItemProbe.pathOf,
+    { id },
+    tenantAdmin,
+  );
+const foldersIn = async (folderId?: string) =>
+  (
+    await stack.http.queryOk<{ rows: { id: string; name: string; kind: string }[] }>(
+      ConnectorQueries.inboundFolder,
+      { connectorId, ...(folderId !== undefined && { folderId }) },
+      tenantAdmin,
+    )
+  ).rows.filter((row) => row.kind === "folder");
+const createdEventCount = async () =>
+  (await selectMany(stack.db, eventsTable, { type: INBOUND_ITEM_CREATED_EVENT })).length;
 
 beforeAll(async () => {
-  stack = await setupConnectorsStack({ maxUploadBytes: MAX_UPLOAD }, undefined, provider);
+  stack = await setupConnectorsStack(
+    { maxUploadBytes: MAX_UPLOAD, extraFeatures: [itemProbeFeature] },
+    undefined,
+    provider,
+  );
   ({ token, connectorId } = await pairDevice(stack));
 });
 afterAll(() => teardownConnectorsStack(stack));
@@ -100,13 +122,61 @@ describe("connectors upload and heartbeat", () => {
     expect(await third.json()).toEqual({ id: revived.id, duplicate: true });
   });
 
-  test("the same bytes under another path are a new item", async () => {
+  test("the same bytes under another path move the item there: duplicate, no new bytes, no second created event", async () => {
+    const original = await selectMany<{ id: string; folderId: string }>(
+      stack.db,
+      inboundItemTable,
+      {
+        connectorId,
+        sha256: sha256Hex(BINARY),
+      },
+    );
+    expect(original).toHaveLength(1);
     const before = await itemCount();
+    const bytesBefore = (await provider.list("")).length;
+    const createdBefore = await createdEventCount();
+
     const res = await uploadConnectorFile(stack, token, {
-      path: "invoices/2026/copy.bin",
+      path: "invoices/2027/copy.bin",
       bytes: BINARY,
     });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ id: original[0]?.id, duplicate: true });
+    expect(await itemCount()).toBe(before);
+    expect((await provider.list("")).length).toBe(bytesBefore);
+    expect(await createdEventCount()).toBe(createdBefore);
+
+    const moved = await probe(original[0]?.id ?? "");
+    expect(moved?.relativePath).toBe("invoices/2027/copy.bin");
+    expect(moved?.folderId).not.toBe(original[0]?.folderId);
+  });
+
+  test("a move into a new folder creates the folder chain", async () => {
+    const bytes = Uint8Array.from([5, 5, 5, 1]);
+    const first = (await (
+      await uploadConnectorFile(stack, token, { path: "flat.bin", bytes })
+    ).json()) as UploadAnswer;
+    const moved = await uploadConnectorFile(stack, token, { path: "New/Deep/flat.bin", bytes });
+    expect(moved.status).toBe(200);
+    const item = await probe(first.id);
+    expect(item?.relativePath).toBe("New/Deep/flat.bin");
+    const top = (await foldersIn()).find((folder) => folder.name === "New");
+    const deep = (await foldersIn(top?.id)).find((folder) => folder.name === "Deep");
+    expect(deep).toBeDefined();
+    expect(item?.folderId).toBe(deep?.id);
+  });
+
+  test("the same bytes while the old item sits in a folder being deleted are a new item", async () => {
+    const bytes = Uint8Array.from([6, 6, 6, 2]);
+    const first = (await (
+      await uploadConnectorFile(stack, token, { path: "Dying/x.bin", bytes })
+    ).json()) as UploadAnswer;
+    const folder = (await foldersIn()).find((row) => row.name === "Dying");
+    await stack.http.writeOk(ConnectorHandlers.deleteFolder, { id: folder?.id }, tenantAdmin);
+    const before = await itemCount();
+    const res = await uploadConnectorFile(stack, token, { path: "Alive/x.bin", bytes });
     expect(res.status).toBe(201);
+    expect(((await res.json()) as UploadAnswer).id).not.toBe(first.id);
     expect(await itemCount()).toBe(before + 1);
   });
 

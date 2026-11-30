@@ -1,9 +1,9 @@
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import type { HandlerContext } from "@cosmicdrift/kumiko-framework/engine";
 import { inboundFolderTable } from "./schema/inbound-folder.ts";
-import { inboundItemTable } from "./schema/inbound-item.ts";
+import { type inboundItemExecutor, inboundItemTable } from "./schema/inbound-item.ts";
 
-type Db = HandlerContext["db"];
+// What the executors take: a handler's db and a job's db both fit.
+type Db = Parameters<typeof inboundItemExecutor.detail>[2];
 
 // Folders under a "delete folder" click, the clicked ones included: their files no longer count.
 // ponytail: the ids go into one IN list and each deleting root costs one query; thousands of roots would need the sums per idPath prefix.

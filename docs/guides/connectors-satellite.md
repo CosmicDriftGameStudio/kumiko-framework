@@ -59,7 +59,7 @@ The address is the socket peer unless `KUMIKO_TRUSTED_PROXY_HOPS` is set, so a c
 Answers:
 
 - `201 {"id", "duplicate": false}`: stored as a new item.
-- `200 {"id", "duplicate": true}`: the same connector, hash and path were delivered before. Retry after a lost response freely.
+- `200 {"id", "duplicate": true}`: the same connector and hash were delivered before, under any path. Nothing is stored again; if the path is new, the existing item moves there (and its folders are created). Retry after a lost response freely. A moved folder root therefore costs no storage.
 - `400 invalid_request`: header missing or malformed, a path with `..`, an absolute path or a drive letter, or a body that does not match the hash.
 - `401 invalid_token`: unknown, malformed or revoked token. Stop and pair again.
 - `403 connector_revoked`, `413` (over the per-file cap, 50 MiB by default), `422 file_rejected` (the file store refused the type or size).
@@ -98,7 +98,11 @@ r.job({
 });
 ```
 
-`readInboundFile` answers `{ isSuccess: false, failure: "not-found" }` for an unknown, deleted or other-tenant item and `"too-large"` when the stored size exceeds `maxBytes` (nothing is read then). A failing file store (no storage for the tenant, a blob that is gone although its reference exists) throws instead, so a job retries it. The helper does no role check: connectors shows delivered files to tenant admins only, so a write handler or query that calls it has to restrict its own access to the roles that may see them. It reads through the caller's tenant, so app code never touches the connector tables or the path encryption itself. The job runs at least once per file; a satellite delivering the same file again is the same item and fires no second event.
+A move or rename does not fire created again: the item gets an `inbound-item` updated event (`INBOUND_ITEM_UPDATED_EVENT`). A consumer whose result depends on the path reacts to that event as well and must be idempotent.
+
+Per connector and content there is exactly one item and one visible path. Real copies of a file in two folders show only the path delivered last; the `merge-duplicate-items` job joins such copies too.
+
+`readInboundFile` answers `{ isSuccess: false, failure: "not-found" }` for an unknown, deleted or other-tenant item and `"too-large"` when the stored size exceeds `maxBytes` (nothing is read then). A failing file store (no storage for the tenant, a blob that is gone although its reference exists) throws instead, so a job retries it. The helper does no role check: connectors shows delivered files to tenant admins only, so a write handler or query that calls it has to restrict its own access to the roles that may see them. It reads through the caller's tenant, so app code never touches the connector tables or the path encryption itself. The job runs at least once per file; a satellite delivering the same content again is the same item (a new path moves it) and fires no second event. On first start after an upgrade the `merge-duplicate-items` job collapses items that older versions stored once per path: the oldest item of each content stays with the path of the most recently touched one, the others are deleted with their bytes.
 
 ## Heartbeat
 

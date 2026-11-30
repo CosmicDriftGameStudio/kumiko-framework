@@ -35,16 +35,21 @@ const view = (payload: {
 }) => stack.http.queryOk<TreeAnswer>(ConnectorQueries.inboundFolder, payload, tenantAdmin);
 
 const PDF_HEADER = new TextEncoder().encode("%PDF-1.4\n");
-const bytesOf = (size: number): Uint8Array<ArrayBuffer> => {
+// Content is the item's identity, so every path gets its own bytes (a counter byte after the header) and a path delivered again gets the same ones.
+const seedOfPath = new Map<string, number>();
+const bytesOf = (size: number, path: string): Uint8Array<ArrayBuffer> => {
+  const seed = seedOfPath.get(path) ?? seedOfPath.size;
+  seedOfPath.set(path, seed);
   const bytes = new Uint8Array(size).fill(0x20);
   bytes.set(PDF_HEADER);
+  bytes[PDF_HEADER.length] = seed;
   return bytes;
 };
 
 async function deliver(path: string, size: number): Promise<void> {
-  expect((await uploadConnectorFile(stack, token, { path, bytes: bytesOf(size) })).status).toBe(
-    201,
-  );
+  expect(
+    (await uploadConnectorFile(stack, token, { path, bytes: bytesOf(size, path) })).status,
+  ).toBe(201);
 }
 
 beforeAll(async () => {
@@ -199,7 +204,7 @@ describe("quota while the deletion job has not run", () => {
     try {
       const paired = await pairDevice(quotaStack);
       const send = (path: string) =>
-        uploadConnectorFile(quotaStack, paired.token, { path, bytes: bytesOf(20) });
+        uploadConnectorFile(quotaStack, paired.token, { path, bytes: bytesOf(20, path) });
       expect((await send("Full/a.pdf")).status).toBe(201);
       const folder = (
         await quotaStack.http.queryOk<TreeAnswer>(
