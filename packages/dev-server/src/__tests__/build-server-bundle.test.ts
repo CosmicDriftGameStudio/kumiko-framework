@@ -333,6 +333,32 @@ describe("buildServerBundle (multi-entry + splitting)", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  // sharp and @node-rs/argon2 are pinned by bundled-features only, so a framework-only
+  // install must point at the missing package instead of the installed one.
+  test("names bundled-features when only the framework is installed", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "server-bundle-fw-only-"));
+    try {
+      const { sharp: _sharp, "@node-rs/argon2": _argon2, ...frameworkPins } = RUNTIME_PINS;
+      const frameworkPkgDir = join(dir, "node_modules/@cosmicdrift/kumiko-framework");
+      mkdirSync(frameworkPkgDir, { recursive: true });
+      writeFileSync(
+        join(frameworkPkgDir, "package.json"),
+        `${JSON.stringify({ name: "@cosmicdrift/kumiko-framework", dependencies: frameworkPins })}\n`,
+      );
+      mkdirSync(join(dir, "bin"));
+      writeFileSync(join(dir, "package.json"), `${JSON.stringify({ name: "fw-only-app" })}\n`);
+      writeFileSync(join(dir, "bin/main.ts"), `console.log("server");\n`);
+
+      const build = buildServerBundle({ cwd: dir, outDir: join(dir, "dist-server") });
+
+      await expect(build).rejects.toThrow(
+        /No version pin for runtime dependencies: @node-rs\/argon2, sharp\..*kumiko-bundled-features/,
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("buildServerBundle postgres and pino-pretty runtime dependencies", () => {
