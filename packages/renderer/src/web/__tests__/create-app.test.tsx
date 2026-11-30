@@ -1,5 +1,6 @@
 import { afterAll, afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import type {
+  ActionFormScreenDefinition,
   DashboardScreenDefinition,
   EntityDefinition,
   EntityEditScreenDefinition,
@@ -22,6 +23,7 @@ import {
   UserRolesProvider,
   useContentEditor,
   useNav,
+  useNavigateWithInitialValues,
 } from "../../index.ts";
 import { APP_SCHEMA_API_PATH } from "../app/app-schema-boot.tsx";
 import type { ClientFeatureDefinition } from "../app/client-plugin.tsx";
@@ -101,6 +103,28 @@ function RouteProbeShell({ children }: { readonly children: ReactNode }): ReactN
   );
 }
 
+const quickAddScreen: ActionFormScreenDefinition = {
+  id: "quick-add",
+  type: "actionForm",
+  handler: "tasks:write:task:quick-add",
+  fields: { title: { type: "text", required: true } },
+  layout: { sections: [{ title: "Basics", fields: ["title"] }] },
+};
+
+function PrefillOpenerShell({ children }: { readonly children: ReactNode }): ReactNode {
+  const navigateWithInitialValues = useNavigateWithInitialValues();
+  return (
+    <div>
+      <button
+        type="button"
+        data-testid="shell-open-prefilled"
+        onClick={() => navigateWithInitialValues({ screenId: "quick-add" }, { title: "X" })}
+      />
+      {children}
+    </div>
+  );
+}
+
 function DeliveryLog(): ReactNode {
   return <span data-testid="delivery-log-mounted" />;
 }
@@ -156,6 +180,7 @@ describe("createKumikoApp", () => {
   // between tests: unmount the React root so pending effects cannot leak into
   // subsequent tests, then clear the body.
   afterEach(() => {
+    window.history.replaceState(null, "", "/");
     if (appRoot !== undefined) {
       act(() => {
         // biome-ignore lint/style/noNonNullAssertion: TS can't narrow inside act() callback
@@ -742,6 +767,21 @@ describe("createKumikoApp", () => {
     });
     await screen.findByTestId("render-list-table-empty");
     expect(screen.getByTestId("probe-route").textContent).toBe("task-list");
+  });
+
+  test("initial values offered from the shell reach the form mounted by RoutedScreen", async () => {
+    window.history.replaceState(null, "", "/task-list");
+    mountRoot();
+    await mountApp({
+      schema: { features: [{ ...baseSchema, screens: [editScreen, listScreen, quickAddScreen] }] },
+      dispatcher: makeDispatcher(),
+      screenQn: "tasks:screen:task-list",
+      shell: PrefillOpenerShell,
+    });
+    await screen.findByTestId("render-list-table-empty");
+    fireEvent.click(screen.getByTestId("shell-open-prefilled"));
+    const titleInput = (await screen.findByTestId("field-title")).querySelector("input");
+    expect(titleInput?.value).toBe("X");
   });
 
   // Default row-click target. A screen declaring `detailFor` for the
