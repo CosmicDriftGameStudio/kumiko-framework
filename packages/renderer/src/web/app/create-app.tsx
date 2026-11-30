@@ -12,6 +12,7 @@ import {
   useState,
 } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { NavOverrideProvider } from "../../app/nav.tsx";
 import { PageVisibilityProvider } from "../../context/page-visibility-context.tsx";
 import { rendererError, rendererWarn } from "../../dev-console.ts";
 import type {
@@ -878,15 +879,16 @@ function BrowserNavBoot({
   const Shell = shell;
   // RoutedScreen must see the real route: the synthetic one would send "/" down
   // the short-id branch, which picks the first feature with that screen id.
+  // The override keeps the outer handoff slot, so shell-offered initial values reach the form.
   const screen = (
-    <NavProvider value={browserNavApi}>
+    <NavOverrideProvider value={browserNavApi}>
       <RoutedScreen
         app={app}
         fallbackQn={fallbackQn}
         {...(translate !== undefined && { translate })}
         {...(onRowClick !== undefined && { onRowClick })}
       />
-    </NavProvider>
+    </NavOverrideProvider>
   );
   return (
     <NavProvider value={navApi}>
