@@ -1,6 +1,8 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { createDbConnection, type DbConnectionHandle } from "../db/connection.ts";
 import { isUniqueViolation } from "../db/pg-error.ts";
+import { type KekSideSource, resolveKekSide } from "./kek-rewrap.ts";
+import { assertPreviousOlderThanActive } from "./kek-version.ts";
 import {
   KeyAlreadyExistsError,
   KeyErasedError,
@@ -89,11 +91,7 @@ export class PgKmsAdapter implements LocalKeyKmsAdapter {
     const previous = new Map<number, Buffer>();
     for (const [version, kek] of Object.entries(options.previousKeks ?? {})) {
       const v = Number(version);
-      if (v >= this.kekVersion) {
-        throw new Error(
-          `PgKmsAdapter: previousKeks[${v}] must be older than the active kekVersion ${this.kekVersion}`,
-        );
-      }
+      assertPreviousOlderThanActive(v, this.kekVersion);
       previous.set(v, decodePlatformKek(kek));
     }
     this.previousKeks = previous;
@@ -208,15 +206,66 @@ export function createPgKmsAdapter(options: PgKmsAdapterOptions): PgKmsAdapter {
   return new PgKmsAdapter(options);
 }
 
-export interface RewrapOptions {
-  readonly databaseUrl: string;
+export type RewrapKekPlaintext = {
   /** Older KEKs by version — every version still present in the table must be covered. */
   readonly fromKeks: Readonly<Record<number, string>>;
   /** The new active KEK and its version (previous active version + 1). */
   readonly toKek: string;
   readonly toKekVersion: number;
+};
+
+// Each side is a plaintext KEK or KMS wiring (see KekSideSource); the KEKs are
+// resolved in-process and never leave it.
+export type RewrapKekSources = {
+  readonly fromSource: KekSideSource;
+  readonly toSource: KekSideSource;
+};
+
+export type RewrapOptions = {
+  readonly databaseUrl: string;
   readonly batchSize?: number;
   readonly dryRun?: boolean;
+} & (RewrapKekPlaintext | RewrapKekSources);
+
+async function resolveRewrapKeks(options: RewrapOptions): Promise<RewrapKekPlaintext> {
+  if (!("fromSource" in options)) return options;
+  const [from, to] = await Promise.all([
+    resolveKekSide(options.fromSource),
+    resolveKekSide(options.toSource),
+  ]);
+  // Rows already on the target version are never selected, so equal versions
+  // would report success while rewrapping nothing.
+  if (from.activeVersion === to.activeVersion) {
+    throw new Error(
+      `Source and target KEK share version ${to.activeVersion}; give them distinct PLATFORM_KEK_VERSION values.`,
+    );
+  }
+  // fromKeks is keyed by version: a previous slot equal to the target version
+  // would unwrap rows the target filter skips, and one at or above the active
+  // version would shadow the active source KEK.
+  for (const previousVersion of Object.keys(from.previousKeks).map(Number)) {
+    assertPreviousOlderThanActive(previousVersion, from.activeVersion);
+    if (previousVersion === to.activeVersion) {
+      throw new Error(
+        `Target KEK version ${to.activeVersion} is also a previous source version; give the target an unused PLATFORM_KEK_VERSION.`,
+      );
+    }
+  }
+  return {
+    fromKeks: { ...from.previousKeks, [from.activeVersion]: from.activeKek },
+    toKek: to.activeKek,
+    toKekVersion: to.activeVersion,
+  };
+}
+
+export const REWRAP_UNWRAP_FAILED = "unwrap failed";
+export const REWRAP_DATABASE_ERROR = "database error";
+const NO_FROM_KEK_REASON = /^no fromKek configured for kek_version \d+$/;
+
+/** Maps a failure reason to one that is safe to print: fixed texts only. */
+export function printableRewrapReason(reason: string): string {
+  if (reason === REWRAP_UNWRAP_FAILED || reason === REWRAP_DATABASE_ERROR) return reason;
+  return NO_FROM_KEK_REASON.test(reason) ? reason : REWRAP_DATABASE_ERROR;
 }
 
 export interface RewrapResult {
@@ -231,11 +280,15 @@ export interface RewrapResult {
 // bumping kek_version. Idempotent: rows already on toKekVersion are not
 // selected; a second run reports 0. Erased tombstones (cipher_key NULL) are
 // never touched. The UPDATE is guarded on the row's old kek_version, so a
-// concurrent app writing fresh keys on the new version is never clobbered.
+// concurrent app writing fresh keys on the new version is never clobbered, and
+// on a live cipher_key, so an erase landing after the SELECT cannot get the
+// re-wrapped DEK written back into its tombstone.
 export async function rewrapSubjectKeys(options: RewrapOptions): Promise<RewrapResult> {
-  const toKek = decodePlatformKek(options.toKek);
+  const keks = await resolveRewrapKeks(options);
+  const toKekVersion = keks.toKekVersion;
+  const toKek = decodePlatformKek(keks.toKek);
   const fromKeks = new Map<number, Buffer>();
-  for (const [version, kek] of Object.entries(options.fromKeks)) {
+  for (const [version, kek] of Object.entries(keks.fromKeks)) {
     fromKeks.set(Number(version), decodePlatformKek(kek));
   }
   const batchSize = options.batchSize ?? 200;
@@ -256,7 +309,7 @@ export async function rewrapSubjectKeys(options: RewrapOptions): Promise<RewrapR
       >`
         SELECT subject_id, cipher_key, kek_version
         FROM kumiko_subject_keys
-        WHERE kek_version <> ${options.toKekVersion} AND subject_id > ${cursor}
+        WHERE kek_version <> ${toKekVersion} AND subject_id > ${cursor}
         ORDER BY subject_id ASC
         LIMIT ${batchSize}`;
       if (rows.length === 0) break;
@@ -267,24 +320,38 @@ export async function rewrapSubjectKeys(options: RewrapOptions): Promise<RewrapR
           result.skippedErased++;
           continue;
         }
-        try {
-          const fromKek = fromKeks.get(row.kek_version);
-          if (!fromKek) {
-            throw new Error(`no fromKek configured for kek_version ${row.kek_version}`);
-          }
-          const rewrapped = wrapDek(toKek, unwrapDek(fromKek, row.cipher_key));
-          if (!options.dryRun) {
-            await sql`
-              UPDATE kumiko_subject_keys
-              SET cipher_key = ${rewrapped}, kek_version = ${options.toKekVersion}
-              WHERE subject_id = ${row.subject_id} AND kek_version = ${row.kek_version}`;
-          }
-          result.rewrapped++;
-        } catch (error) {
+        const fromKek = fromKeks.get(row.kek_version);
+        if (!fromKek) {
           result.failures.push({
             subjectId: row.subject_id,
-            reason: error instanceof Error ? error.message : String(error),
+            reason: `no fromKek configured for kek_version ${row.kek_version}`,
           });
+          continue;
+        }
+        let rewrapped: Buffer;
+        try {
+          rewrapped = wrapDek(toKek, unwrapDek(fromKek, row.cipher_key));
+        } catch {
+          // Crypto errors are not forwarded: they must never carry key material to a log.
+          result.failures.push({ subjectId: row.subject_id, reason: REWRAP_UNWRAP_FAILED });
+          continue;
+        }
+        try {
+          if (!options.dryRun) {
+            const updated = await sql<Array<{ subject_id: string }>>`
+              UPDATE kumiko_subject_keys
+              SET cipher_key = ${rewrapped}, kek_version = ${toKekVersion}
+              WHERE subject_id = ${row.subject_id} AND kek_version = ${row.kek_version}
+                AND erased_at IS NULL AND cipher_key IS NOT NULL
+              RETURNING subject_id`;
+            if (updated.length === 0) {
+              result.skippedErased++;
+              continue;
+            }
+          }
+          result.rewrapped++;
+        } catch {
+          result.failures.push({ subjectId: row.subject_id, reason: REWRAP_DATABASE_ERROR });
         }
       }
       const last = rows[rows.length - 1];

@@ -8,6 +8,11 @@ export {
 export { configuredEventPiiCatalog } from "./event-pii.ts";
 export { InMemoryKmsAdapter } from "./in-memory-kms-adapter.ts";
 export { isSelfPiiField } from "./is-self-pii-field.ts";
+export {
+  type KekSideSource,
+  rewrapBlindIndexKey,
+  sideEnvFrom,
+} from "./kek-rewrap.ts";
 export { resolvePlatformKeks } from "./kek-source.ts";
 export {
   KeyAlreadyExistsError,
@@ -37,6 +42,7 @@ export {
 } from "./opaque-token-hash.ts";
 export {
   createPgKmsAdapter,
+  printableRewrapReason,
   rewrapSubjectKeys,
 } from "./pg-kms-adapter.ts";
 export {

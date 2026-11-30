@@ -67,6 +67,18 @@ describe("buildPgKmsOptions", () => {
     expect(buildPgKmsOptions({ ...rotationEnv, PLATFORM_KEK_VERSION: "" }).kekVersion).toBe(1);
   });
 
+  test("a version error never echoes the raw value", () => {
+    const stray = Buffer.alloc(32, 5).toString("base64");
+    let message = "";
+    try {
+      buildPgKmsOptions({ ...rotationEnv, PLATFORM_KEK_VERSION: stray });
+    } catch (error) {
+      message = error instanceof Error ? error.message : "";
+    }
+    expect(message).toMatch(/PLATFORM_KEK_VERSION must be a positive integer/);
+    expect(message).not.toContain(stray);
+  });
+
   test("rejects a bad PLATFORM_KEK_PREVIOUS_VERSION with the same strictness", () => {
     expect(() =>
       buildPgKmsOptions({
@@ -192,7 +204,7 @@ describe("resolveKmsWiring", () => {
         PLATFORM_KEK_PREVIOUS: KEK_B,
         PLATFORM_KEK_PREVIOUS_VERSION: "2",
       }),
-    ).toThrow(/PgKmsAdapter: previousKeks\[2\] must be older than the active kekVersion 2/);
+    ).toThrow(/previousKeks\[2\] must be older than the active kekVersion 2/);
   });
 });
 

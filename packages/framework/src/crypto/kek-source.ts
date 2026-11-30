@@ -45,19 +45,24 @@ async function sleep(ms: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+type KeyManagerCall = {
+  readonly action: "decrypt" | "encrypt";
+  readonly requestBody: Readonly<Record<string, string>>;
+  readonly resultField: "plaintext" | "ciphertext";
+  readonly keyId: string;
+  readonly token: string;
+  readonly region: string;
+  readonly fetchImpl: typeof globalThis.fetch;
+  readonly logPrefix: string | undefined;
+};
+
 // Scaleway's decrypt SLA is 99.5% — a bootpath that gives up on the first
 // transient 5xx or timeout trades a rare retry for a routine boot failure.
 // 4xx means the request itself is wrong (bad token, bad key id) and no
 // amount of retrying fixes that, so it fails fast instead of stalling boot.
-async function decryptCiphertext(
-  ciphertext: string,
-  keyId: string,
-  token: string,
-  region: string,
-  fetchImpl: typeof globalThis.fetch,
-  logPrefix: string | undefined,
-): Promise<string> {
-  const url = `https://api.scaleway.com/key-manager/${SCALEWAY_KEY_MANAGER_API_VERSION}/regions/${region}/keys/${keyId}/decrypt`;
+async function callKeyManager(call: KeyManagerCall): Promise<string> {
+  const { action, requestBody, resultField, keyId, token, region, fetchImpl, logPrefix } = call;
+  const url = `https://api.scaleway.com/key-manager/${SCALEWAY_KEY_MANAGER_API_VERSION}/regions/${region}/keys/${keyId}/${action}`;
   const prefix = logPrefix ? `${logPrefix} ` : "";
   const maxAttempts = RETRY_DELAYS_MS.length + 1;
 
@@ -67,7 +72,7 @@ async function decryptCiphertext(
       response = await fetchImpl(url, {
         method: "POST",
         headers: { "X-Auth-Token": token, "Content-Type": "application/json" },
-        body: JSON.stringify({ ciphertext }),
+        body: JSON.stringify(requestBody),
         signal: AbortSignal.timeout(DECRYPT_TIMEOUT_MS),
       });
     } catch (error) {
@@ -76,7 +81,7 @@ async function decryptCiphertext(
         continue;
       }
       throw new Error(
-        `${prefix}Key Manager decrypt failed for key ${keyId}: network error or timeout`,
+        `${prefix}Key Manager ${action} failed for key ${keyId}: network error or timeout`,
         { cause: error },
       );
     }
@@ -88,7 +93,7 @@ async function decryptCiphertext(
         continue;
       }
       throw new Error(
-        `${prefix}Key Manager decrypt failed for key ${keyId}: HTTP ${response.status}`,
+        `${prefix}Key Manager ${action} failed for key ${keyId}: HTTP ${response.status}`,
       );
     }
 
@@ -97,16 +102,43 @@ async function decryptCiphertext(
       body = await response.json();
     } catch {
       throw new Error(
-        `${prefix}Key Manager decrypt for key ${keyId} returned an unparseable response`,
+        `${prefix}Key Manager ${action} for key ${keyId} returned an unparseable response`,
       );
     }
-    const plaintext = propertyOf(body, "plaintext");
-    if (typeof plaintext !== "string") {
-      throw new Error(`${prefix}Key Manager decrypt for key ${keyId} returned no plaintext field`);
+    const result = propertyOf(body, resultField);
+    if (typeof result !== "string") {
+      throw new Error(
+        `${prefix}Key Manager ${action} for key ${keyId} returned no ${resultField} field`,
+      );
     }
-    return plaintext;
+    return result;
   }
-  throw new Error(`${prefix}Key Manager decrypt failed for key ${keyId}: retries exhausted`);
+  throw new Error(`${prefix}Key Manager ${action} failed for key ${keyId}: retries exhausted`);
+}
+
+export type KeyManagerKey = {
+  readonly keyId: string;
+  readonly token: string;
+  readonly region?: string | undefined;
+};
+
+/** Encrypts a secret under a Key Manager key, e.g. to move a blind-index key
+ *  between deployments without its plaintext being stored anywhere. */
+export async function encryptWithKeyManager(
+  plaintext: string,
+  key: KeyManagerKey,
+  options: { readonly fetch?: typeof globalThis.fetch; readonly logPrefix?: string } = {},
+): Promise<string> {
+  return await callKeyManager({
+    action: "encrypt",
+    requestBody: { plaintext },
+    resultField: "ciphertext",
+    keyId: key.keyId,
+    token: key.token,
+    region: key.region ?? DEFAULT_REGION,
+    fetchImpl: options.fetch ?? globalThis.fetch,
+    logPrefix: options.logPrefix,
+  });
 }
 
 type ResolvedSlot = {
@@ -145,14 +177,16 @@ async function resolveSlot(
     );
   }
   const region = env.PLATFORM_KEK_KMS_REGION ?? DEFAULT_REGION;
-  const value = await decryptCiphertext(
-    ciphertext,
+  const value = await callKeyManager({
+    action: "decrypt",
+    requestBody: { ciphertext },
+    resultField: "plaintext",
     keyId,
     token,
     region,
     fetchImpl,
-    options.logPrefix,
-  );
+    logPrefix: options.logPrefix,
+  });
   return {
     value,
     sourceLine: `${name} source=key-manager keyId=${keyId} region=${region}`,
