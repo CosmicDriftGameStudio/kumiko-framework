@@ -3,12 +3,14 @@
 // ciphertext) and resolves through the same code the boot uses, so no second
 // KEK-fetching implementation exists. Resolved plaintext stays in this process.
 
+import { decodeBlindIndexKey } from "./blind-index.ts";
 import {
   encryptWithKeyManager,
   type KekSourceEnv,
   type KeyManagerKey,
   resolvePlatformKeks,
 } from "./kek-source.ts";
+import { assertPreviousOlderThanActive, parseKekVersion } from "./kek-version.ts";
 
 const SIDE_ENV_NAMES = [
   "PLATFORM_KEK",
@@ -45,14 +47,6 @@ export type ResolvedKekSide = {
   readonly previousKeks: Readonly<Record<number, string>>;
 };
 
-function parseVersion(raw: string | undefined, name: string): number {
-  if (raw === undefined || raw === "") return 1;
-  if (!/^[0-9]+$/.test(raw) || Number(raw) < 1) {
-    throw new Error(`${name} must be a positive integer, got "${raw}".`);
-  }
-  return Number(raw);
-}
-
 export async function resolveKekSide(side: KekSideSource): Promise<ResolvedKekSide> {
   const resolved = await resolvePlatformKeks(side.env, {
     slots: ["PLATFORM_KEK", "PLATFORM_KEK_PREVIOUS"],
@@ -64,13 +58,20 @@ export async function resolveKekSide(side: KekSideSource): Promise<ResolvedKekSi
       "No KEK configured: set PLATFORM_KEK or PLATFORM_KEK_CIPHERTEXT with KMS wiring.",
     );
   }
-  const activeVersion = parseVersion(resolved["PLATFORM_KEK_VERSION"], "PLATFORM_KEK_VERSION");
-  const previousKeks: Record<number, string> = {};
-  if (resolved.PLATFORM_KEK_PREVIOUS) {
-    const previousVersion = parseVersion(
-      resolved["PLATFORM_KEK_PREVIOUS_VERSION"],
-      "PLATFORM_KEK_PREVIOUS_VERSION",
+  const activeVersionRaw = resolved["PLATFORM_KEK_VERSION"];
+  const activeVersion = activeVersionRaw
+    ? parseKekVersion(activeVersionRaw, "PLATFORM_KEK_VERSION")
+    : 1;
+  const previousVersionRaw = resolved["PLATFORM_KEK_PREVIOUS_VERSION"];
+  if (Boolean(previousVersionRaw) !== Boolean(resolved.PLATFORM_KEK_PREVIOUS)) {
+    throw new Error(
+      "PLATFORM_KEK_PREVIOUS and PLATFORM_KEK_PREVIOUS_VERSION must be set together.",
     );
+  }
+  const previousKeks: Record<number, string> = {};
+  if (resolved.PLATFORM_KEK_PREVIOUS && previousVersionRaw) {
+    const previousVersion = parseKekVersion(previousVersionRaw, "PLATFORM_KEK_PREVIOUS_VERSION");
+    assertPreviousOlderThanActive(previousVersion, activeVersion);
     previousKeks[previousVersion] = resolved.PLATFORM_KEK_PREVIOUS;
   }
   return { activeKek: resolved.PLATFORM_KEK, activeVersion, previousKeks };
@@ -101,6 +102,7 @@ export async function rewrapBlindIndexKey(options: {
       "Target KMS wiring missing: PLATFORM_KEK_KMS_KEY_ID and PLATFORM_KEK_KMS_TOKEN.",
     );
   }
+  decodeBlindIndexKey(plaintext);
   const key: KeyManagerKey = { keyId, token, region: target.env.PLATFORM_KEK_KMS_REGION };
   return await encryptWithKeyManager(plaintext, key, target.fetch ? { fetch: target.fetch } : {});
 }

@@ -45,7 +45,9 @@ export async function runKekRewrap(ctx: CliCommandContext, deps: KekCommandDeps)
   if (!databaseUrl) return fail(ctx, "SUBJECT_KEYS_DATABASE_URL is required.");
   const apply = ctx.argv.includes("--apply");
   try {
-    const { rewrapSubjectKeys } = await import("@cosmicdrift/kumiko-framework/crypto");
+    const { printableRewrapReason, rewrapSubjectKeys } = await import(
+      "@cosmicdrift/kumiko-framework/crypto"
+    );
     const { source, target } = await sides(deps);
     const result = await rewrapSubjectKeys({
       databaseUrl,
@@ -61,6 +63,12 @@ export async function runKekRewrap(ctx: CliCommandContext, deps: KekCommandDeps)
     ctx.out.log(`  rewrapped:      ${result.rewrapped}`);
     ctx.out.log(`  skipped erased: ${result.skippedErased}`);
     ctx.out.log(`  failures:       ${result.failures.length}`);
+    const reasonCounts = new Map<string, number>();
+    for (const failure of result.failures) {
+      const reason = printableRewrapReason(failure.reason);
+      reasonCounts.set(reason, (reasonCounts.get(reason) ?? 0) + 1);
+    }
+    for (const [reason, count] of reasonCounts) ctx.out.log(`    ${reason}: ${count}`);
     ctx.out.log("");
     return result.failures.length === 0 ? 0 : 1;
   } catch (error) {
@@ -90,7 +98,7 @@ export const kekCommand: CliCommand = {
 Target side: the standard env names (PLATFORM_KEK or PLATFORM_KEK_CIPHERTEXT with
 PLATFORM_KEK_KMS_KEY_ID / PLATFORM_KEK_KMS_TOKEN, PLATFORM_KEK_VERSION).
 Source side: the same names with the ${SOURCE_ENV_PREFIX} prefix. Source and target versions must differ.
-Only counts (rewrap) or the new ciphertext (rewrap-blind-index-key) are printed.`,
+Only counts and grouped failure reasons, never subject ids or key material (rewrap), or the new ciphertext (rewrap-blind-index-key) are printed.`,
   run: async (ctx) => {
     const deps: KekCommandDeps = { env: process.env };
     const [sub, ...rest] = ctx.argv;

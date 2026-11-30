@@ -9,6 +9,7 @@
 // the adapter.
 
 import { type KekSourceOptions, resolvePlatformKeks } from "./kek-source.ts";
+import { parseKekVersion } from "./kek-version.ts";
 import {
   createPgKmsAdapter,
   type PgKmsAdapter,
@@ -65,24 +66,6 @@ export type KmsWiringOptions = {
 };
 
 const DEFAULT_PLAINTEXT_REASON = "local dev without subject-keys KMS (fw#818)";
-
-// Number(raw) + Number.isInteger is the wrong parser for an env string:
-// Number.isInteger(1e21) is true, so "1e21" passes, and the value then
-// stringifies back to "1e+21" as a previousKeks object key — a lookup against
-// the integer kek_version column never hits that slot, silently leaving
-// rotation-window rows unreadable. Same class: "0x10" -> 16, " 2 " trimmed,
-// "-1"/"0" accepted as versions, values past MAX_SAFE_INTEGER rounded.
-// A digits-only regex closes all of these at once.
-function parseKekVersion(raw: string, fieldName: string): number {
-  if (!/^[0-9]+$/.test(raw)) {
-    throw new Error(`${fieldName} must be a positive integer, got "${raw}".`);
-  }
-  const version = Number(raw);
-  if (!Number.isSafeInteger(version) || version < 1) {
-    throw new Error(`${fieldName} must be a positive integer, got "${raw}".`);
-  }
-  return version;
-}
 
 /** Maps the KEK env vars onto adapter options, including which version slot an
  *  old KEK lands in during a rotation window.

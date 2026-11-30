@@ -142,6 +142,35 @@ describe("kumiko kek rewrap", () => {
   });
 });
 
+describe("kumiko kek rewrap failures", () => {
+  test("a wrong source KEK exits 1, prints the grouped reason and no key material", async () => {
+    await seedV1(2);
+    const wrong = Buffer.alloc(32, 9).toString("base64");
+    const run = capture();
+    const code = await runKekRewrap(
+      { argv: ["--apply"], cwd: "/", out: run.out },
+      {
+        env: { ...kmsSourceEnv, SOURCE_PLATFORM_KEK_CIPHERTEXT: `sealed:${wrong}` },
+        fetch: fakeKeyManager,
+      },
+    );
+    expect(code).toBe(1);
+    expect(run.text()).toContain("unwrap failed: 2");
+    for (const secret of [...SECRETS, wrong]) expect(run.text()).not.toContain(secret);
+  });
+
+  test("a key-like value in SOURCE_PLATFORM_KEK_VERSION is not echoed", async () => {
+    const run = capture();
+    const code = await runKekRewrap(
+      { argv: [], cwd: "/", out: run.out },
+      { env: { ...kmsSourceEnv, SOURCE_PLATFORM_KEK_VERSION: KEK_V1 }, fetch: fakeKeyManager },
+    );
+    expect(code).toBe(1);
+    expect(run.text()).toContain("PLATFORM_KEK_VERSION must be a positive integer");
+    for (const secret of SECRETS) expect(run.text()).not.toContain(secret);
+  });
+});
+
 describe("kumiko kek rewrap-blind-index-key", () => {
   test("prints only the new ciphertext", async () => {
     const run = capture();

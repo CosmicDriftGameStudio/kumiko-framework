@@ -129,6 +129,76 @@ describe("rewrapSubjectKeys across KEK sources", () => {
     ).rejects.toThrow(/distinct PLATFORM_KEK_VERSION/);
   });
 
+  test("a target version equal to a previous source version is refused", async () => {
+    await seed(KEK_V1, 1);
+    await expect(
+      rewrapSubjectKeys({
+        databaseUrl: DB_URL,
+        fromSource: {
+          env: {
+            ...plainEnv(KEK_V2, 3),
+            PLATFORM_KEK_PREVIOUS: KEK_V1,
+            PLATFORM_KEK_PREVIOUS_VERSION: "2",
+          },
+        },
+        toSource: { env: plainEnv(KEK_V1, 2) },
+      }),
+    ).rejects.toThrow(/previous source version/);
+  });
+
+  test("a previous source version not older than the active one is refused", async () => {
+    await seed(KEK_V1, 1);
+    await expect(
+      rewrapSubjectKeys({
+        databaseUrl: DB_URL,
+        fromSource: {
+          env: {
+            ...plainEnv(KEK_V2, 1),
+            PLATFORM_KEK_PREVIOUS: KEK_V1,
+            PLATFORM_KEK_PREVIOUS_VERSION: "1",
+          },
+        },
+        toSource: { env: plainEnv(KEK_V1, 2) },
+      }),
+    ).rejects.toThrow(/must be older than the active kekVersion 1/);
+  });
+
+  test.each([
+    ["PREVIOUS_VERSION without PREVIOUS", { PLATFORM_KEK_PREVIOUS_VERSION: "1" }],
+    ["PREVIOUS without PREVIOUS_VERSION", { PLATFORM_KEK_PREVIOUS: KEK_V1 }],
+  ])("%s is refused", async (_label, previous) => {
+    await expect(
+      rewrapSubjectKeys({
+        databaseUrl: DB_URL,
+        fromSource: { env: { ...plainEnv(KEK_V1, 2), ...previous } },
+        toSource: { env: plainEnv(KEK_V2, 3) },
+      }),
+    ).rejects.toThrow(
+      /PLATFORM_KEK_PREVIOUS(_VERSION)? (and PLATFORM_KEK_PREVIOUS_VERSION )?must be set/,
+    );
+  });
+
+  test("an erased tombstone stays erased and keeps its version", async () => {
+    const [live, erased] = await seed(KEK_V1, 2);
+    if (!live || !erased) throw new Error("seed failed");
+    const adapter = createPgKmsAdapter({ databaseUrl: DB_URL, platformKek: KEK_V1 });
+    await adapter.eraseKey(erased, ctx);
+    await adapter.close();
+
+    const result = await rewrapSubjectKeys({
+      databaseUrl: DB_URL,
+      fromSource: { env: plainEnv(KEK_V1, 1) },
+      toSource: { env: plainEnv(KEK_V2, 2) },
+    });
+    expect(result.rewrapped).toBe(1);
+    expect(result.skippedErased).toBe(1);
+    const rows = await raw<Array<{ cipher_key: Uint8Array | null; kek_version: number }>>`
+      SELECT cipher_key, kek_version FROM kumiko_subject_keys WHERE erased_at IS NOT NULL`;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.cipher_key).toBeNull();
+    expect(rows[0]?.kek_version).toBe(1);
+  });
+
   test("a wrong source KEK reports failures without leaking any KEK", async () => {
     await seed(KEK_V1, 1);
     const wrong = Buffer.alloc(32, 9).toString("base64");
@@ -139,6 +209,7 @@ describe("rewrapSubjectKeys across KEK sources", () => {
     });
     expect(result.rewrapped).toBe(0);
     expect(result.failures).toHaveLength(1);
+    expect(result.failures[0]?.reason).toBe("unwrap failed");
     const reasons = JSON.stringify(result.failures);
     for (const secret of [KEK_V1, KEK_V2, wrong]) expect(reasons).not.toContain(secret);
   });
@@ -161,6 +232,17 @@ describe("rewrapBlindIndexKey", () => {
       },
     });
     expect(sealed).toBe(`sealed:${BLIND_INDEX_KEY}`);
+  });
+
+  test("a blind-index key that is not 32 bytes is refused before re-encryption", async () => {
+    await expect(
+      rewrapBlindIndexKey({
+        source: {
+          env: { KUMIKO_BLIND_INDEX_KEY: Buffer.alloc(16, 7).toString("base64") },
+        },
+        target: { env: { PLATFORM_KEK_KMS_KEY_ID: "k", PLATFORM_KEK_KMS_TOKEN: "t" } },
+      }),
+    ).rejects.toThrow(/Blind-index key must be 32 bytes/);
   });
 
   test("missing source key fails with a message that names env vars only", async () => {

@@ -42,6 +42,7 @@ export {
 } from "./opaque-token-hash.ts";
 export {
   createPgKmsAdapter,
+  printableRewrapReason,
   rewrapSubjectKeys,
 } from "./pg-kms-adapter.ts";
 export {

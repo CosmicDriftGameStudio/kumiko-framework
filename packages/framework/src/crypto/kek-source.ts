@@ -45,10 +45,6 @@ async function sleep(ms: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-// Scaleway's decrypt SLA is 99.5% — a bootpath that gives up on the first
-// transient 5xx or timeout trades a rare retry for a routine boot failure.
-// 4xx means the request itself is wrong (bad token, bad key id) and no
-// amount of retrying fixes that, so it fails fast instead of stalling boot.
 type KeyManagerCall = {
   readonly action: "decrypt" | "encrypt";
   readonly requestBody: Readonly<Record<string, string>>;
@@ -60,6 +56,10 @@ type KeyManagerCall = {
   readonly logPrefix: string | undefined;
 };
 
+// Scaleway's decrypt SLA is 99.5% — a bootpath that gives up on the first
+// transient 5xx or timeout trades a rare retry for a routine boot failure.
+// 4xx means the request itself is wrong (bad token, bad key id) and no
+// amount of retrying fixes that, so it fails fast instead of stalling boot.
 async function callKeyManager(call: KeyManagerCall): Promise<string> {
   const { action, requestBody, resultField, keyId, token, region, fetchImpl, logPrefix } = call;
   const url = `https://api.scaleway.com/key-manager/${SCALEWAY_KEY_MANAGER_API_VERSION}/regions/${region}/keys/${keyId}/${action}`;
