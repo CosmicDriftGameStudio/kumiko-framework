@@ -6,7 +6,7 @@
 `rewrapSubjectKeys` accepts a KEK source per side (plaintext or KMS wiring), and `kumiko kek rewrap` / `kumiko kek rewrap-blind-index-key` run it from env.
 
 <!-- kumiko-changes
-feature: crypto
+feature: framework
 type: improvement
 title: KEK rewrap and blind-index key re-encryption across two KEK sources, plaintext or KMS
 detail: `rewrapSubjectKeys` and the new `kumiko kek` commands take source and target KEK in either form, so subject keys move between deployments without a plaintext KEK leaving the process.
