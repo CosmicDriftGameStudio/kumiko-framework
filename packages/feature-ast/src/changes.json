@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.427.0",
+    "type": "fix",
+    "title": "security-baseline-stack codemod checks the runProdApp options object"
+  },
+  {
     "version": "0.425.0",
     "type": "breaking",
     "title": "Handlers are defined with defineWriteHandler/defineQueryHandler",

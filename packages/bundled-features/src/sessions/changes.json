@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.427.0",
+    "type": "fix",
+    "title": "Usage probe answers null mails when delivery is not mounted"
+  },
+  {
+    "version": "0.427.0",
+    "type": "fix",
+    "title": "usage probe caches the monthly mail count for 60 seconds"
+  },
+  {
+    "version": "0.427.0",
+    "type": "improvement",
+    "title": "sessions serves GET /sessions/usage with database size, file bytes and mails sent this month"
+  },
+  {
     "version": "0.425.0",
     "type": "improvement",
     "title": "Session and token lists no longer flood the KMS pool"

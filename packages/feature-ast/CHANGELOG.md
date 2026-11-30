@@ -1,5 +1,134 @@
 # @cosmicdrift/kumiko-feature-ast
 
+## 0.427.0
+
+### Patch Changes
+
+- 50c4902: Duplicated code in the forgot-password and unlock screens, the IMAP screens and row actions is shared; behaviour is unchanged.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Email request screens, IMAP screens and row actions share their duplicated code
+  detail: The forgot-password and account-unlock screens render one shared screen, the IMAP connect screens share their fields, and row actions share their base properties. Texts and test ids are unchanged; nothing to do for apps.
+  -->
+- 853f844: Log redaction, the custom CSS filter, string trims and text parsing no longer slow down quadratically on long runs of the same characters; results are unchanged.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Log redaction, CSS filter and string trims scan long inputs once
+  detail: URL and email redaction in logs, the custom CSS function check, trailing slash, dash, equals and newline trims, and several parsers in the CLI, dev server and guards rescanned long runs of the same characters once per character. They now scan each run once. Output is unchanged.
+  -->
+- 5a1fe99: Review fixes in tooling: the security-baseline-stack codemod reads `runProdApp` options from the AST, a CSV that quotes `%PDF-` in a cell is accepted again, and one shared helper collapses line breaks.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: CSV uploads quoting %PDF- in a cell are accepted again
+  detail: The text-format check for aliased extensions such as csv counts a PDF header only at byte 0, as before the 1024-byte header search. A real PDF renamed to .csv is still refused as a binary format.
+  -->
+  
+  <!-- kumiko-changes
+  feature: feature-ast
+  type: fix
+  title: security-baseline-stack codemod checks the runProdApp options object
+  detail: The codemod parses bin/main.ts and looks for kmsMode, kms, allowPlaintextPii or a kmsWiring spread, and for rateLimit false, inside the options object of runProdApp calls. Comments, other objects and type annotations no longer count as KMS wiring, and runProdApp options that are not an object literal are reported as manual.
+  -->
+  
+  <!-- kumiko-changes
+  feature: types
+  type: improvement
+  title: collapseLineBreaks in @cosmicdrift/kumiko-types/collapse-line-breaks
+  detail: One helper replaces six hand-written line-break regexes in env dry-run, upgrade-cli, the template resolver, the API docs markdown and the document designer. A lone carriage return now counts as a line break there too, so a description cannot end the `#` comment in the dry-run output.
+  -->
+- fd06a70: Scaffolded apps mount the security baseline, and `kumiko-upgrade` adds it to existing apps.
+  
+  <!-- kumiko-changes
+  feature: dev-server
+  type: improvement
+  title: Scaffolded apps mount crypto-shredding, rate-limiting and audit next to sessions
+  detail: `scaffoldApp` adds `...composeSecurityStack({ includeSessions: false })` after `createSessionsFeature()` in `src/run-config.ts`, so a production boot no longer warns that the security baseline is incomplete. The initial migration contains the audit table `store_access_log`. crypto-shredding brings the `PLATFORM_KEK`, `SUBJECT_KEYS_DATABASE_URL` and `KUMIKO_BLIND_INDEX_KEY` env block, in which an empty value is invalid, so the scaffolded `.env.example` now lists the three variables commented out.
+  migration: Run the codemod. It adds `...composeSecurityStack({ includeSessions: false })` and its import after `createSessionsFeature()` in the `APP_FEATURES` array literal of `src/run-config.ts`. It skips apps that already mount composeSecurityStack, createCryptoShreddingFeature, createRateLimitingFeature or createAuditFeature, and lists apps as manual whose `bin/main.ts` passes no kmsMode, kms, allowPlaintextPii or kmsWiring to runProdApp (crypto-shredding would abort their boot) or sets `rateLimit: false` (rate-limiting would abort it). Afterwards run `kumiko-schema generate` for the audit table, and remove empty `PLATFORM_KEK=`, `SUBJECT_KEYS_DATABASE_URL=` and `KUMIKO_BLIND_INDEX_KEY=` lines from env files.
+  codemod: scripts/codemod/security-baseline-stack.ts
+  -->
+- 909c26c: kumiko-upgrade no longer stops with "invalid codemod path" on apps older than 0.418: changelog entries whose codemod script was removed no longer carry a codemod path.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: kumiko-upgrade no longer aborts on removed codemods
+  detail: Changelog entries whose codemod script was deleted no longer carry a codemod path, so `kumiko-upgrade --apply` from an older marker runs through instead of stopping with "invalid codemod path". Breaking entries among them show up as manual steps. Nothing to do.
+  -->
+- Updated dependencies [c3994b1]
+- Updated dependencies [4c23c5e]
+- Updated dependencies [9c25606]
+- Updated dependencies [4c23c5e]
+- Updated dependencies [e86a633]
+- Updated dependencies [af73a16]
+- Updated dependencies [e86a633]
+- Updated dependencies [341f713]
+- Updated dependencies [726c8b6]
+- Updated dependencies [50c4902]
+- Updated dependencies [268beed]
+- Updated dependencies [0963398]
+- Updated dependencies [e86a633]
+- Updated dependencies [3ecf59e]
+- Updated dependencies [7996893]
+- Updated dependencies [184b0f3]
+- Updated dependencies [4096b8d]
+- Updated dependencies [23e3d73]
+- Updated dependencies [c3994b1]
+- Updated dependencies [7996893]
+- Updated dependencies [c3994b1]
+- Updated dependencies [23e3d73]
+- Updated dependencies [fef2abd]
+- Updated dependencies [23e3d73]
+- Updated dependencies [0963398]
+- Updated dependencies [c3994b1]
+- Updated dependencies [f42def8]
+- Updated dependencies [c3994b1]
+- Updated dependencies [853f844]
+- Updated dependencies [0eec1dd]
+- Updated dependencies [e86a633]
+- Updated dependencies [909e7da]
+- Updated dependencies [c3994b1]
+- Updated dependencies [ee0e378]
+- Updated dependencies [4c23c5e]
+- Updated dependencies [24673cd]
+- Updated dependencies [e86a633]
+- Updated dependencies [623e88d]
+- Updated dependencies [e7a3b4b]
+- Updated dependencies [51ea6b3]
+- Updated dependencies [81b60cf]
+- Updated dependencies [f71b685]
+- Updated dependencies [034add9]
+- Updated dependencies [4096b8d]
+- Updated dependencies [23e3d73]
+- Updated dependencies [42c9d22]
+- Updated dependencies [39aca71]
+- Updated dependencies [51ea6b3]
+- Updated dependencies [4c23c5e]
+- Updated dependencies [8e8e08d]
+- Updated dependencies [5ee6f36]
+- Updated dependencies [3e00c72]
+- Updated dependencies [3c4d3bd]
+- Updated dependencies [7789ce5]
+- Updated dependencies [a316ed9]
+- Updated dependencies [e5e2407]
+- Updated dependencies [b1eb9f1]
+- Updated dependencies [f64d166]
+- Updated dependencies [a77f453]
+- Updated dependencies [195af25]
+- Updated dependencies [dc0bceb]
+- Updated dependencies [5a1fe99]
+- Updated dependencies [d440709]
+- Updated dependencies [1fff5d3]
+- Updated dependencies [909c26c]
+- Updated dependencies [e4d3302]
+  - @cosmicdrift/kumiko-framework@0.427.0
+  - @cosmicdrift/kumiko-types@0.427.0
+
 ## 0.426.1
 
 ### Patch Changes

@@ -1,5 +1,25 @@
 [
   {
+    "version": "0.427.0",
+    "type": "improvement",
+    "title": "Tenant admins can request a data export or an account deletion for a member"
+  },
+  {
+    "version": "0.427.0",
+    "type": "fix",
+    "title": "Members row menu shows restrict, lift and delete by account status"
+  },
+  {
+    "version": "0.427.0",
+    "type": "fix",
+    "title": "selfService false also removes the anonymous email deletion flow"
+  },
+  {
+    "version": "0.427.0",
+    "type": "fix",
+    "title": "reach check runs before the other-tenants answer"
+  },
+  {
     "version": "0.425.0",
     "type": "breaking",
     "title": "Tenant admins act only on users within their own reach",

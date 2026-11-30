@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.427.0",
+    "type": "fix",
+    "title": "bootstrap owner of an interrupted boot still gets the set-password mail"
+  },
+  {
+    "version": "0.427.0",
+    "type": "improvement",
+    "title": "Bootstrap owner gets a set-password mail on first boot"
+  },
+  {
+    "version": "0.427.0",
+    "type": "fix",
+    "title": "Entity row repair gets a follow-up run"
+  },
+  {
     "version": "0.425.0",
     "type": "fix",
     "title": "Boot dry run lists the KMS trio under kmsMode \"required\""

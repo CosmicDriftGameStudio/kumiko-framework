@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.427.0",
+    "type": "improvement",
+    "title": "branding: public logo route, logo write routes behind BRANDING_LOGO_WRITE_SECRET, BrandingLogoTile, brandingAuthShell"
+  },
+  {
+    "version": "0.427.0",
+    "type": "fix",
+    "title": "Branding and Mollie webhook diagnostics, PDF decode budget fails closed"
+  },
+  {
     "version": "0.425.0",
     "type": "breaking",
     "title": "Branding is its own feature",
