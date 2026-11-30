@@ -199,6 +199,43 @@ describe("rewrapSubjectKeys across KEK sources", () => {
     expect(rows[0]?.kek_version).toBe(1);
   });
 
+  test("a key erased after the scan is not written back into its tombstone", async () => {
+    await seed(KEK_V1, 2);
+    const ids = await raw<Array<{ subject_id: string }>>`
+      SELECT subject_id FROM kumiko_subject_keys ORDER BY subject_id ASC`;
+    const later = ids[1]?.subject_id;
+    if (!later) throw new Error("seed failed");
+    // Both rows are read in one batch; re-wrapping the first erases the second
+    // before its UPDATE runs, like an erase request landing mid-run.
+    await raw`
+      CREATE FUNCTION erase_later_subject() RETURNS trigger AS $$
+      BEGIN
+        UPDATE kumiko_subject_keys SET cipher_key = NULL, erased_at = now()
+        WHERE kek_version = 1 AND erased_at IS NULL;
+        RETURN NULL;
+      END $$ LANGUAGE plpgsql`;
+    await raw`
+      CREATE TRIGGER erase_later_subject AFTER UPDATE ON kumiko_subject_keys
+      FOR EACH ROW WHEN (OLD.kek_version = 1 AND NEW.kek_version = 2)
+      EXECUTE FUNCTION erase_later_subject()`;
+    try {
+      const result = await rewrapSubjectKeys({
+        databaseUrl: DB_URL,
+        fromSource: { env: plainEnv(KEK_V1, 1) },
+        toSource: { env: plainEnv(KEK_V2, 2) },
+      });
+      expect(result.rewrapped).toBe(1);
+      expect(result.skippedErased).toBe(1);
+      const rows = await raw<Array<{ cipher_key: Uint8Array | null; kek_version: number }>>`
+        SELECT cipher_key, kek_version FROM kumiko_subject_keys WHERE subject_id = ${later}`;
+      expect(rows[0]?.cipher_key).toBeNull();
+      expect(rows[0]?.kek_version).toBe(1);
+    } finally {
+      await raw`DROP TRIGGER erase_later_subject ON kumiko_subject_keys`;
+      await raw`DROP FUNCTION erase_later_subject()`;
+    }
+  });
+
   test("a wrong source KEK reports failures without leaking any KEK", async () => {
     await seed(KEK_V1, 1);
     const wrong = Buffer.alloc(32, 9).toString("base64");
