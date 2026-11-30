@@ -8,6 +8,15 @@ import {
   readExtraRuntimeExternals,
 } from "../build-server-bundle.ts";
 
+const RUNTIME_PINS: Record<string, string> = {
+  "@node-rs/argon2": "2.0.2",
+  sharp: "0.34.5",
+  bullmq: "5.81.6",
+  ioredis: "5.11.1",
+  "temporal-polyfill": "0.3.0",
+  pino: "9.14.0",
+};
+
 // Builds a mini-app fixture (bin/main.ts and bin/kumiko.ts share a module) and
 // verifies variant B: one Bun.build call produces server.js and kumiko.js as
 // entries plus a shared chunk instead of two complete bundles.
@@ -16,6 +25,13 @@ function makeFixture(): string {
   mkdirSync(join(dir, "bin"));
   mkdirSync(join(dir, "src"));
   writeFileSync(join(dir, "package.json"), `${JSON.stringify({ name: "fixture-app" })}\n`);
+  // Lowest-priority pin source (repo-root fallback); tests that care about pins write
+  // node_modules/@cosmicdrift/* on top.
+  mkdirSync(join(dir, "packages/framework"), { recursive: true });
+  writeFileSync(
+    join(dir, "packages/framework/package.json"),
+    `${JSON.stringify({ name: "@cosmicdrift/kumiko-framework", dependencies: RUNTIME_PINS })}\n`,
+  );
   writeFileSync(join(dir, "src/shared.ts"), "export function shared(): number { return 42; }\n");
   // main.ts is renamed to server.js; kumiko.ts makes findRepoRoot return this
   // fixture's repoRoot, so kumiko.js is built.
@@ -268,12 +284,77 @@ describe("buildServerBundle (multi-entry + splitting)", () => {
       mkdirSync(join(dir, "packages/framework"), { recursive: true });
       writeFileSync(
         join(dir, "packages/framework/package.json"),
-        `${JSON.stringify({ name: "@cosmicdrift/kumiko-framework", dependencies: { meilisearch: "^0.30.0" } })}\n`,
+        `${JSON.stringify({ name: "@cosmicdrift/kumiko-framework", dependencies: { ...RUNTIME_PINS, meilisearch: "^0.30.0" } })}\n`,
       );
 
       const result = await buildServerBundle({ cwd: dir, outDir: join(dir, "dist-server") });
 
       expect(result.runtimeDeps["meilisearch"]).toBe("^0.58.0");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("pins from a hoisted monorepo root node_modules when the app has none", async () => {
+    const root = mkdtempSync(join(tmpdir(), "server-bundle-hoisted-"));
+    try {
+      const frameworkPkgDir = join(root, "node_modules/@cosmicdrift/kumiko-framework");
+      mkdirSync(frameworkPkgDir, { recursive: true });
+      writeFileSync(
+        join(frameworkPkgDir, "package.json"),
+        `${JSON.stringify({ name: "@cosmicdrift/kumiko-framework", dependencies: RUNTIME_PINS })}\n`,
+      );
+      const appDir = join(root, "apps/app");
+      mkdirSync(join(appDir, "bin"), { recursive: true });
+      writeFileSync(join(appDir, "package.json"), `${JSON.stringify({ name: "hoisted-app" })}\n`);
+      writeFileSync(join(appDir, "bin/main.ts"), `console.log("server");\n`);
+
+      const result = await buildServerBundle({ cwd: appDir, outDir: join(appDir, "dist-server") });
+
+      expect(result.runtimeDeps["bullmq"]).toBe("5.81.6");
+      expect(result.runtimeDeps["ioredis"]).toBe("5.11.1");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("fails the build naming every runtime dependency without a pin", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "server-bundle-nopin-"));
+    try {
+      mkdirSync(join(dir, "bin"));
+      writeFileSync(join(dir, "package.json"), `${JSON.stringify({ name: "nopin-app" })}\n`);
+      writeFileSync(join(dir, "bin/main.ts"), `console.log("server");\n`);
+
+      const build = buildServerBundle({ cwd: dir, outDir: join(dir, "dist-server") });
+
+      await expect(build).rejects.toThrow(/bullmq/);
+      await expect(build).rejects.toThrow(/ioredis/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // sharp and @node-rs/argon2 are pinned by bundled-features only, so a framework-only
+  // install must point at the missing package instead of the installed one.
+  test("names bundled-features when only the framework is installed", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "server-bundle-fw-only-"));
+    try {
+      const { sharp: _sharp, "@node-rs/argon2": _argon2, ...frameworkPins } = RUNTIME_PINS;
+      const frameworkPkgDir = join(dir, "node_modules/@cosmicdrift/kumiko-framework");
+      mkdirSync(frameworkPkgDir, { recursive: true });
+      writeFileSync(
+        join(frameworkPkgDir, "package.json"),
+        `${JSON.stringify({ name: "@cosmicdrift/kumiko-framework", dependencies: frameworkPins })}\n`,
+      );
+      mkdirSync(join(dir, "bin"));
+      writeFileSync(join(dir, "package.json"), `${JSON.stringify({ name: "fw-only-app" })}\n`);
+      writeFileSync(join(dir, "bin/main.ts"), `console.log("server");\n`);
+
+      const build = buildServerBundle({ cwd: dir, outDir: join(dir, "dist-server") });
+
+      await expect(build).rejects.toThrow(
+        /No version pin for runtime dependencies: @node-rs\/argon2, sharp\..*kumiko-bundled-features/,
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

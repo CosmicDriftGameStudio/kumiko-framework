@@ -53,6 +53,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { parseJsonOrThrow, parseJsonSafe } from "@cosmicdrift/kumiko-framework/utils";
+import { findInstalledPackageDir } from "@cosmicdrift/kumiko-server-runtime/resolve-installed-package";
 
 const hasBun = typeof Bun !== "undefined";
 
@@ -385,18 +386,16 @@ function readDeclaredAppDependencies(cwd: string): ReadonlySet<string> {
   ]);
 }
 
-// Resolve versions for the runtime externals: first from installed
-// node_modules/@cosmicdrift/*-packages (relative to cwd, which works for
-// any consumer app), then additionally from packages/framework + bundled-
-// features (the framework's own workspace checkout). Fall back to "*"
-// when no source knows the package name.
+const PIN_SOURCE_PACKAGES = [
+  "@cosmicdrift/kumiko-framework",
+  "@cosmicdrift/kumiko-bundled-features",
+] as const;
+
 async function resolveRuntimeDepsVersions(
   cwd: string,
   repoRoot: string | undefined,
   packages: readonly string[],
 ): Promise<Record<string, string>> {
-  const out: Record<string, string> = {};
-
   const pinSources = [
     ...(repoRoot
       ? [
@@ -405,9 +404,12 @@ async function resolveRuntimeDepsVersions(
         ]
       : []),
     // node_modules applied last among framework sources so installed versions
-    // win over the repo-root fallback.
-    join(cwd, "node_modules/@cosmicdrift/kumiko-framework/package.json"),
-    join(cwd, "node_modules/@cosmicdrift/kumiko-bundled-features/package.json"),
+    // win over the repo-root fallback. Bun hoists workspace deps to the monorepo root, so
+    // they are looked up from the app upwards, not only in its own node_modules.
+    ...PIN_SOURCE_PACKAGES.flatMap((name) => {
+      const dir = findInstalledPackageDir(name, cwd);
+      return dir === undefined ? [] : [join(dir, "package.json")];
+    }),
   ];
   const allDeps: Record<string, string> = {};
   for (const path of pinSources) {
@@ -442,8 +444,28 @@ async function resolveRuntimeDepsVersions(
       if (allDeps[name] === undefined) allDeps[name] = ver;
     }
   }
+  const searched = `node_modules from ${cwd} upwards for ${PIN_SOURCE_PACKAGES.join(" and ")}${repoRoot ? `, ${repoRoot}/packages` : ""} and ${appPkg}`;
+  return pickPinnedVersions(packages, allDeps, searched);
+}
+
+// A package no source knows is an error: a "*" range lets the lock resolve to a new major
+// at image-build time (bullmq 6 instead of 5 broke prod).
+function pickPinnedVersions(
+  packages: readonly string[],
+  allDeps: Readonly<Record<string, string>>,
+  searched: string,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  const missing: string[] = [];
   for (const pkg of packages) {
-    out[pkg] = allDeps[pkg] ?? "*";
+    const version = allDeps[pkg];
+    if (version === undefined) missing.push(pkg);
+    else out[pkg] = version;
+  }
+  if (missing.length > 0) {
+    throw new Error(
+      `No version pin for runtime dependencies: ${missing.join(", ")}. Searched ${searched}. Install both packages (a hoisted parent node_modules counts) or declare the missing ones in the app's package.json.`,
+    );
   }
   return out;
 }

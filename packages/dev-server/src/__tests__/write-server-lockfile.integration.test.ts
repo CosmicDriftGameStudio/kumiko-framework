@@ -115,6 +115,22 @@ describe("writeServerLockfile", () => {
     }
   });
 
+  test("carries a scoped override from the seed lock into the server package", async () => {
+    const seed = readJsonc(REPO_LOCKFILE);
+    const scopedOverride = { [LOCKED_PACKAGE]: { "left-pad": "1.3.0" } };
+    const overrides = {
+      ...z.record(z.string(), z.unknown()).parse(seed["overrides"] ?? {}),
+      ...scopedOverride,
+    };
+    writeFileSync(join(appDir, "bun.lock"), JSON.stringify({ ...seed, overrides }));
+
+    const result = await writeServerLockfile({ cwd: appDir, outDir });
+
+    expect(result.mode).toBe("seeded");
+    expect(readJsonc(join(outDir, "package.json"))["overrides"]).toEqual(overrides);
+    expect(frozenLockfileCheck(outDir)).toBe(0);
+  });
+
   test("resolves fresh when no bun.lock exists above the app", async () => {
     const result = await writeServerLockfile({ cwd: appDir, outDir });
 
