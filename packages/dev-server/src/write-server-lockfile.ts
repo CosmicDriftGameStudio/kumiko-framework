@@ -41,7 +41,10 @@ const runtimePackageSchema = z
 const lockSchema = z
   .object({
     workspaces: z.record(z.string(), z.unknown()),
-    overrides: z.record(z.string(), z.string()).optional(),
+    // Bun writes a scoped override (`"xcode": { "uuid": "11.1.1" }`) as a nested object.
+    overrides: z
+      .record(z.string(), z.union([z.string(), z.record(z.string(), z.string())]))
+      .optional(),
   })
   .passthrough();
 

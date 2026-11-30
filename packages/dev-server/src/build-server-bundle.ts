@@ -385,11 +385,21 @@ function readDeclaredAppDependencies(cwd: string): ReadonlySet<string> {
   ]);
 }
 
-// Resolve versions for the runtime externals: first from installed
-// node_modules/@cosmicdrift/*-packages (relative to cwd, which works for
-// any consumer app), then additionally from packages/framework + bundled-
-// features (the framework's own workspace checkout). Fall back to "*"
-// when no source knows the package name.
+// Bun hoists workspace deps to the monorepo root, so the installed @cosmicdrift packages are
+// found by walking up from the app, not only in its own node_modules.
+function findInstalledPackageJson(startDir: string, packageName: string): string | undefined {
+  let dir = resolve(startDir);
+  for (;;) {
+    const candidate = join(dir, "node_modules", packageName, "package.json");
+    if (existsSync(candidate)) return candidate;
+    const parent = dirname(dir);
+    if (parent === dir) return undefined;
+    dir = parent;
+  }
+}
+
+// A package no source knows is an error: a "*" range lets the lock resolve to a new major
+// at image-build time (bullmq 6 instead of 5 broke prod).
 async function resolveRuntimeDepsVersions(
   cwd: string,
   repoRoot: string | undefined,
@@ -406,8 +416,10 @@ async function resolveRuntimeDepsVersions(
       : []),
     // node_modules applied last among framework sources so installed versions
     // win over the repo-root fallback.
-    join(cwd, "node_modules/@cosmicdrift/kumiko-framework/package.json"),
-    join(cwd, "node_modules/@cosmicdrift/kumiko-bundled-features/package.json"),
+    ...[
+      findInstalledPackageJson(cwd, "@cosmicdrift/kumiko-framework"),
+      findInstalledPackageJson(cwd, "@cosmicdrift/kumiko-bundled-features"),
+    ].filter((path): path is string => path !== undefined),
   ];
   const allDeps: Record<string, string> = {};
   for (const path of pinSources) {
@@ -442,8 +454,16 @@ async function resolveRuntimeDepsVersions(
       if (allDeps[name] === undefined) allDeps[name] = ver;
     }
   }
+  const missing: string[] = [];
   for (const pkg of packages) {
-    out[pkg] = allDeps[pkg] ?? "*";
+    const version = allDeps[pkg];
+    if (version === undefined) missing.push(pkg);
+    else out[pkg] = version;
+  }
+  if (missing.length > 0) {
+    throw new Error(
+      `No version pin for runtime dependencies: ${missing.join(", ")}. Searched: ${pinSources.join(", ")}, ${appPkg}. Install @cosmicdrift/kumiko-framework (a hoisted parent node_modules is found) or declare the package in the app's package.json.`,
+    );
   }
   return out;
 }
