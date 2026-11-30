@@ -257,6 +257,8 @@ export async function scaffoldApp(options: ScaffoldAppOptions): Promise<Scaffold
     appRoot: destination,
     appName: options.name,
     uiRoots: SCAFFOLD_UI_ROOTS,
+    // A new app becomes its own repo, also when scaffolded inside a parent checkout.
+    atGitRoot: true,
   });
   for (const action of syncManagedFiles(managedFacts, { write: true, adopt: false })) {
     if (action.action === "create") files.push(action.path);

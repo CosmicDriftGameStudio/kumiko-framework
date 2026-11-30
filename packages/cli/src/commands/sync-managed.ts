@@ -60,6 +60,7 @@ export const syncManagedCommand: CliCommand = {
     "Renders the managed files (deploy/, .husky/pre-push, .github/workflows, bunfigs,",
     "kumiko/schema.ts) from the installed @cosmicdrift/kumiko-dev-server and writes",
     "the ones that differ. Without --write it only lists what would change.",
+    "An app below another repo's git root gets no .husky or .github of its own.",
     "",
     "Only files that carry the kumiko-managed marker are overwritten. A file with",
     "`kumiko-managed: local <reason>` on the line after the marker is left alone.",

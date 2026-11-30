@@ -200,6 +200,26 @@ describe("kumiko sync-managed", () => {
     expect(actions.some((action) => action.action === "create")).toBe(true);
     expect(existsSync(join(appRoot, ".github"))).toBe(false);
   });
+
+  test("an app in a monorepo subfolder gets no .github or .husky of its own", () => {
+    const repoRoot = appRoot;
+    mkdirSync(join(repoRoot, ".git"));
+    appRoot = join(repoRoot, "apps/game-server");
+    mkdirSync(appRoot, { recursive: true });
+    writeFileSync(join(appRoot, "package.json"), JSON.stringify({ name: "game-server" }));
+    writeFileSync(join(appRoot, "kumiko.config.ts"), APP_CONFIG);
+    try {
+      syncAll();
+      expect(existsSync(join(appRoot, "deploy"))).toBe(true);
+      expect(existsSync(join(appRoot, ".github"))).toBe(false);
+      expect(existsSync(join(appRoot, ".husky"))).toBe(false);
+      expect(
+        checkManagedFiles(facts()).files.some((file) => file.path.startsWith(".github/")),
+      ).toBe(false);
+    } finally {
+      appRoot = repoRoot;
+    }
+  });
 });
 
 describe("template values", () => {

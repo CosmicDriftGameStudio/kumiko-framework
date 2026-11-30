@@ -85,6 +85,15 @@ describe("scaffoldApp", () => {
     expect(pkg.kumiko.deploy.infraRef).toBe("infra-v1");
   });
 
+  test("writes .github and .husky also when scaffolded inside a parent git checkout", async () => {
+    mkdirSync(join(tmp, ".git"));
+    const dest = join(tmp, "my-shop");
+    await scaffoldApp({ name: "my-shop", destination: dest });
+
+    expect(existsSync(join(dest, ".github/workflows/ci.yml"))).toBe(true);
+    expect(existsSync(join(dest, ".husky/pre-push"))).toBe(true);
+  });
+
   test("without an infraRef option the package.json has no kumiko.deploy", async () => {
     const dest = join(tmp, "my-shop");
     await scaffoldApp({ name: "my-shop", destination: dest });

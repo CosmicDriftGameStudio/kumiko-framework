@@ -28,6 +28,8 @@ export type ManagedAppInput = {
   readonly appRoot: string;
   /** Default: package.json `name`. */
   readonly appName?: string;
+  /** Default: true unless the app sits below another git repo's root (a monorepo subfolder). */
+  readonly atGitRoot?: boolean;
   /** kumiko.json uiRoots; a non-empty list turns on UI guards and DOM tests. */
   readonly uiRoots: readonly string[];
 };
@@ -36,9 +38,19 @@ export type ManagedAppFacts = {
   readonly appRoot: string;
   readonly appName: string;
   readonly hasUi: boolean;
+  /** Git and GitHub read .husky and .github only at the repo root. */
+  readonly atGitRoot: boolean;
   readonly config: StaticAppConfig;
   readonly deploy: KumikoReleaseTarget;
 };
+
+function isBelowOuterGitRoot(appRoot: string): boolean {
+  if (existsSync(join(appRoot, ".git"))) return false;
+  for (let dir = dirname(appRoot); dir !== dirname(dir); dir = dirname(dir)) {
+    if (existsSync(join(dir, ".git"))) return true;
+  }
+  return false;
+}
 
 /** Infra tag the managed workflows pin while kumiko.deploy.infraRef is unset; Renovate keeps it current via the reusables-v* rule. */
 export const CURRENT_INFRA_REF = "reusables-v3.0.0";
@@ -111,6 +123,7 @@ export function resolveManagedAppFacts(input: ManagedAppInput): ManagedAppFacts 
     appRoot: input.appRoot,
     appName,
     hasUi: input.uiRoots.length > 0,
+    atGitRoot: input.atGitRoot ?? !isBelowOuterGitRoot(input.appRoot),
     config: readStaticAppConfig(input.appRoot),
     deploy: readReleaseTarget(input.appRoot, appName),
   };
@@ -200,10 +213,18 @@ export function renderManagedTemplates(facts: ManagedAppFacts): readonly Managed
       .map((file) =>
         marked(`deploy/${file.output}`, file.content, "#", file.output.endsWith(".sh")),
       ),
-    marked(".husky/pre-push", readTemplate("husky-pre-push.template"), "#", true),
-    marked(".github/workflows/cache-cleanup.yml", readTemplate("cache-cleanup.yml.template"), "#"),
-    marked(".github/workflows/release.yml", renderReleaseWorkflow(facts), "#"),
-    marked(".github/workflows/ci.yml", renderCiWorkflow(facts), "#"),
+    ...(facts.atGitRoot
+      ? [
+          marked(".husky/pre-push", readTemplate("husky-pre-push.template"), "#", true),
+          marked(
+            ".github/workflows/cache-cleanup.yml",
+            readTemplate("cache-cleanup.yml.template"),
+            "#",
+          ),
+          marked(".github/workflows/release.yml", renderReleaseWorkflow(facts), "#"),
+          marked(".github/workflows/ci.yml", renderCiWorkflow(facts), "#"),
+        ]
+      : []),
     marked("kumiko/schema.ts", readTemplate("kumiko-schema.ts.template"), "//"),
     marked("bin/kumiko.ts", readTemplate("bin-kumiko.ts.template"), "//"),
   ];
