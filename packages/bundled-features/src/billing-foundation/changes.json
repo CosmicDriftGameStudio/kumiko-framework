@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.427.0",
+    "type": "improvement",
+    "title": "Plan-fit checks reuse one translator per registry"
+  },
+  {
+    "version": "0.427.0",
+    "type": "improvement",
+    "title": "Blocked reasons on plan cards, filled from the catalog's stock caps"
+  },
+  {
     "version": "0.425.0",
     "type": "improvement",
     "title": "Stub subscription provider in billing-foundation/testing"

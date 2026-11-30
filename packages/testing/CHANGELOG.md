@@ -1,5 +1,139 @@
 # @cosmicdrift/kumiko-testing
 
+## 0.427.0
+
+### Patch Changes
+
+- 268beed: Dependency round: hono 4.13.22 (security fixes), the meilisearch peer range is `^0.63.0`, and the remaining minor/patch updates. Scaffolded apps pin Bun 1.4.5 and Biome 2.6.9. Managed workflows render the infra reusables at `reusables-v3.0.0`, and the image build pin moves to the same tag.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: hono 4.13.22, meilisearch peer ^0.63.0, Bun 1.4.5 and Biome 2.6.9 pins
+  detail: hono moves to 4.13.22 for the open security advisories. The optional meilisearch peer range is `^0.63.0`; apps on 0.62 only see a peer warning and move with their own dependency update. Scaffolded apps pin Bun 1.4.5 and Biome 2.6.9.
+  -->
+  
+  <!-- kumiko-changes
+  feature: dev-server
+  type: breaking
+  title: Managed workflows render the infra reusables at reusables-v3.0.0 and need the org secret GH_PACKAGES_READ_TOKEN
+  detail: When `kumiko.deploy.infraRef` is unset, managed ci.yml and release.yml render the infra reusables at `reusables-v3.0.0`, and the image build pin moves to the same tag, so installs, tests and the image build get the read-only package token instead of the write PAT. Generated workflows pass `secrets: inherit`; without the org secret `GH_PACKAGES_READ_TOKEN` (classic PAT, `read:packages` only) visible to the repo, `_app-deploy` stops with "GH_PACKAGES_READ_TOKEN missing".
+  migration: Before regenerating the managed files with the bump, make the org secret GH_PACKAGES_READ_TOKEN visible to the repo; or set `kumiko.deploy.infraRef` to keep the previous reusables tag.
+  affects: kumiko.deploy.infraRef, managed workflows
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: scheduleCronJobs: false keeps cron jobs off the wall clock in a test stack
+  detail: `createJobRunner` and `setupTestStack({ jobs })` take `scheduleCronJobs: false`. Cron jobs then get no schedule, so a test on a manual clock is not hit by a real cron tick halfway through; the test dispatches the job itself. Default stays on.
+  -->
+- a0c23e8: `@cosmicdrift/kumiko-testing/video` ships the feature-short template.
+  
+  <!-- kumiko-changes
+  feature: testing
+  type: improvement
+  title: Feature-short template in the video subpath
+  detail: `runShorts(shorts, shortsDir)` records every `ShortDefinition` as a 30 to 40 second clip (problem, title, three app shots, benefit, outro) in German and English, with the Kumiko wordmark and the AI-voice notice. A short is one folder with `short.ts` and `text.{de,en}.yaml`. `downloadShortAssets` fetches music and panels from the media bucket into `<shortsDir>/.cache/assets`, and `moveShortSubtitlesToTop` moves the subtitles clear of the caption strip. `defineShorts` returns the plain video definitions. Stage scenes are laid out at 1920x1080 and the video has that size, app shots are recorded at a 1280x720 viewport so the app text stays readable. Long titles wrap onto two lines. The strip text under each shot keeps clear of the player badge on both sides and shrinks until it fits one line, so keep it a short headline and leave the full sentence to narration and subtitles.
+  -->
+- 853f844: Log redaction, the custom CSS filter, string trims and text parsing no longer slow down quadratically on long runs of the same characters; results are unchanged.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Log redaction, CSS filter and string trims scan long inputs once
+  detail: URL and email redaction in logs, the custom CSS function check, trailing slash, dash, equals and newline trims, and several parsers in the CLI, dev server and guards rescanned long runs of the same characters once per character. They now scan each run once. Output is unchanged.
+  -->
+- 6c88bd7: Template editor: the date format control is hidden only when the editor knows its date variables and the variable is not one of them, a set date style stays editable, and date item fields of repeat rows no longer mark a top-level variable of the same name (`dateVariableNames` now returns `list.field` for item fields). A pasted table cell with line breaks keeps its lines. Entity row repair logs error kinds instead of messages. Short recordings read their panels per scene, and `ShortTexts.hook` is a three-line tuple.
+  
+  <!-- kumiko-changes
+  feature: template-resolver
+  type: fix
+  title: Date format control and table paste keep their data
+  detail: The date format control stays available in editors without a variable schema and for variables that already carry a style. Date item fields of repeat rows are keyed as list.field, so they no longer switch a top-level variable of the same name to a date. Pasted table cells split at line breaks. dateVariableNames now returns list.field keys for item fields; callers that pass its result to the editor need no change.
+  -->
+- 909c26c: kumiko-upgrade no longer stops with "invalid codemod path" on apps older than 0.418: changelog entries whose codemod script was removed no longer carry a codemod path.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: kumiko-upgrade no longer aborts on removed codemods
+  detail: Changelog entries whose codemod script was deleted no longer carry a codemod path, so `kumiko-upgrade --apply` from an older marker runs through instead of stopping with "invalid codemod path". Breaking entries among them show up as manual steps. Nothing to do.
+  -->
+- Updated dependencies [c3994b1]
+- Updated dependencies [4c23c5e]
+- Updated dependencies [9c25606]
+- Updated dependencies [4c23c5e]
+- Updated dependencies [e86a633]
+- Updated dependencies [af73a16]
+- Updated dependencies [e86a633]
+- Updated dependencies [341f713]
+- Updated dependencies [726c8b6]
+- Updated dependencies [50c4902]
+- Updated dependencies [268beed]
+- Updated dependencies [0963398]
+- Updated dependencies [e86a633]
+- Updated dependencies [3ecf59e]
+- Updated dependencies [7996893]
+- Updated dependencies [184b0f3]
+- Updated dependencies [4096b8d]
+- Updated dependencies [23e3d73]
+- Updated dependencies [c3994b1]
+- Updated dependencies [7996893]
+- Updated dependencies [c3994b1]
+- Updated dependencies [23e3d73]
+- Updated dependencies [fef2abd]
+- Updated dependencies [66083e4]
+- Updated dependencies [23e3d73]
+- Updated dependencies [0963398]
+- Updated dependencies [c3994b1]
+- Updated dependencies [f42def8]
+- Updated dependencies [3d83cc7]
+- Updated dependencies [c3994b1]
+- Updated dependencies [853f844]
+- Updated dependencies [0eec1dd]
+- Updated dependencies [e86a633]
+- Updated dependencies [909e7da]
+- Updated dependencies [c3994b1]
+- Updated dependencies [ee0e378]
+- Updated dependencies [4c23c5e]
+- Updated dependencies [24673cd]
+- Updated dependencies [e86a633]
+- Updated dependencies [623e88d]
+- Updated dependencies [e7a3b4b]
+- Updated dependencies [6873209]
+- Updated dependencies [51ea6b3]
+- Updated dependencies [81b60cf]
+- Updated dependencies [f71b685]
+- Updated dependencies [034add9]
+- Updated dependencies [4096b8d]
+- Updated dependencies [23e3d73]
+- Updated dependencies [42c9d22]
+- Updated dependencies [39aca71]
+- Updated dependencies [51ea6b3]
+- Updated dependencies [4c23c5e]
+- Updated dependencies [8e8e08d]
+- Updated dependencies [5ee6f36]
+- Updated dependencies [3e00c72]
+- Updated dependencies [3c4d3bd]
+- Updated dependencies [7789ce5]
+- Updated dependencies [a316ed9]
+- Updated dependencies [e5e2407]
+- Updated dependencies [b1eb9f1]
+- Updated dependencies [f64d166]
+- Updated dependencies [a77f453]
+- Updated dependencies [195af25]
+- Updated dependencies [dc0bceb]
+- Updated dependencies [5a1fe99]
+- Updated dependencies [d440709]
+- Updated dependencies [80c69ef]
+- Updated dependencies [1fff5d3]
+- Updated dependencies [909c26c]
+- Updated dependencies [e4d3302]
+  - @cosmicdrift/kumiko-framework@0.427.0
+  - @cosmicdrift/kumiko-types@0.427.0
+  - @cosmicdrift/kumiko-guards@0.427.0
+
 ## 0.426.1
 
 ### Patch Changes

@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.427.0",
+    "type": "fix",
+    "title": "Concurrent cron scheduler re-create no longer loses the cron"
+  },
+  {
+    "version": "0.427.0",
+    "type": "fix",
+    "title": "Job pod log carries no free error text, scheduleCronJobs false sweeps old cron schedulers"
+  },
+  {
     "version": "0.426.1",
     "type": "fix",
     "title": "Job warn and error log lines reach the pod log redacted"

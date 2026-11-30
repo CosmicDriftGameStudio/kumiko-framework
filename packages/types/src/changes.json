@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.427.0",
+    "type": "improvement",
+    "title": "collapseLineBreaks in @cosmicdrift/kumiko-types/collapse-line-breaks"
+  },
+  {
     "version": "0.425.0",
     "type": "breaking",
     "title": "Unused entity, handler payload and handler result type maps removed",

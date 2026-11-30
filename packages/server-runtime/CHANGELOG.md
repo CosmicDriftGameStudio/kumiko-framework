@@ -1,5 +1,181 @@
 # @cosmicdrift/kumiko-server-runtime
 
+## 0.427.0
+
+### Patch Changes
+
+- c3994b1: A bootstrap owner row that an interrupted boot left without its membership is now completed as a created account, so the set-password mail still goes out once. A failed set-password mail logs an error; a later boot that finds the owner still without a password logs a warning that points to Forgot password.
+  
+  <!-- kumiko-changes
+  feature: server-runtime
+  type: fix
+  title: bootstrap owner of an interrupted boot still gets the set-password mail
+  detail: `seedBootstrapAdmin` reports `created: true` when it completes its own passwordless account that lacked a tenant membership, so `sendSetPasswordMail` sends the mail. A failed or skipped mail logs an error that points to Forgot password; a boot that finds the passwordless owner without sending logs a warning with the same pointer.
+  -->
+- a937e9d: `seeds.bootstrapAdminFromEnv` takes `sendSetPasswordMail: true`: the owner created in that boot gets one "set your password" mail through the new system-only `auth-email-password:write:request-initial-password` handler (link valid 72 hours, own mail type `initial-password`, same token as the reset flow), so the owner does not have to go through "Forgot password?".
+  
+  <!-- kumiko-changes
+  feature: server-runtime
+  type: improvement
+  title: Bootstrap owner gets a set-password mail on first boot
+  detail: Set `sendSetPasswordMail: true` in `seeds.bootstrapAdminFromEnv`. Only the boot that creates the account sends the mail, through the new system-only `request-initial-password` handler (72 h link, own mail text). Without the password-reset flow (`mail` and `auth.mail`) nothing is sent and a send failure never aborts the boot.
+  -->
+- a24f1fe: A tenant admin can request a data export or an account deletion for a member of their tenant. Apps opt in to "Export data", "Restrict account" and "Delete account" in the /members row menu with `createTenantFeature({ memberRowActions: DATA_RIGHTS_MEMBER_ROW_ACTIONS })`; apps that get tenant through `includeBundled` pass `memberRowActions` to `runProdApp`, `runDevApp`, `runWorkerApp` or `composeFeatures` instead. Apps that want only admins to start these requests switch the member's own start off with `createUserDataRightsFeature({ selfService: false })` and `createUserProfileFeature({ accountDeletionRequest: false })`.
+  
+  <!-- kumiko-changes
+  feature: user-data-rights
+  type: improvement
+  title: Tenant admins can request a data export or an account deletion for a member
+  detail: New write handlers `request-export-for-user` and `request-deletion-for-user` (payload `{ userId }`, roles `access.admin`, same reach check as `restrict-account`). The export job, its download link and its mail belong to the member, never to the admin; the admin is the actor (`createdBy`) of the `export-job.created` event. The deletion arms the same grace period and sends the member the same cancel mail as `request-deletion`, and appends a new `user-data-rights:event:deletion-requested-for-user` event (`userId`, `requestedBy`, `tenantId`, `gracePeriodEnd`, no personal data) that names the admin. Deletion is user-wide, so a member of several tenants is refused with the 422 `member_of_other_tenants`; the admin removes that member from the tenant instead. New opt-in option `selfService: false` on `createUserDataRightsFeature` drops the privacy-center screen and the member's own `request-export` / `request-deletion` and the anonymous `request-deletion-by-email` / `confirm-deletion-by-token`; cancel-deletion, the cancel-by-token link, export-status and the download stay. `createUserProfileFeature({ accountDeletionRequest: false })` hides the "Delete account" button and keeps "Cancel deletion".
+  -->
+- c3994b1: A page head resolver's robots value reaches the HTML and the X-Robots-Tag response header.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Page head resolvers can set robots, sent as meta tag and X-Robots-Tag
+  detail: PageHeadMeta takes robots (for example noindex, nofollow). The index HTML gets the robots meta tag and the production static server also sends an X-Robots-Tag header, so crawlers that skip the HTML obey it.
+  -->
+- b880f08: The entity row repair runs once more after the boot run, so rows written by previous-release pods during a rolling deploy get repaired too.
+  
+  <!-- kumiko-changes
+  feature: server-runtime
+  type: fix
+  title: Entity row repair gets a follow-up run
+  detail: `startEntityRowRepairsOnBoot` runs the version alignment and the user-email normalization once at boot and once more 30 minutes after the boot run ended (`followUpDelayMs`), under the same advisory lock. Pods of the previous release keep writing the old row shape while a rolling deploy runs; what they wrote after the last new pod booted stayed wrong until the next deploy. Shutdown cancels a pending follow-up and waits for a running one. It is no recurring job.
+  -->
+- 6c88bd7: Template editor: the date format control is hidden only when the editor knows its date variables and the variable is not one of them, a set date style stays editable, and date item fields of repeat rows no longer mark a top-level variable of the same name (`dateVariableNames` now returns `list.field` for item fields). A pasted table cell with line breaks keeps its lines. Entity row repair logs error kinds instead of messages. Short recordings read their panels per scene, and `ShortTexts.hook` is a three-line tuple.
+  
+  <!-- kumiko-changes
+  feature: template-resolver
+  type: fix
+  title: Date format control and table paste keep their data
+  detail: The date format control stays available in editors without a variable schema and for variables that already carry a style. Date item fields of repeat rows are keyed as list.field, so they no longer switch a top-level variable of the same name to a date. Pasted table cells split at line breaks. dateVariableNames now returns list.field keys for item fields; callers that pass its result to the editor need no change.
+  -->
+- Updated dependencies [c3994b1]
+- Updated dependencies [4c23c5e]
+- Updated dependencies [9c25606]
+- Updated dependencies [c3994b1]
+- Updated dependencies [c3994b1]
+- Updated dependencies [c3994b1]
+- Updated dependencies [a937e9d]
+- Updated dependencies [149c946]
+- Updated dependencies [4c23c5e]
+- Updated dependencies [e86a633]
+- Updated dependencies [af73a16]
+- Updated dependencies [807e7c4]
+- Updated dependencies [c3994b1]
+- Updated dependencies [e86a633]
+- Updated dependencies [341f713]
+- Updated dependencies [726c8b6]
+- Updated dependencies [a24f1fe]
+- Updated dependencies [50c4902]
+- Updated dependencies [268beed]
+- Updated dependencies [0963398]
+- Updated dependencies [e86a633]
+- Updated dependencies [3ecf59e]
+- Updated dependencies [7996893]
+- Updated dependencies [184b0f3]
+- Updated dependencies [4096b8d]
+- Updated dependencies [0963398]
+- Updated dependencies [4096b8d]
+- Updated dependencies [23e3d73]
+- Updated dependencies [c3994b1]
+- Updated dependencies [7996893]
+- Updated dependencies [c3994b1]
+- Updated dependencies [23e3d73]
+- Updated dependencies [a32bd27]
+- Updated dependencies [fef2abd]
+- Updated dependencies [23e3d73]
+- Updated dependencies [23e3d73]
+- Updated dependencies [23e3d73]
+- Updated dependencies [0963398]
+- Updated dependencies [c3994b1]
+- Updated dependencies [f42def8]
+- Updated dependencies [3d83cc7]
+- Updated dependencies [c3994b1]
+- Updated dependencies [5e7231a]
+- Updated dependencies [6cf684b]
+- Updated dependencies [96ac59a]
+- Updated dependencies [6453cd2]
+- Updated dependencies [4096b8d]
+- Updated dependencies [89d598d]
+- Updated dependencies [c3994b1]
+- Updated dependencies [c3994b1]
+- Updated dependencies [c3994b1]
+- Updated dependencies [853f844]
+- Updated dependencies [0eec1dd]
+- Updated dependencies [e86a633]
+- Updated dependencies [909e7da]
+- Updated dependencies [c3994b1]
+- Updated dependencies [ee0e378]
+- Updated dependencies [c3994b1]
+- Updated dependencies [96f313f]
+- Updated dependencies [4eeaa6a]
+- Updated dependencies [4c23c5e]
+- Updated dependencies [0363ef6]
+- Updated dependencies [24673cd]
+- Updated dependencies [e86a633]
+- Updated dependencies [4096b8d]
+- Updated dependencies [c3994b1]
+- Updated dependencies [23e3d73]
+- Updated dependencies [623e88d]
+- Updated dependencies [0963398]
+- Updated dependencies [e7a3b4b]
+- Updated dependencies [e86a633]
+- Updated dependencies [51ea6b3]
+- Updated dependencies [81b60cf]
+- Updated dependencies [f71b685]
+- Updated dependencies [034add9]
+- Updated dependencies [4096b8d]
+- Updated dependencies [23e3d73]
+- Updated dependencies [42c9d22]
+- Updated dependencies [39aca71]
+- Updated dependencies [51ea6b3]
+- Updated dependencies [4c23c5e]
+- Updated dependencies [c3994b1]
+- Updated dependencies [8e8e08d]
+- Updated dependencies [8e8e08d]
+- Updated dependencies [c3994b1]
+- Updated dependencies [5ee6f36]
+- Updated dependencies [f71b685]
+- Updated dependencies [473cd81]
+- Updated dependencies [bd5748a]
+- Updated dependencies [c3994b1]
+- Updated dependencies [3e00c72]
+- Updated dependencies [3c4d3bd]
+- Updated dependencies [7789ce5]
+- Updated dependencies [aa89fa9]
+- Updated dependencies [a316ed9]
+- Updated dependencies [0ef8b2e]
+- Updated dependencies [0ef8b2e]
+- Updated dependencies [913085a]
+- Updated dependencies [e5e2407]
+- Updated dependencies [b1eb9f1]
+- Updated dependencies [6f763c5]
+- Updated dependencies [cf5bd05]
+- Updated dependencies [6d848fc]
+- Updated dependencies [f64d166]
+- Updated dependencies [f9fb211]
+- Updated dependencies [a77f453]
+- Updated dependencies [195af25]
+- Updated dependencies [f8226e0]
+- Updated dependencies [5ec3481]
+- Updated dependencies [dc0bceb]
+- Updated dependencies [6c88bd7]
+- Updated dependencies [5a1fe99]
+- Updated dependencies [d440709]
+- Updated dependencies [c3994b1]
+- Updated dependencies [c3994b1]
+- Updated dependencies [1fff5d3]
+- Updated dependencies [909c26c]
+- Updated dependencies [e4d3302]
+- Updated dependencies [c3994b1]
+  - @cosmicdrift/kumiko-framework@0.427.0
+  - @cosmicdrift/kumiko-renderer@0.427.0
+  - @cosmicdrift/kumiko-types@0.427.0
+  - @cosmicdrift/kumiko-bundled-features@0.427.0
+
 ## 0.426.1
 
 ### Patch Changes

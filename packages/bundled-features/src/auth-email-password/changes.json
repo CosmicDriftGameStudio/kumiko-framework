@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.427.0",
+    "type": "fix",
+    "title": "Login on a deep link no longer jumps to the post-auth landing"
+  },
+  {
+    "version": "0.427.0",
+    "type": "fix",
+    "title": "Parallel logins no longer block each other"
+  },
+  {
     "version": "0.426.1",
     "type": "fix",
     "title": "Login membership gate shared, malformed answers and non-uuid ids handled, invite validation errors mapped per path"

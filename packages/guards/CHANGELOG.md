@@ -1,5 +1,171 @@
 # @cosmicdrift/kumiko-guards
 
+## 0.427.0
+
+### Patch Changes
+
+- fef2abd: The bundled picomatch security exception is gone because GitHub withdrew the advisory. The license scan now reads only the repo's own install plus a parent workspace that lists the repo as a member, and it reads Bun's isolated store under `node_modules/.bun`. The biome app preset turns `noConsole` off for seeds, videos and the screenshot and video Playwright configs.
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: fix
+  title: License scan reads the repo's own install and Bun's isolated store
+  detail: The license guard no longer picks up packages from the node_modules of unrelated parent directories, only from the repo, its workspace members and a parent workspace that lists the repo. It now also reads node_modules/.bun, so apps installed with Bun's isolated linker are scanned completely. The bundled picomatch security exception is removed because the advisory was withdrawn. Repos installed with the isolated linker now get their transitive packages checked, which can surface new findings such as MPL-2.0 packages or packages without a license field; add an exception to dependency-license-exceptions.json where the package is acceptable. A repo-local picomatch exception can be deleted.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: biome-app preset allows console in seeds, videos and screenshot configs
+  detail: The preset turns noConsole off for seeds/**, videos/**, playwright.videos.config.ts and playwright.screenshots.config.ts, so apps that include these paths in their biome files no longer need their own noConsole override.
+  -->
+- 66083e4: The bundled license exceptions now cover mollie-api-typescript.
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: fix
+  title: Bundled license exception for mollie-api-typescript
+  detail: mollie-api-typescript, which kumiko-bundled-features pulls in, has no license field in its package.json; the shipped LICENSE.md is BSD 2-Clause. The license guard now accepts it through the bundled exceptions, so a repo-local exception for it can be deleted.
+  -->
+- 3d83cc7: `letter-foundation`: approval checks the monthly limit, and duplex letters start every file on a new sheet.
+  
+  <!-- kumiko-changes
+  feature: letter-foundation
+  type: improvement
+  title: `letter-foundation`: `approve` refuses a letter the monthly limit does not cover; every file of a duplex letter starts on a new sheet
+  detail: `approve` fails with `letter_monthly_limit_not_covered` when the limit minus the month's usage and the price of all approved, not yet handed-over letters is smaller than the price of the letter; the letter stays in `awaiting-approval`. The preview counts the same way. The reservation at handover stays the binding check. `cancelLetterBeforeHandover(ctx, letterId)` cancels a waiting or approved letter without the `LetterApprover` role check. In duplex, a blank page follows a file with an odd page count, so the next file begins on a new sheet; sheets and price come from the merged document.
+  -->
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: fix
+  title: The Direct-Entity-Writes guard finds tables that are destructured from `createEntityExecutor`
+  detail: `export const { executor, table: fooTable } = createEntityExecutor(entity)` now counts as an event-sourced table, in the guard and in the `kumiko-es-tables.json` catalog of a package. Before, such tables (for example `letterTable`, `signatureRequestTable`) were missing from the catalog, so a consumer's direct write on them went unnoticed.
+  -->
+- 853f844: Log redaction, the custom CSS filter, string trims and text parsing no longer slow down quadratically on long runs of the same characters; results are unchanged.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Log redaction, CSS filter and string trims scan long inputs once
+  detail: URL and email redaction in logs, the custom CSS function check, trailing slash, dash, equals and newline trims, and several parsers in the CLI, dev server and guards rescanned long runs of the same characters once per character. They now scan each run once. Output is unchanged.
+  -->
+- 6873209: Worktree pre-push runs test:lib-coverage when the package declares it
+  
+  The hook runs `test:lib-coverage` after `test` and `test:dom` in the same lane, so per-file coverage thresholds fail before CI does. Packages without the script see it reported as skipped.
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: improvement
+  title: Worktree pre-push runs test:lib-coverage when the package declares it
+  -->
+- 5a1fe99: Review fixes in tooling: the security-baseline-stack codemod reads `runProdApp` options from the AST, a CSV that quotes `%PDF-` in a cell is accepted again, and one shared helper collapses line breaks.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: CSV uploads quoting %PDF- in a cell are accepted again
+  detail: The text-format check for aliased extensions such as csv counts a PDF header only at byte 0, as before the 1024-byte header search. A real PDF renamed to .csv is still refused as a binary format.
+  -->
+  
+  <!-- kumiko-changes
+  feature: feature-ast
+  type: fix
+  title: security-baseline-stack codemod checks the runProdApp options object
+  detail: The codemod parses bin/main.ts and looks for kmsMode, kms, allowPlaintextPii or a kmsWiring spread, and for rateLimit false, inside the options object of runProdApp calls. Comments, other objects and type annotations no longer count as KMS wiring, and runProdApp options that are not an object literal are reported as manual.
+  -->
+  
+  <!-- kumiko-changes
+  feature: types
+  type: improvement
+  title: collapseLineBreaks in @cosmicdrift/kumiko-types/collapse-line-breaks
+  detail: One helper replaces six hand-written line-break regexes in env dry-run, upgrade-cli, the template resolver, the API docs markdown and the document designer. A lone carriage return now counts as a line break there too, so a description cannot end the `#` comment in the dry-run output.
+  -->
+- 80c69ef: check-security picks the latest-expiring active exception per advisory, and the bundled picomatch exception is renewed to 2026-12-29.
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: fix
+  title: Security check uses the latest-expiring exception
+  detail: When the bundled list and a repo list both carry an exception for the same advisory, `kumiko-guards security` now uses the active entry with the latest `expires`. A repo can renew an exception without waiting for a guards release, and an early bundled date no longer triggers the expiring-soon block. The bundled picomatch exception (GHSA-FC5Q-39XC-VJPF) runs until 2026-12-29.
+  -->
+- 909c26c: kumiko-upgrade no longer stops with "invalid codemod path" on apps older than 0.418: changelog entries whose codemod script was removed no longer carry a codemod path.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: kumiko-upgrade no longer aborts on removed codemods
+  detail: Changelog entries whose codemod script was deleted no longer carry a codemod path, so `kumiko-upgrade --apply` from an older marker runs through instead of stopping with "invalid codemod path". Breaking entries among them show up as manual steps. Nothing to do.
+  -->
+- Updated dependencies [c3994b1]
+- Updated dependencies [4c23c5e]
+- Updated dependencies [9c25606]
+- Updated dependencies [4c23c5e]
+- Updated dependencies [e86a633]
+- Updated dependencies [af73a16]
+- Updated dependencies [e86a633]
+- Updated dependencies [341f713]
+- Updated dependencies [726c8b6]
+- Updated dependencies [50c4902]
+- Updated dependencies [268beed]
+- Updated dependencies [0963398]
+- Updated dependencies [e86a633]
+- Updated dependencies [3ecf59e]
+- Updated dependencies [7996893]
+- Updated dependencies [184b0f3]
+- Updated dependencies [4096b8d]
+- Updated dependencies [23e3d73]
+- Updated dependencies [c3994b1]
+- Updated dependencies [7996893]
+- Updated dependencies [c3994b1]
+- Updated dependencies [23e3d73]
+- Updated dependencies [fef2abd]
+- Updated dependencies [23e3d73]
+- Updated dependencies [0963398]
+- Updated dependencies [c3994b1]
+- Updated dependencies [f42def8]
+- Updated dependencies [c3994b1]
+- Updated dependencies [853f844]
+- Updated dependencies [0eec1dd]
+- Updated dependencies [e86a633]
+- Updated dependencies [909e7da]
+- Updated dependencies [c3994b1]
+- Updated dependencies [ee0e378]
+- Updated dependencies [4c23c5e]
+- Updated dependencies [24673cd]
+- Updated dependencies [e86a633]
+- Updated dependencies [623e88d]
+- Updated dependencies [e7a3b4b]
+- Updated dependencies [51ea6b3]
+- Updated dependencies [81b60cf]
+- Updated dependencies [f71b685]
+- Updated dependencies [034add9]
+- Updated dependencies [4096b8d]
+- Updated dependencies [23e3d73]
+- Updated dependencies [42c9d22]
+- Updated dependencies [39aca71]
+- Updated dependencies [51ea6b3]
+- Updated dependencies [4c23c5e]
+- Updated dependencies [8e8e08d]
+- Updated dependencies [5ee6f36]
+- Updated dependencies [3e00c72]
+- Updated dependencies [3c4d3bd]
+- Updated dependencies [7789ce5]
+- Updated dependencies [a316ed9]
+- Updated dependencies [e5e2407]
+- Updated dependencies [b1eb9f1]
+- Updated dependencies [f64d166]
+- Updated dependencies [a77f453]
+- Updated dependencies [195af25]
+- Updated dependencies [dc0bceb]
+- Updated dependencies [5a1fe99]
+- Updated dependencies [d440709]
+- Updated dependencies [1fff5d3]
+- Updated dependencies [909c26c]
+- Updated dependencies [e4d3302]
+  - @cosmicdrift/kumiko-framework@0.427.0
+  - @cosmicdrift/kumiko-types@0.427.0
+
 ## 0.426.1
 
 ### Patch Changes

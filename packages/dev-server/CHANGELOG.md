@@ -1,5 +1,266 @@
 # @cosmicdrift/kumiko-dev-server
 
+## 0.427.0
+
+### Minor Changes
+
+- 268beed: Dependency round: hono 4.13.22 (security fixes), the meilisearch peer range is `^0.63.0`, and the remaining minor/patch updates. Scaffolded apps pin Bun 1.4.5 and Biome 2.6.9. Managed workflows render the infra reusables at `reusables-v3.0.0`, and the image build pin moves to the same tag.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: hono 4.13.22, meilisearch peer ^0.63.0, Bun 1.4.5 and Biome 2.6.9 pins
+  detail: hono moves to 4.13.22 for the open security advisories. The optional meilisearch peer range is `^0.63.0`; apps on 0.62 only see a peer warning and move with their own dependency update. Scaffolded apps pin Bun 1.4.5 and Biome 2.6.9.
+  -->
+  
+  <!-- kumiko-changes
+  feature: dev-server
+  type: breaking
+  title: Managed workflows render the infra reusables at reusables-v3.0.0 and need the org secret GH_PACKAGES_READ_TOKEN
+  detail: When `kumiko.deploy.infraRef` is unset, managed ci.yml and release.yml render the infra reusables at `reusables-v3.0.0`, and the image build pin moves to the same tag, so installs, tests and the image build get the read-only package token instead of the write PAT. Generated workflows pass `secrets: inherit`; without the org secret `GH_PACKAGES_READ_TOKEN` (classic PAT, `read:packages` only) visible to the repo, `_app-deploy` stops with "GH_PACKAGES_READ_TOKEN missing".
+  migration: Before regenerating the managed files with the bump, make the org secret GH_PACKAGES_READ_TOKEN visible to the repo; or set `kumiko.deploy.infraRef` to keep the previous reusables tag.
+  affects: kumiko.deploy.infraRef, managed workflows
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: scheduleCronJobs: false keeps cron jobs off the wall clock in a test stack
+  detail: `createJobRunner` and `setupTestStack({ jobs })` take `scheduleCronJobs: false`. Cron jobs then get no schedule, so a test on a manual clock is not hit by a real cron tick halfway through; the test dispatches the job itself. Default stays on.
+  -->
+
+### Patch Changes
+
+- a937e9d: `seeds.bootstrapAdminFromEnv` takes `sendSetPasswordMail: true`: the owner created in that boot gets one "set your password" mail through the new system-only `auth-email-password:write:request-initial-password` handler (link valid 72 hours, own mail type `initial-password`, same token as the reset flow), so the owner does not have to go through "Forgot password?".
+  
+  <!-- kumiko-changes
+  feature: server-runtime
+  type: improvement
+  title: Bootstrap owner gets a set-password mail on first boot
+  detail: Set `sendSetPasswordMail: true` in `seeds.bootstrapAdminFromEnv`. Only the boot that creates the account sends the mail, through the new system-only `request-initial-password` handler (72 h link, own mail text). Without the password-reset flow (`mail` and `auth.mail`) nothing is sent and a send failure never aborts the boot.
+  -->
+- de66efa: Monorepo apps get the framework's runtime pins from a hoisted `node_modules`, a missing pin fails the server build instead of writing `*`, and scoped overrides in the seed `bun.lock` no longer abort the build.
+  
+  <!-- kumiko-changes
+  feature: dev-server
+  type: fix
+  title: Server bundle pins runtime dependencies in hoisted monorepos and accepts scoped overrides
+  detail: `buildServerBundle` now walks up from the app to find the installed `@cosmicdrift/kumiko-framework` and `kumiko-bundled-features`, so Bun monorepo apps get the framework's pins (for example bullmq 5.x). A runtime dependency without any pin aborts the build with all missing names instead of being written as `*`; an app where `@cosmicdrift/kumiko-bundled-features` cannot be found must declare `sharp` and `@node-rs/argon2` itself. The server lockfile writer accepts scoped overrides such as `"xcode": { "uuid": "11.1.1" }` and carries them into the server package, so apps no longer strip them from `bun.lock` before building.
+  -->
+- a24f1fe: A tenant admin can request a data export or an account deletion for a member of their tenant. Apps opt in to "Export data", "Restrict account" and "Delete account" in the /members row menu with `createTenantFeature({ memberRowActions: DATA_RIGHTS_MEMBER_ROW_ACTIONS })`; apps that get tenant through `includeBundled` pass `memberRowActions` to `runProdApp`, `runDevApp`, `runWorkerApp` or `composeFeatures` instead. Apps that want only admins to start these requests switch the member's own start off with `createUserDataRightsFeature({ selfService: false })` and `createUserProfileFeature({ accountDeletionRequest: false })`.
+  
+  <!-- kumiko-changes
+  feature: user-data-rights
+  type: improvement
+  title: Tenant admins can request a data export or an account deletion for a member
+  detail: New write handlers `request-export-for-user` and `request-deletion-for-user` (payload `{ userId }`, roles `access.admin`, same reach check as `restrict-account`). The export job, its download link and its mail belong to the member, never to the admin; the admin is the actor (`createdBy`) of the `export-job.created` event. The deletion arms the same grace period and sends the member the same cancel mail as `request-deletion`, and appends a new `user-data-rights:event:deletion-requested-for-user` event (`userId`, `requestedBy`, `tenantId`, `gracePeriodEnd`, no personal data) that names the admin. Deletion is user-wide, so a member of several tenants is refused with the 422 `member_of_other_tenants`; the admin removes that member from the tenant instead. New opt-in option `selfService: false` on `createUserDataRightsFeature` drops the privacy-center screen and the member's own `request-export` / `request-deletion` and the anonymous `request-deletion-by-email` / `confirm-deletion-by-token`; cancel-deletion, the cancel-by-token link, export-status and the download stay. `createUserProfileFeature({ accountDeletionRequest: false })` hides the "Delete account" button and keeps "Cancel deletion".
+  -->
+- 853f844: Log redaction, the custom CSS filter, string trims and text parsing no longer slow down quadratically on long runs of the same characters; results are unchanged.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Log redaction, CSS filter and string trims scan long inputs once
+  detail: URL and email redaction in logs, the custom CSS function check, trailing slash, dash, equals and newline trims, and several parsers in the CLI, dev server and guards rescanned long runs of the same characters once per character. They now scan each run once. Output is unchanged.
+  -->
+- 0eec1dd: Origin and path trailing-slash trimming, sender address parsing and document text conversion run in linear time; master key versions in error messages sort numerically; the generated deploy/Dockerfile.dockerignore excludes .env* (except .env.example), .pem and .key files.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Linear-time string trimming and parsing, numeric key versions in errors, .env* excluded from the image build context
+  detail: Trimming trailing slashes from origins and routed paths, parsing the inbound sender address and converting document HTML to text no longer backtrack on long slash, whitespace or angle-bracket runs. The master key provider lists keyring versions in numeric order in its error messages, so version 10 follows version 2. The managed `deploy/Dockerfile.dockerignore` excludes `**/.env*` (except `.env.example`), `**/*.pem` and `**/*.key` from the build context; `kumiko sync-managed --write` refreshes the file.
+  -->
+- 5a1fe99: Review fixes in tooling: the security-baseline-stack codemod reads `runProdApp` options from the AST, a CSV that quotes `%PDF-` in a cell is accepted again, and one shared helper collapses line breaks.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: CSV uploads quoting %PDF- in a cell are accepted again
+  detail: The text-format check for aliased extensions such as csv counts a PDF header only at byte 0, as before the 1024-byte header search. A real PDF renamed to .csv is still refused as a binary format.
+  -->
+  
+  <!-- kumiko-changes
+  feature: feature-ast
+  type: fix
+  title: security-baseline-stack codemod checks the runProdApp options object
+  detail: The codemod parses bin/main.ts and looks for kmsMode, kms, allowPlaintextPii or a kmsWiring spread, and for rateLimit false, inside the options object of runProdApp calls. Comments, other objects and type annotations no longer count as KMS wiring, and runProdApp options that are not an object literal are reported as manual.
+  -->
+  
+  <!-- kumiko-changes
+  feature: types
+  type: improvement
+  title: collapseLineBreaks in @cosmicdrift/kumiko-types/collapse-line-breaks
+  detail: One helper replaces six hand-written line-break regexes in env dry-run, upgrade-cli, the template resolver, the API docs markdown and the document designer. A lone carriage return now counts as a line break there too, so a description cannot end the `#` comment in the dry-run output.
+  -->
+- fd06a70: Scaffolded apps mount the security baseline, and `kumiko-upgrade` adds it to existing apps.
+  
+  <!-- kumiko-changes
+  feature: dev-server
+  type: improvement
+  title: Scaffolded apps mount crypto-shredding, rate-limiting and audit next to sessions
+  detail: `scaffoldApp` adds `...composeSecurityStack({ includeSessions: false })` after `createSessionsFeature()` in `src/run-config.ts`, so a production boot no longer warns that the security baseline is incomplete. The initial migration contains the audit table `store_access_log`. crypto-shredding brings the `PLATFORM_KEK`, `SUBJECT_KEYS_DATABASE_URL` and `KUMIKO_BLIND_INDEX_KEY` env block, in which an empty value is invalid, so the scaffolded `.env.example` now lists the three variables commented out.
+  migration: Run the codemod. It adds `...composeSecurityStack({ includeSessions: false })` and its import after `createSessionsFeature()` in the `APP_FEATURES` array literal of `src/run-config.ts`. It skips apps that already mount composeSecurityStack, createCryptoShreddingFeature, createRateLimitingFeature or createAuditFeature, and lists apps as manual whose `bin/main.ts` passes no kmsMode, kms, allowPlaintextPii or kmsWiring to runProdApp (crypto-shredding would abort their boot) or sets `rateLimit: false` (rate-limiting would abort it). Afterwards run `kumiko-schema generate` for the audit table, and remove empty `PLATFORM_KEK=`, `SUBJECT_KEYS_DATABASE_URL=` and `KUMIKO_BLIND_INDEX_KEY=` lines from env files.
+  codemod: scripts/codemod/security-baseline-stack.ts
+  -->
+- 2b2f2e7: `kumiko-build` keeps `process.env.NODE_ENV` a runtime read in the server bundle.
+  
+  <!-- kumiko-changes
+  feature: dev-server
+  type: fix
+  title: The production server bundle reads NODE_ENV at runtime
+  detail: Bun.build inlined the build host's NODE_ENV into `process.env.NODE_ENV`. The image build runs without it, so a deployed server took the development branch of every such check, for example the JSON-safety check in buildAppSchema. The bundle now reads the container's NODE_ENV.
+  -->
+- 3977706: `kumiko sync-managed` and `kumiko check managed` skip `.github/workflows` and `.husky` for an app below another repo's git root.
+  
+  <!-- kumiko-changes
+  feature: dev-server
+  type: fix
+  title: sync-managed leaves out .github and .husky in a monorepo subfolder
+  detail: Git and GitHub read `.husky` and `.github` only at the repo root. An app in a monorepo subfolder (a `.git` above the app, none in it) no longer gets those files written by `kumiko sync-managed --write`, and `kumiko check managed` no longer reports them missing. `kumiko new app` still writes them, also inside a parent checkout. Delete `.github/workflows` and `.husky/pre-push` that an earlier sync wrote into such an app folder; nothing reads them there.
+  -->
+- 909c26c: kumiko-upgrade no longer stops with "invalid codemod path" on apps older than 0.418: changelog entries whose codemod script was removed no longer carry a codemod path.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: kumiko-upgrade no longer aborts on removed codemods
+  detail: Changelog entries whose codemod script was deleted no longer carry a codemod path, so `kumiko-upgrade --apply` from an older marker runs through instead of stopping with "invalid codemod path". Breaking entries among them show up as manual steps. Nothing to do.
+  -->
+- Updated dependencies [c3994b1]
+- Updated dependencies [4c23c5e]
+- Updated dependencies [9c25606]
+- Updated dependencies [c3994b1]
+- Updated dependencies [c3994b1]
+- Updated dependencies [c3994b1]
+- Updated dependencies [a937e9d]
+- Updated dependencies [149c946]
+- Updated dependencies [4c23c5e]
+- Updated dependencies [e86a633]
+- Updated dependencies [af73a16]
+- Updated dependencies [807e7c4]
+- Updated dependencies [c3994b1]
+- Updated dependencies [e86a633]
+- Updated dependencies [341f713]
+- Updated dependencies [726c8b6]
+- Updated dependencies [a24f1fe]
+- Updated dependencies [50c4902]
+- Updated dependencies [268beed]
+- Updated dependencies [0963398]
+- Updated dependencies [e86a633]
+- Updated dependencies [3ecf59e]
+- Updated dependencies [7996893]
+- Updated dependencies [184b0f3]
+- Updated dependencies [4096b8d]
+- Updated dependencies [0963398]
+- Updated dependencies [4096b8d]
+- Updated dependencies [23e3d73]
+- Updated dependencies [c3994b1]
+- Updated dependencies [a0c23e8]
+- Updated dependencies [7996893]
+- Updated dependencies [c3994b1]
+- Updated dependencies [23e3d73]
+- Updated dependencies [a32bd27]
+- Updated dependencies [fef2abd]
+- Updated dependencies [66083e4]
+- Updated dependencies [23e3d73]
+- Updated dependencies [23e3d73]
+- Updated dependencies [23e3d73]
+- Updated dependencies [0963398]
+- Updated dependencies [c3994b1]
+- Updated dependencies [f42def8]
+- Updated dependencies [3d83cc7]
+- Updated dependencies [c3994b1]
+- Updated dependencies [5e7231a]
+- Updated dependencies [6cf684b]
+- Updated dependencies [96ac59a]
+- Updated dependencies [6453cd2]
+- Updated dependencies [4096b8d]
+- Updated dependencies [89d598d]
+- Updated dependencies [c3994b1]
+- Updated dependencies [c3994b1]
+- Updated dependencies [c3994b1]
+- Updated dependencies [853f844]
+- Updated dependencies [0eec1dd]
+- Updated dependencies [e86a633]
+- Updated dependencies [909e7da]
+- Updated dependencies [c3994b1]
+- Updated dependencies [ee0e378]
+- Updated dependencies [c3994b1]
+- Updated dependencies [96f313f]
+- Updated dependencies [4eeaa6a]
+- Updated dependencies [4c23c5e]
+- Updated dependencies [0363ef6]
+- Updated dependencies [24673cd]
+- Updated dependencies [e86a633]
+- Updated dependencies [4096b8d]
+- Updated dependencies [c3994b1]
+- Updated dependencies [23e3d73]
+- Updated dependencies [623e88d]
+- Updated dependencies [0963398]
+- Updated dependencies [e7a3b4b]
+- Updated dependencies [e86a633]
+- Updated dependencies [6873209]
+- Updated dependencies [51ea6b3]
+- Updated dependencies [81b60cf]
+- Updated dependencies [f71b685]
+- Updated dependencies [034add9]
+- Updated dependencies [4096b8d]
+- Updated dependencies [23e3d73]
+- Updated dependencies [42c9d22]
+- Updated dependencies [39aca71]
+- Updated dependencies [51ea6b3]
+- Updated dependencies [4c23c5e]
+- Updated dependencies [c3994b1]
+- Updated dependencies [8e8e08d]
+- Updated dependencies [8e8e08d]
+- Updated dependencies [c3994b1]
+- Updated dependencies [5ee6f36]
+- Updated dependencies [f71b685]
+- Updated dependencies [473cd81]
+- Updated dependencies [bd5748a]
+- Updated dependencies [c3994b1]
+- Updated dependencies [3e00c72]
+- Updated dependencies [3c4d3bd]
+- Updated dependencies [7789ce5]
+- Updated dependencies [aa89fa9]
+- Updated dependencies [a316ed9]
+- Updated dependencies [0ef8b2e]
+- Updated dependencies [0ef8b2e]
+- Updated dependencies [b880f08]
+- Updated dependencies [913085a]
+- Updated dependencies [e5e2407]
+- Updated dependencies [b1eb9f1]
+- Updated dependencies [6f763c5]
+- Updated dependencies [cf5bd05]
+- Updated dependencies [6d848fc]
+- Updated dependencies [f64d166]
+- Updated dependencies [f9fb211]
+- Updated dependencies [a77f453]
+- Updated dependencies [195af25]
+- Updated dependencies [f8226e0]
+- Updated dependencies [5ec3481]
+- Updated dependencies [dc0bceb]
+- Updated dependencies [6c88bd7]
+- Updated dependencies [5a1fe99]
+- Updated dependencies [fd06a70]
+- Updated dependencies [d440709]
+- Updated dependencies [80c69ef]
+- Updated dependencies [c3994b1]
+- Updated dependencies [c3994b1]
+- Updated dependencies [1fff5d3]
+- Updated dependencies [909c26c]
+- Updated dependencies [e4d3302]
+- Updated dependencies [c3994b1]
+  - @cosmicdrift/kumiko-framework@0.427.0
+  - @cosmicdrift/kumiko-renderer@0.427.0
+  - @cosmicdrift/kumiko-types@0.427.0
+  - @cosmicdrift/kumiko-bundled-features@0.427.0
+  - @cosmicdrift/kumiko-server-runtime@0.427.0
+  - @cosmicdrift/kumiko-feature-ast@0.427.0
+  - @cosmicdrift/kumiko-testing@0.427.0
+  - @cosmicdrift/kumiko-guards@0.427.0
+
 ## 0.426.1
 
 ### Patch Changes

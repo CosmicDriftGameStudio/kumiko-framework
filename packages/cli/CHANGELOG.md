@@ -1,5 +1,167 @@
 # @cosmicdrift/kumiko-cli
 
+## 0.427.0
+
+### Patch Changes
+
+- f42def8: `rewrapSubjectKeys` accepts a KEK source per side (plaintext or KMS wiring), and `kumiko kek rewrap` / `kumiko kek rewrap-blind-index-key` run it from env.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: KEK rewrap and blind-index key re-encryption across two KEK sources, plaintext or KMS
+  detail: `rewrapSubjectKeys` and the new `kumiko kek` commands take source and target KEK in either form, so subject keys move between deployments without a plaintext KEK leaving the process.
+  -->
+  
+  ## Release-Notiz
+  
+  Additive. Target side reads the standard KEK env names, source side the same names with a `SOURCE_` prefix; source and target `PLATFORM_KEK_VERSION` must differ. `kumiko kek rewrap` is a dry run unless `--apply` is passed and prints counts and grouped failure reasons only (no subject ids).
+- 853f844: Log redaction, the custom CSS filter, string trims and text parsing no longer slow down quadratically on long runs of the same characters; results are unchanged.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Log redaction, CSS filter and string trims scan long inputs once
+  detail: URL and email redaction in logs, the custom CSS function check, trailing slash, dash, equals and newline trims, and several parsers in the CLI, dev server and guards rescanned long runs of the same characters once per character. They now scan each run once. Output is unchanged.
+  -->
+- Updated dependencies [c3994b1]
+- Updated dependencies [4c23c5e]
+- Updated dependencies [9c25606]
+- Updated dependencies [c3994b1]
+- Updated dependencies [c3994b1]
+- Updated dependencies [c3994b1]
+- Updated dependencies [a937e9d]
+- Updated dependencies [149c946]
+- Updated dependencies [de66efa]
+- Updated dependencies [4c23c5e]
+- Updated dependencies [e86a633]
+- Updated dependencies [af73a16]
+- Updated dependencies [807e7c4]
+- Updated dependencies [c3994b1]
+- Updated dependencies [e86a633]
+- Updated dependencies [341f713]
+- Updated dependencies [726c8b6]
+- Updated dependencies [a24f1fe]
+- Updated dependencies [50c4902]
+- Updated dependencies [268beed]
+- Updated dependencies [0963398]
+- Updated dependencies [e86a633]
+- Updated dependencies [3ecf59e]
+- Updated dependencies [7996893]
+- Updated dependencies [184b0f3]
+- Updated dependencies [4096b8d]
+- Updated dependencies [0963398]
+- Updated dependencies [4096b8d]
+- Updated dependencies [23e3d73]
+- Updated dependencies [c3994b1]
+- Updated dependencies [a0c23e8]
+- Updated dependencies [7996893]
+- Updated dependencies [c3994b1]
+- Updated dependencies [23e3d73]
+- Updated dependencies [a32bd27]
+- Updated dependencies [fef2abd]
+- Updated dependencies [66083e4]
+- Updated dependencies [23e3d73]
+- Updated dependencies [23e3d73]
+- Updated dependencies [23e3d73]
+- Updated dependencies [0963398]
+- Updated dependencies [c3994b1]
+- Updated dependencies [f42def8]
+- Updated dependencies [3d83cc7]
+- Updated dependencies [c3994b1]
+- Updated dependencies [5e7231a]
+- Updated dependencies [6cf684b]
+- Updated dependencies [96ac59a]
+- Updated dependencies [6453cd2]
+- Updated dependencies [4096b8d]
+- Updated dependencies [89d598d]
+- Updated dependencies [c3994b1]
+- Updated dependencies [c3994b1]
+- Updated dependencies [c3994b1]
+- Updated dependencies [853f844]
+- Updated dependencies [0eec1dd]
+- Updated dependencies [e86a633]
+- Updated dependencies [909e7da]
+- Updated dependencies [c3994b1]
+- Updated dependencies [ee0e378]
+- Updated dependencies [c3994b1]
+- Updated dependencies [96f313f]
+- Updated dependencies [4eeaa6a]
+- Updated dependencies [4c23c5e]
+- Updated dependencies [0363ef6]
+- Updated dependencies [24673cd]
+- Updated dependencies [e86a633]
+- Updated dependencies [4096b8d]
+- Updated dependencies [c3994b1]
+- Updated dependencies [23e3d73]
+- Updated dependencies [623e88d]
+- Updated dependencies [0963398]
+- Updated dependencies [e7a3b4b]
+- Updated dependencies [e86a633]
+- Updated dependencies [6873209]
+- Updated dependencies [51ea6b3]
+- Updated dependencies [81b60cf]
+- Updated dependencies [f71b685]
+- Updated dependencies [034add9]
+- Updated dependencies [4096b8d]
+- Updated dependencies [23e3d73]
+- Updated dependencies [42c9d22]
+- Updated dependencies [39aca71]
+- Updated dependencies [51ea6b3]
+- Updated dependencies [4c23c5e]
+- Updated dependencies [c3994b1]
+- Updated dependencies [8e8e08d]
+- Updated dependencies [8e8e08d]
+- Updated dependencies [c3994b1]
+- Updated dependencies [5ee6f36]
+- Updated dependencies [f71b685]
+- Updated dependencies [473cd81]
+- Updated dependencies [bd5748a]
+- Updated dependencies [c3994b1]
+- Updated dependencies [3e00c72]
+- Updated dependencies [3c4d3bd]
+- Updated dependencies [7789ce5]
+- Updated dependencies [aa89fa9]
+- Updated dependencies [a316ed9]
+- Updated dependencies [0ef8b2e]
+- Updated dependencies [0ef8b2e]
+- Updated dependencies [b880f08]
+- Updated dependencies [913085a]
+- Updated dependencies [e5e2407]
+- Updated dependencies [b1eb9f1]
+- Updated dependencies [6f763c5]
+- Updated dependencies [cf5bd05]
+- Updated dependencies [6d848fc]
+- Updated dependencies [f64d166]
+- Updated dependencies [f9fb211]
+- Updated dependencies [a77f453]
+- Updated dependencies [195af25]
+- Updated dependencies [f8226e0]
+- Updated dependencies [5ec3481]
+- Updated dependencies [dc0bceb]
+- Updated dependencies [6c88bd7]
+- Updated dependencies [5a1fe99]
+- Updated dependencies [fd06a70]
+- Updated dependencies [d440709]
+- Updated dependencies [80c69ef]
+- Updated dependencies [c3994b1]
+- Updated dependencies [2b2f2e7]
+- Updated dependencies [c3994b1]
+- Updated dependencies [1fff5d3]
+- Updated dependencies [3977706]
+- Updated dependencies [909c26c]
+- Updated dependencies [e4d3302]
+- Updated dependencies [c3994b1]
+  - @cosmicdrift/kumiko-framework@0.427.0
+  - @cosmicdrift/kumiko-renderer@0.427.0
+  - @cosmicdrift/kumiko-bundled-features@0.427.0
+  - @cosmicdrift/kumiko-server-runtime@0.427.0
+  - @cosmicdrift/kumiko-dev-server@0.427.0
+  - @cosmicdrift/kumiko-feature-ast@0.427.0
+  - create-kumiko-app@0.427.0
+  - @cosmicdrift/kumiko-testing@0.427.0
+  - @cosmicdrift/kumiko-guards@0.427.0
+
 ## 0.426.1
 
 ### Patch Changes

@@ -1,5 +1,756 @@
 # @cosmicdrift/kumiko-bundled-features
 
+## 0.427.0
+
+### Patch Changes
+
+- c3994b1: Logging in through the auth gate on a deep link keeps the page the visitor asked for.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: fix
+  title: Login on a deep link no longer jumps to the post-auth landing
+  detail: The auth gate renders the login in place when no `loginUrl` is set. After a successful login (and MFA verify or setup) the landing path replaced the requested page, e.g. `/members`. The gate now tells the login screen when the URL is neither the app root nor the login route; then only a `next` in the URL is followed. On `/`, on the login route and with a custom `loginUrl` the landing still applies, and a standalone `LoginScreen` is unchanged.
+  -->
+- c3994b1: Billing plan-fit builds the declared translator once per registry instead of on every call.
+  
+  <!-- kumiko-changes
+  feature: billing-foundation
+  type: improvement
+  title: Plan-fit checks reuse one translator per registry
+  detail: The plans query, start-plan-checkout and switch-plan rebuilt the declared-translation index on every call. The registry is immutable after boot, so it is now collected once per registry and shared.
+  -->
+- c3994b1: A bootstrap owner row that an interrupted boot left without its membership is now completed as a created account, so the set-password mail still goes out once. A failed set-password mail logs an error; a later boot that finds the owner still without a password logs a warning that points to Forgot password.
+  
+  <!-- kumiko-changes
+  feature: server-runtime
+  type: fix
+  title: bootstrap owner of an interrupted boot still gets the set-password mail
+  detail: `seedBootstrapAdmin` reports `created: true` when it completes its own passwordless account that lacked a tenant membership, so `sendSetPasswordMail` sends the mail. A failed or skipped mail logs an error that points to Forgot password; a boot that finds the passwordless owner without sending logs a warning with the same pointer.
+  -->
+- a937e9d: `seeds.bootstrapAdminFromEnv` takes `sendSetPasswordMail: true`: the owner created in that boot gets one "set your password" mail through the new system-only `auth-email-password:write:request-initial-password` handler (link valid 72 hours, own mail type `initial-password`, same token as the reset flow), so the owner does not have to go through "Forgot password?".
+  
+  <!-- kumiko-changes
+  feature: server-runtime
+  type: improvement
+  title: Bootstrap owner gets a set-password mail on first boot
+  detail: Set `sendSetPasswordMail: true` in `seeds.bootstrapAdminFromEnv`. Only the boot that creates the account sends the mail, through the new system-only `request-initial-password` handler (72 h link, own mail text). Without the password-reset flow (`mail` and `auth.mail`) nothing is sent and a send failure never aborts the boot.
+  -->
+- 149c946: Branding serves a public logo route and ships write routes for the logo.
+  
+  <!-- kumiko-changes
+  feature: branding
+  type: improvement
+  title: branding: public logo route, logo write routes behind BRANDING_LOGO_WRITE_SECRET, BrandingLogoTile, brandingAuthShell
+  detail: `GET /branding/logo` serves the tenant's png, jpeg or webp logo (at most 1 MB, no SVG) to anonymous visitors, with the tenant taken from the host. `createBrandingLogoRoutes({ tenantId })`, passed in `extraRoutes`, adds `PUT` and `DELETE /branding/logo-write` guarded by a bearer secret from `BRANDING_LOGO_WRITE_SECRET` (at least 32 characters; without it the routes do not exist) and replaces or clears the logo; the replaced file stays stored until the tenant is destroyed. The client exports `BrandingLogoTile` for the sidebar brand slot and `brandingAuthShell` for `emailPasswordClient({ authShell })`. Nothing to do for apps that do not use them.
+  -->
+- af73a16: A number config key can carry a `currency`, so its generated settings mask shows an amount field.
+  
+  <!-- kumiko-changes
+  feature: config
+  type: improvement
+  title: Config keys of type number can declare a currency and show an amount field
+  detail: `currency: { kind: "literal", code }` (or `{ kind: "tenant" }`) on a number config key marks the stored integer as an amount in the smallest currency unit. The generated settings mask then shows a money field instead of a plain number, and `config:query:schema` returns the `currency`. Boot rejects `currency` on a non-number key, and `createApp` checks a literal code against the app's `currencies`. The stored value does not change.
+  -->
+- 807e7c4: A delivered file is identified by connector and SHA-256, not by path. The same content under a new path stores no bytes and no second created event: the existing item moves to the new path and its folders. A satellite whose source folder moved no longer uploads everything again and fills the storage quota. A move arrives as an `inbound-item` updated event (`INBOUND_ITEM_UPDATED_EVENT`), so consumers that depend on the path react to it as well. Real copies of one file in two folders are now one item that shows the path delivered last. The `merge-duplicate-items` job collapses items older versions stored once per path. Apps regenerate their schema migration (`bun kumiko-schema generate`) for the new index on `connectorId` and `sha256`.
+  
+  <!-- kumiko-changes
+  feature: connectors
+  type: fix
+  title: connector items are keyed by connector and hash; a new path moves the item instead of storing it again
+  detail: Receiving a file whose connector and SHA-256 already exist answers `200 duplicate`, writes no bytes and no created event, and moves the existing item to the delivered path (the folder chain is created, the folder tree follows). Item ids no longer contain the path; older streams keep theirs. The per-tenant job `merge-duplicate-items` (runs once on boot; a manual dispatch restarts it) keeps the oldest item per connector and hash, gives it the path of the most recently touched item and deletes the others with their bytes, which frees the quota; items in folders being deleted are left alone and the run logs only counts. A move is an `inbound-item.updated` event (`INBOUND_ITEM_UPDATED_EVENT`), not a second created one; consumers that depend on the path react to it and stay idempotent. Real copies of one file in two folders become one item showing the path delivered last; the merge job joins existing ones. The inbound-item entity gains an index on `connectorId` and `sha256`: apps regenerate their schema migration with `bun kumiko-schema generate`.
+  -->
+- c3994b1: A late touch of a storage refusal can no longer set the storage-full flag after a newer acceptance. The device row now remembers when the last acceptance was decided. Apps regenerate their schema migration (`bun kumiko-schema generate`) for the new nullable `quotaAcceptedAt` column.
+  
+  <!-- kumiko-changes
+  feature: connectors
+  type: fix
+  title: storage-full flag follows the last upload decision in any touch order
+  detail: The device entity gains a nullable `quotaAcceptedAt` timestamp. Acceptances stamp it forward only, and a refusal sets the storage-full flag only when it was decided after the last acceptance, so out-of-order touches end in the state of the last decision. Apps regenerate their schema migration with `bun kumiko-schema generate`.
+  -->
+- a24f1fe: A tenant admin can request a data export or an account deletion for a member of their tenant. Apps opt in to "Export data", "Restrict account" and "Delete account" in the /members row menu with `createTenantFeature({ memberRowActions: DATA_RIGHTS_MEMBER_ROW_ACTIONS })`; apps that get tenant through `includeBundled` pass `memberRowActions` to `runProdApp`, `runDevApp`, `runWorkerApp` or `composeFeatures` instead. Apps that want only admins to start these requests switch the member's own start off with `createUserDataRightsFeature({ selfService: false })` and `createUserProfileFeature({ accountDeletionRequest: false })`.
+  
+  <!-- kumiko-changes
+  feature: user-data-rights
+  type: improvement
+  title: Tenant admins can request a data export or an account deletion for a member
+  detail: New write handlers `request-export-for-user` and `request-deletion-for-user` (payload `{ userId }`, roles `access.admin`, same reach check as `restrict-account`). The export job, its download link and its mail belong to the member, never to the admin; the admin is the actor (`createdBy`) of the `export-job.created` event. The deletion arms the same grace period and sends the member the same cancel mail as `request-deletion`, and appends a new `user-data-rights:event:deletion-requested-for-user` event (`userId`, `requestedBy`, `tenantId`, `gracePeriodEnd`, no personal data) that names the admin. Deletion is user-wide, so a member of several tenants is refused with the 422 `member_of_other_tenants`; the admin removes that member from the tenant instead. New opt-in option `selfService: false` on `createUserDataRightsFeature` drops the privacy-center screen and the member's own `request-export` / `request-deletion` and the anonymous `request-deletion-by-email` / `confirm-deletion-by-token`; cancel-deletion, the cancel-by-token link, export-status and the download stay. `createUserProfileFeature({ accountDeletionRequest: false })` hides the "Delete account" button and keeps "Cancel deletion".
+  -->
+- 50c4902: Duplicated code in the forgot-password and unlock screens, the IMAP screens and row actions is shared; behaviour is unchanged.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Email request screens, IMAP screens and row actions share their duplicated code
+  detail: The forgot-password and account-unlock screens render one shared screen, the IMAP connect screens share their fields, and row actions share their base properties. Texts and test ids are unchanged; nothing to do for apps.
+  -->
+- 268beed: Dependency round: hono 4.13.22 (security fixes), the meilisearch peer range is `^0.63.0`, and the remaining minor/patch updates. Scaffolded apps pin Bun 1.4.5 and Biome 2.6.9. Managed workflows render the infra reusables at `reusables-v3.0.0`, and the image build pin moves to the same tag.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: hono 4.13.22, meilisearch peer ^0.63.0, Bun 1.4.5 and Biome 2.6.9 pins
+  detail: hono moves to 4.13.22 for the open security advisories. The optional meilisearch peer range is `^0.63.0`; apps on 0.62 only see a peer warning and move with their own dependency update. Scaffolded apps pin Bun 1.4.5 and Biome 2.6.9.
+  -->
+  
+  <!-- kumiko-changes
+  feature: dev-server
+  type: breaking
+  title: Managed workflows render the infra reusables at reusables-v3.0.0 and need the org secret GH_PACKAGES_READ_TOKEN
+  detail: When `kumiko.deploy.infraRef` is unset, managed ci.yml and release.yml render the infra reusables at `reusables-v3.0.0`, and the image build pin moves to the same tag, so installs, tests and the image build get the read-only package token instead of the write PAT. Generated workflows pass `secrets: inherit`; without the org secret `GH_PACKAGES_READ_TOKEN` (classic PAT, `read:packages` only) visible to the repo, `_app-deploy` stops with "GH_PACKAGES_READ_TOKEN missing".
+  migration: Before regenerating the managed files with the bump, make the org secret GH_PACKAGES_READ_TOKEN visible to the repo; or set `kumiko.deploy.infraRef` to keep the previous reusables tag.
+  affects: kumiko.deploy.infraRef, managed workflows
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: scheduleCronJobs: false keeps cron jobs off the wall clock in a test stack
+  detail: `createJobRunner` and `setupTestStack({ jobs })` take `scheduleCronJobs: false`. Cron jobs then get no schedule, so a test on a manual clock is not hit by a real cron tick halfway through; the test dispatches the job itself. Default stays on.
+  -->
+- 0963398: derivatives-sharp names the image types it can decode, and the renderer lookup honors that list.
+  
+  <!-- kumiko-changes
+  feature: derivatives-sharp
+  type: fix
+  title: Variants of HEIC, HEIF and BMP files answer 415 or 404 instead of failing on every request
+  detail: derivatives-sharp registered its renderer for image/*, which also matched types the sharp build cannot decode. A variant request for such a file read the original and failed each time, with 500 on the signed-in route and 503 on the public route. It still registers image/*, but now lists the types it decodes (image/jpeg, image/jpg, image/png, image/webp, image/avif, image/gif and image/tiff) in the new optional field sourceMimeTypes of the DerivativeRendererPlugin. Other types such as HEIC, HEIF, BMP and SVG get no renderer, so the signed-in route answers 415 and the public route 404 before the original is read. An exact renderer registered by an app still wins over the wildcard, whatever the mount order. A wildcard renderer without sourceMimeTypes keeps applying to every type under it.
+  -->
+- 4096b8d: document-draft editor returns to its caller, and drafts an app prints itself can no longer be finalized.
+  
+  <!-- kumiko-changes
+  feature: document-draft
+  type: improvement
+  title: Draft editor returns to the calling screen; unfinalizedTemplates for app-printed drafts
+  detail: Opened with `returnTo`, the editor shows a Back button and goes back there after finalize or discard, ahead of `subjectScreens`. The new option `unfinalizedTemplates` lists template slugs whose drafts stay open because the app prints them itself (for example one letter per recipient at send): `finalize` answers 422 `document_draft_not_finalizable`, the `blocks` query reports `finalizable: false` and the editor hides Finalize.
+  -->
+  
+  <!-- kumiko-changes
+  feature: document-draft
+  type: improvement
+  title: subjectAccess adds a role rule per subject type
+  detail: The new option `subjectAccess` maps a subject type to an `AccessRule` that create, patch, save, finalize, revise, discard, blocks and by-subject check on top of `access`. A user who misses the rule gets the same 404 as for an unreadable subject. Keys must be in `subjectTypes`, otherwise boot fails; subject types without an entry stay governed by `access` alone.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: returnTo can point back to an actionForm opened for one record
+  detail: `resolveReturnTarget` now accepts an entity id for an `actionForm` screen as well as for `entityEdit` and `projectionDetail`, so a screen opened from a record's action form (such as the document-draft editor opened from a send mask) gets a Back button to that form.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: A form's input survives a returnTo round trip
+  detail: `navigateWithReturnTo` takes the host form's current values as an optional fifth argument `carry`. They stay in memory, come back when the opened screen jumps home through returnTo, and win over the loaded record, so the jump leaves without the "discard changes?" question and the form can be submitted right away. Without `carry` nothing changes, and a navigation without it drops carry left behind by an earlier visit.
+  -->
+  
+  <!-- kumiko-changes
+  feature: document-draft
+  type: fix
+  title: A rich text placeholder chip shows its text instead of HTML
+  detail: In the draft editor a filled `richText` variable showed its raw markup in the chip, for example `<p>hiermit erhalten Sie …</p>`. The chip now shows the plain text; the printed document is unchanged.
+  -->
+  
+  <!-- kumiko-changes
+  feature: letter-foundation
+  type: improvement
+  title: Shorter file name for the merged letter PDF
+  detail: The merged PDF is stored as `letter-<last 8 characters of the id>.pdf` instead of the full uuid, so a file column in a letter list no longer crowds out its neighbours. Existing letters keep their stored name.
+  -->
+- 0963398: Template, layout, draft and page bodies are sanitized within a tag and nesting budget.
+  
+  <!-- kumiko-changes
+  feature: template-resolver
+  type: fix
+  title: Document HTML with more than 20,000 tags or nested deeper than 512 levels is refused with a field error
+  detail: The document sanitizer counts the tags before it parses and measures the nesting before it scans. A body past either limit gets the violation too_many_tags or nested_too_deep (keys templateResolver.errors.document.tooManyTags and nestedTooDeep) on save, preview and validate, also for layouts, document drafts and managed pages. Before, a body of 75,000 characters nested 15,000 levels deep ended the request with a stack overflow, and a body of 200,000 characters made of tags took 0.6 s and about 900 MB of memory. The largest shipped template has about 500 tags.
+  -->
+- c3994b1: `isUniqueConstraintFailure(failure, constraintName)` is now exported from `@cosmicdrift/kumiko-framework/errors`.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: isUniqueConstraintFailure exported from the errors entry point
+  detail: Apps can recognise a WriteFailure caused by a named unique index and implement create, on unique violation read the existing row, then update, without string-matching error details. Bundled features use the same predicate.
+  -->
+- 23e3d73: Inbound HTML is sanitized within a nesting and tag budget, and IMAP mails without a text part take their text from the sanitized HTML.
+  
+  <!-- kumiko-changes
+  feature: inbound-mail-foundation
+  type: fix
+  title: Inbound HTML nested deeper than 1000 levels or with more than 250,000 tags is no longer sanitized
+  detail: The sanitizer tracks the elements the parser reports as open while it parses and stops past 1000 levels; the body then has no HTML view, keeps its text and its stored original, as with HTML over 500,000 bytes. Before, deep or tag-heavy HTML from any sender could hold the worker for minutes.
+  -->
+  
+  <!-- kumiko-changes
+  feature: inbound-provider-imap
+  type: fix
+  title: IMAP mails without a text part get their text from the sanitized HTML
+  detail: mailparser no longer converts HTML to text and no longer inlines cid images as data: URLs. A mail without a text part takes its text and snippet from the sanitized HTML, also inside multipart/related or mixed, where it had none before; in a mixed mail with an HTML part and a text part the text covers both. HTML nested past the limit leaves the text empty and keeps the mail. Past 250,000 tags only the HTML before the 250,000th tag becomes text. The text also stays empty when the quote and list depth times the HTML length exceeds 5,000,000 characters, which stops a few hundred nested quotes from producing hundreds of megabytes of text.
+  -->
+- 23e3d73: The sender check hint says the mail server ID belongs only to a server that stamps every incoming mail.
+  
+  <!-- kumiko-changes
+  feature: inbound-mail-foundation
+  type: fix
+  title: Sender check hint names the precondition for a trusted mail server ID
+  detail: The hint on the sender check field and the inbound mail guide now say to enter the authserv-id only when that server adds an Authentication-Results header to every incoming mail. Otherwise a forged topmost header counts as checked. No behaviour changes.
+  -->
+- c3994b1: Two job runners with different wake flags no longer remove a cron scheduler they re-create in the same tick.
+  
+  <!-- kumiko-changes
+  feature: jobs
+  type: fix
+  title: Concurrent cron scheduler re-create no longer loses the cron
+  detail: When a cron scheduler went missing, two runners with different `wakesSleepingApp` flags could re-create it in the same tick and each yield to the other's id, leaving no scheduler. The re-create now takes a short Redis lock per lane and job name; only the holder re-creates and the other runner sees the scheduler on its next tick.
+  -->
+- 3d83cc7: `letter-foundation`: approval checks the monthly limit, and duplex letters start every file on a new sheet.
+  
+  <!-- kumiko-changes
+  feature: letter-foundation
+  type: improvement
+  title: `letter-foundation`: `approve` refuses a letter the monthly limit does not cover; every file of a duplex letter starts on a new sheet
+  detail: `approve` fails with `letter_monthly_limit_not_covered` when the limit minus the month's usage and the price of all approved, not yet handed-over letters is smaller than the price of the letter; the letter stays in `awaiting-approval`. The preview counts the same way. The reservation at handover stays the binding check. `cancelLetterBeforeHandover(ctx, letterId)` cancels a waiting or approved letter without the `LetterApprover` role check. In duplex, a blank page follows a file with an odd page count, so the next file begins on a new sheet; sheets and price come from the merged document.
+  -->
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: fix
+  title: The Direct-Entity-Writes guard finds tables that are destructured from `createEntityExecutor`
+  detail: `export const { executor, table: fooTable } = createEntityExecutor(entity)` now counts as an event-sourced table, in the guard and in the `kumiko-es-tables.json` catalog of a package. Before, such tables (for example `letterTable`, `signatureRequestTable`) were missing from the catalog, so a consumer's direct write on them went unnoticed.
+  -->
+- c3994b1: Letters sent with automatic approval no longer pass the monthly cost limit together when a batch is prepared in parallel.
+  
+  Preparing a letter now takes a transaction-scoped lock per tenant and month before it reads the budget, so each parallel prepare job sees the letters its siblings approved. Letters that do not fit keep waiting with `preparationIssue` `letter_monthly_limit_not_covered`.
+  
+  <!-- kumiko-changes
+  feature: letter-foundation
+  type: fix
+  title: Automatic approval respects the monthly limit for parallel batches
+  detail: The automatic approval after preparation locks the tenant's month before it reads the budget. Before, every letter of a batch saw the same used amount and all were approved even when the limit covered only a few of them.
+  -->
+- 5e7231a: `letter-foundation` README and recipe call the monthly limit a budget and say where it is set.
+  
+  <!-- kumiko-changes
+  feature: letter-foundation
+  type: fix
+  title: Letter docs name the monthly budget and where to set it
+  detail: The feature README and the letter-foundation recipe say "monthly budget" like the settings mask. The README names both places (Settings › Platform › Letters for the default, Settings › Tenant › Letters for one tenant), and the recipe says that a budget of 0 makes `approve` refuse the letter; only a budget lowered after approval fails the handover with `monthly-limit`.
+  -->
+- 6cf684b: Building blocks for postal letters: `releaseCapUsage` is exported, cap-overview knows the `cents` unit, PDF layouts accept `postal`, and the shared PDF helpers (`mergePdfs`, `checkPostalPdf`) move out of signature.
+  
+  <!-- kumiko-changes
+  feature: cap-counter
+  type: improvement
+  title: `releaseCapUsage` is exported
+  detail: `releaseCapUsage` gives back a booked amount, for example when the operation that reserved it failed afterwards. The counter never drops below 0. It is now exported from the cap-counter barrel next to `bookCapUsage`.
+  -->
+  
+  <!-- kumiko-changes
+  feature: cap-overview
+  type: improvement
+  title: cap-overview shows amounts in `cents`
+  detail: A cap can use the unit `cents`. The card shows the value divided by 100 with two decimals in the number format of the language, without a currency symbol, so 1234 reads 12,34 in German. Name the currency in the cap label.
+  -->
+  
+  <!-- kumiko-changes
+  feature: template-resolver
+  type: improvement
+  title: PDF layouts accept `postal` to drop fold marks, corner marks, paper colour and bleed images
+  detail: A pdf-layout with `postal: true` prints without fold marks, corner marks and paper colour, and hides full-bleed header and footer images, even when the layout sets them. `renderPdfBytes` and `renderPdfBeforeTransaction` take `postal: true` to print one render that way, whatever the layout sets. Without the field or the option nothing changes.
+  -->
+  
+  <!-- kumiko-changes
+  feature: file-foundation
+  type: improvement
+  title: file-foundation exports the helpers for generated files
+  detail: `readTenantFile`, `storeGeneratedFile`, `discardGeneratedFile` and `MAX_DOCUMENT_BYTES` are exported from file-foundation. `readTenantFile` returns `null` when the stored bytes are gone, as it already did for a file above the size limit. A signature request whose document is gone therefore ends as failed instead of being retried on every sweep.
+  -->
+- 96ac59a: The letter poll job skips quietly in production while the live switch is off instead of failing every run
+  
+  Sending a letter still refuses while the switch is off; with the switch on, a missing provider still fails the poll.
+  
+  <!-- kumiko-changes
+  feature: letter-foundation
+  type: fix
+  title: The letter poll job skips quietly in production while the live switch is off instead of failing every run
+  -->
+- 6453cd2: New bundled features `letter-foundation` and `letter-provider-inmemory` for sending PDFs as postal letters through a print provider.
+  
+  <!-- kumiko-changes
+  feature: letter-foundation
+  type: improvement
+  title: `letter-foundation`: send PDFs as postal letters through a print provider, with approval, cap counting and a monthly cost limit per tenant
+  detail: New feature with the `letterProvider` extension point and `letter-provider-inmemory`. Letters are created with `sendLetter`, approved by a user with the role `LetterApprover` and handed to the provider by a job. A letter names its shipping mode (`standard`, `einwurf`, `uebergabe`, `rueckschein`) and its envelope (`folded`, or `flat` for unfolded A4 in a C4 envelope); what a provider lacks is refused. A letter declared as `schriftform` is refused unless the app passes `formRiskAcknowledged: true`. The limit is the config key `monthlyCostLimitCents`, 0 until it is set. Live sending needs the system config key `live` switched on and only happens in production. In production with the switch off letters are refused with `letter_provider_not_configured`. A handover that got no answer keeps its price booked until the poll job or a privileged user (`resolve-unknown`) settles it, and no letter is sent twice. An approved letter that cannot be handed over for two hours fails with `handover-stalled`. A letter stays with the provider it was approved with: after a provider change the poll leaves it alone, `cancel` and `resolve-unknown` with a `providerJobId` refuse it with `letter_provider_changed`, and an unsent letter fails with `provider-changed`. The data export of a user lists the letters the user created or approved, without the recipient. See `docs/guides/letters.md`.
+  -->
+  
+  <!-- kumiko-changes
+  feature: letter-provider-inmemory
+  type: improvement
+  title: `letter-provider-inmemory`: a letter provider for tests and demos that sends nothing
+  detail: Registers the `inmemory` provider for `letter-foundation`. It runs whenever the live switch is off, and tests steer it with `letterSimulator.setScenario` (accept, reject, timeout, on hold, other price or recognized address) and `setClock`.
+  -->
+- 4096b8d: `letter-foundation` prepares every letter right after it is created, can approve letters automatically and approves a selection in one step.
+  
+  <!-- kumiko-changes
+  feature: letter-foundation
+  type: improvement
+  title: A letter is prepared when it is created; `approval: "auto"` and `approve-many`
+  detail: `sendLetter` now announces a `created` event and the job `prepare` merges the PDF, counts pages and sheets and quotes the price, so `preview` and `approve` read stored values. A document problem is kept in `preparationIssue` and the letter keeps waiting; the poll prepares again a letter the job missed for 15 minutes. `sendLetter(ctx, input, { approval: "auto" })` (field `approvalMode`; the option is not part of `SendLetterInput`, so a client payload cannot request it) lets the job approve a prepared letter within the monthly limit. The write handler `approve-many` (role `LetterApprover`) approves a selection all or none and fails with `letter_not_ready_for_approval` otherwise; the query `budget` returns `limitCents` and `usedCents`; `quoteLetter(ctx, spec)` prices a document before it exists as a letter. `preview` additionally returns `mergedFileRefId` and `preparationIssue`. `SendLetterContext` now needs `dispatch`, which every handler context has. The monthly limit appears on the generated settings screen.
+  -->
+- 89d598d: New bundled feature `letter-provider-letterxpress`, the first real provider for `letter-foundation`.
+  
+  <!-- kumiko-changes
+  feature: letter-provider-letterxpress
+  type: improvement
+  title: `letter-provider-letterxpress`: LetterXpress as a provider for `letter-foundation`
+  detail: Standard letters and registered mail (`einwurf`, `uebergabe`) within Germany through the LetterXpress API v3, folded or unfolded in a C4 envelope. LetterXpress honors C4 up to 8 sheets and chooses the envelope itself above that, which the preview reports as `envelopeLeftToProvider`. No return receipt (`rueckschein`). Needs the system config keys `username` and `api-key`. The provider runs only when the `letter-foundation` system config key `live` is on; without the live switch `letter-foundation` never calls LetterXpress. A throttled handover (HTTP 429) waits up to a minute, is repeated once and then rejected, because nothing was created.
+  -->
+- c3994b1: A provider that throttles the handover no longer fails the letter. `LetterProvider.submit` may return `{ kind: "throttled", retryAfterMs }`: the letter goes back from `submitting` to `approved`, its reservation and claim are given back, and the submit job runs again after `retryAfterMs`. `letter-provider-letterxpress` answers a second HTTP 429 this way instead of `rejected`. The in-memory simulator takes `submit: { kind: "throttled", retryAfterMs, times }`.
+  
+  <!-- kumiko-changes
+  feature: letter-foundation
+  type: fix
+  title: A throttled handover is retried instead of failing the letter
+  detail: A provider answer of `throttled` (HTTP 429 after the retry at LetterXpress) returns the letter to `approved` and repeats the handover after the provider's wait. Before, the letter ended as failed and had to be created and approved again. Provider authors may return `{ kind: "throttled", retryAfterMs }` from `submit`; the transition `submitting` to `approved` is new.
+  -->
+- c3994b1: The merged PDF a letter's approve or prepare run uploaded is removed when another run stored the preparation first, instead of staying orphaned in file storage.
+  
+  <!-- kumiko-changes
+  feature: letter-foundation
+  type: fix
+  title: No orphaned uploads when approval and preparation overlap
+  detail: When the prepare job and an approval run at the same time, the run that loses no longer leaves its uploaded merged PDF in storage; the upload is deleted after the commit.
+  -->
+- c3994b1: The LetterXpress provider shares one request budget across all pods and tenants when the rate-limiting feature is present.
+  
+  <!-- kumiko-changes
+  feature: letter-provider-letterxpress
+  type: improvement
+  title: LetterXpress requests share one account-wide budget
+  detail: The provider checks the Redis token bucket "letterxpress:account" (100 requests per 60 s, below the account limit of 120) before every request. `cancel` and the status read inside it are counted against the bucket but never refused by it, so a safety action is not blocked by a spent budget while a burst of cancels still shrinks the budget of everything else; the `cancel` handler of letter-foundation is limited to 30 calls per minute per tenant. `RateLimitResolver` gains an optional `charge` that deducts without refusing. A refused submit returns `throttled` and the letter is handed over again later; a refused status or lookup stops that poll group and the letters stay for the next run, while groups that need no provider (stuck handovers, approved letters) still run. A counter that cannot be reached counts as a spent budget, never as an unknown handover. A price request refused by the budget answers with the retryable domain error `letter_provider_busy` instead of a 500. `LetterProviderContext.rateLimit` carries the resolver; without the rate-limiting feature only the provider's own 429 handling applies, as before. `LetterProviderBudgetExhaustedError` is exported from letter-foundation for provider authors.
+  -->
+- 853f844: Log redaction, the custom CSS filter, string trims and text parsing no longer slow down quadratically on long runs of the same characters; results are unchanged.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Log redaction, CSS filter and string trims scan long inputs once
+  detail: URL and email redaction in logs, the custom CSS function check, trailing slash, dash, equals and newline trims, and several parsers in the CLI, dev server and guards rescanned long runs of the same characters once per character. They now scan each run once. Output is unchanged.
+  -->
+- 0eec1dd: Origin and path trailing-slash trimming, sender address parsing and document text conversion run in linear time; master key versions in error messages sort numerically; the generated deploy/Dockerfile.dockerignore excludes .env* (except .env.example), .pem and .key files.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Linear-time string trimming and parsing, numeric key versions in errors, .env* excluded from the image build context
+  detail: Trimming trailing slashes from origins and routed paths, parsing the inbound sender address and converting document HTML to text no longer backtrack on long slash, whitespace or angle-bracket runs. The master key provider lists keyring versions in numeric order in its error messages, so version 10 follows version 2. The managed `deploy/Dockerfile.dockerignore` excludes `**/.env*` (except `.env.example`), `**/*.pem` and `**/*.key` from the build context; `kumiko sync-managed --write` refreshes the file.
+  -->
+- ee0e378: Login, session exchange and invite login read the active membership in their own transaction instead of through a second pool connection; parallel logins no longer block each other.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: fix
+  title: Parallel logins no longer block each other
+  detail: Login, session exchange and invite login read the active membership (and the auth claims) in their own transaction instead of through a second pool connection; parallel logins no longer block each other.
+  -->
+- c3994b1: The data-rights actions in the /members row menu follow the member's account status: "Restrict account" and "Delete account" show only for an active account, "Lift restriction" only for a restricted one. The team list rows carry the account status as `userStatus` (null for pending invitations).
+  
+  <!-- kumiko-changes
+  feature: user-data-rights
+  type: fix
+  title: Members row menu shows restrict, lift and delete by account status
+  detail: `DATA_RIGHTS_MEMBER_ROW_ACTIONS` used the membership status for all actions, so "Restrict account" and "Lift restriction" appeared together and "Delete account" also on accounts already in deletion. The `tenant:query:team:list` rows now carry `userStatus`; restrict and delete require `userStatus` active, lift requires restricted, next to the active membership.
+  -->
+- 4eeaa6a: The Mollie plugin uses the `mollie-api-typescript` SDK, since `@mollie/api-client` is deprecated.
+  
+  <!-- kumiko-changes
+  feature: subscription-mollie
+  type: fix
+  title: subscription-mollie moves to the maintained Mollie SDK
+  detail: The `@mollie/api-client` package is deprecated, so `subscription-mollie` now calls the Mollie API through `mollie-api-typescript`. The plugin options, exports and Mollie endpoints stay the same. A webhook whose payment lookup fails for any reason other than an unknown id (network, unexpected response) is now answered as a failure, so Mollie delivers it again instead of it being dropped with a 200.
+  -->
+- 24673cd: Notifications can go to the members of a tenant that hold given roles.
+  
+  <!-- kumiko-changes
+  feature: delivery
+  type: improvement
+  title: Notify tenant members by role
+  detail: `ctx.notify` takes `to: { tenant, roles?: string[] }`. With `roles`, only members holding at least one of them are reached; without it every member, as before. An empty `roles` array throws instead of sending to nobody. The default `tenant:query:resolve-user-ids` filters the tenant's memberships by role via a new optional `roles` payload field; roles work only with that standard query; with a custom `tenantUserIdsQuery`, `roles` throws instead of mailing everyone.
+  -->
+- 4096b8d: A mail sent in beforeTransaction can attach bytes the handler just produced, such as a freshly rendered PDF.
+  
+  <!-- kumiko-changes
+  feature: inbound-mail-foundation
+  type: improvement
+  title: sendMailFromAccount attaches bytes from the same beforeTransaction
+  detail: `sendMailFromAccount` takes `attachedBytes` (fileName, mimeType, data). They go out after the files of `attachmentFileIds`, share the limit of 10 attachments and OUTBOUND_ATTACHMENTS_MAX_BYTES, and are not access-checked because the caller holds them. `renderPdfBeforeTransaction` returns the PDF as `pdfBytes` on its upload when called with `keepPdfBytes: true`, so one handler can mail the PDF and store it with `storeRenderedPdf`. The `inmemory` provider can now send and records mails for `sentMailsOf(accountId)`.
+  -->
+- 23e3d73: Signature and letter PDFs are refused when their stream decoders, xref stream or page tree exceed fixed limits.
+  
+  <!-- kumiko-changes
+  feature: signature
+  type: fix
+  title: Signature and letters refuse PDFs whose object streams need more than 16 MiB of decoder buffer, whose xref stream declares more entries than it holds, or whose page tree is too large
+  detail: `signature` request, its sweep and `letter-foundation` (`mergePdfs`, `checkPostalPdf`) load PDFs with limits. The decoders of object streams and xref streams may take at most 16 MiB of buffer per load (reached from about 8 MiB of decoded data on; a legitimate PDF with 2000 pages needs about 5 MiB). An xref stream may not declare more entries than its decoded bytes can hold. The page tree may have at most 20000 visited nodes, which stops cycles and fan-out over shared kids. A PDF over a limit is refused like an unreadable file (`document_not_a_pdf`, `documentUnreadable`, `unreadable`). pdf-lib calls outside these loads are unchanged.
+  -->
+- 623e88d: PDF uploads are accepted when bytes precede the `%PDF-` header within the first 1024 bytes.
+  
+  <!-- kumiko-changes
+  feature: files
+  type: fix
+  title: PDFs with bytes before the header are no longer rejected
+  detail: Content sniffing looked for `%PDF-` only at byte 0, so PDFs from scanners and ERP exports that write a short preamble were rejected with `file_rejected`, although every reader opens them. The header may now start anywhere in the first 1024 bytes, as Acrobat allows. Files with another signature at byte 0 keep their type, and the serve path reads a 1028-byte prefix for the same check. Template attachments use the same sniffing, the PDF rasterizer accepts the same headers, and a generic mail attachment that looks like XML stays XML even when it quotes the header.
+  -->
+- 0963398: pdf-lib is pinned to the exact version the PDF limits are verified against.
+  
+  <!-- kumiko-changes
+  feature: signature
+  type: fix
+  title: pdf-lib is pinned to 1.17.1, the version the PDF limits are tested with
+  detail: The PDF limits of signature and letter-foundation wrap internals of pdf-lib. The dependency was a range (^1.17.1), so an app could install a newer pdf-lib that the limits were never tested against. It is now the exact version 1.17.1, and a test fails when the pin and the installed version differ.
+  -->
+- e86a633: A plan card can list why it is blocked, and the plan catalog fills the reasons from the tenant's stock caps.
+  
+  <!-- kumiko-changes
+  feature: billing-foundation
+  type: improvement
+  title: Blocked reasons on plan cards, filled from the catalog's stock caps
+  detail: `PlanCard` takes `blockedReasons?: readonly string[]` (ready text): the card lists them and its button is disabled; a `ctaLink` renders as a disabled button with the link's label instead of a link, and the compact variant shows the reasons as a tooltip on that button. A `BillingPlanView` of the billing plans query takes the same optional `blockedReasons`, and the billing plans panel passes it on. `catalog.fit` (built with `defineBillingPlanFit({ capsForTier, stockCaps })`, the `StockCapSpec`s the app's write guards already use) fills it: a tier whose limit is below the rows the tenant already has lists "You use 5 apps, this plan allows 1." (the label is the translation of the spec's optional `label` key, else the field name), and `start-plan-checkout` and `switch-plan` answer 422 `plan_does_not_fit` for that tier. Without `fit` nothing changes.
+  -->
+- 23e3d73: The public variant route answers 404 for files without a registered renderer, and `resolveRenderer` is exported from `./derivatives` again.
+  
+  <!-- kumiko-changes
+  feature: file-derivatives
+  type: fix
+  title: The public variant answers 404 instead of 503 when no renderer is registered for the file type
+  detail: The route checks the stored mimeType against the registered renderers before the predicate runs. Without a match it answers 404, the same as for an unknown file, so the response does not reveal whether the file exists.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: resolveRenderer is exported from ./derivatives again
+  detail: Callers can check whether a renderer is registered for a mimeType before asking for a variant.
+  -->
+- 5ee6f36: Renderer gaps from studio#629: `submit-prefilled-hidden-required` now counts drawer row actions with `params` as a source of the hidden required field, like navigate actions; translatable server hints, preview banner and submit lock, disabled toolbar actions, fact-label params, row params, copyable and chips columns, cap card sub-label, record-less dashboard header links and custom-panel visibleWhen.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Translatable hints, preview lock, disabled toolbar actions and more
+  detail: All additions are optional. RecordNotice, RecordStep and RecordProgressStep take `i18nKey` (and `textI18nKey`/`detailI18nKey`) plus `params`; the literal stays the fallback. ActionFormPreview takes `bannerField`, `submitDisabledField` and `submitDisabledReasonField`. ToolbarAction takes `disabled: true | { query, field, eq }` and `disabledReason`. ActionFormSuccessFact takes `labelParams`. A row action's `confirm` and `disabledReason` may be `{ key, params: { placeholder: "rowField" } }`; code that indexes a catalog with `action.confirm` now needs a `typeof === "string"` narrowing. List columns take `copyable: true` and the format `chips` for a string[]. cap-overview rows take `subLabel`. A dashboard takes `headerNavigation` (navigate actions without a record) and a custom panel takes `visibleWhen`; `billingPlansPanel({ visibleWhen })` passes it through. Fix: a projectionDetail without tabs now also hides sections whose `visibleWhen` is false (before, only tabs mode honoured it).
+  -->
+- 3c4d3bd: A soft-deleted row keeps holding its file: sharing checks count it, a rebind may target it, and the soft-delete cleanup removes bytes and fileRef together with the last holder. Subject erasure purges a file shared by several records of the same subject (live or soft-deleted).
+  
+  <!-- kumiko-changes
+  feature: files
+  type: fix
+  title: Soft-deleted rows keep holding their files until they are forgotten for good
+  detail: A soft-delete keeps the bytes so a restore finds the file (see DELETE /files/:id). The shared-file check of retention hardDelete and subject erasure used to ignore soft-deleted holders and deleted the bytes under them; it now counts them, preferring a live holder for the rebind. `rebindFileRef` accepts a soft-deleted target in the system user's tenant. The per-tenant soft-delete cleanup now purges the bytes, derivatives and fileRef of an expired row before forgetting it, and keeps the row when that fails; system-scoped entities keep the previous behavior. `purgeRowFileRefs` and its helpers moved from bundled-features to the framework `files` entry; bundled-features/shared re-exports them.
+  -->
+- 0ef8b2e: The short/long date format control and the chip date hint appear only for date variables.
+  
+  <!-- kumiko-changes
+  feature: template-resolver
+  type: fix
+  title: Date format control only for date variables
+  detail: The document editor offered the short/long date format for every placeholder and showed a date hint on its chip, although only variables of type `date` use it. `DocumentEditorProps` gains `dateVariables` (names of the date variables); the format buttons and the chip hint appear only for those. The PDF and mail designers and the document draft editor pass it from the variable schema.
+  -->
+- 0ef8b2e: A `document` field with `formatting: "text"` keeps a value that holds only an image, divider or table, and drops such blocks from pasted content.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Text-formatted document fields keep image-only values and filter pasted blocks
+  detail: A `document` field with `formatting: "text"` treated a value without text as empty, so a document holding only an image, divider or table was stored as "". Only a value without text and without such blocks is empty now. In the template-resolver editor, pasted images, dividers, buttons, page breaks and step blocks are dropped in text mode and pasted tables keep their cell text as paragraphs; blocks already in the stored value stay untouched.
+  -->
+- 913085a: A test now covers the connector heartbeat for a device whose connector row is gone: it answers without a name and still hands over the retry signal once.
+  
+  <!-- kumiko-changes
+  feature: connectors
+  type: fix
+  title: heartbeat without connector name is covered by a test
+  detail: The heartbeat answer omits `name` when the connector lookup finds nothing. A new integration test pins this and that the retry flag still rides on exactly one answer.
+  -->
+- e5e2407: Storage-delete and delivery failures log only the error class and code, not adapter text or storage keys.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: failure logs name the error class instead of adapter text
+  detail: New `errorKindOf` in `@cosmicdrift/kumiko-framework/logging`, also re-exported from bundled-features shared. The `storage delete failed` warning no longer logs the storage key or the adapter message, and delivery channel and dispatch failures log the error class instead of a redacted message.
+  -->
+- b1eb9f1: The no-raw-hooks lint rule also checks .ts files under web/ and public/.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: no-raw-hooks also checks .ts files under web/ and public/
+  detail: The Biome rule `no-raw-hooks` used to look at .tsx files only, so a raw `useEffect` inside a hook file such as `web/use-thing.ts` slipped through. Apps with a raw useEffect in web/*.ts or public/*.ts hooks now see the lint error.
+  migration: Use a framework hook (`useDraft` with `initialFrom` for a form draft from query data, `useQuery`, `useNow`, `useDebouncedValue`, `useOnKeyChange` for effects that run once per key change) or add a `biome-ignore lint/plugin` with a reason for a real DOM integration.
+  affects: no-raw-hooks, useEffect
+  -->
+- 6f763c5: Delivery jobs, the retention file cleanup and the tier sync no longer put adapter or storage error texts and storage keys into logs or error results.
+  
+  <!-- kumiko-changes
+  feature: delivery
+  type: fix
+  title: Adapter error texts and storage keys stay out of logs and run rows
+  detail: `redactErrorText` strips only emails, URLs and bot tokens, not names, phone numbers or storage keys. `delivery.send` and `delivery.render` now log the error class and an optional string code instead of the adapter text. The `data-retention` hard-delete file cleanup logs the error class and a failed-file count instead of storage keys and storage error texts. `subscription-tier-sync` reports `tier sync threw <class>` and `afterSync threw <class>` instead of the thrown message, so the `InternalError` text and the webhook warn log carry no adapter text either. The new `errorKindOf` helper in `@cosmicdrift/kumiko-framework/logging` builds the class and code text.
+  -->
+- cf5bd05: A connector upload stamps its quota decision time before the quota check, so a slowly accepted upload no longer clears the storage-full flag set by a later refused one.
+  
+  <!-- kumiko-changes
+  feature: connectors
+  type: fix
+  title: storage-full flag survives a slow earlier upload
+  detail: The device touch of an upload now carries the instant taken before the upload was dispatched. An early upload that is accepted late cannot clear the refusal of an upload that began after it.
+  -->
+- 6d848fc: Publishing a template variant takes its variables from the delivered base, not from the base's open draft.
+  
+  <!-- kumiko-changes
+  feature: template-resolver
+  type: fix
+  title: A published variant follows the delivered base's variables
+  detail: Publishing a variant synced its variable schema from the base as the tenant edits it, including an unpublished base draft, so the variant went live with variables the delivered base lacks. Publish now syncs from the delivered base (the tenant's active row, else the active system default). Saving a variant draft still follows the base draft; a variant that uses a placeholder only the base draft knows is refused at publish until the base is published.
+  -->
+- f9fb211: Branding logo routes warn when `BRANDING_LOGO_WRITE_SECRET` is too short, the logo content query uses `access.anonymous`, a Mollie response that fails schema validation during mandate setup is logged with payment, customer and tenant, and a PDF whose xref stream fields pdf-lib changed is refused instead of loaded unchecked.
+  
+  <!-- kumiko-changes
+  feature: branding
+  type: fix
+  title: Branding and Mollie webhook diagnostics, PDF decode budget fails closed
+  detail: Setting BRANDING_LOGO_WRITE_SECRET to fewer than 32 characters now logs a warning (without the value) instead of silently disabling the logo write routes. The Mollie mandate setup logs ResponseValidationError with paymentId, customerId and tenantId before rethrowing. loadPdfWithinDecodeBudget now rejects a PDF when the pdf-lib xref stream parser no longer has the fields the budget reads.
+  -->
+- a77f453: Review fixes: an empty `roles` list in a deferred tenant broadcast now fails the write, the plan-fit check counts stock per counted set instead of by position, and the sessions usage probe reports mails only when delivery is mounted.
+  
+  <!-- kumiko-changes
+  feature: sessions
+  type: fix
+  title: Usage probe answers null mails when delivery is not mounted
+  detail: `GET /sessions/usage` checks that the delivery feature is mounted, like it does for files, instead of looking for a leftover table. `registerLastActivityProbe` is now `registerSiblingProbes`, since `lastActivityProbeSecret` protects both sibling endpoints. A deferred `ctx.notify` to `{ tenant, roles: [] }` now throws before the write commits. The billing plan-fit check matches stock counts by table and filter, so tiers whose `fit` lists different checks are compared correctly.
+  -->
+- 195af25: Review fixes for connector uploads, job logging, the search flush, the upgrade CLI, cron schedulers and file-ref purging. A connector upload that fails because the pipeline is broken answers 500 instead of `409 retry`, so a satellite no longer resends it forever. Job `warn`/`error` lines reach the pod log only up to the first colon.
+  
+  <!-- kumiko-changes
+  feature: connectors
+  type: fix
+  title: Only a vanished upload answers 409 retry
+  detail: The connector upload route answers 409 retry only for the code upload_vanished (delivered and deleted again before the write). upload_not_prepared stays a 500 server_error. A late touch of an earlier accepted upload no longer clears a later quota refusal that was already recorded.
+  -->
+  
+  <!-- kumiko-changes
+  feature: jobs
+  type: fix
+  title: Job pod log carries no free error text, scheduleCronJobs false sweeps old cron schedulers
+  detail: ctx.obs.log warn and error lines reach the pod log only up to the first colon; the full text stays in the run log. With scheduleCronJobs false the runner expects no cron scheduler ids, so a scheduler an earlier run left behind is swept as an orphan and no seen stamps are written for ids without a scheduler.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Smaller review fixes in search flush, upgrade CLI and file-ref purge
+  detail: The search consumer logs every failed tenant flush after the first one instead of dropping it. kumiko-upgrade with an explicit --from equal to the installed canary no longer treats that release as handled. The holder search of purgeRowFileRefs keeps the exclusion of the purged row on every page.
+  -->
+- f8226e0: Letter foundation review fixes: a cancel that lost the race against the handover now answers `letter_state_changed` instead of reporting a cancellation that did not happen, and the poll job warns with a count when the live switch is off while letters are still in flight.
+  
+  <!-- kumiko-changes
+  feature: letter-foundation
+  type: fix
+  title: Cancel no longer reports success when the handover won the race
+  detail: If the letter moved to handover between the cancel handler's check and the cancellation, the handler now fails with a state-changed error. The poll job logs a warning with the number of untracked letters when the live switch is off.
+  -->
+- dc0bceb: Renderer review fixes: facet counts follow the trash view, copy buttons use their own text keys and copy only text fields, a disabled button is wrapped only for a `disabledReason`, a drawer detail without a record id shows a record-not-found state, progress params must be strings or numbers, boot validation covers `amountIn` and fraction digits of list formats, highlighted bars fade without dimming their value labels, the one-line dashboard list shows `emptyLabel`, bundles in the user's language keep their order before the fallback language, and forgot-password and signup use a rate-limit text instead of the account-locked one.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Renderer review fixes for trash facets, copy buttons, disabled buttons, charts and dashboard lists
+  detail: Facet value counts ask for deleted rows only in the trash view. Copy buttons use the new keys kumiko.copy.copy and kumiko.copy.copied (locale packages updated) and a copyable detail field copies only text values. Button takes a disabledReason prop; a plain title on a disabled button is no longer wrapped. A list format with an unknown amountIn or invalid fraction digits fails boot. A new key auth.errors.rateLimitedRetry replaces accountLockedRetry on forgot-password and signup.
+  -->
+- 6c88bd7: Template editor: the date format control is hidden only when the editor knows its date variables and the variable is not one of them, a set date style stays editable, and date item fields of repeat rows no longer mark a top-level variable of the same name (`dateVariableNames` now returns `list.field` for item fields). A pasted table cell with line breaks keeps its lines. Entity row repair logs error kinds instead of messages. Short recordings read their panels per scene, and `ShortTexts.hook` is a three-line tuple.
+  
+  <!-- kumiko-changes
+  feature: template-resolver
+  type: fix
+  title: Date format control and table paste keep their data
+  detail: The date format control stays available in editors without a variable schema and for variables that already carry a style. Date item fields of repeat rows are keyed as list.field, so they no longer switch a top-level variable of the same name to a date. Pasted table cells split at line breaks. dateVariableNames now returns list.field keys for item fields; callers that pass its result to the editor need no change.
+  -->
+- 5a1fe99: Review fixes in tooling: the security-baseline-stack codemod reads `runProdApp` options from the AST, a CSV that quotes `%PDF-` in a cell is accepted again, and one shared helper collapses line breaks.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: CSV uploads quoting %PDF- in a cell are accepted again
+  detail: The text-format check for aliased extensions such as csv counts a PDF header only at byte 0, as before the 1024-byte header search. A real PDF renamed to .csv is still refused as a binary format.
+  -->
+  
+  <!-- kumiko-changes
+  feature: feature-ast
+  type: fix
+  title: security-baseline-stack codemod checks the runProdApp options object
+  detail: The codemod parses bin/main.ts and looks for kmsMode, kms, allowPlaintextPii or a kmsWiring spread, and for rateLimit false, inside the options object of runProdApp calls. Comments, other objects and type annotations no longer count as KMS wiring, and runProdApp options that are not an object literal are reported as manual.
+  -->
+  
+  <!-- kumiko-changes
+  feature: types
+  type: improvement
+  title: collapseLineBreaks in @cosmicdrift/kumiko-types/collapse-line-breaks
+  detail: One helper replaces six hand-written line-break regexes in env dry-run, upgrade-cli, the template resolver, the API docs markdown and the document designer. A lone carriage return now counts as a line break there too, so a description cannot end the `#` comment in the dry-run output.
+  -->
+- d440709: New optional screen options for actionForm previews, confirmations, step lists and banners. Every option defaults to today's behaviour; the only visible change is the warning icon on warn, bad and critical record banners.
+  
+  - actionForm: `typeToConfirm` (fixed text or `{ field, inputField? }`) locks the submit until the text is typed, with `inputField` into an existing text field instead of an extra input; a field's `markRequired: true` draws the asterisk without the required gate; reference values in `fieldDescriptions` placeholders show their display label.
+  - actionForm preview: banners take `title`/`titleI18nKey`; `bannerAction` adds a link to a `bannerField` banner that sets `showAction: true` (boot checks the target screen); `assistField` honours `tone`; `lockedWhileIncomplete` locks the submit while required fields are empty, with a reason panel or as `true` without one; the list takes `emptyText` and `showHeader: false`; `display: "list"` accepts a third column as a type prefix.
+  - Lists and records: `confirmTitle` (text, or `{ key, params }` from the row like `confirm`) on row, toolbar, bulk and record actions; `headingFields` on the toolbar drawer; `inMenu: true` keeps the row click action in the row menu; column `concealed: true` shows a lock.
+  - projectionDetail: `summary.placement: "after-metrics"`, step list `subtitle`/`subtitleField`, section `tabBadge`, steps `disabledReasonVisible`.
+  - cap-overview: `CapSpec.tierLabels` passes the tier's display name as `{tierLabel}` in `subLabelParams`.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: New optional screen options for actionForm previews, confirmations, step lists and banners
+  detail: actionForm knows typeToConfirm, the required asterisk without the required gate, banners with title and action, and preview lists without header row or empty text. projectionDetail knows the AI hint below the metrics, step list subtitles, text badges on tabs and the warning icon on warning banners. Lists take confirmTitle, inMenu: true and concealed columns.
+  -->
+  
+  <!-- kumiko-changes
+  feature: cap-overview
+  type: improvement
+  title: Tier display names in caps usage
+  detail: A cap spec takes tierLabels; caps:usage passes the tier's display name as {tierLabel} next to {tier} in subLabelParams.
+  -->
+- c3994b1: `createUserDataRightsFeature({ selfService: false })` now also drops the anonymous `request-deletion-by-email` and `confirm-deletion-by-token` handlers, so a member can no longer start their own deletion through the email link. `cancel-deletion` and `cancel-deletion-by-token` stay.
+  
+  <!-- kumiko-changes
+  feature: user-data-rights
+  type: fix
+  title: selfService false also removes the anonymous email deletion flow
+  detail: With `selfService: false`, `request-deletion-by-email` and `confirm-deletion-by-token` are no longer registered; they let a member start the grace period without the admin. The cancel links (`cancel-deletion`, `cancel-deletion-by-token`) keep working. Apps that mount the confirm screen can drop it together with `deletionVerifyUrl`.
+  -->
+- c3994b1: The sessions usage probe caches its mail count for 60 seconds, so a polling sibling app no longer triggers a cross-tenant scan of the delivery attempts on every call.
+  
+  <!-- kumiko-changes
+  feature: sessions
+  type: fix
+  title: usage probe caches the monthly mail count for 60 seconds
+  detail: The mail count scans `store_delivery_attempts` across all tenants and no index leads with `created_at`. The handler now keeps the count per process for 60 seconds, measured on the request clock. The month start uses the same clock.
+  -->
+- 1fff5d3: Sessions serves `GET /sessions/usage` next to the last-activity probe.
+  
+  <!-- kumiko-changes
+  feature: sessions
+  type: improvement
+  title: sessions serves GET /sessions/usage with database size, file bytes and mails sent this month
+  detail: A sibling app presenting the same probe secret gets `{ dbBytes, fileBytes, mailsSentThisMonth }` summed across every tenant; `fileBytes` and `mailsSentThisMonth` are null when files-storage-tracking or delivery is not mounted. The schema is exported as `usageProbeAnswerSchema`.
+  -->
+- 909c26c: kumiko-upgrade no longer stops with "invalid codemod path" on apps older than 0.418: changelog entries whose codemod script was removed no longer carry a codemod path.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: kumiko-upgrade no longer aborts on removed codemods
+  detail: Changelog entries whose codemod script was deleted no longer carry a codemod path, so `kumiko-upgrade --apply` from an older marker runs through instead of stopping with "invalid codemod path". Breaking entries among them show up as manual steps. Nothing to do.
+  -->
+- c3994b1: An admin asking for the deletion of a target above their reach now gets the neutral reach refusal and no longer learns that the target belongs to other tenants.
+  
+  <!-- kumiko-changes
+  feature: user-data-rights
+  type: fix
+  title: reach check runs before the other-tenants answer
+  detail: `resolveAdminReachOverUser` checks outranking (global SystemAdmin, role rank) before the other-tenants case, and `request-deletion-for-user` runs the reach check first. Only in-reach members still get the 422 `member_of_other_tenants`.
+  -->
+- Updated dependencies [c3994b1]
+- Updated dependencies [4c23c5e]
+- Updated dependencies [9c25606]
+- Updated dependencies [4c23c5e]
+- Updated dependencies [e86a633]
+- Updated dependencies [af73a16]
+- Updated dependencies [e86a633]
+- Updated dependencies [341f713]
+- Updated dependencies [726c8b6]
+- Updated dependencies [50c4902]
+- Updated dependencies [268beed]
+- Updated dependencies [0963398]
+- Updated dependencies [e86a633]
+- Updated dependencies [3ecf59e]
+- Updated dependencies [7996893]
+- Updated dependencies [184b0f3]
+- Updated dependencies [4096b8d]
+- Updated dependencies [4096b8d]
+- Updated dependencies [23e3d73]
+- Updated dependencies [c3994b1]
+- Updated dependencies [a0c23e8]
+- Updated dependencies [7996893]
+- Updated dependencies [c3994b1]
+- Updated dependencies [23e3d73]
+- Updated dependencies [a32bd27]
+- Updated dependencies [fef2abd]
+- Updated dependencies [23e3d73]
+- Updated dependencies [0963398]
+- Updated dependencies [c3994b1]
+- Updated dependencies [f42def8]
+- Updated dependencies [c3994b1]
+- Updated dependencies [853f844]
+- Updated dependencies [0eec1dd]
+- Updated dependencies [e86a633]
+- Updated dependencies [909e7da]
+- Updated dependencies [c3994b1]
+- Updated dependencies [ee0e378]
+- Updated dependencies [96f313f]
+- Updated dependencies [4c23c5e]
+- Updated dependencies [0363ef6]
+- Updated dependencies [24673cd]
+- Updated dependencies [e86a633]
+- Updated dependencies [c3994b1]
+- Updated dependencies [623e88d]
+- Updated dependencies [e7a3b4b]
+- Updated dependencies [e86a633]
+- Updated dependencies [51ea6b3]
+- Updated dependencies [81b60cf]
+- Updated dependencies [f71b685]
+- Updated dependencies [034add9]
+- Updated dependencies [4096b8d]
+- Updated dependencies [23e3d73]
+- Updated dependencies [42c9d22]
+- Updated dependencies [39aca71]
+- Updated dependencies [51ea6b3]
+- Updated dependencies [4c23c5e]
+- Updated dependencies [c3994b1]
+- Updated dependencies [8e8e08d]
+- Updated dependencies [8e8e08d]
+- Updated dependencies [c3994b1]
+- Updated dependencies [5ee6f36]
+- Updated dependencies [f71b685]
+- Updated dependencies [473cd81]
+- Updated dependencies [bd5748a]
+- Updated dependencies [c3994b1]
+- Updated dependencies [3e00c72]
+- Updated dependencies [3c4d3bd]
+- Updated dependencies [7789ce5]
+- Updated dependencies [aa89fa9]
+- Updated dependencies [a316ed9]
+- Updated dependencies [0ef8b2e]
+- Updated dependencies [e5e2407]
+- Updated dependencies [b1eb9f1]
+- Updated dependencies [f64d166]
+- Updated dependencies [a77f453]
+- Updated dependencies [195af25]
+- Updated dependencies [5ec3481]
+- Updated dependencies [dc0bceb]
+- Updated dependencies [6c88bd7]
+- Updated dependencies [5a1fe99]
+- Updated dependencies [d440709]
+- Updated dependencies [1fff5d3]
+- Updated dependencies [909c26c]
+- Updated dependencies [e4d3302]
+  - @cosmicdrift/kumiko-framework@0.427.0
+  - @cosmicdrift/kumiko-renderer@0.427.0
+  - @cosmicdrift/kumiko-types@0.427.0
+  - @cosmicdrift/kumiko-testing@0.427.0
+
 ## 0.426.1
 
 ### Patch Changes
