@@ -1,4 +1,4 @@
-import type { HandlerContext, SessionUser } from "@cosmicdrift/kumiko-framework/engine";
+import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { inboundFolderAggregateId } from "./aggregate-id.ts";
 import { MAX_ID_GENERATIONS } from "./constants.ts";
 import { inboundFolderExecutor } from "./schema/inbound-folder.ts";
@@ -22,7 +22,7 @@ export async function ensureFolderChain(
   connectorId: string,
   folderNames: readonly string[],
   user: SessionUser,
-  db: HandlerContext["db"],
+  db: Parameters<typeof inboundFolderExecutor.detail>[2],
 ): Promise<FolderChainResult> {
   let parentId: string | null = null;
   let idPath = "/";

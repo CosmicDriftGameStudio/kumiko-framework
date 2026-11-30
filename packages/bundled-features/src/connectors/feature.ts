@@ -7,6 +7,7 @@ import {
   CONNECTOR_ENTITY,
   CONNECTORS_FEATURE,
   DEFAULT_MAX_STORED_BYTES_PER_TENANT,
+  DUPLICATE_MERGE_BATCH_SIZE,
   FOLDER_DELETE_BATCH_SIZE,
   INBOUND_FOLDER_ENTITY,
   INBOUND_ITEM_ENTITY,
@@ -36,6 +37,7 @@ import { revokeConnectorWrite } from "./handlers/revoke.write.ts";
 import { revokeDeviceTokensWrite } from "./handlers/revoke-device-tokens.write.ts";
 import { touchDeviceWrite } from "./handlers/touch-device.write.ts";
 import { CONNECTORS_I18N } from "./i18n.ts";
+import { mergeDuplicateItemsJob } from "./merge-duplicate-items.job.ts";
 import { connectorEntity } from "./schema/connector.ts";
 import { deviceTable } from "./schema/device.ts";
 import { deviceAuthorizationTable } from "./schema/device-authorization.ts";
@@ -70,7 +72,7 @@ export function createConnectorsFeature(options: ConnectorsFeatureOptions = {}):
   const maxSearchNames = options.maxSearchNames ?? MAX_SEARCH_NAMES;
   return defineFeature(CONNECTORS_FEATURE, (r) => {
     r.describe(
-      "Lets a satellite program on a customer's own machine deliver files into the app. The satellite pairs through the OAuth device flow (RFC 8628): it shows a short code, a tenant admin confirms it, and the satellite receives a revocable `ksat_` device token of which only the SHA-256 is stored. With that token it uploads files (raw bytes plus relative path, SHA-256 and modification time; the same file again is the same item) and sends heartbeats. Each upload becomes a file reference plus an event-sourced `inbound-item`; other features consume its created event (`INBOUND_ITEM_CREATED_EVENT`, as a job trigger) and read the file with `readInboundFile`. The HTTP endpoints are not handlers: mount `createConnectorRoutes()` from `@cosmicdrift/kumiko-bundled-features/connectors` as `extraRoutes` (they live outside /api, so the satellite needs no session). The wire protocol is described in docs/guides/connectors-satellite.md.",
+      "Lets a satellite program on a customer's own machine deliver files into the app. The satellite pairs through the OAuth device flow (RFC 8628): it shows a short code, a tenant admin confirms it, and the satellite receives a revocable `ksat_` device token of which only the SHA-256 is stored. With that token it uploads files (raw bytes plus relative path, SHA-256 and modification time; an item is keyed by connector and hash, so the same content again is the same item and a new path moves it there) and sends heartbeats. Each upload becomes a file reference plus an event-sourced `inbound-item`; other features consume its created event (`INBOUND_ITEM_CREATED_EVENT`, as a job trigger) and read the file with `readInboundFile`. The HTTP endpoints are not handlers: mount `createConnectorRoutes()` from `@cosmicdrift/kumiko-bundled-features/connectors` as `extraRoutes` (they live outside /api, so the satellite needs no session). The wire protocol is described in docs/guides/connectors-satellite.md.",
     );
     r.uiHints({ displayLabel: "Connectors", category: "integration", recommended: false });
     r.requires({ features: ["files", "tenant", "tenant-lifecycle"] });
@@ -136,6 +138,24 @@ export function createConnectorsFeature(options: ConnectorsFeatureOptions = {}):
       // Inline so the feature-AST reader can parse the job; the logic lives in delete-folder-tree.job.ts.
       handler: (payload, ctx) => deleteFolderTreeJob(payload, ctx, folderDeleteBatchSize),
     });
+
+    // One-off cleanup of items delivered once per path before the identity became connector and hash; it deletes only items that repeat another item's content.
+    // The boot marker is set when the job is enqueued, not after it succeeded: a pod that dies mid-run does not get another boot run, so the same handler is also a manual job to dispatch again.
+    for (const [name, runOnBoot] of [
+      ["merge-duplicate-items", true],
+      ["merge-duplicate-items-rerun", false],
+    ] as const) {
+      r.job({
+        name,
+        trigger: { manual: true },
+        runOnBoot,
+        perTenant: true,
+        concurrency: "skip",
+        retries: 3,
+        irreversibleWithoutEntryHandler: "high-risk-or-cron-pipeline",
+        handler: (_payload, ctx) => mergeDuplicateItemsJob(ctx, DUPLICATE_MERGE_BATCH_SIZE),
+      });
+    }
 
     r.screen(connectorListScreen);
     r.screen(connectorPairScreen);

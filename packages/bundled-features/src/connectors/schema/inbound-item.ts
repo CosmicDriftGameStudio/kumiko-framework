@@ -49,7 +49,7 @@ export const inboundItemEntity = createEntity({
       reason: "is_business_timestamp",
     }),
   },
-  indexes: [{ columns: ["connectorId", "folderId"] }],
+  indexes: [{ columns: ["connectorId", "folderId"] }, { columns: ["connectorId", "sha256"] }],
 });
 
 export const { table: inboundItemTable, executor: inboundItemExecutor } =

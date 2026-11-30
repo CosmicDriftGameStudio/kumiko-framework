@@ -28,8 +28,9 @@ const otherTenantAdmin = createTestUser({
   roles: ["TenantAdmin"],
 });
 const PDF_HEADER = new TextEncoder().encode("%PDF-1.4\n");
-const bytesOf = (size: number): Uint8Array<ArrayBuffer> => {
-  const bytes = new Uint8Array(size).fill(0x20);
+// Distinct fill per file: equal content would be one item.
+const bytesOf = (size: number, fill: number): Uint8Array<ArrayBuffer> => {
+  const bytes = new Uint8Array(size).fill(fill);
   bytes.set(PDF_HEADER);
   return bytes;
 };
@@ -43,13 +44,14 @@ async function seededStack(options: { maxSearchNames?: number }): Promise<TestSt
   const own = await setupConnectorsStack(options, undefined, createInMemoryFileProvider());
   const paired = await pairDevice(own);
   pairedConnector = Promise.resolve({ connectorId: paired.connectorId });
-  for (const path of [
+  for (const [index, path] of [
     "Rechnungen/2026/Rechnung-Meier.pdf",
     "Rechnungen/Angebot.pdf",
     "Lieferscheine/LS-4471.pdf",
-  ]) {
+  ].entries()) {
     expect(
-      (await uploadConnectorFile(own, paired.token, { path, bytes: bytesOf(20) })).status,
+      (await uploadConnectorFile(own, paired.token, { path, bytes: bytesOf(20, 0x20 + index) }))
+        .status,
     ).toBe(201);
   }
   return own;

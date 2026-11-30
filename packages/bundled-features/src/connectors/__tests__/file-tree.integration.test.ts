@@ -48,8 +48,9 @@ const view = (payload: { connectorId?: string; folderId?: string }, user = tenan
 
 // The default file guard checks magic bytes, so a .pdf must start like one.
 const PDF_HEADER = new TextEncoder().encode("%PDF-1.4\n");
-const bytesOf = (size: number): Uint8Array<ArrayBuffer> => {
-  const bytes = new Uint8Array(size).fill(0x20);
+// Content is the item's identity, so two files of one size need different fill bytes.
+const bytesOf = (size: number, fill = 0x20): Uint8Array<ArrayBuffer> => {
+  const bytes = new Uint8Array(size).fill(fill);
   bytes.set(PDF_HEADER);
   return bytes;
 };
@@ -128,7 +129,10 @@ describe("file tree", () => {
   test("parallel uploads into a new folder create it once", async () => {
     const results = await Promise.all(
       [1, 2, 3, 4].map((n) =>
-        uploadConnectorFile(stack, token, { path: `Neu/Unter/f${n}.bin`, bytes: bytesOf(10 + n) }),
+        uploadConnectorFile(stack, token, {
+          path: `Neu/Unter/f${n}.bin`,
+          bytes: bytesOf(10 + n, 0x30 + n),
+        }),
       ),
     );
     expect(results.map((res) => res.status)).toEqual([201, 201, 201, 201]);

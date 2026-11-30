@@ -242,7 +242,7 @@ async function receiveUpload(
     return badRequest(c, "body does not match X-Kumiko-Sha256");
   }
 
-  const itemId = inboundItemAggregateId(device.connectorId, sha256, relativePath);
+  const itemId = inboundItemAggregateId(device.connectorId, sha256);
   // Taken before the quota decision: a slowly accepted upload must not look newer than the refusal
   // of an upload that began later, or its touch would clear that refusal.
   const decidedAt = Temporal.Now.instant();

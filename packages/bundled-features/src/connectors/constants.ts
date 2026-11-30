@@ -93,6 +93,8 @@ export const ID_PATH_MAX_LENGTH = (MAX_FOLDER_DEPTH + 1) * 37 + 1;
 // Files listed per page; the folder deletion job removes this many per batch.
 export const FILES_PAGE_SIZE = 100;
 export const FOLDER_DELETE_BATCH_SIZE = 100;
+// Items the duplicate merge job reads per page.
+export const DUPLICATE_MERGE_BATCH_SIZE = 500;
 // ponytail: the search decrypts and scans names, so it stops after this many and says `truncated`; a searchable name index would need plaintext, which the PII rules rule out.
 export const MAX_SEARCH_NAMES = 20_000;
 export const MAX_SEARCH_HITS = 100;
