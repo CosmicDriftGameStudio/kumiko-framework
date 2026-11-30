@@ -786,7 +786,9 @@ async function resolveAuthClaimsInScope(
   return runAuthClaimsResolver({
     user,
     hooks,
-    contextFactory: (claimsUser: SessionUser) => buildAuthClaimsContext(ctx, claimsUser, tx),
+    contextFactory: (claimsUser: SessionUser, hookTx?: DbTx) =>
+      buildAuthClaimsContext(ctx, claimsUser, hookTx),
+    ...(tx && { tx }),
     ...(context.log && { log: context.log }),
   });
 }

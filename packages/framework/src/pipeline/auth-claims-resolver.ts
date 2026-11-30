@@ -1,4 +1,6 @@
 import type { AuthClaimsContext, AuthClaimsHookDef } from "@cosmicdrift/kumiko-types/handlers";
+import type { DbTx } from "../db/connection.ts";
+import { runInSavepoint } from "../db/query.ts";
 import type { SessionUser } from "../engine/types/index.ts";
 
 import type { Logger } from "../logging/types.ts";
@@ -11,7 +13,10 @@ import type { Logger } from "../logging/types.ts";
 export type ResolveAuthClaimsArgs = {
   readonly user: SessionUser;
   readonly hooks: readonly AuthClaimsHookDef[];
-  readonly contextFactory: (user: SessionUser) => AuthClaimsContext;
+  readonly contextFactory: (user: SessionUser, tx?: DbTx) => AuthClaimsContext;
+  // The calling handler's transaction. Each hook then runs in its own savepoint: a failed
+  // statement would otherwise leave the whole transaction in 25P02 even though the error is caught.
+  readonly tx?: DbTx;
   readonly log?: Logger;
 };
 
@@ -38,11 +43,8 @@ export async function resolveAuthClaims(
 ): Promise<Record<string, unknown>> {
   if (args.hooks.length === 0) return {};
 
-  const ctx = args.contextFactory(args.user);
-
-  const results = await Promise.allSettled(
-    args.hooks.map((h) => runSingleHook(h, args.user, ctx, args.log)),
-  );
+  const runHook = hookRunnerFor(args);
+  const results = await Promise.allSettled(args.hooks.map(runHook));
 
   const merged: Record<string, unknown> = {};
   for (let i = 0; i < results.length; i++) {
@@ -83,6 +85,21 @@ export async function resolveAuthClaims(
     }
   }
   return merged;
+}
+
+function hookRunnerFor(
+  args: ResolveAuthClaimsArgs,
+): (hook: AuthClaimsHookDef) => Promise<Record<string, unknown>> {
+  const { user, contextFactory, log, tx } = args;
+  if (!tx) {
+    const ctx = contextFactory(user);
+    return (hook) => runSingleHook(hook, user, ctx, log);
+  }
+  return (hook) =>
+    runInSavepoint(
+      tx,
+      (savepoint) => runSingleHook(hook, user, contextFactory(user, savepoint as DbTx), log), // @cast-boundary db-runner savepoint handle is a transaction handle
+    );
 }
 
 // Isolate the try/catch so the calling Promise.allSettled only sees success

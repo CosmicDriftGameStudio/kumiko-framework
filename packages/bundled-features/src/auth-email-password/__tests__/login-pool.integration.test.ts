@@ -3,8 +3,7 @@
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { UNKNOWN_CLIENT_IP } from "@cosmicdrift/kumiko-framework/api";
-import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
+import { defineFeature, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
 import {
@@ -36,6 +35,14 @@ const TENANT: TenantId = testTenantId(1);
 const EMAIL = "pool@example.com";
 const PASSWORD = "correct-horse-battery-staple";
 
+// Reads through ctx.db, so the claims run on the login transaction under the saturated pool.
+const membershipCountFeature = defineFeature("memberships", (r) => {
+  r.authClaims(async (_user, ctx) => {
+    const rows = await ctx.db.selectMany(tenantMembershipsTable);
+    return { count: rows.length };
+  });
+});
+
 let stack: TestStack;
 
 beforeAll(async () => {
@@ -50,6 +57,7 @@ beforeAll(async () => {
       createComplianceProfilesFeature(),
       createTenantLifecycleFeature(),
       createAuthEmailPasswordFeature(),
+      membershipCountFeature,
     ],
     extraContext: { configResolver: resolver, configEncryption: encryption },
     authConfig: {
@@ -75,7 +83,6 @@ beforeAll(async () => {
     TestUsers.systemAdmin,
   );
   await seedTenantMembership(stack.db, { userId: created.id, tenantId: TENANT, roles: ["Member"] });
-  await stack.redis.redis.del(`kumiko:rl:ip+handler:${UNKNOWN_CLIENT_IP}:${AuthHandlers.login}`);
 });
 
 afterAll(async () => {
@@ -96,6 +103,8 @@ describe("parallel logins on a saturated pool", () => {
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.token).toBeTypeOf("string");
+      const payload = await stack.jwt.verify(body.token);
+      expect(payload.claims).toEqual({ "memberships:count": 1 });
     }
   });
 });
