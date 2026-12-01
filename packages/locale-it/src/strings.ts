@@ -1695,9 +1695,9 @@ export const localeItBundle: Readonly<Record<string, string>> = {
     "Non esiste alcun modello di sistema attivo a cui ripristinare.",
   "templateResolver.errors.noDraft": "Non c'è alcuna bozza da scartare.",
   "templateResolver.errors.textBlockCodeManaged":
-    "Questo blocco di testo è gestito nel codice e non può essere modificato qui.",
+    "Questo blocco di testo è gestito centralmente e non può essere modificato qui.",
   "template-resolver.editor.codeManaged":
-    "Questo testo è gestito nel codice e non può essere modificato qui.",
+    "Questo testo è gestito centralmente e non può essere modificato qui.",
   "templateResolver.errors.template.invalidMeta": "Le impostazioni del modello non sono valide.",
   "templateResolver.errors.template.meta.subject.required": "Manca l'oggetto.",
   "templateResolver.errors.template.meta.subject.invalid":

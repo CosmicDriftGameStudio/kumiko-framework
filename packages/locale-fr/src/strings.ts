@@ -1712,9 +1712,9 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Il n'existe aucun modèle système actif vers lequel réinitialiser.",
   "templateResolver.errors.noDraft": "Il n'y a aucun brouillon à abandonner.",
   "templateResolver.errors.textBlockCodeManaged":
-    "Ce bloc de texte est géré dans le code et ne peut pas être modifié ici.",
+    "Ce bloc de texte est géré de manière centralisée et ne peut pas être modifié ici.",
   "template-resolver.editor.codeManaged":
-    "Ce texte est géré dans le code et ne peut pas être modifié ici.",
+    "Ce texte est géré de manière centralisée et ne peut pas être modifié ici.",
   "templateResolver.errors.template.invalidMeta": "Les paramètres du modèle sont invalides.",
   "templateResolver.errors.template.meta.subject.required": "L'objet est manquant.",
   "templateResolver.errors.template.meta.subject.invalid":

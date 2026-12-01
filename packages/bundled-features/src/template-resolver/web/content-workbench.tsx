@@ -27,6 +27,8 @@ export type ContentWorkbenchProps = {
   /** Read-only facts about the entry, shown in the right rail of both modes. */
   readonly details: readonly ContentDetail[];
   readonly banners?: ReactNode;
+  /** Replaces the "edit title and content" hint, e.g. when the entry cannot be edited. */
+  readonly editInfo?: string;
   readonly save: WorkbenchSave;
 };
 
@@ -43,6 +45,7 @@ export function ContentWorkbench({
   fields,
   details,
   banners,
+  editInfo,
   save,
 }: ContentWorkbenchProps): ReactNode {
   const t = useTranslation();
@@ -70,7 +73,7 @@ export function ContentWorkbench({
       testId={testId}
       title={title}
       info={{
-        edit: t("template-resolver.editor.infoEdit"),
+        edit: editInfo ?? t("template-resolver.editor.infoEdit"),
         preview: t(
           hasPlaceholders
             ? "template-resolver.editor.infoPreview"

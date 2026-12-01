@@ -950,9 +950,9 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "templateResolver.errors.noSystemTemplate": "There is no active system template to reset to.",
   "templateResolver.errors.noDraft": "There is no draft to discard.",
   "templateResolver.errors.textBlockCodeManaged":
-    "This text block is maintained in code and cannot be edited here.",
+    "This text block is maintained centrally and cannot be edited here.",
   "template-resolver.editor.codeManaged":
-    "This text is maintained in code and cannot be edited here.",
+    "This text is maintained centrally and cannot be edited here.",
   "templateResolver.errors.template.invalidMeta": "The template settings are invalid.",
   "templateResolver.errors.template.meta.subject.required": "The subject is missing.",
   "templateResolver.errors.template.meta.subject.invalid":

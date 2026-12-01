@@ -198,7 +198,7 @@ export const defaultTranslations: TranslationsByLocale = {
     "templateResolver.errors.systemOnlyTemplate":
       "Only the platform maintains this template; it cannot be overridden per tenant.",
     "templateResolver.errors.textBlockCodeManaged":
-      "This text block is maintained in code and cannot be edited here.",
+      "This text block is maintained centrally and cannot be edited here.",
     "templateResolver.errors.templateNotTenantEditable":
       "Only the platform may edit this template.",
     "templateResolver.overview.lockedOverride":
@@ -264,7 +264,7 @@ export const defaultTranslations: TranslationsByLocale = {
       "An entry with the slug “{detail}” already exists. Pick another one.",
     "template-resolver.editor.readOnly": "Read-only. Your role does not allow changes here.",
     "template-resolver.editor.codeManaged":
-      "This text is maintained in code and cannot be edited here.",
+      "This text is maintained centrally and cannot be edited here.",
     "template-resolver.editor.infoEdit":
       "Edit the title and the content. The preview shows it with example values for the placeholders.",
     "template-resolver.editor.infoPreview":

@@ -1711,9 +1711,9 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Es gibt keine aktive Systemvorlage, auf die zurückgesetzt werden könnte.",
   "templateResolver.errors.noDraft": "Es gibt keinen Entwurf, der verworfen werden könnte.",
   "templateResolver.errors.textBlockCodeManaged":
-    "Dieser Textbaustein wird im Code gepflegt und kann hier nicht bearbeitet werden.",
+    "Dieser Textbaustein wird zentral gepflegt und kann hier nicht bearbeitet werden.",
   "template-resolver.editor.codeManaged":
-    "Dieser Text wird im Code gepflegt und kann hier nicht bearbeitet werden.",
+    "Dieser Text wird zentral gepflegt und kann hier nicht bearbeitet werden.",
   "templateResolver.errors.template.invalidMeta": "Die Vorlageneinstellungen sind ungültig.",
   "templateResolver.errors.template.meta.subject.required": "Der Betreff fehlt.",
   "templateResolver.errors.template.meta.subject.invalid":

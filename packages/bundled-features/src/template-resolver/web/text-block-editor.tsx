@@ -17,11 +17,6 @@ function LoadBanners({ state }: { readonly state: EditorState }): ReactNode {
           {t("template-resolver.editor.loadFailed")}: {state.loadError.code}
         </Banner>
       )}
-      {state.codeManaged && (
-        <Banner variant="info" testId="text-block-editor-code-managed">
-          {t("template-resolver.editor.codeManaged")}
-        </Banner>
-      )}
       {!state.canWrite && !state.codeManaged && !state.loading && (
         <Banner variant="info">{t("template-resolver.editor.readOnly")}</Banner>
       )}
@@ -52,6 +47,7 @@ export function TextBlockEditor({
       onContentChange={state.setContent}
       disabled={state.disabled}
       banners={<LoadBanners state={state} />}
+      {...(state.codeManaged && { editInfo: t("template-resolver.editor.codeManaged") })}
       details={[
         { label: t("template-resolver.editor.slugLabel"), value: state.slug },
         ...(state.locale !== ""

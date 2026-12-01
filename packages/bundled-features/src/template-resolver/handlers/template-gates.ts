@@ -195,7 +195,7 @@ export function refuseCodeManagedTextBlock(
   return writeFailure(
     new UnprocessableError(TEXT_BLOCK_CODE_MANAGED_ERROR, {
       i18nKey: "templateResolver.errors.textBlockCodeManaged",
-      message: "This text block is maintained in code and cannot be edited here.",
+      message: "This text block is maintained centrally and cannot be edited here.",
     }),
   );
 }
