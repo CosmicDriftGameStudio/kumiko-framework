@@ -371,7 +371,12 @@ describe("actionForm preview extras", () => {
     }
     expect(() =>
       validateBoot([featureWithPreview({ ...FULL_PREVIEW, list: { ...nameList, emptyText: "" } })]),
-    ).toThrow(/emptyText is an empty string/);
+    ).toThrow(/emptyText is an empty or whitespace-only string/);
+    expect(() =>
+      validateBoot([
+        featureWithPreview({ ...FULL_PREVIEW, list: { ...nameList, emptyText: "  " } }),
+      ]),
+    ).toThrow(/emptyText is an empty or whitespace-only string/);
   });
 
   test("lockedWhileIncomplete needs a reason key", () => {
@@ -388,6 +393,17 @@ describe("actionForm preview extras", () => {
         featureWithPreview({ ...FULL_PREVIEW, lockedWhileIncomplete: { reasonI18nKey: "" } }),
       ]),
     ).toThrow(/lockedWhileIncomplete needs reasonI18nKey/);
+  });
+
+  test("bannerAction without bannerField is rejected", () => {
+    expect(() =>
+      validateBoot([
+        featureWithPreview({
+          ...FULL_PREVIEW,
+          bannerAction: { screen: "set-status", label: "shop:preview.open" },
+        }),
+      ]),
+    ).toThrow(/bannerAction without bannerField/);
   });
 
   test("bannerAction must target a registered screen", () => {
@@ -413,7 +429,10 @@ describe("actionForm preview extras", () => {
 });
 
 describe("actionForm typeToConfirm", () => {
-  function featureWithTypeToConfirm(typeToConfirm: unknown) {
+  function featureWithTypeToConfirm(
+    typeToConfirm: unknown,
+    layoutFields: readonly unknown[] = ["status", "count", "confirmName"],
+  ) {
     return defineFeature("shop", (r) => {
       r.writeHandler({
         name: "item:set-status",
@@ -425,8 +444,12 @@ describe("actionForm typeToConfirm", () => {
         id: "set-status",
         type: "actionForm",
         handler: "shop:write:item:set-status",
-        fields: { status: { type: "text" }, count: { type: "number" } },
-        layout: { sections: [{ title: "Status", fields: ["status", "count"] }] },
+        fields: {
+          status: { type: "text" },
+          count: { type: "number" },
+          confirmName: { type: "text" },
+        },
+        layout: { sections: [{ title: "Status", fields: layoutFields }] },
         typeToConfirm,
       } as never);
     });
@@ -439,13 +462,13 @@ describe("actionForm typeToConfirm", () => {
 
   test("an empty text is rejected", () => {
     expect(() => validateBoot([featureWithTypeToConfirm("")])).toThrow(
-      /typeToConfirm is an empty string/,
+      /typeToConfirm is an empty or whitespace-only string/,
     );
   });
 
   test("an unknown field is rejected with the form fields", () => {
     expect(() => validateBoot([featureWithTypeToConfirm({ field: "nope" })])).toThrow(
-      /typeToConfirm names field "nope".*Form fields: count, status/,
+      /typeToConfirm names field "nope".*Form fields: confirmName, count, status/,
     );
   });
 
@@ -457,8 +480,43 @@ describe("actionForm typeToConfirm", () => {
       validateBoot([featureWithTypeToConfirm({ field: "status", inputField: "nope" })]),
     ).toThrow(/inputField "nope" is not a field of the form/);
     expect(() =>
-      validateBoot([featureWithTypeToConfirm({ field: "status", inputField: "status" })]),
+      validateBoot([featureWithTypeToConfirm({ field: "status", inputField: "confirmName" })]),
     ).not.toThrow();
+  });
+
+  test("inputField equal to field is rejected: the value would confirm itself", () => {
+    expect(() =>
+      validateBoot([featureWithTypeToConfirm({ field: "status", inputField: "status" })]),
+    ).toThrow(/uses "status" as field and as inputField/);
+  });
+
+  test("inputField must be shown as an editable field in the layout", () => {
+    const typeToConfirm = { field: "status", inputField: "confirmName" };
+    expect(() =>
+      validateBoot([featureWithTypeToConfirm(typeToConfirm, ["status", "count"])]),
+    ).toThrow(/inputField "confirmName" is not shown as an editable field/);
+    expect(() =>
+      validateBoot([
+        featureWithTypeToConfirm(typeToConfirm, [
+          "status",
+          { field: "confirmName", readOnly: true },
+        ]),
+      ]),
+    ).toThrow(/inputField "confirmName" is not shown as an editable field/);
+    expect(() =>
+      validateBoot([
+        featureWithTypeToConfirm(typeToConfirm, [
+          "status",
+          { field: "confirmName", visible: false },
+        ]),
+      ]),
+    ).toThrow(/inputField "confirmName" is not shown as an editable field/);
+  });
+
+  test("a whitespace-only text is rejected", () => {
+    expect(() => validateBoot([featureWithTypeToConfirm("   ")])).toThrow(
+      /typeToConfirm is an empty or whitespace-only string/,
+    );
   });
 
   test("a field that is not text is rejected", () => {

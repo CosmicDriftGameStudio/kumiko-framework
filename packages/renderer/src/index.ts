@@ -215,6 +215,8 @@ export type {
 } from "./hooks/use-ai-text.ts";
 export { AI_TEXT_RUN_QN, useAiTextAction, useCompletion } from "./hooks/use-ai-text.ts";
 export { useDebouncedValue } from "./hooks/use-debounced-value.ts";
+export type { DebouncedWrite, DebouncedWriteResult } from "./hooks/use-debounced-write.ts";
+export { useDebouncedWrite } from "./hooks/use-debounced-write.ts";
 export type { UseDisclosureResult } from "./hooks/use-disclosure.ts";
 export { useDisclosure } from "./hooks/use-disclosure.ts";
 export type { UseFormOptions, UseFormResult } from "./hooks/use-form.ts";
@@ -400,7 +402,12 @@ export type {
   LiveEventSubscriber,
   LiveEventsProviderProps,
 } from "./sse/live-events.tsx";
-export { LIVE_RESYNC_EVENT_TYPE, LiveEventsProvider, useLiveEvents } from "./sse/live-events.tsx";
+export {
+  LIVE_RESYNC_EVENT_TYPE,
+  LiveEventsProvider,
+  SEARCH_INDEXED_EVENT_TYPE,
+  useLiveEvents,
+} from "./sse/live-events.tsx";
 export { toggleSetMember } from "./toggle-set-member.ts";
 export type {
   AppTokens,

@@ -17,7 +17,12 @@ function LoadBanners({ state }: { readonly state: EditorState }): ReactNode {
           {t("template-resolver.editor.loadFailed")}: {state.loadError.code}
         </Banner>
       )}
-      {!state.canWrite && !state.loading && (
+      {state.codeManaged && (
+        <Banner variant="info" testId="text-block-editor-code-managed">
+          {t("template-resolver.editor.codeManaged")}
+        </Banner>
+      )}
+      {!state.canWrite && !state.codeManaged && !state.loading && (
         <Banner variant="info">{t("template-resolver.editor.readOnly")}</Banner>
       )}
       {state.savedMsg !== null && <Banner variant="info">{state.savedMsg}</Banner>}

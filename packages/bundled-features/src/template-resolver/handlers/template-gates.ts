@@ -1,10 +1,21 @@
-import type { Registry, TemplateVariables } from "@cosmicdrift/kumiko-framework/engine";
-import type { FieldIssue } from "@cosmicdrift/kumiko-framework/errors";
+import {
+  type ContentCollectionDefinition,
+  type Registry,
+  SYSTEM_TENANT_ID,
+  type TemplateVariables,
+} from "@cosmicdrift/kumiko-framework/engine";
+import {
+  type FieldIssue,
+  UnprocessableError,
+  type WriteFailure,
+  writeFailure,
+} from "@cosmicdrift/kumiko-framework/errors";
 import { isOneOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { documentViolationsToFieldIssues } from "../document-sanitizer.ts";
 import { sanitizeTemplateWriteBody, type TemplateWriteScope } from "../layout-regions.ts";
 import { imageResourceKeysOf } from "../linked-resources.ts";
 import type { TemplateResourceRow } from "../table.ts";
+import type { TemplateEditPolicy } from "../template-edit-policy.ts";
 import { parseTemplateMeta, type TemplateMetaIssue } from "../template-meta.ts";
 import {
   resolveTemplateVariables,
@@ -15,6 +26,7 @@ import {
   CONTENT_FORMATS,
   type ContentFormat,
   TEMPLATE_KINDS,
+  TEXT_BLOCK_KIND,
   type TemplateKind,
 } from "../web/constants.ts";
 
@@ -150,6 +162,42 @@ export function evaluateTemplateWrite(input: TemplateWriteInput): TemplateWriteR
     validation,
     publishIssues: placeholderIssues(validation, { requireAllRequired: true }),
   };
+}
+
+const TEXT_BLOCK_CODE_MANAGED_ERROR = "text_block_code_managed";
+
+// The app seeds these rows into the system tenant's template table; a user-owned collection keeps
+// its entries in another table, so a matching slug there is the user's own entry.
+export function isCodeManagedTextBlock(
+  policy: Pick<TemplateEditPolicy, "codeManagedTextBlocks">,
+  target: {
+    readonly tenantId: string;
+    readonly kind: string;
+    readonly slug: string;
+    readonly ownership?: ContentCollectionDefinition["ownership"];
+  },
+): boolean {
+  return (
+    target.ownership !== "user" &&
+    target.tenantId === SYSTEM_TENANT_ID &&
+    target.kind === TEXT_BLOCK_KIND &&
+    policy.codeManagedTextBlocks.includes(target.slug)
+  );
+}
+
+// Every text-block write path on the system tenant asks this, so a slug the app seeds from code
+// cannot be changed through set, a collection, or a status change.
+export function refuseCodeManagedTextBlock(
+  policy: Pick<TemplateEditPolicy, "codeManagedTextBlocks">,
+  target: Parameters<typeof isCodeManagedTextBlock>[1],
+): WriteFailure | null {
+  if (!isCodeManagedTextBlock(policy, target)) return null;
+  return writeFailure(
+    new UnprocessableError(TEXT_BLOCK_CODE_MANAGED_ERROR, {
+      i18nKey: "templateResolver.errors.textBlockCodeManaged",
+      message: "This text block is maintained in code and cannot be edited here.",
+    }),
+  );
 }
 
 function isTemplateKind(kind: string): kind is TemplateKind {

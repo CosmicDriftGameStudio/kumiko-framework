@@ -32,6 +32,7 @@ import {
   usePageHeaderCompact,
   useTranslation,
 } from "../../index.ts";
+import { useKeyDown } from "../hooks/use-key-down.ts";
 import { Icon, NAV_ICONS } from "../icons.tsx";
 import { cn } from "../lib/cn.ts";
 import {
@@ -363,24 +364,26 @@ function HeaderOverflow({
   useEffect(() => {
     if (!open) return;
     panelRef.current?.querySelector<HTMLElement>(MENU_ITEM_SELECTOR)?.focus();
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== "Escape") return;
-      setOpen(false);
-      triggerRef.current?.focus();
-    };
     const onPointerDown = (event: PointerEvent): void => {
       const target = event.target;
       if (!(target instanceof Node)) return;
       if (panelRef.current?.contains(target) || triggerRef.current?.contains(target)) return;
       setOpen(false);
     };
-    document.addEventListener("keydown", onKeyDown);
     document.addEventListener("pointerdown", onPointerDown);
     return () => {
-      document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("pointerdown", onPointerDown);
     };
   }, [open]);
+
+  useKeyDown(
+    (event) => {
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      triggerRef.current?.focus();
+    },
+    { enabled: open },
+  );
 
   const onPanelKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
     // Opaque app headerActions (inputs, plain buttons) keep native Tab/arrow behaviour.
@@ -454,36 +457,43 @@ function HeaderOverflow({
         )}
         {items.length > 0 && (
           <div className="flex flex-col">
-            {items.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                role="menuitem"
-                disabled={item.disabled === true}
-                {...(item.disabledReason !== undefined && { title: item.disabledReason })}
-                data-testid={item.testId ?? `shell-header-overflow-item-${item.id}`}
-                onClick={() => {
-                  setOpen(false);
-                  item.onSelect();
-                }}
-                className={cn(
-                  headerOverflowMenuItemClass,
-                  item.variant === "danger" && "text-destructive",
-                )}
-              >
-                {item.icon !== undefined && Object.hasOwn(NAV_ICONS, item.icon) && (
-                  <Icon name={item.icon} className="size-4 shrink-0" />
-                )}
-                {item.disabledReason === undefined ? (
-                  item.label
-                ) : (
-                  <span className="flex min-w-0 flex-col items-start text-left">
-                    {item.label}
-                    <span className="text-xs text-muted-foreground">{item.disabledReason}</span>
-                  </span>
-                )}
-              </button>
-            ))}
+            {items.map((item) => {
+              // The base item dims everything when disabled; with a reason only the label dims, so the reason stays readable.
+              const reason = item.disabled === true ? item.disabledReason : undefined;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="menuitem"
+                  disabled={item.disabled === true}
+                  data-testid={item.testId ?? `shell-header-overflow-item-${item.id}`}
+                  onClick={() => {
+                    setOpen(false);
+                    item.onSelect();
+                  }}
+                  className={cn(
+                    headerOverflowMenuItemClass,
+                    item.variant === "danger" && "text-destructive",
+                    reason !== undefined && "disabled:opacity-100",
+                  )}
+                >
+                  {item.icon !== undefined && Object.hasOwn(NAV_ICONS, item.icon) && (
+                    <Icon
+                      name={item.icon}
+                      className={cn("size-4 shrink-0", reason !== undefined && "opacity-50")}
+                    />
+                  )}
+                  {reason === undefined ? (
+                    item.label
+                  ) : (
+                    <span className="flex min-w-0 flex-col items-start text-left">
+                      <span className="opacity-50">{item.label}</span>
+                      <span className="text-xs text-muted-foreground">{reason}</span>
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
         )}
         {items.length > 0 && foldsIntoOverflow([], headerActions) && (

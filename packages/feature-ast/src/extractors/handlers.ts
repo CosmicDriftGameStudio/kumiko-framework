@@ -115,6 +115,7 @@ const QUERY_HANDLER_KEY_KINDS: Record<keyof QueryHandlerDef, KeyClassification> 
   description: "modeled",
   agent: "modeled",
   rateLimit: "modeled",
+  additionalRateLimits: "modeled",
   outputSchema: "opaque",
   liveEntities: "opaque",
   resultEntity: "opaque",
@@ -287,7 +288,7 @@ function readHandlerHeaderFields(
     readOptionalAdditionalRateLimits,
     methodName,
     sourceFile,
-    "additionalRateLimits must be an array of { per: { payloadField }, limit, windowSeconds }, or a reference to one",
+    'additionalRateLimits must be an array of { per: { payloadField }, scope?: "ip", limit, windowSeconds }, or a reference to one',
   );
   if (additionalRateLimitsResult.kind === "error") return additionalRateLimitsResult;
 
@@ -501,6 +502,17 @@ function readHandlerFields(parsed: Extract<ExtractOutput<ParsedHandlerCall>, { k
   };
 }
 
+function readQueryHandlerFields(
+  parsed: Extract<ExtractOutput<ParsedHandlerCall>, { kind: "pattern" }>,
+) {
+  return {
+    ...readHandlerFields(parsed),
+    ...(parsed.pattern.additionalRateLimits !== undefined && {
+      additionalRateLimits: parsed.pattern.additionalRateLimits,
+    }),
+  };
+}
+
 export function extractQueryHandler(
   call: CallExpression,
   sourceFile: SourceFile,
@@ -509,7 +521,7 @@ export function extractQueryHandler(
   if (parsed.kind === "error") return parsed;
   return ok({
     kind: "queryHandler",
-    ...readHandlerFields(parsed),
+    ...readQueryHandlerFields(parsed),
     ...(parsed.pattern.description !== undefined && { description: parsed.pattern.description }),
     ...(parsed.pattern.agent !== undefined && { agent: parsed.pattern.agent }),
   });

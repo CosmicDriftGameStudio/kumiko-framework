@@ -344,6 +344,21 @@ describe("buildStaticFallback resolvePageHead", () => {
     expect(open.headers.get("x-robots-tag")).toBeNull();
   });
 
+  test("a robots value that is not printable ASCII still serves the shell, without the header", async () => {
+    const handler = buildStaticFallback(
+      () => noRouteMatchedResponse(),
+      tmp,
+      () => ({ kind: "html", file: "tenant.html" }),
+      {
+        resolvePageHead: async () => ({ title: "Odd", robots: "noindex – test" }),
+        dispatcher: stubDispatcher(),
+      },
+    );
+    const res = await handler(new Request("http://t/odd"));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-robots-tag")).toBeNull();
+  });
+
   test("resolver throws → 200 with the unchanged shell", async () => {
     const handler = buildStaticFallback(
       () => noRouteMatchedResponse(),

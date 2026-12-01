@@ -464,6 +464,8 @@ export type EditRelatedListSection = EditSectionPresentation & {
   readonly visibleWhen?: Exclude<FieldCondition, boolean>;
   readonly kind: "relatedList";
   readonly title: string;
+  /** Test id of the section's outer element, for e2e selectors that must not depend on the title or the parent id. Default derived from the title. */
+  readonly testId?: string;
   /** Joins the help of the surrounding screen; a status section's entity defaults to `entity` of this section. */
   readonly pageHelp?: PageHelpSpec;
   /** Rows are aggregates or other values with no record of their own, so they lead nowhere on
@@ -553,7 +555,8 @@ export type EditRelatedListSection = EditSectionPresentation & {
    *  the screen definition stays serializable. An array is evaluated in order, the first matching rule wins. */
   readonly rowTone?: RelatedListRowTone | readonly RelatedListRowTone[];
   /** Parent-record condition (like `visibleWhen`): while it does not match, the list draws no row-action
-   *  column, no bulk actions and no inline cell editing. */
+   *  column, no bulk actions and no inline cell editing, and a drawer `rowClick` action does not open.
+   *  A `navigate` `rowClick` action keeps working because it only reads. */
   readonly rowActionsWhen?: Exclude<FieldCondition, boolean>;
   /** Rows where the `FieldCondition` (`{ field, eq }`, `{ field, in }` …) holds are greyed out and struck
    *  through, e.g. a lost offer line. The row-action column stays readable. */

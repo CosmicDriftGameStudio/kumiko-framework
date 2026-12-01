@@ -2,7 +2,18 @@ import { useMemo } from "react";
 import { useAppFeatures } from "../app/app-features-context.tsx";
 import type { FeatureSchema } from "../app/feature-schema.ts";
 import { toKebab } from "../app/qn.ts";
-import type { LiveEvent, LiveEventSubscriber } from "../sse/live-events.tsx";
+import { isRecord } from "../headless/is-record.ts";
+import {
+  type LiveEvent,
+  type LiveEventSubscriber,
+  SEARCH_INDEXED_EVENT_TYPE,
+} from "../sse/live-events.tsx";
+
+export function payloadHasSearchTerm(payload: unknown): boolean {
+  if (!isRecord(payload)) return false;
+  const { search } = payload;
+  return typeof search === "string" && search.trim().length > 0;
+}
 
 // Entity of a standard `<feature>:query:<entity>:<verb>` type; undefined for
 // non-conforming types so live mode skips them instead of subscribing to a
@@ -43,12 +54,24 @@ export function useLiveEntitiesForQuery(type: string): readonly string[] {
   return useMemo(() => (featuresKey === "" ? [] : featuresKey.split("\n")), [featuresKey]);
 }
 
+export type SubscribeToEntitiesOptions = {
+  // The index-commit signal only matters to queries that read the index.
+  readonly includeSearchIndexed?: boolean;
+};
+
 export function subscribeToEntities(
   subscribe: LiveEventSubscriber,
   entities: readonly string[],
   listener: (event: LiveEvent) => void,
+  options: SubscribeToEntitiesOptions = {},
 ): () => void {
-  const unsubscribers = entities.map((entity) => subscribe(entity, listener));
+  const { includeSearchIndexed = false } = options;
+  const filtered = (event: LiveEvent): void => {
+    // skip: the query does not read the search index
+    if (!includeSearchIndexed && event.data.eventType === SEARCH_INDEXED_EVENT_TYPE) return;
+    listener(event);
+  };
+  const unsubscribers = entities.map((entity) => subscribe(entity, filtered));
   return () => {
     for (const unsubscribe of unsubscribers) unsubscribe();
   };

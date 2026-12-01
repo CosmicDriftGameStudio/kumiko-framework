@@ -68,6 +68,17 @@ export const ACTION_FORM_PREVIEW_RULES = {
     summary: "actionForm typeToConfirm.inputField names a text field of the form.",
     fix: "Name an existing text field of the form, or drop inputField to get the built-in input.",
   },
+  typeToConfirmInputFieldSame: {
+    id: "action-form-preview/type-to-confirm-input-field-same",
+    summary: "actionForm typeToConfirm.inputField differs from typeToConfirm.field.",
+    fix: "Name a second text field as inputField, or drop inputField to get the built-in input.",
+  },
+  typeToConfirmInputFieldNotTypeable: {
+    id: "action-form-preview/type-to-confirm-input-field-not-typeable",
+    summary:
+      "actionForm typeToConfirm.inputField is shown as an editable field in the layout (not readOnly, not visible: false).",
+    fix: "Add the field to a layout section without readOnly: true or visible: false, or drop inputField.",
+  },
   typeToConfirmFieldUnknown: {
     id: "action-form-preview/type-to-confirm-field-unknown",
     summary: "actionForm typeToConfirm.field names a field of the form.",
@@ -82,6 +93,11 @@ export const ACTION_FORM_PREVIEW_RULES = {
     id: "action-form-preview/reason-without-gate",
     summary: "preview.submitDisabledReasonField needs preview.submitDisabledField.",
     fix: "Set submitDisabledField to the result field that locks the submit, or drop the reason field.",
+  },
+  bannerActionWithoutField: {
+    id: "action-form-preview/banner-action-without-field",
+    summary: "preview.bannerAction needs preview.bannerField.",
+    fix: "Set bannerField to the result field that carries the banner text, or drop bannerAction.",
   },
   empty: {
     id: "action-form-preview/empty",

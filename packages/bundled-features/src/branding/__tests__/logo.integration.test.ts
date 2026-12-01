@@ -1,18 +1,30 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
+  createSystemUser,
+  createTenantConfig,
+  defineFeature,
+} from "@cosmicdrift/kumiko-framework/engine";
+import {
+  createFileRefFromBytes,
   createFilesFeature,
   createInMemoryFileProvider,
   type FileStorageProvider,
   fileRefsTable,
 } from "@cosmicdrift/kumiko-framework/files";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { withEnv } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  buildMultipartBody,
+  expectErrorIncludes,
+  patchFileInstanceofForBunTest,
+  withEnv,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import {
   setupTestStack,
   type TestStack,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
+import * as z from "zod";
 import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { configValuesTable } from "../../config/table.ts";
@@ -23,11 +35,13 @@ import {
   BRANDING_LOGO_WRITE_ROUTE,
   BRANDING_LOGO_WRITE_SECRET_ENV,
   BRANDING_QN,
+  BRANDING_SETTINGS_SCREEN_QN,
   BRANDING_TOKENS_QUERY_QN,
   createBrandingFeature,
   createBrandingLogoRoutes,
   LOGO_MAX_BYTES,
 } from "../index.ts";
+import { LEGACY_BRANDING_QN } from "../legacy-fallback.ts";
 
 const TENANT = testTenantId(1);
 const SECRET = "logo-write-secret-0123456789abcdefghij";
@@ -38,6 +52,31 @@ const PNG_A = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1,
 const PNG_B = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 9, 9, 9, 9]);
 const SVG = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>');
 const HTML = new TextEncoder().encode("<html><script>alert(1)</script></html>");
+
+// Stand-in for the pre-move managed-pages registration, so a legacy logo-file value can be
+// stored through config:write:set (the legacy key has no validation).
+const legacyKeyHolder = defineFeature("managed-pages", (r) => {
+  r.requires({ features: ["config"] });
+  r.config({ keys: { brandingLogoFile: createTenantConfig("text", { default: "" }) } });
+});
+
+// Stores a file the way the system user did before logo files were marked: no entity marker.
+const unmarkedSystemFileFixture = defineFeature("unmarked-system-file-fixture", (r) => {
+  r.requires({ features: ["files"] });
+  r.writeHandler({
+    name: "store",
+    schema: z.object({}),
+    access: { roles: ["TenantAdmin"] },
+    handler: async (_event, ctx) => {
+      const created = await createFileRefFromBytes(
+        { ...ctx, user: createSystemUser(ctx.user.tenantId) },
+        { fileName: "legacy-logo.png", mimeType: "image/png", data: PNG_A },
+      );
+      if (!created.isSuccess) return created;
+      return { isSuccess: true as const, data: { fileRefId: created.data.id } };
+    },
+  });
+});
 
 type Mounted = { stack: TestStack; storage: Map<string, Uint8Array> };
 
@@ -62,6 +101,8 @@ async function mountStack(routes: ReturnType<typeof createBrandingLogoRoutes>): 
       createFileFoundationFeature(),
       createFilesFeature(),
       createBrandingFeature(),
+      legacyKeyHolder,
+      unmarkedSystemFileFixture,
     ],
     files: { storageProvider: provider },
     extraContext: ({ registry }) => ({
@@ -123,6 +164,85 @@ describe("branding logo :: with write secret", () => {
       });
       expect(res.status).toBe(204);
     }
+  });
+
+  const uploadFor = async (
+    user: typeof admin,
+    fields: Record<string, string>,
+    bytes: Uint8Array<ArrayBuffer> = PNG_A,
+  ): Promise<Response> => {
+    patchFileInstanceofForBunTest();
+    const form = new FormData();
+    form.append("file", new File([bytes], "logo.png", { type: "image/png" }));
+    for (const [name, value] of Object.entries(fields)) form.append(name, value);
+    const { body, contentType } = await buildMultipartBody(form);
+    return stack().app.request("/api/files", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${await stack().jwt.sign(user)}`,
+        "Content-Type": contentType,
+      },
+      body,
+    });
+  };
+  const screenFields = { actionForm: BRANDING_SETTINGS_SCREEN_QN, fieldName: "logoFile" };
+
+  test("an upload from the settings screen, saved into logo-file, is served; revalidation answers 304", async () => {
+    const res = await uploadFor(admin, screenFields);
+    expect(res.status).toBe(201);
+    const { id } = (await res.json()) as { id: string };
+    await stack().http.writeOk("config:write:set", { key: BRANDING_QN.logoFile, value: id }, admin);
+    expect(await logoFileOf(stack())).toBe(id);
+
+    const served = await stack().app.request(BRANDING_LOGO_ROUTE);
+    expect(served.status).toBe(200);
+    expect(new Uint8Array(await served.arrayBuffer())).toEqual(PNG_A);
+    const revalidated = await stack().app.request(BRANDING_LOGO_ROUTE, {
+      headers: { "If-None-Match": served.headers.get("etag") ?? "" },
+    });
+    expect(revalidated.status).toBe(304);
+  });
+
+  test("the screen upload is refused without write access to the screen, and for an unknown field", async () => {
+    const reader = createTestUser({ id: 2, roles: ["User"], tenantId: TENANT });
+    expect((await uploadFor(reader, screenFields)).status).toBe(403);
+    expect((await uploadFor(admin, { ...screenFields, fieldName: "nope" })).status).toBe(400);
+    expect((await uploadFor(admin, { ...screenFields, fieldName: "title" })).status).toBe(400);
+    // The pseudo-entity of the old client is no upload target.
+    expect(
+      (await uploadFor(admin, { entityType: "__config-edit__", fieldName: "logoFile" })).status,
+    ).toBe(400);
+  });
+
+  test("a client cannot choose the logo marker, and a plain upload fails the set check", async () => {
+    const forged = await uploadFor(admin, {
+      entityType: "branding-logo",
+      entityId: "logo",
+      fieldName: "logo",
+    });
+    expect(forged.status).toBe(400);
+
+    const plain = (await (await uploadFor(admin, {})).json()) as { id: string };
+    const error = await stack().http.writeErr(
+      "config:write:set",
+      { key: BRANDING_QN.logoFile, value: plain.id },
+      admin,
+    );
+    expectErrorIncludes(error, "invalid_logo_file");
+    expect(await logoFileOf(stack())).toBe("");
+    expect((await stack().app.request(BRANDING_LOGO_ROUTE)).status).toBe(404);
+  });
+
+  test("another tenant's screen upload cannot be set as this tenant's logo", async () => {
+    const other = createTestUser({ id: 3, roles: ["TenantAdmin"], tenantId: testTenantId(2) });
+    const { id } = (await (await uploadFor(other, screenFields)).json()) as { id: string };
+    const error = await stack().http.writeErr(
+      "config:write:set",
+      { key: BRANDING_QN.logoFile, value: id },
+      admin,
+    );
+    expectErrorIncludes(error, "invalid_logo_file");
+    expect(await logoFileOf(stack())).toBe("");
   });
 
   test("404 without a logo; after PUT the public route serves the same bytes", async () => {
@@ -242,6 +362,59 @@ describe("branding logo :: with write secret", () => {
     expect(foreign.ok).toBe(false);
     expect(await foreign.text()).not.toContain("dataBase64");
     expect((await ask({})).ok).toBe(true);
+  });
+
+  const storeUnmarkedSystemFile = async (): Promise<string> =>
+    (
+      await stack().http.writeOk<{ fileRefId: string }>(
+        "unmarked-system-file-fixture:write:store",
+        {},
+        admin,
+      )
+    ).fileRefId;
+
+  test("a system-written file without a logo marker cannot be newly set as the logo", async () => {
+    const fileRefId = await storeUnmarkedSystemFile();
+    const error = await stack().http.writeErr(
+      "config:write:set",
+      { key: BRANDING_QN.logoFile, value: fileRefId },
+      admin,
+    );
+    expectErrorIncludes(error, "invalid_logo_file");
+    expect(await logoFileOf(stack())).toBe("");
+    expect((await stack().app.request(BRANDING_LOGO_ROUTE)).status).toBe(404);
+  });
+});
+
+describe("branding logo :: stored before the marker existed", () => {
+  let mounted: Mounted;
+
+  beforeAll(async () => {
+    mounted = await withEnv({ [BRANDING_LOGO_WRITE_SECRET_ENV]: SECRET }, () =>
+      mountStack(createBrandingLogoRoutes({ tenantId: TENANT })),
+    );
+  });
+  afterAll(async () => {
+    await mounted.stack.cleanup();
+  });
+
+  // Own stack with no earlier read: a legacy-key write does not invalidate a cached empty new-key value.
+  test("a legacy-key logo without a marker is still served", async () => {
+    const { stack } = mounted;
+    const { fileRefId } = await stack.http.writeOk<{ fileRefId: string }>(
+      "unmarked-system-file-fixture:write:store",
+      {},
+      admin,
+    );
+    await stack.http.writeOk(
+      "config:write:set",
+      { key: LEGACY_BRANDING_QN.logoFile, value: fileRefId },
+      admin,
+    );
+    expect(await logoFileOf(stack)).toBe(fileRefId);
+    const served = await stack.app.request(BRANDING_LOGO_ROUTE);
+    expect(served.status).toBe(200);
+    expect(new Uint8Array(await served.arrayBuffer())).toEqual(PNG_A);
   });
 });
 

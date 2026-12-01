@@ -142,7 +142,7 @@ function MenuItemWithReason({
   icon,
   className,
   ...props
-}: Omit<ComponentPropsWithoutRef<typeof DropdownMenuItem>, "children" | "title"> & {
+}: Omit<ComponentPropsWithoutRef<typeof DropdownMenuItem>, "children"> & {
   readonly label: string;
   readonly reason: string | undefined;
   readonly icon?: ReactNode;
@@ -161,7 +161,6 @@ function MenuItemWithReason({
         "flex-col items-start gap-0.5 max-w-[18rem] data-[disabled]:opacity-100",
         className,
       )}
-      title={reason}
       {...props}
     >
       <span className="flex items-center gap-2 opacity-50">
@@ -173,7 +172,11 @@ function MenuItemWithReason({
   );
 }
 
-function RowActionMenuIcon({ icon }: { readonly icon: DataTableRowAction["icon"] }): ReactNode {
+function ActionMenuIcon({
+  icon,
+}: {
+  readonly icon: Parameters<typeof actionIconFor>[0];
+}): ReactNode {
   const resolvedIcon = actionIconFor(icon);
   return resolvedIcon === undefined ? null : <Icon name={resolvedIcon} className="size-4" />;
 }
@@ -479,7 +482,7 @@ function RowActionsKebab({
               className={cn(action.style === "danger" && "text-destructive focus:text-destructive")}
               label={action.label}
               reason={menuDisabledReason(action, row)}
-              icon={<RowActionMenuIcon icon={action.icon} />}
+              icon={<ActionMenuIcon icon={action.icon} />}
             />
           ))}
         </DropdownMenuContent>
@@ -549,29 +552,22 @@ export function ActionOverflowMenu({
         </UiButton>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        {items.map((item: ActionMenuItemSpec) => {
-          const resolvedIcon = actionIconFor(item.icon);
-          return (
-            <MenuItemWithReason
-              key={item.id}
-              data-testid={item.testId ?? `${testId ?? "action-overflow-menu"}-item-${item.id}`}
-              disabled={item.disabled === true}
-              onSelect={(e) => {
-                e.preventDefault();
-                setOpen(false);
-                item.onSelect();
-              }}
-              className={cn(item.variant === "danger" && "text-destructive focus:text-destructive")}
-              label={item.label}
-              reason={item.disabledReason}
-              icon={
-                resolvedIcon !== undefined ? (
-                  <Icon name={resolvedIcon} className="size-4" />
-                ) : undefined
-              }
-            />
-          );
-        })}
+        {items.map((item: ActionMenuItemSpec) => (
+          <MenuItemWithReason
+            key={item.id}
+            data-testid={item.testId ?? `${testId ?? "action-overflow-menu"}-item-${item.id}`}
+            disabled={item.disabled === true}
+            onSelect={(e) => {
+              e.preventDefault();
+              setOpen(false);
+              item.onSelect();
+            }}
+            className={cn(item.variant === "danger" && "text-destructive focus:text-destructive")}
+            label={item.label}
+            reason={item.disabledReason}
+            icon={<ActionMenuIcon icon={item.icon} />}
+          />
+        ))}
       </DropdownMenuContent>
     </DropdownMenu>
   );

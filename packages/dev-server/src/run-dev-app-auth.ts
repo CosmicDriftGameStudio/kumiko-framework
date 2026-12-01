@@ -22,6 +22,7 @@ import type {
   TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import type { resolveBootCrypto } from "@cosmicdrift/kumiko-server-runtime/boot/boot-crypto";
+import { runBootSeedEntries } from "@cosmicdrift/kumiko-server-runtime/boot/keyed-boot-seeds";
 import {
   applyStandardBootSeeds,
   assertMfaSwitchTenantGate,
@@ -209,7 +210,5 @@ export async function runDevAfterSetup(stack: TestStack, ctx: DevAfterSetupConte
     adminUserId !== undefined && firstMembership !== undefined
       ? { id: adminUserId, tenantId: firstMembership.tenantId, roles: firstMembership.roles }
       : undefined;
-  for (const seed of config.stackSeeds) {
-    await seed(stack, { admin });
-  }
+  await runBootSeedEntries(stack.db, config.stackSeeds, [stack, { admin }]);
 }

@@ -57,6 +57,7 @@ import { useRelatedListState } from "../hooks/use-related-list-state.ts";
 import { useOptionalLocale, useTranslation } from "../i18n.tsx";
 import { PageHeaderSlotAvailableProvider } from "../page-header-slot.ts";
 import { type DataTableFacet, type DataTableProps, usePrimitives } from "../primitives.tsx";
+import { cardTitleOptions } from "./card-title-options.ts";
 import { ListGroupPageBridges } from "./list-group-page-bridges.tsx";
 import { useRelatedListCellEditor } from "./related-list-cell-editor.ts";
 import { RelatedPhotoGrid } from "./related-photo-grid.tsx";
@@ -289,19 +290,23 @@ function FramedRelatedListCard({
   title,
   subtitle,
   actions,
+  padded,
+  titleOptions,
   testId,
   children,
 }: {
   readonly title: string;
   readonly subtitle: string | undefined;
   readonly actions: ReactNode;
+  readonly padded: boolean;
+  readonly titleOptions: ReturnType<typeof cardTitleOptions>;
   readonly testId: string;
   readonly children: ReactNode;
 }): ReactNode {
   const { Card } = usePrimitives();
   return (
     <Card
-      options={{ padded: false }}
+      options={{ padded, ...titleOptions }}
       slots={{
         title,
         ...(subtitle !== undefined && { subtitle }),
@@ -334,9 +339,11 @@ function buildRelatedListRowClick(
   }
   const rowClickAction = findRowClickAction(section.rowActions);
   if (rowClickAction === undefined) return undefined;
+  // rowActionsWhen locks the drawer (write) action, so the click must not bypass it. A navigate
+  // click only reads and stays; without a handler the table also stops drawing rows as links.
+  if (!rowActionsEnabled && rowClickAction.kind !== "navigate") return undefined;
   return (row) => {
-    // rowActionsWhen locks writing row actions, so a rowClick action must not bypass it.
-    if (!rowActionsEnabled || isRowActionDisabled(rowClickAction, row)) return;
+    if (isRowActionDisabled(rowClickAction, row)) return;
     if (rowClickAction.kind === "navigate") {
       runProjectionRowNavigate(nav, rowClickAction, row, host);
     } else if (onOpenDrawer !== undefined) {
@@ -484,23 +491,7 @@ function useRelatedListPayload({
   );
 }
 
-export function RelatedListSection({
-  section,
-  parentId,
-  record,
-  featureName,
-  translate,
-  hideTitle,
-  labelTitle,
-  omitTitle,
-  onOpenDrawer,
-  actions,
-  anchorId,
-  embedded,
-  framedCard,
-  onAfterWrite,
-  refreshToken,
-}: {
+type RelatedListSectionProps = {
   readonly section: EditRelatedListSectionViewModel & Pick<EditSectionViewModel, "titleOnNarrow">;
   readonly parentId: string;
   /** The enclosing projectionDetail's own record (the "Akte") — evaluates
@@ -539,12 +530,236 @@ export function RelatedListSection({
   /** Runs after this section's own refetch once a write action (row action,
    *  toolbar action, emptyState action) succeeded — lets a host reload data
    *  the write also changed. */
-  readonly onAfterWrite?: () => void | Promise<void>;
+  readonly onAfterWrite?: () => unknown;
   /** A change (not the mount) refetches the rows in place, keeping local
    *  sort/search/filter state — the host's record changed without a remount. */
   readonly refreshToken?: number;
-}): ReactNode {
-  const { Banner, Section, FillContainer } = usePrimitives();
+};
+
+type RelatedListFrameProps = Pick<
+  RelatedListSectionProps,
+  | "section"
+  | "parentId"
+  | "hideTitle"
+  | "labelTitle"
+  | "omitTitle"
+  | "anchorId"
+  | "actions"
+  | "embedded"
+  | "framedCard"
+> & {
+  readonly bridges: ReactNode;
+  readonly content: ReactNode;
+  /** Rows the list reports, undefined until the first load; shown in the embedded title. */
+  readonly shownCount: number | undefined;
+  readonly hasPhotoGrid: boolean;
+};
+
+// Stacked (non-tabs) sections keep their own Section card and document-flow height since they
+// render a visible title and are not confined to a tab panel.
+function StackedRelatedListSection({
+  section,
+  bridges,
+  content,
+  omitTitle,
+  labelTitle,
+  anchorId,
+  actions,
+}: Pick<
+  RelatedListFrameProps,
+  "section" | "bridges" | "content" | "omitTitle" | "labelTitle" | "anchorId" | "actions"
+>): ReactNode {
+  const { Section } = usePrimitives();
+  return (
+    <>
+      {bridges}
+      <Section
+        {...(omitTitle !== true && { title: section.title })}
+        {...(section.titleOnNarrow === false && { titleOnNarrow: false as const })}
+        {...(labelTitle === true && { titleStyle: "label" as const })}
+        {...(anchorId !== undefined && { id: anchorId })}
+        {...(actions !== undefined && { actions })}
+        testId={section.testId ?? `related-list-${section.title}`}
+      >
+        {content}
+      </Section>
+    </>
+  );
+}
+
+// hideTitle (tabs mode): the caller (render-edit.tsx) already wraps this component's own return
+// value in the same Card frame every other tab kind gets, so no card here or the two would nest.
+// `scrollBody` caps the table to the panel height; `FillContainer` is this section's link in the
+// fillHeight flex chain that Card's `options.fillHeight` continues. A platform primitive (not a
+// raw `<div>`) because `renderer` stays DOM-free.
+function RelatedListFrame(props: RelatedListFrameProps): ReactNode {
+  const { section, parentId, bridges, content, shownCount, hasPhotoGrid } = props;
+  const { FillContainer } = usePrimitives();
+
+  if (props.embedded === true) {
+    const countSuffix = shownCount === undefined ? "" : ` · ${shownCount}`;
+    return (
+      <>
+        {bridges}
+        <EmbeddedRelatedListCard
+          title={`${section.title}${countSuffix}`}
+          actions={props.actions}
+          testId={section.testId ?? `related-list-${section.title}-${parentId}`}
+        >
+          {content}
+        </EmbeddedRelatedListCard>
+      </>
+    );
+  }
+
+  if (props.framedCard === true) {
+    return (
+      <>
+        {bridges}
+        <FramedRelatedListCard
+          title={section.title}
+          subtitle={section.description}
+          actions={props.actions}
+          padded={hasPhotoGrid}
+          titleOptions={cardTitleOptions(section)}
+          testId={section.testId ?? `related-list-${section.title}`}
+        >
+          {content}
+        </FramedRelatedListCard>
+      </>
+    );
+  }
+
+  if (props.hideTitle) {
+    return (
+      <>
+        {bridges}
+        <FillContainer
+          testId={section.testId ?? "related-list-card"}
+          className="mx-6 my-3 overflow-hidden rounded-[9px] border border-border bg-card max-sm:mx-4 max-sm:rounded-none max-sm:border-0 max-sm:bg-transparent"
+        >
+          {content}
+        </FillContainer>
+      </>
+    );
+  }
+
+  return <StackedRelatedListSection {...props} />;
+}
+
+type RowToneFn = ReturnType<typeof buildRowTone>;
+type RowStruckFn = ReturnType<typeof buildRowStruck>;
+type RowFillFn = ReturnType<typeof buildRowFill>;
+type RelatedListAggregates = ReturnType<typeof useRelatedListRows>["aggregates"];
+
+function relatedListSearchFilterProps({
+  section,
+  search,
+  setSearch,
+  filterFacets,
+  filters,
+  onFilterChange,
+  onFilterReset,
+}: {
+  readonly section: EditRelatedListSectionViewModel;
+  readonly search: string;
+  readonly setSearch: (value: string) => void;
+  readonly filterFacets: readonly DataTableFacet[];
+  readonly filters: Readonly<Record<string, readonly string[]>>;
+  readonly onFilterChange: (field: string, values: readonly string[]) => void;
+  readonly onFilterReset: () => void;
+}) {
+  return {
+    ...(section.searchable === true && {
+      searchable: true as const,
+      searchValue: search,
+      onSearchChange: setSearch,
+    }),
+    ...(filterFacets.length > 0 && {
+      filterFacets,
+      filterValues: filters,
+      onFilterChange,
+      onFilterReset,
+    }),
+  };
+}
+
+function relatedListInteractionProps({
+  section,
+  onRowClick,
+  rowActions,
+  bulk,
+  cellEditor,
+  toolbarActionButtons,
+  emptyStateContent,
+}: {
+  readonly section: EditRelatedListSectionViewModel;
+  readonly onRowClick: ReturnType<typeof buildRelatedListRowClick>;
+  readonly rowActions: ReturnType<typeof buildProjectionRowActions> | undefined;
+  readonly bulk: ReturnType<typeof useListBulk>;
+  readonly cellEditor: ReturnType<typeof useRelatedListCellEditor>["cellEditor"];
+  readonly toolbarActionButtons: ReturnType<typeof buildProjectionToolbarActions>;
+  readonly emptyStateContent: ReturnType<typeof renderEmptyState>;
+}) {
+  return {
+    ...(onRowClick !== undefined && { onRowClick }),
+    ...(rowActions !== undefined && { rowActions }),
+    ...(section.rowActionMode !== undefined && { rowActionMode: section.rowActionMode }),
+    ...(bulk !== undefined && { bulk }),
+    ...(cellEditor !== undefined && { cellEditor }),
+    ...(toolbarActionButtons !== undefined && { toolbarActions: toolbarActionButtons }),
+    ...(emptyStateContent !== undefined && { emptyState: emptyStateContent }),
+  };
+}
+
+function relatedListLookProps({
+  rowTone,
+  rowStruck,
+  rowFill,
+  aggregates,
+  hideTitle,
+}: {
+  readonly rowTone: RowToneFn;
+  readonly rowStruck: RowStruckFn;
+  readonly rowFill: RowFillFn;
+  readonly aggregates: RelatedListAggregates;
+  readonly hideTitle: boolean | undefined;
+}) {
+  return {
+    ...(rowTone !== undefined && { rowTone }),
+    ...(rowStruck !== undefined && { rowStruck }),
+    ...(rowFill !== undefined && { rowFill }),
+    ...(aggregates.serverGroups !== undefined && { serverGroups: aggregates.serverGroups }),
+    ...(aggregates.totals !== undefined && { totals: aggregates.totals }),
+    ...(aggregates.notice !== undefined && { notice: aggregates.notice }),
+    ...(hideTitle === true && {
+      scrollBody: true as const,
+      chromeless: true as const,
+      headerTone: "muted" as const,
+      hideCountFooter: true as const,
+      plainPhoneCards: true as const,
+    }),
+  };
+}
+
+export function RelatedListSection({
+  section,
+  parentId,
+  record,
+  featureName,
+  translate,
+  hideTitle,
+  labelTitle,
+  omitTitle,
+  onOpenDrawer,
+  actions,
+  anchorId,
+  embedded,
+  framedCard,
+  onAfterWrite,
+  refreshToken,
+}: RelatedListSectionProps): ReactNode {
+  const { Banner } = usePrimitives();
   const [emptyStateActionError, setEmptyStateActionError] = useState<ErrorNotice | null>(null);
   const t = useTranslation();
   const effectiveTranslate = translate ?? t;
@@ -730,12 +945,15 @@ export function RelatedListSection({
   });
 
   // The section has no pager; the banner says more rows exist than are shown.
+  // A framed photo-grid card pads its body itself; padding the banners too would double it.
+  const hasPhotoGrid = section.photoGrid !== undefined;
+  const bannersPadded = !(framedCard === true && hasPhotoGrid);
   const content = listRows.firstLoad ? (
-    <Banner padded variant="loading" testId="related-list-loading">
+    <Banner padded={bannersPadded} variant="loading" testId="related-list-loading">
       {t("kumiko.widget.loading")}
     </Banner>
   ) : listRows.error ? (
-    <Banner padded variant="error" testId="related-list-error">
+    <Banner padded={bannersPadded} variant="error" testId="related-list-error">
       {dispatcherErrorText(listRows.error, effectiveTranslate)}
     </Banner>
   ) : (
@@ -774,41 +992,27 @@ export function RelatedListSection({
             {...(section.itemNoun !== undefined && { itemNounKey: section.itemNoun })}
             sort={sort}
             onSortChange={setSort}
-            {...(section.searchable === true && {
-              searchable: true,
-              searchValue: search,
-              onSearchChange: setSearch,
-            })}
-            {...(filterFacets.length > 0 && {
+            {...relatedListSearchFilterProps({
+              section,
+              search,
+              setSearch,
               filterFacets,
-              filterValues: filters,
+              filters,
               onFilterChange,
               onFilterReset,
             })}
-            {...(onRowClick !== undefined && { onRowClick })}
-            {...(rowActions !== undefined && { rowActions })}
-            {...(section.rowActionMode !== undefined && { rowActionMode: section.rowActionMode })}
-            {...(bulk !== undefined && { bulk })}
-            {...(rowTone !== undefined && { rowTone })}
-            {...(rowStruck !== undefined && { rowStruck })}
-            {...(rowFill !== undefined && { rowFill })}
-            {...(cellEditor !== undefined && { cellEditor })}
-            {...(toolbarActionButtons !== undefined && { toolbarActions: toolbarActionButtons })}
-            {...(emptyStateContent !== undefined && { emptyState: emptyStateContent })}
+            {...relatedListInteractionProps({
+              section,
+              onRowClick,
+              rowActions,
+              bulk,
+              cellEditor,
+              toolbarActionButtons,
+              emptyStateContent,
+            })}
             {...listTable}
-            {...(aggregates.serverGroups !== undefined && {
-              serverGroups: aggregates.serverGroups,
-            })}
-            {...(aggregates.totals !== undefined && { totals: aggregates.totals })}
-            {...(aggregates.notice !== undefined && { notice: aggregates.notice })}
             screenPadding={false}
-            {...(hideTitle === true && {
-              scrollBody: true,
-              chromeless: true,
-              headerTone: "muted" as const,
-              hideCountFooter: true,
-              plainPhoneCards: true,
-            })}
+            {...relatedListLookProps({ rowTone, rowStruck, rowFill, aggregates, hideTitle })}
             {...chromelessProp(embedded, framedCard)}
           />
         </PageHeaderSlotAvailableProvider>
@@ -816,80 +1020,28 @@ export function RelatedListSection({
     </>
   );
 
-  // hideTitle (tabs mode) → the caller (render-edit.tsx) already wraps this
-  // component's own return value in the same Card frame every other tab
-  // kind gets — no card here, or the two would nest. `scrollBody` caps the
-  // table to the panel height; `FillContainer` is this section's link in the
-  // fillHeight flex chain that Card's `options.fillHeight` continues (see
-  // render-edit.tsx). A platform primitive (not a raw `<div>`) because
-  // `renderer` stays DOM-free. Stacked (non-tabs) sections keep their own
-  // Section card and document-flow height since they render a visible title
-  // and aren't confined to a tab panel.
   const bridges = (
     <ReferenceFacetBridges specs={facetSpecs} selected={filters} onState={handleFacetOptions} />
   );
-
-  if (embedded === true) {
-    const countSuffix = listRows.hasData
-      ? ` · ${aggregates.serverGroups?.totalCount ?? listRows.rows.length}`
-      : "";
-    return (
-      <>
-        {bridges}
-        <EmbeddedRelatedListCard
-          title={`${section.title}${countSuffix}`}
-          actions={actions}
-          testId={`related-list-${section.title}-${parentId}`}
-        >
-          {content}
-        </EmbeddedRelatedListCard>
-      </>
-    );
-  }
-
-  if (framedCard === true) {
-    return (
-      <>
-        {bridges}
-        <FramedRelatedListCard
-          title={section.title}
-          subtitle={section.description}
-          actions={actions}
-          testId={`related-list-${section.title}`}
-        >
-          {content}
-        </FramedRelatedListCard>
-      </>
-    );
-  }
-
-  if (hideTitle) {
-    return (
-      <>
-        {bridges}
-        <FillContainer
-          testId="related-list-card"
-          className="mx-6 my-3 overflow-hidden rounded-[9px] border border-border bg-card max-sm:mx-4 max-sm:rounded-none max-sm:border-0 max-sm:bg-transparent"
-        >
-          {content}
-        </FillContainer>
-      </>
-    );
-  }
+  const shownCount = listRows.hasData
+    ? (aggregates.serverGroups?.totalCount ?? listRows.rows.length)
+    : undefined;
 
   return (
-    <>
-      {bridges}
-      <Section
-        {...(omitTitle !== true && { title: section.title })}
-        {...(section.titleOnNarrow === false && { titleOnNarrow: false as const })}
-        {...(labelTitle === true && { titleStyle: "label" as const })}
-        {...(anchorId !== undefined && { id: anchorId })}
-        {...(actions !== undefined && { actions })}
-        testId={`related-list-${section.title}`}
-      >
-        {content}
-      </Section>
-    </>
+    <RelatedListFrame
+      section={section}
+      parentId={parentId}
+      hideTitle={hideTitle}
+      labelTitle={labelTitle}
+      omitTitle={omitTitle}
+      anchorId={anchorId}
+      actions={actions}
+      embedded={embedded}
+      framedCard={framedCard}
+      bridges={bridges}
+      content={content}
+      shownCount={shownCount}
+      hasPhotoGrid={hasPhotoGrid}
+    />
   );
 }

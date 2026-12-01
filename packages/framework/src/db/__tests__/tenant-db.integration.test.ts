@@ -637,6 +637,52 @@ describe("pre-flight signal cancellation", () => {
     expect(names).not.toContain("preflight-second");
   });
 
+  test("aborted signal: parallel reads reject with signal.reason, no sync throw, no unhandledRejection", async () => {
+    const reason = new DOMException("client gone", "AbortError");
+    const controller = new AbortController();
+    controller.abort(reason);
+    const tdb = createTenantDb({
+      db: testDb.db,
+      tenantId: tenant1.tenantId,
+      mode: "tenant",
+      signal: controller.signal,
+    });
+
+    const unhandled: unknown[] = [];
+    const onUnhandled = (err: unknown) => {
+      unhandled.push(err);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const asyncReader = async () => (await tdb.selectMany(table)).length;
+      let combined: Promise<unknown> | undefined;
+      // The later elements used to throw while the array was built, leaving the two
+      // async readers without a handler.
+      expect(() => {
+        combined = Promise.all([
+          asyncReader(),
+          asyncReader(),
+          tdb.count(table),
+          tdb.fetchOne(table, {}),
+        ]);
+      }).not.toThrow();
+
+      let thrown: unknown;
+      try {
+        await combined;
+      } catch (e) {
+        thrown = e;
+      }
+      expect(thrown).toBe(reason);
+
+      // unhandledRejection fires after the microtask queue drains.
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(unhandled).toHaveLength(0);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
   test("no signal passed: queries run normally (signal is opt-in)", async () => {
     const tdb = createTenantDb({ db: testDb.db, tenantId: tenant1.tenantId });
     const result = await tdb.insertOne(table, { name: "no-signal" });

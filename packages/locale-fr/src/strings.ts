@@ -407,6 +407,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Vous utilisez {used} {label}, ce forfait en autorise {limit}.",
   "billing-foundation.plans.blockedByStockCap":
     "Vous utilisez {used} {label}, ce forfait en autorise {limit}.",
+  "billing-foundation.plans.overLimit":
+    "Votre utilisation dépasse les limites de votre forfait actuel. Les ajouts sont bloqués jusqu'à ce que vous la réduisiez ou passiez à un forfait supérieur.",
   "billing-foundation.errors.consentRequired":
     "Cochez les deux cases de consentement avant de continuer.",
   "billing-foundation.errors.consentTextOutdated":
@@ -1709,6 +1711,10 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "templateResolver.errors.noSystemTemplate":
     "Il n'existe aucun modèle système actif vers lequel réinitialiser.",
   "templateResolver.errors.noDraft": "Il n'y a aucun brouillon à abandonner.",
+  "templateResolver.errors.textBlockCodeManaged":
+    "Ce bloc de texte est géré dans le code et ne peut pas être modifié ici.",
+  "template-resolver.editor.codeManaged":
+    "Ce texte est géré dans le code et ne peut pas être modifié ici.",
   "templateResolver.errors.template.invalidMeta": "Les paramètres du modèle sont invalides.",
   "templateResolver.errors.template.meta.subject.required": "L'objet est manquant.",
   "templateResolver.errors.template.meta.subject.invalid":
@@ -1778,6 +1784,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "tenant-settings.settings": "Paramètres de l'organisation",
   "tenant-settings.settings.section": "Devise et langue",
   "tenant-settings.settings.system": "Valeurs par défaut des organisations",
+  "tenant.errors.tenantProtected":
+    "Cette organisation est protégée et ne peut être ni renommée ni désactivée.",
   "tenant.members.actions.editRoles": "Modifier les rôles",
   "tenant.members.cancel": "Annuler l'invitation",
   "tenant.members.cancel.confirm":

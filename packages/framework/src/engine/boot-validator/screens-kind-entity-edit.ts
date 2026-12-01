@@ -22,8 +22,8 @@ import { SCREEN_KIND_RULES } from "./screens-kind-rules.ts";
 import {
   assertExtensionSectionHasComponent,
   buildUnknownFieldMessage,
-  editSectionLabel,
   rejectEmptySections,
+  rejectProjectionDetailOnlyCardsOptions,
   rejectProjectionDetailOnlySection,
   resolveScreenEntity,
   type ScreenValidationContext,
@@ -96,17 +96,8 @@ export function validateEntityEditScreen(
   const entityDef = resolveScreenEntity(ctx, screenId, screen.entity);
   const fieldNames = new Set(Object.keys(entityDef.fields));
   rejectEmptySections(featureName, screenId, "entityEdit", screen.layout.sections.length);
-  if (screen.layout.sectionStyle !== undefined) {
-    throw bootRuleError(SCREEN_KIND_RULES.entityEditCardsOptionUnsupported, {
-      message: `[Feature ${featureName}] Screen "${screenId}" (entityEdit) sets layout.sectionStyle — it only applies to projectionDetail screens.`,
-    });
-  }
+  rejectProjectionDetailOnlyCardsOptions(featureName, screenId, "entityEdit", screen.layout);
   for (const section of screen.layout.sections) {
-    if (section.width !== undefined) {
-      throw bootRuleError(SCREEN_KIND_RULES.entityEditCardsOptionUnsupported, {
-        message: `[Feature ${featureName}] Screen "${screenId}" (entityEdit) section "${editSectionLabel(section)}" sets width — it only applies to projectionDetail screens.`,
-      });
-    }
     validateEntityEditSection(ctx, screenId, screen, entityDef, fieldNames, section);
   }
   validateWizardLayout(featureName, screenId, "entityEdit", screen.layout, ctx.featureMap);

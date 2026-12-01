@@ -41,6 +41,7 @@ import { configEditWithoutSecretFields } from "./config-edit-without-secret-fiel
 import { buildInitialValues } from "./entity-edit-prefill.ts";
 import type { FeatureSchema } from "./feature-schema.ts";
 import { layoutEditFields } from "./layout-fields.ts";
+import { qualifyScreenId } from "./qualify-screen-id.ts";
 import { QueryErrorBanner, QueryLoadingBanner } from "./query-state-banners.tsx";
 
 // ---- config-edit ----
@@ -547,6 +548,7 @@ export function ConfigEditBody({
       screen={synthScreen}
       entity={synthEntity}
       featureName={schema.featureName}
+      actionFormScreenQn={qualifyScreenId(schema.featureName, screen.id)}
       initial={initial}
       schema={boundsSchema}
       customSubmit={customSubmit}

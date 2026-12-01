@@ -8,7 +8,7 @@ import { TIER_ENGINE_FEATURE } from "@cosmicdrift/kumiko-bundled-features/tier-e
 import type { ExtraRouteDefinition } from "@cosmicdrift/kumiko-framework/api";
 import type { FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
 import type { SearchAdapter } from "@cosmicdrift/kumiko-framework/search";
-import type { ProdSeedFn } from "../run-prod-app.ts";
+import type { ProdSeedEntry } from "../run-prod-app.ts";
 import { type BillingBootOption, resolveBillingOption } from "./billing-option.ts";
 import { buildDemoModeRoute, type DemoModeOption, withDemoReadOnlyFetch } from "./demo-mode.ts";
 import {
@@ -37,7 +37,7 @@ export type BootOptionFields = {
   readonly featureToggles?: boolean;
   readonly demoMode?: DemoModeOption;
   readonly previewLogin?: PreviewLoginOption;
-  readonly seeds?: readonly ProdSeedFn[] | ProdSeedsConfig;
+  readonly seeds?: readonly ProdSeedEntry[] | ProdSeedsConfig;
   readonly kms?: ResolvedKmsMode["kms"];
   readonly blindIndexKey?: string;
   readonly allowPlaintextPii?: string;
@@ -60,7 +60,7 @@ export type BootOptionWiring = {
   readonly envDefaults: Readonly<Record<string, string>>;
   readonly kms: ResolvedKmsMode;
   readonly shortcutSeeds: readonly DbSeedFn[];
-  readonly customSeeds: readonly ProdSeedFn[];
+  readonly customSeeds: readonly ProdSeedEntry[];
   /** Set when `featureToggles` mounted the feature; bind it once the database exists. */
   readonly featureToggles?: FeatureTogglesWiring;
   /** True when `mail` mounted a transport; the auth mail flows then wire without `SMTP_HOST`. */

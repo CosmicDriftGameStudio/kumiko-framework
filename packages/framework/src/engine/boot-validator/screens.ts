@@ -32,7 +32,11 @@ import { validateEntityListScreen } from "./screens-kind-entity-list.ts";
 import { validateProjectionDetailScreen } from "./screens-kind-projection-detail.ts";
 import { validateProjectionListScreen } from "./screens-kind-projection-list.ts";
 import { validateSecretMintScreen } from "./screens-kind-secret-mint.ts";
-import { listActionContext, type ScreenValidationContext } from "./screens-kind-shared.ts";
+import {
+  listActionContext,
+  rejectProjectionDetailOnlyCardsOptions,
+  type ScreenValidationContext,
+} from "./screens-kind-shared.ts";
 import {
   validateExplicitListScreenExists,
   validateListActionTargets,
@@ -88,6 +92,7 @@ function validateActionFormScreen(
   screenId: string,
   screen: ActionFormScreenDefinition,
 ): void {
+  rejectProjectionDetailOnlyCardsOptions(ctx.feature.name, screenId, "actionForm", screen.layout);
   validateInlineFormScreen(
     ctx.feature,
     screenId,

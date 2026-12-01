@@ -452,7 +452,7 @@
           "default": "",
           "encrypted": false,
           "computed": true,
-          "validated": false,
+          "validated": true,
           "options": null,
           "bounds": null,
           "pattern": {

@@ -70,13 +70,15 @@ export function createBrandingFeature(opts: BrandingOptions = {}): FeatureDefini
               ? { kind: "immutable" }
               : { kind: "revalidate", maxAgeSeconds: 60 };
           const headers = { vary: "Host", "x-content-type-options": "nosniff" };
-          if (etagMatches(c.req.header("if-none-match") ?? null, etag)) {
-            return cachedResponse(c.req.raw, { body: null, etag, cache, headers });
-          }
+          // Also on revalidation: a 304 for an id whose file is no logo would confirm that
+          // the key points at something.
           const logo = logoContentResultSchema.parse(
             await systemQuery(BRANDING_LOGO_CONTENT_QN, {}, tenantId),
           );
           if (logo === null) return c.text("not found", 404);
+          if (etagMatches(c.req.header("if-none-match") ?? null, etag)) {
+            return cachedResponse(c.req.raw, { body: null, etag, cache, headers });
+          }
           return cachedResponse(c.req.raw, {
             body: Buffer.from(logo.dataBase64, "base64"),
             etag,

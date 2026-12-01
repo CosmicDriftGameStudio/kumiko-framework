@@ -6,7 +6,12 @@ import {
   type InMemoryFileProvider,
 } from "@cosmicdrift/kumiko-framework/files";
 import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
-import { ConnectorHandlers, ConnectorQueries, INBOUND_ITEM_CREATED_EVENT } from "../constants.ts";
+import {
+  ConnectorHandlers,
+  ConnectorQueries,
+  INBOUND_ITEM_CREATED_EVENT,
+  INBOUND_ITEM_UPDATED_EVENT,
+} from "../constants.ts";
 import { inboundItemTable } from "../schema/inbound-item.ts";
 import { uploadConnectorFile } from "../testing.ts";
 import {
@@ -34,7 +39,7 @@ type UploadAnswer = { id: string; duplicate: boolean };
 
 const itemCount = async () => (await selectMany(stack.db, inboundItemTable, {})).length;
 const probe = (id: string) =>
-  stack.http.queryOk<{ relativePath: string; folderId: string | null } | null>(
+  stack.http.queryOk<{ relativePath: string; folderId: string | null; version: number } | null>(
     ItemProbe.pathOf,
     { id },
     tenantAdmin,
@@ -149,6 +154,68 @@ describe("connectors upload and heartbeat", () => {
     const moved = await probe(original[0]?.id ?? "");
     expect(moved?.relativePath).toBe("invoices/2027/copy.bin");
     expect(moved?.folderId).not.toBe(original[0]?.folderId);
+  });
+
+  test("a redelivery with a source time finer than a millisecond writes no update event", async () => {
+    const bytes = Uint8Array.from([7, 7, 7, 3]);
+    const mtime = "2026-11-18T08:30:00.123456789Z";
+    const first = await uploadConnectorFile(stack, token, { path: "precise/p.bin", bytes, mtime });
+    expect(first.status).toBe(201);
+    const updatedBefore = (
+      await selectMany(stack.db, eventsTable, { type: INBOUND_ITEM_UPDATED_EVENT })
+    ).length;
+
+    const again = await uploadConnectorFile(stack, token, { path: "precise/p.bin", bytes, mtime });
+    expect(again.status).toBe(200);
+    expect(
+      (await selectMany(stack.db, eventsTable, { type: INBOUND_ITEM_UPDATED_EVENT })).length,
+    ).toBe(updatedBefore);
+  });
+
+  test("a move that lost the version race to a concurrent change leaves the item alone", async () => {
+    const bytes = Uint8Array.from([8, 8, 8, 4]);
+    const delivered = (await (
+      await uploadConnectorFile(stack, token, { path: "race/r.bin", bytes })
+    ).json()) as UploadAnswer;
+    const before = await probe(delivered.id);
+
+    const stale = await stack.http.writeOk<{ stale: boolean; gone: boolean }>(
+      ItemProbe.moveWithVersion,
+      {
+        id: delivered.id,
+        connectorId,
+        relativePath: "race/elsewhere.bin",
+        expectedVersion: (before?.version ?? 0) - 1,
+      },
+      tenantAdmin,
+    );
+    expect(stale).toEqual({ stale: true, gone: false });
+    expect((await probe(delivered.id))?.relativePath).toBe("race/r.bin");
+
+    const current = await stack.http.writeOk<{ stale: boolean; gone: boolean }>(
+      ItemProbe.moveWithVersion,
+      {
+        id: delivered.id,
+        connectorId,
+        relativePath: "race/elsewhere.bin",
+        expectedVersion: before?.version ?? 0,
+      },
+      tenantAdmin,
+    );
+    expect(current).toEqual({ stale: false, gone: false });
+    expect((await probe(delivered.id))?.relativePath).toBe("race/elsewhere.bin");
+  });
+
+  test("the folder a move leaves empty disappears from the tree", async () => {
+    const bytes = Uint8Array.from([9, 9, 9, 5]);
+    await uploadConnectorFile(stack, token, { path: "Vacated/inner/v.bin", bytes });
+    expect((await foldersIn()).some((folder) => folder.name === "Vacated")).toBe(true);
+
+    const moved = await uploadConnectorFile(stack, token, { path: "Occupied/v.bin", bytes });
+    expect(moved.status).toBe(200);
+    const names = (await foldersIn()).map((folder) => folder.name);
+    expect(names).toContain("Occupied");
+    expect(names).not.toContain("Vacated");
   });
 
   test("a move into a new folder creates the folder chain", async () => {

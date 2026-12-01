@@ -10,7 +10,7 @@
 
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -48,7 +48,7 @@ import {
   createProjectionStateTable,
   getConsumerState,
 } from "@cosmicdrift/kumiko-framework/pipeline";
-import { waitFor } from "@cosmicdrift/kumiko-testing/helpers";
+import { waitFor, withEnv } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   testRunQueueNamePrefix,
   unsafeEnsureEntityTable,
@@ -57,6 +57,7 @@ import {
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-types/identifiers";
 import { Redis } from "ioredis";
 import * as z from "zod";
+import { startWorkerHeartbeat } from "../boot/worker-heartbeat.ts";
 import { makeDispatchSystemWrite } from "../extra-routes-deps.ts";
 import { runWorkerApp, type WorkerAppHandle } from "../run-worker-app.ts";
 
@@ -440,5 +441,94 @@ describe("runWorkerApp", () => {
     );
 
     await expect(boot({ migrations: { dir: driftDir } })).rejects.toThrow(/Schema drift detected/);
+  });
+});
+
+describe("worker heartbeat", () => {
+  async function withHeartbeatFile<T>(run: (file: string) => Promise<T>): Promise<T> {
+    const dir = await mkdtemp(join(tmpdir(), "kumiko-worker-heartbeat-"));
+    tempDirs.push(dir);
+    const file = join(dir, "heartbeat");
+    return withEnv({ KUMIKO_WORKER_HEARTBEAT_FILE: file }, () => run(file));
+  }
+
+  test("the file exists after boot and is gone after stop", async () => {
+    await withHeartbeatFile(async (file) => {
+      const handle = await boot();
+      expect(await Bun.file(file).exists()).toBe(true);
+      await handle.stop();
+      handles = handles.filter((h) => h !== handle);
+      expect(await Bun.file(file).exists()).toBe(false);
+    });
+  });
+
+  test("an aborted boot (schema drift) leaves no file", async () => {
+    await withHeartbeatFile(async (file) => {
+      const driftDir = await mkdtemp(join(tmpdir(), "kumiko-worker-heartbeat-drift-"));
+      tempDirs.push(driftDir);
+      await writeFile(
+        join(driftDir, "0001_pending.sql"),
+        `CREATE TABLE "worker_never_created_table" ("id" uuid PRIMARY KEY);`,
+      );
+      await writeFile(
+        join(driftDir, ".snapshot.json"),
+        JSON.stringify({
+          version: 1,
+          tables: [{ tableName: "worker_never_created_table", columns: [] }],
+        }),
+      );
+      await expect(boot({ migrations: { dir: driftDir } })).rejects.toThrow(
+        /Schema drift detected/,
+      );
+      expect(await Bun.file(file).exists()).toBe(false);
+    });
+  });
+
+  test("a stale file from a killed run is gone when the boot fails", async () => {
+    await withHeartbeatFile(async (file) => {
+      await writeFile(file, "stale\n");
+      const driftDir = await mkdtemp(join(tmpdir(), "kumiko-worker-heartbeat-stale-"));
+      tempDirs.push(driftDir);
+      await writeFile(
+        join(driftDir, "0001_pending.sql"),
+        `CREATE TABLE "worker_never_created_table" ("id" uuid PRIMARY KEY);`,
+      );
+      await writeFile(
+        join(driftDir, ".snapshot.json"),
+        JSON.stringify({
+          version: 1,
+          tables: [{ tableName: "worker_never_created_table", columns: [] }],
+        }),
+      );
+      await expect(boot({ migrations: { dir: driftDir } })).rejects.toThrow(
+        /Schema drift detected/,
+      );
+      expect(await Bun.file(file).exists()).toBe(false);
+    });
+  });
+
+  test("the file is rewritten on every interval and an unwritable path only warns", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "kumiko-worker-heartbeat-timer-"));
+    tempDirs.push(dir);
+    const file = join(dir, "heartbeat");
+    const hooks: Array<() => Promise<void>> = [];
+    await startWorkerHeartbeat({
+      file,
+      intervalMs: 20,
+      lifecycle: { registerShutdownHook: (_name, fn) => void hooks.push(fn) },
+    });
+    const first = (await stat(file)).mtimeMs;
+    await waitFor(async () => (await stat(file)).mtimeMs > first, {
+      delays: Array(50).fill(20),
+    });
+    for (const stop of hooks) await stop();
+    expect(await Bun.file(file).exists()).toBe(false);
+
+    await startWorkerHeartbeat({
+      file: join(dir, "missing-dir", "heartbeat"),
+      intervalMs: 20,
+      lifecycle: { registerShutdownHook: (_name, fn) => void hooks.push(fn) },
+    });
+    for (const stop of hooks) await stop();
   });
 });

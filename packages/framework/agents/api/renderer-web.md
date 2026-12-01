@@ -175,6 +175,7 @@ function uploadFileRef(file: Blob, target?: FileRefTarget): Promise<string>; // 
 function useBrowserNavApi(options?: { hasWorkspaces?: boolean; basePath?: string; features?: FeatureSchema[]; }): NavApi; // React hook that builds a NavApi from browser history.
 function useBrowserTokensApi(): TokensApi; // Builds a TokensApi for the browser.
 function useDebouncedValue<T>(value: T, delayMs: number): T; // Returns `value` once it has stopped changing for `delayMs`.
+function useDebouncedWrite<T>(write: (value: T) => Promise<DebouncedWriteResult>, delayMs: number): DebouncedWrite<T>; // Debounces saves of a value that changes often (a slider, a toggle row).
 function useDemoMode(): DemoModePayload | null;
 function useDispatchTarget(): (target: TargetRef) => void; // Recommended production dispatch.
 function useDispatcher(): Dispatcher;
@@ -184,6 +185,7 @@ function useFileMeta(fileId: string): FileMeta | null;
 function useForm<TValues extends FormValues, TCtx = unknown>(options: UseFormOptions<TValues, TCtx>): UseFormResult<TValues>;
 function useIsNarrowViewport(): boolean;
 function useIsViewportBelow(breakpointPx: number): boolean;
+function useKeyDown(handler: (event: KeyboardEvent) => void, options?: { enabled?: boolean; }): void; // Calls `handler` for every keydown on the window without a raw useEffect in app code (the no-raw-hooks lint forbids those).
 function useLiveEvents(): LiveEventSubscriber; // Hook for a useQuery-like consumer.
 function useLocale(): LocaleResolver; // Provides the current LocaleResolver and automatically subscribes to locale changes — the calling component re-renders when the language changes.
 function useNav(): NavApi;
@@ -1477,7 +1479,7 @@ type RenderEditProps<TValues extends FormValues, TCtx = unknown> = {
   serverFieldPathPrefix?: string; // Prefix to strip from server validation issue paths before mapping them onto form fields — see SubmitConfig.serverFieldPathPrefix.
   onDelete?: () => Promise<DispatcherError | void> | DispatcherError | void; // Returning the rejected write's error shows it in the form-error banner; returning nothing means the delete went through.
   onCancel?: () => void;
-  onReload?: () => void;
+  onReload?: () => unknown; // Reloads the host record.
   refreshToken?: number; // Bumped by the host after it refetched `initial`.
   onDirtyChange?: (dirty: boolean) => void; // Fires when the form gains or loses unsaved input (field changes or a dirty extension section).
   onCopyLink?: () => Promise<void> | void; // Copy-link action — only set in update mode (create mode has no entity id yet, hence no permalink).
@@ -1528,6 +1530,7 @@ type RenderEditProps<TValues extends FormValues, TCtx = unknown> = {
   submitBlockedReason?: string; // Shown as the submit button's tooltip while `submitBlocked` holds.
   formDerivation?: FormDerivationScreen; // actionForm `derive`: derived fields are recomputed into the form state on every change and render read-only.
   actionFormScreenQn?: string; // QN of the actionForm screen this form renders; its file fields upload as pending for that screen.
+  seedQueryOptionDefaults?: boolean; // Pre-fills an empty optionsQuery select with the query's default row.
   dirtyFooter?: boolean; // Show the unsaved-changes footer (count, Discard, "Save changes") even without an entity id or a screen-height form — for hosts that edit an existing server-side record through `customSubmit` (configEdit, also when embedded as a dashboard panel).
   validateOnChange?: boolean; // Validate the edited field right after each change instead of only on submit, so a bounds violation shows at the field while the Save button looks enabled.
   headerRegion?: ReactNode | ((headerSlot: ReactNode | undefined) => ReactNode); // Extra content rendered above the card, sharing its left padding and width — for a host with its own header region (title/metrics/tabs) that would otherwise render as unpadded siblings before RenderEdit.

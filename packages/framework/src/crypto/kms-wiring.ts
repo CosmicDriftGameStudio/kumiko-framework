@@ -71,8 +71,8 @@ const DEFAULT_PLAINTEXT_REASON = "local dev without subject-keys KMS (fw#818)";
  *  old KEK lands in during a rotation window.
  *
  *  Does NOT check that the previous version is older than the active one —
- *  `PgKmsAdapter`'s constructor already rejects `previousKeks[v] >= kekVersion`
- *  and stays the single source of that rule. */
+ *  `assertPreviousOlderThanActive` (kek-version.ts) is the single source of that
+ *  rule; `PgKmsAdapter`'s constructor applies it. */
 export function buildPgKmsOptions(env: PgKmsRotationEnv): PgKmsAdapterOptions {
   const kekVersion = env.PLATFORM_KEK_VERSION
     ? parseKekVersion(env.PLATFORM_KEK_VERSION, "PLATFORM_KEK_VERSION")

@@ -7,6 +7,7 @@ import {
   LIVE_RESYNC_EVENT_TYPE,
   type LiveEventSubscriber,
   LiveEventsProvider,
+  SEARCH_INDEXED_EVENT_TYPE,
 } from "../../index.ts";
 import { createMockDispatcher } from "../../testing.ts";
 import { LIVE_REFETCH_COALESCE_MS } from "../live-refetch-scheduler.ts";
@@ -14,26 +15,29 @@ import { useQuery } from "../use-query.ts";
 
 const QUERY_TYPE = "f:query:invoice:list";
 
-function createLiveFeed(): { subscribe: LiveEventSubscriber; emit: (entity: string) => void } {
-  const listeners = new Map<string, Set<() => void>>();
+function createLiveFeed(): {
+  subscribe: LiveEventSubscriber;
+  emit: (entity: string, eventType?: string) => void;
+} {
+  const listeners = new Map<string, Set<(eventType: string) => void>>();
   return {
     subscribe: (entity, listener) => {
       const set = listeners.get(entity) ?? new Set();
       listeners.set(entity, set);
-      const wrapped = () =>
+      const wrapped = (eventType: string) =>
         listener({
           type: entity,
           data: {
             aggregateType: entity,
-            eventType: LIVE_RESYNC_EVENT_TYPE,
+            eventType,
             createdAt: "2026-01-01T00:00:00.000Z",
           },
         });
       set.add(wrapped);
       return () => set.delete(wrapped);
     },
-    emit: (entity) => {
-      for (const listener of listeners.get(entity) ?? []) listener();
+    emit: (entity, eventType = LIVE_RESYNC_EVENT_TYPE) => {
+      for (const listener of listeners.get(entity) ?? []) listener(eventType);
     },
   };
 }
@@ -85,6 +89,51 @@ describe("useQuery live refetch", () => {
 
     expect(calls).toBe(2);
     expect(result.current.data).toEqual({ n: 2 });
+  });
+
+  test("the index-commit signal refetches a query with a search term", async () => {
+    let calls = 0;
+    const dispatcher = createMockDispatcher({
+      query: async () => {
+        calls += 1;
+        return success(calls);
+      },
+    });
+    const feed = createLiveFeed();
+    renderHook(() => useQuery<{ n: number }>(QUERY_TYPE, { search: "acme" }, { live: true }), {
+      wrapper: wrapperFor(dispatcher, feed.subscribe),
+    });
+    await advance(0);
+    expect(calls).toBe(1);
+
+    feed.emit("invoice", SEARCH_INDEXED_EVENT_TYPE);
+    await advance(LIVE_REFETCH_COALESCE_MS);
+
+    expect(calls).toBe(2);
+  });
+
+  test("the index-commit signal is ignored without a search term", async () => {
+    let calls = 0;
+    const dispatcher = createMockDispatcher({
+      query: async () => {
+        calls += 1;
+        return success(calls);
+      },
+    });
+    const feed = createLiveFeed();
+    renderHook(() => useQuery<{ n: number }>(QUERY_TYPE, { search: "  " }, { live: true }), {
+      wrapper: wrapperFor(dispatcher, feed.subscribe),
+    });
+    await advance(0);
+    expect(calls).toBe(1);
+
+    feed.emit("invoice", SEARCH_INDEXED_EVENT_TYPE);
+    await advance(LIVE_REFETCH_COALESCE_MS);
+    expect(calls).toBe(1);
+
+    feed.emit("invoice");
+    await advance(LIVE_REFETCH_COALESCE_MS);
+    expect(calls).toBe(2);
   });
 
   test("the live refetch runs in the background without a loading flip", async () => {

@@ -80,8 +80,13 @@ async function answerKnownContent(
   if (moved.isSuccess && moved.gone) {
     return unprocessable(ConnectorErrors.uploadVanished, "errors.connectors.uploadNotPrepared");
   }
-  // A concurrent change won the item's version: its path stays, the delivery is a duplicate all the same.
-  if (!moved.isSuccess && moved.error.code !== VERSION_CONFLICT_CODE) return moved;
+  // A conflict that outlasts the retries in moveInboundItem or comes from the folder chain stored
+  // nothing: the route would answer it as a duplicate, so it asks the satellite to deliver again.
+  if (!moved.isSuccess) {
+    return moved.error.code === VERSION_CONFLICT_CODE
+      ? unprocessable(ConnectorErrors.uploadVanished, "errors.connectors.uploadNotPrepared")
+      : moved;
+  }
   return { isSuccess: true as const, data: { id: liveId, duplicate: true } };
 }
 

@@ -87,7 +87,8 @@ describe("row action menu disabledReason", () => {
 
     const item = await screen.findByTestId("row-r1-action-archive");
     expect(item.className).toContain("flex-col");
-    expect(item.getAttribute("title")).toBe("Still has open invoices");
+    expect(item.className).toContain("data-[disabled]:opacity-100");
+    expect(item.hasAttribute("title")).toBe(false);
     const reason = screen.getByText("Still has open invoices");
     expect(reason.closest(".opacity-50")).toBeNull();
     expect(screen.getByText("Archive").className).toContain("opacity-50");

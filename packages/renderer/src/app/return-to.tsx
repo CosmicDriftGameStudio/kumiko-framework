@@ -121,10 +121,28 @@ function returnParamsFor(
 }
 
 // In memory, never in the URL: a link must not seed a form, and a loaded form ignores URL prefill.
+// One entry per host, so a returnTo chain A -> B -> C hands each host its own input back on the way home.
 // `ready` is set by the jump back, so a later fresh visit of the host does not pick up stale input.
-let carriedInput:
-  | { readonly host: string; readonly values: Readonly<Record<string, unknown>>; ready: boolean }
-  | undefined;
+type CarriedInput = { readonly values: Readonly<Record<string, unknown>>; ready: boolean };
+const carriedInputs = new Map<string, CarriedInput>();
+
+// The hosts a returnTo value leads back through, nearest first.
+function returnChainPaths(raw: string | undefined): readonly string[] {
+  const paths: string[] = [];
+  let current = raw;
+  while (current !== undefined && paths.length < MAX_RETURN_DEPTH) {
+    const { path, state } = splitReturnTo(current);
+    paths.push(path);
+    current = state[RETURN_TO_PARAM];
+  }
+  return paths;
+}
+
+// Leaving a host drops every entry that is neither the host itself nor on its own way back: those
+// belong to visits that ended through the main navigation and must not seed or restore anything later.
+function dropOrphanedCarries(keep: readonly string[]): void {
+  for (const key of [...carriedInputs.keys()]) if (!keep.includes(key)) carriedInputs.delete(key);
+}
 
 /** `carry`: the host form's current input. It comes back when the target jumps home via returnTo,
  *  so leaving loses nothing and the "discard changes?" question is skipped. */
@@ -142,11 +160,16 @@ export function navigateWithReturnTo(
     ...returnParams,
   };
   const go = (): void => {
-    // A carry left behind by a visit that ended through the main navigation must not seed this host.
-    carriedInput =
-      carry !== undefined && host !== undefined
-        ? { host: formatReturnTo(host), values: carry, ready: false }
-        : undefined;
+    const hostKey = host === undefined ? undefined : formatReturnTo(host);
+    dropOrphanedCarries(
+      hostKey === undefined
+        ? []
+        : [hostKey, ...returnChainPaths(nav.searchParams[RETURN_TO_PARAM])],
+    );
+    if (hostKey !== undefined) {
+      if (carry === undefined) carriedInputs.delete(hostKey);
+      else carriedInputs.set(hostKey, { values: carry, ready: false });
+    }
     nav.navigate(target);
     if (Object.keys(merged).length > 0) {
       nav.setSearchParams(merged);
@@ -162,22 +185,24 @@ export function navigateWithReturnTo(
 export function useCarriedReturnInput(
   host: ReturnHost | undefined,
 ): Readonly<Record<string, unknown>> | undefined {
+  const hostKey = host === undefined ? undefined : formatReturnTo(host);
   const [values] = useState(() => {
-    if (host === undefined || carriedInput?.ready !== true) return undefined;
-    if (carriedInput.host !== formatReturnTo(host)) return undefined;
-    return carriedInput.values;
+    const entry = hostKey === undefined ? undefined : carriedInputs.get(hostKey);
+    return entry?.ready === true ? entry.values : undefined;
   });
   useEffect(() => {
-    if (values !== undefined && carriedInput?.values === values) carriedInput = undefined;
-  }, [values]);
+    if (hostKey === undefined || values === undefined) return;
+    if (carriedInputs.get(hostKey)?.values === values) carriedInputs.delete(hostKey);
+  }, [hostKey, values]);
   return values;
 }
 
 // True while a target screen shows a returnTo whose host input still lives only in memory: leaving
 // the target any way but the jump back (which sets `ready`) would lose it.
 function carriedInputPendingFor(rawReturnTo: string | undefined): boolean {
-  if (rawReturnTo === undefined || carriedInput === undefined || carriedInput.ready) return false;
-  return splitReturnTo(rawReturnTo).path === carriedInput.host;
+  if (rawReturnTo === undefined) return false;
+  const entry = carriedInputs.get(splitReturnTo(rawReturnTo).path);
+  return entry !== undefined && !entry.ready;
 }
 
 /** Jumps back to an already-validated returnTo target and restores the host
@@ -190,7 +215,7 @@ export function navigateToReturn(nav: NavApi, target: ScreenTarget): void {
   const returnTo = raw === undefined ? undefined : splitReturnTo(raw);
   const state = returnTo?.path === formatReturnTo(target) ? returnTo.state : NO_RETURN_STATE;
   // Ready before the question so the carry itself does not count as unsaved input; a declined leave takes it back.
-  const carry = carriedInput?.host === formatReturnTo(target) ? carriedInput : undefined;
+  const carry = carriedInputs.get(formatReturnTo(target));
   if (carry !== undefined) carry.ready = true;
   requestLeave(
     () => {
@@ -295,7 +320,8 @@ export function useReturnTarget(ownScreenId: string): ScreenTarget | undefined {
   const features = useAppFeatures();
   const userRoles = useUserRoles();
   const raw = nav.searchParams[RETURN_TO_PARAM];
-  useUnsavedInputSource(() => carriedInputPendingFor(raw));
+  // The carry sits in memory, so switching tabs of this record loses nothing; only leaving it does.
+  useUnsavedInputSource(() => carriedInputPendingFor(raw), { outlivesTabSwitch: true });
   return useMemo(
     () => resolveReturnTarget(raw, ownScreenId, features, userRoles),
     [raw, ownScreenId, features, userRoles],

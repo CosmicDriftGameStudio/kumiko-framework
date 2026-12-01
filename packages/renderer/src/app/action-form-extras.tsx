@@ -1,8 +1,14 @@
 import type { ActionFormScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import { parseRefTarget } from "@cosmicdrift/kumiko-framework/ui-types";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
-import type { Translate } from "../headless/index.ts";
-import { useReferenceLookup } from "../hooks/use-reference-lookup.ts";
+import { referenceLabelText, type Translate } from "../headless/index.ts";
+import { REFERENCE_COMBOBOX_LIMIT } from "../hooks/reference-limits.ts";
+import { useQuery } from "../hooks/use-query.ts";
+import {
+  referenceOptionSource,
+  storedReferenceRowsPayload,
+  useReferenceLookup,
+} from "../hooks/use-reference-lookup.ts";
 import { usePrimitives } from "../primitives.tsx";
 
 type FormValueMap = Readonly<Record<string, unknown>>;
@@ -74,7 +80,10 @@ export function referenceLabelKey(fieldName: string, id: string): string {
   return `${fieldName}\u0000${id}`;
 }
 
-/** Form values with each looked-up reference id replaced by its display label; unknown ids stay. */
+const MULTI_LABEL_SEPARATOR = ", ";
+
+/** Form values with each looked-up reference id replaced by its display label; unknown ids stay.
+ *  A `multiple` reference holds an id array and becomes the joined labels. */
 export function withReferenceLabels(
   values: FormValueMap,
   fieldNames: readonly string[],
@@ -83,34 +92,105 @@ export function withReferenceLabels(
   const replaced: Record<string, unknown> = {};
   for (const name of fieldNames) {
     const raw = values[name];
-    if (typeof raw !== "string") continue;
-    const label = labels[referenceLabelKey(name, raw)];
-    if (label !== undefined) replaced[name] = label;
+    if (typeof raw === "string") {
+      const label = labels[referenceLabelKey(name, raw)];
+      if (label !== undefined) replaced[name] = label;
+    } else if (Array.isArray(raw)) {
+      replaced[name] = raw
+        .map((id) => (typeof id === "string" ? (labels[referenceLabelKey(name, id)] ?? id) : id))
+        .join(MULTI_LABEL_SEPARATOR);
+    }
   }
   return { ...values, ...replaced };
 }
 
-function ReferenceFieldLabel({
-  fieldName,
-  entity,
-  labelField,
-  featureName,
-  id,
-  onLabel,
-}: {
+const REFERENCE_ID_SEPARATOR = "\u0000";
+
+function referenceIdsOf(raw: unknown): readonly string[] {
+  if (typeof raw === "string") return raw === "" ? [] : [raw];
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((id): id is string => typeof id === "string" && id !== "");
+}
+
+// A new array with the same ids must not re-run the lookup or re-report its labels.
+function useStableIds(ids: readonly string[]): readonly string[] {
+  const key = ids.join(REFERENCE_ID_SEPARATOR);
+  return useMemo(() => (key === "" ? [] : key.split(REFERENCE_ID_SEPARATOR)), [key]);
+}
+
+type ReferenceFieldLabelProps = {
   readonly fieldName: string;
   readonly entity: string;
   readonly labelField: string;
   readonly featureName: string;
-  readonly id: string;
+  readonly ids: readonly string[];
   readonly onLabel: (fieldName: string, id: string, label: string) => void;
-}): null {
-  const target = parseRefTarget(entity, featureName);
-  const { map } = useReferenceLookup(target.featureName, target.entityName, labelField, [id]);
-  const label = map.get(id);
+};
+
+function useReportLabels(
+  fieldName: string,
+  ids: readonly string[],
+  labels: ReadonlyMap<string, string>,
+  onLabel: ReferenceFieldLabelProps["onLabel"],
+): void {
   useEffect(() => {
-    if (label !== undefined) onLabel(fieldName, id, label);
-  }, [fieldName, id, label, onLabel]);
+    for (const id of ids) {
+      const label = labels.get(id);
+      if (label !== undefined) onLabel(fieldName, id, label);
+    }
+  }, [fieldName, ids, labels, onLabel]);
+}
+
+function EntityReferenceFieldLabel({
+  fieldName,
+  entity,
+  labelField,
+  featureName,
+  ids: unstableIds,
+  onLabel,
+}: ReferenceFieldLabelProps): null {
+  const ids = useStableIds(unstableIds);
+  const target = parseRefTarget(entity, featureName);
+  const { map } = useReferenceLookup(target.featureName, target.entityName, labelField, ids);
+  useReportLabels(fieldName, ids, map, onLabel);
+  return null;
+}
+
+// A target without a readable label column answers through its `optionsQuery` (`{ id, label }` rows),
+// the same source the picker uses, so help text and picker show the same name.
+function OptionsQueryReferenceFieldLabel({
+  fieldName,
+  entity,
+  labelField,
+  featureName,
+  optionsQuery,
+  ids: unstableIds,
+  onLabel,
+}: ReferenceFieldLabelProps & { readonly optionsQuery: string }): null {
+  const ids = useStableIds(unstableIds);
+  const target = parseRefTarget(entity, featureName);
+  const source = { refLabelField: labelField, refOptionsQuery: optionsQuery };
+  const { queryQn, labelKey } = referenceOptionSource(
+    source,
+    target.featureName,
+    target.entityName,
+  );
+  const result = useQuery<{ rows: ReadonlyArray<Record<string, unknown>> }>(
+    queryQn,
+    storedReferenceRowsPayload(source, ids, REFERENCE_COMBOBOX_LIMIT),
+  );
+  const labels = useMemo(() => {
+    const byId = new Map<string, string>();
+    for (const row of result.data?.rows ?? []) {
+      const id = row["id"];
+      const label = row[labelKey];
+      if (typeof id === "string" && label !== undefined && label !== null) {
+        byId.set(id, referenceLabelText(label));
+      }
+    }
+    return byId;
+  }, [result.data, labelKey]);
+  useReportLabels(fieldName, ids, labels, onLabel);
   return null;
 }
 
@@ -128,17 +208,24 @@ export function ReferenceLabelLoader({
 }): ReactNode {
   return referencePlaceholderFields(screen).map((fieldName) => {
     const def = screen.fields[fieldName];
-    const id = values[fieldName];
-    if (def?.type !== "reference" || typeof id !== "string" || id === "") return null;
-    return (
-      <ReferenceFieldLabel
+    if (def?.type !== "reference") return null;
+    const ids = referenceIdsOf(values[fieldName]);
+    if (ids.length === 0) return null;
+    const shared = {
+      fieldName,
+      entity: def.entity,
+      labelField: def.labelField ?? "id",
+      featureName,
+      ids,
+      onLabel,
+    };
+    return def.optionsQuery === undefined ? (
+      <EntityReferenceFieldLabel key={fieldName} {...shared} />
+    ) : (
+      <OptionsQueryReferenceFieldLabel
         key={fieldName}
-        fieldName={fieldName}
-        entity={def.entity}
-        labelField={def.labelField ?? "id"}
-        featureName={featureName}
-        id={id}
-        onLabel={onLabel}
+        {...shared}
+        optionsQuery={def.optionsQuery}
       />
     );
   });

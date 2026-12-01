@@ -25,6 +25,7 @@ import type { ComposedEnvSchema } from "@cosmicdrift/kumiko-framework/env";
 import type { EnvelopeCipher } from "@cosmicdrift/kumiko-framework/secrets";
 import type { ProdSeedsConfig } from "@cosmicdrift/kumiko-server-runtime";
 import type { resolveBootCrypto } from "@cosmicdrift/kumiko-server-runtime/boot/boot-crypto";
+import type { KeyedBootSeed } from "@cosmicdrift/kumiko-server-runtime/boot/keyed-boot-seeds";
 import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import {
   type CreateKumikoServerOptions,
@@ -86,9 +87,13 @@ export type SeedFn = (stack: TestStack, context: SeedContext) => Promise<void>;
 
 export type SeedContext = { readonly admin?: SessionUser | undefined };
 
+/** A `SeedFn` that runs on every boot, or a keyed seed that runs until `run` resolves "done"
+ *  (marker: `boot-seed:<key>` in kumiko_es_operations; "retry" or a throw runs it again). */
+export type SeedEntry = SeedFn | KeyedBootSeed<[TestStack, SeedContext]>;
+
 /** Dev counterpart of `ProdSeedsConfig`: the declarative shortcuts plus free seeds that get the test stack. */
 export type RunDevAppSeedsConfig = Omit<ProdSeedsConfig, "run"> & {
-  readonly run?: readonly SeedFn[];
+  readonly run?: readonly SeedEntry[];
 };
 
 export type RunDevAppOptions = AppRuntimeOptions & {
@@ -125,7 +130,7 @@ export type RunDevAppOptions = AppRuntimeOptions & {
   readonly auth?: RunDevAppAuthOptions;
   /** App-defined seed functions, run after the admin seed when auth is active,
    *  in array order. */
-  readonly seeds?: readonly SeedFn[] | RunDevAppSeedsConfig;
+  readonly seeds?: readonly SeedEntry[] | RunDevAppSeedsConfig;
   /** Additional AppContext keys. `templateResolver` is always added; `secrets`
    *  is added when the secrets feature is mounted; and `configResolver` is
    *  added in auth mode. App values take precedence. Symmetric with runProdApp. */

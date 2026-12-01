@@ -84,8 +84,8 @@ List handlers end in `:list` and accept these fields:
 | `totalCount` | boolean | Set `true` to also get `total`, the number of matching rows. |
 | `includeDeleted` | boolean | Set `true` to include deleted rows. Only for entities with soft delete. |
 | `onlyDeleted` | boolean | Set `true` to return only deleted rows. Only for entities with soft delete, not together with `includeDeleted`. |
-| `filter` | object | One field filter with `field`, `op` and `value`. `op` is one of `eq`, `ne`, `lt`, `gt`, `lte`, `gte`, `in`. |
-| `filters` | array of object | Several field filters, each with `field`, `op` and `value`. `op` is one of `eq`, `ne`, `lt`, `gt`, `lte`, `gte`, `in`. |
+| `filter` | object | One field filter with `field`, `op` and `value`. `op` is one of `eq`, `ne`, `lt`, `gt`, `lte`, `gte`, `in`, `containsIgnoreCase`. |
+| `filters` | array of object | Several field filters, each with `field`, `op` and `value`. `op` is one of `eq`, `ne`, `lt`, `gt`, `lte`, `gte`, `in`, `containsIgnoreCase`. |
 | `namedFilter` | string | Name of a predefined filter of the entity, for example a work queue. |
 | `aggregate` | object | Returns aggregated values instead of rows. |
 | `fields` | array of string | Return only these stored fields. Rows then carry `id`, `version` and the named fields; derived fields are not computed. An unknown name fails with `unknown_field`. |

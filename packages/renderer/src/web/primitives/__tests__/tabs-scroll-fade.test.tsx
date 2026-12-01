@@ -209,6 +209,21 @@ describe("DefaultTabs counts and active state", () => {
   });
 });
 
+describe("DefaultTabs focus outline", () => {
+  test("the focus outline stays a solid transparent 2px outline that forced-colors mode paints", () => {
+    render(<Tabs items={ITEMS} activeId="items" onSelect={() => {}} testId="tabs" />);
+    for (const tab of screen.getAllByRole("tab")) {
+      const classes = tab.className.split(/\s+/);
+      expect(classes).toContain("focus-visible:outline-2");
+      expect(classes).toContain("focus-visible:outline-solid");
+      expect(classes).toContain("focus-visible:outline-transparent");
+      expect(classes).not.toContain("focus-visible:outline-1");
+      expect(classes).not.toContain("focus-visible:outline-hidden");
+      expect(classes).not.toContain("focus-visible:outline-ring");
+    }
+  });
+});
+
 describe("DefaultTabs underline", () => {
   test("no tab carries a border underline, the sliding indicator replaces it", () => {
     render(<Tabs items={ITEMS} activeId="payments" onSelect={() => {}} testId="tabs" />);
@@ -285,6 +300,35 @@ describe("DefaultTabs underline", () => {
     const indicator = indicatorBar();
     expect(indicator.style.transform).toBe("translateX(30px)");
     expect(indicator.style.width).toBe("120px");
+    expect(indicator.className).not.toContain("transition-[transform,width]");
+  });
+
+  test("new items of the same length move the indicator to the changed active tab without a resize", () => {
+    const restoreLayout = stubLaidOutTriggers(80);
+    const callbacks = captureResizeObservers();
+    let rerender: ReturnType<typeof render>["rerender"];
+    try {
+      ({ rerender } = render(
+        <Tabs items={ITEMS} activeId="items" onSelect={() => {}} testId="tabs" />,
+      ));
+    } finally {
+      callbacks.restore();
+      restoreLayout();
+    }
+    const trigger = screen.getByTestId("tabs-items");
+    stubDimension(trigger, "offsetLeft", 12);
+    stubDimension(trigger, "offsetWidth", 64);
+    rerender(
+      <Tabs
+        items={ITEMS.map((item) => ({ ...item }))}
+        activeId="items"
+        onSelect={() => {}}
+        testId="tabs"
+      />,
+    );
+    const indicator = indicatorBar();
+    expect(indicator.style.transform).toBe("translateX(12px)");
+    expect(indicator.style.width).toBe("64px");
     expect(indicator.className).not.toContain("transition-[transform,width]");
   });
 

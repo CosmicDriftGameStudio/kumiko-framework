@@ -11,9 +11,10 @@ import {
   createUnlimitedRateLimitResolver,
   type Dispatcher,
 } from "@cosmicdrift/kumiko-framework/pipeline";
+import { runBootSeedEntries } from "./boot/keyed-boot-seeds.ts";
 import { applyStandardBootSeeds, runSeedFollowUps } from "./boot/shared-boot-steps.ts";
 import { runStreamTenantBackfillOnBoot } from "./boot/stream-tenant-backfill-on-boot.ts";
-import type { RunProdAppOptions } from "./run-prod-app.ts";
+import type { ProdSeedDeps, RunProdAppOptions } from "./run-prod-app.ts";
 import type { ProdBootConfig, ProdComposedFeatures } from "./run-prod-app-config.ts";
 import type { ProdConnections } from "./run-prod-app-connections.ts";
 import type { ProdEntrypoint, ProdEntrypointOptions } from "./run-prod-app-entrypoint.ts";
@@ -62,16 +63,15 @@ async function runCustomSeeds(
     registry,
     context: seedContext,
   });
-  for (const seed of run.config.bootOptionWiring.customSeeds) {
-    await seed({
-      db,
-      registry,
-      dispatcher: seedDispatcher,
-      createFileRef,
-      ...(bootCrypto.masterKeyProvider && { masterKeyProvider: bootCrypto.masterKeyProvider }),
-      ...(bootCrypto.configCipher && { configEncryption: bootCrypto.configCipher }),
-    });
-  }
+  const deps: ProdSeedDeps = {
+    db,
+    registry,
+    dispatcher: seedDispatcher,
+    createFileRef,
+    ...(bootCrypto.masterKeyProvider && { masterKeyProvider: bootCrypto.masterKeyProvider }),
+    ...(bootCrypto.configCipher && { configEncryption: bootCrypto.configCipher }),
+  };
+  await runBootSeedEntries(db, run.config.bootOptionWiring.customSeeds, [deps]);
 }
 
 // ES operations and seed migrations run after applyBootSeeds and the existing

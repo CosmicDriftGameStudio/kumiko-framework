@@ -342,7 +342,7 @@ export type RowActionWriteHandler = {
    *  has a long name ("Mark Subscription as Cancelled") and the button
    *  should be shorter ("Cancel Subscription"). */
   readonly confirmLabel?: string;
-  /** i18n key for the confirm dialog heading. Default = `label`. Needs `confirm` or `style: "danger"`. A `RowI18nRef` fills placeholders from the row; the bulk confirm built from this action has no row, so its placeholders stay empty. */
+  /** i18n key for the confirm dialog heading. Default = `label`. Needs `confirm` or `style: "danger"`. A `RowI18nRef` fills placeholders from the row; the bulk confirm built from this action has no row, so it uses a plain string heading and falls back to `label` for a `RowI18nRef`. */
   readonly confirmTitle?: string | RowI18nRef;
   /** Conditional visibility per row. */
   readonly visible?: FieldCondition;

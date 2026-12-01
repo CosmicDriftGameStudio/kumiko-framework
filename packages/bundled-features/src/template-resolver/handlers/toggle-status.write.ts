@@ -26,7 +26,7 @@ import {
 } from "../template-edit-policy.ts";
 import { readVariantOf } from "../template-variants.ts";
 import { executor } from "./shared.ts";
-import { publishGateIssues, storedRecord } from "./template-gates.ts";
+import { publishGateIssues, refuseCodeManagedTextBlock, storedRecord } from "./template-gates.ts";
 import { baseVariableSchemaOf } from "./template-write.ts";
 
 type TemplateStatus = "active" | "archived";
@@ -145,6 +145,8 @@ function createStatusUpdateHandler(
         const refused = refuseTemplateEdit(policy, event.user, row);
         if (refused !== null) return refused;
       }
+      const codeManaged = refuseCodeManagedTextBlock(policy, row);
+      if (codeManaged !== null) return codeManaged;
       return changeRowStatus(ctx, event.user, { db, scoped }, row, status);
     },
   });

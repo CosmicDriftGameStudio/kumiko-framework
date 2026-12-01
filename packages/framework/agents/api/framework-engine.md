@@ -572,6 +572,7 @@ type EditRelatedListSection = EditSectionPresentation & {
   visibleWhen?: Exclude<FieldCondition, boolean>; // projectionDetail only: shows the section (and its tab) only while the loaded record matches, same `{ field, eq | ne | in | notIn }` syntax as a field's `visibleWhen`.
   kind: "relatedList";
   title: string;
+  testId?: string; // Test id of the section's outer element, for e2e selectors that must not depend on the title or the parent id.
   pageHelp?: PageHelpSpec; // Joins the help of the surrounding screen; a status section's entity defaults to `entity` of this section.
   readOnly?: boolean; // Rows are aggregates or other values with no record of their own, so they lead nowhere on purpose.
   query: string; // Fully qualified query QN.
@@ -597,7 +598,7 @@ type EditRelatedListSection = EditSectionPresentation & {
   rowActionMode?: RowActionMode; // Layout of the row-action column — see `RowActionMode`.
   bulkActions?: ListBulkAction[]; // Bulk actions over checkbox-selected rows, each pointing at a writeHandler row action.
   rowTone?: RelatedListRowTone | RelatedListRowTone[]; // Tints rows whose field matches — a declarative rule, not a function, so the screen definition stays serializable.
-  rowActionsWhen?: Exclude<FieldCondition, boolean>; // Parent-record condition (like `visibleWhen`): while it does not match, the list draws no row-action column, no bulk actions and no inline cell editing.
+  rowActionsWhen?: Exclude<FieldCondition, boolean>; // Parent-record condition (like `visibleWhen`): while it does not match, the list draws no row-action column, no bulk actions and no inline cell editing, and a drawer `rowClick` action does not open.
   struckWhen?: Exclude<FieldCondition, boolean>; // Rows where the `FieldCondition` (`{ field, eq }`, `{ field, in }` …) holds are greyed out and struck through, e.g. a lost offer line.
   toolbarActions?: RelatedListToolbarAction[]; // Toolbar actions above the table — same type and dispatch semantics as `entityList`/`projectionList`'s `toolbarActions` ("+ Anlegen" etc.), plus `visible`/`params` evaluated against the parent record (see RelatedListToolbarAction).
   countField?: string; // Record field rendered as a count badge in the tab label when the enclosing `EditLayout.mode` is "tabs" (e.g. an open-items counter).
@@ -1551,6 +1552,7 @@ type QueryHandlerDef = {
   description?: string;
   agent?: AgentHandlerHints;
   rateLimit?: RateLimitDeclaration;
+  additionalRateLimits?: PayloadRateLimitOption[]; // Per-payload-field limits, e.g. per case id and caller IP.
   outputSchema?: ZodType; // Zod schema of the handler's actual return value — the paged envelope `{ rows, nextCursor, total?
   liveEntities?: string[]; // Entities whose changes this query reflects.
   resultEntity?: string; // The entity whose field read rules and writeOnly mask apply to this query's result (a row, an array of rows or `{ rows }`).
@@ -1568,6 +1570,7 @@ type QueryHandlerDefinition<TName extends string = string, TSchema extends ZodTy
   description?: string;
   agent?: AgentHandlerHints;
   rateLimit?: RateLimitDeclaration;
+  additionalRateLimits?: PayloadRateLimitOption[];
   escapeHatch?: EscapeHatchDeclaration;
   systemScope?: true;
   dispatchOnly?: boolean;

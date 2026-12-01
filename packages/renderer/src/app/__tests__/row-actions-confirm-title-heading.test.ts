@@ -102,6 +102,22 @@ describe("confirmTitle", () => {
     expect(actions?.[0]?.confirmTitle).toBe("t(confirm.title)");
   });
 
+  test("a record action with a { key, params } confirmTitle fills the placeholders from the record", () => {
+    const actions = buildRecordActions({
+      actions: [
+        { ...writeWithTitle, confirmTitle: { key: "confirm.named", params: { name: "title" } } },
+      ],
+      record: { id: "r1", title: "Alte" },
+      translate: (key, params) => `t(${key},${String(params?.["name"])})`,
+      nav,
+      host: undefined,
+      dispatcher,
+      openDrawer: () => {},
+      onWriteSuccess: async () => {},
+    });
+    expect(actions?.[0]?.confirmTitle).toBe("t(confirm.named,Alte)");
+  });
+
   test("a bulk action takes the heading of its row action", () => {
     const bulk = buildListBulkActions({
       bulkActions: [{ id: "bulk-cancel", rowAction: "cancel-sub" }],
@@ -110,6 +126,18 @@ describe("confirmTitle", () => {
       dispatcher,
     });
     expect(bulk[0]?.confirmTitle).toBe("t(confirm.title)");
+  });
+
+  test("a bulk action leaves the heading out for a { key, params } title, so the dialog falls back to the label", () => {
+    const bulk = buildListBulkActions({
+      bulkActions: [{ id: "bulk-cancel", rowAction: "cancel-sub" }],
+      rowActions: [
+        { ...writeWithTitle, confirmTitle: { key: "confirm.named", params: { name: "title" } } },
+      ],
+      translate,
+      dispatcher,
+    });
+    expect(bulk[0]?.confirmTitle).toBeUndefined();
   });
 });
 

@@ -396,6 +396,10 @@ async function resolveRuntimeDepsVersions(
   repoRoot: string | undefined,
   packages: readonly string[],
 ): Promise<Record<string, string>> {
+  const installedPinSourceDirs = PIN_SOURCE_PACKAGES.map((name) => ({
+    name,
+    dir: findInstalledPackageDir(name, cwd),
+  }));
   const pinSources = [
     ...(repoRoot
       ? [
@@ -406,10 +410,9 @@ async function resolveRuntimeDepsVersions(
     // node_modules applied last among framework sources so installed versions
     // win over the repo-root fallback. Bun hoists workspace deps to the monorepo root, so
     // they are looked up from the app upwards, not only in its own node_modules.
-    ...PIN_SOURCE_PACKAGES.flatMap((name) => {
-      const dir = findInstalledPackageDir(name, cwd);
-      return dir === undefined ? [] : [join(dir, "package.json")];
-    }),
+    ...installedPinSourceDirs.flatMap(({ dir }) =>
+      dir === undefined ? [] : [join(dir, "package.json")],
+    ),
   ];
   const allDeps: Record<string, string> = {};
   for (const path of pinSources) {
@@ -445,7 +448,10 @@ async function resolveRuntimeDepsVersions(
     }
   }
   const searched = `node_modules from ${cwd} upwards for ${PIN_SOURCE_PACKAGES.join(" and ")}${repoRoot ? `, ${repoRoot}/packages` : ""} and ${appPkg}`;
-  return pickPinnedVersions(packages, allDeps, searched);
+  const notInstalled = installedPinSourceDirs
+    .filter(({ dir }) => dir === undefined)
+    .map(({ name }) => name);
+  return pickPinnedVersions(packages, allDeps, searched, notInstalled);
 }
 
 // A package no source knows is an error: a "*" range lets the lock resolve to a new major
@@ -454,6 +460,7 @@ function pickPinnedVersions(
   packages: readonly string[],
   allDeps: Readonly<Record<string, string>>,
   searched: string,
+  notInstalled: readonly string[],
 ): Record<string, string> {
   const out: Record<string, string> = {};
   const missing: string[] = [];
@@ -463,8 +470,10 @@ function pickPinnedVersions(
     else out[pkg] = version;
   }
   if (missing.length > 0) {
+    const notInstalledHint =
+      notInstalled.length > 0 ? ` Not installed: ${notInstalled.join(", ")}.` : "";
     throw new Error(
-      `No version pin for runtime dependencies: ${missing.join(", ")}. Searched ${searched}. Install both packages (a hoisted parent node_modules counts) or declare the missing ones in the app's package.json.`,
+      `No version pin for runtime dependencies: ${missing.join(", ")}. Searched ${searched}.${notInstalledHint} Install the pin sources (a hoisted parent node_modules counts) or declare the missing ones in the app's package.json.`,
     );
   }
   return out;

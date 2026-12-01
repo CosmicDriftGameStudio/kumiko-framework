@@ -78,6 +78,7 @@ import type {
 } from "@cosmicdrift/kumiko-renderer/headless/apex";
 import type { Redis } from "ioredis";
 import { runEnvGate } from "./boot/env-gate.ts";
+import type { KeyedBootSeed } from "./boot/keyed-boot-seeds.ts";
 import { buildEffectiveFeaturesResolver } from "./boot/shared-boot-steps.ts";
 import type { DatabaseWaitClock } from "./boot/wait-for-database.ts";
 import { warnIfRowLevelSecurityOff } from "./boot/warn-row-level-security-off.ts";
@@ -325,7 +326,7 @@ export type RunProdAppAuthOptions = AppRuntimeAuthOptions & {
  *  expected to check "is my row already there?" before inserting). Write
  *  through `dispatcher.write(...)` rather than `db` so projections and
  *  hooks run; `registry` is the boot registry. */
-export type ProdSeedFn = (deps: {
+export type ProdSeedDeps = {
   db: import("@cosmicdrift/kumiko-framework/db").DbConnection;
   registry: import("@cosmicdrift/kumiko-framework/engine").Registry;
   dispatcher: import("@cosmicdrift/kumiko-framework/pipeline").Dispatcher;
@@ -335,7 +336,16 @@ export type ProdSeedFn = (deps: {
   /** Present when a master key is configured: decrypts the same keys the handlers do, so a seed need not resolve the KEK itself. */
   masterKeyProvider?: import("@cosmicdrift/kumiko-framework/secrets").MasterKeyProvider;
   configEncryption?: import("@cosmicdrift/kumiko-framework/secrets").EnvelopeCipher;
-}) => Promise<void>;
+};
+
+export type ProdSeedFn = (deps: ProdSeedDeps) => Promise<void>;
+
+/** A seed that runs on every boot until `run` resolves "done"; "retry" or a throw runs it again on
+ *  the next boot. The marker is a `boot-seed:<key>` row in kumiko_es_operations (no app migration).
+ *  Keys must be unique per app; renaming a key runs the seed again. */
+export type ProdKeyedSeed = KeyedBootSeed<[ProdSeedDeps]>;
+
+export type ProdSeedEntry = ProdSeedFn | ProdKeyedSeed;
 
 /** Dependencies passed to the `extraContext` and `anonymousAccess` factories.
  *  The returned config can close over them, for example a TenantResolver that
@@ -565,7 +575,7 @@ export type RunProdAppOptions = AppRuntimeOptions & {
    *  `ProdSeedsConfig`.
    *  @example
    *  seeds: { demoTenant: { key: "demo", name: "Demo" }, sysadminFromEnv: true, run: [seedDemoData] } */
-  readonly seeds?: readonly ProdSeedFn[] | ProdSeedsConfig;
+  readonly seeds?: readonly ProdSeedEntry[] | ProdSeedsConfig;
   /** Path to the seeds directory for ES operations and seed migrations
    *  (file-based like drizzle-migrate). When set and KUMIKO_SKIP_ES_OPS != "1",
    *  runProdApp scans it for `<id>.ts` files, diffs them against the

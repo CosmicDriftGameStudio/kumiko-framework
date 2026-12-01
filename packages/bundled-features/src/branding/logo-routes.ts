@@ -72,9 +72,8 @@ function setLogoFileConfig(deps: SignatureExtraRouteDeps, tenantId: TenantId, va
 }
 
 // ponytail: the replaced file stays as an orphan (at most 1 MB per logo change); the config key
-// accepts any FileRef id of the tenant, so purging it could delete a foreign file. Bind logo
-// uploads to an entity if orphans ever matter; that also stops an admin from pointing the public
-// logo route at another image file of the tenant. Only a file this route just stored is discarded;
+// accepts any FileRef id of the tenant that passed the logo origin check, so purging the old one
+// is not worth a lookup. Only a file this route just stored is discarded;
 // a failed discard leaves one orphan and the logo change itself stands.
 async function discardLogoFile(
   deps: SignatureExtraRouteDeps,

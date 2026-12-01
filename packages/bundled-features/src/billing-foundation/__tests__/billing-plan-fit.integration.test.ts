@@ -8,6 +8,7 @@ import type { TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import { createEntityExecutor, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import {
+  deleteRowsViaEventStore,
   resetPiiSubjectKmsForTests,
   seedRowViaEventStore,
 } from "@cosmicdrift/kumiko-testing/helpers";
@@ -23,6 +24,7 @@ import {
   tenantComplianceProfileEntity,
 } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
+import { noteEntryEntity } from "../../notes-history/entity.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
@@ -30,7 +32,11 @@ import { subscriptionAggregateId } from "../aggregate-id.ts";
 import { createBillingFoundationFeature } from "../feature.ts";
 import { defineBillingPlanFit } from "../plan-fit.ts";
 import { subscriptionsProjectionTable } from "../projection.ts";
-import type { BillingPlanCatalog, SubscriptionProviderPlugin } from "../types.ts";
+import type {
+  BillingPlanCatalog,
+  BillingPlanFitCheck,
+  SubscriptionProviderPlugin,
+} from "../types.ts";
 import { SubscriptionFoundationHandlers, SubscriptionStatuses } from "../web/constants.ts";
 import { openSubscriptionCheckout, priceIdForTier } from "./ledgered-subscription.ts";
 
@@ -125,6 +131,17 @@ async function resolveCurrentTier(db: TenantDb, tenantId: string): Promise<strin
   return status === SubscriptionStatuses.active ? (row["tier"] as string) : "free";
 }
 
+const realFit = defineBillingPlanFit({
+  capsForTier: (tier) => CAPS_BY_TIER[tier as PlanTier],
+  stockCaps: [stockCap, unlabeledStockCap],
+});
+
+let fitFault: "none" | "throws" | "count-fails" = "none";
+// The table is never created in this stack, so counting it fails inside Postgres.
+const countOnMissingTable: readonly BillingPlanFitCheck[] = [
+  { table: createEntityExecutor(noteEntryEntity).table, field: "id", limit: 0 },
+];
+
 const catalog: BillingPlanCatalog<PlanTier> = {
   plans: ["starter", "pro", "team"],
   tierLabelKey: (tier) => `plan.${tier}.label`,
@@ -134,10 +151,11 @@ const catalog: BillingPlanCatalog<PlanTier> = {
   successPath: "/billing/success",
   cancelPath: "/billing/cancel",
   providerName: "mock-fit-provider",
-  fit: defineBillingPlanFit({
-    capsForTier: (tier) => CAPS_BY_TIER[tier as PlanTier],
-    stockCaps: [stockCap, unlabeledStockCap],
-  }),
+  fit: (tier) => {
+    if (fitFault === "throws") throw new Error("capsForTier failed");
+    if (fitFault === "count-fails") return countOnMissingTable;
+    return realFit(tier);
+  },
 };
 
 let stack: TestStack;
@@ -212,8 +230,29 @@ async function subscribeToStarter(admin: ReturnType<typeof adminFor>): Promise<v
 }
 
 type PlansResult = {
+  currentTier: { tier: string; overLimitReasons?: string[] };
   plans: Array<{ tier: string; blockedReasons?: string[] }>;
 };
+
+async function applyProviderTierChange(
+  admin: ReturnType<typeof adminFor>,
+  tier: PlanTier,
+): Promise<void> {
+  await stack.http.writeOk(
+    SubscriptionFoundationHandlers.processEvent,
+    {
+      providerEventId: `evt_${admin.tenantId}_${tier}`,
+      providerName: "mock-fit-provider",
+      type: "subscription.updated",
+      providerCustomerId: `cus_${admin.tenantId}`,
+      providerSubscriptionId: `sub_${admin.tenantId}`,
+      status: SubscriptionStatuses.active,
+      tier,
+      currentPeriodEndIso: "2026-06-01T00:00:00Z",
+    },
+    admin,
+  );
+}
 
 describe("catalog.fit", () => {
   test("billing-plans lists a reason only for the tier the stock exceeds", async () => {
@@ -338,5 +377,74 @@ describe("catalog.fit", () => {
     expect(allowedPriceIds).toContain("price_team");
     expect(allowedPriceIds).toContain("price_starter");
     expect(allowedPriceIds).not.toContain("price_pro");
+  });
+});
+
+describe("a plan change the provider already applied", () => {
+  test("is kept above the limits, lists the overage live and clears once the stock shrinks", async () => {
+    const admin = adminFor(7110);
+    await seedStock(admin.tenantId, 5);
+    await subscribeToStarter(admin);
+
+    const before = (await stack.http.queryOk(
+      "billing-foundation:query:billing-plans",
+      {},
+      admin,
+    )) as PlansResult;
+    expect(before.currentTier.overLimitReasons).toBeUndefined();
+
+    await applyProviderTierChange(admin, "pro");
+
+    const over = (await stack.http.queryOk(
+      "billing-foundation:query:billing-plans",
+      {},
+      admin,
+    )) as PlansResult;
+    expect(over.currentTier.tier).toBe("pro");
+    expect(over.currentTier.overLimitReasons).toEqual(["You use 5 rows, this plan allows 1."]);
+
+    await deleteRowsViaEventStore(
+      stack.db,
+      { table: stockTable, entity: capCounterEntity, entityName: "cap-counter" },
+      { tenantId: admin.tenantId },
+      { tenantId: admin.tenantId },
+    );
+
+    const after = (await stack.http.queryOk(
+      "billing-foundation:query:billing-plans",
+      {},
+      admin,
+    )) as PlansResult;
+    expect(after.currentTier.tier).toBe("pro");
+    expect(after.currentTier.overLimitReasons).toBeUndefined();
+  });
+});
+
+describe("a tier fit check that fails while a provider change is applied", () => {
+  async function expectPlanChangeKept(tenantNumber: number, fault: "throws" | "count-fails") {
+    const admin = adminFor(tenantNumber);
+    await subscribeToStarter(admin);
+
+    fitFault = fault;
+    try {
+      await applyProviderTierChange(admin, "pro");
+    } finally {
+      fitFault = "none";
+    }
+
+    const plans = (await stack.http.queryOk(
+      "billing-foundation:query:billing-plans",
+      {},
+      admin,
+    )) as PlansResult;
+    expect(plans.currentTier.tier).toBe("pro");
+  }
+
+  test("a fit that throws leaves the event applied", async () => {
+    await expectPlanChangeKept(7120, "throws");
+  });
+
+  test("a count that fails in Postgres leaves the event applied", async () => {
+    await expectPlanChangeKept(7121, "count-fails");
   });
 });

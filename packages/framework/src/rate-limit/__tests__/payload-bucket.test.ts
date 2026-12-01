@@ -7,6 +7,7 @@ import {
   buildBucketKey,
   buildPayloadBucketKey,
   createPayloadDigest,
+  digestOfCallerIp,
   normalizePayloadBucketValue,
   toPublicBucketName,
 } from "../bucket.ts";
@@ -53,6 +54,45 @@ describe("payload bucket key", () => {
     expect(buildPayloadBucketKey("tenant-a", "a:write:x", "email", hash)).not.toBe(
       buildPayloadBucketKey("tenant-b", "a:write:x", "email", hash),
     );
+  });
+
+  test("ip scope: same value from two IPs lands in two keys, the IP never appears in the key", () => {
+    const digest = createPayloadDigest("secret-a-with-enough-length-0123456789");
+    const valueDigest = digest("case-1");
+    const keyFor = (ip: string) =>
+      buildPayloadBucketKey(
+        "tenant-1",
+        "a:query:x",
+        "caseId",
+        valueDigest,
+        digestOfCallerIp(digest, ip),
+      );
+    expect(keyFor("203.0.113.7")).toBe(keyFor("203.0.113.7"));
+    expect(keyFor("203.0.113.7")).not.toBe(keyFor("203.0.113.8"));
+    expect(keyFor("203.0.113.7")).not.toContain("203.0.113.7");
+    expect(keyFor("2001:db8::1")).not.toContain("2001");
+    expect(keyFor("203.0.113.7").startsWith("payload+ip+handler:tenant-1:a:query:x:caseId:")).toBe(
+      true,
+    );
+  });
+
+  test("ip scope key differs from the unscoped key of the same value", () => {
+    const digest = createPayloadDigest("secret-a-with-enough-length-0123456789");
+    const valueDigest = digest("case-1");
+    expect(
+      buildPayloadBucketKey(
+        "t",
+        "h",
+        "caseId",
+        valueDigest,
+        digestOfCallerIp(digest, "203.0.113.7"),
+      ),
+    ).not.toBe(buildPayloadBucketKey("t", "h", "caseId", valueDigest));
+  });
+
+  test("an ip-scoped payload bucket key exposes only its scope tag", () => {
+    const key = buildPayloadBucketKey("tenant-1", "a:query:x", "caseId", "abc", "def");
+    expect(toPublicBucketName(key)).toBe("payload+ip+handler");
   });
 
   test("email normalization strips the +tag so plus-addressed variants share a bucket", () => {

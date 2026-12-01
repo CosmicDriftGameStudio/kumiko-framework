@@ -1,11 +1,11 @@
 import { cardColumnRoles } from "../../ui-types/card-column-roles.ts";
-import { isFieldsEditSection } from "../screen-helpers.ts";
+import { isFieldsEditSection, normalizeEditField, sectionFieldSpecs } from "../screen-helpers.ts";
 import type { ActionFormPreview, ActionFormScreenDefinition } from "../types/screen.ts";
 import { ACTION_FORM_PREVIEW_RULES } from "./action-form-preview-rules.ts";
 import { bootRuleError } from "./boot-rule.ts";
 
 function isBlank(value: unknown): boolean {
-  return typeof value !== "string" || value === "";
+  return typeof value !== "string" || value.trim() === "";
 }
 
 function validateSentFields(
@@ -99,9 +99,9 @@ function validateList(where: string, list: NonNullable<ActionFormPreview["list"]
     });
   }
   validateCardOptions(where, list);
-  if (list.emptyText === "") {
+  if (typeof list.emptyText === "string" && isBlank(list.emptyText)) {
     throw bootRuleError(ACTION_FORM_PREVIEW_RULES.emptyTextBlank, {
-      message: `${where} list emptyText is an empty string; use an i18n key or text, or false to hide the empty list.`,
+      message: `${where} list emptyText is an empty or whitespace-only string; use an i18n key or text, or false to hide the empty list.`,
     });
   }
   const columnFields = new Set(list.columns.map((column) => column.field));
@@ -137,9 +137,9 @@ function validateTypeToConfirm(
   if (typeToConfirm === undefined) return;
   const where = `[Feature ${featureName}] Screen "${screenId}" (actionForm) typeToConfirm`;
   if (typeof typeToConfirm === "string") {
-    if (typeToConfirm !== "") return;
+    if (!isBlank(typeToConfirm)) return;
     throw bootRuleError(ACTION_FORM_PREVIEW_RULES.typeToConfirmBlank, {
-      message: `${where} is an empty string, which nobody could type. Give the text to type, or { field }.`,
+      message: `${where} is an empty or whitespace-only string, which nobody could type. Give the text to type, or { field }.`,
     });
   }
   if (!fieldNames.has(typeToConfirm.field)) {
@@ -156,10 +156,34 @@ function validateTypeToConfirm(
   const { inputField } = typeToConfirm;
   if (inputField === undefined) return;
   const inputType = screen.fields[inputField]?.type;
-  if (inputType === "text") return;
-  throw bootRuleError(ACTION_FORM_PREVIEW_RULES.typeToConfirmInputFieldType, {
-    message: `${where} inputField "${inputField}" ${inputType === undefined ? "is not a field of the form" : `has type "${inputType}"`}; it must be a text field the user types into. Form fields: ${[...fieldNames].sort().join(", ") || "(none)"}.`,
-  });
+  if (inputType !== "text") {
+    throw bootRuleError(ACTION_FORM_PREVIEW_RULES.typeToConfirmInputFieldType, {
+      message: `${where} inputField "${inputField}" ${inputType === undefined ? "is not a field of the form" : `has type "${inputType}"`}; it must be a text field the user types into. Form fields: ${[...fieldNames].sort().join(", ") || "(none)"}.`,
+    });
+  }
+  // Expected and typed value would come from one form value, so the gate opens without any typing.
+  if (inputField === typeToConfirm.field) {
+    throw bootRuleError(ACTION_FORM_PREVIEW_RULES.typeToConfirmInputFieldSame, {
+      message: `${where} uses "${inputField}" as field and as inputField, so the confirmation is satisfied by the field's own value. Name a second text field as inputField, or drop inputField for the built-in input.`,
+    });
+  }
+  if (!isTypeableInLayout(screen, inputField)) {
+    throw bootRuleError(ACTION_FORM_PREVIEW_RULES.typeToConfirmInputFieldNotTypeable, {
+      message: `${where} inputField "${inputField}" is not shown as an editable field in the layout (missing, readOnly: true or visible: false), so the user could not type the confirmation and the submit would stay locked. Add it to a layout section, or drop inputField for the built-in input.`,
+    });
+  }
+}
+
+function isTypeableInLayout(screen: ActionFormScreenDefinition, fieldName: string): boolean {
+  for (const section of screen.layout.sections) {
+    if (!isFieldsEditSection(section)) continue;
+    for (const spec of sectionFieldSpecs(section)) {
+      const normalized = normalizeEditField(spec);
+      if (normalized.field !== fieldName) continue;
+      return normalized.readOnly !== true && normalized.visible !== false;
+    }
+  }
+  return false;
 }
 
 export function validateActionFormPreview(
@@ -183,6 +207,11 @@ export function validateActionFormPreview(
   ) {
     throw bootRuleError(ACTION_FORM_PREVIEW_RULES.reasonWithoutGate, {
       message: `${where} sets submitDisabledReasonField without submitDisabledField, so the reason would never show. Add submitDisabledField.`,
+    });
+  }
+  if (preview.bannerAction !== undefined && preview.bannerField === undefined) {
+    throw bootRuleError(ACTION_FORM_PREVIEW_RULES.bannerActionWithoutField, {
+      message: `${where} sets bannerAction without bannerField, so the link would never show. Add bannerField or drop bannerAction.`,
     });
   }
   if (facts.length === 0 && preview.list === undefined && preview.bannerField === undefined) {

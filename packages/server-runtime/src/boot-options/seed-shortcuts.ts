@@ -13,7 +13,7 @@ import { createSystemUser, type Registry } from "@cosmicdrift/kumiko-framework/e
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import type { Dispatcher } from "@cosmicdrift/kumiko-framework/pipeline";
 import { parseTenantId, type TenantId } from "@cosmicdrift/kumiko-types/identifiers";
-import type { ProdSeedFn } from "../run-prod-app.ts";
+import type { ProdSeedEntry } from "../run-prod-app.ts";
 
 const log = createFallbackLogger("seed-shortcuts");
 
@@ -72,7 +72,7 @@ export type ProdSeedsConfig = {
          *  password-reset flow (needs `mail` + `auth.mail`); a send failure never aborts the boot. */
         readonly sendSetPasswordMail?: boolean;
       });
-  readonly run?: readonly ProdSeedFn[];
+  readonly run?: readonly ProdSeedEntry[];
 };
 
 /** Runs after the boot dispatcher exists; seeds only have a db when they run. */

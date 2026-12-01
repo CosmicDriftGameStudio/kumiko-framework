@@ -131,6 +131,24 @@ describe("projectionDetail record guidance blocks", () => {
     expect(ruleIdsOf([feature])).toContain("projection-detail/guidance-action-show-on-tabs");
   });
 
+  test.each(["banner", "steps"] as const)(
+    "confirmTitle without confirm on a %s action is screen/confirm-title-without-dialog",
+    (block) => {
+      const field = block === "banner" ? "notice" : "steps";
+      const feature = detailFeature({
+        [block]: { field, actions: [{ ...archive, confirmTitle: "actions.archive-title" }] },
+      });
+      expect(ruleIdsOf([feature])).toContain("screen/confirm-title-without-dialog");
+    },
+  );
+
+  test("tabBadge without layout.mode tabs is projection-detail/presentation-option-invalid", () => {
+    const feature = detailFeature({
+      layout: { sections: [{ title: "s", fields: ["title"], tabBadge: "count" }] },
+    });
+    expect(ruleIdsOf([feature])).toContain("projection-detail/presentation-option-invalid");
+  });
+
   test("a steps navigate action to an unknown screen is screen/navigate-target-unresolved", () => {
     const feature = detailFeature({
       steps: {

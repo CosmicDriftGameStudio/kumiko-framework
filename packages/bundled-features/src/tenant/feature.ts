@@ -7,18 +7,19 @@ import {
   createTenantConfig,
   defineEntityDetailHandler,
   defineEntityListHandler,
-  defineEntityUpdateHandler,
   defineFeature,
   EXT_ASSIGNABLE_ROLE,
   type FeatureDefinition,
   i18nKey,
   type RowAction,
+  type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { TENANT_BOOT_RULES } from "./boot-rules.ts";
 import { companyDataConfig } from "./company-config.ts";
 import { activeTenantIdsQuery } from "./handlers/active-tenant-ids.query.ts";
 import { addMemberWrite } from "./handlers/add-member.write.ts";
 import { cancelInvitationWrite } from "./handlers/cancel-invitation.write.ts";
+import { createConventionUpdateWrite } from "./handlers/convention-update.write.ts";
 import { createWrite } from "./handlers/create.write.ts";
 import { invitationsQuery } from "./handlers/invitations.query.ts";
 import { listQuery } from "./handlers/list.query.ts";
@@ -31,8 +32,8 @@ import { removeMemberWrite } from "./handlers/remove-member.write.ts";
 import { resolveUserIdsQuery } from "./handlers/resolve-user-ids.query.ts";
 import { teamListQuery } from "./handlers/team-list.query.ts";
 import { tenantDirectoryQuery } from "./handlers/tenant-directory.query.ts";
-import { disableWrite, enableWrite } from "./handlers/toggle-enabled.write.ts";
-import { updateWrite } from "./handlers/update.write.ts";
+import { createDisableWrite, enableWrite } from "./handlers/toggle-enabled.write.ts";
+import { createUpdateWrite } from "./handlers/update.write.ts";
 import { updateMemberRolesWrite } from "./handlers/update-member-roles.write.ts";
 import { TENANT_HANDLER_I18N, TENANT_I18N } from "./i18n.ts";
 import { tenantInvitationEntity } from "./invitation-table.ts";
@@ -63,6 +64,9 @@ export type TenantFeatureOptions = {
   readonly memberRowActions?: readonly RowAction[];
   /** Screen options only — the elevation guard always reads the registry. */
   readonly assignableAppRoles?: AssignableAppRoles;
+  /** Tenants that tenant:write:update and tenant:write:disable reject with `tenant_protected`
+   *  (e.g. the platform operator tenant). Enable stays open. */
+  readonly protectedTenantIds?: readonly TenantId[];
 };
 
 export function collectAssignableAppRoles(
@@ -78,6 +82,7 @@ export function collectAssignableAppRoles(
 // --- Feature ---
 
 export function createTenantFeature(options?: TenantFeatureOptions): FeatureDefinition {
+  const protectedTenantIds = options?.protectedTenantIds ?? [];
   return defineFeature("tenant", (r) => {
     r.describe(
       "Registers the three core multi-tenancy entities \u2014 `tenant`, `tenant-membership`, and `tenant-invitation` (DB tables `read_tenants`, `read_tenant_memberships`, and `read_tenant_invitations`) \u2014 along with write handlers for create/update/disable/enable/addMember/removeMember/updateMemberRoles and the matching queries. It also declares a set of per-tenant config keys (companyName, timezone, locale, SMTP credentials) and system-only keys (priceModel, maxUsers) via `r.config({ keys: { ... } })`. Use this feature in every multi-tenant app; membership resolution and invitation flows depend on it, and `auth-email-password` requires it.",
@@ -164,8 +169,8 @@ export function createTenantFeature(options?: TenantFeatureOptions): FeatureDefi
     // Tenant CRUD
     const handlers = {
       create: r.writeHandler(createWrite),
-      update: r.writeHandler(updateWrite),
-      disable: r.writeHandler(disableWrite),
+      update: r.writeHandler(createUpdateWrite(protectedTenantIds)),
+      disable: r.writeHandler(createDisableWrite(protectedTenantIds)),
       enable: r.writeHandler(enableWrite),
       addMember: r.writeHandler(addMemberWrite),
       removeMember: r.writeHandler(removeMemberWrite),
@@ -208,13 +213,7 @@ export function createTenantFeature(options?: TenantFeatureOptions): FeatureDefi
           "Loads a single tenant by id under the entity-convention name the generated SystemAdmin tenant-edit screen resolves.",
       }),
     );
-    r.writeHandler(
-      defineEntityUpdateHandler("tenant", tenantEntity, {
-        access: { roles: ["SystemAdmin"] },
-        // Duplicate of tenant:write:update with weaker logic.
-        agent: { expose: false },
-      }),
-    );
+    r.writeHandler(createConventionUpdateWrite(protectedTenantIds));
     r.screen(tenantListScreen);
     r.screen(tenantEditScreen);
     // Tenant-admin team UI: one list (active members + pending invitations,

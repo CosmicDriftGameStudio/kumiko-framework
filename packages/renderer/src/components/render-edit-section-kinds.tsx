@@ -2,6 +2,7 @@ import type { ComponentType, ReactNode } from "react";
 import { ExtensionFormRegistryProvider } from "../app/extension-form-submit.tsx";
 import type { EditSectionViewModel, FormValues } from "../headless/index.ts";
 import type { FillContainerProps } from "../primitives.tsx";
+import { cardTitleOptions } from "./card-title-options.ts";
 import { EditSlotMount, ExtensionSectionMount } from "./edit-mounts.tsx";
 import { RelatedListSection } from "./related-list-section.tsx";
 import { RenderEditActionButton } from "./render-edit-action-button.tsx";
@@ -94,7 +95,10 @@ function renderExtensionSection<TValues extends FormValues, TCtx>(
     <Card
       key={section.title}
       {...(cards
-        ? { slots: cardHeaderSlots(section, sectionActionsEl) }
+        ? {
+            slots: cardHeaderSlots(section, sectionActionsEl),
+            options: cardTitleOptions(section),
+          }
         : {
             options: { framed: false },
             ...(sectionActionsEl !== undefined && {
@@ -112,14 +116,16 @@ function renderExtensionSection<TValues extends FormValues, TCtx>(
 // visibility depends on), so the host reloads like after a drawer form.
 // Not with unsaved input: the reload remounts the form and would drop it. The input is checked
 // when the write has finished, not when the click rendered: the user may type while the write runs.
+// Answers whether the host reloaded the related lists too, so they do not query twice.
 function hostReloadAfterRowWrite(
-  onReload: (() => void) | undefined,
+  onReload: (() => unknown) | undefined,
   hasUnsavedInputNow: () => boolean,
-): { readonly onAfterWrite?: () => void } {
+): { readonly onAfterWrite?: () => Promise<boolean> } {
   if (onReload === undefined) return {};
   return {
-    onAfterWrite: () => {
-      if (!hasUnsavedInputNow()) onReload();
+    onAfterWrite: async () => {
+      if (hasUnsavedInputNow()) return false;
+      return (await onReload()) === true;
     },
   };
 }
@@ -194,6 +200,7 @@ function renderStepListSection<TValues extends FormValues, TCtx>(
           ...cardHeaderSlots(section, undefined),
           ...(section.subtitle !== undefined && { subtitle: section.subtitle }),
         }}
+        options={cardTitleOptions(section)}
         testId="step-list-section"
       >
         <StepList items={items} testId="step-list" />
@@ -234,6 +241,7 @@ function renderChartSection<TValues extends FormValues, TCtx>(
           ...cardHeaderSlots(section, sectionActionsEl),
           ...(section.subtitle !== undefined && { subtitle: section.subtitle }),
         }}
+        options={cardTitleOptions(section)}
         testId="chart-section"
       >
         <Chart spec={section.chart} data={section.data} label={section.title} testId="chart" />
@@ -361,6 +369,11 @@ function createWizardStepWrapper<TValues extends FormValues, TCtx>(
   };
 }
 
+function narrowClassOf(section: EditSectionViewModel): string | undefined {
+  if (section.hideOnNarrow === true) return "max-sm:hidden";
+  return section.showOnNarrowOnly === true ? "sm:hidden" : undefined;
+}
+
 // `after` stands directly under its section card; the narrow options are CSS-only so the
 // section stays mounted (its form state and queries survive a resize).
 function withSectionPresentation<TValues extends FormValues, TCtx>(
@@ -372,12 +385,8 @@ function withSectionPresentation<TValues extends FormValues, TCtx>(
   const { props, form, sections, state } = model.engine;
   const { FillContainer } = state.primitives;
   if (node === null) return node;
-  const narrowClass =
-    section.hideOnNarrow === true
-      ? "max-sm:hidden"
-      : section.showOnNarrowOnly === true
-        ? "sm:hidden"
-        : undefined;
+  // In cards mode the grid cell carries the class, otherwise the hidden section keeps its slot.
+  const narrowClass = isCardsMode(model) ? undefined : narrowClassOf(section);
   const sectionTail =
     section.kind === "fields" && section.id !== undefined
       ? props.afterSection?.(section.id, form.snapshot.values)
@@ -408,66 +417,99 @@ function withSectionPresentation<TValues extends FormValues, TCtx>(
   );
 }
 
-type RenderedSection = { readonly section: EditSectionViewModel; readonly node: ReactNode };
+type RenderedSection = {
+  readonly section: EditSectionViewModel;
+  readonly layoutIndex: number;
+  readonly node: ReactNode;
+};
 
-// Two consecutive rendered `width: "half"` sections (hidden and empty ones skipped) share one row from `lg` up; a lone one keeps the left half.
-function groupHalfWidthRows(
+function sectionDeclaredId(section: EditSectionViewModel): string | undefined {
+  return section.kind === "fields" || section.kind === "extension" || section.kind === "chart"
+    ? section.id
+    : undefined;
+}
+
+function isSameLayoutSection(a: EditSectionViewModel, b: EditSectionViewModel): boolean {
+  return a.kind === b.kind && a.title === b.title && sectionDeclaredId(a) === sectionDeclaredId(b);
+}
+
+// Position of each shown section in the unfiltered layout, so a cell keeps its React key when an
+// earlier section drops out (visibleWhen, empty step list) and its form state survives the reload.
+function layoutIndexesOf(
+  all: readonly EditSectionViewModel[],
+  shown: readonly EditSectionViewModel[],
+): number[] {
+  let cursor = 0;
+  return shown.map((section, shownIndex) => {
+    for (let index = cursor; index < all.length; index++) {
+      const candidate = all[index];
+      if (candidate !== undefined && isSameLayoutSection(candidate, section)) {
+        cursor = index + 1;
+        return index;
+      }
+    }
+    return all.length + shownIndex;
+  });
+}
+
+// One grid for every section: `width: "half"` sections take one column from `lg` up, all others
+// span the row. A section hidden by CSS from `sm` up sits in a `display: none` cell, so it takes
+// no grid slot and does not split a pair of half sections.
+function renderCardGrid(
   rendered: readonly RenderedSection[],
   FillContainer: ComponentType<FillContainerProps>,
-): ReactNode[] {
-  const out: ReactNode[] = [];
-  let openRow: RenderedSection[] = [];
-  const closeRow = (): void => {
-    if (openRow.length === 0) return;
-    out.push(
-      <FillContainer
-        key={`half-row-${out.length}`}
-        testId="section-half-row"
-        className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
-      >
-        {openRow.map(({ node }) => node)}
-      </FillContainer>,
-    );
-    openRow = [];
-  };
-  for (const item of rendered) {
-    if (item.node === null) continue;
-    if (item.section.width !== "half") {
-      closeRow();
-      out.push(item.node);
-      continue;
-    }
-    openRow.push(item);
-    if (openRow.length === 2) closeRow();
-  }
-  closeRow();
-  return out;
+): ReactNode {
+  return (
+    <FillContainer
+      key="section-grid"
+      testId="section-grid"
+      className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
+    >
+      {rendered.map(({ section, layoutIndex, node }) => {
+        if (node === null) return null;
+        const half = section.width === "half";
+        const className = [half ? undefined : "col-span-full", narrowClassOf(section)]
+          .filter((c) => c !== undefined)
+          .join(" ");
+        return (
+          <FillContainer
+            key={`section-cell-${layoutIndex}`}
+            {...(half && { testId: "section-half-cell" })}
+            {...(className !== "" && { className })}
+          >
+            {node}
+          </FillContainer>
+        );
+      })}
+    </FillContainer>
+  );
 }
 
 export function renderEditSections<TValues extends FormValues, TCtx>(
   model: RenderEditModel<TValues, TCtx>,
 ): ReactNode {
-  const rendered = model.engine.sections.filteredSections.map(
-    (section: EditSectionViewModel, sectionIndex: number) => ({
+  const { filteredSections, vm } = model.engine.sections;
+  const layoutIndexes = layoutIndexesOf(vm.sections, filteredSections);
+  const rendered = filteredSections.map((section: EditSectionViewModel, sectionIndex: number) => ({
+    section,
+    layoutIndex: layoutIndexes[sectionIndex] ?? sectionIndex,
+    node: withSectionPresentation(
+      model,
       section,
-      node: withSectionPresentation(
-        model,
+      sectionIndex,
+      renderSectionByKind(
+        {
+          model,
+          sectionIndex,
+          sectionActionsEl: renderSectionActions(model, section),
+          wrapWizardStep: createWizardStepWrapper(model, sectionIndex),
+        },
         section,
-        sectionIndex,
-        renderSectionByKind(
-          {
-            model,
-            sectionIndex,
-            sectionActionsEl: renderSectionActions(model, section),
-            wrapWizardStep: createWizardStepWrapper(model, sectionIndex),
-          },
-          section,
-        ),
       ),
-    }),
-  );
+    ),
+  }));
   const { FillContainer } = model.engine.state.primitives;
-  if (isCardsMode(model)) return groupHalfWidthRows(rendered, FillContainer);
+  if (isCardsMode(model)) return renderCardGrid(rendered, FillContainer);
   if (model.engine.props.recordSections?.photosBeside !== true) {
     return rendered.map(({ node }) => node);
   }

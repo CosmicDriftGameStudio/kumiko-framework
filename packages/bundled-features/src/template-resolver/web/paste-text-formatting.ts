@@ -1,3 +1,5 @@
+import { collapseLineBreaks } from "@cosmicdrift/kumiko-types/collapse-line-breaks";
+
 const BLOCK_SELECTOR =
   "img, hr, a[data-button], div[data-page-break], div[data-steps], div[data-images]";
 
@@ -15,10 +17,24 @@ function cellTexts(cell: HTMLTableCellElement): string[] {
   return [looseCell, ...blocks].flatMap(linesOf);
 }
 
-// A line break inside a cell separates two lines; textContent alone would glue them together.
+const TEXT_NODE = 3;
+
+// HTML renders a line break in the source as a space, so only <br> may separate lines.
+function collapseSourceLineBreaks(node: Node): void {
+  for (const child of node.childNodes) {
+    if (child.nodeType === TEXT_NODE) {
+      child.textContent = collapseLineBreaks(child.textContent ?? "", " ");
+    } else {
+      collapseSourceLineBreaks(child);
+    }
+  }
+}
+
+// A <br> inside a cell separates two lines; textContent alone would glue them together.
 function linesOf(element: Element): string[] {
   const copy = element.ownerDocument.createElement("div");
   copy.innerHTML = element.innerHTML;
+  collapseSourceLineBreaks(copy);
   for (const lineBreak of copy.querySelectorAll("br")) lineBreak.replaceWith("\n");
   return (copy.textContent ?? "").split("\n");
 }

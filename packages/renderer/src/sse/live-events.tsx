@@ -10,6 +10,7 @@
 // the Native renderer, where connection lifecycle often differs from
 // the app lifecycle.
 
+import { SEARCH_INDEXED_EVENT_TYPE } from "@cosmicdrift/kumiko-types/search-indexed-event-type";
 import { createContext, type ReactNode, useContext } from "react";
 
 // Signal only: the server sends no field values over /api/sse — consumers
@@ -30,6 +31,10 @@ export type LiveEvent = {
 /** Synthetic eventType delivered to every subscribed entity after the stream
  *  reconnected: frames during the gap are lost, so consumers must refetch. */
 export const LIVE_RESYNC_EVENT_TYPE = "live.resync";
+
+/** eventType the server sends once the search index holds a write. Only queries that
+ *  read the index (a non-empty `search` in the payload) refetch on it. */
+export { SEARCH_INDEXED_EVENT_TYPE };
 
 /** Subscribes to live events for an entity (aggregateType) and returns the
  *  unsubscribe function. Multiple subscriptions to the same entity are

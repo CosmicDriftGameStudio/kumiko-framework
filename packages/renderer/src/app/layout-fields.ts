@@ -31,7 +31,9 @@ export function layoutFieldNames(screen: EntityEditScreenDefinition): ReadonlySe
   return new Set(layoutEditFields(screen).map((spec) => spec.field));
 }
 
-function isRequiredField(field: SecretMintScreenDefinition["fields"][string] | undefined): boolean {
+export function isRequiredField(
+  field: SecretMintScreenDefinition["fields"][string] | undefined,
+): boolean {
   return field !== undefined && "required" in field && field.required === true;
 }
 

@@ -21,8 +21,10 @@ import {
   createEventConsumerStateTable,
   createProjectionStateTable,
 } from "@cosmicdrift/kumiko-framework/pipeline";
+import { createInMemorySearchAdapter } from "@cosmicdrift/kumiko-framework/search";
 import { readSseFrames, type SseFrame, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
 import { testRunQueueNamePrefix, unsafeEnsureEntityTable } from "@cosmicdrift/kumiko-testing/stack";
+import { SEARCH_INDEXED_EVENT_TYPE } from "@cosmicdrift/kumiko-types/search-indexed-event-type";
 import { makeDispatchSystemWrite } from "../extra-routes-deps.ts";
 import { type ProdAppHandle, runProdApp } from "../run-prod-app.ts";
 import { runWorkerApp, type WorkerAppHandle } from "../run-worker-app.ts";
@@ -38,7 +40,14 @@ const noAppEnvSchema = composeEnvSchema({ features: [] });
 
 const noteEntity = createEntity({
   name: "note",
-  fields: { title: createTextField({ personal: false, reason: "test_fixture", required: true }) },
+  fields: {
+    title: createTextField({
+      personal: false,
+      reason: "test_fixture",
+      required: true,
+      searchable: true,
+    }),
+  },
   table: "sse_probe_notes",
 });
 
@@ -120,7 +129,7 @@ async function bootApi(env: Record<string, string>): Promise<ProdAppHandle> {
 }
 
 async function bootWorker(
-  options: Pick<Parameters<typeof runWorkerApp>[0], "envSource">,
+  options: Pick<Parameters<typeof runWorkerApp>[0], "envSource" | "extraContext">,
 ): Promise<WorkerAppHandle> {
   const booted = await runWorkerApp({
     rowLevelSecurity: "off",
@@ -215,5 +224,44 @@ describe("worker -> API SSE fanout over Redis", () => {
     const workerApp = await bootWorker({ envSource: env });
     const arrival = await openSseOnApi(apiApp);
     await expectFrameOnApiClient(arrival, workerApp);
+  });
+
+  test("a worker with a search adapter sends search.indexed once the index holds the write", async () => {
+    const env = envWithOwnChannelPrefix("worker-sse-search-indexed");
+    const apiApp = await bootApi(env);
+    const workerApp = await bootWorker({
+      envSource: env,
+      extraContext: { searchAdapter: createInMemorySearchAdapter() },
+    });
+    const token = await apiApp.entrypoint.jwt.sign({
+      id: "sse-listener",
+      tenantId: TENANT_ID,
+      roles: ["TenantAdmin"],
+    });
+    const response = await apiApp.entrypoint.app.fetch(
+      new Request("http://test/api/sse", { headers: { Authorization: `Bearer ${token}` } }),
+    );
+    expect(response.status).toBe(200);
+    let frames: SseFrame[] | undefined;
+    void readSseFrames(response, {
+      until: (frame) => frame.data.includes(`"eventType":"${SEARCH_INDEXED_EVENT_TYPE}"`),
+    }).then((read) => {
+      frames = read;
+    });
+
+    await waitFor(
+      async () => {
+        await createNoteOnWorker(workerApp);
+        return frames !== undefined;
+      },
+      { delays: Array(80).fill(100) },
+    );
+
+    const signal = frames?.at(-1);
+    expect(signal?.event).toBe("note");
+    expect(JSON.parse(signal?.data ?? "{}")).toMatchObject({
+      aggregateType: "note",
+      eventType: SEARCH_INDEXED_EVENT_TYPE,
+    });
   });
 });

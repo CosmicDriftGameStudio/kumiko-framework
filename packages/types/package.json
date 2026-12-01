@@ -34,6 +34,10 @@
       "types": "./src/kebab-case.ts",
       "default": "./src/kebab-case.ts"
     },
+    "./search-indexed-event-type": {
+      "types": "./src/search-indexed-event-type.ts",
+      "default": "./src/search-indexed-event-type.ts"
+    },
     "./collapse-line-breaks": {
       "types": "./src/collapse-line-breaks.ts",
       "default": "./src/collapse-line-breaks.ts"
@@ -356,6 +360,10 @@
       "./kebab-case": {
         "types": "./dist/kebab-case.d.ts",
         "default": "./dist/kebab-case.js"
+      },
+      "./search-indexed-event-type": {
+        "types": "./dist/search-indexed-event-type.d.ts",
+        "default": "./dist/search-indexed-event-type.js"
       },
       "./collapse-line-breaks": {
         "types": "./dist/collapse-line-breaks.d.ts",

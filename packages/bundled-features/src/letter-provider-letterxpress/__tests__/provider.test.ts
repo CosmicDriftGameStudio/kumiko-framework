@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import {
   LetterProviderBudgetExhaustedError,
   type LetterProviderContext,
@@ -623,6 +623,27 @@ describe("account-wide request budget", () => {
 
     expect(result).toEqual({ kind: "throttled", retryAfterMs: 12_000 });
     expect(requests).toHaveLength(0);
+  });
+
+  test("an unreachable counter throttles the submit and is logged", async () => {
+    const failing = {
+      ...budgetOf(5).resolver,
+      check: async () => {
+        throw new Error("redis down");
+      },
+    };
+    const { provider, requests } = await providerWith([fixture("d-submit-std")], {
+      rateLimit: failing,
+    });
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+
+    const result = await provider.submit(submission());
+    const logged = warn.mock.calls.map((call) => String(call[0]));
+    warn.mockRestore();
+
+    expect(result.kind).toBe("throttled");
+    expect(requests).toHaveLength(0);
+    expect(logged.some((line) => line.includes("account budget counter unavailable"))).toBe(true);
   });
 
   test("a cancel and the status read inside it go out with a spent budget and are counted", async () => {

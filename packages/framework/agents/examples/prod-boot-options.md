@@ -35,7 +35,12 @@ the boot with a clear message when the env is incomplete.
   replaces hand-written tenant and admin seeds; needs the auth features (not
   mounted here). `bootstrapAdminFromEnv: { ensureRoles: true }` adds roles
   that `roles` gained since the first boot to the owner's existing membership
-  on every boot (additive, never removes).
+  on every boot (additive, never removes). `seeds` (and `run`) also take
+  keyed entries `{ key, run }`: `run` answers `"done"` to write a
+  `boot-seed:<key>` marker (in `kumiko_es_operations`, no app migration) and
+  never runs again, `"retry"` or a throw runs it on the next boot. Keys are
+  unique per app, renaming a key runs the seed again; replicas boot one at a
+  time per seed.
 - **`previewLogin`**: `{ loginKey }` mounts `GET /__kumiko/preview-login?exp=&sig=`,
   which signs the bootstrap owner in (302 to `/`, the normal auth cookies) when
   `sig` is the hex HMAC-SHA256 of `kumiko-preview-login:<exp>` under `loginKey`
@@ -209,7 +214,7 @@ import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config
 import { createDeliveryFeature } from "@cosmicdrift/kumiko-bundled-features/delivery";
 import { createFileFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/file-foundation";
 import { createTenantFeature } from "@cosmicdrift/kumiko-bundled-features/tenant";
-import type { RunProdAppOptions } from "@cosmicdrift/kumiko-server-runtime";
+import type { ProdSeedEntry, RunProdAppOptions } from "@cosmicdrift/kumiko-server-runtime";
 
 export function appFeatures(): RunProdAppOptions["features"] {
   return [
@@ -222,8 +227,15 @@ export function appFeatures(): RunProdAppOptions["features"] {
 
 type BootOptions = Pick<
   RunProdAppOptions,
-  "mail" | "kmsMode" | "fileStorage" | "demoMode" | "signals" | "previewLogin"
+  "mail" | "kmsMode" | "fileStorage" | "demoMode" | "signals" | "previewLogin" | "seeds"
 >;
+
+// Keyed seed: runs on every boot until it answers "done", then never again. A not yet reachable
+// dependency answers "retry"; a throw aborts the boot and also runs the seed again next time.
+const importReferenceDataSeed: ProdSeedEntry = {
+  key: "import-reference-data",
+  run: async () => "done",
+};
 
 export function bootOptions(envSource: Record<string, string | undefined>): BootOptions {
   return {
@@ -237,6 +249,7 @@ export function bootOptions(envSource: Record<string, string | undefined>): Boot
     signals: { drainTimeoutMs: 20_000 },
     // Preview deployments only: the link signs the owner in without the MFA gate.
     previewLogin: { loginKey: envSource["PREVIEW_LOGIN_KEY"] ?? "" },
+    seeds: [importReferenceDataSeed],
   };
 }
 ```

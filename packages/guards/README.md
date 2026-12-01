@@ -33,8 +33,10 @@ bunx kumiko-guards outdated   # installed direct dependencies the registry marks
 ```
 
 Installed packages (`licenses`, `outdated`) are read from `node_modules` of the
-repo root, its workspace members and every ancestor directory, the resolution
-Bun itself uses, so a hoisted parent workspace and `.wt/` worktrees work. If
+repo root, its workspace members and a parent workspace that lists the repo as
+a member (also `node_modules/.bun`). A repo without its own `node_modules`, such
+as a `.wt/` worktree before install, falls back to the nearest ancestor's install
+and the parent workspace of that ancestor; other ancestors are never read. If
 nothing is found the command fails ("nothing scanned"). `security` audits the
 repo root's `bun.lock`, or the nearest ancestor's (announced) when the repo has
 none, and fails if there is no lockfile at all.

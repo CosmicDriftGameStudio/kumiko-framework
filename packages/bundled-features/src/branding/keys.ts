@@ -3,6 +3,7 @@ import {
   type ConfigKeyDefinition,
   createTenantConfig,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { ValidationError } from "@cosmicdrift/kumiko-framework/errors";
 import {
   type BrandingTokens,
   EMPTY_BRANDING,
@@ -11,6 +12,7 @@ import {
 } from "../page-render/index.ts";
 import { LAYOUT_PRESETS, LEGACY_BRANDING_QN } from "./constants.ts";
 import { computedFromLegacyKey } from "./legacy-computed.ts";
+import { isMarkedBrandingLogoFile } from "./logo-origin.ts";
 
 // Per-tenant branding so every app + studio-tenant gets tenant-editable
 // branding. Stored as `config` keys (scope: tenant), edited via the
@@ -86,11 +88,25 @@ export const BRANDING_KEYS = {
     pattern: OPTIONAL_HTTPS_URL_CONFIG_PATTERN,
     write: BRANDING_WRITE,
   }),
-  // Ownership is checked where it is read (renderer-mail-html: FileRef must belong to the rendering tenant).
+  // Only a file that came in through a logo path may be set: it ends up on a public route and in
+  // mail and PDF headers. Readers still check tenant ownership themselves (renderer-mail-html).
   logoFile: createTenantConfig("text", {
     default: "",
     computed: computedFromLegacyKey(LEGACY_BRANDING_QN.logoFile, ""),
     pattern: FILE_REF_ID_PATTERN,
+    validate: async (value, { db, tenantId }) => {
+      if (value === "" || (await isMarkedBrandingLogoFile(db, tenantId, value))) return;
+      throw new ValidationError({
+        fields: [
+          {
+            path: "value",
+            code: "invalid_logo_file",
+            i18nKey: "errors.validation.invalid_format",
+            params: {},
+          },
+        ],
+      });
+    },
     write: BRANDING_WRITE,
   }),
   layoutPreset: createTenantConfig("select", {

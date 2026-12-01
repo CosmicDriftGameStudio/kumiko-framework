@@ -143,6 +143,7 @@ function requireEntityTableMeta(table: unknown, tableName: string): EntityTableM
 function requireOutsideTransactionDb(ctx: OutsideTransactionContext): TenantDb;
 function requireSystemDb<TSystemDb>(ctx: { systemDb?: TSystemDb; }, callerName: string): NonNullable<TSystemDb>;
 function rowLevelSecurityModeOf(db: unknown): RowLevelSecurityMode;
+function runInOwnSavepoint<T>(tenantDb: TenantDb, fn: (savepointDb: TenantDb) => Promise<T>): Promise<T>;
 function runInOwnTransaction<T>(tenantDb: TenantDb, fn: (txDb: TenantDb) => Promise<T>): Promise<T>;
 function runInSavepointIfSupported<T>(db: ExecutorManagedRunner, fn: (sp: ExecutorManagedRunner) => Promise<T>): Promise<T>;
 function runInSavepointIfSupported<T>(db: unknown, fn: (sp: DbRunner) => Promise<T>): Promise<T>;

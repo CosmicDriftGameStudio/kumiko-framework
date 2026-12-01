@@ -9,6 +9,9 @@ export const TENANT_I18N: Readonly<Record<string, LocalizedString>> = {
   "screen:invite-create.title": { en: "New invitation" },
   "screen:member-roles-edit.title": { en: "Edit roles" },
   "tenant.nav.members": { en: "Team" },
+  "tenant.errors.tenantProtected": {
+    en: "This tenant is protected and cannot be renamed or disabled.",
+  },
   "tenant.company.section": { en: "Company details" },
   "screen:tenant-tenant.title": { en: "Company details" },
   "screen:tenant-system.title": { en: "Company details of all tenants" },

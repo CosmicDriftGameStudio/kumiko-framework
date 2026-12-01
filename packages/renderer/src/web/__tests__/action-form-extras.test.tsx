@@ -98,6 +98,19 @@ describe("actionForm preview banner title and action", () => {
     expect(navigated).toEqual([{ screenId: "set-status" }]);
   });
 
+  test("a declared bannerAction stays hidden while the banner does not set showAction", async () => {
+    renderForm(
+      answering({ count: 1, banner: { tone: "warn", text: "Check the contract" } }),
+      withPreview({
+        bannerField: "banner",
+        bannerAction: { screen: "set-status", label: "Open it" },
+      }),
+    );
+    typeInto("status", "blocked");
+    await screen.findByTestId("action-form-preview-banner");
+    expect(screen.queryByTestId("action-form-preview-banner-action")).toBeNull();
+  });
+
   test("the banner title is translated with the banner params", async () => {
     renderForm(
       answering({
@@ -240,7 +253,122 @@ describe("actionForm markRequired", () => {
   });
 });
 
+describe("actionForm markRequired next to a layout badge", () => {
+  test("a layout badge stays visible on every field, also beside a markRequired star", async () => {
+    renderForm(answering({ count: 1 }), {
+      ...baseForm,
+      fields: { ...baseForm.fields, note: { type: "text", markRequired: true } },
+      layout: {
+        sections: [
+          {
+            fields: [
+              { field: "status", badge: { label: "Open", tone: "warn" } },
+              { field: "note", badge: { label: "Optional", tone: "neutral" } },
+            ],
+          },
+        ],
+      },
+    });
+
+    screen.getByTestId("field-badge-status");
+    screen.getByTestId("field-badge-note");
+    screen.getByTestId("field-mark-required-note");
+  });
+
+  test("a layout badge on a field without markRequired stays when another field is marked", async () => {
+    renderForm(answering({ count: 1 }), {
+      ...baseForm,
+      fields: { ...baseForm.fields, note: { type: "text", markRequired: true } },
+      layout: {
+        sections: [
+          { fields: [{ field: "status", badge: { label: "Open", tone: "warn" } }, "note"] },
+        ],
+      },
+    });
+
+    screen.getByTestId("field-badge-status");
+    screen.getByTestId("field-mark-required-note");
+  });
+});
+
+describe("actionForm markRequired with hideRequiredMarker", () => {
+  test("the layout switch hides the marked asterisk as well", async () => {
+    renderForm(answering({ count: 1 }), {
+      ...baseForm,
+      fields: { ...baseForm.fields, note: { type: "text", markRequired: true } },
+      layout: { hideRequiredMarker: true, sections: [{ fields: ["status", "note"] }] },
+    });
+
+    typeInto("status", "blocked");
+    expect(screen.queryByTestId("field-mark-required-note")).toBeNull();
+  });
+
+  test("without the switch the same field shows its asterisk", async () => {
+    renderForm(answering({ count: 1 }), {
+      ...baseForm,
+      fields: { ...baseForm.fields, note: { type: "text", markRequired: true } },
+    });
+
+    screen.getByTestId("field-mark-required-note");
+  });
+});
+
+describe("actionForm markRequired next to required", () => {
+  test("a field that is already required gets no second asterisk", async () => {
+    renderForm(answering({ count: 1 }), {
+      ...baseForm,
+      fields: { ...baseForm.fields, note: { type: "text", required: true, markRequired: true } },
+    });
+    typeInto("status", "blocked");
+    expect(screen.queryByTestId("field-mark-required-note")).toBeNull();
+  });
+});
+
 describe("actionForm preview lockedWhileIncomplete", () => {
+  test("a required field its layout condition hides does not hold the preview back", async () => {
+    renderForm(
+      answering({ count: 1 }),
+      withPreview(
+        { lockedWhileIncomplete: true },
+        {
+          layout: {
+            sections: [
+              {
+                fields: [{ field: "status", visible: { field: "note", eq: "show" } }, "note"],
+              },
+            ],
+          },
+        },
+      ),
+    );
+    typeInto("note", "hide");
+    await screen.findByTestId("action-form-preview");
+    expect(submitDisabled()).toBe(false);
+  });
+
+  test("a required field its layout makes read-only does not hold the preview back", async () => {
+    renderForm(
+      answering({ count: 1 }),
+      withPreview(
+        { lockedWhileIncomplete: true },
+        { layout: { sections: [{ fields: [{ field: "status", readOnly: true }, "note"] }] } },
+      ),
+    );
+    typeInto("note", "something");
+    await screen.findByTestId("action-form-preview");
+    expect(submitDisabled()).toBe(false);
+  });
+
+  test("a required field excluded from the write does not hold the preview back", async () => {
+    renderForm(
+      answering({ count: 1 }),
+      withPreview({ lockedWhileIncomplete: true }, { writeExcludedFields: ["status"] }),
+    );
+    typeInto("note", "something");
+    await screen.findByTestId("action-form-preview");
+    expect(submitDisabled()).toBe(false);
+  });
+
   test("shows the reason and locks the submit while a required field is empty, then releases it", async () => {
     renderForm(
       answering({ count: 1 }),
@@ -303,6 +431,22 @@ describe("actionForm preview list options", () => {
     typeInto("status", "blocked");
     await screen.findByTestId("action-form-preview");
     expect(screen.queryByText(/no[- ]entries/i)).toBeNull();
+    expect(document.querySelector("table")).toBeNull();
+  });
+
+  test("an emptyText text shows under facts too, an empty list without it stays hidden", async () => {
+    const empty = { count: 0, tasks: [] };
+    const { unmount } = renderForm(
+      answering(empty),
+      withPreview({ list: { ...list, emptyText: "Nothing changes" } }),
+    );
+    typeInto("status", "blocked");
+    await screen.findByText("Nothing changes");
+    unmount();
+
+    renderForm(answering(empty), withPreview({ list }));
+    typeInto("status", "blocked");
+    await screen.findByTestId("action-form-preview");
     expect(document.querySelector("table")).toBeNull();
   });
 
@@ -392,5 +536,37 @@ describe("actionForm fieldDescriptions with a reference placeholder", () => {
     });
 
     await screen.findByText("For t-2");
+  });
+
+  test("a reference with an optionsQuery is named through that query, not the entity list", async () => {
+    const asked: string[] = [];
+    const dispatcher = createMockDispatcher({
+      query: async (type: string) => {
+        asked.push(type);
+        return type === "tenant:query:pick-tenant"
+          ? { isSuccess: true, data: { rows: [{ id: "t-2", label: "Picked Name" }] } }
+          : { isSuccess: true, data: { rows: [], nextCursor: null } };
+      },
+    });
+    const form: ActionFormScreenDefinition = {
+      ...referenceForm,
+      fields: {
+        ...referenceForm.fields,
+        tenantId: {
+          type: "reference",
+          entity: "tenant:tenant",
+          labelField: "name",
+          optionsQuery: "tenant:query:pick-tenant",
+        },
+      },
+    };
+    renderForm(dispatcher, form, {
+      searchParams: { tenantId: "t-2" },
+      translate: (key, params) =>
+        key === "tasks:note.help" ? `For ${params?.["name"] ?? ""}` : key,
+    });
+
+    await screen.findByText("For Picked Name");
+    expect(asked).toContain("tenant:query:pick-tenant");
   });
 });

@@ -140,13 +140,15 @@ defineFeature("f", (r) => {
     handler: async () => {},
     access: { roles: ["anonymous"] },
     rateLimit: { per: "ip+handler", limit: 5, windowSeconds: 600 },
-    additionalRateLimits: [{ per: { payloadField: "email" }, limit: 3, windowSeconds: 86400 }],
+    additionalRateLimits: [{ per: { payloadField: "email" }, scope: "ip", limit: 3, windowSeconds: 86400 }],
   });
 });
 `;
   const expected = {
     rateLimit: { per: "ip+handler", limit: 5, windowSeconds: 600 },
-    additionalRateLimits: [{ per: { payloadField: "email" }, limit: 3, windowSeconds: 86400 }],
+    additionalRateLimits: [
+      { per: { payloadField: "email" }, scope: "ip", limit: 3, windowSeconds: 86400 },
+    ],
   };
   const result = parse(source);
 
@@ -164,6 +166,46 @@ defineFeature("f", (r) => {
     const reparsed = parse(rendered);
     expect(reparsed.errors).toEqual([]);
     expect(findPattern(reparsed.patterns, "writeHandler")).toMatchObject(expected);
+  });
+});
+
+describe("additionalRateLimits on a query handler", () => {
+  const source = `
+import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
+import { z } from "zod";
+
+defineFeature("f", (r) => {
+  r.queryHandler({
+    name: "lookup",
+    schema: z.object({ caseId: z.string() }),
+    handler: async () => ({}),
+    access: { roles: ["anonymous"] },
+    rateLimit: { per: "ip", limit: 30, windowSeconds: 60 },
+    additionalRateLimits: [{ per: { payloadField: "caseId" }, scope: "ip", limit: 3, windowSeconds: 86400 }],
+  });
+});
+`;
+  const expected = {
+    additionalRateLimits: [
+      { per: { payloadField: "caseId" }, scope: "ip", limit: 3, windowSeconds: 86400 },
+    ],
+  };
+  const result = parse(source);
+
+  test("parses the bucket with its scope into the query pattern", () => {
+    expect(result.errors).toEqual([]);
+    expect(findPattern(result.patterns, "queryHandler")).toMatchObject(expected);
+  });
+
+  test("render → parse roundtrip keeps the bucket", () => {
+    const rendered = renderFeatureFile({
+      featureName: result.featureName ?? "",
+      patterns: result.patterns,
+    });
+    expect(rendered).toContain("additionalRateLimits:");
+    const reparsed = parse(rendered);
+    expect(reparsed.errors).toEqual([]);
+    expect(findPattern(reparsed.patterns, "queryHandler")).toMatchObject(expected);
   });
 });
 

@@ -5,16 +5,21 @@ import {
   SYSTEM_TENANT_ID,
 } from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
+import type { TemplateEditPolicy } from "../template-edit-policy.ts";
 import { DEFAULT_COLLECTION_ACCESS } from "../web/constants.ts";
 import {
   type CollectionEntryRow,
   collectionStore,
   readableCollectionEntry,
 } from "./collection-shared.ts";
+import { isCodeManagedTextBlock } from "./template-gates.ts";
 
 // Single entry of one collection, for the editor behind a tree node. Same
 // per-collection construction as collection-list — see there for why.
-export function makeCollectionItemQuery(collection: ContentCollectionDefinition) {
+export function makeCollectionItemQuery(
+  collection: ContentCollectionDefinition,
+  editPolicy: TemplateEditPolicy,
+) {
   const store = collectionStore(collection);
   return defineQueryHandler({
     name: `${collection.id}-item`,
@@ -41,7 +46,15 @@ export function makeCollectionItemQuery(collection: ContentCollectionDefinition)
       });
 
       if (!row) return null;
-      return readableCollectionEntry(row, store, `${collection.id}-item`);
+      return {
+        ...(await readableCollectionEntry(row, store, `${collection.id}-item`)),
+        codeManaged: isCodeManagedTextBlock(editPolicy, {
+          tenantId,
+          kind: collection.kind,
+          slug: row.slug,
+          ownership: collection.ownership,
+        }),
+      };
     },
   });
 }

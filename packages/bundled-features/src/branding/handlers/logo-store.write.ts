@@ -15,7 +15,13 @@ import {
   uploadFileBytesBeforeTransaction,
 } from "@cosmicdrift/kumiko-framework/files";
 import * as z from "zod";
-import { LOGO_ACCEPTED_MIME, LOGO_MAX_BYTES } from "../constants.ts";
+import {
+  BRANDING_LOGO_FILE_FIELD,
+  BRANDING_LOGO_FILE_ID,
+  BRANDING_LOGO_FILE_TYPE,
+  LOGO_ACCEPTED_MIME,
+  LOGO_MAX_BYTES,
+} from "../constants.ts";
 import { sniffLogoMimeType } from "../logo-format.ts";
 
 // Stores the bytes as a FileRef only; setting branding:config:logo-file is the caller's next step.
@@ -54,7 +60,12 @@ export const logoStoreWrite = defineWriteHandler({
         new InternalError({ message: "branding logo-store: the upload phase did not run" }),
       );
     }
-    const created = await createFileRefFromUploadedBytes(ctx, event.prepared);
+    const created = await createFileRefFromUploadedBytes(ctx, {
+      ...event.prepared,
+      entityType: BRANDING_LOGO_FILE_TYPE,
+      entityId: BRANDING_LOGO_FILE_ID,
+      fieldName: BRANDING_LOGO_FILE_FIELD,
+    });
     if (!created.isSuccess) return created;
     return { isSuccess: true as const, data: { fileRefId: created.data.id } };
   },

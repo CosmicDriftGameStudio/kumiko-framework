@@ -1,13 +1,13 @@
 import type { ProjectionDetailScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import { evalFieldCondition } from "@cosmicdrift/kumiko-framework/ui-types";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { rendererError } from "../dev-console.ts";
 import { useQuery } from "../hooks/use-query.ts";
 import type { NavApi } from "./nav.tsx";
 import {
   synthesizeProjectionDetailEntity,
   synthesizeProjectionDetailScreen,
 } from "./projection-detail-shim.ts";
-import { refetchAfterWrite } from "./row-actions.ts";
 
 type DetailDataInput = {
   readonly screen: ProjectionDetailScreenDefinition;
@@ -82,9 +82,23 @@ export function useProjectionDetailData(input: DetailDataInput) {
   // remount (a `key`) so unsaved input in the other writeForm sections and
   // the related lists' local state survive.
   const [reloadNonce, setReloadNonce] = useState(0);
-  // Every newly shown record bumps the nonce below, a write's refetch included.
-  const reloadDetail = useCallback(async () => {
-    await refetchAfterWrite(detailQuery.refetch);
+  // A requested reload bumps the nonce once, whether or not the refetch shows a different record, and
+  // the flag keeps the record-change bump below from adding a second one for the same reload.
+  const reloadRequested = useRef(false);
+  const [reloadTick, setReloadTick] = useState(0);
+  // Resolves true when the related lists will be reloaded through the nonce, false when the refetch
+  // failed and they were not.
+  const reloadDetail = useCallback(async (): Promise<boolean> => {
+    reloadRequested.current = true;
+    try {
+      await detailQuery.refetch();
+    } catch (err: unknown) {
+      reloadRequested.current = false;
+      rendererError("kumiko-screen: refetch after write action failed", err);
+      return false;
+    }
+    setReloadTick((tick) => tick + 1);
+    return true;
   }, [detailQuery.refetch]);
   // Not only live refetches replace the record: hooks on the same query share one state, so a
   // screen mounted right after another one on the same record (an edit wizard returning here)
@@ -92,13 +106,18 @@ export function useProjectionDetailData(input: DetailDataInput) {
   // from the first, and the related lists hold their own rows.
   const shownRecordValue = detailQuery.data ?? undefined;
   const shownRecord = useRef(shownRecordValue);
+  const settledReloadTick = useRef(reloadTick);
   useEffect(() => {
     const previous = shownRecord.current;
-    // skip: the shown record is unchanged, the related lists need no reload.
-    if (previous === shownRecordValue) return;
     shownRecord.current = shownRecordValue;
-    if (previous !== undefined) setReloadNonce((n) => n + 1);
-  }, [shownRecordValue]);
+    const recordChanged = previous !== shownRecordValue && previous !== undefined;
+    const reloadSettled = settledReloadTick.current !== reloadTick && reloadRequested.current;
+    settledReloadTick.current = reloadTick;
+    // skip: neither a requested reload nor a new record, the related lists need no reload.
+    if (!reloadSettled && !recordChanged) return;
+    reloadRequested.current = false;
+    setReloadNonce((n) => n + 1);
+  }, [shownRecordValue, reloadTick]);
   return {
     activeSection,
     activeSections,

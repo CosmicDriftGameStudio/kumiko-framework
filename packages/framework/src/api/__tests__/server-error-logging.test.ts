@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import * as z from "zod";
+import { table as pgTable, serial } from "../../db/dialect.ts";
+import { createTenantDbStatementRunner } from "../../db/tenant-db-statement-runner.ts";
 import { createRegistry, defineFeature } from "../../engine/index.ts";
 import { RateLimitError, UnprocessableError } from "../../errors/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
@@ -19,6 +21,10 @@ const openToAll = {
 } as const;
 
 let midRequestController = new AbortController();
+let parallelReadsController = new AbortController();
+const parallelReadsTable = pgTable("abort_parallel_reads", {
+  id: serial("id").primaryKey(),
+});
 
 const boomFeature = defineFeature("boom", (r) => {
   r.queryHandler({
@@ -86,6 +92,32 @@ const boomFeature = defineFeature("boom", (r) => {
       midRequestController.abort();
       ctx.lifecycle.signal?.throwIfAborted();
       return { ok: true };
+    },
+    ...openToAll,
+  });
+  // Real statement runner (no DB): four parallel reads started after the client aborted.
+  r.queryHandler({
+    name: "abort-parallel-reads",
+    schema: z.object({}),
+    handler: async (_query, ctx) => {
+      await Promise.resolve();
+      parallelReadsController.abort();
+      const withDbSpan = createTenantDbStatementRunner({
+        signal: ctx.lifecycle.signal,
+        tenantId: TestUsers.admin.tenantId,
+        mode: "tenant",
+      });
+      const read = async () => {
+        await Promise.resolve();
+        return withDbSpan("select", parallelReadsTable, async () => 1);
+      };
+      const results = await Promise.all([
+        read(),
+        read(),
+        withDbSpan("select", parallelReadsTable, async () => 1),
+        withDbSpan("select", parallelReadsTable, async () => 1),
+      ]);
+      return { results };
     },
     ...openToAll,
   });
@@ -294,6 +326,41 @@ describe("HTTP layer logs unexpected 5xx faults", () => {
     expect(status).toBe(499);
     expect(apiFaultLog(errors)).toBeUndefined();
     expect(apiAbortWarning(warnings)).toBeDefined();
+  });
+
+  test("parallel reads after a client abort 499 without unhandledRejection and the next request is 200", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (err: unknown) => {
+      unhandled.push(err);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      parallelReadsController = new AbortController();
+      const { status, warnings, errors } = await requestWithAbortSignal(
+        "/api/query",
+        "boom:query:abort-parallel-reads",
+        parallelReadsController.signal,
+      );
+      expect(status).toBe(499);
+      expect(apiFaultLog(errors)).toBeUndefined();
+      expect(apiAbortWarning(warnings)).toBeDefined();
+
+      // unhandledRejection fires after the microtask queue drains.
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(unhandled).toHaveLength(0);
+
+      const next = await app.request("/api/query", {
+        method: "POST",
+        headers: await auth(),
+        body: JSON.stringify({
+          type: "boom:query:login",
+          payload: { email: "a@b.de", password: "12345678" },
+        }),
+      });
+      expect(next.status).toBe(200);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
   });
 
   test("a pre-aborted client signal on /api/stream 499s before the first yield with a warn, no error log", async () => {

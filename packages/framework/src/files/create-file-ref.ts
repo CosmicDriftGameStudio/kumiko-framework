@@ -7,6 +7,7 @@ import { isAnonymousSessionUser } from "../engine/system-user.ts";
 import type { Registry, SessionUser } from "../engine/types/index.ts";
 import { InternalError, type WriteFailure } from "../errors/index.ts";
 import { generateId } from "../utils/index.ts";
+import { resolveConfigEditUploadKey } from "./action-form-upload.ts";
 import { generateFileClaim } from "./file-claim.ts";
 import { FILE_REF_ENTITY_NAME, fileRefEntity } from "./file-ref-entity.ts";
 import { fileRefsTable } from "./file-ref-table.ts";
@@ -56,7 +57,8 @@ export type StoreFileInput = {
   /** File sub-field of the embedded `fieldName`; the stored row keeps the top-level `fieldName`. */
   readonly subField?: string | undefined;
   /** Qualified name of a registered actionForm screen; `fieldName` then names one of its files
-   *  fields and the upload is stored as pending (entityType = the screen QN, no entityId). */
+   *  fields and the upload is stored as pending (entityType = the screen QN, no entityId).
+   *  A configEdit screen QN works the same way, but the row carries the config key as entityId. */
   readonly actionForm?: string | undefined;
   /** `false`: store under `nobackup/<tenant>/` (see createFileRefFromBytes). */
   readonly backup?: false | undefined;
@@ -237,6 +239,14 @@ export async function writeAcceptedFileBytes(
   );
   await deps.writeBytes(storageKey, data, mimeType);
 
+  // A configEdit upload names the config key it feeds as its entityId: no record will claim it
+  // (the pending sweep only takes rows without entityId), and the owner of the key can tell
+  // from entityType + entityId which screen field produced the file.
+  const configEditKey =
+    actionForm !== undefined && fieldName !== undefined
+      ? resolveConfigEditUploadKey(deps.registry, actionForm, fieldName)
+      : undefined;
+
   return {
     kind: "uploaded",
     uploaded: {
@@ -246,7 +256,7 @@ export async function writeAcceptedFileBytes(
       size: data.byteLength,
       contentSha256: createHash("sha256").update(data).digest("hex"),
       entityType: actionForm ?? entityType,
-      entityId,
+      entityId: configEditKey ?? entityId,
       fieldName,
     },
   };

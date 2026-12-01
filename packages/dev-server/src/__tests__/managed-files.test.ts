@@ -214,10 +214,43 @@ describe("kumiko sync-managed", () => {
       expect(existsSync(join(appRoot, ".github"))).toBe(false);
       expect(existsSync(join(appRoot, ".husky"))).toBe(false);
       expect(
-        checkManagedFiles(facts()).files.some((file) => file.path.startsWith(".github/")),
+        checkManagedFiles(facts()).files.some(
+          (file) => file.path.startsWith(".github/") || file.path.startsWith(".husky/"),
+        ),
       ).toBe(false);
     } finally {
       appRoot = repoRoot;
+    }
+  });
+
+  describe("an app with its own .git below another git-managed folder", () => {
+    function appInsideOuterRepo(ownGit: "directory" | "file"): void {
+      mkdirSync(join(appRoot, ".git"));
+      const outerRoot = appRoot;
+      appRoot = join(outerRoot, "solon");
+      mkdirSync(appRoot);
+      writeFileSync(join(appRoot, "package.json"), JSON.stringify({ name: "solon" }));
+      writeFileSync(join(appRoot, "kumiko.config.ts"), APP_CONFIG);
+      if (ownGit === "directory") mkdirSync(join(appRoot, ".git"));
+      else writeFileSync(join(appRoot, ".git"), "gitdir: ../.git/worktrees/solon\n");
+    }
+
+    for (const ownGit of ["directory", "file"] as const) {
+      test(`keeps its workflows and pre-push hook when .git is a ${ownGit}`, () => {
+        const outerRoot = appRoot;
+        appInsideOuterRepo(ownGit);
+        try {
+          expect(facts().atGitRoot).toBe(true);
+          syncAll();
+          expect(existsSync(join(appRoot, ".github/workflows/ci.yml"))).toBe(true);
+          expect(existsSync(join(appRoot, ".husky/pre-push"))).toBe(true);
+          const checked = checkManagedFiles(facts()).files.map((file) => file.path);
+          expect(checked).toContain(".github/workflows/ci.yml");
+          expect(checked).toContain(".husky/pre-push");
+        } finally {
+          appRoot = outerRoot;
+        }
+      });
     }
   });
 });
@@ -467,6 +500,14 @@ describe("script standard", () => {
         errorsOf({ ...GOOD, "test:lib-coverage": "bun test src --config=bunfig.coverage.toml" }),
       ).toEqual([]);
     });
+  });
+
+  test("prepare is required at the git root and not in a monorepo subfolder", () => {
+    expect(checkAppScripts({}, { hasUi: false, atGitRoot: true }).missing).toContain("prepare");
+    expect(checkAppScripts({}, { hasUi: false }).missing).toContain("prepare");
+    expect(checkAppScripts({}, { hasUi: false, atGitRoot: false }).missing).not.toContain(
+      "prepare",
+    );
   });
 
   test("test:dom is only required with uiRoots", () => {

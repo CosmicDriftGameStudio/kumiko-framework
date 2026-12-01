@@ -44,22 +44,23 @@ export type ManagedAppFacts = {
   readonly deploy: KumikoReleaseTarget;
 };
 
-function isBelowOuterGitRoot(appRoot: string): boolean {
-  if (existsSync(join(appRoot, ".git"))) return false;
+/** `.git` may be a directory, or a file in a worktree or submodule. */
+export function isAppAtGitRoot(appRoot: string): boolean {
+  if (existsSync(join(appRoot, ".git"))) return true;
   for (let dir = dirname(appRoot); dir !== dirname(dir); dir = dirname(dir)) {
-    if (existsSync(join(dir, ".git"))) return true;
+    if (existsSync(join(dir, ".git"))) return false;
   }
-  return false;
+  return true;
 }
 
 /** Infra tag the managed workflows pin while kumiko.deploy.infraRef is unset; Renovate keeps it current via the reusables-v* rule. */
-export const CURRENT_INFRA_REF = "reusables-v3.0.0";
+export const CURRENT_INFRA_REF = "reusables-v3.1.0";
 
 // The image build writes packages with inherited secrets, so a moved tag must not reach it.
 // ponytail: Renovate does not follow this pin; bump sha and tag together, an older build workflow stays valid.
 export const INFRA_BUILD_PIN = {
-  sha: "11f6ef93ea07b8fc06f071a9cb7e292899f65892",
-  tag: "reusables-v3.0.0",
+  sha: "d5504bcfc6459ccd1e0245a41e7815d4d0d8e4ab",
+  tag: "reusables-v3.1.0",
 } as const;
 
 /** Byte-compared after the marker lines are stripped. */
@@ -123,7 +124,7 @@ export function resolveManagedAppFacts(input: ManagedAppInput): ManagedAppFacts 
     appRoot: input.appRoot,
     appName,
     hasUi: input.uiRoots.length > 0,
-    atGitRoot: input.atGitRoot ?? !isBelowOuterGitRoot(input.appRoot),
+    atGitRoot: input.atGitRoot ?? isAppAtGitRoot(input.appRoot),
     config: readStaticAppConfig(input.appRoot),
     deploy: readReleaseTarget(input.appRoot, appName),
   };

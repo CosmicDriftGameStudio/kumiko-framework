@@ -223,8 +223,11 @@ function resolveLoginRedirectOrNull(
   }
 }
 
-function isDeepLinkPath(appPath: string): boolean {
-  const trimmed = appPath.replace(/\/+$/, "");
+export function isDeepLinkPath(appPath: string): boolean {
+  // A loop instead of /\/+$/: the regex backtracks quadratically on long slash runs from the URL.
+  let end = appPath.length;
+  while (end > 0 && appPath[end - 1] === "/") end -= 1;
+  const trimmed = appPath.slice(0, end);
   return trimmed !== "" && trimmed !== DEFAULT_LOGIN_PATH;
 }
 

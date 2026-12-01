@@ -10,7 +10,7 @@ import {
 import { TEMPLATE_RESOLVER_BOOT_RULES } from "./boot-rules.ts";
 import { makeApplyLayoutWrite } from "./handlers/apply-layout.write.ts";
 import { makeBodyPreviewQuery } from "./handlers/body-preview.query.ts";
-import { bySlugQuery } from "./handlers/by-slug.query.ts";
+import { makeBySlugQuery } from "./handlers/by-slug.query.ts";
 import { byTenantQuery } from "./handlers/by-tenant.query.ts";
 import { makeCollectionItemQuery } from "./handlers/collection-item.query.ts";
 import { makeCollectionListQuery } from "./handlers/collection-list.query.ts";
@@ -89,6 +89,9 @@ export type TemplateResolverOptions = {
    *  `access` is required: the host decides its role vocabulary here, like for
    *  `collections`. SystemAdmin always passes. */
   readonly tenantEditable?: readonly TenantEditableTemplate[];
+  /** Text-block slugs the app re-seeds from code on every boot. Every text-block write path on the
+   *  system tenant refuses them (even for a SystemAdmin), because an edit would be overwritten silently. */
+  readonly codeManagedTextBlocks?: readonly string[];
 };
 
 function assertCollectionKindsAllowed(collections: readonly ContentCollectionDefinition[]): void {
@@ -142,7 +145,7 @@ export function createTemplateResolverFeature(opts: TemplateResolverOptions = {}
   assertCollectionKindsAllowed(collections);
   const tenantEditable = opts.tenantEditable ?? [];
   assertTenantEditableValid(tenantEditable);
-  const policy = { tenantEditable };
+  const policy = { tenantEditable, codeManagedTextBlocks: opts.codeManagedTextBlocks ?? [] };
   const deliveryPolicy: TemplateDeliveryPolicy = {
     tenantEditable: tenantEditable.map(({ kind, slug, variants }) => ({
       kind,
@@ -230,7 +233,7 @@ export function createTemplateResolverFeature(opts: TemplateResolverOptions = {}
     const queries = {
       findById: r.queryHandler(makeFindByIdQuery(policy)),
       list: r.queryHandler(makeListQuery(policy)),
-      bySlug: r.queryHandler(bySlugQuery),
+      bySlug: r.queryHandler(makeBySlugQuery(policy)),
       byTenant: r.queryHandler(byTenantQuery),
       usage: r.queryHandler(makeUsageQuery(policy)),
       overview: r.queryHandler(makeOverviewQuery(policy)),
@@ -257,7 +260,7 @@ export function createTemplateResolverFeature(opts: TemplateResolverOptions = {}
         },
       });
       r.queryHandler(makeCollectionListQuery(collection));
-      r.queryHandler(makeCollectionItemQuery(collection));
+      r.queryHandler(makeCollectionItemQuery(collection, policy));
       r.writeHandler(makeCollectionSetWrite(collection, policy));
     }
 

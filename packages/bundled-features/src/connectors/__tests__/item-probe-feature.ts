@@ -3,6 +3,7 @@ import { createFileRefFromBytes } from "@cosmicdrift/kumiko-framework/files";
 import { v5 as uuidv5 } from "uuid";
 import * as z from "zod";
 import { ensureFolderChain } from "../folder-chain.ts";
+import { moveInboundItem } from "../move-inbound-item.ts";
 import { inboundItemExecutor } from "../schema/inbound-item.ts";
 
 // Same namespace as aggregate-id.ts; the old formula puts the path into the seed.
@@ -13,6 +14,7 @@ const legacyItemId = (connectorId: string, sha256: string, relativePath: string)
 export const ITEM_PROBE_FEATURE = "item-probe-test";
 export const ItemProbe = {
   seedLegacy: `${ITEM_PROBE_FEATURE}:write:seed-legacy`,
+  moveWithVersion: `${ITEM_PROBE_FEATURE}:write:move-with-version`,
   pathOf: `${ITEM_PROBE_FEATURE}:query:path-of`,
 } as const;
 
@@ -65,6 +67,30 @@ export const itemProbeFeature = defineFeature(ITEM_PROBE_FEATURE, (r) => {
       return { isSuccess: true as const, data: { id } };
     },
   });
+  r.writeHandler({
+    name: "move-with-version",
+    description: "Test: moves an item the way the merge job does, bound to the version it read.",
+    agent: { expose: false },
+    schema: z.object({
+      id: z.uuid(),
+      connectorId: z.uuid(),
+      relativePath: z.string(),
+      expectedVersion: z.number().int(),
+    }),
+    access: { roles: ["TenantAdmin"] },
+    handler: async (event, ctx) => {
+      const { id, connectorId, relativePath, expectedVersion } = event.payload;
+      const moved = await moveInboundItem(
+        ctx.db,
+        event.user,
+        { id, connectorId },
+        { relativePath, sourceModifiedAt: ctx.tz.now() },
+        expectedVersion,
+      );
+      if (!moved.isSuccess) return moved;
+      return { isSuccess: true as const, data: { stale: moved.stale, gone: moved.gone } };
+    },
+  });
   r.queryHandler({
     name: "path-of",
     description: "Test: the decrypted path and folder of an item.",
@@ -74,7 +100,11 @@ export const itemProbeFeature = defineFeature(ITEM_PROBE_FEATURE, (r) => {
     handler: async (query, ctx) => {
       const item = await inboundItemExecutor.detail({ id: query.payload.id }, query.user, ctx.db);
       return item
-        ? { relativePath: String(item["relativePath"]), folderId: item["folderId"] ?? null }
+        ? {
+            relativePath: String(item["relativePath"]),
+            folderId: item["folderId"] ?? null,
+            version: Number(item["version"]),
+          }
         : null;
     },
   });

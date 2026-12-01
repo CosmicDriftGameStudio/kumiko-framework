@@ -21,6 +21,7 @@ import { runInDispatchScope } from "./dispatch-scope.ts";
 import {
   buildHandlerContext,
   type DispatchContext,
+  enforcePayloadRateLimits,
   enforceRateLimit,
   ensureFeatureEnabled,
   isMemberResolutionPrincipal,
@@ -94,6 +95,8 @@ async function executeQueryInner(
 
   const overrideDenied = tenantOverrideDenied(user, parsed.data);
   if (overrideDenied) throw overrideDenied;
+
+  await enforcePayloadRateLimits(ctx, handler.additionalRateLimits, type, user, parsed.data);
 
   // Trash opt-in rides the validated query payload: only the entity-list
   // schema (and custom query schemas that opt in) carries `includeDeleted`,

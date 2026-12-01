@@ -177,6 +177,11 @@ function validateSectionPresentationFlags(
       message: `${where} section "${label}" sets tabLabel without layout.mode "tabs".`,
     });
   }
+  if (section.tabBadge !== undefined && !isTabs) {
+    throw bootRuleError(PROJECTION_DETAIL_RULES.presentationOptionInvalid, {
+      message: `${where} section "${label}" sets tabBadge without layout.mode "tabs".`,
+    });
+  }
   if (section.hideOnNarrow === true && section.showOnNarrowOnly === true) {
     throw bootRuleError(PROJECTION_DETAIL_RULES.presentationOptionInvalid, {
       message: `${where} section "${label}" sets both hideOnNarrow and showOnNarrowOnly — the section would never show.`,

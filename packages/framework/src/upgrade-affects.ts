@@ -39,6 +39,7 @@ function gitMentionedNeedles(
         "grep",
         "-a",
         "-h",
+        "--no-color",
         "-F",
         "--untracked",
         ...needles.flatMap((needle) => ["-e", needle]),
@@ -102,12 +103,20 @@ function walkMentionedNeedles(
 
 // One scan per run for every needle of every entry. undefined means the scan was incomplete,
 // which proves nothing: a wrong not-applicable hides a migration the app still needs, a missed
-// one only costs a manual look.
+// one only costs a manual look. A needle git does not report is not proof either: git skips
+// ignored folders of an outer repo, nested repos and unreadable files without failing, so the
+// walk double-checks exactly those needles (it also sees ignored build output, which only errs
+// on the safe side).
 function mentionedNeedles(
   targetDir: string,
   needles: readonly string[],
 ): ReadonlySet<string> | undefined {
-  return gitMentionedNeedles(targetDir, needles) ?? walkMentionedNeedles(targetDir, needles);
+  const fromGit = gitMentionedNeedles(targetDir, needles);
+  if (fromGit === undefined) return walkMentionedNeedles(targetDir, needles);
+  const unconfirmed = needles.filter((needle) => !fromGit.has(needle));
+  if (unconfirmed.length === 0) return fromGit;
+  const fromWalk = walkMentionedNeedles(targetDir, unconfirmed);
+  return fromWalk === undefined ? undefined : new Set([...fromGit, ...fromWalk]);
 }
 
 function notApplicableReason(affects: readonly string[]): string {
@@ -116,6 +125,16 @@ function notApplicableReason(affects: readonly string[]): string {
     0,
     MAX_RESOLVE_REASON_LENGTH,
   );
+}
+
+// Published entries keep their fields, so a phrase that went out as a needle and that no file
+// contains is corrected here; changeset parsing rejects new ones.
+const PUBLISHED_NEEDLE_CORRECTIONS: ReadonlyMap<string, string> = new Map([
+  ["managed workflows", "kumiko-managed"],
+]);
+
+function affectsNeedles(entry: ChangelogEntry): readonly string[] {
+  return (entry.affects ?? []).map((needle) => PUBLISHED_NEEDLE_CORRECTIONS.get(needle) ?? needle);
 }
 
 export function resolveUnaffectedEntries(
@@ -128,12 +147,10 @@ export function resolveUnaffectedEntries(
     (entry) => entry.affects !== undefined && entry.affects.length > 0,
   );
   if (scannable.length === 0) return resolved;
-  const mentioned = mentionedNeedles(targetDir, [
-    ...new Set(scannable.flatMap((entry) => entry.affects ?? [])),
-  ]);
+  const mentioned = mentionedNeedles(targetDir, [...new Set(scannable.flatMap(affectsNeedles))]);
   if (mentioned === undefined) return resolved;
   for (const entry of scannable) {
-    const affects = entry.affects ?? [];
+    const affects = affectsNeedles(entry);
     if (affects.some((needle) => mentioned.has(needle))) continue;
     resolved.push({
       id: manualEntryId(entry.version, entry.title),

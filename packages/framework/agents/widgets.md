@@ -154,6 +154,7 @@ Value exports of `@cosmicdrift/kumiko-renderer/web`.
 | `useBrowserNavApi` | React hook that builds a NavApi from browser history. |
 | `useBrowserTokensApi` | Builds a TokensApi for the browser. |
 | `useDebouncedValue` | Returns `value` once it has stopped changing for `delayMs`. |
+| `useDebouncedWrite` | Debounces saves of a value that changes often (a slider, a toggle row). |
 | `useDemoMode` |  |
 | `useDispatchTarget` | Recommended production dispatch. |
 | `useDispatcher` |  |
@@ -163,6 +164,7 @@ Value exports of `@cosmicdrift/kumiko-renderer/web`.
 | `useForm` |  |
 | `useIsNarrowViewport` |  |
 | `useIsViewportBelow` |  |
+| `useKeyDown` | Calls `handler` for every keydown on the window without a raw useEffect in app code (the no-raw-hooks lint forbids those). |
 | `useLiveEvents` | Hook for a useQuery-like consumer. |
 | `useLocale` | Provides the current LocaleResolver and automatically subscribes to locale changes — the calling component re-renders when the language changes. |
 | `useNav` |  |

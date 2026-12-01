@@ -1,5 +1,6 @@
 import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
 import type { EntityId } from "@cosmicdrift/kumiko-types/identifiers";
+import { SEARCH_INDEXED_EVENT_TYPE } from "@cosmicdrift/kumiko-types/search-indexed-event-type";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import {
   type AccessInvalidationScope,
@@ -263,7 +264,30 @@ function searchOperationKey(op: SearchOperation): string {
   return `${op.tenantId}\u0000${entityType}\u0000${String(entityId)}`;
 }
 
-type SourcedSearchOperation = { readonly op: SearchOperation; readonly sourceEventId: string };
+type SourcedSearchOperation = {
+  readonly op: SearchOperation;
+  readonly sourceEventId: string;
+  readonly sourceVersion: number;
+  readonly sourceCreatedAt: Temporal.Instant;
+};
+
+// An op the index accepted, with the identity of the event it came from.
+export type IndexedSearchOperation = {
+  readonly entityType: string;
+  readonly entityId: EntityId;
+  readonly version: number;
+  readonly createdAt: Temporal.Instant;
+};
+
+function toIndexedSearchOperation(sourced: SourcedSearchOperation): IndexedSearchOperation {
+  const { op } = sourced;
+  return {
+    entityType: op.kind === "index" ? op.doc.entityType : op.entityType,
+    entityId: op.kind === "index" ? op.doc.entityId : op.entityId,
+    version: sourced.sourceVersion,
+    createdAt: sourced.sourceCreatedAt,
+  };
+}
 
 type TenantSearchBucket = {
   toIndex: SearchDocument[];
@@ -309,7 +333,12 @@ async function resolveSearchOperationsByTenant(
       const key = searchOperationKey(op);
       // Re-insert so the map order follows the winning event: per-tenant ops stay in event order.
       byKey.delete(key);
-      byKey.set(key, { op, sourceEventId: event.id });
+      byKey.set(key, {
+        op,
+        sourceEventId: event.id,
+        sourceVersion: event.version,
+        sourceCreatedAt: event.createdAt,
+      });
     }
   }
 
@@ -407,6 +436,12 @@ type TenantRetryState = {
 
 export type SearchEventConsumerOptions = {
   readonly now?: () => number;
+  // Called after the index accepted ops, so a client can refetch a search list that would
+  // otherwise read the index before the write landed. A throw is logged and never holds events.
+  readonly onIndexed?: (
+    tenantId: TenantId,
+    ops: readonly IndexedSearchOperation[],
+  ) => Promise<void> | void;
 };
 
 export function createSearchEventConsumer(
@@ -415,6 +450,7 @@ export function createSearchEventConsumer(
   options: SearchEventConsumerOptions = {},
 ): EventConsumer {
   const now = options.now ?? Date.now;
+  const { onIndexed } = options;
   // Process memory only: after a restart a held tenant is simply retried at once.
   const tenantRetries = new Map<TenantId, TenantRetryState>();
 
@@ -436,6 +472,19 @@ export function createSearchEventConsumer(
     return reason;
   }
 
+  async function announceIndexed(
+    tenantId: TenantId,
+    ops: readonly IndexedSearchOperation[],
+  ): Promise<void> {
+    // skip: nobody listens, or nothing landed
+    if (!onIndexed || ops.length === 0) return;
+    try {
+      await onIndexed(tenantId, ops);
+    } catch (error) {
+      log.warn(`search index signal of tenant ${tenantId} failed`, { err: error });
+    }
+  }
+
   return {
     name: SEARCH_CONSUMER_NAME,
     // ponytail: count-based maxAttempts, not real backoff — retries hammer
@@ -446,9 +495,21 @@ export function createSearchEventConsumer(
     // dead-lettering in event-dispatcher-delivery.ts if 2min isn't enough.
     errorPolicy: { maxAttempts: 1200 },
     handler: async (event, ctx) => {
+      const landedByTenant = new Map<TenantId, IndexedSearchOperation[]>();
       for (const op of await resolveSearchOperation(event, ctx, registry)) {
         await applySearchOperation(searchAdapter, op);
+        const landed = landedByTenant.get(op.tenantId) ?? [];
+        landed.push(
+          toIndexedSearchOperation({
+            op,
+            sourceEventId: event.id,
+            sourceVersion: event.version,
+            sourceCreatedAt: event.createdAt,
+          }),
+        );
+        landedByTenant.set(op.tenantId, landed);
       }
+      for (const [tenantId, landed] of landedByTenant) await announceIndexed(tenantId, landed);
     },
     // One tenant's failing index must not stall the others: its failing ops are held for a later
     // turn, and while it backs off all of its ops wait, so per-entity order survives.
@@ -482,17 +543,25 @@ export function createSearchEventConsumer(
           }
           // An unresolved event may carry an earlier op for an entity a later resolved op targets
           // (update fails, delete resolves); writing the later op now would let the retry resurrect it.
-          const held: HeldTenantOperations | null = unresolvedOps
-            ? {
-                eventIds: [
-                  ...unresolvedOps.eventIds,
-                  ...(bucket?.sourcedOps.map((s) => s.sourceEventId) ?? []),
-                ],
-                error: unresolvedOps.error,
-              }
-            : bucket
-              ? await flushTenantHoldingFailedOperations(searchAdapter, tenantId, bucket)
-              : null;
+          let held: HeldTenantOperations | null = null;
+          if (unresolvedOps) {
+            held = {
+              eventIds: [
+                ...unresolvedOps.eventIds,
+                ...(bucket?.sourcedOps.map((s) => s.sourceEventId) ?? []),
+              ],
+              error: unresolvedOps.error,
+            };
+          } else if (bucket) {
+            held = await flushTenantHoldingFailedOperations(searchAdapter, tenantId, bucket);
+            const heldEventIds = new Set(held?.eventIds);
+            await announceIndexed(
+              tenantId,
+              bucket.sourcedOps
+                .filter((sourced) => !heldEventIds.has(sourced.sourceEventId))
+                .map(toIndexedSearchOperation),
+            );
+          }
           if (held) {
             turn.holdForRetry(held.eventIds, recordTenantFailure(tenantId, held));
             return;
@@ -754,6 +823,28 @@ export async function buildSearchDocument(
 // Tests drain deterministically via `await stack.eventDispatcher.runOnce()`,
 // or via `drainEventConsumers` for this consumer name specifically.
 export const SSE_BROADCAST_CONSUMER_NAME = "system:consumer:sse-broadcast";
+
+// One frame per entity type, naming the newest op, on the tenant channel like the entity frames:
+// the wire filter treats it as an entity signal because aggregateType is set.
+export function createSearchIndexedPublisher(
+  sseBroker: SseBroker,
+): NonNullable<SearchEventConsumerOptions["onIndexed"]> {
+  return async (tenantId, ops) => {
+    const newestByEntityType = new Map<string, IndexedSearchOperation>();
+    for (const op of ops) newestByEntityType.set(op.entityType, op);
+    for (const op of newestByEntityType.values()) {
+      await sseBroker.pushToChannel(tenantChannel(tenantId), {
+        type: SEARCH_INDEXED_EVENT_TYPE,
+        data: {
+          id: op.entityId,
+          aggregateType: op.entityType,
+          version: op.version,
+          createdAt: op.createdAt,
+        },
+      });
+    }
+  };
+}
 
 export function createSseBroadcastEventConsumer(sseBroker: SseBroker): EventConsumer {
   return {

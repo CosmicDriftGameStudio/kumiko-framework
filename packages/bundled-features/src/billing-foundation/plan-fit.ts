@@ -2,6 +2,7 @@
 // query, start-plan-checkout and switch-plan refuse the same tiers. Internal except
 // `defineBillingPlanFit`.
 
+import type { TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import type { HandlerContext, Registry } from "@cosmicdrift/kumiko-framework/engine";
 import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
 import { createDeclaredI18n, type DeclaredI18n } from "@cosmicdrift/kumiko-framework/i18n";
@@ -30,6 +31,9 @@ export function defineBillingPlanFit<TCaps>(input: {
   };
 }
 
+// Counting only needs a tenant db, so a savepoint handle can stand in for the handler's own.
+type PlanFitContext = Pick<HandlerContext, "registry" | "locale"> & { readonly db: TenantDb };
+
 type Translate = (key: string, params?: Readonly<Record<string, unknown>>) => string;
 
 // The registry is immutable after boot, so the declared translations are collected once per
@@ -46,7 +50,7 @@ export function translatorFor(registry: Registry, locale: string): Translate {
   return (key, params) => i18n.t(key, locale, params);
 }
 
-type PlanShortfall = {
+export type PlanShortfall = {
   readonly used: number;
   readonly limit: number;
   readonly label: string;
@@ -56,7 +60,7 @@ type PlanShortfall = {
 // tiers differ only in `limit`. A tenant holding exactly the limit still fits; only rows
 // above it block the plan.
 async function shortfallsByTier(
-  ctx: HandlerContext,
+  ctx: PlanFitContext,
   fit: BillingPlanFit,
   translate: Translate,
   tiers: readonly string[],
@@ -112,6 +116,30 @@ export async function blockedTiersWithShortfalls(
     translatorFor(ctx.registry, ctx.locale),
     catalog.plans.filter((tier) => tier !== currentTier),
   );
+}
+
+/** How far the tenant's stock exceeds the limits of a tier it is already on (a plan switch
+ *  applied by the provider is not refused here). Live, so it empties once the stock shrinks.
+ *  Tiers outside `catalog.plans` have no defined limits and report none. */
+export async function currentTierShortfalls(
+  ctx: PlanFitContext,
+  catalog: Pick<BillingPlanCatalog, "fit" | "plans">,
+  tier: string,
+): Promise<readonly PlanShortfall[]> {
+  const { fit } = catalog;
+  if (fit === undefined || !catalog.plans.includes(tier)) return [];
+  const shortfalls = await shortfallsByTier(ctx, fit, translatorFor(ctx.registry, ctx.locale), [
+    tier,
+  ]);
+  return shortfalls.get(tier) ?? [];
+}
+
+export function overLimitReasonsOf(
+  ctx: HandlerContext,
+  shortfalls: readonly PlanShortfall[],
+): readonly string[] {
+  const translate = translatorFor(ctx.registry, ctx.locale);
+  return shortfalls.map((shortfall) => translate(BLOCKED_REASON_KEY, shortfall));
 }
 
 /** Reasons per blocked tier; tiers that fit, and the tenant's current tier, have no entry. */

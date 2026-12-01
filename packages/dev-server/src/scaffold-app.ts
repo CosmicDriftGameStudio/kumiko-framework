@@ -319,7 +319,7 @@ function renderPackageJson(
       private: true,
       type: "module",
       // `bun check` is built in from 1.4.4; older Bun resolves it to the app's `check` script.
-      engines: { bun: ">=1.4.4" },
+      engines: { bun: ">=1.4.5" },
       ...(infraRef !== undefined && { kumiko: { deploy: { infraRef } } }),
       scripts: appScripts(testSetup),
       dependencies: {

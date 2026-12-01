@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
+import type { CardOptions } from "../../card-options.ts";
 import type { CardProps } from "../../index.ts";
+import { Icon } from "../icons.tsx";
 import { cn } from "../lib/cn.ts";
 import { InsideScreenFormColumnContext } from "./metric.tsx";
 import "../react-css-custom-properties.ts";
@@ -17,16 +19,34 @@ function CardTitleRow({
   slots,
   inline,
   labelTitle,
+  titleIcon,
+  titleOnNarrow,
 }: {
   readonly slots: NonNullable<CardProps["slots"]>;
   readonly inline: boolean;
   readonly labelTitle: boolean;
+  readonly titleIcon: CardOptions["titleIcon"];
+  readonly titleOnNarrow: CardOptions["titleOnNarrow"];
 }): ReactNode {
   const { title, subtitle, headerActions } = slots;
+  const titleContent = (
+    <>
+      {titleIcon !== undefined && (
+        <Icon name={titleIcon} className="size-4 text-muted-foreground" />
+      )}
+      {title}
+    </>
+  );
+  const titleLayout = cn(
+    titleIcon !== undefined && "flex items-center gap-2",
+    titleOnNarrow === false && "max-sm:hidden",
+  );
   if (inline) {
     return (
       <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-        {title !== undefined && <h3 className="m-0 text-sm font-semibold">{title}</h3>}
+        {title !== undefined && (
+          <h3 className={cn("m-0 text-sm font-semibold", titleLayout)}>{titleContent}</h3>
+        )}
         {subtitle !== undefined && (
           <div className="text-[12.5px] text-muted-foreground">{subtitle}</div>
         )}
@@ -39,13 +59,14 @@ function CardTitleRow({
       <div className="flex flex-col gap-1">
         {title !== undefined && (
           <h3
-            className={
+            className={cn(
               labelTitle
                 ? "text-[12.5px] font-semibold uppercase leading-none tracking-[0.06em] text-muted-foreground"
-                : "text-base font-semibold leading-none tracking-tight"
-            }
+                : "text-base font-semibold leading-none tracking-tight",
+              titleLayout,
+            )}
           >
-            {title}
+            {titleContent}
           </h3>
         )}
         {subtitle !== undefined && <div className="text-sm text-muted-foreground">{subtitle}</div>}
@@ -95,6 +116,8 @@ export function DefaultCard({
             slots={s}
             inline={inlineHeader}
             labelTitle={options?.titleStyle === "label"}
+            titleIcon={options?.titleIcon}
+            titleOnNarrow={options?.titleOnNarrow}
           />
         )}
         {/* Own full-width row: beside the actions, block content would end at

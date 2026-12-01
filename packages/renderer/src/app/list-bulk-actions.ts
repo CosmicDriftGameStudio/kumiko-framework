@@ -79,8 +79,9 @@ function buildBulkAction(
     ...(rowAction.confirmLabel !== undefined && {
       confirmLabel: translate(rowAction.confirmLabel),
     }),
-    ...(rowAction.confirmTitle !== undefined && {
-      confirmTitle: resolveRowText(rowAction.confirmTitle, translate, {}),
+    // A row reference has no row to fill its placeholders here; the selection bar then falls back to the label.
+    ...(typeof rowAction.confirmTitle === "string" && {
+      confirmTitle: translate(rowAction.confirmTitle),
     }),
     ...(bulk.typeToConfirm !== undefined && { typeToConfirm: bulk.typeToConfirm.value }),
     appliesTo: (row: ListRowViewModel) =>

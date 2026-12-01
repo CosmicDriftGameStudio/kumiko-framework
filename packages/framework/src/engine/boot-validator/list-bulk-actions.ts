@@ -159,10 +159,38 @@ function objectBranchesOf(schema: z.ZodType): readonly z.ZodObject[] | undefined
   return branches;
 }
 
+const MAX_SCHEMA_WALK_DEPTH = 8;
+
+// A transform rewrites the value, so a bound further down the pipe no longer binds the input.
+function passesValueThrough(schema: z.ZodType, depth = 0): boolean {
+  if (depth >= MAX_SCHEMA_WALK_DEPTH) return false;
+  if (schema instanceof z.ZodTransform) return false;
+  const def = zodDef(schema);
+  if (def?.innerType !== undefined) return passesValueThrough(def.innerType, depth + 1);
+  if (def?.in !== undefined && def.out !== undefined) {
+    return passesValueThrough(def.in, depth + 1) && passesValueThrough(def.out, depth + 1);
+  }
+  return true;
+}
+
+// Largest array length the schema accepts as input; undefined when no array is reachable.
+function inputArrayMaximum(schema: z.ZodType, depth = 0): number | undefined {
+  if (depth >= MAX_SCHEMA_WALK_DEPTH) return undefined;
+  if (isArraySchema(schema)) return zodArrayMaximum(schema);
+  const def = zodDef(schema);
+  if (def?.innerType !== undefined) return inputArrayMaximum(def.innerType, depth + 1);
+  if (def?.in === undefined || def.out === undefined) return undefined;
+  const inMaximum = inputArrayMaximum(def.in, depth + 1);
+  const outMaximum = inputArrayMaximum(def.out, depth + 1);
+  if (inMaximum === undefined) return outMaximum;
+  if (outMaximum === undefined || !passesValueThrough(def.in)) return inMaximum;
+  return Math.min(inMaximum, outMaximum);
+}
+
 function isIdsFieldBounded(branch: z.ZodObject, idsField: string): boolean {
   const field = zodShapeField(branch, idsField);
-  const array = field === undefined ? undefined : unwrapSchemaThroughPipesTo(field, isArraySchema);
-  return array !== undefined && zodArrayMaximum(array) <= MAX_BULK_SELECTION;
+  const maximum = field === undefined ? undefined : inputArrayMaximum(field);
+  return maximum !== undefined && maximum <= MAX_BULK_SELECTION;
 }
 
 // The client cap MAX_BULK_SELECTION does not bind a direct /api/write, so the handler schema must.

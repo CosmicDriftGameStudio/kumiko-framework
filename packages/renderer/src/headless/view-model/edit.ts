@@ -67,9 +67,10 @@ export type ComputeEditViewModelInput<
   /** actionForm `derive`: computed fields render read-only (and never block submit
    *  as required) unless their derivation currently leaves them to the user. */
   readonly derivation?: FormDerivationScreen;
-  /** Qualified name of the actionForm screen this form belongs to. File fields then upload
-   *  as pending for that screen (`uploadActionForm`) instead of for an entity. Set explicitly:
-   *  secretMint and confirm forms share the pseudo-entity but cannot take uploads. */
+  /** Qualified name of the actionForm or configEdit screen this form belongs to. File fields then
+   *  upload for that screen (`uploadActionForm`) instead of for an entity; the server resolves the
+   *  field from the screen. Set explicitly: secretMint and confirm forms share the pseudo-entity
+   *  but cannot take uploads. */
   readonly actionFormScreenQn?: string;
 };
 
@@ -272,6 +273,7 @@ export function computeRelatedListSectionViewModel(
 
 function relatedListQueryProps(sectionSpec: EditRelatedListSection) {
   return {
+    ...(sectionSpec.testId !== undefined && { testId: sectionSpec.testId }),
     ...(sectionSpec.pageHelp !== undefined && { pageHelp: sectionSpec.pageHelp }),
     ...(sectionSpec.parentParam !== undefined && { parentParam: sectionSpec.parentParam }),
     ...(sectionSpec.parentFilter !== undefined && { parentFilter: sectionSpec.parentFilter }),

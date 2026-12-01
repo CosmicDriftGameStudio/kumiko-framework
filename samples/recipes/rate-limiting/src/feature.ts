@@ -46,6 +46,18 @@ export function createRateLimitShowcaseFeature(): FeatureDefinition {
       rateLimitCost: (payload) => payload.files.length,
     });
 
+    // Per-payload budget on a query: each case id may be looked up 2 times a minute per caller IP,
+    // so one caller cannot exhaust the lookups of a case for everybody else.
+    r.queryHandler({
+      name: "case-status",
+      schema: z.object({ caseId: z.string().min(1) }),
+      handler: async ({ payload }) => ({ caseId: payload.caseId, status: "open" }),
+      access: { roles: ["Admin", "User"] },
+      additionalRateLimits: [
+        { per: { payloadField: "caseId" }, scope: "ip", limit: 2, windowSeconds: 60 },
+      ],
+    });
+
     // A daily pseudonym of the HTTP caller for anonymous dedup and per-visitor limits, absent outside HTTP.
     r.queryHandler({
       name: "visitor-key",

@@ -424,6 +424,23 @@ describe("validateBoot — projectionDetail composite tabs, section visibleWhen,
     ).toEqual(["query/output-field-missing"]);
   });
 
+  test("stepList subtitleField on a field the query does not output", () => {
+    expect(
+      bootRuleIds(
+        detailWithSections([
+          OVERVIEW_FIELDS,
+          {
+            id: "history",
+            kind: "stepList",
+            title: "Steps",
+            field: "note",
+            subtitleField: "ghost",
+          },
+        ]),
+      ),
+    ).toEqual(["query/output-field-missing"]);
+  });
+
   test("visibleWhen on a field the query outputs passes, on a ghost field it fails", () => {
     const withCondition = (field: string): Feature =>
       detailWithSections([

@@ -19,8 +19,8 @@ export const HANDLER_ACCESS_RULES = {
   },
   additionalPayloadFieldDuplicate: {
     id: "rate-limit/additional-payload-field-duplicate",
-    summary: "additionalRateLimits has one entry per payloadField.",
-    fix: "Keep one entry per payloadField.",
+    summary: "additionalRateLimits has one entry per payloadField and scope.",
+    fix: "Keep one entry per payloadField and scope.",
   },
   additionalWithoutIpBucket: {
     id: "rate-limit/additional-without-ip-bucket",

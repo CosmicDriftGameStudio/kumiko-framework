@@ -94,6 +94,10 @@ describe("banner icon per tone", () => {
   test("neutral keeps the info icon", async () => {
     expect(await iconClassOf("neutral")).toMatch(/lucide-info/);
   });
+
+  test("ok draws the check circle", async () => {
+    expect(await iconClassOf("ok")).toMatch(/lucide-(circle-check|check-circle)/);
+  });
 });
 
 describe("steps.disabledReasonVisible", () => {

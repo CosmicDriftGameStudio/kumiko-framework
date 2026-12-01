@@ -401,6 +401,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
     "Esta suscripción está programada para finalizar. Reactívala antes de cambiar de plan.",
   "billing-foundation.errors.planDoesNotFit": "Usas {used} {label}, este plan permite {limit}.",
   "billing-foundation.plans.blockedByStockCap": "Usas {used} {label}, este plan permite {limit}.",
+  "billing-foundation.plans.overLimit":
+    "Tu uso supera los límites de tu plan actual. No se puede añadir más hasta que lo reduzcas o cambies a un plan mayor.",
   "billing-foundation.errors.consentRequired":
     "Confirma ambas casillas de consentimiento antes de continuar.",
   "billing-foundation.errors.consentTextOutdated":
@@ -1685,6 +1687,10 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "templateResolver.errors.noSystemTemplate":
     "No hay una plantilla de sistema activa a la que volver.",
   "templateResolver.errors.noDraft": "No hay ningún borrador que descartar.",
+  "templateResolver.errors.textBlockCodeManaged":
+    "Este bloque de texto se mantiene en el código y no se puede editar aquí.",
+  "template-resolver.editor.codeManaged":
+    "Este texto se mantiene en el código y no se puede editar aquí.",
   "templateResolver.errors.template.invalidMeta": "Los ajustes de la plantilla no son válidos.",
   "templateResolver.errors.template.meta.subject.required": "Falta el asunto.",
   "templateResolver.errors.template.meta.subject.invalid":
@@ -1753,6 +1759,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "tenant-settings.settings.section": "Moneda e idioma",
   "tenant-settings.settings.system":
     "Ajustes de la organización (valor predeterminado de la plataforma)",
+  "tenant.errors.tenantProtected":
+    "Esta organización está protegida y no se puede renombrar ni desactivar.",
   "tenant.members.actions.editRoles": "Editar roles",
   "tenant.members.cancel": "Cancelar",
   "tenant.members.cancel.confirm": "¿Cancelar esta invitación? El enlace dejará de funcionar.",

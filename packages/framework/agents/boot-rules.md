@@ -8,6 +8,7 @@
 
 | Rule | Summary | Fix | Source |
 | --- | --- | --- | --- |
+| <a id="action-form-preview-banner-action-without-field"></a>`action-form-preview/banner-action-without-field` | preview.bannerAction needs preview.bannerField. | Set bannerField to the result field that carries the banner text, or drop bannerAction. | `packages/framework/src/engine/boot-validator/action-form-preview-rules.ts` |
 | <a id="action-form-preview-card-title-option"></a>`action-form-preview/card-title-option` | preview.list columns that become the phone card title take no emphasize or hideZeroOnCard. | Move the option to a later column, or drop it from the card title column (the first text column). | `packages/framework/src/engine/boot-validator/action-form-preview-rules.ts` |
 | <a id="action-form-preview-empty"></a>`action-form-preview/empty` | A preview shows facts or a list. | Add facts or list, or remove preview. | `packages/framework/src/engine/boot-validator/action-form-preview-rules.ts` |
 | <a id="action-form-preview-empty-text-blank"></a>`action-form-preview/empty-text-blank` | preview.list.emptyText is a non-empty text or false. | Set emptyText to an i18n key or text, to false to hide the empty list, or drop it. | `packages/framework/src/engine/boot-validator/action-form-preview-rules.ts` |
@@ -24,6 +25,8 @@
 | <a id="action-form-preview-type-to-confirm-blank"></a>`action-form-preview/type-to-confirm-blank` | actionForm typeToConfirm is a non-empty string or names a form field. | Give typeToConfirm the text to type, or { field } of a form field. | `packages/framework/src/engine/boot-validator/action-form-preview-rules.ts` |
 | <a id="action-form-preview-type-to-confirm-field-type"></a>`action-form-preview/type-to-confirm-field-type` | actionForm typeToConfirm.field names a text field. | Name a text field, whose value the user can type, or give typeToConfirm a fixed string. | `packages/framework/src/engine/boot-validator/action-form-preview-rules.ts` |
 | <a id="action-form-preview-type-to-confirm-field-unknown"></a>`action-form-preview/type-to-confirm-field-unknown` | actionForm typeToConfirm.field names a field of the form. | Name an existing field of the form. | `packages/framework/src/engine/boot-validator/action-form-preview-rules.ts` |
+| <a id="action-form-preview-type-to-confirm-input-field-not-typeable"></a>`action-form-preview/type-to-confirm-input-field-not-typeable` | actionForm typeToConfirm.inputField is shown as an editable field in the layout (not readOnly, not visible: false). | Add the field to a layout section without readOnly: true or visible: false, or drop inputField. | `packages/framework/src/engine/boot-validator/action-form-preview-rules.ts` |
+| <a id="action-form-preview-type-to-confirm-input-field-same"></a>`action-form-preview/type-to-confirm-input-field-same` | actionForm typeToConfirm.inputField differs from typeToConfirm.field. | Name a second text field as inputField, or drop inputField to get the built-in input. | `packages/framework/src/engine/boot-validator/action-form-preview-rules.ts` |
 | <a id="action-form-preview-type-to-confirm-input-field-type"></a>`action-form-preview/type-to-confirm-input-field-type` | actionForm typeToConfirm.inputField names a text field of the form. | Name an existing text field of the form, or drop inputField to get the built-in input. | `packages/framework/src/engine/boot-validator/action-form-preview-rules.ts` |
 
 ## agent-effect
@@ -330,7 +333,6 @@
 
 | Rule | Summary | Fix | Source |
 | --- | --- | --- | --- |
-| <a id="entity-edit-cards-option-unsupported"></a>`entity-edit/cards-option-unsupported` | An entityEdit screen sets no layout.sectionStyle and no section width; both are projectionDetail-only. | Remove layout.sectionStyle and the section widths, or move the layout to a projectionDetail screen. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |
 | <a id="entity-edit-read-only-field-unknown"></a>`entity-edit/read-only-field-unknown` | The readOnly condition field is a field of the screen's entity. | Name an existing entity field. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |
 | <a id="entity-edit-record-title-field-unknown"></a>`entity-edit/record-title-field-unknown` | recordTitleField is a field of the screen's entity. | Name an existing entity field. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |
 
@@ -1084,7 +1086,7 @@
 | <a id="projection-detail-initial-tab-invalid"></a>`projection-detail/initial-tab-invalid` | initialTab needs layout.mode tabs and each rule names an existing section id; footerHint needs footerActions. | Use tabs mode and section ids from the layout for initialTab, or declare footerActions next to footerHint. | `packages/framework/src/engine/boot-validator/screens-kind-projection-detail-rules.ts` |
 | <a id="projection-detail-metric-label-missing"></a>`projection-detail/metric-label-missing` | Every metric has an i18n label key. | Set label on the metric. | `packages/framework/src/engine/boot-validator/screens-kind-projection-detail-rules.ts` |
 | <a id="projection-detail-metric-navigate-tab-unknown"></a>`projection-detail/metric-navigate-tab-unknown` | A metric navigate.tab names a section id of the screen. | Navigate to an existing section id or remove navigate.tab. | `packages/framework/src/engine/boot-validator/screens-kind-projection-detail-rules.ts` |
-| <a id="projection-detail-presentation-option-invalid"></a>`projection-detail/presentation-option-invalid` | tabLabel and layout.narrowTabs need layout.mode "tabs"; hideOnNarrow and showOnNarrowOnly exclude each other on a section; photoGrid.badgeFirst needs badgeField; a section width needs layout.sectionStyle "cards"; a "half" section is not showOnNarrowOnly; layout.sectionStyle "cards" excludes photosBeside. | Use tabs mode for tabLabel/narrowTabs, set only one of hideOnNarrow/showOnNarrowOnly, set badgeField next to badgeFirst, set layout.sectionStyle: "cards" next to a section width, drop width "half" from a showOnNarrowOnly section, and use either sectionStyle "cards" or photosBeside. | `packages/framework/src/engine/boot-validator/screens-kind-projection-detail-rules.ts` |
+| <a id="projection-detail-presentation-option-invalid"></a>`projection-detail/presentation-option-invalid` | tabLabel, tabBadge and layout.narrowTabs need layout.mode "tabs"; hideOnNarrow and showOnNarrowOnly exclude each other on a section; photoGrid.badgeFirst needs badgeField; a section width needs layout.sectionStyle "cards"; a "half" section is not showOnNarrowOnly; layout.sectionStyle "cards" excludes photosBeside. | Use tabs mode for tabLabel/tabBadge/narrowTabs, set only one of hideOnNarrow/showOnNarrowOnly, set badgeField next to badgeFirst, set layout.sectionStyle: "cards" next to a section width, drop width "half" from a showOnNarrowOnly section, and use either sectionStyle "cards" or photosBeside. | `packages/framework/src/engine/boot-validator/screens-kind-projection-detail-rules.ts` |
 | <a id="projection-detail-progress-beside-steps-without-steps"></a>`projection-detail/progress-beside-steps-without-steps` | progress.placement "beside-steps" needs a steps block to sit next to. | Add steps to the projectionDetail or remove progress.placement. | `packages/framework/src/engine/boot-validator/screens-kind-projection-detail-rules.ts` |
 | <a id="projection-detail-singleton-with-detail-for"></a>`projection-detail/singleton-with-detail-for` | A singleton projectionDetail sets no detailFor. | Remove detailFor, or declare an explicit edit action. | `packages/framework/src/engine/boot-validator/screens-kind-projection-detail-rules.ts` |
 | <a id="projection-detail-singleton-with-id-param"></a>`projection-detail/singleton-with-id-param` | A singleton projectionDetail sets no idParam. | Remove idParam. | `packages/framework/src/engine/boot-validator/screens-kind-projection-detail-rules.ts` |
@@ -1122,7 +1124,7 @@
 | Rule | Summary | Fix | Source |
 | --- | --- | --- | --- |
 | <a id="rate-limit-additional-buckets-empty"></a>`rate-limit/additional-buckets-empty` | additionalRateLimits lists at least one bucket. | Declare a bucket or drop additionalRateLimits. | `packages/framework/src/engine/boot-validator/entity-handler-access-rules.ts` |
-| <a id="rate-limit-additional-payload-field-duplicate"></a>`rate-limit/additional-payload-field-duplicate` | additionalRateLimits has one entry per payloadField. | Keep one entry per payloadField. | `packages/framework/src/engine/boot-validator/entity-handler-access-rules.ts` |
+| <a id="rate-limit-additional-payload-field-duplicate"></a>`rate-limit/additional-payload-field-duplicate` | additionalRateLimits has one entry per payloadField and scope. | Keep one entry per payloadField and scope. | `packages/framework/src/engine/boot-validator/entity-handler-access-rules.ts` |
 | <a id="rate-limit-additional-without-ip-bucket"></a>`rate-limit/additional-without-ip-bucket` | An anonymous handler with additionalRateLimits also has an ip-keyed rateLimit. | Set rateLimit: { per: "ip", ... } on the handler. | `packages/framework/src/engine/boot-validator/entity-handler-access-rules.ts` |
 | <a id="rate-limit-anonymous-user-bucket"></a>`rate-limit/anonymous-user-bucket` | A handler that allows anonymous callers does not bucket per user. | Use rateLimit.per "ip" or "ip+handler". | `packages/framework/src/engine/boot-validator/entity-handler-access-rules.ts` |
 | <a id="rate-limit-anonymous-without-rate-limit"></a>`rate-limit/anonymous-without-rate-limit` | A handler that allows anonymous callers declares a rateLimit. | Set rateLimit: { per: "ip", ... } or { disabled: true, reason }. | `packages/framework/src/engine/boot-validator/entity-handler-access-rules.ts` |
@@ -1282,6 +1284,12 @@
 | <a id="screen-url-prefill-fields-set"></a>`screen/url-prefill-fields-set` | Screens do not set urlPrefillFields; buildAppSchema derives it. | Declare params on the navigating action instead. | `packages/framework/src/engine/boot-validator/screens-rules.ts` |
 | <a id="screen-visible-when-empty"></a>`screen/visible-when-empty` | visibleWhen has a non-empty query and field. | Set both visibleWhen.query and visibleWhen.field. | `packages/framework/src/engine/boot-validator/screens-actions-rules.ts` |
 | <a id="screen-write-handler-unregistered"></a>`screen/write-handler-unregistered` | A handler reference resolves to a registered write handler. | Check the QN spelling ("<feature>:write:<short>") and that r.writeHandler(...) declares it. | `packages/framework/src/engine/boot-validator/screens-actions-rules.ts` |
+
+## screen-kind
+
+| Rule | Summary | Fix | Source |
+| --- | --- | --- | --- |
+| <a id="screen-kind-cards-option-unsupported"></a>`screen-kind/cards-option-unsupported` | An entityEdit, configEdit or actionForm screen sets no layout.sectionStyle and no section width; both are projectionDetail-only. | Remove layout.sectionStyle and the section widths, or move the layout to a projectionDetail screen. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |
 
 ## secret
 

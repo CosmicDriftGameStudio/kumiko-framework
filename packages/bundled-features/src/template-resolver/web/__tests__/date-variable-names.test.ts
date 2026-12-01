@@ -8,7 +8,7 @@ describe("dateVariableNames", () => {
       title: { type: "text" },
       lines: { type: "list", item: { servedOn: { type: "date" }, label: { type: "text" } } },
     });
-    expect([...names].sort()).toEqual(["invoiceDate", "lines.servedOn"]);
+    expect([...names].sort()).toEqual(["!lines.label", "invoiceDate", "lines.servedOn"]);
   });
 
   test("ignores malformed definitions", () => {
@@ -32,6 +32,23 @@ describe("isDateVariable", () => {
   test("a date item field does not mark a top-level variable of the same name", () => {
     expect(isDateVariable(names, null, "date")).toBe(false);
     expect(isDateVariable(names, "items", "date")).toBe(true);
+  });
+
+  test("a top-level date variable stays a date inside a repeat row without a same-named item field", () => {
+    const withGlobal = dateVariableNames({
+      invoiceDate: { type: "date" },
+      positions: { type: "list", item: { label: { type: "text" } } },
+    });
+    expect(isDateVariable(withGlobal, "positions", "invoiceDate")).toBe(true);
+  });
+
+  test("a same-named non-date item field shadows the top-level date variable inside its row", () => {
+    const shadowed = dateVariableNames({
+      invoiceDate: { type: "date" },
+      positions: { type: "list", item: { invoiceDate: { type: "text" } } },
+    });
+    expect(isDateVariable(shadowed, "positions", "invoiceDate")).toBe(false);
+    expect(isDateVariable(shadowed, null, "invoiceDate")).toBe(true);
   });
 
   test("without a variable schema every variable may be a date", () => {

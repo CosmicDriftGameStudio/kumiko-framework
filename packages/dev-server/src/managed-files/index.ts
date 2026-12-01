@@ -35,6 +35,7 @@ export {
   BIOME_PRESET,
   CURRENT_INFRA_REF,
   INFRA_BUILD_PIN,
+  isAppAtGitRoot,
   listManagedErrors,
   listManagedFiles,
   type ManagedAppFacts,

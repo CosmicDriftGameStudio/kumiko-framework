@@ -46,7 +46,7 @@ type DetailActionsInput = {
   readonly returnTarget: ReturnType<typeof useReturnTarget> | undefined;
   readonly openDrawer: ReturnType<typeof useDrawerAction>["openDrawer"];
   readonly detailQuery: ReturnType<typeof useProjectionDetailData>["detailQuery"];
-  readonly reloadDetail: ReturnType<typeof useProjectionDetailData>["reloadDetail"];
+  readonly reloadDetail: () => Promise<void>;
   readonly activeTabId: string | undefined;
   readonly writeForms: WriteFormRegistry;
   readonly dirtyWriteForms: ReadonlySet<string>;

@@ -108,7 +108,7 @@ describe("scaffoldApp", () => {
 
     const pkg = JSON.parse(readFileSync(join(dest, "package.json"), "utf-8"));
     expect(pkg.scripts.typecheck).toBe("bun check --no-script");
-    expect(pkg.engines.bun).toBe(">=1.4.4");
+    expect(pkg.engines.bun).toBe(">=1.4.5");
   });
 
   test("CLAUDE.md imports the framework guide and AGENTS.md points at it", async () => {

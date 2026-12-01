@@ -238,6 +238,33 @@ describe("BillingPlansPanel — blocked plan", () => {
   });
 });
 
+describe("BillingPlansPanel — over limit", () => {
+  test("shows the over-limit banner with the reasons of the current tier", () => {
+    queryState = {
+      data: result({
+        currentTier: {
+          tier: "free",
+          labelKey: "plan.free.label",
+          benefits: [],
+          overLimitReasons: ["You use 5 apps, this plan allows 1."],
+        },
+      }),
+      loading: false,
+      error: null,
+    };
+    renderPanel();
+    const banner = screen.getByTestId("billing-plans-panel-over-limit");
+    expect(banner.textContent).toContain("billing-foundation.plans.overLimit");
+    expect(banner.textContent).toContain("You use 5 apps, this plan allows 1.");
+  });
+
+  test("shows no banner without a reason", () => {
+    queryState = { data: result(), loading: false, error: null };
+    renderPanel();
+    expect(screen.queryByTestId("billing-plans-panel-over-limit")).toBeNull();
+  });
+});
+
 describe("BillingPlansPanel — contact card", () => {
   const contact = {
     labelKey: "plan.enterprise.label",

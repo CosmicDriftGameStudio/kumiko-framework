@@ -1,7 +1,7 @@
 ---
 status: reference
-verified: 2026-10-26
-evidence: "docs/reference/migration-guide.md sections 0.389.0, 0.390.0 and 0.392.0; packages/feature-ast/src/scripts/codemod (ctx-namespaces); packages/framework/src/db/error-codes, row-level-security-boot-check.ts; packages/framework/package.json (meilisearch peer)"
+verified: 2026-12-01
+evidence: "docs/reference/migration-guide.md sections 0.389.0, 0.390.0 and 0.392.0; packages/framework/src/changes.json 0.390.0 entries (ctx-namespaces and feature-ast-package are manual steps); packages/framework/src/db/error-codes, row-level-security-boot-check.ts; packages/framework/package.json (meilisearch peer)"
 ---
 
 # Upgrading to 0.392: before and after
@@ -10,8 +10,8 @@ Releases 0.389 to 0.392 (2026-10-23 to 2026-10-25) changed the Postgres driver, 
 
 Order for an app on 0.388 or older:
 
-1. Bump the framework and run `bun kumiko-upgrade --apply`. It runs the codemods (context namespaces, feature AST imports) and syncs the managed files.
-2. Fix what the codemod lists for manual review.
+1. Bump the framework and run `bun kumiko-upgrade --apply`. It lists the open manual steps (context namespaces, feature AST imports) with their migration text; the codemods for those two are removed. Run `bun kumiko sync-managed --write` for the managed files.
+2. Rewrite the context namespaces and the feature AST imports by hand.
 3. Fix the driver changes by hand (no codemod).
 4. Generate and commit the row level security migration.
 5. Run the integration tests: they now run as a role without superuser rights and catch raw queries without a tenant scope.
@@ -67,7 +67,7 @@ A command that wrote an entity row for another tenant through `ctx.db` now fails
 
 ## Handler context namespaces (0.390.0)
 
-The flat members of `ctx` moved into namespaces, without aliases. The codemod in `kumiko-upgrade --apply` rewrites them:
+The flat members of `ctx` moved into namespaces, without aliases. There is no codemod; rewrite them by hand:
 
 ```ts illustration
 // before
@@ -99,7 +99,7 @@ handler: async (event, ctx) => {
 | `ctx.dbOutsideTransaction` | `ctx.db.outsideTransaction` |
 | `ctx._tenantId`, `ctx.systemUser` on a handler | `ctx.user.tenantId`, `ctx.user` |
 
-Hooks now receive the `HandlerContext` too. The codemod lists what it cannot resolve: spread literals, untyped receivers, a handler context passed to a function typed `AppContext`. Hand-built test contexts take `services`, `lifecycle` and `tenants` from `bridgeStub({ services })`. The namespace overview is in [Handler context and embedded fields](handler-context-and-embedded-fields.md).
+Hooks now receive the `HandlerContext` too. Watch for spread literals, untyped receivers and a handler context passed to a function typed `AppContext`: a search for the old member names will not find them. Hand-built test contexts take `services`, `lifecycle` and `tenants` from `bridgeStub({ services })`. The namespace overview is in [Handler context and embedded fields](handler-context-and-embedded-fields.md).
 
 ## Feature AST in its own package (0.390.0)
 
@@ -113,7 +113,7 @@ import { parseFeatureFile, PATTERN_LIBRARY } from "@cosmicdrift/kumiko-feature-a
 import { runCodemod } from "@cosmicdrift/kumiko-feature-ast/codemod";
 ```
 
-The codemod rewrites the imports and adds the dependency. The framework no longer installs `ts-morph`.
+Change the imports and add the dependency by hand. The framework no longer installs `ts-morph`.
 
 ## meilisearch is an optional peer (0.390.0)
 

@@ -16,6 +16,7 @@ import {
   LetterProviderBudgetExhaustedError,
   LetterProviderNotConfiguredError,
 } from "@cosmicdrift/kumiko-bundled-features/letter-foundation";
+import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import type { RateLimitResolver } from "@cosmicdrift/kumiko-types/rate-limit-types";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import type { LetterXpressPrintJob } from "./api-schemas.ts";
@@ -205,6 +206,8 @@ async function readCredentials(config: LetterProviderContext["config"]): Promise
   return { username, apiKey };
 }
 
+const budgetLog = createFallbackLogger("letter-provider-letterxpress");
+
 function accountBudgetGate(
   rateLimit: RateLimitResolver,
 ): NonNullable<LetterXpressClientOptions["beforeRequest"]> {
@@ -221,7 +224,11 @@ function accountBudgetGate(
         LETTERXPRESS_ACCOUNT_BUDGET,
       );
       return decision.allowed ? undefined : { retryAfterMs: decision.retryAfterSeconds * 1000 };
-    } catch {
+    } catch (err) {
+      budgetLog.warn(
+        `account budget counter unavailable: ${err instanceof Error ? err.name : "unknown"}`,
+        { exempt },
+      );
       // An unreachable counter reads as a spent budget: the request is not sent, so a submit stays
       // throttled instead of becoming an unknown handover. An exempt request still goes out.
       if (exempt) return undefined;

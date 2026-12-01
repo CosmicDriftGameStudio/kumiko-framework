@@ -434,8 +434,9 @@ export function createFileRoutes(options: FileRoutesOptions): Hono {
     if (
       actionForm !== undefined &&
       options.registry !== undefined &&
-      options.registry.getScreen(actionForm)?.type === "actionForm" &&
-      !mayUseActionForm(options.registry, actionForm, user)
+      (options.registry.getScreen(actionForm)?.type === "actionForm" ||
+        options.registry.getScreen(actionForm)?.type === "configEdit") &&
+      !mayUseActionForm(options.registry, actionForm, user, fieldName)
     ) {
       return c.json({ error: "forbidden: no access to this form" }, 403);
     }
