@@ -635,7 +635,7 @@ type EditorWorkbenchProps = {
     preview: ReactNode;
     left?: ReactNode;
   }; // Right rail per mode; `left` adds a rail on the left (a placeholder list) shown in both modes.
-  save: WorkbenchSave;
+  save?: WorkbenchSave; // Left out on a mask that cannot be saved: the save bar is not shown.
 };
 type FeedRow = {
   id: string;

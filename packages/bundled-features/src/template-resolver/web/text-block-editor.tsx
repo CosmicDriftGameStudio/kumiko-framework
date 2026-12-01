@@ -67,15 +67,17 @@ export function TextBlockEditor({
           />
         </Field>
       }
-      save={{
-        busy: state.submitting,
-        canSave: state.dirty && !state.disabled,
-        dirty: state.dirty,
-        onSave: () => void state.save(),
-        onDiscard: state.discard,
-        saveError: state.saveError,
-        modifiedAt: state.modifiedAt,
-      }}
+      {...(!state.codeManaged && {
+        save: {
+          busy: state.submitting,
+          canSave: state.dirty && !state.disabled,
+          dirty: state.dirty,
+          onSave: () => void state.save(),
+          onDiscard: state.discard,
+          saveError: state.saveError,
+          modifiedAt: state.modifiedAt,
+        },
+      })}
     />
   );
 }

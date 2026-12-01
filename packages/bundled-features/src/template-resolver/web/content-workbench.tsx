@@ -29,7 +29,7 @@ export type ContentWorkbenchProps = {
   readonly banners?: ReactNode;
   /** Replaces the "edit title and content" hint, e.g. when the entry cannot be edited. */
   readonly editInfo?: string;
-  readonly save: WorkbenchSave;
+  readonly save?: WorkbenchSave;
 };
 
 // The text-block and collection-entry masks: title and content on the shared workbench, the
@@ -139,7 +139,7 @@ export function ContentWorkbench({
           ),
         }),
       }}
-      save={save}
+      {...(save !== undefined && { save })}
     />
   );
 }

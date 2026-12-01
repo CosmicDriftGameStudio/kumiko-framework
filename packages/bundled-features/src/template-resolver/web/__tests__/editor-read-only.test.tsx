@@ -164,7 +164,7 @@ describe("TextContentEditor — centrally maintained block", () => {
     screen.getByText(/maintained centrally/);
     expect(screen.queryByText(/Edit the title and the content/)).toBeNull();
     expect(screen.queryByText(/Read-only/)).toBeNull();
-    expect(saveButton().hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByTestId("editor-save")).toBeNull();
   });
 });
 
