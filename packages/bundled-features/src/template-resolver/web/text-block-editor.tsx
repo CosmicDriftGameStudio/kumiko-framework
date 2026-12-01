@@ -55,7 +55,11 @@ export function TextBlockEditor({
           : []),
       ]}
       fields={
-        <Field id="text-block-title" label={t("template-resolver.editor.titleLabel")} required>
+        <Field
+          id="text-block-title"
+          label={t("template-resolver.editor.titleLabel")}
+          required={!state.codeManaged}
+        >
           <Input
             kind="text"
             id="text-block-title"
@@ -63,7 +67,7 @@ export function TextBlockEditor({
             value={state.title}
             onChange={state.setTitle}
             disabled={state.disabled}
-            required
+            required={!state.codeManaged}
           />
         </Field>
       }
