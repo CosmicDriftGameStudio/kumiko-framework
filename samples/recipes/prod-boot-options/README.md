@@ -27,7 +27,12 @@ the boot with a clear message when the env is incomplete.
   replaces hand-written tenant and admin seeds; needs the auth features (not
   mounted here). `bootstrapAdminFromEnv: { ensureRoles: true }` adds roles
   that `roles` gained since the first boot to the owner's existing membership
-  on every boot (additive, never removes).
+  on every boot (additive, never removes). `seeds` (and `run`) also take
+  keyed entries `{ key, run }`: `run` answers `"done"` to write a
+  `boot-seed:<key>` marker (in `kumiko_es_operations`, no app migration) and
+  never runs again, `"retry"` or a throw runs it on the next boot. Keys are
+  unique per app, renaming a key runs the seed again; replicas boot one at a
+  time per seed.
 - **`previewLogin`**: `{ loginKey }` mounts `GET /__kumiko/preview-login?exp=&sig=`,
   which signs the bootstrap owner in (302 to `/`, the normal auth cookies) when
   `sig` is the hex HMAC-SHA256 of `kumiko-preview-login:<exp>` under `loginKey`

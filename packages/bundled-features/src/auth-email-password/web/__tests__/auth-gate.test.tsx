@@ -7,7 +7,7 @@ import {
 import { defaultPrimitives } from "@cosmicdrift/kumiko-renderer/web";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { createLoginRoute, makeAuthGate } from "../auth-gate.tsx";
+import { createLoginRoute, isDeepLinkPath, makeAuthGate } from "../auth-gate.tsx";
 import { defaultTranslations } from "../i18n.ts";
 import { SessionProvider } from "../session.tsx";
 import {
@@ -20,6 +20,24 @@ import {
 function CustomLogin(): ReactNode {
   return <div data-testid="custom-login">custom-login</div>;
 }
+
+describe("isDeepLinkPath", () => {
+  test.each([
+    ["/", false],
+    ["", false],
+    ["/login/", false],
+    ["/a//", true],
+    ["/a", true],
+  ])("%j -> %j", (path, expected) => {
+    expect(isDeepLinkPath(path)).toBe(expected);
+  });
+
+  test("a long slash run followed by a non-slash is trimmed in linear time", () => {
+    const started = performance.now();
+    expect(isDeepLinkPath(`${"/".repeat(100_000)}x`)).toBe(true);
+    expect(performance.now() - started).toBeLessThan(250);
+  });
+});
 
 describe("makeAuthGate", () => {
   test("loading → renders placeholder, not children, not login", () => {

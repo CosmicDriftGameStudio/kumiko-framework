@@ -16,6 +16,7 @@ import { useTranslation } from "../i18n.tsx";
 import { NarrowFileInputProvider, useInsideDrawer } from "../inside-drawer.ts";
 import { useUnsavedInputSource } from "../leave-guard.ts";
 import { STICKY_PRIMARY_ACTION_PROP, usePrimitives } from "../primitives.tsx";
+import { cardTitleOptions } from "./card-title-options.ts";
 import { GridCellForField } from "./grid-cell-for-field.tsx";
 import { narrowAwareDescription } from "./narrow-description.tsx";
 import { appendixCellProps } from "./render-edit-field-grid.tsx";
@@ -391,6 +392,7 @@ function WriteFormSectionFrame({
           }),
           ...(actions !== undefined && { headerActions: actions }),
         }}
+        options={cardTitleOptions(section)}
         testId={testId}
       >
         {children}

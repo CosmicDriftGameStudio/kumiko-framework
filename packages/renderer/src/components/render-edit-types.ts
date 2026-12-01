@@ -64,7 +64,8 @@ export type RenderEditProps<TValues extends FormValues, TCtx = unknown> = {
   // biome-ignore lint/suspicious/noConfusingVoidType: existing `() => void` callbacks must stay assignable
   readonly onDelete?: () => Promise<DispatcherError | void> | DispatcherError | void;
   readonly onCancel?: () => void;
-  readonly onReload?: () => void;
+  /** Reloads the host record. A host that also re-seeds embedded related lists (bumps `refreshToken`) resolves `true`, so a row write does not make the list query again. */
+  readonly onReload?: () => unknown;
   /** Bumped by the host after it refetched `initial`. A change (not the mount)
    *  re-seeds a clean form with the new `initial` and makes embedded relatedList
    *  sections refetch, instead of the host remounting the whole form via `key`
@@ -273,6 +274,8 @@ export type RenderEditProps<TValues extends FormValues, TCtx = unknown> = {
   /** QN of the actionForm screen this form renders; its file fields upload as pending for that
    *  screen. Unset for entityEdit and for secretMint/confirm forms, which take no uploads. */
   readonly actionFormScreenQn?: string;
+  /** Pre-fills an empty optionsQuery select with the query's default row. A configEdit form leaves it off: a never-set key stays inherited and must not be written as an override. */
+  readonly seedQueryOptionDefaults?: boolean;
   /** Show the unsaved-changes footer (count, Discard, "Save changes") even
    *  without an entity id or a screen-height form — for hosts that edit an
    *  existing server-side record through `customSubmit` (configEdit, also when

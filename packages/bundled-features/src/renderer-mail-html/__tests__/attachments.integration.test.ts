@@ -4,7 +4,11 @@
 // into the in-memory transport, and the payload handed to delivery.send is inspected for bytes.
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { BRANDING_QN, createBrandingFeature } from "@cosmicdrift/kumiko-bundled-features/branding";
+import {
+  BRANDING_QN,
+  BRANDING_SETTINGS_SCREEN_QN,
+  createBrandingFeature,
+} from "@cosmicdrift/kumiko-bundled-features/branding";
 import {
   createChannelEmailFeature,
   createInMemoryTransport,
@@ -53,6 +57,7 @@ import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-fra
 import {
   buildMultipartBody,
   createTestEnvelopeCipher,
+  expectErrorIncludes,
   patchFileInstanceofForBunTest,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import {
@@ -241,10 +246,12 @@ async function upload(
   as: typeof adminTenantA,
   bytes: Uint8Array,
   file: { name: string; type: string },
+  target: Record<string, string> = {},
 ): Promise<string> {
   const token = await stack.jwt.sign(as);
   const fd = new FormData();
   fd.append("file", new File([Buffer.from(bytes)], file.name, { type: file.type }));
+  for (const [name, value] of Object.entries(target)) fd.append(name, value);
   const { body, contentType } = await buildMultipartBody(fd);
   const res = await stack.app.request("/api/files", {
     method: "POST",
@@ -254,6 +261,12 @@ async function upload(
   expect(res.status).toBe(201);
   return ((await res.json()) as { id: string }).id;
 }
+
+// The way the branding settings screen uploads: only such a file may be set as the logo.
+const BRANDING_LOGO_UPLOAD = {
+  actionForm: BRANDING_SETTINGS_SCREEN_QN,
+  fieldName: "logoFile",
+} as const;
 
 async function uploadResource(
   as: typeof adminTenantA,
@@ -385,10 +398,12 @@ describe("mail attachments: inline logo and file attachment", () => {
   });
 
   test("without an own link the tenant's branding logo is used for cid logo", async () => {
-    const brandingFileRefId = await upload(adminTenantB, PNG_BYTES, {
-      name: "logo.png",
-      type: "image/png",
-    });
+    const brandingFileRefId = await upload(
+      adminTenantB,
+      PNG_BYTES,
+      { name: "logo.png", type: "image/png" },
+      BRANDING_LOGO_UPLOAD,
+    );
     await stack.http.writeOk(
       "config:write:set",
       { key: BRANDING_QN.logoFile, value: brandingFileRefId },
@@ -494,16 +509,19 @@ describe("mail attachments: inline logo and file attachment", () => {
     ]);
   });
 
-  test("a branding logo token pointing at another tenant's file is dropped", async () => {
-    const foreignFileRefId = await upload(adminTenantF, PNG_BYTES, {
-      name: "logo.png",
-      type: "image/png",
-    });
-    await stack.http.writeOk(
+  test("another tenant's file cannot be set as the branding logo, so no logo reaches the mail", async () => {
+    const foreignFileRefId = await upload(
+      adminTenantF,
+      PNG_BYTES,
+      { name: "logo.png", type: "image/png" },
+      BRANDING_LOGO_UPLOAD,
+    );
+    const error = await stack.http.writeErr(
       "config:write:set",
       { key: BRANDING_QN.logoFile, value: foreignFileRefId },
       adminTenantE,
     );
+    expectErrorIncludes(error, "invalid_logo_file");
 
     const mail = await sendMail(adminTenantE, BRANDED);
 
@@ -512,10 +530,12 @@ describe("mail attachments: inline logo and file attachment", () => {
   });
 
   test("without any layout row the built-in header shows the branding logo", async () => {
-    const brandingFileRefId = await upload(adminTenantL, PNG_BYTES, {
-      name: "logo.png",
-      type: "image/png",
-    });
+    const brandingFileRefId = await upload(
+      adminTenantL,
+      PNG_BYTES,
+      { name: "logo.png", type: "image/png" },
+      BRANDING_LOGO_UPLOAD,
+    );
     await stack.http.writeOk(
       "config:write:set",
       { key: BRANDING_QN.logoFile, value: brandingFileRefId },
@@ -535,10 +555,12 @@ describe("mail attachments: inline logo and file attachment", () => {
   });
 
   test("the unsubscribe page chrome carries the uploaded branding logo as a data URI", async () => {
-    const brandingFileRefId = await upload(adminTenantM, PNG_BYTES, {
-      name: "logo.png",
-      type: "image/png",
-    });
+    const brandingFileRefId = await upload(
+      adminTenantM,
+      PNG_BYTES,
+      { name: "logo.png", type: "image/png" },
+      BRANDING_LOGO_UPLOAD,
+    );
     await stack.http.writeOk(
       "config:write:set",
       { key: BRANDING_QN.logoFile, value: brandingFileRefId },

@@ -115,6 +115,48 @@ describe("header overflow menu", () => {
     expect(screen.getByTestId("shell-header-overflow-item-plain").textContent).toBe("Plain");
   });
 
+  test("only the label of a disabled item with a reason dims, the reason stays readable", () => {
+    setViewportWidth(PHONE);
+    renderWithSidebar(
+      <PageHeaderSlotProvider>
+        <ShellHeader schema={emptySchema} />
+        <HeaderItems
+          items={[
+            {
+              id: "export",
+              label: "Export",
+              disabled: true,
+              disabledReason: "Needs the larger plan",
+              onSelect: () => {},
+            },
+          ]}
+        />
+      </PageHeaderSlotProvider>,
+    );
+    const row = screen.getByTestId("shell-header-overflow-item-export");
+    expect(row.className).toContain("disabled:opacity-100");
+    expect(row.hasAttribute("title")).toBe(false);
+    expect(screen.getByText("Export").className).toContain("opacity-50");
+    expect(screen.getByText("Needs the larger plan").closest(".opacity-50")).toBeNull();
+  });
+
+  test("an enabled item with a stray reason stays a plain, undimmed entry", () => {
+    setViewportWidth(PHONE);
+    renderWithSidebar(
+      <PageHeaderSlotProvider>
+        <ShellHeader schema={emptySchema} />
+        <HeaderItems
+          items={[
+            { id: "export", label: "Export", disabledReason: "Needs the plan", onSelect: () => {} },
+          ]}
+        />
+      </PageHeaderSlotProvider>,
+    );
+    const row = screen.getByTestId("shell-header-overflow-item-export");
+    expect(row.textContent).toBe("Export");
+    expect(row.className).not.toContain("disabled:opacity-100");
+  });
+
   test("is a right-aligned menu with menuitem rows, not a full-width panel", () => {
     setViewportWidth(PHONE);
     renderHeader(() => {});

@@ -33,6 +33,11 @@ export const LEGACY_BRANDING_QN = {
 
 export const BRANDING_SETTINGS_SCREEN_QN = "branding:screen:branding-settings" as const;
 
+// How logo-store marks the FileRef of a logo that came in through the write route.
+export const BRANDING_LOGO_FILE_TYPE = "branding-logo" as const;
+export const BRANDING_LOGO_FILE_ID = "logo" as const;
+export const BRANDING_LOGO_FILE_FIELD = "logo" as const;
+
 export const BRANDING_LOGO_CONTENT_QN = "branding:query:logo-content" as const;
 export const BRANDING_LOGO_STORE_QN = "branding:write:logo-store" as const;
 export const BRANDING_LOGO_DISCARD_QN = "branding:write:logo-discard" as const;

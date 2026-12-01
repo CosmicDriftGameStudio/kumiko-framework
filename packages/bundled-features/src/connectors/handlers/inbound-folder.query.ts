@@ -165,17 +165,22 @@ async function subfolderRows(
     user,
     db,
   );
-  const folders: TableRow[] = children.rows.map((row) => ({
-    id: String(row["id"]),
-    kind: "folder",
-    name: String(row["name"]),
-    connectorId,
-    folderId: String(row["id"]),
-    fileCount: perChild.get(String(row["id"]))?.fileCount ?? 0,
-    totalBytes: perChild.get(String(row["id"]))?.totalBytes ?? 0,
-    receivedAt: null,
-    deleting: row["deleting"] === true,
-  }));
+  const folders = children.rows
+    .map(
+      (row): TableRow => ({
+        id: String(row["id"]),
+        kind: "folder",
+        name: String(row["name"]),
+        connectorId,
+        folderId: String(row["id"]),
+        fileCount: perChild.get(String(row["id"]))?.fileCount ?? 0,
+        totalBytes: perChild.get(String(row["id"]))?.totalBytes ?? 0,
+        receivedAt: null,
+        deleting: row["deleting"] === true,
+      }),
+    )
+    // A move leaves the old folder chain behind empty; only a folder being deleted stays visible.
+    .filter((folder) => (folder.fileCount ?? 0) > 0 || folder.deleting);
   return folders.sort(folderOrder(order));
 }
 

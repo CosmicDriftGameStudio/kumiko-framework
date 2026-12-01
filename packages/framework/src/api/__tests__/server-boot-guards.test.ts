@@ -137,6 +137,28 @@ describe("buildServer — payload rate limits need a resolver", () => {
     ).toThrow(/payload-limited:write:request/);
   });
 
+  test("throws at boot naming a query handler with payload buckets when no resolver can be built", () => {
+    const queryLimitedFeature = defineFeature("query-limited", (r) => {
+      r.queryHandler({
+        name: "lookup",
+        schema: z.object({ caseId: z.string() }),
+        handler: async () => ({}),
+        access: { roles: ["anonymous"] },
+        rateLimit: { per: "ip", limit: 10, windowSeconds: 60 },
+        additionalRateLimits: [
+          { per: { payloadField: "caseId" }, scope: "ip", limit: 3, windowSeconds: 86400 },
+        ],
+      });
+    });
+    expect(() =>
+      buildServer({
+        registry: createRegistry([queryLimitedFeature]),
+        context: {},
+        jwtSecret: JWT_SECRET,
+      }),
+    ).toThrow(/query-limited:query:lookup/);
+  });
+
   test("boots when the caller supplies a resolver", () => {
     const decision = {
       allowed: true,

@@ -23,6 +23,7 @@ import { SCREEN_KIND_RULES } from "./screens-kind-rules.ts";
 import {
   assertExtensionSectionHasComponent,
   rejectEmptySections,
+  rejectProjectionDetailOnlyCardsOptions,
   rejectProjectionDetailOnlySection,
   type ScreenValidationContext,
 } from "./screens-kind-shared.ts";
@@ -200,6 +201,7 @@ export function validateConfigEditScreen(
   const fieldNames = new Set(Object.keys(screen.fields));
   validateConfigEditFields(featureName, screenId, screen, fieldNames);
   rejectEmptySections(featureName, screenId, "configEdit", screen.layout.sections.length);
+  rejectProjectionDetailOnlyCardsOptions(featureName, screenId, "configEdit", screen.layout);
   for (const section of screen.layout.sections) {
     validateConfigEditSection(featureName, screenId, fieldNames, section);
   }

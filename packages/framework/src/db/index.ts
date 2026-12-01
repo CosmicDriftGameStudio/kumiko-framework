@@ -180,4 +180,4 @@ export {
   requireSystemDb,
   scopeTenantDbToTenant,
 } from "./tenant-db.ts";
-export { runInOwnTransaction } from "./tenant-db-scoped-rebind.ts";
+export { runInOwnSavepoint, runInOwnTransaction } from "./tenant-db-scoped-rebind.ts";

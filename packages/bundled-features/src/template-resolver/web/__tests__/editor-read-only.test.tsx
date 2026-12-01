@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, mock, test } from "bun:test";
 // mock.module replaces imports for all consumers — static imports
 // before mock.module still see the mocked version because Bun
 // intercepts at the loader level. useShellUser is a mock object here.
@@ -29,6 +29,7 @@ const LOADED_RESULT = {
   error: null,
   refetch: mock(),
 };
+let queryResult: typeof LOADED_RESULT & { data: { codeManaged?: boolean } } = LOADED_RESULT;
 
 mockModuleForFile(
   "@cosmicdrift/kumiko-bundled-features/auth-email-password/web",
@@ -42,7 +43,7 @@ mockModuleForFile("@cosmicdrift/kumiko-renderer", await import("@cosmicdrift/kum
   useDispatcher: mock(),
   // Stable result object like the real hook: a fresh one per render would re-run the editor's
   // load sync and overwrite what the test typed.
-  useQuery: mock(() => LOADED_RESULT),
+  useQuery: mock(() => queryResult),
 });
 
 const { useDispatcher } = await import("@cosmicdrift/kumiko-renderer");
@@ -145,6 +146,25 @@ describe("TextContentEditor — role-based write-access", () => {
 
     screen.getByText(/Read-only/);
     expect(saveButton().hasAttribute("disabled")).toBe(true);
+  });
+});
+
+describe("TextContentEditor — centrally maintained block", () => {
+  afterEach(() => {
+    queryResult = LOADED_RESULT;
+  });
+
+  test("says why it is locked instead of asking to edit, even for a role that may write", () => {
+    queryResult = { ...LOADED_RESULT, data: { ...LOADED_RESULT.data, codeManaged: true } };
+    // biome-ignore lint/suspicious/noExplicitAny: Bun mock function
+    (useShellUser as any).mockReturnValue({ id: "u1", roles: ["TenantAdmin"] });
+    const Editor = getEditor();
+    render(<Editor target={TARGET} onClose={() => {}} />, { wrapper: Wrapper });
+
+    screen.getByText(/maintained centrally/);
+    expect(screen.queryByText(/Edit the title and the content/)).toBeNull();
+    expect(screen.queryByText(/Read-only/)).toBeNull();
+    expect(screen.queryByTestId("editor-save")).toBeNull();
   });
 });
 

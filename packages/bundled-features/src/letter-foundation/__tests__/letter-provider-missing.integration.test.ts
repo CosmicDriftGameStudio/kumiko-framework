@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { withEnv } from "@cosmicdrift/kumiko-testing/helpers";
 import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { ConfigHandlers } from "../../config/index.ts";
+import { letterSimulator } from "../../letter-provider-inmemory/simulator.ts";
 import { LETTER_STATE, LetterHandlers, LetterJobs, LetterQueries } from "../constants.ts";
 import { LETTER_PROVIDER_NOT_CONFIGURED } from "../provider-resolver.ts";
 import {
@@ -124,6 +125,30 @@ describe("a provider that is not configured", () => {
     expect(warnings[0]?.message).toContain("letters in flight are not tracked");
     expect(warnings[0]?.message).toMatch(/lettersInFlight\W+[1-9]/);
     expect((await letterRow(letterId))?.["status"]).toBe(LETTER_STATE.accepted);
+  });
+
+  test("the poll job warns about a letter whose handover outcome is unknown", async () => {
+    letterSimulator.setScenario({ submit: { kind: "timeout-lost" } });
+    try {
+      const { letterId } = await send(await letterInput());
+      await harness.approve(letterId);
+      stack.clock?.advance({ seconds: 1 });
+      await stack.drainJobs();
+      expect((await letterRow(letterId))?.["status"]).toBe(LETTER_STATE.submissionUnknown);
+    } finally {
+      letterSimulator.setScenario({});
+    }
+
+    await inProductionWithoutLiveSwitch(async () => {
+      await dispatchPoll();
+      await stack.drainJobs();
+    });
+
+    const warnings = harness
+      .logsOfCompletedRuns(LetterJobs.poll)
+      .filter((entry) => entry.level === "warn");
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.message).toContain("letters in flight are not tracked");
   });
 
   test("the poll job still fails when the live switch is on but no real provider is registered", async () => {

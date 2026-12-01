@@ -121,6 +121,10 @@ function parseManualAfterCodemod(fields: ReadonlyMap<string, string>, source: st
 
 const AFFECTS_ALL = "all";
 
+function isManagedPhrase(part: string): boolean {
+  return /\s/.test(part) && part.includes("managed ");
+}
+
 // `affects: all` declares "every app is touched": it satisfies the breaking-change rule but stays
 // out of the entry, so the upgrade scan never auto-resolves it.
 function parseAffects(
@@ -138,6 +142,11 @@ function parseAffects(
     .map((part) => part.trim())
     .filter((part) => part !== "");
   if (parts.length === 0) throw new Error(`${source}: kumiko-changes affects must not be empty`);
+  if (parts.some(isManagedPhrase)) {
+    throw new Error(
+      `${source}: kumiko-changes affects "managed ..." matches no app file; use the \`kumiko-managed\` marker that managed files carry`,
+    );
+  }
   if (parts.includes(AFFECTS_ALL)) {
     if (parts.length > 1) {
       throw new Error(`${source}: kumiko-changes affects "all" must be the only entry`);

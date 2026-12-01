@@ -62,6 +62,7 @@ export async function runKekRewrap(ctx: CliCommandContext, deps: KekCommandDeps)
     ctx.out.log(`  scanned:        ${result.scanned}`);
     ctx.out.log(`  rewrapped:      ${result.rewrapped}`);
     ctx.out.log(`  skipped erased: ${result.skippedErased}`);
+    ctx.out.log(`  skipped concurrent: ${result.skippedConcurrent}`);
     ctx.out.log(`  failures:       ${result.failures.length}`);
     const reasonCounts = new Map<string, number>();
     for (const failure of result.failures) {

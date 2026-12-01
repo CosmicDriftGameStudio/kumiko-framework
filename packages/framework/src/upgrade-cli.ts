@@ -356,7 +356,7 @@ function toMarkerManual(entry: ChangelogEntry): UpgradeMarkerManual {
   };
 }
 
-// Open manual items survive every marker write until --resolve moves them.
+// Open manual items survive every marker write until --resolve or the affects scan moves them.
 function carryOverManual(
   previous: MarkerCarry,
   newManual: readonly UpgradeMarkerManual[],
@@ -481,6 +481,17 @@ function writeUpgradeChangelog(
   writeFileSync(path, syncResolvedManualStatuses(merged, bump.previous.resolvedManual), "utf-8");
 }
 
+function syncChangelogManualStatuses(
+  targetDir: string,
+  resolvedManual: readonly UpgradeMarkerResolvedManual[],
+): void {
+  const path = join(targetDir, "CHANGELOG.md");
+  // skip: an app that never ran a bump has no CHANGELOG.md to keep in step
+  if (!existsSync(path)) return;
+  const content = readFileSync(path, "utf-8");
+  writeFileSync(path, syncResolvedManualStatuses(content, resolvedManual), "utf-8");
+}
+
 // Records the codemods that already wrote files before a later one failed, so
 // a re-run resumes after them instead of replaying non-idempotent codemods.
 function writePartialMarker(
@@ -534,6 +545,8 @@ async function applyCodemods(
   markerVersion: string,
   previous: MarkerCarry,
   fromVersion: string,
+  // Marker version before this run; undefined for bootstrap and --from, which are no real bump.
+  markerVersionBefore: string | undefined,
   manualDetails: ManualDetails | undefined,
   allEntries: readonly ChangelogEntry[],
 ): Promise<number> {
@@ -555,6 +568,19 @@ async function applyCodemods(
         codemods: previous.codemods,
         ...carried,
       });
+      // A canary baseline filters its release entries out, so the bump to the release has no pending entry but still needs its section.
+      if (markerVersionBefore !== undefined && markerVersionBefore !== markerVersion) {
+        writeUpgradeChangelog(targetDir, {
+          from: markerVersionBefore,
+          to: markerVersion,
+          pending: [],
+          manualEntries: [],
+          ran: [],
+          previous: afterAffectsScan,
+        });
+      } else {
+        syncChangelogManualStatuses(targetDir, afterAffectsScan.resolvedManual);
+      }
       out.log(`  ✓ Applied 0 codemod(s). Wrote ${join(targetDir, ".kumiko/upgrade-state.json")}`);
       logOpenManual(out, carried.pendingManual ?? [], manualDetails);
     }
@@ -763,11 +789,7 @@ function resolveManualMigrations(out: UpgradeCliOut, args: ParsedArgs, targetDir
     ...(remaining.length > 0 && { pendingManual: remaining }),
     resolvedManual,
   });
-  const changelogPath = join(targetDir, "CHANGELOG.md");
-  if (existsSync(changelogPath)) {
-    const content = readFileSync(changelogPath, "utf-8");
-    writeFileSync(changelogPath, syncResolvedManualStatuses(content, resolvedManual), "utf-8");
-  }
+  syncChangelogManualStatuses(targetDir, resolvedManual);
   out.log("");
   out.log(`  ✓ Marked ${newlyResolved.length} manual migration(s) as ${resolution}:`);
   for (const entry of newlyResolved) {
@@ -972,6 +994,7 @@ async function applyPlannedUpgrade(
     markerVersion ?? plan.currentVersion,
     carryOf(plan.markerRead),
     plan.currentVersion,
+    plan.explicitFrom || plan.markerRead.kind !== "ok" ? undefined : plan.markerRead.version,
     getFlag(args, "verbose") ? manualDetailsOf(plan.allEntries) : undefined,
     plan.allEntries,
   );

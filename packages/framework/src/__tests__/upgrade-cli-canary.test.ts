@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runUpgradeCli } from "../upgrade-cli.ts";
@@ -152,6 +152,40 @@ describe("upgrade command — canary installs (0.425.0-next-<datetime>-<sha>)", 
     expect((await pendingTitles(cwd, ["--from", CANARY_A])).sort()).toEqual(
       ["codemod of 0.425.0", "fix of 0.425.0", MANUAL_TITLE].sort(),
     );
+  });
+
+  describe("bump from a canary marker to the release with nothing pending", () => {
+    const readChangelog = (cwd: string): string => readFileSync(join(cwd, "CHANGELOG.md"), "utf-8");
+    const apply = async (cwd: string): Promise<number> =>
+      runUpgradeCli(["--apply"], cwd, makeSpyOutput().out);
+
+    test("writes the release section once and a second run changes nothing", async () => {
+      const cwd = canaryRepo("0.425.0", { ".kumiko/upgrade-state.json": markerAt(CANARY_B) });
+
+      expect(await apply(cwd)).toBe(0);
+      const afterFirst = readChangelog(cwd);
+      expect(afterFirst).toContain("## [0.425.0] - ");
+      expect(afterFirst).toContain(`@cosmicdrift/kumiko-*: ${CANARY_B} → 0.425.0`);
+
+      expect(await apply(cwd)).toBe(0);
+      expect(readChangelog(cwd)).toBe(afterFirst);
+    });
+
+    test("a bootstrap run without a marker writes no CHANGELOG.md", async () => {
+      const cwd = canaryRepo("0.425.0");
+
+      expect(await apply(cwd)).toBe(0);
+      expect(existsSync(join(cwd, "CHANGELOG.md"))).toBe(false);
+    });
+
+    test("an explicit --from does not count as a bump", async () => {
+      const cwd = canaryRepo("0.425.0", { ".kumiko/upgrade-state.json": markerAt(CANARY_B) });
+
+      expect(await runUpgradeCli(["--apply", "--from", "0.425.0"], cwd, makeSpyOutput().out)).toBe(
+        0,
+      );
+      expect(existsSync(join(cwd, "CHANGELOG.md"))).toBe(false);
+    });
   });
 
   test("a malformed --from names the accepted prerelease format", async () => {

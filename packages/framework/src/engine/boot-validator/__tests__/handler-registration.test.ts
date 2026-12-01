@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
+import type { PayloadRateLimitOption } from "@cosmicdrift/kumiko-types/handlers";
 import * as z from "zod";
 import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
@@ -345,5 +346,60 @@ describe("additionalRateLimits", () => {
       }),
     ];
     expect(() => validateBoot(features)).not.toThrow();
+  });
+
+  const queryWith = (additionalRateLimits: readonly PayloadRateLimitOption[]) => [
+    defineFeature("a", (r) => {
+      r.queryHandler({
+        name: "lookup",
+        schema: z.object({ caseId: z.string() }),
+        handler: async () => ({}),
+        access: { roles: ["anonymous"] },
+        rateLimit: { per: "ip", limit: 10, windowSeconds: 60 },
+        additionalRateLimits,
+      });
+    }),
+  ];
+  const caseBucket = {
+    per: { payloadField: "caseId" },
+    scope: "ip",
+    limit: 3,
+    windowSeconds: 86400,
+  } as const;
+
+  test("accepts additionalRateLimits with scope ip on a query handler", () => {
+    expect(() => validateBoot(queryWith([caseBucket]))).not.toThrow();
+  });
+
+  test("throws for an anonymous query handler without an ip-keyed rateLimit", () => {
+    const features = [
+      defineFeature("a", (r) => {
+        r.queryHandler({
+          name: "lookup",
+          schema: z.object({ caseId: z.string() }),
+          handler: async () => ({}),
+          access: { roles: ["anonymous"] },
+          additionalRateLimits: [caseBucket],
+        });
+      }),
+    ];
+    expect(() => validateBoot(features)).toThrow(/query handler "a:query:lookup"/);
+  });
+
+  test("throws when a query payloadField is not in the schema", () => {
+    expect(() =>
+      validateBoot(queryWith([{ ...caseBucket, per: { payloadField: "csaeId" } }])),
+    ).toThrow(/payloadField "csaeId"/);
+  });
+
+  test("throws for a duplicate field and scope", () => {
+    expect(() => validateBoot(queryWith([caseBucket, caseBucket]))).toThrow(
+      /scope "ip" more than once/,
+    );
+  });
+
+  test("accepts the same field with and without scope", () => {
+    const unscoped = { per: { payloadField: "caseId" }, limit: 30, windowSeconds: 86400 };
+    expect(() => validateBoot(queryWith([caseBucket, unscoped]))).not.toThrow();
   });
 });

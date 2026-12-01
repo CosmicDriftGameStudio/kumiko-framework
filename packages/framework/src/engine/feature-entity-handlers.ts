@@ -241,6 +241,7 @@ export function buildEntityHandlerMethods<TName extends string>(
         access: def.access,
         ...agentSlots(def),
         ...(def.rateLimit && { rateLimit: def.rateLimit }),
+        ...(def.additionalRateLimits && { additionalRateLimits: def.additionalRateLimits }),
         ...(def.outputSchema && { outputSchema: def.outputSchema }),
         ...(def.liveEntities && { liveEntities: def.liveEntities }),
         ...(def.resultEntity && { resultEntity: def.resultEntity }),

@@ -41,12 +41,12 @@ import {
   type DevPiiKmsResolution,
   resolveDevPiiKms,
 } from "./resolve-dev-pii-kms.ts";
-import type { RunDevAppAuthOptions, RunDevAppOptions, SeedFn } from "./run-dev-app.ts";
+import type { RunDevAppAuthOptions, RunDevAppOptions, SeedEntry } from "./run-dev-app.ts";
 
 export type BootFailureCleanup = { release: (() => Promise<void>) | undefined };
 
 export type DevBootConfig = {
-  readonly stackSeeds: readonly SeedFn[];
+  readonly stackSeeds: readonly SeedEntry[];
   readonly wiring: BootOptionWiring;
   readonly envSource: Record<string, string | undefined>;
   readonly effectiveAuth: ReturnType<typeof resolveAuthMail<RunDevAppAuthOptions>> | undefined;
@@ -55,11 +55,11 @@ export type DevBootConfig = {
   readonly features: readonly FeatureDefinition[];
 };
 
-type DevSeedsConfig = Exclude<RunDevAppOptions["seeds"], readonly SeedFn[] | undefined>;
+type DevSeedsConfig = Exclude<RunDevAppOptions["seeds"], readonly SeedEntry[] | undefined>;
 
 function splitDevSeeds(options: RunDevAppOptions): {
   readonly seedsConfig: DevSeedsConfig | undefined;
-  readonly stackSeeds: readonly SeedFn[];
+  readonly stackSeeds: readonly SeedEntry[];
 } {
   const seedsConfig =
     options.seeds !== undefined && !isSeedFnList(options.seeds) ? options.seeds : undefined;

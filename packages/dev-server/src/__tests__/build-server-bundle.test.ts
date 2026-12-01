@@ -353,8 +353,10 @@ describe("buildServerBundle (multi-entry + splitting)", () => {
       const build = buildServerBundle({ cwd: dir, outDir: join(dir, "dist-server") });
 
       await expect(build).rejects.toThrow(
-        /No version pin for runtime dependencies: @node-rs\/argon2, sharp\..*kumiko-bundled-features/,
+        /No version pin for runtime dependencies: @node-rs\/argon2, sharp\./,
       );
+      await expect(build).rejects.toThrow(/Not installed: @cosmicdrift\/kumiko-bundled-features\./);
+      await expect(build).rejects.not.toThrow(/Not installed:[^.]*kumiko-framework/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

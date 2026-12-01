@@ -169,7 +169,7 @@ export function validateHandlerAccess(feature: FeatureDefinition): void {
   for (const [name, handler] of Object.entries(feature.writeHandlers)) {
     validateTenantlessAnonymous(feature.name, name, handler);
     validateDispatchOnly(feature.name, "write", name, handler);
-    validateAdditionalRateLimits(feature.name, name, handler);
+    validateAdditionalRateLimits(feature.name, "write", name, handler);
     validateRateLimitCost(feature.name, name, handler);
     validatePerCommandTransaction(feature.name, name, handler);
     validateBeforeTransactionWhenNested(feature.name, name, handler);
@@ -177,24 +177,31 @@ export function validateHandlerAccess(feature: FeatureDefinition): void {
   }
   for (const [name, handler] of Object.entries(feature.queryHandlers)) {
     validateDispatchOnly(feature.name, "query", name, handler);
+    validateAdditionalRateLimits(feature.name, "query", name, handler);
     validateAgentProposalEffect(feature.name, "query", name, handler.agent);
   }
 }
 
 export const IP_BUCKETED_RATE_LIMIT_PER: ReadonlySet<string> = new Set(["ip", "ip+handler"]);
 
+type PayloadBucketHandler = Pick<
+  FeatureDefinition["writeHandlers"][string],
+  "schema" | "access" | "rateLimit" | "additionalRateLimits"
+>;
+
 // Payload buckets only complement the per-IP bucket: an anonymous caller
 // who rotates IPs is what they exist for, and without the IP bucket a single
 // IP could still burn through unlimited distinct addresses.
 export function validateAdditionalRateLimits(
   featureName: string,
+  kind: "write" | "query",
   handlerName: string,
-  handler: FeatureDefinition["writeHandlers"][string],
+  handler: PayloadBucketHandler,
 ): void {
   const { additionalRateLimits } = handler;
   // skip: handler declares no payload buckets
   if (additionalRateLimits === undefined) return;
-  const where = `write handler "${featureName}:write:${handlerName}" declares additionalRateLimits`;
+  const where = `${kind} handler "${featureName}:${kind}:${handlerName}" declares additionalRateLimits`;
   if (additionalRateLimits.length === 0) {
     throw bootRuleError(HANDLER_ACCESS_RULES.additionalBucketsEmpty, {
       message: `${where} as an empty array — declare at least one bucket or drop the option.`,
@@ -202,27 +209,27 @@ export function validateAdditionalRateLimits(
   }
   validateAnonymousHasIpBucket(where, handler);
   const shape = handler.schema instanceof ZodObject ? handler.schema.shape : undefined;
-  const seenFields = new Set<string>();
+  const seenBuckets = new Set<string>();
   for (const entry of additionalRateLimits) {
     validatePayloadBucket(where, shape, entry);
     const field = entry.per.payloadField;
-    // Two entries on one field hash the same value into the same Redis key, so enforceAll
-    // would deduct only one of the costs.
-    if (seenFields.has(field)) {
+    // Two entries on one field and scope hash the same value into the same Redis key, so
+    // enforceAll would deduct only one of the costs. The same field with and without scope
+    // lands in different keys.
+    const bucketId = `${entry.scope ?? "value"}:${field}`;
+    if (seenBuckets.has(bucketId)) {
       throw bootRuleError(HANDLER_ACCESS_RULES.additionalPayloadFieldDuplicate, {
         message:
-          `${where} with payloadField "${field}" more than once — both entries would share one ` +
-          `Redis bucket per value. Keep one entry per payloadField.`,
+          `${where} with payloadField "${field}"${entry.scope ? ` and scope "${entry.scope}"` : ""} ` +
+          `more than once — both entries would share one Redis bucket per value. ` +
+          `Keep one entry per payloadField and scope.`,
       });
     }
-    seenFields.add(field);
+    seenBuckets.add(bucketId);
   }
 }
 
-function validateAnonymousHasIpBucket(
-  where: string,
-  handler: FeatureDefinition["writeHandlers"][string],
-): void {
+function validateAnonymousHasIpBucket(where: string, handler: PayloadBucketHandler): void {
   const { access, rateLimit } = handler;
   const allowsAnonymous = "roles" in access && access.roles.includes("anonymous");
   // skip: only anonymous callers need an ip bucket
@@ -242,7 +249,7 @@ function validateAnonymousHasIpBucket(
 function validatePayloadBucket(
   where: string,
   shape: Record<string, unknown> | undefined,
-  entry: NonNullable<FeatureDefinition["writeHandlers"][string]["additionalRateLimits"]>[number],
+  entry: NonNullable<PayloadBucketHandler["additionalRateLimits"]>[number],
 ): void {
   const field = entry.per.payloadField;
   if (shape === undefined || !Object.hasOwn(shape, field)) {
@@ -1021,7 +1028,7 @@ export function validateEntityVerbs(feature: FeatureDefinition): void {
       if (!transition) continue;
 
       const field = entity.fields[transition.field];
-      if (!field || field.type !== "select") {
+      if (field?.type !== "select") {
         throw bootRuleError(ENTITY_STRUCTURE_RULES.entityVerbTransitionField, {
           message: `${where} has a transition on "${transition.field}", which is ${field ? `of type "${field.type}"` : "not a field of the entity"} (must be a select field).`,
         });

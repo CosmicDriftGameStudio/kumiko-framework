@@ -70,6 +70,14 @@ describe("collectInstalledPackages", () => {
     expect(workspaceMemberDirs(repo)).toEqual([join(repo, "apps", "web")]);
   });
 
+  test("negated workspace patterns remove their matches", () => {
+    const repo = tempDir();
+    writeJson(join(repo, "package.json"), { name: "repo", workspaces: ["apps/*", "!apps/skip"] });
+    writeJson(join(repo, "apps", "web", "package.json"), { name: "web", version: "0.0.0" });
+    writeJson(join(repo, "apps", "skip", "package.json"), { name: "skip", version: "0.0.0" });
+    expect(workspaceMemberDirs(repo)).toEqual([join(repo, "apps", "web")]);
+  });
+
   test("first-party and private packages are not third-party licences", () => {
     const repo = tempDir();
     writeJson(join(repo, "package.json"), { name: "repo" });
@@ -126,6 +134,31 @@ describe("scope of the scan", () => {
     install(parent, "near");
     install(grand, "far");
     expect(names(repo)).toEqual(["near"]);
+  });
+
+  test("a worktree without node_modules also reads the parent workspace that hoists the repo it fell back to", () => {
+    const parent = tempDir();
+    const repo = join(parent, "repo");
+    const worktree = join(repo, ".wt", "x");
+    writeJson(join(parent, "package.json"), { name: "parent", workspaces: ["repo"] });
+    writeJson(join(repo, "package.json"), { name: "repo" });
+    writeJson(join(worktree, "package.json"), { name: "repo" });
+    install(parent, "hoisted-gpl");
+    install(repo, "nested");
+    expect(names(repo)).toEqual(["hoisted-gpl", "nested"]);
+    expect(names(worktree)).toEqual(["hoisted-gpl", "nested"]);
+    expect(installationRoots(worktree)).toEqual([realpathSync(worktree), repo, parent]);
+  });
+
+  test("a parent workspace that excludes the repo with a negated pattern is not read", () => {
+    const parent = tempDir();
+    const repo = join(parent, "repo");
+    writeJson(join(parent, "package.json"), { name: "parent", workspaces: ["*", "!repo"] });
+    writeJson(join(repo, "package.json"), { name: "repo" });
+    install(parent, "foreign");
+    install(repo, "own");
+    expect(names(repo)).toEqual(["own"]);
+    expect(installationRoots(repo)).toEqual([repo]);
   });
 
   test("a hoisting parent with node_modules stops the fallback: stray installs further up are not read", () => {

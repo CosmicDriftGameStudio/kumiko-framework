@@ -438,6 +438,7 @@ export type QueryHandlerPattern = {
   readonly description?: string;
   readonly agent?: AgentHandlerHints | RawRefSentinel;
   readonly rateLimit?: RateLimitDeclaration | RawRefSentinel;
+  readonly additionalRateLimits?: readonly PayloadRateLimitOption[] | RawRefSentinel;
   readonly escapeHatch?: EscapeHatchDeclaration | RawRefSentinel;
 };
 

@@ -72,11 +72,11 @@ Lists tickets, newest first.
 | `fields` | array of string | no | Return only these stored fields. Rows then carry `id`, `version` and the named fields; derived fields are not computed. An unknown name fails with `unknown_field`. |
 | `includeDeleted` | boolean | no | Set `true` to include deleted rows. Only for entities with soft delete. |
 | `onlyDeleted` | boolean | no | Set `true` to return only deleted rows. Only for entities with soft delete, not together with `includeDeleted`. |
-| `filter` | object | no | One field filter with `field`, `op` and `value`. `op` is one of `eq`, `ne`, `lt`, `gt`, `lte`, `gte`, `in`. |
+| `filter` | object | no | One field filter with `field`, `op` and `value`. `op` is one of `eq`, `ne`, `lt`, `gt`, `lte`, `gte`, `in`, `containsIgnoreCase`. |
 | `filter.field` | string | yes |  |
 | `filter.op` | "eq" \| "ne" \| "lt" \| "gt" \| "lte" \| "gte" \| "in" \| "containsIgnoreCase" | yes |  |
 | `filter.value` | any | yes |  |
-| `filters` | array of object | no | Several field filters, each with `field`, `op` and `value`. `op` is one of `eq`, `ne`, `lt`, `gt`, `lte`, `gte`, `in`. |
+| `filters` | array of object | no | Several field filters, each with `field`, `op` and `value`. `op` is one of `eq`, `ne`, `lt`, `gt`, `lte`, `gte`, `in`, `containsIgnoreCase`. |
 | `namedFilter` | string | no | Name of a predefined filter of the entity, for example a work queue. |
 | `aggregate` | object | no | Returns aggregated values instead of rows. |
 | `aggregate.groupBy` | string | no |  |

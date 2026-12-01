@@ -99,6 +99,7 @@ describe("kumiko kek rewrap", () => {
       SELECT DISTINCT kek_version FROM kumiko_subject_keys`;
     expect(versions.map((r) => r.kek_version)).toEqual([1]);
     expect(dry.text()).toContain("rewrapped:      2");
+    expect(dry.text()).toContain("skipped concurrent: 0");
 
     const applied = capture();
     expect(await runKekRewrap({ argv: ["--apply"], cwd: "/", out: applied.out }, deps)).toBe(0);

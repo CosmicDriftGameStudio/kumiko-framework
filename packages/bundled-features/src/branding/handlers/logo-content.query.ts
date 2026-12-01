@@ -8,6 +8,7 @@ import {
 import { LOGO_ACCEPTED_MIME, LOGO_MAX_BYTES } from "../constants.ts";
 import { readBrandingWithLegacyFallback } from "../legacy-fallback.ts";
 import { sniffLogoMimeType } from "../logo-format.ts";
+import { isServableBrandingLogoFile } from "../logo-origin.ts";
 
 export const logoContentResultSchema = z
   .object({
@@ -34,6 +35,9 @@ export const logoContentQuery = defineQueryHandler({
     const { logoFile } = await readBrandingWithLegacyFallback(ctx);
     if (logoFile === "") return null;
     const tenantId = query.user.tenantId;
+    // The legacy key is not validated at all and values stored before the marker exist, so the
+    // origin is checked where the bytes leave to the public.
+    if (!(await isServableBrandingLogoFile(ctx.db, tenantId, logoFile))) return null;
     let file: Awaited<ReturnType<typeof readFileRefContent>>;
     try {
       file = await readFileRefContent({

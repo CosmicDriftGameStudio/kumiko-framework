@@ -2,9 +2,10 @@
 //
 // Single-repo by design: the scanned repo is the one `cwd` sits in (the multi-repo
 // workspace scan of the private infra guard is gone). Installed packages come from
-// node_modules of the repo, its workspace members and every ancestor directory.
+// node_modules of the repo, its workspace members, a parent workspace that lists the repo as a
+// member and, when the repo has no install of its own, the nearest ancestor's (plus node_modules/.bun).
 // Exceptions merge the bundled dependency-license-exceptions.json with an optional file of
-// the same name in the repo root and in every ancestor whose node_modules was scanned.
+// the same name in the repo root and in every directory whose node_modules was scanned.
 import { parseDependencyCli } from "./_lib/dependency-cli";
 import {
   findExpiringSoon,

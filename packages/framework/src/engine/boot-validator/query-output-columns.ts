@@ -11,6 +11,7 @@ import type {
   ListColumnSpec,
   ProjectionDetailScreenDefinition,
   ProjectionListScreenDefinition,
+  RowAction,
   ScreenDefinition,
 } from "@cosmicdrift/kumiko-types/screen";
 import type { ZodType } from "zod";
@@ -148,6 +149,12 @@ function checkProjectionListOutputColumns(
         `[Feature ${featureName}] Screen "${screenId}" (projectionList) column "${field}" is not present in query "${screen.query}"'s outputSchema — check for a typo, or set virtual: true on it to mark it a virtual/computed column.`,
     );
   }
+  checkRowActionTypeToConfirmFields(
+    rowShape,
+    screen.rowActions,
+    (rule, field) =>
+      `[Feature ${featureName}] Screen "${screenId}" (projectionList) ${rule} references field "${field}" which is not present in query "${screen.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
+  );
   for (const { option, field } of listGuidanceFieldRefs(screen)) {
     checkFieldExists(
       rowShape,
@@ -224,12 +231,27 @@ function checkRelatedListColumnEditFields(
   }
 }
 
+// The confirm dialog reads typeToConfirm.field from the row; a name the row lacks keeps it locked.
+function checkRowActionTypeToConfirmFields(
+  rowShape: ShapeLookup | undefined,
+  rowActions: readonly RowAction[] | undefined,
+  describe: (rule: string, field: string) => string,
+): void {
+  for (const action of rowActions ?? []) {
+    const typeToConfirm = "typeToConfirm" in action ? action.typeToConfirm : undefined;
+    if (typeToConfirm === undefined || !("field" in typeToConfirm)) continue;
+    const rule = `rowAction "${action.id}" typeToConfirm.field`;
+    checkFieldExists(rowShape, typeToConfirm.field, () => describe(rule, typeToConfirm.field));
+  }
+}
+
 // rowTone rules and rowAction `active` read the section's own row, like columns do.
 function checkRelatedListRowConditions(
   rowShape: ShapeLookup | undefined,
   section: EditRelatedListSection,
   describe: (rule: string, field: string) => string,
 ): void {
+  checkRowActionTypeToConfirmFields(rowShape, section.rowActions, describe);
   for (const action of section.rowActions ?? []) {
     if (action.kind === "navigate" || action.kind === "clientAction") continue;
     checkVisibleWhenFields(
@@ -400,13 +422,17 @@ function checkSeriesSectionFields(
     () =>
       `${prefix} ${section.kind} section "${section.title ?? section.id ?? "(untitled)"}" references field "${dataField}" which is not present in query "${screen.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
   );
-  const titleField = section.kind === "stepList" ? section.titleField : undefined;
-  if (titleField !== undefined) {
+  if (section.kind !== "stepList") return;
+  for (const [option, field] of [
+    ["titleField", section.titleField],
+    ["subtitleField", section.subtitleField],
+  ] as const) {
+    if (field === undefined) continue;
     checkFieldExists(
       recordShape,
-      titleField,
+      field,
       () =>
-        `${prefix} stepList section "${section.title ?? section.id ?? "(untitled)"}" titleField references field "${titleField}" which is not present in query "${screen.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
+        `${prefix} stepList section "${section.title ?? section.id ?? "(untitled)"}" ${option} references field "${field}" which is not present in query "${screen.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
     );
   }
 }

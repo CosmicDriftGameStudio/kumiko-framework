@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { render } from "@testing-library/react";
 import { type ReactNode, StrictMode } from "react";
-import { registerUnsavedInputSource, requestLeave, setLeaveConfirmer } from "../../leave-guard.ts";
+import {
+  registerUnsavedInputSource,
+  requestLeave,
+  requestTabSwitch,
+  setLeaveConfirmer,
+} from "../../leave-guard.ts";
 import type { NavApi, NavTarget } from "../nav.tsx";
 import { NavProvider } from "../nav.tsx";
 import {
@@ -34,6 +39,17 @@ function EditorScreen(): ReactNode {
 let probed: Readonly<Record<string, unknown>> | undefined;
 function HostForm(): ReactNode {
   probed = useCarriedReturnInput(host);
+  return null;
+}
+
+function HostProbe({
+  host: probedHost,
+  onValues,
+}: {
+  readonly host: ReturnHost;
+  readonly onValues: (values: Readonly<Record<string, unknown>> | undefined) => void;
+}): ReactNode {
+  onValues(useCarriedReturnInput(probedHost));
   return null;
 }
 
@@ -80,6 +96,48 @@ describe("carried host input", () => {
     otherDirty();
     requestLeave(() => {});
     expect(decisions).toHaveLength(2);
+  });
+
+  test("a chain A -> B -> C hands each host its own input back, one level per jump", () => {
+    const hostA: ReturnHost = { screenId: "chain-a" };
+    const hostB: ReturnHost = { screenId: "chain-b" };
+    const hostC: ReturnHost = { screenId: "chain-c" };
+    navigateWithReturnTo(fakeNav(), hostB, hostA, undefined, { fromA: "typed in A" });
+    navigateWithReturnTo(fakeNav({ returnTo: "chain-a" }), hostC, hostB, undefined, {
+      fromB: "typed in B",
+    });
+
+    navigateToReturn(fakeNav({ returnTo: "chain-b?returnTo=chain-a" }), hostB);
+    let seenByB: Readonly<Record<string, unknown>> | undefined;
+    render(<HostProbe host={hostB} onValues={(values) => (seenByB = values)} />).unmount();
+    expect(seenByB).toEqual({ fromB: "typed in B" });
+
+    navigateToReturn(fakeNav({ returnTo: "chain-a" }), hostA);
+    let seenByA: Readonly<Record<string, unknown>> | undefined;
+    render(<HostProbe host={hostA} onValues={(values) => (seenByA = values)} />).unmount();
+    expect(seenByA).toEqual({ fromA: "typed in A" });
+  });
+
+  test("an open carry does not ask on a tab switch of its record, but on any other leave", () => {
+    const questions: number[] = [];
+    cleanups.push(setLeaveConfirmer(() => questions.push(1)));
+    navigateWithReturnTo(fakeNav(), editor, host, undefined, { envelope: "large" });
+    const target = render(
+      <NavProvider value={fakeNav({ returnTo: "letter-send/lease-1" })}>
+        <EditorScreen />
+      </NavProvider>,
+    );
+
+    let switched = false;
+    requestTabSwitch(() => {
+      switched = true;
+    });
+    expect(switched).toBe(true);
+    expect(questions).toEqual([]);
+
+    requestLeave(() => {});
+    expect(questions).toEqual([1]);
+    target.unmount();
   });
 
   test("the carry survives StrictMode's double initializer and is consumed once", () => {

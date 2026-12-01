@@ -90,7 +90,8 @@ export function useRelatedListRows(args: {
   readonly sort: DataTableSort | null;
   readonly locale: string | undefined;
   readonly refreshToken: unknown;
-  readonly onAfterWrite: (() => Promise<void> | void) | undefined;
+  /** Runs after a row write. Resolving `true` says the host reloads this list itself (through `refreshToken`), so the list does not query a second time. */
+  readonly onAfterWrite: (() => unknown) | undefined;
   readonly translate: Translate;
 }): RelatedListRows {
   const { section, fields, payload, groupField, sort, locale, refreshToken, onAfterWrite } = args;
@@ -123,11 +124,16 @@ export function useRelatedListRows(args: {
       await refetchOwn();
       return;
     }
-    const tokenBefore = lastRefreshTokenRef.current;
-    await onAfterWrite();
-    // A host that reloads changes the refreshToken and that refetches the list; refetching here too
-    // would query twice per write. A host that skipped or failed its reload leaves the token, so the list reloads itself.
-    if (lastRefreshTokenRef.current === tokenBefore) await refetchOwn();
+    // The refreshToken changes only after the host's reload has rendered, so comparing it right after
+    // the write is too early. The host says outright whether it reloads the list; any other answer, or a
+    // failed reload, leaves the list to refetch itself.
+    let hostReloadsList = false;
+    try {
+      hostReloadsList = (await onAfterWrite()) === true;
+    } catch {
+      // skip: a failed host reload is the same as one that skipped it, the list reloads itself below
+    }
+    if (!hostReloadsList) await refetchOwn();
   }, [refetchOwn, onAfterWrite]);
 
   const sortAccessors = useMemo(() => {

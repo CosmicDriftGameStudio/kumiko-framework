@@ -391,6 +391,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Du nutzt {used} {label}, dieser Tarif erlaubt {limit}.",
   "billing-foundation.plans.blockedByStockCap":
     "Du nutzt {used} {label}, dieser Tarif erlaubt {limit}.",
+  "billing-foundation.plans.overLimit":
+    "Deine Nutzung übersteigt die Grenzen deines aktuellen Tarifs. Neues anlegen ist gesperrt, bis du die Nutzung verringerst oder in einen größeren Tarif wechselst.",
   "billing-foundation.errors.consentRequired": "Bestätige beide Zustimmungen, bevor du fortfährst.",
   "billing-foundation.errors.consentTextOutdated":
     "Der Zustimmungstext hat sich geändert. Lade die Seite neu und bestätige erneut.",
@@ -1708,6 +1710,10 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "templateResolver.errors.noSystemTemplate":
     "Es gibt keine aktive Systemvorlage, auf die zurückgesetzt werden könnte.",
   "templateResolver.errors.noDraft": "Es gibt keinen Entwurf, der verworfen werden könnte.",
+  "templateResolver.errors.textBlockCodeManaged":
+    "Dieser Textbaustein wird zentral gepflegt und kann hier nicht bearbeitet werden.",
+  "template-resolver.editor.codeManaged":
+    "Dieser Text wird zentral gepflegt und kann hier nicht bearbeitet werden.",
   "templateResolver.errors.template.invalidMeta": "Die Vorlageneinstellungen sind ungültig.",
   "templateResolver.errors.template.meta.subject.required": "Der Betreff fehlt.",
   "templateResolver.errors.template.meta.subject.invalid":
@@ -1774,6 +1780,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "tenant-settings.settings": "Mandanten-Einstellungen",
   "tenant-settings.settings.section": "Währung und Sprache",
   "tenant-settings.settings.system": "Standard-Mandanteneinstellungen",
+  "tenant.errors.tenantProtected":
+    "Dieser Mandant ist geschützt und kann nicht umbenannt oder deaktiviert werden.",
   "tenant.members.actions.editRoles": "Rollen bearbeiten",
   "tenant.members.cancel": "Zurückziehen",
   "tenant.members.cancel.confirm":

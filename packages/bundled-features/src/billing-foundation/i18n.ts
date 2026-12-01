@@ -65,6 +65,9 @@ export const BILLING_FOUNDATION_I18N: Readonly<Record<string, LocalizedString>> 
   "billing-foundation.plans.blockedByStockCap": {
     en: "You use {used} {label}, this plan allows {limit}.",
   },
+  "billing-foundation.plans.overLimit": {
+    en: "Your usage exceeds the limits of your current plan. Adding more is blocked until you reduce it or switch to a larger plan.",
+  },
   "billing-foundation.consent.title": { en: "Review your order" },
   "billing-foundation.consent.cancelAnytime": {
     en: "You can cancel at any time, effective at the end of the current period.",

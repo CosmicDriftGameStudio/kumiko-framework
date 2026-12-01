@@ -106,6 +106,7 @@ function isPayloadRateLimitOption(value: unknown): value is PayloadRateLimitOpti
   return (
     isPlainObject(per) &&
     typeof per["payloadField"] === "string" &&
+    (value["scope"] === undefined || value["scope"] === "ip") &&
     typeof value["limit"] === "number" &&
     typeof value["windowSeconds"] === "number"
   );

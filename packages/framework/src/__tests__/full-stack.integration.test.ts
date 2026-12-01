@@ -401,10 +401,14 @@ describe("full stack: lifecycle pipeline — system hooks fire", () => {
     // Drain deterministically instead of sleeping.
     await stack.eventDispatcher?.runOnce();
 
-    expect(stack.events.sse).toHaveLength(1);
-    // New shape: event.type directly (no "system:event:" wrapper).
-    expect(stack.events.sse[0]?.type).toBe("user.created");
-    expect(stack.events.sse[0]?.data["id"]).toBeDefined();
+    // Two consumers push to the broker and their order is not fixed: the entity signal and the
+    // signal of the search index that took the write in.
+    const signals = stack.events.sse.toSorted((x, y) => x.type.localeCompare(y.type));
+    expect(signals.map((signal) => signal.type)).toEqual(["search.indexed", "user.created"]);
+    const [indexed, created] = signals;
+    expect(created?.data["id"]).toBeDefined();
+    expect(indexed?.data["id"]).toBe(created?.data["id"]);
+    expect(indexed?.data["aggregateType"]).toBe("user");
   });
 
   test("SSE broadcast fires on update (via async event-dispatcher)", async () => {

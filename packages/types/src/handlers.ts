@@ -42,9 +42,9 @@ import type {
 import type { QueryContract } from "./handler-contract.ts";
 import type { Logger } from "./logger.ts";
 import type { Meter, Tracer } from "./observability/index.ts";
+import type { PayloadRateLimitOption, RateLimitDeclaration } from "./rate-limit-declaration.ts";
 import type { SearchAdapter } from "./search-adapter.ts";
 import type { ConnectionTenantDb, CrossTenantReads, TenantDb } from "./tenant-db-types.ts";
-import { isOneOf, propertyOf } from "./type-guards.ts";
 import type { Clock, TzContext } from "./tz-context.ts";
 
 export type {
@@ -924,87 +924,6 @@ export type QueryHandlerRef<TPayload = unknown, TResult = unknown> = HandlerRef 
 
 // --- Handler Definitions (stored in feature/registry) ---
 
-// Per-handler rate limit. Bucket key derived from `per`:
-//   "user"            → userId
-//   "tenant"          → tenantId
-//   "ip"              → request IP
-//   "user+handler"    → userId + handlerName
-//   "tenant+handler"  → tenantId + handlerName
-//   "ip+handler"      → IP + handlerName (anonymous endpoints)
-// `cost` is the tokens this handler-call deducts. Default 1 — bump for
-// expensive operations (bulk export, bulk import).
-export const RATE_LIMIT_PERS = [
-  "user",
-  "tenant",
-  "ip",
-  "user+handler",
-  "tenant+handler",
-  "ip+handler",
-] as const;
-
-export type RateLimitPer = (typeof RATE_LIMIT_PERS)[number];
-
-export type RateLimitOption = {
-  readonly per: RateLimitPer;
-  readonly limit: number;
-  readonly windowSeconds: number;
-  readonly cost?: number;
-};
-
-// Bucket keyed by a string field of the parsed write payload (e.g. the
-// recipient address of a mail-triggering handler). The value is normalized
-// (trim + lowercase, plus `normalize` below) and HMAC-hashed into the key, so
-// Redis never holds it in plaintext. The key is scoped to the caller's tenant.
-export type RateLimitPayloadBucket = { readonly payloadField: string };
-
-// "email": also strips a `+tag` suffix from the local part, so plus-addressed
-// variants of one mailbox (`a+1@x`, `a+2@x`) share a bucket.
-export type PayloadBucketNormalization = "email";
-
-// Extra limit that only complements `rateLimit` (never replaces the IP
-// bucket of an anonymous handler). Enforced after schema validation,
-// before the handler runs.
-export type PayloadRateLimitOption = {
-  readonly per: RateLimitPayloadBucket;
-  readonly limit: number;
-  readonly windowSeconds: number;
-  readonly cost?: number;
-  readonly normalize?: PayloadBucketNormalization;
-};
-
-export function isRateLimitOption(value: unknown): value is RateLimitOption {
-  const cost = propertyOf(value, "cost");
-  return (
-    isOneOf(RATE_LIMIT_PERS, propertyOf(value, "per")) &&
-    typeof propertyOf(value, "limit") === "number" &&
-    typeof propertyOf(value, "windowSeconds") === "number" &&
-    (cost === undefined || typeof cost === "number")
-  );
-}
-
-// Several buckets on one handler: each bucket applies on its own, and a rejected request charges none of them.
-export type RateLimitOptions = readonly [RateLimitOption, ...RateLimitOption[]];
-
-export type RateLimitDisabled = { readonly disabled: true; readonly reason: string };
-export type RateLimitDeclaration = RateLimitOption | RateLimitOptions | RateLimitDisabled;
-
-export function declaredRateLimitOptions(
-  declaration: RateLimitDeclaration | undefined,
-): readonly RateLimitOption[] {
-  if (declaration === undefined || isRateLimitDisabled(declaration)) return [];
-  return isRateLimitOptionList(declaration) ? declaration : [declaration];
-}
-
-function isRateLimitOptionList(
-  declaration: RateLimitOption | RateLimitOptions,
-): declaration is RateLimitOptions {
-  return Array.isArray(declaration);
-}
-
-export function isRateLimitDisabled(v: RateLimitDeclaration | undefined): v is RateLimitDisabled {
-  return v !== undefined && !Array.isArray(v) && "disabled" in v && v.disabled === true;
-}
-
 export type {
   AgentEffect,
   AgentExposure,
@@ -1012,6 +931,21 @@ export type {
   AgentRisk,
   AgentScreenHints,
 } from "./agent-hints.ts";
+export {
+  declaredRateLimitOptions,
+  isRateLimitDisabled,
+  isRateLimitOption,
+  type PayloadBucketNormalization,
+  type PayloadRateLimitOption,
+  type PayloadRateLimitScope,
+  RATE_LIMIT_PERS,
+  type RateLimitDeclaration,
+  type RateLimitDisabled,
+  type RateLimitOption,
+  type RateLimitOptions,
+  type RateLimitPayloadBucket,
+  type RateLimitPer,
+} from "./rate-limit-declaration.ts";
 
 /** Undoes a reservation made before the handler transaction. */
 export type ReservationRelease = () => Promise<void>;
@@ -1153,6 +1087,9 @@ export type QueryHandlerDef = {
   readonly description?: string;
   readonly agent?: AgentHandlerHints;
   readonly rateLimit?: RateLimitDeclaration;
+  /** Per-payload-field limits, e.g. per case id and caller IP. Complements
+   *  `rateLimit`; anonymous handlers still need an ip-keyed `rateLimit`. */
+  readonly additionalRateLimits?: readonly PayloadRateLimitOption[];
   /** Zod schema of the handler's actual return value — the paged envelope
    *  `{ rows, nextCursor, total? }` for a `definePagedQueryHandler`, or the
    *  flat record (optionally `.nullable()`) for a plain query handler.

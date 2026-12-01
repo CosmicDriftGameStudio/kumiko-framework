@@ -1,6 +1,7 @@
 import type { JobContext } from "@cosmicdrift/kumiko-framework/engine";
 import type { CreatedFileRef } from "@cosmicdrift/kumiko-framework/files";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { discardGeneratedFile, storeGeneratedFile } from "../../file-foundation/index.ts";
 import { PDF_MIME_TYPE } from "../../shared/index.ts";
 import { isAtProviderState } from "../accept-letter.ts";
@@ -16,6 +17,7 @@ import {
   LETTER_STATE_OF_PROVIDER_STATE,
   LETTER_STATE_TIMESTAMP_FIELD,
   LETTER_SUBMITTING_STALE_MS,
+  LetterErrors,
   LetterInternalHandlers,
   type LetterState,
 } from "../constants.ts";
@@ -229,6 +231,10 @@ async function dispatchForLetter(
 ): Promise<void> {
   const result = await ctx.dispatch.write(handler, { letterId });
   if (!result.isSuccess) {
+    // A spent provider budget reaches the poll as a normal failure; rethrowing it typed lets the group stop.
+    if (propertyOf(result.error.details, "reason") === LetterErrors.providerBusy) {
+      throw new LetterProviderBudgetExhaustedError(0);
+    }
     throw new Error(`${handler} rejected: ${JSON.stringify(result.error)}`);
   }
 }
@@ -306,29 +312,33 @@ function isPastDeadline(deadlineMs: number): boolean {
   return Temporal.Now.instant().epochMilliseconds > deadlineMs;
 }
 
-/** Returns the provider requests it budgeted, which is what the rest of the run has left to spend. */
+/** `spent` is the provider requests it budgeted, which is what the rest of the run has left to spend; `stopped` says the provider budget ran out. */
 async function pollGroup(
   ctx: JobContext,
   poll: PollProvider,
   group: PollGroup,
   budget: number,
   deadlineMs: number,
-): Promise<number> {
-  if (budget <= 0 || isPastDeadline(deadlineMs)) return 0;
+): Promise<{ readonly spent: number; readonly stopped: boolean }> {
+  if (budget <= 0 || isPastDeadline(deadlineMs)) return { spent: 0, stopped: false };
   const requestsPerLetter = group.requestsPerLetter ?? 1;
   const letters = await lettersOf(ctx, group, Math.max(1, Math.floor(budget / requestsPerLetter)));
   let polled = 0;
+  let stopped = false;
   for (const letter of letters) {
     if (isPastDeadline(deadlineMs)) break;
     polled += 1;
     try {
       await pollLetter(ctx, poll, letter);
     } catch (error) {
-      if (error instanceof LetterProviderBudgetExhaustedError) throw error;
+      if (error instanceof LetterProviderBudgetExhaustedError) {
+        stopped = true;
+        break;
+      }
       warn(ctx, "[letter-foundation:poll] a letter could not be updated", letter, error);
     }
   }
-  return Math.min(budget, polled * requestsPerLetter);
+  return { spent: Math.min(budget, polled * requestsPerLetter), stopped };
 }
 
 export type PollOptions = {
@@ -339,12 +349,9 @@ export type PollOptions = {
   readonly giveUpMs: number;
 };
 
-async function countLettersInFlight(ctx: JobContext): Promise<number> {
-  const sentSince = ctx.tz
-    .now()
-    .subtract({ hours: LETTER_SENT_TRACKING_DAYS * 24 })
-    .toString();
-  const count = async (group: PollGroup): Promise<number> => {
+async function countLettersInFlight(ctx: JobContext, options: PollOptions): Promise<number> {
+  let total = 0;
+  for (const { group } of pollSteps(ctx.tz.now(), options, undefined)) {
     const counted = await letterExecutor.list(
       {
         filters: [{ field: "status", op: "in", value: group.statuses }, ...(group.where ?? [])],
@@ -354,40 +361,19 @@ async function countLettersInFlight(ctx: JobContext): Promise<number> {
       ctx.systemUser,
       ctx.db,
     );
-    return counted.total ?? 0;
-  };
-  const atProvider = await count({ statuses: [LETTER_STATE.accepted, LETTER_STATE.onHold] });
-  const sent = await count({
-    statuses: [LETTER_STATE.sent],
-    where: [{ field: "sentAt", op: "gte", value: sentSince }],
-  });
-  return atProvider + sent;
+    total += counted.total ?? 0;
+  }
+  return total;
 }
 
-/** Brings letters in flight up to date. Unknown and stuck handovers get a small budget of their own, so a
- *  provider outage that fills them cannot starve letters at the provider; the rest of the run goes to
- *  letters at the provider, then to sent ones still inside the tracking window. */
-export async function pollLetters(ctx: JobContext, options: PollOptions): Promise<void> {
-  const deadlineMs = Temporal.Now.instant().epochMilliseconds + LETTER_POLL_RUN_BUDGET_MS;
-  // skip: production with the live switch off has no provider to ask; sending refuses on its own
-  if (await isProductionWithLiveSwitchOff(ctx)) {
-    const lettersInFlight = await countLettersInFlight(ctx);
-    if (lettersInFlight > 0) {
-      // These letters get no status updates while the switch is off and may outlive their tracking window.
-      ctx.obs.log.warn(
-        "[letter-foundation:poll] live switch off, letters in flight are not tracked",
-        {
-          lettersInFlight,
-        },
-      );
-    } else {
-      ctx.obs.log.info("[letter-foundation:poll] live switch off, skipping poll");
-    }
-    return;
-  }
-  const { name, provider, capabilities } = await resolveLetterProvider(ctx);
-  const poll: PollProvider = { name, provider, giveUpMs: options.giveUpMs };
-  const now = ctx.tz.now();
+type PollStep = { readonly group: PollGroup; readonly cap: number };
+
+// One definition for the poll and for the count of letters it would have handled.
+function pollSteps(
+  now: Temporal.Instant,
+  options: PollOptions,
+  lookupRequestsPerLetter: number | undefined,
+): readonly PollStep[] {
   const limitPerRun = options.limitPerRun ?? LETTER_POLL_LIMIT_PER_RUN;
   const safetyNetBudget = Math.min(
     LETTER_POLL_SAFETY_NET_LIMIT,
@@ -399,12 +385,11 @@ export async function pollLetters(ctx: JobContext, options: PollOptions): Promis
     value: now.subtract({ milliseconds: ms }).toString(),
   });
   const sentSince = now.subtract({ hours: LETTER_SENT_TRACKING_DAYS * 24 }).toString();
-
-  const steps: readonly { readonly group: PollGroup; readonly cap: number }[] = [
+  return [
     {
       group: {
         statuses: [LETTER_STATE.submissionUnknown],
-        requestsPerLetter: capabilities.lookupRequestsPerLetter ?? 1,
+        requestsPerLetter: lookupRequestsPerLetter ?? 1,
       },
       cap: safetyNetBudget,
     },
@@ -450,13 +435,39 @@ export async function pollLetters(ctx: JobContext, options: PollOptions): Promis
       cap: limitPerRun,
     },
   ];
+}
+
+/** Brings letters in flight up to date. Unknown and stuck handovers get a small budget of their own, so a
+ *  provider outage that fills them cannot starve letters at the provider; the rest of the run goes to
+ *  letters at the provider, then to sent ones still inside the tracking window. */
+export async function pollLetters(ctx: JobContext, options: PollOptions): Promise<void> {
+  const deadlineMs = Temporal.Now.instant().epochMilliseconds + LETTER_POLL_RUN_BUDGET_MS;
+  // skip: production with the live switch off has no provider to ask; sending refuses on its own
+  if (await isProductionWithLiveSwitchOff(ctx)) {
+    const lettersInFlight = await countLettersInFlight(ctx, options);
+    if (lettersInFlight > 0) {
+      // These letters get no status updates while the switch is off and may outlive their tracking window.
+      ctx.obs.log.warn(
+        "[letter-foundation:poll] live switch off, letters in flight are not tracked",
+        {
+          lettersInFlight,
+        },
+      );
+    } else {
+      ctx.obs.log.info("[letter-foundation:poll] live switch off, skipping poll");
+    }
+    return;
+  }
+  const { name, provider, capabilities } = await resolveLetterProvider(ctx);
+  const poll: PollProvider = { name, provider, giveUpMs: options.giveUpMs };
+  const limitPerRun = options.limitPerRun ?? LETTER_POLL_LIMIT_PER_RUN;
+  const steps = pollSteps(ctx.tz.now(), options, capabilities.lookupRequestsPerLetter);
   let budget = limitPerRun;
   for (const { group, cap } of steps) {
-    try {
-      budget -= await pollGroup(ctx, poll, group, Math.min(cap, budget), deadlineMs);
-    } catch (error) {
-      if (!(error instanceof LetterProviderBudgetExhaustedError)) throw error;
-      // Groups that need no provider (stuck handovers, approved letters) still run after this one.
+    const { spent, stopped } = await pollGroup(ctx, poll, group, Math.min(cap, budget), deadlineMs);
+    budget -= spent;
+    // Groups that need no provider (stuck handovers, approved letters) still run after this one.
+    if (stopped) {
       ctx.obs.log.info("[letter-foundation:poll] provider request budget spent, group stops early");
     }
   }

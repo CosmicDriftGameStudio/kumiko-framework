@@ -292,6 +292,60 @@ describe.skipIf(!MEILI_UP)("search consumer batchHandler (live Meilisearch)", ()
     expect(second.resolvedPendingIds).toEqual([]);
   });
 
+  test("onIndexed fires after the flush with one entry per landed op, and not for a held poison event", async () => {
+    const announced: { tenantId: string; entityIds: string[] }[] = [];
+    const signalConsumer = createSearchEventConsumer(meiliAdapter, stack.registry, {
+      now: () => 0,
+      onIndexed: async (tenantId, ops) => {
+        // The index already answers when the signal goes out.
+        const probe = await meiliAdapter.search(tenantId, "signaldoc", {
+          limit: 20,
+          filterType: "doc",
+        });
+        for (const op of ops) {
+          if (op.entityId !== poisonId) {
+            expect(probe.some((h) => h.entityId === op.entityId)).toBe(true);
+          }
+        }
+        announced.push({ tenantId, entityIds: ops.map((op) => String(op.entityId)) });
+      },
+    });
+    const poisonId = `${uuid()}${"c".repeat(520)}`;
+    const good = eventRow(uuid(), "created", { label: "signaldoc-1" });
+    const poison = eventRow(poisonId, "created", { label: "signaldoc-2" });
+
+    const outcome = await deliverEvents(
+      signalConsumer,
+      [good, poison],
+      { db: stack.db, redis: stack.redis.redis, registry: stack.registry },
+      10,
+      stubState(),
+    );
+
+    expect(outcome.heldNewIds).toEqual([poison.id]);
+    expect(announced).toEqual([{ tenantId: TENANT, entityIds: [good.aggregateId] }]);
+  });
+
+  test("a failing onIndexed is swallowed and does not hold the events", async () => {
+    const throwingConsumer = createSearchEventConsumer(meiliAdapter, stack.registry, {
+      onIndexed: async () => {
+        throw new Error("broker down");
+      },
+    });
+    const row = eventRow(uuid(), "created", { label: "signalthrow-1" });
+
+    const outcome = await deliverEvents(
+      throwingConsumer,
+      [row],
+      { db: stack.db, redis: stack.redis.redis, registry: stack.registry },
+      10,
+      stubState(),
+    );
+
+    expect(outcome.heldNewIds).toEqual([]);
+    expect(outcome.failed).toBe(0);
+  });
+
   test("a poison doc still rejected after ten retries escalates: lastError names the event and how to skip it", async () => {
     let clockMs = 0;
     const poisonConsumer = createSearchEventConsumer(meiliAdapter, stack.registry, {

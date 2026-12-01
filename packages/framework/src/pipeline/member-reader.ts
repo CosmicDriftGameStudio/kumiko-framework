@@ -17,6 +17,7 @@ import {
 import { executeQuery } from "./dispatch-query.ts";
 import { type DispatchContext, resolveAuthClaimsFn, resolveDbSource } from "./dispatch-shared.ts";
 import { isSystemIdentity } from "./system-identity-switch.ts";
+import { runInTxSavepoint } from "./tx-savepoint.ts";
 import { rootWriteOrigin } from "./write-origin.ts";
 
 // Stricter than interactive sign-in: an unknown principal or a tenant
@@ -63,9 +64,15 @@ async function resolveMember(
   const db = dbSource as DbConnection; // @cast-boundary db-operator
 
   // The user row lives on the system tenant, which a tenant scope no longer reads.
+  // On a handler tx the profile read is confined to a savepoint so a failing statement cannot poison it.
   const profile = await runInSystemRowLevelSecurityScope(
     "member resolution reads the stored user profile, a system tenant row",
-    () => principalPlugin.resolveProfile(userId, { db }),
+    () =>
+      tx
+        ? runInTxSavepoint(tx, (savepointTx) =>
+            principalPlugin.resolveProfile(userId, { db: savepointTx }),
+          )
+        : principalPlugin.resolveProfile(userId, { db }),
   );
   if (!profile) throw memberResolutionDenied();
 

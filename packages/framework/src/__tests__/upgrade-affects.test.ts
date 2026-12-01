@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runUpgradeCli } from "../upgrade-cli.ts";
@@ -18,7 +18,10 @@ type MarkerFile = {
 };
 
 const dirs: string[] = [];
+const unreadableDirs: string[] = [];
 afterEach(() => {
+  for (const dir of unreadableDirs) chmodSync(dir, 0o755);
+  unreadableDirs.length = 0;
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
   dirs.length = 0;
 });
@@ -28,13 +31,26 @@ function app(options: {
   readonly files?: Record<string, string>;
   readonly gitInit: boolean;
   readonly withSecondEntry?: boolean;
+  readonly affects?: readonly string[];
+  readonly secondAffects?: readonly string[];
+  // The app sits in this folder of an outer git repo that ignores it.
+  readonly insideIgnoredFolderOfOuterRepo?: string;
 }) {
   const entries = [
-    { ...ENTRY, affects: ["fooBar"] },
-    ...(options.withSecondEntry ? [{ ...SECOND_ENTRY, affects: ["bazQux"] }] : []),
+    { ...ENTRY, affects: options.affects ?? ["fooBar"] },
+    ...(options.withSecondEntry
+      ? [{ ...SECOND_ENTRY, affects: options.secondAffects ?? ["bazQux"] }]
+      : []),
   ];
-  const cwd = mkdtempSync(join(tmpdir(), "kumiko-upgrade-affects-"));
-  dirs.push(cwd);
+  const root = mkdtempSync(join(tmpdir(), "kumiko-upgrade-affects-"));
+  dirs.push(root);
+  const ignoredFolder = options.insideIgnoredFolderOfOuterRepo;
+  const cwd = ignoredFolder === undefined ? root : join(root, ignoredFolder, "app");
+  if (ignoredFolder !== undefined) {
+    mkdirSync(cwd, { recursive: true });
+    writeFileSync(join(root, ".gitignore"), `${ignoredFolder}/\n`, "utf-8");
+    Bun.spawnSync(["git", "init", "-q"], { cwd: root });
+  }
   const files: Record<string, string> = {
     "packages/bundled-features/package.json": JSON.stringify({ version: INSTALLED }),
     "packages/framework/src/changes.json": JSON.stringify(
@@ -122,6 +138,110 @@ describe("upgrade --apply: affects scan re-checks entries still open from earlie
 
   test("git: an open entry the app mentions stays pending", async () => {
     const cwd = app({ files: { "src/feature.ts": "fooBar();\n" }, gitInit: true });
+    expectStillPending(await applyAndReadMarker(cwd));
+  });
+});
+
+describe("upgrade --apply: affects scan does not take git's silence as proof", () => {
+  test("a mention in a folder an outer repo ignores keeps the entry pending", async () => {
+    const cwd = app({
+      files: { "src/feature.ts": "fooBar();\n" },
+      gitInit: false,
+      insideIgnoredFolderOfOuterRepo: "build",
+    });
+    expectStillPending(await applyAndReadMarker(cwd));
+  });
+
+  test("a mention inside a nested git repo keeps the entry pending", async () => {
+    const cwd = app({ files: { "pkg/src/feature.ts": "fooBar();\n" }, gitInit: true });
+    Bun.spawnSync(["git", "init", "-q"], { cwd: join(cwd, "pkg") });
+    expectStillPending(await applyAndReadMarker(cwd));
+  });
+
+  test("overlapping needles are all found even when git is set to always color", async () => {
+    const cwd = app({
+      files: { "src/feature.ts": "createImageField();\n" },
+      gitInit: true,
+      withSecondEntry: true,
+      affects: ["ImageField"],
+      secondAffects: ["createImage"],
+    });
+    Bun.spawnSync(["git", "config", "color.ui", "always"], { cwd });
+    Bun.spawnSync(["git", "config", "color.grep", "always"], { cwd });
+
+    const marker = await applyAndReadMarker(cwd);
+
+    expect(marker.pendingManual?.map((entry) => entry.id)).toEqual([entryId, secondEntryId]);
+    expect(marker.resolvedManual ?? []).toEqual([]);
+  });
+
+  test("a file carrying the kumiko-managed marker keeps an entry that affects managed files pending", async () => {
+    const cwd = app({
+      files: { ".github/workflows/ci.yml": "# kumiko-managed\nname: ci\n" },
+      gitInit: true,
+      affects: ["kumiko-managed"],
+    });
+    expectStillPending(await applyAndReadMarker(cwd));
+  });
+
+  test("the published phrase managed workflows is scanned as the kumiko-managed marker", async () => {
+    const cwd = app({
+      files: { ".github/workflows/ci.yml": "# kumiko-managed\nname: ci\n" },
+      gitInit: true,
+      affects: ["kumiko.deploy.infraRef", "managed workflows"],
+    });
+    expectStillPending(await applyAndReadMarker(cwd));
+  });
+
+  test("without a managed file the same entry is not applicable", async () => {
+    const cwd = app({
+      files: { ".github/workflows/ci.yml": "name: ci\n" },
+      gitInit: true,
+      affects: ["kumiko-managed"],
+    });
+    expectResolved(await applyAndReadMarker(cwd));
+  });
+});
+
+describe("upgrade --apply: CHANGELOG.md follows the affects scan", () => {
+  const openLine = `- [open] ${entryId} · ${ENTRY.version} · ${ENTRY.title}`;
+  const changelogWith = (line: string) =>
+    `# Changelog\n\n## [${INSTALLED}] - 2024-01-01\n\n### Manual migrations\n\n${line}\n`;
+
+  test("an entry resolved as not-applicable with nothing new is no longer open in CHANGELOG.md", async () => {
+    const cwd = app({ files: { "CHANGELOG.md": changelogWith(openLine) }, gitInit: true });
+
+    expectResolved(await applyAndReadMarker(cwd));
+
+    const changelog = readFileSync(join(cwd, "CHANGELOG.md"), "utf-8");
+    expect(changelog).toContain(`- [not-applicable] ${entryId} ·`);
+    expect(changelog).not.toContain("- [open]");
+  });
+
+  test("an entry that stays pending stays open in CHANGELOG.md", async () => {
+    const cwd = app({
+      files: { "CHANGELOG.md": changelogWith(openLine), "src/feature.ts": "fooBar();\n" },
+      gitInit: true,
+    });
+
+    expectStillPending(await applyAndReadMarker(cwd));
+
+    expect(readFileSync(join(cwd, "CHANGELOG.md"), "utf-8")).toContain(openLine);
+  });
+});
+
+describe("upgrade --apply: an incomplete scan keeps every entry open", () => {
+  // root can read a mode-000 folder, so the scan would not be incomplete there
+  const asRoot = process.getuid?.() === 0;
+
+  test.skipIf(asRoot)("an unreadable folder without git leaves the entry pending", async () => {
+    const cwd = app({ gitInit: false });
+    const locked = join(cwd, "locked");
+    mkdirSync(locked);
+    writeFileSync(join(locked, "feature.ts"), "fooBar();\n", "utf-8");
+    chmodSync(locked, 0o000);
+    unreadableDirs.push(locked);
+
     expectStillPending(await applyAndReadMarker(cwd));
   });
 });

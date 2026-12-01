@@ -8,7 +8,7 @@ import { createTestDb } from "@cosmicdrift/kumiko-testing/stack";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { rewrapBlindIndexKey } from "../kek-rewrap.ts";
 import type { KmsContext, SubjectId } from "../kms-adapter.ts";
-import { createPgKmsAdapter, rewrapSubjectKeys } from "../pg-kms-adapter.ts";
+import { createPgKmsAdapter, printableRewrapReason, rewrapSubjectKeys } from "../pg-kms-adapter.ts";
 
 const baseUrl = process.env["TEST_DATABASE_URL"];
 if (!baseUrl) throw new Error("Missing required env var: TEST_DATABASE_URL");
@@ -18,6 +18,7 @@ const DB_URL = baseUrl.replace(/\/[^/]+$/, `/${testDb.dbName}`);
 
 const KEK_V1 = Buffer.alloc(32, 1).toString("base64");
 const KEK_V2 = Buffer.alloc(32, 2).toString("base64");
+const KEK_OTHER = Buffer.alloc(32, 5).toString("base64");
 const BLIND_INDEX_KEY = Buffer.alloc(32, 7).toString("base64");
 const ctx: KmsContext = { requestId: "kek-rewrap-test" };
 const freshUser = (): SubjectId => ({ kind: "user", userId: randomUUID() });
@@ -233,6 +234,128 @@ describe("rewrapSubjectKeys across KEK sources", () => {
     } finally {
       await raw`DROP TRIGGER erase_later_subject ON kumiko_subject_keys`;
       await raw`DROP FUNCTION erase_later_subject()`;
+    }
+  });
+
+  test("a target version below the source active version is refused", async () => {
+    await seed(KEK_V1, 1);
+    await expect(
+      rewrapSubjectKeys({
+        databaseUrl: DB_URL,
+        fromSource: { env: plainEnv(KEK_V2, 2) },
+        toSource: { env: plainEnv(KEK_V1, 1) },
+      }),
+    ).rejects.toThrow(/below the source active version 2/);
+  });
+
+  test("a row on the target version that the target KEK cannot unwrap is a failure, also in a dry run", async () => {
+    await seed(KEK_V1, 1);
+    const foreign = createPgKmsAdapter({
+      databaseUrl: DB_URL,
+      platformKek: KEK_OTHER,
+      kekVersion: 2,
+    });
+    await foreign.createKey(freshUser(), ctx);
+    await foreign.close();
+
+    const result = await rewrapSubjectKeys({
+      databaseUrl: DB_URL,
+      fromSource: { env: plainEnv(KEK_V1, 1) },
+      toSource: { env: plainEnv(KEK_V2, 2) },
+      dryRun: true,
+    });
+    expect(result.failures.map((f) => f.reason)).toEqual(["unwrap failed under target kek"]);
+    expect(printableRewrapReason("unwrap failed under target kek")).toBe(
+      "unwrap failed under target kek",
+    );
+  });
+
+  test("the same KEK on both sides is refused even with distinct versions", async () => {
+    await seed(KEK_V1, 1);
+    await expect(
+      rewrapSubjectKeys({
+        databaseUrl: DB_URL,
+        fromSource: { env: plainEnv(KEK_V1, 1) },
+        toSource: { env: plainEnv(KEK_V1, 2) },
+      }),
+    ).rejects.toThrow(/same KEK/);
+  });
+
+  test("plaintext and ciphertext in one slot are refused and name the side", async () => {
+    await seed(KEK_V1, 1);
+    await expect(
+      rewrapSubjectKeys({
+        databaseUrl: DB_URL,
+        fromSource: { env: plainEnv(KEK_V1, 1) },
+        toSource: { env: { ...plainEnv(KEK_V2, 2), PLATFORM_KEK_CIPHERTEXT: "sealed:stale" } },
+      }),
+    ).rejects.toThrow(/^target side: PLATFORM_KEK and PLATFORM_KEK_CIPHERTEXT are both set/);
+  });
+
+  test("a missing source KEK names the source side", async () => {
+    await seed(KEK_V1, 1);
+    await expect(
+      rewrapSubjectKeys({
+        databaseUrl: DB_URL,
+        fromSource: { env: {} },
+        toSource: { env: plainEnv(KEK_V2, 2) },
+      }),
+    ).rejects.toThrow(/^source side: No KEK configured/);
+  });
+
+  test("a failed UPDATE reports its SQLSTATE and nothing else", async () => {
+    await seed(KEK_V1, 1);
+    await raw`
+      CREATE FUNCTION deny_rewrap_update() RETURNS trigger AS $$
+      BEGIN
+        RAISE EXCEPTION 'secret-detail-must-not-leak' USING ERRCODE = '42501';
+      END $$ LANGUAGE plpgsql`;
+    await raw`
+      CREATE TRIGGER deny_rewrap_update BEFORE UPDATE ON kumiko_subject_keys
+      FOR EACH ROW EXECUTE FUNCTION deny_rewrap_update()`;
+    try {
+      const result = await rewrapSubjectKeys({
+        databaseUrl: DB_URL,
+        fromSource: { env: plainEnv(KEK_V1, 1) },
+        toSource: { env: plainEnv(KEK_V2, 2) },
+      });
+      expect(result.rewrapped).toBe(0);
+      expect(result.failures.map((f) => f.reason)).toEqual(["database error (42501)"]);
+      expect(printableRewrapReason("database error (42501)")).toBe("database error (42501)");
+      expect(printableRewrapReason("database error (not a code)")).toBe("database error");
+    } finally {
+      await raw`DROP TRIGGER deny_rewrap_update ON kumiko_subject_keys`;
+      await raw`DROP FUNCTION deny_rewrap_update()`;
+    }
+  });
+
+  test("a row moved by a parallel run is counted as concurrent, not as erased", async () => {
+    await seed(KEK_V1, 2);
+    // Re-wrapping the first row moves the second one to version 2 before its UPDATE runs,
+    // like a parallel rewrap run; its cipher_key stays live.
+    await raw`
+      CREATE FUNCTION move_later_subject() RETURNS trigger AS $$
+      BEGIN
+        UPDATE kumiko_subject_keys SET kek_version = 2
+        WHERE kek_version = 1 AND erased_at IS NULL;
+        RETURN NULL;
+      END $$ LANGUAGE plpgsql`;
+    await raw`
+      CREATE TRIGGER move_later_subject AFTER UPDATE ON kumiko_subject_keys
+      FOR EACH ROW WHEN (OLD.kek_version = 1 AND NEW.kek_version = 2)
+      EXECUTE FUNCTION move_later_subject()`;
+    try {
+      const result = await rewrapSubjectKeys({
+        databaseUrl: DB_URL,
+        fromSource: { env: plainEnv(KEK_V1, 1) },
+        toSource: { env: plainEnv(KEK_V2, 2) },
+      });
+      expect(result.rewrapped).toBe(1);
+      expect(result.skippedConcurrent).toBe(1);
+      expect(result.skippedErased).toBe(0);
+    } finally {
+      await raw`DROP TRIGGER move_later_subject ON kumiko_subject_keys`;
+      await raw`DROP FUNCTION move_later_subject()`;
     }
   });
 

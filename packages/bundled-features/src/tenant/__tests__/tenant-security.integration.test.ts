@@ -3,14 +3,20 @@
 // tenant isolation before the MembersScreen ships to apps.
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { asRawClient, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import {
+  asRawClient,
+  createEventStoreExecutor,
+  selectMany,
+} from "@cosmicdrift/kumiko-framework/db";
 import {
   access,
   createSystemUser,
   type SessionUser,
+  SYSTEM_TENANT_ID,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
+import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import {
   expectErrorIncludes,
@@ -46,7 +52,7 @@ import {
 } from "../../sessions/index.ts";
 import { hashPassword } from "../../shared/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { USER_STATUS, userEntity, userTable } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { createTenantFeature } from "../feature.ts";
 import { tenantInvitationEntity, tenantInvitationsTable } from "../invitation-table.ts";
@@ -1350,5 +1356,52 @@ describe("addMember is system-context only across tenants", () => {
         tenantId: TENANT_B_ID,
       }),
     ).toHaveLength(1);
+  });
+});
+
+describe("team:list userStatus", () => {
+  test("carries the member's account status and is null on a pending invitation", async () => {
+    const { id: restrictedId } = await seedUser(stack.db, {
+      email: "restricted@example.com",
+      displayName: "Restricted",
+      passwordHash: await hashPassword("pw-r-1234"),
+      emailVerified: true,
+    });
+    await seedTenantMembership(stack.db, {
+      userId: restrictedId,
+      tenantId: TENANT_A_ID,
+      roles: ["User"],
+    });
+    const restrictedRow = await selectMany(stack.db, userTable, { id: restrictedId });
+    const userExecutor = createEventStoreExecutor(userTable, userEntity, { entityName: "user" });
+    const restricted = await userExecutor.update(
+      {
+        id: restrictedId,
+        version: Number(restrictedRow[0]?.["version"]),
+        changes: { status: USER_STATUS.Restricted },
+      },
+      createSystemUser(SYSTEM_TENANT_ID),
+      createTenantDb({
+        db: stack.db,
+        tenantId: SYSTEM_TENANT_ID,
+        mode: "system",
+        reason: "the account status is privileged and only system handlers write it",
+      }),
+    );
+    expect(restricted.isSuccess).toBe(true);
+    await stack.http.writeOk(
+      AuthHandlers.inviteCreate,
+      { email: "pending-status@example.com", role: "Editor" },
+      tenantAdminA(),
+    );
+
+    const team = await stack.http.queryOk<{
+      rows: readonly { userId: string | null; email: string | null; userStatus: string | null }[];
+    }>(TenantQueries.teamList, {}, tenantAdminA());
+
+    expect(team.rows.find((row) => row.userId === tenantAdminAId)?.userStatus).toBe("active");
+    expect(team.rows.find((row) => row.userId === restrictedId)?.userStatus).toBe("restricted");
+    const pending = team.rows.find((row) => row.email === "pending-status@example.com");
+    expect(pending?.userStatus).toBeNull();
   });
 });

@@ -37,7 +37,10 @@ export async function runScriptsCheckStep(
     out.log(`    ! ${error instanceof Error ? error.message : String(error)}`);
     return 0;
   }
-  const report = managed.checkAppScripts(scripts, { hasUi: uiRoots.length > 0 });
+  const report = managed.checkAppScripts(scripts, {
+    hasUi: uiRoots.length > 0,
+    atGitRoot: managed.isAppAtGitRoot(repoRoot),
+  });
   if (report.knownExtras.length > 0)
     out.log(`    extras (standard): ${report.knownExtras.join(", ")}`);
   if (report.appExtras.length > 0) out.log(`    extras (app): ${report.appExtras.join(", ")}`);

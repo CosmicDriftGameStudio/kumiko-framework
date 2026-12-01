@@ -1,9 +1,9 @@
 import type { AuthClaimsContext, AuthClaimsHookDef } from "@cosmicdrift/kumiko-types/handlers";
 import type { DbTx } from "../db/connection.ts";
-import { runInSavepoint } from "../db/query.ts";
 import type { SessionUser } from "../engine/types/index.ts";
 
 import type { Logger } from "../logging/types.ts";
+import { runInTxSavepoint } from "./tx-savepoint.ts";
 
 // Shape the dispatcher (or a test harness) has to hand in: a way to build the
 // per-hook context and the list of registered hooks. Staying off the
@@ -20,8 +20,10 @@ export type ResolveAuthClaimsArgs = {
   readonly log?: Logger;
 };
 
-// Run every registered r.authClaims() hook in parallel and merge the results
-// into a single claim record.
+// Run every registered r.authClaims() hook and merge the results into a single
+// claim record. Hooks run in parallel without `tx`; with `tx` each runs in its own
+// savepoint and the savepoints of one transaction are serialized, so slow external
+// I/O in a hook adds up while the login holds its pool connection.
 //
 // Key policy:
 // - Auto-prefix: each key a hook returns is stored as `"<featureName>:<key>"`.
@@ -35,6 +37,9 @@ export type ResolveAuthClaimsArgs = {
 //
 // Error policy: best-effort. If a hook throws, the error is logged and that
 // feature's claims just don't end up in the record. Login still succeeds.
+// With `tx` this also holds when a hook catches a failed SQL statement itself and
+// returns fallback claims: the aborted savepoint cannot be released, so that hook's
+// claims are dropped and logged.
 // Rationale: claims are convenience identity-facts, not access-gates.
 // Security decisions must go through `roles` + field-access rules, both of
 // which are unaffected by a missing claim.
@@ -53,8 +58,12 @@ export async function resolveAuthClaims(
     const result = results[i];
     if (!result) continue;
     if (result.status === "rejected") {
-      // Already logged in runSingleHook's catch — Promise.allSettled just
-      // surfaces it here so the rest of the merge keeps going.
+      // Logged here, not inside the hook runner: a savepoint release failure or a
+      // contextFactory throw never reaches the hook body.
+      args.log?.warn("r.authClaims hook threw — dropping this feature's claims for this login", {
+        featureName: hook.featureName,
+        err: result.reason instanceof Error ? result.reason.message : String(result.reason),
+      });
       continue;
     }
     const claims = result.value;
@@ -90,33 +99,11 @@ export async function resolveAuthClaims(
 function hookRunnerFor(
   args: ResolveAuthClaimsArgs,
 ): (hook: AuthClaimsHookDef) => Promise<Record<string, unknown>> {
-  const { user, contextFactory, log, tx } = args;
+  const { user, contextFactory, tx } = args;
   if (!tx) {
     const ctx = contextFactory(user);
-    return (hook) => runSingleHook(hook, user, ctx, log);
+    return async (hook) => hook.fn(user, ctx);
   }
   return (hook) =>
-    runInSavepoint(
-      tx,
-      (savepoint) => runSingleHook(hook, user, contextFactory(user, savepoint as DbTx), log), // @cast-boundary db-runner savepoint handle is a transaction handle
-    );
-}
-
-// Isolate the try/catch so the calling Promise.allSettled only sees success
-// values — keeps the merge loop straightforward.
-async function runSingleHook(
-  hook: AuthClaimsHookDef,
-  user: SessionUser,
-  ctx: AuthClaimsContext,
-  log: Logger | undefined,
-): Promise<Record<string, unknown>> {
-  try {
-    return await hook.fn(user, ctx);
-  } catch (err) {
-    log?.warn("r.authClaims hook threw — dropping this feature's claims for this login", {
-      featureName: hook.featureName,
-      err: err instanceof Error ? err.message : String(err),
-    });
-    throw err;
-  }
+    runInTxSavepoint(tx, (savepoint) => hook.fn(user, contextFactory(user, savepoint)));
 }

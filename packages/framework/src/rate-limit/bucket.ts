@@ -63,13 +63,21 @@ function stripEmailPlusTag(address: string): string {
   return plus <= 0 ? address : `${local.slice(0, plus)}${address.slice(at)}`;
 }
 
+// `ipDigest` is the HMAC of the caller IP (scope "ip"): the bucket then counts per (IP, value).
 export function buildPayloadBucketKey(
   tenantId: string,
   handlerName: string,
   field: string,
   digest: string,
+  ipDigest?: string,
 ): string {
-  return `payload+handler:${tenantId}:${handlerName}:${field}:${digest}`;
+  return ipDigest === undefined
+    ? `payload+handler:${tenantId}:${handlerName}:${field}:${digest}`
+    : `payload+ip+handler:${tenantId}:${handlerName}:${field}:${ipDigest}:${digest}`;
+}
+
+export function digestOfCallerIp(digest: (value: string) => string, ip: string): string {
+  return digest(`caller-ip:${ip}`);
 }
 
 // Everything after the scope tag identifies the caller (IP, user/tenant id,

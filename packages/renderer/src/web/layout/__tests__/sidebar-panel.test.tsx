@@ -5,6 +5,24 @@ import { describe, expect, test } from "bun:test";
 import { render, screen } from "@testing-library/react";
 import { SidebarPanel } from "../sidebar-panel.tsx";
 
+describe("SidebarPanel — resize handle", () => {
+  const handleSelector = '[data-kumiko-layout="sidebar-panel-handle"]';
+
+  test("the default range renders the drag handle", () => {
+    const { container } = render(<SidebarPanel>rows</SidebarPanel>);
+    expect(container.querySelector(handleSelector)).not.toBeNull();
+  });
+
+  test("a fixed width (minWidth equals maxWidth) renders no handle", () => {
+    const { container } = render(
+      <SidebarPanel defaultWidth={240} minWidth={240} maxWidth={240}>
+        rows
+      </SidebarPanel>,
+    );
+    expect(container.querySelector(handleSelector)).toBeNull();
+  });
+});
+
 describe("SidebarPanel — tone", () => {
   test("default (nav) keeps the shell's sidebar chrome classes", () => {
     render(

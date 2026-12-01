@@ -372,6 +372,7 @@
         "!**/packages/framework/src/db/rebuild-marker.ts",
         "!**/packages/framework/src/engine/boot-validator/custom-screen-write-qns.ts",
         "!**/packages/feature-ast/src/codemod/pipeline-codemod.ts",
+        "!**/packages/server-runtime/src/boot/worker-heartbeat.ts",
         "!**/packages/server-runtime/src/build-prod-bundle.ts",
         "!**/packages/server-runtime/src/bundled-assets.ts",
         "!**/packages/server-runtime/src/run-prod-app-static-files.ts",

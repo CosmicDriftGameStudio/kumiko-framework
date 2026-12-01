@@ -36,6 +36,13 @@ describe("textFormattingPasteHtml", () => {
     expect(html).toBe("<p>Name</p><p>Street</p><p>a</p><p>b</p>");
   });
 
+  test("a line break in the HTML source is a space, only <br> separates lines", () => {
+    const html = textFormattingPasteHtml(
+      "<table><tbody><tr><td><p>Sehr geehrte Frau\nMüller</p></td><td>Name\n<br>Street</td></tr></tbody></table>",
+    );
+    expect(html).toBe("<p>Sehr geehrte Frau Müller</p><p>Name</p><p>Street</p>");
+  });
+
   test("emits the text of a nested table once", () => {
     const html = textFormattingPasteHtml(
       "<table><tbody><tr><td>outer<table><tbody><tr><td>inner</td></tr></tbody></table></td><td>next</td></tr></tbody></table>",

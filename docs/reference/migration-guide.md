@@ -2,7 +2,7 @@
 title: Migration Guide
 description: Breaking changes and migration hints for Kumiko upgrades
 status: reference
-verified: 2026-11-30
+verified: 2026-12-01
 ---
 
 # Migration Guide
@@ -2235,7 +2235,7 @@ formDraftFeature was kept next to createFormDraftFeature() for one release. Moun
 
 The import-extensions codemod rewrites relative import and export specifiers that end in .js or .jsx to the .ts or .tsx file next to the importer (import, export from, import type, import() and mock.module). It leaves a specifier alone and reports it when no such file exists. The framework repo itself now imports with .ts endings; its published dist is unchanged. tsc writes .js into the dist, and the .d.ts files keep .ts specifiers, which TypeScript resolves to the sibling .d.ts. An app tsconfig needs allowImportingTsExtensions: true, because the framework packages now ship sources with .ts specifiers and tsc checks them (the preset @cosmicdrift/kumiko-framework/tsconfig.app.json sets it). A tsconfig that emits JS also needs rewriteRelativeImportExtensions (TypeScript 5.7 or newer); a project that only type-checks code from another project reference needs rewriteRelativeImportExtensions false plus emitDeclarationOnly. Consumer code with .js endings keeps running once the option is set.
 
-**Migration:** Add `allowImportingTsExtensions: true` to the app tsconfig (or extend @cosmicdrift/kumiko-framework/tsconfig.app.json), then run the codemod (bun node_modules/@cosmicdrift/kumiko-framework/src/scripts/codemod/import-extensions.ts . --write); the guard import-extensions reports remaining .js specifiers.
+**Migration:** Add `allowImportingTsExtensions: true` to the app tsconfig (or extend @cosmicdrift/kumiko-framework/tsconfig.app.json), then run the codemod (`bun kumiko codemod import-extensions . --write`); the guard import-extensions reports remaining .js specifiers.
 
 **createDbConnection takes only the options object, the bun-db subpath is gone**
 
@@ -2995,7 +2995,7 @@ Final review batch D.
 
 **crossTenant removed from entity convention handlers; write handlers with escapeHatch need SystemAdmin-only access**
 
-**Migration:** Replace crossTenant: true with escapeHatch: { reason } (run bun node_modules/@cosmicdrift/kumiko-framework/src/scripts/codemod/migrate-cross-tenant.ts, then replace its placeholder reason, which is rejected otherwise). A create/update/delete/restore handler with escapeHatch must declare access: { roles: ["SystemAdmin"] }; list and detail handlers keep their access.
+**Migration:** Replace crossTenant: true with escapeHatch: { reason } by hand in every handler, each with a concrete reason (placeholder reasons are rejected). A create/update/delete/restore handler with escapeHatch must declare access: { roles: ["SystemAdmin"] }; list and detail handlers keep their access.
 
 **Field-level access.read with a where-rule now fails the boot (also on embedded sub-fields)**
 
@@ -3752,20 +3752,13 @@ e.g. `createTextField({ required: true })`. Add a stance to every call:
 deprecation warning for this shape is gone; there's nothing left for it
 to warn about.
 
-To find remaining call sites (the #2919 codemod mode below is the
-migration tool): `kumiko-guards guards
+To find remaining call sites: `kumiko-guards guards
 --guard="Text-Field Personal-Stance Guard"` flags every
-statically-decidable call missing a stance. `bun
-node_modules/@cosmicdrift/kumiko-framework/src/scripts/codemod/pii-personal-migration.ts
-<targetDir> --report-stance` classifies unannotated text/longText fields
-by name heuristic (direct/user-owned/user-reference/near-miss/
-unclassified) to help pick the right stance — it does not add one
-automatically, since a wrong guess would be worse than the throw. This
-codemod is not wired into `kumiko upgrade --apply`; run it by hand. It
-also only transforms fields still carrying the OLD flag-based API
-(`pii`/`userOwned`/`tenantOwned`/`subjectRef`/`allowPlaintext`) — a field
-with no annotation at all was never in its mapping table and needs a
-stance added by hand either way.
+statically-decidable call missing a stance. Convert fields still carrying
+the OLD flag-based API
+(`pii`/`userOwned`/`tenantOwned`/`subjectRef`/`allowPlaintext`) by hand, and
+add a stance by hand to every field with no annotation at all; a guessed
+stance would be worse than the throw.
 
 ## 0.322.0
 

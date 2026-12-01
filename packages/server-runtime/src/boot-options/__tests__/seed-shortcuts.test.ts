@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { assertUniqueBootSeedKeys } from "../../boot/keyed-boot-seeds.ts";
+import { isSeedFnList } from "../resolve-boot-options.ts";
 import { resolveSeedShortcuts } from "../seed-shortcuts.ts";
 
 const TENANT_ID = "00000000-0000-4000-8000-000000000310";
@@ -109,5 +111,22 @@ describe("bootstrapAdminFromEnv", () => {
         { envSource: creatorEnv, hasAuth: true, hasAuthAdmin: true },
       ),
     ).toHaveLength(1);
+  });
+});
+
+describe("seed lists with keyed seeds", () => {
+  const keyed = { key: "backfill", run: async (): Promise<"done"> => "done" } as const;
+
+  test("a list mixing functions and keyed seeds is a seed list, a config object is not", () => {
+    expect(isSeedFnList([async () => undefined, keyed])).toBe(true);
+    expect(isSeedFnList({ run: [keyed] })).toBe(false);
+  });
+
+  test("duplicate and empty keys are refused", () => {
+    expect(() => assertUniqueBootSeedKeys([keyed, { ...keyed }])).toThrow(
+      /key "backfill" is used by more than one seed/,
+    );
+    expect(() => assertUniqueBootSeedKeys([{ ...keyed, key: "" }])).toThrow(/must not be empty/);
+    expect(() => assertUniqueBootSeedKeys([keyed, { ...keyed, key: "other" }])).not.toThrow();
   });
 });

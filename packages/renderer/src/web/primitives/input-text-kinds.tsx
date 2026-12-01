@@ -125,7 +125,10 @@ export const renderTextareaKind: KindRenderer<"textarea"> = (props, { common }) 
     value={props.value}
     onChange={(e: ChangeEvent<HTMLTextAreaElement>) => props.onChange(e.target.value)}
     rows={props.rows ?? 4}
-    className="resize-y"
+    className={cn(
+      "resize-y",
+      props.readOnly === true && "border-border bg-muted/50 text-muted-foreground shadow-none",
+    )}
     {...(props.placeholder !== undefined && { placeholder: props.placeholder })}
     style={textareaMinHeight(props.rows ?? 4)}
     {...textareaShortcutProps(props)}

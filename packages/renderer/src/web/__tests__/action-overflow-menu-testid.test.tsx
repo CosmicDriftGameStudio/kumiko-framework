@@ -69,7 +69,8 @@ describe("ActionOverflowMenu item testId", () => {
     await userEvent.click(screen.getByTestId("action-overflow-menu-trigger"));
     const item = screen.getByTestId("action-overflow-menu-item-a");
     expect(item.className).toContain("flex-col");
-    expect(item.getAttribute("title")).toBe("Needs the larger plan");
+    expect(item.className).toContain("data-[disabled]:opacity-100");
+    expect(item.hasAttribute("title")).toBe(false);
     expect(screen.getByText("Needs the larger plan").closest(".opacity-50")).toBeNull();
     expect(screen.getByText("Alpha").className).toContain("opacity-50");
     const plain = screen.getByTestId("action-overflow-menu-item-b");

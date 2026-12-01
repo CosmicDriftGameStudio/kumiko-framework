@@ -116,7 +116,7 @@ type ListPayload = {
   // screen has its own filter while all use the same query handler.
   filter?: {
     readonly field: string;
-    readonly op: "eq" | "ne" | "lt" | "gt" | "lte" | "gte" | "in";
+    readonly op: "eq" | "ne" | "lt" | "gt" | "lte" | "gte" | "in" | "containsIgnoreCase";
     readonly value: unknown;
   };
   filters?: readonly NamedListFilterCondition[];

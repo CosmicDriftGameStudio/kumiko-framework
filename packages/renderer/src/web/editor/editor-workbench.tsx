@@ -32,7 +32,8 @@ export type EditorWorkbenchProps = {
     readonly preview: ReactNode;
     readonly left?: ReactNode;
   };
-  readonly save: WorkbenchSave;
+  /** Left out on a mask that cannot be saved: the save bar is not shown. */
+  readonly save?: WorkbenchSave;
 };
 
 // The shared edit/preview mask: editors that only differ in what they edit, which preview
@@ -67,18 +68,20 @@ export function EditorWorkbench({
         right={editing ? rail.edit : rail.preview}
         {...(rail.left !== undefined && { left: rail.left })}
       />
-      <EditorFooter
-        testIdPrefix={testId}
-        message={save.dirty ? { tone: "warn", text: t("kumiko.editor.unsavedChanges") } : null}
-        saveError={save.saveError}
-        modifiedAt={save.modifiedAt ?? null}
-        dirty={save.dirty}
-        busy={save.busy}
-        canSave={save.canSave}
-        onDiscard={save.onDiscard}
-        onSave={save.onSave}
-        {...(save.saveLabel !== undefined && { saveLabel: save.saveLabel })}
-      />
+      {save !== undefined && (
+        <EditorFooter
+          testIdPrefix={testId}
+          message={save.dirty ? { tone: "warn", text: t("kumiko.editor.unsavedChanges") } : null}
+          saveError={save.saveError}
+          modifiedAt={save.modifiedAt ?? null}
+          dirty={save.dirty}
+          busy={save.busy}
+          canSave={save.canSave}
+          onDiscard={save.onDiscard}
+          onSave={save.onSave}
+          {...(save.saveLabel !== undefined && { saveLabel: save.saveLabel })}
+        />
+      )}
     </EditorFrame>
   );
 }

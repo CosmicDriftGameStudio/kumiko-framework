@@ -21,7 +21,7 @@ import {
 import { resolveTemplateVariables } from "../template-validation.ts";
 import { TEMPLATE_KINDS, TEXT_BLOCK_KIND, UPSERT_KINDS } from "../web/constants.ts";
 import { contentFormatSchema, executor, folderSchema, localeSchema, slugSchema } from "./shared.ts";
-import { parseStoredJson, storedRecord } from "./template-gates.ts";
+import { parseStoredJson, refuseCodeManagedTextBlock, storedRecord } from "./template-gates.ts";
 import { gateTemplateWrite } from "./template-write.ts";
 
 type SetContentInput = Pick<
@@ -118,6 +118,12 @@ export function makeSetWrite(policy: TemplateEditPolicy) {
       const refused = refuseTemplateEdit(policy, event.user, { slug: event.payload.slug, kind });
       if (refused !== null) return refused;
       const override = event.payload.tenantIdOverride;
+      const codeManaged = refuseCodeManagedTextBlock(policy, {
+        tenantId: override ?? event.user.tenantId,
+        kind,
+        slug: event.payload.slug,
+      });
+      if (codeManaged !== null) return codeManaged;
       // @cast-boundary engine-payload — override is a zod-validated string, the
       // user's own tenantId is already TenantId-branded.
       const tenantId = (override ?? event.user.tenantId) as TenantId;

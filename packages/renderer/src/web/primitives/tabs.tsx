@@ -11,11 +11,13 @@ import { StatusBadge } from "../widgets/status-badge.tsx";
 // the first and last tab. -z-10 inside an isolated trigger keeps it behind icon, label and count.
 // pb-0.5 keeps the label where the former border-b-2 put it. transition-colors replaces the vendored
 // transition-all, which animated font-weight and let the indicator measure the pre-bold width.
-// outline-hidden keeps a transparent outline that forced-colors mode paints, where box-shadow rings vanish.
+// A transparent solid 2px outline is what forced-colors mode paints, where box-shadow rings vanish; it is
+// spelled out as width + style + colour so twMerge drops the vendored outline-1 and outline-ring instead of
+// leaving outline-1 to reset the style that outline-hidden sets to none.
 // Radix focuses the trigger from script on mousedown, which Chromium counts as :focus-visible, so a
 // mouse click would leave the keyboard ring behind; data-pointer-focus lives from mousedown to blur.
 const TAB_TRIGGER_CLASS =
-  "isolate h-full shrink-0 flex-none whitespace-nowrap rounded-none border-0 focus-visible:border-transparent bg-transparent px-0 pt-0 pb-0.5 text-sm font-medium text-foreground-secondary transition-colors after:hidden hover:text-foreground focus-visible:ring-0 focus-visible:outline-hidden focus-visible:-outline-offset-2 before:absolute before:inset-y-1.5 before:-z-10 before:rounded-md before:transition-colors before:duration-150 hover:before:bg-foreground/[0.07] dark:hover:before:bg-foreground/[0.10] focus-visible:before:ring-2 focus-visible:before:ring-inset focus-visible:before:ring-ring data-[pointer-focus]:focus-visible:before:ring-0 data-[state=active]:bg-transparent data-[state=active]:font-semibold data-[state=active]:text-foreground dark:text-foreground-secondary dark:data-[state=active]:bg-transparent dark:data-[state=active]:text-foreground";
+  "isolate h-full shrink-0 flex-none whitespace-nowrap rounded-none border-0 focus-visible:border-transparent bg-transparent px-0 pt-0 pb-0.5 text-sm font-medium text-foreground-secondary transition-colors after:hidden hover:text-foreground focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-transparent focus-visible:-outline-offset-2 before:absolute before:inset-y-1.5 before:-z-10 before:rounded-md before:transition-colors before:duration-150 hover:before:bg-foreground/[0.07] dark:hover:before:bg-foreground/[0.10] focus-visible:before:ring-2 focus-visible:before:ring-inset focus-visible:before:ring-ring data-[pointer-focus]:focus-visible:before:ring-0 data-[state=active]:bg-transparent data-[state=active]:font-semibold data-[state=active]:text-foreground dark:text-foreground-secondary dark:data-[state=active]:bg-transparent dark:data-[state=active]:text-foreground";
 
 // Strip inset and tab spacing per appearance. The muted looks pad each tab instead of the strip, so a
 // tab's hover and underline span its label plus 10px; "filter" insets the strip so its first label
@@ -171,8 +173,14 @@ export function DefaultTabs({
   // biome-ignore lint/correctness/useExhaustiveDependencies: items.length is the intended re-run trigger even though the effect body doesn't reference it directly.
   useLayoutEffect(() => {
     updateScrollEdges();
+  }, [items.length, updateScrollEdges]);
+
+  // Counts, labels or order can move the active tab without changing the list width, so the
+  // ResizeObserver stays silent. No dependency list: the measurement only sets primitive state, which
+  // bails out once the value is unchanged, and an unchanged measurement keeps a running glide.
+  useLayoutEffect(() => {
     measureIndicator(null);
-  }, [items.length, updateScrollEdges, measureIndicator]);
+  });
 
   useLayoutEffect(() => {
     const el = scrollerRef.current;

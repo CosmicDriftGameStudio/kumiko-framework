@@ -11,10 +11,12 @@ type LoadedBlock = {
   readonly contentFormat: string;
   readonly folder: string | null;
   readonly modifiedAt: string | null;
+  readonly codeManaged?: boolean;
 };
 
-function block(title: string, content: string): LoadedBlock {
+function block(title: string, content: string, codeManaged = false): LoadedBlock {
   return {
+    codeManaged,
     slug: "welcome",
     locale: "de",
     title,
@@ -75,6 +77,20 @@ describe("useTextBlockEditor", () => {
     expect(result.current.title).toBe("Willkommen");
     expect(result.current.content).toBe("Hallo");
     expect(result.current.dirty).toBe(false);
+  });
+
+  test("a code-managed block turns writing off even though the role may write", () => {
+    queryResult = { data: block("AGB", "Text", true), loading: false, error: null };
+    const { result } = renderHook(() => useTextBlockEditor(TARGET));
+    expect(result.current.codeManaged).toBe(true);
+    expect(result.current.canWrite).toBe(false);
+    expect(result.current.disabled).toBe(true);
+  });
+
+  test("a block that is not code-managed stays writable", () => {
+    const { result } = renderHook(() => useTextBlockEditor(TARGET));
+    expect(result.current.codeManaged).toBe(false);
+    expect(result.current.canWrite).toBe(true);
   });
 
   test("typing makes the editor dirty and discard restores the loaded values", () => {

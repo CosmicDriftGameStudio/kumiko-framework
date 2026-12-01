@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { FormValues } from "../headless/index.ts";
 import type { SectionProps } from "../primitives.tsx";
+import { cardTitleOptions } from "./card-title-options.ts";
 import { narrowAwareDescription } from "./narrow-description.tsx";
 import { renderAllRequiredHint } from "./render-edit-banners.tsx";
 import { renderFieldGrid } from "./render-edit-field-grid.tsx";
@@ -235,7 +236,12 @@ function renderCardFieldsSection<TValues extends FormValues, TCtx>(
   };
   return rc.wrapWizardStep(
     sectionKey,
-    <Card key={sectionKey} slots={slots} testId={`section-${sectionKey}`}>
+    <Card
+      key={sectionKey}
+      slots={slots}
+      options={cardTitleOptions(section)}
+      testId={`section-${sectionKey}`}
+    >
       {renderSectionFieldBody(rc.model, section, sectionKey)}
     </Card>,
   );

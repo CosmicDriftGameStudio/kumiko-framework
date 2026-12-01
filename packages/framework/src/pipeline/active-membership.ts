@@ -19,6 +19,7 @@ import type { Registry } from "../engine/types/index.ts";
 import { InternalError } from "../errors/index.ts";
 import { executeQuery } from "./dispatch-query.ts";
 import { type DispatchContext, resolveDbSource } from "./dispatch-shared.ts";
+import { runInTxSavepoint } from "./tx-savepoint.ts";
 import { rootWriteOrigin } from "./write-origin.ts";
 
 export type ActiveMembershipPolicy = {
@@ -146,9 +147,16 @@ export function resolveActiveMembershipFn(
   policy: ActiveMembershipPolicy,
   tx?: DbTx,
 ): Promise<ActiveMembershipResult> {
+  // On a handler tx a failing statement (e.g. in an app-owned membershipQuery) would leave the
+  // caller's transaction in 25P02 even if it catches the error, so the lookup is confined.
   return runInSystemRowLevelSecurityScope(
     "active membership lookup runs before the request tenant is established",
-    () => resolveActiveMembershipInScope(ctx, userId, tenantId, policy, tx),
+    () =>
+      tx
+        ? runInTxSavepoint(tx, (savepointTx) =>
+            resolveActiveMembershipInScope(ctx, userId, tenantId, policy, savepointTx),
+          )
+        : resolveActiveMembershipInScope(ctx, userId, tenantId, policy, undefined),
   );
 }
 

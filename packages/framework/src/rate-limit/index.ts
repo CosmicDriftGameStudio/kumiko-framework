@@ -4,6 +4,7 @@ export {
   buildBucketKey,
   buildPayloadBucketKey,
   createPayloadDigest,
+  digestOfCallerIp,
   normalizePayloadBucketValue,
 } from "./bucket.ts";
 export {

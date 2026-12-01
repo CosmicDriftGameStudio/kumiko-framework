@@ -80,6 +80,7 @@ export {
   TokensProvider,
   UserRolesProvider,
   useDebouncedValue,
+  useDebouncedWrite,
   useDispatcher,
   useDispatcherStatus,
   useForm,
@@ -142,6 +143,7 @@ export {
   RailRow,
   RailSection,
 } from "./editor/index.ts";
+export { useKeyDown } from "./hooks/use-key-down.ts";
 export type { NavIconKey } from "./icons.tsx";
 export { Icon } from "./icons.tsx";
 export type { AccentScopeProps } from "./layout/accent-scope.tsx";

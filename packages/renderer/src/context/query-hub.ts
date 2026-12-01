@@ -1,6 +1,6 @@
 import type { Dispatcher, DispatcherError, QueryResult } from "../headless/index.ts";
 import { isRecord } from "../headless/is-record.ts";
-import { subscribeToEntities } from "../hooks/live-query-entities.ts";
+import { payloadHasSearchTerm, subscribeToEntities } from "../hooks/live-query-entities.ts";
 import {
   createLiveRefetchScheduler,
   type LiveRefetchScheduler,
@@ -209,7 +209,9 @@ export function createQueryHub(dispatcher: Dispatcher, pools: QueryPools): Query
         entry.live = {
           watchers: 0,
           scheduler,
-          unsubscribe: subscribeToEntities(subscribeLive, liveEntities, scheduler.trigger),
+          unsubscribe: subscribeToEntities(subscribeLive, liveEntities, scheduler.trigger, {
+            includeSearchIndexed: payloadHasSearchTerm(entry.request.payload),
+          }),
         };
       }
       const watch = entry.live;

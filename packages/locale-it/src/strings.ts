@@ -397,6 +397,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
     "Usi {used} {label}, questo piano ne consente {limit}.",
   "billing-foundation.plans.blockedByStockCap":
     "Usi {used} {label}, questo piano ne consente {limit}.",
+  "billing-foundation.plans.overLimit":
+    "Il tuo utilizzo supera i limiti del tuo piano attuale. Aggiungere altro è bloccato finché non lo riduci o passi a un piano superiore.",
   "billing-foundation.errors.consentRequired":
     "Seleziona entrambe le caselle di consenso prima di continuare.",
   "billing-foundation.errors.consentTextOutdated":
@@ -1692,6 +1694,10 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "templateResolver.errors.noSystemTemplate":
     "Non esiste alcun modello di sistema attivo a cui ripristinare.",
   "templateResolver.errors.noDraft": "Non c'è alcuna bozza da scartare.",
+  "templateResolver.errors.textBlockCodeManaged":
+    "Questo blocco di testo è gestito centralmente e non può essere modificato qui.",
+  "template-resolver.editor.codeManaged":
+    "Questo testo è gestito centralmente e non può essere modificato qui.",
   "templateResolver.errors.template.invalidMeta": "Le impostazioni del modello non sono valide.",
   "templateResolver.errors.template.meta.subject.required": "Manca l'oggetto.",
   "templateResolver.errors.template.meta.subject.invalid":
@@ -1758,6 +1764,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "tenant-settings.settings": "Impostazioni dell'organizzazione",
   "tenant-settings.settings.section": "Valuta e lingua",
   "tenant-settings.settings.system": "Valori predefiniti delle organizzazioni",
+  "tenant.errors.tenantProtected":
+    "Questa organizzazione è protetta e non può essere rinominata né disattivata.",
   "tenant.members.actions.editRoles": "Modifica i ruoli",
   "tenant.members.cancel": "Annulla l'invito",
   "tenant.members.cancel.confirm":

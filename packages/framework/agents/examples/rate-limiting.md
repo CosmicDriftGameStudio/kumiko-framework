@@ -75,6 +75,21 @@ bucket key, so Redis never holds the address in plaintext. The check runs after 
 validation and before the handler, identically for matching and non-matching values, and is
 skipped for system callers. Exceeding it answers 429 `rate_limited`.
 
+### Per payload value and caller IP
+
+`additionalRateLimits` also works on query handlers. With `scope: "ip"` the bucket counts per
+(caller IP, payload value) instead of per value alone, so one caller cannot use up the budget of a
+value for everybody else. Without a client IP (jobs, internal calls) the bucket is skipped.
+
+```ts illustration
+r.queryHandler({
+  // ...
+  additionalRateLimits: [
+    { per: { payloadField: "caseId" }, scope: "ip", limit: 2, windowSeconds: 60 },
+  ],
+});
+```
+
 ## Extra routes
 
 Hand-written `extraRoutes` take the same `rateLimit` as `r.httpRoute`. buildServer enforces it through the shared Redis store before the body limit, `verify()` and the handler, so the limit holds across replicas and restarts. `"ip+handler"` keeps one bucket per `METHOD path`, `"ip"` shares one bucket with every route that declares it.
@@ -223,6 +238,44 @@ describe("L3 — combined buckets (per-user and per-tenant budget on submit-repo
     expect(res.status).toBe(403);
     const body = (await res.json()) as { error: { code: string } };
     expect(body.error.code).toBe("access_denied");
+  });
+});
+
+describe("L3 — payload bucket with scope ip on a query (case-status)", () => {
+  const caseStatus = "rl-showcase:query:case-status";
+
+  test("the third lookup of one case from one IP is rejected; another IP and another case still pass", async () => {
+    const callerA = { "x-forwarded-for": "10.99.0.20" };
+    const callerB = { "x-forwarded-for": "10.99.0.21" };
+
+    for (let i = 0; i < 2; i++) {
+      const ok = await stack.http.queryWithHeaders(caseStatus, { caseId: "c-1" }, admin, callerA);
+      expect(ok.status).toBe(200);
+    }
+    const blocked = await stack.http.queryWithHeaders(
+      caseStatus,
+      { caseId: "c-1" },
+      admin,
+      callerA,
+    );
+    expect(blocked.status).toBe(429);
+    const body = (await blocked.json()) as { error: { code: string } };
+    expect(body.error.code).toBe("rate_limited");
+
+    const otherIp = await stack.http.queryWithHeaders(
+      caseStatus,
+      { caseId: "c-1" },
+      admin,
+      callerB,
+    );
+    expect(otherIp.status).toBe(200);
+    const otherCase = await stack.http.queryWithHeaders(
+      caseStatus,
+      { caseId: "c-2" },
+      admin,
+      callerA,
+    );
+    expect(otherCase.status).toBe(200);
   });
 });
 
@@ -396,6 +449,18 @@ export function createRateLimitShowcaseFeature(): FeatureDefinition {
       access: { roles: ["Admin", "User"] },
       rateLimit: { per: "tenant+handler", limit: 20, windowSeconds: 600 },
       rateLimitCost: (payload) => payload.files.length,
+    });
+
+    // Per-payload budget on a query: each case id may be looked up 2 times a minute per caller IP,
+    // so one caller cannot exhaust the lookups of a case for everybody else.
+    r.queryHandler({
+      name: "case-status",
+      schema: z.object({ caseId: z.string().min(1) }),
+      handler: async ({ payload }) => ({ caseId: payload.caseId, status: "open" }),
+      access: { roles: ["Admin", "User"] },
+      additionalRateLimits: [
+        { per: { payloadField: "caseId" }, scope: "ip", limit: 2, windowSeconds: 60 },
+      ],
     });
 
     // A daily pseudonym of the HTTP caller for anonymous dedup and per-visitor limits, absent outside HTTP.

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useKeyDown } from "../hooks/use-key-down.ts";
 
 export function useStackedAreaTooltip(times: readonly number[]) {
   const [selectedTooltipAtMs, setSelectedTooltipAtMs] = useState<number | null>(null);
@@ -14,9 +15,6 @@ export function useStackedAreaTooltip(times: readonly number[]) {
   useEffect(() => {
     // skip: no tooltip card open, nothing to dismiss
     if (!isTooltipOpen) return;
-    const closeOnEscape = (event: globalThis.KeyboardEvent): void => {
-      if (event.key === "Escape") setSelectedTooltipAtMs(null);
-    };
     const closeOnOutsidePointerDown = (event: globalThis.PointerEvent): void => {
       const overlay = tooltipOverlayRef.current;
       // skip: pointer landed inside the overlay, taps there select a bucket instead
@@ -24,13 +22,18 @@ export function useStackedAreaTooltip(times: readonly number[]) {
         return;
       setSelectedTooltipAtMs(null);
     };
-    document.addEventListener("keydown", closeOnEscape);
     document.addEventListener("pointerdown", closeOnOutsidePointerDown);
     return () => {
-      document.removeEventListener("keydown", closeOnEscape);
       document.removeEventListener("pointerdown", closeOnOutsidePointerDown);
     };
   }, [isTooltipOpen]);
+
+  useKeyDown(
+    (event) => {
+      if (event.key === "Escape") setSelectedTooltipAtMs(null);
+    },
+    { enabled: isTooltipOpen },
+  );
 
   return { tooltipAtMs, setSelectedTooltipAtMs, tooltipOverlayRef, touchStartRef };
 }

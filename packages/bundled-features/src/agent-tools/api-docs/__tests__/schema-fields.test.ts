@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import * as z from "zod";
-import { typeLabel } from "../schema-fields.ts";
+import { examplePayload, fieldRows, typeLabel } from "../schema-fields.ts";
 
 function labelOf(schema: z.ZodType): string {
   return typeLabel(z.toJSONSchema(schema, { io: "input" }));
@@ -17,5 +17,27 @@ describe("typeLabel", () => {
 
   test("a plain number stays a number", () => {
     expect(labelOf(z.number())).toBe("number");
+  });
+
+  test("null is named once when nullable wrappers nest", () => {
+    expect(labelOf(z.string().uuid().nullable().nullable())).toBe("string (uuid) | null");
+  });
+});
+
+describe("fields a handler excludes", () => {
+  const schema = z.object({
+    id: z.string(),
+    changes: z.object({ title: z.string(), status: z.never().optional() }),
+  });
+  const json = z.toJSONSchema(schema, { io: "input" });
+
+  test("they have no row in the field table", () => {
+    expect(fieldRows(json).map((row) => row.name)).toEqual(["id", "changes", "changes.title"]);
+  });
+
+  test("the example leaves them out and satisfies the schema", () => {
+    const example = examplePayload(json);
+    expect(example).toEqual({ id: "text", changes: { title: "text" } });
+    expect(schema.safeParse(example).success).toBe(true);
   });
 });

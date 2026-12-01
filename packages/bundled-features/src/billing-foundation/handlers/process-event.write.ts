@@ -19,6 +19,7 @@ import {
   configuredPiiSubjectKms,
   encryptPiiFieldValues,
 } from "@cosmicdrift/kumiko-framework/crypto";
+import { runInOwnSavepoint } from "@cosmicdrift/kumiko-framework/db";
 import {
   defineWriteHandler,
   type HandlerContext,
@@ -51,7 +52,9 @@ import {
   type SubscriptionEventPayload,
 } from "../events.ts";
 import { getSubscriptionForTenant, type SubscriptionView } from "../get-subscription-for-tenant.ts";
+import { currentTierShortfalls } from "../plan-fit.ts";
 import { hasSeenProviderEvent } from "../provider-event-seen.ts";
+import type { BillingPlanCatalog } from "../types.ts";
 import {
   BILLING_SUBSCRIPTION_LOCK_NAMESPACE,
   isSubscriptionBlockingCheckout,
@@ -449,7 +452,46 @@ type ProcessEventData =
       readonly subscriptionAggregateId: string;
     };
 
-export function createProcessEventHandler(now: () => Temporal.Instant) {
+// The provider already charged for the new tier, so a tier the stock no longer fits is applied
+// anyway; the plans query then lists the overage and the stock-cap guards block further writes.
+async function warnIfTierExceedsStock(
+  ctx: HandlerContext,
+  catalog: Pick<BillingPlanCatalog, "fit" | "plans"> | undefined,
+  tenantId: string,
+  tier: string,
+): Promise<void> {
+  if (catalog === undefined) return;
+  // The check only feeds a warning: a failing app callback or count must not roll back the applied
+  // event, and a failed statement leaves the handler transaction aborted unless it ran in a savepoint.
+  let shortfalls: Awaited<ReturnType<typeof currentTierShortfalls>>;
+  try {
+    shortfalls = await runInOwnSavepoint(ctx.db, (savepointDb) =>
+      currentTierShortfalls(
+        { registry: ctx.registry, locale: ctx.locale, db: savepointDb },
+        catalog,
+        tier,
+      ),
+    );
+  } catch (e) {
+    // Only the error class: a driver or app message may carry row values.
+    const errorClass = e instanceof Error ? e.name : typeof e;
+    ctx.obs.log?.warn(
+      `[billing-foundation:process-event] tier fit check for tenant ${tenantId} failed (${errorClass}); the event is applied without the overage warning`,
+    );
+    return;
+  }
+  if (shortfalls.length === 0) return;
+  ctx.obs.log?.warn(
+    `[billing-foundation:process-event] tenant ${tenantId} moved to tier "${tier}" above its limits: ${shortfalls
+      .map((shortfall) => `${shortfall.used} of ${shortfall.limit} ${shortfall.label}`)
+      .join(", ")}`,
+  );
+}
+
+export function createProcessEventHandler(
+  now: () => Temporal.Instant,
+  catalog?: Pick<BillingPlanCatalog, "fit" | "plans">,
+) {
   return defineWriteHandler({
     name: "process-event",
     agent: { expose: false },
@@ -494,6 +536,11 @@ export function createProcessEventHandler(now: () => Temporal.Instant) {
         admission.consentId,
         stream,
       );
+      const appendedTierChange =
+        !result.duplicate && result.stale !== true && current?.tier !== payload.tier;
+      if (appendedTierChange) {
+        await warnIfTierExceedsStock(ctx, catalog, event.user.tenantId, payload.tier);
+      }
       return { isSuccess: true as const, data: result };
     },
   });

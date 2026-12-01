@@ -15,6 +15,7 @@ import type { FeatureDefinition } from "../types/index.ts";
 import type {
   EditExtensionSection,
   EditFieldsSection,
+  EditLayout,
   EditSectionSpec,
   RowAction,
 } from "../types/screen.ts";
@@ -240,6 +241,26 @@ export function rejectProjectionDetailOnlySection(
 
 export function editSectionLabel(section: EditSectionSpec): string {
   return section.title ?? section.id ?? "(untitled)";
+}
+
+// Only projectionDetail reads layout.sectionStyle and the section width; elsewhere they boot and do nothing.
+export function rejectProjectionDetailOnlyCardsOptions(
+  featureName: string,
+  screenId: string,
+  kind: "entityEdit" | "configEdit" | "actionForm",
+  layout: EditLayout,
+): void {
+  if (layout.sectionStyle !== undefined) {
+    throw bootRuleError(SCREEN_KIND_RULES.cardsOptionUnsupported, {
+      message: `[Feature ${featureName}] Screen "${screenId}" (${kind}) sets layout.sectionStyle — it only applies to projectionDetail screens.`,
+    });
+  }
+  for (const section of layout.sections) {
+    if (section.width === undefined) continue;
+    throw bootRuleError(SCREEN_KIND_RULES.cardsOptionUnsupported, {
+      message: `[Feature ${featureName}] Screen "${screenId}" (${kind}) section "${editSectionLabel(section)}" sets width — it only applies to projectionDetail screens.`,
+    });
+  }
 }
 
 export function validateRecordSectionActions(

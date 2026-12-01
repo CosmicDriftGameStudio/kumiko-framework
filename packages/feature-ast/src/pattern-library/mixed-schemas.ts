@@ -138,6 +138,11 @@ export const queryHandlerSchema: PatternFormSchema = {
       label: { en: "Rate limit", de: "Rate-Limit" },
       input: "json-readonly",
     },
+    {
+      path: "additionalRateLimits",
+      label: { en: "Per-payload rate limits", de: "Payload-Rate-Limits" },
+      input: "json-readonly",
+    },
   ],
 };
 

@@ -6,13 +6,24 @@ export function dateVariableKey(listName: string | null, name: string): string {
   return listName === null ? name : `${listName}.${name}`;
 }
 
+// A non-date item field shadows a top-level date variable of its name inside its row, as the
+// template validation resolves item fields first; this entry records that shadowing.
+const SHADOWING_ITEM_FIELD_PREFIX = "!";
+const shadowingItemFieldKey = (listName: string, name: string): string =>
+  `${SHADOWING_ITEM_FIELD_PREFIX}${dateVariableKey(listName, name)}`;
+
 // `undefined` means the editor has no variable schema, so every variable may be a date.
 export function isDateVariable(
   dateVariables: readonly string[] | undefined,
   listName: string | null,
   name: string,
 ): boolean {
-  return dateVariables === undefined || dateVariables.includes(dateVariableKey(listName, name));
+  if (dateVariables === undefined) return true;
+  if (listName === null) return dateVariables.includes(name);
+  if (dateVariables.includes(dateVariableKey(listName, name))) return true;
+  return (
+    dateVariables.includes(name) && !dateVariables.includes(shadowingItemFieldKey(listName, name))
+  );
 }
 
 export function dateVariableNames(variables: Readonly<Record<string, unknown>>): readonly string[] {
@@ -22,7 +33,11 @@ export function dateVariableNames(variables: Readonly<Record<string, unknown>>):
     const item = propertyOf(variable, "item");
     if (!isPlainObject(item)) continue;
     for (const [itemName, itemVariable] of Object.entries(item)) {
-      if (propertyOf(itemVariable, "type") === "date") names.add(dateVariableKey(name, itemName));
+      names.add(
+        propertyOf(itemVariable, "type") === "date"
+          ? dateVariableKey(name, itemName)
+          : shadowingItemFieldKey(name, itemName),
+      );
     }
   }
   return [...names];

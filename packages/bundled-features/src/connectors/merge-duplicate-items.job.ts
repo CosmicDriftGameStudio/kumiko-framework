@@ -8,6 +8,7 @@ import { deletingFolderIds } from "./stored-bytes.ts";
 
 type ItemRow = {
   readonly id: string;
+  readonly version: number;
   readonly sha256: string;
   readonly folderId: string | null;
   readonly fileRefId: string | null;
@@ -20,8 +21,11 @@ type ItemRow = {
 
 type MergeCounts = { groups: number; deletedItems: number; freedBytes: number };
 
+const MAX_GROUP_ATTEMPTS = 3;
+
 const ITEM_FIELDS = [
   "id",
+  "version",
   "sha256",
   "folderId",
   "fileRefId",
@@ -98,42 +102,66 @@ async function mergeGroups(
   counts: MergeCounts,
 ): Promise<void> {
   const doomed = new Set(await deletingFolderIds(ctx.db));
-  const groups = new Map<string, ItemRow[]>();
+  const groups = new Map<string, number>();
   for (const row of rows) {
     if (row.folderId !== null && doomed.has(row.folderId)) continue;
-    groups.set(row.sha256, [...(groups.get(row.sha256) ?? []), row]);
+    groups.set(row.sha256, (groups.get(row.sha256) ?? 0) + 1);
   }
-  for (const group of groups.values()) {
-    if (group.length >= 2) await mergeOneGroup(ctx, connectorId, group, counts);
+  for (const [sha256, size] of groups) {
+    if (size >= 2) await mergeOneGroup(ctx, connectorId, sha256, counts);
   }
 }
 
+// The page was read some groups ago, so the group is read again right before it is merged: an item
+// deleted, moved or put into a deleting folder since then must not decide what gets deleted.
+// A delivery that still moves the oldest item between that read and the move makes the move stale;
+// the group is then judged again on fresh rows instead of overwriting the newer path.
 async function mergeOneGroup(
   ctx: JobContext,
   connectorId: string,
-  group: readonly ItemRow[],
+  sha256: string,
   counts: MergeCounts,
 ): Promise<void> {
-  const [oldest, ...others] = [...group].sort(oldestFirst);
-  const target = [...group].sort(mostRecentlyTouched).at(-1);
-  if (oldest === undefined || target === undefined) return;
-  if (target.id !== oldest.id) {
-    const targetItem = await inboundItemExecutor.detail({ id: target.id }, ctx.systemUser, ctx.db);
-    if (!targetItem) return;
-    const moved = await moveInboundItem(
+  for (let attempt = 0; attempt < MAX_GROUP_ATTEMPTS; attempt += 1) {
+    const doomed = new Set(await deletingFolderIds(ctx.db));
+    const fresh = await selectMany<ItemRow>(
       ctx.db,
-      ctx.systemUser,
-      { id: oldest.id, connectorId },
-      {
-        relativePath: String(targetItem["relativePath"]),
-        sourceModifiedAt: target.sourceModifiedAt,
-      },
+      inboundItemTable,
+      { connectorId, sha256 },
+      { fields: ITEM_FIELDS },
     );
-    if (!moved.isSuccess) throw new Error(`moving inbound item ${oldest.id} failed`);
-    if (moved.gone) return;
+    const group = fresh.filter((row) => row.folderId === null || !doomed.has(row.folderId));
+    if (group.length < 2) return;
+    const [oldest, ...others] = [...group].sort(oldestFirst);
+    const target = [...group].sort(mostRecentlyTouched).at(-1);
+    if (oldest === undefined || target === undefined) return;
+    if (target.id !== oldest.id) {
+      const targetItem = await inboundItemExecutor.detail(
+        { id: target.id },
+        ctx.systemUser,
+        ctx.db,
+      );
+      if (!targetItem) return;
+      const moved = await moveInboundItem(
+        ctx.db,
+        ctx.systemUser,
+        { id: oldest.id, connectorId },
+        {
+          relativePath: String(targetItem["relativePath"]),
+          sourceModifiedAt: target.sourceModifiedAt,
+        },
+        oldest.version,
+      );
+      if (!moved.isSuccess) throw new Error(`moving inbound item ${oldest.id} failed`);
+      if (moved.gone) return;
+      if (moved.stale) continue;
+    } else if (!(await inboundItemExecutor.detail({ id: oldest.id }, ctx.systemUser, ctx.db))) {
+      return;
+    }
+    await deleteDuplicates(ctx, others, counts);
+    counts.groups += 1;
+    return;
   }
-  await deleteDuplicates(ctx, others, counts);
-  counts.groups += 1;
 }
 
 async function deleteDuplicates(

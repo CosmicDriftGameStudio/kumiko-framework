@@ -91,6 +91,8 @@ export function SidebarPanel({
     clamp(readStoredWidth(storageKey) ?? defaultWidth, minWidth, maxWidth),
   );
   const dragging = useRef(false);
+  // A fixed-width panel has nothing to drag; the handle would only be a dead hover strip.
+  const resizable = minWidth < maxWidth;
 
   useEffect(() => {
     if (setOccupied === undefined) return;
@@ -148,14 +150,16 @@ export function SidebarPanel({
       {children}
       {/* No keyboard equivalent on purpose: the width is optional, the content
           stays fully reachable without ever dragging. */}
-      <div
-        data-kumiko-layout="sidebar-panel-handle"
-        onPointerDown={startDrag}
-        className={cn(
-          "absolute inset-y-0 right-0 w-1 cursor-col-resize bg-transparent transition-colors",
-          tone === "surface" ? "hover:bg-border" : "hover:bg-sidebar-border",
-        )}
-      />
+      {resizable && (
+        <div
+          data-kumiko-layout="sidebar-panel-handle"
+          onPointerDown={startDrag}
+          className={cn(
+            "absolute inset-y-0 right-0 w-1 cursor-col-resize bg-transparent transition-colors",
+            tone === "surface" ? "hover:bg-border" : "hover:bg-sidebar-border",
+          )}
+        />
+      )}
     </div>
   );
 

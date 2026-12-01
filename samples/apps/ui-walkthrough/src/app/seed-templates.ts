@@ -4,7 +4,10 @@
 // system-template seed), never straight into the tables.
 
 import { seedAdmin } from "@cosmicdrift/kumiko-bundled-features/auth-email-password/seeding";
-import { BRANDING_QN } from "@cosmicdrift/kumiko-bundled-features/branding";
+import {
+  BRANDING_QN,
+  BRANDING_SETTINGS_SCREEN_QN,
+} from "@cosmicdrift/kumiko-bundled-features/branding";
 import { DEFAULT_MAIL_LAYOUT_MJML } from "@cosmicdrift/kumiko-bundled-features/renderer-mail-html";
 import {
   TemplateResolverHandlers,
@@ -119,10 +122,13 @@ export const seedTemplates: SeedFn = async (stack) => {
       },
       user,
     );
-  // Real multipart upload; every resource link and the branding logo consume their own file.
+  // Real multipart upload, the way the branding settings screen sends it: only a file uploaded
+  // for that screen field may be set as the branding logo.
   const uploadLogo = async (user: SessionUser): Promise<string> => {
     const logoPng = await readBundledAsset(LOGO_ASSET_NAME, { cwd: SAMPLE_APP_DIR });
     const form = new FormData();
+    form.append("actionForm", BRANDING_SETTINGS_SCREEN_QN);
+    form.append("fieldName", "logoFile");
     form.append(
       "file",
       new File([new Uint8Array(logoPng)], LOGO_RESOURCE_KEY, { type: "image/png" }),

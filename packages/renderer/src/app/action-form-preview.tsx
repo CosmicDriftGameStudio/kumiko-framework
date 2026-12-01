@@ -1,6 +1,13 @@
 import type {
   ActionFormPreview,
   ActionFormPreviewBanner,
+  EditSectionSpec,
+} from "@cosmicdrift/kumiko-framework/ui-types";
+import {
+  evalFieldCondition,
+  isFieldsEditSection,
+  normalizeEditField,
+  sectionFieldSpecs,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { isPlainObject, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { type ReactNode, useEffect, useMemo } from "react";
@@ -93,14 +100,37 @@ function pickPayload(values: FormValueMap, fieldNames: readonly string[]): FormV
   return payload;
 }
 
-/** Required fields of the payload that are still empty: the query would only answer a validation error. */
+/** Fields the user cannot fill right now: hidden or read-only by their layout condition, or excluded from the write. */
+function fieldsOutOfReach(
+  sections: readonly EditSectionSpec[] | undefined,
+  writeExcluded: readonly string[] | undefined,
+  values: FormValueMap,
+): ReadonlySet<string> {
+  const out = new Set(writeExcluded);
+  for (const section of sections ?? []) {
+    if (!isFieldsEditSection(section)) continue;
+    for (const spec of sectionFieldSpecs(section)) {
+      const { field, visible, readOnly } = normalizeEditField(spec);
+      const hidden = visible !== undefined && !evalFieldCondition(visible, values);
+      const locked = readOnly !== undefined && evalFieldCondition(readOnly, values);
+      if (hidden || locked) out.add(field);
+    }
+  }
+  return out;
+}
+
+/** Required fields of the payload that are still empty and that the user can fill: the query would only answer a validation error. */
 function missingRequired(
   payload: FormValueMap,
   fieldNames: readonly string[],
   fields: Readonly<Record<string, unknown>>,
+  outOfReach: ReadonlySet<string>,
 ): boolean {
   return fieldNames.some(
-    (name) => propertyOf(fields[name], "required") === true && isEmptyValue(payload[name]),
+    (name) =>
+      !outOfReach.has(name) &&
+      propertyOf(fields[name], "required") === true &&
+      isEmptyValue(payload[name]),
   );
 }
 
@@ -314,6 +344,17 @@ function previewKeyValueRows(
   }));
 }
 
+// An empty list stays hidden next to facts unless it carries its own empty text.
+function previewListIsShown(
+  preview: ActionFormPreview,
+  rowCount: number,
+  hasFacts: boolean,
+): boolean {
+  if (preview.list === undefined) return false;
+  const { emptyText } = preview.list;
+  return rowCount > 0 || typeof emptyText === "string" || (!hasFacts && emptyText !== false);
+}
+
 function PreviewListView({
   preview,
   data,
@@ -341,9 +382,7 @@ function PreviewListView({
     [asList, preview, rows, translate],
   );
   const emptyText = preview.list?.emptyText;
-  const showsList =
-    preview.list !== undefined && (rows.length > 0 || (!hasFacts && emptyText !== false));
-  if (!showsList) return null;
+  if (!previewListIsShown(preview, rows.length, hasFacts)) return null;
   const emptyStateText =
     typeof emptyText === "string"
       ? serverText(translate, emptyText, emptyText, undefined)
@@ -434,12 +473,17 @@ export function ActionFormPreviewPanel({
   preview,
   schema,
   fields,
+  layoutSections,
+  writeExcludedFields,
   values,
   translate,
   locale,
   onSubmitGate,
   onSubmitLabel,
 }: {
+  /** The form's layout; a required field its condition hides or locks does not hold the preview back. */
+  readonly layoutSections?: readonly EditSectionSpec[];
+  readonly writeExcludedFields?: readonly string[];
   readonly onSubmitGate?: (gate: PreviewSubmitGate | undefined) => void;
   /** Reports the label from `submitLabelField`; undefined while the preview is incomplete or failed. */
   readonly onSubmitLabel?: (label: string | undefined) => void;
@@ -456,7 +500,8 @@ export function ActionFormPreviewPanel({
   const liveSerialized = JSON.stringify(pickPayload(values, fieldNames));
   const serialized = useDebouncedValue(liveSerialized, REFERENCE_SEARCH_DEBOUNCE_MS);
   const payload = useMemo(() => parsePayload(serialized), [serialized]);
-  const incomplete = missingRequired(payload, fieldNames, fields);
+  const outOfReach = fieldsOutOfReach(layoutSections, writeExcludedFields, values);
+  const incomplete = missingRequired(payload, fieldNames, fields, outOfReach);
   const query = useQuery<unknown>(preview.query, payload, { enabled: !incomplete });
   // query.data keeps the previous values' answer until the new one settles, so a gate read in
   // that window could unlock the submit for values the server would block. A failed query stays a

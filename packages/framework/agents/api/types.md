@@ -1751,6 +1751,8 @@ type CardOptions = { // Card-Options — Verhalten/Optik, ebenfalls additiv erwe
   headerLayout?: "stacked" | "inline"; // "inline": title and subtitle on one baseline row at 16px inset, compact padding (the board's side panel).
   titleStyle?: "heading" | "label"; // "label": the title is a small uppercase muted label.
   headerPadding?: "default" | "flush"; // flush: px-0 pt-1 pb-2 (embedded list header).
+  titleIcon?: IconKey; // Icon left of the title; without a title it is not drawn.
+  titleOnNarrow?: false; // false hides the title below `sm` (the actions and subtitle stay).
 };
 ```
 
@@ -2507,6 +2509,19 @@ type RuntimeCellLink = (value: unknown, row?: Readonly<Record<string, unknown>>)
 type RuntimeCellLinkItems = (value: unknown, row?: Readonly<Record<string, unknown>>) => CellLinkItem[] | undefined; // Runtime-only like RuntimeCellLink; undefined means the cell uses its single renderer.
 type RuntimeRenderer = (value: unknown, row?: Readonly<Record<string, unknown>>) => string;
 type Translate = (key: string, params?: Readonly<Record<string, unknown>>) => string;
+```
+
+## packages/renderer/src/hooks/use-debounced-write.ts
+
+```ts
+type DebouncedWrite<T> = {
+  schedule: (value: T) => void; // Replaces the value waiting to be written and restarts the delay.
+  flush: () => Promise<void>; // Writes the waiting value now; resolves once nothing is waiting or running any more.
+  failed: boolean; // True after the last write failed or rejected; the next successful write clears it.
+};
+type DebouncedWriteResult = { // What a write must answer with; a dispatcher write result fits.
+  isSuccess: boolean;
+};
 ```
 
 ## packages/renderer/src/hooks/use-list-url-state.ts
@@ -4731,34 +4746,10 @@ type OpenToAllDeclaration = {
   personalData?: OpenToAllPersonalData;
 };
 type OpenToAllPersonalData = "tenant-members";
-type PayloadBucketNormalization = "email";
-type PayloadRateLimitOption = {
-  per: RateLimitPayloadBucket;
-  limit: number;
-  windowSeconds: number;
-  cost?: number;
-  normalize?: PayloadBucketNormalization;
-};
 type PreTransactionReservation = (event: WriteEvent, ctx: ReservationContext) => Promise<ReservationRelease | ReservationHandle | undefined>; // Runs in the dispatcher after every pre-handler gate (feature, rate limit, access, schema, validation, field roles) passed but before the handler transaction opens, so it must commit its own short write instead of holding a second connection while the transaction is open.
 type PreparedOrSkipped<TPrepared, TWhenNested> = [ TWhenNested ] extends [ BeforeTransactionWhenNested ] ? TPrepared | undefined : TPrepared; // The `prepared` type a handler sees: with `beforeTransactionWhenNested: "skip"` a nested run leaves it undefined.
 type PreparedWriteEvent<TPayload = unknown, TPrepared = unknown> = WriteEvent<TPayload> & ([ TPrepared ] extends [ undefined ] ? { prepared?: undefined; } : { prepared: TPrepared; }); // What a handler sees when its `beforeTransaction` phase ran: the phase's `data` as `prepared`; absent for handlers without the phase.
 type QueryHandlerFn<TPayload = unknown, TResult = unknown> = (query: QueryEvent<TPayload>, context: HandlerContext) => Promise<TResult>;
-const RATE_LIMIT_PERS: ["user", "tenant", "ip", "user+handler", "tenant+handler", "ip+handler"];
-type RateLimitDeclaration = RateLimitOption | RateLimitOptions | RateLimitDisabled;
-type RateLimitDisabled = {
-  disabled: true;
-  reason: string;
-};
-type RateLimitOption = {
-  per: RateLimitPer;
-  limit: number;
-  windowSeconds: number;
-  cost?: number;
-};
-type RateLimitOptions = [ RateLimitOption, ...RateLimitOption[] ];
-type RateLimitPayloadBucket = {
-  payloadField: string;
-};
 type ReservationConfirmContext = { // The dispatcher's own open handler transaction: a reservation must settle on it, not on HandlerContext, whose db is fail-closed for r.systemScope() handlers.
   tx: DbTx;
   tenantId: TenantId;
@@ -5260,6 +5251,37 @@ type MspErrorPolicy = {
 type ProjectionRowIdOf = (source: Pick<StoredEvent, "tenantId" | "aggregateId">) => string;
 type ProjectionTable = SchemaTable;
 type SingleStreamApplyFn<TPayload = Record<string, unknown>> = (event: StoredEvent<TPayload>, tx: ExecutorManagedRunner, table: ProjectionTable) => Promise<void>;
+```
+
+## packages/types/src/rate-limit-declaration.ts
+
+```ts
+type PayloadBucketNormalization = "email";
+type PayloadRateLimitOption = {
+  per: RateLimitPayloadBucket;
+  scope?: PayloadRateLimitScope;
+  limit: number;
+  windowSeconds: number;
+  cost?: number;
+  normalize?: PayloadBucketNormalization;
+};
+type PayloadRateLimitScope = "ip";
+const RATE_LIMIT_PERS: ["user", "tenant", "ip", "user+handler", "tenant+handler", "ip+handler"];
+type RateLimitDeclaration = RateLimitOption | RateLimitOptions | RateLimitDisabled;
+type RateLimitDisabled = {
+  disabled: true;
+  reason: string;
+};
+type RateLimitOption = {
+  per: RateLimitPer;
+  limit: number;
+  windowSeconds: number;
+  cost?: number;
+};
+type RateLimitOptions = [ RateLimitOption, ...RateLimitOption[] ];
+type RateLimitPayloadBucket = {
+  payloadField: string;
+};
 ```
 
 ## packages/types/src/rate-limit-types.ts

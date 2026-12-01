@@ -65,3 +65,77 @@ describe("relatedList section guidance", () => {
     expect(ruleIdsOf([feature])).toContain("list/link-params-without-screen-field");
   });
 });
+
+describe("rowAction typeToConfirm.field against the query row", () => {
+  function purgeAction(field: string) {
+    return {
+      id: "purge",
+      label: "actions.purge",
+      handler: "shop:write:purge",
+      confirm: "c",
+      typeToConfirm: { field },
+    };
+  }
+
+  function withPurgeHandler(r: Parameters<Parameters<typeof defineFeature>[1]>[0]) {
+    r.writeHandler({
+      name: "purge",
+      schema: z.object({}),
+      handler: async () => ({ isSuccess: true as const, data: {} }),
+      access: OPEN_TO_ALL,
+    });
+  }
+
+  function relatedListFeature(field: string) {
+    return defineFeature("shop", (r) => {
+      withPurgeHandler(r);
+      listQuery(r, ["name"]);
+      r.queryHandler({
+        name: "order:detail",
+        schema: z.object({}),
+        handler: async () => ({}),
+        access: OPEN_TO_ALL,
+        outputSchema: z.object({ title: z.string() }),
+      });
+      r.screen({
+        id: "order-detail",
+        type: "projectionDetail",
+        query: "shop:query:order:detail",
+        layout: {
+          sections: [
+            { title: "s", fields: ["title"] },
+            {
+              kind: "relatedList",
+              title: "Open",
+              query: "shop:query:order:list",
+              columns: ["name"],
+              rowActions: [purgeAction(field)],
+            },
+          ],
+        },
+      } as never);
+    });
+  }
+
+  function projectionListFeature(field: string) {
+    return defineFeature("shop", (r) => {
+      withPurgeHandler(r);
+      listQuery(r, ["name"]);
+      r.screen({
+        id: "orders",
+        type: "projectionList",
+        query: "shop:query:order:list",
+        columns: ["name"],
+        rowActions: [purgeAction(field)],
+      } as never);
+    });
+  }
+
+  test.each([
+    ["relatedList", relatedListFeature],
+    ["projectionList", projectionListFeature],
+  ] as const)("%s: a field of the row boots, an unknown field fails", (_kind, build) => {
+    expect(ruleIdsOf([build("name")])).toEqual([]);
+    expect(ruleIdsOf([build("ghost")])).toContain("query/output-field-missing");
+  });
+});

@@ -5,6 +5,7 @@ const LAYOUT = { slug: "tenant-layout-brief", kind: "pdf-layout" } as const;
 const EDITOR_A = { roles: ["EditorA"] };
 
 const policy = (...entries: { slug: string; role: string }[]) => ({
+  codeManagedTextBlocks: [],
   tenantEditable: entries.map(({ slug, role }) => ({
     kind: "document-pdf" as const,
     slug,
@@ -24,7 +25,7 @@ describe("mayEditTemplate :: tenant layouts", () => {
   });
 
   test("without any PDF template entry nobody but a SystemAdmin may", () => {
-    const none = { tenantEditable: [] };
+    const none = { tenantEditable: [], codeManagedTextBlocks: [] };
     expect(mayEditTemplate(none, EDITOR_A, LAYOUT)).toBe(false);
     expect(mayEditTemplate(none, { roles: ["SystemAdmin"] }, LAYOUT)).toBe(true);
   });
@@ -38,6 +39,7 @@ describe("mayEditTemplate :: tenant layouts", () => {
 
 describe("mayEditTemplate :: variants", () => {
   const withVariants = {
+    codeManagedTextBlocks: [],
     tenantEditable: [
       { kind: "document-pdf" as const, slug: "a", access: EDITOR_A, variants: true as const },
       { kind: "document-pdf" as const, slug: "b", access: EDITOR_A },

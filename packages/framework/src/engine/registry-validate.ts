@@ -1142,6 +1142,7 @@ export function computeHasRateLimitedHandler(state: RegistryState): void {
     }
     for (const h of state.queryHandlerMap.values()) {
       if (h.rateLimit !== undefined && !isRateLimitDisabled(h.rateLimit)) return true;
+      if (h.additionalRateLimits !== undefined) return true;
     }
     return false;
   })();

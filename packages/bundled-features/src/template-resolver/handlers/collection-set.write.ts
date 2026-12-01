@@ -13,6 +13,50 @@ import { refuseTemplateEdit, type TemplateEditPolicy } from "../template-edit-po
 import { DEFAULT_COLLECTION_ACCESS, isCollectionRefusedKind } from "../web/constants.ts";
 import { type CollectionEntryRow, collectionStore, storageFormatOf } from "./collection-shared.ts";
 import { folderSchema, localeSchema, slugSchema } from "./shared.ts";
+import { refuseCodeManagedTextBlock } from "./template-gates.ts";
+
+function kindNotAllowedFailure(kind: string) {
+  return writeFailure(
+    new ValidationError({
+      fields: [
+        {
+          path: "",
+          code: "kind_not_allowed",
+          i18nKey: "templateResolver.errors.collection.kindNotAllowed",
+          params: { detail: kind },
+        },
+      ],
+    }),
+  );
+}
+
+function slugExistsFailure(slug: string) {
+  return writeFailure(
+    new ValidationError({
+      fields: [
+        {
+          path: "slug",
+          code: "slug_exists",
+          i18nKey: "templateResolver.errors.collection.slugExists",
+          params: { detail: slug },
+        },
+      ],
+    }),
+  );
+}
+
+// The collection's access must not open a system template that the app did not unlock.
+async function refuseLockedSystemTemplate(
+  collection: ContentCollectionDefinition,
+  editPolicy: TemplateEditPolicy,
+  db: Parameters<typeof systemTemplateExists>[0],
+  user: Parameters<typeof refuseTemplateEdit>[1],
+  slug: string,
+) {
+  if (collection.ownership === "user") return null;
+  if (!(await systemTemplateExists(db, collection.kind, slug))) return null;
+  return refuseTemplateEdit(editPolicy, user, { slug, kind: collection.kind });
+}
 
 // Upsert inside one collection. Mirrors set.write for text-blocks, but the
 // kind comes from the declaration and the access rule is the collection's own,
@@ -47,24 +91,18 @@ export function makeCollectionSetWrite(
         : `Creates or overwrites the tenant-wide "${collection.id}" entry at a slug and locale, live on save with no draft stage; the change is visible to everyone who may reach this shared collection.`,
     handler: async (event, ctx) => {
       // Defense in depth: createTemplateResolverFeature already refuses these kinds at mount.
-      if (isCollectionRefusedKind(collection.kind)) {
-        return writeFailure(
-          new ValidationError({
-            fields: [
-              {
-                path: "",
-                code: "kind_not_allowed",
-                i18nKey: "templateResolver.errors.collection.kindNotAllowed",
-                params: { detail: collection.kind },
-              },
-            ],
-          }),
-        );
-      }
+      if (isCollectionRefusedKind(collection.kind)) return kindNotAllowedFailure(collection.kind);
       const override = event.payload.tenantIdOverride;
       // @cast-boundary engine-payload — override is a zod-validated string, the
       // user's own tenantId is already TenantId-branded.
       const tenantId = (override ?? event.user.tenantId) as TenantId;
+      const codeManaged = refuseCodeManagedTextBlock(editPolicy, {
+        tenantId,
+        kind: collection.kind,
+        slug: event.payload.slug,
+        ownership: collection.ownership,
+      });
+      if (codeManaged !== null) return codeManaged;
       const { db, streamTenantId } = requireForTenant(ctx, tenantId);
       // Scoped to the acting user even under a tenant override: a SystemAdmin
       // writing into another tenant still writes their own entry, never
@@ -84,17 +122,14 @@ export function makeCollectionSetWrite(
         );
       }
 
-      // The collection's access must not open a system template that the app did not unlock.
-      if (
-        collection.ownership !== "user" &&
-        (await systemTemplateExists(db, collection.kind, event.payload.slug))
-      ) {
-        const refused = refuseTemplateEdit(editPolicy, event.user, {
-          slug: event.payload.slug,
-          kind: collection.kind,
-        });
-        if (refused) return refused;
-      }
+      const lockedSystemTemplate = await refuseLockedSystemTemplate(
+        collection,
+        editPolicy,
+        db,
+        event.user,
+        event.payload.slug,
+      );
+      if (lockedSystemTemplate) return lockedSystemTemplate;
 
       const existing = await fetchOne<CollectionEntryRow>(db, store.table, {
         tenantId,
@@ -105,18 +140,7 @@ export function makeCollectionSetWrite(
       });
 
       if (existing && event.payload.createOnly === true) {
-        return writeFailure(
-          new ValidationError({
-            fields: [
-              {
-                path: "slug",
-                code: "slug_exists",
-                i18nKey: "templateResolver.errors.collection.slugExists",
-                params: { detail: event.payload.slug },
-              },
-            ],
-          }),
-        );
+        return slugExistsFailure(event.payload.slug);
       }
 
       if (existing) {

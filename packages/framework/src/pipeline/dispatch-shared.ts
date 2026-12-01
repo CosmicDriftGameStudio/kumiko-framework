@@ -51,6 +51,7 @@ import { emitDispatcherError, emitDispatcherHandler } from "../observability/sta
 import {
   buildBucketKey,
   buildPayloadBucketKey,
+  digestOfCallerIp,
   normalizePayloadBucketValue,
 } from "../rate-limit/index.ts";
 import { isPlainObject } from "../utils/is-plain-object.ts";
@@ -578,9 +579,17 @@ async function enforceBuckets(
   const [only, ...rest] = requests;
   // skip: no bucket to charge
   if (!only) return;
-  await (rest.length === 0
-    ? resolver.enforce(only.bucket, only.config)
-    : resolver.enforceAll(requests));
+  try {
+    await (rest.length === 0
+      ? resolver.enforce(only.bucket, only.config)
+      : resolver.enforceAll(requests));
+  } catch (error) {
+    // Backend failure (Redis down): fail closed as 503, same as L1/L2.
+    if (error instanceof RateLimitError) throw error;
+    throw new RateLimitUnavailableError({
+      cause: error instanceof Error ? error : new Error(String(error)),
+    });
+  }
 }
 
 // L3 rate limit gate. Called by both query and write paths before
@@ -641,19 +650,11 @@ export async function enforceRateLimit(
       message: `Handler "${handlerName}" declares rateLimit but no RateLimitResolver is configured. Load the rate-limiting feature or remove the option.`,
     });
   }
-  try {
-    await enforceBuckets(
-      context.rateLimit,
-      pending.map(({ request }) => request),
-    );
-    for (const { chargedKey } of pending) charged?.add(chargedKey);
-  } catch (error) {
-    // Backend failure (Redis down): fail closed as 503, same as L1/L2.
-    if (error instanceof RateLimitError) throw error;
-    throw new RateLimitUnavailableError({
-      cause: error instanceof Error ? error : new Error(String(error)),
-    });
-  }
+  await enforceBuckets(
+    context.rateLimit,
+    pending.map(({ request }) => request),
+  );
+  for (const { chargedKey } of pending) charged?.add(chargedKey);
 }
 
 // Payload-field rate limits (additionalRateLimits). Runs after schema
@@ -684,10 +685,13 @@ export async function enforcePayloadRateLimits(
     });
   }
   const requests: RateLimitBucketRequest[] = [];
-  for (const { per, limit, windowSeconds, cost, normalize } of limits) {
+  const ip = requestContext.get()?.ip;
+  for (const { per, scope, limit, windowSeconds, cost, normalize } of limits) {
     const value = data[per.payloadField];
     // skip: optional field not sent — nothing to bucket on
     if (value === undefined) continue;
+    // skip: ip-scoped bucket without a client IP (non-HTTP entry point), as buildBucketKey does
+    if (scope === "ip" && !ip) continue;
     if (typeof value !== "string") {
       throw new InternalError({
         message: `Handler "${handlerName}" additionalRateLimits payloadField "${per.payloadField}" is not a string.`,
@@ -698,6 +702,7 @@ export async function enforcePayloadRateLimits(
       handlerName,
       per.payloadField,
       digest(normalizePayloadBucketValue(value, normalize)),
+      scope === "ip" && ip ? digestOfCallerIp(digest, ip) : undefined,
     );
     requests.push({ bucket, config: { limit, windowSeconds, cost } });
   }

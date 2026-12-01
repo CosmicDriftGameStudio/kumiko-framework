@@ -148,33 +148,48 @@ function validateNoHeadingFields(
   });
 }
 
+type ScreenOfType<TType extends ScreenDefinition["type"]> = Extract<
+  ScreenDefinition,
+  { readonly type: TType }
+>;
+
+function validateDetailActionWiring(
+  featureName: string,
+  screen: ScreenOfType<"projectionDetail">,
+): void {
+  for (const action of screen.actions ?? []) {
+    validateActionNoFunctions(featureName, screen.id, "action", action);
+    validateActionConfirmOptions(featureName, screen.id, "action", action);
+  }
+  for (const action of [...(screen.banner?.actions ?? []), ...(screen.steps?.actions ?? [])]) {
+    validateActionConfirmOptions(featureName, screen.id, "action", action);
+  }
+}
+
+function validateListActionWiring(
+  featureName: string,
+  screen: ScreenOfType<"entityList" | "projectionList">,
+): void {
+  for (const action of screen.rowActions ?? []) {
+    validateActionNoFunctions(featureName, screen.id, "rowAction", action);
+    validateActionConfirmOptions(featureName, screen.id, "rowAction", action);
+  }
+  for (const action of screen.toolbarActions ?? []) {
+    validateActionNoFunctions(featureName, screen.id, "toolbarAction", action);
+    validateActionConfirmOptions(featureName, screen.id, "toolbarAction", action);
+    validateNoHeadingFields(featureName, screen.id, action);
+  }
+  if (screen.type === "entityList" && screen.expandableRow !== undefined) {
+    validateColumnsNoFunctions(featureName, screen.id, "entityList", screen.expandableRow.columns);
+  }
+}
+
 export function validateActionWiring(feature: FeatureDefinition): void {
   for (const screen of Object.values(feature.screens)) {
     validateLayoutActionDisabledReasons(feature.name, screen);
-    if (screen.type === "projectionDetail") {
-      for (const action of screen.actions ?? []) {
-        validateActionNoFunctions(feature.name, screen.id, "action", action);
-        validateActionConfirmOptions(feature.name, screen.id, "action", action);
-      }
-      continue;
-    }
-    if (screen.type !== "entityList" && screen.type !== "projectionList") continue;
-    for (const action of screen.rowActions ?? []) {
-      validateActionNoFunctions(feature.name, screen.id, "rowAction", action);
-      validateActionConfirmOptions(feature.name, screen.id, "rowAction", action);
-    }
-    for (const action of screen.toolbarActions ?? []) {
-      validateActionNoFunctions(feature.name, screen.id, "toolbarAction", action);
-      validateActionConfirmOptions(feature.name, screen.id, "toolbarAction", action);
-      validateNoHeadingFields(feature.name, screen.id, action);
-    }
-    if (screen.type === "entityList" && screen.expandableRow !== undefined) {
-      validateColumnsNoFunctions(
-        feature.name,
-        screen.id,
-        "entityList",
-        screen.expandableRow.columns,
-      );
+    if (screen.type === "projectionDetail") validateDetailActionWiring(feature.name, screen);
+    else if (screen.type === "entityList" || screen.type === "projectionList") {
+      validateListActionWiring(feature.name, screen);
     }
   }
 }

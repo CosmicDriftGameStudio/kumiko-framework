@@ -646,6 +646,9 @@ export type BillingPlansResult = {
     readonly tier: string;
     readonly labelKey: string;
     readonly benefits: readonly BillingPlanBenefit[];
+    /** Ready-made reasons the tenant's stock exceeds the limits of the tier it is on; derived
+     *  live from `catalog.fit`, so it clears once the stock is back within the limits. */
+    readonly overLimitReasons?: readonly string[];
   };
   readonly subscription: {
     readonly status: string;

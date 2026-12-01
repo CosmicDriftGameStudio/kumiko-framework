@@ -6,7 +6,7 @@
 import type { HandlerContext } from "@cosmicdrift/kumiko-framework/engine";
 import { isPluginBillingEnabled } from "./checkout-core.ts";
 import { getSubscriptionForTenant } from "./get-subscription-for-tenant.ts";
-import { blockedReasonsByTier } from "./plan-fit.ts";
+import { blockedReasonsByTier, currentTierShortfalls, overLimitReasonsOf } from "./plan-fit.ts";
 import {
   type BillingPlanCatalog,
   type BillingPlansResult,
@@ -168,6 +168,7 @@ export type BillingPlansBase = {
   readonly subscription: BillingPlansResult["subscription"];
   readonly blockingSubscription: boolean;
   readonly canPurchase: boolean;
+  readonly overLimitReasons: readonly string[];
 };
 
 export async function loadBillingPlansBase(
@@ -189,7 +190,18 @@ export async function loadBillingPlansBase(
       }
     : null;
   const canPurchase = userHasAnyRole(ctx.user.roles, purchaseRolesOf(catalog));
-  return { currentTierValue, subscriptionView, subscription, blockingSubscription, canPurchase };
+  const overLimitReasons = overLimitReasonsOf(
+    ctx,
+    await currentTierShortfalls(ctx, catalog, currentTierValue),
+  );
+  return {
+    currentTierValue,
+    subscriptionView,
+    subscription,
+    blockingSubscription,
+    canPurchase,
+    overLimitReasons,
+  };
 }
 
 export type ProviderPlanViews = {
@@ -260,13 +272,14 @@ export function toBillingPlansResult(
   base: BillingPlansBase,
   views: ProviderPlanViews,
 ): BillingPlansResult {
-  const { currentTierValue, subscription, canPurchase } = base;
+  const { currentTierValue, subscription, canPurchase, overLimitReasons } = base;
   return {
     enabled: views.enabled,
     currentTier: {
       tier: currentTierValue,
       labelKey: catalog.tierLabelKey(currentTierValue),
       benefits: catalog.benefits(currentTierValue),
+      ...(overLimitReasons.length > 0 && { overLimitReasons }),
     },
     subscription,
     canPurchase,

@@ -621,6 +621,7 @@ export type EditRelatedListSectionViewModel = Pick<
   | "itemNoun"
   | "pageSize"
   | "table"
+  | "testId"
 > & {
   readonly kind: "relatedList";
   readonly id?: string;

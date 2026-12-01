@@ -135,10 +135,13 @@ export function ProjectionDetailBody({
   const [actionError, setActionError] = useState<ErrorNotice | null>(null);
   // Every successful write of this detail reloads it (footer and header actions, related-list row
   // actions and inline cell edits through reloadHost), so the reload is where a stale failure goes.
-  const reloadDetail = useCallback(async () => {
+  const reloadDetailForSections = useCallback(async (): Promise<boolean> => {
     setActionError(null);
-    await reloadDetailData();
+    return reloadDetailData();
   }, [reloadDetailData]);
+  const reloadDetail = useCallback(async (): Promise<void> => {
+    await reloadDetailForSections();
+  }, [reloadDetailForSections]);
 
   const appFeatures = useAppFeatures();
   const userRoles = useUserRoles();
@@ -307,7 +310,7 @@ export function ProjectionDetailBody({
                   validationBlocked: false,
                   data: undefined,
                 })}
-                onReload={reloadDetail}
+                onReload={reloadDetailForSections}
                 onRelatedListDrawerAction={openDrawer}
                 {...(translate !== undefined && { translate })}
                 {...(hasTabs && activeSection !== undefined && { activeTabId: activeSection.id })}

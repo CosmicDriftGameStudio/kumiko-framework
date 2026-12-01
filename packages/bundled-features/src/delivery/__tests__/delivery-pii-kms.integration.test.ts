@@ -46,6 +46,8 @@ const testEmail = (userId: string | number) => `user-${userId}@test.com`;
 
 const admin = TestUsers.admin;
 const recipient = createTestUser({ id: 7, roles: ["User"] });
+// Never erased: the erase test above shreds `recipient`'s key for the rest of the file.
+const unaffectedRecipient = createTestUser({ id: 8, roles: ["User"] });
 
 const appFeature = defineFeature("app", (r) => {
   r.requires({ features: ["delivery"] });
@@ -127,8 +129,8 @@ afterAll(() => {
   resetPiiSubjectKmsForTests();
 });
 
-async function pingRecipient(): Promise<void> {
-  await stack.http.writeOk(qn("app", "write", "ping"), { toUserId: recipient.id }, admin);
+async function pingRecipient(toUserId = recipient.id): Promise<void> {
+  await stack.http.writeOk(qn("app", "write", "ping"), { toUserId }, admin);
 }
 
 describe("delivery attempt log under KMS", () => {
@@ -193,7 +195,7 @@ describe("delivery attempt log under KMS", () => {
       { email: directEmail, subjectId },
       admin,
     );
-    await pingRecipient();
+    await pingRecipient(unaffectedRecipient.id);
 
     const events = await selectMany(stack.db, eventsTable, { type: DELIVERY_ATTEMPT_EVENT });
     const direct = events
@@ -218,7 +220,7 @@ describe("delivery attempt log under KMS", () => {
       admin,
     );
     const otherSubjectBefore = beforeErase.rows.find(
-      (r) => r["recipientId"] === recipient.id && r["channel"] === "email",
+      (r) => r["recipientId"] === unaffectedRecipient.id && r["channel"] === "email",
     )?.["recipient"];
     // Guard against a vacuous pass: if the row fell outside the `limit 100`
     // window, both sides below would be `undefined` and the "unaffected"
@@ -241,7 +243,7 @@ describe("delivery attempt log under KMS", () => {
     // Other subjects (e.g. the plain `to:` recipient) are unaffected by the
     // share-token subject's erasure.
     const otherSubjectAfter = after.rows.find(
-      (r) => r["recipientId"] === recipient.id && r["channel"] === "email",
+      (r) => r["recipientId"] === unaffectedRecipient.id && r["channel"] === "email",
     )?.["recipient"];
     expect(otherSubjectAfter).toBe(otherSubjectBefore);
   });

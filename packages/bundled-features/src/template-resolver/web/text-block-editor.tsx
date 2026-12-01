@@ -17,7 +17,7 @@ function LoadBanners({ state }: { readonly state: EditorState }): ReactNode {
           {t("template-resolver.editor.loadFailed")}: {state.loadError.code}
         </Banner>
       )}
-      {!state.canWrite && !state.loading && (
+      {!state.canWrite && !state.codeManaged && !state.loading && (
         <Banner variant="info">{t("template-resolver.editor.readOnly")}</Banner>
       )}
       {state.savedMsg !== null && <Banner variant="info">{state.savedMsg}</Banner>}
@@ -47,6 +47,7 @@ export function TextBlockEditor({
       onContentChange={state.setContent}
       disabled={state.disabled}
       banners={<LoadBanners state={state} />}
+      {...(state.codeManaged && { editInfo: t("template-resolver.editor.codeManaged") })}
       details={[
         { label: t("template-resolver.editor.slugLabel"), value: state.slug },
         ...(state.locale !== ""
@@ -54,7 +55,11 @@ export function TextBlockEditor({
           : []),
       ]}
       fields={
-        <Field id="text-block-title" label={t("template-resolver.editor.titleLabel")} required>
+        <Field
+          id="text-block-title"
+          label={t("template-resolver.editor.titleLabel")}
+          required={!state.codeManaged}
+        >
           <Input
             kind="text"
             id="text-block-title"
@@ -62,19 +67,21 @@ export function TextBlockEditor({
             value={state.title}
             onChange={state.setTitle}
             disabled={state.disabled}
-            required
+            required={!state.codeManaged}
           />
         </Field>
       }
-      save={{
-        busy: state.submitting,
-        canSave: state.dirty && !state.disabled,
-        dirty: state.dirty,
-        onSave: () => void state.save(),
-        onDiscard: state.discard,
-        saveError: state.saveError,
-        modifiedAt: state.modifiedAt,
-      }}
+      {...(!state.codeManaged && {
+        save: {
+          busy: state.submitting,
+          canSave: state.dirty && !state.disabled,
+          dirty: state.dirty,
+          onSave: () => void state.save(),
+          onDiscard: state.discard,
+          saveError: state.saveError,
+          modifiedAt: state.modifiedAt,
+        },
+      })}
     />
   );
 }

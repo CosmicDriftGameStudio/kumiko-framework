@@ -1,6 +1,6 @@
 ---
 status: reference
-verified: 2026-11-24
+verified: 2026-12-01
 evidence: "packages/bundled-features/src/letter-foundation/constants.ts, send-letter.ts, provider-resolver.ts, accept-letter.ts, letter-usage.ts, handlers/approve.write.ts, handlers/cancel.write.ts, handlers/resolve-unknown.write.ts, handlers/preview.query.ts, jobs/submit-letter.job.ts, jobs/poll-letters.job.ts; packages/bundled-features/src/letter-provider-letterxpress/README.md; samples/recipes/letter-foundation"
 ---
 
@@ -52,7 +52,7 @@ customer (letters, sheets, pages, net cost), so the operator can bill it on.
      color: false,
      duplex: true,
      formRequirement: "formfrei",
-     idempotencyKey: `statement:${statementId}:${recipient.postalCode}:${recipient.street}`,
+     idempotencyKey: `statement:${statementId}:${recipientId}`,
      source: { entityType: "statement", entityId: statementId },
    });
    ```
@@ -76,8 +76,10 @@ A tested example is [`samples/recipes/letter-foundation`](../../samples/recipes/
 5. A poll job asks the provider every five minutes until the letter is `sent`, and for 14 days after that
    for a tracking number or a return.
 
-No job and no assistant can create an approved letter. Approval is a separate write with its own role,
-and the assistant asks the user before every call.
+No assistant can approve a letter: approval is a separate write with its own role, and the assistant
+asks the user before every call. The approval job approves a prepared letter on its own only when the
+app sets `approval: "auto"` in the `sendLetter` call (an option of the call, not a field of the input),
+and only while the price fits the monthly limit.
 
 ## For app developers
 
@@ -122,7 +124,8 @@ it.
 ### One letter per recipient
 
 Build the `idempotencyKey` from the business record and the recipient. A second click, a retry or a
-replayed job then returns the existing letter instead of printing a second one.
+replayed job then returns the existing letter instead of printing a second one. Use ids only: the
+`idempotencyKey` is stored unencrypted, so it must not contain personal data such as a name or an address.
 
 The key also returns a letter that has failed or was canceled. To send again after such a letter, add
 an attempt number to the key, for example the count of this recipient's letters that ended in `failed`,

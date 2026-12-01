@@ -104,6 +104,44 @@ describe("L3 — combined buckets (per-user and per-tenant budget on submit-repo
   });
 });
 
+describe("L3 — payload bucket with scope ip on a query (case-status)", () => {
+  const caseStatus = "rl-showcase:query:case-status";
+
+  test("the third lookup of one case from one IP is rejected; another IP and another case still pass", async () => {
+    const callerA = { "x-forwarded-for": "10.99.0.20" };
+    const callerB = { "x-forwarded-for": "10.99.0.21" };
+
+    for (let i = 0; i < 2; i++) {
+      const ok = await stack.http.queryWithHeaders(caseStatus, { caseId: "c-1" }, admin, callerA);
+      expect(ok.status).toBe(200);
+    }
+    const blocked = await stack.http.queryWithHeaders(
+      caseStatus,
+      { caseId: "c-1" },
+      admin,
+      callerA,
+    );
+    expect(blocked.status).toBe(429);
+    const body = (await blocked.json()) as { error: { code: string } };
+    expect(body.error.code).toBe("rate_limited");
+
+    const otherIp = await stack.http.queryWithHeaders(
+      caseStatus,
+      { caseId: "c-1" },
+      admin,
+      callerB,
+    );
+    expect(otherIp.status).toBe(200);
+    const otherCase = await stack.http.queryWithHeaders(
+      caseStatus,
+      { caseId: "c-2" },
+      admin,
+      callerA,
+    );
+    expect(otherCase.status).toBe(200);
+  });
+});
+
 describe("L1 — global IP middleware (covers every /api/* request)", () => {
   test("21st request from same IP returns 429 with l1:ip bucket", async () => {
     // L1 sits ahead of auth + every /api/* route. Target an authless,

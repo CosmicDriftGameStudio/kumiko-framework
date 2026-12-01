@@ -139,6 +139,69 @@ function planPriceProp({
   };
 }
 
+type NoticeError = NonNullable<ReturnType<typeof useQuery>["error"]>;
+
+function BillingPlansNotices({
+  result,
+  mutationError,
+  switchRequested,
+  locale,
+  t,
+}: {
+  readonly result: BillingPlansResult;
+  readonly mutationError: NoticeError | null;
+  readonly switchRequested: boolean;
+  readonly locale: string;
+  readonly t: UseTranslation;
+}): ReactNode {
+  const { Banner } = usePrimitives();
+  const { subscription } = result;
+  return (
+    <>
+      {!result.enabled && (
+        <Banner variant="info" testId="billing-plans-panel-disabled">
+          {t("billing-foundation.plans.billingDisabled")}
+        </Banner>
+      )}
+      {!result.canPurchase && (
+        <Banner variant="warning" testId="billing-plans-panel-readonly">
+          {t("billing-foundation.plans.purchaseNotAllowed")}
+        </Banner>
+      )}
+      {switchRequested && (
+        <Banner variant="info" testId="billing-plans-panel-switch-requested">
+          {t("billing-foundation.plans.planSwitchRequested")}
+        </Banner>
+      )}
+      {mutationError !== null && (
+        <Banner variant="error" testId="billing-plans-panel-mutation-error">
+          {t(mutationError.i18nKey, mutationError.i18nParams)}
+        </Banner>
+      )}
+      {subscription?.status === SubscriptionStatuses.pastDue && (
+        <Banner variant="warning" testId="billing-plans-panel-past-due">
+          {t("billing-foundation.plans.pastDue")}
+        </Banner>
+      )}
+      {result.currentTier.overLimitReasons !== undefined && (
+        <Banner variant="warning" testId="billing-plans-panel-over-limit">
+          {t("billing-foundation.plans.overLimit")} {result.currentTier.overLimitReasons.join(" ")}
+        </Banner>
+      )}
+      {subscription !== null && !subscription.terminal && subscription.cancelAt != null && (
+        <Banner variant="info" testId="billing-plans-panel-cancel-scheduled">
+          {t("billing-foundation.plans.cancelScheduled", {
+            date: toInstant(subscription.cancelAt).toLocaleString(locale, {
+              dateStyle: "medium",
+            }),
+          })}{" "}
+          {t("billing-foundation.plans.switchRequiresReactivation")}
+        </Banner>
+      )}
+    </>
+  );
+}
+
 export function BillingPlansPanel(_props: ExtensionSectionProps): ReactNode {
   const t = useTranslation();
   const locale = useLocale().locale();
@@ -326,43 +389,13 @@ export function BillingPlansPanel(_props: ExtensionSectionProps): ReactNode {
 
   return (
     <div className="flex flex-col gap-4" data-testid="billing-plans-panel">
-      {!result.enabled && (
-        <Banner variant="info" testId="billing-plans-panel-disabled">
-          {t("billing-foundation.plans.billingDisabled")}
-        </Banner>
-      )}
-      {!result.canPurchase && (
-        <Banner variant="warning" testId="billing-plans-panel-readonly">
-          {t("billing-foundation.plans.purchaseNotAllowed")}
-        </Banner>
-      )}
-      {switchRequested && (
-        <Banner variant="info" testId="billing-plans-panel-switch-requested">
-          {t("billing-foundation.plans.planSwitchRequested")}
-        </Banner>
-      )}
-      {mutationError !== null && (
-        <Banner variant="error" testId="billing-plans-panel-mutation-error">
-          {t(mutationError.i18nKey, mutationError.i18nParams)}
-        </Banner>
-      )}
-      {result.subscription?.status === SubscriptionStatuses.pastDue && (
-        <Banner variant="warning" testId="billing-plans-panel-past-due">
-          {t("billing-foundation.plans.pastDue")}
-        </Banner>
-      )}
-      {result.subscription !== null &&
-        !result.subscription.terminal &&
-        result.subscription.cancelAt != null && (
-          <Banner variant="info" testId="billing-plans-panel-cancel-scheduled">
-            {t("billing-foundation.plans.cancelScheduled", {
-              date: toInstant(result.subscription.cancelAt).toLocaleString(locale, {
-                dateStyle: "medium",
-              }),
-            })}{" "}
-            {t("billing-foundation.plans.switchRequiresReactivation")}
-          </Banner>
-        )}
+      <BillingPlansNotices
+        result={result}
+        mutationError={mutationError}
+        switchRequested={switchRequested}
+        locale={locale}
+        t={t}
+      />
       {consumerProtection !== undefined && canManage && result.subscription?.cancelAt == null && (
         <div>
           <Button

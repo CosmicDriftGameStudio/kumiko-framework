@@ -146,8 +146,8 @@ export const PROJECTION_DETAIL_RULES = {
   presentationOptionInvalid: {
     id: "projection-detail/presentation-option-invalid",
     summary:
-      'tabLabel and layout.narrowTabs need layout.mode "tabs"; hideOnNarrow and showOnNarrowOnly exclude each other on a section; photoGrid.badgeFirst needs badgeField; a section width needs layout.sectionStyle "cards"; a "half" section is not showOnNarrowOnly; layout.sectionStyle "cards" excludes photosBeside.',
-    fix: 'Use tabs mode for tabLabel/narrowTabs, set only one of hideOnNarrow/showOnNarrowOnly, set badgeField next to badgeFirst, set layout.sectionStyle: "cards" next to a section width, drop width "half" from a showOnNarrowOnly section, and use either sectionStyle "cards" or photosBeside.',
+      'tabLabel, tabBadge and layout.narrowTabs need layout.mode "tabs"; hideOnNarrow and showOnNarrowOnly exclude each other on a section; photoGrid.badgeFirst needs badgeField; a section width needs layout.sectionStyle "cards"; a "half" section is not showOnNarrowOnly; layout.sectionStyle "cards" excludes photosBeside.',
+    fix: 'Use tabs mode for tabLabel/tabBadge/narrowTabs, set only one of hideOnNarrow/showOnNarrowOnly, set badgeField next to badgeFirst, set layout.sectionStyle: "cards" next to a section width, drop width "half" from a showOnNarrowOnly section, and use either sectionStyle "cards" or photosBeside.',
   },
   wizardWriteForm: {
     id: "projection-detail/wizard-write-form",

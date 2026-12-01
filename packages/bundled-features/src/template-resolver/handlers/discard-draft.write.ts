@@ -8,6 +8,7 @@ import {
 } from "../template-edit-policy.ts";
 import { TemplateResolverErrors } from "../web/qualified-names.ts";
 import { executor } from "./shared.ts";
+import { refuseCodeManagedTextBlock } from "./template-gates.ts";
 import { loadTargetRow, type StatusTarget, writeAccessFor } from "./toggle-status.write.ts";
 
 function createDiscardDraftHandler(
@@ -32,6 +33,8 @@ function createDiscardDraftHandler(
         const refused = refuseTemplateEdit(policy, event.user, row);
         if (refused !== null) return refused;
       }
+      const codeManaged = refuseCodeManagedTextBlock(policy, row);
+      if (codeManaged !== null) return codeManaged;
       if (row.draft === null) {
         return writeFailure(
           new ValidationError({

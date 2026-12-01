@@ -11,11 +11,17 @@ type EntityLookup = Pick<DispatchContext["registry"], "getHandlerEntity" | "getE
 
 const MAX_NESTED_EVENT_STRIP_DEPTH = 8;
 
+// isPlainObject is true for typed arrays; walking their entries costs one iteration per byte
+// (OOM for media payloads) and binary data carries no echoed events or field-access rules.
+function isBinaryValue(value: unknown): boolean {
+  return ArrayBuffer.isView(value) || value instanceof ArrayBuffer;
+}
+
 // A handler may nest an executor result in its own data (`{ created: inner.data }`); the
 // echoed event inside it carries plaintext PII and must not reach the response either.
 // Returns the input unchanged when nothing was stripped.
 function stripNestedEchoedEvents(value: unknown, depth = 0): unknown {
-  if (depth > MAX_NESTED_EVENT_STRIP_DEPTH) return value;
+  if (depth > MAX_NESTED_EVENT_STRIP_DEPTH || isBinaryValue(value)) return value;
   if (Array.isArray(value)) {
     const items = value.map((item) => stripNestedEchoedEvents(item, depth + 1));
     return items.some((item, index) => item !== value[index]) ? items : value;
@@ -39,6 +45,7 @@ function maskLifecycleOrRow(
   data: unknown,
   user: SessionUser,
 ): unknown {
+  if (isBinaryValue(data)) return data;
   if (typeof data !== "object" || data === null || Array.isArray(data)) {
     return stripNestedEchoedEvents(data);
   }

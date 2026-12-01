@@ -5,7 +5,7 @@ import type {
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { FormatSpec } from "@cosmicdrift/kumiko-types/screen";
 import { applyFormatSpec, isSafeHref, type Translate } from "../headless/index.ts";
-import { requestLeave } from "../leave-guard.ts";
+import { requestTabSwitch } from "../leave-guard.ts";
 import type { FeatureSchema } from "./feature-schema.ts";
 import type { NavApi } from "./nav.tsx";
 import type { ReturnHost } from "./return-to.tsx";
@@ -27,7 +27,7 @@ export function runMetricNavigate(
   // (which always navigates) doesn't apply here.
   if (navigate.screen === undefined && navigate.entity === undefined) {
     const { tab } = navigate;
-    if (tab !== undefined) requestLeave(() => nav.setSearchParams({ tab }));
+    if (tab !== undefined) requestTabSwitch(() => nav.setSearchParams({ tab }));
     // skip: tab-only metric navigation never leaves the record
     return;
   }

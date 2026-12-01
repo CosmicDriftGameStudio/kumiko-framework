@@ -273,6 +273,8 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
     "This subscription is scheduled to end. Reactivate it before switching plans.",
   "billing-foundation.errors.planDoesNotFit": "You use {used} {label}, this plan allows {limit}.",
   "billing-foundation.plans.blockedByStockCap": "You use {used} {label}, this plan allows {limit}.",
+  "billing-foundation.plans.overLimit":
+    "Your usage exceeds the limits of your current plan. Adding more is blocked until you reduce it or switch to a larger plan.",
   "billing-foundation.errors.consentRequired": "Confirm both consent boxes before you continue.",
   "billing-foundation.errors.consentTextOutdated":
     "The consent text has changed. Reload the page and confirm again.",
@@ -947,6 +949,10 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
     "An entry with the slug “{detail}” already exists. Pick another one.",
   "templateResolver.errors.noSystemTemplate": "There is no active system template to reset to.",
   "templateResolver.errors.noDraft": "There is no draft to discard.",
+  "templateResolver.errors.textBlockCodeManaged":
+    "This text block is maintained centrally and cannot be edited here.",
+  "template-resolver.editor.codeManaged":
+    "This text is maintained centrally and cannot be edited here.",
   "templateResolver.errors.template.invalidMeta": "The template settings are invalid.",
   "templateResolver.errors.template.meta.subject.required": "The subject is missing.",
   "templateResolver.errors.template.meta.subject.invalid":
@@ -1011,6 +1017,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "tenant-settings.settings": "Tenant settings",
   "tenant-settings.settings.section": "Currency and language",
   "tenant-settings.settings.system": "Tenant defaults",
+  "tenant.errors.tenantProtected": "This tenant is protected and cannot be renamed or disabled.",
   "tenant.members.actions.editRoles": "Edit roles",
   "tenant.members.cancel": "Cancel invitation",
   "tenant.members.cancel.confirm": "Cancel this invitation? The invite link will stop working.",

@@ -311,6 +311,7 @@ const QUERY_HANDLER_HEADER_KEY_FLAGS: Readonly<Record<QueryHandlerHeaderKey, tru
   description: true,
   agent: true,
   rateLimit: true,
+  additionalRateLimits: true,
   escapeHatch: true,
 };
 const STREAM_HANDLER_HEADER_KEY_FLAGS: Readonly<Record<StreamHandlerHeaderKey, true>> = {

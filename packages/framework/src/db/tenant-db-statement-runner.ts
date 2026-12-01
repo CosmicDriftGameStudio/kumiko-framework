@@ -33,7 +33,9 @@ export function createTenantDbStatementRunner({
     table: SchemaTable | EntityTableMeta,
     runner: () => Promise<T>,
   ): Promise<T> {
-    signal?.throwIfAborted();
+    // Not a sync throw: withDbSpan is non-async, so a throw while the caller builds
+    // Promise.all([...]) would leave the sibling promises without a handler.
+    if (signal?.aborted) return Promise.reject(signal.reason);
     const scope = tenantDbRowLevelSecurityScope(
       mode === "system" ? { mode, reason } : { mode },
       tenantId,

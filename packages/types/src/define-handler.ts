@@ -154,6 +154,7 @@ export type QueryHandlerDefinition<
   readonly description?: string;
   readonly agent?: AgentHandlerHints;
   readonly rateLimit?: RateLimitDeclaration;
+  readonly additionalRateLimits?: readonly PayloadRateLimitOption[];
   readonly escapeHatch?: EscapeHatchDeclaration;
   readonly systemScope?: true;
   readonly dispatchOnly?: boolean;

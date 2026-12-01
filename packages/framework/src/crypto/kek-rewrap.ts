@@ -47,34 +47,68 @@ export type ResolvedKekSide = {
   readonly previousKeks: Readonly<Record<number, string>>;
 };
 
-export async function resolveKekSide(side: KekSideSource): Promise<ResolvedKekSide> {
+export type RewrapSideLabel = "source" | "target";
+
+// Both sides use the same standard env names, so a bare message cannot tell the operator which
+// side to fix. Messages here carry env names and versions only, never key material.
+function sideError(label: RewrapSideLabel, error: unknown): Error {
+  return new Error(`${label} side: ${error instanceof Error ? error.message : String(error)}`);
+}
+
+function onSide<T>(label: RewrapSideLabel, resolve: () => T): T {
+  try {
+    return resolve();
+  } catch (error) {
+    throw sideError(label, error);
+  }
+}
+
+// A KEK present as plaintext and as ciphertext lets the plaintext win silently; in a rewrap that
+// can re-wrap every key under a stale KEK while the run reports success.
+function assertSingleSourcePerSlot(env: KekSourceEnv): void {
+  for (const slot of ["PLATFORM_KEK", "PLATFORM_KEK_PREVIOUS"] as const) {
+    if (env[slot] && env[`${slot}_CIPHERTEXT`]) {
+      throw new Error(`${slot} and ${slot}_CIPHERTEXT are both set; set exactly one.`);
+    }
+  }
+}
+
+export async function resolveKekSide(
+  side: KekSideSource,
+  label: RewrapSideLabel,
+): Promise<ResolvedKekSide> {
+  onSide(label, () => assertSingleSourcePerSlot(side.env));
   const resolved = await resolvePlatformKeks(side.env, {
     slots: ["PLATFORM_KEK", "PLATFORM_KEK_PREVIOUS"],
     ...(side.fetch ? { fetch: side.fetch } : {}),
     log: () => undefined,
+  }).catch((error: unknown) => {
+    throw sideError(label, error);
   });
-  if (!resolved.PLATFORM_KEK) {
-    throw new Error(
-      "No KEK configured: set PLATFORM_KEK or PLATFORM_KEK_CIPHERTEXT with KMS wiring.",
-    );
-  }
-  const activeVersionRaw = resolved["PLATFORM_KEK_VERSION"];
-  const activeVersion = activeVersionRaw
-    ? parseKekVersion(activeVersionRaw, "PLATFORM_KEK_VERSION")
-    : 1;
-  const previousVersionRaw = resolved["PLATFORM_KEK_PREVIOUS_VERSION"];
-  if (Boolean(previousVersionRaw) !== Boolean(resolved.PLATFORM_KEK_PREVIOUS)) {
-    throw new Error(
-      "PLATFORM_KEK_PREVIOUS and PLATFORM_KEK_PREVIOUS_VERSION must be set together.",
-    );
-  }
-  const previousKeks: Record<number, string> = {};
-  if (resolved.PLATFORM_KEK_PREVIOUS && previousVersionRaw) {
-    const previousVersion = parseKekVersion(previousVersionRaw, "PLATFORM_KEK_PREVIOUS_VERSION");
-    assertPreviousOlderThanActive(previousVersion, activeVersion);
-    previousKeks[previousVersion] = resolved.PLATFORM_KEK_PREVIOUS;
-  }
-  return { activeKek: resolved.PLATFORM_KEK, activeVersion, previousKeks };
+  return onSide(label, () => {
+    if (!resolved.PLATFORM_KEK) {
+      throw new Error(
+        "No KEK configured: set PLATFORM_KEK or PLATFORM_KEK_CIPHERTEXT with KMS wiring.",
+      );
+    }
+    const activeVersionRaw = resolved["PLATFORM_KEK_VERSION"];
+    const activeVersion = activeVersionRaw
+      ? parseKekVersion(activeVersionRaw, "PLATFORM_KEK_VERSION")
+      : 1;
+    const previousVersionRaw = resolved["PLATFORM_KEK_PREVIOUS_VERSION"];
+    if (Boolean(previousVersionRaw) !== Boolean(resolved.PLATFORM_KEK_PREVIOUS)) {
+      throw new Error(
+        "PLATFORM_KEK_PREVIOUS and PLATFORM_KEK_PREVIOUS_VERSION must be set together.",
+      );
+    }
+    const previousKeks: Record<number, string> = {};
+    if (resolved.PLATFORM_KEK_PREVIOUS && previousVersionRaw) {
+      const previousVersion = parseKekVersion(previousVersionRaw, "PLATFORM_KEK_PREVIOUS_VERSION");
+      assertPreviousOlderThanActive(previousVersion, activeVersion);
+      previousKeks[previousVersion] = resolved.PLATFORM_KEK_PREVIOUS;
+    }
+    return { activeKek: resolved.PLATFORM_KEK, activeVersion, previousKeks };
+  });
 }
 
 /** Decrypts the source blind-index key and re-encrypts it under the target

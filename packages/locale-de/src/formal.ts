@@ -170,6 +170,8 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Sie nutzen {used} {label}, dieser Tarif erlaubt {limit}.",
   "billing-foundation.plans.blockedByStockCap":
     "Sie nutzen {used} {label}, dieser Tarif erlaubt {limit}.",
+  "billing-foundation.plans.overLimit":
+    "Ihre Nutzung übersteigt die Grenzen Ihres aktuellen Tarifs. Neues anlegen ist gesperrt, bis Sie die Nutzung verringern oder in einen größeren Tarif wechseln.",
   "billing-foundation.consent.cancelAnytime":
     "Sie können jederzeit zum Ende des laufenden Zeitraums kündigen.",
   "billing-foundation.consent.renews.day": "Verlängert sich täglich, bis Sie kündigen.",

@@ -9,6 +9,7 @@ import {
   createClientIpResolver,
 } from "@cosmicdrift/kumiko-framework/api";
 import { rankPreferredLocales } from "@cosmicdrift/kumiko-framework/i18n";
+import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import { resolveAndInjectPageHead } from "@cosmicdrift/kumiko-renderer/headless/apex";
 import { errorCodeOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { ASSETS_DIR, collectBuildScriptHashes } from "./build-prod-bundle.ts";
@@ -116,6 +117,18 @@ async function readBuildHashesFile(staticDir: string): Promise<readonly string[]
       "Rebuild with kumiko build, or set securityHeaders.csp.",
   );
   return [];
+}
+
+const log = createFallbackLogger("static-files");
+
+// A header value outside printable ASCII makes `new Response` throw, which would turn a 200 shell into a 500.
+const PRINTABLE_ASCII_RE = /^[\x20-\x7e]+$/;
+
+function robotsHeaderFor(robots: string | undefined): Record<string, string> {
+  if (typeof robots !== "string") return {};
+  if (PRINTABLE_ASCII_RE.test(robots)) return { "x-robots-tag": robots };
+  log.warn("page head robots value is not printable ASCII, X-Robots-Tag omitted");
+  return {};
 }
 
 // Bundled assets are server-side inputs (readBundledAsset), never public URLs.
@@ -253,8 +266,7 @@ export function buildStaticFallback(
     extraHeaders?: Record<string, string>,
     status?: number,
   ): Response {
-    const robotsHeader: Record<string, string> =
-      typeof html.robots === "string" ? { "x-robots-tag": html.robots } : {};
+    const robotsHeader = robotsHeaderFor(html.robots);
     // A not-found page carries no validator: a matching If-None-Match must
     // never turn a 404 into a bodyless 304.
     if (status === 404) {

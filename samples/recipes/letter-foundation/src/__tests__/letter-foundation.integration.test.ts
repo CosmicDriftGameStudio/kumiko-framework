@@ -129,6 +129,7 @@ async function statementPayload(overrides: Record<string, unknown> = {}) {
   statementCounter += 1;
   return {
     statementId: `statement-${statementCounter}`,
+    recipientId: "recipient-1",
     fileRefId: await seedPdf(),
     recipient: RECIPIENT,
     formRequirement: "textform",
@@ -181,6 +182,16 @@ describe("letter-foundation sample", () => {
     expect(first.created).toBe(true);
     expect(second).toEqual({ letterId: first.letterId, created: false });
     expect((await detailOf(first.letterId)).status).toBe(LETTER_STATE.awaitingApproval);
+  });
+
+  test("the key follows the recipient id, not the address", async () => {
+    const payload = await statementPayload();
+    const other = { ...payload, recipientId: "recipient-2", fileRefId: await seedPdf() };
+    const first = await sendStatement(payload);
+    const second = await sendStatement(other);
+    const again = await sendStatement({ ...payload, fileRefId: await seedPdf() });
+    expect(second.letterId).not.toBe(first.letterId);
+    expect(again).toEqual({ letterId: first.letterId, created: false });
   });
 
   test("schriftform needs the acknowledged risk", async () => {

@@ -21,6 +21,7 @@ type TextBlock = {
   readonly contentFormat: string;
   readonly folder: string | null;
   readonly modifiedAt: string | null;
+  readonly codeManaged?: boolean;
 };
 
 type EditTargetArgs = {
@@ -142,7 +143,7 @@ export function useTextBlockEditor(target: TargetRef) {
 
   const t = useTranslation();
   const editorContext = useCollectionEditorContext(collectionId);
-  const { contentFormat, canWrite } = editorContext;
+  const { contentFormat } = editorContext;
   const { submitting, error: saveError, clearError, write } = useContentWrite();
 
   // Same split as the tree provider: a node without a collection reads through
@@ -173,6 +174,8 @@ export function useTextBlockEditor(target: TargetRef) {
     loading,
     clearError,
   });
+  const codeManaged = loaded?.codeManaged === true;
+  const canWrite = editorContext.canWrite && !codeManaged;
   const { title, content, baselineTitle, baselineContent, savedMsg } = draft;
   const setTitle = (value: string): void => patch({ title: value });
   const setContent = (value: string): void => patch({ content: value });
@@ -209,6 +212,7 @@ export function useTextBlockEditor(target: TargetRef) {
     modifiedAt: loaded?.modifiedAt ?? null,
     editorContext,
     canWrite,
+    codeManaged,
     loading,
     loadError,
     submitting,

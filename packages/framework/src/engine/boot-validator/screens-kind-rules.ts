@@ -160,10 +160,10 @@ export const SCREEN_KIND_RULES = {
     summary: "recordTitleField is a field of the screen's entity.",
     fix: "Name an existing entity field.",
   },
-  entityEditCardsOptionUnsupported: {
-    id: "entity-edit/cards-option-unsupported",
+  cardsOptionUnsupported: {
+    id: "screen-kind/cards-option-unsupported",
     summary:
-      "An entityEdit screen sets no layout.sectionStyle and no section width; both are projectionDetail-only.",
+      "An entityEdit, configEdit or actionForm screen sets no layout.sectionStyle and no section width; both are projectionDetail-only.",
     fix: "Remove layout.sectionStyle and the section widths, or move the layout to a projectionDetail screen.",
   },
   entityEditReadOnlyFieldUnknown: {

@@ -162,7 +162,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
   function recordDelivery(
     run: NotifyRun,
     entry: DeliveryLogEntry,
-    deliveryAttemptId: string,
+    deliveryAttemptId?: string,
   ): void {
     run.deliveries.push({
       channel: entry.channel,
@@ -170,7 +170,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       status: entry.status,
       error: entry.error,
       ...(entry.confirmed === false && { confirmed: entry.confirmed }),
-      deliveryAttemptId,
+      ...(deliveryAttemptId !== undefined && { deliveryAttemptId }),
     });
   }
 
@@ -315,7 +315,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         // skip: logInlineFailure recorded and logged the failure
         return;
       }
-      await logDelivery(run, {
+      const sentEntry: DeliveryLogEntry = {
         tenantId,
         notificationType,
         channel: channel.name,
@@ -325,7 +325,18 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         error: result.error ?? null,
         priority,
         ...(result.confirmed === false && { confirmed: result.confirmed }),
-      });
+      };
+      // The message is out: a throwing log write must not reach the caller's catch, which
+      // would book "failed" and free the idempotency key so a retry sends it twice.
+      try {
+        await logDelivery(run, sentEntry);
+      } catch (err) {
+        logError.error(`${channel.name} sent but attempt log failed: ${errorKindOf(err)}`, {
+          notificationType,
+          channel: channel.name,
+        });
+        recordDelivery(run, withIdempotencyKey(run, sentEntry));
+      }
     }
   }
 

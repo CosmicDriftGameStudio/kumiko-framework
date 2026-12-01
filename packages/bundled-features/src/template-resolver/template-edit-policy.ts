@@ -28,6 +28,8 @@ export type TenantEditableTemplate = {
 
 export type TemplateEditPolicy = {
   readonly tenantEditable: readonly TenantEditableTemplate[];
+  /** Text-block slugs whose system copy the app seeds from code; every text-block write path on the system tenant refuses them, for everyone. */
+  readonly codeManagedTextBlocks: readonly string[];
 };
 
 type EditTarget = { readonly slug: string; readonly kind: string; readonly meta?: unknown };

@@ -40,10 +40,17 @@ export function workspaceMemberDirs(repoRoot: string): string[] {
     : isRecord(workspaces) && Array.isArray(workspaces["packages"])
       ? workspaces["packages"]
       : [];
+  const stringPatterns = patterns.filter(
+    (pattern): pattern is string => typeof pattern === "string",
+  );
+  const excluded = stringPatterns
+    .filter((pattern) => pattern.startsWith("!"))
+    .map((pattern) => new Bun.Glob(pattern.slice(1)));
   const dirs = new Set<string>();
-  for (const pattern of patterns) {
-    if (typeof pattern !== "string" || pattern.startsWith("!")) continue;
+  for (const pattern of stringPatterns) {
+    if (pattern.startsWith("!")) continue;
     for (const match of new Bun.Glob(pattern).scanSync({ cwd: repoRoot, onlyFiles: false })) {
+      if (excluded.some((glob) => glob.match(match))) continue;
       const dir = join(repoRoot, match);
       if (existsSync(join(dir, "package.json"))) dirs.add(dir);
     }
@@ -71,13 +78,17 @@ export function nodeModulesDirs(givenRepoRoot: string): string[] {
   add(repoRoot);
   for (const member of workspaceMemberDirs(repoRoot)) add(member);
   let fallbackTaken = existsSync(join(repoRoot, "node_modules"));
+  // The install the scan stands on: the repo, or the ancestor it fell back to. Only a parent
+  // workspace that lists this owner hoists into it.
+  let owner = repoRoot;
   for (let dir = dirname(repoRoot); ; dir = dirname(dir)) {
-    if (workspaceMemberDirs(dir).some((member) => normalizedDir(member) === repoRoot)) {
+    if (workspaceMemberDirs(dir).some((member) => normalizedDir(member) === owner)) {
       add(dir);
       if (existsSync(join(dir, "node_modules"))) fallbackTaken = true;
     } else if (!fallbackTaken && existsSync(join(dir, "node_modules"))) {
       add(dir);
       fallbackTaken = true;
+      owner = dir;
     }
     if (dirname(dir) === dir) break;
   }

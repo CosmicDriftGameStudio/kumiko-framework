@@ -61,6 +61,11 @@ function featureWith(kind: ScreenKind, bulkActions: unknown) {
       "bulk-too-big": z.array(z.string()).max(MAX_BULK_SELECTION + 1),
       "bulk-optional": z.array(z.string()).max(MAX_BULK_SELECTION).optional(),
       "bulk-optional-unbounded": z.array(z.string()).optional(),
+      "bulk-pipe-bounded": z.array(z.string()).pipe(z.array(z.string()).max(MAX_BULK_SELECTION)),
+      "bulk-pipe-after-transform": z
+        .array(z.string())
+        .transform((ids) => ids)
+        .pipe(z.array(z.string()).max(MAX_BULK_SELECTION)),
     };
     for (const [name, ids] of Object.entries(idsSchemas)) {
       r.writeHandler({
@@ -311,7 +316,13 @@ describe("validateBoot — list bulkActions", () => {
       ).toThrow(/marks sensitive or leaves out of its layout/);
     });
 
-    test.each(["bulk-unbounded", "bulk-too-big", "bulk-optional-unbounded", "bulk-missing-ids"])(
+    test.each([
+      "bulk-unbounded",
+      "bulk-too-big",
+      "bulk-optional-unbounded",
+      "bulk-missing-ids",
+      "bulk-pipe-after-transform",
+    ])(
       "a handler schema that does not bound idsField to MAX_BULK_SELECTION is rejected (%s)",
       (handlerName) => {
         expect(() =>
@@ -356,6 +367,7 @@ describe("validateBoot — list bulkActions", () => {
     test.each([
       "bulk-rename",
       "bulk-optional",
+      "bulk-pipe-bounded",
       "bulk-union-bounded",
       "bulk-transform-bounded",
       "bulk-preprocess-bounded",

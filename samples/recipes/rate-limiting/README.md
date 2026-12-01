@@ -67,6 +67,21 @@ bucket key, so Redis never holds the address in plaintext. The check runs after 
 validation and before the handler, identically for matching and non-matching values, and is
 skipped for system callers. Exceeding it answers 429 `rate_limited`.
 
+### Per payload value and caller IP
+
+`additionalRateLimits` also works on query handlers. With `scope: "ip"` the bucket counts per
+(caller IP, payload value) instead of per value alone, so one caller cannot use up the budget of a
+value for everybody else. Without a client IP (jobs, internal calls) the bucket is skipped.
+
+```ts illustration
+r.queryHandler({
+  // ...
+  additionalRateLimits: [
+    { per: { payloadField: "caseId" }, scope: "ip", limit: 2, windowSeconds: 60 },
+  ],
+});
+```
+
 ## Extra routes
 
 Hand-written `extraRoutes` take the same `rateLimit` as `r.httpRoute`. buildServer enforces it through the shared Redis store before the body limit, `verify()` and the handler, so the limit holds across replicas and restarts. `"ip+handler"` keeps one bucket per `METHOD path`, `"ip"` shares one bucket with every route that declares it.

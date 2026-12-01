@@ -8,6 +8,7 @@ import { DrawnPanel } from "../drawn-icons.ts"
 import { Slot } from "radix-ui"
 
 import { useIsMobile } from "./use-mobile.ts"
+import { useKeyDown } from "../hooks/use-key-down.ts"
 import { cn } from "../lib/cn.ts"
 import { Button } from "./button.tsx"
 import { Input } from "./input.tsx"
@@ -99,20 +100,15 @@ function SidebarProvider({
   }, [isMobile, setOpen, setOpenMobile])
 
   // Adds a keyboard shortcut to toggle the sidebar.
-  React.useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.key === SIDEBAR_KEYBOARD_SHORTCUT &&
-        (event.metaKey || event.ctrlKey)
-      ) {
-        event.preventDefault()
-        toggleSidebar()
-      }
+  useKeyDown((event) => {
+    if (
+      event.key === SIDEBAR_KEYBOARD_SHORTCUT &&
+      (event.metaKey || event.ctrlKey)
+    ) {
+      event.preventDefault()
+      toggleSidebar()
     }
-
-    window.addEventListener("keydown", handleKeyDown)
-    return () => window.removeEventListener("keydown", handleKeyDown)
-  }, [toggleSidebar])
+  })
 
   // We add a state so that we can do data-state="expanded" or "collapsed".
   // This makes it easier to style the sidebar with Tailwind classes.

@@ -216,7 +216,7 @@ export function createBillingFoundationFeature<TTier extends string = string>(
       //   - create-checkout-session: bare priceId-driven checkout (hardened,
       //     see checkout-core)
       //   - create-portal-session: Tenant Admin "Manage Subscription" flow
-      r.writeHandler(createProcessEventHandler(widened.now));
+      r.writeHandler(createProcessEventHandler(widened.now, widened.catalog));
       r.writeHandler(createCheckoutSessionHandler(widened));
       r.writeHandler(createPortalSessionHandler(widened));
       //   - process-payment-event: programmatic entry-point from the webhook-

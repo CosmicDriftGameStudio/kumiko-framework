@@ -28,6 +28,7 @@ import { catchUpJobsOf } from "../pipeline/registry-consumer-names.ts";
 import {
   createAccessInvalidationEventConsumer,
   createSearchEventConsumer,
+  createSearchIndexedPublisher,
   createSseBroadcastEventConsumer,
 } from "../pipeline/system-hooks.ts";
 import type { ResolvedCacheSyncBus } from "../redis/cache-sync-bus.ts";
@@ -139,7 +140,11 @@ function buildSystemEventConsumers(
     systemConsumers.push(createSseBroadcastEventConsumer(sseBroker));
   }
   if (searchConsumerEnabled && searchAdapter) {
-    systemConsumers.push(createSearchEventConsumer(searchAdapter, options.registry));
+    systemConsumers.push(
+      createSearchEventConsumer(searchAdapter, options.registry, {
+        ...(sseConsumerEnabled ? { onIndexed: createSearchIndexedPublisher(sseBroker) } : {}),
+      }),
+    );
   }
   if (jobTriggerConsumerEnabled && jobRunnerForTriggers && baseDb) {
     systemConsumers.push(

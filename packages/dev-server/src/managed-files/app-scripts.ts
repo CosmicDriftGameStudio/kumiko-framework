@@ -97,9 +97,13 @@ export function testCommandErrors(scripts: Readonly<Record<string, string>>): st
 
 export function checkAppScripts(
   scripts: Readonly<Record<string, string>>,
-  options: { readonly hasUi: boolean },
+  // `prepare` only sets core.hooksPath for the .husky folder at the git root, so a subfolder app does not need it.
+  options: { readonly hasUi: boolean; readonly atGitRoot?: boolean },
 ): AppScriptsReport {
-  const required = STANDARD_APP_SCRIPTS.filter((name) => name !== "test:dom" || options.hasUi);
+  const atGitRoot = options.atGitRoot ?? true;
+  const required = STANDARD_APP_SCRIPTS.filter(
+    (name) => (name !== "test:dom" || options.hasUi) && (name !== "prepare" || atGitRoot),
+  );
   const standard = new Set<string>(STANDARD_APP_SCRIPTS);
   const known = new Set<string>(KNOWN_EXTRA_APP_SCRIPTS);
   const extras = Object.keys(scripts).filter((name) => !standard.has(name));

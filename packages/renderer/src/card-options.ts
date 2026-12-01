@@ -1,3 +1,5 @@
+import type { IconKey } from "@cosmicdrift/kumiko-framework/ui-types";
+
 /** Card-Options — Verhalten/Optik, ebenfalls additiv erweiterbar. */
 export type CardOptions = {
   /** Body-Padding (px-6 py-6). false = randlos (Tabelle/eigene Tiles). Default true. */
@@ -26,4 +28,8 @@ export type CardOptions = {
   readonly titleStyle?: "heading" | "label";
   /** flush: px-0 pt-1 pb-2 (embedded list header). Default "default". */
   readonly headerPadding?: "default" | "flush";
+  /** Icon left of the title; without a title it is not drawn. */
+  readonly titleIcon?: IconKey;
+  /** false hides the title below `sm` (the actions and subtitle stay). Default shown. */
+  readonly titleOnNarrow?: false;
 };

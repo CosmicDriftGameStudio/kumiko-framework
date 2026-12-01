@@ -103,7 +103,7 @@ const section: EditRelatedListSectionViewModel = {
 
 function setup(
   sectionUnderTest: EditRelatedListSectionViewModel = section,
-  options: { readonly failWrites?: true } = {},
+  options: { readonly failWrites?: true; readonly hostReloadsList?: boolean } = {},
 ) {
   const writes: Array<{ type: string; payload: unknown }> = [];
   let listQueries = 0;
@@ -151,8 +151,11 @@ function setup(
                 parentId="order-1"
                 record={{ id: "order-1" }}
                 featureName="orders"
-                onAfterWrite={() => {
+                onAfterWrite={async () => {
                   hostReloads += 1;
+                  // The host's reload takes a while, like the projectionDetail refetch.
+                  await Promise.resolve();
+                  return options.hostReloadsList;
                 }}
               />
             </AppFeaturesProvider>
@@ -199,6 +202,19 @@ describe("RelatedListSection edit column", () => {
     expect(run.hostReloads()).toBe(1);
     expect(run.listQueries()).toBe(2);
   });
+  test("a host that reports it reloads the list leaves the list query to the host", async () => {
+    const run = setup(section, { hostReloadsList: true });
+    await waitFor(() => rtlScreen.getByTestId("editor-r1"));
+    expect(run.listQueries()).toBe(1);
+
+    fireEvent.change(rtlScreen.getByTestId("editor-r1"), { target: { value: "done" } });
+
+    await waitFor(() => expect(run.writes).toHaveLength(1));
+    await settle();
+    expect(run.hostReloads()).toBe(1);
+    expect(run.listQueries()).toBe(1);
+  });
+
   test("edit.field makes the column's cell the dropdown of another select field", async () => {
     const run = setup({
       ...section,

@@ -3,7 +3,15 @@ import type {
   RowActionDrawer,
   ToolbarAction,
 } from "@cosmicdrift/kumiko-framework/ui-types";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { AiAssistPayloadProvider } from "../components/ai-assist-payload.tsx";
 import { withDerivedValues } from "../components/form-derivation-patch.ts";
 import { RenderEdit } from "../components/render-edit.tsx";
@@ -26,6 +34,7 @@ import {
 } from "../inside-drawer.ts";
 import { PageHeaderSlotAvailableProvider } from "../page-header-slot.ts";
 import { usePrimitives } from "../primitives.tsx";
+import { HideRequiredMarkerContext } from "../required-marker-context.ts";
 import { screenFillsHeight } from "../screen-fills-height.ts";
 import { statusToneForOptionTone } from "../status-tone.ts";
 import { useActionFormConfirmAndLabels } from "./action-form-extras.tsx";
@@ -56,7 +65,7 @@ import {
   useMoneyCurrencyOverrides,
 } from "./entity-edit-prefill.ts";
 import type { FeatureSchema } from "./feature-schema.ts";
-import { hiddenRequiredFieldsFilled, layoutFieldNames } from "./layout-fields.ts";
+import { hiddenRequiredFieldsFilled, isRequiredField, layoutFieldNames } from "./layout-fields.ts";
 import { type NavApi, useHandoffForScreen, useNav } from "./nav.tsx";
 import { hasFlatDetailHeader } from "./projection-detail-flat-header.ts";
 import type { ProjectionDetailScreenWithTarget } from "./projection-detail-states.tsx";
@@ -468,6 +477,25 @@ function buildSuccessState(
   };
 }
 
+// Same suppression rules as the label star of a required field: hidden by `hideRequiredMarker` and
+// the all-fields-required mode, and not doubled on a field that is already `required`.
+function MarkedRequiredStar({
+  fieldName,
+  alreadyRequired,
+}: {
+  readonly fieldName: string;
+  readonly alreadyRequired: boolean;
+}): ReactNode {
+  const { Text } = usePrimitives();
+  const markerHidden = useContext(HideRequiredMarkerContext);
+  if (markerHidden || alreadyRequired) return null;
+  return (
+    <Text variant="required-mark" testId={`field-mark-required-${fieldName}`}>
+      *
+    </Text>
+  );
+}
+
 // Action form body: non-CRUD form driven by a write handler. Reuses
 // RenderEdit via a synthesized EntityDefinition + EntityEditScreen
 // definition (see action-form-shim.ts for the debt doc). The form mechanics
@@ -512,7 +540,7 @@ export function ActionFormBody({
   const insideDrawer = useInsideDrawer();
   const requestDrawerClose = useDrawerCloseRequest();
   const locale = useLocale().locale();
-  const { Banner, StatusBadge, Text } = usePrimitives();
+  const { Banner, StatusBadge } = usePrimitives();
   // Unused when drawer-hosted — onSuccess wins below first.
   const returnTarget = useReturnTarget(screen.id);
   const submittableFields = useMemo(() => actionFormSubmittableFields(screen), [screen]);
@@ -812,6 +840,10 @@ export function ActionFormBody({
         preview={preview}
         schema={schema}
         fields={screen.fields}
+        layoutSections={screen.layout.sections}
+        {...(screen.writeExcludedFields !== undefined && {
+          writeExcludedFields: screen.writeExcludedFields,
+        })}
         values={values}
         translate={effectiveTranslate}
         locale={locale}
@@ -846,6 +878,7 @@ export function ActionFormBody({
         initial={derivedInitial}
         {...(screen.derive !== undefined && { formDerivation: screen })}
         actionFormScreenQn={qualifyScreenId(schema.featureName, screen.id)}
+        seedQueryOptionDefaults
         {...(screen.valueDisplay !== undefined && { valueDisplay: screen.valueDisplay })}
         // Extension sections in the actionForm see the initial form values
         // (incl. searchParams prefill, e.g. ?incidentId=...) as initialValues;
@@ -881,9 +914,10 @@ export function ActionFormBody({
             return (
               <>
                 {marked && (
-                  <Text variant="required-mark" testId={`field-mark-required-${fieldName}`}>
-                    *
-                  </Text>
+                  <MarkedRequiredStar
+                    fieldName={fieldName}
+                    alreadyRequired={isRequiredField(screen.fields[fieldName])}
+                  />
                 )}
                 {badge !== undefined && (
                   <StatusBadge

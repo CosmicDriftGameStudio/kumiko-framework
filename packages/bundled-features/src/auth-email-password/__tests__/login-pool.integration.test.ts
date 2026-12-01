@@ -3,7 +3,14 @@
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { defineFeature, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
+import { buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
+import {
+  createEntity,
+  createTextField,
+  defineFeature,
+  type TenantId,
+} from "@cosmicdrift/kumiko-framework/engine";
+import type { Logger } from "@cosmicdrift/kumiko-framework/logging";
 import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
 import {
@@ -12,6 +19,7 @@ import {
   unsafeCreateEntityTable,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
+import * as z from "zod";
 import {
   createComplianceProfilesFeature,
   tenantComplianceProfileEntity,
@@ -43,7 +51,78 @@ const membershipCountFeature = defineFeature("memberships", (r) => {
   });
 });
 
+const WHOAMI_QN = "poolprobe:query:whoami";
+const READ_AS_MEMBER_QN = "poolprobe:write:read-as-member";
+
+// Claims via ctx.queryAs run on the savepoint handle of the login transaction.
+const queryAsClaimFeature = defineFeature("queryasclaim", (r) => {
+  r.authClaims(async (user, ctx) => {
+    const who = await ctx.queryAs(user, WHOAMI_QN, {});
+    return { who: JSON.stringify(who) };
+  });
+});
+
+const missingProbeTable = buildEntityTable(
+  createEntity({
+    name: "pool-missing-probe",
+    table: "read_pool_missing_probe",
+    fields: {
+      note: createTextField({ required: true, personal: false, reason: "technical_reference" }),
+    },
+  }),
+);
+
+// Catches its own failed statement and returns fallback claims; the aborted savepoint cannot
+// be released, so the resolver drops them and logs the feature name.
+const caughtSqlFeature = defineFeature("caughtsql", (r) => {
+  r.authClaims(async (_user, ctx) => {
+    try {
+      await ctx.db.selectMany(missingProbeTable);
+    } catch {
+      return { fallback: "yes" };
+    }
+    return {};
+  });
+});
+
+// A write handler that reads as a stored member through its own transaction.
+const poolProbeFeature = defineFeature("poolprobe", (r) => {
+  r.queryHandler({
+    name: "whoami",
+    schema: z.object({}),
+    handler: async (query) => ({ id: query.user.id }),
+    access: { openToAll: { reason: "test probe returning the caller identity" } },
+  });
+  r.writeHandler({
+    name: "read-as-member",
+    schema: z.object({ userId: z.string() }),
+    handler: async (event, ctx) => {
+      const result = await ctx.dispatch.queryAsMember(event.payload.userId, WHOAMI_QN, {});
+      return { isSuccess: true as const, data: { who: result } };
+    },
+    access: { roles: ["Admin"] },
+    escapeHatch: {
+      reason: "test: reads as a stored member through the handler transaction",
+      grants: ["systemIdentity"],
+    },
+  });
+});
+
+const warnCalls: { msg: string; data: Record<string, unknown> | undefined }[] = [];
+const captureLogger: Logger = {
+  warn: (msg: string, data?: Record<string, unknown>) => {
+    warnCalls.push({ msg, data });
+  },
+  info: () => {},
+  error: () => {},
+  debug: () => {},
+  child() {
+    return this;
+  },
+};
+
 let stack: TestStack;
+let memberUserId: string;
 
 beforeAll(async () => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
@@ -58,8 +137,11 @@ beforeAll(async () => {
       createTenantLifecycleFeature(),
       createAuthEmailPasswordFeature(),
       membershipCountFeature,
+      poolProbeFeature,
+      queryAsClaimFeature,
+      caughtSqlFeature,
     ],
-    extraContext: { configResolver: resolver, configEncryption: encryption },
+    extraContext: { configResolver: resolver, configEncryption: encryption, log: captureLogger },
     authConfig: {
       membershipQuery: "tenant:query:memberships",
       loginHandler: AuthHandlers.login,
@@ -82,6 +164,7 @@ beforeAll(async () => {
     { email: EMAIL, passwordHash: await hashPassword(PASSWORD), displayName: "pool" },
     TestUsers.systemAdmin,
   );
+  memberUserId = created.id;
   await seedTenantMembership(stack.db, { userId: created.id, tenantId: TENANT, roles: ["Member"] });
 });
 
@@ -104,7 +187,45 @@ describe("parallel logins on a saturated pool", () => {
       const body = await res.json();
       expect(body.token).toBeTypeOf("string");
       const payload = await stack.jwt.verify(body.token);
-      expect(payload.claims).toEqual({ "memberships:count": 1 });
+      expect(payload.claims).toEqual({
+        "memberships:count": 1,
+        "queryasclaim:who": JSON.stringify({ id: memberUserId }),
+      });
+    }
+  });
+
+  test("a hook that catches its own SQL error loses its claims and the drop is logged with the feature name", async () => {
+    warnCalls.length = 0;
+    const res = await stack.http.raw("POST", "/api/auth/login", {
+      email: EMAIL,
+      password: PASSWORD,
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    const payload = await stack.jwt.verify(body.token);
+    expect(payload.claims).not.toHaveProperty("caughtsql:fallback");
+    expect(payload.claims).toHaveProperty("memberships:count", 1);
+
+    const dropped = warnCalls.find(
+      (w) => w.msg.includes("authClaims") && w.data?.["featureName"] === "caughtsql",
+    );
+    expect(dropped).toBeDefined();
+  });
+});
+
+describe("queryAsMember inside a handler transaction on a saturated pool", () => {
+  test("POOL_SIZE + 1 parallel writes all answer", async () => {
+    const results = await Promise.all(
+      Array.from({ length: PARALLEL_LOGINS }, () =>
+        stack.http.writeOk<{ who: { id: string } }>(
+          READ_AS_MEMBER_QN,
+          { userId: memberUserId },
+          TestUsers.admin,
+        ),
+      ),
+    );
+    for (const result of results) {
+      expect(result.who).toEqual({ id: memberUserId });
     }
   });
 });

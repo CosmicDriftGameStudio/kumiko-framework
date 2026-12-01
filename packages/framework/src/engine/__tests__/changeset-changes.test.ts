@@ -113,6 +113,26 @@ describe("parseChangesetChanges", () => {
       expect(change?.affects).toBeUndefined();
     });
 
+    test("a phrase like `managed workflows` is rejected and points to the kumiko-managed marker", () => {
+      expect(() =>
+        parseChangesetChanges(
+          changeset("breaking", "migration: Rename it\naffects: managed workflows"),
+          ".changeset/affects.md",
+        ),
+      ).toThrow(/kumiko-managed/);
+    });
+
+    test("the `kumiko-managed` marker is accepted", () => {
+      const [change] = parseChangesetChanges(
+        changeset(
+          "breaking",
+          "migration: Rename it\naffects: kumiko-managed, kumiko.deploy.infraRef",
+        ),
+        ".changeset/affects.md",
+      );
+      expect(change?.affects).toEqual(["kumiko-managed", "kumiko.deploy.infraRef"]);
+    });
+
     test("`all` next to other entries is rejected", () => {
       expect(() =>
         parseChangesetChanges(

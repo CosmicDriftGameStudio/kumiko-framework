@@ -46,11 +46,22 @@ export function appendixCellProps(
   const { labelAppendix, fieldAppendix, fieldAppendixPlacement, fieldDescription } = props;
   const fieldName = field.field;
   const badge = declaredBadge(field, values, StatusBadge);
+  // The form-wide appendix answers per field; a field it has nothing for keeps its declared badge,
+  // and a field it does answer for (e.g. a required mark) shows the declared badge next to it.
+  const formAppendix = labelAppendix?.(fieldName);
+  const appendix =
+    formAppendix !== undefined && badge !== undefined ? (
+      <>
+        {formAppendix}
+        {badge}
+      </>
+    ) : (
+      (formAppendix ?? badge)
+    );
   const hint = field.hintField !== undefined ? nonEmptyText(values[field.hintField]) : undefined;
   const declaredDescription = fieldDescription?.(fieldName, values);
   return {
-    ...(labelAppendix !== undefined && { labelAppendix: labelAppendix(fieldName) }),
-    ...(labelAppendix === undefined && badge !== undefined && { labelAppendix: badge }),
+    ...(appendix !== undefined && { labelAppendix: appendix }),
     ...(fieldAppendix !== undefined && { fieldAppendix: fieldAppendix(fieldName) }),
     ...(fieldAppendixPlacement !== undefined && { appendixPlacement: fieldAppendixPlacement }),
     ...((declaredDescription ?? hint) !== undefined && {
@@ -153,7 +164,7 @@ function createFieldCellRenderer<TValues extends FormValues, TCtx>(
           model.setFieldUntyped(field.field, v);
           clearErrorsAndValidate(field.field);
         }}
-        {...(props.actionFormScreenQn !== undefined && {
+        {...(props.seedQueryOptionDefaults === true && {
           onSuggest: (value: string) => {
             form.controller.seedField(field.field, value);
             form.clearErrorsOnInput(field.field);

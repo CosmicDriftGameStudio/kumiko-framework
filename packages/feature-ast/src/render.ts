@@ -405,6 +405,9 @@ function renderQueryHandler(p: QueryHandlerPattern): string {
   if (p.description !== undefined) lines.push(`  description: ${JSON.stringify(p.description)},`);
   if (p.agent !== undefined) lines.push(`  agent: ${renderValue(p.agent)},`);
   if (p.rateLimit !== undefined) lines.push(`  rateLimit: ${renderValue(p.rateLimit)},`);
+  if (p.additionalRateLimits !== undefined) {
+    lines.push(`  additionalRateLimits: ${renderValue(p.additionalRateLimits)},`);
+  }
   if (p.escapeHatch !== undefined) lines.push(`  escapeHatch: ${renderValue(p.escapeHatch)},`);
   lines.push("});");
   return lines.join("\n");

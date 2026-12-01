@@ -20,6 +20,11 @@ export function assertNoPayloadRateLimitsWithoutResolver(registry: Registry): vo
         offenders.push(`${feature.name}:write:${name}`);
       }
     }
+    for (const [name, handler] of Object.entries(feature.queryHandlers)) {
+      if (handler.additionalRateLimits !== undefined) {
+        offenders.push(`${feature.name}:query:${name}`);
+      }
+    }
   }
   // skip: every handler's payload buckets are covered by the resolver
   if (offenders.length === 0) return;

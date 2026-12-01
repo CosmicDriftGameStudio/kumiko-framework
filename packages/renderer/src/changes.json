@@ -253,7 +253,7 @@
   {
     "version": "0.427.0",
     "type": "improvement",
-    "title": "New optional screen options for actionForm previews, confirmations, step lists and banners"
+    "title": "New optional screen options for actionForm previews, confirmations, step lists and banners; projectionDetail banners now show an icon per tone"
   },
   {
     "version": "0.426.1",
