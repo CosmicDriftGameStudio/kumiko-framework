@@ -55,7 +55,6 @@ import {
   type WorkerBootResult,
 } from "./boot/worker-boot-core.ts";
 import {
-  DEFAULT_WORKER_HEARTBEAT_FILE,
   DEFAULT_WORKER_HEARTBEAT_INTERVAL_MS,
   removeStaleWorkerHeartbeat,
   startWorkerHeartbeat,
@@ -312,8 +311,8 @@ export async function runWorkerApp(rawOptions: RunWorkerAppOptions): Promise<Wor
   assertWorkerStackRequirements(options);
   const wiring = await resolveBootOptionWiring(options, resolvedEnvSource);
   const envSource = withEnvDefaults(wiring.envDefaults, resolvedEnvSource);
-  const heartbeatFile = envSource[WORKER_HEARTBEAT_FILE_ENV] || DEFAULT_WORKER_HEARTBEAT_FILE;
-  await removeStaleWorkerHeartbeat(heartbeatFile);
+  const heartbeatFile = envSource[WORKER_HEARTBEAT_FILE_ENV];
+  if (heartbeatFile) await removeStaleWorkerHeartbeat(heartbeatFile);
   let boot: WorkerBootResult;
   try {
     boot = await bootWorkerProcess(withWiredBootOptions(options, wiring), envSource, {
@@ -377,11 +376,13 @@ export async function runWorkerApp(rawOptions: RunWorkerAppOptions): Promise<Wor
 
   await runWireComponents(options, boot);
 
-  await startWorkerHeartbeat({
-    file: heartbeatFile,
-    intervalMs: DEFAULT_WORKER_HEARTBEAT_INTERVAL_MS,
-    lifecycle: entrypoint.lifecycle,
-  });
+  if (heartbeatFile) {
+    await startWorkerHeartbeat({
+      file: heartbeatFile,
+      intervalMs: DEFAULT_WORKER_HEARTBEAT_INTERVAL_MS,
+      lifecycle: entrypoint.lifecycle,
+    });
+  }
 
   let shuttingDown = false;
   const shutdown = async (signal: string) => {

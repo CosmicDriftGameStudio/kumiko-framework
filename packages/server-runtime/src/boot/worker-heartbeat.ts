@@ -2,7 +2,6 @@ import { rm, writeFile } from "node:fs/promises";
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 
 export const WORKER_HEARTBEAT_FILE_ENV = "KUMIKO_WORKER_HEARTBEAT_FILE";
-export const DEFAULT_WORKER_HEARTBEAT_FILE = "/tmp/kumiko-worker-heartbeat";
 export const DEFAULT_WORKER_HEARTBEAT_INTERVAL_MS = 10_000;
 
 type ShutdownRegistry = {

@@ -45,7 +45,7 @@ detail: A seed entry in `runProdApp` and `runDevApp` can be `{ key, run }` where
 feature: server-runtime
 type: improvement
 title: The worker writes a heartbeat file for an exec readiness probe
-detail: After a successful boot the worker writes `KUMIKO_WORKER_HEARTBEAT_FILE` (default `/tmp/kumiko-worker-heartbeat`) immediately and every 10 seconds, and deletes it on shutdown. A write failure logs one warning and never crashes the worker. A probe such as `find <file> -mmin -1` works only on a writable path.
+detail: With `KUMIKO_WORKER_HEARTBEAT_FILE` set, the worker writes that file after a successful boot immediately and every 10 seconds, and deletes it on shutdown. A write failure logs one warning and never crashes the worker. A probe such as `find <file> -mmin -1` works only on a writable path. Without the variable no file is written.
 -->
 
 `runInOwnSavepoint` is exported from `@cosmicdrift/kumiko-framework/db`.
