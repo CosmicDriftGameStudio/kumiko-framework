@@ -3,7 +3,7 @@
 # After merge, the "Mirror CI service images" workflow copies the new digest to GHCR.
 postgres docker.io/library/postgres:18.7-alpine sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
 redis docker.io/library/redis:8-alpine sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
-meilisearch docker.io/getmeili/meilisearch:v1.58 sha256:cee0d2e31191594ff8e1651eb144aabd95b389a0bc3532327ecfb9ed91dffe7e
-rustfs docker.io/rustfs/rustfs:1.0.6 sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
-aws-cli docker.io/amazon/aws-cli:2.42.3 sha256:271de464e935f765aa2afb6ec69881e9f4a9afd3e978214a2b5f5ddcbbc161b5
+meilisearch docker.io/getmeili/meilisearch:v1.59 sha256:159db8c7967f7443f7f4b73fe0382e31cbdc27727641d9867d246c71685ad0e5
+rustfs docker.io/rustfs/rustfs:1.0.7 sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+aws-cli docker.io/amazon/aws-cli:2.43.0 sha256:6e08ed820312fb8d9046b999a92a20c542def4c7731db8117f79537795d4020c
 greenmail docker.io/greenmail/standalone:2.1.15 sha256:309ba544ea482e5d4265d09921cdab07c8dad2cc4481d715c9b8ff5d3f0a149f
