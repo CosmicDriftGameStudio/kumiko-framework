@@ -2,6 +2,7 @@ import {
   useDispatcher,
   usePrimitives,
   useQuery,
+  useReloadQueries,
   useTranslation,
 } from "@cosmicdrift/kumiko-renderer";
 import { Stack, useToast } from "@cosmicdrift/kumiko-renderer/web";
@@ -180,6 +181,7 @@ export function PasskeyAddPanel(): ReactNode {
   const { Field, Input, Button, Banner, Card } = usePrimitives();
   const dispatcher = useDispatcher();
   const { toast } = useToast();
+  const reloadQueries = useReloadQueries();
   const confirmation = useQuery<Confirmation>(AuthPasskeyQueries.registerConfirmation, {});
   const defaultName = suggestPasskeyName(currentUserAgent()) ?? t("auth.passkey.add.defaultName");
   const [name, setName] = useState(defaultName);
@@ -213,6 +215,7 @@ export function PasskeyAddPanel(): ReactNode {
       });
       if (result.kind === "success") {
         setName(defaultName);
+        void reloadQueries(AuthPasskeyQueries.list);
         toast({ title: t("auth.passkey.add.success"), variant: "ok" });
         setCurrentPassword("");
         setMfaCode("");

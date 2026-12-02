@@ -8,12 +8,13 @@ import {
   LocaleProvider,
   PrimitivesProvider,
   TokensProvider,
+  useQuery,
 } from "@cosmicdrift/kumiko-renderer";
 import { createMockDispatcher, type MockWriteHandler } from "@cosmicdrift/kumiko-renderer/testing";
 import { defaultPrimitives, defaultTokens } from "@cosmicdrift/kumiko-renderer/web";
 import { fireEvent, render, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { AuthPasskeyHandlers } from "../constants.ts";
+import { AuthPasskeyHandlers, AuthPasskeyQueries } from "../constants.ts";
 import { defaultTranslations } from "../i18n.ts";
 import { PasskeyAddPanel, suggestPasskeyName } from "../passkey-add-panel.tsx";
 
@@ -27,6 +28,20 @@ const stubTokens = {
 
 type Write = { type: string; payload: unknown };
 
+type ListRow = { readonly id: string; readonly name: string };
+
+// Stands for the declarative passkey list on the same screen: its own page payload, its own hook.
+function ListProbe(): ReactNode {
+  const list = useQuery<{ rows: readonly ListRow[] }>(AuthPasskeyQueries.list, { limit: 50 });
+  return (
+    <ul>
+      {(list.data?.rows ?? []).map((row) => (
+        <li key={row.id}>{row.name}</li>
+      ))}
+    </ul>
+  );
+}
+
 type Confirmation = {
   readonly password: boolean;
   readonly mfa: boolean;
@@ -37,6 +52,7 @@ function renderPanel(
   writes: Write[],
   verifyErrorCode?: string,
   confirmation: Confirmation = { password: true, mfa: true, mailCode: false },
+  list?: { readonly rows: () => readonly ListRow[]; readonly asked: number[] },
 ) {
   const write: MockWriteHandler = async (type, payload) => {
     writes.push({ type, payload });
@@ -61,7 +77,11 @@ function renderPanel(
   };
   const dispatcher = createMockDispatcher({
     write,
-    query: async () => ({ isSuccess: true, data: confirmation }),
+    query: async (type) => {
+      if (type !== AuthPasskeyQueries.list) return { isSuccess: true, data: confirmation };
+      list?.asked.push(Date.now());
+      return { isSuccess: true, data: { rows: list?.rows() ?? [] } };
+    },
     batch: async () => ({ isSuccess: true, results: [] }),
   });
   const wrapper = ({ children }: { readonly children: ReactNode }): ReactNode => (
@@ -78,7 +98,13 @@ function renderPanel(
       </LocaleProvider>
     </TokensProvider>
   );
-  return render(<PasskeyAddPanel />, { wrapper });
+  return render(
+    <>
+      <PasskeyAddPanel />
+      {list !== undefined && <ListProbe />}
+    </>,
+    { wrapper },
+  );
 }
 
 // Minimal WebAuthn surface so the real registerPasskey runs end to end.
@@ -139,6 +165,26 @@ describe("PasskeyAddPanel", () => {
       currentPassword: "my-password",
       mfaCode: "123456",
     });
+  });
+
+  test("the list on the same screen is asked again after a passkey was added and shows the new row", async () => {
+    const rows: ListRow[] = [];
+    const asked: number[] = [];
+    const write: Write[] = [];
+    const view = renderPanel(
+      write,
+      undefined,
+      { password: true, mfa: false, mailCode: false },
+      { rows: () => rows, asked },
+    );
+    await waitFor(() => expect(asked.length).toBe(1));
+    fireEvent.change(await view.findByLabelText(/^Password/), { target: { value: "my-password" } });
+    const listAsksBefore = asked.length;
+    // the server stores the passkey while register-verify runs
+    rows.push({ id: "p1", name: "Chrome 159" });
+    fireEvent.click(view.getByRole("button", { name: "Add passkey" }));
+    await view.findByText("Chrome 159", { selector: "li" });
+    expect(asked.length).toBeGreaterThan(listAsksBefore);
   });
 
   test("cannot be submitted without the password", async () => {

@@ -74,7 +74,7 @@ Passkey sign-in (WebAuthn): users register discoverable credentials and sign in 
 
 Category: identity
 
-Requires: `user`, `tenant`
+Requires: `user`, `tenant`, `delivery`
 
 ## auth-self-registration
 
