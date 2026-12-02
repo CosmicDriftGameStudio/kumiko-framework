@@ -129,6 +129,8 @@ export function useScreenListRows({
   refetchRef.current = refetch;
   const resetKeyRef = useRef(resetKey);
   resetKeyRef.current = resetKey;
+  const payloadRef = useRef(payload);
+  payloadRef.current = payload;
 
   const lastDataRef = useRef<PagedRows | null>(null);
   useEffect(() => {
@@ -196,12 +198,12 @@ export function useScreenListRows({
     if (grouped) return;
     if (infinite && infiniteStateRef.current.laterPagesLoaded && !loadMoreInFlight.current) {
       loadMoreInFlight.current = true;
-      const requestKey = resetKey;
+      const requestKey = resetKeyRef.current;
       try {
         const reloaded = await reloadLoadedInfinitePages({
           dispatcher,
           queryType,
-          payload,
+          payload: payloadRef.current,
           targetRowCount: infiniteStateRef.current.rows.length,
         });
         setInfiniteState((current) => {
@@ -223,7 +225,7 @@ export function useScreenListRows({
     }
     // A write can outlive the click render, so reload the key shown when it completes.
     await refetchAfterWrite(() => refetchRef.current());
-  }, [refreshAggregates, grouped, infinite, resetKey, dispatcher, queryType, payload]);
+  }, [refreshAggregates, grouped, infinite, dispatcher, queryType]);
 
   const retry = useCallback(async () => {
     if (grouped) {
