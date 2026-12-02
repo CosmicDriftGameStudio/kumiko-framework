@@ -125,6 +125,8 @@ export function useScreenListRows({
     enabled: !grouped && !restoring,
   });
   const { data, loading, refetch } = rowsQuery;
+  const refetchRef = useRef(refetch);
+  refetchRef.current = refetch;
 
   const lastDataRef = useRef<PagedRows | null>(null);
   useEffect(() => {
@@ -217,8 +219,9 @@ export function useScreenListRows({
       }
       return;
     }
-    await refetchAfterWrite(refetch);
-  }, [refreshAggregates, grouped, infinite, resetKey, dispatcher, queryType, payload, refetch]);
+    // A write can outlive the click render, so reload the key shown when it completes.
+    await refetchAfterWrite(() => refetchRef.current());
+  }, [refreshAggregates, grouped, infinite, resetKey, dispatcher, queryType, payload]);
 
   const retry = useCallback(async () => {
     if (grouped) {
