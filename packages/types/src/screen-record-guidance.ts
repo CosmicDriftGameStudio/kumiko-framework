@@ -112,7 +112,7 @@ export type RecordStepsSpec = {
   readonly narrowMoreLabel?: string;
   /** i18n key of a short label before each step's further actions ("Clarify first?"). */
   readonly moreActionsLabel?: string;
-  /** No effect since a disabled step or banner action always shows its `disabledReason` as a muted line under the button; kept so existing screens still typecheck. */
+  /** @deprecated No effect, the reason is always visible: a disabled step or banner action shows its `disabledReason` as a muted line under the button. Kept so existing screens still typecheck. */
   readonly disabledReasonVisible?: true;
   /** The whole panel is drawn only while the condition holds on the record. Default: always. */
   readonly visibleWhen?: Exclude<FieldCondition, boolean>;

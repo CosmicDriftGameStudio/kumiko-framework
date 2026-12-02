@@ -331,7 +331,10 @@ describe("validateBoot — list blocks (pill columns, photoGrid)", () => {
   });
 });
 
-function detailWithSections(sections: readonly Record<string, unknown>[]): Feature {
+function detailWithSections(
+  sections: readonly Record<string, unknown>[],
+  extra: Record<string, unknown> = {},
+): Feature {
   return defineFeature("shop", (r) => {
     r.queryHandler({
       name: "order:detail",
@@ -350,6 +353,7 @@ function detailWithSections(sections: readonly Record<string, unknown>[]): Featu
       id: "order-detail",
       type: "projectionDetail",
       query: "shop:query:order:detail",
+      ...extra,
       layout: { mode: "tabs", sections: sections as never },
     });
   });
@@ -400,6 +404,36 @@ describe("validateBoot — projectionDetail composite tabs, section visibleWhen,
         ]),
       ),
     ).toEqual(["form/tab-id-duplicate"]);
+  });
+
+  const ABOVE_TABS_STEPS: Record<string, unknown> = {
+    kind: "stepList",
+    field: "note",
+    placement: "above-tabs",
+  };
+
+  test("an above-tabs stepList is no tab: it needs neither title nor id and does not count as a tab", () => {
+    expect(
+      bootRuleIds(
+        detailWithSections([
+          ABOVE_TABS_STEPS,
+          OVERVIEW_FIELDS,
+          { ...OVERVIEW_FIELDS, id: "history", title: "History" },
+        ]),
+      ),
+    ).toEqual([]);
+  });
+
+  test("initialTab pointing at an above-tabs stepList fails boot with the fix named", () => {
+    const feature = detailWithSections(
+      [
+        { ...ABOVE_TABS_STEPS, id: "flow", title: "Flow" },
+        OVERVIEW_FIELDS,
+        { ...OVERVIEW_FIELDS, id: "history", title: "History" },
+      ],
+      { initialTab: [{ when: { field: "state", eq: "open" }, tab: "flow" }] },
+    );
+    expect(bootRuleIds(feature)).toEqual(["projection-detail/initial-tab-invalid"]);
   });
 
   test("stepList reading a field the query does not output", () => {

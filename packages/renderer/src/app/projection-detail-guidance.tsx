@@ -6,6 +6,7 @@ import {
   type SelectOptionTone,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { Fragment, type ReactNode } from "react";
+import { cardTitleOptions } from "../components/card-title-options.ts";
 import { RenderEditActionButton } from "../components/render-edit-action-button.tsx";
 import type { RenderEditAction } from "../components/render-edit-types.ts";
 import { computeStepListSectionViewModel } from "../headless/index.ts";
@@ -403,17 +404,18 @@ export function renderDetailGuidance(model: DetailGuidanceModel): ReactNode {
 /** Step lists declared `placement: "above-tabs"`, drawn as cards between the guidance and the tab strip. */
 export function renderAboveTabsStepLists(model: DetailGuidanceModel): ReactNode {
   const { Card, StepList } = model.primitives;
-  const cards = model.aboveTabsStepLists.flatMap((section) => {
+  const cards = model.aboveTabsStepLists.flatMap((section, position) => {
     const view = computeStepListSectionViewModel(section, model.record, model.effectiveTranslate);
     if (view.items.length === 0) return [];
     const items = view.items.map((item, itemIndex) => ({ id: String(itemIndex), ...item }));
     return [
       <Card
-        key={section.id ?? section.title ?? "step-list"}
+        key={section.id ?? `above-tabs-step-list-${position}`}
         slots={{
           ...(view.title !== undefined && { title: view.title }),
           ...(view.subtitle !== undefined && { subtitle: view.subtitle }),
         }}
+        options={cardTitleOptions(section)}
         testId="step-list-section"
       >
         <StepList items={items} testId="step-list" />

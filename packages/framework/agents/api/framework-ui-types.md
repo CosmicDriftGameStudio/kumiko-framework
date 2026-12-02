@@ -770,7 +770,7 @@ type RecordStepsSpec = {
   narrowLimit?: number; // Below `sm` only the first n steps show; the rest sits behind a "k more steps" toggle.
   narrowMoreLabel?: string; // Plural base key for the toggle of the hidden rest: define `<key>.one` and `<key>.other` (the latter with `{count}`).
   moreActionsLabel?: string; // i18n key of a short label before each step's further actions ("Clarify first?").
-  disabledReasonVisible?: true; // No effect since a disabled step or banner action always shows its `disabledReason` as a muted line under the button; kept so existing screens still typecheck.
+  disabledReasonVisible?: true;
   visibleWhen?: Exclude<FieldCondition, boolean>; // The whole panel is drawn only while the condition holds on the record.
   actions?: RecordGuidanceAction[];
 };

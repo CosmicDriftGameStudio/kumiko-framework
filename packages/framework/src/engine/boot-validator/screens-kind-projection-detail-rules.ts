@@ -19,7 +19,7 @@ export const PROJECTION_DETAIL_RULES = {
   initialTabInvalid: {
     id: "projection-detail/initial-tab-invalid",
     summary:
-      "initialTab needs layout.mode tabs and each rule names an existing section id; footerHint needs footerActions.",
+      "initialTab needs layout.mode tabs and each rule names an existing tab section id (not an above-tabs stepList); footerHint needs footerActions.",
     fix: "Use tabs mode and section ids from the layout for initialTab, or declare footerActions next to footerHint.",
   },
   tabsSectionGroupsAndActions: {

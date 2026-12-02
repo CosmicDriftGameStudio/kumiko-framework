@@ -105,7 +105,13 @@ function validateProjectionDetailTabs(
   screen: ProjectionDetailScreenDefinition,
 ): void {
   if (screen.layout.mode === "tabs") {
-    validateTabSections(featureName, screenId, "projectionDetail", screen.layout.sections);
+    // An above-tabs step list sits outside the tab strip, so it needs no title, id or tab slot.
+    validateTabSections(
+      featureName,
+      screenId,
+      "projectionDetail",
+      screen.layout.sections.filter((section) => !isAboveTabsStepList(section)),
+    );
     for (const section of screen.layout.sections) {
       if (isFieldsEditSection(section) && "groups" in section && section.actions !== undefined) {
         throw bootRuleError(PROJECTION_DETAIL_RULES.tabsSectionGroupsAndActions, {
@@ -118,6 +124,12 @@ function validateProjectionDetailTabs(
       }
     }
   }
+}
+
+function isAboveTabsStepList(
+  section: ProjectionDetailScreenDefinition["layout"]["sections"][number],
+): boolean {
+  return "kind" in section && section.kind === "stepList" && section.placement === "above-tabs";
 }
 
 function validateProjectionDetailInitialTab(
@@ -142,6 +154,12 @@ function validateProjectionDetailInitialTab(
     if (!screen.layout.sections.some((section) => section.id === rule.tab)) {
       throw bootRuleError(PROJECTION_DETAIL_RULES.initialTabInvalid, {
         message: `${where} initialTab names tab "${rule.tab}", which is not a section id on this screen.`,
+      });
+    }
+    const target = screen.layout.sections.find((section) => section.id === rule.tab);
+    if (target !== undefined && isAboveTabsStepList(target)) {
+      throw bootRuleError(PROJECTION_DETAIL_RULES.initialTabInvalid, {
+        message: `${where} initialTab names "${rule.tab}", a stepList with placement "above-tabs" that is no tab. Name a tab section id or drop the placement.`,
       });
     }
   }
