@@ -190,7 +190,8 @@ describe("valueChips", () => {
     await userEvent.setup().click(priceChip);
     const pressedChip = () => screen.getByTestId("field-value-chip-price-300");
     await waitFor(() => expect(pressedChip().getAttribute("aria-pressed")).toBe("true"));
-    expect(pressedChip().textContent).toContain("✓");
+    expect(pressedChip().querySelector("svg")).not.toBeNull();
+    expect(pressedChip().textContent).not.toContain("✓");
     expect(screen.getByTestId("field-value-chip-price-500").getAttribute("aria-pressed")).toBe(
       "false",
     );
