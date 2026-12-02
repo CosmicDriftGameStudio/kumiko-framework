@@ -352,6 +352,8 @@ export type ActionFormPreview = {
   readonly assistField?: string;
   /** Flat result field holding the submit button label (i18n key or literal). It wins over `submitLabel`; a failed or incomplete preview falls back to `submitLabel`. Why: only the preview query knows which action the submit is. */
   readonly submitLabelField?: string;
+  /** Flat result field holding "primary" or "danger", the submit button's look. It wins over `submitStyle`; a failed or incomplete preview or any other value falls back to `submitStyle`. Why: only the preview query knows whether the action is risky. */
+  readonly submitStyleField?: string;
   /** Flat result field holding a boolean: while true the submit button is locked. */
   readonly submitDisabledField?: string;
   /** Flat result field holding the sentence (i18n key or literal) that says why the submit is locked; shown as the button's tooltip. Needs `submitDisabledField`. */

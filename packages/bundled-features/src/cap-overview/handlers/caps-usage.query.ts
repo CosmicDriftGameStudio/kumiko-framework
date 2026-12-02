@@ -79,7 +79,7 @@ export function createCapsUsageQuery(
             ...base,
             used,
             fraction,
-            tone: computeTone(fraction),
+            tone: computeTone(computeUnclampedFraction(used, limit)),
             percent:
               limit === null ? null : Math.round(computeUnclampedFraction(used, limit) * 100),
           };

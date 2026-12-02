@@ -34,6 +34,7 @@ export type BillingBootOption = {
   readonly stripe?: {
     readonly priceToTier: Readonly<Record<string, string>>;
     readonly oneOffPriceIds?: SubscriptionStripeOptions["oneOffPriceIds"];
+    readonly quantityPriceIds?: SubscriptionStripeOptions["quantityPriceIds"];
     readonly paymentInvoiceCreation?: boolean;
     readonly allowPromotionCodes?: SubscriptionStripeOptions["allowPromotionCodes"];
     readonly clientConfig?: SubscriptionStripeOptions["clientConfig"];
@@ -89,6 +90,7 @@ function providerFeatures(
       createSubscriptionStripeFeature({
         priceToTier: stripe.priceToTier,
         ...(stripe.oneOffPriceIds && { oneOffPriceIds: stripe.oneOffPriceIds }),
+        ...(stripe.quantityPriceIds && { quantityPriceIds: stripe.quantityPriceIds }),
         ...(stripe.paymentInvoiceCreation !== undefined && {
           paymentInvoiceCreation: stripe.paymentInvoiceCreation,
         }),

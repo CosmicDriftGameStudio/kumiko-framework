@@ -448,6 +448,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
     "Questo provider non supporta il cambio di piano.",
   "billing-foundation.errors.planSwitchPending":
     "Un cambio di piano è già in elaborazione. Attendi un momento che venga completato.",
+  "billing-foundation.errors.planSwitchWithQuantities":
+    "Il cambio di piano con posizioni aggiuntive prenotate non è disponibile online. Contatta il supporto.",
   "billing-foundation.errors.planTiersShareProduct":
     "Ogni piano richiede un proprio prodotto Stripe. Contatta l'assistenza.",
   "billing-foundation.errors.priceUnavailable":
@@ -912,7 +914,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.pageHelp.buttonLabel": "Spiegazioni",
   "kumiko.pageHelp.statusIntro": "Cosa significano gli stati",
   "kumiko.dialog.confirm": "Conferma",
-  "kumiko.dialog.typeToConfirm": "Digita {value} per confermare",
+  "kumiko.dialog.typeToConfirm": "Digita «{value}» per confermare",
   "kumiko.actions.restore": "Ripristina",
   "kumiko.list.trash.toggle": "Cestino",
   "kumiko.list.trash.retention": "Eliminato definitivamente dopo {days} giorni",
@@ -2853,7 +2855,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "helpdesk:entity:helpdesk-request:field:replyCount": "Risposte",
   "helpdesk:report.submit": "Invia la segnalazione",
   "helpdesk:reply.submit": "Invia la risposta",
-  "screen:report.title": "Segnala un problema",
+  "screen:report.title": "Contatta il supporto",
   "screen:request-list.title": "Richieste",
   "screen:request-detail.title": "Richiesta",
   "screen:reply.title": "Rispondi",
@@ -2870,6 +2872,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "helpdesk:report.field.phone": "Telefono",
   "helpdesk:report.field.subject": "Oggetto",
   "helpdesk:report.field.message": "Che cosa è successo?",
+  "helpdesk:report.field.message.question": "Che cosa vorresti sapere?",
+  "helpdesk:report.field.message.wish": "Che cosa desideri?",
   "helpdesk:report.field.files": "File",
   "helpdesk:entity:__action-form__:field:name": "Mittente",
   "helpdesk:entity:__action-form__:field:email": "E-mail",
@@ -3429,6 +3433,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "billing-foundation:write:create-checkout-session:title": "Avvia pagamento",
   "billing-foundation:write:create-checkout-session:field:providerName": "Fornitore di pagamento",
   "billing-foundation:write:create-checkout-session:field:priceId": "Prezzo",
+  "billing-foundation:write:create-checkout-session:field:lineItems": "Posizioni",
+  "billing-foundation:write:create-checkout-session:field:automaticTax": "Imposta automatica",
   "billing-foundation:write:create-checkout-session:field:successUrl": "Pagina di successo",
   "billing-foundation:write:create-checkout-session:field:cancelUrl": "Pagina di annullamento",
   "billing-foundation:write:create-checkout-session:field:providerCustomerId":

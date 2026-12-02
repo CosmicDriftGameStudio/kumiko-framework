@@ -1,7 +1,7 @@
 import { type ReactNode, useContext, useId, useState } from "react";
 import type { RecordStepsProps } from "../../index.ts";
+import { InsideScreenFormColumnContext } from "../../inside-screen-form-column-context.ts";
 import { cn } from "../lib/cn.ts";
-import { InsideScreenFormColumnContext } from "./metric.tsx";
 import { ReasonBox, ReasonInfoButton } from "./reason-box.tsx";
 import { useIsBelowSmViewport } from "./use-narrow-viewport.ts";
 

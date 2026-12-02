@@ -37,7 +37,7 @@ describe("CapUsageBar", () => {
     );
   });
 
-  test("renders the danger fill class when usage is at or over the limit", () => {
+  test("renders the danger fill class when usage is over the limit", () => {
     const usage: CapUsage = { used: 120, limit: 100, fraction: 1.2 };
     render(
       <Wrapper>
@@ -47,6 +47,18 @@ describe("CapUsageBar", () => {
 
     expect(fillClass()).toContain("bg-status-critical");
     expect(fillClass()).not.toContain("bg-primary");
+  });
+
+  test("renders the warn fill class, not critical, when usage is exactly at the limit", () => {
+    const usage: CapUsage = { used: 5, limit: 5, fraction: 1 };
+    render(
+      <Wrapper>
+        <CapUsageBar usage={usage} showLabel={false} />
+      </Wrapper>,
+    );
+
+    expect(fillClass()).toContain("bg-status-warn");
+    expect(fillClass()).not.toContain("bg-status-critical");
   });
 
   test("renders the default fill class when usage is well under the limit", () => {

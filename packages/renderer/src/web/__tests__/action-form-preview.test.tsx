@@ -519,6 +519,29 @@ describe("actionForm preview display, placement and result-driven texts", () => 
     expect(panel.textContent).toContain("Locked");
   });
 
+  test("display list lays label and value out as a two-column grid with left-aligned values", async () => {
+    renderForm(
+      answering({ tasks: [{ title: "Offers", after: "Active" }] }),
+      previewWith({
+        display: "list",
+        list: {
+          field: "tasks",
+          columns: [
+            { field: "title", label: "Task" },
+            { field: "after", label: "New status" },
+          ],
+        },
+      }),
+    );
+
+    typeInto("status", "blocked");
+    const panel = await waitFor(() => screen.getByTestId("action-form-preview"));
+    const list = panel.querySelector("dl");
+    expect(list?.getAttribute("data-value-align")).toBe("start");
+    expect(list?.className).toContain("grid-cols-[max-content_minmax(0,1fr)]");
+    expect(list?.querySelector("dd")?.className).toContain("text-left");
+  });
+
   test("display list translates a name column that holds an i18n key and keeps a literal", async () => {
     render(
       <LocaleProvider
@@ -639,5 +662,28 @@ describe("actionForm preview display, placement and result-driven texts", () => 
     await waitFor(() =>
       expect(screen.getByTestId("render-edit-submit").textContent).toContain("Change, with cost"),
     );
+  });
+
+  test("submitStyleField turns the submit danger once the preview answers it; the static look applies before, and for a missing or unknown value", async () => {
+    const variant = () => screen.getByTestId("render-edit-submit").getAttribute("data-variant");
+    const { unmount } = renderForm(answering({ count: 1, look: "danger" }), {
+      ...previewWith({ submitStyleField: "look" }),
+      submitStyle: "primary",
+    });
+    expect(variant()).not.toBe("destructive");
+    typeInto("status", "blocked");
+    await waitFor(() => expect(variant()).toBe("destructive"));
+    unmount();
+
+    for (const answer of [{ count: 1 }, { count: 1, look: "loud" }]) {
+      const view = renderForm(answering(answer), {
+        ...previewWith({ submitStyleField: "look" }),
+        submitStyle: "primary",
+      });
+      typeInto("status", "blocked");
+      await screen.findByText("1");
+      expect(variant()).not.toBe("destructive");
+      view.unmount();
+    }
   });
 });

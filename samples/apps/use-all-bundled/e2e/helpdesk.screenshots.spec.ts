@@ -186,7 +186,7 @@ test("report form, list, tile, detail, reply drawer and forwarding", async ({
 
   await acme.loginAs(page, acme.admin);
   await page.goto("/tenant-admin");
-  await page.getByRole("link", { name: "Problem melden" }).click();
+  await page.getByRole("link", { name: "Support kontaktieren" }).click();
   await expect(page.getByText("Geht direkt an das Team von publicstatus")).toBeVisible();
   await expect(
     page.getByText("Die Antwort kommt per Mail an die Adresse deines Kontos"),

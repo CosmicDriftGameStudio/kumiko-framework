@@ -16,6 +16,7 @@ import {
   type DetailHeaderModel,
   renderActionErrorBanner,
   renderBandSubtitle,
+  renderHeaderActionReasons,
   renderHeaderActionsContent,
   renderHeaderSubtitleSlot,
   renderHeaderTitleSlot,
@@ -277,6 +278,8 @@ function renderPageHeaderBranch(
   return (
     <>
       {renderPageHeaderElement(model, pieces, PageHeader, titleText)}
+      {model.hasHeaderActions &&
+        renderHeaderActionReasons(model, { compact: pieces.pageHeaderCompact, PageHeader })}
       {titleText !== undefined &&
         renderRecordTitleBlock(
           model,

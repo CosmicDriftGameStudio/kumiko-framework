@@ -78,6 +78,7 @@ import {
   recordTitleText,
   renderActionErrorBanner,
   renderDescriptionAndNotice,
+  renderHeaderActionReasons,
   renderHeaderActionsBar,
   renderPageHeaderSlot,
   renderRecordError,
@@ -364,6 +365,7 @@ export function WebDashboardBody({
       <DashboardQueryContext.Provider value={record.queryRuntime}>
         <PageSection className="flex flex-col gap-4" testId={`dashboard-${screen.id}`}>
           {renderPageHeaderSlot(model, headerActionsBar, badgeInHeader)}
+          {renderHeaderActionReasons(model)}
           {renderTitleRow(model, headerActionsBar, badgeInHeader)}
           {renderActionErrorBanner(primitives, actionError)}
           {renderRecordError(model, recordQuery.error, recordRow, refetchRecord)}

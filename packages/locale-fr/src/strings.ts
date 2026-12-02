@@ -458,6 +458,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Ce fournisseur ne permet pas de changer d'offre.",
   "billing-foundation.errors.planSwitchPending":
     "Un changement d'offre est déjà en cours de traitement. Patientez un instant jusqu'à ce qu'il soit terminé.",
+  "billing-foundation.errors.planSwitchWithQuantities":
+    "Un changement d'offre avec des positions complémentaires réservées n'est pas possible en ligne. Veuillez contacter le support.",
   "billing-foundation.errors.planTiersShareProduct":
     "Chaque offre nécessite son propre produit Stripe. Contactez le support.",
   "billing-foundation.errors.priceUnavailable":
@@ -926,7 +928,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.pageHelp.buttonLabel": "Explications",
   "kumiko.pageHelp.statusIntro": "Ce que signifient les statuts",
   "kumiko.dialog.confirm": "Confirmer",
-  "kumiko.dialog.typeToConfirm": "Saisissez {value} pour confirmer",
+  "kumiko.dialog.typeToConfirm": "Saisissez « {value} » pour confirmer",
   "kumiko.actions.restore": "Restaurer",
   "kumiko.list.trash.toggle": "Corbeille",
   "kumiko.list.trash.retention": "Supprimé définitivement après {days} jours",
@@ -2880,7 +2882,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "helpdesk:entity:helpdesk-request:field:replyCount": "Réponses",
   "helpdesk:report.submit": "Envoyer le signalement",
   "helpdesk:reply.submit": "Envoyer la réponse",
-  "screen:report.title": "Signaler un problème",
+  "screen:report.title": "Contacter le support",
   "screen:request-list.title": "Demandes",
   "screen:request-detail.title": "Demande",
   "screen:reply.title": "Répondre",
@@ -2897,6 +2899,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "helpdesk:report.field.phone": "Téléphone",
   "helpdesk:report.field.subject": "Objet",
   "helpdesk:report.field.message": "Que s'est-il passé ?",
+  "helpdesk:report.field.message.question": "Que souhaitez-vous savoir ?",
+  "helpdesk:report.field.message.wish": "Que souhaitez-vous ?",
   "helpdesk:report.field.files": "Fichiers",
   "helpdesk:entity:__action-form__:field:name": "Expéditeur",
   "helpdesk:entity:__action-form__:field:email": "E-mail",
@@ -3456,6 +3460,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "billing-foundation:write:create-checkout-session:title": "Démarrer le paiement",
   "billing-foundation:write:create-checkout-session:field:providerName": "Prestataire de paiement",
   "billing-foundation:write:create-checkout-session:field:priceId": "Prix",
+  "billing-foundation:write:create-checkout-session:field:lineItems": "Positions",
+  "billing-foundation:write:create-checkout-session:field:automaticTax": "Taxe automatique",
   "billing-foundation:write:create-checkout-session:field:successUrl": "Page de succès",
   "billing-foundation:write:create-checkout-session:field:cancelUrl": "Page d'annulation",
   "billing-foundation:write:create-checkout-session:field:providerCustomerId":

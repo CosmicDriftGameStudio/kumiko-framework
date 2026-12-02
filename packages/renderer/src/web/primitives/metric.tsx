@@ -1,5 +1,6 @@
 import { Children, createContext, type ReactNode, useContext } from "react";
 import type { MetricBandProps, MetricProps } from "../../index.ts";
+import { InsideScreenFormColumnContext } from "../../inside-screen-form-column-context.ts";
 import { Icon } from "../icons.tsx";
 import { cn } from "../lib/cn.ts";
 import { StatCard } from "../widgets/stat.tsx";
@@ -10,11 +11,6 @@ const METRIC_TILE_GRID_CLASSES =
   "grid grid-cols-2 gap-2 sm:gap-3 [&>:last-child:nth-child(odd)]:col-span-full md:flex md:flex-wrap md:[&>*]:min-w-[min(12rem,100%)] md:[&>*]:flex-1";
 
 const InsideMetricBandContext = createContext<"none" | "band" | "flat">("none");
-
-// The screen-form column already insets and spaces its children; a band in its
-// header region must not add its own padding on top. DefaultCard resets this
-// to false because a card body is a different inset surface.
-export const InsideScreenFormColumnContext = createContext(false);
 
 // Band column counts follow the board: 2 below md, 3 below lg, 5 from lg.
 export function DefaultMetricBand({

@@ -50,6 +50,10 @@ function renderTableBodyContent(m: DataTableModel): ReactNode {
   return m.isNarrow ? renderCardsView(m) : renderTableView(m);
 }
 
+function showsCountFooter(m: DataTableModel): boolean {
+  return m.fillsHeight && m.hideCountFooter !== true && !m.isEmpty;
+}
+
 export function renderTableContent(m: DataTableModel): ReactNode {
   const { testId, itemNoun, serverGroups } = m;
   const tableContent = renderTableBodyContent(m);
@@ -81,7 +85,8 @@ export function renderTableContent(m: DataTableModel): ReactNode {
   );
   const footer =
     pagerElement ??
-    (m.fillsHeight && m.hideCountFooter !== true ? (
+    // An empty list already says so in its empty block; "0 entries" under it would repeat it.
+    (showsCountFooter(m) ? (
       <DataTableFooter
         count={serverGroups?.totalCount ?? m.rows.length}
         {...(itemNoun !== undefined && { itemNoun })}

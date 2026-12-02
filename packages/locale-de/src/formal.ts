@@ -6,6 +6,8 @@ export type GermanAddress = "informal" | "formal";
 export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "admin-shell:overview.scope.notice":
     "Sie sehen Daten aller Mandanten. Mandantenübergreifende Abfragen werden im Ereignisprotokoll vermerkt.",
+  "billing-foundation.errors.planSwitchWithQuantities":
+    "Ein Tarifwechsel mit gebuchten Zusatzpositionen ist online nicht möglich. Bitte wenden Sie sich an den Support.",
   "config.secret.channel-whatsapp.verify-token.hint":
     "Beliebiger Text, den Sie auch in den Meta-Webhook-Einstellungen eintragen; beantwortet den Abonnement-Handshake von Meta.",
   "errors.validation.hidden_row_changed":
@@ -383,6 +385,8 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "helpdesk:report.summary":
     "Die Antwort kommt per Mail an die Adresse Ihres Kontos, meist am selben Werktag.",
   "helpdesk:report.section": "Ihre Meldung",
+  "helpdesk:report.field.message.question": "Was möchten Sie wissen?",
+  "helpdesk:report.field.message.wish": "Was wünschen Sie sich?",
   "helpdesk:report.success": "Danke, Ihre Meldung ist angekommen. Die Antwort kommt per Mail.",
   "documentDesigner.applyLayout.tooMany":
     "{count} Einträge gewählt, höchstens {max} pro Durchgang. Wählen Sie weniger Vorlagen aus.",

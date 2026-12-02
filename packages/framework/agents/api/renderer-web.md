@@ -1911,8 +1911,7 @@ type TimeseriesReferenceLine = {
   tone?: StatusTone;
   labelAlign?: "start" | "end"; // Side of the plot the label sits on.
 };
-type TimeseriesXAxis = {
-  ticks: number; // Number of evenly spaced time labels (min 2).
+type TimeseriesXAxis = ({ ticks: number; } | { at: number[]; }) & {
   format: (atMs: number) => string;
 };
 type TimeseriesYAxis = {

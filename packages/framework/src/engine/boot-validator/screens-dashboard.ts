@@ -8,8 +8,10 @@ import { isOneOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { normalizeListColumn } from "../screen-helpers.ts";
 import type { FeatureDefinition } from "../types/index.ts";
 import type {
+  DashboardChartKind,
   DashboardChartMarkerKind,
   DashboardChartPanel,
+  DashboardChartRangeOption,
   DashboardChartRanges,
   DashboardChartSpec,
   DashboardCustomPanel,
@@ -730,7 +732,8 @@ export function validateDashboardChartSpec(where: string, panel: DashboardChartS
   for (const [kind, look] of Object.entries(panel.markerKinds ?? {})) {
     validateDashboardChartMarkerKind(`${where} markerKinds["${kind}"]`, look);
   }
-  if (panel.ranges !== undefined) validateDashboardChartRanges(`${where} ranges`, panel.ranges);
+  if (panel.ranges !== undefined)
+    validateDashboardChartRanges(`${where} ranges`, panel.ranges, panel.chart);
 }
 
 const BAR_ONLY_OPTIONS = [
@@ -832,7 +835,9 @@ function validateStackedAreaOnlyProps(where: string, panel: DashboardChartSpec):
       "markerLegend",
       "markerLabels",
     ] as const
-  ).filter((prop) => panel[prop] !== undefined);
+  ).filter(
+    (prop) => panel[prop] !== undefined && !(prop === "ranges" && panel.chart === "timeseries"),
+  );
   if (stackedAreaOnly.length > 0) {
     throw bootRuleError(DASHBOARD_CHART_RULES.chartStackedAreaOnly, {
       message: `${where} sets ${stackedAreaOnly.join(", ")} on chart "${panel.chart}" — only "stacked-area" supports it. Remove these props or use chart "stacked-area".`,
@@ -863,7 +868,38 @@ function validateDashboardChartMarkerKind(where: string, look: DashboardChartMar
   }
 }
 
-function validateDashboardChartRanges(where: string, ranges: DashboardChartRanges): void {
+function validateRangeOptionWindowLength(
+  where: string,
+  option: DashboardChartRangeOption,
+  chart: DashboardChartKind,
+): void {
+  if (option.months !== undefined && option.days !== undefined) {
+    throw bootRuleError(DASHBOARD_CHART_RULES.chartRangesMonthsAndDays, {
+      message: `${where} option "${option.value}" sets both months and days. Set one of them.`,
+    });
+  }
+  if (option.months !== undefined && chart === "timeseries") {
+    throw bootRuleError(DASHBOARD_CHART_RULES.chartRangesMonthsOnTimeseries, {
+      message: `${where} option "${option.value}" sets months on a timeseries chart. Use days.`,
+    });
+  }
+  if (option.days !== undefined && chart === "stacked-area") {
+    throw bootRuleError(DASHBOARD_CHART_RULES.chartRangesDaysOnStackedArea, {
+      message: `${where} option "${option.value}" sets days on a stacked-area chart. Use months.`,
+    });
+  }
+  if (option.days !== undefined && (!Number.isInteger(option.days) || option.days <= 0)) {
+    throw bootRuleError(DASHBOARD_CHART_RULES.chartRangesDaysInvalid, {
+      message: `${where} option "${option.value}" days "${String(option.days)}" must be a positive integer.`,
+    });
+  }
+}
+
+function validateDashboardChartRanges(
+  where: string,
+  ranges: DashboardChartRanges,
+  chart: DashboardChartKind,
+): void {
   if (ranges.options.length === 0) {
     throw bootRuleError(DASHBOARD_CHART_RULES.chartRangesOptionsEmpty, {
       message: `${where}.options is empty — declare at least one option.`,
@@ -881,6 +917,7 @@ function validateDashboardChartRanges(where: string, ranges: DashboardChartRange
         message: `${where}.options has duplicate value "${option.value}". Use each option value once.`,
       });
     }
+    validateRangeOptionWindowLength(where, option, chart);
     if (option.months !== undefined && (!Number.isInteger(option.months) || option.months <= 0)) {
       throw bootRuleError(DASHBOARD_CHART_RULES.chartRangesMonthsInvalid, {
         message: `${where} option "${option.value}" months "${String(option.months)}" must be a positive integer.`,

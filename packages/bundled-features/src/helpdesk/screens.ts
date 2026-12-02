@@ -13,6 +13,7 @@ import {
   HELPDESK_ADMIN_KINDS,
   HELPDESK_DELIVERY_STATUS,
   HELPDESK_FEATURE,
+  HELPDESK_KIND,
   HELPDESK_MAX_FILES,
   HELPDESK_ORIGIN,
   HELPDESK_REPLY_CHANNELS,
@@ -86,7 +87,14 @@ function createReportScreen(
       kind: `${REPORT_FIELD_LABEL}.kind`,
       phone: `${REPORT_FIELD_LABEL}.phone`,
       subject: `${REPORT_FIELD_LABEL}.subject`,
-      message: `${REPORT_FIELD_LABEL}.message`,
+      message: {
+        byField: "kind",
+        keys: {
+          [HELPDESK_KIND.Question]: `${REPORT_FIELD_LABEL}.message.question`,
+          [HELPDESK_KIND.Wish]: `${REPORT_FIELD_LABEL}.message.wish`,
+        },
+        otherwise: `${REPORT_FIELD_LABEL}.message`,
+      },
       [HELPDESK_UPLOAD_FIELD]: `${REPORT_FIELD_LABEL}.files`,
     },
     submitLabel: `${HELPDESK_FEATURE}:report.submit`,

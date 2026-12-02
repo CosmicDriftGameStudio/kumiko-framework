@@ -88,6 +88,14 @@ With Paddle the switch happens in the app. Before the customer confirms, `plan-s
 
 The dialog shows the amount due now with its tax, the credit for the unused time and the new recurring price as Paddle will charge it, tax included. The preview carries `amountDueNow`, `tax`, `credit`, `recurringAmount` and `recurringTax`, all in the smallest currency unit; a provider without a tax figure reports `null` and the dialog leaves the tax part out. The switch becomes active when Paddle's `subscription.updated` webhook arrives.
 
+## Quantity positions (Stripe)
+
+A subscription can hold more than the plan price, for example seats or add-ons. Mount `subscription-stripe` with `quantityPriceIds` (the prices allowed as quantity positions, kept out of `priceToTier`). The webhook and the sync job project every item into `SubscriptionView.items` (`{ priceId, quantity }`); the tier follows the plan position only.
+
+- Checkout: `create-checkout-session` takes `lineItems: [{ priceId, quantity }]` next to the plan price and `automaticTax: true` (Stripe Tax with tax-id collection, prices net).
+- Change later: call `setSubscriptionQuantities(ctx, { quantities })` from your own write handler, which owns the access rule. A missing price is added, a different quantity changed, `0` removes the position; Stripe prorates (`create_prorations`) and the projection follows through the webhook. A price outside `quantityPriceIds` is refused with `422 quantity_price_not_allowed`. A handler in a feature with `r.systemScope()` can pass `tenantId` to set another tenant's subscription (for example a SystemAdmin support booking); its access rule decides who may do that, and any other handler throws on a foreign `tenantId`. `runProdApp` takes the prices as `billing.stripe.quantityPriceIds`.
+- A plan switch swaps only the plan position. Mollie and Paddle do not implement quantity positions. On Stripe, a subscription with several positions cannot switch plans online: `switch-plan` rejects it with `billing-foundation.errors.planSwitchWithQuantities` and the customer has to go through support.
+
 ## One-off packs
 
 A one-off checkout (mode `payment`) is open only for prices in the provider's `oneOffPriceIds`; an empty list closes them all. Without a further gate every listed price is open to any TenantAdmin. `authorizeOneOffCheckout` adds the app's own rule, for example "credit packs only on a paid plan":

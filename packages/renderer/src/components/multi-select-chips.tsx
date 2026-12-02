@@ -41,11 +41,12 @@ export function MultiSelectChips({
             size="sm"
             className={choiceChipClass(isSelected)}
             pressed={isSelected}
+            {...(isSelected && { icon: "check" as const })}
             disabled={field.readOnly === true || opt.disabled === true}
             testId={`${id}-chip-${opt.value}`}
             onClick={() => toggle(opt.value)}
           >
-            {isSelected ? `✓ ${opt.label}` : opt.label}
+            {opt.label}
           </Button>
         );
       })}

@@ -356,14 +356,11 @@ export function ActionFormFacts({
   facts,
   tiles = false,
   nameValueOnly = false,
-  fullWidth = false,
 }: {
   readonly facts: readonly ResolvedSuccessFact[];
   readonly testIdPrefix?: string;
   readonly tiles?: boolean;
-  /** Name/value rows use the whole container (the preview panel); inside a banner they stay a narrow column. */
-  readonly fullWidth?: boolean;
-  /** Single-line facts stay name/value rows whatever their length; the value may wrap. */
+  /** Single-line facts stay name/value rows whatever their length, as a label column with left-aligned values; the value may wrap. */
   readonly nameValueOnly?: boolean;
 }): ReactNode {
   const { FileValueList, Grid, KeyValueList, Metric, MetricBand, Text } = usePrimitives();
@@ -393,7 +390,7 @@ export function ActionFormFacts({
       return (
         <KeyValueList
           key={segment.facts[0]?.key}
-          {...(fullWidth && { fullWidth: true })}
+          {...(nameValueOnly && { valueAlign: "start" as const })}
           rows={segment.facts.map((fact) => ({
             key: fact.key,
             label: fact.label,

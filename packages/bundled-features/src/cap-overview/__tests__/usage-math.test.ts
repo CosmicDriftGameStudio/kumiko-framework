@@ -58,12 +58,13 @@ describe("computeTone", () => {
     expect(computeTone(0.99)).toBe("warn");
   });
 
-  test("5/5 (fraction 1) -> danger", () => {
-    expect(computeTone(computeFraction(5, 5))).toBe("danger");
+  test("5/5 (exactly full) -> warn, not danger", () => {
+    expect(computeTone(computeUnclampedFraction(5, 5))).toBe("warn");
+    expect(computeTone(1)).toBe("warn");
   });
 
-  test("fraction >= 1 -> danger", () => {
-    expect(computeTone(1)).toBe("danger");
+  test("overdrawn (6/5) -> danger", () => {
+    expect(computeTone(computeUnclampedFraction(6, 5))).toBe("danger");
   });
 
   test("unlimited (limit null) never escalates to warn/danger", () => {

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-02T22:05:23.076Z",
+  "generatedAt": "2026-12-02T22:06:48.713Z",
   "tables": [
     {
       "tableName": "file_refs",
@@ -4199,6 +4199,12 @@
           "name": "cancel_at",
           "pgType": "timestamptz",
           "notNull": false
+        },
+        {
+          "name": "items",
+          "pgType": "jsonb",
+          "notNull": true,
+          "defaultSql": "'[]'::jsonb"
         }
       ],
       "indexes": [

@@ -14,7 +14,9 @@ import {
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { subscriptionAggregateId } from "../aggregate-id.ts";
+import { subscriptionItemsSchema } from "../events.ts";
 import { getSubscriptionForTenant } from "../get-subscription-for-tenant.ts";
+import type { SubscriptionLineItem } from "../types.ts";
 import { isTerminalSubscriptionStatus, SubscriptionEventTypes } from "../web/constants.ts";
 import {
   appendSubscriptionEvent,
@@ -43,6 +45,7 @@ export const applySubscriptionSnapshotSchema = processEventSchema
   .extend({
     currentPeriodEnd: z.string().min(1),
     cancelAt: z.string().min(1).nullable(),
+    items: subscriptionItemsSchema.optional(),
     snapshotEventAtIso: z.iso.datetime(),
   })
   .strict();
@@ -54,6 +57,14 @@ export const applySubscriptionSnapshotSchema = processEventSchema
 // raw strings.
 function isoInstantsEqual(a: string, b: string): boolean {
   return Temporal.Instant.compare(Temporal.Instant.from(a), Temporal.Instant.from(b)) === 0;
+}
+
+// Order-independent: the provider lists positions in no promised order.
+function itemsFingerprint(items: readonly SubscriptionLineItem[]): string {
+  return items
+    .map((item) => `${item.priceId}x${item.quantity}`)
+    .sort()
+    .join(",");
 }
 
 // Deterministic per (snapshot-content, current stream head) — not per-call.
@@ -71,6 +82,7 @@ function syncProviderEventId(
     readonly tier: string;
     readonly currentPeriodEnd: string;
     readonly cancelAt: string | null;
+    readonly items?: readonly SubscriptionLineItem[];
   },
   lastChangedAt: string,
 ): string {
@@ -80,9 +92,36 @@ function syncProviderEventId(
     snapshot.tier,
     snapshot.currentPeriodEnd,
     snapshot.cancelAt ?? "",
+    itemsFingerprint(snapshot.items ?? []),
     lastChangedAt,
   ].join("|");
   return `sync:${createHash("sha256").update(hashInput).digest("hex")}`;
+}
+
+type SnapshotPayload = z.infer<typeof applySubscriptionSnapshotSchema>;
+type StoredSubscription = NonNullable<Awaited<ReturnType<typeof getSubscriptionForTenant>>>;
+
+function isLiveSubscriptionOf(sub: StoredSubscription, snapshot: SnapshotPayload): boolean {
+  return (
+    !isTerminalSubscriptionStatus(sub.status) &&
+    sub.providerSubscriptionId === snapshot.providerSubscriptionId &&
+    sub.providerName === snapshot.providerName
+  );
+}
+
+function isSnapshotUnchanged(snapshot: SnapshotPayload, sub: StoredSubscription): boolean {
+  const cancelAtUnchanged =
+    snapshot.cancelAt === null
+      ? sub.cancelAt === null
+      : sub.cancelAt !== null && isoInstantsEqual(snapshot.cancelAt, sub.cancelAt.toString());
+  return (
+    snapshot.status === sub.status &&
+    snapshot.tier === sub.tier &&
+    isoInstantsEqual(snapshot.currentPeriodEnd, sub.currentPeriodEnd.toString()) &&
+    cancelAtUnchanged &&
+    (snapshot.items === undefined ||
+      itemsFingerprint(snapshot.items) === itemsFingerprint(sub.items))
+  );
 }
 
 export const applySubscriptionSnapshotHandler = defineWriteHandler({
@@ -102,28 +141,14 @@ export const applySubscriptionSnapshotHandler = defineWriteHandler({
     // The subscription can change or be replaced while the provider answered, so the row is
     // re-read under the stream lock.
     const sub = await getSubscriptionForTenant(ctx, tenantId);
-    if (
-      !sub ||
-      isTerminalSubscriptionStatus(sub.status) ||
-      sub.providerSubscriptionId !== snapshot.providerSubscriptionId ||
-      sub.providerName !== snapshot.providerName
-    ) {
+    if (!sub || !isLiveSubscriptionOf(sub, snapshot)) {
       return {
         isSuccess: true as const,
         data: { synced: false, reason: "no_live_subscription" } satisfies SyncSubscriptionResult,
       };
     }
 
-    const cancelAtUnchanged =
-      snapshot.cancelAt === null
-        ? sub.cancelAt === null
-        : sub.cancelAt !== null && isoInstantsEqual(snapshot.cancelAt, sub.cancelAt.toString());
-    const unchanged =
-      snapshot.status === sub.status &&
-      snapshot.tier === sub.tier &&
-      isoInstantsEqual(snapshot.currentPeriodEnd, sub.currentPeriodEnd.toString()) &&
-      cancelAtUnchanged;
-    if (unchanged) {
+    if (isSnapshotUnchanged(snapshot, sub)) {
       return {
         isSuccess: true as const,
         data: { synced: false, reason: "unchanged" } satisfies SyncSubscriptionResult,
@@ -151,6 +176,7 @@ export const applySubscriptionSnapshotHandler = defineWriteHandler({
         tier: snapshot.tier,
         currentPeriodEndIso: snapshot.currentPeriodEnd,
         cancelAtIso: snapshot.cancelAt,
+        ...(snapshot.items !== undefined && { items: snapshot.items }),
         providerEventAtIso: snapshot.snapshotEventAtIso,
       },
       undefined,

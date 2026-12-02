@@ -87,6 +87,7 @@ type ActionFormPreview = { // Preview panel above the submit button: runs a quer
   bannerAction?: ActionFormSuccessLink; // Link in the `bannerField` banner, e.g. "Open the contract".
   assistField?: string; // Flat result field holding an `ActionFormPreviewBanner`, shown as an assist banner with a sparkles icon below the facts and list.
   submitLabelField?: string; // Flat result field holding the submit button label (i18n key or literal).
+  submitStyleField?: string; // Flat result field holding "primary" or "danger", the submit button's look.
   submitDisabledField?: string; // Flat result field holding a boolean: while true the submit button is locked.
   submitDisabledReasonField?: string; // Flat result field holding the sentence (i18n key or literal) that says why the submit is locked; shown as the button's tooltip.
   lockedWhileIncomplete?: true | { reasonI18nKey: string; }; // While a required field of the form is empty the preview cannot run: the submit stays locked and the reason (i18n key) shows in the panel's place.
@@ -189,7 +190,7 @@ type DashboardChartSpec = { // Chart look and data contract shared by the dashbo
   scrollable?: boolean; // Only for chart "stacked-area": fixed width per bucket, plot scrolls horizontally.
   markerKinds?: Readonly<Record<string, DashboardChartMarkerKind>>; // Only for chart "stacked-area": marker `kind` -> look.
   legendTotals?: boolean; // Only for chart "stacked-area": false hides the per-series sums in the legend (they mean nothing for balances).
-  ranges?: DashboardChartRanges; // Only for chart "stacked-area": range switch in the panel header.
+  ranges?: DashboardChartRanges; // Only for chart "stacked-area" and "timeseries": range switch in the panel header.
   brush?: boolean; // Only for chart "stacked-area": scrubber under the plot to drag the visible window; starts at today.
   dateFormat?: "day" | "month"; // Only for chart "stacked-area": date format of axis and marker labels.
   initialWindow?: "default-range" | "from-today"; // Only for chart "stacked-area": window the uncontrolled chart starts in.

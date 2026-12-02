@@ -5,6 +5,7 @@ import type {
   ScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { evalFieldCondition } from "@cosmicdrift/kumiko-framework/ui-types";
+import { createHelpdeskI18n } from "../i18n.ts";
 import { type HelpdeskOptions, resolveHelpdeskSettings } from "../options.ts";
 import { createHelpdeskScreens } from "../screens.ts";
 
@@ -94,5 +95,35 @@ describe("report form hint", () => {
     );
     expect(report?.summary?.title).toBe("helpdesk:report.hint");
     expect(report?.summary?.params).toEqual({ appName: "publicstatus" });
+  });
+});
+
+describe("report form message label", () => {
+  test("a wish asks what the reporter would like, a question what they want to know, a bug what happened", () => {
+    const full: HelpdeskOptions = { appName: "publicstatus" };
+    const report = createHelpdeskScreens(full, resolveHelpdeskSettings(full)).find(
+      (screen): screen is ActionFormScreenDefinition => screen.id === "report",
+    );
+    expect(report?.fieldLabels?.["message"]).toEqual({
+      byField: "kind",
+      keys: {
+        question: "helpdesk:report.field.message.question",
+        wish: "helpdesk:report.field.message.wish",
+      },
+      otherwise: "helpdesk:report.field.message",
+    });
+  });
+
+  test("both label keys have English and German text", () => {
+    const i18n = createHelpdeskI18n();
+    expect(i18n["helpdesk:report.field.message.wish"]).toEqual({
+      en: "What would you like?",
+      de: "Was wünschst du dir?",
+    });
+    expect(i18n["helpdesk:report.field.message.question"]).toEqual({
+      en: "What would you like to know?",
+      de: "Was möchtest du wissen?",
+    });
+    expect(i18n["helpdesk:report.field.message"]?.en).toBe("What happened?");
   });
 });

@@ -194,10 +194,17 @@ export type TimeseriesHeight =
   | { readonly narrow: number; readonly wide: number; readonly narrowBelowPx?: number };
 
 export type TimeseriesXAxis = {
-  /** Number of evenly spaced time labels (min 2). */
-  readonly ticks: number;
   readonly format: (atMs: number) => string;
-};
+} & (
+  | {
+      /** Number of evenly spaced time labels (min 2). */
+      readonly ticks: number;
+    }
+  | {
+      /** Epoch ms of each label; every label sits at its real time position. */
+      readonly at: readonly number[];
+    }
+);
 
 const DEFAULT_TIMESERIES_HEIGHT_CLASS = "h-16";
 const MIN_AXIS_TICKS = 2;
@@ -429,7 +436,7 @@ export function TimeseriesChart({
                 data-reference-label=""
                 aria-hidden="true"
                 className={cn(
-                  "absolute rounded bg-background/80 px-1 text-[11px]",
+                  "absolute rounded bg-background px-1 text-[11px]",
                   line.labelAlign === "start" ? "left-0" : "right-0",
                   // A line near the top would push its label above the chart box.
                   yOf(line.value) >= chartHeight / 4 && "-translate-y-full",
@@ -444,7 +451,20 @@ export function TimeseriesChart({
       ) : (
         svg
       )}
-      {xAxis !== undefined ? (
+      {xAxis !== undefined && "at" in xAxis ? (
+        <div className="relative mt-1 h-4 text-[11px] text-muted-foreground">
+          {xAxis.at.map((atMs) => (
+            <span
+              key={atMs}
+              data-x-label=""
+              className="absolute -translate-x-1/2 whitespace-nowrap"
+              style={{ left: `${((atMs - windowStartMs) / span) * 100}%` }}
+            >
+              {xAxis.format(atMs)}
+            </span>
+          ))}
+        </div>
+      ) : xAxis !== undefined ? (
         <div className="mt-1 flex justify-between text-[11px] text-muted-foreground">
           {evenlySpaced(xAxis.ticks).map((fraction) => (
             <span key={fraction} data-x-label="">

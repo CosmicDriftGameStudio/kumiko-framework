@@ -11,7 +11,10 @@ import type { usePrimitives } from "../primitives.tsx";
 import { isSelectOptionTone } from "../status-tone.ts";
 import { type ErrorNotice, ErrorReference } from "./error-reference.tsx";
 import type { FeatureSchema } from "./feature-schema.ts";
+import { HeaderActionReasons } from "./header-action-reasons.tsx";
+import { type HeaderButtonOptions, headerButtonReasons } from "./header-actions.ts";
 import { HeaderActionsBar } from "./header-actions-bar.tsx";
+import { InsetContainer } from "./inset-container.tsx";
 import type { NavApi } from "./nav.tsx";
 import {
   formatOrRaw,
@@ -50,31 +53,58 @@ export type PageHeaderActionsOptions = {
   readonly PageHeader: ReturnType<typeof usePrimitives>["PageHeader"];
 };
 
+// The reasons of locked header buttons, once, under the shell header: the page-header variant
+// does not stack them under each button.
+export function renderHeaderActionReasons(
+  model: DetailHeaderModel,
+  pageHeaderOptions: PageHeaderActionsOptions,
+): ReactNode {
+  return (
+    <HeaderActionReasons
+      testId="kumiko-screen-projection-detail-action-reasons"
+      reasons={headerButtonReasons({
+        ...headerBarOptions(model),
+        collapseAfterPrimary: true,
+        compact: pageHeaderOptions.compact,
+      })}
+    />
+  );
+}
+
+// One source for what the bar and the reasons line below it both depend on.
+function headerBarOptions(model: DetailHeaderModel): HeaderButtonOptions {
+  const { screen, headerActionsList } = model;
+  const menuActionIds = (screen.actions ?? [])
+    .filter((action) => action.placement === "menu")
+    .map((action) => action.id);
+  return {
+    actions: headerActionsList,
+    ...(screen.primaryAction !== undefined && { preferredPrimaryId: screen.primaryAction }),
+    ...(screen.inlineActions !== undefined && { inlineActionIds: screen.inlineActions }),
+    ...(menuActionIds.length > 0 && { menuActionIds }),
+  };
+}
+
 export function renderHeaderActionsContent(
   model: DetailHeaderModel,
   pageHeaderOptions?: PageHeaderActionsOptions,
 ): ReactNode {
-  const { screen, primitives, headerActionsList, setActionError } = model;
+  const { primitives, setActionError } = model;
   const { Grid, Button, Dialog, ActionOverflowMenu } = primitives;
-  const menuActionIds = (screen.actions ?? [])
-    .filter((action) => action.placement === "menu")
-    .map((action) => action.id);
   return (
     <Grid columns="auto" testId="kumiko-screen-projection-detail-actions">
       <HeaderActionsBar
-        actions={headerActionsList}
+        {...headerBarOptions(model)}
         Button={Button}
         Dialog={Dialog}
         ActionOverflowMenu={ActionOverflowMenu}
         onError={setActionError}
+        reasonBelow={pageHeaderOptions === undefined}
         {...(pageHeaderOptions !== undefined && {
           collapseAfterPrimary: true,
           compact: pageHeaderOptions.compact,
           PageHeader: pageHeaderOptions.PageHeader,
         })}
-        {...(screen.primaryAction !== undefined && { preferredPrimaryId: screen.primaryAction })}
-        {...(screen.inlineActions !== undefined && { inlineActionIds: screen.inlineActions })}
-        {...(menuActionIds.length > 0 && { menuActionIds })}
       />
     </Grid>
   );
@@ -126,7 +156,7 @@ export function renderRecordTitleBlock(
       node
     );
   return (
-    <FillContainer className="flex flex-col gap-1 px-6 pt-2 max-sm:px-4">
+    <InsetContainer FillContainer={FillContainer} className="flex flex-col gap-1 pt-2">
       <Grid columns="auto" testId="kumiko-screen-projection-detail-title-block">
         <Heading variant="page" testId="kumiko-screen-projection-detail-title">
           {titleText}
@@ -134,7 +164,7 @@ export function renderRecordTitleBlock(
         {!chipInBar && hiddenOnPhone(statusBadge)}
       </Grid>
       {hiddenOnPhone(subtitle)}
-    </FillContainer>
+    </InsetContainer>
   );
 }
 
@@ -378,11 +408,11 @@ export function renderMobileSummary(model: DetailHeaderModel): ReactNode {
   const line = mobileSummaryLineOf(model);
   if (line === undefined) return undefined;
   return (
-    <FillContainer className="px-6 pt-1 text-left sm:hidden max-sm:px-4">
+    <InsetContainer FillContainer={FillContainer} className="pt-1 text-left sm:hidden">
       <Text variant="muted" testId="kumiko-screen-projection-detail-mobile-summary">
         {line}
       </Text>
-    </FillContainer>
+    </InsetContainer>
   );
 }
 

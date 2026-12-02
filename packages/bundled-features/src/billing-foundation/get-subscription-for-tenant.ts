@@ -7,7 +7,14 @@ import {
 import type { HandlerContext } from "@cosmicdrift/kumiko-framework/engine";
 import { subscriptionAggregateId } from "./aggregate-id.ts";
 import { SUBSCRIPTION_PII_FIELDS } from "./entities.ts";
+import { subscriptionItemsSchema } from "./events.ts";
 import { subscriptionsProjectionTable } from "./projection.ts";
+import type { SubscriptionLineItem } from "./types.ts";
+
+function parseStoredItems(value: unknown): readonly SubscriptionLineItem[] {
+  const parsed = subscriptionItemsSchema.safeParse(value);
+  return parsed.success ? parsed.data : [];
+}
 
 export type SubscriptionView = {
   readonly tier: string;
@@ -19,6 +26,9 @@ export type SubscriptionView = {
   /** When the subscription ends because of a cancellation. null = it
    *  renews. */
   readonly cancelAt: Temporal.Instant | null;
+  /** Every priced position the provider last reported (plan price and quantity add-ons).
+   *  Empty for a row no provider event has filled yet; `tier` follows the plan position. */
+  readonly items: readonly SubscriptionLineItem[];
   /** `modified_at ?? inserted_at` — the projection's own base columns.
    *  `modified_at` is null only for pre-existing rows written before every
    *  apply-function started stamping it from `event.createdAt`. */
@@ -29,7 +39,7 @@ export type SubscriptionView = {
  *  aggregate ID), or null if the tenant has never subscribed. The status
  *  may be active/canceled/past_due/etc.; the caller decides what to do. */
 export async function getSubscriptionForTenant(
-  ctx: Pick<HandlerContext, "db">,
+  ctx: { readonly db: Pick<HandlerContext["db"], "selectMany"> },
   tenantId: string,
 ): Promise<SubscriptionView | null> {
   const aggId = subscriptionAggregateId(tenantId);
@@ -51,6 +61,7 @@ export async function getSubscriptionForTenant(
     providerSubscriptionId: decrypted["providerSubscriptionId"] as string,
     currentPeriodEnd: decrypted["currentPeriodEnd"] as Temporal.Instant,
     cancelAt: (decrypted["cancelAt"] ?? null) as Temporal.Instant | null,
+    items: parseStoredItems(decrypted["items"]),
     lastChangedAt: (decrypted["modifiedAt"] ?? decrypted["insertedAt"]) as Temporal.Instant,
   };
 }

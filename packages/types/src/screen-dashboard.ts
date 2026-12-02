@@ -202,13 +202,16 @@ export type DashboardChartMarkerKind = {
   readonly label?: string;
 };
 
-/** One option of a stacked-area range switch. Without `months` the option
- *  shows every bucket; with it, a window of that many months anchored at
- *  `todayMs` (or the last bucket). `label` is an i18n key. */
+/** One option of a stacked-area or timeseries range switch. Without `months`/`days`
+ *  the option shows every bucket. Stacked-area: `months` is a window of that many
+ *  months anchored at `todayMs` (or the last bucket). Timeseries: `days` is a window
+ *  of that many days ending at the last point. Not both; `months` is stacked-area
+ *  only, `days` timeseries only. `label` is an i18n key. */
 export type DashboardChartRangeOption = {
   readonly value: string;
   readonly label: string;
   readonly months?: number;
+  readonly days?: number;
 };
 
 export type DashboardChartRanges = {
@@ -268,7 +271,7 @@ export type DashboardChartSpec = {
   /** Only for chart "stacked-area": false hides the per-series sums in the
    *  legend (they mean nothing for balances). Default true. */
   readonly legendTotals?: boolean;
-  /** Only for chart "stacked-area": range switch in the panel header. */
+  /** Only for chart "stacked-area" and "timeseries": range switch in the panel header. */
   readonly ranges?: DashboardChartRanges;
   /** Only for chart "stacked-area": scrubber under the plot to drag the visible window; starts at today. */
   readonly brush?: boolean;

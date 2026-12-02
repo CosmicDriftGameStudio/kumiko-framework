@@ -35,8 +35,9 @@ export function computeUnclampedFraction(used: number, limit: number | null): nu
   return rawFraction(used, limit);
 }
 
+// Takes the unclamped fraction: exactly full (5/5) is a warning, only an overdrawn cap is danger.
 export function computeTone(fraction: number): CapUsageTone {
-  if (fraction >= DANGER_THRESHOLD) return "danger";
+  if (fraction > DANGER_THRESHOLD) return "danger";
   if (fraction >= WARN_THRESHOLD) return "warn";
   return "default";
 }

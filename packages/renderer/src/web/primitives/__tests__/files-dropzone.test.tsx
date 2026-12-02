@@ -79,6 +79,21 @@ function mount(maxCount?: number, initial?: readonly string[]) {
 }
 
 describe("FilesDropzoneInput", () => {
+  test("the size limit hint spaces number and unit", () => {
+    const { getByText } = render(
+      <FilesDropzoneInput
+        id="belege"
+        testId="zone"
+        value={[]}
+        onChange={() => {}}
+        maxSize="10MB"
+        uploadActionForm={SCREEN}
+        fieldName="belege"
+      />,
+    );
+    getByText(/up to 10 MB per file/);
+  });
+
   test("uploads to the actionForm screen (not an entityType) and collects every id of the batch", async () => {
     const { values } = mount();
     nextReplies = [

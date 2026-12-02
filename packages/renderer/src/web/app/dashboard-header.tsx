@@ -4,6 +4,8 @@ import type {
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { type ErrorNotice, ErrorReference } from "../../app/error-reference.tsx";
+import { HeaderActionReasons } from "../../app/header-action-reasons.tsx";
+import { headerButtonReasons } from "../../app/header-actions.ts";
 import type { DispatcherError, Translate } from "../../headless/index.ts";
 import {
   dispatcherErrorText,
@@ -103,10 +105,27 @@ export function renderHeaderActionsBar(model: DashboardHeaderModel): ReactNode {
         collapseAfterPrimary={usesPageHeaderSlot}
         compact={headerCompactContext && usesPageHeaderSlot}
         PageHeader={PageHeader}
+        reasonBelow={!usesPageHeaderSlot}
         overflowTestId={`dashboard-${screen.id}-actions-overflow`}
       />
     </Grid>
   ) : null;
+}
+
+// In the shell header the locked buttons stay plain; their reasons stand once under the header.
+export function renderHeaderActionReasons(model: DashboardHeaderModel): ReactNode {
+  const { screen, headerActions, headerCompactContext, usesPageHeaderSlot } = model;
+  if (!usesPageHeaderSlot || headerActions === undefined) return null;
+  return (
+    <HeaderActionReasons
+      testId={`dashboard-${screen.id}-action-reasons`}
+      reasons={headerButtonReasons({
+        actions: headerActions,
+        collapseAfterPrimary: true,
+        compact: headerCompactContext,
+      })}
+    />
+  );
 }
 
 export function renderPageHeaderSlot(

@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import type { CardOptions } from "../../card-options.ts";
 import type { CardProps } from "../../index.ts";
+import { InsideScreenFormColumnContext } from "../../inside-screen-form-column-context.ts";
 import { Icon } from "../icons.tsx";
 import { cn } from "../lib/cn.ts";
-import { InsideScreenFormColumnContext } from "./metric.tsx";
 import "../react-css-custom-properties.ts";
 import { cardFooter, cardFooterBorder, cardFooterInset, cardSurface } from "./card-styles.ts";
 import { FormScreenShell } from "./form.tsx";

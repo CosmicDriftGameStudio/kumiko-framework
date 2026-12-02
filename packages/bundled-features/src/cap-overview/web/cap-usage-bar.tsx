@@ -2,7 +2,12 @@ import { useLocale, usePrimitives, useTranslation } from "@cosmicdrift/kumiko-re
 import type { ReactNode } from "react";
 import type { CapUsage } from "../types.ts";
 import { formatCapAmount, formatCapUsedOfLimit } from "./cap-amount-format.ts";
-import { computeTone, isCapNotIncluded, isCapUsedWithoutAllowance } from "./usage-math.ts";
+import {
+  computeTone,
+  computeUnclampedFraction,
+  isCapNotIncluded,
+  isCapUsedWithoutAllowance,
+} from "./usage-math.ts";
 
 export function CapUsageBar({
   usage,
@@ -53,7 +58,11 @@ export function CapUsageBar({
 
   return (
     <div className="flex flex-col gap-1">
-      <Progress value={usage.fraction} tone={computeTone(usage.fraction)} testId="cap-usage-bar" />
+      <Progress
+        value={usage.fraction}
+        tone={computeTone(computeUnclampedFraction(usage.used, usage.limit))}
+        testId="cap-usage-bar"
+      />
       {showLabel && (
         <Text variant="small">
           {formatCapUsedOfLimit(usage.used, usage.limit, usage.unit, locale)}
