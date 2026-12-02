@@ -367,6 +367,18 @@ function FieldFrame({
   );
 }
 
+function cardDescriptionAndActions(
+  section: WriteFormSectionProps["section"],
+  actions: ReactNode,
+): { readonly subtitle?: ReactNode; readonly headerActions?: ReactNode } {
+  return {
+    ...(section.description !== undefined && {
+      subtitle: narrowAwareDescription(section.description, section.descriptionNarrow),
+    }),
+    ...(actions !== undefined && { headerActions: actions }),
+  };
+}
+
 function WriteFormSectionFrame({
   section,
   hideTitle,
@@ -393,10 +405,7 @@ function WriteFormSectionFrame({
       <Card
         slots={{
           ...(section.title !== undefined && omitTitle !== true && { title: section.title }),
-          ...(section.description !== undefined && {
-            subtitle: narrowAwareDescription(section.description, section.descriptionNarrow),
-          }),
-          ...(actions !== undefined && { headerActions: actions }),
+          ...cardDescriptionAndActions(section, actions),
         }}
         options={cardTitleOptions(section)}
         testId={testId}
@@ -413,12 +422,7 @@ function WriteFormSectionFrame({
     return (
       <Card
         options={{ framed: false }}
-        slots={{
-          ...(section.description !== undefined && {
-            subtitle: narrowAwareDescription(section.description, section.descriptionNarrow),
-          }),
-          ...(actions !== undefined && { headerActions: actions }),
-        }}
+        slots={cardDescriptionAndActions(section, actions)}
         testId={testId}
       >
         {children}

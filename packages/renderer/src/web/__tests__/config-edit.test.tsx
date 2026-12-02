@@ -14,6 +14,11 @@ import type { BatchResult, Dispatcher, QueryResult, WriteResult } from "../../he
 import type { FeatureSchema } from "../../index.ts";
 import { DispatcherProvider, KumikoScreen } from "../../index.ts";
 import {
+  mountSecretScreen,
+  renderSecretScreen,
+  SECRET_MASK,
+} from "./_config-edit-secret-helpers.tsx";
+import {
   createMockDispatcher,
   type MockBatchHandler,
   render,
@@ -868,66 +873,10 @@ describe("KumikoScreen / configEdit bounds and row alignment", () => {
 });
 
 describe("KumikoScreen / configEdit write-only secret keys", () => {
-  const MASK = "••••••";
-  const secretScreen: ConfigEditScreenDefinition = {
-    id: "secrets-settings",
-    type: "configEdit",
-    scope: "system",
-    configKeys: { apiKey: "demo:config:api-key" },
-    fields: {
-      apiKey: { type: "text", writeOnly: true },
-      // @cast-boundary inline schema-author shape — FieldDefinition union too narrow
-    } as ConfigEditScreenDefinition["fields"],
-    layout: { sections: [{ title: "Secrets", fields: ["apiKey"] }] },
-  };
-  const secretSchema: FeatureSchema = {
-    featureName: "demo",
-    entities: {},
-    screens: [secretScreen],
-  };
-
-  async function renderSecretScreen(stored: boolean, source = "system-row") {
-    const batchSpy = mock<MockBatchHandler>(
-      async (_commands: ReadonlyArray<{ type: string; payload: unknown }>) => ({
-        isSuccess: true as const,
-        results: [],
-      }),
-    );
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: stored ? { "demo:config:api-key": { value: MASK, scope: "system", source } } : {},
-      }),
-      batch: batchSpy,
-    });
-    const user = userEvent.setup();
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={secretSchema} qn="demo:screen:secrets-settings" />
-      </DispatcherProvider>,
-    );
-    await waitFor(() => screen.getByTestId("render-edit-form"));
-    if (stored && source === "system-row")
-      await user.click(await screen.findByTestId("field-write-only-replace-apiKey"));
-    const input = screen.getByTestId("field-apiKey").querySelector("input");
-    if (!input) throw new Error("expected apiKey input");
-    return { batchSpy, user, input };
-  }
+  const MASK = SECRET_MASK;
 
   test("a stored secret shows a set marker with Replace, and Replace reveals an empty input", async () => {
-    const user = userEvent.setup();
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { "demo:config:api-key": { value: MASK, scope: "system", source: "system-row" } },
-      }),
-    });
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={secretSchema} qn="demo:screen:secrets-settings" />
-      </DispatcherProvider>,
-    );
-    await waitFor(() => screen.getByTestId("render-edit-form"));
+    const { user } = await mountSecretScreen(true);
     const marker = await screen.findByTestId("field-write-only-set-apiKey");
     expect(marker.textContent).toBe("•••••••••• set");
     expect(screen.getByTestId("field-apiKey").querySelector("input")).toBeNull();
@@ -942,36 +891,6 @@ describe("KumikoScreen / configEdit write-only secret keys", () => {
     expect(input.value).toBe("");
     expect(input.placeholder).toBe("Set — leave empty to keep it");
     expect(document.body.textContent).not.toContain(MASK);
-  });
-
-  test("the input revealed by Replace carries a lock icon", async () => {
-    const { input } = await renderSecretScreen(true);
-    expect(input.closest("[data-testid=field-apiKey]")?.querySelector("svg")).not.toBeNull();
-  });
-
-  test("the set marker carries a lock icon", async () => {
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { "demo:config:api-key": { value: MASK, scope: "system", source: "system-row" } },
-      }),
-    });
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={secretSchema} qn="demo:screen:secrets-settings" />
-      </DispatcherProvider>,
-    );
-    const marker = await screen.findByTestId("field-write-only-set-apiKey");
-    expect(marker.parentElement?.querySelector("svg")).not.toBeNull();
-  });
-
-  test("typing keeps the same focused input element and its value", async () => {
-    const { user, input } = await renderSecretScreen(true);
-    await user.type(input, "abc");
-    const after = screen.getByTestId("field-apiKey").querySelector("input");
-    expect(after).toBe(input);
-    expect(document.activeElement).toBe(input);
-    expect(input.value).toBe("abc");
   });
 
   test("saving without touching the secret sends nothing", async () => {

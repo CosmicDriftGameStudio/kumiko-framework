@@ -44,6 +44,6 @@ describe("list empty state tip", () => {
   test("an icon without a tip adds nothing", () => {
     renderEmpty({ title: "Nothing yet", icon: "upload" });
     expect(screen.queryByTestId("render-list-empty-tip")).toBeNull();
-    expect(screen.getByText("Nothing yet")).toBeTruthy();
+    expect(document.body.textContent).toBe("Nothing yet");
   });
 });
