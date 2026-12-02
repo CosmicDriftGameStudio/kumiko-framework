@@ -2837,7 +2837,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "helpdesk:entity:helpdesk-request:field:replyCount": "Antworten",
   "helpdesk:report.submit": "Meldung senden",
   "helpdesk:reply.submit": "Antwort senden",
-  "screen:report.title": "Problem melden",
+  "screen:report.title": "Support kontaktieren",
   "screen:request-list.title": "Meldungen",
   "screen:request-detail.title": "Meldung",
   "screen:reply.title": "Antworten",

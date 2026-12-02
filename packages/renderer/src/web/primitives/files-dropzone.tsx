@@ -11,6 +11,12 @@ import { type FileRefTarget, uploadFileRef } from "../lib/upload-file-ref.ts";
 import { UploadZone } from "../widgets/upload-zone.tsx";
 import { useFileMetaResult } from "./file-thumbnail.tsx";
 
+// The field definition carries the size as the upload endpoint parses it ("10MB"); a reader
+// expects a space between number and unit.
+export function spacedSize(size: string): string {
+  return size.replace(/^(\d+(?:[.,]\d+)?)\s*([A-Za-z]+)$/, "$1 $2");
+}
+
 export type FilesDropzoneInputProps = {
   readonly id: string;
   readonly value: readonly string[];
@@ -92,7 +98,9 @@ export function FilesDropzoneInput({
 
   const limits = [
     accept !== undefined && accept.length > 0 ? accept.join(", ").toUpperCase() : undefined,
-    maxSize !== undefined ? t("kumiko.field.dropzone.limit-size", { size: maxSize }) : undefined,
+    maxSize !== undefined
+      ? t("kumiko.field.dropzone.limit-size", { size: spacedSize(maxSize) })
+      : undefined,
     maxCount !== undefined
       ? t("kumiko.field.dropzone.limit-count", { count: maxCount })
       : undefined,

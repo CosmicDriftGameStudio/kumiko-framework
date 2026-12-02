@@ -56,7 +56,7 @@ describe("dashboard timeseries x axis and ranges", () => {
     expect(lefts[lefts.length - 1]).toBeLessThan(100);
   });
 
-  test("the range switch is as wide as its content and the threshold label is a right-aligned chip", async () => {
+  test("the range switch is as wide as its content and the threshold label is a chip on the left, away from the newest values", async () => {
     renderDashboard(
       chartScreen("timeseries", {
         ranges: dayRanges,
@@ -72,8 +72,8 @@ describe("dashboard timeseries x axis and ranges", () => {
       if (node === null) throw new Error("no threshold label");
       return node;
     });
-    expect(label.className).toContain("right-0");
-    expect(label.className).not.toContain("left-0");
+    expect(label.className).toContain("left-0");
+    expect(label.className).not.toContain("right-0");
     expect(label.className).toContain("bg-background ");
   });
 

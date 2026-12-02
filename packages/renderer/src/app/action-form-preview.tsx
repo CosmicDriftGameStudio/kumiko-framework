@@ -1,6 +1,7 @@
 import type {
   ActionFormPreview,
   ActionFormPreviewBanner,
+  ActionFormScreenDefinition,
   EditSectionSpec,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import {
@@ -237,6 +238,28 @@ function usePreviewSubmitLabel(input: {
       ? undefined
       : serverText(translate, dynamic, dynamic, undefined);
   useReportedSubmitLabel(label, onSubmitLabel);
+}
+
+export type SubmitStyle = NonNullable<ActionFormScreenDefinition["submitStyle"]>;
+
+function isSubmitStyle(value: unknown): value is SubmitStyle {
+  return value === "primary" || value === "danger";
+}
+
+function usePreviewSubmitStyle(input: {
+  readonly data: unknown;
+  readonly preview: ActionFormPreview;
+  readonly unavailable: boolean;
+  readonly onSubmitStyle: ((style: SubmitStyle | undefined) => void) | undefined;
+}): void {
+  const { data, preview, unavailable, onSubmitStyle } = input;
+  const raw =
+    preview.submitStyleField === undefined ? undefined : propertyOf(data, preview.submitStyleField);
+  const style = unavailable || !isSubmitStyle(raw) ? undefined : raw;
+  useEffect(() => {
+    onSubmitStyle?.(style);
+    return () => onSubmitStyle?.(undefined);
+  }, [style, onSubmitStyle]);
 }
 
 function previewTitle(
@@ -483,7 +506,10 @@ export function ActionFormPreviewPanel({
   locale,
   onSubmitGate,
   onSubmitLabel,
+  onSubmitStyle,
 }: {
+  /** Reports the look from `submitStyleField`; undefined while the preview is incomplete or failed or the value is unknown. */
+  readonly onSubmitStyle?: (style: SubmitStyle | undefined) => void;
   /** The form's layout; a required field its condition hides or locks does not hold the preview back. */
   readonly layoutSections?: readonly EditSectionSpec[];
   readonly writeExcludedFields?: readonly string[];
@@ -527,6 +553,12 @@ export function ActionFormPreviewPanel({
     unavailable: incomplete || query.error !== null,
     translate,
     onSubmitLabel,
+  });
+  usePreviewSubmitStyle({
+    data: query.data,
+    preview,
+    unavailable: incomplete || query.error !== null,
+    onSubmitStyle,
   });
 
   if (incomplete) {

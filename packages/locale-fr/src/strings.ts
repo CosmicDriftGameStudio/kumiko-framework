@@ -2843,7 +2843,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "helpdesk:entity:helpdesk-request:field:replyCount": "Réponses",
   "helpdesk:report.submit": "Envoyer le signalement",
   "helpdesk:reply.submit": "Envoyer la réponse",
-  "screen:report.title": "Signaler un problème",
+  "screen:report.title": "Contacter le support",
   "screen:request-list.title": "Demandes",
   "screen:request-detail.title": "Demande",
   "screen:reply.title": "Répondre",
