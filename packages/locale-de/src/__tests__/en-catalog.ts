@@ -1024,11 +1024,13 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "tenant.errors.cannotRemoveSelf": "You cannot remove yourself from the team. Ask another admin.",
   "tenant.errors.cannotSignOutSelf":
     "You cannot sign yourself out from the member list. Use the user menu.",
+  "tenant.errors.sessionsNotMounted":
+    "Sessions cannot be ended because session management is not enabled in this installation.",
   "tenant.errors.tenantProtected": "This tenant is protected and cannot be renamed or disabled.",
   "tenant.members.actions.editRoles": "Edit roles",
-  "tenant.members.actions.signOut": "Sign out everywhere",
+  "tenant.members.actions.signOut": "End sessions",
   "tenant.members.actions.signOut.confirm":
-    "All sessions of {name} in this tenant will be ended. The person stays a member and can sign in again.",
+    "All sessions of {name} in this tenant will be ended. Personal API tokens stay valid. The person stays a member and can sign in again.",
   "tenant.members.cancel": "Cancel invitation",
   "tenant.members.cancel.confirm": "Cancel this invitation? The invite link will stop working.",
   "tenant.members.col.created": "Created",
@@ -1268,7 +1270,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "audit.log.event.field-definition-deleted": "Custom field deleted",
   "audit.log.event.secret-read": "Secret read",
   "audit.log.event.session-revoked": "Session ended",
-  "audit.log.event.member-signed-out": "Member signed out everywhere",
+  "audit.log.event.member-signed-out": "Member's sessions ended",
   "audit.log.event.subject-forgotten": "Person forgotten (data erased)",
   "audit.log.event.forget-denied": "Erasure request denied",
   "audit.log.event.pat-revoked": "Access token revoked",

@@ -1,4 +1,4 @@
-// signOutMember ends a member's sessions in the admin's tenant and nothing else: the membership,
+// signOutMember ends a member's sessions in the caller's session tenant and nothing else: the membership,
 // the member's sessions in another tenant and their access tokens stay. Real HTTP via setupTestStack.
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
@@ -174,18 +174,76 @@ describe("signOutMember", () => {
     expect(entry?.payload?.userId).toBe(memberId);
   });
 
-  test("an admin cannot name another tenant, and its member's sessions stay", async () => {
-    const otherId = await seedMember("so-other@example.com", TENANT_B, ["User"]);
-    const sessionId = await seedSession(otherId, TENANT_B);
+  test("a SystemAdmin signs out a member of the session tenant; the audit entry is keyed by the person", async () => {
+    const memberId = await seedMember("so-sys-member@example.com", TENANT_A, ["User"]);
+    const sessionId = await seedSession(memberId, TENANT_A);
+    const systemAdmin: SessionUser = {
+      id: crypto.randomUUID(),
+      tenantId: TENANT_A,
+      roles: ["SystemAdmin"],
+    };
+
+    await stack.http.writeOk(TenantHandlers.signOutMember, { userId: memberId }, systemAdmin);
+
+    expect(await revokedAtOf(sessionId)).not.toBeNull();
+    const res = await stack.http.queryOk<{
+      rows: readonly { type: string; aggregateId: string; createdBy: string }[];
+    }>(AuditQueries.list, {}, admin);
+    const entry = res.rows.find((row) => row.type === "tenant:event:member-signed-out");
+    expect(entry?.aggregateId).toBe(memberId);
+    expect(entry?.createdBy).toBe(systemAdmin.id);
+  });
+
+  test("a SystemAdmin cannot sign themselves out", async () => {
+    const systemAdmin: SessionUser = {
+      id: await seedMember("so-sys-self@example.com", TENANT_A, ["User"]),
+      tenantId: TENANT_A,
+      roles: ["SystemAdmin"],
+    };
 
     const err = await stack.http.writeErr(
       TenantHandlers.signOutMember,
-      { userId: otherId, tenantId: TENANT_B },
-      admin,
+      { userId: systemAdmin.id },
+      systemAdmin,
     );
 
-    expectErrorIncludes(err, "foreign_tenant");
-    expect(await revokedAtOf(sessionId)).toBeNull();
+    expectErrorIncludes(err, "cannot_sign_out_self");
+  });
+
+  test("a foreign tenantId in the payload does not reach another tenant", async () => {
+    const memberId = await seedMember("so-both@example.com", TENANT_A, ["User"]);
+    await seedTenantMembership(stack.db, { userId: memberId, tenantId: TENANT_B, roles: ["User"] });
+    const sessionA = await seedSession(memberId, TENANT_A);
+    const sessionB = await seedSession(memberId, TENANT_B);
+    const systemAdmin: SessionUser = {
+      id: crypto.randomUUID(),
+      tenantId: TENANT_A,
+      roles: ["SystemAdmin"],
+    };
+
+    await stack.http.writeOk(
+      TenantHandlers.signOutMember,
+      { userId: memberId, tenantId: TENANT_B },
+      systemAdmin,
+    );
+
+    expect(await revokedAtOf(sessionA)).not.toBeNull();
+    expect(await revokedAtOf(sessionB)).toBeNull();
+  });
+
+  test("signing the same person out twice succeeds both times", async () => {
+    const memberId = await seedMember("so-twice@example.com", TENANT_A, ["User"]);
+    await seedSession(memberId, TENANT_A);
+
+    await stack.http.writeOk(TenantHandlers.signOutMember, { userId: memberId }, admin);
+    await stack.http.writeOk(TenantHandlers.signOutMember, { userId: memberId }, admin);
+
+    const res = await stack.http.queryOk<{ rows: readonly { type: string }[] }>(
+      AuditQueries.list,
+      {},
+      admin,
+    );
+    expect(res.rows.filter((row) => row.type === "tenant:event:member-signed-out")).toHaveLength(2);
   });
 
   test("a user who is no member of the admin's tenant is not found", async () => {
@@ -239,5 +297,55 @@ describe("signOutMember", () => {
 
     expectErrorIncludes(err, "access_denied");
     expect(await revokedAtOf(sessionId)).toBeNull();
+  });
+});
+
+describe("signOutMember without the sessions feature", () => {
+  let bareStack: TestStack;
+
+  beforeAll(async () => {
+    bareStack = await setupTestStack({
+      features: [
+        createConfigFeature(),
+        createUserFeature(),
+        createTenantFeature(),
+        createAuthFoundationFeature(),
+        createAuditFeature(),
+      ],
+    });
+  });
+
+  afterAll(async () => {
+    await bareStack.cleanup();
+  });
+
+  test("fails with 422 sessions_not_mounted and writes no audit event", async () => {
+    const tenantId = crypto.randomUUID() as TenantId;
+    await seedTenant(bareStack.db, {
+      id: tenantId,
+      key: `so-bare-${tenantId.slice(0, 8)}`,
+      name: "Bare",
+    });
+    const { id: memberId } = await seedUser(bareStack.db, {
+      email: "so-bare-member@example.com",
+      displayName: "Bare",
+      passwordHash: await hashPassword(PASSWORD),
+      emailVerified: true,
+    });
+    await seedTenantMembership(bareStack.db, { userId: memberId, tenantId, roles: ["User"] });
+    const bareAdmin: SessionUser = { id: crypto.randomUUID(), tenantId, roles: ["TenantAdmin"] };
+
+    const err = await bareStack.http.writeErr(
+      TenantHandlers.signOutMember,
+      { userId: memberId },
+      bareAdmin,
+    );
+
+    expect(err.httpStatus).toBe(422);
+    expectErrorIncludes(err, "sessions_not_mounted");
+    const events = await selectMany(bareStack.db, eventsTable, {
+      type: "tenant:event:member-signed-out",
+    });
+    expect(events).toHaveLength(0);
   });
 });

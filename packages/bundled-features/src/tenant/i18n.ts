@@ -15,6 +15,9 @@ export const TENANT_I18N: Readonly<Record<string, LocalizedString>> = {
   "tenant.errors.cannotRemoveSelf": {
     en: "You cannot remove yourself from the team. Ask another admin.",
   },
+  "tenant.errors.sessionsNotMounted": {
+    en: "Sessions cannot be ended because session management is not enabled in this installation.",
+  },
   "tenant.errors.tenantProtected": {
     en: "This tenant is protected and cannot be renamed or disabled.",
   },
@@ -33,9 +36,9 @@ export const TENANT_I18N: Readonly<Record<string, LocalizedString>> = {
   "tenant.company.companyIban": { en: "IBAN" },
   "tenant.company.companyBic": { en: "BIC" },
   "tenant.members.actions.editRoles": { en: "Edit roles" },
-  "tenant.members.actions.signOut": { en: "Sign out everywhere" },
+  "tenant.members.actions.signOut": { en: "End sessions" },
   "tenant.members.actions.signOut.confirm": {
-    en: "All sessions of {name} in this tenant will be ended. The person stays a member and can sign in again.",
+    en: "All sessions of {name} in this tenant will be ended. Personal API tokens stay valid. The person stays a member and can sign in again.",
   },
   "tenant.members.col.email": { en: "Email" },
   "tenant.members.col.roles": { en: "Roles" },

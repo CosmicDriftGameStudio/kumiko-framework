@@ -18,6 +18,7 @@ const PAGING_AND_SORT_KEYS = [
   "limit",
   "offset",
   "cursor",
+  "before",
   "totalCount",
   "sort",
   "sortDirection",

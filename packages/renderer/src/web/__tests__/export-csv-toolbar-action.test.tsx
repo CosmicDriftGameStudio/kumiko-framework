@@ -60,7 +60,15 @@ describe("projectionList toolbarActions exportCsv", () => {
     await waitFor(() => expect(saver).toHaveBeenCalledWith("rows.csv", "a;b"));
     expect(exportQuery).toHaveBeenCalledTimes(1);
     const payload = exportQuery.mock.calls[0]?.[1] as Record<string, unknown>;
-    for (const paging of ["limit", "offset", "cursor", "sort", "sortDirection", "totalCount"]) {
+    for (const paging of [
+      "limit",
+      "offset",
+      "cursor",
+      "before",
+      "sort",
+      "sortDirection",
+      "totalCount",
+    ]) {
       expect(payload).not.toHaveProperty(paging);
     }
   });

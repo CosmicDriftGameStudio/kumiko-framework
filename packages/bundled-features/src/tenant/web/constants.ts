@@ -77,6 +77,7 @@ export const TenantErrors = {
   lastTenantAdmin: "last_tenant_admin",
   cannotRemoveSelf: "cannot_remove_self",
   cannotSignOutSelf: "cannot_sign_out_self",
+  sessionsNotMounted: "sessions_not_mounted",
   invitationSuperseded: "invitation_superseded",
   crossTenantMembershipDenied: "cross_tenant_membership_denied",
 } as const;

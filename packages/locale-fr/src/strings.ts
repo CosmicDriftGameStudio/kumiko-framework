@@ -1793,12 +1793,14 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Vous ne pouvez pas vous déconnecter depuis la liste des membres. Utilisez le menu utilisateur.",
   "tenant.errors.cannotRemoveSelf":
     "Vous ne pouvez pas vous retirer vous-même de l'équipe. Demandez à un autre administrateur.",
+  "tenant.errors.sessionsNotMounted":
+    "Les sessions ne peuvent pas être terminées, car la gestion des sessions n'est pas activée dans cette installation.",
   "tenant.errors.tenantProtected":
     "Cette organisation est protégée et ne peut être ni renommée ni désactivée.",
   "tenant.members.actions.editRoles": "Modifier les rôles",
-  "tenant.members.actions.signOut": "Déconnecter partout",
+  "tenant.members.actions.signOut": "Terminer les sessions",
   "tenant.members.actions.signOut.confirm":
-    "Toutes les sessions de {name} dans cette organisation seront terminées. La personne reste membre et peut se reconnecter.",
+    "Toutes les sessions de {name} dans cette organisation seront terminées. Les jetons d'API personnels restent valides. La personne reste membre et peut se reconnecter.",
   "tenant.members.cancel": "Annuler l'invitation",
   "tenant.members.cancel.confirm":
     "Annuler cette invitation ? Le lien d'invitation cessera de fonctionner.",
@@ -2674,7 +2676,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "audit.log.event.field-definition-deleted": "Champ personnalisé supprimé",
   "audit.log.event.secret-read": "Secret lu",
   "audit.log.event.session-revoked": "Session terminée",
-  "audit.log.event.member-signed-out": "Déconnecté partout",
+  "audit.log.event.member-signed-out": "Sessions terminées",
   "audit.log.event.subject-forgotten": "Personne oubliée (données effacées)",
   "audit.log.event.forget-denied": "Demande d'effacement refusée",
   "audit.log.event.pat-revoked": "Jeton d'accès révoqué",

@@ -10,6 +10,7 @@ import { createI18n } from "@cosmicdrift/kumiko-framework/i18n";
 import { formatCsv } from "@cosmicdrift/kumiko-framework/utils";
 import * as z from "zod";
 import { resolveUserDisplayNames } from "../../user/index.ts";
+import { recordAccess } from "../access-log.ts";
 import { AUDIT_FEATURE, AUDIT_SCOPE_VALUES } from "../web/constants.ts";
 import {
   AUDIT_DATE_RANGE_CHECK,
@@ -33,6 +34,17 @@ const CSV_HEADER_KEYS = [
   "audit.log.col.aggregateId",
   "audit.log.col.actor",
 ] as const;
+
+// Spreadsheet apps in these languages use the comma as decimal mark and expect ";" as separator.
+const SEMICOLON_CSV_LANGUAGES: readonly string[] = ["de", "fr", "it", "es"];
+
+// The cell carries the raw UTC timestamp, so the translated header says so.
+const WHEN_COLUMN_UTC_SUFFIX = " (UTC)";
+
+function csvDelimiterOf(locale: string): ";" | "," {
+  const language = locale.split("-")[0] ?? "";
+  return SEMICOLON_CSV_LANGUAGES.includes(language) ? ";" : ",";
+}
 
 type ExportRow = {
   type: string;
@@ -59,7 +71,7 @@ export function createExportQuery(maxRows: number) {
   return defineQueryHandler({
     name: "export",
     description:
-      'Exports the audit-trail events of the caller\'s tenant that match the same filters as `audit:query:list` as CSV (time, event, object, object id, actor; never the payload) and returns `{ fileName, csv }`. Fails when more than the export limit (10 000 by default) of events match, so narrow the time range. A SystemAdmin can set scope "system" to export the app-instance system events.',
+      'Exports the audit-trail events of the caller\'s tenant that match the same filters as `audit:query:list` as CSV (time, event, object, object id, actor; never the payload) and returns `{ fileName, csv }`. Fails when more than the configured export limit of events match, so narrow the time range. A SystemAdmin can set scope "system" to export the app-instance system events.',
     schema: exportPayloadShape
       .extend({
         scope: z.enum(AUDIT_SCOPE_VALUES).optional(),
@@ -71,6 +83,7 @@ export function createExportQuery(maxRows: number) {
       .refine(AUDIT_DATE_RANGE_CHECK.isValid, AUDIT_DATE_RANGE_CHECK.params),
     access: { roles: access.admin },
     systemScope: true,
+    agent: { expose: false },
     handler: async (query, ctx) => {
       const p = query.payload;
       const scopeFilter = resolveAuditScopeFilter(query.user, p.scope);
@@ -94,6 +107,7 @@ export function createExportQuery(maxRows: number) {
       });
       if (rows.length > maxRows) {
         throw new UnprocessableError(AUDIT_EXPORT_TOO_MANY_ROWS_KEY, {
+          i18nKey: AUDIT_EXPORT_TOO_MANY_ROWS_KEY,
           details: { limit: maxRows },
         });
       }
@@ -105,7 +119,10 @@ export function createExportQuery(maxRows: number) {
       const actorNames = await resolveUserDisplayNames(db, userIds);
       const i18n = createI18n(ctx.registry, { defaultLocale: "en" });
       // The registry holds translations under the feature-qualified key.
-      const header = CSV_HEADER_KEYS.map((key) => i18n.t(`${AUDIT_FEATURE}:${key}`, ctx.locale));
+      const header = CSV_HEADER_KEYS.map((key, index) => {
+        const label = i18n.t(`${AUDIT_FEATURE}:${key}`, ctx.locale);
+        return index === 0 ? `${label}${WHEN_COLUMN_UTC_SUFFIX}` : label;
+      });
       const csv = formatCsv(
         [
           header,
@@ -117,8 +134,18 @@ export function createExportQuery(maxRows: number) {
             actorNames.get(row.createdBy) ?? row.createdBy,
           ]),
         ],
-        { delimiter: ctx.locale.startsWith("de") ? ";" : "," },
+        { delimiter: csvDelimiterOf(ctx.locale) },
       );
+      await recordAccess(ctx, {
+        subjectType: "audit-log",
+        subjectId: query.user.tenantId,
+        action: "export",
+        details: {
+          rows: rows.length,
+          ...(p.from !== undefined && { from: p.from }),
+          ...(p.to !== undefined && { to: p.to }),
+        },
+      });
       return {
         fileName: exportFileName(p.from, p.to, dayOf(ctx.tz.now().toString())),
         csv,

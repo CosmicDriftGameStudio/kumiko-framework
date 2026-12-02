@@ -1788,12 +1788,14 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Die eigene Abmeldung läuft über das Benutzermenü, nicht über die Mitgliederliste.",
   "tenant.errors.cannotRemoveSelf":
     "Du kannst dich nicht selbst aus dem Team entfernen. Bitte einen anderen Admin darum.",
+  "tenant.errors.sessionsNotMounted":
+    "Die Sitzungen können nicht beendet werden, weil die Sitzungsverwaltung in dieser Installation nicht aktiv ist.",
   "tenant.errors.tenantProtected":
     "Dieser Mandant ist geschützt und kann nicht umbenannt oder deaktiviert werden.",
   "tenant.members.actions.editRoles": "Rollen bearbeiten",
-  "tenant.members.actions.signOut": "Überall abmelden",
+  "tenant.members.actions.signOut": "Sitzungen beenden",
   "tenant.members.actions.signOut.confirm":
-    "Alle Sitzungen von {name} in diesem Mandanten werden beendet. Die Person bleibt Mitglied und kann sich neu anmelden.",
+    "Alle Sitzungen von {name} in diesem Mandanten werden beendet. Persönliche API-Tokens bleiben gültig. Die Person bleibt Mitglied und kann sich neu anmelden.",
   "tenant.members.cancel": "Zurückziehen",
   "tenant.members.cancel.confirm":
     "Einladung zurückziehen? Der Einladungslink funktioniert dann nicht mehr.",
@@ -2667,7 +2669,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "audit.log.event.field-definition-deleted": "Benutzerdefiniertes Feld gelöscht",
   "audit.log.event.secret-read": "Geheimnis gelesen",
   "audit.log.event.session-revoked": "Sitzung beendet",
-  "audit.log.event.member-signed-out": "Überall abgemeldet",
+  "audit.log.event.member-signed-out": "Sitzungen beendet",
   "audit.log.event.subject-forgotten": "Person vergessen (Daten gelöscht)",
   "audit.log.event.forget-denied": "Löschanfrage abgelehnt",
   "audit.log.event.pat-revoked": "Zugriffstoken widerrufen",

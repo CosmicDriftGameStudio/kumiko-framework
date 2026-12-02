@@ -3,6 +3,7 @@
 // Real HTTP via setupTestStack.
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
   createTextField,
@@ -32,6 +33,7 @@ import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
+import { accessLogTable } from "../access-log.ts";
 import { createAuditFeature } from "../feature.ts";
 import { AUDIT_EXPORT_TOO_MANY_ROWS_KEY } from "../handlers/export.query.ts";
 import { AuditQueries } from "../web/constants.ts";
@@ -145,7 +147,7 @@ describe("audit export", () => {
 
     expect(fileName).toMatch(/^audit-log-\d{4}-\d{2}-\d{2}\.csv$/);
     const { records } = parseCsv(csv, { delimiter: "," });
-    expect(records[0]?.cells).toEqual(["When", "Event", "Object", "Aggregate ID", "Actor"]);
+    expect(records[0]?.cells).toEqual(["When (UTC)", "Event", "Object", "Aggregate ID", "Actor"]);
     const rows = dataRows(csv);
     expect(rows.filter((cells) => cells[1] === "widget.created")).toHaveLength(2);
     for (const cells of rows) {
@@ -219,6 +221,27 @@ describe("audit export", () => {
 
     expect(error.httpStatus).toBe(422);
     expect(error.details).toMatchObject({ reason: AUDIT_EXPORT_TOO_MANY_ROWS_KEY });
+  });
+
+  test("an export leaves an access entry with the row count", async () => {
+    await createWidget(systemAdmin, "logged");
+
+    const { csv } = await exportCsv({ from: "2000-01-01T00:00:00Z" }, systemAdmin);
+
+    const entries = await selectMany<{
+      subjectType: string;
+      subjectId: string;
+      action: string;
+      actorId: string;
+      details: { rows: number; from?: string };
+    }>(stack.db, accessLogTable, { action: "export" });
+    const entry = entries.find((candidate) => candidate.details.from === "2000-01-01T00:00:00Z");
+    expect(entry).toMatchObject({
+      subjectType: "audit-log",
+      subjectId: systemAdmin.tenantId,
+      actorId: systemAdmin.id,
+    });
+    expect(entry?.details.rows).toBe(dataRows(csv).length);
   });
 
   test("a regular user may not export", async () => {

@@ -38,7 +38,7 @@ export const AUDIT_I18N: Readonly<Record<string, LocalizedString>> = {
   "audit.log.event.field-definition-deleted": { en: "Custom field deleted" },
   "audit.log.event.secret-read": { en: "Secret read" },
   "audit.log.event.session-revoked": { en: "Session ended" },
-  "audit.log.event.member-signed-out": { en: "Member signed out everywhere" },
+  "audit.log.event.member-signed-out": { en: "Member's sessions ended" },
   "audit.log.event.subject-forgotten": { en: "Person forgotten (data erased)" },
   "audit.log.event.forget-denied": { en: "Erasure request denied" },
   "audit.log.event.pat-revoked": { en: "Access token revoked" },
