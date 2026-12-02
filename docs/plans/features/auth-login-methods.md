@@ -1,7 +1,7 @@
 ---
 status: in-progress
 verified: 2026-12-02
-next: "Abnahme der Screens durch Marc, advisor über den ganzen Diff, ein Push, PR; danach Pilots"
+next: "PR grün und gemergt (Screens von Marc abgenommen 2026-12-02); danach Pilots TM, show-pony, Studio und Webseiten"
 track: framework
 ---
 
