@@ -74,6 +74,7 @@ export const TenantErrors = {
   membershipNotFound: "membership_not_found",
   membershipAlreadyExists: "membership_already_exists",
   lastTenantAdmin: "last_tenant_admin",
+  cannotRemoveSelf: "cannot_remove_self",
   invitationSuperseded: "invitation_superseded",
   crossTenantMembershipDenied: "cross_tenant_membership_denied",
 } as const;

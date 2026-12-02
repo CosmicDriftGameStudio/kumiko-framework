@@ -9,6 +9,9 @@ export const TENANT_I18N: Readonly<Record<string, LocalizedString>> = {
   "screen:invite-create.title": { en: "New invitation" },
   "screen:member-roles-edit.title": { en: "Edit roles" },
   "tenant.nav.members": { en: "Team" },
+  "tenant.errors.cannotRemoveSelf": {
+    en: "You cannot remove yourself from the team. Ask another admin.",
+  },
   "tenant.errors.tenantProtected": {
     en: "This tenant is protected and cannot be renamed or disabled.",
   },

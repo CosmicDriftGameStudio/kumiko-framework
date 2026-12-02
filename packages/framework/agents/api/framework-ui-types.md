@@ -256,6 +256,7 @@ type DashboardListPanel = DashboardPanelQueryOptions & DashboardPanelEmptyState 
   kind: "list";
   id: string;
   label: string;
+  labelParams?: Readonly<Record<string, string>>; // Fills the translated `label` from the query answer, as for a progress-list: maps a label placeholder to a top-level answer field, e.g. `{ done: "done", total: "total" }` for "{done} of {total}".
   query: string;
   columns: ListColumnSpec[];
   rowToneField?: string; // Row field holding a SelectOptionTone; tints the row and is the default tone of `hint` columns.
@@ -592,7 +593,9 @@ type FieldFillAction = {
   label: string; // i18n key (falls back to the literal) of the button label.
   query: string; // Qualified query name, run with the current form values picked by `params`.
   field: string; // Key in the query result written into the field; the value must be a string or a number, anything else counts as a failed fill.
+  visible?: FieldCondition; // While the condition is false for the current form values the field renders without the button.
   params?: RowFieldExtractor; // Form fields sent as the query payload (none: an empty payload).
+  facts?: ActionFormSuccessFact[]; // Result fields of the query shown as "label: value" rows under the field after a fill, until the user changes the value by hand.
 };
 type FieldIconKey = "mail" | "lock" | "hash" | "search" | "user" | "phone" | "calendar" | "link" | "tag" | "building" | "globe" | "key" | "map-pin";
 type FieldRenderer = PlatformComponent | string | FormatSpec;

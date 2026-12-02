@@ -139,6 +139,16 @@ export function validateFieldFormRefs(
   fieldSpec: Exclude<EditFieldSpec, string>,
   formFieldNames: ReadonlySet<string>,
 ): void {
+  assertAssistFieldRefs(where, fieldSpec, formFieldNames);
+  assertAffixFieldRefs(where, fieldSpec, formFieldNames);
+  assertFillActionFieldRefs(where, fieldSpec, formFieldNames);
+}
+
+function assertAssistFieldRefs(
+  where: string,
+  fieldSpec: Exclude<EditFieldSpec, string>,
+  formFieldNames: ReadonlySet<string>,
+): void {
   if (fieldSpec.valueChips !== undefined && !formFieldNames.has(fieldSpec.valueChips.from)) {
     throw bootRuleError(FORM_FIELD_RULES.valueChipsUnknownField, {
       message: `${where} valueChips.from "${fieldSpec.valueChips.from}" is not a field of this form. Known fields: ${[...formFieldNames].sort().join(", ")}`,
@@ -151,6 +161,13 @@ export function validateFieldFormRefs(
       });
     }
   }
+}
+
+function assertAffixFieldRefs(
+  where: string,
+  fieldSpec: Exclude<EditFieldSpec, string>,
+  formFieldNames: ReadonlySet<string>,
+): void {
   const affixes = [
     ["prefix", fieldSpec.prefix],
     ["suffix", fieldSpec.suffix],
@@ -163,14 +180,26 @@ export function validateFieldFormRefs(
       });
     }
   }
-  const params = fieldSpec.fillAction?.params;
-  // skip: no fill-action params to cross-check
-  if (params === undefined) return;
-  const sourceFields = "pick" in params ? params.pick : Object.values(params.map);
-  for (const sourceField of sourceFields) {
-    if (!formFieldNames.has(sourceField)) {
+}
+
+function assertFillActionFieldRefs(
+  where: string,
+  fieldSpec: Exclude<EditFieldSpec, string>,
+  formFieldNames: ReadonlySet<string>,
+): void {
+  const { params, visible } = fieldSpec.fillAction ?? {};
+  const paramFields =
+    params === undefined ? [] : "pick" in params ? params.pick : Object.values(params.map);
+  const visibleFields =
+    visible === undefined || typeof visible === "boolean" ? [] : conditionFields(visible);
+  const sources = [
+    ...paramFields.map((name) => ({ option: "params", name })),
+    ...visibleFields.map((name) => ({ option: "visible", name })),
+  ];
+  for (const { option, name } of sources) {
+    if (!formFieldNames.has(name)) {
       throw bootRuleError(FORM_FIELD_RULES.fillActionUnknownField, {
-        message: `${where} fillAction.params reads unknown field "${sourceField}" — it must be a field of the same form.`,
+        message: `${where} fillAction.${option} reads unknown field "${name}" — it must be a field of the same form.`,
       });
     }
   }
@@ -178,7 +207,7 @@ export function validateFieldFormRefs(
 
 // The fill button writes a plain text or numeric query result into the field;
 // a secret value must never be filled from a query response.
-const FILL_ACTION_FIELD_TYPES: readonly string[] = ["text", "number", "decimal", "bigInt"];
+const FILL_ACTION_FIELD_TYPES: readonly string[] = ["text", "number", "decimal", "bigInt", "date"];
 const AI_ASSIST_FIELD_TYPES: readonly string[] = ["text", "longText"];
 const VALUE_CHIPS_FIELD_TYPES: readonly string[] = ["number", "decimal", "bigInt", "money"];
 

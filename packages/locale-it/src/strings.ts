@@ -1766,6 +1766,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "tenant-settings.settings": "Impostazioni dell'organizzazione",
   "tenant-settings.settings.section": "Valuta e lingua",
   "tenant-settings.settings.system": "Valori predefiniti delle organizzazioni",
+  "tenant.errors.cannotRemoveSelf":
+    "Non puoi rimuoverti dal team da solo. Chiedi a un altro amministratore.",
   "tenant.errors.tenantProtected":
     "Questa organizzazione è protetta e non può essere rinominata né disattivata.",
   "tenant.members.actions.editRoles": "Modifica i ruoli",
@@ -3582,4 +3584,44 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "connectors.files.col.path": "Percorso",
   "connectors.files.deleting": "eliminazione in corso",
   "connectors.files.first": "Torna ai primi file",
+  "auth.mfa.errors.reauthFailed": "La password o il codice non è corretto.",
+  "auth.mfa.errors.resetNeedsOwnMfa":
+    "Configura prima l'autenticazione a due fattori del tuo account, poi riprova.",
+  "auth.mfa.errors.cannotResetOwn": "Qui non puoi reimpostare la tua autenticazione a due fattori.",
+  "auth.mfa.errors.resetNotAllowed":
+    "L'autenticazione a due fattori di questo utente non può essere reimpostata.",
+  "auth-mfa.config.required": "Autenticazione a due fattori obbligatoria",
+  "auth-mfa.config.required.description":
+    "Chi deve accedere con un secondo fattore. È possibile rendere più severo il valore predefinito, non più permissivo.",
+  "auth-mfa.errors.policyOnlyTighten":
+    "L'obbligo può essere solo inasprito, non allentato al di sotto dell'impostazione ereditata.",
+  "screen:auth-mfa-tenant.title": "Autenticazione a due fattori",
+  "screen:auth-mfa-system.title": "Valori predefiniti dell'autenticazione a due fattori",
+  "auth-mfa.settings": "Autenticazione a due fattori",
+  "auth-mfa.settings.system": "Valori predefiniti dell'autenticazione a due fattori",
+  "auth-mfa.settings.section": "Requisito all'accesso",
+  "config:entity:__config-edit__:field:required:option:optional": "Facoltativa",
+  "config:entity:__config-edit__:field:required:option:systemAdmins":
+    "Obbligatoria per gli amministratori di sistema",
+  "config:entity:__config-edit__:field:required:option:admins":
+    "Obbligatoria per gli amministratori",
+  "config:entity:__config-edit__:field:required:option:all": "Obbligatoria per tutti",
+  "auth-mfa:notify.admin-reset.label": "Reimpostazione a due fattori da parte di un amministratore",
+  "auth-mfa.mail.adminReset.subject": "{app}: l'autenticazione a due fattori è stata reimpostata",
+  "auth-mfa.mail.adminReset.unknownAdmin": "Un amministratore",
+  "screen:auth-mfa-admin-reset.title": "Reimposta l'autenticazione a due fattori",
+  "auth-mfa.screen.auth-mfa-admin-reset.subtitle":
+    "Per il caso in cui il dispositivo sia perso e non restino codici di recupero. La persona viene disconnessa e riceve un'e-mail. Poi configura di nuovo l'autenticazione a due fattori. Conferma con la tua password e il tuo codice.",
+  "mfa.adminReset.submit": "Reimposta",
+  "mfa.adminReset.done":
+    "L'autenticazione a due fattori è stata reimpostata. La persona è disconnessa e informata via e-mail.",
+  "auth-mfa:entity:__action-form__:field:currentPassword": "La tua password",
+  "auth-mfa:entity:__action-form__:field:mfaCode": "Il tuo codice dell'app di autenticazione",
+  "auth-mfa:entity:__action-form__:field:userId": "Persona",
+  "auth-mfa.mail.adminReset.intro":
+    "{admin} ha reimpostato l'autenticazione a due fattori del tuo account {app}.",
+  "auth-mfa.mail.adminReset.next":
+    "Tutte le tue sessioni e i token di accesso in questa organizzazione sono stati chiusi. Accedi con la tua password e configura di nuovo l'autenticazione a due fattori nelle impostazioni del tuo account.",
+  "auth-mfa.mail.adminReset.notYou":
+    "Se non te lo aspettavi, contatta subito gli amministratori della tua organizzazione.",
 };

@@ -332,6 +332,8 @@ export type DashboardListPanel = DashboardPanelQueryOptions &
     readonly kind: "list";
     readonly id: string;
     readonly label: string;
+    /** Fills the translated `label` from the query answer, as for a progress-list: maps a label placeholder to a top-level answer field, e.g. `{ done: "done", total: "total" }` for "{done} of {total}". Until the answer arrives the placeholders are empty. */
+    readonly labelParams?: Readonly<Record<string, string>>;
     readonly query: string;
     readonly columns: readonly ListColumnSpec[];
     /** Row field holding a SelectOptionTone; tints the row and is the default tone of `hint` columns. */

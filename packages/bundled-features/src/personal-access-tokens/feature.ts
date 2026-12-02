@@ -16,6 +16,7 @@ import { buildAvailableScopesQuery } from "./handlers/available-scopes.query.ts"
 import { type CreatePatOptions, createPatCreateHandler } from "./handlers/create.write.ts";
 import { listPatQuery } from "./handlers/list.query.ts";
 import { revokePatWrite } from "./handlers/revoke.write.ts";
+import { revokePatForUserWrite } from "./handlers/revoke-for-user.write.ts";
 import { PAT_FEATURE_I18N, patScopeOptionTranslations } from "./i18n.ts";
 import { PAT_REVOKED_EVENT_SHORT, patRevokedSchema } from "./pat-revoked-event.ts";
 import { createPatResolver } from "./resolver.ts";
@@ -120,6 +121,7 @@ export function createPersonalAccessTokensFeature(
     const handlers = {
       create: r.writeHandler(createPatCreateHandler({ mfaVerifier: options.mfaVerifier })),
       revoke: r.writeHandler(revokePatWrite),
+      revokeForUser: r.writeHandler(revokePatForUserWrite),
     };
     const queries = {
       mine: r.queryHandler(listPatQuery),

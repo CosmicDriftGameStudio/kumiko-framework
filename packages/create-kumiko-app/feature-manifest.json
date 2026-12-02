@@ -2556,7 +2556,8 @@
       "secrets": [],
       "writeHandlers": [
         "personal-access-tokens:write:create",
-        "personal-access-tokens:write:revoke"
+        "personal-access-tokens:write:revoke",
+        "personal-access-tokens:write:revoke-for-user"
       ],
       "uiHints": {
         "displayLabel": "Personal Access Tokens",

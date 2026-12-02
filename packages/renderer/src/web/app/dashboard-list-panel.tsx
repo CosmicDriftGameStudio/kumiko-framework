@@ -28,12 +28,17 @@ import {
   DashboardReferenceListTable,
 } from "./dashboard-reference-list-table.tsx";
 import { useRowLinkPopup } from "./dashboard-row-popup.tsx";
-import { QueryPanel, type ScreenParams, useDashboardFormats } from "./dashboard-shared.tsx";
+import {
+  labelParamsFrom,
+  QueryPanel,
+  type ScreenParams,
+  useDashboardFormats,
+} from "./dashboard-shared.tsx";
 
 type ListEnvelope = {
   readonly rows?: readonly Readonly<Record<string, unknown>>[];
   readonly total?: number;
-};
+} & Readonly<Record<string, unknown>>;
 
 function knownTotal(data: ListEnvelope): number | undefined {
   return typeof data.total === "number" && Number.isFinite(data.total) ? data.total : undefined;
@@ -340,6 +345,26 @@ function toTableColumn(
   };
 }
 
+function labelParamsTitleFrom(
+  panel: DashboardListPanel,
+  translate: Translate,
+): ((data: ListEnvelope) => string) | undefined {
+  const { labelParams } = panel;
+  return labelParams === undefined
+    ? undefined
+    : (data) => translate(panel.label, labelParamsFrom(labelParams, data));
+}
+
+function listSubtitleFrom(
+  panel: DashboardListPanel,
+  narrowLimit: number | undefined,
+  translate: Translate,
+): ((data: ListEnvelope) => string | undefined) | undefined {
+  return panel.subtitle === undefined && panel.showTotal === undefined
+    ? undefined
+    : (data) => listSubtitle(panel, limitedEnvelope(data, narrowLimit), translate);
+}
+
 export function ListPanelBody({
   panel,
   label,
@@ -366,21 +391,19 @@ export function ListPanelBody({
   );
   const { footerLink } = panel;
   const { withPopup, popupHost } = useRowLinkPopup({ panel, label, featureName, translate });
+  const titleFrom = labelParamsTitleFrom(panel, translate);
   return (
     <>
       <QueryPanel<ListEnvelope>
         panel={panel}
         label={label}
-        subtitle={
-          panel.subtitle === undefined && panel.showTotal === undefined
-            ? undefined
-            : (data) => listSubtitle(panel, limitedEnvelope(data, narrowLimit), translate)
-        }
+        {...(titleFrom !== undefined && { titleFrom })}
+        subtitle={listSubtitleFrom(panel, narrowLimit, translate)}
         {...(narrowLayout === "cards" && {
           replaceShell: (data: ListEnvelope) => (
             <NarrowCardsPanel
               panel={panel}
-              label={label}
+              label={titleFrom?.(data) ?? label}
               data={limitedEnvelope(data, narrowLimit)}
               columns={columns}
               featureName={featureName}
@@ -393,7 +416,7 @@ export function ListPanelBody({
             replaceShell: (data: ListEnvelope) => (
               <ListLine
                 panel={panel}
-                label={label}
+                label={titleFrom?.(data) ?? label}
                 data={data}
                 link={footerLink}
                 translate={translate}

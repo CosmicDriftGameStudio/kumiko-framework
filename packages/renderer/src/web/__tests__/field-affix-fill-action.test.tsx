@@ -222,3 +222,215 @@ describe("field prefix, suffix and fillAction", () => {
     expect((screen.getByTestId("field-fill-slug") as HTMLButtonElement).disabled).toBe(true);
   });
 });
+
+const campaignEntity = {
+  fields: {
+    mode: { type: "text" },
+    startsOn: { type: "date" },
+    note: { type: "text" },
+  },
+} as unknown as EntityDefinition;
+
+const CAMPAIGN_SCREEN: EntityEditScreenDefinition = {
+  id: "demo:screen:campaign-edit",
+  type: "entityEdit",
+  entity: "campaign",
+  layout: {
+    sections: [
+      {
+        title: "Campaign",
+        fields: [
+          "mode",
+          {
+            field: "startsOn",
+            fillAction: {
+              label: "Suggest start",
+              query: "demo:query:suggest-start",
+              field: "date",
+            },
+          },
+          {
+            field: "note",
+            fillAction: {
+              label: "Suggest note",
+              query: "demo:query:suggest-note",
+              field: "text",
+              visible: { field: "mode", eq: "advanced" },
+            },
+          },
+        ],
+      },
+    ],
+  },
+};
+
+function renderCampaign(query: QueryFn, write?: MockWriteHandler) {
+  const dispatcher = createMockDispatcher({
+    query,
+    ...(write !== undefined && { write }),
+  });
+  return render(
+    <DispatcherProvider dispatcher={dispatcher}>
+      <RenderEdit
+        screen={CAMPAIGN_SCREEN}
+        entity={campaignEntity}
+        featureName="demo"
+        initial={{ mode: "basic", startsOn: "", note: "" }}
+        writeCommand="campaign:create"
+      />
+    </DispatcherProvider>,
+  );
+}
+
+describe("fillAction on a date field and fillAction.visible", () => {
+  test("the date input keeps a minimum width beside the button and the button wraps below it", () => {
+    renderCampaign(queryReturning({ isSuccess: true, data: {} }));
+
+    const addons = screen.getByTestId("field-startsOn").querySelector("[data-slot=input-addons]");
+    expect(addons?.className).toContain("flex-wrap");
+    const inputSlot = addons?.querySelector("input")?.closest("div[class*=flex-1]");
+    expect(inputSlot?.className).toContain("min-w-44");
+    expect(inputSlot?.className).not.toContain("min-w-0");
+  });
+
+  test("a date field shows the button and writes the ISO date from the query into the field", async () => {
+    const payloads: unknown[] = [];
+    const write: MockWriteHandler = async (_type: string, payload: unknown) => {
+      payloads.push(payload);
+      return { isSuccess: true, data: { id: "1" } };
+    };
+    renderCampaign(queryReturning({ isSuccess: true, data: { date: "2026-03-05" } }), write);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByTestId("field-fill-startsOn"));
+    await waitFor(() => {
+      const input = screen.getByTestId("field-startsOn").querySelector("input");
+      expect(input?.value).toContain("2026");
+    });
+    await user.click(screen.getByTestId("render-edit-submit"));
+
+    await waitFor(() => expect(payloads).toHaveLength(1));
+    expect(payloads[0]).toMatchObject({ startsOn: "2026-03-05" });
+  });
+
+  test.each([
+    ["a non-ISO string", "05.03.2026"],
+    ["a number", 20260305],
+  ])("a date field counts %s as a failed fill", async (_name, value) => {
+    renderCampaign(queryReturning({ isSuccess: true, data: { date: value } }));
+
+    await userEvent.setup().click(screen.getByTestId("field-fill-startsOn"));
+
+    await waitFor(() => screen.getByTestId("field-fill-error-startsOn"));
+    expect(screen.getByTestId("field-startsOn").querySelector("input")?.value).toBe("");
+  });
+
+  test("the button is absent while visible is false and appears once the condition holds", async () => {
+    renderCampaign(queryReturning({ isSuccess: true, data: {} }));
+    const user = userEvent.setup();
+    expect(screen.queryByTestId("field-fill-note")).toBeNull();
+    expect(screen.getByTestId("field-note").querySelector("input")).not.toBeNull();
+
+    const mode = screen.getByTestId("field-mode").querySelector("input");
+    if (!mode) throw new Error("expected the mode input");
+    await user.clear(mode);
+    await user.type(mode, "advanced");
+
+    await waitFor(() => screen.getByTestId("field-fill-note"));
+  });
+});
+
+const voucherEntity = {
+  fields: { code: { type: "text" } },
+} as unknown as EntityDefinition;
+
+const VOUCHER_SCREEN: EntityEditScreenDefinition = {
+  id: "demo:screen:voucher-edit",
+  type: "entityEdit",
+  entity: "voucher",
+  layout: {
+    sections: [
+      {
+        title: "Voucher",
+        fields: [
+          {
+            field: "code",
+            fillAction: {
+              label: "Suggest code",
+              query: "demo:query:suggest-code",
+              field: "code",
+              facts: [{ field: "validUntil", label: "demo.fill.validUntil", type: "date" }],
+            },
+          },
+        ],
+      },
+    ],
+  },
+};
+
+function renderVoucher(query: QueryFn) {
+  return render(
+    <DispatcherProvider dispatcher={createMockDispatcher({ query })}>
+      <RenderEdit
+        screen={VOUCHER_SCREEN}
+        entity={voucherEntity}
+        featureName="demo"
+        initial={{ code: "" }}
+        writeCommand="voucher:create"
+      />
+    </DispatcherProvider>,
+  );
+}
+
+describe("fillAction error message and facts", () => {
+  test("a failure with its own translatable message shows that text instead of the generic one", async () => {
+    const query = (async () => ({
+      isSuccess: false,
+      error: {
+        code: "unprocessable",
+        httpStatus: 422,
+        i18nKey: "errors.validation.invalid_format.date",
+        message: "no suggestion",
+      },
+    })) as unknown as QueryFn;
+    renderVoucher(query);
+
+    await userEvent.setup().click(screen.getByTestId("field-fill-code"));
+
+    const banner = await waitFor(() => screen.getByTestId("field-fill-error-code"));
+    expect(banner.textContent).toContain("Invalid date, e.g. 2026-10-20.");
+    expect(banner.textContent).not.toContain("Could not fetch a suggestion");
+  });
+
+  test("a failure without a known message keeps the generic text", async () => {
+    renderVoucher(queryReturning({ isSuccess: false }));
+
+    await userEvent.setup().click(screen.getByTestId("field-fill-code"));
+
+    const banner = await waitFor(() => screen.getByTestId("field-fill-error-code"));
+    expect(banner.textContent).toContain("Could not fetch a suggestion.");
+  });
+
+  test("facts appear under the field after a fill, date formatted, and vanish on a manual edit", async () => {
+    renderVoucher(
+      queryReturning({ isSuccess: true, data: { code: "SAVE10", validUntil: "2027-03-05" } }),
+    );
+    const user = userEvent.setup();
+    expect(screen.queryByText("demo.fill.validUntil")).toBeNull();
+
+    await user.click(screen.getByTestId("field-fill-code"));
+
+    await waitFor(() => screen.getByText("demo.fill.validUntil"));
+    const field = screen.getByTestId("field-code");
+    expect(field.textContent).toContain("2027");
+    expect(field.textContent).not.toContain("2027-03-05");
+    // The facts grow only this cell, so its row has to align to the top.
+    expect(field.querySelector("[data-appendix-below]")).not.toBeNull();
+
+    const input = field.querySelector("input");
+    if (!input) throw new Error("expected the code input");
+    await user.type(input, "x");
+
+    await waitFor(() => expect(screen.queryByText("demo.fill.validUntil")).toBeNull());
+  });
+});

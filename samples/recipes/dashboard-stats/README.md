@@ -22,6 +22,8 @@ query and the fields to read, the query does the counting.
 - **Labels are translation keys**: declared with `r.translations`.
 - **`progress-list` head from the answer**: `labelParams` fills the `{month}` of the
   label from the query answer and `subtitleField` shows the period muted at the head's right.
+- **`list` title from the answer**: the same `labelParams` on a `list` panel fills the title
+  ("Recent tickets ({total} in all)") from a top-level field of the list's answer.
 - **List footer without a link**: `footerLink` with only `moreText` (no `label`)
   shows the muted "k more" count under the list.
 - **Record-bound dashboard**: `ticket-record-dashboard` binds to a record with `record`

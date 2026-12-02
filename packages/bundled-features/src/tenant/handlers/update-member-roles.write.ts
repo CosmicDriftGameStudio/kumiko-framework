@@ -15,6 +15,7 @@ import {
 import { NotFoundError, ValidationError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
 import * as z from "zod";
+import { REVOKE_ALL_SESSIONS_QN } from "../../shared/index.ts";
 import { assertNotLastTenantAdmin } from "../last-tenant-admin.ts";
 import {
   findForbiddenMembershipRole,
@@ -26,11 +27,6 @@ import { tenantMembershipEntity, tenantMembershipsTable } from "../membership-ta
 const executor = createEventStoreExecutor(tenantMembershipsTable, tenantMembershipEntity, {
   entityName: "tenant-membership",
 });
-
-// Literal QN, not an import off the sessions feature — tenant is
-// foundational and must boot without sessions mounted (no r.requires/
-// r.usesApi here, unlike user-data-rights:restrict-account's hard dep).
-const REVOKE_ALL_SESSIONS_QN = "sessions:write:user-session:revoke-all-for-user";
 
 /** SystemAdmin may pass payload.tenantId (cross-tenant); the members actionForm
  *  only sends userId+roles, so fall back to the active session tenant. */

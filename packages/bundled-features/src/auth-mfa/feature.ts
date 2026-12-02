@@ -4,9 +4,11 @@ import {
   type FeatureDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { type FeatureWithEnvSchema, featureWithEnvSchema } from "@cosmicdrift/kumiko-framework/env";
+import { registerAdminResetMail } from "./admin-reset-mail.ts";
 import { type MfaRequiredPolicy, mfaRequiredConfigKey } from "./config.ts";
 import { authMfaEnvSchema } from "./env.ts";
 import type { BindMfaTokenSecrets } from "./feature-exports.ts";
+import { type AdminResetOptions, createAdminResetHandler } from "./handlers/admin-reset.write.ts";
 import { createDisableHandler } from "./handlers/disable.write.ts";
 import { createEnableConfirmHandler } from "./handlers/enable-confirm.write.ts";
 import { createEnableConfirmPreauthHandler } from "./handlers/enable-confirm-preauth.write.ts";
@@ -20,7 +22,12 @@ import { AUTH_MFA_FEATURE_I18N } from "./i18n.ts";
 import { createMfaCodeVerifier } from "./mfa-code-verifier.ts";
 import { createMfaStatusChecker } from "./mfa-status-checker.ts";
 import { userMfaEntity } from "./schema/user-mfa.ts";
-import { mfaDisableScreen, mfaEnableScreen, mfaRegenerateRecoveryScreen } from "./screens.ts";
+import {
+  mfaAdminResetScreen,
+  mfaDisableScreen,
+  mfaEnableScreen,
+  mfaRegenerateRecoveryScreen,
+} from "./screens.ts";
 import { type ResolvedMfaTokenSecrets, resolveMfaTokenSecretsFromEnv } from "./token-secrets.ts";
 import { userMfaDeleteHook, userMfaExportHook } from "./user-data-hooks.ts";
 
@@ -46,6 +53,14 @@ export type AuthMfaFeatureOptions = {
   // Tenant admins cannot change the policy (system-only write), so this plus
   // system writes is the only way to set it. Defaults to "optional".
   readonly requiredPolicy?: MfaRequiredPolicy;
+  // Opt-in: tenant admins may tighten (never loosen) the policy for their own tenant through the
+  // tenant settings. The value inherited from the app default or the system row is the floor; a
+  // value an operator wrote into the tenant row is not, since admins own that row and may lower it
+  // to the inherited level. Operators set a floor through `requiredPolicy` or the system row.
+  readonly tenantMayTightenRequiredPolicy?: boolean;
+  // Opt-in: registers `auth-mfa:write:admin-reset` (an admin resets a member's second factor) and its
+  // notification mail. Requires the delivery feature.
+  readonly adminReset?: AdminResetOptions;
 };
 
 function hasBothExplicitSecrets(opts: AuthMfaFeatureOptions): boolean {
@@ -76,7 +91,19 @@ export function createAuthMfaFeature(
     // the app boots clean and the first MFA login dies at runtime on an
     // unknown handler instead of failing at mount time.
     r.requires({ features: ["tenant"] });
-    r.config({ keys: { required: mfaRequiredConfigKey(opts.requiredPolicy) } });
+    r.config({
+      keys: {
+        required: mfaRequiredConfigKey(
+          opts.requiredPolicy,
+          opts.tenantMayTightenRequiredPolicy === true,
+        ),
+      },
+    });
+    if (opts.adminReset) {
+      r.requires({ features: ["delivery"] });
+      registerAdminResetMail(r);
+      r.screen(mfaAdminResetScreen);
+    }
 
     // Declarative secretMint screen — mint (no input) -> reveal QR/secret/
     // recovery-codes -> confirm with a code. App places it via r.nav in its
@@ -169,6 +196,9 @@ export function createAuthMfaFeature(
           },
         }),
       ),
+      ...(opts.adminReset && {
+        adminReset: r.writeHandler(createAdminResetHandler(opts.adminReset)),
+      }),
     };
 
     const queries = {
@@ -184,6 +214,7 @@ export function createAuthMfaFeature(
         return tokenSecrets().challengeTokenSecret;
       },
       ...(opts.requiredPolicy && { requiredPolicy: opts.requiredPolicy }),
+      tenantMayTighten: opts.tenantMayTightenRequiredPolicy === true,
     });
 
     // No late-bind needed — same reasoning as checkMfaStatus: only needs the

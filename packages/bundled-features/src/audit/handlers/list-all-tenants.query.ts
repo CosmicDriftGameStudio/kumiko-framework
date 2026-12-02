@@ -5,11 +5,14 @@ import { access, defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine
 import * as z from "zod";
 import {
   AUDIT_DATE_RANGE_CHECK,
+  actorFilterSchema,
   auditListPayloadShape,
   buildAuditWhere,
   createEntityNounKeyResolver,
+  facetValuesOf,
   includesTechnicalEntries,
   listAuditEvents,
+  objectFilterSchema,
   technicalEntriesFilterSchema,
 } from "./audit-events.ts";
 import { createAuditPayloadFilter } from "./audit-payload-visibility.ts";
@@ -25,8 +28,15 @@ const tenantIdFilterSchema = z.strictObject({
 });
 
 const auditFiltersSchema = z
-  .array(z.union([tenantIdFilterSchema, technicalEntriesFilterSchema]))
-  .max(2);
+  .array(
+    z.union([
+      tenantIdFilterSchema,
+      technicalEntriesFilterSchema,
+      actorFilterSchema,
+      objectFilterSchema,
+    ]),
+  )
+  .max(4);
 
 export const listAllTenantsQuery = defineQueryHandler({
   name: "list-all-tenants",
@@ -44,7 +54,12 @@ export const listAllTenantsQuery = defineQueryHandler({
     const requestedTenantIds = p.filters?.find((f) => f.field === "tenantId")?.value;
     const where = buildAuditWhere(
       allTenantsCondition(requestedTenantIds),
-      { ...p, includeTechnical: includesTechnicalEntries(p.filters) },
+      {
+        ...p,
+        includeTechnical: includesTechnicalEntries(p.filters),
+        actorIds: facetValuesOf(p.filters, "createdBy"),
+        aggregateTypes: facetValuesOf(p.filters, "aggregateType"),
+      },
       direction,
     );
     const db = ctx.systemDb.acknowledgeCrossTenant(

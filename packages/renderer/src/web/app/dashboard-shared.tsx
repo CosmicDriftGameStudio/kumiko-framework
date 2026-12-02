@@ -469,3 +469,18 @@ export function useReportPanelLoaded(data: unknown, loading: boolean): void {
     if (data !== null && !loading) reportLoaded(serverNowMs());
   }, [data, loading, reportLoaded]);
 }
+
+export type LabelParamFields = Readonly<Record<string, string>>;
+
+// Maps each label placeholder to a top-level field of the query answer; non-scalar values stay empty.
+export function labelParamsFrom(
+  labelParams: LabelParamFields,
+  data: Readonly<Record<string, unknown>>,
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(labelParams).map(([param, field]) => {
+      const value = data[field];
+      return [param, typeof value === "string" || typeof value === "number" ? String(value) : ""];
+    }),
+  );
+}

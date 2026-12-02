@@ -952,4 +952,16 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
   "connectors.files.col.path": "Path",
   "connectors.files.deleting": "being deleted",
   "connectors.files.first": "Back to the first files",
+  "screen:auth-mfa-tenant.title": "Two-factor authentication",
+  "screen:auth-mfa-system.title": "Two-factor authentication defaults",
+  "config:entity:__config-edit__:field:required:option:optional": "Optional",
+  "config:entity:__config-edit__:field:required:option:systemAdmins":
+    "Required for system administrators",
+  "config:entity:__config-edit__:field:required:option:admins": "Required for administrators",
+  "config:entity:__config-edit__:field:required:option:all": "Required for everyone",
+  "auth-mfa:notify.admin-reset.label": "Two-factor reset by an administrator",
+  "screen:auth-mfa-admin-reset.title": "Reset two-factor authentication",
+  "auth-mfa:entity:__action-form__:field:currentPassword": "Your password",
+  "auth-mfa:entity:__action-form__:field:mfaCode": "Your code from the authenticator app",
+  "auth-mfa:entity:__action-form__:field:userId": "Person",
 };

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AUTH_MAIL_EN } from "@cosmicdrift/kumiko-bundled-features/auth-email-password/email-templates";
+import { ADMIN_RESET_MAIL_EN } from "@cosmicdrift/kumiko-bundled-features/auth-mfa/admin-reset-mail-en";
 import { UNSUBSCRIBE_PAGE_EN } from "@cosmicdrift/kumiko-bundled-features/delivery";
 import { MAIL_CHROME_EN } from "@cosmicdrift/kumiko-bundled-features/renderer-mail-html";
 import { INACTIVITY_MAIL_EN } from "@cosmicdrift/kumiko-bundled-features/tenant-inactivity/email-templates";
@@ -110,6 +111,7 @@ export async function harvestEnglish(): Promise<EnHarvest> {
     entries: Object.entries(kumikoDefaultTranslations["en"] ?? {}),
   });
   sources.push({ origin: "mail:auth", entries: Object.entries(AUTH_MAIL_EN) });
+  sources.push({ origin: "mail:auth-mfa", entries: Object.entries(ADMIN_RESET_MAIL_EN) });
   sources.push({ origin: "mail:gdpr", entries: Object.entries(GDPR_MAIL_EN) });
   sources.push({ origin: "mail:inactivity", entries: Object.entries(INACTIVITY_MAIL_EN) });
   sources.push({ origin: "mail:chrome", entries: Object.entries(MAIL_CHROME_EN) });

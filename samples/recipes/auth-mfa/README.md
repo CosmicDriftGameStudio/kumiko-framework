@@ -81,3 +81,18 @@ features: [..., createSessionsFeature(), mfaFeature, createAccountSecurityFeatur
 - **End-to-end:** enroll via `enable-start`/`enable-confirm`, log in (gets a challenge, no JWT), complete via `/auth/mfa/verify` (gets a JWT) — copies the `buildServer({ auth: ... })` block from the sample comment verbatim.
 - **Account security:** the composed screen boot-validates next to `auth-mfa` and `sessions` and shows a sidebar entry once `nav` is set.
 - **Confirmation code step:** typing or pasting six digits calls `onConfirm` once; a rejected code shows the error, clears the field and refocuses it.
+
+## Admin reset, tightening and audit facets
+
+`src/admin-reset.ts` shows three opt-in options, covered by `src/__tests__/admin-reset.test.ts`:
+
+- `createAuthMfaFeature({ adminReset: { appName } })` adds the form `auth-mfa:screen:auth-mfa-admin-reset`
+  and the write handler `auth-mfa:write:admin-reset` (needs the delivery feature). A tenant admin resets the
+  second factor of a member who lost the device after confirming with their own password and
+  authenticator code; the member is signed out of this tenant, loses this tenant's access tokens and gets a
+  mail naming the admin. The form opens from the members list through a
+  `createTenantFeature({ memberRowActions: [...] })` entry that navigates to it with the row's `userId`.
+- `tenantMayTightenRequiredPolicy: true` lets tenant admins set `auth-mfa:config:required` for their tenant
+  (tenant settings, "Two-factor authentication"), never weaker than the app default or system value.
+- `createAuditFeature({ objectFacetOptions: [{ value, label }] })` adds your own aggregate types to the
+  Object facet of the audit log; the Person facet filters by who acted.

@@ -1019,6 +1019,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "tenant-settings.settings": "Tenant settings",
   "tenant-settings.settings.section": "Currency and language",
   "tenant-settings.settings.system": "Tenant defaults",
+  "tenant.errors.cannotRemoveSelf": "You cannot remove yourself from the team. Ask another admin.",
   "tenant.errors.tenantProtected": "This tenant is protected and cannot be renamed or disabled.",
   "tenant.members.actions.editRoles": "Edit roles",
   "tenant.members.cancel": "Cancel invitation",
@@ -1394,4 +1395,30 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "documentDraft.errors.templateNotFound": "The template {slug} does not exist.",
   "documentDraft.errors.opNotAllowed":
     "The operation {op} is not allowed on a draft: only its text can change.",
+  "auth.mfa.errors.reauthFailed": "Password or code is incorrect.",
+  "auth.mfa.errors.resetNeedsOwnMfa":
+    "Set up two-factor authentication for your own account first, then try again.",
+  "auth.mfa.errors.cannotResetOwn": "You cannot reset your own two-factor authentication here.",
+  "auth.mfa.errors.resetNotAllowed": "This user's two-factor authentication cannot be reset.",
+  "auth-mfa.config.required": "Two-factor authentication required",
+  "auth-mfa.config.required.description":
+    "Who has to sign in with a second factor. Stricter than the default is possible, weaker is not.",
+  "auth-mfa.errors.policyOnlyTighten":
+    "The requirement can only be tightened, not relaxed below the inherited setting.",
+  "auth-mfa.settings": "Two-factor authentication",
+  "auth-mfa.settings.system": "Two-factor authentication defaults",
+  "auth-mfa.settings.section": "Sign-in requirement",
+  "auth-mfa.mail.adminReset.subject": "{app}: Two-factor authentication was reset",
+  "auth-mfa.mail.adminReset.unknownAdmin": "An administrator",
+  "auth-mfa.screen.auth-mfa-admin-reset.subtitle":
+    "For when the device is lost and no recovery codes are left. The person is signed out and receives an email. They then set up two-factor authentication again. Confirm with your own password and code.",
+  "mfa.adminReset.submit": "Reset",
+  "mfa.adminReset.done":
+    "Two-factor authentication was reset. The person is signed out and has been notified by email.",
+  "auth-mfa.mail.adminReset.intro":
+    "{admin} reset the two-factor authentication of your {app} account.",
+  "auth-mfa.mail.adminReset.next":
+    "All your sessions and access tokens in this organization were signed out. Sign in with your password and set up two-factor authentication again in your account settings.",
+  "auth-mfa.mail.adminReset.notYou":
+    "If you did not expect this, contact the administrators of your organization right away.",
 };

@@ -302,6 +302,7 @@ function DefaultFieldBody({
         <div
           id={fieldDescriptionId(id)}
           data-testid={testId !== undefined ? `${testId}-description` : undefined}
+          data-appendix-below=""
           className="order-1 text-[13px] text-muted-foreground"
         >
           {description}
@@ -374,6 +375,9 @@ type InputAddonProps = {
   readonly fill?: InputFillAction | undefined;
 };
 
+// Wide enough for "DD.MM.YYYY" plus the calendar icon; the fill button wraps below instead of squeezing the input.
+const INPUT_WITH_FILL_MIN_WIDTH_CLASS = "min-w-44";
+
 const INPUT_AFFIX_CLASS =
   "inline-flex shrink-0 items-center text-sm text-muted-foreground max-md:min-h-11";
 
@@ -384,13 +388,22 @@ export function withInputAddons(addons: InputAddonProps, input: ReactNode): Reac
   const { name, prefix, suffix, fill } = addons;
   if (prefix === undefined && suffix === undefined && fill === undefined) return input;
   return (
-    <div data-slot="input-addons" className="flex items-center gap-2">
+    <div
+      data-slot="input-addons"
+      // The fill button may wrap under the input and its facts or error follow below.
+      {...(fill !== undefined && { "data-appendix-below": "" })}
+      className={cn("flex items-center gap-2", fill !== undefined && "flex-wrap")}
+    >
       {prefix !== undefined && (
         <span data-testid={`input-prefix-${name}`} className={INPUT_AFFIX_CLASS}>
           {prefix}
         </span>
       )}
-      <div className="min-w-0 flex-1">{input}</div>
+      <div
+        className={cn("flex-1", fill !== undefined ? INPUT_WITH_FILL_MIN_WIDTH_CLASS : "min-w-0")}
+      >
+        {input}
+      </div>
       {suffix !== undefined && (
         <span data-testid={`input-suffix-${name}`} className={INPUT_AFFIX_CLASS}>
           {suffix}

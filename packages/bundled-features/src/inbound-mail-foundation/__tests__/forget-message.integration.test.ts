@@ -13,6 +13,7 @@ import { fileRefsTable } from "@cosmicdrift/kumiko-framework/files";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
 import { resetInboundInMemory, seedInboundMessage } from "../../inbound-provider-inmemory/index.ts";
+import { seedTenantMembership } from "../../tenant/seeding.ts";
 import { inboundMessageAggregateId } from "../aggregate-id.ts";
 import {
   InboundMailFoundationHandlers,
@@ -162,6 +163,11 @@ describe("forget-message", () => {
 
   test("the owner of a personal mailbox may forget its mail, an admin sees it as not found", async () => {
     const connector = adminFor(7106);
+    await seedTenantMembership(env.stack.db, {
+      userId: connector.id,
+      tenantId: connector.tenantId,
+      roles: ["User"],
+    });
     const owner = createTestUser({
       id: connector.id,
       tenantId: connector.tenantId,

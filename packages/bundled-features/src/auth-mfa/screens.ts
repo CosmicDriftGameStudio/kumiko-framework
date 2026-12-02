@@ -1,14 +1,20 @@
 import {
   type ActionFormScreenDefinition,
+  access,
+  createReferenceField,
   i18nKey,
   type SecretMintScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { MEMBERS_SCREEN_ID, TENANT_FEATURE } from "../tenant/index.ts";
 import {
   AuthMfaHandlers,
+  MFA_ADMIN_RESET_SCREEN_ID,
   MFA_DISABLE_SCREEN_ID,
   MFA_ENABLE_SCREEN_ID,
   MFA_REGENERATE_RECOVERY_SCREEN_ID,
 } from "./web/constants.ts";
+
+const MEMBERS_SCREEN_QN = `${TENANT_FEATURE}:screen:${MEMBERS_SCREEN_ID}`;
 
 // Declarative TOTP-enrollment screen: mint (no input) -> reveal QR/secret/
 // recovery-codes -> confirm with a 6-digit code. `setupToken` is carried
@@ -131,4 +137,42 @@ export const mfaRegenerateRecoveryScreen: SecretMintScreenDefinition = {
       },
     ],
   },
+};
+
+// Opened from a row of the tenant members list (`memberRowActions`), which hands over the row's userId; the form shows the person's display name, never the id or an email.
+export const mfaAdminResetScreen: ActionFormScreenDefinition = {
+  id: MFA_ADMIN_RESET_SCREEN_ID,
+  type: "actionForm",
+  handler: AuthMfaHandlers.adminReset,
+  fields: {
+    userId: createReferenceField({
+      entity: "user:user",
+      labelField: "displayName",
+      required: true,
+    }),
+    currentPassword: { type: "text", required: true, format: "password", sensitive: true },
+    mfaCode: {
+      type: "text",
+      required: true,
+      minLength: 6,
+      maxLength: 9,
+      autoComplete: "one-time-code",
+    },
+  },
+  layout: {
+    sections: [
+      {
+        fields: [{ field: "userId", readOnly: true }, "currentPassword", "mfaCode"],
+      },
+    ],
+  },
+  valueDisplay: "text",
+  submitLabel: i18nKey("mfa.adminReset.submit"),
+  submitStyle: "danger",
+  successMessage: i18nKey("mfa.adminReset.done"),
+  resetOnSuccess: true,
+  cancelTarget: MEMBERS_SCREEN_QN,
+  access: { roles: access.admin },
+  dormant: true,
+  description: "auth-mfa.screen.auth-mfa-admin-reset.subtitle",
 };

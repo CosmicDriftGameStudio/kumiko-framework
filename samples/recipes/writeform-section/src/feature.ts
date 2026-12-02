@@ -5,7 +5,11 @@
 // placement (see e2e/fixtures/client.tsx) is what makes a layout-parity
 // comparison between the two form kinds possible.
 
-import { createSelectField, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  createDateField,
+  createSelectField,
+  defineFeature,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
 import { z } from "zod";
 import { NOTE_DETAIL_FIELDS, PLAN_OPTIONS } from "./note-fixture";
@@ -27,6 +31,10 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
       "note-desk:triage.info-band": { en: "Check the category, then send the note on." },
       "note-desk:triage.badge-review": { en: "Needs review" },
       "note-desk:triage.priority-suffix": { en: "pts" },
+      "note-desk:triage.suggest-review": { en: "Suggest a date" },
+      "note-desk:triage.review-window": { en: "Review window (days)" },
+      "note-desk:triage.review-opened": { en: "Opened on" },
+      "note-desk:entity:__action-form__:field:reviewBy": { en: "Review by" },
       "note-desk:entity:note:field:title": { en: "Title" },
       "note-desk:entity:note:field:body": { en: "Body" },
       "note-desk:entity:note:field:category": { en: "Category" },
@@ -130,6 +138,7 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
         display: "radio",
         radioVariant: "card",
       }),
+      reviewBy: createDateField(),
     },
     layout: {
       sections: [
@@ -141,6 +150,22 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
             { field: "category" },
             { field: "body", hintField: "category" },
             { field: "priority", suffix: "note-desk:triage.priority-suffix" },
+            // A date fillAction: the button shows only for a bug, the query reads the priority, and
+            // `facts` list more of its answer under the field until the date is typed over.
+            {
+              field: "reviewBy",
+              fillAction: {
+                label: "note-desk:triage.suggest-review",
+                query: "note-desk:query:note:suggest-review-date",
+                field: "date",
+                params: { pick: ["priority"] },
+                visible: { field: "category", eq: "bug" },
+                facts: [
+                  { field: "windowDays", label: "note-desk:triage.review-window" },
+                  { field: "openedOn", label: "note-desk:triage.review-opened", type: "date" },
+                ],
+              },
+            },
           ],
         },
       ],
@@ -203,6 +228,19 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
     ],
     footerActions: ["approve"],
     access: open.access,
+  });
+  r.queryHandler({
+    name: "note:suggest-review-date",
+    schema: z.object({ priority: z.number().nullish() }),
+    handler: async (query) => {
+      const urgent = (query.payload.priority ?? 0) >= 3;
+      return {
+        date: urgent ? "2027-01-08" : "2027-01-22",
+        windowDays: urgent ? 7 : 21,
+        openedOn: "2026-12-31",
+      };
+    },
+    ...open,
   });
   r.queryHandler({
     name: "note:rows",

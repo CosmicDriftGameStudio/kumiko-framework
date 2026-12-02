@@ -150,13 +150,19 @@ describe("audit:query:list-all-tenants", () => {
     expect(res.rows.some((r) => r.tenantId === SYSTEM_TENANT_ID)).toBe(false);
   });
 
-  test("a filter other than tenantId in is rejected", async () => {
-    const res = await stack.http.query(
+  test("only the tenantId, person, object and technical filters are accepted, any other field is rejected", async () => {
+    const accepted = await stack.http.query(
       AuditQueries.listAllTenants,
-      { filters: [{ field: "createdBy", op: "in", value: [tenantOne] }] },
+      { filters: [{ field: "createdBy", op: "in", value: [SYSTEM_USER_ID] }] },
       systemAdmin,
     );
-    expect(res.status).toBe(400);
+    expect(accepted.status).toBe(200);
+    const rejected = await stack.http.query(
+      AuditQueries.listAllTenants,
+      { filters: [{ field: "eventType", op: "in", value: ["created"] }] },
+      systemAdmin,
+    );
+    expect(rejected.status).toBe(400);
   });
 
   test("more than 100 tenants in the filter, or a cursor beyond bigint, is a validation error", async () => {

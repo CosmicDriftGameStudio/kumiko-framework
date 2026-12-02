@@ -11,6 +11,7 @@ export {
 } from "./invitation-table.ts";
 export { isTenantServingPublicContent } from "./is-tenant-serving-public-content.ts";
 export { type LiveTenantRoles, resolveLiveTenantRoles } from "./live-tenant-roles.ts";
+export { findRoleAboveActor } from "./membership-roles.ts";
 export { tenantMembershipEntity, tenantMembershipsTable } from "./membership-table.ts";
 export {
   TENANT_LIFECYCLE_STATUSES,
@@ -24,6 +25,7 @@ export {
   type TenantStreamBackfillResult,
 } from "./stream-tenant-backfill.ts";
 export {
+  MEMBERS_SCREEN_ID,
   OWNER_INVITE_ROLE_OPTIONS,
   TENANT_FEATURE,
   TenantErrors,

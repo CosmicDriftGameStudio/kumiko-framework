@@ -90,6 +90,21 @@ features: [..., createSessionsFeature(), mfaFeature, createAccountSecurityFeatur
 - **Account security:** the composed screen boot-validates next to `auth-mfa` and `sessions` and shows a sidebar entry once `nav` is set.
 - **Confirmation code step:** typing or pasting six digits calls `onConfirm` once; a rejected code shows the error, clears the field and refocuses it.
 
+## Admin reset, tightening and audit facets
+
+`src/admin-reset.ts` shows three opt-in options, covered by `src/__tests__/admin-reset.test.ts`:
+
+- `createAuthMfaFeature({ adminReset: { appName } })` adds the form `auth-mfa:screen:auth-mfa-admin-reset`
+  and the write handler `auth-mfa:write:admin-reset` (needs the delivery feature). A tenant admin resets the
+  second factor of a member who lost the device after confirming with their own password and
+  authenticator code; the member is signed out of this tenant, loses this tenant's access tokens and gets a
+  mail naming the admin. The form opens from the members list through a
+  `createTenantFeature({ memberRowActions: [...] })` entry that navigates to it with the row's `userId`.
+- `tenantMayTightenRequiredPolicy: true` lets tenant admins set `auth-mfa:config:required` for their tenant
+  (tenant settings, "Two-factor authentication"), never weaker than the app default or system value.
+- `createAuditFeature({ objectFacetOptions: [{ value, label }] })` adds your own aggregate types to the
+  Object facet of the audit log; the Person facet filters by who acted.
+
 ## Source files
 
 ### src/__tests__/account-security.test.ts
@@ -139,6 +154,75 @@ describe("account-security next to auth-mfa", () => {
     expect(Object.values(accountSecurity.navs).map((nav) => nav.screen)).toEqual([
       ACCOUNT_SECURITY_SCREEN_QN,
     ]);
+  });
+});
+```
+
+### src/__tests__/admin-reset.test.ts
+
+```ts
+// The admin-reset wiring of the recipe boots: row action to the form, tightening option, audit facet.
+
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
+import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
+import {
+  createChannelEmailFeature,
+  createInMemoryTransport,
+} from "@cosmicdrift/kumiko-bundled-features/channel-email";
+import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
+import { createDeliveryFeature } from "@cosmicdrift/kumiko-bundled-features/delivery";
+import { createSessionsFeature } from "@cosmicdrift/kumiko-bundled-features/sessions";
+import { createUserFeature } from "@cosmicdrift/kumiko-bundled-features/user";
+import { configureEntityFieldEncryption } from "@cosmicdrift/kumiko-framework/db";
+import { defineFeature, validateBoot } from "@cosmicdrift/kumiko-framework/engine";
+import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  auditWithOwnObjectTypes,
+  createMfaWithAdminReset,
+  RESET_MEMBER_MFA_ACTION,
+  tenantWithResetAction,
+} from "../admin-reset";
+
+const objectLabels = defineFeature("sample-audit-labels", (r) => {
+  r.translations({ keys: { "sample.audit.object.invoice": { en: "Invoice" } } });
+});
+
+describe("auth-mfa recipe: admin reset", () => {
+  beforeAll(() => {
+    configureEntityFieldEncryption(createTestEnvelopeCipher(randomBytes(32).toString("base64")));
+  });
+  // The cipher is process-wide: left in place it satisfies the boot probe of later test files.
+  afterAll(() => configureEntityFieldEncryption(undefined));
+
+  test("the members row action, the reset form and the audit facet boot together", () => {
+    expect(() =>
+      validateBoot([
+        createConfigFeature(),
+        createUserFeature(),
+        tenantWithResetAction,
+        createDeliveryFeature(),
+        createChannelEmailFeature({
+          transport: createInMemoryTransport(),
+          resolveEmail: async () => "unused@test.local",
+        }),
+        createAuthFoundationFeature(),
+        createSessionsFeature(),
+        createMfaWithAdminReset({
+          setupTokenSecret: "sample-mfa-setup-token-secret-at-least-32-bytes!!",
+          challengeTokenSecret: "sample-mfa-challenge-secret-at-least-32-bytes!!",
+        }),
+        auditWithOwnObjectTypes,
+        objectLabels,
+      ]),
+    ).not.toThrow();
+  });
+
+  test("the row action opens the reset form with the row's userId", () => {
+    expect(RESET_MEMBER_MFA_ACTION).toMatchObject({
+      kind: "navigate",
+      params: { map: { userId: "userId" } },
+    });
   });
 });
 ```
@@ -292,6 +376,55 @@ describe("auth-mfa sample wiring", () => {
     const { token } = (await verifyRes.json()) as { token: string };
     expect(token).toBeTypeOf("string");
   });
+});
+```
+
+### src/admin-reset.ts
+
+```ts
+// Admin reset of a member's second factor, tenant-level tightening of the requirement and the
+// audit log filtered by person and object. Mount order does not matter; all four are opt-in.
+
+import { createAuditFeature } from "@cosmicdrift/kumiko-bundled-features/audit";
+import {
+  createAuthMfaFeature,
+  MFA_ADMIN_RESET_SCREEN_ID,
+} from "@cosmicdrift/kumiko-bundled-features/auth-mfa";
+import { createTenantFeature } from "@cosmicdrift/kumiko-bundled-features/tenant";
+import { i18nKey, type RowAction } from "@cosmicdrift/kumiko-framework/engine";
+
+// The members list hands the row's userId to the reset form; the form shows the person's name,
+// asks for the admin's own password and authenticator code and signs the person out.
+export const RESET_MEMBER_MFA_ACTION: RowAction = {
+  kind: "navigate",
+  id: "reset-member-mfa",
+  label: "Reset two-factor authentication",
+  screen: `auth-mfa:screen:${MFA_ADMIN_RESET_SCREEN_ID}`,
+  params: { map: { userId: "userId" } },
+  visible: { field: "status", eq: "active" },
+};
+
+export const tenantWithResetAction = createTenantFeature({
+  memberRowActions: [RESET_MEMBER_MFA_ACTION],
+});
+
+export function createMfaWithAdminReset(secrets: {
+  readonly setupTokenSecret: string;
+  readonly challengeTokenSecret: string;
+}) {
+  return createAuthMfaFeature({
+    ...secrets,
+    issuer: "Kumiko Sample",
+    // Needs the delivery feature: the person gets a mail saying who reset the factor.
+    adminReset: { appName: "Kumiko Sample" },
+    // Tenant admins may set the requirement for their tenant, never weaker than what it inherits.
+    tenantMayTightenRequiredPolicy: true,
+  });
+}
+
+// The Object facet lists the bundled types plus the app's own aggregate types.
+export const auditWithOwnObjectTypes = createAuditFeature({
+  objectFacetOptions: [{ value: "invoice", label: i18nKey("sample.audit.object.invoice") }],
 });
 ```
 

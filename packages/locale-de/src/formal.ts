@@ -371,6 +371,12 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "{count} Einträge gewählt, höchstens {max} pro Durchgang. Wählen Sie weniger Vorlagen aus.",
   "documentDesigner.applyLayout.note":
     "Mail-Vorlagen erscheinen hier nicht. Sie brauchen das Bearbeitungsrecht auf jede gewählte Vorlage.",
+  "tenant.errors.cannotRemoveSelf":
+    "Sie können sich nicht selbst aus dem Team entfernen. Bitten Sie einen anderen Admin.",
+  "auth-mfa.screen.auth-mfa-admin-reset.subtitle":
+    "Für den Fall, dass das Gerät verloren ist und keine Wiederherstellungscodes mehr da sind. Die Person wird abgemeldet und bekommt eine E-Mail. Danach richtet sie die Zwei-Faktor-Authentifizierung neu ein. Bestätigen Sie mit Ihrem eigenen Passwort und Code.",
+  "auth-mfa:entity:__action-form__:field:currentPassword": "Ihr Passwort",
+  "auth-mfa:entity:__action-form__:field:mfaCode": "Ihr Code aus der Authenticator-App",
   "templateResolver.errors.template_not_tenant_editable":
     "Diese Vorlage dürfen Sie nicht bearbeiten.",
   "documentDesigner.applyLayout.systemWarning.one":

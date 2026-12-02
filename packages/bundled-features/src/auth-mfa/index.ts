@@ -9,6 +9,7 @@ export {
   mfaStatusCheckerFromFeature,
   mfaVerifierFromFeature,
 } from "./feature-exports.ts";
+export type { AdminResetOptions } from "./handlers/admin-reset.write.ts";
 export type { MfaCodeVerifier, MfaCodeVerifyResult } from "./mfa-code-verifier.ts";
 export type { MfaStatusChecker, MfaStatusCheckResult } from "./mfa-status-checker.ts";
 export { userMfaEntity, userMfaTable } from "./schema/user-mfa.ts";
@@ -23,6 +24,7 @@ export {
   AUTH_MFA_FEATURE,
   AuthMfaHandlers,
   AuthMfaQueries,
+  MFA_ADMIN_RESET_SCREEN_ID,
   MFA_DISABLE_SCREEN_ID,
   MFA_ENABLE_SCREEN_ID,
   MFA_REGENERATE_RECOVERY_SCREEN_ID,

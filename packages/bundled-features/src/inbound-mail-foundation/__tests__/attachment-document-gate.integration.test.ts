@@ -19,6 +19,7 @@ import {
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { resetInboundInMemory, seedInboundMessage } from "../../inbound-provider-inmemory/index.ts";
+import { seedTenantMembership } from "../../tenant/seeding.ts";
 import { inboundMessageAggregateId } from "../aggregate-id.ts";
 import { INBOUND_MESSAGE_AGGREGATE_TYPE } from "../events.ts";
 import { InboundMailFoundationHandlers, InboundMailFoundationQueries } from "../index.ts";
@@ -108,6 +109,11 @@ describe("document whose file is an inbound-message attachment", () => {
   test("follows the visibility of the mail across personal, shared and foreign tenants", async () => {
     resetInboundInMemory();
     const connector = adminFor(6901);
+    await seedTenantMembership(env.stack.db, {
+      userId: connector.id,
+      tenantId: connector.tenantId,
+      roles: ["User"],
+    });
     const tenantId = connector.tenantId;
     const personalAccount = (
       await env.stack.http.writeOk<{ accountId: string }>(

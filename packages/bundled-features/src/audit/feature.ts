@@ -19,9 +19,12 @@ import {
   AUDIT_LOG_COLUMNS,
   AUDIT_LOG_DATE_RANGE_FACET,
   AUDIT_LOG_DETAIL_FIELD_LABELS,
+  AUDIT_LOG_PERSON_FACET,
   AUDIT_LOG_TECHNICAL_FACET,
   AUDIT_LOG_TENANT_FACET,
+  type AuditObjectFacetOption,
   auditLogDetailLayout,
+  auditLogObjectFacet,
 } from "./screens.ts";
 import {
   AUDIT_LOG_ALL_TENANTS_DETAIL_SCREEN_ID,
@@ -33,6 +36,11 @@ import {
   DEFAULT_ESCAPE_HATCH_RETENTION_DAYS,
 } from "./web/constants.ts";
 import { AUDIT_I18N } from "./web/i18n.ts";
+
+export type AuditFeatureOptions = {
+  /** Object types (aggregateType + label key) the apps' own entities add to the Object facet of the audit screens. */
+  readonly objectFacetOptions?: readonly AuditObjectFacetOption[];
+};
 
 // Audit feature — exposes a filtered read over the framework's event log.
 //
@@ -48,7 +56,8 @@ import { AUDIT_I18N } from "./web/i18n.ts";
 // for state; archive or compress policies are a separate concern (tracked
 // with the snapshot/archive infrastructure that already exists in the
 // framework).
-export function createAuditFeature(): FeatureDefinition {
+export function createAuditFeature(options: AuditFeatureOptions = {}): FeatureDefinition {
+  const objectFacet = auditLogObjectFacet(options.objectFacetOptions ?? []);
   return defineFeature(
     "audit",
     (r) => {
@@ -133,7 +142,12 @@ export function createAuditFeature(): FeatureDefinition {
         columns: AUDIT_LOG_COLUMNS,
         searchable: true,
         defaultSort: { field: "createdAt", dir: "desc" },
-        facets: [AUDIT_LOG_DATE_RANGE_FACET, AUDIT_LOG_TECHNICAL_FACET],
+        facets: [
+          AUDIT_LOG_DATE_RANGE_FACET,
+          AUDIT_LOG_PERSON_FACET,
+          objectFacet,
+          AUDIT_LOG_TECHNICAL_FACET,
+        ],
         rowActions: [
           {
             kind: "navigate",
@@ -165,7 +179,13 @@ export function createAuditFeature(): FeatureDefinition {
         query: AuditQueries.listAllTenants,
         columns: AUDIT_LOG_ALL_TENANTS_COLUMNS,
         defaultSort: { field: "createdAt", dir: "desc" },
-        facets: [AUDIT_LOG_DATE_RANGE_FACET, AUDIT_LOG_TENANT_FACET, AUDIT_LOG_TECHNICAL_FACET],
+        facets: [
+          AUDIT_LOG_DATE_RANGE_FACET,
+          AUDIT_LOG_TENANT_FACET,
+          AUDIT_LOG_PERSON_FACET,
+          objectFacet,
+          AUDIT_LOG_TECHNICAL_FACET,
+        ],
         rowActions: [
           {
             kind: "navigate",
@@ -213,6 +233,6 @@ export function createAuditFeature(): FeatureDefinition {
 
       return { queries };
     },
-    { dedupeOptions: {} },
+    (options.objectFacetOptions?.length ?? 0) === 0 ? { dedupeOptions: {} } : undefined,
   );
 }

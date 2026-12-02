@@ -75,6 +75,33 @@ export const AUDIT_LOG_TENANT_FACET = {
   labelField: TENANT_REFERENCE.refLabelField,
 } as const;
 
+export const AUDIT_LOG_PERSON_FACET = {
+  type: "reference",
+  field: "createdBy",
+  label: i18nKey("audit.log.col.actor"),
+  entity: ACTOR_REFERENCE.refEntity,
+  labelField: ACTOR_REFERENCE.refLabelField,
+} as const;
+
+export type AuditObjectFacetOption = { readonly value: string; readonly label: string };
+
+// Object types every tenant has; apps add theirs through createAuditFeature({ objectFacetOptions }).
+const BUNDLED_OBJECT_FACET_OPTIONS: readonly AuditObjectFacetOption[] = [
+  { value: "tenant", label: i18nKey("audit.log.entity.tenant") },
+  { value: "tenant-membership", label: i18nKey("audit.log.entity.tenant-membership") },
+  { value: "tenant-invitation", label: i18nKey("audit.log.entity.tenant-invitation") },
+  { value: "user", label: i18nKey("audit.log.entity.user") },
+];
+
+export function auditLogObjectFacet(extraOptions: readonly AuditObjectFacetOption[]) {
+  return {
+    type: "select",
+    field: "aggregateType",
+    label: i18nKey("audit.log.col.aggregateType"),
+    options: [...BUNDLED_OBJECT_FACET_OPTIONS, ...extraOptions],
+  } as const;
+}
+
 export const AUDIT_LOG_DETAIL_FIELD_LABELS = {
   type: i18nKey("audit.log.col.type"),
   createdAt: i18nKey("audit.log.col.when"),

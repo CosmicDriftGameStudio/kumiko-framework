@@ -4,7 +4,7 @@ import {
   transaction,
   updateMany,
 } from "@cosmicdrift/kumiko-framework/db";
-import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
+import { type HandlerContext, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { append } from "@cosmicdrift/kumiko-framework/event-store";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
@@ -56,5 +56,30 @@ async function revokeAndAppend(db: DbRunner, userId: string): Promise<number> {
     });
   }
 
+  return updated.length;
+}
+
+// Handler-side revoke limited to the caller's tenant: a tenant admin acting on a member must not
+// touch the member's tokens in other tenants. Update and event share the handler's transaction.
+export async function revokePatTokensOfUserInTenant(
+  ctx: Pick<HandlerContext, "db" | "events">,
+  userId: string,
+  tenantId: string,
+): Promise<number> {
+  const updated = await updateMany<{ id: string }>(
+    ctx.db,
+    apiTokenTable,
+    { revokedAt: Temporal.Now.instant() },
+    { userId, tenantId, revokedAt: null },
+  );
+  if (updated.length > 0) {
+    await ctx.events.unsafeAppend({
+      aggregateId: generateId(),
+      aggregateType: PAT_REVOKED_AGGREGATE_TYPE,
+      type: PAT_REVOKED_EVENT_QN,
+      payload: patRevokedSchema.parse({ userId, tokenIds: updated.map((row) => row.id) }),
+      expectedVersion: 0,
+    });
+  }
   return updated.length;
 }

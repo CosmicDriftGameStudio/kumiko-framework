@@ -1782,6 +1782,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "tenant-settings.settings": "Mandanten-Einstellungen",
   "tenant-settings.settings.section": "Währung und Sprache",
   "tenant-settings.settings.system": "Standard-Mandanteneinstellungen",
+  "tenant.errors.cannotRemoveSelf":
+    "Du kannst dich nicht selbst aus dem Team entfernen. Bitte einen anderen Admin darum.",
   "tenant.errors.tenantProtected":
     "Dieser Mandant ist geschützt und kann nicht umbenannt oder deaktiviert werden.",
   "tenant.members.actions.editRoles": "Rollen bearbeiten",
@@ -3578,4 +3580,43 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "connectors.files.col.path": "Pfad",
   "connectors.files.deleting": "wird gelöscht",
   "connectors.files.first": "Zurück zu den ersten Dateien",
+  "auth.mfa.errors.reauthFailed": "Passwort oder Code ist falsch.",
+  "auth.mfa.errors.resetNeedsOwnMfa":
+    "Zuerst die Zwei-Faktor-Authentifizierung für das eigene Konto einrichten, dann erneut versuchen.",
+  "auth.mfa.errors.cannotResetOwn":
+    "Die eigene Zwei-Faktor-Authentifizierung lässt sich hier nicht zurücksetzen.",
+  "auth.mfa.errors.resetNotAllowed":
+    "Die Zwei-Faktor-Authentifizierung dieses Benutzers lässt sich nicht zurücksetzen.",
+  "auth-mfa.config.required": "Zwei-Faktor-Authentifizierung verpflichtend",
+  "auth-mfa.config.required.description":
+    "Wer sich mit einem zweiten Faktor anmelden muss. Strenger als die Vorgabe ist möglich, lockerer nicht.",
+  "auth-mfa.errors.policyOnlyTighten":
+    "Die Pflicht lässt sich nur verschärfen, nicht unter die geerbte Einstellung lockern.",
+  "screen:auth-mfa-tenant.title": "Zwei-Faktor-Authentifizierung",
+  "screen:auth-mfa-system.title": "Standard für Zwei-Faktor-Authentifizierung",
+  "auth-mfa.settings": "Zwei-Faktor-Pflicht",
+  "auth-mfa.settings.system": "Standard für Zwei-Faktor-Authentifizierung",
+  "auth-mfa.settings.section": "Pflicht bei der Anmeldung",
+  "config:entity:__config-edit__:field:required:option:optional": "Freiwillig",
+  "config:entity:__config-edit__:field:required:option:systemAdmins": "Pflicht für Systemadmins",
+  "config:entity:__config-edit__:field:required:option:admins": "Pflicht für Admins",
+  "config:entity:__config-edit__:field:required:option:all": "Pflicht für alle",
+  "auth-mfa:notify.admin-reset.label": "Zwei-Faktor-Reset durch Admin",
+  "auth-mfa.mail.adminReset.subject": "{app}: Zwei-Faktor-Authentifizierung wurde zurückgesetzt",
+  "auth-mfa.mail.adminReset.unknownAdmin": "Ein Administrator",
+  "auth-mfa.mail.adminReset.intro":
+    "{admin} hat die Zwei-Faktor-Authentifizierung für das {app}-Konto zurückgesetzt.",
+  "auth-mfa.mail.adminReset.next":
+    "Alle Anmeldungen und Zugriffstoken in diesem Mandanten wurden beendet. Neu anmelden mit dem Passwort und die Zwei-Faktor-Authentifizierung in den Kontoeinstellungen wieder einrichten.",
+  "auth-mfa.mail.adminReset.notYou":
+    "Falls das unerwartet kommt, bitte sofort die Administratoren des Mandanten kontaktieren.",
+  "screen:auth-mfa-admin-reset.title": "Zwei-Faktor zurücksetzen",
+  "auth-mfa.screen.auth-mfa-admin-reset.subtitle":
+    "Für den Fall, dass das Gerät verloren ist und keine Wiederherstellungscodes mehr da sind. Die Person wird abgemeldet und bekommt eine E-Mail. Danach richtet sie die Zwei-Faktor-Authentifizierung neu ein. Zur Bestätigung brauchst du dein eigenes Passwort und deinen Code.",
+  "mfa.adminReset.submit": "Zurücksetzen",
+  "mfa.adminReset.done":
+    "Die Zwei-Faktor-Authentifizierung wurde zurückgesetzt. Die Person ist abgemeldet und per E-Mail informiert.",
+  "auth-mfa:entity:__action-form__:field:currentPassword": "Dein Passwort",
+  "auth-mfa:entity:__action-form__:field:mfaCode": "Dein Code aus der Authenticator-App",
+  "auth-mfa:entity:__action-form__:field:userId": "Person",
 };

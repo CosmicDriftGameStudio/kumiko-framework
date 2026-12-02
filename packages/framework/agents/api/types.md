@@ -2810,7 +2810,7 @@ type InputEndAction = ({ icon: ReactNode; ariaLabel: string; label?: undefined; 
   onClick: () => void;
   pressed?: boolean; // Toggle state, e.g. a microphone that is currently recording.
 };
-type InputFillAction = { // Button beside a single-line text/number input that fills it with a suggestion.
+type InputFillAction = { // Fills a single-line text/number/date input with a suggestion; stays usable on a `disabled` one.
   label: string;
   onPress: () => void;
   busy?: boolean; // A suggestion is being fetched: the button shows a spinner and is inert.

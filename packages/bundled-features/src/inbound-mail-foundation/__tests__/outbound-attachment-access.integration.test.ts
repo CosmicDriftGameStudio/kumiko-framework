@@ -21,6 +21,7 @@ import {
 import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { resetInboundInMemory, seedInboundMessage } from "../../inbound-provider-inmemory/index.ts";
+import { seedTenantMembership } from "../../tenant/seeding.ts";
 import { inboundMessageAggregateId } from "../aggregate-id.ts";
 import { InboundMailFoundationHandlers, InboundMailFoundationQueries } from "../index.ts";
 import { resolveOutboundAttachments } from "../outbound-attachments.ts";
@@ -138,6 +139,11 @@ describe("attachments of an imported mail", () => {
   test("only callers who can see the mailbox may attach them", async () => {
     const owner = adminFor(6701);
     const other = createTestUser({ id: 6702, tenantId: owner.tenantId, roles: ["User"] });
+    await seedTenantMembership(env.stack.db, {
+      userId: owner.id,
+      tenantId: owner.tenantId,
+      roles: ["User"],
+    });
     const { accountId } = await env.stack.http.writeOk<{ accountId: string }>(
       InboundMailFoundationHandlers.connectAccount,
       {
@@ -172,6 +178,11 @@ describe("attachments of an imported mail", () => {
       id: 6710,
       tenantId: owner.tenantId,
       roles: ["Admin"],
+    });
+    await seedTenantMembership(env.stack.db, {
+      userId: owner.id,
+      tenantId: owner.tenantId,
+      roles: ["User"],
     });
     const { accountId } = await env.stack.http.writeOk<{ accountId: string }>(
       InboundMailFoundationHandlers.connectAccount,

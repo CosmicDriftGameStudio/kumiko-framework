@@ -56,4 +56,39 @@ export const AUTH_MFA_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = 
   // (requiredKeysFromScreen); the declarative renderer resolves this through
   // the schema payload, not a client component's t().
   "auth-mfa:entity:__action-form__:field:code": { en: "Code from your authenticator app" },
+
+  // Tenant-settings mask of the required policy. The mask only appears with
+  // `tenantMayTightenRequiredPolicy`; the keys stay registered unconditionally so the catalog is stable.
+  "auth-mfa.config.required": { en: "Two-factor authentication required" },
+  "auth-mfa.config.required.description": {
+    en: "Who has to sign in with a second factor. Stricter than the default is possible, weaker is not.",
+  },
+  "auth-mfa.errors.policyOnlyTighten": {
+    en: "The requirement can only be tightened, not relaxed below the inherited setting.",
+  },
+  "screen:auth-mfa-tenant.title": { en: "Two-factor authentication" },
+  "screen:auth-mfa-system.title": { en: "Two-factor authentication defaults" },
+  "auth-mfa.settings": { en: "Two-factor authentication" },
+  "auth-mfa.settings.system": { en: "Two-factor authentication defaults" },
+  "auth-mfa.settings.section": { en: "Sign-in requirement" },
+  "config:entity:__config-edit__:field:required:option:optional": { en: "Optional" },
+  "config:entity:__config-edit__:field:required:option:systemAdmins": {
+    en: "Required for system administrators",
+  },
+  "config:entity:__config-edit__:field:required:option:admins": {
+    en: "Required for administrators",
+  },
+  "config:entity:__config-edit__:field:required:option:all": { en: "Required for everyone" },
+  "auth-mfa:notify.admin-reset.label": { en: "Two-factor reset by an administrator" },
+  "screen:auth-mfa-admin-reset.title": { en: "Reset two-factor authentication" },
+  "auth-mfa.screen.auth-mfa-admin-reset.subtitle": {
+    en: "For when the device is lost and no recovery codes are left. The person is signed out and receives an email. They then set up two-factor authentication again. Confirm with your own password and code.",
+  },
+  "mfa.adminReset.submit": { en: "Reset" },
+  "mfa.adminReset.done": {
+    en: "Two-factor authentication was reset. The person is signed out and has been notified by email.",
+  },
+  "auth-mfa:entity:__action-form__:field:currentPassword": { en: "Your password" },
+  "auth-mfa:entity:__action-form__:field:mfaCode": { en: "Your code from the authenticator app" },
+  "auth-mfa:entity:__action-form__:field:userId": { en: "Person" },
 };

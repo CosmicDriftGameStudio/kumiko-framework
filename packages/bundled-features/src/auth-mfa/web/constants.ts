@@ -14,6 +14,7 @@ export const AuthMfaHandlers = {
   disable: "auth-mfa:write:disable",
   regenerateRecovery: "auth-mfa:write:regenerate-recovery",
   verify: "auth-mfa:write:verify",
+  adminReset: "auth-mfa:write:admin-reset",
 } as const;
 
 export const AuthMfaQueries = {
@@ -31,6 +32,10 @@ export const AuthMfaErrorCodes = {
   invalidRecoveryCode: "invalid_recovery_code",
   invalidChallengeToken: "invalid_challenge_token",
   tooManyAttempts: "too_many_attempts",
+  reauthFailed: "reauth_failed",
+  resetNeedsOwnMfa: "reset_needs_own_mfa",
+  cannotResetOwn: "cannot_reset_own",
+  resetNotAllowed: "reset_not_allowed",
 } as const;
 
 export const MFA_SETUP_TOKEN_TTL_MINUTES = 10;
@@ -44,3 +49,4 @@ export const MFA_VERIFY_LOCKOUT_MINUTES = 5;
 export const MFA_ENABLE_SCREEN_ID = "auth-mfa-enable";
 export const MFA_DISABLE_SCREEN_ID = "auth-mfa-disable";
 export const MFA_REGENERATE_RECOVERY_SCREEN_ID = "auth-mfa-regenerate-recovery";
+export const MFA_ADMIN_RESET_SCREEN_ID = "auth-mfa-admin-reset";

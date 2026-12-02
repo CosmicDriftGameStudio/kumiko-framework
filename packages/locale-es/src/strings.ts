@@ -1761,6 +1761,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "tenant-settings.settings.section": "Moneda e idioma",
   "tenant-settings.settings.system":
     "Ajustes de la organización (valor predeterminado de la plataforma)",
+  "tenant.errors.cannotRemoveSelf":
+    "No puedes eliminarte a ti mismo del equipo. Pide a otro administrador que lo haga.",
   "tenant.errors.tenantProtected":
     "Esta organización está protegida y no se puede renombrar ni desactivar.",
   "tenant.members.actions.editRoles": "Editar roles",
@@ -3571,4 +3573,44 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "connectors.files.col.path": "Ruta",
   "connectors.files.deleting": "se está eliminando",
   "connectors.files.first": "Volver a los primeros archivos",
+  "auth.mfa.errors.reauthFailed": "La contraseña o el código no es correcto.",
+  "auth.mfa.errors.resetNeedsOwnMfa":
+    "Configura primero la verificación en dos pasos de tu propia cuenta y vuelve a intentarlo.",
+  "auth.mfa.errors.cannotResetOwn":
+    "Aquí no puedes restablecer tu propia verificación en dos pasos.",
+  "auth.mfa.errors.resetNotAllowed":
+    "No se puede restablecer la verificación en dos pasos de este usuario.",
+  "auth-mfa.config.required": "Verificación en dos pasos obligatoria",
+  "auth-mfa.config.required.description":
+    "Quién debe iniciar sesión con un segundo factor. Se puede endurecer respecto al valor predeterminado, pero no relajar.",
+  "auth-mfa.errors.policyOnlyTighten":
+    "La obligación solo se puede endurecer, no relajar por debajo del ajuste heredado.",
+  "screen:auth-mfa-tenant.title": "Verificación en dos pasos",
+  "screen:auth-mfa-system.title": "Valores predeterminados de la verificación en dos pasos",
+  "auth-mfa.settings": "Verificación en dos pasos",
+  "auth-mfa.settings.system": "Valores predeterminados de la verificación en dos pasos",
+  "auth-mfa.settings.section": "Requisito al iniciar sesión",
+  "config:entity:__config-edit__:field:required:option:optional": "Opcional",
+  "config:entity:__config-edit__:field:required:option:systemAdmins":
+    "Obligatoria para administradores del sistema",
+  "config:entity:__config-edit__:field:required:option:admins": "Obligatoria para administradores",
+  "config:entity:__config-edit__:field:required:option:all": "Obligatoria para todos",
+  "auth-mfa:notify.admin-reset.label": "Restablecimiento en dos pasos por un administrador",
+  "auth-mfa.mail.adminReset.subject": "{app}: Se restableció la verificación en dos pasos",
+  "auth-mfa.mail.adminReset.unknownAdmin": "Un administrador",
+  "screen:auth-mfa-admin-reset.title": "Restablecer la verificación en dos pasos",
+  "auth-mfa.screen.auth-mfa-admin-reset.subtitle":
+    "Para el caso de que se haya perdido el dispositivo y no queden códigos de recuperación. La persona se desconecta y recibe un correo. Después vuelve a configurar la autenticación de dos factores. Confirma con tu propia contraseña y tu código.",
+  "mfa.adminReset.submit": "Restablecer",
+  "mfa.adminReset.done":
+    "Se restableció la verificación en dos pasos. La persona se ha desconectado y ha recibido un correo.",
+  "auth-mfa:entity:__action-form__:field:currentPassword": "Tu contraseña",
+  "auth-mfa:entity:__action-form__:field:mfaCode": "Tu código de la app de autenticación",
+  "auth-mfa:entity:__action-form__:field:userId": "Persona",
+  "auth-mfa.mail.adminReset.intro":
+    "{admin} restableció la verificación en dos pasos de tu cuenta de {app}.",
+  "auth-mfa.mail.adminReset.next":
+    "Se cerraron todas tus sesiones y tokens de acceso en esta organización. Inicia sesión con tu contraseña y vuelve a configurar la verificación en dos pasos en los ajustes de tu cuenta.",
+  "auth-mfa.mail.adminReset.notYou":
+    "Si no lo esperabas, ponte en contacto de inmediato con los administradores de tu organización.",
 };

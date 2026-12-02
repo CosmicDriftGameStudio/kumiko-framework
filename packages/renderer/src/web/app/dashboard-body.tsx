@@ -261,7 +261,8 @@ function renderDashboardPanel(
       ? undefined
       : translate(
           panel.label,
-          panel.kind === "progress-list" && panel.labelParams !== undefined
+          (panel.kind === "progress-list" || panel.kind === "list") &&
+            panel.labelParams !== undefined
             ? Object.fromEntries(Object.keys(panel.labelParams).map((param) => [param, ""]))
             : undefined,
         );

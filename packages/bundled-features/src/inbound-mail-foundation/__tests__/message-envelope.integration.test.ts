@@ -11,6 +11,7 @@ import {
   resetPiiSubjectKmsForTests,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { resetInboundInMemory, seedInboundMessage } from "../../inbound-provider-inmemory/index.ts";
+import { seedTenantMembership } from "../../tenant/seeding.ts";
 import { inboundMessageAggregateId } from "../aggregate-id.ts";
 import { INBOUND_MESSAGE_AGGREGATE_TYPE } from "../events.ts";
 import { loadInboundMessageEnvelope } from "../handlers/message-envelope.ts";
@@ -76,6 +77,11 @@ describe("loadInboundMessageEnvelope", () => {
 
   test("personal mailbox: owner and system user read it, a tenant admin does not", async () => {
     const connector = adminFor(6902);
+    await seedTenantMembership(env.stack.db, {
+      userId: connector.id,
+      tenantId: connector.tenantId,
+      roles: ["User"],
+    });
     const { accountId } = await env.stack.http.writeOk<{ accountId: string }>(
       InboundMailFoundationHandlers.connectAccount,
       {
