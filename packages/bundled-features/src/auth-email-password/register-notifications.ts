@@ -7,7 +7,6 @@ import {
   INVITE_MAIL_VARIABLES,
   passwordlessSignupActivationLocalizedTemplate,
 } from "./mail-notifications.ts";
-import { assertCodeLoginHasNoEmailMfaFactor } from "./validate-options.ts";
 
 export function registerAuthNotifications(
   r: FeatureRegistrar<"auth-email-password">,
@@ -50,7 +49,6 @@ export function registerAuthNotifications(
   });
 
   if (codeLogin) {
-    r.bootCheck(({ features }) => assertCodeLoginHasNoEmailMfaFactor(features));
     r.notification({
       name: "login-code",
       variables: LOGIN_CODE_MAIL_VARIABLES,

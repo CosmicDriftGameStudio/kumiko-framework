@@ -669,7 +669,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "pat.list.revoke": "Revoke",
   "pat.list.revoke.confirm": "Revoke this token? Anything using it will stop working.",
   "profile.danger.cancelDeletion": "Cancel deletion",
-  "profile.mfa.open": "Manage two-step verification",
+  "profile.mfa.open": "Manage two-factor authentication",
   "profile.danger.delete": "Delete account",
   "profile.danger.dialogDescription":
     "After the grace period your data will be permanently deleted. Until then you can cancel.",

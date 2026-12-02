@@ -4,7 +4,11 @@
 import { describe, expect, test } from "bun:test";
 import { registerMailTranslations } from "@cosmicdrift/kumiko-framework/i18n";
 import { localeDeBundle } from "@cosmicdrift/kumiko-locale-de";
-import { MFA_EMAIL_NOTIFICATIONS } from "../../auth-mfa/email-code-mail.ts";
+import {
+  mfaEmailCodeLocalizedTemplate,
+  mfaEmailDisableCodeLocalizedTemplate,
+  mfaEmailSetupCodeLocalizedTemplate,
+} from "../../auth-mfa/email-code-mail.ts";
 import { tokenMailExpiry } from "../email-templates.ts";
 import { loginCodeLocalizedTemplate } from "../login-code-mail.ts";
 import {
@@ -97,7 +101,9 @@ describe("auth mails without an app name", () => {
       authMailLocalizedTemplate(kind as AuthMailKind)(),
     ),
     loginCodeLocalizedTemplate(),
-    ...MFA_EMAIL_NOTIFICATIONS.map(({ template }) => template()),
+    mfaEmailCodeLocalizedTemplate(),
+    mfaEmailSetupCodeLocalizedTemplate(),
+    mfaEmailDisableCodeLocalizedTemplate(),
   ];
 
   test("no subject or body asks for the app name, no dangling preposition or double space is left behind", () => {

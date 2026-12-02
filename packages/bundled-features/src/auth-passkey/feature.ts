@@ -21,8 +21,6 @@ import { createRenameHandler } from "./handlers/rename.write.ts";
 import { AUTH_PASSKEY_TRANSLATION_KEYS } from "./i18n.ts";
 import {
   PASSKEY_ADDED_MAIL_VARIABLES,
-  PASSKEY_ADDED_NOTIFICATION_NAME,
-  PASSKEY_CODE_NOTIFICATION_NAME,
   passkeyAddedLocalizedTemplate,
   passkeyCodeLocalizedTemplate,
 } from "./passkey-added-mail.ts";
@@ -89,12 +87,12 @@ export function createAuthPasskeyFeature(opts: AuthPasskeyFeatureOptions): Featu
     };
 
     r.notification({
-      name: PASSKEY_ADDED_NOTIFICATION_NAME,
+      name: "passkey-added",
       variables: PASSKEY_ADDED_MAIL_VARIABLES,
       localizedTemplate: passkeyAddedLocalizedTemplate,
     });
     r.notification({
-      name: PASSKEY_CODE_NOTIFICATION_NAME,
+      name: "passkey-confirm-code",
       variables: LOGIN_CODE_MAIL_VARIABLES,
       localizedTemplate: passkeyCodeLocalizedTemplate,
     });

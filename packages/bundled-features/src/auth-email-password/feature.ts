@@ -15,6 +15,7 @@ import {
 } from "./register-flows.ts";
 import { registerAuthNotifications } from "./register-notifications.ts";
 import {
+  assertCodeLoginHasNoEmailMfaFactor,
   assertLoginMethodsValid,
   assertPasswordlessHasNoPasswordOptions,
   assertSignedTokenSecretsLongEnough,
@@ -115,6 +116,7 @@ export function createAuthEmailPasswordFeature(
     r.translations({ keys: AUTH_EMAIL_PASSWORD_HANDLER_I18N });
 
     registerAuthNotifications(r, codeLogin, passwordless);
+    if (codeLogin) r.bootCheck(({ features }) => assertCodeLoginHasNoEmailMfaFactor(features));
 
     const flags = { passwordLogin, passwordless, codeLogin, strictVerification };
     const handlers = registerLoginHandlers(r, opts, flags);

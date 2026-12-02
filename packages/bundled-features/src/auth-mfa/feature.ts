@@ -5,10 +5,8 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { type FeatureWithEnvSchema, featureWithEnvSchema } from "@cosmicdrift/kumiko-framework/env";
 import { EXT_ACCOUNT_CLAIM_CLEANUP } from "../auth-foundation/index.ts";
-import { LOGIN_CODE_MAIL_VARIABLES } from "../shared/index.ts";
 import { mfaAccountClaimCleanup } from "./account-claim-cleanup.ts";
 import { type MfaRequiredPolicy, mfaRequiredConfigKey } from "./config.ts";
-import { MFA_EMAIL_NOTIFICATIONS } from "./email-code-mail.ts";
 import { authMfaEnvSchema } from "./env.ts";
 import type { BindMfaTokenSecrets } from "./feature-exports.ts";
 import { createChallengeInfoQuery } from "./handlers/challenge-info.query.ts";
@@ -32,6 +30,7 @@ import { AUTH_MFA_FEATURE_I18N } from "./i18n.ts";
 import { createMfaCodeVerifier } from "./mfa-code-verifier.ts";
 import { resolveMfaFactors } from "./mfa-factors.ts";
 import { createMfaStatusChecker } from "./mfa-status-checker.ts";
+import { registerMfaEmailNotifications } from "./register-email-notifications.ts";
 import { userMfaEntity } from "./schema/user-mfa.ts";
 import { userMfaEmailEntity } from "./schema/user-mfa-email.ts";
 import {
@@ -114,7 +113,11 @@ export function createAuthMfaFeature(
     // Declarative secretMint screens (mint -> reveal -> confirm with a code); the app
     // places them via r.nav in its settings area, like personal-access-tokens.
     if (hasTotp) {
-      r.screen(hasEmail ? mfaEnableScreenWithEmailHint : mfaEnableScreen);
+      if (hasEmail) {
+        r.screen(mfaEnableScreenWithEmailHint);
+      } else {
+        r.screen(mfaEnableScreen);
+      }
       r.screen(mfaDisableScreen);
       r.screen(mfaRegenerateRecoveryScreen);
     }
@@ -123,9 +126,7 @@ export function createAuthMfaFeature(
       r.requires({ features: ["delivery"] });
       r.screen(mfaEnableEmailScreen);
       r.screen(mfaDisableEmailScreen);
-      for (const { name, template } of MFA_EMAIL_NOTIFICATIONS) {
-        r.notification({ name, variables: LOGIN_CODE_MAIL_VARIABLES, localizedTemplate: template });
-      }
+      registerMfaEmailNotifications(r);
     }
     r.translations({ keys: AUTH_MFA_FEATURE_I18N });
 

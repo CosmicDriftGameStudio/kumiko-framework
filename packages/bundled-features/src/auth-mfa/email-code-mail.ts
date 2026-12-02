@@ -87,17 +87,9 @@ const templates = createMailLocaleTemplates<MfaCodeMailKind>({
     }),
 });
 
-export const MFA_EMAIL_NOTIFICATIONS = [
-  { name: MFA_EMAIL_CODE_NOTIFICATION_NAME, template: templates.localizedTemplate("emailCode") },
-  {
-    name: MFA_EMAIL_SETUP_CODE_NOTIFICATION_NAME,
-    template: templates.localizedTemplate("setupCode"),
-  },
-  {
-    name: MFA_EMAIL_DISABLE_CODE_NOTIFICATION_NAME,
-    template: templates.localizedTemplate("disableCode"),
-  },
-] as const;
+export const mfaEmailCodeLocalizedTemplate = templates.localizedTemplate("emailCode");
+export const mfaEmailSetupCodeLocalizedTemplate = templates.localizedTemplate("setupCode");
+export const mfaEmailDisableCodeLocalizedTemplate = templates.localizedTemplate("disableCode");
 
 function formatValidFor(locale: string): string {
   const minutes = EMAIL_LOGIN_CODE_TTL_SECONDS / 60;
