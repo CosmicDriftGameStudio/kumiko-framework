@@ -91,6 +91,53 @@ export type LoginScreenProps = {
   readonly passkey?: boolean;
 };
 
+function LoginErrorBanner({
+  error,
+  showResend,
+  resendStatus,
+  unlockHref,
+  onResend,
+}: {
+  readonly error: LoginFailure;
+  readonly showResend: boolean;
+  readonly resendStatus: ResendStatus;
+  readonly unlockHref: string | null;
+  readonly onResend: () => void;
+}): ReactNode {
+  const t = useTranslation();
+  const { Button, Banner, Link } = usePrimitives();
+  const { key, params } = reasonToKey(error);
+  return (
+    <Banner variant="error">
+      <div className="flex flex-col gap-1">
+        <span>{t(key, params)}</span>
+        {error.reason === "email_not_verified" && showResend && (
+          <span className="self-start">
+            <Button variant="link" onClick={onResend} disabled={resendStatus.kind === "sending"}>
+              {resendStatus.kind === "sending"
+                ? t("auth.login.submitting")
+                : t("auth.login.resendVerification")}
+            </Button>
+          </span>
+        )}
+        {error.reason === "account_locked" && unlockHref !== null && (
+          <span className="self-start">
+            <Link href={unlockHref} variant="default">
+              {t("auth.login.unlockAccount")}
+            </Link>
+          </span>
+        )}
+        {resendStatus.kind === "rateLimited" && (
+          <span className="text-xs">{t("auth.login.resendRateLimited")}</span>
+        )}
+        {resendStatus.kind === "error" && (
+          <span className="text-xs">{t("auth.login.resendError")}</span>
+        )}
+      </div>
+    </Banner>
+  );
+}
+
 function LoginScreenBody({
   title,
   subtitle,
@@ -221,6 +268,18 @@ function LoginScreenBody({
   const [codeChosen, setCodeChosen] = useState(openedByCodeLink);
   const showCodeForm = offersCode && (!offersPassword || codeChosen);
 
+  const passkeyButton = offersPasskey ? (
+    <Button
+      variant="secondary"
+      onClick={() => {
+        setPasskeyError(null);
+        void signInWithPasskeyButton();
+      }}
+    >
+      {t("auth.login.passkeySignIn")}
+    </Button>
+  ) : null;
+
   const effectiveTitle = title ?? t("auth.login.title");
   const effectiveSubmit = submitLabel ?? t("auth.login.submit");
 
@@ -230,6 +289,7 @@ function LoginScreenBody({
         <LoginCodeForm
           initialEmail={email}
           {...(offersPasskey && { emailAutoComplete: EMAIL_AUTOCOMPLETE_WITH_PASSKEY })}
+          emailStageExtra={passkeyButton}
           {...(offersPassword && { onUsePassword: () => setCodeChosen(false) })}
           {...(onMfaChallenge !== undefined && { onMfaChallenge })}
           {...(onMfaSetupRequired !== undefined && { onMfaSetupRequired })}
@@ -267,44 +327,13 @@ function LoginScreenBody({
           {resendStatus.kind === "success" ? (
             <Banner variant="info">{t("auth.login.resendSuccess")}</Banner>
           ) : error !== null ? (
-            <Banner variant="error">
-              <div className="flex flex-col gap-1">
-                <span>
-                  {(() => {
-                    const { key, params } = reasonToKey(error);
-                    return t(key, params);
-                  })()}
-                </span>
-                {error.reason === "email_not_verified" &&
-                  email.trim().length > 0 &&
-                  email === failedLoginEmail && (
-                    <span className="self-start">
-                      <Button
-                        variant="link"
-                        onClick={() => void onResend()}
-                        disabled={resendStatus.kind === "sending"}
-                      >
-                        {resendStatus.kind === "sending"
-                          ? t("auth.login.submitting")
-                          : t("auth.login.resendVerification")}
-                      </Button>
-                    </span>
-                  )}
-                {error.reason === "account_locked" && effectiveUnlockHref !== null && (
-                  <span className="self-start">
-                    <Link href={effectiveUnlockHref} variant="default">
-                      {t("auth.login.unlockAccount")}
-                    </Link>
-                  </span>
-                )}
-                {resendStatus.kind === "rateLimited" && (
-                  <span className="text-xs">{t("auth.login.resendRateLimited")}</span>
-                )}
-                {resendStatus.kind === "error" && (
-                  <span className="text-xs">{t("auth.login.resendError")}</span>
-                )}
-              </div>
-            </Banner>
+            <LoginErrorBanner
+              error={error}
+              showResend={email.trim().length > 0 && email === failedLoginEmail}
+              resendStatus={resendStatus}
+              unlockHref={effectiveUnlockHref}
+              onResend={() => void onResend()}
+            />
           ) : null}
           <Button type="submit" loading={submitting} disabled={submitting}>
             {submitting ? t("auth.login.submitting") : effectiveSubmit}
@@ -319,19 +348,9 @@ function LoginScreenBody({
           })()}
         </Banner>
       )}
-      {offersPasskey && (
-        <Button
-          variant="secondary"
-          onClick={() => {
-            setPasskeyError(null);
-            void signInWithPasskeyButton();
-          }}
-        >
-          {t("auth.login.passkeySignIn")}
-        </Button>
-      )}
+      {!showCodeForm && passkeyButton}
       {!showCodeForm && offersCode && (
-        <Button variant="link" onClick={() => setCodeChosen(true)}>
+        <Button variant="secondary" onClick={() => setCodeChosen(true)}>
           {t("auth.login.codeStart")}
         </Button>
       )}

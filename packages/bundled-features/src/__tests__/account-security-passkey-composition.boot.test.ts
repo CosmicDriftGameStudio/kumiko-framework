@@ -15,6 +15,7 @@ import {
   PASSKEY_ADD_PANEL_COMPONENT,
 } from "../auth-passkey/index.ts";
 import { createConfigFeature } from "../config/feature.ts";
+import { createDeliveryFeature } from "../delivery/feature.ts";
 import { createPersonalAccessTokensFeature } from "../personal-access-tokens/index.ts";
 import { createSessionsFeature } from "../sessions/index.ts";
 import { createTenantFeature } from "../tenant/index.ts";
@@ -36,6 +37,7 @@ function baseFeatures() {
     createPersonalAccessTokensFeature({ scopes: {} }),
     createSessionsFeature(),
     createAuthMfaFeature(testAuthMfaOptions),
+    createDeliveryFeature(),
   ];
 }
 
@@ -67,6 +69,11 @@ describe("account-security passkey panels", () => {
       react: { __component: PASSKEY_ADD_PANEL_COMPONENT },
     });
     expect(() => validateBoot([...baseFeatures(), authPasskey, feature])).not.toThrow();
+  });
+
+  test("auth-passkey without delivery fails at boot, the added-mail needs it", () => {
+    const withoutDelivery = baseFeatures().filter((feature) => feature.name !== "delivery");
+    expect(() => validateBoot([...withoutDelivery, authPasskey])).toThrow(/delivery/);
   });
 
   test("the list asks before deleting and renames through a drawer form", () => {

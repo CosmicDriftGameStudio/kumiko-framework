@@ -37,18 +37,16 @@ import { notificationPreferencesTable } from "../../delivery/tables.ts";
 import { createSessionsFeature } from "../../sessions/feature.ts";
 import { userSessionEntity, userSessionTable } from "../../sessions/schema/user-session.ts";
 import { createSessionCallbacks } from "../../sessions/session-callbacks.ts";
+import { credentialsChangedSince } from "../../shared/index.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenantMembership } from "../../tenant/testing.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { userEntity, userTable } from "../../user/schema/user.ts";
+import { updateUserViaEventStore } from "../../user/testing.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
-import {
-  LOGIN_CODE_LOCKOUT_MAX_FAILURES,
-  LOGIN_CODE_LOCKOUT_MINUTES,
-  loginCodeStore,
-} from "../login-code-store.ts";
+import { LOGIN_CODE_ATTACK_FAILURES, loginCodeStore } from "../login-code-store.ts";
 import { seedUserWithPassword } from "../seeding.ts";
 import { AuthErrors, AuthHandlers } from "../web/constants.ts";
 import { authMailRendererFeatures, seedAuthMailTemplates } from "./auth-mail-stack.ts";
@@ -193,7 +191,11 @@ async function enrollPasskey(user: SessionUser): Promise<void> {
   );
   await stack.http.writeOk(
     AuthPasskeyHandlers.registerVerify,
-    { response: authenticator.register(start.options, ORIGIN), name: "Laptop" },
+    {
+      response: authenticator.register(start.options, ORIGIN),
+      name: "Laptop",
+      currentPassword: ATTACKER_PASSWORD,
+    },
     user,
   );
 }
@@ -228,10 +230,12 @@ async function userRow(userId: string) {
 describe("code login on an account with an unconfirmed address", () => {
   test("claims the account: attacker password, sessions, TOTP and passkey are gone", async () => {
     const email = "victim@example.com";
-    const userId = await seedAccount(email, false);
+    // A passkey needs a confirmed address, so the account is unconfirmed only after the attacker enrolled.
+    const userId = await seedAccount(email, true);
     const attackerSession = await openSession(userId);
     await enrollTotp(attackerSession);
     await enrollPasskey(attackerSession);
+    await updateUserViaEventStore(stack.db, userId, { emailVerified: false });
     const survivingAttackerSession = await openSession(userId);
     expect(await rowCount(userMfaTable, userId)).toBe(1);
     expect(await rowCount(userPasskeyTable, userId)).toBe(1);
@@ -283,51 +287,70 @@ describe("code login on an account with an unconfirmed address", () => {
   });
 });
 
-describe("wrong codes are capped per account", () => {
-  test("10 wrong codes over several requestIds lock the code login, even for the right code", async () => {
-    const userId = await seedAccount("capped@example.com", true);
-    const redis = stack.redis.redis;
-    const wrong = "000000";
+describe("a claim ends everything that began before it", () => {
+  test("the claim marks the credentials epoch for the claimed user only", async () => {
+    const email = "claimed@example.com";
+    const userId = await seedAccount(email, false);
+    const bystanderId = await seedAccount("bystander@example.com", true);
+    const beganBeforeClaim = Date.now() - 1;
 
-    for (let attempt = 0; attempt < LOGIN_CODE_LOCKOUT_MAX_FAILURES; attempt++) {
+    const { requestId, code } = await mailedLoginCode(email);
+    expect((await loginWithCode(requestId, code)).status).toBe(200);
+
+    const redis = stack.redis.redis;
+    expect(await credentialsChangedSince(redis, userId, beganBeforeClaim)).toBe(true);
+    expect(await credentialsChangedSince(redis, userId, Date.now() + 1_000)).toBe(false);
+    expect(await credentialsChangedSince(redis, bystanderId, beganBeforeClaim)).toBe(false);
+  });
+});
+
+describe("an account under attack gets one guess per requestId, never a lock", () => {
+  async function pushIntoAttackMode(userId: string): Promise<void> {
+    const redis = stack.redis.redis;
+    for (let attempt = 0; attempt < LOGIN_CODE_ATTACK_FAILURES; attempt++) {
       const issued = await loginCodeStore.issue(redis, userId);
-      const guess = issued.code === wrong ? "000001" : wrong;
+      const guess = issued.code === "000000" ? "000001" : "000000";
       expect((await loginWithCode(issued.requestId, guess)).status).toBe(422);
     }
+  }
 
-    const right = await loginCodeStore.issue(redis, userId);
-    const locked = await loginWithCode(right.requestId, right.code);
-    expect(locked.status).toBe(422);
-    expect((await locked.json()).error?.details?.reason).toBe(AuthErrors.invalidLoginCode);
+  test("the owner's fresh code works on the first try despite 10 wrong codes", async () => {
+    const userId = await seedAccount("attacked@example.com", true);
+    await pushIntoAttackMode(userId);
 
-    // The lock is the per-account counter's until-key, which expires after the lockout window.
-    const untilKeys = (await redis.keys("*kumiko:auth:login-code:until:*")).map((prefixed) =>
-      prefixed.slice(stack.redis.keyPrefix.length),
-    );
-    expect(untilKeys).toHaveLength(1);
-    const [untilKey] = untilKeys;
-    expect(await redis.pttl(untilKey ?? "")).toBeLessThanOrEqual(
-      LOGIN_CODE_LOCKOUT_MINUTES * 60_000,
-    );
-    await redis.del(...untilKeys);
-
-    const afterExpiry = await loginCodeStore.issue(redis, userId);
-    expect((await loginWithCode(afterExpiry.requestId, afterExpiry.code)).status).toBe(200);
+    const fresh = await loginCodeStore.issue(stack.redis.redis, userId);
+    expect((await loginWithCode(fresh.requestId, fresh.code)).status).toBe(200);
   });
 
-  test("a successful login clears the streak", async () => {
+  test("the attacker has a single attempt per requestId, even with the right code afterwards", async () => {
+    const userId = await seedAccount("one-guess@example.com", true);
+    await pushIntoAttackMode(userId);
+
+    const attacked = await loginCodeStore.issue(stack.redis.redis, userId);
+    const wrong = attacked.code === "000000" ? "000001" : "000000";
+    expect((await loginWithCode(attacked.requestId, wrong)).status).toBe(422);
+    const retry = await loginWithCode(attacked.requestId, attacked.code);
+    expect(retry.status).toBe(422);
+    expect((await retry.json()).error?.details?.reason).toBe(AuthErrors.invalidLoginCode);
+  });
+
+  test("below the threshold a requestId still allows several attempts", async () => {
+    const userId = await seedAccount("few-misses@example.com", true);
+    const issued = await loginCodeStore.issue(stack.redis.redis, userId);
+    const wrong = issued.code === "000000" ? "000001" : "000000";
+    expect((await loginWithCode(issued.requestId, wrong)).status).toBe(422);
+    expect((await loginWithCode(issued.requestId, issued.code)).status).toBe(200);
+  });
+
+  test("a successful login ends the attack mode", async () => {
     const userId = await seedAccount("streak@example.com", true);
-    const redis = stack.redis.redis;
-    for (let attempt = 0; attempt < LOGIN_CODE_LOCKOUT_MAX_FAILURES - 1; attempt++) {
-      const issued = await loginCodeStore.issue(redis, userId);
-      await loginWithCode(issued.requestId, issued.code === "000000" ? "000001" : "000000");
-    }
-    const good = await loginCodeStore.issue(redis, userId);
+    await pushIntoAttackMode(userId);
+    const good = await loginCodeStore.issue(stack.redis.redis, userId);
     expect((await loginWithCode(good.requestId, good.code)).status).toBe(200);
 
-    const next = await loginCodeStore.issue(redis, userId);
-    await loginWithCode(next.requestId, next.code === "000000" ? "000001" : "000000");
-    const again = await loginCodeStore.issue(redis, userId);
-    expect((await loginWithCode(again.requestId, again.code)).status).toBe(200);
+    const next = await loginCodeStore.issue(stack.redis.redis, userId);
+    const wrong = next.code === "000000" ? "000001" : "000000";
+    expect((await loginWithCode(next.requestId, wrong)).status).toBe(422);
+    expect((await loginWithCode(next.requestId, next.code)).status).toBe(200);
   });
 });

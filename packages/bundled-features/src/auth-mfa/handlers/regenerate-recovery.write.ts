@@ -77,6 +77,8 @@ export function createRegenerateRecoveryHandler() {
 
       await revokeAllUserCredentials(ctx.registry, ctx.db.unsafeRawAllTenants(), event.user.id, {
         keepSessionId: event.user.sid,
+        redis: ctx.services.redis,
+        afterCommit: ctx.lifecycle.afterCommit,
       });
 
       // Plaintext — shown once, same as the initial enable-flow codes.

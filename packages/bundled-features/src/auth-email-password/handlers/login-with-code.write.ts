@@ -11,6 +11,7 @@ import { verifyLoginCode } from "../login-code-store.ts";
 import {
   claimAccountForProvenMailbox,
   completeLoginAfterCredentials,
+  gateEnforceAccountStatus,
   type LoginHandlerOptions,
   type LoginResult,
 } from "./login.write.ts";
@@ -65,13 +66,16 @@ export function createLoginWithCodeHandler(opts: LoginWithCodeOptions = {}) {
       });
       if (!found || found.isDeleted) return invalidLoginCode();
 
+      const statusGate = gateEnforceAccountStatus(found);
+      if (!statusGate.ok) return statusGate.result;
+
       // No lockout and no email-verified gate: the code proves the mailbox, which is what
       // verification stands for, and it is no password guess to count. An unconfirmed account is
       // claimed instead: password, factors and sessions of whoever registered it are dropped.
       const claimFailure = await claimAccountForProvenMailbox(ctx, found);
       if (claimFailure !== undefined) return claimFailure;
 
-      return completeLoginAfterCredentials(ctx, opts, found);
+      return completeLoginAfterCredentials(ctx, opts, found, Date.now());
     },
   });
 }

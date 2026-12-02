@@ -52,5 +52,5 @@ Apps built through `composeAuthStack` pass `loginMethods` and `passkey` there an
 ## Tests
 
 - **Code login:** request a code, read it from the in-memory mail transport, sign in and get a session cookie; a wrong code is rejected; the password route is absent.
-- **Passkey:** register with a software authenticator, then sign in with the assertion.
+- **Passkey:** a passwordless account confirms adding one with a code mailed to its confirmed address, registers with a software authenticator, then signs in with the assertion.
 - **Own flow:** the code confirms once, and not for another user.

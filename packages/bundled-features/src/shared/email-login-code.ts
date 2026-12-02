@@ -21,6 +21,10 @@ import type { Redis } from "ioredis";
 export const EMAIL_LOGIN_CODE_TTL_SECONDS = 600;
 export const EMAIL_LOGIN_CODE_MAX_ATTEMPTS = 5;
 
+// Subject of a code issued for an address without an account: the code is real to Redis (same work,
+// same timing) but never names a user, so no verify can turn it into a login.
+export const LOGIN_CODE_DECOY_SUBJECT = "decoy";
+
 const KEY_PREFIX = "kumiko:auth:email-code:";
 const PURPOSE_PATTERN = /^[a-z0-9-]+$/;
 const CODE_PATTERN = /^\d{6}$/;
@@ -113,17 +117,26 @@ export function createEmailLoginCodeStore(opts: {
     redis: Redis,
     requestId: string,
     code: string,
+    // Lets the caller tighten the guess cap for a subject (an account under attack) once the stored request names it.
+    verifyOptions: { readonly maxAttemptsFor?: (subject: string) => Promise<number> } = {},
   ): Promise<EmailLoginCodeVerifyResult> {
     const normalized = code.replace(/\s+/g, "");
     if (!CODE_PATTERN.test(normalized) || !REQUEST_ID_PATTERN.test(requestId)) {
       return { ok: false, reason: "invalid" };
     }
+    const { maxAttemptsFor } = verifyOptions;
+    const storedSubject =
+      maxAttemptsFor === undefined ? null : await redis.hget(key(requestId), "subject");
+    const attemptCap =
+      storedSubject === null || maxAttemptsFor === undefined
+        ? maxAttempts
+        : await maxAttemptsFor(storedSubject);
     const reply: unknown = await redis.eval(
       VERIFY_SCRIPT,
       1,
       key(requestId),
       hashCode(requestId, normalized),
-      String(maxAttempts),
+      String(attemptCap),
     );
     if (!isVerifyReply(reply)) throw new Error("email-login-code: unexpected verify reply");
     if (reply[0] === "ok" && reply[1] !== undefined) return { ok: true, subject: reply[1] };

@@ -115,3 +115,26 @@ describe("SignupScreen registration status", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe("SignupScreen in a passwordless app", () => {
+  function passwordlessDispatcher() {
+    return createMockDispatcher({
+      query: async () => ({
+        isSuccess: true,
+        data: { passwordReset: false, accountUnlock: false, loginMethods: ["code"] },
+      }),
+    });
+  }
+
+  test("talks about confirming the account, not about a password", async () => {
+    renderWithProviders(<SignupScreen />, { dispatcher: passwordlessDispatcher() });
+
+    await screen.findByText("Enter your email. We'll send you a link to confirm your account.");
+    expect(screen.queryByText(/password/i)).toBeNull();
+
+    fillEmail("new@example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Send activation link" }));
+
+    await screen.findByText("We've sent you a link. Click it to confirm your account and sign in.");
+  });
+});

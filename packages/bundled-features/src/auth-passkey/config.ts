@@ -1,7 +1,13 @@
+import type { ReauthMfaVerifier } from "../shared/index.ts";
+
+export type PasskeyMfaVerifier = ReauthMfaVerifier;
+
 export type AuthPasskeyFeatureOptions = {
   readonly rpId: string;
   readonly rpName: string;
   readonly origins: readonly string[];
+  // Re-auth gate for adding a passkey, same shape as personal-access-tokens' mfaVerifier; wire auth-mfa's mfaVerifierFromFeature.
+  readonly mfaVerifier?: PasskeyMfaVerifier;
 };
 
 const HOSTNAME_PATTERN =

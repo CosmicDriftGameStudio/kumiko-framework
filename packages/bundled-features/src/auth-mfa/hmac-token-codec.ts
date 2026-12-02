@@ -4,7 +4,13 @@ import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { hmacSignatureMatches, signHmacSha256Base64Url } from "../shared/index.ts";
 
 export type HmacTokenVerifyResult<TPayload> =
-  | { readonly ok: true; readonly payload: TPayload; readonly expiresAtMs: number }
+  | {
+      readonly ok: true;
+      readonly payload: TPayload;
+      readonly expiresAtMs: number;
+      // 0 for a token minted before issuedAtMs existed, so any credentials change refuses it.
+      readonly issuedAtMs: number;
+    }
   | { readonly ok: false; readonly reason: "malformed" | "bad_signature" | "expired" };
 
 export type UserTenantPayload = { readonly userId: string; readonly tenantId: TenantId };
@@ -21,16 +27,20 @@ export function createHmacTokenCodec<TPayload extends { readonly userId: string 
   domain: string,
   isPayload: (value: unknown) => value is TPayload,
 ) {
-  type EncodedBody = TPayload & { readonly expiresAtMs: number };
+  type EncodedBody = TPayload & { readonly expiresAtMs: number; readonly issuedAtMs: number };
 
-  function splitEncodedBody(
-    value: unknown,
-  ): { readonly payload: TPayload; readonly expiresAtMs: number } | null {
+  function splitEncodedBody(value: unknown): {
+    readonly payload: TPayload;
+    readonly expiresAtMs: number;
+    readonly issuedAtMs: number;
+  } | null {
     if (!isPlainObject(value)) return null;
     const expiresAtMs = value["expiresAtMs"];
     if (typeof expiresAtMs !== "number") return null;
-    const { expiresAtMs: _drop, ...rest } = value;
-    return isPayload(rest) ? { payload: rest, expiresAtMs } : null;
+    const rawIssuedAtMs = value["issuedAtMs"];
+    if (rawIssuedAtMs !== undefined && typeof rawIssuedAtMs !== "number") return null;
+    const { expiresAtMs: _dropExpires, issuedAtMs: _dropIssued, ...rest } = value;
+    return isPayload(rest) ? { payload: rest, expiresAtMs, issuedAtMs: rawIssuedAtMs ?? 0 } : null;
   }
 
   return {
@@ -41,7 +51,11 @@ export function createHmacTokenCodec<TPayload extends { readonly userId: string 
       now: Temporal.Instant = Temporal.Now.instant(),
     ): { token: string; expiresAt: Temporal.Instant } {
       const expiresAt = now.add({ minutes: ttlMinutes });
-      const body: EncodedBody = { ...payload, expiresAtMs: expiresAt.epochMilliseconds };
+      const body: EncodedBody = {
+        ...payload,
+        expiresAtMs: expiresAt.epochMilliseconds,
+        issuedAtMs: now.epochMilliseconds,
+      };
       const bodyB64 = Buffer.from(JSON.stringify(body)).toString("base64url");
       const signature = signHmacSha256Base64Url(`${domain}:${bodyB64}`, secret);
       return { token: `${bodyB64}.${signature}`, expiresAt };
@@ -76,7 +90,12 @@ export function createHmacTokenCodec<TPayload extends { readonly userId: string 
         return { ok: false, reason: "expired" };
       }
 
-      return { ok: true, payload: body.payload, expiresAtMs: body.expiresAtMs };
+      return {
+        ok: true,
+        payload: body.payload,
+        expiresAtMs: body.expiresAtMs,
+        issuedAtMs: body.issuedAtMs,
+      };
     },
   };
 }

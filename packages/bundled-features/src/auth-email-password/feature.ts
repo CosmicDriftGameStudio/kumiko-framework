@@ -114,7 +114,7 @@ export function createAuthEmailPasswordFeature(
     r.translations({ keys: AUTH_EMAIL_PASSWORD_MAIL_I18N });
     r.translations({ keys: AUTH_EMAIL_PASSWORD_HANDLER_I18N });
 
-    registerAuthNotifications(r, codeLogin);
+    registerAuthNotifications(r, codeLogin, passwordless);
 
     const flags = { passwordLogin, passwordless, codeLogin, strictVerification };
     const handlers = registerLoginHandlers(r, opts, flags);

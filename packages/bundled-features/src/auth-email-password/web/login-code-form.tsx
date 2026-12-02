@@ -1,6 +1,7 @@
 // "Code per Mail" sign-in: address -> request -> 6-digit code -> session, MFA challenge
 // or MFA setup, the same outcomes as the password form. A mail link carrying
-// requestId + code submits itself once.
+// requestId + code only pre-fills the form: submitting on page load would let any page or link
+// scanner that opens the URL sign the visitor in to somebody else's account.
 
 import { useOnKeyChange, usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import { type FormEvent, type ReactNode, useState } from "react";
@@ -20,6 +21,8 @@ export type LoginCodeFormProps = {
   readonly emailAutoComplete?: string;
   /** Set when the password form is available too; shows the way back to it. */
   readonly onUsePassword?: () => void;
+  /** Shown under the address form only; the code step has no use for it. */
+  readonly emailStageExtra?: ReactNode;
   readonly onMfaChallenge?: (challengeToken: string) => void;
   readonly onMfaSetupRequired?: (preauthSetupToken: string, accountLabel: string) => void;
   readonly keepCurrentPageAfterLogin?: boolean;
@@ -45,6 +48,7 @@ export function LoginCodeForm({
   initialEmail = "",
   emailAutoComplete = "email",
   onUsePassword,
+  emailStageExtra,
   onMfaChallenge,
   onMfaSetupRequired,
   keepCurrentPageAfterLogin = false,
@@ -105,11 +109,7 @@ export function LoginCodeForm({
     setError(res.error);
   };
 
-  // The code is single-use: the once-per-key guard keeps Strict Mode's double effect from spending it twice.
-  useOnKeyChange(link === null ? null : link.requestId, (requestId) => {
-    dropLinkFromAddressBar();
-    void signIn(requestId, link?.code ?? "");
-  });
+  useOnKeyChange(link === null ? null : link.requestId, dropLinkFromAddressBar);
 
   const onSubmit = (e?: FormEvent): void => {
     e?.preventDefault();
@@ -129,29 +129,32 @@ export function LoginCodeForm({
 
   if (stage.kind === "email") {
     return (
-      <Form onSubmit={onSubmit}>
-        <Field id="login-code-email" label={t("auth.login.email")} required>
-          <Input
-            kind="email"
-            id="login-code-email"
-            name="login-code-email"
-            value={email}
-            onChange={setEmail}
-            disabled={submitting}
-            required
-            autoComplete={emailAutoComplete}
-          />
-        </Field>
-        {errorBanner}
-        <Button type="submit" loading={submitting} disabled={submitting}>
-          {submitting ? t("auth.login.submitting") : t("auth.login.codeSend")}
-        </Button>
-        {onUsePassword !== undefined && (
-          <Button variant="link" onClick={onUsePassword} disabled={submitting}>
-            {t("auth.login.codeUsePassword")}
+      <>
+        <Form onSubmit={onSubmit}>
+          <Field id="login-code-email" label={t("auth.login.email")} required>
+            <Input
+              kind="email"
+              id="login-code-email"
+              name="login-code-email"
+              value={email}
+              onChange={setEmail}
+              disabled={submitting}
+              required
+              autoComplete={emailAutoComplete}
+            />
+          </Field>
+          {errorBanner}
+          <Button type="submit" loading={submitting} disabled={submitting}>
+            {submitting ? t("auth.login.submitting") : t("auth.login.codeSend")}
           </Button>
-        )}
-      </Form>
+          {emailStageExtra}
+          {onUsePassword !== undefined && (
+            <Button variant="link" onClick={onUsePassword} disabled={submitting}>
+              {t("auth.login.codeUsePassword")}
+            </Button>
+          )}
+        </Form>
+      </>
     );
   }
 

@@ -128,6 +128,11 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.signup.resend": "Send email again",
     "auth.signup.haveAccount": "Already have an account? Sign in",
     "auth.signupComplete.title": "Set password",
+    "auth.signupComplete.titlePasswordless": "Confirm account",
+    "auth.signup.introPasswordless":
+      "Enter your email. We'll send you a link to confirm your account.",
+    "auth.signup.successBodyPasswordless":
+      "We've sent you a link. Click it to confirm your account and sign in.",
     "auth.signupComplete.intro": "Choose a password (at least 8 characters) for your new account.",
     "auth.signupComplete.password": "Password",
     "auth.signupComplete.confirmPassword": "Confirm password",

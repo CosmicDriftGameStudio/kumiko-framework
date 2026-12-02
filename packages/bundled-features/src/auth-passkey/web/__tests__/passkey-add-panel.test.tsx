@@ -27,9 +27,33 @@ const stubTokens = {
 
 type Write = { type: string; payload: unknown };
 
-function renderPanel(writes: Write[]) {
+type Confirmation = {
+  readonly password: boolean;
+  readonly mfa: boolean;
+  readonly mailCode: boolean;
+};
+
+function renderPanel(
+  writes: Write[],
+  verifyErrorCode?: string,
+  confirmation: Confirmation = { password: true, mfa: true, mailCode: false },
+) {
   const write: MockWriteHandler = async (type, payload) => {
     writes.push({ type, payload });
+    if (type === AuthPasskeyHandlers.registerVerify && verifyErrorCode !== undefined) {
+      return {
+        isSuccess: false,
+        error: {
+          code: verifyErrorCode,
+          message: verifyErrorCode,
+          i18nKey: `errors.${verifyErrorCode}`,
+          httpStatus: 400,
+        },
+      };
+    }
+    if (type === AuthPasskeyHandlers.registerCodeRequest) {
+      return { isSuccess: true, data: { requestId: "request-1" } };
+    }
     return {
       isSuccess: true,
       data: type === AuthPasskeyHandlers.registerOptions ? { options: {} } : {},
@@ -37,7 +61,7 @@ function renderPanel(writes: Write[]) {
   };
   const dispatcher = createMockDispatcher({
     write,
-    query: async () => ({ isSuccess: true, data: null }),
+    query: async () => ({ isSuccess: true, data: confirmation }),
     batch: async () => ({ isSuccess: true, results: [] }),
   });
   const wrapper = ({ children }: { readonly children: ReactNode }): ReactNode => (
@@ -98,7 +122,10 @@ describe("PasskeyAddPanel", () => {
     const writes: Write[] = [];
     const view = renderPanel(writes);
     const input = view.getByLabelText(/^Name/);
+    await view.findByLabelText(/^Password/);
     fireEvent.change(input, { target: { value: "Work laptop" } });
+    fireEvent.change(view.getByLabelText(/^Password/), { target: { value: "my-password" } });
+    fireEvent.change(view.getByLabelText(/^2FA code/), { target: { value: "123456" } });
     fireEvent.click(view.getByRole("button", { name: "Add passkey" }));
     await waitFor(() => {
       expect(writes.map((w) => w.type)).toEqual([
@@ -106,7 +133,61 @@ describe("PasskeyAddPanel", () => {
         AuthPasskeyHandlers.registerVerify,
       ]);
     });
-    expect(writes[1]?.payload).toMatchObject({ name: "Work laptop", response: { id: "cred-1" } });
+    expect(writes[1]?.payload).toMatchObject({
+      name: "Work laptop",
+      response: { id: "cred-1" },
+      currentPassword: "my-password",
+      mfaCode: "123456",
+    });
+  });
+
+  test("cannot be submitted without the password", async () => {
+    const view = renderPanel([], undefined, { password: true, mfa: false, mailCode: false });
+    const add = view.getByRole("button", { name: "Add passkey" });
+    await view.findByLabelText(/^Password/);
+    expect(view.queryByLabelText(/^2FA code/)).toBeNull();
+    expect(add.hasAttribute("disabled")).toBe(true);
+    fireEvent.change(view.getByLabelText(/^Password/), { target: { value: "my-password" } });
+    expect(add.hasAttribute("disabled")).toBe(false);
+  });
+
+  test("an account without password and second factor asks for a code from the mailbox", async () => {
+    const writes: Write[] = [];
+    const view = renderPanel(writes, undefined, { password: false, mfa: false, mailCode: true });
+    await view.findByRole("button", { name: "Send code by e-mail" });
+    expect(view.queryByLabelText(/^Password/)).toBeNull();
+    const add = view.getByRole("button", { name: "Add passkey" });
+    expect(add.hasAttribute("disabled")).toBe(true);
+
+    fireEvent.click(view.getByRole("button", { name: "Send code by e-mail" }));
+    fireEvent.change(await view.findByLabelText(/^Code from the e-mail/), {
+      target: { value: "123456" },
+    });
+    expect(add.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(add);
+
+    await waitFor(() => {
+      expect(writes.map((w) => w.type)).toEqual([
+        AuthPasskeyHandlers.registerCodeRequest,
+        AuthPasskeyHandlers.registerOptions,
+        AuthPasskeyHandlers.registerVerify,
+      ]);
+    });
+    expect(writes[2]?.payload).toMatchObject({ emailRequestId: "request-1", emailCode: "123456" });
+    expect(writes[2]?.payload).not.toHaveProperty("currentPassword");
+  });
+
+  test("a wrong password shows the confirmation error", async () => {
+    const view = renderPanel([], "passkey_reauth_required", {
+      password: true,
+      mfa: false,
+      mailCode: false,
+    });
+    fireEvent.change(await view.findByLabelText(/^Password/), { target: { value: "wrong" } });
+    fireEvent.click(view.getByRole("button", { name: "Add passkey" }));
+    await waitFor(() => {
+      view.getByText("The password or 2FA code is not correct.");
+    });
   });
 
   test("suggests a name from the device", () => {

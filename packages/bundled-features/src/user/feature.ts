@@ -56,7 +56,10 @@ export function createUserFeature(): FeatureDefinition {
         const runner = requireSystemDb(ctx, "user password-change credential revoke").unsafeRaw(
           PASSWORD_CHANGE_REVOKE_REASON,
         );
-        await revokeAllUserCredentials(ctx.registry, runner, String(result.id), {});
+        await revokeAllUserCredentials(ctx.registry, runner, String(result.id), {
+          redis: ctx.services.redis,
+          afterCommit: ctx.lifecycle.afterCommit,
+        });
       },
     });
 

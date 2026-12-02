@@ -13,7 +13,11 @@ import {
   verifyAuthenticationResponse,
 } from "@simplewebauthn/server";
 import * as z from "zod";
-import { chooseActiveMembership, mintAuthSession } from "../../shared/index.ts";
+import {
+  chooseActiveMembership,
+  credentialsChangedSince,
+  mintAuthSession,
+} from "../../shared/index.ts";
 import { isPrincipalBlockedForNewAuth, UserQueries } from "../../user/index.ts";
 import { consumeLoginChallenge } from "../challenge-store.ts";
 import type { AuthPasskeyFeatureOptions } from "../config.ts";
@@ -116,7 +120,7 @@ export function createLoginVerifyHandler(config: AuthPasskeyFeatureOptions) {
       try {
         verification = await verifyAuthenticationResponse({
           response: toAuthenticationResponseJson(event.payload.response),
-          expectedChallenge: challenge,
+          expectedChallenge: challenge.challenge,
           expectedOrigin: [...config.origins],
           expectedRPID: config.rpId,
           credential: {
@@ -135,6 +139,9 @@ export function createLoginVerifyHandler(config: AuthPasskeyFeatureOptions) {
       if (isSignCountRegression(row.signCount, newCounter)) return passkeyLoginFailed();
 
       const userId = row.userId;
+      if (await credentialsChangedSince(ctx.services.redis, userId, challenge.issuedAtMs)) {
+        return passkeyLoginFailed();
+      }
       const parsedUser = authUserRowSchema.safeParse(
         await ctx.dispatch.queryAs(createSystemUser(SYSTEM_USER_ID), UserQueries.findForAuth, {
           id: userId,

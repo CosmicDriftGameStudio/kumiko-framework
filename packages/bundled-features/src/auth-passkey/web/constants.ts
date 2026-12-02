@@ -7,6 +7,7 @@ export const AUTH_PASSKEY_FEATURE = "auth-passkey" as const;
 export const AuthPasskeyHandlers = {
   registerOptions: "auth-passkey:write:register-options",
   registerVerify: "auth-passkey:write:register-verify",
+  registerCodeRequest: "auth-passkey:write:register-code-request",
   rename: "auth-passkey:write:rename",
   remove: "auth-passkey:write:delete",
   loginOptions: "auth-passkey:write:login-options",
@@ -15,6 +16,7 @@ export const AuthPasskeyHandlers = {
 
 export const AuthPasskeyQueries = {
   list: "auth-passkey:query:user-passkey:list",
+  registerConfirmation: "auth-passkey:query:register-confirmation",
 } as const;
 
 export const AuthPasskeyErrorCodes = {
@@ -23,6 +25,9 @@ export const AuthPasskeyErrorCodes = {
   alreadyRegistered: "passkey_already_registered",
   notFound: "passkey_not_found",
   loginFailed: "passkey_login_failed",
+  reauthRequired: "passkey_reauth_required",
+  emailNotVerified: "passkey_email_not_verified",
+  codeInvalid: "passkey_code_invalid",
 } as const;
 
 export const PASSKEY_CHALLENGE_TTL_SECONDS = 300;

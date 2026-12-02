@@ -21,6 +21,7 @@ import {
 } from "../../auth-foundation/index.ts";
 import {
   chooseActiveMembership,
+  credentialsChangedSince,
   mintAuthSession,
   normalizeEmail,
   verifyDummyPassword,
@@ -384,7 +385,10 @@ export async function claimAccountForProvenMailbox(
 
   const runner = ctx.db.unsafeRawAllTenants();
   await removeFactorsOfClaimedAccount(ctx.registry, runner, account.id);
-  await revokeAllUserCredentials(ctx.registry, runner, account.id, {});
+  await revokeAllUserCredentials(ctx.registry, runner, account.id, {
+    redis: ctx.services.redis,
+    afterCommit: ctx.lifecycle.afterCommit,
+  });
   return undefined;
 }
 
@@ -395,10 +399,16 @@ export async function completeLoginAfterCredentials(
   ctx: HandlerContext,
   opts: LoginHandlerOptions,
   found: AuthUserRow,
+  // When the proof began: a claim or revoke that lands after this refuses the login.
+  loginStartedAtMs: number,
 ): Promise<WriteResult<LoginResult>> {
   const membershipGate = await gateAccountMemberships(ctx, found);
   if (!membershipGate.ok) return membershipGate.result;
   const { chosen, mergedRoles } = membershipGate.value;
+
+  if (await credentialsChangedSince(ctx.services.redis, found.id, loginStartedAtMs)) {
+    return invalidCredentials();
+  }
 
   const mfaGate = await gateEnforceMfa(ctx, opts, found.id, chosen.tenantId, mergedRoles);
   if (mfaGate !== undefined) {
@@ -450,6 +460,7 @@ export function createLoginHandler(opts: LoginHandlerOptions = {}) {
     description:
       "Signs a user in with email and password, running the lockout, email-verification, account-status, tenant-membership and MFA gates, and answering with a session or with an MFA challenge or setup requirement.",
     handler: async (event, ctx): Promise<WriteResult<LoginResult>> => {
+      const loginStartedAtMs = Date.now();
       const systemUser = createSystemUser(SYSTEM_USER_ID);
 
       const email = normalizeEmail(event.payload.email);
@@ -484,7 +495,7 @@ export function createLoginHandler(opts: LoginHandlerOptions = {}) {
       const emailGate = gateEnforceEmailVerified(found, strictVerification);
       if (!emailGate.ok) return emailGate.result;
 
-      return completeLoginAfterCredentials(ctx, opts, found);
+      return completeLoginAfterCredentials(ctx, opts, found, loginStartedAtMs);
     },
   });
 }

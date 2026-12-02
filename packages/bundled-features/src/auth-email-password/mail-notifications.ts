@@ -69,6 +69,18 @@ const mailLocaleTemplates = createMailLocaleTemplates({
 
 export const authMailTemplateLocale = mailLocaleTemplates.templateLocale;
 
+// A passwordless app has no password to choose after the link, so the activation mail must not promise one.
+const passwordlessActivationTemplates = createMailLocaleTemplates({
+  kinds: ["signupActivation"],
+  notificationTypes: { signupActivation: AuthMailNotificationTypes.signupActivation },
+  subjectKey,
+  bodyFor: (kind, locale) =>
+    mailBody(locale, AUTH_MAIL_KINDS[kind].translationKey, "introPasswordless"),
+});
+
+export const passwordlessSignupActivationLocalizedTemplate =
+  passwordlessActivationTemplates.localizedTemplate("signupActivation");
+
 export const AUTH_MAIL_VARIABLES: TemplateVariables = {
   appName: templateVariable.text({ required: true }),
   actionUrl: templateVariable.link({ required: true }),
@@ -111,11 +123,11 @@ function translatedHtml(locale: string, key: string): string {
   });
 }
 
-function mailBody(locale: string, translationKey: string): string {
+function mailBody(locale: string, translationKey: string, introPart = "intro"): string {
   const html = (part: string) => translatedHtml(locale, `auth.mail.${translationKey}.${part}`);
   return [
     `<p>${html("greeting")}</p>`,
-    `<p>${html("intro")}</p>`,
+    `<p>${html(introPart)}</p>`,
     `<p><a data-button href="{{actionUrl}}">${html("button")}</a></p>`,
     `<p>${html("expiry")}</p>`,
     `<p>${html("ignore")}</p>`,

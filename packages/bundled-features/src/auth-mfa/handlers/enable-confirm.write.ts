@@ -118,6 +118,8 @@ export function createEnableConfirmHandler(opts: EnableConfirmOptions) {
       // The session that just did this confirm keeps running.
       await revokeAllUserCredentials(ctx.registry, ctx.db.unsafeRawAllTenants(), event.user.id, {
         keepSessionId: event.user.sid,
+        redis: ctx.services.redis,
+        afterCommit: ctx.lifecycle.afterCommit,
       });
 
       return { isSuccess: true, data: { enabled: true } };

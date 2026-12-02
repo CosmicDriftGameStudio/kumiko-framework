@@ -5,12 +5,14 @@ import {
   AUTH_MAIL_VARIABLES,
   authMailLocalizedTemplate,
   INVITE_MAIL_VARIABLES,
+  passwordlessSignupActivationLocalizedTemplate,
 } from "./mail-notifications.ts";
 import { assertCodeLoginHasNoEmailMfaFactor } from "./validate-options.ts";
 
 export function registerAuthNotifications(
   r: FeatureRegistrar<"auth-email-password">,
   codeLogin: boolean,
+  passwordless: boolean,
 ): void {
   // Declared unconditionally: apps also issue the activation link from their
   // own flows (issueSignupActivation) without enabling the signup option.
@@ -37,7 +39,9 @@ export function registerAuthNotifications(
   r.notification({
     name: "signup-activation",
     variables: AUTH_MAIL_VARIABLES,
-    localizedTemplate: authMailLocalizedTemplate("signupActivation"),
+    localizedTemplate: passwordless
+      ? passwordlessSignupActivationLocalizedTemplate
+      : authMailLocalizedTemplate("signupActivation"),
   });
   r.notification({
     name: "invite",

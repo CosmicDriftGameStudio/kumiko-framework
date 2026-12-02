@@ -27,6 +27,7 @@ import {
   AuthHandlers as AuthEmailPasswordHandlers,
   createAuthEmailPasswordFeature,
 } from "../../auth-email-password/index.ts";
+import { revokeAllUserCredentials } from "../../auth-foundation/index.ts";
 import { ConfigHandlers, createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { configValuesTable } from "../../config/table.ts";
@@ -128,7 +129,7 @@ async function sessionStatus(sid: string, userId: string): Promise<string> {
 
 async function loginBlockedByEnforcement(
   email = "unenrolled@example.com",
-): Promise<{ preauthSetupToken: string; userId: string }> {
+): Promise<{ preauthSetupToken: string; userId: string; password: string }> {
   const password = "correct-horse-battery-2026";
   const hash = await hashPassword(password);
   const created = await stack.http.writeOk<{ id: string }>(
@@ -151,7 +152,7 @@ async function loginBlockedByEnforcement(
 
   const loginRes = await stack.http.raw("POST", "/api/auth/login", { email, password });
   const loginBody = await loginRes.json();
-  return { preauthSetupToken: loginBody.preauthSetupToken as string, userId: created.id };
+  return { preauthSetupToken: loginBody.preauthSetupToken as string, userId: created.id, password };
 }
 
 async function startEnrollment(
@@ -347,5 +348,61 @@ describe("POST /auth/mfa/preauth-confirm", () => {
     const body = await res.json();
     expect(body.isSuccess).toBe(false);
     expect(body.token).toBeUndefined();
+  });
+
+  describe("tokens that predate a credentials change", () => {
+    // What claiming an unconfirmed address or a password change does to a user's credentials.
+    async function revokeEverything(userId: string): Promise<void> {
+      await revokeAllUserCredentials(stack.registry, stack.db, userId, {
+        redis: stack.redis.redis,
+      });
+    }
+
+    test("a setupToken minted before the revoke cannot finish the enrollment", async () => {
+      const email = "predated-setup@example.com";
+      const { preauthSetupToken, userId } = await loginBlockedByEnforcement(email);
+      const { setupToken, secret } = await startEnrollment(preauthSetupToken, email);
+
+      await revokeEverything(userId);
+
+      const res = await stack.http.raw("POST", "/api/auth/mfa/preauth-confirm", {
+        setupToken,
+        code: currentTotpCode(secret),
+      });
+      expect(res.status).not.toBe(200);
+      const body = await res.json();
+      expect(body.error.details.reason).toBe("invalid_setup_token");
+      expect(body.token).toBeUndefined();
+      expect(await selectMany(stack.db, userMfaTable, { userId })).toHaveLength(0);
+    });
+
+    test("a preauthSetupToken minted before the revoke cannot start an enrollment", async () => {
+      const email = "predated-preauth@example.com";
+      const { preauthSetupToken, userId } = await loginBlockedByEnforcement(email);
+
+      await revokeEverything(userId);
+
+      const res = await stack.http.raw("POST", "/api/auth/mfa/preauth-enable-start", {
+        preauthSetupToken,
+        accountLabel: email,
+      });
+      expect(res.status).not.toBe(200);
+      expect((await res.json()).setupToken).toBeUndefined();
+    });
+
+    test("a fresh login after the revoke gets working tokens again", async () => {
+      const email = "fresh-after-revoke@example.com";
+      const { userId, password } = await loginBlockedByEnforcement(email);
+      await revokeEverything(userId);
+
+      const loginRes = await stack.http.raw("POST", "/api/auth/login", { email, password });
+      const { preauthSetupToken } = await loginRes.json();
+      const { setupToken, secret } = await startEnrollment(preauthSetupToken, email);
+      const res = await stack.http.raw("POST", "/api/auth/mfa/preauth-confirm", {
+        setupToken,
+        code: currentTotpCode(secret),
+      });
+      expect(res.status).toBe(200);
+    });
   });
 });

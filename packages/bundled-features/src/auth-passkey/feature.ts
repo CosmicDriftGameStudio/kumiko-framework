@@ -4,16 +4,26 @@ import {
   type FeatureDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { EXT_ACCOUNT_CLAIM_CLEANUP } from "../auth-foundation/index.ts";
+import { LOGIN_CODE_MAIL_VARIABLES } from "../shared/index.ts";
 import { passkeyAccountClaimCleanup } from "./account-claim-cleanup.ts";
 import { type AuthPasskeyFeatureOptions, validatePasskeyOptions } from "./config.ts";
 import { createDeleteHandler } from "./handlers/delete.write.ts";
 import { listPasskeysQuery } from "./handlers/list.query.ts";
 import { createLoginOptionsHandler } from "./handlers/login-options.write.ts";
 import { createLoginVerifyHandler } from "./handlers/login-verify.write.ts";
+import { createRegisterCodeRequestHandler } from "./handlers/register-code-request.write.ts";
+import { createRegisterConfirmationQuery } from "./handlers/register-confirmation.query.ts";
 import { createRegisterOptionsHandler } from "./handlers/register-options.write.ts";
 import { createRegisterVerifyHandler } from "./handlers/register-verify.write.ts";
 import { createRenameHandler } from "./handlers/rename.write.ts";
 import { AUTH_PASSKEY_TRANSLATION_KEYS } from "./i18n.ts";
+import {
+  PASSKEY_ADDED_MAIL_VARIABLES,
+  PASSKEY_ADDED_NOTIFICATION_NAME,
+  PASSKEY_CODE_NOTIFICATION_NAME,
+  passkeyAddedLocalizedTemplate,
+  passkeyCodeLocalizedTemplate,
+} from "./passkey-added-mail.ts";
 import { userPasskeyEntity } from "./schema/user-passkey.ts";
 import { passkeyMineScreen, passkeyRenameScreen } from "./screens.ts";
 import { userPasskeyDeleteHook, userPasskeyExportHook } from "./user-data-hooks.ts";
@@ -36,6 +46,8 @@ export function createAuthPasskeyFeature(opts: AuthPasskeyFeatureOptions): Featu
     r.requires({ features: ["user"] });
     // login-verify dispatches "tenant:query:memberships" through ctx.auth.resolveActiveMembership.
     r.requires({ features: ["tenant"] });
+    // The "passkey added" mail goes out through ctx.notify; fail at boot, not on the first registration.
+    r.requires({ features: ["delivery"] });
 
     r.entity(userPasskeyEntity);
     r.applyExtension({
@@ -52,14 +64,28 @@ export function createAuthPasskeyFeature(opts: AuthPasskeyFeatureOptions): Featu
 
     const handlers = {
       registerOptions: r.writeHandler(createRegisterOptionsHandler(config)),
+      registerCodeRequest: r.writeHandler(createRegisterCodeRequestHandler(config)),
       registerVerify: r.writeHandler(createRegisterVerifyHandler(config)),
       rename: r.writeHandler(createRenameHandler()),
       remove: r.writeHandler(createDeleteHandler()),
       loginOptions: r.writeHandler(createLoginOptionsHandler(config)),
       loginVerify: r.writeHandler(createLoginVerifyHandler(config)),
     };
-    const queries = { list: r.queryHandler(listPasskeysQuery) };
+    const queries = {
+      list: r.queryHandler(listPasskeysQuery),
+      registerConfirmation: r.queryHandler(createRegisterConfirmationQuery(config)),
+    };
 
+    r.notification({
+      name: PASSKEY_ADDED_NOTIFICATION_NAME,
+      variables: PASSKEY_ADDED_MAIL_VARIABLES,
+      localizedTemplate: passkeyAddedLocalizedTemplate,
+    });
+    r.notification({
+      name: PASSKEY_CODE_NOTIFICATION_NAME,
+      variables: LOGIN_CODE_MAIL_VARIABLES,
+      localizedTemplate: passkeyCodeLocalizedTemplate,
+    });
     r.translations({ keys: AUTH_PASSKEY_TRANSLATION_KEYS });
     r.screen(passkeyMineScreen);
     r.screen(passkeyRenameScreen);

@@ -37,6 +37,7 @@ export const passkeyMineScreen: ProjectionListScreenDefinition = {
     {
       field: "lastUsedAt",
       label: i18nKey("auth.passkey.list.col.lastUsedAt"),
+      emptyPlaceholder: "—",
       renderer: { format: "timestamp" },
     },
   ],

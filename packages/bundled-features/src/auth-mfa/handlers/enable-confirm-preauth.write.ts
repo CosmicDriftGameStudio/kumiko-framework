@@ -11,7 +11,7 @@ import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { revokeAllUserCredentials } from "../../auth-foundation/index.ts";
-import { burnToken, mintAuthSession } from "../../shared/index.ts";
+import { burnToken, credentialsChangedSince, mintAuthSession } from "../../shared/index.ts";
 import { isPrincipalBlockedForNewAuth, UserQueries } from "../../user/index.ts";
 import { base32Decode } from "../base32.ts";
 import { MFA_CREDENTIAL_REVOKE_REASON } from "../credential-revoke-reason.ts";
@@ -83,6 +83,15 @@ export function createEnableConfirmPreauthHandler(opts: EnableConfirmPreauthOpti
       // The e-mail factor's setup token shares this route (see mfa-email-setup-token.ts).
       const emailSetup = verifyMfaEmailSetupToken(event.payload.setupToken, opts.setupTokenSecret);
       if (emailSetup.ok) {
+        if (
+          await credentialsChangedSince(
+            ctx.services.redis,
+            emailSetup.payload.userId,
+            emailSetup.issuedAtMs,
+          )
+        ) {
+          return invalidSetupToken();
+        }
         return confirmEmailEnrollmentPreauth(ctx, emailSetup.payload, event.payload.code);
       }
 
@@ -94,6 +103,9 @@ export function createEnableConfirmPreauthHandler(opts: EnableConfirmPreauthOpti
       // reach this pre-auth endpoint.
       const { userId, tenantId } = verify.payload;
       if (tenantId === undefined) return invalidSetupToken();
+      if (await credentialsChangedSince(ctx.services.redis, userId, verify.issuedAtMs)) {
+        return invalidSetupToken();
+      }
 
       // Fail closed: unlike verify.write.ts/enable-confirm.write.ts, this
       // endpoint has NO gate before it (access: { roles: ["anonymous"] }, no JWT,
@@ -226,7 +238,10 @@ export function createEnableConfirmPreauthHandler(opts: EnableConfirmPreauthOpti
       // means a rejected confirm never touches the user's other sessions.
       // No currentSid to exclude — this is the first session for this
       // login, not a follow-up on an already-running one.
-      await revokeAllUserCredentials(ctx.registry, ctx.db.unsafeRawAllTenants(), userId, {});
+      await revokeAllUserCredentials(ctx.registry, ctx.db.unsafeRawAllTenants(), userId, {
+        redis: ctx.services.redis,
+        afterCommit: ctx.lifecycle.afterCommit,
+      });
 
       return { isSuccess: true, data: { kind: "mfa-preauth-confirm-success", session } };
     },

@@ -51,6 +51,8 @@ export function createDeleteHandler() {
         event.user.id,
         {
           keepSessionId: event.user.sid,
+          redis: ctx.services.redis,
+          afterCommit: ctx.lifecycle.afterCommit,
         },
       );
       return { isSuccess: true, data: { deleted: true } };

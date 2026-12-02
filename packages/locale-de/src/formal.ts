@@ -155,7 +155,15 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Ihr Konto ist aktiv. Melden Sie sich an, um die Zwei-Faktor-Authentifizierung einzurichten.",
   "auth.passkey.errors.invalidChallenge":
     "Die Passkey-Anfrage ist abgelaufen. Bitte versuchen Sie es erneut.",
-  "auth.passkey.add.hint": "Beim Hinzufügen werden Ihre anderen Geräte abgemeldet.",
+  "auth.signup.introPasswordless":
+    "Geben Sie Ihre E-Mail-Adresse ein. Wir schicken Ihnen einen Link, mit dem Sie Ihr Konto bestätigen.",
+  "auth.signup.successBodyPasswordless":
+    "Wir haben Ihnen einen Link an Ihre E-Mail-Adresse geschickt. Klicken Sie ihn an, um Ihr Konto zu bestätigen und sich einzuloggen.",
+  "auth.passkey.mail.added.intro": "Ihrem Konto wurde ein neuer Passkey hinzugefügt: {passkeyName}",
+  "auth.passkey.mail.added.ignore":
+    "Waren Sie das nicht, entfernen Sie den Passkey in den Sicherheitseinstellungen Ihres Kontos und ändern Sie Ihr Passwort.",
+  "auth.passkey.errors.emailNotVerified":
+    "Bestätigen Sie zuerst Ihre E-Mail-Adresse, bevor Sie einen Passkey hinzufügen.",
   "auth.passkey.list.delete.confirm":
     "Diesen Passkey löschen? Ihre anderen angemeldeten Geräte werden abgemeldet.",
   "auth.passkey.list.description":
@@ -384,6 +392,13 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "1 System-Vorlage wird zur Anpassung Ihres Mandanten. Neue Texte dieser System-Vorlage kommen dann nicht mehr automatisch an.",
   "documentDesigner.applyLayout.systemWarning.other":
     "{count} System-Vorlagen werden zu Anpassungen Ihres Mandanten. Neue Texte dieser System-Vorlagen kommen dann nicht mehr automatisch an.",
+  "auth.mail.activation.introPasswordless":
+    "klicken Sie auf den folgenden Link, um Ihr {app}-Konto zu bestätigen:",
+  "auth.passkey.add.codeSent": "Wir haben einen 6-stelligen Code an Ihre E-Mail-Adresse geschickt.",
+  "auth.passkey.mail.code.intro":
+    "Mit diesem Code bestätigen Sie das Hinzufügen eines Passkeys zu Ihrem Konto:",
+  "auth.passkey.mail.code.ignore":
+    "Wollten Sie keinen Passkey hinzufügen, ignorieren Sie diese E-Mail und prüfen Sie Ihre Sicherheitseinstellungen.",
 };
 
 export function germanBundleFor(address: GermanAddress): Readonly<Record<string, string>> {

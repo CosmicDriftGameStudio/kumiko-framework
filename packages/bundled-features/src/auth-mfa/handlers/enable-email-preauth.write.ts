@@ -13,7 +13,7 @@ import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { revokeAllUserCredentials } from "../../auth-foundation/index.ts";
-import { mintAuthSession } from "../../shared/index.ts";
+import { credentialsChangedSince, mintAuthSession } from "../../shared/index.ts";
 import { findActiveMfaFactor } from "../db/queries.ts";
 import { sendMfaEmailCode } from "../email-code-mail.ts";
 import { loadMfaMailTarget, maskEmailAddress, mfaEmailEnrollCodes } from "../email-factor.ts";
@@ -75,6 +75,15 @@ export function createEnableEmailStartPreauthHandler(opts: EnableEmailStartPreau
         opts.challengeTokenSecret,
       );
       if (!verified.ok) return invalidChallengeToken();
+      if (
+        await credentialsChangedSince(
+          ctx.services.redis,
+          verified.payload.userId,
+          verified.issuedAtMs,
+        )
+      ) {
+        return invalidChallengeToken();
+      }
       const { userId, tenantId } = verified.payload;
       if (!ctx.services.redis) {
         return writeFailure(
@@ -185,7 +194,10 @@ export async function confirmEmailEnrollmentPreauth(
 
   await clearMfaVerifyAttempts(ctx.services.redis, userId);
   const session = await mintAuthSession(ctx, seed);
-  await revokeAllUserCredentials(ctx.registry, ctx.db.unsafeRawAllTenants(), userId, {});
+  await revokeAllUserCredentials(ctx.registry, ctx.db.unsafeRawAllTenants(), userId, {
+    redis: ctx.services.redis,
+    afterCommit: ctx.lifecycle.afterCommit,
+  });
 
   return { isSuccess: true, data: { kind: "mfa-preauth-confirm-success", session } };
 }

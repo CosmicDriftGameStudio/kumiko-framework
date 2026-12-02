@@ -1,7 +1,15 @@
-import { useDispatcher, usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
+import {
+  useDispatcher,
+  usePrimitives,
+  useQuery,
+  useTranslation,
+} from "@cosmicdrift/kumiko-renderer";
+import { Stack } from "@cosmicdrift/kumiko-renderer/web";
+import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { type ReactNode, useState } from "react";
 import { formatDeviceLabel, parseUserAgent } from "../../sessions/web/index.ts";
-import { isPasskeySupported, registerPasskey } from "./passkey-client.ts";
+import { AuthPasskeyErrorCodes, AuthPasskeyHandlers, AuthPasskeyQueries } from "./constants.ts";
+import { isPasskeySupported, type PasskeyWriteClient, registerPasskey } from "./passkey-client.ts";
 
 type PanelStatus =
   | { readonly kind: "idle" }
@@ -17,62 +25,245 @@ function currentUserAgent(): string | null {
   return typeof navigator === "undefined" ? null : navigator.userAgent;
 }
 
+function failureMessageKey(reason: string): string {
+  switch (reason) {
+    case "passkey_unsupported":
+      return "auth.passkey.add.unsupported";
+    case AuthPasskeyErrorCodes.reauthRequired:
+      return "auth.passkey.errors.reauthRequired";
+    case AuthPasskeyErrorCodes.emailNotVerified:
+      return "auth.passkey.errors.emailNotVerified";
+    case AuthPasskeyErrorCodes.codeInvalid:
+      return "auth.passkey.errors.codeInvalid";
+    default:
+      return "auth.passkey.add.failed";
+  }
+}
+
+type Confirmation = {
+  readonly password: boolean;
+  readonly mfa: boolean;
+  readonly mailCode: boolean;
+};
+
+function statusAfter(result: Awaited<ReturnType<typeof registerPasskey>>): PanelStatus {
+  if (result.kind === "cancelled") return { kind: "idle" };
+  if (result.kind === "success") return { kind: "success" };
+  return { kind: "error", messageKey: failureMessageKey(result.error.reason) };
+}
+
+function requestIdOf(data: unknown): string | null {
+  const requestId = propertyOf(data, "requestId");
+  return typeof requestId === "string" ? requestId : null;
+}
+
+type ConfirmationFieldsProps = {
+  readonly asks: Asks;
+  readonly values: {
+    readonly currentPassword: string;
+    readonly mfaCode: string;
+    readonly emailCode: string;
+  };
+  readonly onChange: {
+    readonly setCurrentPassword: (value: string) => void;
+    readonly setMfaCode: (value: string) => void;
+    readonly setEmailCode: (value: string) => void;
+  };
+  readonly mailCodeSent: boolean;
+  readonly busy: boolean;
+  readonly onSendCode: () => void;
+};
+
+function ConfirmationFields({
+  asks,
+  values,
+  onChange,
+  mailCodeSent,
+  busy,
+  onSendCode,
+}: ConfirmationFieldsProps): ReactNode {
+  const t = useTranslation();
+  const { Field, Input, Button, Banner } = usePrimitives();
+  const { currentPassword, mfaCode, emailCode } = values;
+  const { setCurrentPassword, setMfaCode, setEmailCode } = onChange;
+  const asksPassword = asks.password;
+  const asksMfa = asks.mfa;
+  const asksMailCode = asks.mailCode;
+  return (
+    <>
+      {asksPassword && (
+        <Field id="passkey-add-password" label={t("auth.passkey.add.password")} required>
+          <Input
+            kind="password"
+            id="passkey-add-password"
+            name="passkey-add-password"
+            value={currentPassword}
+            onChange={setCurrentPassword}
+            disabled={busy}
+            required
+            autoComplete="current-password"
+          />
+        </Field>
+      )}
+      {asksMfa && (
+        <Field id="passkey-add-mfa-code" label={t("auth.passkey.add.mfaCode")} required>
+          <Input
+            kind="text"
+            id="passkey-add-mfa-code"
+            name="passkey-add-mfa-code"
+            value={mfaCode}
+            onChange={setMfaCode}
+            disabled={busy}
+            required
+            autoComplete="one-time-code"
+          />
+        </Field>
+      )}
+      {asksMailCode && !mailCodeSent && (
+        <Button type="button" variant="secondary" disabled={busy} onClick={onSendCode}>
+          {t("auth.passkey.add.sendCode")}
+        </Button>
+      )}
+      {asksMailCode && mailCodeSent && (
+        <>
+          <Banner variant="info">{t("auth.passkey.add.codeSent")}</Banner>
+          <Field id="passkey-add-email-code" label={t("auth.passkey.add.emailCode")} required>
+            <Input
+              kind="text"
+              id="passkey-add-email-code"
+              name="passkey-add-email-code"
+              value={emailCode}
+              onChange={setEmailCode}
+              disabled={busy}
+              required
+              autoComplete="one-time-code"
+            />
+          </Field>
+        </>
+      )}
+    </>
+  );
+}
+
+type Asks = { readonly password: boolean; readonly mfa: boolean; readonly mailCode: boolean };
+
+function asksFor(confirmation: Confirmation | null): Asks {
+  return {
+    password: confirmation?.password === true,
+    mfa: confirmation?.mfa === true,
+    mailCode: confirmation?.mailCode === true,
+  };
+}
+
+type Entered = {
+  readonly currentPassword: string;
+  readonly mfaCode: string;
+  readonly emailRequestId: string | null;
+  readonly emailCode: string;
+};
+
+function isConfirmed(asks: Asks, loaded: boolean, entered: Entered): boolean {
+  return (
+    loaded &&
+    (!asks.password || entered.currentPassword !== "") &&
+    (!asks.mfa || entered.mfaCode !== "") &&
+    (!asks.mailCode || (entered.emailRequestId !== null && entered.emailCode !== ""))
+  );
+}
+
+async function requestMailCode(dispatcher: PasskeyWriteClient): Promise<string | null> {
+  const sent = await dispatcher.write(AuthPasskeyHandlers.registerCodeRequest, {});
+  return sent.isSuccess ? requestIdOf(sent.data) : null;
+}
+
 // Custom only because navigator.credentials has no declarative counterpart; list, rename and delete are declarative screens.
 export function PasskeyAddPanel(): ReactNode {
   const t = useTranslation();
-  const { Field, Input, Button, Text } = usePrimitives();
+  const { Field, Input, Button, Text, Banner, Card } = usePrimitives();
   const dispatcher = useDispatcher();
+  const confirmation = useQuery<Confirmation>(AuthPasskeyQueries.registerConfirmation, {});
   const [name, setName] = useState(
     () => suggestPasskeyName(currentUserAgent()) ?? t("auth.passkey.add.defaultName"),
   );
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [mfaCode, setMfaCode] = useState("");
+  const [emailRequestId, setEmailRequestId] = useState<string | null>(null);
+  const [emailCode, setEmailCode] = useState("");
   const [status, setStatus] = useState<PanelStatus>({ kind: "idle" });
+  const asks = asksFor(confirmation.data);
+
+  const onSendCode = (): void => {
+    void (async () => {
+      setStatus({ kind: "busy" });
+      const requestId = await requestMailCode(dispatcher);
+      setEmailRequestId(requestId);
+      setStatus(
+        requestId === null
+          ? { kind: "error", messageKey: "auth.passkey.add.failed" }
+          : { kind: "idle" },
+      );
+    })();
+  };
 
   const onAdd = (): void => {
     void (async () => {
       setStatus({ kind: "busy" });
-      const result = await registerPasskey(dispatcher, name.trim());
-      if (result.kind === "cancelled") {
-        setStatus({ kind: "idle" });
-      } else if (result.kind === "success") {
-        setStatus({ kind: "success" });
-      } else {
-        setStatus({
-          kind: "error",
-          messageKey:
-            result.error.reason === "passkey_unsupported"
-              ? "auth.passkey.add.unsupported"
-              : "auth.passkey.add.failed",
-        });
+      const result = await registerPasskey(dispatcher, name.trim(), {
+        currentPassword,
+        mfaCode,
+        ...(emailRequestId !== null && { emailRequestId, emailCode }),
+      });
+      if (result.kind === "success") {
+        setCurrentPassword("");
+        setMfaCode("");
+        setEmailRequestId(null);
+        setEmailCode("");
       }
+      setStatus(statusAfter(result));
     })();
   };
 
   const busy = status.kind === "busy";
+  const confirmed = isConfirmed(asks, confirmation.data !== null, {
+    currentPassword,
+    mfaCode,
+    emailRequestId,
+    emailCode,
+  });
   return (
-    <div className="flex flex-col gap-4">
-      <Field id="passkey-add-name" label={t("auth.passkey.add.name")} required>
-        <Input
-          kind="text"
-          id="passkey-add-name"
-          name="passkey-add-name"
-          value={name}
-          onChange={setName}
-          disabled={busy}
-          required
+    <Card slots={{ title: t("auth.passkey.add.title") }}>
+      <Stack gap="md">
+        <Field id="passkey-add-name" label={t("auth.passkey.add.name")} required>
+          <Input
+            kind="text"
+            id="passkey-add-name"
+            name="passkey-add-name"
+            value={name}
+            onChange={setName}
+            disabled={busy}
+            required
+          />
+        </Field>
+        <ConfirmationFields
+          asks={asks}
+          values={{ currentPassword, mfaCode, emailCode }}
+          onChange={{ setCurrentPassword, setMfaCode, setEmailCode }}
+          mailCodeSent={emailRequestId !== null}
+          busy={busy}
+          onSendCode={onSendCode}
         />
-      </Field>
-      <Text>{t("auth.passkey.add.hint")}</Text>
-      {status.kind === "success" && <Text>{t("auth.passkey.add.success")}</Text>}
-      {status.kind === "error" && <Text>{t(status.messageKey)}</Text>}
-      <div className="flex items-center justify-end gap-2">
-        <Button
-          type="button"
-          disabled={busy || name.trim() === "" || !isPasskeySupported()}
-          onClick={onAdd}
-        >
-          {t("auth.passkey.add.submit")}
-        </Button>
-      </div>
-    </div>
+        {status.kind === "success" && <Text>{t("auth.passkey.add.success")}</Text>}
+        {status.kind === "error" && <Banner variant="error">{t(status.messageKey)}</Banner>}
+        <div className="flex items-center justify-end gap-2">
+          <Button
+            type="button"
+            disabled={busy || name.trim() === "" || !confirmed || !isPasskeySupported()}
+            onClick={onAdd}
+          >
+            {t("auth.passkey.add.submit")}
+          </Button>
+        </div>
+      </Stack>
+    </Card>
   );
 }

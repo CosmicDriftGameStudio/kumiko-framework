@@ -26,9 +26,13 @@ export const AUTH_PASSKEY_I18N: Readonly<Record<string, LocalizedString>> = {
   "auth.passkey.add.title": { en: "Add a passkey", de: "Passkey hinzufügen" },
   "auth.passkey.add.name": { en: "Name", de: "Name" },
   "auth.passkey.add.submit": { en: "Add passkey", de: "Passkey hinzufügen" },
-  "auth.passkey.add.hint": {
-    en: "Adding a passkey signs out your other devices.",
-    de: "Beim Hinzufügen werden deine anderen Geräte abgemeldet.",
+  "auth.passkey.add.password": { en: "Password (to confirm)", de: "Passwort (zur Bestätigung)" },
+  "auth.passkey.add.mfaCode": { en: "2FA code", de: "2FA-Code" },
+  "auth.passkey.add.sendCode": { en: "Send code by e-mail", de: "Code per E-Mail senden" },
+  "auth.passkey.add.emailCode": { en: "Code from the e-mail", de: "Code aus der E-Mail" },
+  "auth.passkey.add.codeSent": {
+    en: "We sent a 6-digit code to your e-mail address.",
+    de: "Wir haben einen 6-stelligen Code an deine E-Mail-Adresse geschickt.",
   },
   "auth.passkey.add.success": { en: "Passkey added", de: "Passkey hinzugefügt" },
   "auth.passkey.add.unsupported": {

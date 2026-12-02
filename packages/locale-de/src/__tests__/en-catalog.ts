@@ -1451,7 +1451,6 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.passkey.add.title": "Add a passkey",
   "auth.passkey.add.name": "Name",
   "auth.passkey.add.submit": "Add passkey",
-  "auth.passkey.add.hint": "Adding a passkey signs out your other devices.",
   "auth.passkey.add.success": "Passkey added",
   "auth.passkey.add.unsupported": "This browser does not support passkeys.",
   "auth.passkey.add.failed": "The passkey could not be added.",
@@ -1473,4 +1472,17 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.passkey.errors.alreadyRegistered": "This passkey is already registered.",
   "auth.passkey.errors.notFound": "Passkey not found.",
   "auth.passkey.errors.loginFailed": "Passkey sign-in failed.",
+  "auth.signup.introPasswordless":
+    "Enter your email. We'll send you a link to confirm your account.",
+  "auth.signup.successBodyPasswordless":
+    "We've sent you a link. Click it to confirm your account and sign in.",
+  "auth.signupComplete.titlePasswordless": "Confirm account",
+  "auth.passkey.add.password": "Password (to confirm)",
+  "auth.passkey.add.mfaCode": "2FA code",
+  "auth.passkey.errors.reauthRequired": "The password or 2FA code is not correct.",
+  "auth.passkey.errors.emailNotVerified": "Confirm your email address before adding a passkey.",
+  "auth.passkey.add.sendCode": "Send code by e-mail",
+  "auth.passkey.add.emailCode": "Code from the e-mail",
+  "auth.passkey.add.codeSent": "We sent a 6-digit code to your e-mail address.",
+  "auth.passkey.errors.codeInvalid": "The code is not correct or has expired.",
 };

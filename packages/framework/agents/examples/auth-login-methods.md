@@ -60,7 +60,7 @@ Apps built through `composeAuthStack` pass `loginMethods` and `passkey` there an
 ## Tests
 
 - **Code login:** request a code, read it from the in-memory mail transport, sign in and get a session cookie; a wrong code is rejected; the password route is absent.
-- **Passkey:** register with a software authenticator, then sign in with the assertion.
+- **Passkey:** a passwordless account confirms adding one with a code mailed to its confirmed address, registers with a software authenticator, then signs in with the assertion.
 - **Own flow:** the code confirms once, and not for another user.
 
 ## Source files
@@ -80,10 +80,12 @@ import {
   AuthHandlers,
   createAuthEmailPasswordFeature,
 } from "@cosmicdrift/kumiko-bundled-features/auth-email-password";
+import { seedUserWithOptionalPassword } from "@cosmicdrift/kumiko-bundled-features/auth-email-password/seeding";
 import {
   AuthPasskeyHandlers,
   createAuthPasskeyFeature,
 } from "@cosmicdrift/kumiko-bundled-features/auth-passkey";
+import { createSoftAuthenticator } from "@cosmicdrift/kumiko-bundled-features/auth-passkey/testing";
 import {
   createChannelEmailFeature,
   createInMemoryTransport,
@@ -117,7 +119,6 @@ import {
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { createSensitiveActionFeature, SensitiveActionHandlers } from "../feature";
-import { createSoftAuthenticator } from "./soft-authenticator";
 
 const TENANT: TenantId = testTenantId(1);
 const RP_ID = "example.test";
@@ -198,6 +199,17 @@ async function seedPasswordlessUser(email: string): Promise<SessionUser> {
   return { ...TestUsers.user, id: created.id, tenantId: TENANT };
 }
 
+// Adding a passkey needs a confirmed address; a passwordless account confirms with a code from its mailbox.
+async function seedConfirmedPasswordlessUser(email: string): Promise<SessionUser> {
+  const { id } = await seedUserWithOptionalPassword(stack.db, {
+    email,
+    displayName: email.split("@")[0] ?? "user",
+    emailVerified: true,
+  });
+  await seedTenantMembership(stack.db, { userId: id, tenantId: TENANT, roles: ["User"] });
+  return { ...TestUsers.user, id, tenantId: TENANT };
+}
+
 function codeFromSentMail(): string {
   const sent = emailTransport.sent[0];
   const match = /\b(\d{6})\b/.exec(sent?.text ?? "");
@@ -254,9 +266,14 @@ describe("code login without a password", () => {
 
 describe("passkey", () => {
   test("register a passkey, then sign in with it", async () => {
-    const user = await seedPasswordlessUser("passkey@example.com");
+    const user = await seedConfirmedPasswordlessUser("passkey@example.com");
     const authenticator = createSoftAuthenticator(RP_ID);
 
+    const confirmation = await stack.http.writeOk<{ requestId: string }>(
+      AuthPasskeyHandlers.registerCodeRequest,
+      {},
+      user,
+    );
     const start = await stack.http.writeOk<{ options: { challenge: string } }>(
       AuthPasskeyHandlers.registerOptions,
       {},
@@ -264,7 +281,12 @@ describe("passkey", () => {
     );
     await stack.http.writeOk(
       AuthPasskeyHandlers.registerVerify,
-      { response: authenticator.register(start.options, ORIGIN), name: "Laptop" },
+      {
+        response: authenticator.register(start.options, ORIGIN),
+        name: "Laptop",
+        emailRequestId: confirmation.requestId,
+        emailCode: codeFromSentMail(),
+      },
       user,
     );
 
@@ -327,158 +349,6 @@ describe("app-owned confirmation flow", () => {
     expect(replay.confirmed).toBe(false);
   });
 });
-```
-
-### src/__tests__/soft-authenticator.ts
-
-```ts
-// Software WebAuthn authenticator for tests: an ES256 (P-256) key pair that produces
-// "none"-attestation registrations and signed assertions with user verification set.
-
-import { createHash, generateKeyPairSync, type KeyObject, randomBytes, sign } from "node:crypto";
-
-const FLAG_USER_PRESENT = 0x01;
-const FLAG_USER_VERIFIED = 0x04;
-const FLAG_ATTESTED_CREDENTIAL_DATA = 0x40;
-
-type CborValue = number | string | Uint8Array | Map<CborValue, CborValue>;
-
-function cborHead(majorType: number, length: number): Buffer {
-  const major = majorType << 5;
-  if (length < 24) return Buffer.from([major | length]);
-  if (length < 256) return Buffer.from([major | 24, length]);
-  return Buffer.from([major | 25, length >> 8, length & 0xff]);
-}
-
-function cborEncode(value: CborValue): Buffer {
-  if (typeof value === "number") {
-    return value >= 0 ? cborHead(0, value) : cborHead(1, -1 - value);
-  }
-  if (typeof value === "string") {
-    const bytes = Buffer.from(value, "utf8");
-    return Buffer.concat([cborHead(3, bytes.length), bytes]);
-  }
-  if (value instanceof Uint8Array) {
-    return Buffer.concat([cborHead(2, value.length), value]);
-  }
-  const parts: Buffer[] = [cborHead(5, value.size)];
-  for (const [key, entry] of value) parts.push(cborEncode(key), cborEncode(entry));
-  return Buffer.concat(parts);
-}
-
-function sha256(data: Uint8Array | string): Buffer {
-  return createHash("sha256").update(data).digest();
-}
-
-function counterBytes(counter: number): Buffer {
-  const bytes = Buffer.alloc(4);
-  bytes.writeUInt32BE(counter);
-  return bytes;
-}
-
-type CreationOptions = { readonly challenge: string };
-type RequestOptions = { readonly challenge: string };
-
-export type SoftAssertOptions = {
-  readonly origin: string;
-  // Defaults to the previous counter plus one; pass an explicit value to simulate a clone.
-  readonly counter?: number;
-};
-
-export type SoftAuthenticator = {
-  readonly credentialId: string;
-  register(options: CreationOptions, origin: string): Record<string, unknown>;
-  assert(options: RequestOptions, opts: SoftAssertOptions): Record<string, unknown>;
-};
-
-export function createSoftAuthenticator(rpId: string, startCounter = 0): SoftAuthenticator {
-  const { publicKey, privateKey }: { publicKey: KeyObject; privateKey: KeyObject } =
-    generateKeyPairSync("ec", { namedCurve: "P-256" });
-  const jwk = publicKey.export({ format: "jwk" });
-  const x = Buffer.from(jwk.x ?? "", "base64url");
-  const y = Buffer.from(jwk.y ?? "", "base64url");
-  const credentialIdBytes = randomBytes(32);
-  const credentialId = credentialIdBytes.toString("base64url");
-  const rpIdHash = sha256(rpId);
-  let counter = startCounter;
-
-  const coseKey = cborEncode(
-    new Map<CborValue, CborValue>([
-      [1, 2],
-      [3, -7],
-      [-1, 1],
-      [-2, x],
-      [-3, y],
-    ]),
-  );
-
-  function clientData(type: string, challenge: string, origin: string): Buffer {
-    return Buffer.from(JSON.stringify({ type, challenge, origin, crossOrigin: false }));
-  }
-
-  return {
-    credentialId,
-    register(options, origin) {
-      const flags = FLAG_USER_PRESENT | FLAG_USER_VERIFIED | FLAG_ATTESTED_CREDENTIAL_DATA;
-      const idLength = Buffer.alloc(2);
-      idLength.writeUInt16BE(credentialIdBytes.length);
-      const authData = Buffer.concat([
-        rpIdHash,
-        Buffer.from([flags]),
-        counterBytes(counter),
-        Buffer.alloc(16),
-        idLength,
-        credentialIdBytes,
-        coseKey,
-      ]);
-      const attestationObject = cborEncode(
-        new Map<CborValue, CborValue>([
-          ["fmt", "none"],
-          ["attStmt", new Map<CborValue, CborValue>()],
-          ["authData", authData],
-        ]),
-      );
-      return {
-        id: credentialId,
-        rawId: credentialId,
-        type: "public-key",
-        clientExtensionResults: {},
-        response: {
-          clientDataJSON: clientData("webauthn.create", options.challenge, origin).toString(
-            "base64url",
-          ),
-          attestationObject: attestationObject.toString("base64url"),
-          transports: ["internal"],
-        },
-      };
-    },
-    assert(options, opts) {
-      counter = opts.counter ?? counter + 1;
-      const authData = Buffer.concat([
-        rpIdHash,
-        Buffer.from([FLAG_USER_PRESENT | FLAG_USER_VERIFIED]),
-        counterBytes(counter),
-      ]);
-      const clientDataJson = clientData("webauthn.get", options.challenge, opts.origin);
-      const signature = sign(
-        "sha256",
-        Buffer.concat([authData, sha256(clientDataJson)]),
-        privateKey,
-      );
-      return {
-        id: credentialId,
-        rawId: credentialId,
-        type: "public-key",
-        clientExtensionResults: {},
-        response: {
-          clientDataJSON: clientDataJson.toString("base64url"),
-          authenticatorData: authData.toString("base64url"),
-          signature: signature.toString("base64url"),
-        },
-      };
-    },
-  };
-}
 ```
 
 ### src/feature.ts

@@ -39,6 +39,7 @@ export const AUTH_MAIL_EN: Readonly<Record<string, string>> = {
   "auth.mail.activation.greeting": "Welcome,",
   "auth.mail.activation.intro":
     "click the link below to activate your {app} account. The next step is choosing your password:",
+  "auth.mail.activation.introPasswordless": "click the link below to confirm your {app} account:",
   "auth.mail.activation.button": "Activate account",
   "auth.mail.activation.expiry": "The link is valid for {duration} (until {when}).",
   "auth.mail.activation.ignore":

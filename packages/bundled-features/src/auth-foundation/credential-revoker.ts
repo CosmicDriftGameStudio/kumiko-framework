@@ -1,13 +1,22 @@
 import type { DbRunner } from "@cosmicdrift/kumiko-framework/db";
 import { runnerCanBeginTransaction, transaction } from "@cosmicdrift/kumiko-framework/db";
 import type { Registry } from "@cosmicdrift/kumiko-framework/engine";
+import type { Redis } from "ioredis";
+import { markCredentialsChanged } from "../shared/index.ts";
 import { EXT_CREDENTIAL_REVOKER, isCredentialRevoker } from "./types.ts";
 
 export async function revokeAllUserCredentials(
   registry: Pick<Registry, "getExtensionUsages">,
   runner: DbRunner,
   userId: string,
-  options: { readonly keepSessionId?: string | undefined },
+  options: {
+    readonly keepSessionId?: string | undefined;
+    // Marks the credentials epoch so in-flight login tokens die too; without Redis only stored credentials are revoked.
+    readonly redis?: Redis | undefined;
+    // Inside a handler transaction the revoke is not committed yet when the epoch is first marked, so a login that
+    // read the old state before the commit could still mint afterwards; marking again after the commit closes that.
+    readonly afterCommit?: ((hook: () => Promise<void>) => void) | undefined;
+  },
 ): Promise<void> {
   const revokers = registry.getExtensionUsages(EXT_CREDENTIAL_REVOKER).map((usage) => {
     if (!isCredentialRevoker(usage.options)) {
@@ -20,7 +29,7 @@ export async function revokeAllUserCredentials(
 
   const runAll = async (target: DbRunner): Promise<void> => {
     for (const revoker of revokers) {
-      await revoker.revokeAllForUser(target, userId, options);
+      await revoker.revokeAllForUser(target, userId, { keepSessionId: options.keepSessionId });
     }
   };
 
@@ -29,4 +38,8 @@ export async function revokeAllUserCredentials(
   } else {
     await runAll(runner);
   }
+  const { redis, afterCommit } = options;
+  if (!redis) return;
+  await markCredentialsChanged(redis, userId);
+  afterCommit?.(() => markCredentialsChanged(redis, userId));
 }

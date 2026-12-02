@@ -98,3 +98,28 @@ describe("LoginScreen with loginMethods", () => {
     expect(screen.queryByRole("button", { name: "Email me a sign-in code" })).toBeNull();
   });
 });
+
+describe("LoginCodeForm mail link", () => {
+  beforeEach(() => {
+    loginWithCodeMock.mockClear();
+    window.history.replaceState(null, "", "/login?requestId=link-request-1&code=654321");
+  });
+
+  test("pre-fills the code, does not sign in by itself, and the button sends it", async () => {
+    renderWithProviders(<LoginCodeForm />);
+
+    const codeInput = await screen.findByLabelText(/^Code/);
+    expect((codeInput as HTMLInputElement).value).toBe("654321");
+    expect(loginWithCodeMock).not.toHaveBeenCalled();
+    expect(window.location.search).toBe("");
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    await waitFor(() =>
+      expect(loginWithCodeMock).toHaveBeenCalledWith({
+        requestId: "link-request-1",
+        code: "654321",
+      }),
+    );
+  });
+});

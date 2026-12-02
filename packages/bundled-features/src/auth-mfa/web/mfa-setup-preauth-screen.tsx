@@ -153,7 +153,7 @@ function EmailCodeForm({
   return (
     <Form onSubmit={onSubmit}>
       <Section testId="mfa-setup-preauth-email">
-        <span className="text-sm text-muted-foreground">
+        <span className="text-sm text-muted-foreground break-words">
           {t("auth.mfa.setup.emailSentTo", { email: maskedEmail })}
         </span>
         <Field id="mfa-setup-preauth-email-code" label={t("auth.mfa.verify.emailCode")} required>

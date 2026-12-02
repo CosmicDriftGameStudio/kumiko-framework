@@ -2,18 +2,17 @@ import { createEventStoreExecutor } from "@cosmicdrift/kumiko-framework/db";
 import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { type RegistrationResponseJSON, verifyRegistrationResponse } from "@simplewebauthn/server";
 import * as z from "zod";
-import { revokeAllUserCredentials } from "../../auth-foundation/index.ts";
+import { credentialsChangedSince } from "../../shared/index.ts";
 import { consumeRegistrationChallenge } from "../challenge-store.ts";
 import type { AuthPasskeyFeatureOptions } from "../config.ts";
-import {
-  PASSKEY_CREDENTIAL_REVOKE_REASON,
-  PASSKEY_GLOBAL_ROWS_REASON,
-} from "../credential-revoke-reason.ts";
+import { PASSKEY_GLOBAL_ROWS_REASON } from "../credential-revoke-reason.ts";
 import {
   invalidPasskeyChallenge,
   passkeyAlreadyRegistered,
+  passkeyReauthRequired,
   passkeyRegistrationFailed,
 } from "../errors.ts";
+import { checkReauth, loadReauthRow, notifyPasskeyAdded } from "../reauth.ts";
 import { encodeTransports, userPasskeyEntity, userPasskeyTable } from "../schema/user-passkey.ts";
 import { passkeyRedisMissing } from "./redis-required.ts";
 
@@ -57,34 +56,51 @@ export function createRegisterVerifyHandler(config: AuthPasskeyFeatureOptions) {
     schema: z.object({
       response: registrationResponseSchema,
       name: z.string().trim().min(1).max(100),
+      currentPassword: z.string().min(1).optional(),
+      mfaCode: z.string().optional(),
+      emailRequestId: z.string().optional(),
+      emailCode: z.string().optional(),
     }),
-    rateLimit: { per: "user+handler", limit: 20, windowSeconds: 300 },
+    rateLimit: { per: "user+handler", limit: 5, windowSeconds: 300 },
     escapeHatch: {
-      grants: ["unsafeRaw"],
-      reason: PASSKEY_CREDENTIAL_REVOKE_REASON,
+      grants: ["systemIdentity", "unsafeRaw"],
+      reason:
+        "Reads the caller's own passwordHash and address (privileged-only fields) via " +
+        "ctx.dispatch.queryAs(SYSTEM, user:findForAuth) to re-verify the password, check the mailed " +
+        "confirmation code and mail the owner, and reads the MFA enrollment of the caller via the " +
+        "mfaVerifier callback.",
     },
     access: {
       openToAll: {
         reason:
-          "each signed-in user completes registering a passkey for their own account only; " +
-          "the challenge is bound to the caller's id",
+          "each signed-in user completes registering a passkey for their own account only, " +
+          "after re-verifying their own password, MFA code or mailed code; the challenge is " +
+          "bound to the caller's id",
         personalData: "tenant-members",
       },
     },
     description:
-      "Completes passkey registration for the signed-in user by verifying the authenticator's response against the stored challenge, then saves the passkey and signs every other session and access token out.",
+      "Completes passkey registration for the signed-in user after re-verifying their password (and MFA code when enrolled), or for an account with neither the code mailed to its address: checks the authenticator's response against the stored challenge, saves the passkey and mails the account address that a passkey was added. Other sessions stay signed in.",
     agent: { expose: false },
     handler: async (event, ctx) => {
       if (!ctx.services.redis) return passkeyRedisMissing("register-verify");
 
+      const me = await loadReauthRow(ctx, event.user);
+      if (!me) return passkeyReauthRequired();
+      const reauthFailure = await checkReauth(config, ctx, event.user, me, event.payload);
+      if (reauthFailure) return reauthFailure;
+
       const challenge = await consumeRegistrationChallenge(ctx.services.redis, event.user.id);
       if (challenge === null) return invalidPasskeyChallenge();
+      if (await credentialsChangedSince(ctx.services.redis, event.user.id, challenge.issuedAtMs)) {
+        return invalidPasskeyChallenge();
+      }
 
       let verification: Awaited<ReturnType<typeof verifyRegistrationResponse>>;
       try {
         verification = await verifyRegistrationResponse({
           response: toRegistrationResponseJson(event.payload.response),
-          expectedChallenge: challenge,
+          expectedChallenge: challenge.challenge,
           expectedOrigin: [...config.origins],
           expectedRPID: config.rpId,
           requireUserVerification: true,
@@ -117,14 +133,7 @@ export function createRegisterVerifyHandler(config: AuthPasskeyFeatureOptions) {
       );
       if (!result.isSuccess) return result;
 
-      await revokeAllUserCredentials(
-        ctx.registry,
-        ctx.systemDb.unsafeRaw(PASSKEY_CREDENTIAL_REVOKE_REASON),
-        event.user.id,
-        {
-          keepSessionId: event.user.sid,
-        },
-      );
+      await notifyPasskeyAdded(ctx, me, event.payload.name);
 
       return { isSuccess: true, data: { registered: true } };
     },

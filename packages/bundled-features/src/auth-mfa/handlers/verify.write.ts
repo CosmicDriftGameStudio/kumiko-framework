@@ -4,7 +4,7 @@ import { InternalError, writeFailure } from "@cosmicdrift/kumiko-framework/error
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
-import { burnToken, mintAuthSession } from "../../shared/index.ts";
+import { burnToken, credentialsChangedSince, mintAuthSession } from "../../shared/index.ts";
 import { findUserMfaEmailRow, findUserMfaRow } from "../db/queries.ts";
 import { mfaEmailChallengeCodes } from "../email-factor.ts";
 import {
@@ -73,6 +73,15 @@ export function createMfaVerifyHandler(opts: MfaVerifyOptions) {
         opts.challengeTokenSecret,
       );
       if (!verified.ok) return invalidChallengeToken();
+      if (
+        await credentialsChangedSince(
+          ctx.services.redis,
+          verified.payload.userId,
+          verified.issuedAtMs,
+        )
+      ) {
+        return invalidChallengeToken();
+      }
       const { userId, tenantId } = verified.payload;
 
       // Fail closed, matching enable-confirm-preauth.write.ts:

@@ -1,16 +1,25 @@
 import type { PayloadRateLimitOption } from "@cosmicdrift/kumiko-types/handlers";
 
-// The bucket counts across all IPs, so a long window would let an attacker who
-// knows an address lock its owner out of recovery/signup for the whole window.
-// A short one still throttles mail bombing but clears within minutes.
+// Two buckets per address. The (address + IP) bucket throttles one caller; a bucket shared by all
+// callers would let anybody who knows an address block its owner out of recovery or sign-in, so
+// the all-callers bucket is only a loose hourly ceiling against mail bombing from many IPs.
 export const AUTH_EMAIL_RATE_LIMIT_WINDOW_SECONDS = 15 * 60;
 export const AUTH_EMAIL_RATE_LIMIT_MAX_REQUESTS = 3;
+export const AUTH_EMAIL_ADDRESS_HOURLY_WINDOW_SECONDS = 60 * 60;
+export const AUTH_EMAIL_ADDRESS_HOURLY_MAX_REQUESTS = 10;
 
 export const AUTH_EMAIL_PAYLOAD_RATE_LIMITS: readonly PayloadRateLimitOption[] = [
   {
     per: { payloadField: "email" },
+    scope: "ip",
     limit: AUTH_EMAIL_RATE_LIMIT_MAX_REQUESTS,
     windowSeconds: AUTH_EMAIL_RATE_LIMIT_WINDOW_SECONDS,
+    normalize: "email",
+  },
+  {
+    per: { payloadField: "email" },
+    limit: AUTH_EMAIL_ADDRESS_HOURLY_MAX_REQUESTS,
+    windowSeconds: AUTH_EMAIL_ADDRESS_HOURLY_WINDOW_SECONDS,
     normalize: "email",
   },
 ];

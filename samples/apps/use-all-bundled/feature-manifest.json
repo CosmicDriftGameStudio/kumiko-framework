@@ -236,6 +236,10 @@
       "usesApis": [],
       "extensionsUsed": [
         {
+          "extensionName": "accountClaimCleanup",
+          "entityName": "user-mfa"
+        },
+        {
           "extensionName": "userData",
           "entityName": "user-mfa"
         },
@@ -298,13 +302,18 @@
       "toggleableDefault": null,
       "requires": [
         "user",
-        "tenant"
+        "tenant",
+        "delivery"
       ],
       "optionalRequires": [],
       "configReads": [],
       "exposesApis": [],
       "usesApis": [],
       "extensionsUsed": [
+        {
+          "extensionName": "accountClaimCleanup",
+          "entityName": "user-passkey"
+        },
         {
           "extensionName": "userData",
           "entityName": "user-passkey"
@@ -316,6 +325,7 @@
         "auth-passkey:write:delete",
         "auth-passkey:write:login-options",
         "auth-passkey:write:login-verify",
+        "auth-passkey:write:register-code-request",
         "auth-passkey:write:register-options",
         "auth-passkey:write:register-verify",
         "auth-passkey:write:rename"

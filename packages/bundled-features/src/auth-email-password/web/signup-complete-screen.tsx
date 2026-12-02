@@ -136,7 +136,7 @@ function SignupCompleteBody({
     title ??
     (continueHref !== null
       ? t("auth.signupComplete.activatedTitle")
-      : t("auth.signupComplete.title"));
+      : t(passwordless ? "auth.signupComplete.titlePasswordless" : "auth.signupComplete.title"));
 
   // No token in the URL → show a clear message instead of a form without a token
   // (which would only show invalidSignupToken and confuse the user).

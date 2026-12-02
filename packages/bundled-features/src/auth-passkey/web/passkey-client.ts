@@ -55,9 +55,17 @@ function unsupportedFailure(): PasskeyResult<never> {
   return { kind: "failure", error: { reason: "passkey_unsupported" } };
 }
 
+export type PasskeyReauth = {
+  readonly currentPassword?: string;
+  readonly mfaCode?: string;
+  readonly emailRequestId?: string;
+  readonly emailCode?: string;
+};
+
 export async function registerPasskey(
   client: PasskeyWriteClient,
   name: string,
+  reauth: PasskeyReauth,
 ): Promise<PasskeyResult<{ readonly registered: true }>> {
   if (!isPasskeySupported()) return unsupportedFailure();
 
@@ -86,6 +94,15 @@ export async function registerPasskey(
   const done = await client.write<{ registered: true }>(AuthPasskeyHandlers.registerVerify, {
     response: credential.toJSON(),
     name,
+    ...(reauth.currentPassword !== undefined &&
+      reauth.currentPassword !== "" && { currentPassword: reauth.currentPassword }),
+    ...(reauth.mfaCode !== undefined && reauth.mfaCode !== "" && { mfaCode: reauth.mfaCode }),
+    ...(reauth.emailRequestId !== undefined &&
+      reauth.emailCode !== undefined &&
+      reauth.emailCode !== "" && {
+        emailRequestId: reauth.emailRequestId,
+        emailCode: reauth.emailCode,
+      }),
   });
   if (!done.isSuccess) {
     return { kind: "failure", error: failureFromErrorField(done.error, "passkey_register_failed") };

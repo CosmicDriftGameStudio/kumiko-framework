@@ -1,6 +1,7 @@
 import { defineWriteHandler, type SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import * as z from "zod";
+import { credentialsChangedSince } from "../../shared/index.ts";
 import { base32Encode } from "../base32.ts";
 import { findUserMfaEmailRow, findUserMfaRow } from "../db/queries.ts";
 import { invalidChallengeToken, mfaAlreadyEnabled, mfaOtherFactorActive } from "../errors.ts";
@@ -57,6 +58,15 @@ export function createEnableStartPreauthHandler(opts: EnableStartPreauthOptions)
       // challenge token — both mean the login-flow token expired, no
       // distinct i18n needed.
       if (!verified.ok) return invalidChallengeToken();
+      if (
+        await credentialsChangedSince(
+          ctx.services.redis,
+          verified.payload.userId,
+          verified.issuedAtMs,
+        )
+      ) {
+        return invalidChallengeToken();
+      }
       const { userId, tenantId } = verified.payload;
 
       // "system" mode: the guest dispatch identity's own tenantId is

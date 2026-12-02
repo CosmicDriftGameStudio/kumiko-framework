@@ -26,7 +26,9 @@ Nicht in dieser Runde: Login mit Google/Apple/Microsoft. Timeline Murder hat App
 - Login per Code läuft durch dieselbe Gate-Kette wie der Passwort-Login (Status, Membership, `gateEnforceMfa`, `gateBuildSession`), nicht über `sessionForVerifiedUser`. TOTP gilt also weiter.
 - `loginMethods` mit `"code"` und `factors` mit `"email"` lehnt der Boot ab: beides läuft über dasselbe Postfach.
 - Ein Passkey-Login verlangt User Verification und gilt als zwei Faktoren; er erfüllt auch `requiredPolicy`.
-- Jede Änderung an E-Mail-Faktor oder Passkeys widerruft Sessions und Tokens wie die TOTP-Änderungen (`revokeAllUserCredentials`, gleiche Transaktion).
+- Jede Änderung an E-Mail-Faktor, Löschen eines Passkeys und jeder Claim widerruft Sessions und Tokens (`revokeAllUserCredentials`, gleiche Transaktion) und setzt eine Credential-Epoche in Redis: ältere Setup-, Preauth- und Challenge-Tokens und Passkey-Abläufe werden abgelehnt (Stempel in der Transaktion und nochmal nach dem Commit).
+- Passkey hinzufügen: bestätigte Adresse und frische Bestätigung (Passwort, falls vorhanden, plus MFA-Code, falls eingerichtet; Konto mit keinem von beiden: Mail-Code), Info-Mail, kein Widerruf anderer Sessions. auth-passkey verlangt `delivery`.
+- Code-Login: kein Lockout; ab 10 Fehlcodes in 24 h gilt ein Versuch pro requestId. Mail-Limit je Adresse+IP 3/15 min und je Adresse 10/Stunde.
 
 ## Wellen (ein Worktree, ein PR)
 

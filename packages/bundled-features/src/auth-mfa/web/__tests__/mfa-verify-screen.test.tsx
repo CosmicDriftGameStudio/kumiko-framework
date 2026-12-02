@@ -41,7 +41,7 @@ function stubFetch(handler: (url: string, init?: RequestInit) => Promise<Respons
   const verifyCalls = mock(handler);
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
     if (String(init?.body).includes(AuthMfaQueries.challengeInfo)) {
-      return Response.json({ isSuccess: true, data: { method: "totp" } });
+      return Response.json({ data: { method: "totp" } });
     }
     return verifyCalls(url, init);
   }) as unknown as typeof fetch;
@@ -54,6 +54,20 @@ describe("MfaVerifyScreen", () => {
     await screen.findByLabelText(/^Code/);
     screen.getByText("Two-factor verification");
     screen.getByRole("button", { name: "Verify" });
+  });
+
+  test("an e-mail challenge shows the masked address; the query answers { data } without isSuccess", async () => {
+    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+      if (String(init?.body).includes(AuthMfaQueries.challengeInfo)) {
+        return Response.json({ data: { method: "email", maskedEmail: "m***@example.com" } });
+      }
+      return Response.json({ isSuccess: false, error: "unexpected_call" }, { status: 500 });
+    }) as unknown as typeof fetch;
+
+    void renderScreen(<MfaVerifyScreen challengeToken="challenge-1" />);
+
+    await screen.findByText("We sent a 6-digit code to m***@example.com.");
+    screen.getByLabelText(/^Code from the e-mail/);
   });
 
   test("richtiger Code → ruft session.refresh() + onSuccess()", async () => {

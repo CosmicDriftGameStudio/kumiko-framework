@@ -25,3 +25,15 @@ export function passkeyNotFound(): WriteFailure {
 export function passkeyLoginFailed(): WriteFailure {
   return unprocessable(Code.loginFailed, "auth.passkey.errors.loginFailed");
 }
+
+export function passkeyReauthRequired(): WriteFailure {
+  return unprocessable(Code.reauthRequired, "auth.passkey.errors.reauthRequired");
+}
+
+export function passkeyEmailNotVerified(): WriteFailure {
+  return unprocessable(Code.emailNotVerified, "auth.passkey.errors.emailNotVerified");
+}
+
+export function passkeyCodeInvalid(): WriteFailure {
+  return unprocessable(Code.codeInvalid, "auth.passkey.errors.codeInvalid");
+}

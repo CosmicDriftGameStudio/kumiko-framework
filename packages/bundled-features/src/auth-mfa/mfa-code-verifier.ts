@@ -7,7 +7,11 @@ import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level
 import { findUserMfaEmailRow, findUserMfaRow } from "./db/queries.ts";
 import { verifyTotpFactor } from "./verify-factor.ts";
 
-export type MfaCodeVerifyResult = { readonly enrolled: boolean; readonly ok: boolean };
+export type MfaCodeVerifyResult = {
+  readonly enrolled: boolean;
+  readonly ok: boolean;
+  readonly method?: "totp" | "email";
+};
 
 export type MfaCodeVerifier = (
   ctx: HandlerContext,
@@ -31,7 +35,11 @@ export function createMfaCodeVerifier(): MfaCodeVerifier {
       grants: ["unsafeRaw"],
     });
     const scopedDb = createTenantDb({
-      db: ctx.db.unsafeRawAllTenants(),
+      // A systemScope handler has no ctx.db; its systemDb reaches the same rows.
+      db:
+        ctx.systemDb?.unsafeRaw(
+          "re-authentication reads the MFA enrollment of the user's own tenant",
+        ) ?? ctx.db.unsafeRawAllTenants(),
       tenantId,
       mode: "system",
       reason:
@@ -39,15 +47,17 @@ export function createMfaCodeVerifier(): MfaCodeVerifier {
     });
     const row = await findUserMfaRow(scopedDb, { id: userId, tenantId, roles: [] });
     if (!row) {
-      // An e-mail-factor user is enrolled but cannot present a code here; failing
-      // closed keeps token minting from skipping MFA for them.
+      // An e-mail-factor user cannot type a code from an app: the caller confirms with a mailed
+      // code instead (method "email"), and a caller without that path fails closed.
       const emailRow = await findUserMfaEmailRow(scopedDb, { id: userId, tenantId, roles: [] });
-      return { enrolled: emailRow !== null, ok: false };
+      return emailRow === null
+        ? { enrolled: false, ok: false }
+        : { enrolled: true, ok: false, method: "email" };
     }
     // Fail closed without ctx.services.redis, matching disable.write.ts/verify.write.ts —
     // skipping the TOTP-replay burn would let an observed code be replayed.
-    if (!code || !ctx.services.redis) return { enrolled: true, ok: false };
+    if (!code || !ctx.services.redis) return { enrolled: true, ok: false, method: "totp" };
     const totp = await verifyTotpFactor(row, code, { redis: ctx.services.redis, userId });
-    return { enrolled: true, ok: totp === "valid" };
+    return { enrolled: true, ok: totp === "valid", method: "totp" };
   };
 }

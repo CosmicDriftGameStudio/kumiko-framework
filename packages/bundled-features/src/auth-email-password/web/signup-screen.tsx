@@ -23,6 +23,7 @@ import { retryAfterMinutes } from "./auth-form-logic.ts";
 import { AuthCard } from "./auth-form-primitives.tsx";
 import { resolveReturnTo } from "./auth-redirect.ts";
 import { AuthQueries } from "./constants.ts";
+import { isPasswordlessApp, WithLoginOptions } from "./login-options.tsx";
 import { hasLikelyAuthSession } from "./session.tsx";
 
 export type SignupScreenProps = {
@@ -36,13 +37,17 @@ export type SignupScreenProps = {
   readonly returnTo?: string;
 };
 
-function SignupScreenBody({
+function SignupScreenView({
   title,
   subtitle,
   loginHref = "/login",
   returnTo,
   registrationOpen,
-}: SignupScreenProps & { readonly registrationOpen: boolean | "unknown" }): ReactNode {
+  passwordless,
+}: SignupScreenProps & {
+  readonly registrationOpen: boolean | "unknown";
+  readonly passwordless: boolean;
+}): ReactNode {
   const t = useTranslation();
   const { Form, Field, Input, Button, Banner, Link } = usePrimitives();
   const [email, setEmail] = useState("");
@@ -119,7 +124,9 @@ function SignupScreenBody({
         <>
           <Banner variant="info">
             <p className="font-medium text-foreground">{t("auth.signup.successTitle")}</p>
-            <p className="mt-1">{t("auth.signup.successBody")}</p>
+            <p className="mt-1">
+              {t(passwordless ? "auth.signup.successBodyPasswordless" : "auth.signup.successBody")}
+            </p>
           </Banner>
           <Button variant="secondary" onClick={onResend} disabled={submitting}>
             {t("auth.signup.resend")}
@@ -130,7 +137,9 @@ function SignupScreenBody({
         </>
       ) : (
         <>
-          <p className="text-sm text-muted-foreground">{t("auth.signup.intro")}</p>
+          <p className="text-sm text-muted-foreground">
+            {t(passwordless ? "auth.signup.introPasswordless" : "auth.signup.intro")}
+          </p>
           <Form onSubmit={onSubmit}>
             <Field id="signup-email" label={t("auth.signup.email")} required>
               <Input
@@ -155,6 +164,17 @@ function SignupScreenBody({
         </>
       )}
     </AuthCard>
+  );
+}
+
+// Passwordless apps (loginMethods without "password") do not set a password after the mail link, so the texts must not promise one.
+function SignupScreenBody(
+  props: SignupScreenProps & { readonly registrationOpen: boolean | "unknown" },
+): ReactNode {
+  return (
+    <WithLoginOptions>
+      {(options) => <SignupScreenView {...props} passwordless={isPasswordlessApp(options)} />}
+    </WithLoginOptions>
   );
 }
 

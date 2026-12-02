@@ -121,6 +121,9 @@ describe("passwordless app (loginMethods: [code])", () => {
       { "x-forwarded-for": EMAIL },
     );
     expect(request.status).toBe(200);
+    // There is no password to choose after the link, so the mail must not promise one.
+    expect(lastMail().text).toContain("confirm your");
+    expect(lastMail().text.toLowerCase()).not.toContain("password");
 
     const confirm = await stack.http.raw("POST", "/api/auth/signup-confirm", {
       token: signupTokenFromMail(),

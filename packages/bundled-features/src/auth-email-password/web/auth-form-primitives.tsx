@@ -95,7 +95,7 @@ export function AuthCard({
                 </h1>
               )}
               {subtitle !== undefined && (
-                <p className="text-sm text-muted-foreground">{subtitle}</p>
+                <p className="text-sm text-muted-foreground break-words">{subtitle}</p>
               )}
             </div>
           ) : undefined,

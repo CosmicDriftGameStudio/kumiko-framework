@@ -3,8 +3,8 @@ import { InternalError, writeFailure } from "@cosmicdrift/kumiko-framework/error
 import { isValidIanaTimeZone } from "@cosmicdrift/kumiko-framework/time";
 import * as z from "zod";
 import {
-  decoyRequestId,
   EMAIL_LOGIN_CODE_TTL_SECONDS,
+  LOGIN_CODE_DECOY_SUBJECT,
   normalizeEmail,
   resolveHandlerMailLocale,
 } from "../../shared/index.ts";
@@ -58,8 +58,11 @@ export function createRequestLoginCodeHandler(opts: LoginCodeOptions = {}) {
       });
 
       if (!user || user.isDeleted || !user.email) {
-        // skip: uniform response, a decoy requestId verifies as expired like a lapsed code
-        return { isSuccess: true, data: { requestId: decoyRequestId() } };
+        // Same Redis work as a real request, so the two answers cost alike; only the mail is left
+        // out. What still differs is the mail job of a real request, the same accepted gap as
+        // password-reset (decisions.md).
+        const decoy = await loginCodeStore.issue(ctx.services.redis, LOGIN_CODE_DECOY_SUBJECT);
+        return { isSuccess: true, data: { requestId: decoy.requestId } };
       }
 
       const issued = await loginCodeStore.issue(ctx.services.redis, user.id);

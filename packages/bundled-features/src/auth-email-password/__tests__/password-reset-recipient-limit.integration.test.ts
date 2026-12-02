@@ -29,6 +29,8 @@ import { createUserFeature } from "../../user/feature.ts";
 import { UserHandlers } from "../../user/index.ts";
 import { userEntity } from "../../user/schema/user.ts";
 import {
+  AUTH_EMAIL_ADDRESS_HOURLY_MAX_REQUESTS,
+  AUTH_EMAIL_ADDRESS_HOURLY_WINDOW_SECONDS,
   AUTH_EMAIL_RATE_LIMIT_MAX_REQUESTS,
   AUTH_EMAIL_RATE_LIMIT_WINDOW_SECONDS,
 } from "../email-rate-limits.ts";
@@ -97,8 +99,7 @@ afterAll(async () => {
   await stack.cleanup();
 });
 
-test("reset requests for one address from rotating IPs all answer 200 but mail at most the cap, and the address is usable again after the short window", async () => {
-  const email = "flooded-reset@example.com";
+async function seedResettableUser(email: string): Promise<void> {
   const created = await stack.http.writeOk<{ id: string }>(
     UserHandlers.create,
     {
@@ -113,29 +114,48 @@ test("reset requests for one address from rotating IPs all answer 200 but mail a
     tenantId: "00000000-0000-4000-8000-000000000001",
     roles: ["User"],
   });
+}
 
-  for (let i = 0; i < REQUESTS; i += 1) {
-    const res = await stack.http.raw(
-      "POST",
-      "/api/auth/request-password-reset",
-      { email },
-      { "x-forwarded-for": `10.84.0.${i + 1}` },
-    );
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ isSuccess: true });
-  }
-
-  expect(emailTransport.sent.filter((mail) => mail.to === email)).toHaveLength(MAILS_PER_ADDRESS);
-
-  nowMs += AUTH_EMAIL_RATE_LIMIT_WINDOW_SECONDS * 1000;
-  const afterWindow = await stack.http.raw(
+async function requestReset(email: string, ip: string): Promise<void> {
+  const res = await stack.http.raw(
     "POST",
     "/api/auth/request-password-reset",
     { email },
-    { "x-forwarded-for": "10.84.1.1" },
+    { "x-forwarded-for": ip },
   );
-  expect(afterWindow.status).toBe(200);
-  expect(emailTransport.sent.filter((mail) => mail.to === email)).toHaveLength(
-    MAILS_PER_ADDRESS + 1,
-  );
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({ isSuccess: true });
+}
+
+function mailsTo(email: string): number {
+  return emailTransport.sent.filter((mail) => mail.to === email).length;
+}
+
+test("one caller is capped per address, and another caller still reaches the owner", async () => {
+  const email = "flooded-reset@example.com";
+  await seedResettableUser(email);
+
+  for (let i = 0; i < REQUESTS; i += 1) await requestReset(email, "10.84.0.1");
+  expect(mailsTo(email)).toBe(MAILS_PER_ADDRESS);
+
+  await requestReset(email, "10.84.0.2");
+  expect(mailsTo(email)).toBe(MAILS_PER_ADDRESS + 1);
+
+  nowMs += AUTH_EMAIL_RATE_LIMIT_WINDOW_SECONDS * 1000;
+  await requestReset(email, "10.84.0.1");
+  expect(mailsTo(email)).toBe(MAILS_PER_ADDRESS + 2);
+});
+
+test("rotating IPs are stopped by the hourly ceiling per address", async () => {
+  const email = "rotated-reset@example.com";
+  await seedResettableUser(email);
+
+  for (let i = 0; i < AUTH_EMAIL_ADDRESS_HOURLY_MAX_REQUESTS + 2; i += 1) {
+    await requestReset(email, `10.85.0.${i + 1}`);
+  }
+  expect(mailsTo(email)).toBe(AUTH_EMAIL_ADDRESS_HOURLY_MAX_REQUESTS);
+
+  nowMs += AUTH_EMAIL_ADDRESS_HOURLY_WINDOW_SECONDS * 1000;
+  await requestReset(email, "10.85.1.1");
+  expect(mailsTo(email)).toBe(AUTH_EMAIL_ADDRESS_HOURLY_MAX_REQUESTS + 1);
 });

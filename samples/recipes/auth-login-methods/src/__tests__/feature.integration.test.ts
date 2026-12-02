@@ -10,6 +10,7 @@ import {
   AuthHandlers,
   createAuthEmailPasswordFeature,
 } from "@cosmicdrift/kumiko-bundled-features/auth-email-password";
+import { seedUserWithOptionalPassword } from "@cosmicdrift/kumiko-bundled-features/auth-email-password/seeding";
 import {
   AuthPasskeyHandlers,
   createAuthPasskeyFeature,
@@ -128,6 +129,17 @@ async function seedPasswordlessUser(email: string): Promise<SessionUser> {
   return { ...TestUsers.user, id: created.id, tenantId: TENANT };
 }
 
+// Adding a passkey needs a confirmed address; a passwordless account confirms with a code from its mailbox.
+async function seedConfirmedPasswordlessUser(email: string): Promise<SessionUser> {
+  const { id } = await seedUserWithOptionalPassword(stack.db, {
+    email,
+    displayName: email.split("@")[0] ?? "user",
+    emailVerified: true,
+  });
+  await seedTenantMembership(stack.db, { userId: id, tenantId: TENANT, roles: ["User"] });
+  return { ...TestUsers.user, id, tenantId: TENANT };
+}
+
 function codeFromSentMail(): string {
   const sent = emailTransport.sent[0];
   const match = /\b(\d{6})\b/.exec(sent?.text ?? "");
@@ -184,9 +196,14 @@ describe("code login without a password", () => {
 
 describe("passkey", () => {
   test("register a passkey, then sign in with it", async () => {
-    const user = await seedPasswordlessUser("passkey@example.com");
+    const user = await seedConfirmedPasswordlessUser("passkey@example.com");
     const authenticator = createSoftAuthenticator(RP_ID);
 
+    const confirmation = await stack.http.writeOk<{ requestId: string }>(
+      AuthPasskeyHandlers.registerCodeRequest,
+      {},
+      user,
+    );
     const start = await stack.http.writeOk<{ options: { challenge: string } }>(
       AuthPasskeyHandlers.registerOptions,
       {},
@@ -194,7 +211,12 @@ describe("passkey", () => {
     );
     await stack.http.writeOk(
       AuthPasskeyHandlers.registerVerify,
-      { response: authenticator.register(start.options, ORIGIN), name: "Laptop" },
+      {
+        response: authenticator.register(start.options, ORIGIN),
+        name: "Laptop",
+        emailRequestId: confirmation.requestId,
+        emailCode: codeFromSentMail(),
+      },
       user,
     );
 

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { LoginScreen } from "../login-screen.tsx";
@@ -117,5 +117,28 @@ describe("LoginScreen passkey", () => {
     await waitFor(() =>
       expect(screen.getByRole("alert").textContent).toBe("Passkey sign-in failed."),
     );
+  });
+});
+
+describe("LoginScreen code way next to the password", () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  test("the passkey button stays on the address step and is gone once the code was sent", async () => {
+    globalThis.fetch = mock(async () =>
+      Response.json({ requestId: "request-id-1" }),
+    ) as unknown as typeof fetch;
+    renderWithPasskey(<LoginScreen loginMethods={["password", "code"]} passkey />);
+    screen.getByRole("button", { name: PASSKEY_BUTTON });
+
+    fireEvent.click(screen.getByRole("button", { name: "Email me a sign-in code" }));
+    screen.getByRole("button", { name: PASSKEY_BUTTON });
+    fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: "a@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send code" }));
+
+    await screen.findByLabelText(/^Code/);
+    expect(screen.queryByRole("button", { name: PASSKEY_BUTTON })).toBeNull();
   });
 });

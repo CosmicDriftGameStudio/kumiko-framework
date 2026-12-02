@@ -3641,7 +3641,6 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.passkey.add.title": "Añadir un passkey",
   "auth.passkey.add.name": "Nombre",
   "auth.passkey.add.submit": "Añadir passkey",
-  "auth.passkey.add.hint": "Al añadir un passkey se cierra la sesión en tus otros dispositivos.",
   "auth.passkey.add.success": "Passkey añadido",
   "auth.passkey.add.unsupported": "Este navegador no admite passkeys.",
   "auth.passkey.add.failed": "No se pudo añadir el passkey.",
@@ -3664,4 +3663,30 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.passkey.errors.alreadyRegistered": "Este passkey ya está registrado.",
   "auth.passkey.errors.notFound": "Passkey no encontrado.",
   "auth.passkey.errors.loginFailed": "No se pudo iniciar sesión con el passkey.",
+  "auth.signup.introPasswordless":
+    "Introduce tu correo electrónico. Te enviaremos un enlace para confirmar tu cuenta.",
+  "auth.signup.successBodyPasswordless":
+    "Te hemos enviado un enlace a tu correo electrónico. Haz clic en él para confirmar tu cuenta e iniciar sesión.",
+  "auth.signupComplete.titlePasswordless": "Confirmar cuenta",
+  "auth.passkey.add.password": "Contraseña (para confirmar)",
+  "auth.passkey.add.mfaCode": "Código 2FA",
+  "auth.passkey.errors.reauthRequired": "La contraseña o el código 2FA no es correcto.",
+  "auth.passkey.errors.emailNotVerified":
+    "Confirma tu dirección de correo antes de añadir un passkey.",
+  "auth.passkey.mail.added.subject": "Se ha añadido un nuevo passkey",
+  "auth.passkey.mail.added.intro": "Se ha añadido un nuevo passkey a tu cuenta: {passkeyName}",
+  "auth.passkey.mail.added.ignore":
+    "Si no has sido tú, elimina el passkey en los ajustes de seguridad de tu cuenta y cambia tu contraseña.",
+  "auth.passkey.add.sendCode": "Enviar código por correo",
+  "auth.passkey.add.emailCode": "Código del correo",
+  "auth.passkey.add.codeSent": "Hemos enviado un código de 6 dígitos a tu correo electrónico.",
+  "auth.passkey.errors.codeInvalid": "El código no es correcto o ha caducado.",
+  "auth.mail.activation.introPasswordless":
+    "haz clic en el siguiente enlace para confirmar tu cuenta de {app}:",
+  "auth.passkey.mail.code.subject": "Confirma que añades un passkey",
+  "auth.passkey.mail.code.intro": "Usa este código para añadir un passkey a tu cuenta:",
+  "auth.passkey.mail.code.expiry":
+    "El código es válido durante {validFor} y se puede usar una vez.",
+  "auth.passkey.mail.code.ignore":
+    "Si no intentaste añadir un passkey, ignora este correo y revisa tus ajustes de seguridad.",
 };

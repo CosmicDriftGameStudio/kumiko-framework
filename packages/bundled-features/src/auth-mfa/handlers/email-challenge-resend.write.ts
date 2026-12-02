@@ -2,6 +2,7 @@ import { defineWriteHandler, type SessionUser } from "@cosmicdrift/kumiko-framew
 import { InternalError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import * as z from "zod";
+import { credentialsChangedSince } from "../../shared/index.ts";
 import { findUserMfaEmailRow } from "../db/queries.ts";
 import { sendMfaEmailCode } from "../email-code-mail.ts";
 import {
@@ -41,6 +42,15 @@ export function createEmailChallengeResendHandler(opts: EmailChallengeOptions) {
         opts.challengeTokenSecret,
       );
       if (!verified.ok) return invalidChallengeToken();
+      if (
+        await credentialsChangedSince(
+          ctx.services.redis,
+          verified.payload.userId,
+          verified.issuedAtMs,
+        )
+      ) {
+        return invalidChallengeToken();
+      }
       const { userId, tenantId, method, requestId } = verified.payload;
       if (method !== "email" || requestId === undefined) return invalidChallengeToken();
 

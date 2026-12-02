@@ -59,4 +59,14 @@ export const authMailEnCatalog: Readonly<Record<string, string>> = {
   "auth.mfa.mail.code.expiry": "The code is valid for {validFor} and can be used once.",
   "auth.mfa.mail.code.ignore":
     "If you did not try to sign in or change your security settings, ignore this email and consider changing your password.",
+  "auth.passkey.mail.added.subject": "A new passkey was added",
+  "auth.passkey.mail.added.intro": "A new passkey was added to your account: {passkeyName}",
+  "auth.passkey.mail.added.ignore":
+    "If this was not you, remove the passkey in your account security settings and change your password.",
+  "auth.mail.activation.introPasswordless": "click the link below to confirm your {app} account:",
+  "auth.passkey.mail.code.subject": "Confirm adding a passkey",
+  "auth.passkey.mail.code.intro": "Use this code to add a passkey to your account:",
+  "auth.passkey.mail.code.expiry": "The code is valid for {validFor} and can be used once.",
+  "auth.passkey.mail.code.ignore":
+    "If you did not try to add a passkey, ignore this email and consider reviewing your security settings.",
 };
