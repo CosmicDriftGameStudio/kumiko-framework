@@ -10,10 +10,12 @@ import {
   templateVariable,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { mailT, registerMailTranslations } from "@cosmicdrift/kumiko-framework/i18n";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import {
   buildLoginCodeMailBody,
   createMailLocaleTemplates,
   EMAIL_LOGIN_CODE_TTL_SECONDS,
+  mailHeading,
   mailParagraph,
   resolveHandlerMailLocale,
 } from "../shared/index.ts";
@@ -35,6 +37,7 @@ export const PASSKEY_CODE_NOTIFICATION_TYPE = qn(
 
 export const PASSKEY_ADDED_MAIL_VARIABLES: TemplateVariables = {
   passkeyName: templateVariable.text({ required: true }),
+  addedAt: templateVariable.text({ required: true }),
 };
 
 const ADDED_SUBJECT_KEY = "auth.passkey.mail.added.subject";
@@ -43,6 +46,7 @@ const CODE_SUBJECT_KEY = "auth.passkey.mail.code.subject";
 export const PASSKEY_ADDED_MAIL_EN: Readonly<Record<string, string>> = {
   [ADDED_SUBJECT_KEY]: "A new passkey was added",
   "auth.passkey.mail.added.intro": "A new passkey was added to your account: {passkeyName}",
+  "auth.passkey.mail.added.when": "Added on {addedAt}.",
   "auth.passkey.mail.added.ignore":
     "If this was not you, remove the passkey in your account security settings and change your password.",
   [CODE_SUBJECT_KEY]: "Confirm adding a passkey",
@@ -64,12 +68,15 @@ const templates = createMailLocaleTemplates({
   bodyFor: (kind, locale) =>
     kind === "added"
       ? [
+          mailHeading(mailT(locale, ADDED_SUBJECT_KEY), 1),
           mailParagraph(
             mailT(locale, "auth.passkey.mail.added.intro", { passkeyName: "{passkeyName}" }),
           ),
+          mailParagraph(mailT(locale, "auth.passkey.mail.added.when", { addedAt: "{addedAt}" })),
           mailParagraph(mailT(locale, "auth.passkey.mail.added.ignore")),
         ].join("")
       : buildLoginCodeMailBody({
+          title: mailT(locale, CODE_SUBJECT_KEY),
           intro: mailT(locale, "auth.passkey.mail.code.intro"),
           expiry: mailT(locale, "auth.passkey.mail.code.expiry", { validFor: "{validFor}" }),
           ignore: mailT(locale, "auth.passkey.mail.code.ignore"),
@@ -78,6 +85,25 @@ const templates = createMailLocaleTemplates({
 
 export const passkeyAddedLocalizedTemplate = templates.localizedTemplate("added");
 export const passkeyCodeLocalizedTemplate = templates.localizedTemplate("code");
+
+// UTC with the zone shown: the mail is read elsewhere, and the account has no stored time zone.
+function formatAddedAt(locale: string): string {
+  const options: Intl.DateTimeFormatOptions = {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "UTC",
+    timeZoneName: "short",
+  };
+  const now = Temporal.Now.instant().epochMilliseconds;
+  try {
+    return new Intl.DateTimeFormat(locale, options).format(now);
+  } catch {
+    return new Intl.DateTimeFormat("en", options).format(now);
+  }
+}
 
 export async function sendPasskeyAddedMail(
   ctx: Pick<HandlerContext, "notify" | "locale">,
@@ -94,7 +120,7 @@ export async function sendPasskeyAddedMail(
   const locale = templates.templateLocale(PASSKEY_ADDED_NOTIFICATION_TYPE, requested);
   await ctx.notify(PASSKEY_ADDED_NOTIFICATION_TYPE, {
     route: { email: params.email },
-    data: { passkeyName: params.passkeyName },
+    data: { passkeyName: params.passkeyName, addedAt: formatAddedAt(locale) },
     locale,
     priority: "critical",
   });

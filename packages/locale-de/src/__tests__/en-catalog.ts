@@ -100,6 +100,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.login.codeSend": "Send code",
   "auth.login.codeSent":
     "If an account exists for this address, we have emailed a 6-digit code. It is valid for 10 minutes.",
+  "auth.login.codeFromLink": "Code taken over from your email.",
   "auth.login.codeLabel": "Code",
   "auth.login.codeSubmit": "Sign in",
   "auth.login.codeOtherEmail": "Use a different address",
@@ -1060,6 +1061,8 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
     "Turn off two-factor authentication. Other sessions and access tokens are signed out.",
   "auth-mfa.screen.auth-mfa-enable.subtitle":
     "Protect your account with a code from an authenticator app.",
+  "auth-mfa.screen.auth-mfa-enable.subtitleWithEmail":
+    "Protect your account with a code from an authenticator app, or alternatively by e-mail.",
   "auth-mfa.screen.auth-mfa-regenerate-recovery.subtitle":
     "Replace all recovery codes. The new codes are shown only once.",
   "jobs.screen.job-run-detail.subtitle": "Status, timings, error and log lines of one job run.",

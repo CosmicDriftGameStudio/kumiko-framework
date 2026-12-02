@@ -62,6 +62,7 @@ export function LoginCodeForm({
   const [stage, setStage] = useState<Stage>(
     link === null ? { kind: "email" } : { kind: "code", requestId: link.requestId },
   );
+  const [viaLink, setViaLink] = useState(link !== null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<LoginFailure | null>(null);
 
@@ -73,6 +74,7 @@ export function LoginCodeForm({
     setSubmitting(false);
     if (res.ok) {
       setCode("");
+      setViaLink(false);
       setStage({ kind: "code", requestId: res.requestId });
       return;
     }
@@ -160,7 +162,9 @@ export function LoginCodeForm({
 
   return (
     <Form onSubmit={onSubmit}>
-      <Banner variant="info">{t("auth.login.codeSent")}</Banner>
+      <Banner variant="info">
+        {t(viaLink ? "auth.login.codeFromLink" : "auth.login.codeSent")}
+      </Banner>
       <Field id="login-code" label={t("auth.login.codeLabel")} required>
         <Input
           kind="code"

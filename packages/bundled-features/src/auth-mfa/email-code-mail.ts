@@ -37,6 +37,7 @@ const templates = createMailLocaleTemplates({
   subjectSlots: () => ({}),
   bodyFor: (_kind, locale) =>
     buildLoginCodeMailBody({
+      title: mailT(locale, SUBJECT_KEY),
       intro: mailT(locale, "auth.mfa.mail.code.intro"),
       expiry: mailT(locale, "auth.mfa.mail.code.expiry", { validFor: "{validFor}" }),
       ignore: mailT(locale, "auth.mfa.mail.code.ignore"),

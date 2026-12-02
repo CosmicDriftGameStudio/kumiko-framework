@@ -21,6 +21,7 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.login.codeSend": "Send code",
     "auth.login.codeSent":
       "If an account exists for this address, we have emailed a 6-digit code. It is valid for 10 minutes.",
+    "auth.login.codeFromLink": "Code taken over from your email.",
     "auth.login.codeLabel": "Code",
     "auth.login.codeSubmit": "Sign in",
     "auth.login.codeOtherEmail": "Use a different address",

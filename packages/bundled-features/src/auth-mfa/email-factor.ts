@@ -15,11 +15,11 @@ export const mfaEmailChallengeCodes = createEmailLoginCodeStore({
 });
 export const mfaEmailDisableCodes = createEmailLoginCodeStore({ purpose: "mfa-email-disable" });
 
-// "jane.doe@example.com" -> "j*******@example.com"
+// "jane.doe@example.com" -> "j•••@example.com"; a fixed-length mask does not leak the local part's length.
 export function maskEmailAddress(email: string): string {
   const at = email.lastIndexOf("@");
-  if (at < 1) return "***";
-  return `${email.slice(0, 1)}${"*".repeat(Math.max(2, at - 1))}${email.slice(at)}`;
+  if (at < 1) return "•••";
+  return `${email.slice(0, 1)}•••${email.slice(at)}`;
 }
 
 export type MfaMailTarget = { readonly email: string; readonly locale: string | null };

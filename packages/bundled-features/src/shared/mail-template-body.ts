@@ -21,12 +21,16 @@ export function mailParagraph(text: string, options?: MailParagraphOptions): str
   return `${paragraphOpenTag(options)}${mailTextWithSlotsHtml(text)}</p>`;
 }
 
-export function mailHeading(text: string): string {
-  return `<h2>${mailTextWithSlotsHtml(text)}</h2>`;
+export function mailHeading(text: string, level: 1 | 2 | 3 = 2): string {
+  return `<h${level}>${mailTextWithSlotsHtml(text)}</h${level}>`;
 }
 
-export function mailButton(label: string, linkVariable: string): string {
-  return `<p><a data-button href="{{${escapeHtmlAttr(linkVariable)}}}">${escapeHtml(label)}</a></p>`;
+export function mailButton(
+  label: string,
+  linkVariable: string,
+  options?: MailParagraphOptions,
+): string {
+  return `${paragraphOpenTag(options)}<a data-button href="{{${escapeHtmlAttr(linkVariable)}}}">${escapeHtml(label)}</a></p>`;
 }
 
 export function mailParagraphWithLink(

@@ -145,6 +145,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.login.codeSend": "Envoyer le code",
   "auth.login.codeSent":
     "Si un compte existe pour cette adresse, nous vous avons envoyé un code à 6 chiffres par e-mail. Il est valable 10 minutes.",
+  "auth.login.codeFromLink": "Code de votre e-mail repris.",
   "auth.login.codeLabel": "Code",
   "auth.login.codeSubmit": "Se connecter",
   "auth.login.codeOtherEmail": "Utiliser une autre adresse",
@@ -199,7 +200,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "vous avez demandé la réinitialisation du mot de passe de {app}. Cliquez sur le lien ci-dessous pour définir un nouveau mot de passe :",
   "auth.mail.reset.subject": "{app} — Réinitialisez votre mot de passe",
   "auth.mail.loginCode.subject": "Votre code de connexion",
-  "auth.mail.loginCode.intro": "utilisez ce code pour vous connecter :",
+  "auth.mail.loginCode.intro": "Utilisez ce code pour vous connecter :",
   "auth.mail.loginCode.expiry":
     "Le code est valable {validFor} et ne peut être utilisé qu'une seule fois.",
   "auth.mail.loginCode.ignore":
@@ -2009,6 +2010,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Désactivez l'authentification à deux facteurs. Les autres sessions et jetons d'accès sont déconnectés.",
   "auth-mfa.screen.auth-mfa-enable.subtitle":
     "Protégez votre compte avec un code issu d'une application d'authentification.",
+  "auth-mfa.screen.auth-mfa-enable.subtitleWithEmail":
+    "Protégez votre compte avec un code issu d'une application d'authentification ou, en alternative, par e-mail.",
   "auth-mfa.screen.auth-mfa-regenerate-recovery.subtitle":
     "Remplacez tous les codes de récupération. Les nouveaux codes ne sont affichés qu'une seule fois.",
   "jobs.screen.job-run-detail.subtitle":
@@ -3716,6 +3719,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.passkey.errors.emailNotVerified":
     "Confirmez votre adresse e-mail avant d'ajouter une passkey.",
   "auth.passkey.mail.added.subject": "Une nouvelle passkey a été ajoutée",
+  "auth.passkey.mail.added.when": "Ajoutée le {addedAt}.",
   "auth.passkey.mail.added.intro":
     "Une nouvelle passkey a été ajoutée à votre compte : {passkeyName}",
   "auth.passkey.mail.added.ignore":

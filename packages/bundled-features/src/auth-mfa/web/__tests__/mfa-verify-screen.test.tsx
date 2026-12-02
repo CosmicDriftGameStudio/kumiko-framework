@@ -59,14 +59,14 @@ describe("MfaVerifyScreen", () => {
   test("an e-mail challenge shows the masked address; the query answers { data } without isSuccess", async () => {
     globalThis.fetch = (async (_url: string, init?: RequestInit) => {
       if (String(init?.body).includes(AuthMfaQueries.challengeInfo)) {
-        return Response.json({ data: { method: "email", maskedEmail: "m***@example.com" } });
+        return Response.json({ data: { method: "email", maskedEmail: "m•••@example.com" } });
       }
       return Response.json({ isSuccess: false, error: "unexpected_call" }, { status: 500 });
     }) as unknown as typeof fetch;
 
     void renderScreen(<MfaVerifyScreen challengeToken="challenge-1" />);
 
-    await screen.findByText("We sent a 6-digit code to m***@example.com.");
+    await screen.findByText("We sent a 6-digit code to m•••@example.com.");
     screen.getByLabelText(/^Code from the e-mail/);
   });
 

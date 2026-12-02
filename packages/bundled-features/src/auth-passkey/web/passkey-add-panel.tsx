@@ -4,7 +4,7 @@ import {
   useQuery,
   useTranslation,
 } from "@cosmicdrift/kumiko-renderer";
-import { Stack } from "@cosmicdrift/kumiko-renderer/web";
+import { Stack, useToast } from "@cosmicdrift/kumiko-renderer/web";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { type ReactNode, useState } from "react";
 import { formatDeviceLabel, parseUserAgent } from "../../sessions/web/index.ts";
@@ -14,7 +14,6 @@ import { isPasskeySupported, type PasskeyWriteClient, registerPasskey } from "./
 type PanelStatus =
   | { readonly kind: "idle" }
   | { readonly kind: "busy" }
-  | { readonly kind: "success" }
   | { readonly kind: "error"; readonly messageKey: string };
 
 export function suggestPasskeyName(userAgent: string | null): string | null {
@@ -47,8 +46,7 @@ type Confirmation = {
 };
 
 function statusAfter(result: Awaited<ReturnType<typeof registerPasskey>>): PanelStatus {
-  if (result.kind === "cancelled") return { kind: "idle" };
-  if (result.kind === "success") return { kind: "success" };
+  if (result.kind === "cancelled" || result.kind === "success") return { kind: "idle" };
   return { kind: "error", messageKey: failureMessageKey(result.error.reason) };
 }
 
@@ -179,12 +177,12 @@ async function requestMailCode(dispatcher: PasskeyWriteClient): Promise<string |
 // Custom only because navigator.credentials has no declarative counterpart; list, rename and delete are declarative screens.
 export function PasskeyAddPanel(): ReactNode {
   const t = useTranslation();
-  const { Field, Input, Button, Text, Banner, Card } = usePrimitives();
+  const { Field, Input, Button, Banner, Card } = usePrimitives();
   const dispatcher = useDispatcher();
+  const { toast } = useToast();
   const confirmation = useQuery<Confirmation>(AuthPasskeyQueries.registerConfirmation, {});
-  const [name, setName] = useState(
-    () => suggestPasskeyName(currentUserAgent()) ?? t("auth.passkey.add.defaultName"),
-  );
+  const defaultName = suggestPasskeyName(currentUserAgent()) ?? t("auth.passkey.add.defaultName");
+  const [name, setName] = useState(defaultName);
   const [currentPassword, setCurrentPassword] = useState("");
   const [mfaCode, setMfaCode] = useState("");
   const [emailRequestId, setEmailRequestId] = useState<string | null>(null);
@@ -214,6 +212,8 @@ export function PasskeyAddPanel(): ReactNode {
         ...(emailRequestId !== null && { emailRequestId, emailCode }),
       });
       if (result.kind === "success") {
+        setName(defaultName);
+        toast({ title: t("auth.passkey.add.success"), variant: "ok" });
         setCurrentPassword("");
         setMfaCode("");
         setEmailRequestId(null);
@@ -252,7 +252,6 @@ export function PasskeyAddPanel(): ReactNode {
           busy={busy}
           onSendCode={onSendCode}
         />
-        {status.kind === "success" && <Text>{t("auth.passkey.add.success")}</Text>}
         {status.kind === "error" && <Banner variant="error">{t(status.messageKey)}</Banner>}
         <div className="flex items-center justify-end gap-2">
           <Button

@@ -26,6 +26,8 @@ export const passkeyMineScreen: ProjectionListScreenDefinition = {
   query: AuthPasskeyQueries.list,
   pagination: false,
   pageSize: MAX_LIST_LIMIT,
+  // A handful of passkeys is not worth an export or a column menu; drops the app-wide defaults.
+  table: { export: undefined, columnPicker: false },
   emptyState: { title: i18nKey("auth.passkey.list.empty") },
   columns: [
     { field: "name", label: i18nKey("auth.passkey.list.col.name") },

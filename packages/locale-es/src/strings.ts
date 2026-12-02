@@ -147,6 +147,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.login.codeSend": "Enviar código",
   "auth.login.codeSent":
     "Si existe una cuenta para esta dirección, te hemos enviado un código de 6 dígitos por correo. Es válido durante 10 minutos.",
+  "auth.login.codeFromLink": "Código de tu correo electrónico aplicado.",
   "auth.login.codeLabel": "Código",
   "auth.login.codeSubmit": "Iniciar sesión",
   "auth.login.codeOtherEmail": "Usar otra dirección",
@@ -199,7 +200,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
     "has solicitado restablecer la contraseña de {app}. Haz clic en el siguiente enlace para establecer una nueva:",
   "auth.mail.reset.subject": "{app} — Restablecer contraseña",
   "auth.mail.loginCode.subject": "Tu código de acceso",
-  "auth.mail.loginCode.intro": "usa este código para iniciar sesión:",
+  "auth.mail.loginCode.intro": "Usa este código para iniciar sesión:",
   "auth.mail.loginCode.expiry": "El código es válido durante {validFor} y se puede usar una vez.",
   "auth.mail.loginCode.ignore": "Si no intentaste iniciar sesión, puedes ignorar este correo.",
   "auth.mail.loginCode.linkText": "O inicia sesión directamente:",
@@ -1981,6 +1982,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
     "Desactiva la verificación en dos pasos. Se cierran las demás sesiones y los tokens de acceso.",
   "auth-mfa.screen.auth-mfa-enable.subtitle":
     "Protege tu cuenta con un código de una aplicación de autenticación.",
+  "auth-mfa.screen.auth-mfa-enable.subtitleWithEmail":
+    "Protege tu cuenta con un código de una aplicación de autenticación o, como alternativa, por correo electrónico.",
   "auth-mfa.screen.auth-mfa-regenerate-recovery.subtitle":
     "Sustituye todos los códigos de recuperación. Los códigos nuevos se muestran una sola vez.",
   "jobs.screen.job-run-detail.subtitle":
@@ -3674,6 +3677,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.passkey.errors.emailNotVerified":
     "Confirma tu dirección de correo antes de añadir un passkey.",
   "auth.passkey.mail.added.subject": "Se ha añadido un nuevo passkey",
+  "auth.passkey.mail.added.when": "Añadido el {addedAt}.",
   "auth.passkey.mail.added.intro": "Se ha añadido un nuevo passkey a tu cuenta: {passkeyName}",
   "auth.passkey.mail.added.ignore":
     "Si no has sido tú, elimina el passkey en los ajustes de seguridad de tu cuenta y cambia tu contraseña.",

@@ -19,6 +19,7 @@ const SUBJECT_KEY = "auth.mail.loginCode.subject";
 function bodyFor(locale: string): string {
   const text = (part: string) => mailT(locale, `auth.mail.loginCode.${part}`);
   return buildLoginCodeMailBody({
+    title: text("subject"),
     intro: text("intro"),
     expiry: text("expiry"),
     ignore: text("ignore"),

@@ -39,6 +39,7 @@ import {
   mfaDisableScreen,
   mfaEnableEmailScreen,
   mfaEnableScreen,
+  mfaEnableScreenWithEmailHint,
   mfaRegenerateRecoveryScreen,
 } from "./screens.ts";
 import { type ResolvedMfaTokenSecrets, resolveMfaTokenSecretsFromEnv } from "./token-secrets.ts";
@@ -115,7 +116,7 @@ export function createAuthMfaFeature(
     // logged-in settings area (see personal-access-tokens/feature.ts for the
     // same convention).
     if (hasTotp) {
-      r.screen(mfaEnableScreen);
+      r.screen(hasEmail ? mfaEnableScreenWithEmailHint : mfaEnableScreen);
       r.screen(mfaDisableScreen);
       r.screen(mfaRegenerateRecoveryScreen);
     }

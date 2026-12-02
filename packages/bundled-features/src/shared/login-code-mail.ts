@@ -5,7 +5,7 @@
 // and the `actionUrl` link are filled by the notification's template variables.
 
 import { type TemplateVariables, templateVariable } from "@cosmicdrift/kumiko-framework/engine";
-import { mailHeading, mailParagraph, mailParagraphWithLink } from "./mail-template-body.ts";
+import { mailButton, mailHeading, mailParagraph } from "./mail-template-body.ts";
 
 export const LOGIN_CODE_MAIL_VARIABLES: TemplateVariables = {
   code: templateVariable.text({ required: true }),
@@ -14,10 +14,12 @@ export const LOGIN_CODE_MAIL_VARIABLES: TemplateVariables = {
 };
 
 export type LoginCodeMailTexts = {
+  readonly title: string;
   readonly intro: string;
   // Should contain the `{validFor}` slot.
   readonly expiry: string;
   readonly ignore: string;
+  // Lead-in sentence plus the button label; shown only when the notification carries an `actionUrl`.
   readonly link?: { readonly text: string; readonly label: string };
 };
 
@@ -26,11 +28,11 @@ export function buildLoginCodeMailBody(texts: LoginCodeMailTexts): string {
     texts.link === undefined
       ? []
       : [
-          mailParagraphWithLink(texts.link.text, texts.link.label, "actionUrl", {
-            showIf: "actionUrl",
-          }),
+          mailParagraph(texts.link.text, { showIf: "actionUrl" }),
+          mailButton(texts.link.label, "actionUrl", { showIf: "actionUrl" }),
         ];
   return [
+    mailHeading(texts.title, 1),
     mailParagraph(texts.intro),
     mailHeading("{code}"),
     mailParagraph(texts.expiry),

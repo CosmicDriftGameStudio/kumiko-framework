@@ -35,7 +35,7 @@ export const authMailEnCatalog: Readonly<Record<string, string>> = {
     "you requested a password reset for {app}. Click the link below to set a new password:",
   "auth.mail.reset.subject": "{app} — Reset your password",
   "auth.mail.loginCode.subject": "Your sign-in code",
-  "auth.mail.loginCode.intro": "use this code to sign in:",
+  "auth.mail.loginCode.intro": "Use this code to sign in:",
   "auth.mail.loginCode.expiry": "The code is valid for {validFor} and can be used once.",
   "auth.mail.loginCode.ignore": "If you did not try to sign in, you can ignore this email.",
   "auth.mail.loginCode.linkText": "Or sign in directly:",
@@ -61,6 +61,7 @@ export const authMailEnCatalog: Readonly<Record<string, string>> = {
     "If you did not try to sign in or change your security settings, ignore this email and consider changing your password.",
   "auth.passkey.mail.added.subject": "A new passkey was added",
   "auth.passkey.mail.added.intro": "A new passkey was added to your account: {passkeyName}",
+  "auth.passkey.mail.added.when": "Added on {addedAt}.",
   "auth.passkey.mail.added.ignore":
     "If this was not you, remove the passkey in your account security settings and change your password.",
   "auth.mail.activation.introPasswordless": "click the link below to confirm your {app} account:",

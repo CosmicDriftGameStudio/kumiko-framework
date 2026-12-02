@@ -112,6 +112,7 @@ describe("LoginCodeForm mail link", () => {
     expect((codeInput as HTMLInputElement).value).toBe("654321");
     expect(loginWithCodeMock).not.toHaveBeenCalled();
     expect(window.location.search).toBe("");
+    screen.getByText("Code taken over from your email.");
 
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 

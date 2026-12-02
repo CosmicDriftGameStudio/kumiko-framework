@@ -143,6 +143,12 @@ const mailedCodeField = {
   autoComplete: "one-time-code",
 } as const;
 
+// Same screen when the e-mail factor is offered too: the subtitle then names both ways.
+export const mfaEnableScreenWithEmailHint: SecretMintScreenDefinition = {
+  ...mfaEnableScreen,
+  description: "auth-mfa.screen.auth-mfa-enable.subtitleWithEmail",
+};
+
 // Start mails a code (no input), the reveal card names the masked address, the
 // confirm step takes the code; requestId is threaded through, never shown.
 export const mfaEnableEmailScreen: SecretMintScreenDefinition = {

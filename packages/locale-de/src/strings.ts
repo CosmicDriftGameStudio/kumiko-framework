@@ -143,6 +143,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.login.codeSend": "Code senden",
   "auth.login.codeSent":
     "Wenn es für diese Adresse ein Konto gibt, haben wir einen 6-stelligen Code per E-Mail geschickt. Er ist 10 Minuten gültig.",
+  "auth.login.codeFromLink": "Code aus deiner E-Mail übernommen.",
   "auth.login.codeLabel": "Code",
   "auth.login.codeSubmit": "Einloggen",
   "auth.login.codeOtherEmail": "Andere Adresse verwenden",
@@ -201,7 +202,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "du hast den Reset deines Passworts für {app} angefordert. Klicke auf den folgenden Link, um ein neues Passwort zu setzen:",
   "auth.mail.reset.subject": "{app} — Passwort zurücksetzen",
   "auth.mail.loginCode.subject": "Dein Anmeldecode",
-  "auth.mail.loginCode.intro": "mit diesem Code meldest du dich an:",
+  "auth.mail.loginCode.intro": "Mit diesem Code meldest du dich an:",
   "auth.mail.loginCode.expiry": "Der Code ist {validFor} gültig und lässt sich einmal verwenden.",
   "auth.mail.loginCode.ignore":
     "Wenn du dich nicht anmelden wolltest, kannst du diese E-Mail ignorieren.",
@@ -2005,6 +2006,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Zwei-Faktor-Authentifizierung ausschalten. Andere Sitzungen und Zugriffstoken werden abgemeldet.",
   "auth-mfa.screen.auth-mfa-enable.subtitle":
     "Das Konto mit einem Code aus einer Authenticator-App schützen.",
+  "auth-mfa.screen.auth-mfa-enable.subtitleWithEmail":
+    "Das Konto mit einem Code aus einer Authenticator-App oder alternativ per E-Mail schützen.",
   "auth-mfa.screen.auth-mfa-regenerate-recovery.subtitle":
     "Alle Recovery-Codes ersetzen. Die neuen Codes werden nur einmal angezeigt.",
   "jobs.screen.job-run-detail.subtitle": "Status, Zeiten, Fehler und Logzeilen eines Job-Laufs.",
@@ -3685,6 +3688,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.passkey.errors.emailNotVerified":
     "Bestätige zuerst deine E-Mail-Adresse, bevor du einen Passkey hinzufügst.",
   "auth.passkey.mail.added.subject": "Neuer Passkey hinzugefügt",
+  "auth.passkey.mail.added.when": "Hinzugefügt am {addedAt}.",
   "auth.passkey.mail.added.intro":
     "Deinem Konto wurde ein neuer Passkey hinzugefügt: {passkeyName}",
   "auth.passkey.mail.added.ignore":

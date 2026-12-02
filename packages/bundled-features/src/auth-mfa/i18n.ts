@@ -26,6 +26,9 @@ export const AUTH_MFA_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = 
   "auth-mfa.screen.auth-mfa-enable.subtitle": {
     en: "Protect your account with a code from an authenticator app.",
   },
+  "auth-mfa.screen.auth-mfa-enable.subtitleWithEmail": {
+    en: "Protect your account with a code from an authenticator app, or alternatively by e-mail.",
+  },
   "auth-mfa.screen.auth-mfa-disable.subtitle": {
     en: "Turn off two-factor authentication. Other sessions and access tokens are signed out.",
   },
