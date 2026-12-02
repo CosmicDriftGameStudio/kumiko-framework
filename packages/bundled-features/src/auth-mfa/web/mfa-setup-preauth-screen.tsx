@@ -16,8 +16,12 @@
 import { useOnKeyChange, usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import { Stack, useToast } from "@cosmicdrift/kumiko-renderer/web";
 import { type FormEvent, type ReactNode, useState } from "react";
-import { AuthCard } from "../../auth-email-password/web/index.ts";
-import type { MfaFactor } from "./constants.ts";
+import {
+  AuthCard,
+  type IncompleteCodeFeedback,
+  useIncompleteCodeFeedback,
+} from "../../auth-email-password/web/index.ts";
+import { MFA_CODE_LENGTH, type MfaFactor } from "./constants.ts";
 import { confirmMfaSetupPreauth, startMfaSetupPreauth } from "./mfa-client.ts";
 import {
   fetchMfaOptions,
@@ -85,6 +89,14 @@ export type MfaSetupPreauthScreenProps = {
   readonly onSuccess?: (landingPath?: string) => void;
   readonly onCancel?: () => void;
 };
+
+// The "choose how you get it" line only fits the choice step, not the code steps after it.
+function defaultSetupSubtitle(
+  t: ReturnType<typeof useTranslation>,
+  codeStepStates: readonly unknown[],
+): string | undefined {
+  return codeStepStates.some((state) => state !== null) ? undefined : t("auth.mfa.setup.subtitle");
+}
 
 function FactorChoice({
   offersTotp,
@@ -154,6 +166,7 @@ function EmailCodeForm({
   hasError,
   onSubmit,
   onComplete,
+  incompleteCode,
 }: {
   readonly maskedEmail: string;
   readonly code: string;
@@ -163,37 +176,37 @@ function EmailCodeForm({
   readonly hasError: boolean;
   readonly onSubmit: (e?: FormEvent) => void;
   readonly onComplete: (code: string) => void;
+  readonly incompleteCode: IncompleteCodeFeedback;
 }): ReactNode {
   const t = useTranslation();
   const { Button, Field, Form, Input } = usePrimitives();
   return (
-    <Form onSubmit={onSubmit}>
+    <Form onSubmit={onSubmit} focusFirstErrorKey={incompleteCode.focusKey}>
       <Stack gap="md" testId="mfa-setup-preauth-email">
         <span className="text-sm text-muted-foreground break-words">
           {t("auth.mfa.setup.emailSentTo", { email: maskedEmail })}
         </span>
-        <Field id="mfa-setup-preauth-email-code" label={t("auth.mfa.verify.emailCode")} required>
+        <Field
+          id="mfa-setup-preauth-email-code"
+          label={t("auth.mfa.verify.emailCode")}
+          required
+          issues={incompleteCode.issues}
+        >
           <Input
             key={attempt}
             kind="code"
-            length={6}
+            length={MFA_CODE_LENGTH}
             id="mfa-setup-preauth-email-code"
             name="mfa-setup-preauth-email-code"
             value={code}
             onChange={onCode}
             onComplete={onComplete}
             disabled={busy}
-            hasError={hasError}
+            hasError={hasError || incompleteCode.issues !== undefined}
             autoFocus
           />
         </Field>
-        <Button
-          type="submit"
-          variant="primary"
-          width="full"
-          loading={busy}
-          disabled={busy || code.length !== 6}
-        >
+        <Button type="submit" variant="primary" width="full" loading={busy} disabled={busy}>
           {t("auth.mfa.setup.confirm")}
         </Button>
       </Stack>
@@ -212,6 +225,7 @@ function TotpSetupForm({
   hasError,
   onSubmit,
   onComplete,
+  incompleteCode,
 }: {
   readonly setup: SetupState;
   readonly acknowledged: boolean;
@@ -223,11 +237,12 @@ function TotpSetupForm({
   readonly hasError: boolean;
   readonly onSubmit: (e?: FormEvent) => void;
   readonly onComplete: (code: string) => void;
+  readonly incompleteCode: IncompleteCodeFeedback;
 }): ReactNode {
   const t = useTranslation();
   const { Button, Field, Form, Input, Section, SecretReveal } = usePrimitives();
   return (
-    <Form onSubmit={onSubmit}>
+    <Form onSubmit={onSubmit} focusFirstErrorKey={incompleteCode.focusKey}>
       <Section testId="mfa-setup-preauth-setup">
         <div className="flex flex-col items-center gap-2 text-center">
           <SecretReveal
@@ -267,29 +282,29 @@ function TotpSetupForm({
           </Field>
         </Stack>
 
-        <Field id="mfa-setup-preauth-code" label={t("auth.mfa.enable.code")} required>
+        <Field
+          id="mfa-setup-preauth-code"
+          label={t("auth.mfa.enable.code")}
+          required
+          issues={incompleteCode.issues}
+        >
           <Input
             key={attempt}
             kind="code"
-            length={6}
+            length={MFA_CODE_LENGTH}
             id="mfa-setup-preauth-code"
             name="mfa-setup-preauth-code"
             value={code}
             onChange={onCode}
             onComplete={onComplete}
             disabled={busy || !acknowledged}
-            hasError={hasError}
+            hasError={hasError || incompleteCode.issues !== undefined}
             autoFocus={acknowledged}
           />
         </Field>
 
         <div className="flex justify-end">
-          <Button
-            type="submit"
-            variant="primary"
-            loading={busy}
-            disabled={busy || !acknowledged || code.length !== 6}
-          >
+          <Button type="submit" variant="primary" loading={busy} disabled={busy || !acknowledged}>
             {t("auth.mfa.setup.confirm")}
           </Button>
         </div>
@@ -317,6 +332,11 @@ export function MfaSetupPreauthScreen({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [retryAfterSeconds, setRetryAfterSeconds] = useState<number | null>(null);
+  const incompleteCode = useIncompleteCodeFeedback("auth.mfa.errors.codeIncomplete");
+  const onCodeChange = (next: string): void => {
+    incompleteCode.clear();
+    setCode(next);
+  };
 
   const [emailSetup, setEmailSetup] = useState<MfaEmailSetupPreauthStart | null>(null);
   // The server decides which factors it offers; null until its answer arrives.
@@ -413,20 +433,23 @@ export function MfaSetupPreauthScreen({
     });
   };
 
-  const onSubmit = (e?: FormEvent): void => {
-    e?.preventDefault();
-    void confirmSetup(code);
-  };
-
-  const onEmailSubmit = (e?: FormEvent): void => {
-    e?.preventDefault();
-    void confirmEmailSetup(code);
-  };
+  const submitCodeWith =
+    (confirm: (submittedCode: string) => Promise<void>) =>
+    (e?: FormEvent): void => {
+      e?.preventDefault();
+      if (code.length !== MFA_CODE_LENGTH) {
+        incompleteCode.report();
+        return;
+      }
+      void confirm(code);
+    };
+  const onSubmit = submitCodeWith(confirmSetup);
+  const onEmailSubmit = submitCodeWith(confirmEmailSetup);
 
   return (
     <AuthCard
       title={title ?? t("auth.mfa.setup.title")}
-      subtitle={subtitle ?? t("auth.mfa.setup.subtitle")}
+      subtitle={subtitle ?? defaultSetupSubtitle(t, [setup, emailSetup])}
     >
       {error !== null ? (
         <Banner variant="error">
@@ -450,12 +473,13 @@ export function MfaSetupPreauthScreen({
         <EmailCodeForm
           maskedEmail={emailSetup.maskedEmail}
           code={code}
-          onCode={setCode}
+          onCode={onCodeChange}
           attempt={attempt}
           busy={busy}
           hasError={error !== null}
           onSubmit={onEmailSubmit}
           onComplete={(next) => void confirmEmailSetup(next)}
+          incompleteCode={incompleteCode}
         />
       )}
 
@@ -465,12 +489,13 @@ export function MfaSetupPreauthScreen({
           acknowledged={acknowledged}
           onAcknowledged={setAcknowledged}
           code={code}
-          onCode={setCode}
+          onCode={onCodeChange}
           attempt={attempt}
           busy={busy}
           hasError={error !== null}
           onSubmit={onSubmit}
           onComplete={(next) => void confirmSetup(next)}
+          incompleteCode={incompleteCode}
         />
       )}
 

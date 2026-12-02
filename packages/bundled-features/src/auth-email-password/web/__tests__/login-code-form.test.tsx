@@ -190,3 +190,38 @@ describe("LoginCodeForm mail link", () => {
     expect(loginWithCodeMock).not.toHaveBeenCalled();
   });
 });
+
+describe("LoginCodeForm buttons", () => {
+  beforeEach(() => {
+    requestLoginCodeMock.mockClear();
+    loginWithCodeMock.mockClear();
+  });
+
+  test("sign-in stays enabled with an incomplete code; clicking names the problem and sends nothing", async () => {
+    renderWithProviders(<LoginCodeForm initialEmail="demo@example.com" />);
+    fireEvent.click(screen.getByRole("button", { name: "Send code" }));
+    const codeInput = await screen.findByLabelText(/^Code/);
+    fireEvent.change(codeInput, { target: { value: "123" } });
+
+    const signIn = screen.getByRole("button", { name: "Sign in" });
+    expect((signIn as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(signIn);
+
+    await screen.findByText("Please enter all 6 digits.");
+    expect(loginWithCodeMock).not.toHaveBeenCalled();
+  });
+
+  test("after 'Use a different address' sending a code to a new address is possible without a reload", async () => {
+    renderWithProviders(<LoginCodeForm initialEmail="demo@example.com" />);
+    fireEvent.click(screen.getByRole("button", { name: "Send code" }));
+    await screen.findByLabelText(/^Code/);
+
+    fireEvent.click(screen.getByRole("button", { name: "Use a different address" }));
+    fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: "other@example.com" } });
+
+    const send = screen.getByRole("button", { name: "Send code" });
+    expect((send as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(send);
+    await waitFor(() => expect(requestLoginCodeMock).toHaveBeenCalledTimes(2));
+  });
+});

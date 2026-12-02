@@ -161,6 +161,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.login.codeOtherEmail": "Usar otra dirección",
   "auth.login.codeUsePassword": "Iniciar sesión con contraseña",
   "auth.login.passkeyHint": "Huella, rostro o PIN del dispositivo",
+  "auth.login.codeIncomplete": "Introduce los 6 dígitos.",
   "auth.login.passkeySignIn": "Iniciar sesión con una clave de acceso",
   "auth.login.passkeyFailed": "No se pudo iniciar sesión con la clave de acceso.",
   "auth.signupComplete.introPasswordless":
@@ -247,6 +248,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.mfa.errors.invalidChallengeToken":
     "Tu inicio de sesión ha caducado. Vuelve a iniciar sesión.",
   "auth.mfa.errors.invalidCode": "Código no válido. Inténtalo de nuevo.",
+  "auth.mfa.errors.codeIncomplete": "Introduce los 6 dígitos.",
   "auth.mfa.errors.invalidRecoveryCode": "Código de recuperación no válido.",
   "auth.mfa.errors.invalidSetupToken": "La configuración ha caducado. Vuelve a empezar.",
   "auth.mfa.errors.invalidTotpCode": "Código no válido. Inténtalo de nuevo.",
@@ -3661,6 +3663,9 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.passkey.add.unsupported": "Este navegador no admite passkeys.",
   "auth.passkey.add.failed": "No se pudo añadir el passkey.",
   "auth.passkey.add.defaultName": "Passkey",
+  "auth.passkey.add.fieldRequired": "Rellena este campo.",
+  "auth.passkey.add.codeIncomplete": "Introduce los 6 dígitos.",
+  "auth.passkey.add.codeNotSent": "Envía primero el código por correo.",
   "auth-passkey:write:rename:title": "Renombrar passkey",
   "auth-passkey:write:rename:field:id": "Passkey",
   "auth-passkey:write:rename:field:name": "Nombre",

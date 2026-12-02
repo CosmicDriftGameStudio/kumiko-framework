@@ -102,7 +102,7 @@ describe("MfaSetupPreauthScreen", () => {
     screen.getByText(/code-2/);
   });
 
-  test("Confirm button remains disabled until recovery codes are confirmed + 6-digit code entered", async () => {
+  test("Confirm button waits for the recovery-code acknowledgement; an incomplete code is reported on click", async () => {
     render(
       <Wrapper>
         <MfaSetupPreauthScreen preauthSetupToken="preauth-1" accountLabel="user@example.com" />
@@ -112,6 +112,7 @@ describe("MfaSetupPreauthScreen", () => {
     await waitFor(() => {
       screen.getByText("ABCD1234");
     });
+    expect(screen.queryByText(/Choose how you get it/)).toBeNull();
 
     const confirm = screen.getByRole("button", { name: "Complete setup" });
     expect(confirm).toHaveProperty("disabled", true);
@@ -121,7 +122,7 @@ describe("MfaSetupPreauthScreen", () => {
     );
 
     fireEvent.click(screen.getByLabelText("I've saved my recovery codes."));
-    expect(confirm).toHaveProperty("disabled", true);
+    expect(confirm).toHaveProperty("disabled", false);
     expect(document.activeElement).toBe(screen.getByLabelText(/^Code from your authenticator app/));
 
     const fetchMock = mock(async () => jsonResponse(confirmBody));
@@ -129,7 +130,9 @@ describe("MfaSetupPreauthScreen", () => {
     fireEvent.change(screen.getByLabelText(/^Code from your authenticator app/), {
       target: { value: "12345" },
     });
-    expect(confirm).toHaveProperty("disabled", true);
+    expect(confirm).toHaveProperty("disabled", false);
+    fireEvent.click(confirm);
+    await screen.findByText("Please enter all 6 digits.");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

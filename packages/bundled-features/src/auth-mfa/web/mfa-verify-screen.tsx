@@ -7,7 +7,12 @@
 
 import { useOnKeyChange, usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import { type FormEvent, type ReactNode, useState } from "react";
-import { AuthCard, useSession } from "../../auth-email-password/web/index.ts";
+import {
+  AuthCard,
+  useIncompleteCodeFeedback,
+  useSession,
+} from "../../auth-email-password/web/index.ts";
+import { MFA_CODE_LENGTH } from "./constants.ts";
 import { verifyMfaChallenge } from "./mfa-client.ts";
 import { MfaCodeOrRecoveryField } from "./mfa-code-or-recovery-field.tsx";
 import {
@@ -180,6 +185,7 @@ export function MfaVerifyScreen({
   const [attempt, setAttempt] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const incompleteCode = useIncompleteCodeFeedback("auth.mfa.errors.codeIncomplete");
 
   const maskedEmail = info?.method === "email" ? info.maskedEmail : null;
 
@@ -213,6 +219,10 @@ export function MfaVerifyScreen({
 
   const onSubmit = (e?: FormEvent): void => {
     e?.preventDefault();
+    if (mode === "authenticator" && code.length !== MFA_CODE_LENGTH) {
+      incompleteCode.report();
+      return;
+    }
     void doSubmit(code);
   };
 
@@ -234,21 +244,26 @@ export function MfaVerifyScreen({
       title={cardTitle}
       subtitle={subtitle ?? defaultVerifySubtitle(t, maskedEmail, isRecovery)}
     >
-      <Form onSubmit={onSubmit}>
+      <Form onSubmit={onSubmit} focusFirstErrorKey={incompleteCode.focusKey}>
         <MfaCodeOrRecoveryField
           id={fieldId}
           codeLabel={isEmail ? t("auth.mfa.verify.emailCode") : t("auth.mfa.verify.code")}
           code={code}
-          onCodeChange={setCode}
+          onCodeChange={(next) => {
+            incompleteCode.clear();
+            setCode(next);
+          }}
+          issues={incompleteCode.issues}
           useRecovery={isRecovery}
           onUseRecoveryChange={(useRecovery) => {
             setMode(useRecovery ? "recovery" : "authenticator");
             setError(null);
+            incompleteCode.clear();
           }}
           hideRecoveryToggle={isEmail}
           disabled={submitting}
           required
-          hasError={error !== null}
+          hasError={error !== null || incompleteCode.issues !== undefined}
           inputKey={`${mode}-${attempt}`}
           onComplete={(next) => void doSubmit(next)}
         />

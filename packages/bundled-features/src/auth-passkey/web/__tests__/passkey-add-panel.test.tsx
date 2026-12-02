@@ -187,14 +187,16 @@ describe("PasskeyAddPanel", () => {
     expect(asked.length).toBeGreaterThan(listAsksBefore);
   });
 
-  test("cannot be submitted without the password", async () => {
+  test("an empty password is reported on click, not by a disabled button", async () => {
     const view = renderPanel([], undefined, { password: true, mfa: false, mailCode: false });
     const add = view.getByRole("button", { name: "Add passkey" });
     await view.findByLabelText(/^Password/);
     expect(view.queryByLabelText(/^2FA code/)).toBeNull();
-    expect(add.hasAttribute("disabled")).toBe(true);
-    fireEvent.change(view.getByLabelText(/^Password/), { target: { value: "my-password" } });
     expect(add.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(add);
+    view.getByText("Please fill in this field.");
+    fireEvent.change(view.getByLabelText(/^Password/), { target: { value: "my-password" } });
+    expect(view.queryByText("Please fill in this field.")).toBeNull();
   });
 
   test("an account without password and second factor asks for a code from the mailbox", async () => {
@@ -203,13 +205,19 @@ describe("PasskeyAddPanel", () => {
     await view.findByRole("button", { name: "Send code by e-mail" });
     expect(view.queryByLabelText(/^Password/)).toBeNull();
     const add = view.getByRole("button", { name: "Add passkey" });
-    expect(add.hasAttribute("disabled")).toBe(true);
+    expect(add.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(add);
+    view.getByText("Send the code by e-mail first.");
+    expect(writes).toEqual([]);
 
     fireEvent.click(view.getByRole("button", { name: "Send code by e-mail" }));
     fireEvent.change(await view.findByLabelText(/^Code from the e-mail/), {
       target: { value: "123456" },
     });
-    expect(add.hasAttribute("disabled")).toBe(false);
+    fireEvent.change(view.getByLabelText(/^Code from the e-mail/), { target: { value: "12345" } });
+    fireEvent.click(add);
+    view.getByText("Please enter all 6 digits.");
+    fireEvent.change(view.getByLabelText(/^Code from the e-mail/), { target: { value: "123456" } });
     fireEvent.click(add);
 
     await waitFor(() => {

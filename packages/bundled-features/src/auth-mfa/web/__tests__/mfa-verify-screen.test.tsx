@@ -202,3 +202,21 @@ describe("MfaVerifyScreen", () => {
     expect(screen.queryByRole("button", { name: "Back to login" })).toBeNull();
   });
 });
+
+describe("MfaVerifyScreen incomplete code", () => {
+  test("the submit button stays enabled; clicking with too few digits names the problem and sends nothing", async () => {
+    const fetchMock = stubFetch(async () => new Response("{}", { status: 200 }));
+    void renderScreen(<MfaVerifyScreen challengeToken="challenge-1" />);
+
+    const input = await screen.findByLabelText(/^Code/);
+    fireEvent.change(input, { target: { value: "123" } });
+    const verify = screen.getByRole("button", { name: "Verify" });
+    expect(verify).toHaveProperty("disabled", false);
+    fireEvent.click(verify);
+
+    await screen.findByText("Please enter all 6 digits.");
+    expect(fetchMock).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "1234" } });
+    expect(screen.queryByText("Please enter all 6 digits.")).toBeNull();
+  });
+});

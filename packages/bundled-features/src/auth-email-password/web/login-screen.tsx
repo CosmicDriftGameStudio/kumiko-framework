@@ -282,7 +282,9 @@ function LoginScreenBody({
       >
         {t("auth.login.passkeySignIn")}
       </Button>
-      <Text variant="muted">{t("auth.login.passkeyHint")}</Text>
+      <div className="text-center">
+        <Text variant="muted">{t("auth.login.passkeyHint")}</Text>
+      </div>
     </>
   ) : null;
 

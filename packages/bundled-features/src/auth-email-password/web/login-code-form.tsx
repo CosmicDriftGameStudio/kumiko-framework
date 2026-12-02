@@ -26,6 +26,7 @@ import {
 } from "./login-code-request-memory.ts";
 import { reasonToKey } from "./login-reason-key.ts";
 import { useSession } from "./session.tsx";
+import { useIncompleteCodeFeedback } from "./use-incomplete-code-feedback.ts";
 
 export type LoginCodeFormProps = {
   readonly initialEmail?: string;
@@ -146,6 +147,9 @@ export function LoginCodeForm({
   const [codeInputGeneration, setCodeInputGeneration] = useState(0);
   const [sentTo, setSentTo] = useState("");
   const sendWait = useSendWait();
+  // The server throttles per address; a throttled address must not block typing another one.
+  const [rateLimitedEmail, setRateLimitedEmail] = useState<string | null>(null);
+  const incompleteCode = useIncompleteCodeFeedback("auth.login.codeIncomplete");
 
   const sendCode = async (): Promise<void> => {
     setSubmitting(true);
@@ -158,11 +162,13 @@ export function LoginCodeForm({
       setCode("");
       setSentTo(email.trim());
       sendWait.start(LOGIN_CODE_RESEND_WAIT_SECONDS);
+      setRateLimitedEmail(null);
       setCodeHint("auth.login.codeSent");
       setStage({ kind: "code", requestId: res.requestId });
       return;
     }
     if (res.error.reason === "rate_limited" && res.error.retryAfterSeconds !== undefined) {
+      setRateLimitedEmail(email.trim());
       sendWait.start(res.error.retryAfterSeconds);
     }
     setError(res.error);
@@ -207,8 +213,15 @@ export function LoginCodeForm({
 
   const onSubmit = (e?: FormEvent): void => {
     e?.preventDefault();
-    if (stage.kind === "email") void sendCode();
-    else void signIn(stage.requestId, code);
+    if (stage.kind === "email") {
+      void sendCode();
+      return;
+    }
+    if (code.length !== LOGIN_CODE_LENGTH) {
+      incompleteCode.report();
+      return;
+    }
+    void signIn(stage.requestId, code);
   };
 
   const errorBanner = error === null ? null : <FailureBanner failure={error} />;
@@ -220,7 +233,7 @@ export function LoginCodeForm({
         onEmail={setEmail}
         emailAutoComplete={emailAutoComplete}
         submitting={submitting}
-        sendBlocked={sendWait.active}
+        sendBlocked={sendWait.active && rateLimitedEmail === email.trim()}
         errorBanner={errorBanner}
         emailStageExtra={emailStageExtra}
         onUsePassword={onUsePassword}
@@ -230,16 +243,25 @@ export function LoginCodeForm({
   }
 
   return (
-    <Form onSubmit={onSubmit}>
+    <Form onSubmit={onSubmit} focusFirstErrorKey={incompleteCode.focusKey}>
       <Banner variant="info">{t(codeHint, { email: sentTo })}</Banner>
-      <Field id="login-code" label={t("auth.login.codeLabel")} required>
+      <Field
+        id="login-code"
+        label={t("auth.login.codeLabel")}
+        required
+        issues={incompleteCode.issues}
+      >
         <Input
           key={codeInputGeneration}
           kind="code"
           id="login-code"
           name="login-code"
           value={code}
-          onChange={setCode}
+          onChange={(next) => {
+            incompleteCode.clear();
+            setCode(next);
+          }}
+          hasError={incompleteCode.issues !== undefined}
           length={LOGIN_CODE_LENGTH}
           onComplete={(complete) => void signIn(stage.requestId, complete)}
           disabled={submitting}
@@ -249,11 +271,7 @@ export function LoginCodeForm({
         />
       </Field>
       {errorBanner}
-      <Button
-        type="submit"
-        loading={submitting}
-        disabled={submitting || code.length !== LOGIN_CODE_LENGTH}
-      >
+      <Button type="submit" loading={submitting} disabled={submitting}>
         {submitting ? t("auth.login.submitting") : t("auth.login.codeSubmit")}
       </Button>
       {isPlausibleEmail(email) && (

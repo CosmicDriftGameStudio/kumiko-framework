@@ -33,6 +33,7 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.login.codeOtherEmail": "Use a different address",
     "auth.login.codeUsePassword": "Sign in with password instead",
     "auth.login.passkeyHint": "Fingerprint, face or device PIN",
+    "auth.login.codeIncomplete": "Please enter all 6 digits.",
     "auth.login.passkeySignIn": "Sign in with a passkey",
     "auth.login.passkeyFailed": "Passkey sign-in failed.",
     "auth.signupComplete.introPasswordless":

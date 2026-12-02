@@ -958,6 +958,7 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
   "auth.login.codeResendIn": "Send a new code ({seconds} s)",
   "auth.login.codeSpamHint": "No email? Check your spam folder too.",
   "auth.login.passkeyHint": "Fingerprint, face or device PIN",
+  "auth.login.codeIncomplete": "Please enter all 6 digits.",
   "auth.errors.rateLimitedWait": "Too many attempts. Please wait {minutes} minutes.",
   "auth.mfa.setup.chooseEmailHint": "We email you a code each time you sign in.",
   "auth.mfa.setup.chooseAppHint": "A code from an app such as Google Authenticator or 1Password.",

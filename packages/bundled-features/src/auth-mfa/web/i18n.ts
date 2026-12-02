@@ -19,6 +19,7 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.mfa.verify.useAuthenticatorCode": "Use the code from your app",
     "auth.mfa.verify.useRecoveryCode": "Use a recovery code instead",
     "auth.mfa.errors.invalidCode": "Invalid code. Please try again.",
+    "auth.mfa.errors.codeIncomplete": "Please enter all 6 digits.",
     "auth.mfa.errors.invalidTotpCode": "Invalid code. Please try again.",
     "auth.mfa.errors.invalidChallengeToken": "Your sign-in has expired. Please sign in again.",
     "auth.mfa.errors.challengeExpired": "Your sign-in has expired. Please sign in again.",

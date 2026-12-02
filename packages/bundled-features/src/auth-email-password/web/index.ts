@@ -101,6 +101,8 @@ export type { TenantMenuItemsProps } from "./tenant-menu-items.tsx";
 export { TenantMenuItems } from "./tenant-menu-items.tsx";
 export type { TenantSwitcherProps } from "./tenant-switcher.tsx";
 export { TenantSwitcher } from "./tenant-switcher.tsx";
+export type { IncompleteCodeFeedback } from "./use-incomplete-code-feedback.ts";
+export { useIncompleteCodeFeedback } from "./use-incomplete-code-feedback.ts";
 export type { UseRedirectAuthedFromLoginOptions } from "./use-redirect-authed-from-login.ts";
 export {
   isAuthedOnLoginPath,

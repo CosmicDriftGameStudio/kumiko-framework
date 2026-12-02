@@ -72,4 +72,16 @@ export const AUTH_PASSKEY_I18N: Readonly<Record<string, LocalizedString>> = {
     de: "Der Passkey konnte nicht hinzugefügt werden.",
   },
   "auth.passkey.add.defaultName": { en: "Passkey", de: "Passkey" },
+  "auth.passkey.add.fieldRequired": {
+    en: "Please fill in this field.",
+    de: "Bitte dieses Feld ausfüllen.",
+  },
+  "auth.passkey.add.codeIncomplete": {
+    en: "Please enter all 6 digits.",
+    de: "Bitte alle 6 Ziffern eingeben.",
+  },
+  "auth.passkey.add.codeNotSent": {
+    en: "Send the code by e-mail first.",
+    de: "Sende zuerst den Code per E-Mail.",
+  },
 };

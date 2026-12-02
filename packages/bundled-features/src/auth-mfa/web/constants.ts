@@ -69,3 +69,5 @@ export const MFA_DISABLE_SCREEN_ID = "auth-mfa-disable";
 export const MFA_REGENERATE_RECOVERY_SCREEN_ID = "auth-mfa-regenerate-recovery";
 export const MFA_ENABLE_EMAIL_SCREEN_ID = "auth-mfa-enable-email";
 export const MFA_DISABLE_EMAIL_SCREEN_ID = "auth-mfa-disable-email";
+
+export const MFA_CODE_LENGTH = 6;
