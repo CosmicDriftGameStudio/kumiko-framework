@@ -6,8 +6,10 @@ import {
 import { InternalError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
 import { invalidLoginCode } from "../errors.ts";
-import { loginCodeStore } from "../login-code-store.ts";
+import { verifyLoginCode } from "../login-code-store.ts";
+
 import {
+  claimAccountForProvenMailbox,
   completeLoginAfterCredentials,
   type LoginHandlerOptions,
   type LoginResult,
@@ -34,10 +36,13 @@ export function createLoginWithCodeHandler(opts: LoginWithCodeOptions = {}) {
         "Unauthenticated login has no caller identity yet — it looks up the user row by " +
         "id via ctx.dispatch.queryAs(SYSTEM, ...) and resolves tenant membership via " +
         "ctx.auth.resolveActiveMembership before a session exists. It also reads the MFA " +
-        "enrollment of the tenant via the mfaStatusChecker callback.",
+        "enrollment of the tenant via the mfaStatusChecker callback. When the code proves " +
+        "the mailbox of an unconfirmed account it confirms the address through " +
+        "ctx.dispatch.writeAs(SYSTEM, user:update) and revokes the credentials of every " +
+        "tenant on the unsafeRaw runner.",
     },
     // Anonymous credential intake (one-time code) — must never enter an LLM transcript.
-    agent: { expose: false },
+    agent: { expose: false, risk: "high" },
     description:
       "Signs a user in with the 6-digit code mailed by request-login-code, running the account-status, tenant-membership and MFA gates, and answering with a session or with an MFA challenge or setup requirement; every code failure is one generic error.",
     handler: async (event, ctx): Promise<WriteResult<LoginResult>> => {
@@ -48,7 +53,7 @@ export function createLoginWithCodeHandler(opts: LoginWithCodeOptions = {}) {
           }),
         );
       }
-      const verified = await loginCodeStore.verify(
+      const verified = await verifyLoginCode(
         ctx.services.redis,
         event.payload.requestId,
         event.payload.code,
@@ -60,8 +65,12 @@ export function createLoginWithCodeHandler(opts: LoginWithCodeOptions = {}) {
       });
       if (!found || found.isDeleted) return invalidLoginCode();
 
-      // No lockout and no email-verified gate: the code proves the mailbox, which
-      // is what verification stands for, and it is no password guess to count.
+      // No lockout and no email-verified gate: the code proves the mailbox, which is what
+      // verification stands for, and it is no password guess to count. An unconfirmed account is
+      // claimed instead: password, factors and sessions of whoever registered it are dropped.
+      const claimFailure = await claimAccountForProvenMailbox(ctx, found);
+      if (claimFailure !== undefined) return claimFailure;
+
       return completeLoginAfterCredentials(ctx, opts, found);
     },
   });

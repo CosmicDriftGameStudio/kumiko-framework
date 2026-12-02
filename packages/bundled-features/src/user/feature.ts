@@ -5,7 +5,7 @@ import {
   type FeatureDefinition,
   HookPhases,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { revokeAllUserCredentials } from "../auth-foundation/index.ts";
+import { EXT_ACCOUNT_CLAIM_CLEANUP, revokeAllUserCredentials } from "../auth-foundation/index.ts";
 import { createWrite } from "./handlers/create.write.ts";
 import { detailQuery } from "./handlers/detail.query.ts";
 import { findForAuthQuery } from "./handlers/find-for-auth.query.ts";
@@ -38,6 +38,7 @@ export function createUserFeature(): FeatureDefinition {
 
     // Self-extension: `user` declares AND fulfils principalStatus (precedent:
     // tier-engine/feature.ts) — wires the blocked-principal check into every stack that mounts `user`.
+    r.extendsRegistrar(EXT_ACCOUNT_CLAIM_CLEANUP, {});
     r.extendsRegistrar(EXT_PRINCIPAL_STATUS, {});
     r.applyExtension({ name: EXT_PRINCIPAL_STATUS, entity: "user", ...principalStatusPlugin });
 

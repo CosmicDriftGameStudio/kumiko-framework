@@ -3,6 +3,8 @@ import {
   EXT_USER_DATA,
   type FeatureDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { EXT_ACCOUNT_CLAIM_CLEANUP } from "../auth-foundation/index.ts";
+import { passkeyAccountClaimCleanup } from "./account-claim-cleanup.ts";
 import { type AuthPasskeyFeatureOptions, validatePasskeyOptions } from "./config.ts";
 import { createDeleteHandler } from "./handlers/delete.write.ts";
 import { listPasskeysQuery } from "./handlers/list.query.ts";
@@ -36,6 +38,11 @@ export function createAuthPasskeyFeature(opts: AuthPasskeyFeatureOptions): Featu
     r.requires({ features: ["tenant"] });
 
     r.entity(userPasskeyEntity);
+    r.applyExtension({
+      name: EXT_ACCOUNT_CLAIM_CLEANUP,
+      entity: "user-passkey",
+      ...passkeyAccountClaimCleanup,
+    });
     r.applyExtension({
       name: EXT_USER_DATA,
       entity: "user-passkey",

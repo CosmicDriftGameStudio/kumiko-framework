@@ -35,7 +35,8 @@ createAuthPasskeyFeature({
 - A code is 6 digits, valid for 10 minutes, usable once. After 5 wrong attempts it is burned. Redis stores only a hash.
 - The code is checked against its `requestId`, never looked up on its own: 6 digits are too few to be unique, and a global lookup would let a guesser hit any user's code.
 - Requests are throttled per IP and per address with the same limits as password reset mails.
-- The code proves the mailbox, so the login does not require a separately verified address. TOTP still applies: a user with an authenticator app is asked for it after the code.
+- 10 wrong codes for one account within a streak lock the code login for that account for 15 minutes, across every `requestId` and IP; the locked answer is the same generic error as a wrong code. A correct code clears the streak.
+- The code proves the mailbox. For an account whose address is already confirmed the login runs the usual gates, and a user with an authenticator app is asked for it after the code. For an account whose address was never confirmed, someone else may have registered it with a password of their own and set up a TOTP or passkey, so the code login claims the account instead: in one transaction it marks the address confirmed, deletes the password, revokes every session and access token and removes all TOTP, e-mail-code and passkey rows of that user. Then it signs the mailbox owner in without an MFA step. The same holds for `invite-accept-with-login` in a passwordless app.
 - Without `"password"` in `loginMethods` the app is passwordless: signup and invites create accounts without a password, and the password handlers (reset, change, initial password) are not registered. Options that only make sense with a password, such as `passwordReset` or `accountLockout`, are a boot error in that case. An existing account with a password keeps working through the code.
 
 Apps with their own login flow use the building block directly:

@@ -42,13 +42,15 @@ import {
 import { userTable } from "../../user/schema/user.ts";
 import { invalidCredentials, invalidLoginCode, inviteEmailMismatch } from "../errors.ts";
 import { consumeInviteToken, markInvitationAccepted } from "../invite-consumption.ts";
-import { loginCodeStore } from "../login-code-store.ts";
+import { verifyLoginCode } from "../login-code-store.ts";
 import { passwordSchema } from "../password-policy.ts";
 import {
   AUTH_LOCKOUT_DEFAULT_DURATION_MINUTES,
   AUTH_LOCKOUT_DEFAULT_MAX_FAILED_ATTEMPTS,
 } from "../web/constants.ts";
+
 import {
+  claimAccountForProvenMailbox,
   gateEnforceAccountStatus,
   gateEnforceEmailVerified,
   gateEnforceLockout,
@@ -98,6 +100,7 @@ export type InviteAcceptWithLoginOptions = {
 
 type UserAuthRow = {
   readonly id: string;
+  readonly version?: number;
   readonly passwordHash: string | null;
   readonly timezone?: string | null;
   readonly locale?: string | null;
@@ -124,7 +127,7 @@ async function proveInviteeIdentity(
         }),
       );
     }
-    const verified = await loginCodeStore.verify(ctx.services.redis, requestId, code);
+    const verified = await verifyLoginCode(ctx.services.redis, requestId, code);
     if (!verified.ok || verified.subject !== userRow.id) return invalidLoginCode();
     return undefined;
   }
@@ -158,15 +161,17 @@ export function createInviteAcceptWithLoginHandler(opts: InviteAcceptWithLoginOp
     access: { roles: ["anonymous"] },
     rateLimit: { per: "ip+handler", limit: 20, windowSeconds: 60 },
     escapeHatch: {
-      grants: ["unsafeRaw"],
+      grants: ["unsafeRaw", "systemIdentity"],
       reason:
         "Anonymous invite-accept has no session in the invited tenant yet — reads the pending " +
         "invitation by id (the invitee is not yet a member of the " +
         "invitation's tenant), adds the membership and accepts the invitation in the " +
         "invitation's tenant, which differs from the caller's tenant, and reads the MFA " +
-        "enrollment of that tenant via the mfaStatusChecker callback.",
+        "enrollment of that tenant via the mfaStatusChecker callback. A mailed code that proves " +
+        "an unconfirmed account's mailbox confirms the address through " +
+        "ctx.dispatch.writeAs(SYSTEM, user:update) and revokes the credentials of every tenant.",
     },
-    agent: { expose: false },
+    agent: { expose: false, risk: "high" },
     handler: async (event, ctx) =>
       consumeInviteToken<InviteAcceptWithLoginData>(
         ctx,
@@ -196,17 +201,25 @@ export function createInviteAcceptWithLoginHandler(opts: InviteAcceptWithLoginOp
           const proofFailure = await proveInviteeIdentity(ctx, opts, event.payload, userRow);
           if (proofFailure !== undefined) return proofFailure;
 
-          const emailGate = gateEnforceEmailVerified(
-            { id: userRow.id, emailVerified: userRow.emailVerified },
-            strictVerification,
-          );
-          if (!emailGate.ok) return emailGate.result;
+          // A code proves the mailbox itself; the claim below confirms the address.
+          if (opts.passwordless !== true) {
+            const emailGate = gateEnforceEmailVerified(
+              { id: userRow.id, emailVerified: userRow.emailVerified },
+              strictVerification,
+            );
+            if (!emailGate.ok) return emailGate.result;
+          }
 
           const statusGate = gateEnforceAccountStatus({
             id: userRow.id,
             status: userRow.status,
           });
           if (!statusGate.ok) return statusGate.result;
+
+          if (opts.passwordless === true) {
+            const claimFailure = await claimAccountForProvenMailbox(ctx, userRow);
+            if (claimFailure !== undefined) return claimFailure;
+          }
 
           const userId = userRow.id;
 

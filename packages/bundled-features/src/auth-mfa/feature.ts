@@ -4,7 +4,9 @@ import {
   type FeatureDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { type FeatureWithEnvSchema, featureWithEnvSchema } from "@cosmicdrift/kumiko-framework/env";
+import { EXT_ACCOUNT_CLAIM_CLEANUP } from "../auth-foundation/index.ts";
 import { LOGIN_CODE_MAIL_VARIABLES } from "../shared/index.ts";
+import { mfaAccountClaimCleanup } from "./account-claim-cleanup.ts";
 import { type MfaRequiredPolicy, mfaRequiredConfigKey } from "./config.ts";
 import { mfaEmailCodeLocalizedTemplate } from "./email-code-mail.ts";
 import { authMfaEnvSchema } from "./env.ts";
@@ -144,6 +146,11 @@ export function createAuthMfaFeature(
     });
 
     r.entity(userMfaEntity);
+    r.applyExtension({
+      name: EXT_ACCOUNT_CLAIM_CLEANUP,
+      entity: "user-mfa",
+      ...mfaAccountClaimCleanup,
+    });
     r.applyExtension({
       name: EXT_USER_DATA,
       entity: "user-mfa",

@@ -49,18 +49,13 @@ describe("email login code store", () => {
   test("wrong codes are invalid; after maxAttempts even the right code is expired", async () => {
     const { requestId, code } = await store.issue(testRedis.redis, "user-1");
     const wrong = wrongCodeFor(code);
-    expect(await store.verify(testRedis.redis, requestId, wrong)).toEqual({
-      ok: false,
-      reason: "invalid",
-    });
-    expect(await store.verify(testRedis.redis, requestId, wrong)).toEqual({
-      ok: false,
-      reason: "invalid",
-    });
-    expect(await store.verify(testRedis.redis, requestId, wrong)).toEqual({
-      ok: false,
-      reason: "invalid",
-    });
+    for (let attempt = 0; attempt < 3; attempt++) {
+      expect(await store.verify(testRedis.redis, requestId, wrong)).toEqual({
+        ok: false,
+        reason: "invalid",
+        subject: "user-1",
+      });
+    }
     expect(await store.verify(testRedis.redis, requestId, code)).toEqual({
       ok: false,
       reason: "expired",

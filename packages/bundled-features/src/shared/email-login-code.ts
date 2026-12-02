@@ -36,10 +36,15 @@ export type EmailLoginCodeIssued = {
 
 export type EmailLoginCodeVerifyResult =
   | { readonly ok: true; readonly subject: string }
-  | { readonly ok: false; readonly reason: "invalid" | "expired" };
+  | {
+      readonly ok: false;
+      readonly reason: "invalid" | "expired";
+      // Set on a wrong code for an issued request, so callers can count misses per account.
+      readonly subject?: string;
+    };
 
 // KEYS[1] = code key; ARGV[1] = presented hash, ARGV[2] = max attempts.
-// Returns {"ok", subject} | {"invalid"} | {"expired"}.
+// Returns {"ok", subject} | {"invalid", subject} | {"expired"}.
 const VERIFY_SCRIPT = `
 local stored = redis.call('HMGET', KEYS[1], 'codeHash', 'subject')
 if not stored[1] then return {'expired'} end
@@ -54,7 +59,7 @@ if stored[1] == ARGV[1] then
   return {'ok', stored[2]}
 end
 if attempts >= maxAttempts then redis.call('DEL', KEYS[1]) end
-return {'invalid'}
+return {'invalid', stored[2]}
 `;
 
 function newRequestId(): string {
@@ -122,7 +127,12 @@ export function createEmailLoginCodeStore(opts: {
     );
     if (!isVerifyReply(reply)) throw new Error("email-login-code: unexpected verify reply");
     if (reply[0] === "ok" && reply[1] !== undefined) return { ok: true, subject: reply[1] };
-    return { ok: false, reason: reply[0] === "invalid" ? "invalid" : "expired" };
+    if (reply[0] === "invalid") {
+      return reply[1] === undefined
+        ? { ok: false, reason: "invalid" }
+        : { ok: false, reason: "invalid", subject: reply[1] };
+    }
+    return { ok: false, reason: "expired" };
   }
 
   async function revoke(redis: Redis, requestId: string): Promise<void> {

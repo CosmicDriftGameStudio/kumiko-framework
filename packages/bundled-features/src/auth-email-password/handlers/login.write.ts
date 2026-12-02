@@ -16,13 +16,22 @@ import {
 import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
 import * as z from "zod";
 import {
+  removeFactorsOfClaimedAccount,
+  revokeAllUserCredentials,
+} from "../../auth-foundation/index.ts";
+import {
   chooseActiveMembership,
   mintAuthSession,
   normalizeEmail,
   verifyDummyPassword,
   verifyPassword,
 } from "../../shared/index.ts";
-import { isPrincipalBlockedForNewAuth, USER_STATUS, UserQueries } from "../../user/index.ts";
+import {
+  isPrincipalBlockedForNewAuth,
+  USER_STATUS,
+  UserHandlers,
+  UserQueries,
+} from "../../user/index.ts";
 import { type AuthUserRow, parseAuthUserRow } from "../auth-user-row.ts";
 import {
   accountLocked,
@@ -344,6 +353,39 @@ export async function sessionForVerifiedUser(
     found.locale,
   );
   return { isSuccess: true, data: session };
+}
+
+// A mailed code proved the mailbox of this account. If its address was never confirmed, the
+// account may have been registered by someone else with a password of their choice (and maybe a
+// TOTP or passkey): drop all of that and confirm the address, so the rightful owner does not share
+// the account. Callers must run this inside the handler's transaction, before any session is minted.
+// A confirmed account is left alone.
+export async function claimAccountForProvenMailbox(
+  ctx: HandlerContext,
+  account: {
+    readonly id: string;
+    readonly version?: number | undefined;
+    readonly emailVerified?: boolean | null | undefined;
+  },
+): Promise<WriteFailure | undefined> {
+  if (account.emailVerified === true) return undefined;
+  if (account.version === undefined) {
+    return writeFailure(
+      new InternalError({ message: `[auth] user ${account.id} has no version to claim` }),
+    );
+  }
+
+  const claim = await ctx.dispatch.writeAs(createSystemUser(SYSTEM_USER_ID), UserHandlers.update, {
+    id: account.id,
+    version: account.version,
+    changes: { emailVerified: true, passwordHash: null },
+  });
+  if (!claim.isSuccess) return claim;
+
+  const runner = ctx.db.unsafeRawAllTenants();
+  await removeFactorsOfClaimedAccount(ctx.registry, runner, account.id);
+  await revokeAllUserCredentials(ctx.registry, runner, account.id, {});
+  return undefined;
 }
 
 // Everything after the credential proof: status and membership gates, MFA gate,

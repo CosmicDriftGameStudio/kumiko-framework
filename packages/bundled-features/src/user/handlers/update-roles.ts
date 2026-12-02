@@ -69,7 +69,7 @@ type RolesUpdateEvent = {
       locale?: string;
       timezone?: string;
       email?: string;
-      passwordHash?: string;
+      passwordHash?: string | null;
       lastActiveTenantId?: string;
       emailVerified?: boolean;
     };

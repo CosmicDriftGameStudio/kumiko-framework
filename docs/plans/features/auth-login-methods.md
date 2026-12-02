@@ -1,7 +1,7 @@
 ---
 status: in-progress
 verified: 2026-12-02
-next: "Welle 1: Mail-Code-Baustein (shared), dann Welle 2 parallel"
+next: "Sicherheits-Fixrunde (Code-Login auf unbestätigte Konten, Migrationshinweis, Sperre pro Konto), e2e, Abnahme der Screens, dann ein Push"
 track: framework
 ---
 
@@ -44,5 +44,5 @@ Danach einmal Typecheck, betroffene Unit- und Integrationstests, e2e der Login-S
 
 - **Timeline Murder:** Code zusätzlich in die vorhandene Link-Mail des `account`-Features, Screen „Code eingeben“ in der App.
 - **show-pony:** `loginMethods: ["password", "code"]` als Demo des Framework-Logins per Code.
-- **Studio** (`kumiko-studio`, Login-Seite in `kumiko-platform/apps/studio`): `factors: ["totp", "email"]` und Passkey.
+- **Studio** (`kumiko-studio`): `factors: ["totp", "email"]` und Passkey. Die echte Login-Seite ist `kumiko-platform/apps/studio/src/components/LoginPage.astro` und liest `login-options` nicht; Passkey-Knopf und Autofill dort sind eigene Pilot-Arbeit.
 - **Webseiten:** docs.kumiko.rocks und kumiko.rocks (Feature-Seite Auth, Screenshots) über `/kumiko-update-runde`.
