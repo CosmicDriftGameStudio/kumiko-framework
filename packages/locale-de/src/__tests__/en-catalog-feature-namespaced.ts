@@ -950,6 +950,26 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
   "connectors.files.deleting": "being deleted",
   "connectors.files.first": "Back to the first files",
   "screen:auth-mfa-enable-email.title": "Code by e-mail",
-  "screen:auth-mfa-disable-email.title": "Turn off code by e-mail",
+  "screen:auth-mfa-disable-email.title": "Code by e-mail: on",
   "auth-mfa:notify.mfa-email-code.label": "Verification code (second factor)",
+  "auth.login.codeEnter":
+    "You opened the link on another device. For security, enter the code from the email.",
+  "auth.login.codeResend": "Send a new code",
+  "auth.login.codeResendIn": "Send a new code ({seconds} s)",
+  "auth.login.codeSpamHint": "No email? Check your spam folder too.",
+  "auth.login.passkeyHint": "Fingerprint, face or device PIN",
+  "auth.errors.rateLimitedWait": "Too many attempts. Please wait {minutes} minutes.",
+  "auth.mfa.setup.chooseEmailHint": "We email you a code each time you sign in.",
+  "auth.mfa.setup.chooseAppHint": "A code from an app such as Google Authenticator or 1Password.",
+  "auth.mfa.setup.emailDone": "Code by e-mail is on",
+  "auth.passkey.add.nameHint": "e.g. My laptop",
+  "auth.passkey.add.addedHint":
+    "On this device you can now sign in with fingerprint, face or device PIN.",
+  "auth.passkey.add.confirmPassword": "For security, confirm with your password.",
+  "auth.passkey.add.confirmMail": "For security, confirm with the code from your e-mail.",
+  "auth.passkey.add.confirmPasswordMail":
+    "For security, confirm with your password and the code from your e-mail.",
+  "auth.passkey.add.confirmPasswordMfa":
+    "For security, confirm with your password and your 2FA code.",
+  "auth.passkey.add.confirmMfa": "For security, confirm with your 2FA code.",
 };

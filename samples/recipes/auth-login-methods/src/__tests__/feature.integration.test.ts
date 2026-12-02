@@ -142,9 +142,9 @@ async function seedConfirmedPasswordlessUser(email: string): Promise<SessionUser
 
 function codeFromSentMail(): string {
   const sent = emailTransport.sent[0];
-  const match = /\b(\d{6})\b/.exec(sent?.text ?? "");
-  if (!match?.[1]) throw new Error("no 6-digit code in the mail");
-  return match[1];
+  const match = /\b(\d{3}) (\d{3})\b/.exec(sent?.text ?? "");
+  if (!match?.[1] || !match[2]) throw new Error("no grouped 6-digit code in the mail");
+  return `${match[1]}${match[2]}`;
 }
 
 describe("code login without a password", () => {

@@ -67,7 +67,7 @@ describe("MfaSetupPreauthScreen", () => {
         <MfaSetupPreauthScreen preauthSetupToken="preauth-1" accountLabel="user@example.com" />
       </Wrapper>,
     );
-    screen.getByText("Two-factor authentication required");
+    screen.getByText("Set up extra security");
     await screen.findByRole("button", { name: "Start setup" });
     expect(screen.queryByLabelText(/^Code from your authenticator app/)).toBeNull();
   });

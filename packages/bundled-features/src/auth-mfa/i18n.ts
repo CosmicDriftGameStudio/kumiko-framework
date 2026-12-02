@@ -71,14 +71,12 @@ export const AUTH_MFA_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = 
     en: "Receive a sign-in code by e-mail instead of using an authenticator app.",
   },
   "auth-mfa.screen.auth-mfa-disable-email.subtitle": {
-    en: "Turn off the e-mail code. Other sessions and access tokens are signed out.",
+    en: "You get a code by e-mail when you sign in. To turn it off you first confirm with a code.",
   },
   "screen:auth-mfa-enable-email.title": {
     en: "Code by e-mail",
   },
-  "screen:auth-mfa-disable-email.title": {
-    en: "Turn off code by e-mail",
-  },
+  "screen:auth-mfa-disable-email.title": { en: "Code by e-mail: on" },
   "mfa.enableEmail.start": { en: "Send code" },
   "mfa.enableEmail.reveal.title": { en: "Check your inbox" },
   "mfa.enableEmail.reveal.hint": {
@@ -88,7 +86,7 @@ export const AUTH_MFA_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = 
     en: "The e-mail code is now turned on.",
   },
   "mfa.email.reveal.sentTo": { en: "Code sent to" },
-  "mfa.disableEmail.start": { en: "Send code" },
+  "mfa.disableEmail.start": { en: "Turn off" },
   "mfa.disableEmail.reveal.title": { en: "Check your inbox" },
   "mfa.disableEmail.reveal.hint": {
     en: "We sent a 6-digit code to this address. Enter it below to turn off the e-mail code.",

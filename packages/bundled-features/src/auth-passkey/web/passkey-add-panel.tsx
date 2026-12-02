@@ -75,6 +75,15 @@ type ConfirmationFieldsProps = {
   readonly onSendCode: () => void;
 };
 
+function confirmationHintKey(asks: Asks): string | null {
+  if (asks.password && asks.mailCode) return "auth.passkey.add.confirmPasswordMail";
+  if (asks.password && asks.mfa) return "auth.passkey.add.confirmPasswordMfa";
+  if (asks.password) return "auth.passkey.add.confirmPassword";
+  if (asks.mailCode) return "auth.passkey.add.confirmMail";
+  if (asks.mfa) return "auth.passkey.add.confirmMfa";
+  return null;
+}
+
 function ConfirmationFields({
   asks,
   values,
@@ -84,14 +93,16 @@ function ConfirmationFields({
   onSendCode,
 }: ConfirmationFieldsProps): ReactNode {
   const t = useTranslation();
-  const { Field, Input, Button, Banner } = usePrimitives();
+  const { Field, Input, Button, Banner, Text } = usePrimitives();
   const { currentPassword, mfaCode, emailCode } = values;
+  const hintKey = confirmationHintKey(asks);
   const { setCurrentPassword, setMfaCode, setEmailCode } = onChange;
   const asksPassword = asks.password;
   const asksMfa = asks.mfa;
   const asksMailCode = asks.mailCode;
   return (
     <>
+      {hintKey !== null && <Text variant="muted">{t(hintKey)}</Text>}
       {asksPassword && (
         <Field id="passkey-add-password" label={t("auth.passkey.add.password")} required>
           <Input
@@ -183,7 +194,7 @@ async function requestMailCode(dispatcher: PasskeyWriteClient): Promise<string |
 // Custom only because navigator.credentials has no declarative counterpart; list, rename and delete are declarative screens.
 export function PasskeyAddPanel(): ReactNode {
   const t = useTranslation();
-  const { Field, Input, Button, Banner, Card } = usePrimitives();
+  const { Field, Input, Button, Banner, Card, Text } = usePrimitives();
   const dispatcher = useDispatcher();
   const { toast } = useToast();
   const reloadQueries = useReloadQueries();
@@ -195,6 +206,7 @@ export function PasskeyAddPanel(): ReactNode {
   const [emailRequestId, setEmailRequestId] = useState<string | null>(null);
   const [emailCode, setEmailCode] = useState("");
   const [status, setStatus] = useState<PanelStatus>({ kind: "idle" });
+  const [justAdded, setJustAdded] = useState(false);
   const asks = asksFor(confirmation.data);
 
   const onSendCode = (): void => {
@@ -213,6 +225,7 @@ export function PasskeyAddPanel(): ReactNode {
   const onAdd = (): void => {
     void (async () => {
       setStatus({ kind: "busy" });
+      setJustAdded(false);
       const result = await registerPasskey(dispatcher, name.trim(), {
         currentPassword,
         mfaCode,
@@ -222,6 +235,7 @@ export function PasskeyAddPanel(): ReactNode {
         setName(defaultName);
         void reloadQueries(AuthPasskeyQueries.list);
         toast({ title: t("auth.passkey.add.success"), variant: "ok" });
+        setJustAdded(true);
         setCurrentPassword("");
         setMfaCode("");
         setEmailRequestId(null);
@@ -241,7 +255,13 @@ export function PasskeyAddPanel(): ReactNode {
   return (
     <Card slots={{ title: t("auth.passkey.add.title") }}>
       <Stack gap="md">
-        <Field id="passkey-add-name" label={t("auth.passkey.add.name")} required>
+        {justAdded && <Banner variant="info">{t("auth.passkey.add.addedHint")}</Banner>}
+        <Field
+          id="passkey-add-name"
+          label={t("auth.passkey.add.name")}
+          description={<Text variant="muted">{t("auth.passkey.add.nameHint")}</Text>}
+          required
+        >
           <Input
             kind="text"
             id="passkey-add-name"

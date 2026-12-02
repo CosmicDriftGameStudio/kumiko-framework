@@ -82,6 +82,7 @@ export { isKnownLoginIp, rememberLoginIp } from "./known-login-ips.ts";
 export { createLockoutCounter, type LockoutCounterState } from "./lockout-counter.ts";
 export {
   buildLoginCodeMailBody,
+  groupMailCode,
   LOGIN_CODE_MAIL_VARIABLES,
   type LoginCodeMailTexts,
 } from "./login-code-mail.ts";

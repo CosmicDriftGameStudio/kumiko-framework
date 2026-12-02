@@ -32,6 +32,7 @@ import { authMailRendererFeatures, seedAuthMailTemplates } from "./auth-mail-sta
 const emailTransport = createInMemoryTransport();
 const systemAdmin = TestUsers.systemAdmin;
 const TENANT_ID = "00000000-0000-4000-8000-000000000001";
+const PLATFORM_TITLE = "Plattform Status";
 const loginCodePage = "https://app.example.com/login";
 
 let stack: TestStack;
@@ -47,7 +48,7 @@ beforeAll(async () => {
       createConfigFeature(),
       createUserFeature(),
       createTenantFeature(),
-      ...authMailRendererFeatures(),
+      ...authMailRendererFeatures({ title: PLATFORM_TITLE }),
       createDeliveryFeature(),
       createChannelEmailFeature({
         transport: emailTransport,
@@ -161,6 +162,14 @@ describe("POST /auth/request-login-code + /auth/login-with-code", () => {
     expect(body.user.id).toBe(userId);
     expect(body.user.tenantId).toBe(TENANT_ID);
     expect(res.headers.get("set-cookie")).toContain("kumiko_auth");
+  });
+
+  test("a code mail requested anonymously carries the platform brand in its header", async () => {
+    await seedUser("brand@example.com");
+
+    await requestedId("brand@example.com");
+
+    expect(emailTransport.sent[0]?.text).toContain(PLATFORM_TITLE);
   });
 
   test("a code works once", async () => {

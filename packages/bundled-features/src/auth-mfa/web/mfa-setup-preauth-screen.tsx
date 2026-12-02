@@ -14,7 +14,7 @@
 // stays "unauthenticated" until the next reload.
 
 import { useOnKeyChange, usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
-import { Stack } from "@cosmicdrift/kumiko-renderer/web";
+import { Stack, useToast } from "@cosmicdrift/kumiko-renderer/web";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { AuthCard } from "../../auth-email-password/web/index.ts";
 import type { MfaFactor } from "./constants.ts";
@@ -100,37 +100,45 @@ function FactorChoice({
   readonly onStartEmail: () => void;
 }): ReactNode {
   const t = useTranslation();
-  const { Button } = usePrimitives();
+  const { Button, Text } = usePrimitives();
   const bothOffered = offersTotp && offersEmail;
   return (
     <Stack gap="md">
-      <span className="text-sm text-muted-foreground">
-        {offersTotp && offersEmail ? t("auth.mfa.setup.chooseIntro") : null}
-        {offersTotp && !offersEmail ? t("auth.mfa.setup.intro") : null}
-        {!offersTotp && offersEmail ? t("auth.mfa.setup.emailIntro") : null}
-      </span>
-      <Stack gap="sm">
-        {offersTotp ? (
-          <Button
-            variant={bothOffered ? "secondary" : "primary"}
-            width="full"
-            onClick={onStartTotp}
-            loading={busy}
-            disabled={busy}
-          >
-            {offersEmail ? t("auth.mfa.setup.chooseApp") : t("auth.mfa.setup.start")}
-          </Button>
-        ) : null}
+      {bothOffered ? null : (
+        <Text variant="muted">
+          {offersTotp ? t("auth.mfa.setup.intro") : t("auth.mfa.setup.emailIntro")}
+        </Text>
+      )}
+      <Stack gap="md">
         {offersEmail ? (
-          <Button
-            variant={bothOffered ? "secondary" : "primary"}
-            width="full"
-            onClick={onStartEmail}
-            loading={busy}
-            disabled={busy}
-          >
-            {t("auth.mfa.setup.chooseEmail")}
-          </Button>
+          <Stack gap="sm">
+            <Button
+              variant={bothOffered ? "secondary" : "primary"}
+              width="full"
+              onClick={onStartEmail}
+              loading={busy}
+              disabled={busy}
+            >
+              {t("auth.mfa.setup.chooseEmail")}
+            </Button>
+            {bothOffered ? (
+              <Text variant="muted">{t("auth.mfa.setup.chooseEmailHint")}</Text>
+            ) : null}
+          </Stack>
+        ) : null}
+        {offersTotp ? (
+          <Stack gap="sm">
+            <Button
+              variant={bothOffered ? "secondary" : "primary"}
+              width="full"
+              onClick={onStartTotp}
+              loading={busy}
+              disabled={busy}
+            >
+              {offersEmail ? t("auth.mfa.setup.chooseApp") : t("auth.mfa.setup.start")}
+            </Button>
+            {bothOffered ? <Text variant="muted">{t("auth.mfa.setup.chooseAppHint")}</Text> : null}
+          </Stack>
         ) : null}
       </Stack>
     </Stack>
@@ -157,10 +165,10 @@ function EmailCodeForm({
   readonly onComplete: (code: string) => void;
 }): ReactNode {
   const t = useTranslation();
-  const { Button, Field, Form, Input, Section } = usePrimitives();
+  const { Button, Field, Form, Input } = usePrimitives();
   return (
     <Form onSubmit={onSubmit}>
-      <Section testId="mfa-setup-preauth-email">
+      <Stack gap="md" testId="mfa-setup-preauth-email">
         <span className="text-sm text-muted-foreground break-words">
           {t("auth.mfa.setup.emailSentTo", { email: maskedEmail })}
         </span>
@@ -179,17 +187,16 @@ function EmailCodeForm({
             autoFocus
           />
         </Field>
-        <div className="flex justify-end">
-          <Button
-            type="submit"
-            variant="primary"
-            loading={busy}
-            disabled={busy || code.length !== 6}
-          >
-            {t("auth.mfa.setup.confirm")}
-          </Button>
-        </div>
-      </Section>
+        <Button
+          type="submit"
+          variant="primary"
+          width="full"
+          loading={busy}
+          disabled={busy || code.length !== 6}
+        >
+          {t("auth.mfa.setup.confirm")}
+        </Button>
+      </Stack>
     </Form>
   );
 }
@@ -301,6 +308,7 @@ export function MfaSetupPreauthScreen({
 }: MfaSetupPreauthScreenProps): ReactNode {
   const t = useTranslation();
   const { Button, Banner } = usePrimitives();
+  const { toast } = useToast();
 
   const [setup, setSetup] = useState<SetupState | null>(null);
   const [acknowledged, setAcknowledged] = useState(false);
@@ -361,6 +369,7 @@ export function MfaSetupPreauthScreen({
         setAttempt((n) => n + 1);
         return;
       }
+      toast({ title: t("auth.mfa.setup.emailDone"), variant: "ok" });
       onSuccess?.(res.data.landingPath);
     });
   };

@@ -14,7 +14,7 @@ function accountEmailOf(me: unknown): string | null {
   return typeof email === "string" && email.includes("@") ? email : null;
 }
 
-export function createEnableEmailStartHandler() {
+export function createEnableEmailStartHandler(opts: { readonly issuer: string }) {
   return defineWriteHandler({
     name: "enable-email-start",
     schema: z.object({}),
@@ -43,7 +43,12 @@ export function createEnableEmailStartHandler() {
       if (email === null) return noEmailAddress();
 
       const issued = await mfaEmailEnrollCodes.issue(ctx.services.redis, event.user.id);
-      await sendMfaEmailCode(ctx, { email, code: issued.code, userLocale: event.user.locale });
+      await sendMfaEmailCode(ctx, {
+        email,
+        code: issued.code,
+        appName: opts.issuer,
+        userLocale: event.user.locale,
+      });
       return {
         isSuccess: true,
         data: { requestId: issued.requestId, maskedEmail: maskEmailAddress(email) },

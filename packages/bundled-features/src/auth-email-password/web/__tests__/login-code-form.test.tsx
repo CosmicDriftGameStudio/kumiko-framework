@@ -56,7 +56,57 @@ describe("LoginCodeForm", () => {
     fireEvent.change(codeInput, { target: { value: "000000" } });
 
     await waitFor(() =>
-      expect(screen.getByRole("alert").textContent).toBe("This code is invalid or has expired."),
+      expect(screen.getByRole("alert").textContent).toBe(
+        "The code is wrong or has expired. Check the digits or request a new code.",
+      ),
+    );
+    expect((screen.getByLabelText(/^Code/) as HTMLInputElement).value).toBe("");
+  });
+
+  test("the code step names the address and offers a new code only after the wait", async () => {
+    renderWithProviders(<LoginCodeForm initialEmail="demo@example.com" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Send code" }));
+    await screen.findByLabelText(/^Code/);
+
+    screen.getByText(/We sent a code to demo@example.com/);
+    screen.getByText("No email? Check your spam folder too.");
+    const resend = screen.getByRole("button", { name: /Send a new code \(\d+ s\)/ });
+    expect((resend as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test("the way back to the address step clears the error", async () => {
+    renderWithProviders(<LoginCodeForm initialEmail="demo@example.com" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Send code" }));
+    fireEvent.change(await screen.findByLabelText(/^Code/), { target: { value: "000000" } });
+    await screen.findByRole("alert");
+
+    fireEvent.click(screen.getByRole("button", { name: "Use a different address" }));
+
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  test("sendOnMount requests the code for the typed address without a click", async () => {
+    requestLoginCodeMock.mockClear();
+    renderWithProviders(<LoginCodeForm initialEmail="demo@example.com" sendOnMount />);
+
+    await screen.findByLabelText(/^Code/);
+    expect(requestLoginCodeMock).toHaveBeenCalledTimes(1);
+  });
+
+  test("a rate limit names the minutes and blocks sending until then", async () => {
+    requestLoginCodeMock.mockImplementationOnce(async () => ({
+      ok: false,
+      error: { reason: "rate_limited", retryAfterSeconds: 600 },
+    }));
+    renderWithProviders(<LoginCodeForm initialEmail="demo@example.com" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Send code" }));
+
+    await screen.findByText("Too many attempts. Please wait 10 minutes.");
+    expect((screen.getByRole("button", { name: "Send code" }) as HTMLButtonElement).disabled).toBe(
+      true,
     );
   });
 
@@ -135,6 +185,8 @@ describe("LoginCodeForm mail link", () => {
     const codeInput = await screen.findByLabelText(/^Code/);
     expect((codeInput as HTMLInputElement).value).toBe("");
     expect(screen.queryByText("Code taken over from your email.")).toBeNull();
+    screen.getByText(/opened the link on another device/);
+    expect(screen.queryByText(/we have emailed/)).toBeNull();
     expect(loginWithCodeMock).not.toHaveBeenCalled();
   });
 });

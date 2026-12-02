@@ -70,6 +70,13 @@ function SignupCompleteBody({
   const [continueHref, setContinueHref] = useState<string | null>(null);
   const [mfaPending, setMfaPending] = useState(false);
 
+  // The one click on "activate" stays (mail scanners open links); after it a passwordless
+  // signup goes straight into the app instead of stopping at a confirmation page.
+  const finish = (href: string): void => {
+    setContinueHref(href);
+    if (passwordless) window.location.assign(href);
+  };
+
   const doSubmit = async (): Promise<void> => {
     setError(null);
     if (!passwordless) {
@@ -101,13 +108,13 @@ function SignupCompleteBody({
       }
       // A claimed handover keeps its app-defined target.
       if (returnTo !== null && res.data.handover === undefined) {
-        setContinueHref(returnTo);
+        finish(returnTo);
         return;
       }
       // Cookies are already set (auto-login). Show a confirmation with an
       // explicit continue button instead of navigating away silently —
       // the user otherwise gets no signal that activation worked.
-      setContinueHref(
+      finish(
         resolvePostAuthHref(res.data.landingPath, loggedInHref, {
           tenantKey: res.data.tenantKey,
           roles: res.data.user.roles,

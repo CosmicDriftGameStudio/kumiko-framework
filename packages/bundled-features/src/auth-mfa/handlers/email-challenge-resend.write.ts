@@ -20,11 +20,14 @@ import {
 } from "../web/constants.ts";
 import type { EmailChallengeOptions } from "./challenge-info.query.ts";
 
-export function createEmailChallengeResendHandler(opts: EmailChallengeOptions) {
+export function createEmailChallengeResendHandler(
+  opts: EmailChallengeOptions & { readonly issuer: string },
+) {
   return defineWriteHandler({
     name: "email-challenge-resend",
     schema: z.object({ challengeToken: z.string().min(1) }),
     access: { roles: ["anonymous"], personalData: "public-intake" },
+    tenantlessAnonymous: true,
     rateLimit: { per: "ip+handler", limit: 5, windowSeconds: 300 },
     escapeHatch: {
       grants: ["systemIdentity", "unsafeRaw"],
@@ -89,6 +92,7 @@ export function createEmailChallengeResendHandler(opts: EmailChallengeOptions) {
       await sendMfaEmailCode(ctx, {
         email: target.email,
         code: issued.code,
+        appName: opts.issuer,
         userLocale: target.locale,
       });
 

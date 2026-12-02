@@ -190,6 +190,7 @@ export function createAuthMfaFeature(
       get challengeTokenSecret() {
         return tokenSecrets().challengeTokenSecret;
       },
+      issuer: opts.issuer,
     };
 
     const handlers = {
@@ -224,7 +225,7 @@ export function createAuthMfaFeature(
         regenerateRecovery: r.writeHandler(createRegenerateRecoveryHandler()),
       }),
       ...(hasEmail && {
-        enableEmailStart: r.writeHandler(createEnableEmailStartHandler()),
+        enableEmailStart: r.writeHandler(createEnableEmailStartHandler({ issuer: opts.issuer })),
         enableEmailConfirm: r.writeHandler(createEnableEmailConfirmHandler()),
         enableEmailStartPreauth: r.writeHandler(
           createEnableEmailStartPreauthHandler({
@@ -234,9 +235,10 @@ export function createAuthMfaFeature(
             get setupTokenSecret() {
               return tokenSecrets().setupTokenSecret;
             },
+            issuer: opts.issuer,
           }),
         ),
-        disableEmailStart: r.writeHandler(createDisableEmailStartHandler()),
+        disableEmailStart: r.writeHandler(createDisableEmailStartHandler({ issuer: opts.issuer })),
         disableEmailConfirm: r.writeHandler(createDisableEmailConfirmHandler()),
         emailChallengeResend: r.writeHandler(
           createEmailChallengeResendHandler(emailPreauthOptions),
@@ -276,6 +278,7 @@ export function createAuthMfaFeature(
       get challengeTokenSecret() {
         return tokenSecrets().challengeTokenSecret;
       },
+      issuer: opts.issuer,
       ...(opts.requiredPolicy && { requiredPolicy: opts.requiredPolicy }),
     });
 

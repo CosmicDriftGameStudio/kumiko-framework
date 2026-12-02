@@ -50,6 +50,7 @@ function claimField(ctx: HandlerContext): { readonly claimId?: string } {
 
 export function createMfaStatusChecker(opts: {
   readonly challengeTokenSecret: string;
+  readonly issuer: string;
   readonly requiredPolicy?: MfaRequiredPolicy;
 }): MfaStatusChecker {
   return async (ctx, userId, tenantId, roles) => {
@@ -96,6 +97,7 @@ export function createMfaStatusChecker(opts: {
       await sendMfaEmailCode(ctx, {
         email: target.email,
         code: issued.code,
+        appName: opts.issuer,
         userLocale: target.locale,
       });
       const { token } = signMfaChallengeToken(

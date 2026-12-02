@@ -78,6 +78,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.errors.accountLockedRetry": "Cuenta bloqueada. Vuelve a intentarlo en {minutes} minutos.",
   "auth.errors.rateLimitedRetry":
     "Demasiadas solicitudes. Vuelve a intentarlo en {minutes} minutos.",
+  "auth.errors.rateLimitedWait": "Demasiados intentos. Espera {minutes} minutos.",
   "auth.errors.accountRestricted":
     "Cuenta pausada (protección de datos, art. 18). Levanta la pausa para volver a iniciar sesión.",
   "auth.errors.emailNotVerified": "El correo electrónico aún no está confirmado.",
@@ -93,7 +94,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.errors.invalidResetToken": "El enlace no es válido o ha caducado. Solicita uno nuevo.",
   "auth.errors.invalidSignupToken":
     "El enlace de activación no es válido o ha caducado. Solicita uno nuevo.",
-  "auth.errors.invalidLoginCode": "Este código no es válido o ha caducado.",
+  "auth.errors.invalidLoginCode":
+    "El código no es correcto o ha caducado. Revisa los dígitos o solicita un código nuevo.",
   "auth.errors.invalidUnlockToken":
     "El enlace de desbloqueo no es válido o ha caducado. Solicita uno nuevo.",
   "auth.errors.invalidVerificationToken": "El enlace de confirmación no es válido o ha caducado.",
@@ -147,16 +149,22 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.login.or": "o",
   "auth.login.codeSend": "Enviar código",
   "auth.login.codeSent":
-    "Si existe una cuenta para esta dirección, te hemos enviado un código de 6 dígitos por correo. Es válido durante 10 minutos.",
+    "Hemos enviado un código a {email}, si existe una cuenta para esa dirección. Es válido durante 10 minutos.",
+  "auth.login.codeResend": "Enviar un código nuevo",
+  "auth.login.codeResendIn": "Enviar un código nuevo ({seconds} s)",
+  "auth.login.codeSpamHint": "¿No ves el correo? Revisa también la carpeta de spam.",
   "auth.login.codeFromLink": "Código de tu correo electrónico aplicado.",
+  "auth.login.codeEnter":
+    "Has abierto el enlace en otro dispositivo. Por seguridad, introduce el código del correo electrónico.",
   "auth.login.codeLabel": "Código",
   "auth.login.codeSubmit": "Iniciar sesión",
   "auth.login.codeOtherEmail": "Usar otra dirección",
   "auth.login.codeUsePassword": "Iniciar sesión con contraseña",
+  "auth.login.passkeyHint": "Huella, rostro o PIN del dispositivo",
   "auth.login.passkeySignIn": "Iniciar sesión con una clave de acceso",
   "auth.login.passkeyFailed": "No se pudo iniciar sesión con la clave de acceso.",
   "auth.signupComplete.introPasswordless":
-    "Tu dirección de correo está confirmada. Activa la cuenta para continuar; no hace falta contraseña.",
+    "Haz clic en «Activar cuenta» para empezar. No necesitas contraseña.",
   "auth.login.submit": "Iniciar sesión",
   "auth.login.submitting": "…",
   "auth.login.title": "Iniciar sesión",
@@ -169,12 +177,12 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth-email-password:notify.login-code.label": "Código de acceso",
   "auth.login.unlockAccount": "¿Desbloquear cuenta?",
   "auth.mail.activation.button": "Activar cuenta",
-  "auth.mail.activation.expiry": "El enlace es válido durante {duration} (hasta {when}).",
+  "auth.mail.activation.expiry": "El enlace es válido durante {duration}.",
   "auth.mail.activation.greeting": "Bienvenido,",
   "auth.mail.activation.ignore":
     "Si no te has registrado, puedes ignorar este correo — no se crea ninguna cuenta hasta que abras el enlace.",
   "auth.mail.activation.intro":
-    "haz clic en el siguiente enlace para activar tu cuenta de {app}. El siguiente paso es elegir tu contraseña:",
+    "haz clic en el siguiente enlace para activar tu cuenta. El siguiente paso es elegir tu contraseña:",
   "auth.mail.activation.subject": "{app} — Activa tu cuenta",
   "auth.mail.appNameDefault": "Cuenta",
   "auth.mail.initialPassword.button": "Establecer contraseña",
@@ -200,7 +208,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.mail.reset.intro":
     "has solicitado restablecer la contraseña de {app}. Haz clic en el siguiente enlace para establecer una nueva:",
   "auth.mail.reset.subject": "{app} — Restablecer contraseña",
-  "auth.mail.loginCode.subject": "Tu código de acceso",
+  "auth.mail.loginCode.subject": "{code} es tu código de acceso",
+  "auth.mail.loginCode.title": "Tu código de acceso",
   "auth.mail.loginCode.intro": "Usa este código para iniciar sesión:",
   "auth.mail.loginCode.expiry": "El código es válido durante {validFor} y se puede usar una vez.",
   "auth.mail.loginCode.ignore": "Si no intentaste iniciar sesión, puedes ignorar este correo.",
@@ -265,8 +274,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
     "Escanea el código QR con una app de autenticación (p. ej. Google Authenticator, 1Password).",
   "auth.mfa.setup.start": "Iniciar configuración",
   "auth.mfa.setup.subtitle":
-    "Tu cuenta requiere verificación en dos pasos. Configúrala ahora para iniciar sesión.",
-  "auth.mfa.setup.title": "Se requiere verificación en dos pasos",
+    "Tu cuenta necesita un segundo paso al iniciar sesión. Elige cómo recibirlo.",
+  "auth.mfa.setup.title": "Configura una seguridad adicional",
   "auth.mfa.verify.backToLogin": "Volver al inicio de sesión",
   "auth.mfa.verify.code": "Código",
   "auth.mfa.verify.recoveryCode": "Código de recuperación",
@@ -3599,8 +3608,11 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.mfa.errors.noEmailAddress":
     "Tu cuenta no tiene una dirección de correo a la que enviar el código.",
   "auth.mfa.errors.resendTooSoon": "Espera un momento antes de pedir otro código.",
-  "auth.mfa.setup.chooseIntro": "Elige cómo quieres recibir el segundo factor.",
   "auth.mfa.setup.chooseApp": "App de autenticación",
+  "auth.mfa.setup.chooseEmailHint": "Te enviamos un código por correo en cada inicio de sesión.",
+  "auth.mfa.setup.chooseAppHint":
+    "Un código de una aplicación como Google Authenticator o 1Password.",
+  "auth.mfa.setup.emailDone": "El código por correo está activo",
   "auth.mfa.setup.chooseEmail": "Código por correo",
   "auth.mfa.setup.emailIntro": "Enviaremos un código a la dirección de correo de tu cuenta.",
   "auth.mfa.setup.emailSentTo":
@@ -3608,24 +3620,24 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth-mfa.screen.auth-mfa-enable-email.subtitle":
     "Recibe un código por correo al iniciar sesión en lugar de usar una app de autenticación.",
   "auth-mfa.screen.auth-mfa-disable-email.subtitle":
-    "Desactiva el código por correo. Se cerrarán las demás sesiones y los tokens de acceso.",
+    "Al iniciar sesión recibes un código por correo. Para desactivarlo, primero lo confirmas con un código.",
   "screen:auth-mfa-enable-email.title": "Código por correo",
-  "screen:auth-mfa-disable-email.title": "Desactivar el código por correo",
+  "screen:auth-mfa-disable-email.title": "Código por correo: activo",
   "mfa.enableEmail.start": "Enviar código",
   "mfa.enableEmail.reveal.title": "Revisa tu bandeja de entrada",
   "mfa.enableEmail.reveal.hint":
     "Hemos enviado un código de 6 dígitos a esta dirección. Introdúcelo abajo para activar el código por correo.",
   "mfa.enableEmail.done": "El código por correo ya está activado.",
   "mfa.email.reveal.sentTo": "Código enviado a",
-  "mfa.disableEmail.start": "Enviar código",
+  "mfa.disableEmail.start": "Desactivar",
   "mfa.disableEmail.reveal.title": "Revisa tu bandeja de entrada",
   "mfa.disableEmail.reveal.hint":
     "Hemos enviado un código de 6 dígitos a esta dirección. Introdúcelo abajo para desactivar el código por correo.",
-  "auth.mfa.mail.code.subject": "Tu código de verificación",
-  "auth.mfa.mail.code.intro": "Usa este código para confirmar que eres tú:",
+  "auth.mfa.mail.code.subject": "{code} es tu código de seguridad",
+  "auth.mfa.mail.code.title": "Tu código de seguridad",
+  "auth.mfa.mail.code.intro": "Tu código de seguridad para iniciar sesión en {app}:",
   "auth.mfa.mail.code.expiry": "El código es válido durante {validFor} y se puede usar una vez.",
-  "auth.mfa.mail.code.ignore":
-    "Si no intentaste iniciar sesión ni cambiar tus ajustes de seguridad, ignora este correo y plantéate cambiar tu contraseña.",
+  "auth.mfa.mail.code.ignore": "¿No fuiste tú? Entonces cambia tu contraseña.",
   "auth-mfa:notify.mfa-email-code.label": "Código de verificación",
   "screen:my-passkeys.title": "Passkeys",
   "screen:passkey-rename.title": "Renombrar passkey",
@@ -3638,7 +3650,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.passkey.list.rename": "Renombrar",
   "auth.passkey.list.delete": "Eliminar",
   "auth.passkey.list.delete.confirm":
-    "¿Eliminar este passkey? Se cerrará la sesión en tus otros dispositivos.",
+    "¿Eliminar la clave de acceso «{name}»? Ya no podrás iniciar sesión con ella. Por seguridad, se cerrará tu sesión en tus otros dispositivos.",
   "auth.passkey.rename.submit": "Guardar",
   "auth.passkey.rename.done": "Passkey renombrado",
   "auth.passkey.field.name": "Nombre",
@@ -3672,26 +3684,39 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.signup.successBodyPasswordless":
     "Te hemos enviado un enlace a tu correo electrónico. Haz clic en él para confirmar tu cuenta e iniciar sesión.",
   "auth.signupComplete.titlePasswordless": "Confirmar cuenta",
+  "auth.passkey.add.nameHint": "p. ej. Mi portátil",
+  "auth.passkey.add.addedHint":
+    "En este dispositivo ya puedes iniciar sesión con huella, rostro o PIN del dispositivo.",
+  "auth.passkey.add.confirmPassword": "Por seguridad, confirma con tu contraseña.",
+  "auth.passkey.add.confirmMail": "Por seguridad, confirma con el código de tu correo electrónico.",
+  "auth.passkey.add.confirmPasswordMail":
+    "Por seguridad, confirma con tu contraseña y el código de tu correo electrónico.",
+  "auth.passkey.add.confirmPasswordMfa":
+    "Por seguridad, confirma con tu contraseña y tu código 2FA.",
+  "auth.passkey.add.confirmMfa": "Por seguridad, confirma con tu código 2FA.",
   "auth.passkey.add.password": "Contraseña (para confirmar)",
   "auth.passkey.add.mfaCode": "Código 2FA",
   "auth.passkey.errors.reauthRequired": "La contraseña o el código 2FA no es correcto.",
   "auth.passkey.errors.emailNotVerified":
     "Confirma tu dirección de correo antes de añadir un passkey.",
   "auth.passkey.mail.added.subject": "Se ha añadido un nuevo passkey",
+  "auth.passkey.mail.added.ignoreNoPassword":
+    "¿No fuiste tú? Elimina el passkey y cierra la sesión en todos los dispositivos en los ajustes de seguridad de tu cuenta.",
   "auth.passkey.mail.added.when": "Añadido el {addedAt}.",
   "auth.passkey.mail.added.intro": "Se ha añadido un nuevo passkey a tu cuenta: {passkeyName}",
   "auth.passkey.mail.added.ignore":
-    "Si no has sido tú, elimina el passkey en los ajustes de seguridad de tu cuenta y cambia tu contraseña.",
+    "¿No fuiste tú? Elimina el passkey en los ajustes de seguridad de tu cuenta y cambia tu contraseña.",
   "auth.passkey.add.sendCode": "Enviar código por correo",
   "auth.passkey.add.emailCode": "Código del correo",
   "auth.passkey.add.codeSent": "Hemos enviado un código de 6 dígitos a tu correo electrónico.",
   "auth.passkey.errors.codeInvalid": "El código no es correcto o ha caducado.",
   "auth.mail.activation.introPasswordless":
-    "haz clic en el siguiente enlace para confirmar tu cuenta de {app}:",
-  "auth.passkey.mail.code.subject": "Confirma que añades un passkey",
+    "haz clic en el siguiente enlace para confirmar tu cuenta:",
+  "auth.passkey.mail.code.subject": "{code} es tu código para el passkey",
+  "auth.passkey.mail.code.title": "Confirma que añades un passkey",
   "auth.passkey.mail.code.intro": "Usa este código para añadir un passkey a tu cuenta:",
   "auth.passkey.mail.code.expiry":
     "El código es válido durante {validFor} y se puede usar una vez.",
   "auth.passkey.mail.code.ignore":
-    "Si no intentaste añadir un passkey, ignora este correo y revisa tus ajustes de seguridad.",
+    "¿No fuiste tú? Entonces cambia tu contraseña y revisa tus ajustes de seguridad.",
 };

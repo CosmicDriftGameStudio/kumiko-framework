@@ -39,6 +39,11 @@ export function resolvePostAuthHref<Args>(
 }
 
 export const LOGIN_CODE_LENGTH = 6;
+export const LOGIN_CODE_RESEND_WAIT_SECONDS = 30;
+
+export function isPlausibleEmail(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+}
 export const LOGIN_CODE_REQUEST_ID_PARAM = "requestId";
 export const LOGIN_CODE_PARAM = "code";
 

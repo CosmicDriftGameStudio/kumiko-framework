@@ -2,12 +2,12 @@
 
 export const authMailEnCatalog: Readonly<Record<string, string>> = {
   "auth.mail.activation.button": "Activate account",
-  "auth.mail.activation.expiry": "The link is valid for {duration} (until {when}).",
+  "auth.mail.activation.expiry": "The link is valid for {duration}.",
   "auth.mail.activation.greeting": "Welcome,",
   "auth.mail.activation.ignore":
     "If you didn't sign up, you can ignore this email — no account is created until you open the link.",
   "auth.mail.activation.intro":
-    "click the link below to activate your {app} account. The next step is choosing your password:",
+    "click the link below to activate your account. The next step is choosing your password:",
   "auth.mail.activation.subject": "{app} — Activate your account",
   "auth.mail.appNameDefault": "Account",
   "auth.mail.initialPassword.button": "Set password",
@@ -34,7 +34,8 @@ export const authMailEnCatalog: Readonly<Record<string, string>> = {
   "auth.mail.reset.intro":
     "you requested a password reset for {app}. Click the link below to set a new password:",
   "auth.mail.reset.subject": "{app} — Reset your password",
-  "auth.mail.loginCode.subject": "Your sign-in code",
+  "auth.mail.loginCode.subject": "{code} is your sign-in code",
+  "auth.mail.loginCode.title": "Your sign-in code",
   "auth.mail.loginCode.intro": "Use this code to sign in:",
   "auth.mail.loginCode.expiry": "The code is valid for {validFor} and can be used once.",
   "auth.mail.loginCode.ignore": "If you did not try to sign in, you can ignore this email.",
@@ -54,20 +55,23 @@ export const authMailEnCatalog: Readonly<Record<string, string>> = {
   "auth.mail.verify.ignore": "If you didn't create this account, you can ignore this email.",
   "auth.mail.verify.intro": "please verify your email address for {app} to activate your account:",
   "auth.mail.verify.subject": "{app} — Verify your email",
-  "auth.mfa.mail.code.subject": "Your verification code",
-  "auth.mfa.mail.code.intro": "Use this code to confirm it is you:",
+  "auth.mfa.mail.code.subject": "{code} is your security code",
+  "auth.mfa.mail.code.title": "Your security code",
+  "auth.mfa.mail.code.intro": "Your security code for signing in to {app}:",
   "auth.mfa.mail.code.expiry": "The code is valid for {validFor} and can be used once.",
-  "auth.mfa.mail.code.ignore":
-    "If you did not try to sign in or change your security settings, ignore this email and consider changing your password.",
+  "auth.mfa.mail.code.ignore": "Not you? Then change your password.",
   "auth.passkey.mail.added.subject": "A new passkey was added",
   "auth.passkey.mail.added.intro": "A new passkey was added to your account: {passkeyName}",
+  "auth.passkey.mail.added.ignoreNoPassword":
+    "Not you? Remove the passkey and sign out all devices in your account security settings.",
   "auth.passkey.mail.added.when": "Added on {addedAt}.",
   "auth.passkey.mail.added.ignore":
-    "If this was not you, remove the passkey in your account security settings and change your password.",
-  "auth.mail.activation.introPasswordless": "click the link below to confirm your {app} account:",
-  "auth.passkey.mail.code.subject": "Confirm adding a passkey",
+    "Not you? Remove the passkey in your account security settings and change your password.",
+  "auth.mail.activation.introPasswordless": "click the link below to confirm your account:",
+  "auth.passkey.mail.code.subject": "{code} is your code for the passkey",
+  "auth.passkey.mail.code.title": "Confirm adding a passkey",
   "auth.passkey.mail.code.intro": "Use this code to add a passkey to your account:",
   "auth.passkey.mail.code.expiry": "The code is valid for {validFor} and can be used once.",
   "auth.passkey.mail.code.ignore":
-    "If you did not try to add a passkey, ignore this email and consider reviewing your security settings.",
+    "Not you? Then change your password and review your security settings.",
 };

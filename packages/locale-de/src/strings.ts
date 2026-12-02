@@ -78,12 +78,14 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.errors.accountLocked": "Konto vorübergehend gesperrt.",
   "auth.errors.accountLockedRetry": "Konto gesperrt. Neuer Versuch in {minutes} Minuten.",
   "auth.errors.rateLimitedRetry": "Zu viele Anfragen. Neuer Versuch in {minutes} Minuten.",
+  "auth.errors.rateLimitedWait": "Zu viele Versuche. Bitte warte {minutes} Minuten.",
   "auth.errors.accountRestricted":
     "Konto nach Art. 18 DSGVO eingeschränkt. Hebe die Einschränkung auf, um dich wieder anzumelden.",
   "auth.errors.emailNotVerified": "E-Mail-Adresse noch nicht bestätigt.",
   "auth.errors.invalidBody": "Ungültige Eingabe.",
   "auth.errors.invalidCredentials": "E-Mail oder Passwort falsch.",
-  "auth.errors.invalidLoginCode": "Dieser Code ist ungültig oder abgelaufen.",
+  "auth.errors.invalidLoginCode":
+    "Der Code stimmt nicht oder ist abgelaufen. Prüfe die Ziffern oder fordere einen neuen Code an.",
   "auth.errors.invalidInviteToken":
     "Dieser Einladungslink ist ungültig, abgelaufen oder schon benutzt. Bitte lass dir eine neue Einladung schicken.",
   "auth.errors.inviteEmailMismatch":
@@ -143,16 +145,22 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.login.or": "oder",
   "auth.login.codeSend": "Code senden",
   "auth.login.codeSent":
-    "Wenn es für diese Adresse ein Konto gibt, haben wir einen 6-stelligen Code per E-Mail geschickt. Er ist 10 Minuten gültig.",
+    "Wir haben einen Code an {email} geschickt, falls es dazu ein Konto gibt. Er ist 10 Minuten gültig.",
+  "auth.login.codeResend": "Neuen Code senden",
+  "auth.login.codeResendIn": "Neuen Code senden ({seconds} s)",
+  "auth.login.codeSpamHint": "Keine Mail? Schau auch im Spam-Ordner nach.",
   "auth.login.codeFromLink": "Code aus deiner E-Mail übernommen.",
+  "auth.login.codeEnter":
+    "Du hast den Link auf einem anderen Gerät geöffnet. Gib zur Sicherheit den Code aus der E-Mail ein.",
   "auth.login.codeLabel": "Code",
   "auth.login.codeSubmit": "Einloggen",
   "auth.login.codeOtherEmail": "Andere Adresse verwenden",
   "auth.login.codeUsePassword": "Stattdessen mit Passwort einloggen",
+  "auth.login.passkeyHint": "Fingerabdruck, Gesicht oder Geräte-PIN",
   "auth.login.passkeySignIn": "Mit Passkey anmelden",
   "auth.login.passkeyFailed": "Die Anmeldung mit Passkey ist fehlgeschlagen.",
   "auth.signupComplete.introPasswordless":
-    "Die E-Mail-Adresse ist bestätigt. Zum Fortfahren das Konto aktivieren, ein Passwort ist nicht nötig.",
+    "Klicke auf „Konto aktivieren“, um loszulegen. Ein Passwort brauchst du nicht.",
   "auth.login.resendRateLimited": "Bitte warte kurz und versuche es erneut.",
   "auth.login.resendSuccess": "Wir haben dir eine neue Bestätigungs-Mail geschickt.",
   "auth.login.resendVerification": "Bestätigungs-Mail erneut senden",
@@ -169,12 +177,12 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth-email-password:notify.login-code.label": "Anmeldecode",
   "auth.login.unlockAccount": "Konto entsperren?",
   "auth.mail.activation.button": "Konto aktivieren",
-  "auth.mail.activation.expiry": "Der Link ist {duration} gültig (bis {when}).",
+  "auth.mail.activation.expiry": "Der Link ist {duration} gültig.",
   "auth.mail.activation.greeting": "Willkommen,",
   "auth.mail.activation.ignore":
     "Falls du dich nicht registriert hast, kannst du diese E-Mail ignorieren. Es wird kein Konto erstellt, solange du den Link nicht öffnest.",
   "auth.mail.activation.intro":
-    "klicke auf den folgenden Link, um dein {app}-Konto zu aktivieren. Im nächsten Schritt setzt du dein Passwort:",
+    "klicke auf den folgenden Link, um dein Konto zu aktivieren. Im nächsten Schritt setzt du dein Passwort:",
   "auth.mail.activation.subject": "{app} — Konto aktivieren",
   "auth.mail.appNameDefault": "Konto",
   "auth.mail.initialPassword.button": "Passwort festlegen",
@@ -202,7 +210,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.mail.reset.intro":
     "du hast den Reset deines Passworts für {app} angefordert. Klicke auf den folgenden Link, um ein neues Passwort zu setzen:",
   "auth.mail.reset.subject": "{app} — Passwort zurücksetzen",
-  "auth.mail.loginCode.subject": "Dein Anmeldecode",
+  "auth.mail.loginCode.subject": "{code} ist dein Anmeldecode",
+  "auth.mail.loginCode.title": "Dein Anmeldecode",
   "auth.mail.loginCode.intro": "Mit diesem Code meldest du dich an:",
   "auth.mail.loginCode.expiry": "Der Code ist {validFor} gültig und lässt sich einmal verwenden.",
   "auth.mail.loginCode.ignore":
@@ -269,8 +278,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Scanne den QR-Code mit einer Authenticator-App wie Google Authenticator oder 1Password.",
   "auth.mfa.setup.start": "Einrichtung starten",
   "auth.mfa.setup.subtitle":
-    "Dein Konto verlangt Zwei-Faktor-Authentifizierung. Richte sie jetzt ein, um dich anzumelden.",
-  "auth.mfa.setup.title": "Zwei-Faktor-Authentifizierung erforderlich",
+    "Dein Konto braucht bei der Anmeldung einen zweiten Schritt. Wähle, wie du ihn bekommst.",
+  "auth.mfa.setup.title": "Zusätzliche Sicherheit einrichten",
   "auth.mfa.verify.backToLogin": "Zurück zum Login",
   "auth.mfa.verify.code": "Code",
   "auth.mfa.verify.recoveryCode": "Recovery-Code",
@@ -3610,8 +3619,10 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Dem Konto ist keine E-Mail-Adresse zugeordnet, an die der Code gesendet werden kann.",
   "auth.mfa.errors.resendTooSoon":
     "Bitte einen Moment warten, bevor ein weiterer Code angefordert wird.",
-  "auth.mfa.setup.chooseIntro": "Wie soll der zweite Faktor zugestellt werden?",
   "auth.mfa.setup.chooseApp": "Authenticator-App",
+  "auth.mfa.setup.chooseEmailHint": "Bei jeder Anmeldung schicken wir dir einen Code per E-Mail.",
+  "auth.mfa.setup.chooseAppHint": "Ein Code aus einer App wie Google Authenticator oder 1Password.",
+  "auth.mfa.setup.emailDone": "Code per E-Mail ist aktiv",
   "auth.mfa.setup.chooseEmail": "Code per E-Mail",
   "auth.mfa.setup.emailIntro": "Wir senden einen Code an die E-Mail-Adresse des Kontos.",
   "auth.mfa.setup.emailSentTo":
@@ -3619,24 +3630,24 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth-mfa.screen.auth-mfa-enable-email.subtitle":
     "Beim Anmelden einen Code per E-Mail erhalten statt einer Authenticator-App.",
   "auth-mfa.screen.auth-mfa-disable-email.subtitle":
-    "Code per E-Mail ausschalten. Andere Sitzungen und Zugriffstoken werden abgemeldet.",
+    "Bei der Anmeldung bekommst du einen Code per E-Mail. Zum Ausschalten bestätigst du zuerst mit einem Code.",
   "screen:auth-mfa-enable-email.title": "Code per E-Mail",
-  "screen:auth-mfa-disable-email.title": "Code per E-Mail ausschalten",
+  "screen:auth-mfa-disable-email.title": "Code per E-Mail: aktiv",
   "mfa.enableEmail.start": "Code senden",
   "mfa.enableEmail.reveal.title": "Postfach prüfen",
   "mfa.enableEmail.reveal.hint":
     "Wir haben einen 6-stelligen Code an diese Adresse gesendet. Unten eingeben, um den Code per E-Mail einzuschalten.",
   "mfa.enableEmail.done": "Der Code per E-Mail ist jetzt eingeschaltet.",
   "mfa.email.reveal.sentTo": "Code gesendet an",
-  "mfa.disableEmail.start": "Code senden",
+  "mfa.disableEmail.start": "Ausschalten",
   "mfa.disableEmail.reveal.title": "Postfach prüfen",
   "mfa.disableEmail.reveal.hint":
     "Wir haben einen 6-stelligen Code an diese Adresse gesendet. Unten eingeben, um den Code per E-Mail auszuschalten.",
-  "auth.mfa.mail.code.subject": "Bestätigungscode",
-  "auth.mfa.mail.code.intro": "Bestätigungscode für Anmeldung und Sicherheitseinstellungen:",
+  "auth.mfa.mail.code.subject": "{code} ist dein Sicherheitscode",
+  "auth.mfa.mail.code.title": "Dein Sicherheitscode",
+  "auth.mfa.mail.code.intro": "Dein Sicherheitscode für die Anmeldung bei {app}:",
   "auth.mfa.mail.code.expiry": "Der Code ist {validFor} gültig und lässt sich einmal verwenden.",
-  "auth.mfa.mail.code.ignore":
-    "Wurde der Code nicht angefordert, kann diese E-Mail ignoriert werden; am besten wird das Passwort geändert.",
+  "auth.mfa.mail.code.ignore": "Du warst das nicht? Dann ändere dein Passwort.",
   "auth-mfa:notify.mfa-email-code.label": "Bestätigungscode (zweiter Faktor)",
   "screen:my-passkeys.title": "Passkeys",
   "screen:passkey-rename.title": "Passkey umbenennen",
@@ -3649,7 +3660,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.passkey.list.rename": "Umbenennen",
   "auth.passkey.list.delete": "Löschen",
   "auth.passkey.list.delete.confirm":
-    "Diesen Passkey löschen? Deine anderen angemeldeten Geräte werden abgemeldet.",
+    "Passkey „{name}“ löschen? Du kannst dich damit nicht mehr anmelden. Zur Sicherheit wirst du auf deinen anderen Geräten abgemeldet.",
   "auth.passkey.rename.submit": "Speichern",
   "auth.passkey.rename.done": "Passkey umbenannt",
   "auth.passkey.field.name": "Name",
@@ -3683,29 +3694,42 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.signup.successBodyPasswordless":
     "Wir haben dir einen Link an deine E-Mail-Adresse geschickt. Klicke ihn an, um dein Konto zu bestätigen und dich einzuloggen.",
   "auth.signupComplete.titlePasswordless": "Konto bestätigen",
+  "auth.passkey.add.nameHint": "z. B. Mein Laptop",
+  "auth.passkey.add.addedHint":
+    "Auf diesem Gerät kannst du dich jetzt mit Fingerabdruck, Gesicht oder Geräte-PIN anmelden.",
+  "auth.passkey.add.confirmPassword": "Bestätige zur Sicherheit mit deinem Passwort.",
+  "auth.passkey.add.confirmMail": "Bestätige zur Sicherheit mit dem Code aus deiner E-Mail.",
+  "auth.passkey.add.confirmPasswordMail":
+    "Bestätige zur Sicherheit mit deinem Passwort und dem Code aus deiner E-Mail.",
+  "auth.passkey.add.confirmPasswordMfa":
+    "Bestätige zur Sicherheit mit deinem Passwort und deinem 2FA-Code.",
+  "auth.passkey.add.confirmMfa": "Bestätige zur Sicherheit mit deinem 2FA-Code.",
   "auth.passkey.add.password": "Passwort (zur Bestätigung)",
   "auth.passkey.add.mfaCode": "2FA-Code",
   "auth.passkey.errors.reauthRequired": "Das Passwort oder der 2FA-Code ist nicht korrekt.",
   "auth.passkey.errors.emailNotVerified":
     "Bestätige zuerst deine E-Mail-Adresse, bevor du einen Passkey hinzufügst.",
   "auth.passkey.mail.added.subject": "Neuer Passkey hinzugefügt",
+  "auth.passkey.mail.added.ignoreNoPassword":
+    "Du warst das nicht? Entferne den Passkey und melde in den Sicherheitseinstellungen deines Kontos alle Geräte ab.",
   "auth.passkey.mail.added.when": "Hinzugefügt am {addedAt}.",
   "auth.passkey.mail.added.intro":
     "Deinem Konto wurde ein neuer Passkey hinzugefügt: {passkeyName}",
   "auth.passkey.mail.added.ignore":
-    "Warst du das nicht, entferne den Passkey in den Sicherheitseinstellungen deines Kontos und ändere dein Passwort.",
+    "Du warst das nicht? Entferne den Passkey in den Sicherheitseinstellungen deines Kontos und ändere dein Passwort.",
   "auth.passkey.add.sendCode": "Code per E-Mail senden",
   "auth.passkey.add.emailCode": "Code aus der E-Mail",
   "auth.passkey.add.codeSent":
     "Wir haben einen 6-stelligen Code an deine E-Mail-Adresse geschickt.",
   "auth.passkey.errors.codeInvalid": "Der Code ist nicht korrekt oder abgelaufen.",
   "auth.mail.activation.introPasswordless":
-    "klicke auf den folgenden Link, um dein {app}-Konto zu bestätigen:",
-  "auth.passkey.mail.code.subject": "Passkey hinzufügen bestätigen",
+    "klicke auf den folgenden Link, um dein Konto zu bestätigen:",
+  "auth.passkey.mail.code.subject": "{code} ist dein Code für den Passkey",
+  "auth.passkey.mail.code.title": "Passkey hinzufügen bestätigen",
   "auth.passkey.mail.code.intro":
     "Mit diesem Code bestätigst du das Hinzufügen eines Passkeys zu deinem Konto:",
   "auth.passkey.mail.code.expiry":
     "Der Code ist {validFor} gültig und lässt sich einmal verwenden.",
   "auth.passkey.mail.code.ignore":
-    "Wolltest du keinen Passkey hinzufügen, ignoriere diese E-Mail und prüfe deine Sicherheitseinstellungen.",
+    "Du warst das nicht? Dann ändere dein Passwort und prüfe deine Sicherheitseinstellungen.",
 };

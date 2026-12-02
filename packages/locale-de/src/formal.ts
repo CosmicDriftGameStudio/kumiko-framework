@@ -96,7 +96,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "auth.mail.activation.ignore":
     "Falls Sie sich nicht registriert haben, können Sie diese E-Mail ignorieren. Es wird kein Account erstellt, solange Sie den Link nicht öffnen.",
   "auth.mail.activation.intro":
-    "klicken Sie auf den folgenden Link, um Ihren {app}-Account zu aktivieren. Im nächsten Schritt setzen Sie Ihr Passwort:",
+    "klicken Sie auf den folgenden Link, um Ihr Konto zu aktivieren. Im nächsten Schritt setzen Sie Ihr Passwort:",
   "auth.mail.initialPassword.expiry":
     "Der Link ist {duration} gültig (bis {when}). Danach fordern Sie über „Passwort vergessen?“ auf der Anmeldeseite einen neuen an.",
   "auth.mail.initialPassword.ignore":
@@ -109,10 +109,12 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "auth.mail.invite.intro":
     "Sie wurden zu einem {app}-Workspace als {role} eingeladen. Klicken Sie auf den folgenden Link, um die Einladung anzunehmen:",
   "auth.login.codeFromLink": "Code aus Ihrer E-Mail übernommen.",
+  "auth.login.codeEnter":
+    "Sie haben den Link auf einem anderen Gerät geöffnet. Geben Sie zur Sicherheit den Code aus der E-Mail ein.",
   "auth.mail.loginCode.ignore":
     "Wenn Sie sich nicht anmelden wollten, können Sie diese E-Mail ignorieren.",
   "auth.mail.loginCode.intro": "Mit diesem Code melden Sie sich an:",
-  "auth.mail.loginCode.subject": "Ihr Anmeldecode",
+  "auth.mail.loginCode.subject": "{code} ist Ihr Anmeldecode",
   "auth.mail.reset.ignore":
     "Falls Sie keinen Reset angefordert haben, können Sie diese E-Mail einfach ignorieren. Ihr Passwort bleibt unverändert.",
   "auth.mail.reset.intro":
@@ -135,7 +137,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Speichern Sie diese Codes an einem sicheren Ort. Die alten Codes funktionieren ab sofort nicht mehr.",
   "auth.mfa.regenerate.newCodesTitle": "Ihre neuen Recovery-Codes",
   "auth.mfa.setup.subtitle":
-    "Ihr Konto verlangt Zwei-Faktor-Authentifizierung. Richten Sie sie jetzt ein, um sich anzumelden.",
+    "Ihr Konto braucht bei der Anmeldung einen zweiten Schritt. Wählen Sie, wie Sie ihn bekommen.",
   "auth.mfa.verify.recoverySubtitle":
     "Geben Sie einen der Recovery-Codes ein, die Sie beim Einrichten gespeichert haben.",
   "auth.mfa.verify.subtitle": "Geben Sie den 6-stelligen Code aus Ihrer Authenticator-App ein.",
@@ -162,11 +164,11 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Wir haben Ihnen einen Link an Ihre E-Mail-Adresse geschickt. Klicken Sie ihn an, um Ihr Konto zu bestätigen und sich einzuloggen.",
   "auth.passkey.mail.added.intro": "Ihrem Konto wurde ein neuer Passkey hinzugefügt: {passkeyName}",
   "auth.passkey.mail.added.ignore":
-    "Waren Sie das nicht, entfernen Sie den Passkey in den Sicherheitseinstellungen Ihres Kontos und ändern Sie Ihr Passwort.",
+    "Sie waren das nicht? Entfernen Sie den Passkey in den Sicherheitseinstellungen Ihres Kontos und ändern Sie Ihr Passwort.",
   "auth.passkey.errors.emailNotVerified":
     "Bestätigen Sie zuerst Ihre E-Mail-Adresse, bevor Sie einen Passkey hinzufügen.",
   "auth.passkey.list.delete.confirm":
-    "Diesen Passkey löschen? Ihre anderen angemeldeten Geräte werden abgemeldet.",
+    "Passkey „{name}“ löschen? Sie können sich damit nicht mehr anmelden. Zur Sicherheit werden Sie auf Ihren anderen Geräten abgemeldet.",
   "auth.passkey.list.description":
     "Melden Sie sich ohne Passwort mit Fingerabdruck, Gesicht oder Geräte-PIN an.",
   "auth.signupComplete.intro":
@@ -394,12 +396,38 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "documentDesigner.applyLayout.systemWarning.other":
     "{count} System-Vorlagen werden zu Anpassungen Ihres Mandanten. Neue Texte dieser System-Vorlagen kommen dann nicht mehr automatisch an.",
   "auth.mail.activation.introPasswordless":
-    "klicken Sie auf den folgenden Link, um Ihr {app}-Konto zu bestätigen:",
+    "klicken Sie auf den folgenden Link, um Ihr Konto zu bestätigen:",
   "auth.passkey.add.codeSent": "Wir haben einen 6-stelligen Code an Ihre E-Mail-Adresse geschickt.",
   "auth.passkey.mail.code.intro":
     "Mit diesem Code bestätigen Sie das Hinzufügen eines Passkeys zu Ihrem Konto:",
   "auth.passkey.mail.code.ignore":
-    "Wollten Sie keinen Passkey hinzufügen, ignorieren Sie diese E-Mail und prüfen Sie Ihre Sicherheitseinstellungen.",
+    "Sie waren das nicht? Dann ändern Sie Ihr Passwort und prüfen Sie Ihre Sicherheitseinstellungen.",
+  "auth.errors.invalidLoginCode":
+    "Der Code stimmt nicht oder ist abgelaufen. Prüfen Sie die Ziffern oder fordern Sie einen neuen Code an.",
+  "auth.errors.rateLimitedWait": "Zu viele Versuche. Bitte warten Sie {minutes} Minuten.",
+  "auth.login.codeSpamHint": "Keine Mail? Schauen Sie auch im Spam-Ordner nach.",
+  "auth.mfa.setup.chooseEmailHint": "Bei jeder Anmeldung schicken wir Ihnen einen Code per E-Mail.",
+  "auth-mfa.screen.auth-mfa-disable-email.subtitle":
+    "Bei der Anmeldung bekommen Sie einen Code per E-Mail. Zum Ausschalten bestätigen Sie zuerst mit einem Code.",
+  "auth.signupComplete.introPasswordless":
+    "Klicken Sie auf „Konto aktivieren“, um loszulegen. Ein Passwort brauchen Sie nicht.",
+  "auth.passkey.add.addedHint":
+    "Auf diesem Gerät können Sie sich jetzt mit Fingerabdruck, Gesicht oder Geräte-PIN anmelden.",
+  "auth.passkey.add.confirmPassword": "Bestätigen Sie zur Sicherheit mit Ihrem Passwort.",
+  "auth.passkey.add.confirmMail": "Bestätigen Sie zur Sicherheit mit dem Code aus Ihrer E-Mail.",
+  "auth.passkey.add.confirmPasswordMail":
+    "Bestätigen Sie zur Sicherheit mit Ihrem Passwort und dem Code aus Ihrer E-Mail.",
+  "auth.passkey.add.confirmPasswordMfa":
+    "Bestätigen Sie zur Sicherheit mit Ihrem Passwort und Ihrem 2FA-Code.",
+  "auth.passkey.add.confirmMfa": "Bestätigen Sie zur Sicherheit mit Ihrem 2FA-Code.",
+  "auth.mail.loginCode.title": "Ihr Anmeldecode",
+  "auth.mfa.mail.code.subject": "{code} ist Ihr Sicherheitscode",
+  "auth.mfa.mail.code.title": "Ihr Sicherheitscode",
+  "auth.mfa.mail.code.intro": "Ihr Sicherheitscode für die Anmeldung bei {app}:",
+  "auth.mfa.mail.code.ignore": "Sie waren das nicht? Dann ändern Sie Ihr Passwort.",
+  "auth.passkey.mail.code.subject": "{code} ist Ihr Code für den Passkey",
+  "auth.passkey.mail.added.ignoreNoPassword":
+    "Sie waren das nicht? Entfernen Sie den Passkey und melden Sie in den Sicherheitseinstellungen Ihres Kontos alle Geräte ab.",
 };
 
 export function germanBundleFor(address: GermanAddress): Readonly<Record<string, string>> {

@@ -45,6 +45,7 @@ export type EnableEmailStartPreauthOptions = {
   readonly challengeTokenSecret: string;
   // Signs the outgoing email setup token, which enable-confirm-preauth verifies.
   readonly setupTokenSecret: string;
+  readonly issuer: string;
 };
 
 const executor = createEventStoreExecutor(userMfaEmailTable, userMfaEmailEntity, {
@@ -59,6 +60,7 @@ export function createEnableEmailStartPreauthHandler(opts: EnableEmailStartPreau
     name: "enable-email-start-preauth",
     schema: z.object({ preauthSetupToken: z.string().min(1) }),
     access: { roles: ["anonymous"] },
+    tenantlessAnonymous: true,
     rateLimit: { per: "ip+handler", limit: 10, windowSeconds: 60 },
     description:
       "Begins e-mail code enrollment for a user whose sign-in was blocked because the tenant requires two-factor authentication, mailing a code to the account address and returning a setup token for the confirm step; identity comes from the pre-auth token login issued.",
@@ -108,6 +110,7 @@ export function createEnableEmailStartPreauthHandler(opts: EnableEmailStartPreau
       await sendMfaEmailCode(ctx, {
         email: target.email,
         code: issued.code,
+        appName: opts.issuer,
         userLocale: target.locale,
       });
       const { token: setupToken } = signMfaEmailSetupToken(

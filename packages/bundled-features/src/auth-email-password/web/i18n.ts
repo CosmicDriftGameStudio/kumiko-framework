@@ -21,16 +21,22 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.login.or": "or",
     "auth.login.codeSend": "Send code",
     "auth.login.codeSent":
-      "If an account exists for this address, we have emailed a 6-digit code. It is valid for 10 minutes.",
+      "We sent a code to {email} if there is an account for it. It is valid for 10 minutes.",
+    "auth.login.codeEnter":
+      "You opened the link on another device. For security, enter the code from the email.",
+    "auth.login.codeResend": "Send a new code",
+    "auth.login.codeResendIn": "Send a new code ({seconds} s)",
+    "auth.login.codeSpamHint": "No email? Check your spam folder too.",
     "auth.login.codeFromLink": "Code taken over from your email.",
     "auth.login.codeLabel": "Code",
     "auth.login.codeSubmit": "Sign in",
     "auth.login.codeOtherEmail": "Use a different address",
     "auth.login.codeUsePassword": "Sign in with password instead",
+    "auth.login.passkeyHint": "Fingerprint, face or device PIN",
     "auth.login.passkeySignIn": "Sign in with a passkey",
     "auth.login.passkeyFailed": "Passkey sign-in failed.",
     "auth.signupComplete.introPasswordless":
-      "Your email address is confirmed. Activate the account to continue; no password is needed.",
+      "Click “Activate account” to get started. You don't need a password.",
     "auth.login.sessionEnded": "Your session has ended. Please sign in again.",
     "auth.login.resendVerification": "Send verification email again",
     "auth.login.resendSuccess": "We've sent you a new verification email.",
@@ -47,6 +53,7 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.errors.accountLocked": "Account temporarily locked.",
     "auth.errors.accountLockedRetry": "Account locked. Try again in {minutes} minutes.",
     "auth.errors.rateLimitedRetry": "Too many requests. Try again in {minutes} minutes.",
+    "auth.errors.rateLimitedWait": "Too many attempts. Please wait {minutes} minutes.",
     "auth.errors.emailNotVerified": "Email address not yet verified.",
     "auth.errors.accountRestricted":
       "Account paused (GDPR Art. 18). Please lift the restriction to sign in again.",
@@ -58,7 +65,8 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.errors.mfaSetupRequired":
       "Two-factor authentication required. Please contact your administrator.",
     "auth.errors.invalidResetToken": "Link is invalid or expired. Please request a new one.",
-    "auth.errors.invalidLoginCode": "This code is invalid or has expired.",
+    "auth.errors.invalidLoginCode":
+      "The code is wrong or has expired. Check the digits or request a new code.",
     "auth.errors.invalidVerificationToken": "Verification link is invalid or expired.",
     "auth.errors.invalidUnlockToken":
       "Unlock link is invalid or expired. Please request a new one.",

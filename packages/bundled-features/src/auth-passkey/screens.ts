@@ -63,7 +63,7 @@ export const passkeyMineScreen: ProjectionListScreenDefinition = {
       label: i18nKey("auth.passkey.list.delete"),
       handler: AuthPasskeyHandlers.remove,
       style: "danger",
-      confirm: i18nKey("auth.passkey.list.delete.confirm"),
+      confirm: { key: "auth.passkey.list.delete.confirm", params: { name: "name" } },
     },
   ],
   access: OWN_PASSKEYS_ACCESS,

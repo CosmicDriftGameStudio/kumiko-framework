@@ -38,9 +38,9 @@ export const defaultTranslations: TranslationsByLocale = {
       "Save these codes somewhere safe. They're shown only this once and let you back in if you lose your device.",
     "auth.mfa.enable.acknowledge": "I've saved my recovery codes.",
     "auth.mfa.enable.code": "Code from your authenticator app",
-    "auth.mfa.setup.title": "Two-factor authentication required",
+    "auth.mfa.setup.title": "Set up extra security",
     "auth.mfa.setup.subtitle":
-      "Your account requires two-factor authentication. Set it up now to sign in.",
+      "Your account needs a second step when you sign in. Choose how you get it.",
     "auth.mfa.setup.intro":
       "Scan the QR code with an authenticator app (e.g. Google Authenticator, 1Password).",
     "auth.mfa.setup.start": "Start setup",
@@ -74,7 +74,9 @@ export const defaultTranslations: TranslationsByLocale = {
       "Another second factor is already on. Turn it off first.",
     "auth.mfa.errors.noEmailAddress": "Your account has no e-mail address to send the code to.",
     "auth.mfa.errors.resendTooSoon": "Please wait a moment before requesting another code.",
-    "auth.mfa.setup.chooseIntro": "Choose how you want to receive your second factor.",
+    "auth.mfa.setup.chooseEmailHint": "We email you a code each time you sign in.",
+    "auth.mfa.setup.chooseAppHint": "A code from an app such as Google Authenticator or 1Password.",
+    "auth.mfa.setup.emailDone": "Code by e-mail is on",
     "auth.mfa.setup.chooseApp": "Authenticator app",
     "auth.mfa.setup.chooseEmail": "Code by e-mail",
     "auth.mfa.setup.emailIntro": "We will send a code to your account e-mail address.",

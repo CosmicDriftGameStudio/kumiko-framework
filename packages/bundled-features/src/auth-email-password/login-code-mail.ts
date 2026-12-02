@@ -1,7 +1,11 @@
 import { type NotifyFn, QnTypes, qn } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
 import { mailT } from "@cosmicdrift/kumiko-framework/i18n";
-import { buildLoginCodeMailBody, createMailLocaleTemplates } from "../shared/index.ts";
+import {
+  buildLoginCodeMailBody,
+  createMailLocaleTemplates,
+  groupMailCode,
+} from "../shared/index.ts";
 import { type AuthMailLocale, tokenMailExpiry } from "./email-templates.ts";
 import { AUTH_EMAIL_PASSWORD_FEATURE } from "./web/constants.ts";
 import { isSafeReturnPath, RETURN_TO_QUERY_PARAM } from "./web/return-path.ts";
@@ -19,7 +23,8 @@ const SUBJECT_KEY = "auth.mail.loginCode.subject";
 function bodyFor(locale: string): string {
   const text = (part: string) => mailT(locale, `auth.mail.loginCode.${part}`);
   return buildLoginCodeMailBody({
-    title: text("subject"),
+    title: text("title"),
+    groupedCode: true,
     intro: text("intro"),
     expiry: text("expiry"),
     ignore: text("ignore"),
@@ -32,8 +37,8 @@ const loginCodeTemplates = createMailLocaleTemplates({
   notificationTypes: { [LOGIN_CODE_KIND]: LoginCodeNotificationType },
   subjectKey: () => SUBJECT_KEY,
   bodyFor: (_kind, locale) => bodyFor(locale),
-  // The subject names no app and no code: subjects show up in lock-screen previews.
-  subjectSlots: () => ({}),
+  // The code leads the subject so it shows in the notification preview.
+  subjectSlots: () => ({ code: "{{code}}" }),
 });
 
 export const loginCodeLocalizedTemplate = () =>
@@ -80,6 +85,7 @@ export async function dispatchLoginCodeMail(
     route: { email: params.email },
     data: {
       code: params.code,
+      codeGrouped: groupMailCode(params.code),
       validFor,
       ...(pageUrl !== undefined && { actionUrl: loginCodeLink(pageUrl, params) }),
     },

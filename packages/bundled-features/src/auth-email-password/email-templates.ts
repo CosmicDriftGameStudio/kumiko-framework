@@ -38,10 +38,10 @@ export const AUTH_MAIL_EN: Readonly<Record<string, string>> = {
   "auth.mail.activation.subject": "{app} — Activate your account",
   "auth.mail.activation.greeting": "Welcome,",
   "auth.mail.activation.intro":
-    "click the link below to activate your {app} account. The next step is choosing your password:",
-  "auth.mail.activation.introPasswordless": "click the link below to confirm your {app} account:",
+    "click the link below to activate your account. The next step is choosing your password:",
+  "auth.mail.activation.introPasswordless": "click the link below to confirm your account:",
   "auth.mail.activation.button": "Activate account",
-  "auth.mail.activation.expiry": "The link is valid for {duration} (until {when}).",
+  "auth.mail.activation.expiry": "The link is valid for {duration}.",
   "auth.mail.activation.ignore":
     "If you didn't sign up, you can ignore this email — no account is created until you open the link.",
   "auth.mail.invite.subject": "{app} — Workspace invitation",
@@ -55,7 +55,8 @@ export const AUTH_MAIL_EN: Readonly<Record<string, string>> = {
   "auth.mail.unlock.greeting": "Hi,",
   "auth.mail.unlock.intro":
     "your {app} account was temporarily locked after several failed sign-in attempts. Click the link below to unlock it immediately:",
-  "auth.mail.loginCode.subject": "Your sign-in code",
+  "auth.mail.loginCode.subject": "{code} is your sign-in code",
+  "auth.mail.loginCode.title": "Your sign-in code",
   "auth.mail.loginCode.intro": "Use this code to sign in:",
   "auth.mail.loginCode.expiry": "The code is valid for {validFor} and can be used once.",
   "auth.mail.loginCode.ignore": "If you did not try to sign in, you can ignore this email.",

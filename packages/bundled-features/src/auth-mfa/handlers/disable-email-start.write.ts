@@ -10,7 +10,7 @@ import { mfaNotEnabled, noEmailAddress } from "../errors.ts";
 
 // Password alone must not turn the factor off, so disabling needs a fresh
 // mailed code, the same proof the factor itself asks for.
-export function createDisableEmailStartHandler() {
+export function createDisableEmailStartHandler(opts: { readonly issuer: string }) {
   return defineWriteHandler({
     name: "disable-email-start",
     schema: z.object({}),
@@ -37,7 +37,12 @@ export function createDisableEmailStartHandler() {
       if (typeof email !== "string" || !email.includes("@")) return noEmailAddress();
 
       const issued = await mfaEmailDisableCodes.issue(ctx.services.redis, event.user.id);
-      await sendMfaEmailCode(ctx, { email, code: issued.code, userLocale: event.user.locale });
+      await sendMfaEmailCode(ctx, {
+        email,
+        code: issued.code,
+        appName: opts.issuer,
+        userLocale: event.user.locale,
+      });
       return {
         isSuccess: true,
         data: { requestId: issued.requestId, maskedEmail: maskEmailAddress(email) },

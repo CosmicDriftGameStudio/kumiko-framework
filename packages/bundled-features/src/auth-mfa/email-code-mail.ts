@@ -8,6 +8,7 @@ import {
   buildLoginCodeMailBody,
   createMailLocaleTemplates,
   EMAIL_LOGIN_CODE_TTL_SECONDS,
+  groupMailCode,
   resolveHandlerMailLocale,
 } from "../shared/index.ts";
 import { AUTH_MFA_FEATURE } from "./web/constants.ts";
@@ -20,13 +21,14 @@ export const MFA_EMAIL_CODE_NOTIFICATION_TYPE = qn(
 );
 
 const SUBJECT_KEY = "auth.mfa.mail.code.subject";
+const TITLE_KEY = "auth.mfa.mail.code.title";
 
 export const MFA_EMAIL_CODE_MAIL_EN: Readonly<Record<string, string>> = {
-  [SUBJECT_KEY]: "Your verification code",
-  "auth.mfa.mail.code.intro": "Use this code to confirm it is you:",
+  "auth.mfa.mail.code.subject": "{code} is your security code",
+  "auth.mfa.mail.code.title": "Your security code",
+  "auth.mfa.mail.code.intro": "Your security code for signing in to {app}:",
   "auth.mfa.mail.code.expiry": "The code is valid for {validFor} and can be used once.",
-  "auth.mfa.mail.code.ignore":
-    "If you did not try to sign in or change your security settings, ignore this email and consider changing your password.",
+  "auth.mfa.mail.code.ignore": "Not you? Then change your password.",
 };
 registerMailTranslations("en", MFA_EMAIL_CODE_MAIL_EN);
 
@@ -34,11 +36,12 @@ const templates = createMailLocaleTemplates({
   kinds: ["emailCode"],
   notificationTypes: { emailCode: MFA_EMAIL_CODE_NOTIFICATION_TYPE },
   subjectKey: () => SUBJECT_KEY,
-  subjectSlots: () => ({}),
+  subjectSlots: () => ({ code: "{{code}}" }),
   bodyFor: (_kind, locale) =>
     buildLoginCodeMailBody({
-      title: mailT(locale, SUBJECT_KEY),
-      intro: mailT(locale, "auth.mfa.mail.code.intro"),
+      title: mailT(locale, TITLE_KEY),
+      groupedCode: true,
+      intro: mailT(locale, "auth.mfa.mail.code.intro", { app: "{appName}" }),
       expiry: mailT(locale, "auth.mfa.mail.code.expiry", { validFor: "{validFor}" }),
       ignore: mailT(locale, "auth.mfa.mail.code.ignore"),
     }),
@@ -58,7 +61,12 @@ function formatValidFor(locale: string): string {
 
 export async function sendMfaEmailCode(
   ctx: Pick<HandlerContext, "notify" | "locale">,
-  params: { readonly email: string; readonly code: string; readonly userLocale?: string | null },
+  params: {
+    readonly email: string;
+    readonly code: string;
+    readonly appName: string;
+    readonly userLocale?: string | null;
+  },
 ): Promise<void> {
   if (!ctx.notify) {
     throw new InternalError({
@@ -69,7 +77,12 @@ export async function sendMfaEmailCode(
   const locale = templates.templateLocale(MFA_EMAIL_CODE_NOTIFICATION_TYPE, requested);
   await ctx.notify(MFA_EMAIL_CODE_NOTIFICATION_TYPE, {
     route: { email: params.email },
-    data: { code: params.code, validFor: formatValidFor(locale) },
+    data: {
+      code: params.code,
+      appName: params.appName,
+      codeGrouped: groupMailCode(params.code),
+      validFor: formatValidFor(locale),
+    },
     locale,
     priority: "critical",
   });

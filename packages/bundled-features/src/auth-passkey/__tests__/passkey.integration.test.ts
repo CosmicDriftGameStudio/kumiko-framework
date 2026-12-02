@@ -504,9 +504,9 @@ describe("an account without a password confirms by a code from its mailbox", ()
       {},
       user,
     );
-    const match = /\b(\d{6})\b/.exec(emailTransport.sent[0]?.text ?? "");
-    if (!match?.[1]) throw new Error("no 6-digit code in the mail");
-    return { requestId, code: match[1] };
+    const match = /\b(\d{3}) (\d{3})\b/.exec(emailTransport.sent[0]?.text ?? "");
+    if (!match?.[1] || !match[2]) throw new Error("no grouped 6-digit code in the mail");
+    return { requestId, code: `${match[1]}${match[2]}` };
   }
 
   async function ceremonyFor(user: SessionUser, authenticator: SoftAuthenticator) {
@@ -636,9 +636,9 @@ describe("an account whose second factor is the e-mail code", () => {
       {},
       user,
     );
-    const match = /\b(\d{6})\b/.exec(emailTransport.sent[0]?.text ?? "");
-    if (!match?.[1]) throw new Error("no 6-digit code in the mail");
-    return { requestId, code: match[1] };
+    const match = /\b(\d{3}) (\d{3})\b/.exec(emailTransport.sent[0]?.text ?? "");
+    if (!match?.[1] || !match[2]) throw new Error("no grouped 6-digit code in the mail");
+    return { requestId, code: `${match[1]}${match[2]}` };
   }
 
   test("the panel is told to ask for the password and the mailed code, not for a typed 2FA code", async () => {

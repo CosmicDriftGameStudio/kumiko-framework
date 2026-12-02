@@ -1,7 +1,10 @@
 import type { FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
 import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createRendererFoundationFeature } from "../../renderer-foundation/feature.ts";
-import { createRendererMailHtmlFeature } from "../../renderer-mail-html/index.ts";
+import {
+  createRendererMailHtmlFeature,
+  type MailHtmlRenderOptions,
+} from "../../renderer-mail-html/index.ts";
 import { createTemplateResolverFeature } from "../../template-resolver/feature.ts";
 import { seedNotificationTemplates } from "../../template-resolver/seeding.ts";
 import { AuthMailNotificationTypes } from "../mail-notifications.ts";
@@ -9,7 +12,9 @@ import { AuthMailNotificationTypes } from "../mail-notifications.ts";
 // Auth mails are stored templates rendered by the mail renderer, so every
 // stack that sends one needs these features plus the boot seed (setupTestStack
 // does not run boot seeds).
-export function authMailRendererFeatures(): FeatureDefinition[] {
+export function authMailRendererFeatures(
+  platformBrand?: MailHtmlRenderOptions["platformBrand"],
+): FeatureDefinition[] {
   return [
     createTemplateResolverFeature({
       tenantEditable: [
@@ -21,7 +26,7 @@ export function authMailRendererFeatures(): FeatureDefinition[] {
       ],
     }),
     createRendererFoundationFeature(),
-    createRendererMailHtmlFeature(),
+    createRendererMailHtmlFeature(platformBrand === undefined ? {} : { platformBrand }),
   ];
 }
 

@@ -10,11 +10,13 @@ import {
   templateVariable,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { mailT, registerMailTranslations } from "@cosmicdrift/kumiko-framework/i18n";
+import { isValidIanaTimeZone } from "@cosmicdrift/kumiko-framework/time";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import {
   buildLoginCodeMailBody,
   createMailLocaleTemplates,
   EMAIL_LOGIN_CODE_TTL_SECONDS,
+  groupMailCode,
   mailHeading,
   mailParagraph,
   resolveHandlerMailLocale,
@@ -38,22 +40,28 @@ export const PASSKEY_CODE_NOTIFICATION_TYPE = qn(
 export const PASSKEY_ADDED_MAIL_VARIABLES: TemplateVariables = {
   passkeyName: templateVariable.text({ required: true }),
   addedAt: templateVariable.text({ required: true }),
+  hasPassword: templateVariable.text(),
+  noPassword: templateVariable.text(),
 };
 
 const ADDED_SUBJECT_KEY = "auth.passkey.mail.added.subject";
 const CODE_SUBJECT_KEY = "auth.passkey.mail.code.subject";
+const CODE_TITLE_KEY = "auth.passkey.mail.code.title";
 
 export const PASSKEY_ADDED_MAIL_EN: Readonly<Record<string, string>> = {
   [ADDED_SUBJECT_KEY]: "A new passkey was added",
   "auth.passkey.mail.added.intro": "A new passkey was added to your account: {passkeyName}",
   "auth.passkey.mail.added.when": "Added on {addedAt}.",
   "auth.passkey.mail.added.ignore":
-    "If this was not you, remove the passkey in your account security settings and change your password.",
-  [CODE_SUBJECT_KEY]: "Confirm adding a passkey",
+    "Not you? Remove the passkey in your account security settings and change your password.",
+  "auth.passkey.mail.added.ignoreNoPassword":
+    "Not you? Remove the passkey and sign out all devices in your account security settings.",
+  "auth.passkey.mail.code.subject": "{code} is your code for the passkey",
+  "auth.passkey.mail.code.title": "Confirm adding a passkey",
   "auth.passkey.mail.code.intro": "Use this code to add a passkey to your account:",
   "auth.passkey.mail.code.expiry": "The code is valid for {validFor} and can be used once.",
   "auth.passkey.mail.code.ignore":
-    "If you did not try to add a passkey, ignore this email and consider reviewing your security settings.",
+    "Not you? Then change your password and review your security settings.",
 };
 registerMailTranslations("en", PASSKEY_ADDED_MAIL_EN);
 
@@ -64,7 +72,8 @@ const templates = createMailLocaleTemplates({
     code: PASSKEY_CODE_NOTIFICATION_TYPE,
   },
   subjectKey: (kind) => (kind === "added" ? ADDED_SUBJECT_KEY : CODE_SUBJECT_KEY),
-  subjectSlots: () => ({}),
+  subjectSlots: (kind): Readonly<Record<string, string>> =>
+    kind === "code" ? { code: "{{code}}" } : {},
   bodyFor: (kind, locale) =>
     kind === "added"
       ? [
@@ -73,10 +82,14 @@ const templates = createMailLocaleTemplates({
             mailT(locale, "auth.passkey.mail.added.intro", { passkeyName: "{passkeyName}" }),
           ),
           mailParagraph(mailT(locale, "auth.passkey.mail.added.when", { addedAt: "{addedAt}" })),
-          mailParagraph(mailT(locale, "auth.passkey.mail.added.ignore")),
+          mailParagraph(mailT(locale, "auth.passkey.mail.added.ignore"), { showIf: "hasPassword" }),
+          mailParagraph(mailT(locale, "auth.passkey.mail.added.ignoreNoPassword"), {
+            showIf: "noPassword",
+          }),
         ].join("")
       : buildLoginCodeMailBody({
-          title: mailT(locale, CODE_SUBJECT_KEY),
+          title: mailT(locale, CODE_TITLE_KEY),
+          groupedCode: true,
           intro: mailT(locale, "auth.passkey.mail.code.intro"),
           expiry: mailT(locale, "auth.passkey.mail.code.expiry", { validFor: "{validFor}" }),
           ignore: mailT(locale, "auth.passkey.mail.code.ignore"),
@@ -86,15 +99,18 @@ const templates = createMailLocaleTemplates({
 export const passkeyAddedLocalizedTemplate = templates.localizedTemplate("added");
 export const passkeyCodeLocalizedTemplate = templates.localizedTemplate("code");
 
-// UTC with the zone shown: the mail is read elsewhere, and the account has no stored time zone.
-function formatAddedAt(locale: string): string {
+// The account's own time zone when it stored one, else UTC; the zone name is always shown.
+function formatAddedAt(locale: string, timeZone: string | null | undefined): string {
   const options: Intl.DateTimeFormatOptions = {
     year: "numeric",
     month: "short",
     day: "numeric",
     hour: "2-digit",
     minute: "2-digit",
-    timeZone: "UTC",
+    timeZone:
+      timeZone !== null && timeZone !== undefined && isValidIanaTimeZone(timeZone)
+        ? timeZone
+        : "UTC",
     timeZoneName: "short",
   };
   const now = Temporal.Now.instant().epochMilliseconds;
@@ -111,6 +127,8 @@ export async function sendPasskeyAddedMail(
     readonly email: string;
     readonly passkeyName: string;
     readonly userLocale?: string | null;
+    readonly timeZone?: string | null;
+    readonly hasPassword: boolean;
   },
 ): Promise<void> {
   // r.requires("delivery") guarantees notify; a missing one is a wiring bug, never a reason to skip the warning mail.
@@ -120,7 +138,11 @@ export async function sendPasskeyAddedMail(
   const locale = templates.templateLocale(PASSKEY_ADDED_NOTIFICATION_TYPE, requested);
   await ctx.notify(PASSKEY_ADDED_NOTIFICATION_TYPE, {
     route: { email: params.email },
-    data: { passkeyName: params.passkeyName, addedAt: formatAddedAt(locale) },
+    data: {
+      passkeyName: params.passkeyName,
+      addedAt: formatAddedAt(locale, params.timeZone),
+      ...(params.hasPassword ? { hasPassword: "yes" } : { noPassword: "yes" }),
+    },
     locale,
     priority: "critical",
   });
@@ -146,7 +168,11 @@ export async function sendPasskeyConfirmCode(
   const locale = templates.templateLocale(PASSKEY_CODE_NOTIFICATION_TYPE, requested);
   await ctx.notify(PASSKEY_CODE_NOTIFICATION_TYPE, {
     route: { email: params.email },
-    data: { code: params.code, validFor: formatValidFor(locale) },
+    data: {
+      code: params.code,
+      codeGrouped: groupMailCode(params.code),
+      validFor: formatValidFor(locale),
+    },
     locale,
     priority: "critical",
   });

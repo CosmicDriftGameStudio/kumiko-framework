@@ -8,7 +8,9 @@ import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-feature
 import { asRawClient, configureEntityFieldEncryption } from "@cosmicdrift/kumiko-framework/db";
 import {
   createAnonymousUser,
+  createSystemUser,
   type SessionUser,
+  SYSTEM_TENANT_ID,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
@@ -16,6 +18,7 @@ import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-fra
 import {
   createTestEnvelopeCipher,
   expectErrorIncludes,
+  expectSuccess,
   resetTestTables,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import {
@@ -27,7 +30,7 @@ import {
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { AuthHandlers as AuthEmailPasswordHandlers } from "../../auth-email-password/web/constants.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
+import { ConfigHandlers, createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { configValuesTable } from "../../config/table.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
@@ -48,6 +51,7 @@ import { createUserFeature } from "../../user/feature.ts";
 import { UserHandlers } from "../../user/index.ts";
 import { userEntity, userTable } from "../../user/schema/user.ts";
 import { base32Decode } from "../base32.ts";
+import { mfaRequiredConfigHandle } from "../config.ts";
 import { createAuthMfaFeature } from "../feature.ts";
 import { mfaStatusCheckerFromFeature } from "../feature-exports.ts";
 import { userMfaEntity } from "../schema/user-mfa.ts";
@@ -63,6 +67,7 @@ const PASSWORD = "correct-horse-battery-2026"; // gitleaks:allow fake login pass
 
 const mailTransport = createInMemoryTransport();
 let stack: TestStack;
+let clientIpCounter = 0;
 let sessionCallbacks: ReturnType<typeof createSessionCallbacks>;
 
 beforeAll(async () => {
@@ -96,6 +101,7 @@ beforeAll(async () => {
         mfaStatusChecker: mfaStatusCheckerFromFeature(authMfaFeature),
       }),
     ],
+    anonymousAccess: { defaultTenantId: SYSTEM_TENANT_ID },
     extraContext: (deps) => ({
       ...createDeliveryTestContext(deps),
       configResolver: resolver,
@@ -130,6 +136,7 @@ beforeEach(async () => {
     userTable,
     tenantMembershipsTable,
     userMfaEmailTable,
+    configValuesTable,
     eventsTable,
   ]);
   await asRawClient(stack.db).unsafe(`DELETE FROM "${userSessionTable.tableName}"`);
@@ -154,11 +161,25 @@ async function seedUser(email: string): Promise<{ id: string; session: SessionUs
   };
 }
 
+// The browser's path: no session, so the request runs as the anonymous user of the system tenant.
+async function postAnonymousWrite(type: string, payload: unknown): Promise<Response> {
+  clientIpCounter += 1;
+  return stack.app.request(
+    "/api/write",
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ type, payload }),
+    },
+    `10.9.0.${clientIpCounter}`,
+  );
+}
+
 function lastMailedCode(): string {
   const sent = mailTransport.sent.at(-1);
-  const match = /\b(\d{6})\b/.exec(sent?.text ?? "");
-  if (!match?.[1]) throw new Error("no mailed code found");
-  return match[1];
+  const match = /\b(\d{3}) (\d{3})\b/.exec(sent?.text ?? "");
+  if (!match?.[1] || !match[2]) throw new Error("no mailed code found");
+  return `${match[1]}${match[2]}`;
 }
 
 async function enableEmailFactor(session: SessionUser): Promise<void> {
@@ -311,11 +332,11 @@ describe("sign-in challenge", () => {
     const challengeToken = await loginForChallenge("resend@example.com");
     const oldCode = lastMailedCode();
 
-    const resent = await stack.http.writeOk<{ challengeToken: string; maskedEmail: string }>(
-      AuthMfaHandlers.emailChallengeResend,
-      { challengeToken },
-      GUEST,
-    );
+    const resentRes = await postAnonymousWrite(AuthMfaHandlers.emailChallengeResend, {
+      challengeToken,
+    });
+    expect(resentRes.status).toBe(200);
+    const resent = ((await resentRes.json()) as { data: { challengeToken: string } }).data;
     expect(mailTransport.sent).toHaveLength(2);
     const newCode = lastMailedCode();
 
@@ -343,18 +364,45 @@ describe("sign-in challenge", () => {
     const { session } = await seedUser("cooldown@example.com");
     await enableEmailFactor(session);
     const challengeToken = await loginForChallenge("cooldown@example.com");
-    const resent = await stack.http.writeOk<{ challengeToken: string }>(
-      AuthMfaHandlers.emailChallengeResend,
-      { challengeToken },
-      GUEST,
-    );
+    const resentRes = await postAnonymousWrite(AuthMfaHandlers.emailChallengeResend, {
+      challengeToken,
+    });
+    expect(resentRes.status).toBe(200);
+    const resent = ((await resentRes.json()) as { data: { challengeToken: string } }).data;
 
-    const err = await stack.http.writeErr(
-      AuthMfaHandlers.emailChallengeResend,
-      { challengeToken: resent.challengeToken },
-      GUEST,
+    const again = await postAnonymousWrite(AuthMfaHandlers.emailChallengeResend, {
+      challengeToken: resent.challengeToken,
+    });
+    expect(again.status).toBe(422);
+    expect(JSON.stringify(await again.json())).toContain("resend_too_soon");
+  });
+});
+
+describe("required two-factor enrollment by mailed code", () => {
+  test("a blocked login starts e-mail enrollment anonymously through /api/write and gets the mail", async () => {
+    await seedUser("required@example.com");
+    expectSuccess(
+      await stack.dispatcher.write(
+        ConfigHandlers.set,
+        { key: mfaRequiredConfigHandle.name, value: "all" },
+        createSystemUser(TENANT_ID),
+      ),
     );
-    expectErrorIncludes(err, "resend_too_soon");
+    const login = await stack.http.raw("POST", "/api/auth/login", {
+      email: "required@example.com",
+      password: PASSWORD,
+    });
+    const { preauthSetupToken } = (await login.json()) as { preauthSetupToken?: string };
+    if (!preauthSetupToken) throw new Error("login did not return a preauth setup token");
+    mailTransport.sent.length = 0;
+
+    const res = await postAnonymousWrite(AuthMfaHandlers.enableEmailStartPreauth, {
+      preauthSetupToken,
+    });
+
+    expect(res.status).toBe(200);
+    expect(mailTransport.sent).toHaveLength(1);
+    expect(lastMailedCode()).toMatch(/^\d{6}$/);
   });
 });
 

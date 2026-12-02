@@ -31,7 +31,6 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "audit.log.details": "Details",
   "auth.errors.accountLocked": "Account temporarily locked.",
   "auth.errors.accountLockedRetry": "Account locked. Try again in {minutes} minutes.",
-  "auth.errors.rateLimitedRetry": "Too many requests. Try again in {minutes} minutes.",
   "auth.errors.accountRestricted":
     "Account paused (GDPR Art. 18). Please lift the restriction to sign in again.",
   "auth.errors.emailNotVerified": "Email address not yet verified.",
@@ -44,7 +43,8 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.errors.passwordRejected":
     "This password was rejected. Use at least 8 characters and avoid common passwords.",
   "auth.errors.invalidResetToken": "Link is invalid or expired. Please request a new one.",
-  "auth.errors.invalidLoginCode": "This code is invalid or has expired.",
+  "auth.errors.invalidLoginCode":
+    "The code is wrong or has expired. Check the digits or request a new code.",
   "auth.errors.invalidSignupToken":
     "Activation link is invalid or expired. Please request a new one.",
   "auth.errors.invalidUnlockToken": "Unlock link is invalid or expired. Please request a new one.",
@@ -56,6 +56,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
     "Two-factor authentication required. Please contact your administrator.",
   "auth.errors.noMembership": "This account has no tenant access.",
   "auth.errors.originNotAllowed": "Requests from this origin are not allowed.",
+  "auth.errors.rateLimitedRetry": "Too many requests. Try again in {minutes} minutes.",
   "auth.errors.rateLimited": "Too many login attempts. Please wait briefly.",
   "auth.errors.signupEmailAlreadyRegistered":
     "An account already exists for this email. Please sign in or reset your password.",
@@ -100,7 +101,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.login.or": "or",
   "auth.login.codeSend": "Send code",
   "auth.login.codeSent":
-    "If an account exists for this address, we have emailed a 6-digit code. It is valid for 10 minutes.",
+    "We sent a code to {email} if there is an account for it. It is valid for 10 minutes.",
   "auth.login.codeFromLink": "Code taken over from your email.",
   "auth.login.codeLabel": "Code",
   "auth.login.codeSubmit": "Sign in",
@@ -109,7 +110,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.login.passkeySignIn": "Sign in with a passkey",
   "auth.login.passkeyFailed": "Passkey sign-in failed.",
   "auth.signupComplete.introPasswordless":
-    "Your email address is confirmed. Activate the account to continue; no password is needed.",
+    "Click “Activate account” to get started. You don't need a password.",
   "auth.mfa.disable.cancel": "Cancel",
   "auth.mfa.disable.code": "Code from your authenticator app",
   "auth.mfa.disable.confirm": "Disable",
@@ -154,8 +155,8 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
     "Scan the QR code with an authenticator app (e.g. Google Authenticator, 1Password).",
   "auth.mfa.setup.start": "Start setup",
   "auth.mfa.setup.subtitle":
-    "Your account requires two-factor authentication. Set it up now to sign in.",
-  "auth.mfa.setup.title": "Two-factor authentication required",
+    "Your account needs a second step when you sign in. Choose how you get it.",
+  "auth.mfa.setup.title": "Set up extra security",
   "auth.mfa.verify.backToLogin": "Back to login",
   "auth.mfa.verify.code": "Code",
   "auth.mfa.verify.recoveryCode": "Recovery code",
@@ -1418,22 +1419,22 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.mfa.errors.mfaOtherFactorActive": "Another second factor is already on. Turn it off first.",
   "auth.mfa.errors.noEmailAddress": "Your account has no e-mail address to send the code to.",
   "auth.mfa.errors.resendTooSoon": "Please wait a moment before requesting another code.",
-  "auth.mfa.setup.chooseIntro": "Choose how you want to receive your second factor.",
   "auth.mfa.setup.chooseApp": "Authenticator app",
+  "screen:auth-mfa-disable-email.title": "Code by e-mail: on",
   "auth.mfa.setup.chooseEmail": "Code by e-mail",
   "auth.mfa.setup.emailIntro": "We will send a code to your account e-mail address.",
   "auth.mfa.setup.emailSentTo": "We sent a 6-digit code to {email}. Enter it to finish.",
   "auth-mfa.screen.auth-mfa-enable-email.subtitle":
     "Receive a sign-in code by e-mail instead of using an authenticator app.",
   "auth-mfa.screen.auth-mfa-disable-email.subtitle":
-    "Turn off the e-mail code. Other sessions and access tokens are signed out.",
+    "You get a code by e-mail when you sign in. To turn it off you first confirm with a code.",
   "mfa.enableEmail.start": "Send code",
   "mfa.enableEmail.reveal.title": "Check your inbox",
   "mfa.enableEmail.reveal.hint":
     "We sent a 6-digit code to this address. Enter it below to turn on the e-mail code.",
   "mfa.enableEmail.done": "The e-mail code is now turned on.",
   "mfa.email.reveal.sentTo": "Code sent to",
-  "mfa.disableEmail.start": "Send code",
+  "mfa.disableEmail.start": "Turn off",
   "mfa.disableEmail.reveal.title": "Check your inbox",
   "mfa.disableEmail.reveal.hint":
     "We sent a 6-digit code to this address. Enter it below to turn off the e-mail code.",
@@ -1448,7 +1449,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.passkey.list.rename": "Rename",
   "auth.passkey.list.delete": "Delete",
   "auth.passkey.list.delete.confirm":
-    "Delete this passkey? Your other signed-in devices will be signed out.",
+    "Delete passkey “{name}”? You will no longer be able to sign in with it. For security, you will be signed out on your other devices.",
   "auth.passkey.rename.submit": "Save",
   "auth.passkey.rename.done": "Passkey renamed",
   "auth.passkey.field.name": "Name",

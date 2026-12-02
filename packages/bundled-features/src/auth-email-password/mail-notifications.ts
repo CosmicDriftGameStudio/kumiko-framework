@@ -85,7 +85,7 @@ export const AUTH_MAIL_VARIABLES: TemplateVariables = {
   appName: templateVariable.text({ required: true }),
   actionUrl: templateVariable.link({ required: true }),
   validFor: templateVariable.text({ required: true }),
-  validUntil: templateVariable.text({ required: true }),
+  validUntil: templateVariable.text(),
 };
 
 export const INVITE_MAIL_VARIABLES: TemplateVariables = {

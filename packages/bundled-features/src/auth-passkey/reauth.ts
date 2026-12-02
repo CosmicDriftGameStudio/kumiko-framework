@@ -23,16 +23,18 @@ export type ReauthRow = {
   readonly emailVerified: boolean;
   readonly storedEmail: string | null;
   readonly locale: string | null;
+  readonly timezone: string | null;
 };
 
 function readReauthRow(raw: unknown): ReauthRow | null {
   if (!isPlainObject(raw) || raw["isDeleted"] === true) return null;
-  const { passwordHash, email, locale } = raw;
+  const { passwordHash, email, locale, timezone } = raw;
   return {
     passwordHash: typeof passwordHash === "string" ? passwordHash : null,
     emailVerified: raw["emailVerified"] === true,
     storedEmail: typeof email === "string" ? email : null,
     locale: typeof locale === "string" ? locale : null,
+    timezone: typeof timezone === "string" ? timezone : null,
   };
 }
 
@@ -60,7 +62,13 @@ export async function notifyPasskeyAdded(
 ): Promise<void> {
   const email = await recipientAddress(me);
   if (email === null) return;
-  await sendPasskeyAddedMail(ctx, { email, passkeyName, userLocale: me.locale });
+  await sendPasskeyAddedMail(ctx, {
+    email,
+    passkeyName,
+    userLocale: me.locale,
+    timeZone: me.timezone,
+    hasPassword: me.passwordHash !== null,
+  });
 }
 
 export type Reauth = ReauthInput;

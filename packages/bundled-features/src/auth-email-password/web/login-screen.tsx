@@ -16,7 +16,7 @@ import {
   type LoginResponse,
   requestEmailVerification,
 } from "./auth-client.ts";
-import { readLoginCodeLink } from "./auth-form-logic.ts";
+import { isPlausibleEmail, readLoginCodeLink } from "./auth-form-logic.ts";
 import { AuthCard, OrDivider } from "./auth-form-primitives.tsx";
 import { DEFAULT_AUTH_PATHS, DEFAULT_FORGOT_PASSWORD_PATH } from "./auth-paths.ts";
 import { appendReturnTo, followAfterLogin, readNextFromWindow } from "./auth-redirect.ts";
@@ -154,7 +154,7 @@ function LoginScreenBody({
   loginOptions,
 }: LoginScreenProps & { readonly loginOptions: LoginOptions | null }): ReactNode {
   const t = useTranslation();
-  const { Form, Field, Input, Button, Banner, Link } = usePrimitives();
+  const { Form, Field, Input, Button, Banner, Link, Text } = usePrimitives();
   const session = useSession();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -268,18 +268,22 @@ function LoginScreenBody({
       readLoginCodeLink(window.location.search, window.location.hash) !== null,
   );
   const [codeChosen, setCodeChosen] = useState(openedByCodeLink);
+  const [sendCodeOnOpen, setSendCodeOnOpen] = useState(false);
   const showCodeForm = offersCode && (!offersPassword || codeChosen);
 
   const passkeyButton = offersPasskey ? (
-    <Button
-      variant="secondary"
-      onClick={() => {
-        setPasskeyError(null);
-        void signInWithPasskeyButton();
-      }}
-    >
-      {t("auth.login.passkeySignIn")}
-    </Button>
+    <>
+      <Button
+        variant="secondary"
+        onClick={() => {
+          setPasskeyError(null);
+          void signInWithPasskeyButton();
+        }}
+      >
+        {t("auth.login.passkeySignIn")}
+      </Button>
+      <Text variant="muted">{t("auth.login.passkeyHint")}</Text>
+    </>
   ) : null;
 
   const effectiveTitle = title ?? t("auth.login.title");
@@ -303,6 +307,7 @@ function LoginScreenBody({
           {...(onMfaChallenge !== undefined && { onMfaChallenge })}
           {...(onMfaSetupRequired !== undefined && { onMfaSetupRequired })}
           keepCurrentPageAfterLogin={keepCurrentPageAfterLogin}
+          sendOnMount={sendCodeOnOpen}
         />
       ) : (
         <Form onSubmit={onSubmit}>
@@ -360,7 +365,13 @@ function LoginScreenBody({
       {!showCodeForm && (passkeyButton !== null || offersCode) && <OrDivider />}
       {!showCodeForm && passkeyButton}
       {!showCodeForm && offersCode && (
-        <Button variant="secondary" onClick={() => setCodeChosen(true)}>
+        <Button
+          variant="secondary"
+          onClick={() => {
+            setSendCodeOnOpen(isPlausibleEmail(email));
+            setCodeChosen(true);
+          }}
+        >
           {t("auth.login.codeStart")}
         </Button>
       )}

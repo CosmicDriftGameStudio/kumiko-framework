@@ -17,8 +17,8 @@ export const AUTH_PASSKEY_I18N: Readonly<Record<string, LocalizedString>> = {
   "auth.passkey.list.rename": { en: "Rename", de: "Umbenennen" },
   "auth.passkey.list.delete": { en: "Delete", de: "Löschen" },
   "auth.passkey.list.delete.confirm": {
-    en: "Delete this passkey? Your other signed-in devices will be signed out.",
-    de: "Diesen Passkey löschen? Deine anderen angemeldeten Geräte werden abgemeldet.",
+    en: "Delete passkey “{name}”? You will no longer be able to sign in with it. For security, you will be signed out on your other devices.",
+    de: "Passkey „{name}“ löschen? Du kannst dich damit nicht mehr anmelden. Zur Sicherheit wirst du auf deinen anderen Geräten abgemeldet.",
   },
   "auth.passkey.rename.submit": { en: "Save", de: "Speichern" },
   "auth.passkey.rename.done": { en: "Passkey renamed", de: "Passkey umbenannt" },
@@ -26,6 +26,34 @@ export const AUTH_PASSKEY_I18N: Readonly<Record<string, LocalizedString>> = {
   "auth.passkey.add.title": { en: "Add a passkey", de: "Passkey hinzufügen" },
   "auth.passkey.add.name": { en: "Name", de: "Name" },
   "auth.passkey.add.submit": { en: "Add passkey", de: "Passkey hinzufügen" },
+  "auth.passkey.add.nameHint": {
+    en: "e.g. My laptop",
+    de: "z. B. Mein Laptop",
+  },
+  "auth.passkey.add.addedHint": {
+    en: "On this device you can now sign in with fingerprint, face or device PIN.",
+    de: "Auf diesem Gerät kannst du dich jetzt mit Fingerabdruck, Gesicht oder Geräte-PIN anmelden.",
+  },
+  "auth.passkey.add.confirmPassword": {
+    en: "For security, confirm with your password.",
+    de: "Bestätige zur Sicherheit mit deinem Passwort.",
+  },
+  "auth.passkey.add.confirmMail": {
+    en: "For security, confirm with the code from your e-mail.",
+    de: "Bestätige zur Sicherheit mit dem Code aus deiner E-Mail.",
+  },
+  "auth.passkey.add.confirmPasswordMail": {
+    en: "For security, confirm with your password and the code from your e-mail.",
+    de: "Bestätige zur Sicherheit mit deinem Passwort und dem Code aus deiner E-Mail.",
+  },
+  "auth.passkey.add.confirmPasswordMfa": {
+    en: "For security, confirm with your password and your 2FA code.",
+    de: "Bestätige zur Sicherheit mit deinem Passwort und deinem 2FA-Code.",
+  },
+  "auth.passkey.add.confirmMfa": {
+    en: "For security, confirm with your 2FA code.",
+    de: "Bestätige zur Sicherheit mit deinem 2FA-Code.",
+  },
   "auth.passkey.add.password": { en: "Password (to confirm)", de: "Passwort (zur Bestätigung)" },
   "auth.passkey.add.mfaCode": { en: "2FA code", de: "2FA-Code" },
   "auth.passkey.add.sendCode": { en: "Send code by e-mail", de: "Code per E-Mail senden" },
