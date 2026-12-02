@@ -70,7 +70,8 @@ describe("LoginCodeForm", () => {
     await screen.findByLabelText(/^Code/);
 
     screen.getByText(/We sent a code to/);
-    screen.getByText("demo@example.com");
+    screen.getByText("demo");
+    screen.getByText("@example.com");
     screen.getByText("No email? Check your spam folder too.");
     const resend = screen.getByRole("button", { name: /Send a new code \(\d+ s\)/ });
     expect((resend as HTMLButtonElement).disabled).toBe(true);
@@ -105,7 +106,7 @@ describe("LoginCodeForm", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Send code" }));
 
-    await screen.findByText("Too many attempts. Please wait until the button is available again.");
+    await screen.findByText("Too many attempts. Please wait until you can request a code again.");
     const blocked = screen.getByRole("button", { name: /^Send code \(\d+:\d{2}\)$/ });
     expect((blocked as HTMLButtonElement).disabled).toBe(true);
   });

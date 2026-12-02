@@ -80,7 +80,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.errors.rateLimitedRetry": "Troppe richieste. Riprova tra {minutes} minuti.",
   "auth.errors.rateLimitedWait": "Troppi tentativi. Attendi {minutes} minuti.",
   "auth.errors.rateLimitedCountdown":
-    "Troppi tentativi. Attendi che il pulsante sia di nuovo disponibile.",
+    "Troppi tentativi. Attendi di poter richiedere di nuovo un codice.",
   "auth.errors.accountRestricted":
     "Account sospeso (GDPR, art. 18). Revoca la sospensione per accedere di nuovo.",
   "auth.errors.emailNotVerified": "L'indirizzo e-mail non è ancora stato verificato.",

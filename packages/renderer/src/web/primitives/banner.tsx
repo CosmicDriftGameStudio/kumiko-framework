@@ -176,7 +176,7 @@ function bannerLayoutClass(
   barred: boolean,
 ): string {
   return cn(
-    "relative flex w-full items-center border text-pretty",
+    "relative flex w-full items-start border text-pretty",
     compact ? "gap-2 rounded-md px-2.5 py-2 text-[13px]" : "gap-3 rounded-lg px-3.5 py-2.5 text-sm",
     // Viewport breakpoint like the form footer bar; actions drop below the text on phones.
     !compact &&
@@ -248,7 +248,7 @@ export function DefaultBanner({
         <Icon
           name={icon}
           className={cn(
-            "size-3.5 shrink-0",
+            "size-3.5 shrink-0 mt-[calc((1lh-0.875rem)/2)]",
             ICON_COLOR_CLASS[variant],
             busy && "motion-safe:animate-spin",
           )}

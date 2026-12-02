@@ -67,7 +67,8 @@ describe("MfaVerifyScreen", () => {
     void renderScreen(<MfaVerifyScreen challengeToken="challenge-1" />);
 
     await screen.findByText(/We sent a 6-digit code to/);
-    screen.getByText("m•••@example.com");
+    screen.getByText("m•••");
+    screen.getByText("@example.com");
     screen.getByLabelText(/^Code from the e-mail/);
   });
 

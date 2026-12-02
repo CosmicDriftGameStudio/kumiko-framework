@@ -965,7 +965,7 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
   "auth.passkey.add.another": "Add another passkey",
   "auth.errors.rateLimitedWait": "Too many attempts. Please wait {minutes} minutes.",
   "auth.errors.rateLimitedCountdown":
-    "Too many attempts. Please wait until the button is available again.",
+    "Too many attempts. Please wait until you can request a code again.",
   "auth.mfa.setup.chooseEmailHint": "We email you a code each time you sign in.",
   "auth.mfa.setup.chooseAppHint": "A code from an app such as Google Authenticator or 1Password.",
   "auth.mfa.setup.emailDone": "Code by e-mail is on",

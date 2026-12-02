@@ -260,6 +260,7 @@ async function renderMailBody(
   hbs: typeof Handlebars,
   context: Readonly<Record<string, unknown>>,
   buttonInlineStyle: string | undefined,
+  linkColor: string | undefined,
   stepsColor: string,
   brandingLogoUrl: string | undefined,
 ): Promise<MailBody> {
@@ -282,6 +283,7 @@ async function renderMailBody(
         headingAsInlineStyle: true,
         stepsColor,
         ...(buttonInlineStyle !== undefined && { buttonInlineStyle }),
+        ...(linkColor !== undefined && { linkColor }),
       },
     );
     return {
@@ -814,6 +816,7 @@ export async function mailHtmlRender(
     hbs,
     context,
     appearance?.buttonStyle,
+    appearance?.linkColor,
     chrome.tone?.bar ?? brandColor ?? DEFAULT_ACCENT_COLOR,
     brandingLogoUrl,
   );

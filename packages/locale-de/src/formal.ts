@@ -405,7 +405,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Der Code stimmt nicht oder ist abgelaufen. Prüfen Sie die Ziffern oder fordern Sie einen neuen Code an.",
   "auth.errors.rateLimitedWait": "Zu viele Versuche. Bitte warten Sie {minutes} Minuten.",
   "auth.errors.rateLimitedCountdown":
-    "Zu viele Versuche. Bitte warten Sie, bis der Knopf wieder verfügbar ist.",
+    "Zu viele Versuche. Bitte warten Sie, bis Sie wieder einen Code anfordern können.",
   "auth.login.codeSpamHint": "Keine E-Mail? Schauen Sie auch im Spam-Ordner nach.",
   "auth.login.codeStartHint": "Ohne Passwort, per Code an Ihre E-Mail",
   "auth.passkey.add.deviceHint":

@@ -264,6 +264,8 @@ export type CompileDocumentBodyOptions = {
   readonly tableAsInlineStyle?: boolean;
   // Replaces the default button look; only values from the layout appearance belong here.
   readonly buttonInlineStyle?: string;
+  // Plain links in a mail would show the client default blue; this brand color is written inline.
+  readonly linkColor?: string;
   // Mail clients ignore document CSS, so headings get their size and weight inline.
   readonly headingAsInlineStyle?: boolean;
   // Bar color of reached stages in a steps block; ignored unless it is a #rrggbb hex.
@@ -275,6 +277,8 @@ export type CompileDocumentBodyOptions = {
 };
 
 const IMAGES_PLACEHOLDER_STYLE = "height:96px;margin:8px 0;border-radius:4px;background:#e5e7eb";
+
+const MAIL_LINK_DEFAULT_COLOR = "#1f5468";
 
 const MAIL_BUTTON_STYLE =
   "display:inline-block;padding:10px 20px;border-radius:6px;background-color:#1f5468;color:#ffffff;font-weight:600;text-decoration:none";
@@ -460,6 +464,8 @@ function rewriteLinks(
     rewriteLink(element, state);
     if (options.buttonAsInlineStyle === true && element.hasAttribute("data-button")) {
       element.setAttribute("style", options.buttonInlineStyle ?? MAIL_BUTTON_STYLE);
+    } else if (options.buttonAsInlineStyle === true) {
+      element.setAttribute("style", `color:${options.linkColor ?? MAIL_LINK_DEFAULT_COLOR}`);
     }
   }
 }

@@ -168,14 +168,29 @@ export const CODE_FIELD_WIDTH_CLASS = "w-full max-w-[21rem]";
 // Marker passed as `{email}` so the translated sentence can be split around the address.
 export const ADDRESS_MARKER = "\uE000";
 
-// break-all, not overflow-wrap: the address must not prefer breaking at its own hyphen ("beispiel-/kanzlei.de" reads as another address).
+const ADDRESS_HALF_CLASS =
+  "hyphens-none whitespace-nowrap inline-block max-w-full [overflow-wrap:anywhere]";
+
+// An address breaks at most before the "@"; a half only wraps when it alone is wider than the card.
+export function AddressText({ address }: { readonly address: string }): ReactNode {
+  const at = address.indexOf("@");
+  if (at <= 0) return <span className={ADDRESS_HALF_CLASS}>{address}</span>;
+  return (
+    <>
+      <span className={ADDRESS_HALF_CLASS}>{address.slice(0, at)}</span>
+      <wbr />
+      <span className={ADDRESS_HALF_CLASS}>{address.slice(at)}</span>
+    </>
+  );
+}
+
 export function textWithAddress(translated: string, address: string): ReactNode {
   const at = translated.indexOf(ADDRESS_MARKER);
   if (at === -1) return translated;
   return (
     <>
       {translated.slice(0, at)}
-      <span className="hyphens-none [word-break:break-all]">{address}</span>
+      <AddressText address={address} />
       {translated.slice(at + 1).replaceAll(ADDRESS_MARKER, address)}
     </>
   );

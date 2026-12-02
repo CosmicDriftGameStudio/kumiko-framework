@@ -80,7 +80,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.errors.rateLimitedRetry": "Zu viele Anfragen. Neuer Versuch in {minutes} Minuten.",
   "auth.errors.rateLimitedWait": "Zu viele Versuche. Bitte warte {minutes} Minuten.",
   "auth.errors.rateLimitedCountdown":
-    "Zu viele Versuche. Bitte warte, bis der Knopf wieder verfügbar ist.",
+    "Zu viele Versuche. Bitte warte, bis du wieder einen Code anfordern kannst.",
   "auth.errors.accountRestricted":
     "Konto nach Art. 18 DSGVO eingeschränkt. Hebe die Einschränkung auf, um dich wieder anzumelden.",
   "auth.errors.emailNotVerified": "E-Mail-Adresse noch nicht bestätigt.",

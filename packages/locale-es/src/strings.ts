@@ -80,7 +80,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
     "Demasiadas solicitudes. Vuelve a intentarlo en {minutes} minutos.",
   "auth.errors.rateLimitedWait": "Demasiados intentos. Espera {minutes} minutos.",
   "auth.errors.rateLimitedCountdown":
-    "Demasiados intentos. Espera hasta que el botón vuelva a estar disponible.",
+    "Demasiados intentos. Espera hasta que puedas volver a solicitar un código.",
   "auth.errors.accountRestricted":
     "Cuenta pausada (protección de datos, art. 18). Levanta la pausa para volver a iniciar sesión.",
   "auth.errors.emailNotVerified": "El correo electrónico aún no está confirmado.",
