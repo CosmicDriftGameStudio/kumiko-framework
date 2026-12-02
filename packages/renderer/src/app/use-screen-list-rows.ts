@@ -127,6 +127,8 @@ export function useScreenListRows({
   const { data, loading, refetch } = rowsQuery;
   const refetchRef = useRef(refetch);
   refetchRef.current = refetch;
+  const resetKeyRef = useRef(resetKey);
+  resetKeyRef.current = resetKey;
 
   const lastDataRef = useRef<PagedRows | null>(null);
   useEffect(() => {
@@ -217,7 +219,7 @@ export function useScreenListRows({
       } finally {
         loadMoreInFlight.current = false;
       }
-      return;
+      if (resetKeyRef.current === requestKey) return;
     }
     // A write can outlive the click render, so reload the key shown when it completes.
     await refetchAfterWrite(() => refetchRef.current());

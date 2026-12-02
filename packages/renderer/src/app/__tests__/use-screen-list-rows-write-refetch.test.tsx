@@ -68,4 +68,74 @@ describe("useScreenListRows write completion", () => {
     await waitFor(() => expect(hook.result.current.rows[0]?.["action"]).toBe("Re-invite"));
     expect(searchQueryCount.value).toBe(2);
   });
+
+  test("an infinite reload that outlives a payload change refetches the key shown at completion", async () => {
+    let label = "Invite";
+    let holdReload = false;
+    let releaseReload: () => void = () => {};
+    const reloadGate = new Promise<void>((resolve) => {
+      releaseReload = resolve;
+    });
+    const searchQueryCount = { value: 0 };
+    const dispatcher = createMockDispatcher({
+      query: async (_type, payload) => {
+        if (!isPlainObject(payload)) throw new Error("expected an object payload");
+        if (payload["search"] === "ann") {
+          searchQueryCount.value += 1;
+          return {
+            isSuccess: true,
+            data: { rows: [{ id: "a", action: label }], nextCursor: null },
+          };
+        }
+        if (holdReload) await reloadGate;
+        if (payload["cursor"] === "c1") {
+          return { isSuccess: true, data: { rows: [{ id: "c", action: "x" }], nextCursor: null } };
+        }
+        return {
+          isSuccess: true,
+          data: {
+            rows: [
+              { id: "a", action: label },
+              { id: "b", action: "x" },
+            ],
+            nextCursor: "c1",
+          },
+        };
+      },
+    });
+    const wrapper = ({ children }: { readonly children: ReactNode }) => (
+      <DispatcherProvider dispatcher={dispatcher}>{children}</DispatcherProvider>
+    );
+    const hook = renderHook(
+      ({ search }: { readonly search: string }) =>
+        useScreenListRows({
+          queryType: QUERY_TYPE,
+          payload: { limit: 2, search },
+          infinite: true,
+          aggregates,
+        }),
+      { wrapper, initialProps: { search: "" } },
+    );
+    await waitFor(() => expect(hook.result.current.rows).toHaveLength(2));
+    act(() => hook.result.current.infinite?.onReachEnd());
+    await waitFor(() => expect(hook.result.current.rows).toHaveLength(3));
+
+    holdReload = true;
+    let write: Promise<void> = Promise.resolve();
+    act(() => {
+      write = hook.result.current.refreshAfterWrite();
+    });
+
+    hook.rerender({ search: "ann" });
+    await waitFor(() => expect(searchQueryCount.value).toBe(1));
+
+    label = "Re-invite";
+    await act(async () => {
+      releaseReload();
+      await write;
+    });
+
+    await waitFor(() => expect(hook.result.current.rows[0]?.["action"]).toBe("Re-invite"));
+    expect(searchQueryCount.value).toBe(2);
+  });
 });
