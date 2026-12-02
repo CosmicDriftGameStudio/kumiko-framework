@@ -124,6 +124,20 @@ describe("actionForm load", () => {
     expect(calls.queries[0]?.payload).toEqual({ productId: "p1" });
   });
 
+  test("the id param named by idParam in the URL params loads the record", async () => {
+    const calls = renderForm({
+      definition: {
+        ...renameForm,
+        load: { query: "shop:query:product:detail", idParam: "productId" },
+      },
+      searchParams: { productId: "p9" },
+      outcome: { kind: "record", record: { id: "p9", name: "Pen" } },
+    });
+
+    await waitFor(() => expect(nameInput().value).toBe("Pen"));
+    expect(calls.queries[0]?.payload).toEqual({ productId: "p9" });
+  });
+
   test("a URL search param never seeds a field, even a urlPrefillFields one", async () => {
     renderForm({
       entityId: "p1",

@@ -26,18 +26,25 @@ function nonEmptyId(value: unknown): string | undefined {
   return typeof value === "number" ? String(value) : undefined;
 }
 
-/** Record id of a `load` form: the route path id, else the drawer prefill `id`
- *  (the clicked row), else the URL `id` param. Only the id is read from these
- *  sources, never another value. */
+/** Record id of a `load` form: the route path id, else the prefill (drawer
+ *  params or in-app handoff) `id`, else the prefill value under `idParam` (an
+ *  assistant or a mapped navigate action names it that way), else the same two
+ *  keys in the URL params. Only the id is read from these sources, never
+ *  another value. */
 export function resolveActionFormRecordId(sources: {
   readonly routeEntityId: string | undefined;
   readonly drawerOverrides: Readonly<Record<string, unknown>> | undefined;
+  readonly handoffValues?: Readonly<Record<string, unknown>> | undefined;
   readonly searchParams: Readonly<Record<string, string>>;
+  readonly idParam: string;
 }): string | undefined {
+  const prefill = sources.drawerOverrides ?? sources.handoffValues;
   return (
     nonEmptyId(sources.routeEntityId) ??
-    nonEmptyId(sources.drawerOverrides?.[DEFAULT_LOAD_ID_PARAM]) ??
-    nonEmptyId(sources.searchParams[DEFAULT_LOAD_ID_PARAM])
+    nonEmptyId(prefill?.[DEFAULT_LOAD_ID_PARAM]) ??
+    nonEmptyId(prefill?.[sources.idParam]) ??
+    nonEmptyId(sources.searchParams[DEFAULT_LOAD_ID_PARAM]) ??
+    nonEmptyId(sources.searchParams[sources.idParam])
   );
 }
 

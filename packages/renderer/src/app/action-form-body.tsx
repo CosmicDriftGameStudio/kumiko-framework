@@ -593,7 +593,9 @@ export function ActionFormBody({
       ? resolveActionFormRecordId({
           routeEntityId: entityId,
           drawerOverrides: initialOverrides,
+          handoffValues,
           searchParams: nav.searchParams,
+          idParam: screen.load.idParam ?? DEFAULT_LOAD_ID_PARAM,
         })
       : undefined;
   const loadPrefill = initialOverrides ?? handoffValues;
