@@ -387,7 +387,7 @@ function mailsTo(address: string) {
   return emailTransport.sent.filter((mail) => mail.to === address);
 }
 
-const REVOKE_LINK_PARAGRAPH = /<p>[^<]*<a href="[^"]*zuruecknehmen[^"]*">[^<]*<\/a><\/p>/;
+const REVOKE_LINK_PARAGRAPH = /<p>[^<]*<a href="[^"]*zuruecknehmen[^"]*"[^>]*>[^<]*<\/a><\/p>/;
 
 // Strips what legitimately differs per request so receipts of different
 // branches can be compared byte for byte. The revoke link is the one intended

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-02T19:44:26.847Z",
+  "generatedAt": "2026-12-02T22:06:48.713Z",
   "tables": [
     {
       "tableName": "file_refs",
@@ -5009,6 +5009,182 @@
       "entityEventVersion": 1
     },
     {
+      "tableName": "read_user_mfa_email",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "defaultSql": "gen_random_uuid()",
+          "primaryKey": true
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "inserted_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        },
+        {
+          "name": "modified_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "inserted_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "modified_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "user_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "enabled_at",
+          "pgType": "timestamptz",
+          "notNull": true
+        },
+        {
+          "name": "last_used_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        }
+      ],
+      "indexes": [
+        {
+          "name": "read_user_mfa_email_tenant_id_idx",
+          "columns": ["tenant_id"]
+        },
+        {
+          "name": "read_user_mfa_email_user_unique",
+          "columns": ["user_id", "tenant_id"],
+          "unique": true
+        }
+      ],
+      "source": "managed",
+      "entityEventVersion": 1
+    },
+    {
+      "tableName": "read_user_passkey",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "defaultSql": "gen_random_uuid()",
+          "primaryKey": true
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "inserted_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        },
+        {
+          "name": "modified_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "inserted_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "modified_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "user_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "credential_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "public_key",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "sign_count",
+          "pgType": "double precision",
+          "notNull": true
+        },
+        {
+          "name": "transports",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "name",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "backed_up",
+          "pgType": "boolean",
+          "notNull": true,
+          "defaultSql": "false"
+        },
+        {
+          "name": "last_used_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        }
+      ],
+      "indexes": [
+        {
+          "name": "read_user_passkey_tenant_id_idx",
+          "columns": ["tenant_id"]
+        },
+        {
+          "name": "read_user_passkey_credential_unique",
+          "columns": ["credential_id"],
+          "unique": true
+        },
+        {
+          "name": "read_user_passkey_user_idx",
+          "columns": ["user_id"]
+        }
+      ],
+      "source": "managed",
+      "piiSubjectFields": ["name"],
+      "tenancy": "global",
+      "entityEventVersion": 1
+    },
+    {
       "tableName": "read_users",
       "columns": [
         {
@@ -7708,6 +7884,30 @@
       ]
     },
     "read_user_mfa": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
+    "read_user_mfa_email": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
+    "read_user_passkey": {
       "policies": [
         {
           "name": "kumiko_tenant_isolation",

@@ -37,3 +37,46 @@ export function resolvePostAuthHref<Args>(
 ): string {
   return landingPath ?? resolveLoggedInHref(href, args);
 }
+
+export const LOGIN_CODE_LENGTH = 6;
+export const LOGIN_CODE_RESEND_WAIT_SECONDS = 30;
+
+/** "23 s" below a minute, "4:59" from there on. */
+export function formatWaitTime(totalSeconds: number): string {
+  if (totalSeconds < 60) return `${totalSeconds} s`;
+  const minutes = Math.floor(totalSeconds / 60);
+  return `${minutes}:${String(totalSeconds % 60).padStart(2, "0")}`;
+}
+
+export function isPlausibleEmail(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+}
+export const LOGIN_CODE_REQUEST_ID_PARAM = "requestId";
+export const LOGIN_CODE_PARAM = "code";
+
+export type LoginCodeLink = { readonly requestId: string; readonly code: string | null };
+
+/** The requestId (query) and code (fragment, so it stays out of access logs) a sign-in mail link carries; null without a requestId, code null unless it is 6 digits. */
+export function readLoginCodeLink(search: string, hash: string): LoginCodeLink | null {
+  const requestId = new URLSearchParams(search).get(LOGIN_CODE_REQUEST_ID_PARAM);
+  if (requestId === null || requestId === "") return null;
+  const code = new URLSearchParams(hash.replace(/^#/, "")).get(LOGIN_CODE_PARAM);
+  const wellFormed = code !== null && new RegExp(`^\\d{${LOGIN_CODE_LENGTH}}$`).test(code);
+  return { requestId, code: wellFormed ? code : null };
+}
+
+/** The same search string without the request parameter of the link. */
+export function searchWithoutLoginCodeLink(search: string): string {
+  const params = new URLSearchParams(search);
+  params.delete(LOGIN_CODE_REQUEST_ID_PARAM);
+  const rest = params.toString();
+  return rest === "" ? "" : `?${rest}`;
+}
+
+/** The same fragment without the single-use code. */
+export function hashWithoutLoginCode(hash: string): string {
+  const params = new URLSearchParams(hash.replace(/^#/, ""));
+  params.delete(LOGIN_CODE_PARAM);
+  const rest = params.toString();
+  return rest === "" ? "" : `#${rest}`;
+}

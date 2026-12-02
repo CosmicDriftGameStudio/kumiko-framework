@@ -65,6 +65,12 @@ export type AuthRoutesConfig = {
   // dispatches to this handler with a guest identity and issues a JWT on
   // success. Handler must return { kind: "auth-session", session: SessionUser }.
   loginHandler?: string;
+  // E-mail sign-in code. When set, POST /auth/request-login-code and /auth/login-with-code are mounted:
+  // the request handler answers { requestId }, the login handler returns the same shapes as loginHandler.
+  loginCode?: LoginCodeConfig;
+  // Passkey sign-in. When set, POST /auth/passkey/login-options and /auth/passkey/login-verify are
+  // mounted; verify returns { kind: "auth-session", session } like loginHandler (no MFA step).
+  passkey?: PasskeyLoginConfig;
   // Method name → QN of an anonymous write handler that verifies the identity
   // itself (e.g. an ID token) and returns { kind: "auth-session", session }.
   // Only handlers listed here may cause a session to be minted.
@@ -318,6 +324,16 @@ export type PasswordResetConfig = {
 export type EmailVerificationConfig = {
   requestHandler: string;
   confirmHandler: string;
+};
+
+export type PasskeyLoginConfig = {
+  optionsHandler: string;
+  verifyHandler: string;
+};
+
+export type LoginCodeConfig = {
+  requestHandler: string;
+  loginHandler: string;
 };
 
 export type AccountUnlockConfig = {

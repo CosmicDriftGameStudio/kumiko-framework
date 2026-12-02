@@ -126,7 +126,7 @@ export const sessionMineScreen: ProjectionListScreenDefinition = {
       label: i18nKey("sessions.mine.col.userAgent"),
       renderer: DEVICE_RENDERER,
     },
-    { field: "ip", label: i18nKey("sessions.mine.col.ip") },
+    { field: "ip", label: i18nKey("sessions.mine.col.ip"), emptyPlaceholder: "—" },
     {
       field: "current",
       label: i18nKey("sessions.mine.col.current"),

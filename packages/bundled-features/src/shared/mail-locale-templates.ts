@@ -13,6 +13,8 @@ type MailLocaleTemplateConfig<Kind extends string> = {
   readonly bodyFor: (kind: Kind, locale: string) => string;
   // Subject placeholder -> template variable; defaults to the app name only.
   readonly subjectSlots?: (kind: Kind) => Readonly<Record<string, string>>;
+  // Translation key of the note the mail card shows above its site and unsubscribe links (why the recipient got the mail).
+  readonly footerNoteKey?: (kind: Kind) => string | undefined;
 };
 
 export function createMailLocaleTemplates<Kind extends string>(
@@ -40,6 +42,7 @@ export function createMailLocaleTemplates<Kind extends string>(
   // silently becomes an English mail in that locale's slot.
   const localizedTemplate = (kind: Kind): (() => NotificationLocalizedTemplate) => {
     const kindSubjectKey = config.subjectKey(kind);
+    const footerNoteKey = config.footerNoteKey?.(kind);
     return () => {
       const locales = [
         "en",
@@ -59,6 +62,7 @@ export function createMailLocaleTemplates<Kind extends string>(
                 config.subjectSlots?.(kind) ?? { app: "{{appName}}" },
               ),
               category: "transactional" as const,
+              ...(footerNoteKey !== undefined && { footerNote: mailT(locale, footerNoteKey) }),
             },
           },
         ]),

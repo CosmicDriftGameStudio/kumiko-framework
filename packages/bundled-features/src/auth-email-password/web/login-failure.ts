@@ -6,6 +6,7 @@
 // (string & {})`: autocomplete on the known set, no collapse to plain `string`.
 export type KnownLoginFailureReason =
   | "invalid_credentials"
+  | "invalid_login_code"
   | "no_membership"
   | "account_locked"
   | "email_not_verified"

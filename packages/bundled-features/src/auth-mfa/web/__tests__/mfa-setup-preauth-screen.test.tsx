@@ -61,14 +61,14 @@ beforeEach(() => {
 });
 
 describe("MfaSetupPreauthScreen", () => {
-  test("renders title + Start button, no setup section before starting", () => {
+  test("renders title + Start button, no setup section before starting", async () => {
     render(
       <Wrapper>
         <MfaSetupPreauthScreen preauthSetupToken="preauth-1" accountLabel="user@example.com" />
       </Wrapper>,
     );
-    screen.getByText("Two-factor authentication required");
-    screen.getByRole("button", { name: "Start setup" });
+    screen.getByText("Set up two-step verification");
+    await screen.findByRole("button", { name: "Start setup" });
     expect(screen.queryByLabelText(/^Code from your authenticator app/)).toBeNull();
   });
 
@@ -81,7 +81,7 @@ describe("MfaSetupPreauthScreen", () => {
       </Wrapper>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Start setup" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start setup" }));
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
@@ -102,16 +102,17 @@ describe("MfaSetupPreauthScreen", () => {
     screen.getByText(/code-2/);
   });
 
-  test("Confirm button remains disabled until recovery codes are confirmed + 6-digit code entered", async () => {
+  test("Confirm button waits for the recovery-code acknowledgement; an incomplete code is reported on click", async () => {
     render(
       <Wrapper>
         <MfaSetupPreauthScreen preauthSetupToken="preauth-1" accountLabel="user@example.com" />
       </Wrapper>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Start setup" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start setup" }));
     await waitFor(() => {
       screen.getByText("ABCD1234");
     });
+    expect(screen.queryByText(/Choose how you get it/)).toBeNull();
 
     const confirm = screen.getByRole("button", { name: "Complete setup" });
     expect(confirm).toHaveProperty("disabled", true);
@@ -121,7 +122,7 @@ describe("MfaSetupPreauthScreen", () => {
     );
 
     fireEvent.click(screen.getByLabelText("I've saved my recovery codes."));
-    expect(confirm).toHaveProperty("disabled", true);
+    expect(confirm).toHaveProperty("disabled", false);
     expect(document.activeElement).toBe(screen.getByLabelText(/^Code from your authenticator app/));
 
     const fetchMock = mock(async () => jsonResponse(confirmBody));
@@ -129,7 +130,9 @@ describe("MfaSetupPreauthScreen", () => {
     fireEvent.change(screen.getByLabelText(/^Code from your authenticator app/), {
       target: { value: "12345" },
     });
-    expect(confirm).toHaveProperty("disabled", true);
+    expect(confirm).toHaveProperty("disabled", false);
+    fireEvent.click(confirm);
+    await screen.findByText("Please enter all 6 digits.");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -144,7 +147,7 @@ describe("MfaSetupPreauthScreen", () => {
         />
       </Wrapper>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Start setup" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start setup" }));
     await waitFor(() => {
       screen.getByText("ABCD1234");
     });
@@ -179,15 +182,15 @@ describe("MfaSetupPreauthScreen", () => {
       </Wrapper>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Start setup" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start setup" }));
 
     await waitFor(() => {
-      screen.getByText("Two-factor authentication is already enabled.");
+      screen.getByText("Two-step verification is already enabled.");
     });
     expect(screen.queryByText("ABCD1234")).toBeNull();
   });
 
-  test("onCancel gesetzt → 'Back to login'-Button vorhanden, klick ruft onCancel", () => {
+  test("onCancel gesetzt → 'Back to sign in'-Button vorhanden, klick ruft onCancel", () => {
     const onCancel = mock(() => {});
     render(
       <Wrapper>
@@ -199,17 +202,17 @@ describe("MfaSetupPreauthScreen", () => {
       </Wrapper>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Back to login" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to sign in" }));
     expect(onCancel).toHaveBeenCalled();
   });
 
-  test("without onCancel → no 'Back to login' button", () => {
+  test("without onCancel → no 'Back to sign in' button", () => {
     render(
       <Wrapper>
         <MfaSetupPreauthScreen preauthSetupToken="preauth-1" accountLabel="user@example.com" />
       </Wrapper>,
     );
-    expect(screen.queryByRole("button", { name: "Back to login" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Back to sign in" })).toBeNull();
   });
 
   test("confirm fails with invalid_totp_code → translated banner, onSuccess NOT called, form remains usable", async () => {
@@ -232,7 +235,7 @@ describe("MfaSetupPreauthScreen", () => {
         />
       </Wrapper>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Start setup" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start setup" }));
     await waitFor(() => {
       screen.getByText("ABCD1234");
     });
@@ -275,7 +278,7 @@ describe("MfaSetupPreauthScreen", () => {
         <MfaSetupPreauthScreen preauthSetupToken="preauth-1" accountLabel="user@example.com" />
       </Wrapper>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Start setup" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start setup" }));
     await waitFor(() => {
       screen.getByText("ABCD1234");
     });
@@ -308,7 +311,7 @@ describe("MfaSetupPreauthScreen", () => {
         <MfaSetupPreauthScreen preauthSetupToken="preauth-1" accountLabel="user@example.com" />
       </Wrapper>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Start setup" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start setup" }));
     await waitFor(() => {
       screen.getByText("ABCD1234");
     });
@@ -344,7 +347,7 @@ describe("MfaSetupPreauthScreen", () => {
         <MfaSetupPreauthScreen preauthSetupToken="preauth-1" accountLabel="user@example.com" />
       </Wrapper>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Start setup" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start setup" }));
     await waitFor(() => {
       screen.getByText("ABCD1234");
     });
@@ -366,7 +369,7 @@ describe("MfaSetupPreauthScreen", () => {
         <MfaSetupPreauthScreen preauthSetupToken="preauth-1" accountLabel="user@example.com" />
       </Wrapper>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Start setup" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start setup" }));
     await waitFor(() => {
       screen.getByText("ABCD1234");
     });

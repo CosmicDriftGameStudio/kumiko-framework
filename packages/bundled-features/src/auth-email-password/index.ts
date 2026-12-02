@@ -47,6 +47,8 @@ export {
   sessionForVerifiedUser,
   type VerifiedUserLookup,
 } from "./handlers/login.write.ts";
+export type { LoginCodeOptions } from "./handlers/request-login-code.write.ts";
+export { LoginCodeNotificationType } from "./login-code-mail.ts";
 export { AuthMailNotificationTypes } from "./mail-notifications.ts";
 export {
   AUTH_SELF_REGISTRATION_FEATURE,
@@ -75,4 +77,7 @@ export {
   AuthErrors,
   AuthHandlers,
   AuthQueries,
+  DEFAULT_LOGIN_METHODS,
+  LOGIN_METHODS,
+  type LoginMethod,
 } from "./web/constants.ts";

@@ -15,6 +15,7 @@ import {
 import {
   AuthMfaHandlers,
   base32Decode,
+  userMfaEmailEntity,
   userMfaEntity,
   userMfaTable,
 } from "@cosmicdrift/kumiko-bundled-features/auth-mfa";
@@ -191,6 +192,7 @@ beforeAll(async () => {
   await unsafeCreateEntityTable(stack.db, tenantEntity);
   await unsafeCreateEntityTable(stack.db, tenantInvitationEntity);
   await unsafeCreateEntityTable(stack.db, userMfaEntity);
+  await unsafeCreateEntityTable(stack.db, userMfaEmailEntity);
   await unsafeCreateEntityTable(stack.db, userSessionEntity);
   await unsafePushTables(stack.db, {
     configValuesTable,

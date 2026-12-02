@@ -1,5 +1,5 @@
 import type { PlatformComponent } from "@cosmicdrift/kumiko-framework/ui-types";
-import { type ReactNode, useCallback, useEffect } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { extensionSectionName, useExtensionSectionComponent } from "../app/extension-sections.tsx";
 import { rendererWarn } from "../dev-console.ts";
 import type { EditExtensionSectionViewModel, EditSectionViewModel } from "../headless/index.ts";
@@ -45,6 +45,7 @@ export function ExtensionSectionMount({
   readonly onReportStepComplete?: (stepKey: string, complete: boolean) => void;
 }): ReactNode {
   const { Banner, FillContainer, Section, Text } = usePrimitives();
+  const [empty, setEmpty] = useState(false);
   const name = extensionSectionName(section.component);
   const Component = useExtensionSectionComponent(name);
   const reportStepComplete = useCallback(
@@ -53,6 +54,7 @@ export function ExtensionSectionMount({
     },
     [stepKey, onReportStepComplete],
   );
+  if (empty) return null;
   const testId = `section-extension-${section.title}`;
   if (Component === undefined) {
     const placeholder = (
@@ -94,6 +96,7 @@ export function ExtensionSectionMount({
       markSaved={markSaved}
       {...(reloadHost !== undefined && { reloadHost })}
       {...(onReportStepComplete !== undefined && { reportStepComplete })}
+      reportEmpty={setEmpty}
     />
   );
   // Same reasoning as the placeholder branch above: tabs mode's outer Card

@@ -22,11 +22,12 @@ import {
   useTranslation,
 } from "@cosmicdrift/kumiko-renderer";
 import { type FormEvent, type ReactNode, useContext, useState } from "react";
-import { csrfHeader } from "./auth-client.ts";
-import { resolvePostAuthHref } from "./auth-form-logic.ts";
-import { AuthCard, useUrlToken } from "./auth-form-primitives.tsx";
+import { csrfHeader, requestLoginCode } from "./auth-client.ts";
+import { LOGIN_CODE_LENGTH, resolvePostAuthHref } from "./auth-form-logic.ts";
+import { AuthCard, AuthNotice, useUrlToken } from "./auth-form-primitives.tsx";
 import { AuthErrors, AuthQueries } from "./constants.ts";
 import { failureFromErrorField, isRecord, type LoginFailure } from "./login-failure.ts";
+import { isPasswordlessApp, WithLoginOptions } from "./login-options.tsx";
 import { reasonToKey } from "./login-screen.tsx";
 import { SessionContext, UNAUTHENTICATED } from "./session.tsx";
 
@@ -115,24 +116,41 @@ export function InviteAcceptScreen({
 }: InviteAcceptScreenProps): ReactNode {
   const token = useUrlToken(tokenProp);
   const dispatcher = useOptionalDispatcher();
-  return dispatcher === undefined ? (
-    <InviteAcceptBody {...rest} token={token} inviteInfo={{ kind: "unavailable" }} />
-  ) : (
-    <InviteAcceptWithLookup {...rest} token={token} />
+  return (
+    <WithLoginOptions>
+      {(options) => {
+        const passwordless = isPasswordlessApp(options);
+        return dispatcher === undefined ? (
+          <InviteAcceptBody
+            {...rest}
+            token={token}
+            passwordless={passwordless}
+            inviteInfo={{ kind: "unavailable" }}
+          />
+        ) : (
+          <InviteAcceptWithLookup {...rest} token={token} passwordless={passwordless} />
+        );
+      }}
+    </WithLoginOptions>
   );
 }
 
-type InviteAcceptBodyProps = Omit<InviteAcceptScreenProps, "token"> & { readonly token: string };
+type InviteAcceptBodyProps = Omit<InviteAcceptScreenProps, "token"> & {
+  readonly token: string;
+  /** The app has no password login: new accounts get none, existing ones confirm with a mailed code. */
+  readonly passwordless: boolean;
+};
 
 function InviteAcceptBody({
   title,
   token,
   loggedInHref = "/",
   loginHref = "/login",
+  passwordless,
   inviteInfo,
 }: InviteAcceptBodyProps & { readonly inviteInfo: InviteInfoState }): ReactNode {
   const t = useTranslation();
-  const { Banner, Link } = usePrimitives();
+  const { Link } = usePrimitives();
   // NOT useSession(): InviteAcceptScreen is a public route (anon invite-links
   // are the documented use case) — useSession() throws without a
   // <SessionProvider> ancestor. Read the context directly and fall back to
@@ -141,6 +159,8 @@ function InviteAcceptBody({
   const [chosenMode, setMode] = useState<Mode | null>(null);
   const [typedEmail, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [codeRequestId, setCodeRequestId] = useState<string | null>(null);
+  const [code, setCode] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const invitedEmail = inviteInfo.kind === "ready" ? inviteInfo.info.email : null;
@@ -206,11 +226,36 @@ function InviteAcceptBody({
   const acceptLoggedIn = (): Promise<void> =>
     postInviteAccept("/api/auth/invite-accept", { token });
 
-  const acceptAnonExisting = (): Promise<void> =>
-    postInviteAccept("/api/auth/invite-accept-with-login", { token, email, password });
+  const sendLoginCode = async (): Promise<void> => {
+    setSubmitting(true);
+    setError(null);
+    const res = await requestLoginCode(email);
+    setSubmitting(false);
+    if (res.ok) {
+      setCode("");
+      setCodeRequestId(res.requestId);
+      return;
+    }
+    const { key, params } = reasonToKey(res.error, "auth.errors.unknownError");
+    setError(t(key, params));
+  };
+
+  const acceptAnonExisting = (): Promise<void> => {
+    if (!passwordless) {
+      return postInviteAccept("/api/auth/invite-accept-with-login", { token, email, password });
+    }
+    return codeRequestId === null
+      ? sendLoginCode()
+      : postInviteAccept("/api/auth/invite-accept-with-login", {
+          token,
+          email,
+          requestId: codeRequestId,
+          code,
+        });
+  };
 
   const acceptAnonNew = (): Promise<void> =>
-    postInviteAccept(SIGNUP_COMPLETE_PATH, { token, password });
+    postInviteAccept(SIGNUP_COMPLETE_PATH, passwordless ? { token } : { token, password });
 
   const onSubmit = (e?: FormEvent): void => {
     e?.preventDefault();
@@ -239,7 +284,7 @@ function InviteAcceptBody({
   if (inviteInfo.kind === "invalid") {
     return (
       <AuthCard title={effectiveTitle}>
-        <Banner variant="error">{t("auth.errors.invalidInviteToken")}</Banner>
+        <AuthNotice tone="error">{t("auth.errors.invalidInviteToken")}</AuthNotice>
         <Link href={loginHref} variant="muted">
           {t("auth.inviteAccept.goToLogin")}
         </Link>
@@ -264,16 +309,21 @@ function InviteAcceptBody({
       ) : (
         <CredentialsAcceptForm
           mode={mode}
+          passwordless={passwordless}
           email={email}
           emailLocked={invitedEmail !== null}
           onEmail={setEmail}
           password={password}
           onPassword={setPassword}
+          codeSent={codeRequestId !== null}
+          code={code}
+          onCode={setCode}
           error={error}
           submitting={submitting}
           onSubmit={onSubmit}
           onToggleMode={() => {
             setMode(mode === "anon-existing" ? "anon-new" : "anon-existing");
+            setCodeRequestId(null);
             setError(null);
           }}
         />
@@ -299,11 +349,11 @@ function LoggedInAcceptForm({
   readonly onUseOtherAccount: () => void;
 }): ReactNode {
   const t = useTranslation();
-  const { Form, Button, Banner } = usePrimitives();
+  const { Form, Button } = usePrimitives();
   return (
     <Form onSubmit={onSubmit}>
       <p className="text-sm">{t("auth.inviteAccept.loggedInAs", { email })}</p>
-      {error !== null && <Banner variant="error">{error}</Banner>}
+      {error !== null && <AuthNotice tone="error">{error}</AuthNotice>}
       <Button type="submit" loading={submitting} disabled={submitting}>
         {submitting ? t("auth.inviteAccept.submitting") : t("auth.inviteAccept.acceptButton")}
       </Button>
@@ -314,64 +364,155 @@ function LoggedInAcceptForm({
   );
 }
 
+function InviteEmailField({
+  email,
+  onEmail,
+  disabled,
+}: {
+  readonly email: string;
+  readonly onEmail: (value: string) => void;
+  readonly disabled: boolean;
+}): ReactNode {
+  const t = useTranslation();
+  const { Field, Input } = usePrimitives();
+  return (
+    <Field id="invite-email" label={t("auth.inviteAccept.email")} required>
+      <Input
+        kind="email"
+        id="invite-email"
+        name="invite-email"
+        value={email}
+        onChange={onEmail}
+        disabled={disabled}
+        required
+        autoComplete="email"
+      />
+    </Field>
+  );
+}
+
+function InvitePasswordField({
+  mode,
+  password,
+  onPassword,
+  disabled,
+}: {
+  readonly mode: Mode;
+  readonly password: string;
+  readonly onPassword: (value: string) => void;
+  readonly disabled: boolean;
+}): ReactNode {
+  const t = useTranslation();
+  const { Field, Input } = usePrimitives();
+  return (
+    <Field id="invite-password" label={t("auth.inviteAccept.password")} required>
+      <Input
+        kind="password"
+        id="invite-password"
+        name="invite-password"
+        value={password}
+        onChange={onPassword}
+        disabled={disabled}
+        required
+        autoComplete={mode === "anon-existing" ? "current-password" : "new-password"}
+      />
+    </Field>
+  );
+}
+
+function InviteCodeField({
+  code,
+  onCode,
+  disabled,
+}: {
+  readonly code: string;
+  readonly onCode: (value: string) => void;
+  readonly disabled: boolean;
+}): ReactNode {
+  const t = useTranslation();
+  const { Field, Input } = usePrimitives();
+  return (
+    <>
+      <AuthNotice tone="info">{t("auth.login.codeSent")}</AuthNotice>
+      <Field id="invite-code" label={t("auth.login.codeLabel")} required>
+        <Input
+          kind="code"
+          id="invite-code"
+          name="invite-code"
+          value={code}
+          onChange={onCode}
+          length={LOGIN_CODE_LENGTH}
+          disabled={disabled}
+          required
+          autoFocus
+          autoComplete="one-time-code"
+        />
+      </Field>
+    </>
+  );
+}
+
+function credentialsSubmitKey(
+  submitting: boolean,
+  waitingForCodeRequest: boolean,
+): "auth.inviteAccept.submitting" | "auth.login.codeSend" | "auth.inviteAccept.submit" {
+  if (submitting) return "auth.inviteAccept.submitting";
+  return waitingForCodeRequest ? "auth.login.codeSend" : "auth.inviteAccept.submit";
+}
+
 function CredentialsAcceptForm({
   mode,
+  passwordless,
   email,
   emailLocked,
   onEmail,
   password,
   onPassword,
+  codeSent,
+  code,
+  onCode,
   error,
   submitting,
   onSubmit,
   onToggleMode,
 }: AcceptFormState & {
   readonly mode: Mode;
+  readonly passwordless: boolean;
   readonly email: string;
   readonly emailLocked: boolean;
   readonly onEmail: (value: string) => void;
   readonly password: string;
   readonly onPassword: (value: string) => void;
+  readonly codeSent: boolean;
+  readonly code: string;
+  readonly onCode: (value: string) => void;
   readonly onToggleMode: () => void;
 }): ReactNode {
   const t = useTranslation();
-  const { Form, Field, Input, Button, Banner } = usePrimitives();
+  const { Form, Button } = usePrimitives();
+  const existingAccount = mode === "anon-existing";
   return (
     <Form onSubmit={onSubmit}>
-      {(mode === "anon-existing" || emailLocked) && (
-        <Field id="invite-email" label={t("auth.inviteAccept.email")} required>
-          <Input
-            kind="email"
-            id="invite-email"
-            name="invite-email"
-            value={email}
-            onChange={onEmail}
-            disabled={submitting || emailLocked}
-            required
-            autoComplete="email"
-          />
-        </Field>
+      {(existingAccount || emailLocked) && (
+        <InviteEmailField email={email} onEmail={onEmail} disabled={submitting || emailLocked} />
       )}
-      <Field id="invite-password" label={t("auth.inviteAccept.password")} required>
-        <Input
-          kind="password"
-          id="invite-password"
-          name="invite-password"
-          value={password}
-          onChange={onPassword}
+      {!passwordless && (
+        <InvitePasswordField
+          mode={mode}
+          password={password}
+          onPassword={onPassword}
           disabled={submitting}
-          required
-          autoComplete={mode === "anon-existing" ? "current-password" : "new-password"}
         />
-      </Field>
-      {error !== null && <Banner variant="error">{error}</Banner>}
+      )}
+      {passwordless && existingAccount && codeSent && (
+        <InviteCodeField code={code} onCode={onCode} disabled={submitting} />
+      )}
+      {error !== null && <AuthNotice tone="error">{error}</AuthNotice>}
       <Button type="submit" loading={submitting} disabled={submitting}>
-        {submitting ? t("auth.inviteAccept.submitting") : t("auth.inviteAccept.submit")}
+        {t(credentialsSubmitKey(submitting, passwordless && existingAccount && !codeSent))}
       </Button>
       <Button type="button" variant="secondary" onClick={onToggleMode}>
-        {mode === "anon-existing"
-          ? t("auth.inviteAccept.toggleNew")
-          : t("auth.inviteAccept.toggleExisting")}
+        {existingAccount ? t("auth.inviteAccept.toggleNew") : t("auth.inviteAccept.toggleExisting")}
       </Button>
     </Form>
   );

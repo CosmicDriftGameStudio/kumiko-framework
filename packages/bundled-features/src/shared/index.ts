@@ -23,6 +23,11 @@ export {
   sanitizePdfAttachmentFileName,
 } from "./attachment-file-name.ts";
 export {
+  type ActiveMembershipChoice,
+  chooseActiveMembership,
+  type MembershipCandidate,
+} from "./choose-active-membership.ts";
+export {
   type ChunkedMigrationOptions,
   type ChunkedMigrationResult,
   type ChunkedMigrationStopReason,
@@ -35,6 +40,13 @@ export {
 } from "./classify-stored-envelope.ts";
 export { collectExtensionOptions } from "./collect-extension-options.ts";
 export {
+  beginClaim,
+  claimIdOfRequest,
+  credentialsChangedSince,
+  markCredentialsChanged,
+  markCredentialsChangedAndSettle,
+} from "./credentials-epoch.ts";
+export {
   decryptStoredPii,
   decryptStoredPiiFields,
   decryptStoredPiiValues,
@@ -42,16 +54,38 @@ export {
   KMS_POOL_CONCURRENCY,
 } from "./decrypt-stored-pii.ts";
 export { PDF_MIME_TYPE, sha256Hex } from "./document-bytes.ts";
+export {
+  createEmailLoginCodeStore,
+  decoyRequestId,
+  EMAIL_LOGIN_CODE_MAX_ATTEMPTS,
+  EMAIL_LOGIN_CODE_TTL_SECONDS,
+  type EmailLoginCodeIssued,
+  type EmailLoginCodeVerifyResult,
+  LOGIN_CODE_DECOY_SUBJECT,
+} from "./email-login-code.ts";
 export { encryptForDirectWrite } from "./encrypt-for-direct-write.ts";
 export { entitiesOf } from "./entities-of.ts";
 export { eraseSubjectData } from "./erase-subject-data.ts";
 export { isWithinGracePeriod } from "./grace-period.ts";
+export {
+  createGuardedCodeVerifier,
+  LOGIN_CODE_ATTACK_FAILURES,
+  LOGIN_CODE_ATTACK_WINDOW_SECONDS,
+  LOGIN_CODE_ATTEMPTS_UNDER_ATTACK,
+} from "./guarded-code-verify.ts";
 export { resolveHandlerMailLocale } from "./handler-mail-locale.ts";
 export { hmacSignatureMatches, signHmacSha256Base64Url } from "./hmac-signature.ts";
 export { tagOpenerBudgetCutoff } from "./html-tag-budget.ts";
 export { isIdentityV3Hash, verifyIdentityV3Hash } from "./identity-v3-hash.ts";
 export { isTenantDb } from "./is-tenant-db.ts";
+export { isKnownLoginIp, rememberLoginIp } from "./known-login-ips.ts";
 export { createLockoutCounter, type LockoutCounterState } from "./lockout-counter.ts";
+export {
+  buildLoginCodeMailBody,
+  groupMailCode,
+  LOGIN_CODE_MAIL_VARIABLES,
+  type LoginCodeMailTexts,
+} from "./login-code-mail.ts";
 export { createMailLocaleTemplates } from "./mail-locale-templates.ts";
 export {
   mailHeading,
@@ -97,6 +131,14 @@ export {
 } from "./purge-files-reaching-subject.ts";
 export { rateLimitedTextResponse } from "./rate-limited-text-response.ts";
 export { readFeatureExportFn } from "./read-feature-export-fn.ts";
+export {
+  needsMailCode,
+  type ReauthCodeVerifier,
+  type ReauthFailure,
+  type ReauthInput,
+  type ReauthMfaVerifier,
+  reauthFailure,
+} from "./reauth.ts";
 export { REDACTED_PII_PLACEHOLDER, redactPiiCiphertext } from "./redact-pii-ciphertext.ts";
 export { requireBootstrapExtension } from "./require-bootstrap-extension.ts";
 export { requireForTenant } from "./require-for-tenant.ts";

@@ -19,6 +19,7 @@ import {
 } from "./default-auth-pages-gate.tsx";
 import { defaultTranslations, mergeTranslations } from "./i18n.ts";
 import type { LoginScreenProps } from "./login-screen.tsx";
+import { WelcomeToastProvider } from "./welcome-toast.tsx";
 
 export type EmailPasswordClientOptions = {
   /** Custom login screen. Default: the shadcn-styled LoginScreen
@@ -75,7 +76,10 @@ export function emailPasswordClient(
   const translations = mergeTranslations(defaultTranslations, options.translations ?? {});
   return {
     name: "auth-email-password",
-    providers: options.authShell ? [makeAuthShellProvider(options.authShell)] : [],
+    providers: [
+      WelcomeToastProvider,
+      ...(options.authShell ? [makeAuthShellProvider(options.authShell)] : []),
+    ],
     gates: [
       ...(options.defaultAuthPages === false
         ? []

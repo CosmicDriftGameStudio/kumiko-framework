@@ -1,26 +1,29 @@
 import { createEventStoreExecutor } from "@cosmicdrift/kumiko-framework/db";
-import {
-  buildSessionRoles,
-  createSystemUser,
-  defineWriteHandler,
-  type SessionUser,
-} from "@cosmicdrift/kumiko-framework/engine";
+import { defineWriteHandler, type SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
-import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
-import { burnToken, mintAuthSession } from "../../shared/index.ts";
-import { isPrincipalBlockedForNewAuth, UserQueries } from "../../user/index.ts";
-import { findUserMfaRow } from "../db/queries.ts";
-import { invalidChallengeToken, invalidTotpCode, tooManyAttempts } from "../errors.ts";
+import { burnToken, credentialsChangedSince, mintAuthSession } from "../../shared/index.ts";
+import { findUserMfaEmailRow, findUserMfaRow } from "../db/queries.ts";
+import { mfaEmailChallengeCodes } from "../email-factor.ts";
+import {
+  emailCodeExpired,
+  invalidChallengeToken,
+  invalidEmailCode,
+  invalidTotpCode,
+  tooManyAttempts,
+} from "../errors.ts";
 import { verifyMfaChallengeToken } from "../mfa-challenge-token.ts";
 import {
   clearMfaVerifyAttempts,
   getMfaVerifyLockoutState,
   recordFailedMfaVerifyAttempt,
 } from "../mfa-verify-attempts.ts";
+import { resolveSessionSeed } from "../resolve-session-seed.ts";
 import { encodeRecoveryCodes, userMfaEntity, userMfaTable } from "../schema/user-mfa.ts";
-import { verifyMfaFactor } from "../verify-factor.ts";
+import { userMfaEmailEntity, userMfaEmailTable } from "../schema/user-mfa-email.ts";
+import { type MfaFactorVerifyResult, verifyMfaFactor } from "../verify-factor.ts";
 import { MFA_VERIFY_LOCKOUT_MINUTES, MFA_VERIFY_MAX_ATTEMPTS } from "../web/constants.ts";
 
 export type MfaVerifyOptions = {
@@ -33,6 +36,10 @@ export type MfaVerifyOptions = {
 
 const executor = createEventStoreExecutor(userMfaTable, userMfaEntity, {
   entityName: "user-mfa",
+});
+
+const emailExecutor = createEventStoreExecutor(userMfaEmailTable, userMfaEmailEntity, {
+  entityName: "user-mfa-email",
 });
 
 // Completes the two-step login. Runs pre-session (dispatched by the
@@ -66,6 +73,15 @@ export function createMfaVerifyHandler(opts: MfaVerifyOptions) {
         opts.challengeTokenSecret,
       );
       if (!verified.ok) return invalidChallengeToken();
+      if (
+        await credentialsChangedSince(
+          ctx.services.redis,
+          verified.payload.userId,
+          verified.issuedAtMs,
+        )
+      ) {
+        return invalidChallengeToken();
+      }
       const { userId, tenantId } = verified.payload;
 
       // Fail closed, matching enable-confirm-preauth.write.ts:
@@ -107,17 +123,34 @@ export function createMfaVerifyHandler(opts: MfaVerifyOptions) {
         reason: "MFA challenge has no session, the tenant comes from the verified challenge token",
       });
       const scopedUser: SessionUser = { id: userId, tenantId, roles: ["User"] };
-      const row = await findUserMfaRow(scopedDb, scopedUser);
+      const isEmailChallenge = verified.payload.method === "email";
+      const row = isEmailChallenge ? null : await findUserMfaRow(scopedDb, scopedUser);
+      const emailRow = isEmailChallenge ? await findUserMfaEmailRow(scopedDb, scopedUser) : null;
       // MFA got disabled between login and verify (race, or a stale
       // challenge token from before a disable) — same generic error as a
       // bad code, no detail leak about account state.
-      if (!row) return invalidChallengeToken();
+      if (!row && !emailRow) return invalidChallengeToken();
 
-      const replay = { redis: ctx.services.redis, userId };
-      const verify = await verifyMfaFactor(row, event.payload.code, replay);
+      let verify: MfaFactorVerifyResult | { readonly ok: true; readonly method: "email" } = {
+        ok: false,
+      };
+      if (row) {
+        verify = await verifyMfaFactor(row, event.payload.code, {
+          redis: ctx.services.redis,
+          userId,
+        });
+      } else if (verified.payload.requestId !== undefined) {
+        const mailed = await mfaEmailChallengeCodes.verify(
+          ctx.services.redis,
+          verified.payload.requestId,
+          event.payload.code,
+        );
+        if (!mailed.ok && mailed.reason === "expired") return emailCodeExpired();
+        if (mailed.ok && mailed.subject === userId) verify = { ok: true, method: "email" };
+      }
       if (!verify.ok) {
         await recordFailedMfaVerifyAttempt(ctx.services.redis, userId, maxAttempts, lockoutMinutes);
-        return invalidTotpCode();
+        return isEmailChallenge ? invalidEmailCode() : invalidTotpCode();
       }
 
       // Burn the challenge token only after a successful code check — a
@@ -139,7 +172,7 @@ export function createMfaVerifyHandler(opts: MfaVerifyOptions) {
       // Recovery-code use consumes the code — persist the reduced hash-list
       // immediately so it can't be replayed. Without this a recovery code
       // would work forever instead of being single-use.
-      if (verify.method === "recovery") {
+      if (verify.method === "recovery" && row) {
         const updateResult = await executor.update(
           {
             id: row.id,
@@ -152,47 +185,29 @@ export function createMfaVerifyHandler(opts: MfaVerifyOptions) {
         if (!updateResult.isSuccess) return updateResult;
       }
 
+      if (verify.method === "email" && emailRow) {
+        const touched = await emailExecutor.update(
+          {
+            id: emailRow.id,
+            version: emailRow.version,
+            changes: { lastUsedAt: Temporal.Now.instant() },
+          },
+          scopedUser,
+          scopedDb,
+        );
+        if (!touched.isSuccess) return touched;
+      }
+
       await clearMfaVerifyAttempts(ctx.services.redis, userId);
 
       // Re-derive the full session the way login.write.ts would have, for
       // the SAME tenant the challenge token already committed to (no
       // "pick a tenant" step here — that already happened at login time).
-      const systemUser = createSystemUser(tenantId, ["SystemAdmin"]);
-      const userRow = (await ctx.dispatch.queryAs(systemUser, UserQueries.findForAuth, {
-        id: userId,
-      })) as {
-        roles?: string | null;
-        status?: string;
-        timezone?: string | null;
-        locale?: string | null;
-      } | null; // @cast-boundary engine-payload
-
-      // Re-check status + membership the way login.write.ts does after its
-      // password check — the challenge token only proves "password was
-      // correct 10 minutes ago", not that the account is still loginable
-      // now. Deliberately NOT re-checking strictEmailVerification here:
-      // MfaVerifyOptions has no such flag, and email verification can't
-      // regress between login and verify within the 10-minute window.
-      if (!userRow || isPrincipalBlockedForNewAuth(userRow.status)) return invalidChallengeToken();
-
-      const globalRoles = parseRoles(userRow.roles ?? null);
-
-      // Membership revoked or principal blocked between login and verify —
-      // mirror login.write.ts's refusal instead of falling back to globalRoles only.
-      const active = await ctx.auth.resolveActiveMembership(userId, tenantId);
-      if (active.kind === "rejected") return invalidChallengeToken();
-      // buildSessionRoles calls stripForbiddenMembershipRoles to strip reserved
-      // roles from the membership portion (globalRoles keeps SystemAdmin) —
-      // read-time backstop against a rebuild-resurrected role.
-      const mergedRoles = buildSessionRoles(globalRoles, active.membership.roles);
-
-      const session = await mintAuthSession(ctx, {
-        userId,
-        tenantId,
-        roles: mergedRoles,
-        timezone: userRow.timezone,
-        locale: userRow.locale,
-      });
+      // Status + membership re-check as in login.write.ts. Deliberately NOT
+      // re-checking strictEmailVerification: MfaVerifyOptions has no such flag.
+      const seed = await resolveSessionSeed(ctx, userId, tenantId);
+      if (seed === null) return invalidChallengeToken();
+      const session = await mintAuthSession(ctx, seed);
 
       return { isSuccess: true, data: { kind: "mfa-verify-success", session } };
     },

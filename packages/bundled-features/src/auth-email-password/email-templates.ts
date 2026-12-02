@@ -11,49 +11,72 @@ import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 export type AuthMailLocale = string;
 
 export const AUTH_MAIL_EN: Readonly<Record<string, string>> = {
-  "auth.mail.appNameDefault": "Account",
-  "auth.mail.reset.subject": "{app} — Reset your password",
+  "auth.mail.reset.subject": "Reset your password",
   "auth.mail.reset.greeting": "Hi,",
   "auth.mail.reset.intro":
-    "you requested a password reset for {app}. Click the link below to set a new password:",
+    "you requested a password reset. Click the link below to set a new password:",
   "auth.mail.reset.button": "Reset password",
   "auth.mail.reset.expiry": "The link is valid for {duration} (until {when}).",
   "auth.mail.reset.ignore":
     "If you didn't request a reset, you can safely ignore this email — your password won't change.",
-  "auth.mail.initialPassword.subject": "{app} — Your access: set your password",
+  "auth.mail.initialPassword.subject": "Your access: set your password",
   "auth.mail.initialPassword.greeting": "Hi,",
   "auth.mail.initialPassword.intro":
-    "your {app} account has been created. Click the link below to set your password:",
+    "your account has been created. Click the link below to set your password:",
   "auth.mail.initialPassword.button": "Set password",
   "auth.mail.initialPassword.expiry":
     "The link is valid for {duration} (until {when}). After that, use “Forgot password?” on the sign-in page.",
   "auth.mail.initialPassword.ignore":
     "If you weren't expecting this account, you can ignore this email.",
-  "auth.mail.verify.subject": "{app} — Verify your email",
+  "auth.mail.verify.subject": "Verify your email",
   "auth.mail.verify.greeting": "Welcome,",
-  "auth.mail.verify.intro": "please verify your email address for {app} to activate your account:",
+  "auth.mail.verify.intro": "please verify your email address to activate your account:",
   "auth.mail.verify.button": "Verify email",
   "auth.mail.verify.expiry": "The link is valid for {duration} (until {when}).",
   "auth.mail.verify.ignore": "If you didn't create this account, you can ignore this email.",
-  "auth.mail.activation.subject": "{app} — Activate your account",
-  "auth.mail.activation.greeting": "Welcome,",
+  "auth.mail.activation.subject": "Activate your account",
+  "auth.mail.activation.title": "Welcome!",
+  "auth.mail.activation.greeting": "Hi,",
   "auth.mail.activation.intro":
-    "click the link below to activate your {app} account. The next step is choosing your password:",
+    "click the link below to activate your account. The next step is choosing your password:",
+  "auth.mail.activation.introPasswordless": "click the link below to confirm your account:",
   "auth.mail.activation.button": "Activate account",
-  "auth.mail.activation.expiry": "The link is valid for {duration} (until {when}).",
+  "auth.mail.activation.expiry": "The link is valid for {duration}.",
   "auth.mail.activation.ignore":
     "If you didn't sign up, you can ignore this email — no account is created until you open the link.",
-  "auth.mail.invite.subject": "{app} — Workspace invitation",
+  "auth.mail.invite.subject": "Workspace invitation",
   "auth.mail.invite.greeting": "Hi,",
   "auth.mail.invite.intro":
-    "you've been invited to a {app} workspace as {role}. Click the link below to accept:",
+    "you've been invited to a workspace as {role}. Click the link below to accept:",
   "auth.mail.invite.button": "Accept invitation",
   "auth.mail.invite.expiry": "The link is valid for {duration} (until {when}).",
   "auth.mail.invite.ignore": "If you weren't expecting this invitation, you can ignore this email.",
-  "auth.mail.unlock.subject": "{app} — Unlock your account",
+  "auth.mail.unlock.subject": "Unlock your account",
   "auth.mail.unlock.greeting": "Hi,",
   "auth.mail.unlock.intro":
-    "your {app} account was temporarily locked after several failed sign-in attempts. Click the link below to unlock it immediately:",
+    "your account was temporarily locked after several failed sign-in attempts. Click the link below to unlock it immediately:",
+  "auth.mail.loginCode.subject": "{code} is your sign-in code",
+  "auth.mail.loginCode.title": "Your sign-in code",
+  "auth.mail.loginCode.intro": "Use this code to sign in:",
+  "auth.mail.loginCode.expiry": "The code is valid for {validFor} and can be used once.",
+  "auth.mail.loginCode.ignore": "If you did not try to sign in, you can ignore this email.",
+  "auth.mail.loginCode.linkText": "Or sign in directly:",
+  "auth.mail.loginCode.linkLabel": "Sign in with this code",
+  "auth.mail.loginCode.footer":
+    "You are getting this e-mail because a sign-in code was requested for this address.",
+  "auth.mail.activation.footer":
+    "You are getting this e-mail because someone signed up with this address.",
+  "auth.mail.reset.footer":
+    "You are getting this e-mail because a password reset was requested for this address.",
+  "auth.mail.initialPassword.footer":
+    "You are getting this e-mail because an account was created for this address.",
+  "auth.mail.unlock.footer":
+    "You are getting this e-mail because sign-in to the account with this address was locked.",
+  "auth.mail.verify.footer":
+    "You are getting this e-mail because this address needs to be confirmed for an account.",
+  "auth.mail.invite.footer":
+    "You are getting this e-mail because someone invited this address to join.",
+  "auth.mail.linkFallback": "If the button does not work, copy this link into your browser:",
   "auth.mail.unlock.button": "Unlock account",
   "auth.mail.unlock.expiry": "The link is valid for {duration} (until {when}).",
   "auth.mail.unlock.ignore":

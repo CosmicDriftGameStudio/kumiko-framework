@@ -5,6 +5,8 @@ import type {
   AuthMailLocale,
   EmailVerificationOptions,
   InviteOptions,
+  LoginCodeOptions,
+  LoginMethod,
   PasswordResetOptions,
   SignupOptions,
 } from "@cosmicdrift/kumiko-bundled-features/auth-email-password";
@@ -22,6 +24,8 @@ export type AuthOptionsCarrier = {
   readonly invite?: InviteOptions;
   readonly accountUnlock?: AccountUnlockOptions;
   readonly accountLockout?: AccountLockoutOptions;
+  readonly loginMethods?: readonly LoginMethod[];
+  readonly loginCode?: LoginCodeOptions;
 };
 
 /** Builds the authOptions block for composeFeatures from a wrapper auth
@@ -85,6 +89,12 @@ export function buildComposeAuthOptions(
       hmacSecret: auth.accountUnlock.hmacSecret,
       ...pickMailFields(auth.accountUnlock),
     };
+  }
+  if (auth.loginMethods) {
+    opts.loginMethods = auth.loginMethods;
+  }
+  if (auth.loginCode) {
+    opts.loginCode = auth.loginCode;
   }
   if (auth.accountLockout) {
     opts.accountLockout = auth.accountLockout;

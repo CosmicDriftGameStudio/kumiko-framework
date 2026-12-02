@@ -1,19 +1,10 @@
-import {
-  isWriteQualifiedName,
-  type WriteContract,
-  writeContract,
-} from "@cosmicdrift/kumiko-types/handler-contract";
-import type { Context } from "hono";
 import * as z from "zod";
 import { hashOpaqueTokenSync } from "../crypto/opaque-token-hash.ts";
-import { createAnonymousUser } from "../engine/system-user.ts";
 import type { SessionUser } from "../engine/types/index.ts";
-import { SYSTEM_TENANT_ID } from "../engine/types/index.ts";
-import type { Dispatcher } from "../pipeline/dispatcher.ts";
 import { Routes } from "./api-constants.ts";
 import { inMemoryLoginRateLimiterFallback } from "./auth-rate-limiters.ts";
 import type { AuthRouteContext } from "./auth-routes-context.ts";
-import { handlerFailureResponse } from "./auth-routes-shared.ts";
+import { requireWriteContract, runAnonymousWrite } from "./auth-routes-shared.ts";
 
 type MfaVerifySuccess = { readonly kind: "mfa-verify-success"; readonly session: SessionUser };
 type MfaPreauthEnableStartSuccess = {
@@ -25,31 +16,6 @@ type MfaPreauthConfirmSuccess = {
   readonly kind: "mfa-preauth-confirm-success";
   readonly session: SessionUser;
 };
-
-// The config carries plain strings; the contract constructor needs the write-handler shape.
-function requireWriteContract<TData>(
-  field: string,
-  qualifiedName: string,
-): WriteContract<unknown, TData> {
-  if (!isWriteQualifiedName(qualifiedName)) {
-    throw new Error(`createAuthRoutes: ${field} must be a write handler qualified name`);
-  }
-  return writeContract<unknown, TData>(qualifiedName);
-}
-
-async function runAnonymousMfaWrite<TData>(
-  c: Context,
-  dispatcher: Dispatcher,
-  contract: WriteContract<unknown, TData>,
-  body: unknown,
-  statusMap: Readonly<Record<string, number>>,
-): Promise<
-  { readonly ok: true; readonly data: TData } | { readonly ok: false; readonly response: Response }
-> {
-  const result = await dispatcher.write(contract, body, createAnonymousUser(SYSTEM_TENANT_ID));
-  if (result.isSuccess) return { ok: true, data: result.data };
-  return { ok: false, response: handlerFailureResponse(c, result.error, statusMap) };
-}
 
 // Body schema for POST /auth/mfa/verify. challengeToken is opaque to the
 // framework — it's minted and verified entirely by the mfaVerifyHandler
@@ -127,7 +93,7 @@ export function registerMfaVerifyRoute(ctx: AuthRouteContext): void {
         }
       }
 
-      const outcome = await runAnonymousMfaWrite(c, dispatcher, mfaVerifyContract, body, statusMap);
+      const outcome = await runAnonymousWrite(c, dispatcher, mfaVerifyContract, body, statusMap);
       if (!outcome.ok) return outcome.response;
       const data = outcome.data;
 
@@ -200,7 +166,7 @@ export function registerMfaPreauthEnableStartRoute(ctx: AuthRouteContext): void 
         }
       }
 
-      const outcome = await runAnonymousMfaWrite(
+      const outcome = await runAnonymousWrite(
         c,
         dispatcher,
         mfaPreauthEnableStartContract,
@@ -252,7 +218,7 @@ export function registerMfaPreauthConfirmRoute(ctx: AuthRouteContext): void {
         }
       }
 
-      const outcome = await runAnonymousMfaWrite(
+      const outcome = await runAnonymousWrite(
         c,
         dispatcher,
         mfaPreauthConfirmContract,

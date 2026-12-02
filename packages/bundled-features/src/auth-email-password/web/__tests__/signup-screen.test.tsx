@@ -111,7 +111,34 @@ describe("SignupScreen registration status", () => {
     await screen.findByText("Sign-up is currently by invitation only.");
     expect(document.getElementById("signup-email")).toBeNull();
     expect(screen.queryByRole("button", { name: "Send activation link" })).toBeNull();
-    screen.getByRole("link", { name: /Already have an account/ });
+    screen.getByText("Already have an account?");
+    screen.getByRole("link", { name: "Sign in" });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("SignupScreen in a passwordless app", () => {
+  function passwordlessDispatcher() {
+    return createMockDispatcher({
+      query: async () => ({
+        isSuccess: true,
+        data: { passwordReset: false, accountUnlock: false, loginMethods: ["code"] },
+      }),
+    });
+  }
+
+  test("talks about confirming the account, not about a password", async () => {
+    renderWithProviders(<SignupScreen />, { dispatcher: passwordlessDispatcher() });
+
+    await screen.findByText("Enter your email. We'll send you a link to confirm your account.");
+    expect(screen.queryByText(/password/i)).toBeNull();
+
+    fillEmail("new@example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Send activation link" }));
+
+    const notice = await screen.findByText(/We've sent a link to/);
+    expect(notice.textContent).toBe(
+      "We've sent a link to new@example.com. Click it to confirm your account and sign in.",
+    );
   });
 });

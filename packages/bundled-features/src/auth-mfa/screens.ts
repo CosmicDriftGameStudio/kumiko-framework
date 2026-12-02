@@ -5,7 +5,9 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import {
   AuthMfaHandlers,
+  MFA_DISABLE_EMAIL_SCREEN_ID,
   MFA_DISABLE_SCREEN_ID,
+  MFA_ENABLE_EMAIL_SCREEN_ID,
   MFA_ENABLE_SCREEN_ID,
   MFA_REGENERATE_RECOVERY_SCREEN_ID,
 } from "./web/constants.ts";
@@ -130,5 +132,97 @@ export const mfaRegenerateRecoveryScreen: SecretMintScreenDefinition = {
         copyable: true,
       },
     ],
+  },
+};
+
+const mailedCodeField = {
+  type: "text",
+  required: true,
+  minLength: 6,
+  maxLength: 6,
+  autoComplete: "one-time-code",
+} as const;
+
+// Same screen when the e-mail factor is offered too: the subtitle then names both ways.
+export const mfaEnableScreenWithEmailHint: SecretMintScreenDefinition = {
+  ...mfaEnableScreen,
+  description: "auth-mfa.screen.auth-mfa-enable.subtitleWithEmail",
+};
+
+// Start mails a code (no input), the reveal card names the masked address, the
+// confirm step takes the code; requestId is threaded through, never shown.
+export const mfaEnableEmailScreen: SecretMintScreenDefinition = {
+  id: MFA_ENABLE_EMAIL_SCREEN_ID,
+  type: "secretMint",
+  handler: AuthMfaHandlers.enableEmailStart,
+  fields: {},
+  layout: { sections: [] },
+  submitLabel: i18nKey("mfa.enableEmail.start"),
+  access: {
+    openToAll: {
+      reason:
+        "each signed-in user may enroll their own account in the e-mail factor, mirroring the enable-email-start handler",
+    },
+  },
+  dormant: true,
+  description: "auth-mfa.screen.auth-mfa-enable-email.subtitle",
+  reveal: {
+    title: i18nKey("mfa.enableEmail.reveal.title"),
+    warning: i18nKey("mfa.enableEmail.reveal.hint"),
+    fields: [
+      {
+        field: "maskedEmail",
+        label: i18nKey("mfa.email.reveal.sentTo"),
+        display: "code",
+        copyable: false,
+      },
+    ],
+  },
+  confirm: {
+    handler: AuthMfaHandlers.enableEmailConfirm,
+    fields: { code: mailedCodeField },
+    layout: { sections: [{ fields: ["code"] }] },
+    carry: ["requestId"],
+    submitLabel: i18nKey("mfa.enable.confirm.submit"),
+    doneMessage: i18nKey("mfa.enableEmail.done"),
+  },
+};
+
+export const mfaDisableEmailScreen: SecretMintScreenDefinition = {
+  id: MFA_DISABLE_EMAIL_SCREEN_ID,
+  type: "secretMint",
+  handler: AuthMfaHandlers.disableEmailStart,
+  fields: {},
+  layout: { sections: [] },
+  submitLabel: i18nKey("mfa.disableEmail.start"),
+  submitStyle: "secondary",
+  cancelTarget: false,
+  access: {
+    openToAll: {
+      reason:
+        "each signed-in user may turn off their own e-mail factor, mirroring the disable-email handlers",
+    },
+  },
+  dormant: true,
+  description: "auth-mfa.screen.auth-mfa-disable-email.subtitle",
+  reveal: {
+    title: i18nKey("mfa.disableEmail.reveal.title"),
+    warning: i18nKey("mfa.disableEmail.reveal.hint"),
+    fields: [
+      {
+        field: "maskedEmail",
+        label: i18nKey("mfa.email.reveal.sentTo"),
+        display: "code",
+        copyable: false,
+      },
+    ],
+  },
+  confirm: {
+    handler: AuthMfaHandlers.disableEmailConfirm,
+    fields: { code: mailedCodeField },
+    layout: { sections: [{ fields: ["code"] }] },
+    carry: ["requestId"],
+    submitLabel: i18nKey("mfa.disable.submit"),
+    doneMessage: i18nKey("mfa.disable.done"),
   },
 };

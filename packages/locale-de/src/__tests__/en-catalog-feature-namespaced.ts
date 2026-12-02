@@ -56,13 +56,14 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
   "admin-shell:workspace.tenant": "Administration",
   "audit:nav.auditLog": "Audit",
   "audit:nav.auditLogAllTenants": "Audit log (all tenants)",
-  "auth-mfa:entity:__action-form__:field:code": "Code from your authenticator app",
+  "auth-mfa:entity:__action-form__:field:code": "Code",
   "auth-email-password:feature.label": "Sign-in",
   "auth-email-password:notify.password-reset.label": "Password reset",
   "auth-email-password:notify.account-unlock.label": "Account unlock",
   "auth-email-password:notify.email-verification.label": "Email verification",
   "auth-email-password:notify.signup-activation.label": "Sign-up activation",
   "auth-email-password:notify.invite.label": "Invitation",
+  "auth-email-password:notify.login-code.label": "Sign-in code",
   "compliance-profiles:entity:__action-form__:field:profileKey": "Compliance profile",
   "compliance-profiles:entity:__action-form__:field:profileKey:option:de-hr-dsgvo-hgb":
     "Germany HR — GDPR + HGB + personnel files",
@@ -134,8 +135,8 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
   "screen:audit-log-all-tenants.title": "Audit log (all tenants)",
   "screen:audit-log-detail.title": "Event",
   "screen:audit-log.title": "Audit log",
-  "screen:auth-mfa-disable.title": "Disable two-factor authentication",
-  "screen:auth-mfa-enable.title": "Two-factor authentication",
+  "screen:auth-mfa-disable.title": "Disable two-step verification",
+  "screen:auth-mfa-enable.title": "Two-step verification",
   "screen:auth-mfa-regenerate-recovery.title": "Generate new recovery codes",
   "screen:billing-plans.title": "Billing",
   "billing-foundation:feature.label": "Billing",
@@ -866,7 +867,7 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
   "delivery:write:set-preference:field:notificationType": "Notification type",
   "delivery:write:set-preference:field:channel": "Channel",
   "delivery:write:set-preference:field:enabled": "Enabled",
-  "auth-mfa:write:enable-confirm:title": "Confirm two-factor setup",
+  "auth-mfa:write:enable-confirm:title": "Confirm two-step verification setup",
   "auth-mfa:write:enable-confirm:field:setupToken": "Setup token",
   "auth-mfa:write:enable-confirm:field:code": "Code",
   "feature-toggles:write:set:title": "Switch feature",
@@ -952,4 +953,72 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
   "connectors.files.col.path": "Path",
   "connectors.files.deleting": "being deleted",
   "connectors.files.first": "Back to the first files",
+  "screen:auth-mfa-enable-email.title": "Code by e-mail",
+  "screen:auth-mfa-disable-email.title": "Code by e-mail: on",
+  "auth-mfa:notify.mfa-email-code.label": "Two-step verification code",
+  "auth.login.codeEnter":
+    "You opened the link on another device. For security, enter the code from the email.",
+  "auth.login.codeResend": "Send a new code",
+  "auth.login.codeResendIn": "Send a new code ({seconds} s)",
+  "auth.login.codeSpamHint": "No email? Check your spam folder too.",
+  "auth.login.passkeyHint": "Fingerprint, face or device PIN",
+  "auth.login.codeIncomplete": "Please enter all 6 digits.",
+  "auth.login.codeSendIn": "Send code ({wait})",
+  "auth.login.codeStartHint": "No password needed, by code to your email",
+  "auth.passkey.add.deviceHint": "Follow your device's instructions (fingerprint, face or PIN).",
+  "auth.passkey.add.another": "Add another passkey",
+  "auth.errors.rateLimitedWait": "Too many attempts. Please wait {minutes} minutes.",
+  "auth.errors.rateLimitedCountdown":
+    "Too many attempts. Please wait until you can request a code again.",
+  "auth.mfa.setup.chooseEmailHint": "We email you a code each time you sign in.",
+  "auth.mfa.setup.chooseAppHint": "A code from an app such as Google Authenticator or 1Password.",
+  "auth.mfa.setup.emailDone": "Code by e-mail is on",
+  "auth.passkey.add.nameHint": "e.g. My laptop",
+  "auth.passkey.add.addedHint":
+    "On this device you can now sign in with fingerprint, face or device PIN.",
+  "auth.passkey.add.confirmPassword": "For security, confirm with your password.",
+  "auth.passkey.add.confirmMail": "For security, confirm with the code from your e-mail.",
+  "auth.passkey.add.confirmPasswordMail":
+    "For security, confirm with your password and the code from your e-mail.",
+  "auth.passkey.add.confirmPasswordMfa":
+    "For security, confirm with your password and the code from your app.",
+  "auth.passkey.add.confirmMfa": "For security, confirm with the code from your app.",
+  "auth.passkey.list.delete.title": "Delete passkey",
+  "auth.passkey.list.delete.done": "Passkey deleted",
+  "auth.signup.haveAccountPrompt": "Already have an account?",
+  "auth.signup.haveAccountLink": "Sign in",
+  "auth.signupComplete.welcome": "Welcome! Your account is active.",
+  "account-security:panel.mfa.title": "Two-step verification",
+  "account-security:panel.mfa.statusEmail": "On · code by e-mail",
+  "account-security:panel.mfa.statusApp": "On · authenticator app",
+  "auth.mail.linkFallback": "If the button does not work, copy this link into your browser:",
+  "auth.mail.loginCode.footer":
+    "You are getting this e-mail because a sign-in code was requested for this address.",
+  "auth.mail.activation.footer":
+    "You are getting this e-mail because someone signed up with this address.",
+  "auth.mail.activation.title": "Welcome!",
+  "auth.mfa.mail.code.footer":
+    "You are getting this e-mail because a code for two-step verification was requested for this address.",
+  "auth.mfa.mail.setupCode.subject": "{code} is your code for setting up two-step verification",
+  "auth.mfa.mail.setupCode.title": "Set up two-step verification",
+  "auth.mfa.mail.setupCode.intro": "Use this code to set up two-step verification:",
+  "auth-mfa:notify.mfa-email-setup-code.label": "Two-step verification setup code",
+  "auth.passkey.mail.code.footer":
+    "You are getting this e-mail because a code for adding a passkey was requested for this address.",
+  "auth.passkey.mail.added.footer":
+    "You are getting this e-mail because a passkey was added to the account for this address.",
+  "auth.mail.reset.footer":
+    "You are getting this e-mail because a password reset was requested for this address.",
+  "auth.mail.initialPassword.footer":
+    "You are getting this e-mail because an account was created for this address.",
+  "auth.mail.unlock.footer":
+    "You are getting this e-mail because sign-in to the account with this address was locked.",
+  "auth.mail.verify.footer":
+    "You are getting this e-mail because this address needs to be confirmed for an account.",
+  "auth.mail.invite.footer":
+    "You are getting this e-mail because someone invited this address to join.",
+  "auth.mfa.mail.disableCode.subject": "{code} is your code for turning off two-step verification",
+  "auth.mfa.mail.disableCode.title": "Turn off two-step verification",
+  "auth.mfa.mail.disableCode.intro": "Use this code to turn off two-step verification:",
+  "auth-mfa:notify.mfa-email-disable-code.label": "Two-step verification turn-off code",
 };

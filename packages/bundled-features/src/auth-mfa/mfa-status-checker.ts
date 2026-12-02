@@ -6,9 +6,13 @@ import {
   type SessionUser,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
+import { claimIdOfRequest } from "../shared/index.ts";
 import { type MfaRequiredPolicy, mfaRequiredConfigHandle, mfaRequiredConfigKey } from "./config.ts";
-import { findUserMfaRow } from "./db/queries.ts";
+import { findUserMfaEmailRow, findUserMfaRow } from "./db/queries.ts";
+import { sendMfaEmailCode } from "./email-code-mail.ts";
+import { loadMfaMailTarget, maskEmailAddress, mfaEmailChallengeCodes } from "./email-factor.ts";
 import { signMfaChallengeToken } from "./mfa-challenge-token.ts";
 import { signMfaPreauthSetupToken } from "./mfa-preauth-setup-token.ts";
 import {
@@ -39,15 +43,21 @@ export type MfaStatusChecker = (
   roles: readonly string[],
 ) => Promise<MfaStatusCheckResult>;
 
+function claimField(ctx: HandlerContext): { readonly claimId?: string } {
+  const claimId = claimIdOfRequest(ctx);
+  return claimId === undefined ? {} : { claimId };
+}
+
 export function createMfaStatusChecker(opts: {
   readonly challengeTokenSecret: string;
+  readonly issuer: string;
   readonly requiredPolicy?: MfaRequiredPolicy;
 }): MfaStatusChecker {
   return async (ctx, userId, tenantId, roles) => {
     declareEscapeHatch({
       reason:
         "reads the MFA enrollment of the tenant named in the signed login/setup token, not the guest dispatch tenant, on the caller's handler context; the calling handler declares its own escapeHatch",
-      grants: ["unsafeRaw"],
+      grants: ["unsafeRaw", "systemIdentity"],
     });
     const scopedDb = createTenantDb({
       db: ctx.db.unsafeRawAllTenants(),
@@ -71,6 +81,39 @@ export function createMfaStatusChecker(opts: {
       return { required: true, challengeToken: token };
     }
 
+    // The e-mail table exists only when the factor is configured.
+    if (await findUserMfaEmailRow(scopedDb, scopedUser)) {
+      // Fail closed: an enrolled user must never fall through to "no MFA".
+      if (!ctx.services.redis) {
+        throw new InternalError({
+          message: "auth-mfa: the e-mail factor needs ctx.services.redis to issue the code",
+        });
+      }
+      const target = await loadMfaMailTarget(ctx, userId, tenantId);
+      if (target === null) {
+        throw new InternalError({ message: "auth-mfa: e-mail factor user has no account address" });
+      }
+      const issued = await mfaEmailChallengeCodes.issue(ctx.services.redis, userId);
+      await sendMfaEmailCode(ctx, {
+        email: target.email,
+        code: issued.code,
+        appName: opts.issuer,
+        userLocale: target.locale,
+      });
+      const { token } = signMfaChallengeToken(
+        {
+          userId,
+          tenantId,
+          method: "email",
+          requestId: issued.requestId,
+          maskedEmail: maskEmailAddress(target.email),
+        },
+        MFA_CHALLENGE_TOKEN_TTL_MINUTES,
+        opts.challengeTokenSecret,
+      );
+      return { required: true, challengeToken: token };
+    }
+
     // ctx.config is bound to the CALLING user's tenant (the anonymous
     // identity's tenant for login) — wrong tenant here. ctx.services.configResolver takes tenantId
     // explicitly, which is what a pre-session check against the LOGGING-IN
@@ -87,7 +130,7 @@ export function createMfaStatusChecker(opts: {
     if (policy === "optional") return { required: false };
     const buildSetupToken = (): string =>
       signMfaPreauthSetupToken(
-        { userId, tenantId },
+        { userId, tenantId, ...claimField(ctx) },
         MFA_PREAUTH_SETUP_TOKEN_TTL_MINUTES,
         opts.challengeTokenSecret,
       ).token;

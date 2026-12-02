@@ -9,6 +9,7 @@ import {
 export type MfaPreauthSetupPayload = {
   readonly userId: string;
   readonly tenantId: TenantId;
+  readonly claimId?: string;
 };
 
 // Domain "mfa-preauth-setup" must never equal the challenge domain: a setup

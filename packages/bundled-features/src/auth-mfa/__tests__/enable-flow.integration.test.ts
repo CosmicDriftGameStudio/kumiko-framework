@@ -18,6 +18,7 @@ import { UserHandlers } from "../../user/web/constants.ts";
 import { base32Decode } from "../base32.ts";
 import { createAuthMfaFeature } from "../feature.ts";
 import { userMfaEntity } from "../schema/user-mfa.ts";
+import { userMfaEmailEntity } from "../schema/user-mfa-email.ts";
 import { currentTotpCode } from "../totp.ts";
 import { AuthMfaHandlers, AuthMfaQueries } from "../web/constants.ts";
 
@@ -46,6 +47,7 @@ beforeAll(async () => {
   });
   await unsafeCreateEntityTable(stack.db, userEntity);
   await unsafeCreateEntityTable(stack.db, userMfaEntity);
+  await unsafeCreateEntityTable(stack.db, userMfaEmailEntity);
   await unsafePushTables(stack.db, { configValuesTable });
 });
 
@@ -182,7 +184,7 @@ describe("enable-start + enable-confirm round trip", () => {
       user,
     );
     expect(before["enabled"]).toBe(false);
-    expect(Object.keys(before)).toEqual(["enabled"]);
+    expect(before["method"]).toBeNull();
 
     const start = await stack.http.writeOk<{ setupToken: string; otpauthUri: string }>(
       AuthMfaHandlers.enableStart,
@@ -206,7 +208,7 @@ describe("enable-start + enable-confirm round trip", () => {
     // The only read surface for user-mfa (AuthMfaQueries has no other entry) —
     // once enrolled it must never re-serve the plaintext recovery codes or the
     // TOTP secret shown once at enable-start.
-    expect(Object.keys(after)).toEqual(["enabled"]);
+    expect(after["method"]).toBe("totp");
     expect(after["totpSecret"]).toBeUndefined();
     expect(after["recoveryCodes"]).toBeUndefined();
   });

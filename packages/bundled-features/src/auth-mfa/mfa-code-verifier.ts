@@ -4,10 +4,14 @@ import {
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
-import { findUserMfaRow } from "./db/queries.ts";
+import { findUserMfaEmailRow, findUserMfaRow } from "./db/queries.ts";
 import { verifyTotpFactor } from "./verify-factor.ts";
 
-export type MfaCodeVerifyResult = { readonly enrolled: boolean; readonly ok: boolean };
+export type MfaCodeVerifyResult = {
+  readonly enrolled: boolean;
+  readonly ok: boolean;
+  readonly method?: "totp" | "email";
+};
 
 export type MfaCodeVerifier = (
   ctx: HandlerContext,
@@ -15,6 +19,19 @@ export type MfaCodeVerifier = (
   tenantId: TenantId,
   code: string | undefined,
 ) => Promise<MfaCodeVerifyResult>;
+
+// systemScope handlers (passkey) have no ctx.db and reach the row through systemDb; tenant-scoped
+// handlers (access tokens) read inside their own tenant, which is the user's tenant. With neither
+// reach the verifier fails closed instead of widening to all tenants.
+function reauthRunner(ctx: HandlerContext) {
+  if (ctx.systemDb) {
+    return ctx.systemDb.unsafeRaw(
+      "re-authentication reads the MFA enrollment of the user's own tenant",
+    );
+  }
+  if (ctx.db) return ctx.db.unsafeRaw();
+  throw new Error("createMfaCodeVerifier: handler context has neither systemDb nor db");
+}
 
 // Re-auth-only primitive (personal-access-tokens' currentPassword+mfaCode
 // gate), distinct from login's mfaStatusChecker (enrollment/policy only, no
@@ -31,18 +48,25 @@ export function createMfaCodeVerifier(): MfaCodeVerifier {
       grants: ["unsafeRaw"],
     });
     const scopedDb = createTenantDb({
-      db: ctx.db.unsafeRawAllTenants(),
+      db: reauthRunner(ctx),
       tenantId,
       mode: "system",
       reason:
         "re-authentication reads the MFA enrollment of the user's own tenant, not the handler's dispatch tenant",
     });
     const row = await findUserMfaRow(scopedDb, { id: userId, tenantId, roles: [] });
-    if (!row) return { enrolled: false, ok: false };
+    if (!row) {
+      // An e-mail-factor user cannot type a code from an app: the caller confirms with a mailed
+      // code instead (method "email"), and a caller without that path fails closed.
+      const emailRow = await findUserMfaEmailRow(scopedDb, { id: userId, tenantId, roles: [] });
+      return emailRow === null
+        ? { enrolled: false, ok: false }
+        : { enrolled: true, ok: false, method: "email" };
+    }
     // Fail closed without ctx.services.redis, matching disable.write.ts/verify.write.ts —
     // skipping the TOTP-replay burn would let an observed code be replayed.
-    if (!code || !ctx.services.redis) return { enrolled: true, ok: false };
+    if (!code || !ctx.services.redis) return { enrolled: true, ok: false, method: "totp" };
     const totp = await verifyTotpFactor(row, code, { redis: ctx.services.redis, userId });
-    return { enrolled: true, ok: totp === "valid" };
+    return { enrolled: true, ok: totp === "valid", method: "totp" };
   };
 }

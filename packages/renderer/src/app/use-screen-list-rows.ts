@@ -1,6 +1,6 @@
 import type { ListRowDecoration } from "@cosmicdrift/kumiko-framework/ui-types";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useDispatcher } from "../context/dispatcher-context.tsx";
+import { useDispatcher, useQueryHub } from "../context/dispatcher-context.tsx";
 import type { Dispatcher, DispatcherError } from "../headless/index.ts";
 import {
   appendUnseenRows,
@@ -125,6 +125,7 @@ export function useScreenListRows({
     enabled: !grouped && !restoring,
   });
   const { data, loading, refetch } = rowsQuery;
+  const queryHub = useQueryHub();
   const refetchRef = useRef(refetch);
   refetchRef.current = refetch;
   const resetKeyRef = useRef(resetKey);
@@ -193,10 +194,13 @@ export function useScreenListRows({
   }, [infinite, state.nextCursor, resetKey, dispatcher, queryType, payload]);
 
   const refreshAfterWrite = useCallback(async () => {
-    refreshAggregates();
     // skip: grouped rows reload through the aggregates refresh
-    if (grouped) return;
+    if (grouped) {
+      refreshAggregates();
+      return;
+    }
     if (infinite && infiniteStateRef.current.laterPagesLoaded && !loadMoreInFlight.current) {
+      refreshAggregates();
       loadMoreInFlight.current = true;
       const requestKey = resetKeyRef.current;
       try {
@@ -223,9 +227,10 @@ export function useScreenListRows({
       }
       if (resetKeyRef.current === requestKey) return;
     }
-    // A write can outlive the click render, so reload the key shown when it completes.
-    await refetchAfterWrite(() => refetchRef.current());
-  }, [refreshAggregates, grouped, infinite, dispatcher, queryType]);
+    // A write can outlive the click render, so reload what is mounted when it completes: the key
+    // shown now, the totals query and every other query of this type (a panel beside the list).
+    await refetchAfterWrite(() => queryHub.reloadType(queryType));
+  }, [refreshAggregates, grouped, infinite, dispatcher, queryType, queryHub]);
 
   const retry = useCallback(async () => {
     if (grouped) {

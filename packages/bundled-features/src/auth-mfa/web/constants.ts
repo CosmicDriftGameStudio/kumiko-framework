@@ -1,10 +1,15 @@
-// Pure constants — client-marked so auth-mfa/web/ may import handler QNs
+// Pure constants so auth-mfa/web/ may import handler QNs
 // and the screen id without pulling the feature's server runtime barrel.
+import {
+  AUTH_MFA_EMAIL_FACTOR_START_HANDLER,
+  AUTH_MFA_FEATURE,
+} from "../../auth-foundation/web/index.ts";
+
 // Qualified write-handler names — feature is registered as "auth-mfa", each
 // short `name` below gets auto-prefixed to "auth-mfa:write:<name>" by
 // r.writeHandler. Exported so cross-feature wiring (login.write.ts,
 // run-prod-app.ts) can reference them without hardcoding the string.
-export const AUTH_MFA_FEATURE = "auth-mfa" as const;
+export { AUTH_MFA_FEATURE };
 
 export const AuthMfaHandlers = {
   enableStart: "auth-mfa:write:enable-start",
@@ -14,10 +19,21 @@ export const AuthMfaHandlers = {
   disable: "auth-mfa:write:disable",
   regenerateRecovery: "auth-mfa:write:regenerate-recovery",
   verify: "auth-mfa:write:verify",
+  enableEmailStart: AUTH_MFA_EMAIL_FACTOR_START_HANDLER,
+  enableEmailConfirm: "auth-mfa:write:enable-email-confirm",
+  enableEmailStartPreauth: "auth-mfa:write:enable-email-start-preauth",
+  disableEmailStart: "auth-mfa:write:disable-email-start",
+  disableEmailConfirm: "auth-mfa:write:disable-email-confirm",
+  emailChallengeResend: "auth-mfa:write:email-challenge-resend",
 } as const;
+
+export const MFA_FACTORS = ["totp", "email"] as const;
+export type MfaFactor = (typeof MFA_FACTORS)[number];
 
 export const AuthMfaQueries = {
   status: "auth-mfa:query:user-mfa:status",
+  challengeInfo: "auth-mfa:query:challenge-info",
+  mfaOptions: "auth-mfa:query:mfa-options",
 } as const;
 
 // Write-failure codes minted server-side into UnprocessableError (errors.ts).
@@ -31,7 +47,14 @@ export const AuthMfaErrorCodes = {
   invalidRecoveryCode: "invalid_recovery_code",
   invalidChallengeToken: "invalid_challenge_token",
   tooManyAttempts: "too_many_attempts",
+  mfaOtherFactorActive: "mfa_other_factor_active",
+  invalidEmailCode: "invalid_email_code",
+  emailCodeExpired: "email_code_expired",
+  noEmailAddress: "mfa_no_email_address",
+  resendTooSoon: "resend_too_soon",
 } as const;
+
+export const MFA_EMAIL_RESEND_COOLDOWN_SECONDS = 30;
 
 export const MFA_SETUP_TOKEN_TTL_MINUTES = 10;
 export const MFA_CHALLENGE_TOKEN_TTL_MINUTES = 10;
@@ -44,3 +67,7 @@ export const MFA_VERIFY_LOCKOUT_MINUTES = 5;
 export const MFA_ENABLE_SCREEN_ID = "auth-mfa-enable";
 export const MFA_DISABLE_SCREEN_ID = "auth-mfa-disable";
 export const MFA_REGENERATE_RECOVERY_SCREEN_ID = "auth-mfa-regenerate-recovery";
+export const MFA_ENABLE_EMAIL_SCREEN_ID = "auth-mfa-enable-email";
+export const MFA_DISABLE_EMAIL_SCREEN_ID = "auth-mfa-disable-email";
+
+export const MFA_CODE_LENGTH = 6;

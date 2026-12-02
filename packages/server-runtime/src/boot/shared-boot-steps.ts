@@ -12,6 +12,7 @@ import {
   seedAdminGuarded,
 } from "@cosmicdrift/kumiko-bundled-features/auth-email-password/seeding";
 import { AuthMfaHandlers } from "@cosmicdrift/kumiko-bundled-features/auth-mfa";
+import { AuthPasskeyHandlers } from "@cosmicdrift/kumiko-bundled-features/auth-passkey";
 import { TenantQueries } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import type { AuthRoutesConfig } from "@cosmicdrift/kumiko-framework/api";
 import type { KmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
@@ -174,7 +175,6 @@ export async function applyStandardBootSeeds(deps: {
 const MFA_ROUTE_HANDLERS = {
   mfaVerifyHandler: AuthMfaHandlers.verify,
   switchTenantMfaGateHandler: AuthHandlers.switchTenantMfaGate,
-  mfaPreauthEnableStartHandler: AuthMfaHandlers.enableStartPreauth,
   mfaPreauthConfirmHandler: AuthMfaHandlers.enableConfirmPreauth,
 };
 
@@ -255,27 +255,47 @@ export type SharedAuthRoutes = AuthFlowRoutes &
     | "switchTenantMfaGateHandler"
     | "mfaPreauthEnableStartHandler"
     | "mfaPreauthConfirmHandler"
+    | "loginCode"
+    | "passkey"
   >;
 
-export function buildSharedAuthRoutes(
-  effectiveAuth: SharedAuthRouteSource,
-  hasMfa: boolean,
-): SharedAuthRoutes {
-  // The exchange route mints sessions without a second factor, so with auth-mfa
-  // mounted it would be a way around MFA.
-  if (hasMfa && Object.keys(effectiveAuth.sessionExchangeHandlers ?? {}).length > 0) {
-    throw new Error(
-      "[kumiko:boot] session-exchange handlers cannot enforce MFA yet; " +
-        "unmount auth-mfa or remove sessionExchangeHandlers.",
-    );
-  }
+// Which sign-in routes exist follows from the mounted features, so the dev chooses loginMethods and
+// the passkey feature in one place and the routes cannot disagree with the handlers.
+function registersWriteHandler(features: readonly FeatureDefinition[], qualified: string): boolean {
+  return features.some((feature) =>
+    Object.keys(feature.writeHandlers ?? {}).some(
+      (name) => `${feature.name}:write:${name}` === qualified,
+    ),
+  );
+}
+
+function buildSignInRoutes(
+  features: readonly FeatureDefinition[],
+): Pick<SharedAuthRoutes, "loginHandler" | "loginCode" | "passkey"> {
+  const has = (qualified: string) => registersWriteHandler(features, qualified);
   return {
-    membershipQuery: TenantQueries.memberships,
-    loginHandler: AuthHandlers.login,
-    loginErrorStatusMap: effectiveAuth.loginErrorStatusMap ?? {
-      [AuthErrors.invalidCredentials]: 401,
-      [AuthErrors.noMembership]: 403,
-    },
+    ...(has(AuthHandlers.login) && { loginHandler: AuthHandlers.login }),
+    ...(has(AuthHandlers.requestLoginCode) &&
+      has(AuthHandlers.loginWithCode) && {
+        loginCode: {
+          requestHandler: AuthHandlers.requestLoginCode,
+          loginHandler: AuthHandlers.loginWithCode,
+        },
+      }),
+    ...(has(AuthPasskeyHandlers.loginOptions) &&
+      has(AuthPasskeyHandlers.loginVerify) && {
+        passkey: {
+          optionsHandler: AuthPasskeyHandlers.loginOptions,
+          verifyHandler: AuthPasskeyHandlers.loginVerify,
+        },
+      }),
+  };
+}
+
+function buildOptionalRouteSettings(
+  effectiveAuth: SharedAuthRouteSource,
+): Partial<SharedAuthRoutes> {
+  return {
     ...(effectiveAuth.sessionExchangeRateLimit !== undefined && {
       sessionExchangeRateLimit: effectiveAuth.sessionExchangeRateLimit,
     }),
@@ -297,7 +317,44 @@ export function buildSharedAuthRoutes(
     ...(effectiveAuth.postAuthLanding !== undefined && {
       postAuthLanding: effectiveAuth.postAuthLanding,
     }),
-    ...(hasMfa && MFA_ROUTE_HANDLERS),
+  };
+}
+
+function buildMfaRoutes(
+  hasMfa: boolean,
+  features: readonly FeatureDefinition[],
+): Partial<SharedAuthRoutes> {
+  if (!hasMfa) return {};
+  return {
+    ...MFA_ROUTE_HANDLERS,
+    ...(registersWriteHandler(features, AuthMfaHandlers.enableStartPreauth) && {
+      mfaPreauthEnableStartHandler: AuthMfaHandlers.enableStartPreauth,
+    }),
+  };
+}
+
+export function buildSharedAuthRoutes(
+  effectiveAuth: SharedAuthRouteSource,
+  hasMfa: boolean,
+  features: readonly FeatureDefinition[],
+): SharedAuthRoutes {
+  // The exchange route mints sessions without a second factor, so with auth-mfa
+  // mounted it would be a way around MFA.
+  if (hasMfa && Object.keys(effectiveAuth.sessionExchangeHandlers ?? {}).length > 0) {
+    throw new Error(
+      "[kumiko:boot] session-exchange handlers cannot enforce MFA yet; " +
+        "unmount auth-mfa or remove sessionExchangeHandlers.",
+    );
+  }
+  return {
+    membershipQuery: TenantQueries.memberships,
+    ...buildSignInRoutes(features),
+    loginErrorStatusMap: effectiveAuth.loginErrorStatusMap ?? {
+      [AuthErrors.invalidCredentials]: 401,
+      [AuthErrors.noMembership]: 403,
+    },
+    ...buildOptionalRouteSettings(effectiveAuth),
+    ...buildMfaRoutes(hasMfa, features),
     ...buildAuthFlowRoutes(effectiveAuth),
   };
 }

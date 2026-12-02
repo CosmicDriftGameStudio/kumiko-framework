@@ -3,6 +3,7 @@ import { readFeatureExportFn } from "../shared/index.ts";
 import type { MfaCodeVerifier } from "./mfa-code-verifier.ts";
 import type { MfaStatusChecker } from "./mfa-status-checker.ts";
 import type { MfaTokenSecretsEnv } from "./token-secrets.ts";
+import type { MfaFactor } from "./web/constants.ts";
 
 // Typed readers for what a mounted auth-mfa feature exposes on its untyped
 // exports; the boot runners and other features wire through these.
@@ -32,4 +33,12 @@ export function bindMfaTokenSecretsFromFeature(
   feature: FeatureDefinition,
 ): BindMfaTokenSecrets | undefined {
   return readFeatureExportFn<BindMfaTokenSecrets>(feature, "bindTokenSecrets");
+}
+
+// The `factors` the mounted auth-mfa feature resolved, so account-security
+// derives its panels from the one place the app sets them.
+export function mfaFactorsFromFeature(
+  feature: FeatureDefinition,
+): readonly MfaFactor[] | undefined {
+  return readFeatureExportFn<() => readonly MfaFactor[]>(feature, "mfaFactors")?.();
 }

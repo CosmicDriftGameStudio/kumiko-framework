@@ -18,7 +18,11 @@ import { createAccountSecurityFeature } from "@cosmicdrift/kumiko-bundled-featur
 import { createAdminShellFeature } from "@cosmicdrift/kumiko-bundled-features/admin-shell";
 import { createAgentToolsFeature } from "@cosmicdrift/kumiko-bundled-features/agent-tools";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-import { createAuthMfaFeature } from "@cosmicdrift/kumiko-bundled-features/auth-mfa";
+import {
+  createAuthMfaFeature,
+  mfaVerifierFromFeature,
+} from "@cosmicdrift/kumiko-bundled-features/auth-mfa";
+import { createAuthPasskeyFeature } from "@cosmicdrift/kumiko-bundled-features/auth-passkey";
 import { createBillingFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/billing-foundation";
 import { createBrandingFeature } from "@cosmicdrift/kumiko-bundled-features/branding";
 import { createCapCounterFeature } from "@cosmicdrift/kumiko-bundled-features/cap-counter";
@@ -82,6 +86,7 @@ import { createPersonalAccessTokensFeature } from "@cosmicdrift/kumiko-bundled-f
 import { createPresenceFeature } from "@cosmicdrift/kumiko-bundled-features/presence";
 import { createReadinessFeature } from "@cosmicdrift/kumiko-bundled-features/readiness";
 import { createRendererFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-foundation";
+import { createRendererMailHtmlFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-mail-html";
 import { createRendererPdfFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-pdf";
 import { createRendererPuppeteerClientFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-puppeteer-client";
 import { createSecretsFeature } from "@cosmicdrift/kumiko-bundled-features/secrets";
@@ -138,6 +143,21 @@ const SMOKE_HMAC_SECRET = "use-all-bundled-smoke-hmac-key-0123456789";
 export const BUNDLED_JOIN_HOSTS = ["helpdesk-request"] as const;
 export const TAGS_NOTES_ROLES = ["TenantAdmin", "TenantMember", "SystemAdmin"] as const;
 
+const AUTH_MFA = createAuthMfaFeature({
+  setupTokenSecret: "smoke-mfa-setup-secret-at-least-32-bytes-long!!",
+  challengeTokenSecret: "smoke-mfa-challenge-secret-at-least-32-bytes-long!!",
+  issuer: "Kumiko Sample",
+  factors: ["totp", "email"],
+});
+const MFA_VERIFIER = mfaVerifierFromFeature(AUTH_MFA);
+
+const AUTH_PASSKEY = createAuthPasskeyFeature({
+  rpId: "localhost",
+  rpName: "Kumiko Sample",
+  origins: ["http://localhost:3000"],
+  ...(MFA_VERIFIER !== undefined && { mfaVerifier: MFA_VERIFIER }),
+});
+
 export const APP_FEATURES = [
   localeDe(),
   // foundations not in the auto-mounted bundled-set
@@ -147,13 +167,10 @@ export const APP_FEATURES = [
   // the auto-mounted auth-email-password login handler when this feature is
   // present in appFeatures (see dev-server/src/compose-features.ts) — no
   // manual login.write.ts wiring needed here.
-  createAuthMfaFeature({
-    setupTokenSecret: "smoke-mfa-setup-secret-at-least-32-bytes-long!!",
-    challengeTokenSecret: "smoke-mfa-challenge-secret-at-least-32-bytes-long!!",
-    issuer: "Kumiko Sample",
-  }),
+  AUTH_MFA,
+  AUTH_PASSKEY,
   // Self-service MFA + own sessions on one screen, in the sidebar.
-  createAccountSecurityFeature({ nav: {} }),
+  createAccountSecurityFeature({ nav: {}, authMfa: AUTH_MFA, authPasskey: AUTH_PASSKEY }),
   // Owns the `tokenVerifier` extension-point personal-access-tokens
   // registers against below — required whenever a bearer-auth provider is
   // mounted (kumiko-framework#1369).
@@ -372,6 +389,8 @@ export const APP_FEATURES = [
   // collection-labels: the app-side nav labels for the two collections above.
   collectionLabelsFeature,
   createRendererFoundationFeature(),
+  // Mails sent before sign-in run under the system tenant, which has no name of its own.
+  createRendererMailHtmlFeature({ platformBrand: { title: "Kumiko Sample" } }),
   createRendererPdfFeature(),
   // PDF printing for document templates; the print service is reached through
   // PUPPETEER_SERVICE_URL + PUPPETEER_AUTH_TOKEN and only asked when a PDF is generated.
@@ -497,7 +516,7 @@ export const VALIDATE_BOOT_OPTIONS = { requiredLocales: ["de", "en"] } as const;
 // as run{Dev,Prod}App's auth.signup; appUrl is a stub (no real mail in boot).
 export const AUTH_COMPOSE_OPTIONS = {
   signup: {
-    appUrl: "http://localhost:4186/signup",
+    appUrl: "http://localhost:4186/signup/complete",
     tokenTtlMinutes: 60,
   },
   // Registers the invite-create write handler (dev-server RunDevAppAuthOptions

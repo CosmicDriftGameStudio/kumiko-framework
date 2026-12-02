@@ -101,7 +101,7 @@ describe("auth-mfa disable screen", () => {
 
     await waitFor(() =>
       expect(screen.getByTestId("action-form-success").textContent).toContain(
-        "Two-factor authentication is now turned off.",
+        "Two-step verification is now turned off.",
       ),
     );
     expect(writes).toEqual([{ type: AuthMfaHandlers.disable, payload: { code: "123456" } }]);

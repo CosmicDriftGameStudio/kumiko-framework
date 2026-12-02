@@ -12,6 +12,7 @@ import { screenTitleKey } from "../layout/shell-breadcrumb.ts";
 import { cn } from "../lib/cn.ts";
 import { EmbeddedFormProvider } from "../primitives/index.tsx";
 import { SectionCard } from "../widgets/section-card.tsx";
+import { StatusBadge } from "../widgets/status-badge.tsx";
 import { PanelError, WIDE_PANEL } from "./dashboard-shared.tsx";
 import {
   NO_GATE_PAYLOAD,
@@ -65,12 +66,22 @@ function EmbeddedScreenPanelTile({
       className={cn("min-w-0 border-t border-border pt-6 first:border-t-0 first:pt-0", WIDE_PANEL)}
       data-testid={`dashboard-panel-${panel.id}`}
     >
-      <h3
-        data-testid={`dashboard-panel-${panel.id}-title`}
-        className="text-sm font-semibold text-foreground"
-      >
-        {title}
-      </h3>
+      <div className="flex flex-wrap items-center gap-2">
+        <h3
+          data-testid={`dashboard-panel-${panel.id}-title`}
+          className="text-sm font-semibold text-foreground"
+        >
+          {title}
+        </h3>
+        {panel.statusBadge !== undefined && (
+          <StatusBadge
+            tone={panel.statusBadge.tone ?? "muted"}
+            testId={`dashboard-panel-${panel.id}-status`}
+          >
+            {translate(panel.statusBadge.label)}
+          </StatusBadge>
+        )}
+      </div>
       {description !== undefined && (
         <p
           data-testid={`dashboard-panel-${panel.id}-description`}

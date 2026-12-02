@@ -21,14 +21,20 @@ const ICON_COLOR_CLASS: Record<BannerVariant, string> = {
   loading: "text-muted-foreground",
 };
 
-function variantClass(variant: BannerVariant, compact: boolean): string {
+function variantClass(variant: BannerVariant, compact: boolean, barred: boolean): string {
   switch (variant) {
     case "error":
-      return "border-destructive/50 text-destructive bg-destructive/10 dark:border-destructive";
+      return cn(
+        "border-destructive/50 text-destructive bg-destructive/10 dark:border-destructive",
+        barred && "border-l-4 border-l-destructive",
+      );
     case "warning":
       return "border-status-warn/30 bg-status-warn-surface text-status-warn";
     case "ok":
-      return "border-status-ok/30 bg-status-ok-surface text-foreground";
+      return cn(
+        "border-status-ok/30 bg-status-ok-surface text-foreground",
+        barred && "border-l-4 border-l-status-ok",
+      );
     case "primary":
       return "border-l-4 border-l-primary bg-card text-card-foreground";
     case "assist":
@@ -166,18 +172,21 @@ function bannerLayoutClass(
   compact: boolean,
   actionsBelow: boolean,
   wrapsActions: boolean,
+  hasActions: boolean,
+  barred: boolean,
 ): string {
   return cn(
-    "relative flex w-full items-center border",
+    "relative flex w-full items-start border text-pretty",
     compact ? "gap-2 rounded-md px-2.5 py-2 text-[13px]" : "gap-3 rounded-lg px-3.5 py-2.5 text-sm",
     // Viewport breakpoint like the form footer bar; actions drop below the text on phones.
     !compact &&
       !actionsBelow &&
+      hasActions &&
       variant === "primary" &&
       "flex-col items-start sm:flex-row sm:items-center",
     actionsBelow && "items-start",
     wrapsActions && "max-sm:flex-wrap",
-    variantClass(variant, compact),
+    variantClass(variant, compact, barred),
   );
 }
 
@@ -226,13 +235,20 @@ export function DefaultBanner({
       data-testid={testId}
       data-variant={variant}
       data-density={density}
-      className={bannerLayoutClass(variant, compact, actionsBelow, wrapsActions)}
+      className={bannerLayoutClass(
+        variant,
+        compact,
+        actionsBelow,
+        wrapsActions,
+        actions !== undefined,
+        icon !== undefined,
+      )}
     >
       {icon !== undefined && (
         <Icon
           name={icon}
           className={cn(
-            "size-3.5 shrink-0",
+            "size-3.5 shrink-0 mt-[calc((1lh-0.875rem)/2)]",
             ICON_COLOR_CLASS[variant],
             busy && "motion-safe:animate-spin",
           )}

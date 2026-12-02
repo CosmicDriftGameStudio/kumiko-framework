@@ -4,7 +4,13 @@
 import { describe, expect, test } from "bun:test";
 import { registerMailTranslations } from "@cosmicdrift/kumiko-framework/i18n";
 import { localeDeBundle } from "@cosmicdrift/kumiko-locale-de";
+import {
+  mfaEmailCodeLocalizedTemplate,
+  mfaEmailDisableCodeLocalizedTemplate,
+  mfaEmailSetupCodeLocalizedTemplate,
+} from "../../auth-mfa/email-code-mail.ts";
 import { tokenMailExpiry } from "../email-templates.ts";
+import { loginCodeLocalizedTemplate } from "../login-code-mail.ts";
 import {
   AUTH_MAIL_KINDS,
   type AuthMailKind,
@@ -55,11 +61,24 @@ describe("authMailLocalizedTemplate", () => {
     expect(Object.keys(template)).toEqual(expect.arrayContaining(["en", "de"]));
     for (const entry of Object.values(template)) {
       expect(entry.meta.category).toBe("transactional");
-      expect(entry.meta.subject).toContain("{{appName}}");
+      expect(entry.meta.subject.length).toBeGreaterThan(0);
       expect(entry.body).toContain('<a data-button href="{{actionUrl}}">');
       expect(entry.body).toContain('<span data-variable="validFor"></span>');
-      expect(entry.body).toContain('<span data-variable="validUntil"></span>');
+      // The activation link states only its duration, not a deadline.
+      if (kind !== "signupActivation") {
+        expect(entry.body).toContain('<span data-variable="validUntil"></span>');
+      }
+      expect(entry.body).toContain('<span data-variable="actionUrl"></span>');
     }
+  });
+
+  test("only the activation mail opens with a welcome heading, every auth mail says why the recipient got it", () => {
+    const activation = authMailLocalizedTemplate("signupActivation")()["en"];
+    expect(activation?.body).toStartWith("<h1>Welcome!</h1>");
+    expect(activation?.meta.footerNote).toContain("someone signed up with this address");
+    const reset = authMailLocalizedTemplate("passwordReset")()["en"];
+    expect(reset?.body).not.toContain("<h1>");
+    expect(reset?.meta.footerNote).toContain("password reset was requested");
   });
 
   test("only the invite mail carries the role placeholder", () => {
@@ -70,6 +89,39 @@ describe("authMailLocalizedTemplate", () => {
   test("translated text is HTML-escaped, placeholders are not", () => {
     const body = authMailLocalizedTemplate("passwordReset")()["en"]?.body ?? "";
     expect(body).toContain("you can safely ignore this email — your password won't change.");
-    expect(body).toContain('<span data-variable="appName"></span>');
+    expect(body).toContain('<span data-variable="validFor"></span>');
+  });
+});
+
+// An app without tenant branding or platformBrand has no name to put into a sentence, so no auth
+// mail names the app in its subject, heading or intro; the mail header shows the name when there is one.
+describe("auth mails without an app name", () => {
+  const templates = [
+    ...Object.keys(AUTH_MAIL_KINDS).map((kind) =>
+      authMailLocalizedTemplate(kind as AuthMailKind)(),
+    ),
+    loginCodeLocalizedTemplate(),
+    mfaEmailCodeLocalizedTemplate(),
+    mfaEmailSetupCodeLocalizedTemplate(),
+    mfaEmailDisableCodeLocalizedTemplate(),
+  ];
+
+  test("no subject or body asks for the app name, no dangling preposition or double space is left behind", () => {
+    for (const template of templates) {
+      for (const entry of Object.values(template)) {
+        const text = `${entry.meta.subject} ${entry.body}`;
+        expect(text).not.toContain("appName");
+        expect(text).not.toContain("{app}");
+        expect(text).not.toMatch(/ (bei|for|to|für) :/);
+        expect(entry.meta.subject).not.toContain("  ");
+      }
+    }
+  });
+
+  test("no auth mail text in the German bundle has an {app} slot", () => {
+    const mailKey = /^auth\.(mail|mfa\.mail|passkey\.mail)\./;
+    for (const [key, text] of Object.entries(localeDeBundle)) {
+      if (mailKey.test(key)) expect(text).not.toContain("{app}");
+    }
   });
 });

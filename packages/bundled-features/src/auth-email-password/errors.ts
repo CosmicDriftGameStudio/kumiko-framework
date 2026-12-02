@@ -58,3 +58,7 @@ export function accountLocked(retryAfterSeconds: number) {
 export function accountRestricted() {
   return unprocessable(AuthErrors.accountRestricted, "auth.errors.accountRestricted");
 }
+
+export function invalidLoginCode() {
+  return unprocessable(AuthErrors.invalidLoginCode, "auth.errors.invalidLoginCode");
+}

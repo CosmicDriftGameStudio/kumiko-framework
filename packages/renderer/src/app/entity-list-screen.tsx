@@ -271,7 +271,13 @@ function buildListRowActions({
         return buildClientActionRowAction(action, translate, clientActions, refresh);
       }
       if (dispatcher === undefined) return null;
-      return buildWriteHandlerRowAction(action, translate, refresh, dispatcher);
+      return buildWriteHandlerRowAction(
+        action,
+        translate,
+        refresh,
+        dispatcher,
+        clientActions.notify,
+      );
     })
     .filter((a: DataTableRowAction | null): a is DataTableRowAction => a !== null);
 }

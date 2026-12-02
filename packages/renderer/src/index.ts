@@ -236,6 +236,7 @@ export { useNow } from "./hooks/use-now.ts";
 export { useOnKeyChange } from "./hooks/use-on-key-change.ts";
 export type { UseQueryOptions, UseQueryResult } from "./hooks/use-query.ts";
 export { entityFromQueryType, useQuery } from "./hooks/use-query.ts";
+export { useReloadQueries } from "./hooks/use-reload-queries.ts";
 export { useReportStepComplete } from "./hooks/use-report-step-complete.ts";
 export { useStore, useStoreSelector } from "./hooks/use-store.ts";
 export type {

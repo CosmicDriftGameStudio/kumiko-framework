@@ -60,13 +60,21 @@ TOTP-based two-factor authentication: enable/disable flow with QR-code setup, 8 
 
 Category: identity
 
-Requires: `user`, `config`, `tenant`
+Requires: `user`, `config`, `tenant`, `delivery`
 
 Config keys:
 
 | Key | Type | Scope | Default |
 | --- | --- | --- | --- |
 | `required` | select | tenant | `optional` |
+
+## auth-passkey
+
+Passkey sign-in (WebAuthn): users register discoverable credentials and sign in with one tap. User verification is required, so a passkey login counts as two factors and skips the MFA step.
+
+Category: identity
+
+Requires: `user`, `tenant`, `delivery`
 
 ## auth-self-registration
 

@@ -6,4 +6,20 @@ export const AUTH_EMAIL_PASSWORD_BOOT_RULES = {
     summary: "Each configured token hmacSecret is at least the minimum length.",
     fix: "Pass an hmacSecret of at least the minimum length.",
   },
+  loginMethodsInvalid: {
+    id: "auth-email-password/login-methods-invalid",
+    summary: "loginMethods is not empty and lists each method once.",
+    fix: "Pass at least one of the supported login methods, each only once.",
+  },
+  passwordlessWithPasswordOption: {
+    id: "auth-email-password/passwordless-with-password-option",
+    summary:
+      'loginMethods without "password" is not combined with options that only apply to passwords (passwordReset, accountLockout, accountUnlock).',
+    fix: 'Drop the password-only option, or add "password" to loginMethods.',
+  },
+  codeLoginWithEmailFactor: {
+    id: "auth-email-password/code-login-with-email-factor",
+    summary: 'loginMethods with "code" is not combined with the e-mail factor of auth-mfa.',
+    fix: 'Drop "code" from loginMethods or "email" from the auth-mfa factors: both prove the same mailbox, so the code would count as two factors.',
+  },
 } as const satisfies BootRuleTable;

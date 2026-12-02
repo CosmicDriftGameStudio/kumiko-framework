@@ -1,9 +1,10 @@
 import { defineWriteHandler, type SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import * as z from "zod";
+import { credentialsChangedSince } from "../../shared/index.ts";
 import { base32Encode } from "../base32.ts";
-import { findUserMfaRow } from "../db/queries.ts";
-import { invalidChallengeToken, mfaAlreadyEnabled } from "../errors.ts";
+import { findUserMfaEmailRow, findUserMfaRow } from "../db/queries.ts";
+import { invalidChallengeToken, mfaAlreadyEnabled, mfaOtherFactorActive } from "../errors.ts";
 import { verifyMfaPreauthSetupToken } from "../mfa-preauth-setup-token.ts";
 import { signMfaSetupToken } from "../mfa-setup-token.ts";
 import { buildOtpauthUri } from "../otpauth-uri.ts";
@@ -57,7 +58,17 @@ export function createEnableStartPreauthHandler(opts: EnableStartPreauthOptions)
       // challenge token — both mean the login-flow token expired, no
       // distinct i18n needed.
       if (!verified.ok) return invalidChallengeToken();
-      const { userId, tenantId } = verified.payload;
+      if (
+        await credentialsChangedSince(
+          ctx.services.redis,
+          verified.payload.userId,
+          verified.issuedAtMs,
+          verified.payload.claimId,
+        )
+      ) {
+        return invalidChallengeToken();
+      }
+      const { userId, tenantId, claimId } = verified.payload;
 
       // "system" mode: the guest dispatch identity's own tenantId is
       // meaningless here — the preauthSetupToken is the source of truth
@@ -71,6 +82,9 @@ export function createEnableStartPreauthHandler(opts: EnableStartPreauthOptions)
       const scopedUser: SessionUser = { id: userId, tenantId, roles: ["User"] };
       const existing = await findUserMfaRow(scopedDb, scopedUser);
       if (existing) return mfaAlreadyEnabled();
+      if (await findUserMfaEmailRow(scopedDb, scopedUser)) {
+        return mfaOtherFactorActive();
+      }
 
       const secret = generateTotpSecret();
       const recoveryCodes = generateRecoveryCodes();
@@ -82,6 +96,7 @@ export function createEnableStartPreauthHandler(opts: EnableStartPreauthOptions)
           totpSecretBase32: base32Encode(secret),
           recoveryCodeHashes,
           tenantId,
+          ...(claimId !== undefined && { claimId }),
         },
         MFA_SETUP_TOKEN_TTL_MINUTES,
         opts.setupTokenSecret,

@@ -355,6 +355,10 @@ type DashboardScreenPanel = DashboardPanelNarrow & {
   id: string;
   screen: string; // Same-feature short id or cross-feature QN `<feature>:screen:<id>`.
   label?: string;
+  statusBadge?: {
+    label: string;
+    tone?: "ok" | "warn" | "bad" | "muted";
+  }; // Status pill beside the heading of a `chromeless` panel; `label` is an i18n key.
   visibleWhen?: DashboardPanelVisibility;
   fallback?: string; // Same-feature short id or cross-feature QN `<feature>:screen:<id>` embedded in this panel's place when `visibleWhen` is unmet or its query fails (nothing while it loads).
   chromeless?: boolean; // Render the embedded form without its own card frame and padding, aligned to the dashboard's page grid like a standalone settings screen.

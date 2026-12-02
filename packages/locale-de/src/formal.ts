@@ -98,30 +98,36 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "auth.mail.activation.ignore":
     "Falls Sie sich nicht registriert haben, können Sie diese E-Mail ignorieren. Es wird kein Account erstellt, solange Sie den Link nicht öffnen.",
   "auth.mail.activation.intro":
-    "klicken Sie auf den folgenden Link, um Ihren {app}-Account zu aktivieren. Im nächsten Schritt setzen Sie Ihr Passwort:",
+    "klicken Sie auf den folgenden Link, um Ihr Konto zu aktivieren. Im nächsten Schritt setzen Sie Ihr Passwort:",
   "auth.mail.initialPassword.expiry":
     "Der Link ist {duration} gültig (bis {when}). Danach fordern Sie über „Passwort vergessen?“ auf der Anmeldeseite einen neuen an.",
   "auth.mail.initialPassword.ignore":
     "Falls Sie dieses Konto nicht erwartet haben, können Sie diese E-Mail ignorieren.",
   "auth.mail.initialPassword.intro":
-    "Ihr {app}-Konto wurde angelegt. Klicken Sie auf den folgenden Link, um Ihr Passwort festzulegen:",
-  "auth.mail.initialPassword.subject": "{app} — Ihr Zugang: Passwort festlegen",
+    "Ihr Konto wurde angelegt. Klicken Sie auf den folgenden Link, um Ihr Passwort festzulegen:",
+  "auth.mail.initialPassword.subject": "Ihr Zugang: Passwort festlegen",
   "auth.mail.invite.ignore":
     "Falls Sie diese Einladung nicht erwartet haben, können Sie diese E-Mail ignorieren.",
   "auth.mail.invite.intro":
-    "Sie wurden zu einem {app}-Workspace als {role} eingeladen. Klicken Sie auf den folgenden Link, um die Einladung anzunehmen:",
+    "Sie wurden zu einem Workspace als {role} eingeladen. Klicken Sie auf den folgenden Link, um die Einladung anzunehmen:",
+  "auth.login.codeFromLink": "Code aus Ihrer E-Mail übernommen.",
+  "auth.login.codeEnter":
+    "Sie haben den Link auf einem anderen Gerät geöffnet. Geben Sie zur Sicherheit den Code aus der E-Mail ein.",
+  "auth.mail.loginCode.ignore":
+    "Wenn Sie sich nicht anmelden wollten, können Sie diese E-Mail ignorieren.",
+  "auth.mail.loginCode.intro": "Mit diesem Code melden Sie sich an:",
+  "auth.mail.loginCode.subject": "{code} ist Ihr Anmeldecode",
   "auth.mail.reset.ignore":
     "Falls Sie keinen Reset angefordert haben, können Sie diese E-Mail einfach ignorieren. Ihr Passwort bleibt unverändert.",
   "auth.mail.reset.intro":
-    "Sie haben den Reset Ihres Passworts für {app} angefordert. Klicken Sie auf den folgenden Link, um ein neues Passwort zu setzen:",
+    "Sie haben den Reset Ihres Passworts angefordert. Klicken Sie auf den folgenden Link, um ein neues Passwort zu setzen:",
   "auth.mail.unlock.ignore":
     "Falls Sie diese Sperre nicht ausgelöst haben, können Sie diese E-Mail ignorieren. Die Sperre läuft von selbst wieder ab.",
   "auth.mail.unlock.intro":
-    "Ihr {app}-Konto wurde nach mehreren fehlgeschlagenen Anmeldeversuchen vorübergehend gesperrt. Klicken Sie auf den folgenden Link, um es sofort zu entsperren:",
+    "Ihr Konto wurde nach mehreren fehlgeschlagenen Anmeldeversuchen vorübergehend gesperrt. Klicken Sie auf den folgenden Link, um es sofort zu entsperren:",
   "auth.mail.verify.ignore":
     "Falls Sie dieses Konto nicht angelegt haben, können Sie diese E-Mail ignorieren.",
-  "auth.mail.verify.intro":
-    "bitte bestätigen Sie Ihre E-Mail-Adresse für {app}, um Ihr Konto zu aktivieren:",
+  "auth.mail.verify.intro": "bitte bestätigen Sie Ihre E-Mail-Adresse, um Ihr Konto zu aktivieren:",
   "auth.mfa.disable.description":
     "Bestätigen Sie mit einem Code aus Ihrer Authenticator-App oder einem Recovery-Code. Ihr Konto ist danach nur noch durch Ihr Passwort geschützt.",
   "auth.mfa.enable.recoveryHint":
@@ -132,7 +138,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Speichern Sie diese Codes an einem sicheren Ort. Die alten Codes funktionieren ab sofort nicht mehr.",
   "auth.mfa.regenerate.newCodesTitle": "Ihre neuen Recovery-Codes",
   "auth.mfa.setup.subtitle":
-    "Ihr Konto verlangt Zwei-Faktor-Authentifizierung. Richten Sie sie jetzt ein, um sich anzumelden.",
+    "Ihr Konto braucht bei der Anmeldung einen zweiten Schritt. Wählen Sie, wie Sie ihn bekommen.",
   "auth.mfa.verify.recoverySubtitle":
     "Geben Sie einen der Recovery-Codes ein, die Sie beim Einrichten gespeichert haben.",
   "auth.mfa.verify.subtitle": "Geben Sie den 6-stelligen Code aus Ihrer Authenticator-App ein.",
@@ -147,10 +153,25 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "auth.signup.intro":
     "Geben Sie Ihre E-Mail-Adresse ein. Wir schicken Ihnen einen Aktivierungs-Link, mit dem Sie Ihr Passwort setzen.",
   "auth.signup.successBody":
-    "Wir haben Ihnen einen Aktivierungs-Link an Ihre E-Mail-Adresse geschickt. Klicken Sie ihn an, um Ihr Passwort zu setzen und sich einzuloggen.",
+    "Wir haben einen Aktivierungs-Link an {email} geschickt. Klicken Sie ihn an, um Ihr Passwort zu setzen und sich einzuloggen.",
   "auth.signupComplete.activated": "Ihr Konto ist jetzt aktiv und Sie sind angemeldet.",
   "auth.signupComplete.activatedMfaPending":
-    "Ihr Konto ist aktiv. Melden Sie sich an, um die Zwei-Faktor-Authentifizierung einzurichten.",
+    "Ihr Konto ist aktiv. Melden Sie sich an, um die Bestätigung in zwei Schritten einzurichten.",
+  "auth.passkey.errors.invalidChallenge":
+    "Die Passkey-Anfrage ist abgelaufen. Bitte versuchen Sie es erneut.",
+  "auth.signup.introPasswordless":
+    "Geben Sie Ihre E-Mail-Adresse ein. Wir schicken Ihnen einen Link, mit dem Sie Ihr Konto bestätigen.",
+  "auth.signup.successBodyPasswordless":
+    "Wir haben einen Link an {email} geschickt. Klicken Sie ihn an, um Ihr Konto zu bestätigen und sich einzuloggen.",
+  "auth.passkey.mail.added.intro": "Ihrem Konto wurde ein neuer Passkey hinzugefügt: {passkeyName}",
+  "auth.passkey.mail.added.ignore":
+    "Sie waren das nicht? Melden Sie sich an und prüfen Sie unter Konto & Sicherheit Ihre Geräte und Passkeys. Ändern Sie außerdem Ihr Passwort.",
+  "auth.passkey.errors.emailNotVerified":
+    "Bestätigen Sie zuerst Ihre E-Mail-Adresse, bevor Sie einen Passkey hinzufügen.",
+  "auth.passkey.list.delete.confirm":
+    "Passkey „{name}“ löschen? Sie können sich mit diesem Passkey nicht mehr anmelden. Zur Sicherheit werden Sie auf Ihren anderen Geräten abgemeldet.",
+  "auth.passkey.list.description":
+    "Melden Sie sich ohne Passwort mit Fingerabdruck, Gesicht oder Geräte-PIN an.",
   "auth.signupComplete.intro":
     "Wählen Sie ein Passwort mit mindestens 8 Zeichen für Ihren neuen Account.",
   "auth.signupComplete.missingToken":
@@ -377,6 +398,75 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "1 System-Vorlage wird zur Anpassung Ihres Mandanten. Neue Texte dieser System-Vorlage kommen dann nicht mehr automatisch an.",
   "documentDesigner.applyLayout.systemWarning.other":
     "{count} System-Vorlagen werden zu Anpassungen Ihres Mandanten. Neue Texte dieser System-Vorlagen kommen dann nicht mehr automatisch an.",
+  "auth.mail.activation.introPasswordless":
+    "klicken Sie auf den folgenden Link, um Ihr Konto zu bestätigen:",
+  "auth.passkey.add.codeSent": "Wir haben einen 6-stelligen Code an Ihre E-Mail-Adresse geschickt.",
+  "auth.passkey.mail.code.intro":
+    "Mit diesem Code bestätigen Sie das Hinzufügen eines Passkeys zu Ihrem Konto:",
+  "auth.passkey.mail.code.ignore":
+    "Sie waren das nicht? Melden Sie sich an und prüfen Sie unter Konto & Sicherheit Ihre Geräte und Passkeys.",
+  "auth.errors.invalidLoginCode":
+    "Der Code stimmt nicht oder ist abgelaufen. Prüfen Sie die Ziffern oder fordern Sie einen neuen Code an.",
+  "auth.errors.rateLimitedWait": "Zu viele Versuche. Bitte warten Sie {minutes} Minuten.",
+  "auth.errors.rateLimitedCountdown":
+    "Zu viele Versuche. Bitte warten Sie, bis Sie wieder einen Code anfordern können.",
+  "auth.login.codeSpamHint": "Keine E-Mail? Schauen Sie auch im Spam-Ordner nach.",
+  "auth.login.codeStartHint": "Ohne Passwort, per Code an Ihre E-Mail",
+  "auth.passkey.add.deviceHint":
+    "Folgen Sie den Anweisungen Ihres Geräts (Fingerabdruck, Gesicht oder PIN).",
+  "auth.mfa.setup.chooseEmailHint": "Bei jeder Anmeldung schicken wir Ihnen einen Code per E-Mail.",
+  "auth-mfa.screen.auth-mfa-disable-email.subtitle":
+    "Bei der Anmeldung bekommen Sie einen Code per E-Mail. Zum Ausschalten bestätigen Sie zuerst mit einem Code.",
+  "auth.signupComplete.introPasswordless":
+    "Ein letzter Klick zur Sicherheit, ein Passwort brauchen Sie nicht.",
+  "auth.passkey.add.addedHint":
+    "Auf diesem Gerät können Sie sich jetzt mit Fingerabdruck, Gesicht oder Geräte-PIN anmelden.",
+  "auth.passkey.add.confirmPassword": "Bestätigen Sie zur Sicherheit mit Ihrem Passwort.",
+  "auth.passkey.add.confirmMail": "Bestätigen Sie zur Sicherheit mit dem Code aus Ihrer E-Mail.",
+  "auth.passkey.add.confirmPasswordMail":
+    "Bestätigen Sie zur Sicherheit mit Ihrem Passwort und dem Code aus Ihrer E-Mail.",
+  "auth.passkey.add.confirmPasswordMfa":
+    "Bestätigen Sie zur Sicherheit mit Ihrem Passwort und dem Code aus Ihrer App.",
+  "auth.passkey.add.confirmMfa": "Bestätigen Sie zur Sicherheit mit dem Code aus Ihrer App.",
+  "auth.mail.loginCode.title": "Ihr Anmeldecode",
+  "auth.mfa.mail.code.subject": "{code} ist Ihr Code",
+  "auth.mfa.mail.code.title": "Ihr Code",
+  "auth.mfa.mail.code.intro": "Ihr Code für die Anmeldung:",
+  "auth.mfa.mail.code.ignore":
+    "Sie waren das nicht? Melden Sie sich an und prüfen Sie unter Konto & Sicherheit Ihre Geräte und Passkeys.",
+  "auth.passkey.mail.code.subject": "{code} ist Ihr Code für den Passkey",
+  "auth.passkey.mail.added.ignoreNoPassword":
+    "Sie waren das nicht? Melden Sie sich an und prüfen Sie unter Konto & Sicherheit Ihre Geräte und Passkeys.",
+  "auth.signupComplete.welcome": "Willkommen! Ihr Konto ist aktiv.",
+  "auth.mail.linkFallback":
+    "Falls der Knopf nicht funktioniert, kopieren Sie diesen Link in Ihren Browser:",
+  "auth.mail.loginCode.footer":
+    "Sie bekommen diese E-Mail, weil für diese Adresse ein Anmeldecode angefordert wurde.",
+  "auth.mail.activation.footer":
+    "Sie bekommen diese E-Mail, weil sich jemand mit dieser Adresse registriert hat.",
+  "auth.mfa.mail.code.footer":
+    "Sie bekommen diese E-Mail, weil für diese Adresse ein Code für die Bestätigung in zwei Schritten angefordert wurde.",
+  "auth.mfa.mail.setupCode.subject":
+    "{code} ist Ihr Code zum Einrichten der Bestätigung in zwei Schritten",
+  "auth.mfa.mail.setupCode.intro":
+    "Mit diesem Code richten Sie die Bestätigung in zwei Schritten ein:",
+  "auth.passkey.mail.code.footer":
+    "Sie bekommen diese E-Mail, weil für diese Adresse ein Code zum Hinzufügen eines Passkeys angefordert wurde.",
+  "auth.passkey.mail.added.footer":
+    "Sie bekommen diese E-Mail, weil dem Konto mit dieser Adresse ein Passkey hinzugefügt wurde.",
+  "auth.mail.reset.footer":
+    "Sie bekommen diese E-Mail, weil für diese Adresse ein neues Passwort angefordert wurde.",
+  "auth.mail.initialPassword.footer":
+    "Sie bekommen diese E-Mail, weil für diese Adresse ein Konto angelegt wurde.",
+  "auth.mail.unlock.footer":
+    "Sie bekommen diese E-Mail, weil die Anmeldung beim Konto mit dieser Adresse gesperrt wurde.",
+  "auth.mail.verify.footer":
+    "Sie bekommen diese E-Mail, weil diese Adresse für ein Konto bestätigt werden muss.",
+  "auth.mail.invite.footer": "Sie bekommen diese E-Mail, weil jemand diese Adresse eingeladen hat.",
+  "auth.mfa.mail.disableCode.subject":
+    "{code} ist Ihr Code zum Ausschalten der Bestätigung in zwei Schritten",
+  "auth.mfa.mail.disableCode.intro":
+    "Mit diesem Code schalten Sie die Bestätigung in zwei Schritten aus:",
 };
 
 export function germanBundleFor(address: GermanAddress): Readonly<Record<string, string>> {

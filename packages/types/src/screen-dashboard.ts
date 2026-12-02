@@ -593,6 +593,11 @@ export type DashboardScreenPanel = DashboardPanelNarrow & {
   /** Same-feature short id or cross-feature QN `<feature>:screen:<id>`. */
   readonly screen: string;
   readonly label?: string;
+  /** Status pill beside the heading of a `chromeless` panel; `label` is an i18n key. */
+  readonly statusBadge?: {
+    readonly label: string;
+    readonly tone?: "ok" | "warn" | "bad" | "muted";
+  };
   readonly visibleWhen?: DashboardPanelVisibility;
   /** Same-feature short id or cross-feature QN `<feature>:screen:<id>` embedded in this
    *  panel's place when `visibleWhen` is unmet or its query fails (nothing while it loads).

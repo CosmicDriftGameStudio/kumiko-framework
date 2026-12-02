@@ -374,6 +374,10 @@ describe("defineAppE2eConfig defaults", () => {
   test("webServer env defaults the infra vars, but an env var already set wins", () => {
     const saved = process.env["DATABASE_URL"];
     delete process.env["DATABASE_URL"];
+    // A developer's .env in the working directory would otherwise win over the default.
+    const originalCwd = process.cwd();
+    const appDir = mkdtempSync(join(tmpdir(), "e2e-config-no-dotenv-"));
+    process.chdir(appDir);
     try {
       const server = defineAppE2eConfig({ port: 1 }).webServer;
       if (Array.isArray(server) || server === undefined) throw new Error("expected one webServer");
@@ -388,6 +392,8 @@ describe("defineAppE2eConfig defaults", () => {
       }
       expect(ciServer.env?.["DATABASE_URL"]).toBe("postgresql://ci:ci@ci-host:5432/ci_db");
     } finally {
+      process.chdir(originalCwd);
+      rmSync(appDir, { recursive: true, force: true });
       if (saved === undefined) delete process.env["DATABASE_URL"];
       else process.env["DATABASE_URL"] = saved;
     }

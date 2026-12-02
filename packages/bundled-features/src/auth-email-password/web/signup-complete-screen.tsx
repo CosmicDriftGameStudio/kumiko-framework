@@ -20,8 +20,10 @@ import { usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { confirmSignup, type SignupConfirmSuccess } from "./auth-client.ts";
 import { passwordPairIssue, resolvePostAuthHref } from "./auth-form-logic.ts";
-import { AuthCard, useUrlToken } from "./auth-form-primitives.tsx";
+import { AuthCard, AuthNotice, useUrlToken } from "./auth-form-primitives.tsx";
 import { buildLoginRedirectUrl, readReturnToFromWindow } from "./auth-redirect.ts";
+import { isPasswordlessApp, WithLoginOptions } from "./login-options.tsx";
+import { rememberWelcomeToast } from "./welcome-toast.tsx";
 
 export type SignupCompleteScreenProps = {
   readonly title?: string;
@@ -43,14 +45,24 @@ export type SignupCompleteScreenProps = {
   readonly loginHref?: string;
 };
 
-export function SignupCompleteScreen({
+// Passwordless apps (loginMethods without "password") skip the password fields: the mail link already proved the mailbox.
+export function SignupCompleteScreen(props: SignupCompleteScreenProps): ReactNode {
+  return (
+    <WithLoginOptions>
+      {(options) => <SignupCompleteBody {...props} passwordless={isPasswordlessApp(options)} />}
+    </WithLoginOptions>
+  );
+}
+
+function SignupCompleteBody({
   title,
   token: tokenProp,
   loggedInHref = "/",
   loginHref = "/login",
-}: SignupCompleteScreenProps): ReactNode {
+  passwordless,
+}: SignupCompleteScreenProps & { readonly passwordless: boolean }): ReactNode {
   const t = useTranslation();
-  const { Form, Field, Input, Button, Banner, Link } = usePrimitives();
+  const { Form, Field, Input, Button, Link } = usePrimitives();
   const token = useUrlToken(tokenProp);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -59,19 +71,31 @@ export function SignupCompleteScreen({
   const [continueHref, setContinueHref] = useState<string | null>(null);
   const [mfaPending, setMfaPending] = useState(false);
 
+  // The one click on "activate" stays (mail scanners open links); after it a passwordless
+  // signup goes straight into the app instead of stopping at a confirmation page.
+  const finish = (href: string): void => {
+    setContinueHref(href);
+    if (passwordless) {
+      rememberWelcomeToast();
+      window.location.assign(href);
+    }
+  };
+
   const doSubmit = async (): Promise<void> => {
     setError(null);
-    const issue = passwordPairIssue(password, confirmPassword);
-    if (issue === "too_short") {
-      setError(t("auth.signupComplete.tooShort"));
-      return;
-    }
-    if (issue === "mismatch") {
-      setError(t("auth.signupComplete.mismatch"));
-      return;
+    if (!passwordless) {
+      const issue = passwordPairIssue(password, confirmPassword);
+      if (issue === "too_short") {
+        setError(t("auth.signupComplete.tooShort"));
+        return;
+      }
+      if (issue === "mismatch") {
+        setError(t("auth.signupComplete.mismatch"));
+        return;
+      }
     }
     setSubmitting(true);
-    const res = await confirmSignup(token, password);
+    const res = await confirmSignup(token, passwordless ? undefined : password);
     setSubmitting(false);
     if (res.ok) {
       // The page the signup started from beats the server's landing path.
@@ -88,13 +112,13 @@ export function SignupCompleteScreen({
       }
       // A claimed handover keeps its app-defined target.
       if (returnTo !== null && res.data.handover === undefined) {
-        setContinueHref(returnTo);
+        finish(returnTo);
         return;
       }
       // Cookies are already set (auto-login). Show a confirmation with an
       // explicit continue button instead of navigating away silently —
       // the user otherwise gets no signal that activation worked.
-      setContinueHref(
+      finish(
         resolvePostAuthHref(res.data.landingPath, loggedInHref, {
           tenantKey: res.data.tenantKey,
           roles: res.data.user.roles,
@@ -123,7 +147,7 @@ export function SignupCompleteScreen({
     title ??
     (continueHref !== null
       ? t("auth.signupComplete.activatedTitle")
-      : t("auth.signupComplete.title"));
+      : t(passwordless ? "auth.signupComplete.titlePasswordless" : "auth.signupComplete.title"));
 
   // No token in the URL → show a clear message instead of a form without a token
   // (which would only show invalidSignupToken and confuse the user).
@@ -157,37 +181,43 @@ export function SignupCompleteScreen({
 
   return (
     <AuthCard title={effectiveTitle}>
-      <p className="text-sm text-muted-foreground">{t("auth.signupComplete.intro")}</p>
+      <p className="text-sm text-muted-foreground">
+        {t(passwordless ? "auth.signupComplete.introPasswordless" : "auth.signupComplete.intro")}
+      </p>
       <Form onSubmit={onSubmit}>
-        <Field id="signup-password" label={t("auth.signupComplete.password")} required>
-          <Input
-            kind="password"
-            id="signup-password"
-            name="signup-password"
-            value={password}
-            onChange={setPassword}
-            disabled={submitting}
-            required
-            autoComplete="new-password"
-          />
-        </Field>
-        <Field
-          id="signup-confirm-password"
-          label={t("auth.signupComplete.confirmPassword")}
-          required
-        >
-          <Input
-            kind="password"
-            id="signup-confirm-password"
-            name="signup-confirm-password"
-            value={confirmPassword}
-            onChange={setConfirmPassword}
-            disabled={submitting}
-            required
-            autoComplete="new-password"
-          />
-        </Field>
-        {error !== null && <Banner variant="error">{error}</Banner>}
+        {!passwordless && (
+          <>
+            <Field id="signup-password" label={t("auth.signupComplete.password")} required>
+              <Input
+                kind="password"
+                id="signup-password"
+                name="signup-password"
+                value={password}
+                onChange={setPassword}
+                disabled={submitting}
+                required
+                autoComplete="new-password"
+              />
+            </Field>
+            <Field
+              id="signup-confirm-password"
+              label={t("auth.signupComplete.confirmPassword")}
+              required
+            >
+              <Input
+                kind="password"
+                id="signup-confirm-password"
+                name="signup-confirm-password"
+                value={confirmPassword}
+                onChange={setConfirmPassword}
+                disabled={submitting}
+                required
+                autoComplete="new-password"
+              />
+            </Field>
+          </>
+        )}
+        {error !== null && <AuthNotice tone="error">{error}</AuthNotice>}
         <Button type="submit" loading={submitting} disabled={submitting}>
           {submitting ? t("auth.signupComplete.submitting") : t("auth.signupComplete.submit")}
         </Button>

@@ -1,5 +1,7 @@
+import type { FieldIssue } from "@cosmicdrift/kumiko-framework/errors";
 import { usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import type { ReactNode } from "react";
+import { MFA_CODE_LENGTH } from "./constants.ts";
 
 export type MfaCodeOrRecoveryFieldProps = {
   readonly id: string;
@@ -8,9 +10,12 @@ export type MfaCodeOrRecoveryFieldProps = {
   readonly onCodeChange: (code: string) => void;
   readonly useRecovery: boolean;
   readonly onUseRecoveryChange: (useRecovery: boolean) => void;
+  /** The e-mail factor has no recovery codes. */
+  readonly hideRecoveryToggle?: boolean;
   readonly disabled?: boolean;
   readonly required?: boolean;
   readonly hasError?: boolean;
+  readonly issues?: readonly FieldIssue[] | undefined;
   /** Remounts the input, e.g. to regain focus after a disabled submit. */
   readonly inputKey?: string;
   readonly onComplete?: (code: string) => void;
@@ -23,9 +28,11 @@ export function MfaCodeOrRecoveryField({
   onCodeChange,
   useRecovery,
   onUseRecoveryChange,
+  hideRecoveryToggle,
   disabled,
   required,
   hasError,
+  issues,
   inputKey,
   onComplete,
 }: MfaCodeOrRecoveryFieldProps): ReactNode {
@@ -34,7 +41,12 @@ export function MfaCodeOrRecoveryField({
 
   return (
     <>
-      <Field id={id} label={useRecovery ? t("auth.mfa.verify.recoveryCode") : codeLabel} required>
+      <Field
+        id={id}
+        label={useRecovery ? t("auth.mfa.verify.recoveryCode") : codeLabel}
+        required
+        issues={issues}
+      >
         {useRecovery ? (
           <Input
             key={inputKey}
@@ -53,7 +65,7 @@ export function MfaCodeOrRecoveryField({
           <Input
             key={inputKey}
             kind="code"
-            length={6}
+            length={MFA_CODE_LENGTH}
             id={id}
             name={id}
             value={code}
@@ -66,19 +78,21 @@ export function MfaCodeOrRecoveryField({
           />
         )}
       </Field>
-      <Button
-        type="button"
-        variant="link"
-        disabled={disabled}
-        onClick={() => {
-          onUseRecoveryChange(!useRecovery);
-          onCodeChange("");
-        }}
-      >
-        {useRecovery
-          ? t("auth.mfa.verify.useAuthenticatorCode")
-          : t("auth.mfa.verify.useRecoveryCode")}
-      </Button>
+      {hideRecoveryToggle ? null : (
+        <Button
+          type="button"
+          variant="link"
+          disabled={disabled}
+          onClick={() => {
+            onUseRecoveryChange(!useRecovery);
+            onCodeChange("");
+          }}
+        >
+          {useRecovery
+            ? t("auth.mfa.verify.useAuthenticatorCode")
+            : t("auth.mfa.verify.useRecoveryCode")}
+        </Button>
+      )}
     </>
   );
 }

@@ -15,7 +15,7 @@ describe("hasLikelyAuthSession", () => {
 describe("emailPasswordClient", () => {
   test("registers SessionAuthGate as gate, not SessionProvider as provider", () => {
     const feature = emailPasswordClient();
-    expect(feature.providers).toEqual([]);
+    expect(feature.providers.map((provider) => provider.name)).toEqual(["WelcomeToastProvider"]);
     expect(feature.gates.map((gate) => gate.name)).toEqual([
       "DefaultAuthPagesGate",
       "SessionAuthGate",

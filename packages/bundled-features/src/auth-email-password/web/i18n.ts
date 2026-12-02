@@ -17,6 +17,30 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.login.submitting": "…",
     "auth.login.forgotPassword": "Forgot password?",
     "auth.login.unlockAccount": "Unlock account?",
+    "auth.login.codeStart": "Email me a sign-in code",
+    "auth.login.codeStartHint": "No password needed, by code to your email",
+    "auth.login.or": "or",
+    "auth.login.codeSend": "Send code",
+    "auth.login.codeSendIn": "Send code ({wait})",
+    "auth.login.codeSent":
+      "We sent a code to {email} if there is an account for it. It is valid for 10 minutes.",
+    "auth.login.codeEnter":
+      "You opened the link on another device. For security, enter the code from the email.",
+    "auth.login.codeResend": "Send a new code",
+    "auth.login.codeResendIn": "Send a new code ({seconds} s)",
+    "auth.login.codeSpamHint": "No email? Check your spam folder too.",
+    "auth.login.codeFromLink": "Code taken over from your email.",
+    "auth.login.codeLabel": "Code",
+    "auth.login.codeSubmit": "Sign in",
+    "auth.login.codeOtherEmail": "Use a different address",
+    "auth.login.codeUsePassword": "Sign in with password instead",
+    "auth.login.passkeyHint": "Fingerprint, face or device PIN",
+    "auth.login.codeIncomplete": "Please enter all 6 digits.",
+    "auth.login.passkeySignIn": "Sign in with a passkey",
+    "auth.login.passkeyFailed": "Passkey sign-in failed.",
+    "auth.signupComplete.introPasswordless":
+      "One last click for security. You don't need a password.",
+    "auth.signupComplete.welcome": "Welcome! Your account is active.",
     "auth.login.sessionEnded": "Your session has ended. Please sign in again.",
     "auth.login.resendVerification": "Send verification email again",
     "auth.login.resendSuccess": "We've sent you a new verification email.",
@@ -33,6 +57,9 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.errors.accountLocked": "Account temporarily locked.",
     "auth.errors.accountLockedRetry": "Account locked. Try again in {minutes} minutes.",
     "auth.errors.rateLimitedRetry": "Too many requests. Try again in {minutes} minutes.",
+    "auth.errors.rateLimitedWait": "Too many attempts. Please wait {minutes} minutes.",
+    "auth.errors.rateLimitedCountdown":
+      "Too many attempts. Please wait until you can request a code again.",
     "auth.errors.emailNotVerified": "Email address not yet verified.",
     "auth.errors.accountRestricted":
       "Account paused (GDPR Art. 18). Please lift the restriction to sign in again.",
@@ -40,10 +67,12 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.errors.invalidBody": "Invalid input.",
     "auth.errors.loginFailed": "Login failed.",
     "auth.errors.mfaNotSupported":
-      "This app doesn't support two-factor verification. Please contact support.",
+      "This app doesn't support two-step verification. Please contact support.",
     "auth.errors.mfaSetupRequired":
-      "Two-factor authentication required. Please contact your administrator.",
+      "Two-step verification required. Please contact your administrator.",
     "auth.errors.invalidResetToken": "Link is invalid or expired. Please request a new one.",
+    "auth.errors.invalidLoginCode":
+      "The code is wrong or has expired. Check the digits or request a new code.",
     "auth.errors.invalidVerificationToken": "Verification link is invalid or expired.",
     "auth.errors.invalidUnlockToken":
       "Unlock link is invalid or expired. Please request a new one.",
@@ -111,10 +140,17 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.signup.submitting": "…",
     "auth.signup.successTitle": "Email sent",
     "auth.signup.successBody":
-      "We've sent you an activation link. Click it to set your password and sign in.",
+      "We've sent an activation link to {email}. Click it to set your password and sign in.",
     "auth.signup.resend": "Send email again",
     "auth.signup.haveAccount": "Already have an account? Sign in",
+    "auth.signup.haveAccountPrompt": "Already have an account?",
+    "auth.signup.haveAccountLink": "Sign in",
     "auth.signupComplete.title": "Set password",
+    "auth.signupComplete.titlePasswordless": "Activate account",
+    "auth.signup.introPasswordless":
+      "Enter your email. We'll send you a link to confirm your account.",
+    "auth.signup.successBodyPasswordless":
+      "We've sent a link to {email}. Click it to confirm your account and sign in.",
     "auth.signupComplete.intro": "Choose a password (at least 8 characters) for your new account.",
     "auth.signupComplete.password": "Password",
     "auth.signupComplete.confirmPassword": "Confirm password",
@@ -125,7 +161,7 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.signupComplete.missingToken":
       "Activation link is missing a token. Please request a new one.",
     "auth.signupComplete.activatedMfaPending":
-      "Your account is active. Sign in to set up two-factor authentication.",
+      "Your account is active. Sign in to set up two-step verification.",
     "auth.signupComplete.activatedTitle": "Account activated",
     "auth.signupComplete.activated": "Your account is active and you're signed in.",
     "auth.signupComplete.continue": "Continue",

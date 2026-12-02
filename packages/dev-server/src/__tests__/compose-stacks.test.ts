@@ -393,6 +393,23 @@ describe("auth, saas and security stacks", () => {
     ]);
   });
 
+  test("composeAuthStack with passkey mounts auth-passkey and hands it to account-security", () => {
+    const stack = composeAuthStack({
+      mfa: TEST_MFA,
+      passkey: { rpId: "localhost", rpName: "Test", origins: ["http://localhost"] },
+    });
+    expect(stackFeatureNames(stack)).toEqual([
+      "auth-foundation",
+      "sessions",
+      "auth-mfa",
+      "auth-passkey",
+      "account-security",
+    ]);
+    const screen = stack.find((f) => f.name === "account-security")?.screens["account-security"];
+    if (screen?.type !== "dashboard") throw new Error("expected a dashboard");
+    expect(screen.panels.map((p) => p.id)).toContain("passkey-add");
+  });
+
   test("composeAuthStack without mfa mounts no account-security", () => {
     expect(stackFeatureNames(composeAuthStack())).toEqual(["auth-foundation", "sessions"]);
   });

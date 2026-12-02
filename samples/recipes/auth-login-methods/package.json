@@ -1,0 +1,12 @@
+{
+  "name": "@cosmicdrift/kumiko-sample-auth-login-methods",
+  "description": "Passwordless login by mailed code plus passkeys, and createEmailLoginCodeStore for an app-owned confirmation flow.",
+  "private": true,
+  "dependencies": {
+    "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+    "@cosmicdrift/kumiko-framework": "workspace:*"
+  },
+  "devDependencies": {
+    "@cosmicdrift/kumiko-testing": "workspace:*"
+  }
+}

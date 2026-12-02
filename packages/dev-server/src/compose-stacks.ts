@@ -17,7 +17,12 @@ import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-feature
 import {
   type AuthMfaFeatureOptions,
   createAuthMfaFeature,
+  mfaVerifierFromFeature,
 } from "@cosmicdrift/kumiko-bundled-features/auth-mfa";
+import {
+  type AuthPasskeyFeatureOptions,
+  createAuthPasskeyFeature,
+} from "@cosmicdrift/kumiko-bundled-features/auth-passkey";
 import {
   type BillingFoundationOptions,
   createBillingFoundationFeature,
@@ -299,6 +304,8 @@ export function composeIdentityStack(options: IdentityStackOptions = {}): Featur
 export type AuthStackOptions = {
   readonly sessions?: boolean;
   readonly mfa?: AuthMfaFeatureOptions;
+  /** Mounts auth-passkey (needs the delivery feature for its mails); account-security then shows the passkey panels. Add `authPasskeyClient()` on the client. */
+  readonly passkey?: AuthPasskeyFeatureOptions;
   /** Self-service screen for MFA and own sessions; mounted when `mfa` and `sessions` are on. */
   readonly accountSecurity?: AccountSecurityFeatureOptions;
 };
@@ -312,8 +319,26 @@ export function composeAuthStack(options: AuthStackOptions = {}): FeatureDefinit
     sessions,
     ...(options.mfa !== undefined && { mfa: options.mfa }),
   });
+  const mountedAuthMfa = out.find((feature) => feature.name === "auth-mfa");
+  const mfaVerifier =
+    mountedAuthMfa !== undefined ? mfaVerifierFromFeature(mountedAuthMfa) : undefined;
+  const authPasskey =
+    options.passkey !== undefined
+      ? createAuthPasskeyFeature({
+          ...options.passkey,
+          ...(mfaVerifier !== undefined && { mfaVerifier }),
+        })
+      : undefined;
+  if (authPasskey !== undefined) out.push(authPasskey);
   if (options.mfa !== undefined && sessions) {
-    out.push(createAccountSecurityFeature(options.accountSecurity ?? {}));
+    const authMfa = out.find((feature) => feature.name === "auth-mfa");
+    out.push(
+      createAccountSecurityFeature({
+        ...(authMfa !== undefined && { authMfa }),
+        ...(authPasskey !== undefined && { authPasskey }),
+        ...options.accountSecurity,
+      }),
+    );
   }
   return out;
 }

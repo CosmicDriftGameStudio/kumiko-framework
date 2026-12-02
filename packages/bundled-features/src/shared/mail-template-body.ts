@@ -21,12 +21,29 @@ export function mailParagraph(text: string, options?: MailParagraphOptions): str
   return `${paragraphOpenTag(options)}${mailTextWithSlotsHtml(text)}</p>`;
 }
 
-export function mailHeading(text: string): string {
-  return `<h2>${mailTextWithSlotsHtml(text)}</h2>`;
+export function mailHeading(text: string, level: 1 | 2 | 3 = 2): string {
+  return `<h${level}>${mailTextWithSlotsHtml(text)}</h${level}>`;
 }
 
-export function mailButton(label: string, linkVariable: string): string {
-  return `<p><a data-button href="{{${escapeHtmlAttr(linkVariable)}}}">${escapeHtml(label)}</a></p>`;
+type MailButtonOptions = MailParagraphOptions & {
+  // Lead-in under the button for clients that block it; the address follows as its own linked line.
+  readonly fallbackText?: string;
+};
+
+export function mailButton(
+  label: string,
+  linkVariable: string,
+  options?: MailButtonOptions,
+): string {
+  const { fallbackText, ...paragraphOptions } = options ?? {};
+  const button = `${paragraphOpenTag(paragraphOptions)}<a data-button href="{{${escapeHtmlAttr(linkVariable)}}}">${escapeHtml(label)}</a></p>`;
+  if (fallbackText === undefined) return button;
+  const address = escapeHtmlAttr(linkVariable);
+  return (
+    button +
+    mailParagraph(fallbackText, paragraphOptions) +
+    `${paragraphOpenTag(paragraphOptions)}<a href="{{${address}}}"><span data-variable="${address}"></span></a></p>`
+  );
 }
 
 export function mailParagraphWithLink(

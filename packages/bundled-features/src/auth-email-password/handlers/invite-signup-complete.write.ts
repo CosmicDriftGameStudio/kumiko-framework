@@ -46,13 +46,17 @@ import {
   markInvitationAccepted,
   type PendingInvitation,
 } from "../invite-consumption.ts";
-import { passwordSchema } from "../password-policy.ts";
-import { seedUserWithPassword } from "../seeding.ts";
+import { seedUserWithOptionalPassword } from "../seeding.ts";
 import { gateEnforceMfa, type LoginHandlerOptions, type LoginResult } from "./login.write.ts";
+import {
+  type NewAccountPasswordMode,
+  newAccountPassword,
+  optionalNewPasswordSchema,
+} from "./new-account-password.ts";
 
 const InviteSignupCompleteSchema = z.object({
   token: z.string().min(1),
-  password: passwordSchema,
+  password: optionalNewPasswordSchema,
 });
 
 export type InviteSignupCompleteData =
@@ -64,7 +68,8 @@ export type InviteSignupCompleteData =
     }
   | Exclude<LoginResult, { readonly kind: "auth-session" }>;
 
-export type InviteSignupCompleteOptions = Pick<LoginHandlerOptions, "mfaStatusChecker">;
+export type InviteSignupCompleteOptions = Pick<LoginHandlerOptions, "mfaStatusChecker"> &
+  NewAccountPasswordMode;
 
 const INVITE_SIGNUP_COMPLETE_ESCAPE_HATCH_REASON =
   "reads the pending invitation by id; the invitee is not yet a member of the invitation's tenant. Creates the user and adds the membership and accepts the invitation in the invitation's tenant, before any caller tenant context exists.";
@@ -84,8 +89,10 @@ export function createInviteSignupCompleteHandler(opts: InviteSignupCompleteOpti
       grants: ["unsafeRaw", "globalWrites"],
       reason: INVITE_SIGNUP_COMPLETE_ESCAPE_HATCH_REASON,
     },
-    handler: async (event, ctx) =>
-      consumeInviteToken(
+    handler: async (event, ctx) => {
+      const newPassword = newAccountPassword(opts, event.payload.password);
+      if (!newPassword.ok) return newPassword.failure;
+      return consumeInviteToken(
         ctx,
         {
           token: event.payload.token,
@@ -93,8 +100,9 @@ export function createInviteSignupCompleteHandler(opts: InviteSignupCompleteOpti
           piiReason: "auth:invite-signup-complete",
         },
         (invitation, dbConn) =>
-          acceptInvitationAndCreateUser(ctx, opts, invitation, dbConn, event.payload.password),
-      ),
+          acceptInvitationAndCreateUser(ctx, opts, invitation, dbConn, newPassword.password),
+      );
+    },
   });
 }
 
@@ -103,7 +111,7 @@ async function acceptInvitationAndCreateUser(
   opts: InviteSignupCompleteOptions,
   invitation: PendingInvitation,
   dbRunner: DbRunner,
-  password: string,
+  password: string | undefined,
 ): Promise<WriteResult<InviteSignupCompleteData>> {
   const invitationTenantId = invitation.tenantId;
   const invitationEmail = invitation.email;
@@ -124,9 +132,9 @@ async function acceptInvitationAndCreateUser(
   // Create the user through seedUserWithPassword so the magic-link flow
   // records emailVerified=true.
   const registrationLocale = registrationLocaleFromRequest();
-  const { id: userId } = await seedUserWithPassword(dbRunner, {
+  const { id: userId } = await seedUserWithOptionalPassword(dbRunner, {
     email: invitationEmail,
-    password: password,
+    ...(password !== undefined && { password }),
     displayName: invitationEmail.split("@")[0] ?? invitationEmail,
     emailVerified: true,
     ...registrationLocale,

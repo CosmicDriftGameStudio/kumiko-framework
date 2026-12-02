@@ -27,12 +27,20 @@ export {
   toLoginResponse,
   verifyEmail,
 } from "./auth-client.ts";
+export { LOGIN_CODE_RESEND_WAIT_SECONDS } from "./auth-form-logic.ts";
 export type { AuthCardProps, AuthShellRenderer } from "./auth-form-primitives.tsx";
 export {
+  ADDRESS_MARKER,
   AuthCard,
+  AuthNotice,
   AuthShellProvider,
+  AuthTextAction,
+  CODE_FIELD_WIDTH_CLASS,
   makeAuthShellProvider,
+  ResendCodeControl,
+  textWithAddress,
   useAuthShell,
+  useSendWait,
 } from "./auth-form-primitives.tsx";
 export type {
   AuthGateOptions,
@@ -66,8 +74,15 @@ export { defaultTranslations, mergeTranslations } from "./i18n.ts";
 export type { InviteAcceptScreenProps } from "./invite-accept-screen.tsx";
 export { InviteAcceptScreen } from "./invite-accept-screen.tsx";
 export { failureFromErrorField } from "./login-failure.ts";
+export type { LoginOptions } from "./login-options.tsx";
+export { isPasswordlessApp, WithLoginOptions } from "./login-options.tsx";
 export type { AuthLegalLink, LoginScreenProps } from "./login-screen.tsx";
 export { LoginScreen } from "./login-screen.tsx";
+export type { PasskeyLoginCapability, PasskeyLoginResult } from "./passkey-login-capability.tsx";
+export {
+  PasskeyLoginCapabilityProvider,
+  usePasskeyLoginCapability,
+} from "./passkey-login-capability.tsx";
 export type { RequestAccountUnlockScreenProps } from "./request-account-unlock-screen.tsx";
 export { RequestAccountUnlockScreen } from "./request-account-unlock-screen.tsx";
 export type { ResetPasswordScreenProps } from "./reset-password-screen.tsx";
@@ -94,6 +109,8 @@ export type { TenantMenuItemsProps } from "./tenant-menu-items.tsx";
 export { TenantMenuItems } from "./tenant-menu-items.tsx";
 export type { TenantSwitcherProps } from "./tenant-switcher.tsx";
 export { TenantSwitcher } from "./tenant-switcher.tsx";
+export type { IncompleteCodeFeedback } from "./use-incomplete-code-feedback.ts";
+export { useIncompleteCodeFeedback } from "./use-incomplete-code-feedback.ts";
 export type { UseRedirectAuthedFromLoginOptions } from "./use-redirect-authed-from-login.ts";
 export {
   isAuthedOnLoginPath,

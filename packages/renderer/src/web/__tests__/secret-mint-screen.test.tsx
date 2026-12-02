@@ -7,7 +7,7 @@ import type {
   SecretMintScreenDefinition,
   TextFieldDef,
 } from "@cosmicdrift/kumiko-framework/ui-types";
-import { fireEvent } from "@testing-library/react";
+import { cleanup, fireEvent } from "@testing-library/react";
 import type { Dispatcher } from "../../headless/index.ts";
 import type { FeatureSchema } from "../../index.ts";
 import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
@@ -60,6 +60,27 @@ describe("KumikoScreen / secretMint reveal phase with confirm (web primitives)",
     );
     expect(document.querySelector("[data-slot=card]")).toBeNull();
     screen.getByTestId("render-edit-submit");
+  });
+});
+
+describe("KumikoScreen / secretMint submitStyle (web primitives)", () => {
+  function mintButtonVariant(submitStyle: "secondary" | undefined): string | null {
+    const styled: SecretMintScreenDefinition = {
+      ...mintScreen,
+      ...(submitStyle !== undefined && { submitStyle }),
+    };
+    render(
+      <DispatcherProvider dispatcher={createMockDispatcher({})}>
+        <KumikoScreen schema={{ ...schema, screens: [styled] }} qn="shop:screen:mint-token" />
+      </DispatcherProvider>,
+    );
+    return screen.getByTestId("render-edit-submit").getAttribute("data-variant");
+  }
+
+  test("a secondary mint button renders the outline variant, the default stays primary", () => {
+    expect(mintButtonVariant("secondary")).toBe("outline");
+    cleanup();
+    expect(mintButtonVariant(undefined)).toBe("default");
   });
 });
 
