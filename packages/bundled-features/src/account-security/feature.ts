@@ -26,6 +26,9 @@ import {
 import { SESSION_MINE_SCREEN_ID } from "../sessions/index.ts";
 import {
   ACCOUNT_SECURITY_FEATURE,
+  ACCOUNT_SECURITY_MFA_PANEL_TITLE_KEY,
+  ACCOUNT_SECURITY_MFA_STATUS_APP_KEY,
+  ACCOUNT_SECURITY_MFA_STATUS_EMAIL_KEY,
   ACCOUNT_SECURITY_NAV_LABEL,
   ACCOUNT_SECURITY_SCREEN_ID,
   ACCOUNT_SECURITY_SCREEN_QN,
@@ -74,6 +77,7 @@ function screenPanel(
   id: string,
   screenId: string,
   visibleWhen: DashboardPanelVisibility,
+  statusBadgeLabel?: string,
 ): DashboardScreenPanel {
   return {
     kind: "screen",
@@ -81,6 +85,10 @@ function screenPanel(
     id,
     screen: `auth-mfa:screen:${screenId}`,
     visibleWhen,
+    ...(statusBadgeLabel !== undefined && {
+      label: ACCOUNT_SECURITY_MFA_PANEL_TITLE_KEY,
+      statusBadge: { label: statusBadgeLabel, tone: "ok" as const },
+    }),
   };
 }
 
@@ -99,15 +107,22 @@ function mfaPanels(factors: readonly MfaFactor[]): DashboardScreenPanel[] {
     ...(hasTotp
       ? [
           screenPanel("mfa-regenerate", MFA_REGENERATE_RECOVERY_SCREEN_ID, totpOn),
-          screenPanel("mfa-disable", MFA_DISABLE_SCREEN_ID, totpOn),
+          screenPanel(
+            "mfa-disable",
+            MFA_DISABLE_SCREEN_ID,
+            totpOn,
+            ACCOUNT_SECURITY_MFA_STATUS_APP_KEY,
+          ),
         ]
       : []),
     ...(hasEmail
       ? [
-          screenPanel("mfa-disable-email", MFA_DISABLE_EMAIL_SCREEN_ID, {
-            ...accountSecurityMfaMethodVisibility,
-            eq: "email",
-          }),
+          screenPanel(
+            "mfa-disable-email",
+            MFA_DISABLE_EMAIL_SCREEN_ID,
+            { ...accountSecurityMfaMethodVisibility, eq: "email" },
+            ACCOUNT_SECURITY_MFA_STATUS_EMAIL_KEY,
+          ),
         ]
       : []),
   ];

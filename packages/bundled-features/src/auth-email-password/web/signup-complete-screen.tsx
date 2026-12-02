@@ -23,6 +23,7 @@ import { passwordPairIssue, resolvePostAuthHref } from "./auth-form-logic.ts";
 import { AuthCard, useUrlToken } from "./auth-form-primitives.tsx";
 import { buildLoginRedirectUrl, readReturnToFromWindow } from "./auth-redirect.ts";
 import { isPasswordlessApp, WithLoginOptions } from "./login-options.tsx";
+import { rememberWelcomeToast } from "./welcome-toast.tsx";
 
 export type SignupCompleteScreenProps = {
   readonly title?: string;
@@ -74,7 +75,10 @@ function SignupCompleteBody({
   // signup goes straight into the app instead of stopping at a confirmation page.
   const finish = (href: string): void => {
     setContinueHref(href);
-    if (passwordless) window.location.assign(href);
+    if (passwordless) {
+      rememberWelcomeToast();
+      window.location.assign(href);
+    }
   };
 
   const doSubmit = async (): Promise<void> => {

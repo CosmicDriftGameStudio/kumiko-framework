@@ -511,6 +511,8 @@ export type SecretMintScreenDefinition = {
   readonly reveal: SecretReveal;
   /** i18n-key for the mint button. Default: renderer's own default. */
   readonly submitLabel?: string;
+  /** Visual style of the mint button. Default "primary". */
+  readonly submitStyle?: "primary" | "secondary";
   /** Proof-of-receipt step rendered on the reveal card in place of the bare
    *  acknowledge button — see `SecretMintConfirmStep` doc. */
   readonly confirm?: SecretMintConfirmStep;

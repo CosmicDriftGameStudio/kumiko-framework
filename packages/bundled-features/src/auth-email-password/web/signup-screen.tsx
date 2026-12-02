@@ -20,7 +20,7 @@ import {
 import { type FormEvent, type ReactNode, useState } from "react";
 import { requestSignup } from "./auth-client.ts";
 import { retryAfterMinutes } from "./auth-form-logic.ts";
-import { AuthCard } from "./auth-form-primitives.tsx";
+import { ADDRESS_MARKER, AuthCard, AuthNotice, textWithAddress } from "./auth-form-primitives.tsx";
 import { resolveReturnTo } from "./auth-redirect.ts";
 import { AuthQueries } from "./constants.ts";
 import { isPasswordlessApp, WithLoginOptions } from "./login-options.tsx";
@@ -37,6 +37,17 @@ export type SignupScreenProps = {
   readonly returnTo?: string;
 };
 
+function HaveAccountLine({ loginHref }: { readonly loginHref: string }): ReactNode {
+  const t = useTranslation();
+  const { Link } = usePrimitives();
+  return (
+    <p className="text-center text-sm text-muted-foreground">
+      {t("auth.signup.haveAccountPrompt")}{" "}
+      <Link href={loginHref}>{t("auth.signup.haveAccountLink")}</Link>
+    </p>
+  );
+}
+
 function SignupScreenView({
   title,
   subtitle,
@@ -49,7 +60,7 @@ function SignupScreenView({
   readonly passwordless: boolean;
 }): ReactNode {
   const t = useTranslation();
-  const { Form, Field, Input, Button, Banner, Link } = usePrimitives();
+  const { Form, Field, Input, Button, Banner } = usePrimitives();
   const [email, setEmail] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
@@ -110,10 +121,8 @@ function SignupScreenView({
   if (!registrationOpen) {
     return (
       <AuthCard title={effectiveTitle} subtitle={subtitle}>
-        <Banner variant="info">{t("auth.signup.closed")}</Banner>
-        <Link href={loginHref} variant="muted">
-          {t("auth.signup.haveAccount")}
-        </Link>
+        <AuthNotice tone="info">{t("auth.signup.closed")}</AuthNotice>
+        <HaveAccountLine loginHref={loginHref} />
       </AuthCard>
     );
   }
@@ -122,18 +131,24 @@ function SignupScreenView({
     <AuthCard title={effectiveTitle} subtitle={subtitle}>
       {done ? (
         <>
-          <Banner variant="info">
+          <AuthNotice tone="success">
             <p className="font-medium text-foreground">{t("auth.signup.successTitle")}</p>
             <p className="mt-1">
-              {t(passwordless ? "auth.signup.successBodyPasswordless" : "auth.signup.successBody")}
+              {textWithAddress(
+                t(
+                  passwordless ? "auth.signup.successBodyPasswordless" : "auth.signup.successBody",
+                  {
+                    email: ADDRESS_MARKER,
+                  },
+                ),
+                email.trim(),
+              )}
             </p>
-          </Banner>
+          </AuthNotice>
           <Button variant="secondary" onClick={onResend} disabled={submitting}>
             {t("auth.signup.resend")}
           </Button>
-          <Link href={loginHref} variant="muted">
-            {t("auth.signup.haveAccount")}
-          </Link>
+          <HaveAccountLine loginHref={loginHref} />
         </>
       ) : (
         <>
@@ -158,9 +173,7 @@ function SignupScreenView({
               {submitting ? t("auth.signup.submitting") : t("auth.signup.submit")}
             </Button>
           </Form>
-          <Link href={loginHref} variant="muted" className="self-center">
-            {t("auth.signup.haveAccount")}
-          </Link>
+          <HaveAccountLine loginHref={loginHref} />
         </>
       )}
     </AuthCard>

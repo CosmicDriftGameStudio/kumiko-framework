@@ -1,6 +1,7 @@
 import type { FieldIssue } from "@cosmicdrift/kumiko-framework/errors";
 import {
   useDispatcher,
+  useOnKeyChange,
   usePrimitives,
   useQuery,
   useReloadQueries,
@@ -9,6 +10,7 @@ import {
 import { Stack, useToast } from "@cosmicdrift/kumiko-renderer/web";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { type ReactNode, useState } from "react";
+import { AuthNotice, CODE_FIELD_WIDTH_CLASS } from "../../auth-email-password/web/index.ts";
 import { formatDeviceLabel, parseUserAgent } from "../../sessions/web/index.ts";
 import { AuthPasskeyErrorCodes, AuthPasskeyHandlers, AuthPasskeyQueries } from "./constants.ts";
 import { type PasskeyWriteClient, registerPasskey } from "./passkey-client.ts";
@@ -114,7 +116,7 @@ function ConfirmationFields({
   onSendCode,
 }: ConfirmationFieldsProps): ReactNode {
   const t = useTranslation();
-  const { Field, Input, Button, Banner, Text } = usePrimitives();
+  const { Field, Input, Button, Text } = usePrimitives();
   const { currentPassword, mfaCode, emailCode } = values;
   const hintKey = confirmationHintKey(asks);
   const { setCurrentPassword, setMfaCode, setEmailCode } = onChange;
@@ -151,18 +153,20 @@ function ConfirmationFields({
           required
           issues={issuesOf(missing, FIELD_IDS.mfaCode)}
         >
-          <Input
-            kind="code"
-            length={CODE_LENGTH}
-            id={FIELD_IDS.mfaCode}
-            name={FIELD_IDS.mfaCode}
-            hasError={missing[FIELD_IDS.mfaCode] !== undefined}
-            value={mfaCode}
-            onChange={setMfaCode}
-            disabled={busy}
-            required
-            autoComplete="one-time-code"
-          />
+          <div className={CODE_FIELD_WIDTH_CLASS}>
+            <Input
+              kind="code"
+              length={CODE_LENGTH}
+              id={FIELD_IDS.mfaCode}
+              name={FIELD_IDS.mfaCode}
+              hasError={missing[FIELD_IDS.mfaCode] !== undefined}
+              value={mfaCode}
+              onChange={setMfaCode}
+              disabled={busy}
+              required
+              autoComplete="one-time-code"
+            />
+          </div>
         </Field>
       )}
       {asksMailCode && !mailCodeSent && (
@@ -172,25 +176,27 @@ function ConfirmationFields({
       )}
       {asksMailCode && mailCodeSent && (
         <>
-          <Banner variant="info">{t("auth.passkey.add.codeSent")}</Banner>
+          <AuthNotice tone="info">{t("auth.passkey.add.codeSent")}</AuthNotice>
           <Field
             id={FIELD_IDS.emailCode}
             label={t("auth.passkey.add.emailCode")}
             required
             issues={issuesOf(missing, FIELD_IDS.emailCode)}
           >
-            <Input
-              kind="code"
-              length={CODE_LENGTH}
-              id={FIELD_IDS.emailCode}
-              name={FIELD_IDS.emailCode}
-              hasError={missing[FIELD_IDS.emailCode] !== undefined}
-              value={emailCode}
-              onChange={setEmailCode}
-              disabled={busy}
-              required
-              autoComplete="one-time-code"
-            />
+            <div className={CODE_FIELD_WIDTH_CLASS}>
+              <Input
+                kind="code"
+                length={CODE_LENGTH}
+                id={FIELD_IDS.emailCode}
+                name={FIELD_IDS.emailCode}
+                hasError={missing[FIELD_IDS.emailCode] !== undefined}
+                value={emailCode}
+                onChange={setEmailCode}
+                disabled={busy}
+                required
+                autoComplete="one-time-code"
+              />
+            </div>
           </Field>
         </>
       )}
@@ -244,7 +250,7 @@ async function requestMailCode(dispatcher: PasskeyWriteClient): Promise<string |
   return sent.isSuccess ? requestIdOf(sent.data) : null;
 }
 
-// The form starts open for an account without passkeys and folds away once there are some.
+// The form is open for an account without passkeys (also after the last one was deleted) and folds away once there are some.
 function useAddFormOpen(): {
   readonly loaded: boolean;
   readonly open: boolean;
@@ -255,6 +261,14 @@ function useAddFormOpen(): {
   });
   const [chosen, setChosen] = useState<boolean | null>(null);
   const hasPasskeys = (list.data?.rows.length ?? 0) > 0;
+  // Deleting the last passkey brings the open form back even after the user folded it.
+  useOnKeyChange(
+    hasPasskeys,
+    (has) => {
+      if (!has) setChosen(null);
+    },
+    { initial: "skip" },
+  );
   return {
     loaded: list.data !== null || list.error !== null,
     open: chosen ?? !hasPasskeys,
@@ -277,7 +291,6 @@ export function PasskeyAddPanel(): ReactNode {
   const [emailRequestId, setEmailRequestId] = useState<string | null>(null);
   const [emailCode, setEmailCode] = useState("");
   const [status, setStatus] = useState<PanelStatus>({ kind: "idle" });
-  const [justAdded, setJustAdded] = useState(false);
   const addForm = useAddFormOpen();
   const asks = asksFor(confirmation.data);
   const [missing, setMissing] = useState<MissingInput>({});
@@ -320,7 +333,6 @@ export function PasskeyAddPanel(): ReactNode {
     }
     void (async () => {
       setStatus({ kind: "registering" });
-      setJustAdded(false);
       const result = await registerPasskey(dispatcher, name.trim(), {
         currentPassword,
         mfaCode,
@@ -329,8 +341,11 @@ export function PasskeyAddPanel(): ReactNode {
       if (result.kind === "success") {
         setName(defaultName);
         void reloadQueries(AuthPasskeyQueries.list);
-        toast({ title: t("auth.passkey.add.success"), variant: "ok" });
-        setJustAdded(true);
+        toast({
+          title: t("auth.passkey.add.success"),
+          description: t("auth.passkey.add.addedHint"),
+          variant: "ok",
+        });
         addForm.setOpen(false);
         setCurrentPassword("");
         setMfaCode("");
@@ -344,26 +359,14 @@ export function PasskeyAddPanel(): ReactNode {
   const registering = status.kind === "registering";
   const busy = status.kind === "busy" || registering;
   const waiting = busy || confirmation.loading;
-  if (!addForm.loaded) return <Card slots={{ title: t("auth.passkey.add.title") }}>{null}</Card>;
+  if (!addForm.loaded) return null;
   if (!addForm.open) {
     return (
-      <Card slots={{ title: t("auth.passkey.add.title") }}>
-        <Stack gap="md">
-          {justAdded && <Banner variant="info">{t("auth.passkey.add.addedHint")}</Banner>}
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => {
-                setJustAdded(false);
-                addForm.setOpen(true);
-              }}
-            >
-              {t("auth.passkey.add.another")}
-            </Button>
-          </div>
-        </Stack>
-      </Card>
+      <div className="flex">
+        <Button type="button" variant="secondary" onClick={() => addForm.setOpen(true)}>
+          {t("auth.passkey.add.another")}
+        </Button>
+      </div>
     );
   }
   return (
@@ -372,7 +375,6 @@ export function PasskeyAddPanel(): ReactNode {
         <Field
           id="passkey-add-name"
           label={t("auth.passkey.add.name")}
-          description={<Text variant="muted">{t("auth.passkey.add.nameHint")}</Text>}
           required
           issues={issuesOf(missing, FIELD_IDS.name)}
         >
@@ -380,6 +382,7 @@ export function PasskeyAddPanel(): ReactNode {
             kind="text"
             id={FIELD_IDS.name}
             name={FIELD_IDS.name}
+            placeholder={t("auth.passkey.add.nameHint")}
             hasError={missing[FIELD_IDS.name] !== undefined}
             value={name}
             onChange={clearingMissing(setName)}

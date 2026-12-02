@@ -94,6 +94,36 @@ describe("chromeless screen panel head", () => {
   });
 });
 
+describe("screen panel status badge", () => {
+  test("shows the translated badge beside the panel's own heading", async () => {
+    window.history.replaceState(null, "", "/?siteId=site-1");
+    renderBoard(
+      dashboardWith([
+        {
+          kind: "screen",
+          id: "site",
+          screen: "site-detail",
+          chromeless: true,
+          label: "sites.panel.title",
+          statusBadge: { label: "sites.panel.on", tone: "ok" },
+        },
+      ]),
+    );
+    await waitFor(() => screen.getByTestId("dashboard-panel-site-title"));
+    expect(screen.getByTestId("dashboard-panel-site-title").textContent).toBe("sites.panel.title");
+    expect(screen.getByTestId("dashboard-panel-site-status").textContent).toBe("sites.panel.on");
+  });
+
+  test("a panel without a badge has none", async () => {
+    window.history.replaceState(null, "", "/?siteId=site-1");
+    renderBoard(
+      dashboardWith([{ kind: "screen", id: "site", screen: "site-detail", chromeless: true }]),
+    );
+    await waitFor(() => screen.getByTestId("dashboard-panel-site-title"));
+    expect(screen.queryByTestId("dashboard-panel-site-status")).toBeNull();
+  });
+});
+
 describe("updated-at stamp", () => {
   test("a dashboard of only screen panels shows no stamp", async () => {
     window.history.replaceState(null, "", "/?siteId=site-1");

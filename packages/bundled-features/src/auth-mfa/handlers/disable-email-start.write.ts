@@ -42,6 +42,7 @@ export function createDisableEmailStartHandler(opts: { readonly issuer: string }
         code: issued.code,
         appName: opts.issuer,
         userLocale: event.user.locale,
+        purpose: "disable",
       });
       return {
         isSuccess: true,

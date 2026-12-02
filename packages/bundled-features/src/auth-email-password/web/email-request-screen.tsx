@@ -1,7 +1,7 @@
 import { usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import { type FormEvent, type ReactNode, useState } from "react";
 import type { AuthTokenResult } from "./auth-client.ts";
-import { AuthCard } from "./auth-form-primitives.tsx";
+import { AuthCard, AuthNotice } from "./auth-form-primitives.tsx";
 
 export type EmailRequestTextKeys = {
   readonly title: string;
@@ -79,10 +79,10 @@ export function EmailRequestScreen({
     <AuthCard title={effectiveTitle} subtitle={subtitle}>
       {done ? (
         <>
-          <Banner variant="info">
+          <AuthNotice tone="success">
             <p className="font-medium text-foreground">{t(textKeys.successTitle)}</p>
             <p className="mt-1">{t(textKeys.successBody)}</p>
-          </Banner>
+          </AuthNotice>
           <Link href={loginHref} variant="muted">
             {t(textKeys.backToLogin)}
           </Link>

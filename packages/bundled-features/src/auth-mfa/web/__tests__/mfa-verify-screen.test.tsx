@@ -66,7 +66,8 @@ describe("MfaVerifyScreen", () => {
 
     void renderScreen(<MfaVerifyScreen challengeToken="challenge-1" />);
 
-    await screen.findByText("We sent a 6-digit code to m•••@example.com.");
+    await screen.findByText(/We sent a 6-digit code to/);
+    screen.getByText("m•••@example.com");
     screen.getByLabelText(/^Code from the e-mail/);
   });
 
@@ -188,18 +189,18 @@ describe("MfaVerifyScreen", () => {
     });
   });
 
-  test("onCancel gesetzt → 'Back to login'-Button vorhanden, klick ruft onCancel", async () => {
+  test("onCancel gesetzt → 'Back to sign in'-Button vorhanden, klick ruft onCancel", async () => {
     const onCancel = mock(() => {});
     void renderScreen(<MfaVerifyScreen challengeToken="challenge-1" onCancel={onCancel} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Back to login" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Back to sign in" }));
     expect(onCancel).toHaveBeenCalled();
   });
 
-  test("without onCancel → no 'Back to login' button", async () => {
+  test("without onCancel → no 'Back to sign in' button", async () => {
     void renderScreen(<MfaVerifyScreen challengeToken="challenge-1" />);
     await screen.findByLabelText(/^Code/);
-    expect(screen.queryByRole("button", { name: "Back to login" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Back to sign in" })).toBeNull();
   });
 });
 

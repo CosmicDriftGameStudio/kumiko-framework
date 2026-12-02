@@ -12,7 +12,7 @@ import { usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { resetPassword } from "./auth-client.ts";
 import { passwordPairIssue } from "./auth-form-logic.ts";
-import { AuthCard, useUrlToken } from "./auth-form-primitives.tsx";
+import { AuthCard, AuthNotice, useUrlToken } from "./auth-form-primitives.tsx";
 import { buildLoginRedirectUrl, readReturnToFromWindow } from "./auth-redirect.ts";
 
 export type ResetPasswordScreenProps = {
@@ -99,10 +99,10 @@ export function ResetPasswordScreen({
     <AuthCard title={effectiveTitle}>
       {done ? (
         <>
-          <Banner variant="info">
+          <AuthNotice tone="success">
             <p className="font-medium text-foreground">{t("auth.resetPassword.successTitle")}</p>
             <p className="mt-1">{t("auth.resetPassword.successBody")}</p>
-          </Banner>
+          </AuthNotice>
           <Link href={afterResetHref} variant="button">
             {t("auth.resetPassword.goToLogin")}
           </Link>

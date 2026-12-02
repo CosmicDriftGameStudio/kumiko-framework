@@ -195,6 +195,7 @@ export const mfaDisableEmailScreen: SecretMintScreenDefinition = {
   fields: {},
   layout: { sections: [] },
   submitLabel: i18nKey("mfa.disableEmail.start"),
+  submitStyle: "secondary",
   cancelTarget: false,
   access: {
     openToAll: {

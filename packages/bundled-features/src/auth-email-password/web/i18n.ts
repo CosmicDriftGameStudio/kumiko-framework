@@ -39,7 +39,8 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.login.passkeySignIn": "Sign in with a passkey",
     "auth.login.passkeyFailed": "Passkey sign-in failed.",
     "auth.signupComplete.introPasswordless":
-      "Click “Activate account” to get started. You don't need a password.",
+      "One last click for security. You don't need a password.",
+    "auth.signupComplete.welcome": "Welcome! Your account is active.",
     "auth.login.sessionEnded": "Your session has ended. Please sign in again.",
     "auth.login.resendVerification": "Send verification email again",
     "auth.login.resendSuccess": "We've sent you a new verification email.",
@@ -137,15 +138,17 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.signup.submitting": "…",
     "auth.signup.successTitle": "Email sent",
     "auth.signup.successBody":
-      "We've sent you an activation link. Click it to set your password and sign in.",
+      "We've sent an activation link to {email}. Click it to set your password and sign in.",
     "auth.signup.resend": "Send email again",
     "auth.signup.haveAccount": "Already have an account? Sign in",
+    "auth.signup.haveAccountPrompt": "Already have an account?",
+    "auth.signup.haveAccountLink": "Sign in",
     "auth.signupComplete.title": "Set password",
-    "auth.signupComplete.titlePasswordless": "Confirm account",
+    "auth.signupComplete.titlePasswordless": "Activate account",
     "auth.signup.introPasswordless":
       "Enter your email. We'll send you a link to confirm your account.",
     "auth.signup.successBodyPasswordless":
-      "We've sent you a link. Click it to confirm your account and sign in.",
+      "We've sent a link to {email}. Click it to confirm your account and sign in.",
     "auth.signupComplete.intro": "Choose a password (at least 8 characters) for your new account.",
     "auth.signupComplete.password": "Password",
     "auth.signupComplete.confirmPassword": "Confirm password",

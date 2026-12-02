@@ -36,7 +36,8 @@ export const AUTH_MAIL_EN: Readonly<Record<string, string>> = {
   "auth.mail.verify.expiry": "The link is valid for {duration} (until {when}).",
   "auth.mail.verify.ignore": "If you didn't create this account, you can ignore this email.",
   "auth.mail.activation.subject": "{app} — Activate your account",
-  "auth.mail.activation.greeting": "Welcome,",
+  "auth.mail.activation.title": "Welcome to {app}",
+  "auth.mail.activation.greeting": "Hi,",
   "auth.mail.activation.intro":
     "click the link below to activate your account. The next step is choosing your password:",
   "auth.mail.activation.introPasswordless": "click the link below to confirm your account:",
@@ -62,6 +63,21 @@ export const AUTH_MAIL_EN: Readonly<Record<string, string>> = {
   "auth.mail.loginCode.ignore": "If you did not try to sign in, you can ignore this email.",
   "auth.mail.loginCode.linkText": "Or sign in directly:",
   "auth.mail.loginCode.linkLabel": "Sign in with this code",
+  "auth.mail.loginCode.footer":
+    "You are getting this e-mail because a sign-in code was requested for this address.",
+  "auth.mail.activation.footer":
+    "You are getting this e-mail because someone signed up with this address.",
+  "auth.mail.reset.footer":
+    "You are getting this e-mail because a password reset was requested for this address.",
+  "auth.mail.initialPassword.footer":
+    "You are getting this e-mail because an account was created for this address.",
+  "auth.mail.unlock.footer":
+    "You are getting this e-mail because sign-in to the account with this address was locked.",
+  "auth.mail.verify.footer":
+    "You are getting this e-mail because this address needs to be confirmed for an account.",
+  "auth.mail.invite.footer":
+    "You are getting this e-mail because someone invited this address to join.",
+  "auth.mail.linkFallback": "If the button does not work: {url}",
   "auth.mail.unlock.button": "Unlock account",
   "auth.mail.unlock.expiry": "The link is valid for {duration} (until {when}).",
   "auth.mail.unlock.ignore":

@@ -111,7 +111,8 @@ describe("SignupScreen registration status", () => {
     await screen.findByText("Sign-up is currently by invitation only.");
     expect(document.getElementById("signup-email")).toBeNull();
     expect(screen.queryByRole("button", { name: "Send activation link" })).toBeNull();
-    screen.getByRole("link", { name: /Already have an account/ });
+    screen.getByText("Already have an account?");
+    screen.getByRole("link", { name: "Sign in" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
@@ -135,6 +136,9 @@ describe("SignupScreen in a passwordless app", () => {
     fillEmail("new@example.com");
     fireEvent.click(screen.getByRole("button", { name: "Send activation link" }));
 
-    await screen.findByText("We've sent you a link. Click it to confirm your account and sign in.");
+    const notice = await screen.findByText(/We've sent a link to/);
+    expect(notice.textContent).toBe(
+      "We've sent a link to new@example.com. Click it to confirm your account and sign in.",
+    );
   });
 });

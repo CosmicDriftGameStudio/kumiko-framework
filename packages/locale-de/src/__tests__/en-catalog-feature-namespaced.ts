@@ -975,6 +975,44 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
   "auth.passkey.add.confirmPasswordMail":
     "For security, confirm with your password and the code from your e-mail.",
   "auth.passkey.add.confirmPasswordMfa":
-    "For security, confirm with your password and your 2FA code.",
-  "auth.passkey.add.confirmMfa": "For security, confirm with your 2FA code.",
+    "For security, confirm with your password and the code from your app.",
+  "auth.passkey.add.confirmMfa": "For security, confirm with the code from your app.",
+  "auth.passkey.list.delete.title": "Delete passkey",
+  "auth.passkey.list.delete.done": "Passkey deleted",
+  "auth.signup.haveAccountPrompt": "Already have an account?",
+  "auth.signup.haveAccountLink": "Sign in",
+  "auth.signupComplete.welcome": "Welcome! Your account is active.",
+  "account-security:panel.mfa.title": "Two-step verification",
+  "account-security:panel.mfa.statusEmail": "On · code by e-mail",
+  "account-security:panel.mfa.statusApp": "On · authenticator app",
+  "auth.mail.linkFallback": "If the button does not work: {url}",
+  "auth.mail.loginCode.footer":
+    "You are getting this e-mail because a sign-in code was requested for this address.",
+  "auth.mail.activation.footer":
+    "You are getting this e-mail because someone signed up with this address.",
+  "auth.mail.activation.title": "Welcome to {app}",
+  "auth.mfa.mail.code.footer":
+    "You are getting this e-mail because a code for two-step verification was requested for this address.",
+  "auth.mfa.mail.setupCode.subject": "{code} is your code for setting up two-step verification",
+  "auth.mfa.mail.setupCode.title": "Set up two-step verification",
+  "auth.mfa.mail.setupCode.intro": "Use this code to set up two-step verification for {app}:",
+  "auth-mfa:notify.mfa-email-setup-code.label": "Two-step verification setup code",
+  "auth.passkey.mail.code.footer":
+    "You are getting this e-mail because a code for adding a passkey was requested for this address.",
+  "auth.passkey.mail.added.footer":
+    "You are getting this e-mail because a passkey was added to the account for this address.",
+  "auth.mail.reset.footer":
+    "You are getting this e-mail because a password reset was requested for this address.",
+  "auth.mail.initialPassword.footer":
+    "You are getting this e-mail because an account was created for this address.",
+  "auth.mail.unlock.footer":
+    "You are getting this e-mail because sign-in to the account with this address was locked.",
+  "auth.mail.verify.footer":
+    "You are getting this e-mail because this address needs to be confirmed for an account.",
+  "auth.mail.invite.footer":
+    "You are getting this e-mail because someone invited this address to join.",
+  "auth.mfa.mail.disableCode.subject": "{code} is your code for turning off two-step verification",
+  "auth.mfa.mail.disableCode.title": "Turn off two-step verification",
+  "auth.mfa.mail.disableCode.intro": "Use this code to turn off two-step verification for {app}:",
+  "auth-mfa:notify.mfa-email-disable-code.label": "Two-step verification turn-off code",
 };

@@ -62,6 +62,10 @@ export const PASSKEY_ADDED_MAIL_EN: Readonly<Record<string, string>> = {
   "auth.passkey.mail.code.expiry": "The code is valid for {validFor} and can be used once.",
   "auth.passkey.mail.code.ignore":
     "Not you? Then change your password and review your security settings.",
+  "auth.passkey.mail.added.footer":
+    "You are getting this e-mail because a passkey was added to the account for this address.",
+  "auth.passkey.mail.code.footer":
+    "You are getting this e-mail because a code for adding a passkey was requested for this address.",
 };
 registerMailTranslations("en", PASSKEY_ADDED_MAIL_EN);
 
@@ -72,6 +76,8 @@ const templates = createMailLocaleTemplates({
     code: PASSKEY_CODE_NOTIFICATION_TYPE,
   },
   subjectKey: (kind) => (kind === "added" ? ADDED_SUBJECT_KEY : CODE_SUBJECT_KEY),
+  footerNoteKey: (kind) =>
+    kind === "added" ? "auth.passkey.mail.added.footer" : "auth.passkey.mail.code.footer",
   subjectSlots: (kind): Readonly<Record<string, string>> =>
     kind === "code" ? { code: "{{code}}" } : {},
   bodyFor: (kind, locale) =>

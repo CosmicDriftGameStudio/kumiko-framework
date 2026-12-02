@@ -359,6 +359,7 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
       {...(handleCancel !== undefined && { onCancel: handleCancel })}
       {...(translate !== undefined && { translate })}
       {...(screen.submitLabel !== undefined && { submitLabel: screen.submitLabel })}
+      {...(screen.submitStyle !== undefined && { submitVariant: screen.submitStyle })}
     />
   );
 }

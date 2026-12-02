@@ -152,7 +152,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "auth.signup.intro":
     "Geben Sie Ihre E-Mail-Adresse ein. Wir schicken Ihnen einen Aktivierungs-Link, mit dem Sie Ihr Passwort setzen.",
   "auth.signup.successBody":
-    "Wir haben Ihnen einen Aktivierungs-Link an Ihre E-Mail-Adresse geschickt. Klicken Sie ihn an, um Ihr Passwort zu setzen und sich einzuloggen.",
+    "Wir haben einen Aktivierungs-Link an {email} geschickt. Klicken Sie ihn an, um Ihr Passwort zu setzen und sich einzuloggen.",
   "auth.signupComplete.activated": "Ihr Konto ist jetzt aktiv und Sie sind angemeldet.",
   "auth.signupComplete.activatedMfaPending":
     "Ihr Konto ist aktiv. Melden Sie sich an, um die Bestätigung in zwei Schritten einzurichten.",
@@ -161,14 +161,14 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "auth.signup.introPasswordless":
     "Geben Sie Ihre E-Mail-Adresse ein. Wir schicken Ihnen einen Link, mit dem Sie Ihr Konto bestätigen.",
   "auth.signup.successBodyPasswordless":
-    "Wir haben Ihnen einen Link an Ihre E-Mail-Adresse geschickt. Klicken Sie ihn an, um Ihr Konto zu bestätigen und sich einzuloggen.",
+    "Wir haben einen Link an {email} geschickt. Klicken Sie ihn an, um Ihr Konto zu bestätigen und sich einzuloggen.",
   "auth.passkey.mail.added.intro": "Ihrem Konto wurde ein neuer Passkey hinzugefügt: {passkeyName}",
   "auth.passkey.mail.added.ignore":
     "Sie waren das nicht? Entfernen Sie den Passkey in den Sicherheitseinstellungen Ihres Kontos und ändern Sie Ihr Passwort.",
   "auth.passkey.errors.emailNotVerified":
     "Bestätigen Sie zuerst Ihre E-Mail-Adresse, bevor Sie einen Passkey hinzufügen.",
   "auth.passkey.list.delete.confirm":
-    "Passkey „{name}“ löschen? Sie können sich damit nicht mehr anmelden. Zur Sicherheit werden Sie auf Ihren anderen Geräten abgemeldet.",
+    "Passkey „{name}“ löschen? Sie können sich mit diesem Passkey nicht mehr anmelden. Zur Sicherheit werden Sie auf Ihren anderen Geräten abgemeldet.",
   "auth.passkey.list.description":
     "Melden Sie sich ohne Passwort mit Fingerabdruck, Gesicht oder Geräte-PIN an.",
   "auth.signupComplete.intro":
@@ -405,7 +405,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "auth.errors.invalidLoginCode":
     "Der Code stimmt nicht oder ist abgelaufen. Prüfen Sie die Ziffern oder fordern Sie einen neuen Code an.",
   "auth.errors.rateLimitedWait": "Zu viele Versuche. Bitte warten Sie {minutes} Minuten.",
-  "auth.login.codeSpamHint": "Keine Mail? Schauen Sie auch im Spam-Ordner nach.",
+  "auth.login.codeSpamHint": "Keine E-Mail? Schauen Sie auch im Spam-Ordner nach.",
   "auth.login.codeStartHint": "Ohne Passwort, per Code an Ihre E-Mail",
   "auth.passkey.add.deviceHint":
     "Folgen Sie den Anweisungen Ihres Geräts (Fingerabdruck, Gesicht oder PIN).",
@@ -413,7 +413,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "auth-mfa.screen.auth-mfa-disable-email.subtitle":
     "Bei der Anmeldung bekommen Sie einen Code per E-Mail. Zum Ausschalten bestätigen Sie zuerst mit einem Code.",
   "auth.signupComplete.introPasswordless":
-    "Klicken Sie auf „Konto aktivieren“, um loszulegen. Ein Passwort brauchen Sie nicht.",
+    "Ein letzter Klick zur Sicherheit, ein Passwort brauchen Sie nicht.",
   "auth.passkey.add.addedHint":
     "Auf diesem Gerät können Sie sich jetzt mit Fingerabdruck, Gesicht oder Geräte-PIN anmelden.",
   "auth.passkey.add.confirmPassword": "Bestätigen Sie zur Sicherheit mit Ihrem Passwort.",
@@ -421,8 +421,8 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "auth.passkey.add.confirmPasswordMail":
     "Bestätigen Sie zur Sicherheit mit Ihrem Passwort und dem Code aus Ihrer E-Mail.",
   "auth.passkey.add.confirmPasswordMfa":
-    "Bestätigen Sie zur Sicherheit mit Ihrem Passwort und Ihrem 2FA-Code.",
-  "auth.passkey.add.confirmMfa": "Bestätigen Sie zur Sicherheit mit Ihrem 2FA-Code.",
+    "Bestätigen Sie zur Sicherheit mit Ihrem Passwort und dem Code aus Ihrer App.",
+  "auth.passkey.add.confirmMfa": "Bestätigen Sie zur Sicherheit mit dem Code aus Ihrer App.",
   "auth.mail.loginCode.title": "Ihr Anmeldecode",
   "auth.mfa.mail.code.subject": "{code} ist Ihr Sicherheitscode",
   "auth.mfa.mail.code.title": "Ihr Sicherheitscode",
@@ -431,6 +431,34 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "auth.passkey.mail.code.subject": "{code} ist Ihr Code für den Passkey",
   "auth.passkey.mail.added.ignoreNoPassword":
     "Sie waren das nicht? Entfernen Sie den Passkey und melden Sie in den Sicherheitseinstellungen Ihres Kontos alle Geräte ab.",
+  "auth.signupComplete.welcome": "Willkommen! Ihr Konto ist aktiv.",
+  "auth.mail.loginCode.footer":
+    "Sie bekommen diese E-Mail, weil für diese Adresse ein Anmeldecode angefordert wurde.",
+  "auth.mail.activation.footer":
+    "Sie bekommen diese E-Mail, weil sich jemand mit dieser Adresse registriert hat.",
+  "auth.mfa.mail.code.footer":
+    "Sie bekommen diese E-Mail, weil für diese Adresse ein Code für die Bestätigung in zwei Schritten angefordert wurde.",
+  "auth.mfa.mail.setupCode.subject":
+    "{code} ist Ihr Code zum Einrichten der Bestätigung in zwei Schritten",
+  "auth.mfa.mail.setupCode.intro":
+    "Mit diesem Code richten Sie die Bestätigung in zwei Schritten für {app} ein:",
+  "auth.passkey.mail.code.footer":
+    "Sie bekommen diese E-Mail, weil für diese Adresse ein Code zum Hinzufügen eines Passkeys angefordert wurde.",
+  "auth.passkey.mail.added.footer":
+    "Sie bekommen diese E-Mail, weil dem Konto mit dieser Adresse ein Passkey hinzugefügt wurde.",
+  "auth.mail.reset.footer":
+    "Sie bekommen diese E-Mail, weil für diese Adresse ein neues Passwort angefordert wurde.",
+  "auth.mail.initialPassword.footer":
+    "Sie bekommen diese E-Mail, weil für diese Adresse ein Konto angelegt wurde.",
+  "auth.mail.unlock.footer":
+    "Sie bekommen diese E-Mail, weil die Anmeldung beim Konto mit dieser Adresse gesperrt wurde.",
+  "auth.mail.verify.footer":
+    "Sie bekommen diese E-Mail, weil diese Adresse für ein Konto bestätigt werden muss.",
+  "auth.mail.invite.footer": "Sie bekommen diese E-Mail, weil jemand diese Adresse eingeladen hat.",
+  "auth.mfa.mail.disableCode.subject":
+    "{code} ist Ihr Code zum Ausschalten der Bestätigung in zwei Schritten",
+  "auth.mfa.mail.disableCode.intro":
+    "Mit diesem Code schalten Sie die Bestätigung in zwei Schritten für {app} aus:",
 };
 
 export function germanBundleFor(address: GermanAddress): Readonly<Record<string, string>> {

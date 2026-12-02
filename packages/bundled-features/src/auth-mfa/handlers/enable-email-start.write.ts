@@ -48,6 +48,7 @@ export function createEnableEmailStartHandler(opts: { readonly issuer: string })
         code: issued.code,
         appName: opts.issuer,
         userLocale: event.user.locale,
+        purpose: "setup",
       });
       return {
         isSuccess: true,

@@ -164,7 +164,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.login.passkeySignIn": "Accedi con una passkey",
   "auth.login.passkeyFailed": "Accesso con passkey non riuscito.",
   "auth.signupComplete.introPasswordless":
-    "Fai clic su «Attiva l'account» per iniziare. Non ti serve una password.",
+    "Un ultimo clic per sicurezza. Non ti serve una password.",
   "auth.login.submit": "Accedi",
   "auth.login.submitting": "…",
   "auth.login.title": "Accedi",
@@ -178,7 +178,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.login.unlockAccount": "Sbloccare l'account?",
   "auth.mail.activation.button": "Attiva l'account",
   "auth.mail.activation.expiry": "Il link è valido per {duration}.",
-  "auth.mail.activation.greeting": "Ti diamo il benvenuto,",
+  "auth.mail.activation.greeting": "Ciao,",
   "auth.mail.activation.ignore":
     "Se non ti sei registrato, puoi ignorare questa e-mail: non viene creato alcun account finché non apri il link.",
   "auth.mail.activation.intro":
@@ -330,7 +330,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.signup.submit": "Invia il link di attivazione",
   "auth.signup.submitting": "…",
   "auth.signup.successBody":
-    "Ti abbiamo inviato un link di attivazione. Fai clic per impostare la password e accedere.",
+    "Abbiamo inviato un link di attivazione a {email}. Fai clic per impostare la password e accedere.",
   "auth.signup.successTitle": "E-mail inviata",
   "auth.signup.title": "Crea account",
   "auth.signupComplete.activated": "Il tuo account è attivo e hai effettuato l'accesso.",
@@ -3667,7 +3667,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.passkey.list.rename": "Rinomina",
   "auth.passkey.list.delete": "Elimina",
   "auth.passkey.list.delete.confirm":
-    "Eliminare la passkey «{name}»? Non potrai più accedere con essa. Per sicurezza, verrai disconnesso dagli altri dispositivi.",
+    "Eliminare la passkey «{name}»? Non potrai più accedere con questa passkey. Per sicurezza, verrai disconnesso dagli altri dispositivi.",
   "auth.passkey.rename.submit": "Salva",
   "auth.passkey.rename.done": "Passkey rinominata",
   "auth.passkey.field.name": "Nome",
@@ -3703,8 +3703,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.signup.introPasswordless":
     "Inserisci la tua e-mail. Ti invieremo un link per confermare l'account.",
   "auth.signup.successBodyPasswordless":
-    "Ti abbiamo inviato un link. Fai clic per confermare l'account e accedere.",
-  "auth.signupComplete.titlePasswordless": "Conferma l'account",
+    "Abbiamo inviato un link a {email}. Fai clic per confermare l'account e accedere.",
+  "auth.signupComplete.titlePasswordless": "Attiva l'account",
   "auth.passkey.add.nameHint": "ad es. Il mio portatile",
   "auth.passkey.add.addedHint":
     "Su questo dispositivo ora puoi accedere con impronta, volto o PIN del dispositivo.",
@@ -3713,11 +3713,11 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.passkey.add.confirmPasswordMail":
     "Per sicurezza, conferma con la tua password e il codice ricevuto via e-mail.",
   "auth.passkey.add.confirmPasswordMfa":
-    "Per sicurezza, conferma con la tua password e il tuo codice 2FA.",
-  "auth.passkey.add.confirmMfa": "Per sicurezza, conferma con il tuo codice 2FA.",
+    "Per sicurezza, conferma con la tua password e il codice della tua app.",
+  "auth.passkey.add.confirmMfa": "Per sicurezza, conferma con il codice della tua app.",
   "auth.passkey.add.password": "Password (per confermare)",
-  "auth.passkey.add.mfaCode": "Codice 2FA",
-  "auth.passkey.errors.reauthRequired": "La password o il codice 2FA non è corretto.",
+  "auth.passkey.add.mfaCode": "Codice dell'app",
+  "auth.passkey.errors.reauthRequired": "La password o il codice dell'app non è corretto.",
   "auth.passkey.errors.emailNotVerified":
     "Conferma il tuo indirizzo e-mail prima di aggiungere una passkey.",
   "auth.passkey.mail.added.subject": "È stata aggiunta una nuova passkey",
@@ -3741,4 +3741,47 @@ export const localeItBundle: Readonly<Record<string, string>> = {
     "Il codice è valido per {validFor} e può essere usato una sola volta.",
   "auth.passkey.mail.code.ignore":
     "Non sei stato tu? Allora cambia la password e controlla le impostazioni di sicurezza.",
+  "auth.passkey.list.delete.title": "Elimina passkey",
+  "auth.passkey.list.delete.done": "Passkey eliminata",
+  "auth.signup.haveAccountPrompt": "Hai già un account?",
+  "auth.signup.haveAccountLink": "Accedi",
+  "auth.signupComplete.welcome": "Benvenuto! Il tuo account è attivo.",
+  "account-security:panel.mfa.title": "Verifica in due passaggi",
+  "account-security:panel.mfa.statusEmail": "Attiva · codice via e-mail",
+  "account-security:panel.mfa.statusApp": "Attiva · app di autenticazione",
+  "auth.mail.linkFallback": "Se il pulsante non funziona: {url}",
+  "auth.mail.loginCode.footer":
+    "Ricevi questa e-mail perché è stato richiesto un codice di accesso per questo indirizzo.",
+  "auth.mail.activation.footer":
+    "Ricevi questa e-mail perché qualcuno si è registrato con questo indirizzo.",
+  "auth.mail.activation.title": "Benvenuto su {app}",
+  "auth.mfa.mail.code.footer":
+    "Ricevi questa e-mail perché è stato richiesto un codice di verifica in due passaggi per questo indirizzo.",
+  "auth.mfa.mail.setupCode.subject":
+    "{code} è il tuo codice per configurare la verifica in due passaggi",
+  "auth.mfa.mail.setupCode.title": "Configura la verifica in due passaggi",
+  "auth.mfa.mail.setupCode.intro":
+    "Usa questo codice per configurare la verifica in due passaggi di {app}:",
+  "auth-mfa:notify.mfa-email-setup-code.label":
+    "Codice di configurazione della verifica in due passaggi",
+  "auth.passkey.mail.code.footer":
+    "Ricevi questa e-mail perché è stato richiesto un codice per aggiungere una passkey per questo indirizzo.",
+  "auth.passkey.mail.added.footer":
+    "Ricevi questa e-mail perché è stata aggiunta una passkey all'account con questo indirizzo.",
+  "auth.mail.reset.footer":
+    "Ricevi questa e-mail perché è stato richiesto il ripristino della password per questo indirizzo.",
+  "auth.mail.initialPassword.footer":
+    "Ricevi questa e-mail perché è stato creato un account con questo indirizzo.",
+  "auth.mail.unlock.footer":
+    "Ricevi questa e-mail perché l'accesso all'account con questo indirizzo è stato bloccato.",
+  "auth.mail.verify.footer":
+    "Ricevi questa e-mail perché questo indirizzo deve essere confermato per un account.",
+  "auth.mail.invite.footer": "Ricevi questa e-mail perché qualcuno ha invitato questo indirizzo.",
+  "auth.mfa.mail.disableCode.subject":
+    "{code} è il tuo codice per disattivare la verifica in due passaggi",
+  "auth.mfa.mail.disableCode.title": "Disattiva la verifica in due passaggi",
+  "auth.mfa.mail.disableCode.intro":
+    "Usa questo codice per disattivare la verifica in due passaggi di {app}:",
+  "auth-mfa:notify.mfa-email-disable-code.label":
+    "Codice per disattivare la verifica in due passaggi",
 };

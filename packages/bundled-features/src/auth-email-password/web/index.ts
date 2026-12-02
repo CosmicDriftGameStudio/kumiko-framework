@@ -29,9 +29,14 @@ export {
 } from "./auth-client.ts";
 export type { AuthCardProps, AuthShellRenderer } from "./auth-form-primitives.tsx";
 export {
+  ADDRESS_MARKER,
   AuthCard,
+  AuthNotice,
   AuthShellProvider,
+  AuthTextAction,
+  CODE_FIELD_WIDTH_CLASS,
   makeAuthShellProvider,
+  textWithAddress,
   useAuthShell,
 } from "./auth-form-primitives.tsx";
 export type {

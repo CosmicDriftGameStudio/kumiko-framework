@@ -23,8 +23,8 @@ export type LoginCodeMailTexts = {
   readonly ignore: string;
   // Shows the code as `{codeGrouped}` (e.g. "457 297"): the sender must then pass `groupMailCode(code)`.
   readonly groupedCode?: boolean;
-  // Lead-in sentence plus the button label; shown only when the notification carries an `actionUrl`.
-  readonly link?: { readonly text: string; readonly label: string };
+  // Lead-in sentence, button label and the text under the button (with an `{actionUrl}` slot); shown only when the notification carries an `actionUrl`.
+  readonly link?: { readonly text: string; readonly label: string; readonly fallback: string };
 };
 
 export function groupMailCode(code: string): string {
@@ -38,7 +38,10 @@ export function buildLoginCodeMailBody(texts: LoginCodeMailTexts): string {
       ? []
       : [
           mailParagraph(texts.link.text, { showIf: "actionUrl" }),
-          mailButton(texts.link.label, "actionUrl", { showIf: "actionUrl" }),
+          mailButton(texts.link.label, "actionUrl", {
+            showIf: "actionUrl",
+            fallbackText: texts.link.fallback,
+          }),
         ];
   return [
     mailHeading(texts.title, 1),

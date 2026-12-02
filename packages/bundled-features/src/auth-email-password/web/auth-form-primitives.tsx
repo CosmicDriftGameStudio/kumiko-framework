@@ -109,6 +109,74 @@ export function AuthCard({
   return shell(card);
 }
 
+// Inline notice for info and success messages; a plain Banner looks like a disabled field in the auth cards.
+export function AuthNotice({
+  tone,
+  children,
+  testId,
+}: {
+  readonly tone: "info" | "success";
+  readonly children: ReactNode;
+  readonly testId?: string;
+}): ReactNode {
+  const { Banner } = usePrimitives();
+  return (
+    <Banner
+      variant={tone === "success" ? "ok" : "primary"}
+      icon={tone === "success" ? "check" : "info"}
+      {...(testId !== undefined && { testId })}
+    >
+      {children}
+    </Banner>
+  );
+}
+
+const TEXT_LINK_CLASS =
+  "self-center text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground";
+
+// The way back at the foot of a code step: same look in every auth card.
+export function AuthTextAction({
+  onClick,
+  disabled,
+  children,
+}: {
+  readonly onClick: () => void;
+  readonly disabled?: boolean;
+  readonly children: ReactNode;
+}): ReactNode {
+  const { Button } = usePrimitives();
+  return (
+    <Button
+      type="button"
+      variant="link"
+      className={TEXT_LINK_CLASS}
+      onClick={onClick}
+      {...(disabled !== undefined && { disabled })}
+    >
+      {children}
+    </Button>
+  );
+}
+
+// Fixed code-field width of the 336px auth card, so code cells keep the same size wherever the field sits.
+export const CODE_FIELD_WIDTH_CLASS = "w-full max-w-[21rem]";
+
+// Marker passed as `{email}` so the translated sentence can be split around the address.
+export const ADDRESS_MARKER = "\uE000";
+
+// An address breaks anywhere but is never hyphenated ("beispiel-/kanzlei.de" reads as another address).
+export function textWithAddress(translated: string, address: string): ReactNode {
+  const at = translated.indexOf(ADDRESS_MARKER);
+  if (at === -1) return translated;
+  return (
+    <>
+      {translated.slice(0, at)}
+      <span className="hyphens-none [overflow-wrap:anywhere]">{address}</span>
+      {translated.slice(at + 1).replaceAll(ADDRESS_MARKER, address)}
+    </>
+  );
+}
+
 // Reads `?<paramName>=<value>` from the current URL, as used by token-bearing
 // pages (reset, verify). Returns "" during SSR or when the parameter is absent.
 //

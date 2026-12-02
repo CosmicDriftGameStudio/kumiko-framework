@@ -65,6 +65,12 @@
 | <a id="auth-foundation-token-verifier-invalid-plugin"></a>`auth-foundation/token-verifier-invalid-plugin` | A tokenVerifier provider registers a valid AuthProviderPlugin with a { shape, build } options shape. | Register the provider with options of shape { shape, build }. | `packages/bundled-features/src/auth-foundation/boot-rules.ts` |
 | <a id="auth-foundation-token-verifier-shape-collision"></a>`auth-foundation/token-verifier-shape-collision` | No two tokenVerifier providers claim the same token shape, so resolveTokenVerifier can route unambiguously. | Give each provider a distinct shape. | `packages/bundled-features/src/auth-foundation/boot-rules.ts` |
 
+## auth-passkey
+
+| Rule | Summary | Fix | Source |
+| --- | --- | --- | --- |
+| <a id="auth-passkey-mfa-verifier-missing"></a>`auth-passkey/mfa-verifier-missing` | With auth-mfa mounted, adding a passkey re-checks the second factor. | Pass mfaVerifier: mfaVerifierFromFeature(authMfaFeature) to createAuthPasskeyFeature. | `packages/bundled-features/src/auth-passkey/boot-rules.ts` |
+
 ## billing-foundation
 
 | Rule | Summary | Fix | Source |

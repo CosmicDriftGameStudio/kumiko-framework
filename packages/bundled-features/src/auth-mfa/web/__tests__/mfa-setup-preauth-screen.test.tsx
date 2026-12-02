@@ -190,7 +190,7 @@ describe("MfaSetupPreauthScreen", () => {
     expect(screen.queryByText("ABCD1234")).toBeNull();
   });
 
-  test("onCancel gesetzt → 'Back to login'-Button vorhanden, klick ruft onCancel", () => {
+  test("onCancel gesetzt → 'Back to sign in'-Button vorhanden, klick ruft onCancel", () => {
     const onCancel = mock(() => {});
     render(
       <Wrapper>
@@ -202,17 +202,17 @@ describe("MfaSetupPreauthScreen", () => {
       </Wrapper>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Back to login" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to sign in" }));
     expect(onCancel).toHaveBeenCalled();
   });
 
-  test("without onCancel → no 'Back to login' button", () => {
+  test("without onCancel → no 'Back to sign in' button", () => {
     render(
       <Wrapper>
         <MfaSetupPreauthScreen preauthSetupToken="preauth-1" accountLabel="user@example.com" />
       </Wrapper>,
     );
-    expect(screen.queryByRole("button", { name: "Back to login" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Back to sign in" })).toBeNull();
   });
 
   test("confirm fails with invalid_totp_code → translated banner, onSuccess NOT called, form remains usable", async () => {

@@ -24,7 +24,7 @@ import {
 import { type FormEvent, type ReactNode, useContext, useState } from "react";
 import { csrfHeader, requestLoginCode } from "./auth-client.ts";
 import { LOGIN_CODE_LENGTH, resolvePostAuthHref } from "./auth-form-logic.ts";
-import { AuthCard, useUrlToken } from "./auth-form-primitives.tsx";
+import { AuthCard, AuthNotice, useUrlToken } from "./auth-form-primitives.tsx";
 import { AuthErrors, AuthQueries } from "./constants.ts";
 import { failureFromErrorField, isRecord, type LoginFailure } from "./login-failure.ts";
 import { isPasswordlessApp, WithLoginOptions } from "./login-options.tsx";
@@ -430,10 +430,10 @@ function InviteCodeField({
   readonly disabled: boolean;
 }): ReactNode {
   const t = useTranslation();
-  const { Field, Input, Banner } = usePrimitives();
+  const { Field, Input } = usePrimitives();
   return (
     <>
-      <Banner variant="info">{t("auth.login.codeSent")}</Banner>
+      <AuthNotice tone="info">{t("auth.login.codeSent")}</AuthNotice>
       <Field id="invite-code" label={t("auth.login.codeLabel")} required>
         <Input
           kind="code"

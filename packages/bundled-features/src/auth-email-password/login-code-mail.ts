@@ -19,6 +19,7 @@ export const LoginCodeNotificationType = qn(
 
 const LOGIN_CODE_KIND = "loginCode";
 const SUBJECT_KEY = "auth.mail.loginCode.subject";
+const FOOTER_KEY = "auth.mail.loginCode.footer";
 
 function bodyFor(locale: string): string {
   const text = (part: string) => mailT(locale, `auth.mail.loginCode.${part}`);
@@ -28,7 +29,11 @@ function bodyFor(locale: string): string {
     intro: text("intro"),
     expiry: text("expiry"),
     ignore: text("ignore"),
-    link: { text: text("linkText"), label: text("linkLabel") },
+    link: {
+      text: text("linkText"),
+      label: text("linkLabel"),
+      fallback: mailT(locale, "auth.mail.linkFallback", { url: "{actionUrl}" }),
+    },
   });
 }
 
@@ -36,6 +41,7 @@ const loginCodeTemplates = createMailLocaleTemplates({
   kinds: [LOGIN_CODE_KIND],
   notificationTypes: { [LOGIN_CODE_KIND]: LoginCodeNotificationType },
   subjectKey: () => SUBJECT_KEY,
+  footerNoteKey: () => FOOTER_KEY,
   bodyFor: (_kind, locale) => bodyFor(locale),
   // The code leads the subject so it shows in the notification preview.
   subjectSlots: () => ({ code: "{{code}}" }),

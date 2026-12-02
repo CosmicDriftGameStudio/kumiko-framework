@@ -69,7 +69,8 @@ describe("LoginCodeForm", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send code" }));
     await screen.findByLabelText(/^Code/);
 
-    screen.getByText(/We sent a code to demo@example.com/);
+    screen.getByText(/We sent a code to/);
+    screen.getByText("demo@example.com");
     screen.getByText("No email? Check your spam folder too.");
     const resend = screen.getByRole("button", { name: /Send a new code \(\d+ s\)/ });
     expect((resend as HTMLButtonElement).disabled).toBe(true);

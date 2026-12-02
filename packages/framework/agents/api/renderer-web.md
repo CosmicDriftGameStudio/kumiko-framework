@@ -1491,7 +1491,7 @@ type RenderEditProps<TValues extends FormValues, TCtx = unknown> = {
   submitLabel?: string; // i18n key for the submit button.
   submitLabelText?: string; // Submit button text that is already translated (e.g. built from the record); shown as is and wins over `submitLabel`.
   submitWithoutChanges?: boolean; // Set by submitPrefilled screens: defined shows the submit button even when no field is editable (all hidden or read-only); `true` also enables it while the form is unchanged.
-  submitVariant?: "primary" | "danger"; // Visual style of the submit button (actionForm `submitStyle`).
+  submitVariant?: "primary" | "secondary" | "danger"; // Visual style of the submit button (actionForm `submitStyle`).
   footerActions?: ActionFormFooterAction[]; // Extra footer buttons (actionForm `footerActions`): each sets its `patch` on the form values, then submits through the normal validate + write path.
   summary?: {
     title: string;

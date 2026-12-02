@@ -112,6 +112,7 @@ export function createEnableEmailStartPreauthHandler(opts: EnableEmailStartPreau
         code: issued.code,
         appName: opts.issuer,
         userLocale: target.locale,
+        purpose: "setup",
       });
       const { token: setupToken } = signMfaEmailSetupToken(
         {

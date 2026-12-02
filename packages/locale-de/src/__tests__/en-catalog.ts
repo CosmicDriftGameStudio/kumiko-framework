@@ -110,7 +110,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.login.passkeySignIn": "Sign in with a passkey",
   "auth.login.passkeyFailed": "Passkey sign-in failed.",
   "auth.signupComplete.introPasswordless":
-    "Click “Activate account” to get started. You don't need a password.",
+    "One last click for security. You don't need a password.",
   "auth.mfa.disable.cancel": "Cancel",
   "auth.mfa.disable.code": "Code from your authenticator app",
   "auth.mfa.disable.confirm": "Disable",
@@ -158,7 +158,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.mfa.setup.subtitle":
     "Your account needs a second step when you sign in. Choose how you get it.",
   "auth.mfa.setup.title": "Set up two-step verification",
-  "auth.mfa.verify.backToLogin": "Back to login",
+  "auth.mfa.verify.backToLogin": "Back to sign in",
   "auth.mfa.verify.code": "Code",
   "auth.mfa.verify.recoveryCode": "Recovery code",
   "auth.mfa.verify.recoverySubtitle":
@@ -208,7 +208,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.signup.submit": "Send activation link",
   "auth.signup.submitting": "…",
   "auth.signup.successBody":
-    "We've sent you an activation link. Click it to set your password and sign in.",
+    "We've sent an activation link to {email}. Click it to set your password and sign in.",
   "auth.signup.successTitle": "Email sent",
   "auth.signup.title": "Create account",
   "auth.signupComplete.activated": "Your account is active and you're signed in.",
@@ -1451,7 +1451,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.passkey.list.rename": "Rename",
   "auth.passkey.list.delete": "Delete",
   "auth.passkey.list.delete.confirm":
-    "Delete passkey “{name}”? You will no longer be able to sign in with it. For security, you will be signed out on your other devices.",
+    "Delete passkey “{name}”? You will no longer be able to sign in with this passkey. For security, you will be signed out on your other devices.",
   "auth.passkey.rename.submit": "Save",
   "auth.passkey.rename.done": "Passkey renamed",
   "auth.passkey.field.name": "Name",
@@ -1485,11 +1485,11 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.signup.introPasswordless":
     "Enter your email. We'll send you a link to confirm your account.",
   "auth.signup.successBodyPasswordless":
-    "We've sent you a link. Click it to confirm your account and sign in.",
-  "auth.signupComplete.titlePasswordless": "Confirm account",
+    "We've sent a link to {email}. Click it to confirm your account and sign in.",
+  "auth.signupComplete.titlePasswordless": "Activate account",
   "auth.passkey.add.password": "Password (to confirm)",
-  "auth.passkey.add.mfaCode": "2FA code",
-  "auth.passkey.errors.reauthRequired": "The password or 2FA code is not correct.",
+  "auth.passkey.add.mfaCode": "Code from your app",
+  "auth.passkey.errors.reauthRequired": "The password or the code from your app is not correct.",
   "auth.passkey.errors.emailNotVerified": "Confirm your email address before adding a passkey.",
   "auth.passkey.add.sendCode": "Send code by e-mail",
   "auth.passkey.add.emailCode": "Code from the e-mail",

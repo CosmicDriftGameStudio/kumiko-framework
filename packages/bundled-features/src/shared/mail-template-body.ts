@@ -25,12 +25,21 @@ export function mailHeading(text: string, level: 1 | 2 | 3 = 2): string {
   return `<h${level}>${mailTextWithSlotsHtml(text)}</h${level}>`;
 }
 
+type MailButtonOptions = MailParagraphOptions & {
+  // Paragraph under the button for clients that block it; its `{<linkVariable>}` slot shows the address as text.
+  readonly fallbackText?: string;
+};
+
 export function mailButton(
   label: string,
   linkVariable: string,
-  options?: MailParagraphOptions,
+  options?: MailButtonOptions,
 ): string {
-  return `${paragraphOpenTag(options)}<a data-button href="{{${escapeHtmlAttr(linkVariable)}}}">${escapeHtml(label)}</a></p>`;
+  const { fallbackText, ...paragraphOptions } = options ?? {};
+  const button = `${paragraphOpenTag(paragraphOptions)}<a data-button href="{{${escapeHtmlAttr(linkVariable)}}}">${escapeHtml(label)}</a></p>`;
+  return fallbackText === undefined
+    ? button
+    : button + mailParagraph(fallbackText, paragraphOptions);
 }
 
 export function mailParagraphWithLink(

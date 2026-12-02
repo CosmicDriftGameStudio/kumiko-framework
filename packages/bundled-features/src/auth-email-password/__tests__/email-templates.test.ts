@@ -58,8 +58,21 @@ describe("authMailLocalizedTemplate", () => {
       expect(entry.meta.subject).toContain("{{appName}}");
       expect(entry.body).toContain('<a data-button href="{{actionUrl}}">');
       expect(entry.body).toContain('<span data-variable="validFor"></span>');
-      expect(entry.body).toContain('<span data-variable="validUntil"></span>');
+      // The activation link states only its duration, not a deadline.
+      if (kind !== "signupActivation") {
+        expect(entry.body).toContain('<span data-variable="validUntil"></span>');
+      }
+      expect(entry.body).toContain('<span data-variable="actionUrl"></span>');
     }
+  });
+
+  test("only the activation mail opens with a welcome heading, every auth mail says why the recipient got it", () => {
+    const activation = authMailLocalizedTemplate("signupActivation")()["en"];
+    expect(activation?.body).toStartWith('<h1>Welcome to <span data-variable="appName">');
+    expect(activation?.meta.footerNote).toContain("someone signed up with this address");
+    const reset = authMailLocalizedTemplate("passwordReset")()["en"];
+    expect(reset?.body).not.toContain("<h1>");
+    expect(reset?.meta.footerNote).toContain("password reset was requested");
   });
 
   test("only the invite mail carries the role placeholder", () => {

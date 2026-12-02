@@ -598,6 +598,8 @@ export type NotificationTemplateMeta = {
   readonly sender?: string;
   readonly senderName?: string;
   readonly replyTo?: string;
+  /** Note above the site and unsubscribe links of the mail card; Handlebars text like the subject. */
+  readonly footerNote?: string;
 };
 
 export type NotificationTemplateBody = { readonly body: string };

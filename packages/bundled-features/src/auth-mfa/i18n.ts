@@ -10,6 +10,8 @@ type LocalizedString = { readonly en: string };
 
 export const AUTH_MFA_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = {
   "auth-mfa:notify.mfa-email-code.label": { en: "Two-step verification code" },
+  "auth-mfa:notify.mfa-email-disable-code.label": { en: "Two-step verification turn-off code" },
+  "auth-mfa:notify.mfa-email-setup-code.label": { en: "Two-step verification setup code" },
   [handlerTitleKey(H.enableConfirm)]: { en: "Confirm two-step verification setup" },
   [handlerFieldLabelKey(H.enableConfirm, "setupToken")]: { en: "Setup token" },
   [handlerFieldLabelKey(H.enableConfirm, "code")]: { en: "Code" },

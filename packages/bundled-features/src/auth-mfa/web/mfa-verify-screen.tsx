@@ -8,7 +8,11 @@
 import { useOnKeyChange, usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import { type FormEvent, type ReactNode, useState } from "react";
 import {
+  ADDRESS_MARKER,
   AuthCard,
+  AuthNotice,
+  AuthTextAction,
+  textWithAddress,
   useIncompleteCodeFeedback,
   useSession,
 } from "../../auth-email-password/web/index.ts";
@@ -69,8 +73,13 @@ function defaultVerifySubtitle(
   t: Translate,
   maskedEmail: string | null,
   isRecovery: boolean,
-): string {
-  if (maskedEmail !== null) return t("auth.mfa.verify.emailSubtitle", { email: maskedEmail });
+): ReactNode {
+  if (maskedEmail !== null) {
+    return textWithAddress(
+      t("auth.mfa.verify.emailSubtitle", { email: ADDRESS_MARKER }),
+      maskedEmail,
+    );
+  }
   return isRecovery ? t("auth.mfa.verify.recoverySubtitle") : t("auth.mfa.verify.subtitle");
 }
 
@@ -111,59 +120,43 @@ function useEmailChallenge(initialChallengeToken: string): {
   return { challengeToken, info, resending, resent, resend };
 }
 
-function EmailResendControls({
-  showResent,
+function ResendEmailCodeAction({
   resending,
   disabled,
   onResend,
 }: {
-  readonly showResent: boolean;
   readonly resending: boolean;
   readonly disabled: boolean;
   readonly onResend: () => void;
 }): ReactNode {
   const t = useTranslation();
-  const { Button, Banner } = usePrimitives();
+  const { Button } = usePrimitives();
   return (
-    <>
-      {showResent ? <Banner variant="info">{t("auth.mfa.verify.resent")}</Banner> : null}
-      <Button
-        type="button"
-        variant="secondary"
-        onClick={onResend}
-        loading={resending}
-        disabled={disabled || resending}
-      >
-        {t("auth.mfa.verify.resend")}
-      </Button>
-    </>
+    <Button
+      type="button"
+      variant="secondary"
+      onClick={onResend}
+      loading={resending}
+      disabled={disabled || resending}
+    >
+      {t("auth.mfa.verify.resend")}
+    </Button>
   );
 }
 
-function VerifyActions({
+function VerifySubmit({
   submitting,
   submitLabel,
-  onCancel,
 }: {
   readonly submitting: boolean;
   readonly submitLabel: string | undefined;
-  readonly onCancel: (() => void) | undefined;
 }): ReactNode {
   const t = useTranslation();
   const { Button } = usePrimitives();
   return (
-    <>
-      <Button type="submit" loading={submitting} disabled={submitting}>
-        {submitting
-          ? t("auth.mfa.verify.submitting")
-          : (submitLabel ?? t("auth.mfa.verify.submit"))}
-      </Button>
-      {onCancel ? (
-        <Button type="button" variant="secondary" onClick={onCancel} disabled={submitting}>
-          {t("auth.mfa.verify.backToLogin")}
-        </Button>
-      ) : null}
-    </>
+    <Button type="submit" loading={submitting} disabled={submitting}>
+      {submitting ? t("auth.mfa.verify.submitting") : (submitLabel ?? t("auth.mfa.verify.submit"))}
+    </Button>
   );
 }
 
@@ -268,15 +261,22 @@ export function MfaVerifyScreen({
           onComplete={(next) => void doSubmit(next)}
         />
         {error !== null ? <Banner variant="error">{t(reasonToKey(error))}</Banner> : null}
+        {isEmail && resent && error === null ? (
+          <AuthNotice tone="success">{t("auth.mfa.verify.resent")}</AuthNotice>
+        ) : null}
+        <VerifySubmit submitting={submitting} submitLabel={submitLabel} />
         {isEmail ? (
-          <EmailResendControls
-            showResent={resent && error === null}
+          <ResendEmailCodeAction
             resending={resending}
             disabled={submitting}
             onResend={() => void onResend()}
           />
         ) : null}
-        <VerifyActions submitting={submitting} submitLabel={submitLabel} onCancel={onCancel} />
+        {onCancel ? (
+          <AuthTextAction onClick={onCancel} disabled={submitting}>
+            {t("auth.mfa.verify.backToLogin")}
+          </AuthTextAction>
+        ) : null}
       </Form>
     </AuthCard>
   );

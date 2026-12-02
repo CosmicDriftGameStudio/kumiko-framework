@@ -20,6 +20,12 @@ import {
   readLoginCodeLink,
   searchWithoutLoginCodeLink,
 } from "./auth-form-logic.ts";
+import {
+  ADDRESS_MARKER,
+  AuthNotice,
+  AuthTextAction,
+  textWithAddress,
+} from "./auth-form-primitives.tsx";
 import { followAfterLogin, readNextFromWindow } from "./auth-redirect.ts";
 import {
   isRememberedLoginCodeRequest,
@@ -54,9 +60,6 @@ function initialCodeHint(
   if (prefilledCode !== "") return "auth.login.codeFromLink";
   return link === null ? "auth.login.codeSent" : "auth.login.codeEnter";
 }
-
-const MUTED_LINK_BUTTON_CLASS =
-  "self-center text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline";
 
 type Stage = { readonly kind: "email" } | { readonly kind: "code"; readonly requestId: string };
 
@@ -130,7 +133,7 @@ export function LoginCodeForm({
   sendOnMount = false,
 }: LoginCodeFormProps): ReactNode {
   const t = useTranslation();
-  const { Form, Field, Input, Button, Banner } = usePrimitives();
+  const { Form, Field, Input, Button } = usePrimitives();
   const session = useSession();
   const [link] = useState(readLinkFromWindow);
   const [email, setEmail] = useState(initialEmail);
@@ -247,7 +250,12 @@ export function LoginCodeForm({
 
   return (
     <Form onSubmit={onSubmit} focusFirstErrorKey={incompleteCode.focusKey}>
-      <Banner variant="info">{t(codeHint, { email: sentTo })}</Banner>
+      <AuthNotice tone="info">
+        {textWithAddress(t(codeHint, { email: ADDRESS_MARKER }), sentTo)}
+        {codeHint === "auth.login.codeSent" && (
+          <span className="mt-1 block">{t("auth.login.codeSpamHint")}</span>
+        )}
+      </AuthNotice>
       <Field
         id="login-code"
         label={t("auth.login.codeLabel")}
@@ -284,12 +292,7 @@ export function LoginCodeForm({
           onResend={() => void sendCode()}
         />
       )}
-      {codeHint === "auth.login.codeSent" && (
-        <Banner variant="info">{t("auth.login.codeSpamHint")}</Banner>
-      )}
-      <Button
-        variant="link"
-        className={MUTED_LINK_BUTTON_CLASS}
+      <AuthTextAction
         onClick={() => {
           setError(null);
           setStage({ kind: "email" });
@@ -297,7 +300,7 @@ export function LoginCodeForm({
         disabled={submitting}
       >
         {t("auth.login.codeOtherEmail")}
-      </Button>
+      </AuthTextAction>
     </Form>
   );
 }
@@ -356,14 +359,9 @@ function EmailStage({
       </Button>
       {emailStageExtra}
       {onUsePassword !== undefined && (
-        <Button
-          variant="link"
-          className={MUTED_LINK_BUTTON_CLASS}
-          onClick={onUsePassword}
-          disabled={submitting}
-        >
+        <AuthTextAction onClick={onUsePassword} disabled={submitting}>
           {t("auth.login.codeUsePassword")}
-        </Button>
+        </AuthTextAction>
       )}
     </Form>
   );

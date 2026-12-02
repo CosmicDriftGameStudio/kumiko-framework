@@ -17,7 +17,7 @@ import {
   requestEmailVerification,
 } from "./auth-client.ts";
 import { isPlausibleEmail, readLoginCodeLink } from "./auth-form-logic.ts";
-import { AuthCard, HintedAction, OrDivider } from "./auth-form-primitives.tsx";
+import { AuthCard, AuthNotice, HintedAction, OrDivider } from "./auth-form-primitives.tsx";
 import { DEFAULT_AUTH_PATHS, DEFAULT_FORGOT_PASSWORD_PATH } from "./auth-paths.ts";
 import { appendReturnTo, followAfterLogin, readNextFromWindow } from "./auth-redirect.ts";
 import { AuthQueries, DEFAULT_LOGIN_METHODS, type LoginMethod } from "./constants.ts";
@@ -335,10 +335,10 @@ function LoginScreenBody({
             />
           </Field>
           {session.signedOutReason === "session-ended" && (
-            <Banner variant="info">{t("auth.login.sessionEnded")}</Banner>
+            <AuthNotice tone="info">{t("auth.login.sessionEnded")}</AuthNotice>
           )}
           {resendStatus.kind === "success" ? (
-            <Banner variant="info">{t("auth.login.resendSuccess")}</Banner>
+            <AuthNotice tone="success">{t("auth.login.resendSuccess")}</AuthNotice>
           ) : error !== null ? (
             <LoginErrorBanner
               error={error}

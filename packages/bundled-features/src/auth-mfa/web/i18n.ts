@@ -12,7 +12,7 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.mfa.verify.code": "Code",
     "auth.mfa.verify.submit": "Verify",
     "auth.mfa.verify.submitting": "…",
-    "auth.mfa.verify.backToLogin": "Back to login",
+    "auth.mfa.verify.backToLogin": "Back to sign in",
     "auth.mfa.verify.recoveryCode": "Recovery code",
     "auth.mfa.verify.recoverySubtitle":
       "Enter one of the recovery codes you saved when you set up two-step verification.",

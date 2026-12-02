@@ -9,9 +9,10 @@ import {
   PrimitivesProvider,
   TokensProvider,
   useQuery,
+  useReloadQueries,
 } from "@cosmicdrift/kumiko-renderer";
 import { createMockDispatcher, type MockWriteHandler } from "@cosmicdrift/kumiko-renderer/testing";
-import { defaultPrimitives, defaultTokens } from "@cosmicdrift/kumiko-renderer/web";
+import { defaultPrimitives, defaultTokens, ToastProvider } from "@cosmicdrift/kumiko-renderer/web";
 import { fireEvent, render, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { AuthPasskeyHandlers, AuthPasskeyQueries } from "../constants.ts";
@@ -39,6 +40,15 @@ function ListProbe(): ReactNode {
         <li key={row.id}>{row.name}</li>
       ))}
     </ul>
+  );
+}
+
+function ReloadListAction(): ReactNode {
+  const reloadQueries = useReloadQueries();
+  return (
+    <button type="button" onClick={() => void reloadQueries(AuthPasskeyQueries.list)}>
+      reload list
+    </button>
   );
 }
 
@@ -92,7 +102,9 @@ function renderPanel(
       >
         <PrimitivesProvider value={defaultPrimitives}>
           <LiveEventsProvider value={stubLiveEvents}>
-            <DispatcherProvider dispatcher={dispatcher}>{children}</DispatcherProvider>
+            <DispatcherProvider dispatcher={dispatcher}>
+              <ToastProvider>{children}</ToastProvider>
+            </DispatcherProvider>
           </LiveEventsProvider>
         </PrimitivesProvider>
       </LocaleProvider>
@@ -102,6 +114,7 @@ function renderPanel(
     <>
       <PasskeyAddPanel />
       {list !== undefined && <ListProbe />}
+      {list !== undefined && <ReloadListAction />}
     </>,
     { wrapper },
   );
@@ -151,7 +164,7 @@ describe("PasskeyAddPanel", () => {
     const input = view.getByLabelText(/^Name/);
     fireEvent.change(input, { target: { value: "Work laptop" } });
     fireEvent.change(view.getByLabelText(/^Password/), { target: { value: "my-password" } });
-    fireEvent.change(view.getByLabelText(/^2FA code/), { target: { value: "123456" } });
+    fireEvent.change(view.getByLabelText(/^Code from your app/), { target: { value: "123456" } });
     fireEvent.click(view.getByRole("button", { name: "Add passkey" }));
     await waitFor(() => {
       expect(writes.map((w) => w.type)).toEqual([
@@ -187,7 +200,7 @@ describe("PasskeyAddPanel", () => {
     expect(asked.length).toBeGreaterThan(listAsksBefore);
   });
 
-  test("after adding, the form folds to an add-another button and the success hint; the button reopens it", async () => {
+  test("after adding, the form folds to an add-another button and a toast confirms it; the button reopens it", async () => {
     const view = renderPanel([], undefined, { password: true, mfa: false, mailCode: false });
     fireEvent.change(await view.findByLabelText(/^Password/), { target: { value: "my-password" } });
     fireEvent.click(view.getByRole("button", { name: "Add passkey" }));
@@ -198,7 +211,6 @@ describe("PasskeyAddPanel", () => {
     expect(view.queryByLabelText(/^Password/)).toBeNull();
     fireEvent.click(view.getByRole("button", { name: "Add another passkey" }));
     await view.findByLabelText(/^Password/);
-    expect(view.queryByText(/On this device you can now sign in/)).toBeNull();
   });
 
   test("an account that already has passkeys starts with the folded form", async () => {
@@ -210,6 +222,24 @@ describe("PasskeyAddPanel", () => {
     );
     await view.findByRole("button", { name: "Add another passkey" });
     expect(view.queryByLabelText(/^Password/)).toBeNull();
+  });
+
+  test("deleting the last passkey opens the form again with the first-passkey wording", async () => {
+    let rows: readonly ListRow[] = [{ id: "p1", name: "Chrome 159" }];
+    const view = renderPanel(
+      [],
+      undefined,
+      { password: true, mfa: false, mailCode: false },
+      { rows: () => rows, asked: [] },
+    );
+    await view.findByRole("button", { name: "Add another passkey" });
+
+    rows = [];
+    fireEvent.click(view.getByRole("button", { name: "reload list" }));
+
+    await view.findByLabelText(/^Password/);
+    view.getByRole("button", { name: "Add passkey" });
+    expect(view.queryByRole("button", { name: "Add another passkey" })).toBeNull();
   });
 
   test("while the browser asks for the device the name stays and the user is told what to do", async () => {
@@ -233,7 +263,7 @@ describe("PasskeyAddPanel", () => {
     const view = renderPanel([], undefined, { password: true, mfa: false, mailCode: false });
     await view.findByLabelText(/^Password/);
     const add = view.getByRole("button", { name: "Add passkey" });
-    expect(view.queryByLabelText(/^2FA code/)).toBeNull();
+    expect(view.queryByLabelText(/^Code from your app/)).toBeNull();
     expect(add.hasAttribute("disabled")).toBe(false);
     fireEvent.click(add);
     view.getByText("Please fill in this field.");
@@ -282,7 +312,7 @@ describe("PasskeyAddPanel", () => {
     fireEvent.change(await view.findByLabelText(/^Password/), { target: { value: "wrong" } });
     fireEvent.click(view.getByRole("button", { name: "Add passkey" }));
     await waitFor(() => {
-      view.getByText("The password or 2FA code is not correct.");
+      view.getByText("The password or the code from your app is not correct.");
     });
   });
 

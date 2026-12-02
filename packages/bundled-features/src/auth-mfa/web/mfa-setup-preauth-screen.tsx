@@ -17,8 +17,11 @@ import { useOnKeyChange, usePrimitives, useTranslation } from "@cosmicdrift/kumi
 import { Stack, useToast } from "@cosmicdrift/kumiko-renderer/web";
 import { type FormEvent, type ReactNode, useState } from "react";
 import {
+  ADDRESS_MARKER,
   AuthCard,
+  AuthTextAction,
   type IncompleteCodeFeedback,
+  textWithAddress,
   useIncompleteCodeFeedback,
 } from "../../auth-email-password/web/index.ts";
 import { MFA_CODE_LENGTH, type MfaFactor } from "./constants.ts";
@@ -184,7 +187,7 @@ function EmailCodeForm({
     <Form onSubmit={onSubmit} focusFirstErrorKey={incompleteCode.focusKey}>
       <Stack gap="md" testId="mfa-setup-preauth-email">
         <span className="text-sm text-muted-foreground break-words">
-          {t("auth.mfa.setup.emailSentTo", { email: maskedEmail })}
+          {textWithAddress(t("auth.mfa.setup.emailSentTo", { email: ADDRESS_MARKER }), maskedEmail)}
         </span>
         <Field
           id="mfa-setup-preauth-email-code"
@@ -322,7 +325,7 @@ export function MfaSetupPreauthScreen({
   onCancel,
 }: MfaSetupPreauthScreenProps): ReactNode {
   const t = useTranslation();
-  const { Button, Banner } = usePrimitives();
+  const { Banner } = usePrimitives();
   const { toast } = useToast();
 
   const [setup, setSetup] = useState<SetupState | null>(null);
@@ -500,11 +503,9 @@ export function MfaSetupPreauthScreen({
       )}
 
       {onCancel ? (
-        <div className="flex justify-center">
-          <Button type="button" variant="secondary" onClick={onCancel} disabled={busy}>
-            {t("auth.mfa.verify.backToLogin")}
-          </Button>
-        </div>
+        <AuthTextAction onClick={onCancel} disabled={busy}>
+          {t("auth.mfa.verify.backToLogin")}
+        </AuthTextAction>
       ) : null}
     </AuthCard>
   );

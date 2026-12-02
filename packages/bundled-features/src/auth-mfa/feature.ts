@@ -8,7 +8,7 @@ import { EXT_ACCOUNT_CLAIM_CLEANUP } from "../auth-foundation/index.ts";
 import { LOGIN_CODE_MAIL_VARIABLES } from "../shared/index.ts";
 import { mfaAccountClaimCleanup } from "./account-claim-cleanup.ts";
 import { type MfaRequiredPolicy, mfaRequiredConfigKey } from "./config.ts";
-import { mfaEmailCodeLocalizedTemplate } from "./email-code-mail.ts";
+import { MFA_EMAIL_NOTIFICATIONS } from "./email-code-mail.ts";
 import { authMfaEnvSchema } from "./env.ts";
 import type { BindMfaTokenSecrets } from "./feature-exports.ts";
 import { createChallengeInfoQuery } from "./handlers/challenge-info.query.ts";
@@ -111,10 +111,8 @@ export function createAuthMfaFeature(
     r.requires({ features: ["tenant"] });
     r.config({ keys: { required: mfaRequiredConfigKey(opts.requiredPolicy) } });
 
-    // Declarative secretMint screen — mint (no input) -> reveal QR/secret/
-    // recovery-codes -> confirm with a code. App places it via r.nav in its
-    // logged-in settings area (see personal-access-tokens/feature.ts for the
-    // same convention).
+    // Declarative secretMint screens (mint -> reveal -> confirm with a code); the app
+    // places them via r.nav in its settings area, like personal-access-tokens.
     if (hasTotp) {
       r.screen(hasEmail ? mfaEnableScreenWithEmailHint : mfaEnableScreen);
       r.screen(mfaDisableScreen);
@@ -125,11 +123,9 @@ export function createAuthMfaFeature(
       r.requires({ features: ["delivery"] });
       r.screen(mfaEnableEmailScreen);
       r.screen(mfaDisableEmailScreen);
-      r.notification({
-        name: "mfa-email-code",
-        variables: LOGIN_CODE_MAIL_VARIABLES,
-        localizedTemplate: mfaEmailCodeLocalizedTemplate,
-      });
+      for (const { name, template } of MFA_EMAIL_NOTIFICATIONS) {
+        r.notification({ name, variables: LOGIN_CODE_MAIL_VARIABLES, localizedTemplate: template });
+      }
     }
     r.translations({ keys: AUTH_MFA_FEATURE_I18N });
 
@@ -270,10 +266,8 @@ export function createAuthMfaFeature(
       mfaOptions: r.queryHandler(createMfaOptionsQuery(factors)),
     };
 
-    // No late-bind needed — this checker only needs
-    // the HandlerContext the CALLER already has (login.write.ts runs it
-    // from inside its own dispatcher call), not a raw db handle assembled
-    // at app-boot time.
+    // No late-bind needed: login.write.ts runs this checker inside its own
+    // dispatcher call, so it only needs the caller's HandlerContext.
     const checkMfaStatus = createMfaStatusChecker({
       get challengeTokenSecret() {
         return tokenSecrets().challengeTokenSecret;
@@ -282,8 +276,7 @@ export function createAuthMfaFeature(
       ...(opts.requiredPolicy && { requiredPolicy: opts.requiredPolicy }),
     });
 
-    // No late-bind needed — same reasoning as checkMfaStatus: only needs the
-    // HandlerContext the caller already has.
+    // No late-bind needed, same as checkMfaStatus.
     const verifyMfaCode = createMfaCodeVerifier();
 
     return {

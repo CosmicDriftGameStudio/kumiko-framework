@@ -51,6 +51,13 @@ function subjectKey(kind: AuthMailKind): string {
   return `auth.mail.${AUTH_MAIL_KINDS[kind].translationKey}.subject`;
 }
 
+function footerNoteKey(kind: AuthMailKind): string | undefined {
+  return `auth.mail.${AUTH_MAIL_KINDS[kind].translationKey}.footer`;
+}
+
+// Mails that open with a heading before the greeting.
+const HEADED_TRANSLATION_KEYS: ReadonlySet<string> = new Set(["activation"]);
+
 const ALL_AUTH_MAIL_KINDS: readonly AuthMailKind[] = [
   "passwordReset",
   "initialPassword",
@@ -64,6 +71,7 @@ const mailLocaleTemplates = createMailLocaleTemplates({
   kinds: ALL_AUTH_MAIL_KINDS,
   notificationTypes: AuthMailNotificationTypes,
   subjectKey,
+  footerNoteKey,
   bodyFor: (kind, locale) => mailBody(locale, AUTH_MAIL_KINDS[kind].translationKey),
 });
 
@@ -74,6 +82,7 @@ const passwordlessActivationTemplates = createMailLocaleTemplates({
   kinds: ["signupActivation"],
   notificationTypes: { signupActivation: AuthMailNotificationTypes.signupActivation },
   subjectKey,
+  footerNoteKey,
   bodyFor: (kind, locale) =>
     mailBody(locale, AUTH_MAIL_KINDS[kind].translationKey, "introPasswordless"),
 });
@@ -100,6 +109,7 @@ const PLACEHOLDER_VARIABLES: Readonly<Record<string, string>> = {
   duration: "validFor",
   when: "validUntil",
   role: "role",
+  url: "actionUrl",
 };
 const MARKER_OPEN = "\uE000";
 const MARKER_CLOSE = "\uE001";
@@ -126,9 +136,11 @@ function translatedHtml(locale: string, key: string): string {
 function mailBody(locale: string, translationKey: string, introPart = "intro"): string {
   const html = (part: string) => translatedHtml(locale, `auth.mail.${translationKey}.${part}`);
   return [
+    ...(HEADED_TRANSLATION_KEYS.has(translationKey) ? [`<h1>${html("title")}</h1>`] : []),
     `<p>${html("greeting")}</p>`,
     `<p>${html(introPart)}</p>`,
     `<p><a data-button href="{{actionUrl}}">${html("button")}</a></p>`,
+    `<p>${translatedHtml(locale, "auth.mail.linkFallback")}</p>`,
     `<p>${html("expiry")}</p>`,
     `<p>${html("ignore")}</p>`,
   ].join("");
