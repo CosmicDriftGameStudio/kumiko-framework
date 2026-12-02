@@ -59,6 +59,7 @@ export const NAV_ICON_KEYS = [
   "server",
   "mail",
   "lock",
+  "log-out",
   "hash",
   "download",
   "upload",

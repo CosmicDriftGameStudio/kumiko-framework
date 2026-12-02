@@ -26,6 +26,7 @@ import { rendererError, rendererWarn } from "../dev-console.ts";
 import type { Dispatcher, ListRowViewModel, Translate } from "../headless/index.ts";
 import type { DataTableRowAction } from "../primitives.tsx";
 import { type ClientActionRuntime, runClientAction } from "./client-actions.tsx";
+import { buildExportCsvToolbarAction, type ExportCsvSource } from "./export-csv-toolbar-action.ts";
 import type { NavApi, ScreenTarget } from "./nav.tsx";
 import { lastSegment } from "./qn.ts";
 import { navigateWithReturnTo, type ReturnHost } from "./return-to.tsx";
@@ -659,6 +660,8 @@ export function buildProjectionToolbarActions(options: {
    *  entityList/projectionList toolbars have no record and omit this. */
   readonly record?: Readonly<Record<string, unknown>>;
   readonly host: ReturnHost | undefined;
+  /** The list an exportCsv action exports. Omitted (relatedList, dashboard) drops those actions. */
+  readonly exportCsv?: ExportCsvSource;
   /** With the user's roles, a navigate action is dropped when the user may not open its target
    *  screen. Omitted (embedded or test hosts without a screen registry) keeps every action. */
   readonly access?: {
@@ -677,6 +680,7 @@ export function buildProjectionToolbarActions(options: {
     record,
     host,
     access,
+    exportCsv,
   } = options;
   if (toolbarActions === undefined) return undefined;
   const out: ToolbarActionButton[] = [];
@@ -698,6 +702,19 @@ export function buildProjectionToolbarActions(options: {
         continue;
       }
       out.push(buildDrawerToolbarAction(action, translate, openDrawer, record));
+      continue;
+    }
+    if (action.kind === "exportCsv") {
+      if (dispatcher === undefined || exportCsv?.saveTextFile === undefined) continue;
+      out.push(
+        buildExportCsvToolbarAction(
+          action,
+          translate,
+          dispatcher,
+          exportCsv.listPayload,
+          exportCsv.saveTextFile,
+        ),
+      );
       continue;
     }
     // writeHandler — skip without a dispatcher instead of crashing (same as rowActions).

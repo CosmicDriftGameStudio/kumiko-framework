@@ -363,6 +363,8 @@ export type ActionFormPreview = {
 /** Banner a preview query sends: `i18nKey` (with `params`) is translated by the client, `text` is the literal fallback. */
 export type ActionFormPreviewBanner = {
   readonly tone?: "info" | "warn" | "danger";
+  /** Icon of the `assistField` hint box; default `sparkles`, which users read as "AI". Pick another for a fixed, non-AI hint. */
+  readonly icon?: IconKey;
   /** Bold heading above the text; `titleI18nKey` is translated by the client with the same `params` and wins over it. */
   readonly title?: string;
   readonly titleI18nKey?: string;

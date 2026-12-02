@@ -93,6 +93,7 @@ type ActionFormPreview = { // Preview panel above the submit button: runs a quer
 };
 type ActionFormPreviewBanner = { // Banner a preview query sends: `i18nKey` (with `params`) is translated by the client, `text` is the literal fallback.
   tone?: "info" | "warn" | "danger";
+  icon?: IconKey; // Icon of the `assistField` hint box; default `sparkles`, which users read as "AI".
   title?: string; // Bold heading above the text; `titleI18nKey` is translated by the client with the same `params` and wins over it.
   titleI18nKey?: string;
   text?: string;
@@ -798,7 +799,7 @@ type RelatedListRowTone = Exclude<FieldCondition, boolean> & { // Row tint rule:
   fill?: true; // Light background in the tone color in addition to the left stripe.
   tone: SelectOptionTone;
 };
-type RelatedListToolbarAction = (Extract<ToolbarAction, { kind: "navigate"; }> & { visible?: FieldCondition; params?: RowFieldExtractor; }) | (Extract<ToolbarAction, { kind: "writeHandler"; }> & { visible?: FieldCondition; params?: RowFieldExtractor; }) | (Extract<ToolbarAction, { kind: "drawer"; }> & { visible?: FieldCondition; params?: RowFieldExtractor; });
+type RelatedListToolbarAction = (Extract<ToolbarAction, { kind: "navigate"; }> & { visible?: FieldCondition; params?: RowFieldExtractor; }) | (Extract<ToolbarAction, { kind: "writeHandler"; }> & { visible?: FieldCondition; params?: RowFieldExtractor; }) | (Extract<ToolbarAction, { kind: "drawer"; }> & { visible?: FieldCondition; params?: RowFieldExtractor; }) | (Extract<ToolbarAction, { kind: "exportCsv"; }> & { visible?: FieldCondition; params?: undefined; });
 type RowActionActive = { // Draws an inline row-action button as pressed (`aria-pressed`) while the row matches `when`.
   when: Exclude<FieldCondition, boolean>;
   style?: "danger";

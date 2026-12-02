@@ -14,13 +14,13 @@ import {
 import { mailT } from "@cosmicdrift/kumiko-framework/i18n";
 import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
 import * as z from "zod";
+import { sendBestEffort, verifyPassword } from "../../shared/index.ts";
 import {
-  REVOKE_ALL_SESSIONS_QN,
-  REVOKE_PAT_TOKENS_OF_USER_QN,
-  sendBestEffort,
-  verifyPassword,
-} from "../../shared/index.ts";
-import { findRoleAboveActor, tenantMembershipsTable } from "../../tenant/index.ts";
+  findRoleAboveActor,
+  revokeMemberAccessTokens,
+  revokeMemberSessions,
+  tenantMembershipsTable,
+} from "../../tenant/index.ts";
 import { resolveUserDisplayNames, UserQueries, userTable } from "../../user/index.ts";
 import {
   ADMIN_RESET_UNKNOWN_ADMIN_KEY,
@@ -123,23 +123,9 @@ async function revokeTargetCredentials(
   tenantId: string,
   targetUserId: string,
 ): Promise<WriteFailure | undefined> {
-  if (ctx.registry.getWriteHandler(REVOKE_ALL_SESSIONS_QN)) {
-    const revoked = await ctx.dispatch.writeAs(createSystemUser(tenantId), REVOKE_ALL_SESSIONS_QN, {
-      userId: targetUserId,
-      tenantId,
-    });
-    if (!revoked.isSuccess) return revoked;
-  }
-
-  if (ctx.registry.getWriteHandler(REVOKE_PAT_TOKENS_OF_USER_QN)) {
-    const revokedTokens = await ctx.dispatch.writeAs(
-      createSystemUser(tenantId),
-      REVOKE_PAT_TOKENS_OF_USER_QN,
-      { userId: targetUserId },
-    );
-    if (!revokedTokens.isSuccess) return revokedTokens;
-  }
-  return undefined;
+  const sessionFailure = await revokeMemberSessions(ctx, tenantId, targetUserId);
+  if (sessionFailure !== undefined) return sessionFailure;
+  return revokeMemberAccessTokens(ctx, tenantId, targetUserId);
 }
 
 // An admin resets the second factor of a member of their own tenant who lost the device. The actor

@@ -1,4 +1,4 @@
-import type { DbRunner } from "@cosmicdrift/kumiko-framework/db";
+import type { DbRunner, TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import { fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import { buildSessionRoles } from "@cosmicdrift/kumiko-framework/engine";
 import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
@@ -31,4 +31,9 @@ export async function resolveLiveTenantRoles(
     kind: "active",
     roles: buildSessionRoles(parseRoles(user.roles), parseRoles(membership.roles)),
   };
+}
+
+export async function fetchGlobalRoles(db: TenantDb, userId: string): Promise<readonly string[]> {
+  const user = await fetchOne<{ readonly roles: unknown }>(db, userTable, { id: userId });
+  return parseRoles(user?.roles);
 }

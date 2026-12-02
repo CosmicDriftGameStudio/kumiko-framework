@@ -323,7 +323,7 @@ function validateEntityListToolbarAction(
       action,
       ctx.feature.screens,
     );
-  } else {
+  } else if (action.kind === "writeHandler") {
     assertWriteHandlerRegistered(
       featureName,
       `Screen "${screenId}" (entityList) toolbarAction "${action.id}"`,

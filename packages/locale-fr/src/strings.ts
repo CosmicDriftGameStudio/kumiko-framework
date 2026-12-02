@@ -73,6 +73,9 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "audit.log.detail.subtitle":
     "Un événement avec son acteur, son horodatage et ses données enregistrées.",
   "audit.log.details": "Détails",
+  "audit.log.export": "Exporter en CSV",
+  "audit.log.export.tooManyRows":
+    "Trop d'événements pour l'export. Choisissez une période plus courte.",
   "audit:nav.auditLog": "Journal d'audit",
   "audit:nav.auditLogAllTenants": "Journal d'audit global",
   "auth-mfa:entity:__action-form__:field:code": "Code de votre application d'authentification",
@@ -1786,11 +1789,16 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "tenant-settings.settings": "Paramètres de l'organisation",
   "tenant-settings.settings.section": "Devise et langue",
   "tenant-settings.settings.system": "Valeurs par défaut des organisations",
+  "tenant.errors.cannotSignOutSelf":
+    "Vous ne pouvez pas vous déconnecter depuis la liste des membres. Utilisez le menu utilisateur.",
   "tenant.errors.cannotRemoveSelf":
     "Vous ne pouvez pas vous retirer vous-même de l'équipe. Demandez à un autre administrateur.",
   "tenant.errors.tenantProtected":
     "Cette organisation est protégée et ne peut être ni renommée ni désactivée.",
   "tenant.members.actions.editRoles": "Modifier les rôles",
+  "tenant.members.actions.signOut": "Déconnecter partout",
+  "tenant.members.actions.signOut.confirm":
+    "Toutes les sessions de {name} dans cette organisation seront terminées. La personne reste membre et peut se reconnecter.",
   "tenant.members.cancel": "Annuler l'invitation",
   "tenant.members.cancel.confirm":
     "Annuler cette invitation ? Le lien d'invitation cessera de fonctionner.",
@@ -2666,6 +2674,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "audit.log.event.field-definition-deleted": "Champ personnalisé supprimé",
   "audit.log.event.secret-read": "Secret lu",
   "audit.log.event.session-revoked": "Session terminée",
+  "audit.log.event.member-signed-out": "Déconnecté partout",
   "audit.log.event.subject-forgotten": "Personne oubliée (données effacées)",
   "audit.log.event.forget-denied": "Demande d'effacement refusée",
   "audit.log.event.pat-revoked": "Jeton d'accès révoqué",

@@ -72,6 +72,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "audit.log.detail.subtitle":
     "Ein einzelnes Ereignis mit Akteur, Zeitpunkt und gespeicherten Daten.",
   "audit.log.details": "Details",
+  "audit.log.export": "Als CSV exportieren",
+  "audit.log.export.tooManyRows": "Zu viele Ereignisse für den Export. Zeitraum enger wählen.",
   "audit:nav.auditLog": "Ereignisprotokoll",
   "audit:nav.auditLogAllTenants": "Protokoll aller Mandanten",
   "auth-mfa:entity:__action-form__:field:code": "Code aus der Authenticator-App",
@@ -1782,11 +1784,16 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "tenant-settings.settings": "Mandanten-Einstellungen",
   "tenant-settings.settings.section": "Währung und Sprache",
   "tenant-settings.settings.system": "Standard-Mandanteneinstellungen",
+  "tenant.errors.cannotSignOutSelf":
+    "Die eigene Abmeldung läuft über das Benutzermenü, nicht über die Mitgliederliste.",
   "tenant.errors.cannotRemoveSelf":
     "Du kannst dich nicht selbst aus dem Team entfernen. Bitte einen anderen Admin darum.",
   "tenant.errors.tenantProtected":
     "Dieser Mandant ist geschützt und kann nicht umbenannt oder deaktiviert werden.",
   "tenant.members.actions.editRoles": "Rollen bearbeiten",
+  "tenant.members.actions.signOut": "Überall abmelden",
+  "tenant.members.actions.signOut.confirm":
+    "Alle Sitzungen von {name} in diesem Mandanten werden beendet. Die Person bleibt Mitglied und kann sich neu anmelden.",
   "tenant.members.cancel": "Zurückziehen",
   "tenant.members.cancel.confirm":
     "Einladung zurückziehen? Der Einladungslink funktioniert dann nicht mehr.",
@@ -2660,6 +2667,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "audit.log.event.field-definition-deleted": "Benutzerdefiniertes Feld gelöscht",
   "audit.log.event.secret-read": "Geheimnis gelesen",
   "audit.log.event.session-revoked": "Sitzung beendet",
+  "audit.log.event.member-signed-out": "Überall abgemeldet",
   "audit.log.event.subject-forgotten": "Person vergessen (Daten gelöscht)",
   "audit.log.event.forget-denied": "Löschanfrage abgelehnt",
   "audit.log.event.pat-revoked": "Zugriffstoken widerrufen",

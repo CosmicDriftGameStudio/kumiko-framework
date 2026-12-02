@@ -72,6 +72,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
     "Tutti gli eventi di tutte le organizzazioni. Una riga apre i dettagli.",
   "audit.log.detail.subtitle": "Un singolo evento con il suo attore, data e dati registrati.",
   "audit.log.details": "Dettagli",
+  "audit.log.export": "Esporta come CSV",
+  "audit.log.export.tooManyRows": "Troppi eventi per l'esportazione. Scegli un periodo più breve.",
   "audit:nav.auditLog": "Registro di audit",
   "audit:nav.auditLogAllTenants": "Registro di audit globale",
   "auth-mfa:entity:__action-form__:field:code": "Codice della tua app di autenticazione",
@@ -1766,11 +1768,16 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "tenant-settings.settings": "Impostazioni dell'organizzazione",
   "tenant-settings.settings.section": "Valuta e lingua",
   "tenant-settings.settings.system": "Valori predefiniti delle organizzazioni",
+  "tenant.errors.cannotSignOutSelf":
+    "Non puoi disconnetterti dalla lista dei membri. Usa il menu utente.",
   "tenant.errors.cannotRemoveSelf":
     "Non puoi rimuoverti dal team da solo. Chiedi a un altro amministratore.",
   "tenant.errors.tenantProtected":
     "Questa organizzazione è protetta e non può essere rinominata né disattivata.",
   "tenant.members.actions.editRoles": "Modifica i ruoli",
+  "tenant.members.actions.signOut": "Disconnetti ovunque",
+  "tenant.members.actions.signOut.confirm":
+    "Tutte le sessioni di {name} in questa organizzazione verranno terminate. La persona resta membro e può accedere di nuovo.",
   "tenant.members.cancel": "Annulla l'invito",
   "tenant.members.cancel.confirm":
     "Annullare questo invito? Il link di invito smetterà di funzionare.",
@@ -2638,6 +2645,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "audit.log.event.field-definition-deleted": "Campo personalizzato eliminato",
   "audit.log.event.secret-read": "Segreto letto",
   "audit.log.event.session-revoked": "Sessione terminata",
+  "audit.log.event.member-signed-out": "Disconnesso ovunque",
   "audit.log.event.subject-forgotten": "Persona dimenticata (dati cancellati)",
   "audit.log.event.forget-denied": "Richiesta di cancellazione rifiutata",
   "audit.log.event.pat-revoked": "Token di accesso revocato",

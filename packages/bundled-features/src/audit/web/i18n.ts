@@ -38,6 +38,7 @@ export const AUDIT_I18N: Readonly<Record<string, LocalizedString>> = {
   "audit.log.event.field-definition-deleted": { en: "Custom field deleted" },
   "audit.log.event.secret-read": { en: "Secret read" },
   "audit.log.event.session-revoked": { en: "Session ended" },
+  "audit.log.event.member-signed-out": { en: "Member signed out everywhere" },
   "audit.log.event.subject-forgotten": { en: "Person forgotten (data erased)" },
   "audit.log.event.forget-denied": { en: "Erasure request denied" },
   "audit.log.event.pat-revoked": { en: "Access token revoked" },
@@ -84,6 +85,10 @@ export const AUDIT_I18N: Readonly<Record<string, LocalizedString>> = {
   "audit.log.entity.template-resource": { en: "Template" },
   "audit.log.col.actor": { en: "Actor" },
   "audit.log.details": { en: "Details" },
+  "audit.log.export": { en: "Export as CSV" },
+  "audit.log.export.tooManyRows": {
+    en: "Too many events to export. Choose a narrower time range.",
+  },
   "audit.log.detail.payload": { en: "Event payload" },
   "audit.log.detail.metadata": { en: "Metadata" },
   "audit.log.detail.field.id": { en: "Event ID" },

@@ -144,6 +144,19 @@ export function createMembersScreen(options?: {
         style: "danger",
         visible: { field: "status", eq: "pending" },
       },
+      {
+        kind: "writeHandler",
+        id: "sign-out-member",
+        label: i18nKey("tenant.members.actions.signOut"),
+        handler: TenantHandlers.signOutMember,
+        payload: { map: { userId: "userId" } },
+        confirm: {
+          key: i18nKey("tenant.members.actions.signOut.confirm"),
+          params: { name: "email" },
+        },
+        icon: "log-out",
+        visible: { field: "status", eq: "active" },
+      },
       ...(options?.memberRowActions ?? []),
     ],
     ...(options?.inviteScreen && {

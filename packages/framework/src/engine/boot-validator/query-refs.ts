@@ -345,7 +345,7 @@ function checkEmptyStateParamsQueryRefs(
   }
 }
 
-function checkToolbarVisibleWhenQueryRefs(
+function checkToolbarQueryRefs(
   queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
   featureName: string,
   screenId: string,
@@ -362,6 +362,9 @@ function checkToolbarVisibleWhenQueryRefs(
     }
     if (typeof action.disabled === "object") {
       checkVisibleWhenQueryRef(queryHandlers, action.disabled.query, () => `${where} disabled`);
+    }
+    if (action.kind === "exportCsv") {
+      checkQueryRef(queryHandlers, action.query, () => `${where} exportCsv`);
     }
   }
 }
@@ -394,7 +397,7 @@ function checkScreenQueryRefs(
       screen.query,
       () => `[Feature ${featureName}] Screen "${screenId}" (projectionList)`,
     );
-    checkToolbarVisibleWhenQueryRefs(queryHandlers, featureName, screenId, screen);
+    checkToolbarQueryRefs(queryHandlers, featureName, screenId, screen);
     checkRowDecorationQueryRef(queryHandlers, featureName, screenId, screen);
     checkEmptyStateParamsQueryRefs(queryHandlers, featureName, screenId, screen);
   } else if (screen.type === "entityList") {
@@ -405,7 +408,7 @@ function checkScreenQueryRefs(
       listQuery,
       () => `[Feature ${featureName}] Screen "${screenId}" (entityList)`,
     );
-    checkToolbarVisibleWhenQueryRefs(queryHandlers, featureName, screenId, screen);
+    checkToolbarQueryRefs(queryHandlers, featureName, screenId, screen);
     checkRowDecorationQueryRef(queryHandlers, featureName, screenId, screen);
     checkEmptyStateParamsQueryRefs(queryHandlers, featureName, screenId, screen);
     if (screen.expandableRow !== undefined) {

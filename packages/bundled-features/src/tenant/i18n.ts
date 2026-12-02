@@ -9,6 +9,9 @@ export const TENANT_I18N: Readonly<Record<string, LocalizedString>> = {
   "screen:invite-create.title": { en: "New invitation" },
   "screen:member-roles-edit.title": { en: "Edit roles" },
   "tenant.nav.members": { en: "Team" },
+  "tenant.errors.cannotSignOutSelf": {
+    en: "You cannot sign yourself out from the member list. Use the user menu.",
+  },
   "tenant.errors.cannotRemoveSelf": {
     en: "You cannot remove yourself from the team. Ask another admin.",
   },
@@ -30,6 +33,10 @@ export const TENANT_I18N: Readonly<Record<string, LocalizedString>> = {
   "tenant.company.companyIban": { en: "IBAN" },
   "tenant.company.companyBic": { en: "BIC" },
   "tenant.members.actions.editRoles": { en: "Edit roles" },
+  "tenant.members.actions.signOut": { en: "Sign out everywhere" },
+  "tenant.members.actions.signOut.confirm": {
+    en: "All sessions of {name} in this tenant will be ended. The person stays a member and can sign in again.",
+  },
   "tenant.members.col.email": { en: "Email" },
   "tenant.members.col.roles": { en: "Roles" },
   "tenant.members.col.status": { en: "Status" },

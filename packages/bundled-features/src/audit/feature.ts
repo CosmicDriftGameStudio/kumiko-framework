@@ -11,6 +11,7 @@ import { escapeHatchUsedSchema } from "./escape-hatch-audit-sink.ts";
 import { accessLogQuery } from "./handlers/access-log.query.ts";
 import { detailsQuery } from "./handlers/details.query.ts";
 import { detailsAllTenantsQuery } from "./handlers/details-all-tenants.query.ts";
+import { createExportQuery, DEFAULT_AUDIT_EXPORT_MAX_ROWS } from "./handlers/export.query.ts";
 import { listQuery } from "./handlers/list.query.ts";
 import { listAllTenantsQuery } from "./handlers/list-all-tenants.query.ts";
 import { runEscapeHatchRetention } from "./run-escape-hatch-retention.ts";
@@ -40,6 +41,8 @@ import { AUDIT_I18N } from "./web/i18n.ts";
 export type AuditFeatureOptions = {
   /** Object types (aggregateType + label key) the apps' own entities add to the Object facet of the audit screens. */
   readonly objectFacetOptions?: readonly AuditObjectFacetOption[];
+  /** Largest CSV export in events (default 10 000); a bigger selection is refused so nothing is cut off silently. */
+  readonly exportMaxRows?: number;
 };
 
 // Audit feature — exposes a filtered read over the framework's event log.
@@ -130,6 +133,9 @@ export function createAuditFeature(options: AuditFeatureOptions = {}): FeatureDe
       const queries = {
         accessLog: r.queryHandler(accessLogQuery),
         list: r.queryHandler(listQuery),
+        export: r.queryHandler(
+          createExportQuery(options.exportMaxRows ?? DEFAULT_AUDIT_EXPORT_MAX_ROWS),
+        ),
         details: r.queryHandler(detailsQuery),
         listAllTenants: r.queryHandler(listAllTenantsQuery),
         detailsAllTenants: r.queryHandler(detailsAllTenantsQuery),
@@ -156,6 +162,14 @@ export function createAuditFeature(options: AuditFeatureOptions = {}): FeatureDe
             screen: AUDIT_LOG_DETAIL_SCREEN_ID,
             entityId: "id",
             rowClick: true,
+          },
+        ],
+        toolbarActions: [
+          {
+            kind: "exportCsv",
+            id: "export",
+            label: i18nKey("audit.log.export"),
+            query: AuditQueries.export,
           },
         ],
         pagination: "infinite",
@@ -233,6 +247,8 @@ export function createAuditFeature(options: AuditFeatureOptions = {}): FeatureDe
 
       return { queries };
     },
-    (options.objectFacetOptions?.length ?? 0) === 0 ? { dedupeOptions: {} } : undefined,
+    (options.objectFacetOptions?.length ?? 0) === 0 && options.exportMaxRows === undefined
+      ? { dedupeOptions: {} }
+      : undefined,
   );
 }

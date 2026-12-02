@@ -9,7 +9,8 @@ import {
   normalizeEditField,
   sectionFieldSpecs,
 } from "@cosmicdrift/kumiko-framework/ui-types";
-import { isPlainObject, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
+import { NAV_ICON_KEYS } from "@cosmicdrift/kumiko-types/nav-icon";
+import { isOneOf, isPlainObject, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { type ReactNode, useEffect, useMemo } from "react";
 import type { DataTableFooterRow } from "../data-table-view-types.ts";
 import {
@@ -41,29 +42,33 @@ type FormValueMap = Readonly<Record<string, unknown>>;
 export type PreviewSubmitGate = { readonly reason?: string };
 
 const PREVIEW_BANNER_VARIANT = { info: "info", warn: "warning", danger: "error" } as const;
+const PREVIEW_BANNER_TONES = ["info", "warn", "danger"] as const;
 
 function readBanner(data: unknown, field: string | undefined): ActionFormPreviewBanner | undefined {
   const raw = field === undefined ? undefined : propertyOf(data, field);
   if (!isPlainObject(raw)) return undefined;
-  const { tone, text, i18nKey, params, title, titleI18nKey } = raw;
+  const { tone, text, i18nKey, params, title, titleI18nKey, icon } = raw;
   const hasText = typeof text === "string" || typeof i18nKey === "string";
   if (!hasText) return undefined;
   return {
-    ...(tone === "info" || tone === "warn" || tone === "danger" ? { tone } : {}),
+    ...(isOneOf(PREVIEW_BANNER_TONES, tone) && { tone }),
+    ...(isOneOf(NAV_ICON_KEYS, icon) && { icon }),
     ...(raw["showAction"] === true && { showAction: true as const }),
     ...(typeof title === "string" && { title }),
     ...(typeof titleI18nKey === "string" && { titleI18nKey }),
     ...(typeof text === "string" && { text }),
     ...(typeof i18nKey === "string" && { i18nKey }),
-    ...(isPlainObject(params) && {
-      params: Object.fromEntries(
-        Object.entries(params).filter(
-          (entry): entry is [string, string | number] =>
-            typeof entry[1] === "string" || typeof entry[1] === "number",
-        ),
-      ),
-    }),
+    ...(isPlainObject(params) && { params: readBannerParams(params) }),
   };
+}
+
+function readBannerParams(params: Record<string, unknown>): Record<string, string | number> {
+  return Object.fromEntries(
+    Object.entries(params).filter(
+      (entry): entry is [string, string | number] =>
+        typeof entry[1] === "string" || typeof entry[1] === "number",
+    ),
+  );
 }
 
 function readSubmitGate(data: unknown, preview: ActionFormPreview): PreviewSubmitGate | undefined {
@@ -310,7 +315,7 @@ function PreviewAssistView({
   return (
     <Banner
       variant={banner.tone === undefined ? "assist" : PREVIEW_BANNER_VARIANT[banner.tone]}
-      icon="sparkles"
+      icon={banner.icon ?? "sparkles"}
       density="compact"
       testId="action-form-preview-assist"
     >

@@ -40,9 +40,10 @@ test.describe("Audit log toolbar layout", () => {
     await expect(fromInput).toHaveValue("2026-01-01");
   });
 
+  // 1920: with the person and object facets the cluster only fits beside the search on a full-width screen.
   test("wide viewport: search and date range facet stay on one line", async ({ page }) => {
     await loginAsTenantAdmin(page);
-    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.setViewportSize({ width: 1920, height: 900 });
     await page.goto("/tenant-admin/audit-log");
 
     const search = page.locator(SEARCH_INPUT);

@@ -71,6 +71,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
     "Todos los eventos de todos los inquilinos. Una fila abre los detalles.",
   "audit.log.detail.subtitle": "Un evento con su actor, fecha y datos almacenados.",
   "audit.log.details": "Detalles",
+  "audit.log.export": "Exportar como CSV",
+  "audit.log.export.tooManyRows": "Demasiados eventos para exportar. Elija un periodo más corto.",
   "audit:nav.auditLog": "Registro de auditoría",
   "audit:nav.auditLogAllTenants": "Auditoría global",
   "auth-mfa:entity:__action-form__:field:code": "Código de tu app de autenticación",
@@ -1761,11 +1763,16 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "tenant-settings.settings.section": "Moneda e idioma",
   "tenant-settings.settings.system":
     "Ajustes de la organización (valor predeterminado de la plataforma)",
+  "tenant.errors.cannotSignOutSelf":
+    "No puedes cerrar tu propia sesión desde la lista de miembros. Usa el menú de usuario.",
   "tenant.errors.cannotRemoveSelf":
     "No puedes eliminarte a ti mismo del equipo. Pide a otro administrador que lo haga.",
   "tenant.errors.tenantProtected":
     "Esta organización está protegida y no se puede renombrar ni desactivar.",
   "tenant.members.actions.editRoles": "Editar roles",
+  "tenant.members.actions.signOut": "Cerrar sesión en todas partes",
+  "tenant.members.actions.signOut.confirm":
+    "Se cerrarán todas las sesiones de {name} en esta organización. La persona sigue siendo miembro y puede volver a iniciar sesión.",
   "tenant.members.cancel": "Cancelar",
   "tenant.members.cancel.confirm": "¿Cancelar esta invitación? El enlace dejará de funcionar.",
   "tenant.members.col.created": "Creado",
@@ -2630,6 +2637,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "audit.log.event.field-definition-deleted": "Campo personalizado eliminado",
   "audit.log.event.secret-read": "Secreto leído",
   "audit.log.event.session-revoked": "Sesión finalizada",
+  "audit.log.event.member-signed-out": "Sesión cerrada en todos los dispositivos",
   "audit.log.event.subject-forgotten": "Persona olvidada (datos borrados)",
   "audit.log.event.forget-denied": "Solicitud de supresión denegada",
   "audit.log.event.pat-revoked": "Token de acceso revocado",
