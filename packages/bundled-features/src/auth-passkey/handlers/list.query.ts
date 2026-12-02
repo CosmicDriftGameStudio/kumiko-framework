@@ -41,7 +41,7 @@ export const listPasskeysQuery = defineQueryHandler({
       name: await decryptStoredPii(row.name, "name", "passkey:list"),
       backedUp: row.backedUp,
       transports: decodeTransports(row.transports),
-      createdAt: row.createdAt,
+      createdAt: row.insertedAt,
       lastUsedAt: row.lastUsedAt,
     }));
     return { rows: decrypted };

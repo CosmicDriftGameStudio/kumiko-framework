@@ -14,7 +14,7 @@ export type UserPasskeyRow = {
   readonly backedUp: boolean;
   // Stored form: ciphertext while a PII KMS is active, see decryptStoredPii.
   readonly name: string;
-  readonly createdAt: unknown;
+  readonly insertedAt: unknown;
   readonly lastUsedAt: unknown;
 };
 

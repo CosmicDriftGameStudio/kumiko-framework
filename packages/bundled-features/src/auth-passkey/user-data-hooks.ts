@@ -20,7 +20,7 @@ export const userPasskeyExportHook: UserDataExportHook = async (ctx) => {
   const rows = await ctx.db.global(userPasskeyTable).selectMany<{
     id: string;
     name: string;
-    createdAt: unknown;
+    insertedAt: unknown;
     lastUsedAt: unknown;
   }>({ userId: ctx.userId });
   if (rows.length === 0) return null;
@@ -29,7 +29,7 @@ export const userPasskeyExportHook: UserDataExportHook = async (ctx) => {
     rows: await Promise.all(
       rows.map(async (row) => ({
         name: await decryptStoredPii(row.name, "name", "passkey:export"),
-        createdAt: String(row.createdAt ?? ""),
+        createdAt: String(row.insertedAt ?? ""),
         lastUsedAt: String(row.lastUsedAt ?? ""),
       })),
     ),

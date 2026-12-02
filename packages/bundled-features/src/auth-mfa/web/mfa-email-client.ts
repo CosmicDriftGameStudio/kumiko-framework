@@ -39,7 +39,11 @@ async function dispatchAnonymous<T>(
     return { kind: "failure", error: { reason: "rate_limited" } };
   }
   const body: unknown = await res.json().catch(() => ({}));
-  if (propertyOf(body, "isSuccess") === true) {
+  // /api/write answers { isSuccess, data }; /api/query answers { data } on 200 without the flag.
+  const succeeded =
+    propertyOf(body, "isSuccess") === true ||
+    (path === "/api/query" && res.ok && propertyOf(body, "error") === undefined);
+  if (succeeded) {
     const parsed = parse(propertyOf(body, "data"));
     if (parsed !== null) return { kind: "success", data: parsed };
   }

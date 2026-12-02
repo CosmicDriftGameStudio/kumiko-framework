@@ -109,7 +109,9 @@ export async function signInWithPasskey(
       ...(options.signal !== undefined && { signal: options.signal }),
     });
   } catch (error) {
-    if (isUserCancellation(error)) return { kind: "cancelled" };
+    // The autofill request starts on its own: a browser or authenticator that cannot serve it
+    // (headless Chromium, no authenticator) must not show an error the user never triggered.
+    if (options.conditional === true || isUserCancellation(error)) return { kind: "cancelled" };
     return { kind: "failure", error: { reason: "passkey_login_failed" } };
   }
   if (!(credential instanceof PublicKeyCredential)) return { kind: "cancelled" };
