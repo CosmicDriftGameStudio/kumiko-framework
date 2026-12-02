@@ -34,6 +34,12 @@ export const authMailEnCatalog: Readonly<Record<string, string>> = {
   "auth.mail.reset.intro":
     "you requested a password reset for {app}. Click the link below to set a new password:",
   "auth.mail.reset.subject": "{app} — Reset your password",
+  "auth.mail.loginCode.subject": "Your sign-in code",
+  "auth.mail.loginCode.intro": "use this code to sign in:",
+  "auth.mail.loginCode.expiry": "The code is valid for {validFor} and can be used once.",
+  "auth.mail.loginCode.ignore": "If you did not try to sign in, you can ignore this email.",
+  "auth.mail.loginCode.linkText": "Or sign in directly:",
+  "auth.mail.loginCode.linkLabel": "Sign in with this code",
   "auth.mail.unlock.button": "Unlock account",
   "auth.mail.unlock.expiry": "The link is valid for {duration} (until {when}).",
   "auth.mail.unlock.greeting": "Hi,",
@@ -48,4 +54,9 @@ export const authMailEnCatalog: Readonly<Record<string, string>> = {
   "auth.mail.verify.ignore": "If you didn't create this account, you can ignore this email.",
   "auth.mail.verify.intro": "please verify your email address for {app} to activate your account:",
   "auth.mail.verify.subject": "{app} — Verify your email",
+  "auth.mfa.mail.code.subject": "Your verification code",
+  "auth.mfa.mail.code.intro": "Use this code to confirm it is you:",
+  "auth.mfa.mail.code.expiry": "The code is valid for {validFor} and can be used once.",
+  "auth.mfa.mail.code.ignore":
+    "If you did not try to sign in or change your security settings, ignore this email and consider changing your password.",
 };

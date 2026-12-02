@@ -37,3 +37,27 @@ export function resolvePostAuthHref<Args>(
 ): string {
   return landingPath ?? resolveLoggedInHref(href, args);
 }
+
+export const LOGIN_CODE_LENGTH = 6;
+export const LOGIN_CODE_REQUEST_ID_PARAM = "requestId";
+export const LOGIN_CODE_PARAM = "code";
+
+export type LoginCodeLink = { readonly requestId: string; readonly code: string };
+
+/** The requestId + code a sign-in mail link carries; null unless both are present and the code is 6 digits. */
+export function readLoginCodeLink(search: string): LoginCodeLink | null {
+  const params = new URLSearchParams(search);
+  const requestId = params.get(LOGIN_CODE_REQUEST_ID_PARAM);
+  const code = params.get(LOGIN_CODE_PARAM);
+  if (requestId === null || requestId === "" || code === null) return null;
+  return new RegExp(`^\\d{${LOGIN_CODE_LENGTH}}$`).test(code) ? { requestId, code } : null;
+}
+
+/** The same search string without the single-use code parameters. */
+export function searchWithoutLoginCodeLink(search: string): string {
+  const params = new URLSearchParams(search);
+  params.delete(LOGIN_CODE_REQUEST_ID_PARAM);
+  params.delete(LOGIN_CODE_PARAM);
+  const rest = params.toString();
+  return rest === "" ? "" : `?${rest}`;
+}

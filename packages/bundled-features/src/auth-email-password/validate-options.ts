@@ -1,6 +1,7 @@
-import { bootRuleError } from "@cosmicdrift/kumiko-framework/engine";
+import { bootRuleError, type FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
+import { AUTH_MFA_FEATURE, AuthMfaHandlers } from "../auth-mfa/web/constants.ts";
 import { AUTH_EMAIL_PASSWORD_BOOT_RULES } from "./boot-rules.ts";
-import { MIN_HMAC_SECRET_LENGTH } from "./web/constants.ts";
+import { type LoginMethod, MIN_HMAC_SECRET_LENGTH } from "./web/constants.ts";
 
 type SignedTokenFlowOptions = { readonly hmacSecret: string } | undefined;
 
@@ -16,5 +17,31 @@ export function assertSignedTokenSecretsLongEnough(
         message: `[auth-email-password] ${optionName}.hmacSecret must be ≥${MIN_HMAC_SECRET_LENGTH} chars (HMAC-SHA256 token signing)`,
       });
     }
+  }
+}
+
+export function assertLoginMethodsValid(methods: readonly LoginMethod[]): void {
+  if (methods.length === 0 || new Set(methods).size !== methods.length) {
+    throw bootRuleError(AUTH_EMAIL_PASSWORD_BOOT_RULES.loginMethodsInvalid, {
+      message: "[auth-email-password] loginMethods must be non-empty and contain no duplicates",
+    });
+  }
+}
+
+// Code login proves the mailbox; the e-mail factor proves the same mailbox again, so together
+// they would pass for two factors. The factor is detected by its handler because auth-mfa
+// exposes no reader for its options.
+export function assertCodeLoginHasNoEmailMfaFactor(features: readonly FeatureDefinition[]): void {
+  const mfa = features.find((feature) => feature.name === AUTH_MFA_FEATURE);
+  const emailFactorMounted =
+    mfa !== undefined &&
+    Object.keys(mfa.writeHandlers ?? {}).some(
+      (name) => `${mfa.name}:write:${name}` === AuthMfaHandlers.enableEmailStart,
+    );
+  if (emailFactorMounted) {
+    throw bootRuleError(AUTH_EMAIL_PASSWORD_BOOT_RULES.codeLoginWithEmailFactor, {
+      message:
+        '[auth-email-password] loginMethods "code" cannot be combined with auth-mfa factors "email": both prove the same mailbox',
+    });
   }
 }

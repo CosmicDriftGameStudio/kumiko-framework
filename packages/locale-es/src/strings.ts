@@ -73,7 +73,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "audit.log.details": "Detalles",
   "audit:nav.auditLog": "Registro de auditoría",
   "audit:nav.auditLogAllTenants": "Auditoría global",
-  "auth-mfa:entity:__action-form__:field:code": "Código de tu app de autenticación",
+  "auth-mfa:entity:__action-form__:field:code": "Código",
   "auth.errors.accountLocked": "Cuenta bloqueada temporalmente.",
   "auth.errors.accountLockedRetry": "Cuenta bloqueada. Vuelve a intentarlo en {minutes} minutos.",
   "auth.errors.rateLimitedRetry":
@@ -93,6 +93,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.errors.invalidResetToken": "El enlace no es válido o ha caducado. Solicita uno nuevo.",
   "auth.errors.invalidSignupToken":
     "El enlace de activación no es válido o ha caducado. Solicita uno nuevo.",
+  "auth.errors.invalidLoginCode": "Este código no es válido o ha caducado.",
   "auth.errors.invalidUnlockToken":
     "El enlace de desbloqueo no es válido o ha caducado. Solicita uno nuevo.",
   "auth.errors.invalidVerificationToken": "El enlace de confirmación no es válido o ha caducado.",
@@ -142,6 +143,14 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.login.resendSuccess": "Te hemos enviado un nuevo correo de confirmación.",
   "auth.login.resendVerification": "Reenviar correo de confirmación",
   "auth.login.sessionEnded": "Tu sesión ha finalizado. Vuelve a iniciar sesión.",
+  "auth.login.codeStart": "Enviarme un código de acceso por correo",
+  "auth.login.codeSend": "Enviar código",
+  "auth.login.codeSent":
+    "Si existe una cuenta para esta dirección, te hemos enviado un código de 6 dígitos por correo. Es válido durante 10 minutos.",
+  "auth.login.codeLabel": "Código",
+  "auth.login.codeSubmit": "Iniciar sesión",
+  "auth.login.codeOtherEmail": "Usar otra dirección",
+  "auth.login.codeUsePassword": "Iniciar sesión con contraseña",
   "auth.login.submit": "Iniciar sesión",
   "auth.login.submitting": "…",
   "auth.login.title": "Iniciar sesión",
@@ -151,6 +160,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth-email-password:notify.email-verification.label": "Verificación de correo",
   "auth-email-password:notify.signup-activation.label": "Activación de cuenta",
   "auth-email-password:notify.invite.label": "Invitación",
+  "auth-email-password:notify.login-code.label": "Código de acceso",
   "auth.login.unlockAccount": "¿Desbloquear cuenta?",
   "auth.mail.activation.button": "Activar cuenta",
   "auth.mail.activation.expiry": "El enlace es válido durante {duration} (hasta {when}).",
@@ -184,6 +194,12 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.mail.reset.intro":
     "has solicitado restablecer la contraseña de {app}. Haz clic en el siguiente enlace para establecer una nueva:",
   "auth.mail.reset.subject": "{app} — Restablecer contraseña",
+  "auth.mail.loginCode.subject": "Tu código de acceso",
+  "auth.mail.loginCode.intro": "usa este código para iniciar sesión:",
+  "auth.mail.loginCode.expiry": "El código es válido durante {validFor} y se puede usar una vez.",
+  "auth.mail.loginCode.ignore": "Si no intentaste iniciar sesión, puedes ignorar este correo.",
+  "auth.mail.loginCode.linkText": "O inicia sesión directamente:",
+  "auth.mail.loginCode.linkLabel": "Iniciar sesión con este código",
   "auth.mail.unlock.button": "Desbloquear cuenta",
   "auth.mail.unlock.expiry": "El enlace es válido durante {duration} (hasta {when}).",
   "auth.mail.unlock.greeting": "Hola,",
@@ -3565,4 +3581,42 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "connectors.files.col.path": "Ruta",
   "connectors.files.deleting": "se está eliminando",
   "connectors.files.first": "Volver a los primeros archivos",
+  "auth.mfa.verify.emailSubtitle": "Hemos enviado un código de 6 dígitos a {email}.",
+  "auth.mfa.verify.emailCode": "Código del correo",
+  "auth.mfa.verify.resend": "Enviar un código nuevo",
+  "auth.mfa.verify.resent": "Un código nuevo está en camino.",
+  "auth.mfa.errors.invalidEmailCode": "Código no válido. Inténtalo de nuevo.",
+  "auth.mfa.errors.emailCodeExpired": "Este código ha caducado. Solicita uno nuevo.",
+  "auth.mfa.errors.mfaOtherFactorActive": "Ya hay otro segundo factor activo. Desactívalo primero.",
+  "auth.mfa.errors.noEmailAddress":
+    "Tu cuenta no tiene una dirección de correo a la que enviar el código.",
+  "auth.mfa.errors.resendTooSoon": "Espera un momento antes de pedir otro código.",
+  "auth.mfa.setup.chooseIntro": "Elige cómo quieres recibir el segundo factor.",
+  "auth.mfa.setup.chooseApp": "App de autenticación",
+  "auth.mfa.setup.chooseEmail": "Código por correo",
+  "auth.mfa.setup.emailIntro": "Enviaremos un código a la dirección de correo de tu cuenta.",
+  "auth.mfa.setup.emailSentTo":
+    "Hemos enviado un código de 6 dígitos a {email}. Introdúcelo para terminar.",
+  "auth-mfa.screen.auth-mfa-enable-email.subtitle":
+    "Recibe un código por correo al iniciar sesión en lugar de usar una app de autenticación.",
+  "auth-mfa.screen.auth-mfa-disable-email.subtitle":
+    "Desactiva el código por correo. Se cerrarán las demás sesiones y los tokens de acceso.",
+  "screen:auth-mfa-enable-email.title": "Código por correo",
+  "screen:auth-mfa-disable-email.title": "Desactivar el código por correo",
+  "mfa.enableEmail.start": "Enviar código",
+  "mfa.enableEmail.reveal.title": "Revisa tu bandeja de entrada",
+  "mfa.enableEmail.reveal.hint":
+    "Hemos enviado un código de 6 dígitos a esta dirección. Introdúcelo abajo para activar el código por correo.",
+  "mfa.enableEmail.done": "El código por correo ya está activado.",
+  "mfa.email.reveal.sentTo": "Código enviado a",
+  "mfa.disableEmail.start": "Enviar código",
+  "mfa.disableEmail.reveal.title": "Revisa tu bandeja de entrada",
+  "mfa.disableEmail.reveal.hint":
+    "Hemos enviado un código de 6 dígitos a esta dirección. Introdúcelo abajo para desactivar el código por correo.",
+  "auth.mfa.mail.code.subject": "Tu código de verificación",
+  "auth.mfa.mail.code.intro": "Usa este código para confirmar que eres tú:",
+  "auth.mfa.mail.code.expiry": "El código es válido durante {validFor} y se puede usar una vez.",
+  "auth.mfa.mail.code.ignore":
+    "Si no intentaste iniciar sesión ni cambiar tus ajustes de seguridad, ignora este correo y plantéate cambiar tu contraseña.",
+  "auth-mfa:notify.mfa-email-code.label": "Código de verificación",
 };

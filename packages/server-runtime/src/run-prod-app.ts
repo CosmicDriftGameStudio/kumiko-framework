@@ -41,6 +41,8 @@ import type {
   AuthPaths,
   EmailVerificationOptions,
   InviteOptions,
+  LoginCodeOptions,
+  LoginMethod,
   PasswordResetOptions,
   SignupOptions,
 } from "@cosmicdrift/kumiko-bundled-features/auth-email-password";
@@ -275,6 +277,12 @@ export type AppRuntimeAuthOptions = {
    *  it's a login-handler config knob, not a magic-link flow. Pair with
    *  `accountUnlock` for a self-service escape hatch. */
   readonly accountLockout?: AccountLockoutSetup;
+  /** Passed to the auth-email-password feature that composeFeatures builds (see
+   *  AuthEmailPasswordOptions.loginMethods); apps that build the feature themselves set it there
+   *  instead. The routes follow the registered handlers, not this option. */
+  readonly loginMethods?: readonly LoginMethod[];
+  /** Mail link and locale of the sign-in code mail; only read with loginMethods "code". */
+  readonly loginCode?: LoginCodeOptions;
   /** Domain attribute for both auth cookies (see
    *  AuthRoutesConfig.cookieDomain). Set to the registrable parent
    *  domain when login and app live on different subdomains. */

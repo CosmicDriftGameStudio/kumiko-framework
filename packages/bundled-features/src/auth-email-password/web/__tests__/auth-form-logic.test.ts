@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
   passwordPairIssue,
+  readLoginCodeLink,
   resolveLoggedInHref,
   resolvePostAuthHref,
   retryAfterMinutes,
+  searchWithoutLoginCodeLink,
 } from "../auth-form-logic.ts";
 
 describe("passwordPairIssue", () => {
@@ -102,5 +104,36 @@ describe("resolvePostAuthHref", () => {
         roles: [],
       }),
     ).toBe("/acme/");
+  });
+});
+
+describe("readLoginCodeLink", () => {
+  test("reads requestId and a 6-digit code", () => {
+    expect(readLoginCodeLink("?requestId=abc&code=123456&returnTo=%2Fa")).toEqual({
+      requestId: "abc",
+      code: "123456",
+    });
+  });
+
+  test.each([
+    ["no code", "?requestId=abc"],
+    ["no requestId", "?code=123456"],
+    ["a short code", "?requestId=abc&code=12345"],
+    ["a non-numeric code", "?requestId=abc&code=12345a"],
+    ["an empty search", ""],
+  ])("null for %s", (_label, search) => {
+    expect(readLoginCodeLink(search)).toBeNull();
+  });
+});
+
+describe("searchWithoutLoginCodeLink", () => {
+  test("drops the single-use parameters and keeps the rest", () => {
+    expect(searchWithoutLoginCodeLink("?requestId=abc&code=123456&returnTo=%2Fa")).toBe(
+      "?returnTo=%2Fa",
+    );
+  });
+
+  test("empty when nothing else is left", () => {
+    expect(searchWithoutLoginCodeLink("?requestId=abc&code=123456")).toBe("");
   });
 });

@@ -1,0 +1,51 @@
+export type AuthPasskeyFeatureOptions = {
+  readonly rpId: string;
+  readonly rpName: string;
+  readonly origins: readonly string[];
+};
+
+const HOSTNAME_PATTERN =
+  /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/;
+const LOCALHOST = "localhost";
+
+function fail(message: string): never {
+  throw new Error(`[auth-passkey] ${message}`);
+}
+
+function isHostOrSubdomainOf(host: string, rpId: string): boolean {
+  return host === rpId || host.endsWith(`.${rpId}`);
+}
+
+function parseOrigin(origin: string): URL {
+  let url: URL;
+  try {
+    url = new URL(origin);
+  } catch {
+    return fail(`origin "${origin}" is not a valid URL`);
+  }
+  if (url.origin !== origin) {
+    return fail(
+      `origin "${origin}" must be a bare origin (scheme, host, optional port), expected "${url.origin}"`,
+    );
+  }
+  return url;
+}
+
+export function validatePasskeyOptions(opts: AuthPasskeyFeatureOptions): AuthPasskeyFeatureOptions {
+  if (!HOSTNAME_PATTERN.test(opts.rpId)) {
+    fail(`rpId "${opts.rpId}" must be a lowercase hostname without scheme, port or path`);
+  }
+  if (opts.rpName.trim() === "") fail("rpName must not be empty");
+  if (opts.origins.length === 0) fail("origins must contain at least one origin");
+  for (const origin of opts.origins) {
+    const url = parseOrigin(origin);
+    const isLocalhost = url.hostname === LOCALHOST;
+    if (url.protocol !== "https:" && !(url.protocol === "http:" && isLocalhost)) {
+      fail(`origin "${origin}" must use https (http is allowed only for localhost)`);
+    }
+    if (!isHostOrSubdomainOf(url.hostname, opts.rpId)) {
+      fail(`origin "${origin}" host must equal rpId "${opts.rpId}" or be a subdomain of it`);
+    }
+  }
+  return opts;
+}

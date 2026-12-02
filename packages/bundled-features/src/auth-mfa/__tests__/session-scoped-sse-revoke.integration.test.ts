@@ -64,6 +64,7 @@ import { userEntity, userTable } from "../../user/schema/user.ts";
 import { base32Decode } from "../base32.ts";
 import { createAuthMfaFeature } from "../feature.ts";
 import { userMfaEntity } from "../schema/user-mfa.ts";
+import { userMfaEmailEntity } from "../schema/user-mfa-email.ts";
 import { currentTotpCode } from "../totp.ts";
 import { AuthMfaHandlers } from "../web/constants.ts";
 
@@ -178,6 +179,7 @@ beforeAll(async () => {
   await unsafeCreateEntityTable(stack.db, tenantEntity);
   await unsafeCreateEntityTable(stack.db, userSessionEntity);
   await unsafeCreateEntityTable(stack.db, userMfaEntity);
+  await unsafeCreateEntityTable(stack.db, userMfaEmailEntity);
   await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
 });
 

@@ -19,6 +19,7 @@ import { createAdminShellFeature } from "@cosmicdrift/kumiko-bundled-features/ad
 import { createAgentToolsFeature } from "@cosmicdrift/kumiko-bundled-features/agent-tools";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { createAuthMfaFeature } from "@cosmicdrift/kumiko-bundled-features/auth-mfa";
+import { createAuthPasskeyFeature } from "@cosmicdrift/kumiko-bundled-features/auth-passkey";
 import { createBillingFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/billing-foundation";
 import { createBrandingFeature } from "@cosmicdrift/kumiko-bundled-features/branding";
 import { createCapCounterFeature } from "@cosmicdrift/kumiko-bundled-features/cap-counter";
@@ -151,6 +152,12 @@ export const APP_FEATURES = [
     setupTokenSecret: "smoke-mfa-setup-secret-at-least-32-bytes-long!!",
     challengeTokenSecret: "smoke-mfa-challenge-secret-at-least-32-bytes-long!!",
     issuer: "Kumiko Sample",
+    factors: ["totp", "email"],
+  }),
+  createAuthPasskeyFeature({
+    rpId: "localhost",
+    rpName: "Kumiko Sample",
+    origins: ["http://localhost:3000"],
   }),
   // Self-service MFA + own sessions on one screen, in the sidebar.
   createAccountSecurityFeature({ nav: {} }),

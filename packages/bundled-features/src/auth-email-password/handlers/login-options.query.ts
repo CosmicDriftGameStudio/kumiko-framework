@@ -1,6 +1,11 @@
 import { defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
-import { AuthHandlers } from "../web/constants.ts";
+import { AuthHandlers, LOGIN_METHODS, type LoginMethod } from "../web/constants.ts";
+
+const LOGIN_METHOD_HANDLERS: Readonly<Record<LoginMethod, string>> = {
+  password: AuthHandlers.login,
+  code: AuthHandlers.requestLoginCode,
+};
 
 // Anonymous-readable so the (unauthenticated) login screen can show the
 // forgot-password and unlock links only when the matching mail flows are
@@ -11,9 +16,12 @@ export const loginOptionsQuery = defineQueryHandler({
   access: { roles: ["anonymous"], anySignedIn: true },
   rateLimit: { per: "ip+handler", limit: 30, windowSeconds: 60 },
   description:
-    "Reports which optional login-page flows (password reset, account unlock) are available, readable without signing in, so the login screen links only to flows that exist.",
+    "Reports which optional login-page flows (password reset, account unlock) and which login methods (password, code) are available, readable without signing in, so the login screen links only to flows that exist.",
   handler: async (_query, ctx) => ({
     passwordReset: ctx.registry.getWriteHandler(AuthHandlers.requestPasswordReset) !== undefined,
     accountUnlock: ctx.registry.getWriteHandler(AuthHandlers.requestAccountUnlock) !== undefined,
+    loginMethods: LOGIN_METHODS.filter(
+      (method) => ctx.registry.getWriteHandler(LOGIN_METHOD_HANDLERS[method]) !== undefined,
+    ),
   }),
 });

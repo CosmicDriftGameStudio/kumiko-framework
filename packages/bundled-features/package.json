@@ -121,6 +121,7 @@
     "./auth-email-password/testing": "./src/auth-email-password/testing.ts",
     "./auth-email-password/web": "./src/auth-email-password/web/index.ts",
     "./shared/single-use-token-store": "./src/shared/single-use-token-store.ts",
+    "./shared/email-login-code": "./src/shared/email-login-code.ts",
     "./shared/signed-token": "./src/shared/signed-token.ts",
     "./shared/stream-tenant-backfill": "./src/shared/stream-tenant-backfill.ts",
     "./shared/row-bound-grant": "./src/shared/row-bound-grant.ts",
@@ -147,6 +148,8 @@
     "./auth-mfa": "./src/auth-mfa/index.ts",
     "./auth-mfa/web": "./src/auth-mfa/web/index.ts",
     "./auth-mfa/testing": "./src/auth-mfa/testing.ts",
+    "./auth-passkey": "./src/auth-passkey/index.ts",
+    "./auth-passkey/web": "./src/auth-passkey/web/index.ts",
     "./sessions/testing": "./src/sessions/testing.ts",
     "./personal-access-tokens": "./src/personal-access-tokens/index.ts",
     "./feature-toggles": "./src/feature-toggles/index.ts",
@@ -200,22 +203,22 @@
     "@fontsource/carlito": "^5.3.0",
     "@fontsource/cousine": "^5.3.0",
     "@fontsource/tinos": "^5.3.0",
-    "mollie-api-typescript": "1.12.49",
     "@node-rs/argon2": "^2.2.2",
+    "@simplewebauthn/server": "^14.1.0",
     "@tiptap/core": "^3.35.1",
     "@tiptap/extension-link": "^3.35.1",
     "@tiptap/extension-list": "^3.35.1",
     "@tiptap/extension-table": "^3.35.1",
-    "@tiptap/html": "^3.35.1",
     "@tiptap/extensions": "^3.35.1",
+    "@tiptap/html": "^3.35.1",
     "@tiptap/pm": "^3.35.1",
     "@tiptap/react": "^3.35.1",
     "@tiptap/starter-kit": "^3.35.1",
     "@types/mailparser": "^3.9.0",
     "@types/qrcode": "^1.5.6",
     "clsx": "^2.1.1",
-    "happy-dom": "^21.0.4",
     "handlebars": "^4.7.10",
+    "happy-dom": "^21.0.4",
     "hono": "^4.13.23",
     "html-to-text": "^10.0.1",
     "imapflow": "^1.7.8",
@@ -225,6 +228,7 @@
     "mailparser": "^3.15.0",
     "marked": "^18.3.0",
     "mjml": "^5.4.1",
+    "mollie-api-typescript": "1.12.49",
     "nodemailer": "^10.6.1",
     "pdf-lib": "1.17.1",
     "qrcode": "^1.5.4",
@@ -630,6 +634,10 @@
         "types": "./dist/shared/single-use-token-store.d.ts",
         "default": "./dist/shared/single-use-token-store.js"
       },
+      "./shared/email-login-code": {
+        "types": "./dist/shared/email-login-code.d.ts",
+        "default": "./dist/shared/email-login-code.js"
+      },
       "./shared/signed-token": {
         "types": "./dist/shared/signed-token.d.ts",
         "default": "./dist/shared/signed-token.js"
@@ -733,6 +741,14 @@
       "./auth-mfa/testing": {
         "types": "./dist/auth-mfa/testing.d.ts",
         "default": "./dist/auth-mfa/testing.js"
+      },
+      "./auth-passkey": {
+        "types": "./dist/auth-passkey/index.d.ts",
+        "default": "./dist/auth-passkey/index.js"
+      },
+      "./auth-passkey/web": {
+        "types": "./dist/auth-passkey/web/index.d.ts",
+        "default": "./dist/auth-passkey/web/index.js"
       },
       "./sessions/testing": {
         "types": "./dist/sessions/testing.d.ts",

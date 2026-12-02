@@ -1,3 +1,4 @@
+import type { Context } from "hono";
 import * as z from "zod";
 import { createAnonymousUser } from "../engine/system-user.ts";
 import type { SessionUser } from "../engine/types/index.ts";
@@ -17,8 +18,66 @@ const LoginBody = z.object({
   password: z.string(),
 });
 
+// What a login-style handler (password, e-mail code, passkey) hands back on success.
+export type LoginOutcome = { kind: "auth-session"; session: SessionUser } | PendingMfaStep;
+
+// One answer shape for every way of signing in: MFA steps carry no session or cookie, a session
+// is minted and cookied. onSessionMinted runs after the mint, so a route can reset its rate-limit
+// bucket only for a real sign-in, never for a pending second factor.
+export async function loginOutcomeResponse(
+  ctx: AuthRouteContext,
+  c: Context,
+  outcome: LoginOutcome,
+  onSessionMinted?: () => Promise<void>,
+): Promise<Response> {
+  if (outcome.kind === "mfa-setup-required") {
+    // No session, no challenge — the client must show an
+    // enrollment-required message. No rate-limit reset (same reasoning
+    // as the mfa-challenge branch below).
+    return c.json({
+      isSuccess: true,
+      mfaSetupRequired: true,
+      preauthSetupToken: outcome.preauthSetupToken,
+    });
+  }
+
+  if (outcome.kind === "mfa-challenge") {
+    // No session minted yet — no cookies, no token. The client must
+    // complete /auth/mfa/verify with this token before it gets either.
+    // Rate-limit counter is NOT reset here: a "correct password, wrong/
+    // no TOTP yet" outcome hasn't proven the caller owns the account any
+    // more than a wrong password did.
+    return c.json({ isSuccess: true, mfaRequired: true, challengeToken: outcome.challengeToken });
+  }
+
+  // Session creation (optional) + JWT sign + cookies — see
+  // mintSessionAndRespond. Creating the session BEFORE signing the JWT
+  // is load-bearing: the sid must exist on the server before the token
+  // that references it can be handed out, otherwise a fast client could
+  // arrive at an auth-middleware check before the insert commits.
+  const token = await ctx.mintSessionAndRespond(c, outcome.session);
+  const landingPath = ctx.landingPathFragment({
+    flow: "login",
+    roles: outcome.session.roles,
+    tenantId: outcome.session.tenantId,
+  });
+
+  if (onSessionMinted) await onSessionMinted();
+
+  return c.json({
+    isSuccess: true,
+    token,
+    user: {
+      id: outcome.session.id,
+      tenantId: outcome.session.tenantId,
+      roles: outcome.session.roles,
+    },
+    ...landingPath,
+  });
+}
+
 export function registerLoginRoute(ctx: AuthRouteContext): void {
-  const { api, dispatcher, config, getClientIp, mintSessionAndRespond, landingPathFragment } = ctx;
+  const { api, dispatcher, config, getClientIp } = ctx;
   // POST /auth/login — public endpoint (bypasses auth middleware via PUBLIC_API_PATHS).
   // The configured login handler authenticates and returns a SessionUser;
   // the route signs the JWT and hands it back to the client.
@@ -67,49 +126,10 @@ export function registerLoginRoute(ctx: AuthRouteContext): void {
       // block when enforcement policy demands MFA but the user never
       // enrolled (see auth-mfa's config.ts for why this has no in-band
       // recovery yet).
-      const data = result.data as { kind: "auth-session"; session: SessionUser } | PendingMfaStep;
+      const data = result.data as LoginOutcome;
 
-      if (data.kind === "mfa-setup-required") {
-        // No session, no challenge — the client must show an
-        // enrollment-required message. No rate-limit reset (same reasoning
-        // as the mfa-challenge branch below).
-        return c.json({
-          isSuccess: true,
-          mfaSetupRequired: true,
-          preauthSetupToken: data.preauthSetupToken,
-        });
-      }
-
-      if (data.kind === "mfa-challenge") {
-        // No session minted yet — no cookies, no token. The client must
-        // complete /auth/mfa/verify with this token before it gets either.
-        // Rate-limit counter is NOT reset here: a "correct password, wrong/
-        // no TOTP yet" outcome hasn't proven the caller owns the account any
-        // more than a wrong password did.
-        return c.json({ isSuccess: true, mfaRequired: true, challengeToken: data.challengeToken });
-      }
-
-      // Session creation (optional) + JWT sign + cookies — see
-      // mintSessionAndRespond. Creating the session BEFORE signing the JWT
-      // is load-bearing: the sid must exist on the server before the token
-      // that references it can be handed out, otherwise a fast client could
-      // arrive at an auth-middleware check before the insert commits.
-      const token = await mintSessionAndRespond(c, data.session);
-      const landingPath = landingPathFragment({
-        flow: "login",
-        roles: data.session.roles,
-        tenantId: data.session.tenantId,
-      });
-
-      if (rateLimiter) {
-        await rateLimiter.reset(rateLimitKey);
-      }
-
-      return c.json({
-        isSuccess: true,
-        token,
-        user: { id: data.session.id, tenantId: data.session.tenantId, roles: data.session.roles },
-        ...landingPath,
+      return loginOutcomeResponse(ctx, c, data, async () => {
+        if (rateLimiter) await rateLimiter.reset(rateLimitKey);
       });
     });
   }

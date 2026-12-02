@@ -37,6 +37,7 @@ import { mfaRequiredConfigHandle } from "../config.ts";
 import { createAuthMfaFeature } from "../feature.ts";
 import { mfaStatusCheckerFromFeature } from "../feature-exports.ts";
 import { userMfaEntity } from "../schema/user-mfa.ts";
+import { userMfaEmailEntity } from "../schema/user-mfa-email.ts";
 import { AuthMfaHandlers } from "../web/constants.ts";
 
 let stack: TestStack;
@@ -85,6 +86,7 @@ beforeAll(async () => {
   await unsafeCreateEntityTable(stack.db, userEntity);
   await unsafeCreateEntityTable(stack.db, tenantEntity);
   await unsafeCreateEntityTable(stack.db, userMfaEntity);
+  await unsafeCreateEntityTable(stack.db, userMfaEmailEntity);
   await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
 });
 

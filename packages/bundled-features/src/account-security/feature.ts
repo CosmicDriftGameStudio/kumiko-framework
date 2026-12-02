@@ -4,11 +4,19 @@ import {
   type FeatureDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
 import type { NavIconKey } from "@cosmicdrift/kumiko-types/nav-icon";
+import type {
+  DashboardPanelVisibility,
+  DashboardScreenPanel,
+} from "@cosmicdrift/kumiko-types/screen";
 import {
   AuthMfaQueries,
+  MFA_DISABLE_EMAIL_SCREEN_ID,
   MFA_DISABLE_SCREEN_ID,
+  MFA_ENABLE_EMAIL_SCREEN_ID,
   MFA_ENABLE_SCREEN_ID,
   MFA_REGENERATE_RECOVERY_SCREEN_ID,
+  type MfaFactor,
+  mfaFactorsFromFeature,
 } from "../auth-mfa/index.ts";
 import { SESSION_MINE_SCREEN_ID } from "../sessions/index.ts";
 import {
@@ -32,6 +40,9 @@ export interface AccountSecurityFeatureOptions {
   // Without a nav entry the screen stays dormant: apps reach it from a user
   // menu or profile link instead of the sidebar.
   readonly nav?: AccountSecurityNavOptions;
+  // The mounted auth-mfa feature: its `factors` decide which MFA panels exist, so they
+  // cannot drift from the feature. Without it the dashboard assumes ["totp"].
+  readonly authMfa?: FeatureDefinition;
 }
 
 const DEFAULT_ACCESS: AccessRule = {
@@ -46,10 +57,59 @@ export const accountSecurityMfaStatusVisibility = {
   field: "enabled",
 } as const;
 
+const accountSecurityMfaMethodVisibility = {
+  query: AuthMfaQueries.status,
+  field: "method",
+} as const;
+
+function screenPanel(
+  id: string,
+  screenId: string,
+  visibleWhen: DashboardPanelVisibility,
+): DashboardScreenPanel {
+  return {
+    kind: "screen",
+    chromeless: true,
+    id,
+    screen: `auth-mfa:screen:${screenId}`,
+    visibleWhen,
+  };
+}
+
+// Must mirror the `factors` the mounted auth-mfa feature was created with:
+// a panel naming a screen the feature did not register fails boot.
+function mfaPanels(factors: readonly MfaFactor[]): DashboardScreenPanel[] {
+  const hasTotp = factors.includes("totp");
+  const hasEmail = factors.includes("email");
+  const off = { ...accountSecurityMfaStatusVisibility, eq: false };
+  const totpOn = hasEmail
+    ? { ...accountSecurityMfaMethodVisibility, eq: "totp" }
+    : { ...accountSecurityMfaStatusVisibility, eq: true };
+  return [
+    ...(hasTotp ? [screenPanel("mfa-enable", MFA_ENABLE_SCREEN_ID, off)] : []),
+    ...(hasEmail ? [screenPanel("mfa-enable-email", MFA_ENABLE_EMAIL_SCREEN_ID, off)] : []),
+    ...(hasTotp
+      ? [
+          screenPanel("mfa-regenerate", MFA_REGENERATE_RECOVERY_SCREEN_ID, totpOn),
+          screenPanel("mfa-disable", MFA_DISABLE_SCREEN_ID, totpOn),
+        ]
+      : []),
+    ...(hasEmail
+      ? [
+          screenPanel("mfa-disable-email", MFA_DISABLE_EMAIL_SCREEN_ID, {
+            ...accountSecurityMfaMethodVisibility,
+            eq: "email",
+          }),
+        ]
+      : []),
+  ];
+}
+
 export function createAccountSecurityFeature(
   options: AccountSecurityFeatureOptions = {},
 ): FeatureDefinition {
-  const { access = DEFAULT_ACCESS, nav } = options;
+  const { access = DEFAULT_ACCESS, nav, authMfa } = options;
+  const mfaFactors = (authMfa && mfaFactorsFromFeature(authMfa)) ?? ["totp"];
   return defineFeature(ACCOUNT_SECURITY_FEATURE, (r) => {
     r.describe(
       "Self-service account dashboard: MFA enrollment, recovery codes and the user's own sessions, composed from the auth-mfa and sessions screens.",
@@ -64,27 +124,7 @@ export function createAccountSecurityFeature(
       access,
       dormant: nav === undefined,
       panels: [
-        {
-          kind: "screen",
-          chromeless: true,
-          id: "mfa-enable",
-          screen: `auth-mfa:screen:${MFA_ENABLE_SCREEN_ID}`,
-          visibleWhen: { ...accountSecurityMfaStatusVisibility, eq: false },
-        },
-        {
-          kind: "screen",
-          chromeless: true,
-          id: "mfa-regenerate",
-          screen: `auth-mfa:screen:${MFA_REGENERATE_RECOVERY_SCREEN_ID}`,
-          visibleWhen: { ...accountSecurityMfaStatusVisibility, eq: true },
-        },
-        {
-          kind: "screen",
-          chromeless: true,
-          id: "mfa-disable",
-          screen: `auth-mfa:screen:${MFA_DISABLE_SCREEN_ID}`,
-          visibleWhen: { ...accountSecurityMfaStatusVisibility, eq: true },
-        },
+        ...mfaPanels(mfaFactors),
         {
           kind: "screen",
           chromeless: true,

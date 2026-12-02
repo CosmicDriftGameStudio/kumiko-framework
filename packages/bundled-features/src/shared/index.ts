@@ -23,6 +23,11 @@ export {
   sanitizePdfAttachmentFileName,
 } from "./attachment-file-name.ts";
 export {
+  type ActiveMembershipChoice,
+  chooseActiveMembership,
+  type MembershipCandidate,
+} from "./choose-active-membership.ts";
+export {
   type ChunkedMigrationOptions,
   type ChunkedMigrationResult,
   type ChunkedMigrationStopReason,
@@ -42,6 +47,14 @@ export {
   KMS_POOL_CONCURRENCY,
 } from "./decrypt-stored-pii.ts";
 export { PDF_MIME_TYPE, sha256Hex } from "./document-bytes.ts";
+export {
+  createEmailLoginCodeStore,
+  decoyRequestId,
+  EMAIL_LOGIN_CODE_MAX_ATTEMPTS,
+  EMAIL_LOGIN_CODE_TTL_SECONDS,
+  type EmailLoginCodeIssued,
+  type EmailLoginCodeVerifyResult,
+} from "./email-login-code.ts";
 export { encryptForDirectWrite } from "./encrypt-for-direct-write.ts";
 export { entitiesOf } from "./entities-of.ts";
 export { eraseSubjectData } from "./erase-subject-data.ts";
@@ -52,6 +65,11 @@ export { tagOpenerBudgetCutoff } from "./html-tag-budget.ts";
 export { isIdentityV3Hash, verifyIdentityV3Hash } from "./identity-v3-hash.ts";
 export { isTenantDb } from "./is-tenant-db.ts";
 export { createLockoutCounter, type LockoutCounterState } from "./lockout-counter.ts";
+export {
+  buildLoginCodeMailBody,
+  LOGIN_CODE_MAIL_VARIABLES,
+  type LoginCodeMailTexts,
+} from "./login-code-mail.ts";
 export { createMailLocaleTemplates } from "./mail-locale-templates.ts";
 export {
   mailHeading,

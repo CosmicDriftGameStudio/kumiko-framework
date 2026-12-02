@@ -56,13 +56,14 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
   "admin-shell:workspace.tenant": "Administration",
   "audit:nav.auditLog": "Audit",
   "audit:nav.auditLogAllTenants": "Audit log (all tenants)",
-  "auth-mfa:entity:__action-form__:field:code": "Code from your authenticator app",
+  "auth-mfa:entity:__action-form__:field:code": "Code",
   "auth-email-password:feature.label": "Sign-in",
   "auth-email-password:notify.password-reset.label": "Password reset",
   "auth-email-password:notify.account-unlock.label": "Account unlock",
   "auth-email-password:notify.email-verification.label": "Email verification",
   "auth-email-password:notify.signup-activation.label": "Sign-up activation",
   "auth-email-password:notify.invite.label": "Invitation",
+  "auth-email-password:notify.login-code.label": "Sign-in code",
   "compliance-profiles:entity:__action-form__:field:profileKey": "Compliance profile",
   "compliance-profiles:entity:__action-form__:field:profileKey:option:de-hr-dsgvo-hgb":
     "Germany HR — GDPR + HGB + personnel files",
@@ -948,4 +949,7 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
   "connectors.files.col.path": "Path",
   "connectors.files.deleting": "being deleted",
   "connectors.files.first": "Back to the first files",
+  "screen:auth-mfa-enable-email.title": "Code by e-mail",
+  "screen:auth-mfa-disable-email.title": "Turn off code by e-mail",
+  "auth-mfa:notify.mfa-email-code.label": "Verification code (second factor)",
 };

@@ -24,6 +24,8 @@ const RELEASABLE_FIELDS: Readonly<Record<string, string>> = {
   "tenant/tenant-invitation": "id role globalRoles status membershipVersion expiresAt",
   "secrets/tenant-secret": "id key kekVersion",
   "auth-mfa/user-mfa": "id userId enabledAt lastUsedAt",
+  "auth-mfa/user-mfa-email": "id userId enabledAt lastUsedAt",
+  "auth-passkey/user-passkey": "id userId signCount backedUp lastUsedAt",
   "readiness/probe-run":
     "id status includePaid includeSystemProbes triggeredByUserId requestedAt startedAt finishedAt durationMs okCount failedCount skippedCount results",
   "delivery/notification-preference": "id userId notificationType channel enabled",

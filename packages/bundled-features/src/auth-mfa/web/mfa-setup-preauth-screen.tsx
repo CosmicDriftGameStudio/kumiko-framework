@@ -13,10 +13,17 @@
 // has useSession() in scope) must call refresh() there, otherwise the app
 // stays "unauthenticated" until the next reload.
 
-import { usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
+import { useOnKeyChange, usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
+import { Stack } from "@cosmicdrift/kumiko-renderer/web";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { AuthCard } from "../../auth-email-password/web/index.ts";
+import type { MfaFactor } from "./constants.ts";
 import { confirmMfaSetupPreauth, startMfaSetupPreauth } from "./mfa-client.ts";
+import {
+  fetchMfaOptions,
+  type MfaEmailSetupPreauthStart,
+  startMfaEmailSetupPreauth,
+} from "./mfa-email-client.ts";
 
 type SetupState = {
   readonly setupToken: string;
@@ -36,6 +43,12 @@ function reasonToKey(reason: string): string {
   switch (reason) {
     case "invalid_totp_code":
       return "auth.mfa.errors.invalidCode";
+    case "invalid_email_code":
+      return "auth.mfa.errors.invalidEmailCode";
+    case "email_code_expired":
+      return "auth.mfa.errors.emailCodeExpired";
+    case "mfa_no_email_address":
+      return "auth.mfa.errors.noEmailAddress";
     case "mfa_already_enabled":
       return "auth.mfa.errors.mfaAlreadyEnabled";
     case "invalid_setup_token":
@@ -82,6 +95,66 @@ export function MfaSetupPreauthScreen({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [retryAfterSeconds, setRetryAfterSeconds] = useState<number | null>(null);
+
+  const [emailSetup, setEmailSetup] = useState<MfaEmailSetupPreauthStart | null>(null);
+  // The server decides which factors it offers; null until its answer arrives.
+  const [factors, setFactors] = useState<readonly MfaFactor[] | null>(null);
+  useOnKeyChange(preauthSetupToken, () => {
+    void fetchMfaOptions().then((res) => {
+      setFactors(res.kind === "success" ? res.data.factors : ["totp"]);
+    });
+  });
+  const offersTotp = factors?.includes("totp") ?? false;
+  const offersEmail = factors?.includes("email") ?? false;
+
+  const startEmailSetup = async (): Promise<void> => {
+    setBusy(true);
+    setError(null);
+    setRetryAfterSeconds(null);
+    try {
+      const res = await startMfaEmailSetupPreauth(preauthSetupToken);
+      if (res.kind !== "success") {
+        setError(res.error.reason);
+        setRetryAfterSeconds(res.error.retryAfterSeconds ?? null);
+        return;
+      }
+      setEmailSetup(res.data);
+      setCode("");
+    } catch {
+      setError("setup_failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirmEmailSetup = async (submittedCode: string): Promise<void> => {
+    if (!emailSetup || busy) return;
+    setBusy(true);
+    setError(null);
+    setRetryAfterSeconds(null);
+    try {
+      const res = await confirmMfaSetupPreauth(emailSetup.setupToken, submittedCode);
+      if (res.kind !== "success") {
+        setError(res.error.reason);
+        setRetryAfterSeconds(res.error.retryAfterSeconds ?? null);
+        if (
+          res.error.reason === "invalid_setup_token" ||
+          res.error.reason === "invalid_challenge_token" ||
+          res.error.reason === "email_code_expired"
+        ) {
+          setEmailSetup(null);
+        }
+        setCode("");
+        setAttempt((n) => n + 1);
+        return;
+      }
+      onSuccess?.(res.data.landingPath);
+    } catch {
+      setError("setup_failed");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const startSetup = async (): Promise<void> => {
     setBusy(true);
@@ -150,6 +223,11 @@ export function MfaSetupPreauthScreen({
     void confirmSetup(code);
   };
 
+  const onEmailSubmit = (e?: FormEvent): void => {
+    e?.preventDefault();
+    void confirmEmailSetup(code);
+  };
+
   return (
     <AuthCard
       title={title ?? t("auth.mfa.setup.title")}
@@ -163,20 +241,75 @@ export function MfaSetupPreauthScreen({
         </Banner>
       ) : null}
 
-      {!setup && (
+      {factors !== null && !setup && !emailSetup && (
         <Section testId="mfa-setup-preauth-intro">
-          <span className="text-sm text-muted-foreground">{t("auth.mfa.setup.intro")}</span>
-          <div className="flex justify-end">
-            <Button
-              variant="primary"
-              onClick={() => void startSetup()}
-              loading={busy}
-              disabled={busy}
-            >
-              {t("auth.mfa.setup.start")}
-            </Button>
+          <span className="text-sm text-muted-foreground">
+            {offersTotp && offersEmail ? t("auth.mfa.setup.chooseIntro") : null}
+            {offersTotp && !offersEmail ? t("auth.mfa.setup.intro") : null}
+            {!offersTotp && offersEmail ? t("auth.mfa.setup.emailIntro") : null}
+          </span>
+          <div className="flex justify-end gap-2">
+            {offersTotp ? (
+              <Button
+                variant="primary"
+                onClick={() => void startSetup()}
+                loading={busy}
+                disabled={busy}
+              >
+                {offersEmail ? t("auth.mfa.setup.chooseApp") : t("auth.mfa.setup.start")}
+              </Button>
+            ) : null}
+            {offersEmail ? (
+              <Button
+                variant={offersTotp ? "secondary" : "primary"}
+                onClick={() => void startEmailSetup()}
+                loading={busy}
+                disabled={busy}
+              >
+                {t("auth.mfa.setup.chooseEmail")}
+              </Button>
+            ) : null}
           </div>
         </Section>
+      )}
+
+      {emailSetup && (
+        <Form onSubmit={onEmailSubmit}>
+          <Section testId="mfa-setup-preauth-email">
+            <span className="text-sm text-muted-foreground">
+              {t("auth.mfa.setup.emailSentTo", { email: emailSetup.maskedEmail })}
+            </span>
+            <Field
+              id="mfa-setup-preauth-email-code"
+              label={t("auth.mfa.verify.emailCode")}
+              required
+            >
+              <Input
+                key={attempt}
+                kind="code"
+                length={6}
+                id="mfa-setup-preauth-email-code"
+                name="mfa-setup-preauth-email-code"
+                value={code}
+                onChange={setCode}
+                onComplete={(next) => void confirmEmailSetup(next)}
+                disabled={busy}
+                hasError={error !== null}
+                autoFocus
+              />
+            </Field>
+            <div className="flex justify-end">
+              <Button
+                type="submit"
+                variant="primary"
+                loading={busy}
+                disabled={busy || code.length !== 6}
+              >
+                {t("auth.mfa.setup.confirm")}
+              </Button>
+            </div>
+          </Section>
+        </Form>
       )}
 
       {setup && (
@@ -205,7 +338,7 @@ export function MfaSetupPreauthScreen({
               </code>
             </div>
 
-            <div className="flex flex-col gap-2">
+            <Stack gap="sm">
               <span className="text-sm font-semibold">{t("auth.mfa.enable.recoveryTitle")}</span>
               <span className="text-xs text-muted-foreground">
                 {t("auth.mfa.enable.recoveryHint")}
@@ -222,7 +355,7 @@ export function MfaSetupPreauthScreen({
                   onChange={setAcknowledged}
                 />
               </Field>
-            </div>
+            </Stack>
 
             <Field id="mfa-setup-preauth-code" label={t("auth.mfa.enable.code")} required>
               <Input

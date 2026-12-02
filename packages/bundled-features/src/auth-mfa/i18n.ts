@@ -9,6 +9,7 @@ import { AuthMfaHandlers as H } from "./web/constants.ts";
 type LocalizedString = { readonly en: string };
 
 export const AUTH_MFA_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = {
+  "auth-mfa:notify.mfa-email-code.label": { en: "Verification code (second factor)" },
   [handlerTitleKey(H.enableConfirm)]: { en: "Confirm two-factor setup" },
   [handlerFieldLabelKey(H.enableConfirm, "setupToken")]: { en: "Setup token" },
   [handlerFieldLabelKey(H.enableConfirm, "code")]: { en: "Code" },
@@ -55,5 +56,32 @@ export const AUTH_MFA_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = 
   // action-form-shim.ts) — required by the i18n boot-validator
   // (requiredKeysFromScreen); the declarative renderer resolves this through
   // the schema payload, not a client component's t().
-  "auth-mfa:entity:__action-form__:field:code": { en: "Code from your authenticator app" },
+  "auth-mfa:entity:__action-form__:field:code": { en: "Code" },
+
+  "auth-mfa.screen.auth-mfa-enable-email.subtitle": {
+    en: "Receive a sign-in code by e-mail instead of using an authenticator app.",
+  },
+  "auth-mfa.screen.auth-mfa-disable-email.subtitle": {
+    en: "Turn off the e-mail code. Other sessions and access tokens are signed out.",
+  },
+  "screen:auth-mfa-enable-email.title": {
+    en: "Code by e-mail",
+  },
+  "screen:auth-mfa-disable-email.title": {
+    en: "Turn off code by e-mail",
+  },
+  "mfa.enableEmail.start": { en: "Send code" },
+  "mfa.enableEmail.reveal.title": { en: "Check your inbox" },
+  "mfa.enableEmail.reveal.hint": {
+    en: "We sent a 6-digit code to this address. Enter it below to turn on the e-mail code.",
+  },
+  "mfa.enableEmail.done": {
+    en: "The e-mail code is now turned on.",
+  },
+  "mfa.email.reveal.sentTo": { en: "Code sent to" },
+  "mfa.disableEmail.start": { en: "Send code" },
+  "mfa.disableEmail.reveal.title": { en: "Check your inbox" },
+  "mfa.disableEmail.reveal.hint": {
+    en: "We sent a 6-digit code to this address. Enter it below to turn off the e-mail code.",
+  },
 };

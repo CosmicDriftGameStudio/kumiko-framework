@@ -1,6 +1,7 @@
 import { defineFeature, type FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
 import { type FeatureWithEnvSchema, featureWithEnvSchema } from "@cosmicdrift/kumiko-framework/env";
 import * as z from "zod";
+import { LOGIN_CODE_MAIL_VARIABLES } from "../shared/index.ts";
 import type { AuthMailLocale } from "./email-templates.ts";
 import { changePasswordWrite } from "./handlers/change-password.write.ts";
 import { createConfirmAccountUnlockHandler } from "./handlers/confirm-account-unlock.write.ts";
@@ -15,6 +16,7 @@ import { inviteInfoQuery } from "./handlers/invite-info.query.ts";
 import { createInviteSignupCompleteHandler } from "./handlers/invite-signup-complete.write.ts";
 import { createLoginHandler, type LoginHandlerOptions } from "./handlers/login.write.ts";
 import { loginOptionsQuery } from "./handlers/login-options.query.ts";
+import { createLoginWithCodeHandler } from "./handlers/login-with-code.write.ts";
 import { logoutWrite } from "./handlers/logout.write.ts";
 import {
   createRequestAccountUnlockHandler,
@@ -22,6 +24,10 @@ import {
 } from "./handlers/request-account-unlock.write.ts";
 import { createRequestEmailVerificationHandler } from "./handlers/request-email-verification.write.ts";
 import { createRequestInitialPasswordHandler } from "./handlers/request-initial-password.write.ts";
+import {
+  createRequestLoginCodeHandler,
+  type LoginCodeOptions,
+} from "./handlers/request-login-code.write.ts";
 import { createRequestPasswordResetHandler } from "./handlers/request-password-reset.write.ts";
 import { createResetPasswordHandler } from "./handlers/reset-password.write.ts";
 import { selfRegistrationStatusQuery } from "./handlers/self-registration-status.query.ts";
@@ -33,13 +39,19 @@ import {
 import { createSwitchTenantMfaGateHandler } from "./handlers/switch-tenant-mfa-gate.write.ts";
 import { createVerifyEmailHandler } from "./handlers/verify-email.write.ts";
 import { AUTH_EMAIL_PASSWORD_HANDLER_I18N } from "./i18n.ts";
+import { loginCodeLocalizedTemplate } from "./login-code-mail.ts";
 import {
   AUTH_MAIL_VARIABLES,
   authMailLocalizedTemplate,
   INVITE_MAIL_VARIABLES,
   sendsMagicLinkMail,
 } from "./mail-notifications.ts";
-import { assertSignedTokenSecretsLongEnough } from "./validate-options.ts";
+import {
+  assertCodeLoginHasNoEmailMfaFactor,
+  assertLoginMethodsValid,
+  assertSignedTokenSecretsLongEnough,
+} from "./validate-options.ts";
+import { DEFAULT_LOGIN_METHODS, type LoginMethod } from "./web/constants.ts";
 import { AUTH_EMAIL_PASSWORD_MAIL_I18N } from "./web/mail-i18n.ts";
 
 /**
@@ -146,6 +158,10 @@ export type AuthEmailPasswordOptions = {
   readonly signup?: SignupOptions;
   readonly invite?: InviteOptions;
   readonly accountUnlock?: AccountUnlockOptions;
+  /** Ways to sign in; default `["password"]`. `"code"` registers request-login-code and login-with-code. */
+  readonly loginMethods?: readonly LoginMethod[];
+  /** Mail link and locale for the sign-in code mail; only read when `loginMethods` has `"code"`. */
+  readonly loginCode?: LoginCodeOptions;
 };
 
 // Auth feature — email+password login. Depends on the user feature for
@@ -159,6 +175,11 @@ export function createAuthEmailPasswordFeature(
     emailVerification: opts.emailVerification,
     accountUnlock: opts.accountUnlock,
   });
+
+  const loginMethods = opts.loginMethods ?? DEFAULT_LOGIN_METHODS;
+  assertLoginMethodsValid(loginMethods);
+  const passwordLogin = loginMethods.includes("password");
+  const codeLogin = loginMethods.includes("code");
 
   const strictVerification =
     opts.emailVerification !== undefined && (opts.emailVerification.mode ?? "strict") === "strict";
@@ -189,7 +210,7 @@ export function createAuthEmailPasswordFeature(
     // All five magic-link flows (reset/verify/signup/invite/unlock) dispatch
     // via ctx.notify → delivery must be mounted. Fail closed at boot instead
     // of silently dropping the mail.
-    if (sendsMagicLinkMail(opts)) r.requires({ features: ["delivery"] });
+    if (sendsMagicLinkMail(opts) || codeLogin) r.requires({ features: ["delivery"] });
     r.envSchema(authEmailPasswordEnvSchema);
     r.translations({ keys: AUTH_EMAIL_PASSWORD_MAIL_I18N });
     r.translations({ keys: AUTH_EMAIL_PASSWORD_HANDLER_I18N });
@@ -227,17 +248,33 @@ export function createAuthEmailPasswordFeature(
       localizedTemplate: authMailLocalizedTemplate("invite"),
     });
 
+    if (codeLogin) {
+      r.bootCheck(({ features }) => assertCodeLoginHasNoEmailMfaFactor(features));
+      r.notification({
+        name: "login-code",
+        variables: LOGIN_CODE_MAIL_VARIABLES,
+        localizedTemplate: loginCodeLocalizedTemplate(),
+      });
+    }
+
     const handlers = {
-      login: r.writeHandler(
-        createLoginHandler({
-          strictEmailVerification: strictVerification,
-          accountLockout: opts.accountLockout,
-          mfaStatusChecker: opts.mfaStatusChecker,
-        }),
-      ),
+      ...(passwordLogin && {
+        login: r.writeHandler(
+          createLoginHandler({
+            strictEmailVerification: strictVerification,
+            accountLockout: opts.accountLockout,
+            mfaStatusChecker: opts.mfaStatusChecker,
+          }),
+        ),
+      }),
       changePassword: r.writeHandler(changePasswordWrite),
       logout: r.writeHandler(logoutWrite),
     };
+
+    if (codeLogin) {
+      r.writeHandler(createRequestLoginCodeHandler(opts.loginCode));
+      r.writeHandler(createLoginWithCodeHandler({ mfaStatusChecker: opts.mfaStatusChecker }));
+    }
 
     if (opts.mfaStatusChecker) {
       r.writeHandler(createSwitchTenantMfaGateHandler({ mfaStatusChecker: opts.mfaStatusChecker }));

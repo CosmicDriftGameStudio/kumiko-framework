@@ -17,6 +17,14 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.login.submitting": "…",
     "auth.login.forgotPassword": "Forgot password?",
     "auth.login.unlockAccount": "Unlock account?",
+    "auth.login.codeStart": "Email me a sign-in code",
+    "auth.login.codeSend": "Send code",
+    "auth.login.codeSent":
+      "If an account exists for this address, we have emailed a 6-digit code. It is valid for 10 minutes.",
+    "auth.login.codeLabel": "Code",
+    "auth.login.codeSubmit": "Sign in",
+    "auth.login.codeOtherEmail": "Use a different address",
+    "auth.login.codeUsePassword": "Sign in with password instead",
     "auth.login.sessionEnded": "Your session has ended. Please sign in again.",
     "auth.login.resendVerification": "Send verification email again",
     "auth.login.resendSuccess": "We've sent you a new verification email.",
@@ -44,6 +52,7 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.errors.mfaSetupRequired":
       "Two-factor authentication required. Please contact your administrator.",
     "auth.errors.invalidResetToken": "Link is invalid or expired. Please request a new one.",
+    "auth.errors.invalidLoginCode": "This code is invalid or has expired.",
     "auth.errors.invalidVerificationToken": "Verification link is invalid or expired.",
     "auth.errors.invalidUnlockToken":
       "Unlock link is invalid or expired. Please request a new one.",

@@ -108,6 +108,10 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Falls Sie diese Einladung nicht erwartet haben, können Sie diese E-Mail ignorieren.",
   "auth.mail.invite.intro":
     "Sie wurden zu einem {app}-Workspace als {role} eingeladen. Klicken Sie auf den folgenden Link, um die Einladung anzunehmen:",
+  "auth.mail.loginCode.ignore":
+    "Wenn Sie sich nicht anmelden wollten, können Sie diese E-Mail ignorieren.",
+  "auth.mail.loginCode.intro": "mit diesem Code melden Sie sich an:",
+  "auth.mail.loginCode.subject": "Ihr Anmeldecode",
   "auth.mail.reset.ignore":
     "Falls Sie keinen Reset angefordert haben, können Sie diese E-Mail einfach ignorieren. Ihr Passwort bleibt unverändert.",
   "auth.mail.reset.intro":

@@ -14,6 +14,43 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { collectErasureFailure, throwIfErasureFailed } from "../shared/index.ts";
 import { userMfaEntity, userMfaTable } from "./schema/user-mfa.ts";
+import { userMfaEmailEntity, userMfaEmailTable } from "./schema/user-mfa-email.ts";
+
+const emailExecutor = createEventStoreExecutor(userMfaEmailTable, userMfaEmailEntity, {
+  entityName: "user-mfa-email",
+});
+
+export const userMfaEmailExportHook: UserDataExportHook = async (ctx) => {
+  const rows = await ctx.db.selectMany<{ id: string; enabledAt: unknown }>(userMfaEmailTable, {
+    userId: ctx.userId,
+    tenantId: ctx.tenantId,
+  });
+  if (rows.length === 0) return null;
+  return {
+    entity: "user-mfa-email",
+    rows: rows.map((r) => ({ enrolled: true, enabledAt: String(r.enabledAt ?? "") })),
+  };
+};
+
+export const userMfaEmailDeleteHook: UserDataDeleteHook = async (ctx) => {
+  const rows = await ctx.db.selectMany<{ id: string }>(userMfaEmailTable, {
+    userId: ctx.userId,
+    tenantId: ctx.tenantId,
+  });
+  // skip: no e-mail factor enrolled for this user
+  if (rows.length === 0) return;
+  const systemUser = createSystemUser(ctx.tenantId);
+  const failures: string[] = [];
+  for (const row of rows) {
+    collectErasureFailure(
+      await emailExecutor.forget({ id: row.id }, systemUser, ctx.db),
+      "user-mfa-email",
+      row.id,
+      failures,
+    );
+  }
+  throwIfErasureFailed(failures);
+};
 
 const executor = createEventStoreExecutor(userMfaTable, userMfaEntity, {
   entityName: "user-mfa",

@@ -2,8 +2,8 @@ import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
 import { UserQueries } from "../../user/index.ts";
 import { base32Encode } from "../base32.ts";
-import { findUserMfaRow } from "../db/queries.ts";
-import { mfaAlreadyEnabled } from "../errors.ts";
+import { findUserMfaEmailRow, findUserMfaRow } from "../db/queries.ts";
+import { mfaAlreadyEnabled, mfaOtherFactorActive } from "../errors.ts";
 import { signMfaSetupToken } from "../mfa-setup-token.ts";
 import { buildOtpauthUri } from "../otpauth-uri.ts";
 import { generateRecoveryCodes, hashRecoveryCodes } from "../recovery-codes.ts";
@@ -56,6 +56,9 @@ export function createEnableStartHandler(opts: EnableStartOptions) {
     handler: async (event, ctx) => {
       const existing = await findUserMfaRow(ctx.db, event.user);
       if (existing) return mfaAlreadyEnabled();
+      if (await findUserMfaEmailRow(ctx.db, event.user)) {
+        return mfaOtherFactorActive();
+      }
 
       let accountLabel = event.payload.accountLabel;
       if (!accountLabel) {

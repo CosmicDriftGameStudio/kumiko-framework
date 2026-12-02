@@ -16,6 +16,7 @@ import {
 import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
 import * as z from "zod";
 import {
+  chooseActiveMembership,
   mintAuthSession,
   normalizeEmail,
   verifyDummyPassword,
@@ -221,38 +222,16 @@ export async function gateResolveMembership(
     return reject(noMembership());
   }
 
-  const preferred =
-    found.lastActiveTenantId !== null && found.lastActiveTenantId !== undefined
-      ? memberships.find((m) => m.tenantId === found.lastActiveTenantId)
-      : undefined;
-  const candidates = preferred
-    ? [preferred, ...memberships.filter((m) => m !== preferred)]
-    : memberships;
+  const choice = await chooseActiveMembership(ctx, found.id, found.lastActiveTenantId, memberships);
+  if (choice.kind === "principal-blocked") return reject(invalidCredentials());
+  if (choice.kind === "none") return reject(noMembership());
 
-  const globalRoles = parseRoles(found.roles ?? null);
-
-  for (const candidate of candidates) {
-    const active = await ctx.auth.resolveActiveMembership(found.id, candidate.tenantId);
-    if (active.kind === "rejected") {
-      // A blocked principal is blocked for every tenant, so stop here;
-      // not_a_member/tenant_teardown are per-tenant — try the next candidate.
-      if (active.reason === "principal_blocked") {
-        return reject(invalidCredentials());
-      }
-      continue;
-    }
-    const chosen: Membership = {
-      tenantId: active.membership.tenantId,
-      roles: active.membership.roles,
-    };
-    // buildSessionRoles calls stripForbiddenMembershipRoles to strip reserved
-    // roles only (globalRoles keeps SystemAdmin) — read-time backstop against a
-    // rebuild-resurrected role.
-    const mergedRoles = buildSessionRoles(globalRoles, chosen.roles);
-    return ok({ chosen, mergedRoles });
-  }
-
-  return reject(noMembership());
+  const chosen: Membership = choice.membership;
+  // buildSessionRoles calls stripForbiddenMembershipRoles to strip reserved
+  // roles only (globalRoles keeps SystemAdmin) — read-time backstop against a
+  // rebuild-resurrected role.
+  const mergedRoles = buildSessionRoles(parseRoles(found.roles ?? null), chosen.roles);
+  return ok({ chosen, mergedRoles });
 }
 
 // Shared by the password login and sessionForVerifiedUser: status gate, membership
@@ -367,6 +346,34 @@ export async function sessionForVerifiedUser(
   return { isSuccess: true, data: session };
 }
 
+// Everything after the credential proof: status and membership gates, MFA gate,
+// session. Shared by the password login and the e-mail code login so both answer
+// with the same LoginResult and a TOTP user is challenged either way.
+export async function completeLoginAfterCredentials(
+  ctx: HandlerContext,
+  opts: LoginHandlerOptions,
+  found: AuthUserRow,
+): Promise<WriteResult<LoginResult>> {
+  const membershipGate = await gateAccountMemberships(ctx, found);
+  if (!membershipGate.ok) return membershipGate.result;
+  const { chosen, mergedRoles } = membershipGate.value;
+
+  const mfaGate = await gateEnforceMfa(ctx, opts, found.id, chosen.tenantId, mergedRoles);
+  if (mfaGate !== undefined) {
+    return { isSuccess: true, data: mfaGate };
+  }
+
+  const session = await gateBuildSession(
+    ctx,
+    found.id,
+    chosen.tenantId,
+    mergedRoles,
+    found.timezone,
+    found.locale,
+  );
+  return { isSuccess: true, data: session };
+}
+
 // Login — unauthenticated entry point. The route is wired public (no JWT
 // middleware), dispatching with the framework's anonymous identity for the
 // handler's access check. Everything inside the handler goes through
@@ -435,24 +442,7 @@ export function createLoginHandler(opts: LoginHandlerOptions = {}) {
       const emailGate = gateEnforceEmailVerified(found, strictVerification);
       if (!emailGate.ok) return emailGate.result;
 
-      const membershipGate = await gateAccountMemberships(ctx, found);
-      if (!membershipGate.ok) return membershipGate.result;
-      const { chosen, mergedRoles } = membershipGate.value;
-
-      const mfaGate = await gateEnforceMfa(ctx, opts, found.id, chosen.tenantId, mergedRoles);
-      if (mfaGate !== undefined) {
-        return { isSuccess: true, data: mfaGate };
-      }
-
-      const session = await gateBuildSession(
-        ctx,
-        found.id,
-        chosen.tenantId,
-        mergedRoles,
-        found.timezone,
-        found.locale,
-      );
-      return { isSuccess: true, data: session };
+      return completeLoginAfterCredentials(ctx, opts, found);
     },
   });
 }

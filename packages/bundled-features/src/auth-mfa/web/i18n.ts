@@ -64,6 +64,21 @@ export const defaultTranslations: TranslationsByLocale = {
       "Save these codes somewhere safe. The old codes stop working immediately.",
     "auth.mfa.regenerate.acknowledge": "I've saved my new recovery codes.",
     "auth.mfa.regenerate.done": "Done",
+    "auth.mfa.verify.emailSubtitle": "We sent a 6-digit code to {email}.",
+    "auth.mfa.verify.emailCode": "Code from the e-mail",
+    "auth.mfa.verify.resend": "Send new code",
+    "auth.mfa.verify.resent": "A new code is on its way.",
+    "auth.mfa.errors.invalidEmailCode": "Invalid code. Please try again.",
+    "auth.mfa.errors.emailCodeExpired": "This code has expired. Please request a new one.",
+    "auth.mfa.errors.mfaOtherFactorActive":
+      "Another second factor is already on. Turn it off first.",
+    "auth.mfa.errors.noEmailAddress": "Your account has no e-mail address to send the code to.",
+    "auth.mfa.errors.resendTooSoon": "Please wait a moment before requesting another code.",
+    "auth.mfa.setup.chooseIntro": "Choose how you want to receive your second factor.",
+    "auth.mfa.setup.chooseApp": "Authenticator app",
+    "auth.mfa.setup.chooseEmail": "Code by e-mail",
+    "auth.mfa.setup.emailIntro": "We will send a code to your account e-mail address.",
+    "auth.mfa.setup.emailSentTo": "We sent a 6-digit code to {email}. Enter it to finish.",
   },
 };
 

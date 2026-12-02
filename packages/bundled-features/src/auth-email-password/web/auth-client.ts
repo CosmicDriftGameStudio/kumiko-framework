@@ -89,11 +89,15 @@ export function toLoginResponse(
 // account_locked, no_membership, rate_limited). The server sets cookies
 // automatically on any 200.
 export async function login(req: LoginRequest): Promise<LoginResult> {
-  const res = await fetch("/api/auth/login", {
+  return postLogin("/api/auth/login", req);
+}
+
+async function postLogin(path: string, payload: Record<string, unknown>): Promise<LoginResult> {
+  const res = await fetch(path, {
     method: "POST",
     credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(req),
+    body: JSON.stringify(payload),
   });
   if (res.status === 429) {
     return { kind: "failure", error: { reason: "rate_limited" } };
@@ -396,4 +400,36 @@ export async function fetchCurrentUser(): Promise<CurrentUserProfile | null> {
     }),
     globalRoles: parseRoles(body.data.roles),
   };
+}
+
+export type LoginCodeRequestResult =
+  | { readonly ok: true; readonly requestId: string }
+  | { readonly ok: false; readonly error: AuthTokenFailure };
+
+const LOGIN_CODE_REQUEST_ID_FIELD = "requestId";
+
+// POST /api/auth/request-login-code. Answers with a requestId for known and
+// unknown addresses alike (no account enumeration); the code only travels by mail.
+export async function requestLoginCode(
+  email: string,
+  returnTo?: string,
+): Promise<LoginCodeRequestResult> {
+  const result = await postJson("/api/auth/request-login-code", {
+    email,
+    ...(returnTo !== undefined && { returnTo }),
+  });
+  if (result.kind === "failure") return { ok: false, error: tokenFailure(result) };
+  const requestId = result.data[LOGIN_CODE_REQUEST_ID_FIELD];
+  return typeof requestId === "string"
+    ? { ok: true, requestId }
+    : { ok: false, error: { reason: "unknown" } };
+}
+
+// POST /api/auth/login-with-code. Same result shapes as login(): session, MFA
+// challenge, MFA setup required, or a failure (invalid_login_code for any bad code).
+export async function loginWithCode(req: {
+  readonly requestId: string;
+  readonly code: string;
+}): Promise<LoginResult> {
+  return postLogin("/api/auth/login-with-code", req);
 }

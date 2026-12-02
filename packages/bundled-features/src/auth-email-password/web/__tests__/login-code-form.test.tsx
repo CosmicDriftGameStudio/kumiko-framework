@@ -1,0 +1,100 @@
+import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { fileURLToPath } from "node:url";
+import { mockModuleForFile } from "@cosmicdrift/kumiko-testing/helpers/mock-module";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import type { LoginCodeRequestResult, LoginResult } from "../auth-client.ts";
+import { LoginCodeForm } from "../login-code-form.tsx";
+import { LoginScreen } from "../login-screen.tsx";
+import { makeSessionApi, renderWithProviders } from "./test-utils.tsx";
+
+const requestLoginCodeMock = mock<() => Promise<LoginCodeRequestResult>>(async () => ({
+  ok: true,
+  requestId: "request-id-1",
+}));
+const loginWithCodeMock = mock<(req: { requestId: string; code: string }) => Promise<LoginResult>>(
+  async () => ({ kind: "failure", error: { reason: "invalid_login_code" } }),
+);
+mockModuleForFile(
+  fileURLToPath(new URL("../auth-client.ts", import.meta.url)),
+  await import("../auth-client.ts"),
+  { requestLoginCode: requestLoginCodeMock, loginWithCode: loginWithCodeMock },
+);
+
+describe("LoginCodeForm", () => {
+  beforeEach(() => {
+    requestLoginCodeMock.mockClear();
+    loginWithCodeMock.mockClear();
+  });
+
+  test("address -> code field -> login-with-code with the requestId from the request", async () => {
+    loginWithCodeMock.mockImplementationOnce(async () => ({
+      kind: "success",
+      data: { token: "t", user: { id: "u1", tenantId: "t1", roles: [] } },
+    }));
+    const session = makeSessionApi({ status: "unauthenticated", user: null });
+    renderWithProviders(<LoginCodeForm />, { session });
+
+    fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: "demo@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send code" }));
+
+    const codeInput = await screen.findByLabelText(/^Code/);
+    expect(requestLoginCodeMock).toHaveBeenCalledTimes(1);
+    expect(codeInput.getAttribute("autocomplete")).toBe("one-time-code");
+    fireEvent.change(codeInput, { target: { value: "123456" } });
+
+    await waitFor(() =>
+      expect(loginWithCodeMock).toHaveBeenCalledWith({ requestId: "request-id-1", code: "123456" }),
+    );
+  });
+
+  test("a wrong code shows the generic invalid-code message", async () => {
+    renderWithProviders(<LoginCodeForm initialEmail="demo@example.com" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Send code" }));
+    const codeInput = await screen.findByLabelText(/^Code/);
+    fireEvent.change(codeInput, { target: { value: "000000" } });
+
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toBe("This code is invalid or has expired."),
+    );
+  });
+
+  test("an MFA challenge is handed to onMfaChallenge", async () => {
+    loginWithCodeMock.mockImplementationOnce(async () => ({
+      kind: "mfa-challenge",
+      challengeToken: "challenge-1",
+    }));
+    const onMfaChallenge = mock((_token: string): void => {});
+    renderWithProviders(
+      <LoginCodeForm initialEmail="demo@example.com" onMfaChallenge={onMfaChallenge} />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Send code" }));
+    fireEvent.change(await screen.findByLabelText(/^Code/), { target: { value: "654321" } });
+
+    await waitFor(() => expect(onMfaChallenge).toHaveBeenCalledWith("challenge-1"));
+  });
+});
+
+describe("LoginScreen with loginMethods", () => {
+  test('["code"] shows only the code way: no password field', () => {
+    renderWithProviders(<LoginScreen loginMethods={["code"]} />);
+    expect(screen.queryByLabelText(/^Password/)).toBeNull();
+    screen.getByRole("button", { name: "Send code" });
+  });
+
+  test('["password", "code"] offers the code way next to the password form', () => {
+    renderWithProviders(<LoginScreen loginMethods={["password", "code"]} />);
+    screen.getByLabelText(/^Password/);
+
+    fireEvent.click(screen.getByRole("button", { name: "Email me a sign-in code" }));
+
+    expect(screen.queryByLabelText(/^Password/)).toBeNull();
+    screen.getByRole("button", { name: "Send code" });
+  });
+
+  test('["password"] has no code way', () => {
+    renderWithProviders(<LoginScreen loginMethods={["password"]} />);
+    expect(screen.queryByRole("button", { name: "Email me a sign-in code" })).toBeNull();
+  });
+});

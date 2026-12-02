@@ -46,6 +46,7 @@ import { mfaStatusCheckerFromFeature } from "../feature-exports.ts";
 import { signMfaPreauthSetupToken } from "../mfa-preauth-setup-token.ts";
 import { verifyMfaSetupToken } from "../mfa-setup-token.ts";
 import { userMfaEntity } from "../schema/user-mfa.ts";
+import { userMfaEmailEntity } from "../schema/user-mfa-email.ts";
 import { currentTotpCode } from "../totp.ts";
 import { AuthMfaHandlers } from "../web/constants.ts";
 
@@ -90,6 +91,7 @@ beforeAll(async () => {
   await unsafeCreateEntityTable(stack.db, userEntity);
   await unsafeCreateEntityTable(stack.db, tenantEntity);
   await unsafeCreateEntityTable(stack.db, userMfaEntity);
+  await unsafeCreateEntityTable(stack.db, userMfaEmailEntity);
   await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
 });
 

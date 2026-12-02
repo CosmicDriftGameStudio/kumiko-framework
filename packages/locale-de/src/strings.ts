@@ -74,7 +74,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "audit.log.details": "Details",
   "audit:nav.auditLog": "Ereignisprotokoll",
   "audit:nav.auditLogAllTenants": "Protokoll aller Mandanten",
-  "auth-mfa:entity:__action-form__:field:code": "Code aus der Authenticator-App",
+  "auth-mfa:entity:__action-form__:field:code": "Code",
   "auth.errors.accountLocked": "Konto vorübergehend gesperrt.",
   "auth.errors.accountLockedRetry": "Konto gesperrt. Neuer Versuch in {minutes} Minuten.",
   "auth.errors.rateLimitedRetry": "Zu viele Anfragen. Neuer Versuch in {minutes} Minuten.",
@@ -83,6 +83,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.errors.emailNotVerified": "E-Mail-Adresse noch nicht bestätigt.",
   "auth.errors.invalidBody": "Ungültige Eingabe.",
   "auth.errors.invalidCredentials": "E-Mail oder Passwort falsch.",
+  "auth.errors.invalidLoginCode": "Dieser Code ist ungültig oder abgelaufen.",
   "auth.errors.invalidInviteToken":
     "Dieser Einladungslink ist ungültig, abgelaufen oder schon benutzt. Bitte lass dir eine neue Einladung schicken.",
   "auth.errors.inviteEmailMismatch":
@@ -138,6 +139,14 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.login.forgotPassword": "Passwort vergessen?",
   "auth.login.password": "Passwort",
   "auth.login.resendError": "Konnte nicht senden. Bitte erneut versuchen.",
+  "auth.login.codeStart": "Anmeldecode per E-Mail schicken",
+  "auth.login.codeSend": "Code senden",
+  "auth.login.codeSent":
+    "Wenn es für diese Adresse ein Konto gibt, haben wir einen 6-stelligen Code per E-Mail geschickt. Er ist 10 Minuten gültig.",
+  "auth.login.codeLabel": "Code",
+  "auth.login.codeSubmit": "Einloggen",
+  "auth.login.codeOtherEmail": "Andere Adresse verwenden",
+  "auth.login.codeUsePassword": "Stattdessen mit Passwort einloggen",
   "auth.login.resendRateLimited": "Bitte warte kurz und versuche es erneut.",
   "auth.login.resendSuccess": "Wir haben dir eine neue Bestätigungs-Mail geschickt.",
   "auth.login.resendVerification": "Bestätigungs-Mail erneut senden",
@@ -151,6 +160,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth-email-password:notify.email-verification.label": "E-Mail-Bestätigung",
   "auth-email-password:notify.signup-activation.label": "Kontoaktivierung",
   "auth-email-password:notify.invite.label": "Einladung",
+  "auth-email-password:notify.login-code.label": "Anmeldecode",
   "auth.login.unlockAccount": "Konto entsperren?",
   "auth.mail.activation.button": "Konto aktivieren",
   "auth.mail.activation.expiry": "Der Link ist {duration} gültig (bis {when}).",
@@ -186,6 +196,13 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.mail.reset.intro":
     "du hast den Reset deines Passworts für {app} angefordert. Klicke auf den folgenden Link, um ein neues Passwort zu setzen:",
   "auth.mail.reset.subject": "{app} — Passwort zurücksetzen",
+  "auth.mail.loginCode.subject": "Dein Anmeldecode",
+  "auth.mail.loginCode.intro": "mit diesem Code meldest du dich an:",
+  "auth.mail.loginCode.expiry": "Der Code ist {validFor} gültig und lässt sich einmal verwenden.",
+  "auth.mail.loginCode.ignore":
+    "Wenn du dich nicht anmelden wolltest, kannst du diese E-Mail ignorieren.",
+  "auth.mail.loginCode.linkText": "Oder direkt anmelden:",
+  "auth.mail.loginCode.linkLabel": "Mit diesem Code anmelden",
   "auth.mail.unlock.button": "Konto entsperren",
   "auth.mail.unlock.expiry": "Der Link ist {duration} gültig (bis {when}).",
   "auth.mail.unlock.greeting": "Hallo,",
@@ -3572,4 +3589,45 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "connectors.files.col.path": "Pfad",
   "connectors.files.deleting": "wird gelöscht",
   "connectors.files.first": "Zurück zu den ersten Dateien",
+  "auth.mfa.verify.emailSubtitle": "Wir haben einen 6-stelligen Code an {email} gesendet.",
+  "auth.mfa.verify.emailCode": "Code aus der E-Mail",
+  "auth.mfa.verify.resend": "Neuen Code senden",
+  "auth.mfa.verify.resent": "Ein neuer Code ist unterwegs.",
+  "auth.mfa.errors.invalidEmailCode": "Ungültiger Code. Bitte erneut versuchen.",
+  "auth.mfa.errors.emailCodeExpired":
+    "Dieser Code ist abgelaufen. Bitte einen neuen Code anfordern.",
+  "auth.mfa.errors.mfaOtherFactorActive":
+    "Ein anderer zweiter Faktor ist bereits aktiv. Bitte zuerst ausschalten.",
+  "auth.mfa.errors.noEmailAddress":
+    "Dem Konto ist keine E-Mail-Adresse zugeordnet, an die der Code gesendet werden kann.",
+  "auth.mfa.errors.resendTooSoon":
+    "Bitte einen Moment warten, bevor ein weiterer Code angefordert wird.",
+  "auth.mfa.setup.chooseIntro": "Wie soll der zweite Faktor zugestellt werden?",
+  "auth.mfa.setup.chooseApp": "Authenticator-App",
+  "auth.mfa.setup.chooseEmail": "Code per E-Mail",
+  "auth.mfa.setup.emailIntro": "Wir senden einen Code an die E-Mail-Adresse des Kontos.",
+  "auth.mfa.setup.emailSentTo":
+    "Zum Abschluss den 6-stelligen Code eingeben, den wir an {email} gesendet haben.",
+  "auth-mfa.screen.auth-mfa-enable-email.subtitle":
+    "Beim Anmelden einen Code per E-Mail erhalten statt einer Authenticator-App.",
+  "auth-mfa.screen.auth-mfa-disable-email.subtitle":
+    "Code per E-Mail ausschalten. Andere Sitzungen und Zugriffstoken werden abgemeldet.",
+  "screen:auth-mfa-enable-email.title": "Code per E-Mail",
+  "screen:auth-mfa-disable-email.title": "Code per E-Mail ausschalten",
+  "mfa.enableEmail.start": "Code senden",
+  "mfa.enableEmail.reveal.title": "Postfach prüfen",
+  "mfa.enableEmail.reveal.hint":
+    "Wir haben einen 6-stelligen Code an diese Adresse gesendet. Unten eingeben, um den Code per E-Mail einzuschalten.",
+  "mfa.enableEmail.done": "Der Code per E-Mail ist jetzt eingeschaltet.",
+  "mfa.email.reveal.sentTo": "Code gesendet an",
+  "mfa.disableEmail.start": "Code senden",
+  "mfa.disableEmail.reveal.title": "Postfach prüfen",
+  "mfa.disableEmail.reveal.hint":
+    "Wir haben einen 6-stelligen Code an diese Adresse gesendet. Unten eingeben, um den Code per E-Mail auszuschalten.",
+  "auth.mfa.mail.code.subject": "Bestätigungscode",
+  "auth.mfa.mail.code.intro": "Bestätigungscode für Anmeldung und Sicherheitseinstellungen:",
+  "auth.mfa.mail.code.expiry": "Der Code ist {validFor} gültig und lässt sich einmal verwenden.",
+  "auth.mfa.mail.code.ignore":
+    "Wurde der Code nicht angefordert, kann diese E-Mail ignoriert werden; am besten wird das Passwort geändert.",
+  "auth-mfa:notify.mfa-email-code.label": "Bestätigungscode (zweiter Faktor)",
 };

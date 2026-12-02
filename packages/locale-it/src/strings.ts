@@ -74,7 +74,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "audit.log.details": "Dettagli",
   "audit:nav.auditLog": "Registro di audit",
   "audit:nav.auditLogAllTenants": "Registro di audit globale",
-  "auth-mfa:entity:__action-form__:field:code": "Codice della tua app di autenticazione",
+  "auth-mfa:entity:__action-form__:field:code": "Codice",
   "auth.errors.accountLocked": "Account temporaneamente bloccato.",
   "auth.errors.accountLockedRetry": "Account bloccato. Riprova tra {minutes} minuti.",
   "auth.errors.rateLimitedRetry": "Troppe richieste. Riprova tra {minutes} minuti.",
@@ -92,6 +92,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.errors.invalidResetToken": "Il link non è valido o è scaduto. Richiedine uno nuovo.",
   "auth.errors.invalidSignupToken":
     "Il link di attivazione non è valido o è scaduto. Richiedine uno nuovo.",
+  "auth.errors.invalidLoginCode": "Questo codice non è valido o è scaduto.",
   "auth.errors.invalidUnlockToken":
     "Il link di sblocco non è valido o è scaduto. Richiedine uno nuovo.",
   "auth.errors.invalidVerificationToken": "Il link di verifica non è valido o è scaduto.",
@@ -139,6 +140,14 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.login.resendSuccess": "Ti abbiamo inviato una nuova e-mail di verifica.",
   "auth.login.resendVerification": "Invia di nuovo l'e-mail di verifica",
   "auth.login.sessionEnded": "La tua sessione è terminata. Accedi di nuovo.",
+  "auth.login.codeStart": "Inviami un codice di accesso via e-mail",
+  "auth.login.codeSend": "Invia codice",
+  "auth.login.codeSent":
+    "Se esiste un account per questo indirizzo, ti abbiamo inviato un codice di 6 cifre via e-mail. È valido per 10 minuti.",
+  "auth.login.codeLabel": "Codice",
+  "auth.login.codeSubmit": "Accedi",
+  "auth.login.codeOtherEmail": "Usa un altro indirizzo",
+  "auth.login.codeUsePassword": "Accedi invece con la password",
   "auth.login.submit": "Accedi",
   "auth.login.submitting": "…",
   "auth.login.title": "Accedi",
@@ -148,6 +157,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth-email-password:notify.email-verification.label": "Verifica dell'e-mail",
   "auth-email-password:notify.signup-activation.label": "Attivazione della registrazione",
   "auth-email-password:notify.invite.label": "Invito",
+  "auth-email-password:notify.login-code.label": "Codice di accesso",
   "auth.login.unlockAccount": "Sbloccare l'account?",
   "auth.mail.activation.button": "Attiva l'account",
   "auth.mail.activation.expiry": "Il link è valido per {duration} (fino a {when}).",
@@ -182,6 +192,13 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.mail.reset.intro":
     "hai richiesto la reimpostazione della password per {app}. Fai clic sul link qui sotto per impostare una nuova password:",
   "auth.mail.reset.subject": "{app} — Reimposta la tua password",
+  "auth.mail.loginCode.subject": "Il tuo codice di accesso",
+  "auth.mail.loginCode.intro": "usa questo codice per accedere:",
+  "auth.mail.loginCode.expiry":
+    "Il codice è valido per {validFor} e può essere usato una sola volta.",
+  "auth.mail.loginCode.ignore": "Se non hai provato ad accedere, puoi ignorare questa e-mail.",
+  "auth.mail.loginCode.linkText": "Oppure accedi direttamente:",
+  "auth.mail.loginCode.linkLabel": "Accedi con questo codice",
   "auth.mail.unlock.button": "Sblocca l'account",
   "auth.mail.unlock.expiry": "Il link è valido per {duration} (fino a {when}).",
   "auth.mail.unlock.greeting": "Ciao,",
@@ -3576,4 +3593,44 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "connectors.files.col.path": "Percorso",
   "connectors.files.deleting": "eliminazione in corso",
   "connectors.files.first": "Torna ai primi file",
+  "auth.mfa.verify.emailSubtitle": "Abbiamo inviato un codice di 6 cifre a {email}.",
+  "auth.mfa.verify.emailCode": "Codice dall'e-mail",
+  "auth.mfa.verify.resend": "Invia un nuovo codice",
+  "auth.mfa.verify.resent": "Un nuovo codice è in arrivo.",
+  "auth.mfa.errors.invalidEmailCode": "Codice non valido. Riprova.",
+  "auth.mfa.errors.emailCodeExpired": "Questo codice è scaduto. Richiedine uno nuovo.",
+  "auth.mfa.errors.mfaOtherFactorActive":
+    "Un altro secondo fattore è già attivo. Disattivalo prima.",
+  "auth.mfa.errors.noEmailAddress":
+    "Il tuo account non ha un indirizzo e-mail a cui inviare il codice.",
+  "auth.mfa.errors.resendTooSoon": "Attendi un momento prima di richiedere un altro codice.",
+  "auth.mfa.setup.chooseIntro": "Scegli come vuoi ricevere il secondo fattore.",
+  "auth.mfa.setup.chooseApp": "App di autenticazione",
+  "auth.mfa.setup.chooseEmail": "Codice via e-mail",
+  "auth.mfa.setup.emailIntro": "Invieremo un codice all'indirizzo e-mail del tuo account.",
+  "auth.mfa.setup.emailSentTo":
+    "Abbiamo inviato un codice di 6 cifre a {email}. Inseriscilo per completare.",
+  "auth-mfa.screen.auth-mfa-enable-email.subtitle":
+    "Ricevi un codice via e-mail all'accesso invece di usare un'app di autenticazione.",
+  "auth-mfa.screen.auth-mfa-disable-email.subtitle":
+    "Disattiva il codice via e-mail. Le altre sessioni e i token di accesso vengono disconnessi.",
+  "screen:auth-mfa-enable-email.title": "Codice via e-mail",
+  "screen:auth-mfa-disable-email.title": "Disattiva il codice via e-mail",
+  "mfa.enableEmail.start": "Invia codice",
+  "mfa.enableEmail.reveal.title": "Controlla la tua posta",
+  "mfa.enableEmail.reveal.hint":
+    "Abbiamo inviato un codice di 6 cifre a questo indirizzo. Inseriscilo qui sotto per attivare il codice via e-mail.",
+  "mfa.enableEmail.done": "Il codice via e-mail è ora attivo.",
+  "mfa.email.reveal.sentTo": "Codice inviato a",
+  "mfa.disableEmail.start": "Invia codice",
+  "mfa.disableEmail.reveal.title": "Controlla la tua posta",
+  "mfa.disableEmail.reveal.hint":
+    "Abbiamo inviato un codice di 6 cifre a questo indirizzo. Inseriscilo qui sotto per disattivare il codice via e-mail.",
+  "auth.mfa.mail.code.subject": "Il tuo codice di verifica",
+  "auth.mfa.mail.code.intro": "Usa questo codice per confermare che sei tu:",
+  "auth.mfa.mail.code.expiry":
+    "Il codice è valido per {validFor} e può essere usato una sola volta.",
+  "auth.mfa.mail.code.ignore":
+    "Se non hai tentato di accedere né modificato le impostazioni di sicurezza, ignora questa e-mail e valuta di cambiare la password.",
+  "auth-mfa:notify.mfa-email-code.label": "Codice di verifica",
 };

@@ -45,6 +45,8 @@ export const AuthHandlers = {
   inviteAcceptWithLogin: "auth-email-password:write:invite-accept-with-login",
   inviteSignupComplete: "auth-email-password:write:invite-signup-complete",
   switchTenantMfaGate: "auth-email-password:write:switch-tenant-mfa-gate",
+  requestLoginCode: "auth-email-password:write:request-login-code",
+  loginWithCode: "auth-email-password:write:login-with-code",
 } as const;
 
 // Qualified query names. Anonymous-readable status so the (unauthenticated)
@@ -62,6 +64,8 @@ export const AuthQueries = {
 // Soft-deleted users also collapse into invalid_credentials to avoid enumeration.
 export const AuthErrors = {
   invalidCredentials: "invalid_credentials",
+  // One code for expired, wrong and unknown e-mail login codes (no probing of which part failed).
+  invalidLoginCode: "invalid_login_code",
   noMembership: "no_membership",
   // Reset-flow: the route maps every reset-token verify failure (malformed,
   // bad signature, expired) to this single code so a probing client can't
@@ -150,3 +154,7 @@ export const AUTH_SIGNUP_DEFAULT_TTL_MINUTES = 24 * 60;
 // Slack); invitees often need longer to respond than in self-signup,
 // where the user's intent is fresh.
 export const AUTH_INVITE_DEFAULT_TTL_MINUTES = 7 * 24 * 60;
+
+export const LOGIN_METHODS = ["password", "code"] as const;
+export type LoginMethod = (typeof LOGIN_METHODS)[number];
+export const DEFAULT_LOGIN_METHODS: readonly LoginMethod[] = ["password"];

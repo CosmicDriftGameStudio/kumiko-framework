@@ -4,25 +4,53 @@ import {
   type FeatureDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { type FeatureWithEnvSchema, featureWithEnvSchema } from "@cosmicdrift/kumiko-framework/env";
+import { LOGIN_CODE_MAIL_VARIABLES } from "../shared/index.ts";
 import { type MfaRequiredPolicy, mfaRequiredConfigKey } from "./config.ts";
+import { mfaEmailCodeLocalizedTemplate } from "./email-code-mail.ts";
 import { authMfaEnvSchema } from "./env.ts";
 import type { BindMfaTokenSecrets } from "./feature-exports.ts";
 import { createDisableHandler } from "./handlers/disable.write.ts";
+import {
+  createDisableEmailConfirmHandler,
+  createDisableEmailStartHandler,
+} from "./handlers/disable-email.write.ts";
+import {
+  createChallengeInfoQuery,
+  createEmailChallengeResendHandler,
+} from "./handlers/email-challenge.write.ts";
 import { createEnableConfirmHandler } from "./handlers/enable-confirm.write.ts";
 import { createEnableConfirmPreauthHandler } from "./handlers/enable-confirm-preauth.write.ts";
+import { createEnableEmailConfirmHandler } from "./handlers/enable-email-confirm.write.ts";
+import { createEnableEmailStartPreauthHandler } from "./handlers/enable-email-preauth.write.ts";
+import { createEnableEmailStartHandler } from "./handlers/enable-email-start.write.ts";
 import { createEnableStartHandler } from "./handlers/enable-start.write.ts";
 import { createEnableStartPreauthHandler } from "./handlers/enable-start-preauth.write.ts";
+import { createMfaOptionsQuery } from "./handlers/options.query.ts";
 import { mfaReencryptJob } from "./handlers/reencrypt.job.ts";
 import { createRegenerateRecoveryHandler } from "./handlers/regenerate-recovery.write.ts";
 import { mfaStatusQuery } from "./handlers/status.query.ts";
 import { createMfaVerifyHandler } from "./handlers/verify.write.ts";
 import { AUTH_MFA_FEATURE_I18N } from "./i18n.ts";
 import { createMfaCodeVerifier } from "./mfa-code-verifier.ts";
+import { resolveMfaFactors } from "./mfa-factors.ts";
 import { createMfaStatusChecker } from "./mfa-status-checker.ts";
 import { userMfaEntity } from "./schema/user-mfa.ts";
-import { mfaDisableScreen, mfaEnableScreen, mfaRegenerateRecoveryScreen } from "./screens.ts";
+import { userMfaEmailEntity } from "./schema/user-mfa-email.ts";
+import {
+  mfaDisableEmailScreen,
+  mfaDisableScreen,
+  mfaEnableEmailScreen,
+  mfaEnableScreen,
+  mfaRegenerateRecoveryScreen,
+} from "./screens.ts";
 import { type ResolvedMfaTokenSecrets, resolveMfaTokenSecretsFromEnv } from "./token-secrets.ts";
-import { userMfaDeleteHook, userMfaExportHook } from "./user-data-hooks.ts";
+import {
+  userMfaDeleteHook,
+  userMfaEmailDeleteHook,
+  userMfaEmailExportHook,
+  userMfaExportHook,
+} from "./user-data-hooks.ts";
+import type { MfaFactor } from "./web/constants.ts";
 
 const REENCRYPT_ESCAPE_HATCH_REASON =
   "re-encrypts MFA secrets of every tenant's users with the new master key";
@@ -46,6 +74,9 @@ export type AuthMfaFeatureOptions = {
   // Tenant admins cannot change the policy (system-only write), so this plus
   // system writes is the only way to set it. Defaults to "optional".
   readonly requiredPolicy?: MfaRequiredPolicy;
+  // Second factors offered to users, default ["totp"]. A user has at most one
+  // active factor; requiredPolicy is met by either. "email" needs `delivery`.
+  readonly factors?: readonly MfaFactor[];
 };
 
 function hasBothExplicitSecrets(opts: AuthMfaFeatureOptions): boolean {
@@ -60,6 +91,9 @@ function hasBothExplicitSecrets(opts: AuthMfaFeatureOptions): boolean {
 export function createAuthMfaFeature(
   opts: AuthMfaFeatureOptions,
 ): FeatureWithEnvSchema<FeatureDefinition, typeof authMfaEnvSchema.shape> {
+  const factors = resolveMfaFactors(opts.factors);
+  const hasTotp = factors.includes("totp");
+  const hasEmail = factors.includes("email");
   const feature: FeatureDefinition = defineFeature("auth-mfa", (r) => {
     r.describe(
       "TOTP-based two-factor authentication: enable/disable flow with QR-code setup, 8 single-use recovery codes, and (once wired into a login flow) a second login step after password verification. Secrets are envelope-encrypted at rest via the same MasterKeyProvider as `secrets`/`config`.",
@@ -82,9 +116,22 @@ export function createAuthMfaFeature(
     // recovery-codes -> confirm with a code. App places it via r.nav in its
     // logged-in settings area (see personal-access-tokens/feature.ts for the
     // same convention).
-    r.screen(mfaEnableScreen);
-    r.screen(mfaDisableScreen);
-    r.screen(mfaRegenerateRecoveryScreen);
+    if (hasTotp) {
+      r.screen(mfaEnableScreen);
+      r.screen(mfaDisableScreen);
+      r.screen(mfaRegenerateRecoveryScreen);
+    }
+    if (hasEmail) {
+      // The code mail goes out through ctx.notify; fail at boot, not on the first sign-in.
+      r.requires({ features: ["delivery"] });
+      r.screen(mfaEnableEmailScreen);
+      r.screen(mfaDisableEmailScreen);
+      r.notification({
+        name: "mfa-email-code",
+        variables: LOGIN_CODE_MAIL_VARIABLES,
+        localizedTemplate: mfaEmailCodeLocalizedTemplate,
+      });
+    }
     r.translations({ keys: AUTH_MFA_FEATURE_I18N });
 
     // KEK-rotation for totpSecret (entity-field encryption). Manual
@@ -107,6 +154,15 @@ export function createAuthMfaFeature(
       export: userMfaExportHook,
       delete: userMfaDeleteHook,
     });
+    // Registered for every factor set: an empty table is cheaper than branching on
+    // its existence in the status query, the challenge check and the enable guards.
+    r.entity(userMfaEmailEntity);
+    r.applyExtension({
+      name: EXT_USER_DATA,
+      entity: "user-mfa-email",
+      export: userMfaEmailExportHook,
+      delete: userMfaEmailDeleteHook,
+    });
 
     // Handlers and the status checker read the secrets through these getters
     // on each call, so the boot can bind them after env validation. Never
@@ -126,33 +182,63 @@ export function createAuthMfaFeature(
       boundTokenSecrets = resolveMfaTokenSecretsFromEnv(masterSecret, env, opts);
     };
 
+    const emailPreauthOptions = {
+      get challengeTokenSecret() {
+        return tokenSecrets().challengeTokenSecret;
+      },
+    };
+
     const handlers = {
-      enableStart: r.writeHandler(
-        createEnableStartHandler({
-          get setupTokenSecret() {
-            return tokenSecrets().setupTokenSecret;
-          },
-          issuer: opts.issuer,
-        }),
-      ),
-      enableStartPreauth: r.writeHandler(
-        createEnableStartPreauthHandler({
-          get challengeTokenSecret() {
-            return tokenSecrets().challengeTokenSecret;
-          },
-          get setupTokenSecret() {
-            return tokenSecrets().setupTokenSecret;
-          },
-          issuer: opts.issuer,
-        }),
-      ),
-      enableConfirm: r.writeHandler(
-        createEnableConfirmHandler({
-          get setupTokenSecret() {
-            return tokenSecrets().setupTokenSecret;
-          },
-        }),
-      ),
+      ...(hasTotp && {
+        enableStart: r.writeHandler(
+          createEnableStartHandler({
+            get setupTokenSecret() {
+              return tokenSecrets().setupTokenSecret;
+            },
+            issuer: opts.issuer,
+          }),
+        ),
+        enableStartPreauth: r.writeHandler(
+          createEnableStartPreauthHandler({
+            get challengeTokenSecret() {
+              return tokenSecrets().challengeTokenSecret;
+            },
+            get setupTokenSecret() {
+              return tokenSecrets().setupTokenSecret;
+            },
+            issuer: opts.issuer,
+          }),
+        ),
+        enableConfirm: r.writeHandler(
+          createEnableConfirmHandler({
+            get setupTokenSecret() {
+              return tokenSecrets().setupTokenSecret;
+            },
+          }),
+        ),
+        disable: r.writeHandler(createDisableHandler()),
+        regenerateRecovery: r.writeHandler(createRegenerateRecoveryHandler()),
+      }),
+      ...(hasEmail && {
+        enableEmailStart: r.writeHandler(createEnableEmailStartHandler()),
+        enableEmailConfirm: r.writeHandler(createEnableEmailConfirmHandler()),
+        enableEmailStartPreauth: r.writeHandler(
+          createEnableEmailStartPreauthHandler({
+            get challengeTokenSecret() {
+              return tokenSecrets().challengeTokenSecret;
+            },
+            get setupTokenSecret() {
+              return tokenSecrets().setupTokenSecret;
+            },
+          }),
+        ),
+        disableEmailStart: r.writeHandler(createDisableEmailStartHandler()),
+        disableEmailConfirm: r.writeHandler(createDisableEmailConfirmHandler()),
+        emailChallengeResend: r.writeHandler(
+          createEmailChallengeResendHandler(emailPreauthOptions),
+        ),
+      }),
+      // Serves the framework's single preauth-confirm route for both factors.
       enableConfirmPreauth: r.writeHandler(
         createEnableConfirmPreauthHandler({
           get setupTokenSecret() {
@@ -160,8 +246,6 @@ export function createAuthMfaFeature(
           },
         }),
       ),
-      disable: r.writeHandler(createDisableHandler()),
-      regenerateRecovery: r.writeHandler(createRegenerateRecoveryHandler()),
       verify: r.writeHandler(
         createMfaVerifyHandler({
           get challengeTokenSecret() {
@@ -173,6 +257,11 @@ export function createAuthMfaFeature(
 
     const queries = {
       status: r.queryHandler(mfaStatusQuery),
+      // Always registered: the verify screen asks which prompt a challenge needs
+      // and the pre-auth setup screen asks which factors to offer, so no app prop
+      // has to mirror `factors`.
+      challengeInfo: r.queryHandler(createChallengeInfoQuery(emailPreauthOptions)),
+      mfaOptions: r.queryHandler(createMfaOptionsQuery(factors)),
     };
 
     // No late-bind needed — this checker only needs
@@ -196,6 +285,7 @@ export function createAuthMfaFeature(
       checkMfaStatus,
       verifyMfaCode,
       bindTokenSecrets,
+      mfaFactors: () => factors,
     };
   });
   return featureWithEnvSchema(feature, authMfaEnvSchema);

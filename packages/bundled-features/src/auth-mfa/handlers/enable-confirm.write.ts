@@ -7,8 +7,13 @@ import { revokeAllUserCredentials } from "../../auth-foundation/index.ts";
 import { burnToken } from "../../shared/index.ts";
 import { base32Decode } from "../base32.ts";
 import { MFA_CREDENTIAL_REVOKE_REASON } from "../credential-revoke-reason.ts";
-import { findUserMfaRow } from "../db/queries.ts";
-import { invalidSetupToken, invalidTotpCode, mfaAlreadyEnabled } from "../errors.ts";
+import { findUserMfaEmailRow, findUserMfaRow } from "../db/queries.ts";
+import {
+  invalidSetupToken,
+  invalidTotpCode,
+  mfaAlreadyEnabled,
+  mfaOtherFactorActive,
+} from "../errors.ts";
 import { verifyMfaSetupToken } from "../mfa-setup-token.ts";
 import { encodeRecoveryCodes, userMfaEntity, userMfaTable } from "../schema/user-mfa.ts";
 import { verifyTotp } from "../totp.ts";
@@ -89,6 +94,9 @@ export function createEnableConfirmHandler(opts: EnableConfirmOptions) {
 
       const existing = await findUserMfaRow(ctx.db, event.user);
       if (existing) return mfaAlreadyEnabled();
+      if (await findUserMfaEmailRow(ctx.db, event.user)) {
+        return mfaOtherFactorActive();
+      }
 
       const result = await executor.create(
         {

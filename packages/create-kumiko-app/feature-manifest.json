@@ -1,6 +1,6 @@
 {
   "source": "samples/apps/use-all-bundled APP_FEATURES (composeFeatures includeBundled + signup)",
-  "featureCount": 96,
+  "featureCount": 97,
   "features": [
     {
       "name": "account-security",
@@ -227,7 +227,8 @@
       "requires": [
         "user",
         "config",
-        "tenant"
+        "tenant",
+        "delivery"
       ],
       "optionalRequires": [],
       "configReads": [],
@@ -237,6 +238,10 @@
         {
           "extensionName": "userData",
           "entityName": "user-mfa"
+        },
+        {
+          "extensionName": "userData",
+          "entityName": "user-mfa-email"
         }
       ],
       "configKeys": [
@@ -268,8 +273,14 @@
       "secrets": [],
       "writeHandlers": [
         "auth-mfa:write:disable",
+        "auth-mfa:write:disable-email-confirm",
+        "auth-mfa:write:disable-email-start",
+        "auth-mfa:write:email-challenge-resend",
         "auth-mfa:write:enable-confirm",
         "auth-mfa:write:enable-confirm-preauth",
+        "auth-mfa:write:enable-email-confirm",
+        "auth-mfa:write:enable-email-start",
+        "auth-mfa:write:enable-email-start-preauth",
         "auth-mfa:write:enable-start",
         "auth-mfa:write:enable-start-preauth",
         "auth-mfa:write:regenerate-recovery",
@@ -277,6 +288,40 @@
       ],
       "uiHints": {
         "displayLabel": "2FA / TOTP",
+        "category": "identity",
+        "recommended": true
+      }
+    },
+    {
+      "name": "auth-passkey",
+      "description": "Passkey sign-in (WebAuthn): users register discoverable credentials and sign in with one tap. User verification is required, so a passkey login counts as two factors and skips the MFA step.",
+      "toggleableDefault": null,
+      "requires": [
+        "user",
+        "tenant"
+      ],
+      "optionalRequires": [],
+      "configReads": [],
+      "exposesApis": [],
+      "usesApis": [],
+      "extensionsUsed": [
+        {
+          "extensionName": "userData",
+          "entityName": "user-passkey"
+        }
+      ],
+      "configKeys": [],
+      "secrets": [],
+      "writeHandlers": [
+        "auth-passkey:write:delete",
+        "auth-passkey:write:login-options",
+        "auth-passkey:write:login-verify",
+        "auth-passkey:write:register-options",
+        "auth-passkey:write:register-verify",
+        "auth-passkey:write:rename"
+      ],
+      "uiHints": {
+        "displayLabel": "Passkeys",
         "category": "identity",
         "recommended": true
       }

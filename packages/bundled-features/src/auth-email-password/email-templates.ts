@@ -54,6 +54,12 @@ export const AUTH_MAIL_EN: Readonly<Record<string, string>> = {
   "auth.mail.unlock.greeting": "Hi,",
   "auth.mail.unlock.intro":
     "your {app} account was temporarily locked after several failed sign-in attempts. Click the link below to unlock it immediately:",
+  "auth.mail.loginCode.subject": "Your sign-in code",
+  "auth.mail.loginCode.intro": "use this code to sign in:",
+  "auth.mail.loginCode.expiry": "The code is valid for {validFor} and can be used once.",
+  "auth.mail.loginCode.ignore": "If you did not try to sign in, you can ignore this email.",
+  "auth.mail.loginCode.linkText": "Or sign in directly:",
+  "auth.mail.loginCode.linkLabel": "Sign in with this code",
   "auth.mail.unlock.button": "Unlock account",
   "auth.mail.unlock.expiry": "The link is valid for {duration} (until {when}).",
   "auth.mail.unlock.ignore":

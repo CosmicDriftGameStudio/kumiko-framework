@@ -8,6 +8,8 @@ export type MfaCodeOrRecoveryFieldProps = {
   readonly onCodeChange: (code: string) => void;
   readonly useRecovery: boolean;
   readonly onUseRecoveryChange: (useRecovery: boolean) => void;
+  /** The e-mail factor has no recovery codes. */
+  readonly hideRecoveryToggle?: boolean;
   readonly disabled?: boolean;
   readonly required?: boolean;
   readonly hasError?: boolean;
@@ -23,6 +25,7 @@ export function MfaCodeOrRecoveryField({
   onCodeChange,
   useRecovery,
   onUseRecoveryChange,
+  hideRecoveryToggle,
   disabled,
   required,
   hasError,
@@ -66,19 +69,21 @@ export function MfaCodeOrRecoveryField({
           />
         )}
       </Field>
-      <Button
-        type="button"
-        variant="link"
-        disabled={disabled}
-        onClick={() => {
-          onUseRecoveryChange(!useRecovery);
-          onCodeChange("");
-        }}
-      >
-        {useRecovery
-          ? t("auth.mfa.verify.useAuthenticatorCode")
-          : t("auth.mfa.verify.useRecoveryCode")}
-      </Button>
+      {hideRecoveryToggle ? null : (
+        <Button
+          type="button"
+          variant="link"
+          disabled={disabled}
+          onClick={() => {
+            onUseRecoveryChange(!useRecovery);
+            onCodeChange("");
+          }}
+        >
+          {useRecovery
+            ? t("auth.mfa.verify.useAuthenticatorCode")
+            : t("auth.mfa.verify.useRecoveryCode")}
+        </Button>
+      )}
     </>
   );
 }

@@ -5,11 +5,16 @@
 // reload so the caller (typically wizard state in the app root) can render
 // immediately when status:"authenticated" arrives.
 
-import { usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
+import { useOnKeyChange, usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { AuthCard, useSession } from "../../auth-email-password/web/index.ts";
 import { verifyMfaChallenge } from "./mfa-client.ts";
 import { MfaCodeOrRecoveryField } from "./mfa-code-or-recovery-field.tsx";
+import {
+  fetchMfaChallengeInfo,
+  type MfaChallengeInfo,
+  resendMfaEmailCode,
+} from "./mfa-email-client.ts";
 
 export type MfaVerifyScreenProps = {
   readonly challengeToken: string;
@@ -35,6 +40,12 @@ function reasonToKey(reason: string): string {
     case "invalid_recovery_code":
     case "invalid_code":
       return "auth.mfa.errors.invalidCode";
+    case "invalid_email_code":
+      return "auth.mfa.errors.invalidEmailCode";
+    case "email_code_expired":
+      return "auth.mfa.errors.emailCodeExpired";
+    case "resend_too_soon":
+      return "auth.mfa.errors.resendTooSoon";
     case "challenge_expired":
     case "invalid_challenge_token":
       return "auth.mfa.errors.challengeExpired";
@@ -48,7 +59,7 @@ function reasonToKey(reason: string): string {
 }
 
 export function MfaVerifyScreen({
-  challengeToken,
+  challengeToken: initialChallengeToken,
   title,
   subtitle,
   submitLabel,
@@ -58,6 +69,35 @@ export function MfaVerifyScreen({
   const t = useTranslation();
   const { Form, Button, Banner } = usePrimitives();
   const session = useSession();
+  const [challengeToken, setChallengeToken] = useState(initialChallengeToken);
+  const [info, setInfo] = useState<MfaChallengeInfo | null>(null);
+  const [resending, setResending] = useState(false);
+  const [resent, setResent] = useState(false);
+
+  useOnKeyChange(initialChallengeToken, (token) => {
+    void fetchMfaChallengeInfo(token).then((res) => {
+      setInfo(res.kind === "success" ? res.data : { method: "totp" });
+    });
+  });
+
+  const maskedEmail = info?.method === "email" ? info.maskedEmail : null;
+
+  const resend = async (): Promise<void> => {
+    if (resending) return;
+    setResending(true);
+    setError(null);
+    const res = await resendMfaEmailCode(challengeToken);
+    setResending(false);
+    if (res.kind === "success") {
+      setChallengeToken(res.data.challengeToken);
+      setInfo({ method: "email", maskedEmail: res.data.maskedEmail });
+      setCode("");
+      setResent(true);
+      return;
+    }
+    setResent(false);
+    setError(res.error.reason);
+  };
   const [mode, setMode] = useState<CodeEntryMode>("authenticator");
   const [code, setCode] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -88,17 +128,28 @@ export function MfaVerifyScreen({
   };
 
   const isRecovery = mode === "recovery";
+  const isEmail = maskedEmail !== null;
   const fieldId = isRecovery ? "mfa-verify-recovery-code" : "mfa-verify-code";
-  const defaultSubtitle = isRecovery
-    ? t("auth.mfa.verify.recoverySubtitle")
-    : t("auth.mfa.verify.subtitle");
+  const defaultSubtitle = isEmail
+    ? t("auth.mfa.verify.emailSubtitle", { email: maskedEmail })
+    : isRecovery
+      ? t("auth.mfa.verify.recoverySubtitle")
+      : t("auth.mfa.verify.subtitle");
+
+  if (info === null) {
+    return (
+      <AuthCard title={title ?? t("auth.mfa.verify.title")} subtitle={subtitle}>
+        {null}
+      </AuthCard>
+    );
+  }
 
   return (
     <AuthCard title={title ?? t("auth.mfa.verify.title")} subtitle={subtitle ?? defaultSubtitle}>
       <Form onSubmit={onSubmit}>
         <MfaCodeOrRecoveryField
           id={fieldId}
-          codeLabel={t("auth.mfa.verify.code")}
+          codeLabel={isEmail ? t("auth.mfa.verify.emailCode") : t("auth.mfa.verify.code")}
           code={code}
           onCodeChange={setCode}
           useRecovery={isRecovery}
@@ -106,6 +157,7 @@ export function MfaVerifyScreen({
             setMode(useRecovery ? "recovery" : "authenticator");
             setError(null);
           }}
+          hideRecoveryToggle={isEmail}
           disabled={submitting}
           required
           hasError={error !== null}
@@ -113,6 +165,20 @@ export function MfaVerifyScreen({
           onComplete={(next) => void doSubmit(next)}
         />
         {error !== null ? <Banner variant="error">{t(reasonToKey(error))}</Banner> : null}
+        {isEmail && resent && error === null ? (
+          <Banner variant="info">{t("auth.mfa.verify.resent")}</Banner>
+        ) : null}
+        {isEmail ? (
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => void resend()}
+            loading={resending}
+            disabled={submitting || resending}
+          >
+            {t("auth.mfa.verify.resend")}
+          </Button>
+        ) : null}
         <Button type="submit" loading={submitting} disabled={submitting}>
           {submitting
             ? t("auth.mfa.verify.submitting")

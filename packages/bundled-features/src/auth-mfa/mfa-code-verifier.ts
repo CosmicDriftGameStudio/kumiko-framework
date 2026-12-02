@@ -4,7 +4,7 @@ import {
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
-import { findUserMfaRow } from "./db/queries.ts";
+import { findUserMfaEmailRow, findUserMfaRow } from "./db/queries.ts";
 import { verifyTotpFactor } from "./verify-factor.ts";
 
 export type MfaCodeVerifyResult = { readonly enrolled: boolean; readonly ok: boolean };
@@ -38,7 +38,12 @@ export function createMfaCodeVerifier(): MfaCodeVerifier {
         "re-authentication reads the MFA enrollment of the user's own tenant, not the handler's dispatch tenant",
     });
     const row = await findUserMfaRow(scopedDb, { id: userId, tenantId, roles: [] });
-    if (!row) return { enrolled: false, ok: false };
+    if (!row) {
+      // An e-mail-factor user is enrolled but cannot present a code here; failing
+      // closed keeps token minting from skipping MFA for them.
+      const emailRow = await findUserMfaEmailRow(scopedDb, { id: userId, tenantId, roles: [] });
+      return { enrolled: emailRow !== null, ok: false };
+    }
     // Fail closed without ctx.services.redis, matching disable.write.ts/verify.write.ts —
     // skipping the TOTP-replay burn would let an observed code be replayed.
     if (!code || !ctx.services.redis) return { enrolled: true, ok: false };
