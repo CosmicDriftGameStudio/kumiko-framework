@@ -8,18 +8,22 @@ export const AUTH_EMAIL_RATE_LIMIT_MAX_REQUESTS = 3;
 export const AUTH_EMAIL_ADDRESS_HOURLY_WINDOW_SECONDS = 60 * 60;
 export const AUTH_EMAIL_ADDRESS_HOURLY_MAX_REQUESTS = 10;
 
+export const AUTH_EMAIL_ADDRESS_IP_RATE_LIMIT: PayloadRateLimitOption = {
+  per: { payloadField: "email" },
+  scope: "ip",
+  limit: AUTH_EMAIL_RATE_LIMIT_MAX_REQUESTS,
+  windowSeconds: AUTH_EMAIL_RATE_LIMIT_WINDOW_SECONDS,
+  normalize: "email",
+};
+
+export const AUTH_EMAIL_ADDRESS_HOURLY_RATE_LIMIT: PayloadRateLimitOption = {
+  per: { payloadField: "email" },
+  limit: AUTH_EMAIL_ADDRESS_HOURLY_MAX_REQUESTS,
+  windowSeconds: AUTH_EMAIL_ADDRESS_HOURLY_WINDOW_SECONDS,
+  normalize: "email",
+};
+
 export const AUTH_EMAIL_PAYLOAD_RATE_LIMITS: readonly PayloadRateLimitOption[] = [
-  {
-    per: { payloadField: "email" },
-    scope: "ip",
-    limit: AUTH_EMAIL_RATE_LIMIT_MAX_REQUESTS,
-    windowSeconds: AUTH_EMAIL_RATE_LIMIT_WINDOW_SECONDS,
-    normalize: "email",
-  },
-  {
-    per: { payloadField: "email" },
-    limit: AUTH_EMAIL_ADDRESS_HOURLY_MAX_REQUESTS,
-    windowSeconds: AUTH_EMAIL_ADDRESS_HOURLY_WINDOW_SECONDS,
-    normalize: "email",
-  },
+  AUTH_EMAIL_ADDRESS_IP_RATE_LIMIT,
+  AUTH_EMAIL_ADDRESS_HOURLY_RATE_LIMIT,
 ];

@@ -2,7 +2,7 @@ import type { DbRunner } from "@cosmicdrift/kumiko-framework/db";
 import { runnerCanBeginTransaction, transaction } from "@cosmicdrift/kumiko-framework/db";
 import type { Registry } from "@cosmicdrift/kumiko-framework/engine";
 import type { Redis } from "ioredis";
-import { markCredentialsChanged } from "../shared/index.ts";
+import { markCredentialsChangedAndSettle } from "../shared/index.ts";
 import { EXT_CREDENTIAL_REVOKER, isCredentialRevoker } from "./types.ts";
 
 export async function revokeAllUserCredentials(
@@ -40,6 +40,6 @@ export async function revokeAllUserCredentials(
   }
   const { redis, afterCommit } = options;
   if (!redis) return;
-  await markCredentialsChanged(redis, userId);
-  afterCommit?.(() => markCredentialsChanged(redis, userId));
+  await markCredentialsChangedAndSettle(redis, userId);
+  afterCommit?.(() => markCredentialsChangedAndSettle(redis, userId));
 }

@@ -12,6 +12,8 @@ import { formatDeviceLabel, parseUserAgent } from "../../sessions/web/index.ts";
 import { AuthPasskeyErrorCodes, AuthPasskeyHandlers, AuthPasskeyQueries } from "./constants.ts";
 import { isPasskeySupported, type PasskeyWriteClient, registerPasskey } from "./passkey-client.ts";
 
+const CODE_LENGTH = 6;
+
 type PanelStatus =
   | { readonly kind: "idle" }
   | { readonly kind: "busy" }
@@ -107,7 +109,8 @@ function ConfirmationFields({
       {asksMfa && (
         <Field id="passkey-add-mfa-code" label={t("auth.passkey.add.mfaCode")} required>
           <Input
-            kind="text"
+            kind="code"
+            length={CODE_LENGTH}
             id="passkey-add-mfa-code"
             name="passkey-add-mfa-code"
             value={mfaCode}
@@ -128,7 +131,8 @@ function ConfirmationFields({
           <Banner variant="info">{t("auth.passkey.add.codeSent")}</Banner>
           <Field id="passkey-add-email-code" label={t("auth.passkey.add.emailCode")} required>
             <Input
-              kind="text"
+              kind="code"
+              length={CODE_LENGTH}
               id="passkey-add-email-code"
               name="passkey-add-email-code"
               value={emailCode}
@@ -165,8 +169,9 @@ function isConfirmed(asks: Asks, loaded: boolean, entered: Entered): boolean {
   return (
     loaded &&
     (!asks.password || entered.currentPassword !== "") &&
-    (!asks.mfa || entered.mfaCode !== "") &&
-    (!asks.mailCode || (entered.emailRequestId !== null && entered.emailCode !== ""))
+    (!asks.mfa || entered.mfaCode.length === CODE_LENGTH) &&
+    (!asks.mailCode ||
+      (entered.emailRequestId !== null && entered.emailCode.length === CODE_LENGTH))
   );
 }
 

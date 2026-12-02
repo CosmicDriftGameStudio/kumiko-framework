@@ -100,23 +100,31 @@ function FactorChoice({
   readonly onStartEmail: () => void;
 }): ReactNode {
   const t = useTranslation();
-  const { Button, Section } = usePrimitives();
+  const { Button } = usePrimitives();
+  const bothOffered = offersTotp && offersEmail;
   return (
-    <Section testId="mfa-setup-preauth-intro">
+    <Stack gap="md">
       <span className="text-sm text-muted-foreground">
         {offersTotp && offersEmail ? t("auth.mfa.setup.chooseIntro") : null}
         {offersTotp && !offersEmail ? t("auth.mfa.setup.intro") : null}
         {!offersTotp && offersEmail ? t("auth.mfa.setup.emailIntro") : null}
       </span>
-      <div className="flex justify-end gap-2">
+      <Stack gap="sm">
         {offersTotp ? (
-          <Button variant="primary" onClick={onStartTotp} loading={busy} disabled={busy}>
+          <Button
+            variant={bothOffered ? "secondary" : "primary"}
+            width="full"
+            onClick={onStartTotp}
+            loading={busy}
+            disabled={busy}
+          >
             {offersEmail ? t("auth.mfa.setup.chooseApp") : t("auth.mfa.setup.start")}
           </Button>
         ) : null}
         {offersEmail ? (
           <Button
-            variant={offersTotp ? "secondary" : "primary"}
+            variant={bothOffered ? "secondary" : "primary"}
+            width="full"
             onClick={onStartEmail}
             loading={busy}
             disabled={busy}
@@ -124,8 +132,8 @@ function FactorChoice({
             {t("auth.mfa.setup.chooseEmail")}
           </Button>
         ) : null}
-      </div>
-    </Section>
+      </Stack>
+    </Stack>
   );
 }
 

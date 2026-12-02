@@ -4,6 +4,7 @@ import { mockModuleForFile } from "@cosmicdrift/kumiko-testing/helpers/mock-modu
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import type { LoginCodeRequestResult, LoginResult } from "../auth-client.ts";
 import { LoginCodeForm } from "../login-code-form.tsx";
+import { rememberLoginCodeRequest } from "../login-code-request-memory.ts";
 import { LoginScreen } from "../login-screen.tsx";
 import { makeSessionApi, renderWithProviders } from "./test-utils.tsx";
 
@@ -86,6 +87,7 @@ describe("LoginScreen with loginMethods", () => {
   test('["password", "code"] offers the code way next to the password form', () => {
     renderWithProviders(<LoginScreen loginMethods={["password", "code"]} />);
     screen.getByLabelText(/^Password/);
+    screen.getByText("or");
 
     fireEvent.click(screen.getByRole("button", { name: "Email me a sign-in code" }));
 
@@ -102,16 +104,19 @@ describe("LoginScreen with loginMethods", () => {
 describe("LoginCodeForm mail link", () => {
   beforeEach(() => {
     loginWithCodeMock.mockClear();
-    window.history.replaceState(null, "", "/login?requestId=link-request-1&code=654321");
+    window.localStorage.clear();
+    window.history.replaceState(null, "", "/login?requestId=link-request-1#code=654321");
   });
 
   test("pre-fills the code, does not sign in by itself, and the button sends it", async () => {
+    rememberLoginCodeRequest("link-request-1");
     renderWithProviders(<LoginCodeForm />);
 
     const codeInput = await screen.findByLabelText(/^Code/);
     expect((codeInput as HTMLInputElement).value).toBe("654321");
     expect(loginWithCodeMock).not.toHaveBeenCalled();
     expect(window.location.search).toBe("");
+    expect(window.location.hash).toBe("");
     screen.getByText("Code taken over from your email.");
 
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
@@ -122,5 +127,14 @@ describe("LoginCodeForm mail link", () => {
         code: "654321",
       }),
     );
+  });
+
+  test("a link whose request this browser did not start takes the requestId but not the code", async () => {
+    renderWithProviders(<LoginCodeForm />);
+
+    const codeInput = await screen.findByLabelText(/^Code/);
+    expect((codeInput as HTMLInputElement).value).toBe("");
+    expect(screen.queryByText("Code taken over from your email.")).toBeNull();
+    expect(loginWithCodeMock).not.toHaveBeenCalled();
   });
 });

@@ -21,7 +21,15 @@ export async function markCredentialsChanged(
   await redis.set(epochKey(userId), String(now), "EX", EPOCH_TTL_SECONDS);
 }
 
-// `sinceMs` is when the token was issued or the login began; anything strictly older than the marker is refused.
+// Returns once the clock has moved past the stamped millisecond, so whatever the caller issues next
+// (its own login, its own setup token) starts strictly after the marker and is not refused by it.
+export async function markCredentialsChangedAndSettle(redis: Redis, userId: string): Promise<void> {
+  const stampedAt = Date.now();
+  await markCredentialsChanged(redis, userId, stampedAt);
+  while (Date.now() <= stampedAt) await new Promise((resolve) => setTimeout(resolve, 1));
+}
+
+// `sinceMs` is when the token was issued or the login began; anything not newer than the marker is refused.
 export async function credentialsChangedSince(
   redis: Redis | undefined,
   userId: string,
@@ -31,5 +39,5 @@ export async function credentialsChangedSince(
   const stored = await redis.get(epochKey(userId));
   if (stored === null) return false;
   const changedAtMs = Number(stored);
-  return Number.isFinite(changedAtMs) && sinceMs < changedAtMs;
+  return Number.isFinite(changedAtMs) && sinceMs <= changedAtMs;
 }

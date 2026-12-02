@@ -28,7 +28,7 @@ Nicht in dieser Runde: Login mit Google/Apple/Microsoft. Timeline Murder hat App
 - Ein Passkey-Login verlangt User Verification und gilt als zwei Faktoren; er erfüllt auch `requiredPolicy`.
 - Jede Änderung an E-Mail-Faktor, Löschen eines Passkeys und jeder Claim widerruft Sessions und Tokens (`revokeAllUserCredentials`, gleiche Transaktion) und setzt eine Credential-Epoche in Redis: ältere Setup-, Preauth- und Challenge-Tokens und Passkey-Abläufe werden abgelehnt (Stempel in der Transaktion und nochmal nach dem Commit).
 - Passkey hinzufügen: bestätigte Adresse und frische Bestätigung (Passwort, falls vorhanden, plus MFA-Code, falls eingerichtet; Konto mit keinem von beiden: Mail-Code), Info-Mail, kein Widerruf anderer Sessions. auth-passkey verlangt `delivery`.
-- Code-Login: kein Lockout; ab 10 Fehlcodes in 24 h gilt ein Versuch pro requestId. Mail-Limit je Adresse+IP 3/15 min und je Adresse 10/Stunde.
+- Code-Login: kein Lockout; ab 10 Fehlcodes in 24 h gilt ein Versuch pro requestId. Mail-Limit je Adresse+IP 3/15 min und je Adresse 10/Stunde; IPs mit erfolgreichem Login dieses Kontos (30 Tage, höchstens 20, als Hash in Redis) zählen nicht gegen das Limit je Adresse, damit Fremde den Besitzer nicht aussperren. Mail-Link: `requestId` in der Query, Code im Fragment, vorbefüllt nur, wenn der Browser die Anfrage selbst gestellt hat.
 
 ## Wellen (ein Worktree, ein PR)
 

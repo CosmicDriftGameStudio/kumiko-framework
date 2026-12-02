@@ -1,14 +1,29 @@
-import { createSystemUser, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
-import { InternalError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
+import {
+  createSystemUser,
+  defineWriteHandler,
+  type HandlerContext,
+} from "@cosmicdrift/kumiko-framework/engine";
+import {
+  InternalError,
+  isKumikoError,
+  type WriteFailure,
+  writeFailure,
+} from "@cosmicdrift/kumiko-framework/errors";
+import { normalizePayloadBucketValue } from "@cosmicdrift/kumiko-framework/pipeline";
 import { isValidIanaTimeZone } from "@cosmicdrift/kumiko-framework/time";
+import type { Redis } from "ioredis";
 import * as z from "zod";
 import {
   EMAIL_LOGIN_CODE_TTL_SECONDS,
+  isKnownLoginIp,
   LOGIN_CODE_DECOY_SUBJECT,
   normalizeEmail,
   resolveHandlerMailLocale,
 } from "../../shared/index.ts";
-import { AUTH_EMAIL_PAYLOAD_RATE_LIMITS } from "../email-rate-limits.ts";
+import {
+  AUTH_EMAIL_ADDRESS_HOURLY_RATE_LIMIT,
+  AUTH_EMAIL_ADDRESS_IP_RATE_LIMIT,
+} from "../email-rate-limits.ts";
 import type { AuthMailLocale } from "../email-templates.ts";
 import { dispatchLoginCodeMail } from "../login-code-mail.ts";
 import { loginCodeStore } from "../login-code-store.ts";
@@ -28,6 +43,33 @@ const RequestLoginCodeSchema = z.object({
   returnTo: z.string().max(MAX_RETURN_PATH_LENGTH).optional().catch(undefined),
 });
 
+async function enforceAddressCeilingUnlessKnownIp(
+  ctx: HandlerContext,
+  redis: Redis,
+  subject: string,
+  email: string,
+): Promise<WriteFailure | null> {
+  // The lookup also runs for the decoy subject, so a registered and an unknown address cost alike.
+  if (await isKnownLoginIp(redis, subject)) return null;
+  const { rateLimit } = ctx.services;
+  if (!rateLimit || !ctx.rateLimitDigest) {
+    throw new InternalError({
+      message: "request-login-code needs a rate limiter and digest for the address ceiling",
+    });
+  }
+  const { limit, windowSeconds, normalize } = AUTH_EMAIL_ADDRESS_HOURLY_RATE_LIMIT;
+  try {
+    await rateLimit.enforce(
+      `login-code-address:${ctx.rateLimitDigest(normalizePayloadBucketValue(email, normalize))}`,
+      { limit, windowSeconds },
+    );
+  } catch (error) {
+    if (isKumikoError(error)) return writeFailure(error);
+    throw error;
+  }
+  return null;
+}
+
 export function createRequestLoginCodeHandler(opts: LoginCodeOptions = {}) {
   return defineWriteHandler({
     name: "request-login-code",
@@ -36,7 +78,9 @@ export function createRequestLoginCodeHandler(opts: LoginCodeOptions = {}) {
     // Pre-auth flow: the caller has no session, so the agent can never run it for a user.
     agent: { expose: false },
     rateLimit: { per: "ip+handler", limit: 10, windowSeconds: 60 },
-    additionalRateLimits: AUTH_EMAIL_PAYLOAD_RATE_LIMITS,
+    // The all-callers address bucket is counted in the handler: an IP that already signed in to the
+    // account does not draw from it, so strangers spreading requests cannot lock the owner out.
+    additionalRateLimits: [AUTH_EMAIL_ADDRESS_IP_RATE_LIMIT],
     escapeHatch: {
       grants: ["systemIdentity"],
       reason:
@@ -56,6 +100,15 @@ export function createRequestLoginCodeHandler(opts: LoginCodeOptions = {}) {
       const user = await findAuthUser(ctx, createSystemUser(event.user.tenantId), {
         email: event.payload.email,
       });
+
+      const subject = user && !user.isDeleted && user.email ? user.id : LOGIN_CODE_DECOY_SUBJECT;
+      const limited = await enforceAddressCeilingUnlessKnownIp(
+        ctx,
+        ctx.services.redis,
+        subject,
+        event.payload.email,
+      );
+      if (limited) return limited;
 
       if (!user || user.isDeleted || !user.email) {
         // Same Redis work as a real request, so the two answers cost alike; only the mail is left

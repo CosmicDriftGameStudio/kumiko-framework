@@ -20,6 +20,19 @@ export type MfaCodeVerifier = (
   code: string | undefined,
 ) => Promise<MfaCodeVerifyResult>;
 
+// systemScope handlers (passkey) have no ctx.db and reach the row through systemDb; tenant-scoped
+// handlers (access tokens) read inside their own tenant, which is the user's tenant. With neither
+// reach the verifier fails closed instead of widening to all tenants.
+function reauthRunner(ctx: HandlerContext) {
+  if (ctx.systemDb) {
+    return ctx.systemDb.unsafeRaw(
+      "re-authentication reads the MFA enrollment of the user's own tenant",
+    );
+  }
+  if (ctx.db) return ctx.db.unsafeRaw();
+  throw new Error("createMfaCodeVerifier: handler context has neither systemDb nor db");
+}
+
 // Re-auth-only primitive (personal-access-tokens' currentPassword+mfaCode
 // gate), distinct from login's mfaStatusChecker (enrollment/policy only, no
 // code) and from verify.write.ts (full login-completion flow). TOTP-only —
@@ -35,11 +48,7 @@ export function createMfaCodeVerifier(): MfaCodeVerifier {
       grants: ["unsafeRaw"],
     });
     const scopedDb = createTenantDb({
-      // A systemScope handler has no ctx.db; its systemDb reaches the same rows.
-      db:
-        ctx.systemDb?.unsafeRaw(
-          "re-authentication reads the MFA enrollment of the user's own tenant",
-        ) ?? ctx.db.unsafeRawAllTenants(),
+      db: reauthRunner(ctx),
       tenantId,
       mode: "system",
       reason:

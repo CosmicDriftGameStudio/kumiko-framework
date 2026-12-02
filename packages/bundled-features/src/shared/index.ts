@@ -39,7 +39,11 @@ export {
   type StoredEnvelopeClassification,
 } from "./classify-stored-envelope.ts";
 export { collectExtensionOptions } from "./collect-extension-options.ts";
-export { credentialsChangedSince, markCredentialsChanged } from "./credentials-epoch.ts";
+export {
+  credentialsChangedSince,
+  markCredentialsChanged,
+  markCredentialsChangedAndSettle,
+} from "./credentials-epoch.ts";
 export {
   decryptStoredPii,
   decryptStoredPiiFields,
@@ -72,6 +76,7 @@ export { hmacSignatureMatches, signHmacSha256Base64Url } from "./hmac-signature.
 export { tagOpenerBudgetCutoff } from "./html-tag-budget.ts";
 export { isIdentityV3Hash, verifyIdentityV3Hash } from "./identity-v3-hash.ts";
 export { isTenantDb } from "./is-tenant-db.ts";
+export { isKnownLoginIp, rememberLoginIp } from "./known-login-ips.ts";
 export { createLockoutCounter, type LockoutCounterState } from "./lockout-counter.ts";
 export {
   buildLoginCodeMailBody,

@@ -140,6 +140,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.login.password": "Passwort",
   "auth.login.resendError": "Konnte nicht senden. Bitte erneut versuchen.",
   "auth.login.codeStart": "Anmeldecode per E-Mail schicken",
+  "auth.login.or": "oder",
   "auth.login.codeSend": "Code senden",
   "auth.login.codeSent":
     "Wenn es für diese Adresse ein Konto gibt, haben wir einen 6-stelligen Code per E-Mail geschickt. Er ist 10 Minuten gültig.",

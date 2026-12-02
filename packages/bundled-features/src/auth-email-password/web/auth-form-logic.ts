@@ -42,22 +42,29 @@ export const LOGIN_CODE_LENGTH = 6;
 export const LOGIN_CODE_REQUEST_ID_PARAM = "requestId";
 export const LOGIN_CODE_PARAM = "code";
 
-export type LoginCodeLink = { readonly requestId: string; readonly code: string };
+export type LoginCodeLink = { readonly requestId: string; readonly code: string | null };
 
-/** The requestId + code a sign-in mail link carries; null unless both are present and the code is 6 digits. */
-export function readLoginCodeLink(search: string): LoginCodeLink | null {
-  const params = new URLSearchParams(search);
-  const requestId = params.get(LOGIN_CODE_REQUEST_ID_PARAM);
-  const code = params.get(LOGIN_CODE_PARAM);
-  if (requestId === null || requestId === "" || code === null) return null;
-  return new RegExp(`^\\d{${LOGIN_CODE_LENGTH}}$`).test(code) ? { requestId, code } : null;
+/** The requestId (query) and code (fragment, so it stays out of access logs) a sign-in mail link carries; null without a requestId, code null unless it is 6 digits. */
+export function readLoginCodeLink(search: string, hash: string): LoginCodeLink | null {
+  const requestId = new URLSearchParams(search).get(LOGIN_CODE_REQUEST_ID_PARAM);
+  if (requestId === null || requestId === "") return null;
+  const code = new URLSearchParams(hash.replace(/^#/, "")).get(LOGIN_CODE_PARAM);
+  const wellFormed = code !== null && new RegExp(`^\\d{${LOGIN_CODE_LENGTH}}$`).test(code);
+  return { requestId, code: wellFormed ? code : null };
 }
 
-/** The same search string without the single-use code parameters. */
+/** The same search string without the request parameter of the link. */
 export function searchWithoutLoginCodeLink(search: string): string {
   const params = new URLSearchParams(search);
   params.delete(LOGIN_CODE_REQUEST_ID_PARAM);
-  params.delete(LOGIN_CODE_PARAM);
   const rest = params.toString();
   return rest === "" ? "" : `?${rest}`;
+}
+
+/** The same fragment without the single-use code. */
+export function hashWithoutLoginCode(hash: string): string {
+  const params = new URLSearchParams(hash.replace(/^#/, ""));
+  params.delete(LOGIN_CODE_PARAM);
+  const rest = params.toString();
+  return rest === "" ? "" : `#${rest}`;
 }

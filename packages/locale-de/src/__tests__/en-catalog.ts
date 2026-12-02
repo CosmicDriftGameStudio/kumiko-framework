@@ -97,6 +97,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.login.title": "Sign in",
   "auth.login.unlockAccount": "Unlock account?",
   "auth.login.codeStart": "Email me a sign-in code",
+  "auth.login.or": "or",
   "auth.login.codeSend": "Send code",
   "auth.login.codeSent":
     "If an account exists for this address, we have emailed a 6-digit code. It is valid for 10 minutes.",

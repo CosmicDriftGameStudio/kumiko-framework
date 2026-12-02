@@ -55,9 +55,10 @@ function loginCodeLink(
   appUrl: string,
   params: Pick<LoginCodeMailParams, "requestId" | "code" | "returnTo">,
 ): string {
-  const query = new URLSearchParams({ requestId: params.requestId, code: params.code });
+  const query = new URLSearchParams({ requestId: params.requestId });
   if (isSafeReturnPath(params.returnTo)) query.set(RETURN_TO_QUERY_PARAM, params.returnTo);
-  return `${appUrl}${appUrl.includes("?") ? "&" : "?"}${query.toString()}`;
+  const fragment = new URLSearchParams({ code: params.code });
+  return `${appUrl}${appUrl.includes("?") ? "&" : "?"}${query.toString()}#${fragment.toString()}`;
 }
 
 export async function dispatchLoginCodeMail(

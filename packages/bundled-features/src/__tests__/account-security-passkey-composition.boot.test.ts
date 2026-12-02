@@ -7,7 +7,7 @@ import {
   createAccountSecurityFeature,
 } from "../account-security/index.ts";
 import { createAuthFoundationFeature } from "../auth-foundation/index.ts";
-import { createAuthMfaFeature } from "../auth-mfa/index.ts";
+import { createAuthMfaFeature, mfaVerifierFromFeature } from "../auth-mfa/index.ts";
 import {
   AUTH_PASSKEY_MINE_SCREEN_QN,
   AuthPasskeyHandlers,
@@ -22,10 +22,11 @@ import { createTenantFeature } from "../tenant/index.ts";
 import { createUserFeature } from "../user/feature.ts";
 import { testAuthMfaOptions } from "./auth-mfa-test-options.ts";
 
+const authMfa = createAuthMfaFeature(testAuthMfaOptions);
+const passkeyOptions = { rpId: "localhost", rpName: "Test", origins: ["http://localhost"] };
 const authPasskey = createAuthPasskeyFeature({
-  rpId: "localhost",
-  rpName: "Test",
-  origins: ["http://localhost"],
+  ...passkeyOptions,
+  mfaVerifier: mfaVerifierFromFeature(authMfa),
 });
 
 function baseFeatures() {
@@ -36,7 +37,7 @@ function baseFeatures() {
     createAuthFoundationFeature(),
     createPersonalAccessTokensFeature({ scopes: {} }),
     createSessionsFeature(),
-    createAuthMfaFeature(testAuthMfaOptions),
+    authMfa,
     createDeliveryFeature(),
   ];
 }
@@ -50,6 +51,13 @@ function panelIds(feature: ReturnType<typeof createAccountSecurityFeature>): str
 describe("account-security passkey panels", () => {
   beforeAll(() => configureEntityFieldEncryption(createTestEnvelopeCipher()));
   afterAll(() => configureEntityFieldEncryption(undefined));
+
+  test("auth-passkey next to auth-mfa without an mfaVerifier does not boot", () => {
+    const withoutVerifier = createAuthPasskeyFeature(passkeyOptions);
+    expect(() => validateBoot([...baseFeatures(), withoutVerifier])).toThrow(
+      /mfa-verifier-missing/,
+    );
+  });
 
   test("without auth-passkey the dashboard has no passkey panels", () => {
     const ids = panelIds(createAccountSecurityFeature());

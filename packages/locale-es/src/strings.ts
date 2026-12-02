@@ -144,6 +144,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.login.resendVerification": "Reenviar correo de confirmación",
   "auth.login.sessionEnded": "Tu sesión ha finalizado. Vuelve a iniciar sesión.",
   "auth.login.codeStart": "Enviarme un código de acceso por correo",
+  "auth.login.or": "o",
   "auth.login.codeSend": "Enviar código",
   "auth.login.codeSent":
     "Si existe una cuenta para esta dirección, te hemos enviado un código de 6 dígitos por correo. Es válido durante 10 minutos.",

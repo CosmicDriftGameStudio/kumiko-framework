@@ -30,7 +30,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError, ValidationError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
-import { mintAuthSession } from "../../shared/index.ts";
+import { credentialsChangedSince, mintAuthSession } from "../../shared/index.ts";
 // kumiko-lint-ignore cross-feature-import membership grant for a privileged cross-tenant add
 import { grantInvitedMembershipRole } from "../../tenant/invited-membership.ts";
 // kumiko-lint-ignore cross-feature-import global roles granted on invite accept live on the user row
@@ -181,6 +181,7 @@ export function createInviteAcceptWithLoginHandler(opts: InviteAcceptWithLoginOp
           piiReason: "auth:invite-accept-with-login",
         },
         async (invitation, dbConn) => {
+          let loginStartedAtMs = Date.now();
           // Email match from user input (not from session — user is anon)
           if (event.payload.email.toLowerCase() !== invitation.email) {
             return inviteEmailMismatch();
@@ -219,6 +220,8 @@ export function createInviteAcceptWithLoginHandler(opts: InviteAcceptWithLoginOp
           if (opts.passwordless === true) {
             const claimFailure = await claimAccountForProvenMailbox(ctx, userRow);
             if (claimFailure !== undefined) return claimFailure;
+            // The claim stamps the credentials epoch; this login starts after it.
+            loginStartedAtMs = Date.now();
           }
 
           const userId = userRow.id;
@@ -247,6 +250,11 @@ export function createInviteAcceptWithLoginHandler(opts: InviteAcceptWithLoginOp
           // The MFA gate runs before the token is deleted, so a throwing check
           // leaves the link usable again; a challenge halts the session mint,
           // not the invite acceptance itself.
+          // A claim or revoke of this account that landed since the proof began refuses the login.
+          if (await credentialsChangedSince(ctx.services.redis, userId, loginStartedAtMs)) {
+            return invalidCredentials();
+          }
+
           const mfaGate = await gateEnforceMfa(
             ctx,
             { mfaStatusChecker: opts.mfaStatusChecker },

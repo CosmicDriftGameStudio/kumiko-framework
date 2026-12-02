@@ -148,7 +148,7 @@ describe("POST /auth/request-login-code + /auth/login-with-code", () => {
     const sent = emailTransport.sent[0];
     if (!sent) throw new Error("no email sent");
     expect(sent.to).toBe("alice@example.com");
-    expect(sent.text).toContain(`${loginCodePage}?requestId=${requestId}&code=`);
+    expect(sent.text).toContain(`${loginCodePage}?requestId=${requestId}#code=`);
 
     const res = await loginWithCode(requestId, codeFromSentMail());
     expect(res.status).toBe(200);

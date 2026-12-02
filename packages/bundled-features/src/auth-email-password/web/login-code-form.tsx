@@ -7,11 +7,16 @@ import { useOnKeyChange, usePrimitives, useTranslation } from "@cosmicdrift/kumi
 import { type FormEvent, type ReactNode, useState } from "react";
 import { type LoginFailure, loginWithCode, requestLoginCode } from "./auth-client.ts";
 import {
+  hashWithoutLoginCode,
   LOGIN_CODE_LENGTH,
   readLoginCodeLink,
   searchWithoutLoginCodeLink,
 } from "./auth-form-logic.ts";
 import { followAfterLogin, readNextFromWindow } from "./auth-redirect.ts";
+import {
+  isRememberedLoginCodeRequest,
+  rememberLoginCodeRequest,
+} from "./login-code-request-memory.ts";
 import { reasonToKey } from "./login-reason-key.ts";
 import { useSession } from "./session.tsx";
 
@@ -31,7 +36,9 @@ export type LoginCodeFormProps = {
 type Stage = { readonly kind: "email" } | { readonly kind: "code"; readonly requestId: string };
 
 function readLinkFromWindow() {
-  return typeof window === "undefined" ? null : readLoginCodeLink(window.location.search);
+  return typeof window === "undefined"
+    ? null
+    : readLoginCodeLink(window.location.search, window.location.hash);
 }
 
 function dropLinkFromAddressBar(): void {
@@ -40,7 +47,7 @@ function dropLinkFromAddressBar(): void {
   window.history.replaceState(
     window.history.state,
     "",
-    `${window.location.pathname}${search}${window.location.hash}`,
+    `${window.location.pathname}${search}${hashWithoutLoginCode(window.location.hash)}`,
   );
 }
 
@@ -58,11 +65,15 @@ export function LoginCodeForm({
   const session = useSession();
   const [link] = useState(readLinkFromWindow);
   const [email, setEmail] = useState(initialEmail);
-  const [code, setCode] = useState(link?.code ?? "");
+  // Only a code that belongs to a request this browser started is pre-filled.
+  const [prefilledCode] = useState(() =>
+    link !== null && isRememberedLoginCodeRequest(link.requestId) ? (link.code ?? "") : "",
+  );
+  const [code, setCode] = useState(prefilledCode);
   const [stage, setStage] = useState<Stage>(
     link === null ? { kind: "email" } : { kind: "code", requestId: link.requestId },
   );
-  const [viaLink, setViaLink] = useState(link !== null);
+  const [viaLink, setViaLink] = useState(prefilledCode !== "");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<LoginFailure | null>(null);
 
@@ -73,6 +84,7 @@ export function LoginCodeForm({
     const res = await requestLoginCode(email, returnTo ?? undefined);
     setSubmitting(false);
     if (res.ok) {
+      rememberLoginCodeRequest(res.requestId);
       setCode("");
       setViaLink(false);
       setStage({ kind: "code", requestId: res.requestId });

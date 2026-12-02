@@ -10,7 +10,7 @@
 // Link styles go through the Link primitive (variant="button"/"muted"); the
 // former authButtonClass/authMutedLinkClass moved there.
 
-import { usePrimitives } from "@cosmicdrift/kumiko-renderer";
+import { usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import { BareFormProvider, cn } from "@cosmicdrift/kumiko-renderer/web";
 import {
   type ComponentType,
@@ -137,4 +137,16 @@ export function useUrlToken(override?: string, paramName = "token"): string {
     window.history.replaceState(window.history.state, "", url.toString());
   }, [override, paramName]);
   return token;
+}
+
+// Separates the main sign-in action from the other ways in, as a rule with a centred label.
+export function OrDivider(): ReactNode {
+  const t = useTranslation();
+  return (
+    <div className="flex items-center gap-3 text-xs text-muted-foreground">
+      <hr className="m-0 h-px flex-1 border-0 bg-border" />
+      <span>{t("auth.login.or")}</span>
+      <hr className="m-0 h-px flex-1 border-0 bg-border" />
+    </div>
+  );
 }

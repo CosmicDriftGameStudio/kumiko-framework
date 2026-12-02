@@ -17,7 +17,7 @@ import {
   requestEmailVerification,
 } from "./auth-client.ts";
 import { readLoginCodeLink } from "./auth-form-logic.ts";
-import { AuthCard } from "./auth-form-primitives.tsx";
+import { AuthCard, OrDivider } from "./auth-form-primitives.tsx";
 import { DEFAULT_AUTH_PATHS, DEFAULT_FORGOT_PASSWORD_PATH } from "./auth-paths.ts";
 import { appendReturnTo, followAfterLogin, readNextFromWindow } from "./auth-redirect.ts";
 import { AuthQueries, DEFAULT_LOGIN_METHODS, type LoginMethod } from "./constants.ts";
@@ -263,7 +263,9 @@ function LoginScreenBody({
   const offersCode = methods.includes("code");
   // A mail link with a code always opens the code way, even if the password form is the default.
   const [openedByCodeLink] = useState(
-    () => typeof window !== "undefined" && readLoginCodeLink(window.location.search) !== null,
+    () =>
+      typeof window !== "undefined" &&
+      readLoginCodeLink(window.location.search, window.location.hash) !== null,
   );
   const [codeChosen, setCodeChosen] = useState(openedByCodeLink);
   const showCodeForm = offersCode && (!offersPassword || codeChosen);
@@ -289,7 +291,14 @@ function LoginScreenBody({
         <LoginCodeForm
           initialEmail={email}
           {...(offersPasskey && { emailAutoComplete: EMAIL_AUTOCOMPLETE_WITH_PASSKEY })}
-          emailStageExtra={passkeyButton}
+          emailStageExtra={
+            passkeyButton === null ? null : (
+              <>
+                <OrDivider />
+                {passkeyButton}
+              </>
+            )
+          }
           {...(offersPassword && { onUsePassword: () => setCodeChosen(false) })}
           {...(onMfaChallenge !== undefined && { onMfaChallenge })}
           {...(onMfaSetupRequired !== undefined && { onMfaSetupRequired })}
@@ -348,6 +357,7 @@ function LoginScreenBody({
           })()}
         </Banner>
       )}
+      {!showCodeForm && (passkeyButton !== null || offersCode) && <OrDivider />}
       {!showCodeForm && passkeyButton}
       {!showCodeForm && offersCode && (
         <Button variant="secondary" onClick={() => setCodeChosen(true)}>

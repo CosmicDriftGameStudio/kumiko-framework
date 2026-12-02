@@ -325,8 +325,8 @@ export function composeAuthStack(options: AuthStackOptions = {}): FeatureDefinit
   const authPasskey =
     options.passkey !== undefined
       ? createAuthPasskeyFeature({
-          ...(mfaVerifier !== undefined && { mfaVerifier }),
           ...options.passkey,
+          ...(mfaVerifier !== undefined && { mfaVerifier }),
         })
       : undefined;
   if (authPasskey !== undefined) out.push(authPasskey);

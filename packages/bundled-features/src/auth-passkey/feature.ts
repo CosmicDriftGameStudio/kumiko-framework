@@ -1,4 +1,5 @@
 import {
+  bootRuleError,
   defineFeature,
   EXT_USER_DATA,
   type FeatureDefinition,
@@ -6,6 +7,7 @@ import {
 import { EXT_ACCOUNT_CLAIM_CLEANUP } from "../auth-foundation/index.ts";
 import { LOGIN_CODE_MAIL_VARIABLES } from "../shared/index.ts";
 import { passkeyAccountClaimCleanup } from "./account-claim-cleanup.ts";
+import { AUTH_PASSKEY_BOOT_RULES } from "./boot-rules.ts";
 import { type AuthPasskeyFeatureOptions, validatePasskeyOptions } from "./config.ts";
 import { createDeleteHandler } from "./handlers/delete.write.ts";
 import { listPasskeysQuery } from "./handlers/list.query.ts";
@@ -48,6 +50,16 @@ export function createAuthPasskeyFeature(opts: AuthPasskeyFeatureOptions): Featu
     r.requires({ features: ["tenant"] });
     // The "passkey added" mail goes out through ctx.notify; fail at boot, not on the first registration.
     r.requires({ features: ["delivery"] });
+
+    // Without the verifier a registration asks for the password only: a silent MFA downgrade.
+    r.bootCheck(({ features }) => {
+      if (config.mfaVerifier === undefined && features.some((f) => f.name === "auth-mfa")) {
+        throw bootRuleError(AUTH_PASSKEY_BOOT_RULES.mfaVerifierMissing, {
+          message:
+            "auth-passkey is mounted next to auth-mfa without an mfaVerifier, so adding a passkey would skip the second factor.",
+        });
+      }
+    });
 
     r.entity(userPasskeyEntity);
     r.applyExtension({
