@@ -33,16 +33,14 @@ function nonEmptyId(value: unknown): string | undefined {
  *  another value. */
 export function resolveActionFormRecordId(sources: {
   readonly routeEntityId: string | undefined;
-  readonly drawerOverrides: Readonly<Record<string, unknown>> | undefined;
-  readonly handoffValues?: Readonly<Record<string, unknown>> | undefined;
+  readonly prefill: Readonly<Record<string, unknown>> | undefined;
   readonly searchParams: Readonly<Record<string, string>>;
   readonly idParam: string;
 }): string | undefined {
-  const prefill = sources.drawerOverrides ?? sources.handoffValues;
   return (
     nonEmptyId(sources.routeEntityId) ??
-    nonEmptyId(prefill?.[DEFAULT_LOAD_ID_PARAM]) ??
-    nonEmptyId(prefill?.[sources.idParam]) ??
+    nonEmptyId(sources.prefill?.[DEFAULT_LOAD_ID_PARAM]) ??
+    nonEmptyId(sources.prefill?.[sources.idParam]) ??
     nonEmptyId(sources.searchParams[DEFAULT_LOAD_ID_PARAM]) ??
     nonEmptyId(sources.searchParams[sources.idParam])
   );
