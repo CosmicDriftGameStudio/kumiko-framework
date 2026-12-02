@@ -189,7 +189,7 @@ type DashboardChartSpec = { // Chart look and data contract shared by the dashbo
   scrollable?: boolean; // Only for chart "stacked-area": fixed width per bucket, plot scrolls horizontally.
   markerKinds?: Readonly<Record<string, DashboardChartMarkerKind>>; // Only for chart "stacked-area": marker `kind` -> look.
   legendTotals?: boolean; // Only for chart "stacked-area": false hides the per-series sums in the legend (they mean nothing for balances).
-  ranges?: DashboardChartRanges; // Only for chart "stacked-area": range switch in the panel header.
+  ranges?: DashboardChartRanges; // Only for chart "stacked-area" and "timeseries": range switch in the panel header.
   brush?: boolean; // Only for chart "stacked-area": scrubber under the plot to drag the visible window; starts at today.
   dateFormat?: "day" | "month"; // Only for chart "stacked-area": date format of axis and marker labels.
   initialWindow?: "default-range" | "from-today"; // Only for chart "stacked-area": window the uncontrolled chart starts in.

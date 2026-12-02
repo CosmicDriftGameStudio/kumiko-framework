@@ -1,9 +1,9 @@
 import type { SelectOptionTone } from "@cosmicdrift/kumiko-framework/ui-types";
 import { type ReactNode, useContext } from "react";
 import type { RecordSummaryProps } from "../../index.ts";
+import { InsideScreenFormColumnContext } from "../../inside-screen-form-column-context.ts";
 import { Icon } from "../icons.tsx";
 import { cn } from "../lib/cn.ts";
-import { InsideScreenFormColumnContext } from "./metric.tsx";
 import { useIsBelowSmViewport } from "./use-narrow-viewport.ts";
 
 const SUMMARY_BORDER_CLASS: Readonly<Record<SelectOptionTone, string>> = {

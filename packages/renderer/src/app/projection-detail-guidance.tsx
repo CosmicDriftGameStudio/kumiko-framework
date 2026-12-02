@@ -12,6 +12,7 @@ import type { RenderEditAction } from "../components/render-edit-types.ts";
 import { computeStepListSectionViewModel } from "../headless/index.ts";
 import { pluralKey } from "../headless/plural-key.ts";
 import type { BannerProps } from "../primitives.tsx";
+import { InsetContainer } from "./inset-container.tsx";
 import {
   isRecordProgressArray,
   readBreadcrumbItems,
@@ -61,6 +62,18 @@ export function wrapLayout(
 ): ReactNode {
   const { FillContainer } = primitives;
   return <FillContainer className={className}>{node}</FillContainer>;
+}
+
+function wrapInset(
+  primitives: DetailGuidanceModel["primitives"],
+  className: string,
+  node: ReactNode,
+): ReactNode {
+  return (
+    <InsetContainer FillContainer={primitives.FillContainer} className={className}>
+      {node}
+    </InsetContainer>
+  );
 }
 
 function renderActionButtons(
@@ -189,9 +202,9 @@ function renderBanner(model: DetailGuidanceModel): ReactNode {
   const { Banner } = model.primitives;
   const t = model.effectiveTranslate;
   const actions = renderItemActions(model, spec.actions, notice);
-  return wrapLayout(
+  return wrapInset(
     model.primitives,
-    GUIDANCE_INSET,
+    "",
     <Banner
       variant={BANNER_VARIANT[notice.tone ?? "neutral"]}
       {...(spec.iconless !== true && {
@@ -352,9 +365,7 @@ function renderProgress(model: DetailGuidanceModel, stacked: boolean): ReactNode
   return cards.length === 0 ? undefined : cards;
 }
 
-// RecordSteps and the summary carry their own px-6; the progress cards and the banner are bare, so they need the same inset to line up with the metric tiles.
-const GUIDANCE_INSET = "px-6 max-sm:px-4";
-const PROGRESS_INSET = "flex min-w-0 flex-col gap-4 px-6 py-2 max-sm:px-4";
+const PROGRESS_INSET = "flex min-w-0 flex-col gap-4 py-2";
 
 /** Summary, banner, progress and steps in reading order; blocks whose record field holds nothing drop out. */
 export function renderDetailGuidance(model: DetailGuidanceModel): ReactNode {
@@ -376,7 +387,7 @@ export function renderDetailGuidance(model: DetailGuidanceModel): ReactNode {
               renderSteps(model),
             )}
             {progressNode !== undefined &&
-              wrapLayout(
+              wrapInset(
                 model.primitives,
                 `${progressInset} lg:col-span-4 lg:flex lg:flex-col lg:pl-0`,
                 progressNode,
@@ -385,7 +396,7 @@ export function renderDetailGuidance(model: DetailGuidanceModel): ReactNode {
         )
       ) : (
         <>
-          {progressNode !== undefined && wrapLayout(model.primitives, progressInset, progressNode)}
+          {progressNode !== undefined && wrapInset(model.primitives, progressInset, progressNode)}
           {renderSteps(model)}
         </>
       )}
@@ -422,5 +433,5 @@ export function renderAboveTabsStepLists(model: DetailGuidanceModel): ReactNode 
       </Card>,
     ];
   });
-  return cards.length === 0 ? undefined : wrapLayout(model.primitives, PROGRESS_INSET, cards);
+  return cards.length === 0 ? undefined : wrapInset(model.primitives, PROGRESS_INSET, cards);
 }

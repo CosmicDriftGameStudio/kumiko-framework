@@ -6,6 +6,6 @@ const CHOICE_CHIP_BASE =
 
 export function choiceChipClass(selected: boolean): string {
   return selected
-    ? `${CHOICE_CHIP_BASE} border-primary bg-primary/10 text-primary ring-0`
+    ? `${CHOICE_CHIP_BASE} border-primary bg-primary/10 text-primary ring-0 hover:bg-primary/10 hover:text-primary`
     : `${CHOICE_CHIP_BASE} border-border bg-background text-foreground`;
 }

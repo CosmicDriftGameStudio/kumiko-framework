@@ -1,7 +1,8 @@
 // Delegates keyboard nav + ARIA (role=tablist/tab) to Radix instead of hand-rolling it.
 
-import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
 import type { TabsProps } from "../../index.ts";
+import { InsideScreenFormColumnContext } from "../../inside-screen-form-column-context.ts";
 import { cn } from "../lib/cn.ts";
 import { Tabs, TabsList, TabsTrigger } from "../ui/tabs.tsx";
 import { StatusBadge } from "../widgets/status-badge.tsx";
@@ -40,6 +41,9 @@ const STRIP_SPACING = {
     trigger: "before:inset-x-0 px-2.5 font-normal",
   },
 } as const;
+
+// The screen-form column already insets its children, so the first label sits on the column edge like the cards below.
+const PILL_SPACING_IN_FORM_COLUMN = { ...STRIP_SPACING.pill, scroller: "px-0" } as const;
 
 // A single fade-width both edges share — mask-image needs the same offset
 // on each side or the gradient reads as lopsided.
@@ -89,6 +93,7 @@ export function DefaultTabs({
   appearance = "pill",
   testId,
 }: TabsProps): ReactNode {
+  const insideScreenFormColumn = useContext(InsideScreenFormColumnContext);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   // Two primitive booleans instead of one object: setState with a fresh
   // object on every measurement would always change reference and force
@@ -207,7 +212,10 @@ export function DefaultTabs({
   }, [updateScrollEdges, measureIndicator]);
 
   const maskImage = edgeFadeMaskImage(scrollStart, scrollEnd);
-  const spacing = STRIP_SPACING[appearance];
+  const spacing =
+    insideScreenFormColumn && appearance === "pill"
+      ? PILL_SPACING_IN_FORM_COLUMN
+      : STRIP_SPACING[appearance];
 
   return (
     <Tabs

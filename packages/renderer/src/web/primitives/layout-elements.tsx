@@ -235,6 +235,7 @@ export function DefaultFillContainer({
 }
 
 const DRAWER_FIELD_CELL_WIDTH_CLASS: Partial<Record<FieldCellWidth, string>> = {
+  text: "w-full",
   money: "w-full [&_label]:whitespace-nowrap",
   select: "w-full",
 };

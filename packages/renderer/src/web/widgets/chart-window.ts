@@ -11,6 +11,8 @@ export type StackedAreaRangeOption = {
   readonly label: string;
   /** Window length in months; omitted shows the full window. */
   readonly months?: number;
+  /** Timeseries only: window length in days ending at the last point. */
+  readonly days?: number;
 };
 
 export type StackedAreaRanges = {
@@ -53,6 +55,11 @@ export function rangeWindow(
   const endMs = Math.min(lastMs, addUtcMonths(anchorMs, months));
   if (endMs < firstMs) return { startMs: firstMs, endMs: lastMs };
   return { startMs: Math.max(firstMs, addUtcMonths(endMs, -months)), endMs };
+}
+
+/** Last `days` days of the data window, never before its start. */
+export function trailingDaysWindow(days: number, full: ChartWindow): ChartWindow {
+  return { startMs: Math.max(full.startMs, full.endMs - days * DAY_MS), endMs: full.endMs };
 }
 
 export function pointsWithin<T extends { readonly atMs: number }>(
@@ -225,6 +232,58 @@ function dayTicks(window: ChartWindow, step: number, timeZone: string): readonly
     if (cursor.epochMilliseconds > window.startMs) ticks.push(cursor.epochMilliseconds);
   }
   return ticks;
+}
+
+export type TimeseriesAxisFormat = "day" | "hour";
+
+const HOUR_FORMAT_MAX_SPAN_MS = 2 * DAY_MS;
+const AXIS_DAY_STEPS = [1, 2, 5, 7, 14, 30] as const;
+const AXIS_HOUR_STEPS = [1, 2, 3, 4, 6, 12] as const;
+// A centred label this close to an edge would overflow the plot.
+const AXIS_EDGE_FRACTION = 0.06;
+
+export function timeseriesAxisFormatFor(window: ChartWindow): TimeseriesAxisFormat {
+  return window.endMs - window.startMs <= HOUR_FORMAT_MAX_SPAN_MS ? "hour" : "day";
+}
+
+// Hour by hour so a DST gap or overlap never shifts a tick off its local hour.
+function hourTicks(window: ChartWindow, step: number, timeZone: string): readonly number[] {
+  const ticks: number[] = [];
+  for (
+    let cursor = Temporal.Instant.fromEpochMilliseconds(window.startMs)
+      .toZonedDateTimeISO(timeZone)
+      .round({ smallestUnit: "hour", roundingMode: "ceil" });
+    cursor.epochMilliseconds < window.endMs;
+    cursor = cursor.add({ hours: 1 })
+  ) {
+    if (cursor.epochMilliseconds > window.startMs && cursor.hour % step === 0) {
+      ticks.push(cursor.epochMilliseconds);
+    }
+  }
+  return ticks;
+}
+
+/** Label times on local midnights (day) or full local hours (hour) inside the
+ *  window: the smallest step from a fixed list that yields at most `maxTicks`
+ *  labels, none within a label half-width of an edge. */
+export function timeseriesAxisTicks(
+  window: ChartWindow,
+  maxTicks: number,
+  format: TimeseriesAxisFormat,
+  timeZone = "UTC",
+): readonly number[] {
+  const span = window.endMs - window.startMs;
+  if (span <= 0 || maxTicks < 1) return [];
+  const steps = format === "hour" ? AXIS_HOUR_STEPS : AXIS_DAY_STEPS;
+  const margin = span * AXIS_EDGE_FRACTION;
+  let ticks: readonly number[] = [];
+  for (const step of steps) {
+    ticks = (
+      format === "hour" ? hourTicks(window, step, timeZone) : dayTicks(window, step, timeZone)
+    ).filter((atMs) => atMs - window.startMs >= margin && window.endMs - atMs >= margin);
+    if (ticks.length <= maxTicks) return ticks;
+  }
+  return ticks.slice(0, maxTicks);
 }
 
 function hasRoomBetweenLabels(

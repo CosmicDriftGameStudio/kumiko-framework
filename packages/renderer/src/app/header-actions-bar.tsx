@@ -99,7 +99,6 @@ export function HeaderActionsBar({
             Button={Button}
             Dialog={Dialog}
             hideIcon
-            reasonBelow
             onError={onError}
           />
         ))}
@@ -121,7 +120,6 @@ export function HeaderActionsBar({
           Button={Button}
           Dialog={Dialog}
           hideIcon
-          reasonBelow
           onError={onError}
         />
       ))}

@@ -2720,6 +2720,7 @@ type JsonViewProps = { // Structured JSON display (audit payload/metadata, job l
 };
 type KeyValueListProps = { // Read-only name-value list: dimmed label on the left, value right-aligned in one column, evenly spaced rows.
   fullWidth?: boolean; // Runs the list across the whole container instead of a capped column; for panels and drawers where a banner's narrow column would waste the width.
+  valueAlign?: "start"; // `"start"` lays label and value out as a two-column grid with left-aligned values (fact lists); default keeps the value right-aligned.
   rows: { key: string; label: string; value: string; emphasize?: boolean; copyable?: { label: string; copiedLabel: string; }; }[];
 };
 ```
@@ -3095,6 +3096,7 @@ type StackedAreaRangeOption = {
   value: string;
   label: string; // Translated by the caller.
   months?: number; // Window length in months; omitted shows the full window.
+  days?: number; // Timeseries only: window length in days ending at the last point.
 };
 type StackedAreaWindowSelection =
   | {
@@ -5413,10 +5415,11 @@ const DASHBOARD_STAT_TONES: ["default", "positive", "ok", "warn", "negative"];
 type DashboardChartKind = "timeseries" | "stacked-bars" | "segment-bars" | "stacked-area";
 type DashboardChartLastBucketLabel = (typeof DASHBOARD_CHART_LAST_BUCKET_LABELS)[number];
 type DashboardChartLayout = "rows";
-type DashboardChartRangeOption = { // One option of a stacked-area range switch.
+type DashboardChartRangeOption = { // One option of a stacked-area or timeseries range switch.
   value: string;
   label: string;
   months?: number;
+  days?: number;
 };
 type DashboardChartRanges = {
   options: DashboardChartRangeOption[];

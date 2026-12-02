@@ -24,11 +24,16 @@ import {
   useTranslation,
   useUserRoles,
 } from "../../index.ts";
+import { cn } from "../lib/cn.ts";
 import { useIsBelowSmViewport } from "../primitives/use-narrow-viewport.ts";
 import {
   initialWindowSelection,
+  pointsWithin,
   type StackedAreaDateFormat,
   type StackedAreaRanges,
+  timeseriesAxisFormatFor,
+  timeseriesAxisTicks,
+  trailingDaysWindow,
 } from "../widgets/chart-window.ts";
 import {
   type ChartLine,
@@ -384,6 +389,8 @@ const THRESHOLD_STATUS_TONE: Record<DashboardChartThresholdTone, StatusTone> = {
   neutral: "muted",
 };
 const THRESHOLD_Y_HEADROOM = 0.15;
+const TIMESERIES_AXIS_TICKS_WIDE = 8;
+const TIMESERIES_AXIS_TICKS_NARROW = 4;
 
 type ChartWindow = {
   readonly ranges: StackedAreaRanges | undefined;
@@ -393,7 +400,7 @@ type ChartWindow = {
 
 export function useChartWindow(spec: DashboardChartSpec, translate: Translate): ChartWindow {
   const ranges: StackedAreaRanges | undefined =
-    spec.chart === "stacked-area" && spec.ranges !== undefined
+    (spec.chart === "stacked-area" || spec.chart === "timeseries") && spec.ranges !== undefined
       ? {
           default: spec.ranges.default,
           options: spec.ranges.options.map((option) => ({
@@ -412,10 +419,12 @@ export function ChartRangeSwitch({
   window,
   label,
   testId,
+  className,
 }: {
   readonly window: ChartWindow;
   readonly label: string;
   readonly testId: string;
+  readonly className?: string;
 }): ReactNode {
   const { ranges, windowSelection, setWindowSelection } = window;
   if (ranges === undefined) return null;
@@ -429,6 +438,7 @@ export function ChartRangeSwitch({
       onChange={(value) => setWindowSelection({ kind: "range", value })}
       ariaLabel={label}
       variant="pill"
+      className={cn("w-fit max-sm:w-full", className)}
       testId={testId}
     />
   );
@@ -491,6 +501,15 @@ export function ChartPanelBody({
   );
 }
 
+function timeseriesVisibleWindow(
+  { ranges, windowSelection }: ChartWindow,
+  full: { readonly startMs: number; readonly endMs: number },
+): { readonly startMs: number; readonly endMs: number } {
+  if (windowSelection?.kind !== "range") return full;
+  const days = ranges?.options.find((option) => option.value === windowSelection.value)?.days;
+  return days === undefined ? full : trailingDaysWindow(days, full);
+}
+
 export function ChartPlot({
   spec: panel,
   data,
@@ -514,6 +533,7 @@ export function ChartPlot({
   readonly timeseriesHeight?: TimeseriesHeight;
 }): ReactNode {
   const t = useTranslation();
+  const belowSm = useIsBelowSmViewport();
   const todayLabel = t("kumiko.dashboard.today");
   const tones = panel.seriesTones;
   const colors = panel.seriesColors;
@@ -620,12 +640,23 @@ export function ChartPlot({
       />
     );
   }
+  const visibleWindow = timeseriesVisibleWindow(chartWindow, { startMs, endMs });
+  const axisFormat = timeseriesAxisFormatFor(visibleWindow);
   return (
     <TimeseriesChart
-      points={data.points ?? []}
-      windowStartMs={startMs}
-      windowEndMs={endMs}
-      markers={markers}
+      points={pointsWithin(data.points ?? [], visibleWindow)}
+      windowStartMs={visibleWindow.startMs}
+      windowEndMs={visibleWindow.endMs}
+      xAxis={{
+        at: timeseriesAxisTicks(
+          visibleWindow,
+          belowSm ? TIMESERIES_AXIS_TICKS_NARROW : TIMESERIES_AXIS_TICKS_WIDE,
+          axisFormat,
+          formats.timeZone,
+        ),
+        format: axisFormat === "hour" ? formats.formatHour : formats.formatDay,
+      }}
+      markers={markers === undefined ? undefined : pointsWithin(markers, visibleWindow)}
       formatMarkerTime={formats.formatDay}
       {...((panel.valueFormat !== undefined ||
         panel.unit !== undefined ||
@@ -642,7 +673,7 @@ export function ChartPlot({
           value: threshold.value,
           label: threshold.label !== undefined ? translate(threshold.label) : "",
           tone: THRESHOLD_STATUS_TONE[threshold.tone ?? "neutral"],
-          labelAlign: "start" as const,
+          labelAlign: "end" as const,
         })),
         yHeadroom: THRESHOLD_Y_HEADROOM,
       })}

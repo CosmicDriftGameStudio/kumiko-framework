@@ -3,7 +3,36 @@ import type { KeyValueListProps } from "../../index.ts";
 import { cn } from "../lib/cn.ts";
 import { CopyButton } from "./share-actions.tsx";
 
-export function DefaultKeyValueList({ rows, fullWidth }: KeyValueListProps): ReactNode {
+export function DefaultKeyValueList({ rows, fullWidth, valueAlign }: KeyValueListProps): ReactNode {
+  if (valueAlign === "start") {
+    // Label column sized to the longest label, values left-aligned next to it; `contents` keeps
+    // the rows as grid cells of the one shared grid so every value starts at the same x.
+    return (
+      <dl
+        data-value-align="start"
+        className="grid w-full grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm"
+      >
+        {rows.map((row) => (
+          <div key={row.key} className="contents">
+            <dt className="text-muted-foreground">{row.label}</dt>
+            <dd className="flex min-w-0 items-baseline gap-2 text-left">
+              <span className="min-w-0 break-words">{row.value}</span>
+              {row.copyable !== undefined && (
+                <CopyButton
+                  text={row.value}
+                  label={row.copyable.label}
+                  copiedLabel={row.copyable.copiedLabel}
+                  variant="secondary"
+                  className="min-h-8"
+                  testId={`key-value-copy-${row.key}`}
+                />
+              )}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    );
+  }
   return (
     // Capped width by default: on a wide banner the value would otherwise sit far away from its label.
     <dl className={cn("flex w-full flex-col", fullWidth !== true && "max-w-md")}>

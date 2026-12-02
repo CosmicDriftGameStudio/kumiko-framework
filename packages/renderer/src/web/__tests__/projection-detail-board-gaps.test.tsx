@@ -106,7 +106,7 @@ describe("KumikoScreen / projectionDetail — board gaps", () => {
     ).not.toBeNull();
   });
 
-  test("the banner sits in the same px-6 inset as the other guidance blocks", async () => {
+  test("the banner takes the screen-form column inset instead of adding its own", async () => {
     const withBanner = { ...record, notice: { title: "Heads up", text: "Check this" } };
     const query: MockQueryHandler = async () => ({
       isSuccess: true,
@@ -126,9 +126,9 @@ describe("KumikoScreen / projectionDetail — board gaps", () => {
       </DispatcherProvider>,
     );
     await waitFor(() => screen.getByTestId("kumiko-screen-projection-detail-banner"));
-    expect(
-      screen.getByTestId("kumiko-screen-projection-detail-banner").closest(".px-6"),
-    ).not.toBeNull();
+    const banner = screen.getByTestId("kumiko-screen-projection-detail-banner");
+    expect(banner.closest(".overflow-y-auto")?.className).toContain("md:px-6");
+    expect(banner.closest(".px-6")).toBeNull();
   });
 
   test("a metric subField renders its value under the metric", async () => {

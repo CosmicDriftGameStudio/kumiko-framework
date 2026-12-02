@@ -13,7 +13,8 @@ export const DASHBOARD_CHART_RULES = {
   },
   chartStackedAreaOnly: {
     id: "dashboard/chart-stacked-area-only",
-    summary: 'Stacked-area chart props are only set on a "stacked-area" chart.',
+    summary:
+      'Stacked-area chart props are only set on a "stacked-area" chart; ranges also on "timeseries".',
     fix: 'Remove the props or use chart "stacked-area".',
   },
   chartBarOptionKindMismatch: {
@@ -93,6 +94,26 @@ export const DASHBOARD_CHART_RULES = {
     id: "dashboard/chart-ranges-months-invalid",
     summary: "A chart range option's months is a positive integer.",
     fix: "Set months to a positive integer or remove it.",
+  },
+  chartRangesDaysInvalid: {
+    id: "dashboard/chart-ranges-days-invalid",
+    summary: "A chart range option's days is a positive integer.",
+    fix: "Set days to a positive integer or remove it.",
+  },
+  chartRangesMonthsAndDays: {
+    id: "dashboard/chart-ranges-months-and-days",
+    summary: "A chart range option sets months or days, not both.",
+    fix: "Remove months or days.",
+  },
+  chartRangesMonthsOnTimeseries: {
+    id: "dashboard/chart-ranges-months-on-timeseries",
+    summary: 'A range option of a "timeseries" chart uses days, not months.',
+    fix: "Replace months with days.",
+  },
+  chartRangesDaysOnStackedArea: {
+    id: "dashboard/chart-ranges-days-on-stacked-area",
+    summary: 'A range option of a "stacked-area" chart uses months, not days.',
+    fix: "Replace days with months.",
   },
   chartRangesDefaultUnknown: {
     id: "dashboard/chart-ranges-default-unknown",

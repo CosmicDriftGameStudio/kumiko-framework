@@ -10,12 +10,13 @@ export const ACTIONS_CONTENT_ATTRIBUTE = "data-actions-content";
 export function stickyActionsCellClass(fillsHeight: boolean, inFooter = false): string {
   if (inFooter) return "md:sticky md:right-0 md:z-10 md:bg-muted";
   // An opaque sticky cell hides the row's hover colour, so the cell paints the same one: full muted on a
-  // filling table, the translucent default mixed in elsewhere.
+  // filling table, the translucent default mixed in elsewhere. Rows are transparent, so the cell takes the
+  // surface the table sits on (a card sets --table-surface), else the page background.
   return cn(
     "md:sticky md:right-0 md:z-10",
     fillsHeight
       ? "md:bg-card md:group-hover/data-row:bg-muted"
-      : "md:bg-background md:group-hover/data-row:bg-[color-mix(in_srgb,var(--color-muted)_50%,var(--color-background))]",
+      : "md:bg-[var(--table-surface,var(--color-background))] md:group-hover/data-row:bg-[color-mix(in_srgb,var(--color-muted)_50%,var(--table-surface,var(--color-background)))]",
   );
 }
 

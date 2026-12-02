@@ -488,7 +488,7 @@ export function SegmentedSelect(
 }
 
 const RADIO_CARD_CLASS =
-  "flex items-start gap-3 rounded-lg border border-input bg-background px-[15px] py-[13px] text-sm font-normal text-foreground " +
+  "flex items-start gap-3 rounded-lg border border-input bg-card px-[15px] py-[13px] text-sm font-normal text-foreground " +
   "has-[:checked]:border-2 has-[:checked]:border-primary has-[:checked]:bg-primary/5 has-[:checked]:px-[14px] has-[:checked]:py-3 " +
   "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:disabled]:opacity-50";
 

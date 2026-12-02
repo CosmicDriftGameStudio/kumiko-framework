@@ -1,6 +1,6 @@
 import type { IconKey } from "@cosmicdrift/kumiko-framework/ui-types";
 import { Loader2 } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import type { ButtonProps } from "../../index.ts";
 import { NAV_ICONS } from "../icons.tsx";
 import { cn } from "../lib/cn.ts";
@@ -64,6 +64,8 @@ export function DefaultButton({
   iconEnd,
   dataAttributes,
 }: ButtonProps): ReactNode {
+  const reasonId = useId();
+  const reasonShown = disabled === true && disabledReason !== undefined;
   // Bypasses UiButton: its base classes (h-9, nowrap, centred, svg size-4) would bend a row or tile.
   if (variant === "plain") {
     return (
@@ -95,7 +97,9 @@ export function DefaultButton({
     variant === "ghost" ? "text-primary hover:text-primary hover:bg-primary/10" : "",
     variant === "secondary" ? SECONDARY_BUTTON_EXTRA_CLASSES : "",
     // Primary tint, not bg-accent: accent equals the secondary fill on the default theme, so a pressed button would look idle.
-    pressed === true ? "border-primary bg-primary/10 text-primary" : "",
+    pressed === true
+      ? "border-primary bg-primary/10 text-primary hover:bg-primary/10 hover:text-primary"
+      : "",
     width === "full" ? "w-full" : "",
     collapseLabel === true ? "max-sm:size-10 max-sm:px-0" : "",
     className,
@@ -122,6 +126,7 @@ export function DefaultButton({
       variant={BUTTON_VARIANT[variant]}
       size={BUTTON_SIZE[size]}
       aria-label={ariaLabel}
+      aria-describedby={reasonShown ? reasonId : undefined}
       aria-pressed={pressed}
       aria-expanded={expanded}
       title={title ?? (size === "icon" ? ariaLabel : undefined)}
@@ -133,8 +138,11 @@ export function DefaultButton({
     </UiButton>
   );
   // A disabled button takes no pointer events, so its own title never shows; the wrapper carries the disabledReason tooltip. Only that case is wrapped: the wrapper would swallow layout classes from `className`.
-  return disabled === true && disabledReason !== undefined ? (
+  return reasonShown ? (
     <span title={disabledReason} className={width === "full" ? "flex w-full" : "inline-flex"}>
+      <span id={reasonId} className="sr-only">
+        {disabledReason}
+      </span>
       {button}
     </span>
   ) : (

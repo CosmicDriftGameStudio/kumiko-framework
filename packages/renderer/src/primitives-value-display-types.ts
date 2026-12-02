@@ -27,6 +27,8 @@ export type FileValueListProps = {
 export type KeyValueListProps = {
   /** Runs the list across the whole container instead of a capped column; for panels and drawers where a banner's narrow column would waste the width. */
   readonly fullWidth?: boolean;
+  /** `"start"` lays label and value out as a two-column grid with left-aligned values (fact lists); default keeps the value right-aligned. Renderers without it ignore it. */
+  readonly valueAlign?: "start";
   readonly rows: readonly {
     readonly key: string;
     readonly label: string;
