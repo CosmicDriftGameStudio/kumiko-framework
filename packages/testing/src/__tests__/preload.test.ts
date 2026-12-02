@@ -37,6 +37,8 @@ function runWithPreload(
   const result = Bun.spawnSync(
     [
       "bun",
+      // The child would load a developer .env from its working directory and refill the keys deleted above.
+      "--no-env-file",
       "--preload",
       cwd === undefined
         ? `@cosmicdrift/kumiko-testing/preload/${preload}`

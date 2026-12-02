@@ -17,7 +17,7 @@ const completeValues = {
 // The child gets only these variables, never the test runner's env, so a
 // DATABASE_URL on the CI host cannot leak into the "empty env" case.
 async function runBootDryRun(variables: Readonly<Record<string, string>>) {
-  const child = Bun.spawn([process.execPath, serverEntry], {
+  const child = Bun.spawn([process.execPath, "--no-env-file", serverEntry], {
     env: { PATH: process.env["PATH"] ?? "", KUMIKO_DRY_RUN_ENV: "boot", ...variables },
     stdout: "pipe",
     stderr: "pipe",
