@@ -595,7 +595,7 @@ export function ActionFormBody({
           routeEntityId: entityId,
           prefill: loadPrefill,
           searchParams: nav.searchParams,
-          idParam: screen.load.idParam ?? DEFAULT_LOAD_ID_PARAM,
+          idParam: screen.load.idParam,
         })
       : undefined;
   const loadState = useActionFormLoad(

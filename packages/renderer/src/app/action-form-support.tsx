@@ -35,14 +35,14 @@ export function resolveActionFormRecordId(sources: {
   readonly routeEntityId: string | undefined;
   readonly prefill: Readonly<Record<string, unknown>> | undefined;
   readonly searchParams: Readonly<Record<string, string>>;
-  readonly idParam: string;
+  readonly idParam: string | undefined;
 }): string | undefined {
   return (
     nonEmptyId(sources.routeEntityId) ??
     nonEmptyId(sources.prefill?.[DEFAULT_LOAD_ID_PARAM]) ??
-    nonEmptyId(sources.prefill?.[sources.idParam]) ??
+    nonEmptyId(sources.prefill?.[sources.idParam ?? DEFAULT_LOAD_ID_PARAM]) ??
     nonEmptyId(sources.searchParams[DEFAULT_LOAD_ID_PARAM]) ??
-    nonEmptyId(sources.searchParams[sources.idParam])
+    nonEmptyId(sources.searchParams[sources.idParam ?? DEFAULT_LOAD_ID_PARAM])
   );
 }
 
