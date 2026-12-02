@@ -8,6 +8,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
+import { claimIdOfRequest } from "../shared/index.ts";
 import { type MfaRequiredPolicy, mfaRequiredConfigHandle, mfaRequiredConfigKey } from "./config.ts";
 import { findUserMfaEmailRow, findUserMfaRow } from "./db/queries.ts";
 import { sendMfaEmailCode } from "./email-code-mail.ts";
@@ -41,6 +42,11 @@ export type MfaStatusChecker = (
   // missed if the caller passed tenant-membership roles alone.
   roles: readonly string[],
 ) => Promise<MfaStatusCheckResult>;
+
+function claimField(ctx: HandlerContext): { readonly claimId?: string } {
+  const claimId = claimIdOfRequest(ctx);
+  return claimId === undefined ? {} : { claimId };
+}
 
 export function createMfaStatusChecker(opts: {
   readonly challengeTokenSecret: string;
@@ -122,7 +128,7 @@ export function createMfaStatusChecker(opts: {
     if (policy === "optional") return { required: false };
     const buildSetupToken = (): string =>
       signMfaPreauthSetupToken(
-        { userId, tenantId },
+        { userId, tenantId, ...claimField(ctx) },
         MFA_PREAUTH_SETUP_TOKEN_TTL_MINUTES,
         opts.challengeTokenSecret,
       ).token;

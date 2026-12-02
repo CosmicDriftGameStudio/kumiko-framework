@@ -15,6 +15,8 @@ export async function revokeAllUserCredentials(
     readonly redis?: Redis | undefined;
     // Inside a handler transaction the revoke is not committed yet when the epoch is first marked, so a login that
     // read the old state before the commit could still mint afterwards; marking again after the commit closes that.
+    // Set by an account claim: the tokens its own request issues carry it, see credentials-epoch.ts.
+    readonly claimId?: string | undefined;
     readonly afterCommit?: ((hook: () => Promise<void>) => void) | undefined;
   },
 ): Promise<void> {
@@ -38,8 +40,8 @@ export async function revokeAllUserCredentials(
   } else {
     await runAll(runner);
   }
-  const { redis, afterCommit } = options;
+  const { redis, afterCommit, claimId } = options;
   if (!redis) return;
-  await markCredentialsChangedAndSettle(redis, userId);
-  afterCommit?.(() => markCredentialsChangedAndSettle(redis, userId));
+  await markCredentialsChangedAndSettle(redis, userId, claimId);
+  afterCommit?.(() => markCredentialsChangedAndSettle(redis, userId, claimId));
 }

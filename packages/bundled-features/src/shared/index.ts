@@ -40,6 +40,8 @@ export {
 } from "./classify-stored-envelope.ts";
 export { collectExtensionOptions } from "./collect-extension-options.ts";
 export {
+  beginClaim,
+  claimIdOfRequest,
   credentialsChangedSince,
   markCredentialsChanged,
   markCredentialsChangedAndSettle,

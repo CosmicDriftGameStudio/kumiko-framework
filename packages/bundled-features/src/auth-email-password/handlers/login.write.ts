@@ -20,6 +20,7 @@ import {
   revokeAllUserCredentials,
 } from "../../auth-foundation/index.ts";
 import {
+  beginClaim,
   chooseActiveMembership,
   credentialsChangedSince,
   mintAuthSession,
@@ -388,6 +389,7 @@ export async function claimAccountForProvenMailbox(
   await revokeAllUserCredentials(ctx.registry, runner, account.id, {
     redis: ctx.services.redis,
     afterCommit: ctx.lifecycle.afterCommit,
+    claimId: beginClaim(ctx),
   });
   return undefined;
 }

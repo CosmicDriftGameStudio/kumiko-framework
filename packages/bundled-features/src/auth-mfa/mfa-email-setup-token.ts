@@ -20,7 +20,12 @@ function isMfaEmailSetupPayload(value: unknown): value is MfaEmailSetupPayload {
 const codec = createHmacTokenCodec("mfa-email-setup", isMfaEmailSetupPayload);
 
 export function signMfaEmailSetupToken(
-  payload: { readonly userId: string; readonly tenantId: TenantId; readonly requestId: string },
+  payload: {
+    readonly userId: string;
+    readonly tenantId: TenantId;
+    readonly requestId: string;
+    readonly claimId?: string;
+  },
   ttlMinutes: number,
   secret: string,
   now: Temporal.Instant = Temporal.Now.instant(),

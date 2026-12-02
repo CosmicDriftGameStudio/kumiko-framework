@@ -80,11 +80,12 @@ export function createEnableEmailStartPreauthHandler(opts: EnableEmailStartPreau
           ctx.services.redis,
           verified.payload.userId,
           verified.issuedAtMs,
+          verified.payload.claimId,
         )
       ) {
         return invalidChallengeToken();
       }
-      const { userId, tenantId } = verified.payload;
+      const { userId, tenantId, claimId } = verified.payload;
       if (!ctx.services.redis) {
         return writeFailure(
           new InternalError({ message: "enable-email-start-preauth requires ctx.services.redis" }),
@@ -110,7 +111,12 @@ export function createEnableEmailStartPreauthHandler(opts: EnableEmailStartPreau
         userLocale: target.locale,
       });
       const { token: setupToken } = signMfaEmailSetupToken(
-        { userId, tenantId, requestId: issued.requestId },
+        {
+          userId,
+          tenantId,
+          requestId: issued.requestId,
+          ...(claimId !== undefined && { claimId }),
+        },
         MFA_SETUP_TOKEN_TTL_MINUTES,
         opts.setupTokenSecret,
       );

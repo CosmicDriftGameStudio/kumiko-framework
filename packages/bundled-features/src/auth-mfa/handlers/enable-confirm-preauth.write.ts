@@ -88,6 +88,7 @@ export function createEnableConfirmPreauthHandler(opts: EnableConfirmPreauthOpti
             ctx.services.redis,
             emailSetup.payload.userId,
             emailSetup.issuedAtMs,
+            emailSetup.payload.claimId,
           )
         ) {
           return invalidSetupToken();
@@ -103,7 +104,14 @@ export function createEnableConfirmPreauthHandler(opts: EnableConfirmPreauthOpti
       // reach this pre-auth endpoint.
       const { userId, tenantId } = verify.payload;
       if (tenantId === undefined) return invalidSetupToken();
-      if (await credentialsChangedSince(ctx.services.redis, userId, verify.issuedAtMs)) {
+      if (
+        await credentialsChangedSince(
+          ctx.services.redis,
+          userId,
+          verify.issuedAtMs,
+          verify.payload.claimId,
+        )
+      ) {
         return invalidSetupToken();
       }
 

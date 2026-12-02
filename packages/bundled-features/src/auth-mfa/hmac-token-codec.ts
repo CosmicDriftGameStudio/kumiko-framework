@@ -13,7 +13,12 @@ export type HmacTokenVerifyResult<TPayload> =
     }
   | { readonly ok: false; readonly reason: "malformed" | "bad_signature" | "expired" };
 
-export type UserTenantPayload = { readonly userId: string; readonly tenantId: TenantId };
+// claimId: set on the tokens the request of an account claim issues, see shared/credentials-epoch.ts.
+export type UserTenantPayload = {
+  readonly userId: string;
+  readonly tenantId: TenantId;
+  readonly claimId?: string;
+};
 
 export function isUserTenantPayload(value: unknown): value is UserTenantPayload {
   if (!isPlainObject(value)) return false;
