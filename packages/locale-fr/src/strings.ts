@@ -3843,7 +3843,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Code pour désactiver la vérification en deux étapes",
   "auth.mfa.errors.reauthFailed": "Le mot de passe ou le code est incorrect.",
   "auth.mfa.errors.resetNeedsOwnMfa":
-    "Configurez d'abord l'authentification à deux facteurs de votre propre compte, puis réessayez.",
+    "Pour réinitialiser, votre propre compte doit avoir une application d'authentification. Configurez-en une (désactivez d'abord le code par e-mail s'il est actif), puis réessayez.",
   "auth.mfa.errors.cannotResetOwn":
     "Vous ne pouvez pas réinitialiser ici votre propre authentification à deux facteurs.",
   "auth.mfa.errors.resetNotAllowed":
@@ -3870,7 +3870,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth-mfa.mail.adminReset.unknownAdmin": "Un administrateur",
   "screen:auth-mfa-admin-reset.title": "Réinitialiser l'authentification à deux facteurs",
   "auth-mfa.screen.auth-mfa-admin-reset.subtitle":
-    "Pour le cas où le deuxième facteur n'est plus disponible et où il ne reste aucun code de récupération. La personne est déconnectée et reçoit un e-mail. Elle configure ensuite de nouveau l'authentification à deux facteurs. Confirmez avec votre propre mot de passe et votre code.",
+    "Pour le cas où la personne ne peut plus utiliser son deuxième facteur et n'a plus de code de récupération. La personne est déconnectée et reçoit un e-mail. Elle configure ensuite de nouveau l'authentification à deux facteurs. Confirmez avec votre propre mot de passe et votre code.",
   "mfa.adminReset.submit": "Réinitialiser",
   "mfa.adminReset.done":
     "L'authentification à deux facteurs a été réinitialisée. La personne est déconnectée et a été informée par e-mail.",

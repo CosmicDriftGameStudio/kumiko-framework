@@ -31,7 +31,7 @@ import { mfaStatusQuery } from "./handlers/status.query.ts";
 import { createMfaVerifyHandler } from "./handlers/verify.write.ts";
 import { AUTH_MFA_FEATURE_I18N } from "./i18n.ts";
 import { createMfaCodeVerifier } from "./mfa-code-verifier.ts";
-import { resolveMfaFactors } from "./mfa-factors.ts";
+import { assertAdminResetFactors, resolveMfaFactors } from "./mfa-factors.ts";
 import { createMfaStatusChecker } from "./mfa-status-checker.ts";
 import { registerMfaEmailNotifications } from "./register-email-notifications.ts";
 import { userMfaEntity } from "./schema/user-mfa.ts";
@@ -69,6 +69,7 @@ export function createAuthMfaFeature(
   opts: AuthMfaFeatureOptions,
 ): FeatureWithEnvSchema<FeatureDefinition, typeof authMfaEnvSchema.shape> {
   const factors = resolveMfaFactors(opts.factors);
+  assertAdminResetFactors(opts.adminReset, factors);
   const hasTotp = factors.includes("totp");
   const hasEmail = factors.includes("email");
   const feature: FeatureDefinition = defineFeature("auth-mfa", (r) => {

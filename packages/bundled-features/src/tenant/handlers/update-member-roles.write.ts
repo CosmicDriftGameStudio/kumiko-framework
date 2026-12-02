@@ -1,4 +1,4 @@
-import { createEventStoreExecutor, type DbRow, fetchOne } from "@cosmicdrift/kumiko-framework/db";
+import { createEventStoreExecutor } from "@cosmicdrift/kumiko-framework/db";
 import {
   access,
   assignableAppRolesOf,
@@ -12,11 +12,12 @@ import {
   type TenantId,
   withResponseData,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { NotFoundError, ValidationError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
+import { ValidationError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
 import * as z from "zod";
 import { REVOKE_ALL_SESSIONS_QN } from "../../shared/index.ts";
 import { assertNotLastTenantAdmin } from "../last-tenant-admin.ts";
+import { loadTargetMembership } from "../member-admin-guards.ts";
 import {
   findForbiddenMembershipRole,
   reservedMembershipRoleError,
@@ -99,20 +100,10 @@ export const updateMemberRolesWrite = defineWriteHandler({
     const forbidden = findForbiddenMembershipRole(event.payload.roles);
     if (forbidden !== undefined) return writeFailure(reservedMembershipRoleError(forbidden));
 
-    const existing = await fetchOne(db, tenantMembershipsTable, {
-      userId: event.payload.userId,
-      tenantId: targetTenantId,
-    });
-    if (!existing) {
-      return writeFailure(
-        new NotFoundError("membership", undefined, {
-          i18nKey: "tenant.errors.membershipNotFound",
-          i18nParams: { userId: event.payload.userId, tenantId: targetTenantId },
-        }),
-      );
-    }
+    const membership = await loadTargetMembership(db, event.payload.userId, targetTenantId);
+    if ("failure" in membership) return membership.failure;
+    const row = membership.existing;
 
-    const row = existing as DbRow; // @cast-boundary generic-record
     const currentTargetRoles = parseRoles(row["roles"]);
 
     if (!isSystemActor) {

@@ -3796,7 +3796,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
     "Código para desactivar la verificación en dos pasos",
   "auth.mfa.errors.reauthFailed": "La contraseña o el código no es correcto.",
   "auth.mfa.errors.resetNeedsOwnMfa":
-    "Configura primero la verificación en dos pasos de tu propia cuenta y vuelve a intentarlo.",
+    "Para restablecer, tu propia cuenta necesita una app de autenticación. Configúrala (desactiva antes el código por correo, si está activo) y vuelve a intentarlo.",
   "auth.mfa.errors.cannotResetOwn":
     "Aquí no puedes restablecer tu propia verificación en dos pasos.",
   "auth.mfa.errors.resetNotAllowed":
@@ -3821,7 +3821,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth-mfa.mail.adminReset.unknownAdmin": "Un administrador",
   "screen:auth-mfa-admin-reset.title": "Restablecer la verificación en dos pasos",
   "auth-mfa.screen.auth-mfa-admin-reset.subtitle":
-    "Para el caso de que el segundo factor ya no esté disponible y no queden códigos de recuperación. La persona se desconecta y recibe un correo. Después vuelve a configurar la autenticación de dos factores. Confirma con tu propia contraseña y tu código.",
+    "Para el caso de que la persona ya no pueda usar su segundo factor y no le queden códigos de recuperación. La persona se desconecta y recibe un correo. Después vuelve a configurar la autenticación de dos factores. Confirma con tu propia contraseña y tu código.",
   "mfa.adminReset.submit": "Restablecer",
   "mfa.adminReset.done":
     "Se restableció la verificación en dos pasos. La persona se ha desconectado y ha recibido un correo.",

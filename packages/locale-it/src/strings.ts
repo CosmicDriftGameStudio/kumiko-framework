@@ -3807,7 +3807,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
     "Codice per disattivare la verifica in due passaggi",
   "auth.mfa.errors.reauthFailed": "La password o il codice non è corretto.",
   "auth.mfa.errors.resetNeedsOwnMfa":
-    "Configura prima l'autenticazione a due fattori del tuo account, poi riprova.",
+    "Per reimpostare, il tuo account deve avere un'app di autenticazione. Configurala (disattiva prima il codice via e-mail, se attivo) e riprova.",
   "auth.mfa.errors.cannotResetOwn": "Qui non puoi reimpostare la tua autenticazione a due fattori.",
   "auth.mfa.errors.resetNotAllowed":
     "L'autenticazione a due fattori di questo utente non può essere reimpostata.",
@@ -3832,7 +3832,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth-mfa.mail.adminReset.unknownAdmin": "Un amministratore",
   "screen:auth-mfa-admin-reset.title": "Reimposta l'autenticazione a due fattori",
   "auth-mfa.screen.auth-mfa-admin-reset.subtitle":
-    "Per il caso in cui il secondo fattore non sia più disponibile e non restino codici di recupero. La persona viene disconnessa e riceve un'e-mail. Poi configura di nuovo l'autenticazione a due fattori. Conferma con la tua password e il tuo codice.",
+    "Per il caso in cui la persona non possa più usare il secondo fattore e non abbia più codici di recupero. La persona viene disconnessa e riceve un'e-mail. Poi configura di nuovo l'autenticazione a due fattori. Conferma con la tua password e il tuo codice.",
   "mfa.adminReset.submit": "Reimposta",
   "mfa.adminReset.done":
     "L'autenticazione a due fattori è stata reimpostata. La persona è disconnessa e informata via e-mail.",

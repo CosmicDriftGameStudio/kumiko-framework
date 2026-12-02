@@ -17,13 +17,18 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  createTestEnvelopeCipher,
+  resetTestTables,
+  seedRowViaEventStore,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import {
   setupTestStack,
   type TestStack,
   unsafeCreateEntityTable,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import {
   authMailRendererFeatures,
   seedAuthMailTemplates,
@@ -31,7 +36,7 @@ import {
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { AuthHandlers as AuthEmailPasswordHandlers } from "../../auth-email-password/web/constants.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
+import { ConfigHandlers, createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { configValuesTable } from "../../config/table.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
@@ -51,6 +56,7 @@ import { createUserFeature } from "../../user/feature.ts";
 import { UserHandlers } from "../../user/index.ts";
 import { userEntity, userTable } from "../../user/schema/user.ts";
 import { base32Decode } from "../base32.ts";
+import { mfaRequiredConfigHandle } from "../config.ts";
 import { createAuthMfaFeature } from "../feature.ts";
 import { mfaStatusCheckerFromFeature } from "../feature-exports.ts";
 import { userMfaEntity } from "../schema/user-mfa.ts";
@@ -77,6 +83,7 @@ beforeAll(async () => {
     challengeTokenSecret: "test-mfa-challenge-secret-at-least-32-bytes!!",
     adminReset: { appName: APP_NAME },
     factors: ["totp", "email"],
+    tenantMayTightenRequiredPolicy: true,
   });
   stack = await setupTestStack({
     features: [
@@ -135,6 +142,7 @@ beforeEach(async () => {
     userTable,
     tenantMembershipsTable,
     userMfaEmailTable,
+    configValuesTable,
     eventsTable,
   ]);
   await asRawClient(stack.db).unsafe(`DELETE FROM "${userSessionTable.tableName}"`);
@@ -285,6 +293,55 @@ describe("auth-mfa:write:admin-reset", () => {
     expect(
       emailTransport.sent.filter((mail) => mail.to === emailByUserId.get(member.id)),
     ).toHaveLength(0);
+  });
+
+  test("a member left with both factor rows loses both", async () => {
+    const actor = await seedEnrolledActor(["TenantAdmin"]);
+    const member = await seedMember("Max Member", TENANT_A, ["User"]);
+    await enrollTotp(member);
+    await seedRowViaEventStore(stack.db, userMfaEmailTable, {
+      userId: member.id,
+      tenantId: TENANT_A,
+      enabledAt: Temporal.Now.instant(),
+    });
+
+    await stack.http.writeOk(
+      AuthMfaHandlers.adminReset,
+      resetPayload(actor, member.id),
+      actor.user,
+    );
+
+    expect(await hasMfa(member)).toBe(false);
+    const deletedTypes = (await selectMany(stack.db, eventsTable, {}))
+      .map((event) => event["type"])
+      .filter((type) => type === "user-mfa.deleted" || type === "user-mfa-email.deleted");
+    expect(deletedTypes.sort()).toEqual(["user-mfa-email.deleted", "user-mfa.deleted"]);
+  });
+
+  test("in a tenant that requires a second factor, a reset member is asked to set one up at sign-in", async () => {
+    const actor = await seedEnrolledActor(["TenantAdmin"]);
+    const member = await seedMember("Max Member", TENANT_A, ["User"]);
+    await enrollTotp(member);
+    await stack.http.writeOk(
+      ConfigHandlers.set,
+      { key: mfaRequiredConfigHandle.name, value: "all" },
+      actor.user,
+    );
+
+    await stack.http.writeOk(
+      AuthMfaHandlers.adminReset,
+      resetPayload(actor, member.id),
+      actor.user,
+    );
+
+    const login = await stack.http.raw("POST", "/api/auth/login", {
+      email: emailByUserId.get(member.id),
+      password: PASSWORD,
+    });
+    expect(login.status).toBe(200);
+    const body = await login.json();
+    expect(body).toMatchObject({ mfaSetupRequired: true });
+    expect(body).not.toHaveProperty("token");
   });
 
   test("an admin who has only the e-mail factor cannot reset", async () => {

@@ -1410,7 +1410,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.passkey.errors.codeInvalid": "The code is not correct or has expired.",
   "auth.mfa.errors.reauthFailed": "Password or code is incorrect.",
   "auth.mfa.errors.resetNeedsOwnMfa":
-    "Set up two-factor authentication for your own account first, then try again.",
+    "Resetting needs an authenticator app on your own account. Set one up (turn off the e-mail code first if it is on), then try again.",
   "auth.mfa.errors.cannotResetOwn": "You cannot reset your own two-factor authentication here.",
   "auth.mfa.errors.resetNotAllowed": "This user's two-factor authentication cannot be reset.",
   "auth-mfa.config.required": "Two-factor authentication required",
@@ -1424,7 +1424,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth-mfa.mail.adminReset.subject": "{app}: Two-factor authentication was reset",
   "auth-mfa.mail.adminReset.unknownAdmin": "An administrator",
   "auth-mfa.screen.auth-mfa-admin-reset.subtitle":
-    "For when the second factor is no longer available and no recovery codes are left. The person is signed out and receives an email. They then set up two-factor authentication again. Confirm with your own password and code.",
+    "For when the person can no longer use their second factor and has no recovery codes left. The person is signed out and receives an email. They then set up two-factor authentication again. Confirm with your own password and code.",
   "mfa.adminReset.submit": "Reset",
   "mfa.adminReset.done":
     "Two-factor authentication was reset. The person is signed out and has been notified by email.",

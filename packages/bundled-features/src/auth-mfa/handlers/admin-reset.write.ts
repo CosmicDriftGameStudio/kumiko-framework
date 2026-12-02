@@ -27,7 +27,7 @@ import {
   AdminResetNotificationType,
   adminResetMailLocale,
 } from "../admin-reset-mail.ts";
-import { findUserMfaEmailRow, findUserMfaRow } from "../db/queries.ts";
+import { findUserMfaRow } from "../db/queries.ts";
 import {
   cannotResetOwn,
   mfaNotEnabled,
@@ -91,12 +91,11 @@ async function reauthFailure(
   return totp === "valid" ? undefined : reauthFailed();
 }
 
+type TargetFactor = { readonly kind: "totp" | "email"; readonly rowId: string };
+
 type ResetTarget =
   | { readonly failure: WriteFailure }
-  | {
-      readonly targetUser: TargetUserRow;
-      readonly factor: { readonly kind: "totp" | "email"; readonly rowId: string };
-    };
+  | { readonly targetUser: TargetUserRow; readonly factors: readonly TargetFactor[] };
 
 async function loadResetTarget(
   ctx: HandlerContext,
@@ -121,13 +120,18 @@ async function loadResetTarget(
   );
   if (outrankingRole !== undefined) return { failure: resetNotAllowed() };
 
-  const targetAsUser = { id: targetUserId, tenantId, roles: [] };
-  // A user has at most one active factor.
-  const totpRow = await findUserMfaRow(ctx.db, targetAsUser);
-  if (totpRow) return { targetUser, factor: { kind: "totp", rowId: totpRow.id } };
-  const emailRow = await findUserMfaEmailRow(ctx.db, targetAsUser);
-  if (emailRow) return { targetUser, factor: { kind: "email", rowId: emailRow.id } };
-  return { failure: mfaNotEnabled() };
+  // Only the enable handlers enforce "one factor at most"; two concurrent confirmations can leave
+  // both rows, so every row goes. Presence lookups only, nothing here needs the decrypted secret.
+  const where = { userId: targetUserId, tenantId };
+  const [totpRow, emailRow] = await Promise.all([
+    fetchOne<{ id: string }>(ctx.db, userMfaTable, where),
+    fetchOne<{ id: string }>(ctx.db, userMfaEmailTable, where),
+  ]);
+  const factors: TargetFactor[] = [];
+  if (totpRow) factors.push({ kind: "totp", rowId: totpRow.id });
+  if (emailRow) factors.push({ kind: "email", rowId: emailRow.id });
+  if (factors.length === 0) return { failure: mfaNotEnabled() };
+  return { targetUser, factors };
 }
 
 // Sessions first: if they cannot be ended nothing is half-reset (the member keeps the factor); tokens likewise before the factor row goes.
@@ -175,14 +179,16 @@ export function createAdminResetHandler(opts: AdminResetOptions) {
 
       const target = await loadResetTarget(ctx, event.user, targetUserId);
       if ("failure" in target) return target.failure;
-      const { targetUser, factor } = target;
+      const { targetUser, factors } = target;
 
       const revokeFailure = await revokeTargetCredentials(ctx, tenantId, targetUserId);
       if (revokeFailure !== undefined) return revokeFailure;
 
-      const factorExecutor = factor.kind === "totp" ? executor : emailExecutor;
-      const deleted = await factorExecutor.delete({ id: factor.rowId }, event.user, ctx.db);
-      if (!deleted.isSuccess) return deleted;
+      for (const factor of factors) {
+        const factorExecutor = factor.kind === "totp" ? executor : emailExecutor;
+        const deleted = await factorExecutor.delete({ id: factor.rowId }, event.user, ctx.db);
+        if (!deleted.isSuccess) return deleted;
+      }
 
       const locale = adminResetMailLocale(targetUser.locale);
       await sendBestEffort(ctx, "auth-mfa: admin-reset notification failed", async (notify) => {

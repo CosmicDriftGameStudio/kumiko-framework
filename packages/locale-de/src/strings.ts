@@ -3812,7 +3812,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Code zum Ausschalten der Bestätigung in zwei Schritten",
   "auth.mfa.errors.reauthFailed": "Passwort oder Code ist falsch.",
   "auth.mfa.errors.resetNeedsOwnMfa":
-    "Zuerst die Zwei-Faktor-Authentifizierung für das eigene Konto einrichten, dann erneut versuchen.",
+    "Zum Zurücksetzen braucht dein eigenes Konto eine Authenticator-App. Richte sie ein (einen aktiven E-Mail-Code vorher ausschalten) und versuch es erneut.",
   "auth.mfa.errors.cannotResetOwn":
     "Die eigene Zwei-Faktor-Authentifizierung lässt sich hier nicht zurücksetzen.",
   "auth.mfa.errors.resetNotAllowed":
@@ -3842,7 +3842,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Falls das unerwartet kommt, bitte sofort die Administratoren des Mandanten kontaktieren.",
   "screen:auth-mfa-admin-reset.title": "Zwei-Faktor zurücksetzen",
   "auth-mfa.screen.auth-mfa-admin-reset.subtitle":
-    "Für den Fall, dass der zweite Faktor nicht mehr verfügbar ist und keine Wiederherstellungscodes mehr da sind. Die Person wird abgemeldet und bekommt eine E-Mail. Danach richtet sie die Zwei-Faktor-Authentifizierung neu ein. Zur Bestätigung brauchst du dein eigenes Passwort und deinen Code.",
+    "Für den Fall, dass die Person den zweiten Faktor nicht mehr nutzen kann und keine Wiederherstellungscodes mehr hat. Die Person wird abgemeldet und bekommt eine E-Mail. Danach richtet sie die Zwei-Faktor-Authentifizierung neu ein. Zur Bestätigung brauchst du dein eigenes Passwort und deinen Code.",
   "mfa.adminReset.submit": "Zurücksetzen",
   "mfa.adminReset.done":
     "Die Zwei-Faktor-Authentifizierung wurde zurückgesetzt. Die Person ist abgemeldet und per E-Mail informiert.",

@@ -116,7 +116,7 @@ export const AUTH_MFA_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = 
   "auth-mfa:notify.admin-reset.label": { en: "Two-factor reset by an administrator" },
   "screen:auth-mfa-admin-reset.title": { en: "Reset two-factor authentication" },
   "auth-mfa.screen.auth-mfa-admin-reset.subtitle": {
-    en: "For when the second factor is no longer available and no recovery codes are left. The person is signed out and receives an email. They then set up two-factor authentication again. Confirm with your own password and code.",
+    en: "For when the person can no longer use their second factor and has no recovery codes left. The person is signed out and receives an email. They then set up two-factor authentication again. Confirm with your own password and code.",
   },
   "mfa.adminReset.submit": { en: "Reset" },
   "mfa.adminReset.done": {
