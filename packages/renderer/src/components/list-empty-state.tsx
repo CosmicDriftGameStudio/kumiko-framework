@@ -1,3 +1,4 @@
+import type { NavIconKey } from "@cosmicdrift/kumiko-framework/ui-types";
 import { type ReactNode, useState } from "react";
 import { type ErrorNotice, ErrorReference } from "../app/error-reference.tsx";
 import { useQuery } from "../hooks/use-query.ts";
@@ -8,6 +9,8 @@ import type { RenderEditAction } from "./render-edit-types.ts";
 export type ListEmptyStateContent = {
   readonly title: string;
   readonly description?: string;
+  readonly tip?: string;
+  readonly icon?: NavIconKey;
   readonly action?: RenderEditAction;
 };
 
@@ -112,6 +115,16 @@ export function ListEmptyStateBody({
     <>
       <Text>{content?.title ?? translate("kumiko.list.empty.title")}</Text>
       {description !== undefined && <Text variant="small">{description}</Text>}
+      {content?.tip !== undefined && (
+        <Banner
+          variant="hint"
+          density="compact"
+          {...(content.icon !== undefined && { icon: content.icon })}
+          testId="render-list-empty-tip"
+        >
+          {content.tip}
+        </Banner>
+      )}
       {content?.action !== undefined && (
         <RenderEditActionButton
           action={content.action}

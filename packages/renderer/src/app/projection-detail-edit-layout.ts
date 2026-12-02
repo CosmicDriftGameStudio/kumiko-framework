@@ -45,14 +45,24 @@ type TitleProps = {
   };
 };
 
-// Cards keep every title in their own header, so neither the tab-mode hiding nor the label style applies.
+// Cards keep their titles in their own header, so neither the tab-mode hiding nor the label style applies; only the first card drops a title the tab strip already shows.
 function sectionTitleProps(args: {
   readonly screen: ProjectionDetailScreenWithTarget;
   readonly hasTabs: boolean;
   readonly activeSections: DetailSections;
 }): TitleProps {
   const { screen, hasTabs, activeSections } = args;
-  if (screen.layout.sectionStyle === "cards") return { recordSections: { cards: true } };
+  if (screen.layout.sectionStyle === "cards") {
+    const first = activeSections[0];
+    const tabRepeatsTitle =
+      hasTabs &&
+      activeSections.every((section) => section.tabLabel === undefined) &&
+      first?.showTitleInTab !== true &&
+      screen.layout.narrowTabs !== false;
+    return {
+      recordSections: { cards: true, ...(tabRepeatsTitle && { omitFirstTitle: true as const }) },
+    };
+  }
   return {
     ...(hasTabs &&
       activeSections.length === 1 &&

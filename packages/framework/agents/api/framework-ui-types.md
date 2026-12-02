@@ -507,6 +507,7 @@ type EditStepListSection = EditSectionPresentation & { // Vertical numbered step
   visibleWhen?: Exclude<FieldCondition, boolean>;
   kind: "stepList";
   title?: string;
+  placement?: "above-tabs"; // `"above-tabs"` draws the list above the tab strip, below the banner and steps panel, instead of inside its tab; it then shows on every tab while `visibleWhen` holds.
   field: string; // Output field of the detail query holding a `StepListItem[]`.
   titleField?: string; // Record field whose value (i18n key or literal text) is the section title, for a heading that depends on the record ("Rent increase 2027").
   subtitle?: string; // i18n key (or literal text) under the section title, like a chart section's `subtitle`.
@@ -638,6 +639,8 @@ type ListColumnHint = {
 type ListEmptyStateSpec = { // Replacement for the default "no rows" box of a list.
   title: string;
   description?: string;
+  tip?: string; // i18n key of a short usage tip, drawn as a quiet hint box under the description.
+  icon?: IconKey; // Leads the `tip`; without a `tip` it draws nothing.
   action?: RowAction;
 };
 type ListRowDecoration = { // Computed fields for the loaded rows: `query` calls with `{ ...params, ids }`, answering `{ rows: [{ id, ...fields }] }`.
@@ -767,7 +770,7 @@ type RecordStepsSpec = {
   narrowLimit?: number; // Below `sm` only the first n steps show; the rest sits behind a "k more steps" toggle.
   narrowMoreLabel?: string; // Plural base key for the toggle of the hidden rest: define `<key>.one` and `<key>.other` (the latter with `{count}`).
   moreActionsLabel?: string; // i18n key of a short label before each step's further actions ("Clarify first?").
-  disabledReasonVisible?: true; // A disabled step action also shows its `disabledReason` as a muted line under the button, not only as the tooltip.
+  disabledReasonVisible?: true;
   visibleWhen?: Exclude<FieldCondition, boolean>; // The whole panel is drawn only while the condition holds on the record.
   actions?: RecordGuidanceAction[];
 };

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { useState } from "react";
 import { type ErrorNotice, errorNoticeOf } from "../app/error-reference.tsx";
 import { COMPACT_TAP_CLASSES } from "../compact-tap-classes.ts";
-import type { FooterActionMarker, usePrimitives } from "../primitives.tsx";
+import { type FooterActionMarker, usePrimitives } from "../primitives.tsx";
 import type { RenderEditAction } from "./render-edit-types.ts";
 
 // Same rule as RowActionWriteHandler: "danger" forces a confirm even
@@ -111,11 +111,14 @@ export function RenderEditActionButton({
   outlinedDanger = false,
   size,
   className,
+  reasonBelow = false,
   Button,
   Dialog,
   onError,
 }: {
   readonly action: RenderEditAction;
+  /** A disabled action with a `disabledReason` shows the reason as a muted line under the button, so it reads without hover (touch has none). Not for icon-only buttons. */
+  readonly reasonBelow?: boolean;
   /** Group-level collapse (see `shouldRenderActionsIconOnly`) — only takes
    *  effect when this action actually resolved an icon. */
   readonly iconOnly?: boolean;
@@ -146,31 +149,47 @@ export function RenderEditActionButton({
     }
   };
 
+  const { FillContainer, Text } = usePrimitives();
   const showIconOnly = iconOnly && action.icon !== undefined;
+  const visibleReason =
+    reasonBelow && !showIconOnly && action.disabled === true ? action.disabledReason : undefined;
+  const stackWithReason = (button: ReactNode): ReactNode =>
+    visibleReason === undefined ? (
+      button
+    ) : (
+      <FillContainer className="items-start gap-1">
+        {button}
+        <Text variant="muted" testId={`render-edit-action-${action.id}-disabled-reason`}>
+          {visibleReason}
+        </Text>
+      </FillContainer>
+    );
 
   return (
     <>
-      <Button
-        type="button"
-        loading={busy}
-        {...actionButtonLookProps(action, {
-          showIconOnly,
-          hideIcon,
-          outlinedDanger,
-          size,
-          className,
-        })}
-        onClick={() => {
-          if (needsActionConfirm(action)) {
-            setConfirmOpen(true);
-          } else {
-            void trigger();
-          }
-        }}
-        testId={`render-edit-action-${action.id}`}
-      >
-        {showIconOnly ? null : action.label}
-      </Button>
+      {stackWithReason(
+        <Button
+          type="button"
+          loading={busy}
+          {...actionButtonLookProps(action, {
+            showIconOnly,
+            hideIcon,
+            outlinedDanger,
+            size,
+            className,
+          })}
+          onClick={() => {
+            if (needsActionConfirm(action)) {
+              setConfirmOpen(true);
+            } else {
+              void trigger();
+            }
+          }}
+          testId={`render-edit-action-${action.id}`}
+        >
+          {showIconOnly ? null : action.label}
+        </Button>,
+      )}
       <RenderEditActionConfirmDialog
         action={action}
         open={confirmOpen}

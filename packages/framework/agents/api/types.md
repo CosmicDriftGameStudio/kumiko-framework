@@ -1768,6 +1768,8 @@ type TrackFormUpload = <T>(upload: () => Promise<T>) => Promise<T>;
 type ListEmptyStateContent = {
   title: string;
   description?: string;
+  tip?: string;
+  icon?: NavIconKey;
   action?: RenderEditAction;
 };
 type NamedFilterEmptyContent = {
@@ -2717,6 +2719,7 @@ type JsonViewProps = { // Structured JSON display (audit payload/metadata, job l
   testId?: string;
 };
 type KeyValueListProps = { // Read-only name-value list: dimmed label on the left, value right-aligned in one column, evenly spaced rows.
+  fullWidth?: boolean; // Runs the list across the whole container instead of a capped column; for panels and drawers where a banner's narrow column would waste the width.
   rows: { key: string; label: string; value: string; emphasize?: boolean; copyable?: { label: string; copiedLabel: string; }; }[];
 };
 ```

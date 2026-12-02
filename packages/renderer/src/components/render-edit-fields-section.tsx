@@ -3,6 +3,7 @@ import type { FormValues } from "../headless/index.ts";
 import type { SectionProps } from "../primitives.tsx";
 import { cardTitleOptions } from "./card-title-options.ts";
 import { narrowAwareDescription } from "./narrow-description.tsx";
+import { omitsFirstSectionTitle } from "./omits-first-section-title.ts";
 import { renderAllRequiredHint } from "./render-edit-banners.tsx";
 import { renderFieldGrid } from "./render-edit-field-grid.tsx";
 import { sectionNavAnchorId } from "./render-edit-helpers.tsx";
@@ -106,8 +107,7 @@ function resolveSectionTitle<TValues extends FormValues, TCtx>(
   const { titles } = model;
   const { state } = model.engine;
   const repeatsTabLabel =
-    (state.isTabs && state.isStepped) ||
-    (sectionIndex === 0 && model.engine.props.recordSections?.omitFirstTitle === true);
+    (state.isTabs && state.isStepped) || omitsFirstSectionTitle(model.engine.props, sectionIndex);
   if (titles.titleInSettingsHeader && sectionIndex === 0) return section.title ?? titles.formTitle;
   return section.title === titles.formTitle || repeatsTabLabel ? undefined : section.title;
 }
@@ -230,7 +230,8 @@ function renderCardFieldsSection<TValues extends FormValues, TCtx>(
   const { Card } = rc.model.engine.state.primitives;
   const subtitle = narrowAwareDescription(section.description, section.descriptionNarrow);
   const slots = {
-    ...(section.title !== undefined && { title: section.title }),
+    ...(section.title !== undefined &&
+      !omitsFirstSectionTitle(rc.model.engine.props, rc.sectionIndex) && { title: section.title }),
     ...(subtitle !== undefined && { subtitle }),
     ...(rc.sectionActionsEl !== undefined && { headerActions: rc.sectionActionsEl }),
   };

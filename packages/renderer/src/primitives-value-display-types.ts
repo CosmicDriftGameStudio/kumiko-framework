@@ -25,6 +25,8 @@ export type FileValueListProps = {
 /** Read-only name-value list: dimmed label on the left, value right-aligned in one column, evenly
  *  spaced rows. An `emphasize` row (a total) is bold with a rule above it. */
 export type KeyValueListProps = {
+  /** Runs the list across the whole container instead of a capped column; for panels and drawers where a banner's narrow column would waste the width. */
+  readonly fullWidth?: boolean;
   readonly rows: readonly {
     readonly key: string;
     readonly label: string;

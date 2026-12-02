@@ -147,6 +147,7 @@ export {
   computeEditViewModel,
   computeListViewModel,
   computeRelatedListSectionViewModel,
+  computeStepListSectionViewModel,
   computeWriteFormSectionViewModel,
   embeddedCellLabelKey,
   embeddedCellOptionLabelKey,

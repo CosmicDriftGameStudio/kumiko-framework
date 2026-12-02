@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { fireEvent, render, screen as rtlScreen, waitFor } from "@testing-library/react";
 import type { ComponentType } from "react";
 import type { ErrorNotice } from "../../app/error-reference.tsx";
-import type { ButtonProps, DialogProps } from "../../primitives.tsx";
+import { type ButtonProps, type DialogProps, PrimitivesProvider } from "../../primitives.tsx";
+import { createStubPrimitives } from "../../testing.ts";
 import { RenderEditActionButton } from "../render-edit-action-button.tsx";
 import type { RenderEditAction } from "../render-edit-types.ts";
 
@@ -69,19 +70,26 @@ const TestDialog: ComponentType<DialogProps> = ({
     </div>
   ) : null;
 
+const primitives = createStubPrimitives({
+  FillContainer: ({ children }) => <div>{children}</div>,
+  Text: ({ children, testId }) => <span data-testid={testId}>{children}</span>,
+});
+
 function renderAction(
   action: RenderEditAction,
   onError: (notice: ErrorNotice | null) => void = () => {},
   extra: { readonly iconOnly?: boolean; readonly hideIcon?: boolean } = {},
 ) {
   return render(
-    <RenderEditActionButton
-      action={action}
-      {...extra}
-      Button={TestButton}
-      Dialog={TestDialog}
-      onError={onError}
-    />,
+    <PrimitivesProvider value={primitives}>
+      <RenderEditActionButton
+        action={action}
+        {...extra}
+        Button={TestButton}
+        Dialog={TestDialog}
+        onError={onError}
+      />
+    </PrimitivesProvider>,
   );
 }
 

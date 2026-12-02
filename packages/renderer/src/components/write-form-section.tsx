@@ -55,6 +55,8 @@ export type WriteFormSectionProps = {
   readonly labelTitle?: boolean;
   /** projectionDetail `sectionStyle: "cards"`: framed card with the title in its header. */
   readonly framedCard?: boolean;
+  /** With `framedCard`: no title in the card header, because the tab strip above already shows it. */
+  readonly omitTitle?: boolean;
   /** Fired after a successful submit, once this section reset itself to its
    *  initial values — projectionDetail refetches its record (a new one now
    *  exists), see ProjectionDetailBody's reloadNonce in kumiko-screen.tsx. */
@@ -154,6 +156,7 @@ export function WriteFormSection({
   hideTitle,
   labelTitle,
   framedCard,
+  omitTitle,
   onSubmitted,
   recordValues,
   actions,
@@ -318,6 +321,7 @@ export function WriteFormSection({
       hideTitle={hideTitle}
       labelTitle={labelTitle}
       framedCard={framedCard}
+      omitTitle={omitTitle}
       actions={actions}
       testId={sectionTestId}
     >
@@ -363,11 +367,24 @@ function FieldFrame({
   );
 }
 
+function cardDescriptionAndActions(
+  section: WriteFormSectionProps["section"],
+  actions: ReactNode,
+): { readonly subtitle?: ReactNode; readonly headerActions?: ReactNode } {
+  return {
+    ...(section.description !== undefined && {
+      subtitle: narrowAwareDescription(section.description, section.descriptionNarrow),
+    }),
+    ...(actions !== undefined && { headerActions: actions }),
+  };
+}
+
 function WriteFormSectionFrame({
   section,
   hideTitle,
   labelTitle,
   framedCard,
+  omitTitle,
   actions,
   testId,
   children,
@@ -376,6 +393,7 @@ function WriteFormSectionFrame({
   readonly hideTitle: boolean | undefined;
   readonly labelTitle: boolean | undefined;
   readonly framedCard: boolean | undefined;
+  readonly omitTitle: boolean | undefined;
   readonly actions: ReactNode;
   readonly testId: string;
   readonly children: ReactNode;
@@ -386,11 +404,8 @@ function WriteFormSectionFrame({
     return (
       <Card
         slots={{
-          ...(section.title !== undefined && { title: section.title }),
-          ...(section.description !== undefined && {
-            subtitle: narrowAwareDescription(section.description, section.descriptionNarrow),
-          }),
-          ...(actions !== undefined && { headerActions: actions }),
+          ...(section.title !== undefined && omitTitle !== true && { title: section.title }),
+          ...cardDescriptionAndActions(section, actions),
         }}
         options={cardTitleOptions(section)}
         testId={testId}
@@ -407,12 +422,7 @@ function WriteFormSectionFrame({
     return (
       <Card
         options={{ framed: false }}
-        slots={{
-          ...(section.description !== undefined && {
-            subtitle: narrowAwareDescription(section.description, section.descriptionNarrow),
-          }),
-          ...(actions !== undefined && { headerActions: actions }),
-        }}
+        slots={cardDescriptionAndActions(section, actions)}
         testId={testId}
       >
         {children}

@@ -83,16 +83,22 @@ export const renderMonthKind: KindRenderer<"month"> = (props, { common }) => (
 export const renderPasswordKind: KindRenderer<"password"> = (props, { common }) =>
   withTrailingAction(
     props.trailingAction,
-    <UiInput
-      type="password"
-      {...common}
-      data-testid={props.testId}
-      value={props.value}
-      onChange={(e: ChangeEvent<HTMLInputElement>) => props.onChange(e.target.value)}
-      {...(props.placeholder !== undefined && { placeholder: props.placeholder })}
-      autoComplete={props.autoComplete ?? "current-password"}
-      className={props.trailingAction !== undefined ? "pr-9" : undefined}
-    />,
+    withFieldIcon(
+      props.icon,
+      <UiInput
+        type="password"
+        {...common}
+        data-testid={props.testId}
+        value={props.value}
+        onChange={(e: ChangeEvent<HTMLInputElement>) => props.onChange(e.target.value)}
+        {...(props.placeholder !== undefined && { placeholder: props.placeholder })}
+        autoComplete={props.autoComplete ?? "current-password"}
+        className={cn(
+          props.trailingAction !== undefined && "pr-9",
+          props.icon !== undefined && "pl-8",
+        )}
+      />,
+    ),
     true,
   );
 

@@ -1,4 +1,4 @@
-// summary.placement "after-metrics", the banner icon per tone, steps.disabledReasonVisible, stepList subtitle and tabBadge.
+// summary.placement "after-metrics", the banner icon per tone, disabled step action reason, stepList subtitle and tabBadge.
 import { describe, expect, test } from "bun:test";
 import type { ProjectionDetailScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import { DispatcherProvider, KumikoScreen } from "../../index.ts";
@@ -100,7 +100,7 @@ describe("banner icon per tone", () => {
   });
 });
 
-describe("steps.disabledReasonVisible", () => {
+describe("disabled step action reason", () => {
   const lockedAction = {
     kind: "writeHandler",
     id: "pay",
@@ -112,18 +112,18 @@ describe("steps.disabledReasonVisible", () => {
   } as const;
 
   test("the reason of a disabled step action shows as a line under the button", async () => {
-    renderDetail({
-      ...baseScreen,
-      steps: { field: "todo", actions: [lockedAction], disabledReasonVisible: true },
-    });
+    renderDetail({ ...baseScreen, steps: { field: "todo", actions: [lockedAction] } });
     const reason = await screen.findByTestId("render-edit-action-pay-disabled-reason");
     expect(reason.textContent).toBe("Confirm the address first");
   });
 
-  test("without the flag the reason stays a tooltip only", async () => {
-    renderDetail({ ...baseScreen, steps: { field: "todo", actions: [lockedAction] } });
-    await screen.findByTestId("render-edit-action-pay");
-    expect(screen.queryByTestId("render-edit-action-pay-disabled-reason")).toBeNull();
+  test("the legacy disabledReasonVisible flag changes nothing", async () => {
+    renderDetail({
+      ...baseScreen,
+      steps: { field: "todo", actions: [lockedAction], disabledReasonVisible: true },
+    });
+    const reasons = await screen.findAllByTestId("render-edit-action-pay-disabled-reason");
+    expect(reasons).toHaveLength(1);
   });
 });
 
@@ -146,5 +146,75 @@ describe("stepList subtitle", () => {
     const section = await screen.findByTestId("step-list-section");
     expect(section.textContent).toContain("Updated today");
     expect(section.textContent).not.toContain("Three steps to go");
+  });
+});
+
+describe("stepList placement above-tabs", () => {
+  const tabbed: ProjectionDetailScreenDefinition = {
+    ...baseScreen,
+    layout: {
+      mode: "tabs",
+      sections: [
+        { id: "setup", kind: "stepList", title: "Setup", field: "flow", placement: "above-tabs" },
+        { id: "one", title: "One", fields: ["total"] },
+        { id: "two", title: "Two", fields: ["total"] },
+      ],
+    },
+  };
+
+  test("the list stands above the tab strip and is no tab of its own", async () => {
+    renderDetail(tabbed, false);
+    const list = await screen.findByTestId("step-list-section");
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs.map((tab) => tab.textContent)).toEqual(["One", "Two"]);
+    expect(precedes(list, tabs[0] as HTMLElement)).toBe(true);
+  });
+
+  test("the card header drops the title on phones when asked", async () => {
+    renderDetail(
+      {
+        ...tabbed,
+        layout: {
+          mode: "tabs",
+          sections: [
+            {
+              id: "setup",
+              kind: "stepList",
+              title: "Setup",
+              field: "flow",
+              placement: "above-tabs",
+              titleOnNarrow: false,
+            },
+            ...tabbed.layout.sections.slice(1),
+          ],
+        },
+      },
+      false,
+    );
+    const heading = await screen.findByRole("heading", { name: "Setup" });
+    expect(heading.className).toContain("max-sm:hidden");
+  });
+});
+
+describe("cards with tabs", () => {
+  test("the first card does not repeat the tab label as its title", async () => {
+    renderDetail(
+      {
+        ...baseScreen,
+        layout: {
+          mode: "tabs",
+          sectionStyle: "cards",
+          sections: [
+            { id: "one", title: "Order data", fields: ["total"] },
+            { id: "two", title: "Other", fields: ["total"] },
+          ],
+        },
+      },
+      false,
+    );
+    await screen.findAllByRole("tab");
+    const tab = screen.getAllByRole("tab")[0] as HTMLElement;
+    expect(tab.textContent).toBe("Order data");
+    expect(screen.getAllByText("Order data")).toHaveLength(1);
   });
 });

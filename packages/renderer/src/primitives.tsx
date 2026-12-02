@@ -447,13 +447,13 @@ export type InputProps =
       readonly hasError?: boolean;
       /** Hint text shown when the field is empty (analog to kind:"text"). */
       readonly placeholder?: string;
-      /** "current-password" for login, "new-password" for reset/signup—browser
-       *  password managers use this to decide whether to save the value.
-       *  Native uses textContentType="password" / "newPassword". */
+      /** "current-password" for login, "new-password" for reset/signup: password managers
+       *  use it to decide whether to save. Native: textContentType. */
       readonly autoComplete?: "current-password" | "new-password";
-      /** Icon button inside the field's trailing edge (clear a stored value,
-       *  undo a pending removal). `label` is its accessible name + tooltip. */
+      /** Icon button at the trailing edge (clear, undo); `label` is its accessible name + tooltip. */
       readonly trailingAction?: TrailingInputAction;
+      /** Closed FieldIconKey vocabulary; a "lock" marks a value that is stored but never shown. */
+      readonly icon?: FieldIconKey;
       readonly testId?: string;
     }
   | {

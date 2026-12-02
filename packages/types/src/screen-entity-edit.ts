@@ -317,6 +317,8 @@ export type EditStepListSection = EditSectionPresentation & {
   readonly visibleWhen?: Exclude<FieldCondition, boolean>;
   readonly kind: "stepList";
   readonly title?: string;
+  /** `"above-tabs"` draws the list above the tab strip, below the banner and steps panel, instead of inside its tab; it then shows on every tab while `visibleWhen` holds. Needs projectionDetail; the section drops out of the tab strip. */
+  readonly placement?: "above-tabs";
   /** Output field of the detail query holding a `StepListItem[]`. */
   readonly field: string;
   /** Record field whose value (i18n key or literal text) is the section title, for a heading that depends on the record ("Rent increase 2027"). An empty value falls back to `title`. */
@@ -447,6 +449,10 @@ export type PageHelpSpec = {
 export type ListEmptyStateSpec = {
   readonly title: string;
   readonly description?: string;
+  /** i18n key of a short usage tip, drawn as a quiet hint box under the description. */
+  readonly tip?: string;
+  /** Leads the `tip`; without a `tip` it draws nothing. */
+  readonly icon?: IconKey;
   readonly action?: RowAction;
 };
 

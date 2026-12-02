@@ -82,7 +82,9 @@ export function HeaderActionsBar({
   }
   const dangerMenuActions = actions.filter(
     (action) =>
-      (collapseAfterPrimary && action.style === "danger") ||
+      (collapseAfterPrimary &&
+        action.style === "danger" &&
+        inlineActionIds?.includes(action.id) !== true) ||
       menuActionIds?.includes(action.id) === true,
   );
   const visibleCandidates = actions.filter((action) => !dangerMenuActions.includes(action));
@@ -97,6 +99,7 @@ export function HeaderActionsBar({
             Button={Button}
             Dialog={Dialog}
             hideIcon
+            reasonBelow
             onError={onError}
           />
         ))}
@@ -118,6 +121,7 @@ export function HeaderActionsBar({
           Button={Button}
           Dialog={Dialog}
           hideIcon
+          reasonBelow
           onError={onError}
         />
       ))}

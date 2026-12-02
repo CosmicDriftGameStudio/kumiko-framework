@@ -121,6 +121,7 @@ export function ProjectionDetailBody({
     activeSection,
     activeSections,
     visibleSections,
+    aboveTabsStepLists,
     hasTabs,
     entity,
     detailScreen,
@@ -238,6 +239,7 @@ export function ProjectionDetailBody({
     userRoles,
     host,
     headerActionsList,
+    aboveTabsStepLists,
     ...(pageHelp !== undefined && { pageHelp }),
     setActionError,
     actionError,
@@ -316,7 +318,8 @@ export function ProjectionDetailBody({
                 {...(hasTabs && activeSection !== undefined && { activeTabId: activeSection.id })}
                 {...editLayout}
                 {...(!flatHeader &&
-                  hasHeaderRegion(screen, hasHeaderCard, hasTabs) && {
+                  (hasHeaderRegion(screen, hasHeaderCard, hasTabs) ||
+                    aboveTabsStepLists.length > 0) && {
                     headerRegion: renderHeaderContent,
                   })}
                 {...(footerActions !== undefined &&

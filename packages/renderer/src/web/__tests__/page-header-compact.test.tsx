@@ -451,7 +451,7 @@ describe("compact shell header with a projection detail", () => {
     screen.getByTestId("kumiko-screen-projection-detail-actions-overflow-item-duplicate");
   });
 
-  test("desktop keeps a destructive action in the menu even when it is listed inline", async () => {
+  test("desktop draws a destructive action as its own button when it is listed inline", async () => {
     setViewportWidth(DESKTOP);
     renderDetail({
       ...schema,
@@ -460,8 +460,7 @@ describe("compact shell header with a projection detail", () => {
     await waitFor(() => screen.getByTestId("render-edit-action-edit"));
 
     screen.getByTestId("render-edit-action-duplicate");
-    expect(screen.queryByTestId("render-edit-action-archive")).toBeNull();
-    screen.getByTestId("kumiko-screen-projection-detail-actions-overflow");
+    screen.getByTestId("render-edit-action-archive");
   });
 });
 

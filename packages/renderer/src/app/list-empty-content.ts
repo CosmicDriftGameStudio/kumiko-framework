@@ -37,6 +37,8 @@ export function useListEmptyContent(
     return {
       title: translate(spec.title),
       ...(spec.description !== undefined && { description: translate(spec.description) }),
+      ...(spec.tip !== undefined && { tip: translate(spec.tip) }),
+      ...(spec.icon !== undefined && { icon: spec.icon }),
       ...(action !== undefined && { action }),
     };
   }, [spec, translate, nav, host, dispatcher, openDrawer, onWriteSuccess, clientActions]);

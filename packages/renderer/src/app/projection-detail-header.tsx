@@ -1,4 +1,5 @@
 import type {
+  EditStepListSection,
   ProjectionDetailScreenDefinition,
   SelectOptionTone,
 } from "@cosmicdrift/kumiko-framework/ui-types";
@@ -39,6 +40,7 @@ export type DetailHeaderModel = {
   readonly userRoles: readonly string[] | undefined;
   readonly host: ReturnHost | undefined;
   readonly headerActionsList: readonly RenderEditAction[];
+  readonly aboveTabsStepLists: readonly EditStepListSection[];
   readonly setActionError: Dispatch<SetStateAction<ErrorNotice | null>>;
   readonly pageHelp?: ReactNode;
 };

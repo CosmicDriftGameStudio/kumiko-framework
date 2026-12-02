@@ -295,7 +295,7 @@ function FramedRelatedListCard({
   testId,
   children,
 }: {
-  readonly title: string;
+  readonly title: string | undefined;
   readonly subtitle: string | undefined;
   readonly actions: ReactNode;
   readonly padded: boolean;
@@ -308,7 +308,7 @@ function FramedRelatedListCard({
     <Card
       options={{ padded, ...titleOptions }}
       slots={{
-        title,
+        ...(title !== undefined && { title }),
         ...(subtitle !== undefined && { subtitle }),
         ...(actions !== undefined && { headerActions: actions }),
       }}
@@ -617,7 +617,7 @@ function RelatedListFrame(props: RelatedListFrameProps): ReactNode {
       <>
         {bridges}
         <FramedRelatedListCard
-          title={section.title}
+          title={props.omitTitle === true ? undefined : section.title}
           subtitle={section.description}
           actions={props.actions}
           padded={hasPhotoGrid}
