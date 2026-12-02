@@ -18,7 +18,7 @@ export type WelcomeBannerInput = {
 
 export function renderWelcomeBanner(input: WelcomeBannerInput): string {
   const featuresDir = input.featuresDir ?? "src/features/";
-  const docsUrl = input.docsUrl ?? "https://docs.kumiko.rocks/quickstart";
+  const docsUrl = input.docsUrl ?? "https://docs.kumiko.rocks/en/quickstart/quickstart/";
 
   const lines: string[] = [];
   lines.push(`✓ Kumiko app running`);

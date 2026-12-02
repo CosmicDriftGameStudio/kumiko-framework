@@ -17,6 +17,8 @@ Jeder Aufruf ist ein POST mit JSON-Body. Das Feld `type` nennt den Handler, `pay
 
 Sende einen API-Token im Header `Authorization` als `Bearer <token>`. Anfragen mit Token brauchen weder Cookie noch CSRF-Token. Der Token legt auch das Konto fest, in dem die Anfrage läuft. Du sendest also nie eine Konto- oder Mandanten-ID.
 
+Ein Browser-Frontend meldet sich stattdessen an: `POST /api/auth/login` mit `email` und `password` setzt das Session-Cookie `kumiko_auth` (HttpOnly) und das Cookie `kumiko_csrf`, das Skripte lesen können. Der Browser schickt das Session-Cookie bei jedem Aufruf mit. Kopiere den Wert von `kumiko_csrf` bei jedem Schreibaufruf in den Header `X-CSRF-Token`; fehlt er oder stimmt er nicht, antwortet der Server mit 403 `csrf_token_mismatch`. Auf einer sicheren Verbindung ohne Cookie-Domain tragen beide Cookie-Namen das Präfix `__Host-`. Außerdem weist der Server Cookie-Anfragen, die Daten ändern und von einem fremden `Origin` kommen, mit 403 `origin_not_allowed` ab. Erlaubt sind die Einträge von `auth.allowedOrigins` (exakter Vergleich, keine Wildcards) oder, wenn das nicht gesetzt ist, der öffentliche Origin der App. Der Server setzt keine CORS-Header: Ein Frontend auf einem anderen Origin kann die API nicht direkt aus dem Browser aufrufen. Liefere es vom selben Origin aus, zum Beispiel hinter einem Reverse Proxy, oder rufe die API mit einem Token von deinem eigenen Server aus auf.
+
 ## Request-Body
 
 `type` ist der Name des Handlers, zum Beispiel `ticketing:query:ticket:detail`. `payload` enthält die Felder aus der Referenz. `requestId` ist optional, siehe unten. Das Payload darf höchstens 20 Ebenen tief verschachtelt sein.

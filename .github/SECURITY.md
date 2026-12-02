@@ -14,7 +14,7 @@ investigate and ship a fix before the issue becomes widely known.
 
 You can expect:
 
-- An initial acknowledgement within **3 working days**.
+- An initial acknowledgement within **72 hours**.
 - A public advisory + patch release once a fix is available.
 - Credit in the advisory unless you prefer to remain anonymous.
 
