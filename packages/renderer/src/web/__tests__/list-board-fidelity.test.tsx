@@ -114,14 +114,14 @@ describe("list board fidelity", () => {
         pager={{
           page: 1,
           limit: 25,
-          total: 19,
+          total: 40,
           onPageChange: mock(),
           pageSizeOptions: [25, 50, 100],
           onPageSizeChange,
         }}
       />,
     );
-    expect(screen.getByTestId("dt-pager-status").textContent).toBe("1–19 of 19");
+    expect(screen.getByTestId("dt-pager-status").textContent).toBe("1–25 of 40");
     const select = screen.getByTestId("dt-pager-page-size") as HTMLSelectElement;
     expect(within(select).getAllByRole("option").length).toBe(3);
     expect(select.className).toContain("appearance-none");
