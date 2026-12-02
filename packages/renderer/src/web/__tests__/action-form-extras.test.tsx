@@ -74,7 +74,7 @@ function submitDisabled(): boolean {
 }
 
 describe("actionForm preview banner title and action", () => {
-  test("the banner shows its title and a link that navigates to the declared screen", async () => {
+  test("the banner shows its title and a link that opens the declared screen in a new tab, keeping the form", async () => {
     const navigated: unknown[] = [];
     renderForm(
       answering({
@@ -94,8 +94,10 @@ describe("actionForm preview banner title and action", () => {
     expect(banner.textContent).toContain("Check the contract");
     const action = screen.getByTestId("action-form-preview-banner-action");
     expect(action.textContent).toBe("Open it");
+    expect(action.getAttribute("target")).toBe("_blank");
+    expect(action.getAttribute("href")).toContain("set-status");
     fireEvent.click(action);
-    expect(navigated).toEqual([{ screenId: "set-status" }]);
+    expect(navigated).toEqual([]);
   });
 
   test("a declared bannerAction stays hidden while the banner does not set showAction", async () => {

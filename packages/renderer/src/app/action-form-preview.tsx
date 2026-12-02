@@ -280,9 +280,10 @@ function PreviewBannerView({
       {...(title !== undefined && { title, titleTestId: "action-form-preview-banner-title" })}
       {...(action !== undefined && {
         actions: (
+          // A new tab, because leaving the form would throw away what the user typed.
           <Link
             href={action.href}
-            onPress={action.onPress}
+            target="_blank"
             className="underline"
             testId="action-form-preview-banner-action"
           >
@@ -392,7 +393,7 @@ function PreviewListView({
       <Text testId="action-form-preview-empty">{emptyStateText}</Text>
     );
   if (asList) {
-    if (keyValueRows.length > 0) return <KeyValueList rows={keyValueRows} fullWidth />;
+    if (keyValueRows.length > 0) return <KeyValueList valueAlign="start" rows={keyValueRows} />;
     return emptyNote ?? null;
   }
   return (
@@ -456,7 +457,6 @@ function PreviewResultView({
             testIdPrefix="action-form-preview-fact"
             tiles={!asList}
             nameValueOnly={asList}
-            fullWidth
           />
           <PreviewListView
             preview={preview}

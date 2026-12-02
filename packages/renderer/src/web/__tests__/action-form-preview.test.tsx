@@ -519,6 +519,29 @@ describe("actionForm preview display, placement and result-driven texts", () => 
     expect(panel.textContent).toContain("Locked");
   });
 
+  test("display list lays label and value out as a two-column grid with left-aligned values", async () => {
+    renderForm(
+      answering({ tasks: [{ title: "Offers", after: "Active" }] }),
+      previewWith({
+        display: "list",
+        list: {
+          field: "tasks",
+          columns: [
+            { field: "title", label: "Task" },
+            { field: "after", label: "New status" },
+          ],
+        },
+      }),
+    );
+
+    typeInto("status", "blocked");
+    const panel = await waitFor(() => screen.getByTestId("action-form-preview"));
+    const list = panel.querySelector("dl");
+    expect(list?.getAttribute("data-value-align")).toBe("start");
+    expect(list?.className).toContain("grid-cols-[max-content_minmax(0,1fr)]");
+    expect(list?.querySelector("dd")?.className).toContain("text-left");
+  });
+
   test("display list translates a name column that holds an i18n key and keeps a literal", async () => {
     render(
       <LocaleProvider

@@ -1,9 +1,9 @@
 import { Fragment, type ReactNode, useContext } from "react";
 import { uniqueLabelKeys } from "../../app/unique-label-keys.ts";
 import type { RecordBreadcrumbProps } from "../../index.ts";
+import { InsideScreenFormColumnContext } from "../../inside-screen-form-column-context.ts";
 import { cn } from "../lib/cn.ts";
 import { DefaultLink } from "./layout-elements.tsx";
-import { InsideScreenFormColumnContext } from "./metric.tsx";
 
 export function DefaultRecordBreadcrumb({
   items,

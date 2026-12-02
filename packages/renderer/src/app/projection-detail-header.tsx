@@ -12,6 +12,7 @@ import { isSelectOptionTone } from "../status-tone.ts";
 import { type ErrorNotice, ErrorReference } from "./error-reference.tsx";
 import type { FeatureSchema } from "./feature-schema.ts";
 import { HeaderActionsBar } from "./header-actions-bar.tsx";
+import { InsetContainer } from "./inset-container.tsx";
 import type { NavApi } from "./nav.tsx";
 import {
   formatOrRaw,
@@ -126,7 +127,7 @@ export function renderRecordTitleBlock(
       node
     );
   return (
-    <FillContainer className="flex flex-col gap-1 px-6 pt-2 max-sm:px-4">
+    <InsetContainer FillContainer={FillContainer} className="flex flex-col gap-1 pt-2">
       <Grid columns="auto" testId="kumiko-screen-projection-detail-title-block">
         <Heading variant="page" testId="kumiko-screen-projection-detail-title">
           {titleText}
@@ -134,7 +135,7 @@ export function renderRecordTitleBlock(
         {!chipInBar && hiddenOnPhone(statusBadge)}
       </Grid>
       {hiddenOnPhone(subtitle)}
-    </FillContainer>
+    </InsetContainer>
   );
 }
 
@@ -378,11 +379,11 @@ export function renderMobileSummary(model: DetailHeaderModel): ReactNode {
   const line = mobileSummaryLineOf(model);
   if (line === undefined) return undefined;
   return (
-    <FillContainer className="px-6 pt-1 text-left sm:hidden max-sm:px-4">
+    <InsetContainer FillContainer={FillContainer} className="pt-1 text-left sm:hidden">
       <Text variant="muted" testId="kumiko-screen-projection-detail-mobile-summary">
         {line}
       </Text>
-    </FillContainer>
+    </InsetContainer>
   );
 }
 

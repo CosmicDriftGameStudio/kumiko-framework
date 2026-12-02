@@ -8,7 +8,7 @@ import "../react-css-custom-properties.ts";
 // centrally, in its styles.css, like the colors. Radius variant:
 // xl = card/screen surface (default, token-driven), lg = "inner" surface.
 export const cardSurface = cva(
-  "flex flex-col border bg-card text-card-foreground shadow-[var(--card-shadow)]",
+  "flex flex-col border bg-card text-card-foreground shadow-[var(--card-shadow)] [--table-surface:var(--color-card)]",
   {
     variants: { radius: { xl: "rounded-[var(--card-radius)]", lg: "rounded-lg" } },
     defaultVariants: { radius: "xl" },

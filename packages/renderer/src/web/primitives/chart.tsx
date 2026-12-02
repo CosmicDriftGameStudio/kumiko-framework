@@ -25,6 +25,7 @@ export function DefaultChart({ spec, data, label, testId }: ChartProps): ReactNo
     <div className="flex flex-col gap-3">
       <ChartRangeSwitch
         window={chartWindow}
+        className="self-end max-sm:self-auto"
         label={label}
         testId={testId === undefined ? "chart-range" : `${testId}-range`}
       />

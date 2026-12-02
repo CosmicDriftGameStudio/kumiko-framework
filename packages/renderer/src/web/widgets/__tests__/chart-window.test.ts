@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import {
   addUtcMonths,
   initialWindowSelection,
@@ -8,6 +9,8 @@ import {
   snapBrushWindow,
   snapMovedBrushWindow,
   stackedAreaDateFormatFor,
+  timeseriesAxisFormatFor,
+  timeseriesAxisTicks,
 } from "../chart-window.ts";
 
 const monthAt = (index: number): number => Date.UTC(2026, index, 1);
@@ -190,5 +193,69 @@ describe("rangeWindow", () => {
 
   test("month-end anchors constrain to the last day of the shorter month", () => {
     expect(addUtcMonths(Date.UTC(2026, 0, 31), 1)).toBe(Date.UTC(2026, 1, 28));
+  });
+});
+
+describe("timeseriesAxisTicks", () => {
+  const BERLIN = "Europe/Berlin";
+  const HOUR = 3_600_000;
+  const DAY = 24 * HOUR;
+  const localOf = (atMs: number, timeZone: string) =>
+    Temporal.Instant.fromEpochMilliseconds(atMs).toZonedDateTimeISO(timeZone);
+
+  test("day ticks sit on local midnights inside the window, at most maxTicks", () => {
+    const window = { startMs: Date.UTC(2026, 10, 2, 7, 30), endMs: Date.UTC(2026, 11, 2, 7, 30) };
+    const ticks = timeseriesAxisTicks(window, 8, "day", BERLIN);
+    expect(ticks.length).toBeGreaterThan(1);
+    expect(ticks.length).toBeLessThanOrEqual(8);
+    for (const atMs of ticks) {
+      expect(localOf(atMs, BERLIN).hour).toBe(0);
+      expect(localOf(atMs, BERLIN).minute).toBe(0);
+      expect(atMs).toBeGreaterThan(window.startMs);
+      expect(atMs).toBeLessThan(window.endMs);
+    }
+  });
+
+  test("a narrower budget picks a coarser step", () => {
+    const window = { startMs: Date.UTC(2026, 10, 25), endMs: Date.UTC(2026, 11, 2) };
+    const wide = timeseriesAxisTicks(window, 8, "day", BERLIN);
+    const narrow = timeseriesAxisTicks(window, 4, "day", BERLIN);
+    expect(wide.length).toBeGreaterThan(narrow.length);
+    expect(narrow.length).toBeLessThanOrEqual(4);
+  });
+
+  test("day ticks across the spring DST change stay on local midnight", () => {
+    const window = { startMs: Date.UTC(2026, 2, 24, 12), endMs: Date.UTC(2026, 3, 3, 12) };
+    const ticks = timeseriesAxisTicks(window, 12, "day", BERLIN);
+    expect(ticks.length).toBeGreaterThan(3);
+    for (const atMs of ticks) expect(localOf(atMs, BERLIN).hour).toBe(0);
+    const gaps = ticks.slice(1).map((atMs, i) => atMs - (ticks[i] ?? 0));
+    expect(gaps.some((gap) => gap % DAY !== 0)).toBe(true);
+  });
+
+  test("hour ticks sit on local full hours of the chosen step across the DST change", () => {
+    const window = { startMs: Date.UTC(2026, 2, 28, 12), endMs: Date.UTC(2026, 2, 30, 12) };
+    const ticks = timeseriesAxisTicks(window, 12, "hour", BERLIN);
+    expect(ticks.length).toBeGreaterThan(4);
+    expect(ticks.length).toBeLessThanOrEqual(12);
+    for (const atMs of ticks) {
+      expect(localOf(atMs, BERLIN).minute).toBe(0);
+      expect(localOf(atMs, BERLIN).hour % 4).toBe(0);
+    }
+    const gaps = ticks.slice(1).map((atMs, i) => atMs - (ticks[i] ?? 0));
+    expect(Math.min(...gaps)).toBe(3 * HOUR);
+  });
+
+  test("ticks keep clear of the window edges and an empty window has none", () => {
+    const window = { startMs: Date.UTC(2026, 0, 1, 0, 30), endMs: Date.UTC(2026, 0, 2, 0, 30) };
+    for (const atMs of timeseriesAxisTicks(window, 24, "hour")) {
+      expect(atMs - window.startMs).toBeGreaterThanOrEqual((window.endMs - window.startMs) * 0.06);
+    }
+    expect(timeseriesAxisTicks({ startMs: 5, endMs: 5 }, 8, "day")).toEqual([]);
+  });
+
+  test("format switches to hours at two days", () => {
+    expect(timeseriesAxisFormatFor({ startMs: 0, endMs: 2 * DAY })).toBe("hour");
+    expect(timeseriesAxisFormatFor({ startMs: 0, endMs: 2 * DAY + 1 })).toBe("day");
   });
 });
