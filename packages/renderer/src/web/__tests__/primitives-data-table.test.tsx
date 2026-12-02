@@ -219,7 +219,7 @@ describe("DataTable", () => {
           testId="t"
           scrollBody
           toolbarStart={<input data-testid="search" />}
-          pager={{ page: 1, limit: 50, total: 3000, onPageChange: mock() }}
+          pager={{ page: 1, limit: 50, total: 1, onPageChange: mock() }}
         />,
       );
       const toolbar = screen.getByTestId("t-toolbar");
@@ -374,56 +374,6 @@ describe("DataTable", () => {
       expect(screen.queryByTestId("dt-pager")).toBeNull();
     });
 
-    test("pager with a short list on page 1: no footer, every page size shows all rows", () => {
-      render(
-        <DataTable
-          columns={cols}
-          rows={oneRow}
-          testId="dt"
-          pager={{
-            page: 1,
-            limit: 50,
-            total: 1,
-            pageSizeOptions: [25, 50],
-            onPageChange: mock(),
-            onPageSizeChange: mock(),
-          }}
-        />,
-      );
-      expect(screen.queryByTestId("dt-pager")).toBeNull();
-    });
-
-    test("pager with more rows than the smallest page size: the footer stays", () => {
-      render(
-        <DataTable
-          columns={cols}
-          rows={oneRow}
-          testId="dt"
-          pager={{
-            page: 1,
-            limit: 50,
-            total: 30,
-            pageSizeOptions: [25, 50],
-            onPageChange: mock(),
-            onPageSizeChange: mock(),
-          }}
-        />,
-      );
-      screen.getByTestId("dt-pager");
-    });
-
-    test("pager past page 1 with a short total: the footer stays so the user can page back", () => {
-      render(
-        <DataTable
-          columns={cols}
-          rows={[]}
-          testId="dt"
-          pager={{ page: 3, limit: 50, total: 4, onPageChange: mock() }}
-        />,
-      );
-      screen.getByTestId("dt-pager");
-    });
-
     test("pager with total=0: no footer, as there is nothing to page through", () => {
       render(
         <DataTable
@@ -543,7 +493,7 @@ describe("DataTable", () => {
           rows={threeRows}
           testId="dt"
           scrollBody
-          pager={{ page: 1, limit: 50, total: 3000, onPageChange: mock() }}
+          pager={{ page: 1, limit: 50, total: 3, onPageChange: mock() }}
         />,
       );
       const scroll = screen.getByTestId("dt-scroll");
@@ -564,7 +514,7 @@ describe("DataTable", () => {
           columns={cols}
           rows={threeRows}
           testId="dt"
-          pager={{ page: 1, limit: 50, total: 3000, onPageChange: mock() }}
+          pager={{ page: 1, limit: 50, total: 3, onPageChange: mock() }}
         />,
       );
       expect(screen.queryByTestId("dt-scroll")).toBeNull();

@@ -8,17 +8,13 @@ import { DataTableFooter } from "./table-footer.tsx";
 import { renderTableView } from "./table-view.tsx";
 import type { DataTableModel } from "./use-data-table-state.ts";
 
-// The pager renders below the table when there is something to page: more rows than the smallest
-// page size. A page that comes back empty while the total is larger keeps it, so the user can page
-// back. An empty or short list shows only its rows or its empty block.
-function fitsOnePage(pager: NonNullable<DataTableModel["pager"]>): boolean {
-  return pager.page <= 1 && pager.total <= Math.min(pager.limit, ...(pager.pageSizeOptions ?? []));
-}
-
+// The pager renders below the table whenever the query found rows, also on a page that came
+// back empty, so the user can page back. With a total of zero there is no page to reach, so an
+// empty list shows only its empty block.
 // Incompatible with infinite scroll: the caller sets either pager OR onReachEnd.
 function renderPager(m: DataTableModel): ReactNode {
   const { pager, serverGroups, testId } = m;
-  if (pager === undefined || serverGroups !== undefined || fitsOnePage(pager)) return undefined;
+  if (pager === undefined || serverGroups !== undefined || pager.total === 0) return undefined;
   return (
     <Pager
       page={pager.page}
