@@ -1,7 +1,7 @@
 ---
 status: in-progress
 verified: 2026-12-02
-next: "Sicherheits-Fixrunde (Code-Login auf unbestätigte Konten, Migrationshinweis, Sperre pro Konto), e2e, Abnahme der Screens, dann ein Push"
+next: "Abnahme der Screens durch Marc, advisor über den ganzen Diff, ein Push, PR; danach Pilots"
 track: framework
 ---
 
@@ -22,7 +22,7 @@ Nicht in dieser Runde: Login mit Google/Apple/Microsoft. Timeline Murder hat App
 ## Sicherheitsregeln
 
 - Ein 6-stelliger Code wird nie global gesucht, sondern gegen eine `requestId` geprüft, die der Client aus der Anfrage zurückbekommt. 10 Minuten gültig, einmal nutzbar, 5 Fehlversuche, danach verbrannt. In Redis liegt nur ein Hash.
-- `request-login-code` antwortet für bekannte und unbekannte Adressen gleich (kein Konto-Orakel). Drosselung pro Adresse über `AUTH_EMAIL_PAYLOAD_RATE_LIMITS`.
+- `request-login-code` antwortet für bekannte und unbekannte Adressen gleich (kein Konto-Orakel). Gleiche Redis-Arbeit für unbekannte Adressen.
 - Login per Code läuft durch dieselbe Gate-Kette wie der Passwort-Login (Status, Membership, `gateEnforceMfa`, `gateBuildSession`), nicht über `sessionForVerifiedUser`. TOTP gilt also weiter.
 - `loginMethods` mit `"code"` und `factors` mit `"email"` lehnt der Boot ab: beides läuft über dasselbe Postfach.
 - Ein Passkey-Login verlangt User Verification und gilt als zwei Faktoren; er erfüllt auch `requiredPolicy`.

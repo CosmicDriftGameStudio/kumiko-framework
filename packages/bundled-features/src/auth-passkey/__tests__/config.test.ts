@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { validatePasskeyOptions } from "../config.ts";
 import { passkeyLoginFailed, passkeyNotFound } from "../errors.ts";
+import { listPasskeysQuery } from "../handlers/list.query.ts";
 import { defaultTranslations } from "../web/i18n.ts";
 
 const valid = {
@@ -38,4 +39,8 @@ describe("auth-passkey errors", () => {
   ])("the %s error has its en translation", (_label, failure, message) => {
     expect(defaultTranslations["en"]?.[failure.error.i18nKey]).toBe(message);
   });
+});
+
+test("the passkey list reloads live when a passkey is registered from the add panel", () => {
+  expect(listPasskeysQuery.liveEntities).toEqual(["user-passkey"]);
 });

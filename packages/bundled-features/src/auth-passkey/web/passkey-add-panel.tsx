@@ -256,6 +256,7 @@ export function PasskeyAddPanel(): ReactNode {
         <div className="flex items-center justify-end gap-2">
           <Button
             type="button"
+            loading={busy}
             disabled={busy || name.trim() === "" || !confirmed || !isPasskeySupported()}
             onClick={onAdd}
           >

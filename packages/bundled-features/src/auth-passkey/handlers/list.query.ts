@@ -9,6 +9,9 @@ import { decodeTransports } from "../schema/user-passkey.ts";
 export const listPasskeysQuery = defineQueryHandler({
   name: "user-passkey:list",
   systemScope: true,
+  // The name is not a standard <feature>:query:<entity>:<verb> type, so without this the list never
+  // reloads when the add panel registers a passkey.
+  liveEntities: ["user-passkey"],
   schema: z.object({}),
   outputSchema: z.object({
     rows: z.array(
