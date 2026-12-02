@@ -10,6 +10,7 @@ import type { ReactElement } from "react";
 import { installFetchMock } from "../../../auth-email-password/web/__tests__/fetch-mock.ts";
 import { makeSessionApi } from "../../../auth-email-password/web/__tests__/test-utils.tsx";
 import { SessionContext } from "../../../auth-email-password/web/session.tsx";
+import { AuthMfaQueries } from "../constants.ts";
 import { defaultTranslations } from "../i18n.ts";
 import { MfaVerifyScreen } from "../mfa-verify-screen.tsx";
 
@@ -34,16 +35,29 @@ function renderScreen(ui: ReactElement, session = makeSessionApi()): RenderResul
 
 installFetchMock();
 
+// The screen first asks which prompt the challenge needs; that call is answered here so the mock
+// only sees (and counts) the verify requests a test is about.
+function stubFetch(handler: (url: string, init?: RequestInit) => Promise<Response>) {
+  const verifyCalls = mock(handler);
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    if (String(init?.body).includes(AuthMfaQueries.challengeInfo)) {
+      return Response.json({ isSuccess: true, data: { method: "totp" } });
+    }
+    return verifyCalls(url, init);
+  }) as unknown as typeof fetch;
+  return verifyCalls;
+}
+
 describe("MfaVerifyScreen", () => {
-  test("rendert Titel + Code-Feld + Submit-Button (de)", () => {
+  test("rendert Titel + Code-Feld + Submit-Button (de)", async () => {
     void renderScreen(<MfaVerifyScreen challengeToken="challenge-1" />);
+    await screen.findByLabelText(/^Code/);
     screen.getByText("Two-factor verification");
-    screen.getByLabelText(/^Code/);
     screen.getByRole("button", { name: "Verify" });
   });
 
   test("richtiger Code → ruft session.refresh() + onSuccess()", async () => {
-    globalThis.fetch = mock(
+    stubFetch(
       async () =>
         new Response(
           JSON.stringify({
@@ -53,7 +67,7 @@ describe("MfaVerifyScreen", () => {
           }),
           { status: 200 },
         ),
-    ) as unknown as typeof fetch;
+    );
     const session = makeSessionApi();
     const onSuccess = mock(() => {});
     void renderScreen(
@@ -61,7 +75,7 @@ describe("MfaVerifyScreen", () => {
       session,
     );
 
-    fireEvent.change(screen.getByLabelText(/^Code/), { target: { value: "123456" } });
+    fireEvent.change(await screen.findByLabelText(/^Code/), { target: { value: "123456" } });
 
     await waitFor(() => {
       expect(session.refresh).toHaveBeenCalled();
@@ -70,15 +84,15 @@ describe("MfaVerifyScreen", () => {
   });
 
   test("invalid code (invalid_totp_code) → Banner with translated text", async () => {
-    globalThis.fetch = mock(
+    stubFetch(
       async () =>
         new Response(JSON.stringify({ isSuccess: false, error: "invalid_totp_code" }), {
           status: 200,
         }),
-    ) as unknown as typeof fetch;
+    );
     void renderScreen(<MfaVerifyScreen challengeToken="challenge-1" />);
 
-    fireEvent.change(screen.getByLabelText(/^Code/), { target: { value: "000000" } });
+    fireEvent.change(await screen.findByLabelText(/^Code/), { target: { value: "000000" } });
 
     await waitFor(() => {
       screen.getByText("Invalid code. Please try again.");
@@ -93,16 +107,15 @@ describe("MfaVerifyScreen", () => {
   });
 
   test("the sixth digit triggers exactly one submit, non-digits are discarded", async () => {
-    const fetchMock = mock(
-      async (_url: string, _init?: RequestInit) =>
+    const fetchMock = stubFetch(
+      async () =>
         new Response(JSON.stringify({ isSuccess: false, error: "invalid_totp_code" }), {
           status: 200,
         }),
     );
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
     void renderScreen(<MfaVerifyScreen challengeToken="challenge-1" />);
 
-    fireEvent.change(screen.getByLabelText(/^Code/), { target: { value: "12345" } });
+    fireEvent.change(await screen.findByLabelText(/^Code/), { target: { value: "12345" } });
     expect(fetchMock).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText(/^Code/), { target: { value: "123 456" } });
 
@@ -116,16 +129,15 @@ describe("MfaVerifyScreen", () => {
   });
 
   test("Recovery mode: text field, no auto-submit, submit button sends the code", async () => {
-    const fetchMock = mock(
-      async (_url: string, _init?: RequestInit) =>
+    const fetchMock = stubFetch(
+      async () =>
         new Response(JSON.stringify({ isSuccess: false, error: "invalid_recovery_code" }), {
           status: 200,
         }),
     );
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
     void renderScreen(<MfaVerifyScreen challengeToken="challenge-1" />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Use a recovery code instead" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Use a recovery code instead" }));
     const input = screen.getByLabelText(/^Recovery code/);
     expect(document.activeElement).toBe(input);
     fireEvent.change(input, { target: { value: "abcd-efgh" } });
@@ -141,16 +153,15 @@ describe("MfaVerifyScreen", () => {
   });
 
   test("Recovery mode: surrounding whitespace of a pasted code is not sent", async () => {
-    const fetchMock = mock(
-      async (_url: string, _init?: RequestInit) =>
+    const fetchMock = stubFetch(
+      async () =>
         new Response(JSON.stringify({ isSuccess: false, error: "invalid_recovery_code" }), {
           status: 200,
         }),
     );
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
     void renderScreen(<MfaVerifyScreen challengeToken="challenge-1" />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Use a recovery code instead" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Use a recovery code instead" }));
     fireEvent.change(screen.getByLabelText(/^Recovery code/), {
       target: { value: " abcd-efgh\n" },
     });
@@ -163,16 +174,17 @@ describe("MfaVerifyScreen", () => {
     });
   });
 
-  test("onCancel gesetzt → 'Back to login'-Button vorhanden, klick ruft onCancel", () => {
+  test("onCancel gesetzt → 'Back to login'-Button vorhanden, klick ruft onCancel", async () => {
     const onCancel = mock(() => {});
     void renderScreen(<MfaVerifyScreen challengeToken="challenge-1" onCancel={onCancel} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Back to login" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Back to login" }));
     expect(onCancel).toHaveBeenCalled();
   });
 
-  test("without onCancel → no 'Back to login' button", () => {
+  test("without onCancel → no 'Back to login' button", async () => {
     void renderScreen(<MfaVerifyScreen challengeToken="challenge-1" />);
+    await screen.findByLabelText(/^Code/);
     expect(screen.queryByRole("button", { name: "Back to login" })).toBeNull();
   });
 });

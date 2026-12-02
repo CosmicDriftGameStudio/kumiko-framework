@@ -36,7 +36,7 @@ Nicht in dieser Runde: Login mit Google/Apple/Microsoft. Timeline Murder hat App
    - **B `auth-mfa`:** Option `factors`, eigene Entity `user-mfa-email` (Presence-Row, kein Secret, keine Änderung an `user-mfa`), Einrichten per Code-Bestätigung, Challenge schickt den Code, Verify-Screen „Code per Mail senden“.
    - **C `auth-passkey` (neu), Server:** Entity `user-passkey`, Registrieren und Login mit `@simplewebauthn/server`, Challenge in Redis, Optionen `rpId`, `rpName`, `origins`.
 3. **Passwortlos und Oberflächen:** `loginMethods` ohne `"password"` in Signup, Invite, Initial-Passwort, Passwort ändern/zurücksetzen, `login-options` und `account-security`. Passkey-Knopf und Autofill im Login, Passkey-Liste in `account-security` (Browser-API nativ, `PublicKeyCredential.parse*FromJSON`). `composeAuthStack`-Optionen und die Boot-Regel.
-4. **Recipe und Doku:** Recipe `samples/recipes/auth-login-methods` (alle drei Wege, Integrationstest), Guide `docs/guides/auth-login-methods.md`, `docs/reference/security-defaults.md`, Eintrag in `docs/reference/decisions.md`, `changes.json` und Changeset.
+4. **Recipe und Doku:** Recipe `samples/recipes/auth-login-methods` (alle drei Wege, Integrationstest), Guide `docs/guides/auth-login-methods.md`, Eintrag in `docs/reference/decisions.md`, `changes.json` und Changeset.
 
 Danach einmal Typecheck, betroffene Unit- und Integrationstests, e2e der Login-Screens, advisor, Security-Pass, `pr-review.sh`, ein Push. Abnahme der Screens vor dem Merge. fw-next-Lane, kein Zwischen-Release.
 

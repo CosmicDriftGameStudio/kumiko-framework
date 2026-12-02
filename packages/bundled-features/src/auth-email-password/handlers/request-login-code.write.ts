@@ -8,13 +8,12 @@ import {
   normalizeEmail,
   resolveHandlerMailLocale,
 } from "../../shared/index.ts";
-import { UserQueries } from "../../user/index.ts";
-import { parseAuthUserRow } from "../auth-user-row.ts";
 import { AUTH_EMAIL_PAYLOAD_RATE_LIMITS } from "../email-rate-limits.ts";
 import type { AuthMailLocale } from "../email-templates.ts";
 import { dispatchLoginCodeMail } from "../login-code-mail.ts";
 import { loginCodeStore } from "../login-code-store.ts";
 import { MAX_RETURN_PATH_LENGTH } from "../web/return-path.ts";
+import { findAuthUser } from "./token-request-handler.ts";
 
 export type LoginCodeOptions = {
   /** App page that receives the mail link; the handler appends `?requestId=…&code=…`. Without it the mail carries only the code. */
@@ -54,11 +53,9 @@ export function createRequestLoginCodeHandler(opts: LoginCodeOptions = {}) {
           }),
         );
       }
-      const user = parseAuthUserRow(
-        await ctx.dispatch.queryAs(createSystemUser(event.user.tenantId), UserQueries.findForAuth, {
-          email: event.payload.email,
-        }),
-      );
+      const user = await findAuthUser(ctx, createSystemUser(event.user.tenantId), {
+        email: event.payload.email,
+      });
 
       if (!user || user.isDeleted || !user.email) {
         // skip: uniform response, a decoy requestId verifies as expired like a lapsed code

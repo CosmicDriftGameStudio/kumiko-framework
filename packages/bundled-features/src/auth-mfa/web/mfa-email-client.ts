@@ -2,6 +2,7 @@
 // pre-auth setup). They go through the generic /api/write and /api/query
 // endpoints; the verify and preauth-confirm routes live in mfa-client.ts.
 
+import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { failureFromErrorField, type LoginFailure } from "../../auth-email-password/web/index.ts";
 import { AuthMfaHandlers, AuthMfaQueries, MFA_FACTORS, type MfaFactor } from "./constants.ts";
 
@@ -37,32 +38,33 @@ async function dispatchAnonymous<T>(
   if (res.status === 429) {
     return { kind: "failure", error: { reason: "rate_limited" } };
   }
-  // @cast-boundary engine-payload — HTTP-API contract, server-side schema-validated
-  const body = (await res.json().catch(() => ({}))) as {
-    isSuccess?: boolean;
-    data?: unknown;
-    error?: unknown;
-  };
-  if (body.isSuccess === true) {
-    const parsed = parse(body.data);
+  const body: unknown = await res.json().catch(() => ({}));
+  if (propertyOf(body, "isSuccess") === true) {
+    const parsed = parse(propertyOf(body, "data"));
     if (parsed !== null) return { kind: "success", data: parsed };
   }
-  return { kind: "failure", error: failureFromErrorField(body.error, fallbackReason) };
+  return {
+    kind: "failure",
+    error: failureFromErrorField(propertyOf(body, "error"), fallbackReason),
+  };
 }
 
-function stringFields<K extends string>(
+function parseResentChallenge(
   data: unknown,
-  keys: readonly K[],
-): Record<K, string> | null {
-  if (typeof data !== "object" || data === null) return null;
-  const out: Partial<Record<K, string>> = {};
-  for (const key of keys) {
-    const value: unknown = Reflect.get(data, key);
-    if (typeof value !== "string") return null;
-    out[key] = value;
-  }
-  // @cast-boundary engine-payload — every key was just checked to hold a string
-  return out as Record<K, string>;
+): { readonly challengeToken: string; readonly maskedEmail: string } | null {
+  const challengeToken = propertyOf(data, "challengeToken");
+  const maskedEmail = propertyOf(data, "maskedEmail");
+  if (typeof challengeToken !== "string" || typeof maskedEmail !== "string") return null;
+  return { challengeToken, maskedEmail };
+}
+
+function parseEmailSetupStart(
+  data: unknown,
+): { readonly setupToken: string; readonly maskedEmail: string } | null {
+  const setupToken = propertyOf(data, "setupToken");
+  const maskedEmail = propertyOf(data, "maskedEmail");
+  if (typeof setupToken !== "string" || typeof maskedEmail !== "string") return null;
+  return { setupToken, maskedEmail };
 }
 
 function parseChallengeInfo(data: unknown): MfaChallengeInfo | null {
@@ -70,8 +72,8 @@ function parseChallengeInfo(data: unknown): MfaChallengeInfo | null {
   const method: unknown = Reflect.get(data, "method");
   if (method === "totp") return { method };
   if (method === null) return { method };
-  const fields = stringFields(data, ["maskedEmail"]);
-  return method === "email" && fields !== null ? { method, maskedEmail: fields.maskedEmail } : null;
+  const maskedEmail = propertyOf(data, "maskedEmail");
+  return method === "email" && typeof maskedEmail === "string" ? { method, maskedEmail } : null;
 }
 
 function isMfaFactor(value: unknown): value is MfaFactor {
@@ -105,7 +107,7 @@ export async function resendMfaEmailCode(
     "/api/write",
     AuthMfaHandlers.emailChallengeResend,
     { challengeToken },
-    (data) => stringFields(data, ["challengeToken", "maskedEmail"]),
+    parseResentChallenge,
     "mfa_verify_failed",
   );
 }
@@ -119,7 +121,7 @@ export async function startMfaEmailSetupPreauth(
     "/api/write",
     AuthMfaHandlers.enableEmailStartPreauth,
     { preauthSetupToken },
-    (data) => stringFields(data, ["setupToken", "maskedEmail"]),
+    parseEmailSetupStart,
     "setup_failed",
   );
 }

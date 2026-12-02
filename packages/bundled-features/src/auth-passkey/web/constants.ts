@@ -1,5 +1,7 @@
 // Pure constants — client-marked so auth-passkey/web/ may import handler QNs
 // without pulling the feature's server runtime barrel.
+import { AUTH_PASSKEY_LOGIN_VERIFY_HANDLER } from "../../auth-foundation/contract.ts";
+
 export const AUTH_PASSKEY_FEATURE = "auth-passkey" as const;
 
 export const AuthPasskeyHandlers = {
@@ -8,7 +10,7 @@ export const AuthPasskeyHandlers = {
   rename: "auth-passkey:write:rename",
   remove: "auth-passkey:write:delete",
   loginOptions: "auth-passkey:write:login-options",
-  loginVerify: "auth-passkey:write:login-verify",
+  loginVerify: AUTH_PASSKEY_LOGIN_VERIFY_HANDLER,
 } as const;
 
 export const AuthPasskeyQueries = {
@@ -24,3 +26,10 @@ export const AuthPasskeyErrorCodes = {
 } as const;
 
 export const PASSKEY_CHALLENGE_TTL_SECONDS = 300;
+
+export const AUTH_PASSKEY_MINE_SCREEN_ID = "my-passkeys" as const;
+export const AUTH_PASSKEY_MINE_SCREEN_QN =
+  `${AUTH_PASSKEY_FEATURE}:screen:${AUTH_PASSKEY_MINE_SCREEN_ID}` as const;
+export const AUTH_PASSKEY_RENAME_SCREEN_ID = "passkey-rename" as const;
+/** Extension-section name shared by the account-security dashboard panel and `authPasskeyClient()`. */
+export const PASSKEY_ADD_PANEL_COMPONENT = "passkey-add-panel" as const;

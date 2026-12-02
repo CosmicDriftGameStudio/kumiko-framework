@@ -9,12 +9,18 @@
 import {
   type ExtensionSectionProps,
   useDispatcher,
+  useOnKeyChange,
   usePrimitives,
   useTranslation,
 } from "@cosmicdrift/kumiko-renderer";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { type ReactNode, useState } from "react";
-import { AuthHandlers, requestEmailVerification } from "../../auth-email-password/web/index.ts";
+import {
+  AuthHandlers,
+  isPasswordlessApp,
+  requestEmailVerification,
+  WithLoginOptions,
+} from "../../auth-email-password/web/index.ts";
 import { type SectionStatus, StatusBanner } from "../../shared/web/index.ts";
 import { UserProfileHandlers } from "./constants.ts";
 
@@ -33,7 +39,7 @@ function failureKey(error: unknown): string {
 // into a native GET navigation instead of a write dispatch (same failure
 // mode write-form-section.tsx documents and avoids the same way — a plain
 // button click, not a second <form>).
-export function ChangePasswordSection(): ReactNode {
+function ChangePasswordForm(): ReactNode {
   const t = useTranslation();
   const { Field, Input, Button } = usePrimitives();
   const dispatcher = useDispatcher();
@@ -116,6 +122,32 @@ export function ChangePasswordSection(): ReactNode {
       </div>
     </div>
   );
+}
+
+// A passwordless app registers no change-password handler; login-options tells the client.
+export function ChangePasswordSection({
+  reportEmpty,
+}: Pick<ExtensionSectionProps, "reportEmpty">): ReactNode {
+  return (
+    <WithLoginOptions>
+      {(options) =>
+        isPasswordlessApp(options) ? (
+          <EmptySection reportEmpty={reportEmpty} />
+        ) : (
+          <ChangePasswordForm />
+        )
+      }
+    </WithLoginOptions>
+  );
+}
+
+function EmptySection({
+  reportEmpty,
+}: {
+  readonly reportEmpty: ExtensionSectionProps["reportEmpty"];
+}): ReactNode {
+  useOnKeyChange("empty", () => reportEmpty?.(true));
+  return null;
 }
 
 // Mounted by the renderer's ExtensionSectionMount analogous to

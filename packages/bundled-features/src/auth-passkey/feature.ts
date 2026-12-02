@@ -11,7 +11,9 @@ import { createLoginVerifyHandler } from "./handlers/login-verify.write.ts";
 import { createRegisterOptionsHandler } from "./handlers/register-options.write.ts";
 import { createRegisterVerifyHandler } from "./handlers/register-verify.write.ts";
 import { createRenameHandler } from "./handlers/rename.write.ts";
+import { AUTH_PASSKEY_TRANSLATION_KEYS } from "./i18n.ts";
 import { userPasskeyEntity } from "./schema/user-passkey.ts";
+import { passkeyMineScreen, passkeyRenameScreen } from "./screens.ts";
 import { userPasskeyDeleteHook, userPasskeyExportHook } from "./user-data-hooks.ts";
 import { AUTH_PASSKEY_FEATURE } from "./web/constants.ts";
 
@@ -28,6 +30,7 @@ export function createAuthPasskeyFeature(opts: AuthPasskeyFeatureOptions): Featu
       category: "identity",
       recommended: true,
     });
+    r.systemScope();
     r.requires({ features: ["user"] });
     // login-verify dispatches "tenant:query:memberships" through ctx.auth.resolveActiveMembership.
     r.requires({ features: ["tenant"] });
@@ -49,6 +52,10 @@ export function createAuthPasskeyFeature(opts: AuthPasskeyFeatureOptions): Featu
       loginVerify: r.writeHandler(createLoginVerifyHandler(config)),
     };
     const queries = { list: r.queryHandler(listPasskeysQuery) };
+
+    r.translations({ keys: AUTH_PASSKEY_TRANSLATION_KEYS });
+    r.screen(passkeyMineScreen);
+    r.screen(passkeyRenameScreen);
 
     return { handlers, queries, passkeyOptions: () => config };
   });

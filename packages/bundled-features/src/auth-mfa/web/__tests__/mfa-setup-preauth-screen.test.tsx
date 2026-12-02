@@ -61,14 +61,14 @@ beforeEach(() => {
 });
 
 describe("MfaSetupPreauthScreen", () => {
-  test("renders title + Start button, no setup section before starting", () => {
+  test("renders title + Start button, no setup section before starting", async () => {
     render(
       <Wrapper>
         <MfaSetupPreauthScreen preauthSetupToken="preauth-1" accountLabel="user@example.com" />
       </Wrapper>,
     );
     screen.getByText("Two-factor authentication required");
-    screen.getByRole("button", { name: "Start setup" });
+    await screen.findByRole("button", { name: "Start setup" });
     expect(screen.queryByLabelText(/^Code from your authenticator app/)).toBeNull();
   });
 
@@ -81,7 +81,7 @@ describe("MfaSetupPreauthScreen", () => {
       </Wrapper>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Start setup" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start setup" }));
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
@@ -108,7 +108,7 @@ describe("MfaSetupPreauthScreen", () => {
         <MfaSetupPreauthScreen preauthSetupToken="preauth-1" accountLabel="user@example.com" />
       </Wrapper>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Start setup" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start setup" }));
     await waitFor(() => {
       screen.getByText("ABCD1234");
     });
@@ -144,7 +144,7 @@ describe("MfaSetupPreauthScreen", () => {
         />
       </Wrapper>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Start setup" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start setup" }));
     await waitFor(() => {
       screen.getByText("ABCD1234");
     });
@@ -179,7 +179,7 @@ describe("MfaSetupPreauthScreen", () => {
       </Wrapper>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Start setup" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start setup" }));
 
     await waitFor(() => {
       screen.getByText("Two-factor authentication is already enabled.");
@@ -232,7 +232,7 @@ describe("MfaSetupPreauthScreen", () => {
         />
       </Wrapper>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Start setup" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start setup" }));
     await waitFor(() => {
       screen.getByText("ABCD1234");
     });
@@ -275,7 +275,7 @@ describe("MfaSetupPreauthScreen", () => {
         <MfaSetupPreauthScreen preauthSetupToken="preauth-1" accountLabel="user@example.com" />
       </Wrapper>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Start setup" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start setup" }));
     await waitFor(() => {
       screen.getByText("ABCD1234");
     });
@@ -308,7 +308,7 @@ describe("MfaSetupPreauthScreen", () => {
         <MfaSetupPreauthScreen preauthSetupToken="preauth-1" accountLabel="user@example.com" />
       </Wrapper>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Start setup" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start setup" }));
     await waitFor(() => {
       screen.getByText("ABCD1234");
     });
@@ -344,7 +344,7 @@ describe("MfaSetupPreauthScreen", () => {
         <MfaSetupPreauthScreen preauthSetupToken="preauth-1" accountLabel="user@example.com" />
       </Wrapper>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Start setup" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start setup" }));
     await waitFor(() => {
       screen.getByText("ABCD1234");
     });
@@ -366,7 +366,7 @@ describe("MfaSetupPreauthScreen", () => {
         <MfaSetupPreauthScreen preauthSetupToken="preauth-1" accountLabel="user@example.com" />
       </Wrapper>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Start setup" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start setup" }));
     await waitFor(() => {
       screen.getByText("ABCD1234");
     });

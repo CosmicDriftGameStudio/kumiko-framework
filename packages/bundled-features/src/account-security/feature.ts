@@ -5,6 +5,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import type { NavIconKey } from "@cosmicdrift/kumiko-types/nav-icon";
 import type {
+  DashboardPanelDefinition,
   DashboardPanelVisibility,
   DashboardScreenPanel,
 } from "@cosmicdrift/kumiko-types/screen";
@@ -18,6 +19,10 @@ import {
   type MfaFactor,
   mfaFactorsFromFeature,
 } from "../auth-mfa/index.ts";
+import {
+  AUTH_PASSKEY_MINE_SCREEN_QN,
+  PASSKEY_ADD_PANEL_COMPONENT,
+} from "../auth-passkey/contract.ts";
 import { SESSION_MINE_SCREEN_ID } from "../sessions/index.ts";
 import {
   ACCOUNT_SECURITY_FEATURE,
@@ -43,6 +48,9 @@ export interface AccountSecurityFeatureOptions {
   // The mounted auth-mfa feature: its `factors` decide which MFA panels exist, so they
   // cannot drift from the feature. Without it the dashboard assumes ["totp"].
   readonly authMfa?: FeatureDefinition;
+  // The mounted auth-passkey feature: its presence adds the passkey list and the add
+  // button. Without it the dashboard shows no passkey panels.
+  readonly authPasskey?: FeatureDefinition;
 }
 
 const DEFAULT_ACCESS: AccessRule = {
@@ -105,10 +113,28 @@ function mfaPanels(factors: readonly MfaFactor[]): DashboardScreenPanel[] {
   ];
 }
 
+// The add button is a custom panel because registering a passkey calls navigator.credentials.
+function passkeyPanels(hasPasskey: boolean): DashboardPanelDefinition[] {
+  if (!hasPasskey) return [];
+  return [
+    {
+      kind: "screen",
+      chromeless: true,
+      id: "passkeys",
+      screen: AUTH_PASSKEY_MINE_SCREEN_QN,
+    },
+    {
+      kind: "custom",
+      id: "passkey-add",
+      component: { react: { __component: PASSKEY_ADD_PANEL_COMPONENT } },
+    },
+  ];
+}
+
 export function createAccountSecurityFeature(
   options: AccountSecurityFeatureOptions = {},
 ): FeatureDefinition {
-  const { access = DEFAULT_ACCESS, nav, authMfa } = options;
+  const { access = DEFAULT_ACCESS, nav, authMfa, authPasskey } = options;
   const mfaFactors = (authMfa && mfaFactorsFromFeature(authMfa)) ?? ["totp"];
   return defineFeature(ACCOUNT_SECURITY_FEATURE, (r) => {
     r.describe(
@@ -125,6 +151,7 @@ export function createAccountSecurityFeature(
       dormant: nav === undefined,
       panels: [
         ...mfaPanels(mfaFactors),
+        ...passkeyPanels(authPasskey !== undefined),
         {
           kind: "screen",
           chromeless: true,

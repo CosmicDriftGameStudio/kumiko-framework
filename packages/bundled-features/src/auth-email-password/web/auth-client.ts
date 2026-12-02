@@ -280,9 +280,13 @@ export type SignupConfirmResult =
 
 export async function confirmSignup(
   token: string,
-  password: string,
+  // Omitted by apps without a password login.
+  password?: string,
 ): Promise<{ ok: true; data: SignupConfirmResult } | { ok: false; error: AuthTokenFailure }> {
-  const result = await postJson("/api/auth/signup-confirm", { token, password });
+  const result = await postJson("/api/auth/signup-confirm", {
+    token,
+    ...(password !== undefined && { password }),
+  });
   if (result.kind === "failure") return { ok: false, error: tokenFailure(result) };
   // @cast-boundary engine-payload
   const body = result.data as SignupConfirmSuccess & {

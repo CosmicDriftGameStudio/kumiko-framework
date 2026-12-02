@@ -1,7 +1,12 @@
 // Default bundles for auth-passkey errors, keyed `auth.passkey.errors.<slug>`.
-import type { TranslationsByLocale } from "@cosmicdrift/kumiko-renderer";
+import {
+  mergeTranslations,
+  type TranslationsByLocale,
+  translationsByLocaleFromKeys,
+} from "@cosmicdrift/kumiko-renderer";
+import { AUTH_PASSKEY_I18N } from "./screen-i18n.ts";
 
-export const defaultTranslations: TranslationsByLocale = {
+const errorTranslations: TranslationsByLocale = {
   en: {
     "auth.passkey.errors.invalidChallenge": "Your passkey request expired. Please try again.",
     "auth.passkey.errors.registrationFailed": "The passkey could not be registered.",
@@ -18,3 +23,8 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.passkey.errors.loginFailed": "Die Anmeldung mit Passkey ist fehlgeschlagen.",
   },
 };
+
+export const defaultTranslations: TranslationsByLocale = mergeTranslations(
+  errorTranslations,
+  translationsByLocaleFromKeys(AUTH_PASSKEY_I18N),
+);

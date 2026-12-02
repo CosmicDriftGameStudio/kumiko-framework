@@ -157,6 +157,11 @@ type LoginStart = {
   readonly options: PublicKeyCredentialRequestOptionsJSON;
 };
 
+// The server's login-options handler builds these; only the field every request needs is checked here.
+function isRequestOptionsJson(value: unknown): value is PublicKeyCredentialRequestOptionsJSON {
+  return typeof propertyOf(value, "challenge") === "string";
+}
+
 async function fetchLoginOptions(): Promise<
   | { readonly kind: "success"; readonly data: LoginStart }
   | { readonly kind: "failure"; readonly error: LoginFailure }
@@ -171,12 +176,12 @@ async function fetchLoginOptions(): Promise<
   const body: unknown = await res.json().catch(() => ({}));
   const challengeId = propertyOf(body, "challengeId");
   const options = propertyOf(body, "options");
-  if (propertyOf(body, "isSuccess") === true && typeof challengeId === "string" && options) {
-    // @cast-boundary engine-payload — WebAuthn request options built by the server's login-options handler
-    return {
-      kind: "success",
-      data: { challengeId, options: options as PublicKeyCredentialRequestOptionsJSON },
-    };
+  if (
+    propertyOf(body, "isSuccess") === true &&
+    typeof challengeId === "string" &&
+    isRequestOptionsJson(options)
+  ) {
+    return { kind: "success", data: { challengeId, options } };
   }
   return {
     kind: "failure",

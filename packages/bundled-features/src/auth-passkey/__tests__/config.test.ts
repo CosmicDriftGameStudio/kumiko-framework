@@ -11,17 +11,11 @@ const valid = {
 
 describe("validatePasskeyOptions", () => {
   test("accepts a host, a subdomain origin and http on localhost", () => {
-    expect(() => validatePasskeyOptions(valid)).not.toThrow();
-    expect(() =>
-      validatePasskeyOptions({ ...valid, origins: ["https://login.studio.example.com"] }),
-    ).not.toThrow();
-    expect(() =>
-      validatePasskeyOptions({
-        rpId: "localhost",
-        rpName: "Dev",
-        origins: ["http://localhost:3000"],
-      }),
-    ).not.toThrow();
+    const subdomain = { ...valid, origins: ["https://login.studio.example.com"] };
+    const localhost = { rpId: "localhost", rpName: "Dev", origins: ["http://localhost:3000"] };
+    expect(validatePasskeyOptions(valid)).toEqual(valid);
+    expect(validatePasskeyOptions(subdomain)).toEqual(subdomain);
+    expect(validatePasskeyOptions(localhost)).toEqual(localhost);
   });
 
   test.each([
@@ -38,9 +32,10 @@ describe("validatePasskeyOptions", () => {
 });
 
 describe("auth-passkey errors", () => {
-  test("every error i18nKey is registered in the en translations", () => {
-    for (const failure of [passkeyLoginFailed(), passkeyNotFound()]) {
-      expect(defaultTranslations["en"]?.[failure.error.i18nKey]).toBeDefined();
-    }
+  test.each([
+    ["login failed", passkeyLoginFailed(), "Passkey sign-in failed."],
+    ["not found", passkeyNotFound(), "Passkey not found."],
+  ])("the %s error has its en translation", (_label, failure, message) => {
+    expect(defaultTranslations["en"]?.[failure.error.i18nKey]).toBe(message);
   });
 });

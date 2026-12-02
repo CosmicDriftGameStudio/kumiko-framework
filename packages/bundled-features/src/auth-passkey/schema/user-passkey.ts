@@ -21,14 +21,12 @@ export const userPasskeyEntity = createEntity({
     userId: createTextField({ required: true, personal: false, reason: "pseudonymous_fk" }),
     // Unique across tenants: passkey login looks the credential up before any tenant is known.
     credentialId: createTextField({
-      sensitive: true,
       required: true,
       maxLength: 1400,
       personal: false,
       reason: "is_system_identifier",
     }),
     publicKey: createTextField({
-      sensitive: true,
       required: true,
       maxLength: 2000,
       personal: false,
@@ -37,7 +35,6 @@ export const userPasskeyEntity = createEntity({
     signCount: createNumberField({ required: true }),
     // JSON-stringified string[] of authenticator transports.
     transports: createTextField({
-      sensitive: true,
       required: true,
       maxLength: 200,
       personal: false,

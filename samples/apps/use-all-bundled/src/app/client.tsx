@@ -18,6 +18,7 @@ import { adminShellClient } from "@cosmicdrift/kumiko-bundled-features/admin-she
 import { auditClient } from "@cosmicdrift/kumiko-bundled-features/audit/web";
 import { emailPasswordClient } from "@cosmicdrift/kumiko-bundled-features/auth-email-password/web";
 import { authMfaClient, MfaVerifyScreen } from "@cosmicdrift/kumiko-bundled-features/auth-mfa/web";
+import { authPasskeyClient } from "@cosmicdrift/kumiko-bundled-features/auth-passkey/web";
 import { billingFoundationClient } from "@cosmicdrift/kumiko-bundled-features/billing-foundation/web";
 import { brandingClient } from "@cosmicdrift/kumiko-bundled-features/branding/web";
 import { capOverviewClient } from "@cosmicdrift/kumiko-bundled-features/cap-overview/web";
@@ -110,6 +111,7 @@ createKumikoApp({
     }),
     emailPasswordClient({ mfaVerifyScreen: MfaVerifyScreen }),
     authMfaClient(),
+    authPasskeyClient(),
     adminShellClient(),
     tenantClient(),
     auditClient(),

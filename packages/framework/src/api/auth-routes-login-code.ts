@@ -1,12 +1,10 @@
 import * as z from "zod";
-import { createAnonymousUser } from "../engine/system-user.ts";
-import { SYSTEM_TENANT_ID } from "../engine/types/index.ts";
 import { MAX_RETURN_PATH_LENGTH } from "../utils/return-path-limit.ts";
 import { Routes } from "./api-constants.ts";
 import { inMemoryLoginRateLimiterFallback } from "./auth-rate-limiters.ts";
 import type { AuthRouteContext } from "./auth-routes-context.ts";
 import { type LoginOutcome, loginOutcomeResponse } from "./auth-routes-login.ts";
-import { handlerFailureResponse } from "./auth-routes-shared.ts";
+import { requireWriteContract, runAnonymousWrite } from "./auth-routes-shared.ts";
 
 const RequestLoginCodeBody = z.object({
   email: z.email(),
@@ -26,6 +24,14 @@ export function registerLoginCodeRoutes(ctx: AuthRouteContext): void {
   const loginCode = config.loginCode;
   if (!loginCode) return;
   const statusMap = config.loginErrorStatusMap ?? {};
+  const requestContract = requireWriteContract<{ readonly requestId: string }>(
+    "loginCode.requestHandler",
+    loginCode.requestHandler,
+  );
+  const loginContract = requireWriteContract<LoginOutcome>(
+    "loginCode.loginHandler",
+    loginCode.loginHandler,
+  );
   const rateLimiter =
     config.loginRateLimit === null
       ? null
@@ -35,13 +41,9 @@ export function registerLoginCodeRoutes(ctx: AuthRouteContext): void {
     const parsed = RequestLoginCodeBody.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ isSuccess: false, error: "invalid_body" }, 400);
 
-    const result = await dispatcher.write(
-      loginCode.requestHandler,
-      parsed.data,
-      createAnonymousUser(SYSTEM_TENANT_ID),
-    );
-    if (!result.isSuccess) return handlerFailureResponse(c, result.error, statusMap);
-    return c.json({ isSuccess: true, ...(result.data as { requestId: string }) });
+    const outcome = await runAnonymousWrite(c, dispatcher, requestContract, parsed.data, statusMap);
+    if (!outcome.ok) return outcome.response;
+    return c.json({ isSuccess: true, requestId: outcome.data.requestId });
   });
 
   api.post(Routes.authLoginWithCode, async (c) => {
@@ -54,14 +56,8 @@ export function registerLoginCodeRoutes(ctx: AuthRouteContext): void {
       return c.json({ isSuccess: false, error: "rate_limited" }, 429);
     }
 
-    const result = await dispatcher.write(
-      loginCode.loginHandler,
-      parsed.data,
-      createAnonymousUser(SYSTEM_TENANT_ID),
-    );
-    if (!result.isSuccess) return handlerFailureResponse(c, result.error, statusMap);
-
-    // @cast-boundary engine-payload — same LoginResult shapes as the password login handler
-    return loginOutcomeResponse(ctx, c, result.data as LoginOutcome);
+    const outcome = await runAnonymousWrite(c, dispatcher, loginContract, parsed.data, statusMap);
+    if (!outcome.ok) return outcome.response;
+    return loginOutcomeResponse(ctx, c, outcome.data);
   });
 }

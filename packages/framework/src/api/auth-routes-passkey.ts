@@ -1,11 +1,9 @@
 import * as z from "zod";
-import { createAnonymousUser } from "../engine/system-user.ts";
-import { SYSTEM_TENANT_ID } from "../engine/types/index.ts";
 import { Routes } from "./api-constants.ts";
 import { inMemoryLoginRateLimiterFallback } from "./auth-rate-limiters.ts";
 import type { AuthRouteContext } from "./auth-routes-context.ts";
 import { type LoginOutcome, loginOutcomeResponse } from "./auth-routes-login.ts";
-import { handlerFailureResponse } from "./auth-routes-shared.ts";
+import { requireWriteContract, runAnonymousWrite } from "./auth-routes-shared.ts";
 
 const PasskeyLoginVerifyBody = z.object({
   challengeId: z.string().min(1).max(100),
@@ -21,22 +19,26 @@ export function registerPasskeyRoutes(ctx: AuthRouteContext): void {
   const passkey = config.passkey;
   if (!passkey) return;
   const statusMap = config.loginErrorStatusMap ?? {};
+  const optionsContract = requireWriteContract<{
+    readonly challengeId: string;
+    readonly options: unknown;
+  }>("passkey.optionsHandler", passkey.optionsHandler);
+  const verifyContract = requireWriteContract<LoginOutcome>(
+    "passkey.verifyHandler",
+    passkey.verifyHandler,
+  );
   const rateLimiter =
     config.loginRateLimit === null
       ? null
       : (config.loginRateLimit ?? inMemoryLoginRateLimiterFallback());
 
   api.post(Routes.authPasskeyLoginOptions, async (c) => {
-    const result = await dispatcher.write(
-      passkey.optionsHandler,
-      {},
-      createAnonymousUser(SYSTEM_TENANT_ID),
-    );
-    if (!result.isSuccess) return handlerFailureResponse(c, result.error, statusMap);
-    // @cast-boundary engine-payload — { challengeId, options } built by the passkey login-options handler
+    const outcome = await runAnonymousWrite(c, dispatcher, optionsContract, {}, statusMap);
+    if (!outcome.ok) return outcome.response;
     return c.json({
       isSuccess: true,
-      ...(result.data as { challengeId: string; options: unknown }),
+      challengeId: outcome.data.challengeId,
+      options: outcome.data.options,
     });
   });
 
@@ -49,14 +51,8 @@ export function registerPasskeyRoutes(ctx: AuthRouteContext): void {
       return c.json({ isSuccess: false, error: "rate_limited" }, 429);
     }
 
-    const result = await dispatcher.write(
-      passkey.verifyHandler,
-      parsed.data,
-      createAnonymousUser(SYSTEM_TENANT_ID),
-    );
-    if (!result.isSuccess) return handlerFailureResponse(c, result.error, statusMap);
-
-    // @cast-boundary engine-payload — { kind: "auth-session", session } from the passkey login-verify handler
-    return loginOutcomeResponse(ctx, c, result.data as LoginOutcome);
+    const outcome = await runAnonymousWrite(c, dispatcher, verifyContract, parsed.data, statusMap);
+    if (!outcome.ok) return outcome.response;
+    return loginOutcomeResponse(ctx, c, outcome.data);
   });
 }

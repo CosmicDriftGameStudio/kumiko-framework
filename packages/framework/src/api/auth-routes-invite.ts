@@ -18,12 +18,14 @@ const InviteAcceptBody = z.object({
 const InviteAcceptWithLoginBody = z.object({
   token: z.string().min(1),
   email: z.string().email(),
-  password: z.string().min(8).max(200),
+  password: z.string().min(8).max(200).optional(),
+  requestId: z.string().min(1).optional(),
+  code: z.string().min(1).optional(),
 });
 
 const InviteSignupCompleteBody = z.object({
   token: z.string().min(1),
-  password: z.string().min(8).max(200),
+  password: z.string().min(8).max(200).optional(),
 });
 
 const InviteInfoBody = z.object({

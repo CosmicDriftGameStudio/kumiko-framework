@@ -1,10 +1,15 @@
 // Pure constants — client-marked so auth-mfa/web/ may import handler QNs
 // and the screen id without pulling the feature's server runtime barrel.
+import {
+  AUTH_MFA_EMAIL_FACTOR_START_HANDLER,
+  AUTH_MFA_FEATURE,
+} from "../../auth-foundation/contract.ts";
+
 // Qualified write-handler names — feature is registered as "auth-mfa", each
 // short `name` below gets auto-prefixed to "auth-mfa:write:<name>" by
 // r.writeHandler. Exported so cross-feature wiring (login.write.ts,
 // run-prod-app.ts) can reference them without hardcoding the string.
-export const AUTH_MFA_FEATURE = "auth-mfa" as const;
+export { AUTH_MFA_FEATURE };
 
 export const AuthMfaHandlers = {
   enableStart: "auth-mfa:write:enable-start",
@@ -14,7 +19,7 @@ export const AuthMfaHandlers = {
   disable: "auth-mfa:write:disable",
   regenerateRecovery: "auth-mfa:write:regenerate-recovery",
   verify: "auth-mfa:write:verify",
-  enableEmailStart: "auth-mfa:write:enable-email-start",
+  enableEmailStart: AUTH_MFA_EMAIL_FACTOR_START_HANDLER,
   enableEmailConfirm: "auth-mfa:write:enable-email-confirm",
   enableEmailStartPreauth: "auth-mfa:write:enable-email-start-preauth",
   disableEmailStart: "auth-mfa:write:disable-email-start",

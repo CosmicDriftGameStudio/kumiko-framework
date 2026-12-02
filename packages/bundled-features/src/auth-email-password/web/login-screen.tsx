@@ -13,6 +13,7 @@ import { type FormEvent, type ReactNode, useState } from "react";
 import {
   type KnownLoginFailureReason,
   type LoginFailure,
+  type LoginResponse,
   requestEmailVerification,
 } from "./auth-client.ts";
 import { readLoginCodeLink } from "./auth-form-logic.ts";
@@ -21,8 +22,13 @@ import { DEFAULT_AUTH_PATHS, DEFAULT_FORGOT_PASSWORD_PATH } from "./auth-paths.t
 import { appendReturnTo, followAfterLogin, readNextFromWindow } from "./auth-redirect.ts";
 import { AuthQueries, DEFAULT_LOGIN_METHODS, type LoginMethod } from "./constants.ts";
 import { LoginCodeForm } from "./login-code-form.tsx";
+import type { LoginOptions } from "./login-options.tsx";
 import { reasonToKey } from "./login-reason-key.ts";
+import { usePasskeyLoginCapability } from "./passkey-login-capability.tsx";
 import { useSession } from "./session.tsx";
+import { passkeySignInAvailable, usePasskeyLogin } from "./use-passkey-login.ts";
+
+const EMAIL_AUTOCOMPLETE_WITH_PASSKEY = "username webauthn";
 
 // Resend state for the confirmation mail offered under the error banner on reason=email_not_verified.
 type ResendStatus =
@@ -81,6 +87,8 @@ export type LoginScreenProps = {
   readonly keepCurrentPageAfterLogin?: boolean;
   /** Sign-in ways to offer. Unset: what the server offers (login-options), "password" until that is known. */
   readonly loginMethods?: readonly LoginMethod[];
+  /** Offer "Sign in with a passkey" and the browser's passkey autofill. Unset: what the server offers (login-options). */
+  readonly passkey?: boolean;
 };
 
 function LoginScreenBody({
@@ -95,6 +103,7 @@ function LoginScreenBody({
   onMfaSetupRequired,
   keepCurrentPageAfterLogin = false,
   loginMethods,
+  passkey,
   loginOptions,
 }: LoginScreenProps & { readonly loginOptions: LoginOptions | null }): ReactNode {
   const t = useTranslation();
@@ -126,7 +135,27 @@ function LoginScreenBody({
         : null
       : unlockAccountHref;
 
+  const [passkeyError, setPasskeyError] = useState<LoginFailure | null>(null);
+  const passkeyCapability = usePasskeyLoginCapability();
+  const offersPasskey = passkeySignInAvailable(
+    passkeyCapability,
+    passkey ?? loginOptions?.passkey === true,
+  );
+  const { signInWithButton: signInWithPasskeyButton, abortAutofill } = usePasskeyLogin({
+    capability: passkeyCapability,
+    enabled: offersPasskey,
+    onSuccess: (data: LoginResponse) => {
+      const keepCurrentPage = session.inputKeptOnSessionEnd === true;
+      void session.refresh().then(() => {
+        if (!keepCurrentPage) followAfterLogin(data.landingPath, keepCurrentPageAfterLogin);
+      });
+    },
+    onFailure: setPasskeyError,
+  });
+
   const doSubmit = async (): Promise<void> => {
+    abortAutofill();
+    setPasskeyError(null);
     setSubmitting(true);
     setError(null);
     setResendStatus({ kind: "idle" });
@@ -200,6 +229,7 @@ function LoginScreenBody({
       {showCodeForm ? (
         <LoginCodeForm
           initialEmail={email}
+          {...(offersPasskey && { emailAutoComplete: EMAIL_AUTOCOMPLETE_WITH_PASSKEY })}
           {...(offersPassword && { onUsePassword: () => setCodeChosen(false) })}
           {...(onMfaChallenge !== undefined && { onMfaChallenge })}
           {...(onMfaSetupRequired !== undefined && { onMfaSetupRequired })}
@@ -216,7 +246,7 @@ function LoginScreenBody({
               onChange={setEmail}
               disabled={submitting}
               required
-              autoComplete="email"
+              autoComplete={offersPasskey ? EMAIL_AUTOCOMPLETE_WITH_PASSKEY : "email"}
             />
           </Field>
           <Field id="login-password" label={t("auth.login.password")} required>
@@ -281,6 +311,25 @@ function LoginScreenBody({
           </Button>
         </Form>
       )}
+      {passkeyError !== null && (
+        <Banner variant="error">
+          {(() => {
+            const { key, params } = reasonToKey(passkeyError, "auth.login.passkeyFailed");
+            return t(key, params);
+          })()}
+        </Banner>
+      )}
+      {offersPasskey && (
+        <Button
+          variant="secondary"
+          onClick={() => {
+            setPasskeyError(null);
+            void signInWithPasskeyButton();
+          }}
+        >
+          {t("auth.login.passkeySignIn")}
+        </Button>
+      )}
       {!showCodeForm && offersCode && (
         <Button variant="link" onClick={() => setCodeChosen(true)}>
           {t("auth.login.codeStart")}
@@ -312,12 +361,6 @@ function LoginScreenBody({
   );
 }
 
-type LoginOptions = {
-  readonly passwordReset: boolean;
-  readonly accountUnlock: boolean;
-  readonly loginMethods?: readonly LoginMethod[];
-};
-
 function LoginScreenWithQueriedOptions(props: LoginScreenProps): ReactNode {
   const { data } = useQuery<LoginOptions>(
     AuthQueries.loginOptions,
@@ -326,7 +369,8 @@ function LoginScreenWithQueriedOptions(props: LoginScreenProps): ReactNode {
       enabled:
         props.forgotPasswordHref === undefined ||
         props.unlockAccountHref === undefined ||
-        props.loginMethods === undefined,
+        props.loginMethods === undefined ||
+        props.passkey === undefined,
     },
   );
   return <LoginScreenBody {...props} loginOptions={data} />;

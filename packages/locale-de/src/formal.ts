@@ -153,6 +153,13 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "auth.signupComplete.activated": "Ihr Konto ist jetzt aktiv und Sie sind angemeldet.",
   "auth.signupComplete.activatedMfaPending":
     "Ihr Konto ist aktiv. Melden Sie sich an, um die Zwei-Faktor-Authentifizierung einzurichten.",
+  "auth.passkey.errors.invalidChallenge":
+    "Die Passkey-Anfrage ist abgelaufen. Bitte versuchen Sie es erneut.",
+  "auth.passkey.add.hint": "Beim Hinzufügen werden Ihre anderen Geräte abgemeldet.",
+  "auth.passkey.list.delete.confirm":
+    "Diesen Passkey löschen? Ihre anderen angemeldeten Geräte werden abgemeldet.",
+  "auth.passkey.list.description":
+    "Melden Sie sich ohne Passwort mit Fingerabdruck, Gesicht oder Geräte-PIN an.",
   "auth.signupComplete.intro":
     "Wählen Sie ein Passwort mit mindestens 8 Zeichen für Ihren neuen Account.",
   "auth.signupComplete.missingToken":

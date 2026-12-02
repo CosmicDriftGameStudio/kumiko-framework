@@ -5,8 +5,6 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
-import { UserQueries } from "../../user/index.ts";
-import { parseAuthUserRow } from "../auth-user-row.ts";
 import { invalidLoginCode } from "../errors.ts";
 import { loginCodeStore } from "../login-code-store.ts";
 import {
@@ -14,6 +12,7 @@ import {
   type LoginHandlerOptions,
   type LoginResult,
 } from "./login.write.ts";
+import { findAuthUser } from "./token-request-handler.ts";
 
 const SYSTEM_USER_ID = "00000000-0000-4000-8000-000000000000";
 
@@ -56,11 +55,9 @@ export function createLoginWithCodeHandler(opts: LoginWithCodeOptions = {}) {
       );
       if (!verified.ok || !z.uuid().safeParse(verified.subject).success) return invalidLoginCode();
 
-      const found = parseAuthUserRow(
-        await ctx.dispatch.queryAs(createSystemUser(SYSTEM_USER_ID), UserQueries.findForAuth, {
-          id: verified.subject,
-        }),
-      );
+      const found = await findAuthUser(ctx, createSystemUser(SYSTEM_USER_ID), {
+        id: verified.subject,
+      });
       if (!found || found.isDeleted) return invalidLoginCode();
 
       // No lockout and no email-verified gate: the code proves the mailbox, which

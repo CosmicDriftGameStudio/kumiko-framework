@@ -16,6 +16,8 @@ import { useSession } from "./session.tsx";
 
 export type LoginCodeFormProps = {
   readonly initialEmail?: string;
+  /** Autocomplete tokens of the address field; the login screen adds `webauthn` for passkey autofill. */
+  readonly emailAutoComplete?: string;
   /** Set when the password form is available too; shows the way back to it. */
   readonly onUsePassword?: () => void;
   readonly onMfaChallenge?: (challengeToken: string) => void;
@@ -41,6 +43,7 @@ function dropLinkFromAddressBar(): void {
 
 export function LoginCodeForm({
   initialEmail = "",
+  emailAutoComplete = "email",
   onUsePassword,
   onMfaChallenge,
   onMfaSetupRequired,
@@ -136,7 +139,7 @@ export function LoginCodeForm({
             onChange={setEmail}
             disabled={submitting}
             required
-            autoComplete="email"
+            autoComplete={emailAutoComplete}
           />
         </Field>
         {errorBanner}

@@ -1,0 +1,141 @@
+import type { FeatureRegistrar } from "@cosmicdrift/kumiko-framework/engine";
+import type { AuthEmailPasswordOptions } from "./feature-options.ts";
+import { changePasswordWrite } from "./handlers/change-password.write.ts";
+import { createConfirmAccountUnlockHandler } from "./handlers/confirm-account-unlock.write.ts";
+import { createInviteAcceptHandler } from "./handlers/invite-accept.write.ts";
+import { createInviteAcceptWithLoginHandler } from "./handlers/invite-accept-with-login.write.ts";
+import {
+  createInviteCreateHandler,
+  createSystemInviteCreateHandler,
+} from "./handlers/invite-create.write.ts";
+import { inviteInfoQuery } from "./handlers/invite-info.query.ts";
+import { createInviteSignupCompleteHandler } from "./handlers/invite-signup-complete.write.ts";
+import { createLoginHandler } from "./handlers/login.write.ts";
+import { loginOptionsQuery } from "./handlers/login-options.query.ts";
+import { createLoginWithCodeHandler } from "./handlers/login-with-code.write.ts";
+import { logoutWrite } from "./handlers/logout.write.ts";
+import { createRequestAccountUnlockHandler } from "./handlers/request-account-unlock.write.ts";
+import { createRequestEmailVerificationHandler } from "./handlers/request-email-verification.write.ts";
+import { createRequestInitialPasswordHandler } from "./handlers/request-initial-password.write.ts";
+import { createRequestLoginCodeHandler } from "./handlers/request-login-code.write.ts";
+import { createRequestPasswordResetHandler } from "./handlers/request-password-reset.write.ts";
+import { createResetPasswordHandler } from "./handlers/reset-password.write.ts";
+import { selfRegistrationStatusQuery } from "./handlers/self-registration-status.query.ts";
+import { createSignupConfirmHandler } from "./handlers/signup-confirm.write.ts";
+import { createSignupRequestHandler } from "./handlers/signup-request.write.ts";
+import { createSwitchTenantMfaGateHandler } from "./handlers/switch-tenant-mfa-gate.write.ts";
+import { createVerifyEmailHandler } from "./handlers/verify-email.write.ts";
+
+type AuthRegistrar = FeatureRegistrar<"auth-email-password">;
+
+export type LoginFlags = {
+  readonly passwordLogin: boolean;
+  readonly passwordless: boolean;
+  readonly codeLogin: boolean;
+  readonly strictVerification: boolean;
+};
+
+export function registerLoginHandlers(
+  r: AuthRegistrar,
+  opts: AuthEmailPasswordOptions,
+  flags: LoginFlags,
+) {
+  const { passwordLogin, strictVerification } = flags;
+  const handlers = {
+    ...(passwordLogin && {
+      login: r.writeHandler(
+        createLoginHandler({
+          strictEmailVerification: strictVerification,
+          accountLockout: opts.accountLockout,
+          mfaStatusChecker: opts.mfaStatusChecker,
+        }),
+      ),
+    }),
+    ...(passwordLogin && { changePassword: r.writeHandler(changePasswordWrite) }),
+    logout: r.writeHandler(logoutWrite),
+  };
+  return handlers;
+}
+
+export function registerCodeLoginHandlers(r: AuthRegistrar, opts: AuthEmailPasswordOptions): void {
+  r.writeHandler(createRequestLoginCodeHandler(opts.loginCode));
+  r.writeHandler(createLoginWithCodeHandler({ mfaStatusChecker: opts.mfaStatusChecker }));
+}
+
+export function registerTokenFlows(r: AuthRegistrar, opts: AuthEmailPasswordOptions): void {
+  if (opts.mfaStatusChecker) {
+    r.writeHandler(createSwitchTenantMfaGateHandler({ mfaStatusChecker: opts.mfaStatusChecker }));
+  }
+  if (opts.passwordReset) {
+    r.writeHandler(createRequestPasswordResetHandler(opts.passwordReset));
+    r.writeHandler(createResetPasswordHandler(opts.passwordReset));
+    r.writeHandler(createRequestInitialPasswordHandler(opts.passwordReset));
+  }
+  if (opts.emailVerification) {
+    r.writeHandler(createRequestEmailVerificationHandler(opts.emailVerification));
+    r.writeHandler(createVerifyEmailHandler(opts.emailVerification));
+  }
+}
+
+export function registerAccountUnlockHandlers(
+  r: AuthRegistrar,
+  opts: AuthEmailPasswordOptions,
+): void {
+  if (!opts.accountUnlock) return;
+  r.writeHandler(createRequestAccountUnlockHandler(opts.accountUnlock));
+  r.writeHandler(createConfirmAccountUnlockHandler(opts.accountUnlock));
+}
+
+export function registerQueries(r: AuthRegistrar, opts: AuthEmailPasswordOptions) {
+  return {
+    loginOptions: r.queryHandler(loginOptionsQuery),
+    ...(opts.signup && {
+      signupRegistrationStatus: r.queryHandler(selfRegistrationStatusQuery),
+    }),
+    ...(opts.invite && {
+      inviteInfo: r.queryHandler(inviteInfoQuery),
+    }),
+  };
+}
+
+export function registerSignupHandlers(
+  r: AuthRegistrar,
+  opts: AuthEmailPasswordOptions,
+  flags: LoginFlags,
+): void {
+  if (!opts.signup) return;
+  r.writeHandler(createSignupRequestHandler(opts.signup));
+  r.writeHandler(
+    createSignupConfirmHandler({
+      mfaStatusChecker: opts.mfaStatusChecker,
+      passwordless: flags.passwordless,
+    }),
+  );
+}
+
+export function registerInviteHandlers(
+  r: AuthRegistrar,
+  opts: AuthEmailPasswordOptions,
+  flags: LoginFlags,
+): void {
+  if (!opts.invite) return;
+  r.writeHandler(createInviteCreateHandler(opts.invite));
+  r.writeHandler(createSystemInviteCreateHandler(opts.invite));
+  r.writeHandler(createInviteAcceptHandler());
+  // Same gates as the `login` handler (lockout, password,
+  // email-verified, account-status, MFA) — see invite-accept-with-login.write.ts.
+  r.writeHandler(
+    createInviteAcceptWithLoginHandler({
+      mfaStatusChecker: opts.mfaStatusChecker,
+      accountLockout: opts.accountLockout,
+      strictEmailVerification: flags.strictVerification,
+      passwordless: flags.passwordless,
+    }),
+  );
+  r.writeHandler(
+    createInviteSignupCompleteHandler({
+      mfaStatusChecker: opts.mfaStatusChecker,
+      passwordless: flags.passwordless,
+    }),
+  );
+}

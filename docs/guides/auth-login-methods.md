@@ -1,0 +1,68 @@
+---
+status: reference
+verified: 2026-12-02
+evidence: "packages/bundled-features/src/shared/email-login-code.ts; auth-email-password/handlers/request-login-code.write.ts, login-with-code.write.ts; auth-mfa/handlers/enable-email-*.write.ts, email-challenge.write.ts; auth-passkey/feature.ts; packages/framework/src/api/auth-routes-login-code.ts, auth-routes-passkey.ts; integration tests login-with-code, email-factor, passkey"
+---
+
+# Login methods: password, code by mail, passkey
+
+An app picks its login methods when it wires the auth features. There is no tenant setting for this: the developer decides once, in code, and the routes, screens and boot checks follow from the features that are mounted.
+
+| Method | Feature option | What the user does |
+| --- | --- | --- |
+| Password | `loginMethods: ["password"]` (default) | email and password |
+| Code by mail | `loginMethods: ["code"]` or `["password", "code"]` | email, then the 6-digit code from the mail or a click on its link |
+| Passkey | mount `createAuthPasskeyFeature` | Face ID, Touch ID, Windows Hello or a security key |
+| Second factor | `createAuthMfaFeature({ factors })` | authenticator app (`"totp"`) or a code by mail (`"email"`) |
+
+```ts illustration
+createAuthEmailPasswordFeature({
+  loginMethods: ["password", "code"],
+  loginCode: { appUrl: "https://app.example.eu/login" }, // optional: link next to the code
+});
+createAuthMfaFeature({ issuer: "Example", factors: ["totp", "email"] });
+createAuthPasskeyFeature({
+  rpId: "app.example.eu",
+  rpName: "Example",
+  origins: ["https://app.example.eu"],
+});
+```
+
+## Code by mail
+
+`POST /api/auth/request-login-code` with `{ email }` answers `{ requestId }`, whether or not the address has an account; only an existing account gets a mail. `POST /api/auth/login-with-code` with `{ requestId, code }` answers like the password login: a session cookie, an MFA challenge or an MFA setup requirement.
+
+- A code is 6 digits, valid for 10 minutes, usable once. After 5 wrong attempts it is burned. Redis stores only a hash.
+- The code is checked against its `requestId`, never looked up on its own: 6 digits are too few to be unique, and a global lookup would let a guesser hit any user's code.
+- Requests are throttled per IP and per address with the same limits as password reset mails.
+- The code proves the mailbox, so the login does not require a separately verified address. TOTP still applies: a user with an authenticator app is asked for it after the code.
+- Without `"password"` in `loginMethods` the app is passwordless: signup and invites create accounts without a password, and the password handlers (reset, change, initial password) are not registered. Options that only make sense with a password, such as `passwordReset` or `accountLockout`, are a boot error in that case. An existing account with a password keeps working through the code.
+
+Apps with their own login flow use the building block directly:
+
+```ts illustration
+import { createEmailLoginCodeStore } from "@cosmicdrift/kumiko-bundled-features/shared/email-login-code";
+
+const codes = createEmailLoginCodeStore({ purpose: "game-login" });
+const { requestId, code } = await codes.issue(redis, playerId); // mail the code, return requestId
+const result = await codes.verify(redis, requestId, typedCode); // { ok: true, subject } or { ok: false, reason }
+```
+
+## Second factor by mail
+
+With `factors` containing `"email"`, a user chooses between the authenticator app and a code by mail; one factor is active at a time. Enabling the mail factor is confirmed with a code sent to the account address. At login the code is sent with the challenge, and the verify screen offers a new code.
+
+The mail factor protects against a leaked password, not against a taken-over mailbox. It has no recovery codes, because whoever loses the mailbox cannot reset the password either. `loginMethods` with `"code"` together with the `"email"` factor is a boot error: both would rely on the same mailbox, which is one factor, not two.
+
+## Passkeys
+
+A passkey login requires user verification (PIN or biometrics on the device) and therefore counts as two factors: it skips the MFA challenge and satisfies `requiredPolicy`. Passkeys belong to the user, not to a tenant; after the login the tenant is chosen the same way as after a password login.
+
+- Routes: `POST /api/auth/passkey/login-options` and `POST /api/auth/passkey/login-verify`. Registration, rename and delete are signed-in handlers of the feature.
+- `rpId` must be the host of every origin or a parent domain of it; origins must be https except `localhost`.
+- Credential ID and public key are marked sensitive and never leave through webhooks.
+- The browser side uses the native WebAuthn API (`PublicKeyCredential.parseCreationOptionsFromJSON` and friends) through `registerPasskey`, `signInWithPasskey` and `isPasskeySupported` from `auth-passkey/web`. Native apps are not covered yet.
+
+## Credential revocation
+
+Enabling or disabling the mail factor, adding or deleting a passkey revoke the user's other sessions and access tokens in the same transaction, like the TOTP changes.

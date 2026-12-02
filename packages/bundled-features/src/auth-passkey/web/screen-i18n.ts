@@ -1,0 +1,43 @@
+// Pure (no renderer import): the server registers these keys, the client reuses them.
+
+type LocalizedString = { readonly en: string; readonly de: string };
+
+// Registered on the server for the declarative list screens, reused as client bundle.
+export const AUTH_PASSKEY_I18N: Readonly<Record<string, LocalizedString>> = {
+  "screen:my-passkeys.title": { en: "Passkeys", de: "Passkeys" },
+  "screen:passkey-rename.title": { en: "Rename passkey", de: "Passkey umbenennen" },
+  "auth.passkey.list.description": {
+    en: "Sign in without a password using your fingerprint, face or device PIN.",
+    de: "Melde dich ohne Passwort mit Fingerabdruck, Gesicht oder Geräte-PIN an.",
+  },
+  "auth.passkey.list.empty": { en: "No passkeys yet", de: "Noch keine Passkeys" },
+  "auth.passkey.list.col.name": { en: "Name", de: "Name" },
+  "auth.passkey.list.col.createdAt": { en: "Added", de: "Angelegt" },
+  "auth.passkey.list.col.lastUsedAt": { en: "Last used", de: "Zuletzt benutzt" },
+  "auth.passkey.list.rename": { en: "Rename", de: "Umbenennen" },
+  "auth.passkey.list.delete": { en: "Delete", de: "Löschen" },
+  "auth.passkey.list.delete.confirm": {
+    en: "Delete this passkey? Your other signed-in devices will be signed out.",
+    de: "Diesen Passkey löschen? Deine anderen angemeldeten Geräte werden abgemeldet.",
+  },
+  "auth.passkey.rename.submit": { en: "Save", de: "Speichern" },
+  "auth.passkey.rename.done": { en: "Passkey renamed", de: "Passkey umbenannt" },
+  "auth.passkey.field.name": { en: "Name", de: "Name" },
+  "auth.passkey.add.title": { en: "Add a passkey", de: "Passkey hinzufügen" },
+  "auth.passkey.add.name": { en: "Name", de: "Name" },
+  "auth.passkey.add.submit": { en: "Add passkey", de: "Passkey hinzufügen" },
+  "auth.passkey.add.hint": {
+    en: "Adding a passkey signs out your other devices.",
+    de: "Beim Hinzufügen werden deine anderen Geräte abgemeldet.",
+  },
+  "auth.passkey.add.success": { en: "Passkey added", de: "Passkey hinzugefügt" },
+  "auth.passkey.add.unsupported": {
+    en: "This browser does not support passkeys.",
+    de: "Dieser Browser unterstützt keine Passkeys.",
+  },
+  "auth.passkey.add.failed": {
+    en: "The passkey could not be added.",
+    de: "Der Passkey konnte nicht hinzugefügt werden.",
+  },
+  "auth.passkey.add.defaultName": { en: "Passkey", de: "Passkey" },
+};

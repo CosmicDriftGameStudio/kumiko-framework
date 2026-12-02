@@ -101,6 +101,21 @@ export async function seedUserWithPassword(
   );
 }
 
+export type SeedUserWithOptionalPasswordOptions = Omit<SeedUserWithPasswordOptions, "password"> & {
+  /** Omit for a passwordless account (apps whose loginMethods has no "password"). */
+  readonly password?: string;
+};
+
+export async function seedUserWithOptionalPassword(
+  db: DbRunner,
+  { password, ...fields }: SeedUserWithOptionalPasswordOptions,
+  hooks?: SeedTenantHooks,
+): Promise<{ id: string }> {
+  return password === undefined
+    ? seedUser(db, fields, hooks)
+    : seedUserWithPassword(db, { ...fields, password }, hooks);
+}
+
 /** Provisions a fresh tenant, admin user, and membership for self-signup
  *  confirmation in one operation. It uses the existing event-store pipeline
  *  (as seedAdmin), keeping it consistent with the regular create path:
@@ -137,7 +152,8 @@ export const INITIAL_SIGNUP_ROLES = ["TenantAdmin", "Admin"] as const;
 
 export type ProvisionSignupAccountOptions = {
   readonly email: string;
-  readonly password: string;
+  /** Omit to create the account without a password. */
+  readonly password?: string;
   readonly displayName: string;
   readonly tenantKey: string;
   readonly tenantName: string;
@@ -181,11 +197,11 @@ export async function provisionSignupAccount(
     },
     hooks,
   );
-  const { id: userId } = await seedUserWithPassword(
+  const { id: userId } = await seedUserWithOptionalPassword(
     db,
     {
       email: options.email,
-      password: options.password,
+      ...(options.password !== undefined && { password: options.password }),
       displayName: options.displayName,
       emailVerified: true,
       ...(options.locale !== undefined && { locale: options.locale }),

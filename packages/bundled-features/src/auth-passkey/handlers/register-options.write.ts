@@ -4,6 +4,7 @@ import * as z from "zod";
 import { UserQueries } from "../../user/index.ts";
 import { storeRegistrationChallenge } from "../challenge-store.ts";
 import type { AuthPasskeyFeatureOptions } from "../config.ts";
+import { PASSKEY_GLOBAL_ROWS_REASON } from "../credential-revoke-reason.ts";
 import { listOwnPasskeyRows } from "../db/queries.ts";
 import { decodeTransports } from "../schema/user-passkey.ts";
 import { passkeyRedisMissing } from "./redis-required.ts";
@@ -23,6 +24,7 @@ function readableAccountLabel(me: unknown): string {
 export function createRegisterOptionsHandler(config: AuthPasskeyFeatureOptions) {
   return defineWriteHandler({
     name: "register-options",
+    systemScope: true,
     schema: z.object({}),
     rateLimit: { per: "user+handler", limit: 20, windowSeconds: 300 },
     access: {
@@ -39,7 +41,10 @@ export function createRegisterOptionsHandler(config: AuthPasskeyFeatureOptions) 
     handler: async (event, ctx) => {
       if (!ctx.services.redis) return passkeyRedisMissing("register-options");
 
-      const existing = await listOwnPasskeyRows(ctx.db, event.user.id);
+      const existing = await listOwnPasskeyRows(
+        ctx.systemDb.acknowledgeCrossTenant(PASSKEY_GLOBAL_ROWS_REASON),
+        event.user.id,
+      );
       const accountLabel = readableAccountLabel(
         await ctx.dispatch.queryAs(event.user, UserQueries.me, {}),
       );

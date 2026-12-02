@@ -4,6 +4,14 @@
     "export": "userMfaTable"
   },
   {
+    "module": "auth-mfa/schema/user-mfa-email",
+    "export": "userMfaEmailTable"
+  },
+  {
+    "module": "auth-passkey/schema/user-passkey",
+    "export": "userPasskeyTable"
+  },
+  {
     "module": "billing-foundation/projection",
     "export": "paymentsProjectionTable"
   },

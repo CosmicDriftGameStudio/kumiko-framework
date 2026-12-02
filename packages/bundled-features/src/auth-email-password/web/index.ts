@@ -66,8 +66,15 @@ export { defaultTranslations, mergeTranslations } from "./i18n.ts";
 export type { InviteAcceptScreenProps } from "./invite-accept-screen.tsx";
 export { InviteAcceptScreen } from "./invite-accept-screen.tsx";
 export { failureFromErrorField } from "./login-failure.ts";
+export type { LoginOptions } from "./login-options.tsx";
+export { isPasswordlessApp, WithLoginOptions } from "./login-options.tsx";
 export type { AuthLegalLink, LoginScreenProps } from "./login-screen.tsx";
 export { LoginScreen } from "./login-screen.tsx";
+export type { PasskeyLoginCapability, PasskeyLoginResult } from "./passkey-login-capability.tsx";
+export {
+  PasskeyLoginCapabilityProvider,
+  usePasskeyLoginCapability,
+} from "./passkey-login-capability.tsx";
 export type { RequestAccountUnlockScreenProps } from "./request-account-unlock-screen.tsx";
 export { RequestAccountUnlockScreen } from "./request-account-unlock-screen.tsx";
 export type { ResetPasswordScreenProps } from "./reset-password-screen.tsx";

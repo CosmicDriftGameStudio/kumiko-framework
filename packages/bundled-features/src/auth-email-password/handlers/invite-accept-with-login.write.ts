@@ -24,9 +24,11 @@
 import {
   buildSessionRoles,
   defineWriteHandler,
+  type HandlerContext,
   type SessionUser,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { InternalError, ValidationError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
 import { mintAuthSession } from "../../shared/index.ts";
 // kumiko-lint-ignore cross-feature-import membership grant for a privileged cross-tenant add
@@ -38,8 +40,9 @@ import {
 } from "../../user/invited-global-roles.ts";
 // kumiko-lint-ignore cross-feature-import the handler verifies the invited email password against the user row, like login
 import { userTable } from "../../user/schema/user.ts";
-import { invalidCredentials, inviteEmailMismatch } from "../errors.ts";
+import { invalidCredentials, invalidLoginCode, inviteEmailMismatch } from "../errors.ts";
 import { consumeInviteToken, markInvitationAccepted } from "../invite-consumption.ts";
+import { loginCodeStore } from "../login-code-store.ts";
 import { passwordSchema } from "../password-policy.ts";
 import {
   AUTH_LOCKOUT_DEFAULT_DURATION_MINUTES,
@@ -58,8 +61,19 @@ import {
 const InviteAcceptWithLoginSchema = z.object({
   token: z.string().min(1),
   email: z.email(),
-  password: passwordSchema,
+  // Password apps send `password`; passwordless apps send the `requestId` + `code` of request-login-code.
+  password: passwordSchema.optional(),
+  requestId: z.string().min(1).optional(),
+  code: z.string().min(1).optional(),
 });
+
+function missingFieldFailure(path: string) {
+  return writeFailure(
+    new ValidationError({
+      fields: [{ path, code: "required", i18nKey: "errors.validation.required" }],
+    }),
+  );
+}
 
 // Reuses login.write.ts's MFA branches unmodified (see LoginResult) so a
 // client handles an invite-accept-with-login MFA challenge exactly like a
@@ -78,6 +92,8 @@ export type InviteAcceptWithLoginOptions = {
   readonly mfaStatusChecker?: LoginHandlerOptions["mfaStatusChecker"];
   readonly accountLockout?: LoginHandlerOptions["accountLockout"];
   readonly strictEmailVerification?: boolean;
+  /** The existing account proves itself with a mailed login code instead of a password. */
+  readonly passwordless?: boolean;
 };
 
 type UserAuthRow = {
@@ -89,12 +105,48 @@ type UserAuthRow = {
   readonly status?: string | null;
 };
 
+// The existing account proves itself with the mailed login code (passwordless apps) or its password,
+// through the same lockout and password gates as login.write.ts. Returns the failure, or undefined on success.
+async function proveInviteeIdentity(
+  ctx: HandlerContext,
+  opts: InviteAcceptWithLoginOptions,
+  payload: z.infer<typeof InviteAcceptWithLoginSchema>,
+  userRow: UserAuthRow,
+) {
+  if (opts.passwordless === true) {
+    const { requestId, code } = payload;
+    if (requestId === undefined) return missingFieldFailure("requestId");
+    if (code === undefined) return missingFieldFailure("code");
+    if (!ctx.services.redis) {
+      return writeFailure(
+        new InternalError({
+          message: "invite-accept-with-login requires ctx.services.redis to verify the code",
+        }),
+      );
+    }
+    const verified = await loginCodeStore.verify(ctx.services.redis, requestId, code);
+    if (!verified.ok || verified.subject !== userRow.id) return invalidLoginCode();
+    return undefined;
+  }
+  const { password } = payload;
+  if (password === undefined) return missingFieldFailure("password");
+  if (!userRow.passwordHash) return invalidCredentials();
+
+  const lockoutGate = await gateEnforceLockout(ctx, userRow.id);
+  if (!lockoutGate.ok) return lockoutGate.result;
+
+  const passwordGate = await gateVerifyPassword(
+    ctx,
+    { id: userRow.id, passwordHash: userRow.passwordHash },
+    password,
+    opts.accountLockout?.maxFailedAttempts ?? AUTH_LOCKOUT_DEFAULT_MAX_FAILED_ATTEMPTS,
+    opts.accountLockout?.lockoutDurationMinutes ?? AUTH_LOCKOUT_DEFAULT_DURATION_MINUTES,
+  );
+  return passwordGate.ok ? undefined : invalidCredentials();
+}
+
 export function createInviteAcceptWithLoginHandler(opts: InviteAcceptWithLoginOptions = {}) {
   const strictVerification = opts.strictEmailVerification === true;
-  const maxFailedAttempts =
-    opts.accountLockout?.maxFailedAttempts ?? AUTH_LOCKOUT_DEFAULT_MAX_FAILED_ATTEMPTS;
-  const lockoutDurationMinutes =
-    opts.accountLockout?.lockoutDurationMinutes ?? AUTH_LOCKOUT_DEFAULT_DURATION_MINUTES;
 
   return defineWriteHandler<
     "invite-accept-with-login",
@@ -139,19 +191,10 @@ export function createInviteAcceptWithLoginHandler(opts: InviteAcceptWithLoginOp
           });
           // No enumeration risk: reaching here already required a valid, open
           // invite token plus the matching invitation email.
-          if (!userRow?.passwordHash) return invalidCredentials();
+          if (!userRow) return invalidCredentials();
 
-          const lockoutGate = await gateEnforceLockout(ctx, userRow.id);
-          if (!lockoutGate.ok) return lockoutGate.result;
-
-          const passwordGate = await gateVerifyPassword(
-            ctx,
-            { id: userRow.id, passwordHash: userRow.passwordHash },
-            event.payload.password,
-            maxFailedAttempts,
-            lockoutDurationMinutes,
-          );
-          if (!passwordGate.ok) return invalidCredentials();
+          const proofFailure = await proveInviteeIdentity(ctx, opts, event.payload, userRow);
+          if (proofFailure !== undefined) return proofFailure;
 
           const emailGate = gateEnforceEmailVerified(
             { id: userRow.id, emailVerified: userRow.emailVerified },

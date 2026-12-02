@@ -9,15 +9,11 @@ import { type MfaRequiredPolicy, mfaRequiredConfigKey } from "./config.ts";
 import { mfaEmailCodeLocalizedTemplate } from "./email-code-mail.ts";
 import { authMfaEnvSchema } from "./env.ts";
 import type { BindMfaTokenSecrets } from "./feature-exports.ts";
+import { createChallengeInfoQuery } from "./handlers/challenge-info.query.ts";
 import { createDisableHandler } from "./handlers/disable.write.ts";
-import {
-  createDisableEmailConfirmHandler,
-  createDisableEmailStartHandler,
-} from "./handlers/disable-email.write.ts";
-import {
-  createChallengeInfoQuery,
-  createEmailChallengeResendHandler,
-} from "./handlers/email-challenge.write.ts";
+import { createDisableEmailConfirmHandler } from "./handlers/disable-email-confirm.write.ts";
+import { createDisableEmailStartHandler } from "./handlers/disable-email-start.write.ts";
+import { createEmailChallengeResendHandler } from "./handlers/email-challenge-resend.write.ts";
 import { createEnableConfirmHandler } from "./handlers/enable-confirm.write.ts";
 import { createEnableConfirmPreauthHandler } from "./handlers/enable-confirm-preauth.write.ts";
 import { createEnableEmailConfirmHandler } from "./handlers/enable-email-confirm.write.ts";

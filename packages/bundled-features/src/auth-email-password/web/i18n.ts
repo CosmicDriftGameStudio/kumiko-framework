@@ -25,6 +25,10 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.login.codeSubmit": "Sign in",
     "auth.login.codeOtherEmail": "Use a different address",
     "auth.login.codeUsePassword": "Sign in with password instead",
+    "auth.login.passkeySignIn": "Sign in with a passkey",
+    "auth.login.passkeyFailed": "Passkey sign-in failed.",
+    "auth.signupComplete.introPasswordless":
+      "Your email address is confirmed. Activate the account to continue; no password is needed.",
     "auth.login.sessionEnded": "Your session has ended. Please sign in again.",
     "auth.login.resendVerification": "Send verification email again",
     "auth.login.resendSuccess": "We've sent you a new verification email.",

@@ -292,26 +292,10 @@ function buildSignInRoutes(
   };
 }
 
-export function buildSharedAuthRoutes(
+function buildOptionalRouteSettings(
   effectiveAuth: SharedAuthRouteSource,
-  hasMfa: boolean,
-  features: readonly FeatureDefinition[],
-): SharedAuthRoutes {
-  // The exchange route mints sessions without a second factor, so with auth-mfa
-  // mounted it would be a way around MFA.
-  if (hasMfa && Object.keys(effectiveAuth.sessionExchangeHandlers ?? {}).length > 0) {
-    throw new Error(
-      "[kumiko:boot] session-exchange handlers cannot enforce MFA yet; " +
-        "unmount auth-mfa or remove sessionExchangeHandlers.",
-    );
-  }
+): Partial<SharedAuthRoutes> {
   return {
-    membershipQuery: TenantQueries.memberships,
-    ...buildSignInRoutes(features),
-    loginErrorStatusMap: effectiveAuth.loginErrorStatusMap ?? {
-      [AuthErrors.invalidCredentials]: 401,
-      [AuthErrors.noMembership]: 403,
-    },
     ...(effectiveAuth.sessionExchangeRateLimit !== undefined && {
       sessionExchangeRateLimit: effectiveAuth.sessionExchangeRateLimit,
     }),
@@ -333,11 +317,44 @@ export function buildSharedAuthRoutes(
     ...(effectiveAuth.postAuthLanding !== undefined && {
       postAuthLanding: effectiveAuth.postAuthLanding,
     }),
-    ...(hasMfa && MFA_ROUTE_HANDLERS),
-    ...(hasMfa &&
-      registersWriteHandler(features, AuthMfaHandlers.enableStartPreauth) && {
-        mfaPreauthEnableStartHandler: AuthMfaHandlers.enableStartPreauth,
-      }),
+  };
+}
+
+function buildMfaRoutes(
+  hasMfa: boolean,
+  features: readonly FeatureDefinition[],
+): Partial<SharedAuthRoutes> {
+  if (!hasMfa) return {};
+  return {
+    ...MFA_ROUTE_HANDLERS,
+    ...(registersWriteHandler(features, AuthMfaHandlers.enableStartPreauth) && {
+      mfaPreauthEnableStartHandler: AuthMfaHandlers.enableStartPreauth,
+    }),
+  };
+}
+
+export function buildSharedAuthRoutes(
+  effectiveAuth: SharedAuthRouteSource,
+  hasMfa: boolean,
+  features: readonly FeatureDefinition[],
+): SharedAuthRoutes {
+  // The exchange route mints sessions without a second factor, so with auth-mfa
+  // mounted it would be a way around MFA.
+  if (hasMfa && Object.keys(effectiveAuth.sessionExchangeHandlers ?? {}).length > 0) {
+    throw new Error(
+      "[kumiko:boot] session-exchange handlers cannot enforce MFA yet; " +
+        "unmount auth-mfa or remove sessionExchangeHandlers.",
+    );
+  }
+  return {
+    membershipQuery: TenantQueries.memberships,
+    ...buildSignInRoutes(features),
+    loginErrorStatusMap: effectiveAuth.loginErrorStatusMap ?? {
+      [AuthErrors.invalidCredentials]: 401,
+      [AuthErrors.noMembership]: 403,
+    },
+    ...buildOptionalRouteSettings(effectiveAuth),
+    ...buildMfaRoutes(hasMfa, features),
     ...buildAuthFlowRoutes(effectiveAuth),
   };
 }

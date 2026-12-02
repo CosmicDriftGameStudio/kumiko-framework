@@ -5,7 +5,10 @@ import * as z from "zod";
 import { revokeAllUserCredentials } from "../../auth-foundation/index.ts";
 import { consumeRegistrationChallenge } from "../challenge-store.ts";
 import type { AuthPasskeyFeatureOptions } from "../config.ts";
-import { PASSKEY_CREDENTIAL_REVOKE_REASON } from "../credential-revoke-reason.ts";
+import {
+  PASSKEY_CREDENTIAL_REVOKE_REASON,
+  PASSKEY_GLOBAL_ROWS_REASON,
+} from "../credential-revoke-reason.ts";
 import {
   invalidPasskeyChallenge,
   passkeyAlreadyRegistered,
@@ -50,6 +53,7 @@ function toRegistrationResponseJson(parsed: ParsedRegistrationResponse): Registr
 export function createRegisterVerifyHandler(config: AuthPasskeyFeatureOptions) {
   return defineWriteHandler({
     name: "register-verify",
+    systemScope: true,
     schema: z.object({
       response: registrationResponseSchema,
       name: z.string().trim().min(1).max(100),
@@ -64,6 +68,7 @@ export function createRegisterVerifyHandler(config: AuthPasskeyFeatureOptions) {
         reason:
           "each signed-in user completes registering a passkey for their own account only; " +
           "the challenge is bound to the caller's id",
+        personalData: "tenant-members",
       },
     },
     description:
@@ -90,7 +95,8 @@ export function createRegisterVerifyHandler(config: AuthPasskeyFeatureOptions) {
       if (!verification.verified) return passkeyRegistrationFailed();
       const { credential, credentialBackedUp } = verification.registrationInfo;
 
-      const duplicate = await ctx.db
+      const duplicate = await ctx.systemDb
+        .acknowledgeCrossTenant(PASSKEY_GLOBAL_ROWS_REASON)
         .global(userPasskeyTable)
         .fetchOne<{ id: string }>({ credentialId: credential.id });
       if (duplicate) return passkeyAlreadyRegistered();
@@ -107,13 +113,18 @@ export function createRegisterVerifyHandler(config: AuthPasskeyFeatureOptions) {
           lastUsedAt: null,
         },
         event.user,
-        ctx.db,
+        ctx.systemDb.acknowledgeCrossTenant(PASSKEY_GLOBAL_ROWS_REASON),
       );
       if (!result.isSuccess) return result;
 
-      await revokeAllUserCredentials(ctx.registry, ctx.db.unsafeRawAllTenants(), event.user.id, {
-        keepSessionId: event.user.sid,
-      });
+      await revokeAllUserCredentials(
+        ctx.registry,
+        ctx.systemDb.unsafeRaw(PASSKEY_CREDENTIAL_REVOKE_REASON),
+        event.user.id,
+        {
+          keepSessionId: event.user.sid,
+        },
+      );
 
       return { isSuccess: true, data: { registered: true } };
     },

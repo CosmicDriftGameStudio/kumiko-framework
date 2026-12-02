@@ -13,6 +13,12 @@ export const AUTH_MFA_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = 
   [handlerTitleKey(H.enableConfirm)]: { en: "Confirm two-factor setup" },
   [handlerFieldLabelKey(H.enableConfirm, "setupToken")]: { en: "Setup token" },
   [handlerFieldLabelKey(H.enableConfirm, "code")]: { en: "Code" },
+  [handlerTitleKey(H.enableEmailConfirm)]: { en: "Confirm e-mail two-factor setup" },
+  [handlerFieldLabelKey(H.enableEmailConfirm, "requestId")]: { en: "Request" },
+  [handlerFieldLabelKey(H.enableEmailConfirm, "code")]: { en: "Code" },
+  [handlerTitleKey(H.disableEmailConfirm)]: { en: "Turn off e-mail two-factor" },
+  [handlerFieldLabelKey(H.disableEmailConfirm, "requestId")]: { en: "Request" },
+  [handlerFieldLabelKey(H.disableEmailConfirm, "code")]: { en: "Code" },
   "screen:auth-mfa-enable.title": {
     en: "Two-factor authentication",
   },

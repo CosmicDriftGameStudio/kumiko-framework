@@ -1,5 +1,6 @@
 import { defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
+import { AUTH_PASSKEY_LOGIN_VERIFY_HANDLER } from "../../auth-foundation/contract.ts";
 import { AuthHandlers, LOGIN_METHODS, type LoginMethod } from "../web/constants.ts";
 
 const LOGIN_METHOD_HANDLERS: Readonly<Record<LoginMethod, string>> = {
@@ -16,10 +17,11 @@ export const loginOptionsQuery = defineQueryHandler({
   access: { roles: ["anonymous"], anySignedIn: true },
   rateLimit: { per: "ip+handler", limit: 30, windowSeconds: 60 },
   description:
-    "Reports which optional login-page flows (password reset, account unlock) and which login methods (password, code) are available, readable without signing in, so the login screen links only to flows that exist.",
+    "Reports which optional login-page flows (password reset, account unlock), which login methods (password, code) and whether passkey sign-in are available, readable without signing in, so the login screen links only to flows that exist.",
   handler: async (_query, ctx) => ({
     passwordReset: ctx.registry.getWriteHandler(AuthHandlers.requestPasswordReset) !== undefined,
     accountUnlock: ctx.registry.getWriteHandler(AuthHandlers.requestAccountUnlock) !== undefined,
+    passkey: ctx.registry.getWriteHandler(AUTH_PASSKEY_LOGIN_VERIFY_HANDLER) !== undefined,
     loginMethods: LOGIN_METHODS.filter(
       (method) => ctx.registry.getWriteHandler(LOGIN_METHOD_HANDLERS[method]) !== undefined,
     ),

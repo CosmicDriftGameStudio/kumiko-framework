@@ -58,17 +58,25 @@ function reasonToKey(reason: string): string {
   }
 }
 
-export function MfaVerifyScreen({
-  challengeToken: initialChallengeToken,
-  title,
-  subtitle,
-  submitLabel,
-  onSuccess,
-  onCancel,
-}: MfaVerifyScreenProps): ReactNode {
-  const t = useTranslation();
-  const { Form, Button, Banner } = usePrimitives();
-  const session = useSession();
+type Translate = ReturnType<typeof useTranslation>;
+
+function defaultVerifySubtitle(
+  t: Translate,
+  maskedEmail: string | null,
+  isRecovery: boolean,
+): string {
+  if (maskedEmail !== null) return t("auth.mfa.verify.emailSubtitle", { email: maskedEmail });
+  return isRecovery ? t("auth.mfa.verify.recoverySubtitle") : t("auth.mfa.verify.subtitle");
+}
+
+// The challenge token is replaced by every resend, so it lives with the mailed-code state.
+function useEmailChallenge(initialChallengeToken: string): {
+  readonly challengeToken: string;
+  readonly info: MfaChallengeInfo | null;
+  readonly resending: boolean;
+  readonly resent: boolean;
+  readonly resend: () => Promise<{ readonly failureReason: string | null }>;
+} {
   const [challengeToken, setChallengeToken] = useState(initialChallengeToken);
   const [info, setInfo] = useState<MfaChallengeInfo | null>(null);
   const [resending, setResending] = useState(false);
@@ -80,29 +88,110 @@ export function MfaVerifyScreen({
     });
   });
 
-  const maskedEmail = info?.method === "email" ? info.maskedEmail : null;
-
-  const resend = async (): Promise<void> => {
-    if (resending) return;
+  const resend = async (): Promise<{ readonly failureReason: string | null }> => {
+    if (resending) return { failureReason: null };
     setResending(true);
-    setError(null);
     const res = await resendMfaEmailCode(challengeToken);
     setResending(false);
     if (res.kind === "success") {
       setChallengeToken(res.data.challengeToken);
       setInfo({ method: "email", maskedEmail: res.data.maskedEmail });
-      setCode("");
       setResent(true);
-      return;
+      return { failureReason: null };
     }
     setResent(false);
-    setError(res.error.reason);
+    return { failureReason: res.error.reason };
   };
+
+  return { challengeToken, info, resending, resent, resend };
+}
+
+function EmailResendControls({
+  showResent,
+  resending,
+  disabled,
+  onResend,
+}: {
+  readonly showResent: boolean;
+  readonly resending: boolean;
+  readonly disabled: boolean;
+  readonly onResend: () => void;
+}): ReactNode {
+  const t = useTranslation();
+  const { Button, Banner } = usePrimitives();
+  return (
+    <>
+      {showResent ? <Banner variant="info">{t("auth.mfa.verify.resent")}</Banner> : null}
+      <Button
+        type="button"
+        variant="secondary"
+        onClick={onResend}
+        loading={resending}
+        disabled={disabled || resending}
+      >
+        {t("auth.mfa.verify.resend")}
+      </Button>
+    </>
+  );
+}
+
+function VerifyActions({
+  submitting,
+  submitLabel,
+  onCancel,
+}: {
+  readonly submitting: boolean;
+  readonly submitLabel: string | undefined;
+  readonly onCancel: (() => void) | undefined;
+}): ReactNode {
+  const t = useTranslation();
+  const { Button } = usePrimitives();
+  return (
+    <>
+      <Button type="submit" loading={submitting} disabled={submitting}>
+        {submitting
+          ? t("auth.mfa.verify.submitting")
+          : (submitLabel ?? t("auth.mfa.verify.submit"))}
+      </Button>
+      {onCancel ? (
+        <Button type="button" variant="secondary" onClick={onCancel} disabled={submitting}>
+          {t("auth.mfa.verify.backToLogin")}
+        </Button>
+      ) : null}
+    </>
+  );
+}
+
+export function MfaVerifyScreen({
+  challengeToken: initialChallengeToken,
+  title,
+  subtitle,
+  submitLabel,
+  onSuccess,
+  onCancel,
+}: MfaVerifyScreenProps): ReactNode {
+  const t = useTranslation();
+  const { Form, Banner } = usePrimitives();
+  const session = useSession();
+  const { challengeToken, info, resending, resent, resend } =
+    useEmailChallenge(initialChallengeToken);
   const [mode, setMode] = useState<CodeEntryMode>("authenticator");
   const [code, setCode] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const maskedEmail = info?.method === "email" ? info.maskedEmail : null;
+
+  const onResend = async (): Promise<void> => {
+    setError(null);
+    const { failureReason } = await resend();
+    if (failureReason === null) {
+      setCode("");
+      return;
+    }
+    setError(failureReason);
+  };
 
   const doSubmit = async (submittedCode: string): Promise<void> => {
     if (submitting) return;
@@ -130,22 +219,21 @@ export function MfaVerifyScreen({
   const isRecovery = mode === "recovery";
   const isEmail = maskedEmail !== null;
   const fieldId = isRecovery ? "mfa-verify-recovery-code" : "mfa-verify-code";
-  const defaultSubtitle = isEmail
-    ? t("auth.mfa.verify.emailSubtitle", { email: maskedEmail })
-    : isRecovery
-      ? t("auth.mfa.verify.recoverySubtitle")
-      : t("auth.mfa.verify.subtitle");
+  const cardTitle = title ?? t("auth.mfa.verify.title");
 
   if (info === null) {
     return (
-      <AuthCard title={title ?? t("auth.mfa.verify.title")} subtitle={subtitle}>
+      <AuthCard title={cardTitle} subtitle={subtitle}>
         {null}
       </AuthCard>
     );
   }
 
   return (
-    <AuthCard title={title ?? t("auth.mfa.verify.title")} subtitle={subtitle ?? defaultSubtitle}>
+    <AuthCard
+      title={cardTitle}
+      subtitle={subtitle ?? defaultVerifySubtitle(t, maskedEmail, isRecovery)}
+    >
       <Form onSubmit={onSubmit}>
         <MfaCodeOrRecoveryField
           id={fieldId}
@@ -165,30 +253,15 @@ export function MfaVerifyScreen({
           onComplete={(next) => void doSubmit(next)}
         />
         {error !== null ? <Banner variant="error">{t(reasonToKey(error))}</Banner> : null}
-        {isEmail && resent && error === null ? (
-          <Banner variant="info">{t("auth.mfa.verify.resent")}</Banner>
-        ) : null}
         {isEmail ? (
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => void resend()}
-            loading={resending}
-            disabled={submitting || resending}
-          >
-            {t("auth.mfa.verify.resend")}
-          </Button>
+          <EmailResendControls
+            showResent={resent && error === null}
+            resending={resending}
+            disabled={submitting}
+            onResend={() => void onResend()}
+          />
         ) : null}
-        <Button type="submit" loading={submitting} disabled={submitting}>
-          {submitting
-            ? t("auth.mfa.verify.submitting")
-            : (submitLabel ?? t("auth.mfa.verify.submit"))}
-        </Button>
-        {onCancel ? (
-          <Button type="button" variant="secondary" onClick={onCancel} disabled={submitting}>
-            {t("auth.mfa.verify.backToLogin")}
-          </Button>
-        ) : null}
+        <VerifyActions submitting={submitting} submitLabel={submitLabel} onCancel={onCancel} />
       </Form>
     </AuthCard>
   );

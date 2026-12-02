@@ -90,6 +90,8 @@ export type ExtensionSectionProps = {
    *  (`null` while the step's data loads) with whether the step already holds
    *  its data, so the step bar shows the step as done. */
   readonly reportStepComplete?: (complete: boolean) => void;
+  /** Entity-edit and projectionDetail sections only: a section with nothing to show calls this with `true` to drop its frame, title included. */
+  readonly reportEmpty?: (empty: boolean) => void;
   /** Id of the active tab; only set in the `afterForm` slot of a projectionDetail screen with tabs, so the component can limit itself to one tab. */
   readonly activeTabId?: string;
 };

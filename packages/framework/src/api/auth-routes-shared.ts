@@ -1,3 +1,8 @@
+import {
+  isWriteQualifiedName,
+  type WriteContract,
+  writeContract,
+} from "@cosmicdrift/kumiko-types/handler-contract";
 import type { Context, Hono } from "hono";
 import * as z from "zod";
 import { createAnonymousUser } from "../engine/system-user.ts";
@@ -143,4 +148,29 @@ export function handlerFailureResponse(
   const status = toContentfulStatus(statusMap[reason] ?? error.httpStatus);
   // c.json (not Response.json) keeps headers middleware set via c.header before next().
   return c.json({ isSuccess: false, error: toClientWriteErrorInfo(error) }, status);
+}
+
+// The config carries plain strings; the contract constructor needs the write-handler shape.
+export function requireWriteContract<TData>(
+  field: string,
+  qualifiedName: string,
+): WriteContract<unknown, TData> {
+  if (!isWriteQualifiedName(qualifiedName)) {
+    throw new Error(`createAuthRoutes: ${field} must be a write handler qualified name`);
+  }
+  return writeContract<unknown, TData>(qualifiedName);
+}
+
+export async function runAnonymousWrite<TData>(
+  c: Context,
+  dispatcher: Dispatcher,
+  contract: WriteContract<unknown, TData>,
+  body: unknown,
+  statusMap: Readonly<Record<string, number>>,
+): Promise<
+  { readonly ok: true; readonly data: TData } | { readonly ok: false; readonly response: Response }
+> {
+  const result = await dispatcher.write(contract, body, createAnonymousUser(SYSTEM_TENANT_ID));
+  if (result.isSuccess) return { ok: true, data: result.data };
+  return { ok: false, response: handlerFailureResponse(c, result.error, statusMap) };
 }
