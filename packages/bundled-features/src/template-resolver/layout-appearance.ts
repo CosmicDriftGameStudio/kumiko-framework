@@ -8,6 +8,7 @@ export type MailLayoutAppearance = {
   readonly outerBackground: string;
   readonly accentLine: boolean;
   readonly buttonStyle: string;
+  readonly linkColor: string;
 };
 
 const FONT_FAMILIES = {
@@ -52,5 +53,6 @@ export function mailLayoutAppearance(
     outerBackground: parsed.outerBackground ?? "#f5f5f5",
     accentLine,
     buttonStyle: buttonStyleCss(parsed.buttonStyle ?? "filled-rounded", buttonColor),
+    linkColor: buttonColor,
   };
 }

@@ -20,6 +20,7 @@ export type MfaSetupPayload = {
   // already covers that path). The pre-auth confirm handler has no session
   // to fall back on, so this is the only source of which tenant to scope to.
   readonly tenantId?: string;
+  readonly claimId?: string;
 };
 
 function isMfaSetupPayload(value: unknown): value is MfaSetupPayload {

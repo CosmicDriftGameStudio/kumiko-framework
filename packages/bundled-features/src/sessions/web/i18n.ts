@@ -27,7 +27,7 @@ export const SESSIONS_I18N: Readonly<Record<string, LocalizedString>> = {
   "sessions.mine.col.userAgent": { en: "Device" },
   "sessions.mine.col.current": { en: "Session" },
   "sessions.mine.current.yes": { en: "This session" },
-  "sessions.mine.current.no": { en: "-" },
+  "sessions.mine.current.no": { en: "—" },
   "sessions.list.col.device": { en: "Device" },
   "sessions.device.unknown": { en: "Unknown device" },
   "sessions.mine.revoke": { en: "Sign out" },

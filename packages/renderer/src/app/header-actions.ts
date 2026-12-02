@@ -73,3 +73,59 @@ export function orderPlainHeaderActions(
     preferredId !== undefined ? actions.find((a) => a.id === preferredId) : undefined;
   return preferred === undefined ? actions : [preferred, ...actions.filter((a) => a !== preferred)];
 }
+
+export type HeaderButtonOptions = {
+  readonly actions: readonly RenderEditAction[];
+  readonly preferredPrimaryId?: string;
+  readonly inlineActionIds?: readonly string[];
+  readonly menuActionIds?: readonly string[];
+  readonly collapseAfterPrimary?: boolean;
+};
+
+// Which actions stay buttons and which go into the overflow menu on a desktop header bar.
+// `menuActionIds` and, when collapsing after the primary, non-inline danger actions are menu-only.
+export function splitHeaderBarActions(options: HeaderButtonOptions): SplitHeaderActions {
+  const { actions, preferredPrimaryId, inlineActionIds, menuActionIds, collapseAfterPrimary } =
+    options;
+  const menuOnly = actions.filter(
+    (action) =>
+      (collapseAfterPrimary === true &&
+        action.style === "danger" &&
+        inlineActionIds?.includes(action.id) !== true) ||
+      menuActionIds?.includes(action.id) === true,
+  );
+  const candidates = actions.filter((action) => !menuOnly.includes(action));
+  const maxPlainButtons = collapseAfterPrimary === true ? 1 : 2;
+  const split =
+    candidates.length <= maxPlainButtons
+      ? { buttons: orderPlainHeaderActions(candidates, preferredPrimaryId), menu: [] }
+      : splitHeaderActions(candidates, preferredPrimaryId, inlineActionIds);
+  return { buttons: split.buttons, menu: [...split.menu, ...menuOnly] };
+}
+
+// The disabled reasons of the actions shown as text buttons, each distinct sentence once. An
+// icon-only button (phone header) has no room for a line, its tooltip and aria text stay.
+// The phone header's single button: a menu-only action is never it.
+export function compactHeaderButton(
+  options: HeaderButtonOptions,
+): CompactHeaderPrimary | undefined {
+  return compactHeaderPrimary(
+    options.actions.filter((action) => options.menuActionIds?.includes(action.id) !== true),
+    options.preferredPrimaryId,
+  );
+}
+
+export function headerButtonReasons(
+  options: HeaderButtonOptions & { readonly compact: boolean },
+): readonly string[] {
+  const shown = options.compact
+    ? (() => {
+        const primary = compactHeaderButton(options);
+        return primary === undefined || primary.iconOnly ? [] : [primary.action];
+      })()
+    : splitHeaderBarActions(options).buttons;
+  const reasons = shown.flatMap((action) =>
+    action.disabled === true && action.disabledReason !== undefined ? [action.disabledReason] : [],
+  );
+  return [...new Set(reasons)];
+}

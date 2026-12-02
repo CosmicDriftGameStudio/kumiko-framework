@@ -35,7 +35,7 @@ export const updateWrite = defineWriteHandler({
         .optional(),
       timezone: z.string().max(64).refine(isValidIanaTimeZone, "invalid IANA time zone").optional(),
       email: z.email().transform(normalizeEmail).optional(),
-      passwordHash: z.string().optional(),
+      passwordHash: z.string().nullable().optional(),
       lastActiveTenantId: z.string().optional(),
       emailVerified: z.boolean().optional(),
       // Field-level write access is privileged (see userEntity.roles); handler

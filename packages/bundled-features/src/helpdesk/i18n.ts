@@ -53,7 +53,7 @@ export function createHelpdeskI18n(): Readonly<Record<string, LocalizedString>> 
       en: "Now sends a test message to the chat.",
       de: "Schickt jetzt eine Testnachricht an den Chat.",
     },
-    "screen:report.title": { en: "Report a problem", de: "Problem melden" },
+    "screen:report.title": { en: "Contact support", de: "Support kontaktieren" },
     "screen:request-list.title": { en: "Requests", de: "Meldungen" },
     "screen:request-detail.title": { en: "Request", de: "Meldung" },
     "screen:reply.title": { en: "Reply", de: "Antworten" },
@@ -65,8 +65,8 @@ export function createHelpdeskI18n(): Readonly<Record<string, LocalizedString>> 
     },
     "helpdesk:report.section": { en: "Your report", de: "Deine Meldung" },
     "helpdesk:report.section.description": {
-      en: "We attach account, tenant, app version and browser automatically.",
-      de: "Konto, Mandant, App-Version und Browser hängen wir automatisch an.",
+      en: "We attach account, app version and browser automatically.",
+      de: "Konto, App-Version und Browser hängen wir automatisch an.",
     },
     "helpdesk:report.success": {
       en: "Thanks, your report has arrived. The answer comes by email.",

@@ -16,12 +16,24 @@ import {
 import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
 import * as z from "zod";
 import {
+  removeFactorsOfClaimedAccount,
+  revokeAllUserCredentials,
+} from "../../auth-foundation/index.ts";
+import {
+  beginClaim,
+  chooseActiveMembership,
+  credentialsChangedSince,
   mintAuthSession,
   normalizeEmail,
   verifyDummyPassword,
   verifyPassword,
 } from "../../shared/index.ts";
-import { isPrincipalBlockedForNewAuth, USER_STATUS, UserQueries } from "../../user/index.ts";
+import {
+  isPrincipalBlockedForNewAuth,
+  USER_STATUS,
+  UserHandlers,
+  UserQueries,
+} from "../../user/index.ts";
 import { type AuthUserRow, parseAuthUserRow } from "../auth-user-row.ts";
 import {
   accountLocked,
@@ -221,38 +233,16 @@ export async function gateResolveMembership(
     return reject(noMembership());
   }
 
-  const preferred =
-    found.lastActiveTenantId !== null && found.lastActiveTenantId !== undefined
-      ? memberships.find((m) => m.tenantId === found.lastActiveTenantId)
-      : undefined;
-  const candidates = preferred
-    ? [preferred, ...memberships.filter((m) => m !== preferred)]
-    : memberships;
+  const choice = await chooseActiveMembership(ctx, found.id, found.lastActiveTenantId, memberships);
+  if (choice.kind === "principal-blocked") return reject(invalidCredentials());
+  if (choice.kind === "none") return reject(noMembership());
 
-  const globalRoles = parseRoles(found.roles ?? null);
-
-  for (const candidate of candidates) {
-    const active = await ctx.auth.resolveActiveMembership(found.id, candidate.tenantId);
-    if (active.kind === "rejected") {
-      // A blocked principal is blocked for every tenant, so stop here;
-      // not_a_member/tenant_teardown are per-tenant — try the next candidate.
-      if (active.reason === "principal_blocked") {
-        return reject(invalidCredentials());
-      }
-      continue;
-    }
-    const chosen: Membership = {
-      tenantId: active.membership.tenantId,
-      roles: active.membership.roles,
-    };
-    // buildSessionRoles calls stripForbiddenMembershipRoles to strip reserved
-    // roles only (globalRoles keeps SystemAdmin) — read-time backstop against a
-    // rebuild-resurrected role.
-    const mergedRoles = buildSessionRoles(globalRoles, chosen.roles);
-    return ok({ chosen, mergedRoles });
-  }
-
-  return reject(noMembership());
+  const chosen: Membership = choice.membership;
+  // buildSessionRoles calls stripForbiddenMembershipRoles to strip reserved
+  // roles only (globalRoles keeps SystemAdmin) — read-time backstop against a
+  // rebuild-resurrected role.
+  const mergedRoles = buildSessionRoles(parseRoles(found.roles ?? null), chosen.roles);
+  return ok({ chosen, mergedRoles });
 }
 
 // Shared by the password login and sessionForVerifiedUser: status gate, membership
@@ -367,6 +357,77 @@ export async function sessionForVerifiedUser(
   return { isSuccess: true, data: session };
 }
 
+// A mailed code proved the mailbox of this account. If its address was never confirmed, the
+// account may have been registered by someone else with a password of their choice (and maybe a
+// TOTP or passkey): drop all of that and confirm the address, so the rightful owner does not share
+// the account. Callers must run this inside the handler's transaction, before any session is minted.
+// A confirmed account is left alone.
+export async function claimAccountForProvenMailbox(
+  ctx: HandlerContext,
+  account: {
+    readonly id: string;
+    readonly version?: number | undefined;
+    readonly emailVerified?: boolean | null | undefined;
+  },
+): Promise<WriteFailure | undefined> {
+  if (account.emailVerified === true) return undefined;
+  if (account.version === undefined) {
+    return writeFailure(
+      new InternalError({ message: `[auth] user ${account.id} has no version to claim` }),
+    );
+  }
+
+  const claim = await ctx.dispatch.writeAs(createSystemUser(SYSTEM_USER_ID), UserHandlers.update, {
+    id: account.id,
+    version: account.version,
+    changes: { emailVerified: true, passwordHash: null },
+  });
+  if (!claim.isSuccess) return claim;
+
+  const runner = ctx.db.unsafeRawAllTenants();
+  await removeFactorsOfClaimedAccount(ctx.registry, runner, account.id);
+  await revokeAllUserCredentials(ctx.registry, runner, account.id, {
+    redis: ctx.services.redis,
+    afterCommit: ctx.lifecycle.afterCommit,
+    claimId: beginClaim(ctx),
+  });
+  return undefined;
+}
+
+// Everything after the credential proof: status and membership gates, MFA gate,
+// session. Shared by the password login and the e-mail code login so both answer
+// with the same LoginResult and a TOTP user is challenged either way.
+export async function completeLoginAfterCredentials(
+  ctx: HandlerContext,
+  opts: LoginHandlerOptions,
+  found: AuthUserRow,
+  // When the proof began: a claim or revoke that lands after this refuses the login.
+  loginStartedAtMs: number,
+): Promise<WriteResult<LoginResult>> {
+  const membershipGate = await gateAccountMemberships(ctx, found);
+  if (!membershipGate.ok) return membershipGate.result;
+  const { chosen, mergedRoles } = membershipGate.value;
+
+  if (await credentialsChangedSince(ctx.services.redis, found.id, loginStartedAtMs)) {
+    return invalidCredentials();
+  }
+
+  const mfaGate = await gateEnforceMfa(ctx, opts, found.id, chosen.tenantId, mergedRoles);
+  if (mfaGate !== undefined) {
+    return { isSuccess: true, data: mfaGate };
+  }
+
+  const session = await gateBuildSession(
+    ctx,
+    found.id,
+    chosen.tenantId,
+    mergedRoles,
+    found.timezone,
+    found.locale,
+  );
+  return { isSuccess: true, data: session };
+}
+
 // Login — unauthenticated entry point. The route is wired public (no JWT
 // middleware), dispatching with the framework's anonymous identity for the
 // handler's access check. Everything inside the handler goes through
@@ -401,6 +462,7 @@ export function createLoginHandler(opts: LoginHandlerOptions = {}) {
     description:
       "Signs a user in with email and password, running the lockout, email-verification, account-status, tenant-membership and MFA gates, and answering with a session or with an MFA challenge or setup requirement.",
     handler: async (event, ctx): Promise<WriteResult<LoginResult>> => {
+      const loginStartedAtMs = Date.now();
       const systemUser = createSystemUser(SYSTEM_USER_ID);
 
       const email = normalizeEmail(event.payload.email);
@@ -435,24 +497,7 @@ export function createLoginHandler(opts: LoginHandlerOptions = {}) {
       const emailGate = gateEnforceEmailVerified(found, strictVerification);
       if (!emailGate.ok) return emailGate.result;
 
-      const membershipGate = await gateAccountMemberships(ctx, found);
-      if (!membershipGate.ok) return membershipGate.result;
-      const { chosen, mergedRoles } = membershipGate.value;
-
-      const mfaGate = await gateEnforceMfa(ctx, opts, found.id, chosen.tenantId, mergedRoles);
-      if (mfaGate !== undefined) {
-        return { isSuccess: true, data: mfaGate };
-      }
-
-      const session = await gateBuildSession(
-        ctx,
-        found.id,
-        chosen.tenantId,
-        mergedRoles,
-        found.timezone,
-        found.locale,
-      );
-      return { isSuccess: true, data: session };
+      return completeLoginAfterCredentials(ctx, opts, found, loginStartedAtMs);
     },
   });
 }

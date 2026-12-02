@@ -344,6 +344,8 @@ export type RowActionWriteHandler = {
   readonly confirmLabel?: string;
   /** i18n key for the confirm dialog heading. Default = `label`. Needs `confirm` or `style: "danger"`. A `RowI18nRef` fills placeholders from the row; the bulk confirm built from this action has no row, so it uses a plain string heading and falls back to `label` for a `RowI18nRef`. */
   readonly confirmTitle?: string | RowI18nRef;
+  /** i18n key of the toast shown after the handler succeeded; default no toast. */
+  readonly successMessage?: string;
   /** Conditional visibility per row. */
   readonly visible?: FieldCondition;
   /** Shown but not clickable while the condition holds. */

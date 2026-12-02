@@ -1,7 +1,7 @@
 import { usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import { type FormEvent, type ReactNode, useState } from "react";
 import type { AuthTokenResult } from "./auth-client.ts";
-import { AuthCard } from "./auth-form-primitives.tsx";
+import { AuthCard, AuthNotice } from "./auth-form-primitives.tsx";
 
 export type EmailRequestTextKeys = {
   readonly title: string;
@@ -35,7 +35,7 @@ export function EmailRequestScreen({
   submitEmail,
 }: EmailRequestScreenProps): ReactNode {
   const t = useTranslation();
-  const { Form, Field, Input, Button, Banner, Link } = usePrimitives();
+  const { Form, Field, Input, Button, Link } = usePrimitives();
   const [email, setEmail] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
@@ -79,10 +79,10 @@ export function EmailRequestScreen({
     <AuthCard title={effectiveTitle} subtitle={subtitle}>
       {done ? (
         <>
-          <Banner variant="info">
+          <AuthNotice tone="success">
             <p className="font-medium text-foreground">{t(textKeys.successTitle)}</p>
             <p className="mt-1">{t(textKeys.successBody)}</p>
-          </Banner>
+          </AuthNotice>
           <Link href={loginHref} variant="muted">
             {t(textKeys.backToLogin)}
           </Link>
@@ -102,7 +102,7 @@ export function EmailRequestScreen({
                 required
               />
             </Field>
-            {error !== null && <Banner variant="error">{error}</Banner>}
+            {error !== null && <AuthNotice tone="error">{error}</AuthNotice>}
             <Button type="submit" loading={submitting} disabled={submitting}>
               {submitting ? t(textKeys.submitting) : t(textKeys.submit)}
             </Button>

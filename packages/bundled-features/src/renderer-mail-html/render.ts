@@ -260,6 +260,7 @@ async function renderMailBody(
   hbs: typeof Handlebars,
   context: Readonly<Record<string, unknown>>,
   buttonInlineStyle: string | undefined,
+  linkColor: string | undefined,
   stepsColor: string,
   brandingLogoUrl: string | undefined,
 ): Promise<MailBody> {
@@ -282,6 +283,7 @@ async function renderMailBody(
         headingAsInlineStyle: true,
         stepsColor,
         ...(buttonInlineStyle !== undefined && { buttonInlineStyle }),
+        ...(linkColor !== undefined && { linkColor }),
       },
     );
     return {
@@ -793,7 +795,12 @@ export async function mailHtmlRender(
     imprint: safeFooterUrl(footer?.imprint),
     unsubscribeUrl: unsubscribeUrl ?? "",
   };
-  const context = { ...variables, ...systemPlaceholders };
+  // A mail whose sender names no app speaks as the tenant (or the platform brand).
+  const context = {
+    ...(tenantName !== "" && { appName: tenantName }),
+    ...variables,
+    ...systemPlaceholders,
+  };
   const variableDefs = resolveTemplateVariables(
     ctx.registry,
     template.slug,
@@ -809,6 +816,7 @@ export async function mailHtmlRender(
     hbs,
     context,
     appearance?.buttonStyle,
+    appearance?.linkColor,
     chrome.tone?.bar ?? brandColor ?? DEFAULT_ACCENT_COLOR,
     brandingLogoUrl,
   );

@@ -8,12 +8,13 @@ import { DataTableFooter } from "./table-footer.tsx";
 import { renderTableView } from "./table-view.tsx";
 import type { DataTableModel } from "./use-data-table-state.ts";
 
-// The pager is ALWAYS rendered below the table (even with rows=[]) so the
-// user can page back on a filter hit of zero without losing the list.
+// The pager renders below the table whenever the query found rows, also on a page that came
+// back empty, so the user can page back. With a total of zero there is no page to reach, so an
+// empty list shows only its empty block.
 // Incompatible with infinite scroll: the caller sets either pager OR onReachEnd.
 function renderPager(m: DataTableModel): ReactNode {
   const { pager, serverGroups, testId } = m;
-  if (pager === undefined || serverGroups !== undefined) return undefined;
+  if (pager === undefined || serverGroups !== undefined || pager.total === 0) return undefined;
   return (
     <Pager
       page={pager.page}
@@ -50,6 +51,10 @@ function renderTableBodyContent(m: DataTableModel): ReactNode {
   return m.isNarrow ? renderCardsView(m) : renderTableView(m);
 }
 
+function showsCountFooter(m: DataTableModel): boolean {
+  return m.fillsHeight && m.hideCountFooter !== true && !m.isEmpty;
+}
+
 export function renderTableContent(m: DataTableModel): ReactNode {
   const { testId, itemNoun, serverGroups } = m;
   const tableContent = renderTableBodyContent(m);
@@ -81,7 +86,8 @@ export function renderTableContent(m: DataTableModel): ReactNode {
   );
   const footer =
     pagerElement ??
-    (m.fillsHeight && m.hideCountFooter !== true ? (
+    // An empty list already says so in its empty block; "0 entries" under it would repeat it.
+    (showsCountFooter(m) ? (
       <DataTableFooter
         count={serverGroups?.totalCount ?? m.rows.length}
         {...(itemNoun !== undefined && { itemNoun })}

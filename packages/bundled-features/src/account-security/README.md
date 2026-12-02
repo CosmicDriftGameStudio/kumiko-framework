@@ -31,3 +31,8 @@ const features = [
 
 The MFA panels switch on `auth-mfa:query:status` (`enabled`), exported as
 `accountSecurityMfaStatusVisibility`.
+
+`authMfa` and `authPasskey` take the mounted feature definitions. `authMfa` decides
+which MFA panels exist (default `["totp"]`); `authPasskey` adds the passkey list and
+the add button (register `authPasskeyClient()` from `auth-passkey/web` on the client).
+`composeAuthStack` passes `authMfa` itself.

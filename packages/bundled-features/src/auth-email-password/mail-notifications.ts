@@ -51,6 +51,13 @@ function subjectKey(kind: AuthMailKind): string {
   return `auth.mail.${AUTH_MAIL_KINDS[kind].translationKey}.subject`;
 }
 
+function footerNoteKey(kind: AuthMailKind): string | undefined {
+  return `auth.mail.${AUTH_MAIL_KINDS[kind].translationKey}.footer`;
+}
+
+// Mails that open with a heading before the greeting.
+const HEADED_TRANSLATION_KEYS: ReadonlySet<string> = new Set(["activation"]);
+
 const ALL_AUTH_MAIL_KINDS: readonly AuthMailKind[] = [
   "passwordReset",
   "initialPassword",
@@ -64,16 +71,30 @@ const mailLocaleTemplates = createMailLocaleTemplates({
   kinds: ALL_AUTH_MAIL_KINDS,
   notificationTypes: AuthMailNotificationTypes,
   subjectKey,
+  footerNoteKey,
   bodyFor: (kind, locale) => mailBody(locale, AUTH_MAIL_KINDS[kind].translationKey),
 });
 
 export const authMailTemplateLocale = mailLocaleTemplates.templateLocale;
 
+// A passwordless app has no password to choose after the link, so the activation mail must not promise one.
+const passwordlessActivationTemplates = createMailLocaleTemplates({
+  kinds: ["signupActivation"],
+  notificationTypes: { signupActivation: AuthMailNotificationTypes.signupActivation },
+  subjectKey,
+  footerNoteKey,
+  bodyFor: (kind, locale) =>
+    mailBody(locale, AUTH_MAIL_KINDS[kind].translationKey, "introPasswordless"),
+});
+
+export const passwordlessSignupActivationLocalizedTemplate =
+  passwordlessActivationTemplates.localizedTemplate("signupActivation");
+
 export const AUTH_MAIL_VARIABLES: TemplateVariables = {
-  appName: templateVariable.text({ required: true }),
+  appName: templateVariable.text(),
   actionUrl: templateVariable.link({ required: true }),
   validFor: templateVariable.text({ required: true }),
-  validUntil: templateVariable.text({ required: true }),
+  validUntil: templateVariable.text(),
 };
 
 export const INVITE_MAIL_VARIABLES: TemplateVariables = {
@@ -88,6 +109,7 @@ const PLACEHOLDER_VARIABLES: Readonly<Record<string, string>> = {
   duration: "validFor",
   when: "validUntil",
   role: "role",
+  url: "actionUrl",
 };
 const MARKER_OPEN = "\uE000";
 const MARKER_CLOSE = "\uE001";
@@ -111,12 +133,15 @@ function translatedHtml(locale: string, key: string): string {
   });
 }
 
-function mailBody(locale: string, translationKey: string): string {
+function mailBody(locale: string, translationKey: string, introPart = "intro"): string {
   const html = (part: string) => translatedHtml(locale, `auth.mail.${translationKey}.${part}`);
   return [
+    ...(HEADED_TRANSLATION_KEYS.has(translationKey) ? [`<h1>${html("title")}</h1>`] : []),
     `<p>${html("greeting")}</p>`,
-    `<p>${html("intro")}</p>`,
+    `<p>${html(introPart)}</p>`,
     `<p><a data-button href="{{actionUrl}}">${html("button")}</a></p>`,
+    `<p>${translatedHtml(locale, "auth.mail.linkFallback")}</p>`,
+    `<p><a href="{{actionUrl}}"><span data-variable="actionUrl"></span></a></p>`,
     `<p>${html("expiry")}</p>`,
     `<p>${html("ignore")}</p>`,
   ].join("");

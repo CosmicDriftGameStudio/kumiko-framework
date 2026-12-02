@@ -110,5 +110,9 @@ export const TENANT_HANDLER_I18N = handlerTranslationKeys("tenant", {
       title: { en: "Remove member" },
       fields: { userId: { en: "User" }, tenantId: { en: "Tenant" } },
     },
+    "sign-out-member": {
+      title: { en: "End a member's sessions" },
+      fields: { userId: { en: "User" } },
+    },
   },
 });

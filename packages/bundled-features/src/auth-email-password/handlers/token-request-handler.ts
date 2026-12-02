@@ -12,7 +12,12 @@
 // default TTL, extra skip condition) + two error codes — encoded on the
 // spec rather than duplicated across two near-identical handler bodies.
 
-import { createSystemUser, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  createSystemUser,
+  defineWriteHandler,
+  type HandlerContext,
+  type SessionUser,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { UnprocessableError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { isValidIanaTimeZone } from "@cosmicdrift/kumiko-framework/time";
 import type { Temporal } from "@cosmicdrift/kumiko-types/temporal";
@@ -24,6 +29,16 @@ import { AUTH_EMAIL_PAYLOAD_RATE_LIMITS } from "../email-rate-limits.ts";
 import type { AuthMailLocale } from "../email-templates.ts";
 import { dispatchMagicLinkMail } from "../magic-link-mail.ts";
 import { MAX_RETURN_PATH_LENGTH } from "../web/return-path.ts";
+
+// One import site of the user feature for the sign-in handlers: the user feature depends back on
+// auth-email-password through tenant, so every further import site would add a cyclic import.
+export async function findAuthUser(
+  ctx: HandlerContext,
+  as: SessionUser,
+  filter: { readonly email: string } | { readonly id: string },
+): Promise<AuthUserRow | null> {
+  return parseAuthUserRow(await ctx.dispatch.queryAs(as, UserQueries.findForAuth, filter));
+}
 
 const RequestTokenSchema = z.object({
   email: z.email(),

@@ -4,6 +4,7 @@
 import { authMailEnCatalog } from "./en-catalog-auth-mail.ts";
 import { documentDesignerEnCatalog } from "./en-catalog-document-designer.ts";
 import { featureNamespacedEnCatalog } from "./en-catalog-feature-namespaced.ts";
+import { inboundMailEnCatalog } from "./en-catalog-inbound-mail.ts";
 import { letterEnCatalog } from "./en-catalog-letter.ts";
 import { rendererEnCatalog } from "./en-catalog-renderer.ts";
 import { userDataRightsEnCatalog } from "./en-catalog-user-data-rights.ts";
@@ -15,6 +16,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   ...userDataRightsEnCatalog,
   ...letterEnCatalog,
   ...authMailEnCatalog,
+  ...inboundMailEnCatalog,
   "audit.errors.systemScopeRequiresSystemAdmin": "Only SystemAdmin may read system events.",
   "audit.log.col.actor": "Actor",
   "audit.log.col.aggregateId": "Aggregate ID",
@@ -33,7 +35,6 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "audit.log.export.tooManyRows": "Too many events to export. Choose a narrower time range.",
   "auth.errors.accountLocked": "Account temporarily locked.",
   "auth.errors.accountLockedRetry": "Account locked. Try again in {minutes} minutes.",
-  "auth.errors.rateLimitedRetry": "Too many requests. Try again in {minutes} minutes.",
   "auth.errors.accountRestricted":
     "Account paused (GDPR Art. 18). Please lift the restriction to sign in again.",
   "auth.errors.emailNotVerified": "Email address not yet verified.",
@@ -46,17 +47,20 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.errors.passwordRejected":
     "This password was rejected. Use at least 8 characters and avoid common passwords.",
   "auth.errors.invalidResetToken": "Link is invalid or expired. Please request a new one.",
+  "auth.errors.invalidLoginCode":
+    "The code is wrong or has expired. Check the digits or request a new code.",
   "auth.errors.invalidSignupToken":
     "Activation link is invalid or expired. Please request a new one.",
   "auth.errors.invalidUnlockToken": "Unlock link is invalid or expired. Please request a new one.",
   "auth.errors.invalidVerificationToken": "Verification link is invalid or expired.",
   "auth.errors.loginFailed": "Login failed.",
   "auth.errors.mfaNotSupported":
-    "This app doesn't support two-factor verification. Please contact support.",
+    "This app doesn't support two-step verification. Please contact support.",
   "auth.errors.mfaSetupRequired":
-    "Two-factor authentication required. Please contact your administrator.",
+    "Two-step verification required. Please contact your administrator.",
   "auth.errors.noMembership": "This account has no tenant access.",
   "auth.errors.originNotAllowed": "Requests from this origin are not allowed.",
+  "auth.errors.rateLimitedRetry": "Too many requests. Try again in {minutes} minutes.",
   "auth.errors.rateLimited": "Too many login attempts. Please wait briefly.",
   "auth.errors.signupEmailAlreadyRegistered":
     "An account already exists for this email. Please sign in or reset your password.",
@@ -97,13 +101,27 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.login.submitting": "…",
   "auth.login.title": "Sign in",
   "auth.login.unlockAccount": "Unlock account?",
+  "auth.login.codeStart": "Email me a sign-in code",
+  "auth.login.or": "or",
+  "auth.login.codeSend": "Send code",
+  "auth.login.codeSent":
+    "We sent a code to {email} if there is an account for it. It is valid for 10 minutes.",
+  "auth.login.codeFromLink": "Code taken over from your email.",
+  "auth.login.codeLabel": "Code",
+  "auth.login.codeSubmit": "Sign in",
+  "auth.login.codeOtherEmail": "Use a different address",
+  "auth.login.codeUsePassword": "Sign in with password instead",
+  "auth.login.passkeySignIn": "Sign in with a passkey",
+  "auth.login.passkeyFailed": "Passkey sign-in failed.",
+  "auth.signupComplete.introPasswordless":
+    "One last click for security. You don't need a password.",
   "auth.mfa.disable.cancel": "Cancel",
   "auth.mfa.disable.code": "Code from your authenticator app",
   "auth.mfa.disable.confirm": "Disable",
   "auth.mfa.disable.description":
     "Confirm with a code from your authenticator app or a recovery code. Your account will then be protected by your password alone.",
-  "auth.mfa.disable.title": "Disable two-factor authentication",
-  "auth.mfa.disable.trigger": "Disable two-factor authentication",
+  "auth.mfa.disable.title": "Disable two-step verification",
+  "auth.mfa.disable.trigger": "Disable two-step verification",
   "auth.mfa.enable.acknowledge": "I've saved my recovery codes.",
   "auth.mfa.enable.code": "Code from your authenticator app",
   "auth.mfa.enable.manualEntry": "Or enter manually:",
@@ -114,11 +132,12 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.mfa.errors.challengeExpired": "Your sign-in has expired. Please sign in again.",
   "auth.mfa.errors.invalidChallengeToken": "Your sign-in has expired. Please sign in again.",
   "auth.mfa.errors.invalidCode": "Invalid code. Please try again.",
+  "auth.mfa.errors.codeIncomplete": "Please enter all 6 digits.",
   "auth.mfa.errors.invalidRecoveryCode": "Invalid recovery code.",
   "auth.mfa.errors.invalidSetupToken": "Setup expired. Please start again.",
   "auth.mfa.errors.invalidTotpCode": "Invalid code. Please try again.",
-  "auth.mfa.errors.mfaAlreadyEnabled": "Two-factor authentication is already enabled.",
-  "auth.mfa.errors.mfaNotEnabled": "Two-factor authentication is not enabled.",
+  "auth.mfa.errors.mfaAlreadyEnabled": "Two-step verification is already enabled.",
+  "auth.mfa.errors.mfaNotEnabled": "Two-step verification is not enabled.",
   "auth.mfa.errors.setupFailed": "Setup failed. Please try again.",
   "auth.mfa.errors.tooManyAttempts": "Too many failed attempts. Please sign in again.",
   "auth.mfa.errors.tooManyAttemptsWithSeconds":
@@ -141,17 +160,17 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
     "Scan the QR code with an authenticator app (e.g. Google Authenticator, 1Password).",
   "auth.mfa.setup.start": "Start setup",
   "auth.mfa.setup.subtitle":
-    "Your account requires two-factor authentication. Set it up now to sign in.",
-  "auth.mfa.setup.title": "Two-factor authentication required",
-  "auth.mfa.verify.backToLogin": "Back to login",
+    "Your account needs a second step when you sign in. Choose how you get it.",
+  "auth.mfa.setup.title": "Set up two-step verification",
+  "auth.mfa.verify.backToLogin": "Back to sign in",
   "auth.mfa.verify.code": "Code",
   "auth.mfa.verify.recoveryCode": "Recovery code",
   "auth.mfa.verify.recoverySubtitle":
-    "Enter one of the recovery codes you saved when you set up two-factor authentication.",
+    "Enter one of the recovery codes you saved when you set up two-step verification.",
   "auth.mfa.verify.submit": "Verify",
   "auth.mfa.verify.submitting": "…",
   "auth.mfa.verify.subtitle": "Enter the 6-digit code from your authenticator app.",
-  "auth.mfa.verify.title": "Two-factor verification",
+  "auth.mfa.verify.title": "Two-step verification",
   "auth.mfa.verify.useAuthenticatorCode": "Use the code from your app",
   "auth.mfa.verify.useRecoveryCode": "Use a recovery code instead",
   "auth.requestUnlock.backToLogin": "Back to sign in",
@@ -193,12 +212,12 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.signup.submit": "Send activation link",
   "auth.signup.submitting": "…",
   "auth.signup.successBody":
-    "We've sent you an activation link. Click it to set your password and sign in.",
+    "We've sent an activation link to {email}. Click it to set your password and sign in.",
   "auth.signup.successTitle": "Email sent",
   "auth.signup.title": "Create account",
   "auth.signupComplete.activated": "Your account is active and you're signed in.",
   "auth.signupComplete.activatedMfaPending":
-    "Your account is active. Sign in to set up two-factor authentication.",
+    "Your account is active. Sign in to set up two-step verification.",
   "auth.signupComplete.activatedTitle": "Account activated",
   "auth.signupComplete.confirmPassword": "Confirm password",
   "auth.signupComplete.continue": "Continue",
@@ -615,8 +634,8 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "metrics.errors.tenantFilterUnsupported":
     "This metric's source has no tenant column, so it cannot be narrowed to one tenant.",
   "mfa.disable.submit": "Disable",
-  "mfa.disable.done": "Two-factor authentication is now turned off.",
-  "mfa.enable.confirm.done": "Two-factor authentication is now enabled.",
+  "mfa.disable.done": "Two-step verification is now turned off.",
+  "mfa.enable.confirm.done": "Two-step verification is now enabled.",
   "mfa.enable.confirm.submit": "Enable",
   "mfa.enable.reveal.qr": "Scan this QR code",
   "mfa.enable.reveal.recoveryCodes": "Recovery codes",
@@ -1056,9 +1075,11 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "admin-shell.screen.tenant-overview.subtitle":
     "Activity, failed jobs and deliveries, quotas and open admin tasks of this tenant.",
   "auth-mfa.screen.auth-mfa-disable.subtitle":
-    "Turn off two-factor authentication. Other sessions and access tokens are signed out.",
+    "Turn off two-step verification. Other sessions and access tokens are signed out.",
   "auth-mfa.screen.auth-mfa-enable.subtitle":
-    "Protect your account with a code from an authenticator app.",
+    "Enter an additional code from an authenticator app when you sign in.",
+  "auth-mfa.screen.auth-mfa-enable.subtitleWithEmail":
+    "Enter an additional code by e-mail or from an authenticator app when you sign in.",
   "auth-mfa.screen.auth-mfa-regenerate-recovery.subtitle":
     "Replace all recovery codes. The new codes are shown only once.",
   "jobs.screen.job-run-detail.subtitle": "Status, timings, error and log lines of one job run.",
@@ -1115,108 +1136,6 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "mail-transport-smtp.from": "Sender address",
   "mail-transport-smtp.from.description":
     "The address mails are sent from, for example status@example.com. Your provider must allow it.",
-  "inboundMail.accounts.col.name": "Name",
-  "inboundMail.accounts.col.address": "Address",
-  "inboundMail.accounts.col.provider": "Provider",
-  "inboundMail.accounts.col.status": "Status",
-  "inboundMail.accounts.col.connected": "Connected",
-  "inboundMail.accounts.col.lastError": "Problem",
-  "inboundMail.accounts.col.quarantined": "Quarantined",
-  "inboundMail.accounts.lastError.connection_failed":
-    "The mail server could not be reached. Syncing is retried automatically.",
-  "inboundMail.accounts.lastError.rate_limited":
-    "The mail server is limiting requests. Syncing is retried automatically.",
-  "inboundMail.accounts.lastError.message_quarantined":
-    "A mail could not be imported and was set aside. Confirm the quarantine once you have looked into it.",
-  "inboundMail.accounts.lastError.file_storage_unavailable":
-    "File storage is not available, so attachments and originals are not saved.",
-  "inboundMail.accounts.lastError.encryption_unavailable":
-    "The key store is unavailable. New mails are fetched again in the next interval.",
-  "inboundMail.accounts.lastError.ingest_unavailable":
-    "Mails cannot be imported right now. The next interval tries again.",
-  "inboundMail.accounts.errors.addressAlreadyConnected": "This mailbox is already connected.",
-  "inboundMail.accounts.errors.addressDisconnected":
-    "This mailbox was disconnected before. Use Reactivate in the mailbox list to keep its history.",
-  "inboundMail.accounts.errors.personalAddressNotOwn":
-    "A personal mailbox can only be connected with the email address of your own account. An admin connects other addresses as a shared mailbox.",
-  "inboundMail.accounts.reactivate": "Reactivate",
-  "inboundMail.accounts.quarantine": "Quarantine",
-  "inboundMail.accounts.errors.credentialRequired":
-    "This mailbox has no stored sign-in. Enter the password again to reactivate it.",
-  "inboundMail.quarantine.col.sender": "Sender",
-  "inboundMail.quarantine.col.subject": "Subject",
-  "inboundMail.quarantine.col.reason": "Reason",
-  "inboundMail.quarantine.col.mailbox": "Mailbox",
-  "inboundMail.quarantine.col.date": "Set aside",
-  "inboundMail.quarantine.retry": "Fetch again",
-  "inboundMail.quarantine.acknowledge": "Confirm",
-  "inboundMail.quarantine.reason.unparseable": "The mail could not be read.",
-  "inboundMail.quarantine.reason.invalid_message": "The mail is incomplete or invalid.",
-  "inboundMail.quarantine.reason.ingest_failed": "Importing the mail failed repeatedly.",
-  "inboundMail.accounts.acknowledgeQuarantine": "Confirm quarantine",
-  "inboundMail.accounts.status.active": "Active",
-  "inboundMail.accounts.status.auth_error": "Sign-in failed",
-  "inboundMail.accounts.status.degraded": "Interrupted",
-  "inboundMail.accounts.status.disconnected": "Disconnected",
-  "inboundMail.accounts.edit": "Rename",
-  "inboundMail.accounts.edit.submit": "Save",
-  "inboundMail.accounts.senderCheck": "Sender check",
-  "inboundMail.accounts.senderCheck.submit": "Save",
-  "inboundMail.accounts.senderCheckHint":
-    "Identifier of your mail server from the Authentication-Results header, for example mx.example.com. Enter it only if this server adds the header to every incoming mail, otherwise a sender can forge it. Only with it the system checks whether a sender is genuine. Leave empty to turn the check off.",
-  "inboundMail.accounts.disconnect": "Disconnect",
-  "inboundMail.accounts.disconnect.confirm":
-    "Disconnect this mailbox? No new mail is fetched; stored mail is kept.",
-  "inboundMail.accounts.connectImap": "Connect mailbox",
-  "inboundMail.accounts.reactivateOauth.confirm":
-    "You are taken to the provider's sign-in page. After signing in, the mailbox fetches mail again and keeps its history.",
-  "inboundMail.accounts.reconnect.invalidRow": "This mailbox cannot be reactivated from here.",
-  "inboundMail.imap.reconnect.hint":
-    "The sign-in is checked before saving. Then the system fetches the mail again.",
-  "inboundMail.imap.reconnect.submit": "Check and reconnect",
-  "inboundMail.imap.reconnect.errors.notPasswordImap":
-    "Only password IMAP mailboxes can be reconnected here.",
-  "inboundMail.imap.connect.server": "Server sign-in",
-  "inboundMail.imap.connect.submit": "Check and connect",
-  "inboundMail.imap.connect.errors.hostUnreachable":
-    "The IMAP server cannot be reached or is not allowed. Check the server name.",
-  "inboundMail.imap.connect.errors.loginRejected":
-    "The IMAP server rejected the sign-in. Check the user name and password.",
-  "inboundMail.imap.connect.errors.tlsFailed":
-    "The encrypted connection failed. Check that the port is the IMAPS port (usually 993).",
-  "inboundMail.imap.connect.errors.connectFailed":
-    "No connection to the IMAP server. Check the server name and port.",
-  "inboundMail.imap.connect.outgoing": "Sending",
-  "inboundMail.imap.connect.outgoingHint":
-    "Replies go out from this address over your own mail server, with the same user name and password. Leave the field empty if the server is called like the IMAP server, with smtp. instead of imap. Usually 587, even when your provider lists 465/SSL. Port 465 means SSL/TLS, every other port means STARTTLS.",
-  "inboundMail.imap.connect.senderCheck": "Sender check",
-  "inboundMail.imap.connect.senderCheckHint":
-    "Identifier of your mail server from the Authentication-Results header, for example mx.example.com. Enter it only if this server adds the header to every incoming mail, otherwise a sender can forge it. Only with it the system checks whether a sender is genuine. Leave empty if unknown.",
-  "inboundMail.imap.connect.errors.smtpHostUnreachable":
-    "Receiving works, but sending does not: the outgoing server cannot be reached or is not allowed. Check its name.",
-  "inboundMail.imap.connect.errors.smtpLoginRejected":
-    "Receiving works, but sending does not: the outgoing server rejected the sign-in.",
-  "inboundMail.imap.connect.errors.smtpTlsFailed":
-    "Receiving works, but sending does not: the encrypted connection to the outgoing server on port {port} failed.",
-  "inboundMail.imap.connect.errors.smtpConnectFailed":
-    "Receiving works, but sending does not: no connection to the outgoing server on port {port}.",
-  "inboundMail.send.errors.notConfigured":
-    "Sending is not set up for this mailbox. Connect the mailbox again with its outgoing server.",
-  "inboundMail.send.errors.loginRejected":
-    "The outgoing mail server rejected the sign-in. Check the mailbox password.",
-  "inboundMail.send.errors.serverUnreachable":
-    "The outgoing mail server cannot be reached. Try again later.",
-  "inboundMail.send.errors.rejected":
-    "The outgoing mail server refused the mail. Check the recipient address.",
-  "inboundMail.send.errors.outcomeUnknown":
-    "It is unclear whether this mail was sent. Check the mailbox's sent folder before you send it again.",
-  "inboundMail.send.errors.invalidMessage":
-    "The mail was not sent: a recipient, the subject or the reply reference is invalid.",
-  "inboundMail.send.errors.attachmentInvalid":
-    "The mail was not sent: an attachment is no longer available.",
-  "inboundMail.send.errors.attachmentsTooLarge":
-    "The mail was not sent: the attachments together are larger than 18 MB.",
-  "inboundMail.errors.invalidCursor": "The pagination cursor is invalid.",
   "audit.log.event": "{entity} {action}",
   "audit.log.action.created": "created",
   "audit.log.action.updated": "updated",
@@ -1233,7 +1152,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "audit.log.entity.field-definition": "Custom field",
   "audit.log.entity.template-resource": "Template",
   "sessions.mine.current.yes": "This session",
-  "sessions.mine.current.no": "-",
+  "sessions.mine.current.no": "—",
   "sessions.list.col.device": "Device",
   "sessions.device.unknown": "Unknown device",
   "jobs.screen.event-consumers.subtitle":
@@ -1405,6 +1324,90 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "documentDraft.errors.templateNotFound": "The template {slug} does not exist.",
   "documentDraft.errors.opNotAllowed":
     "The operation {op} is not allowed on a draft: only its text can change.",
+  "auth.mfa.verify.emailSubtitle": "We sent a 6-digit code to {email}.",
+  "auth.mfa.verify.emailCode": "Code from the e-mail",
+  "auth.mfa.verify.resend": "Send new code",
+  "auth.mfa.verify.resent": "A new code is on its way.",
+  "auth.mfa.errors.invalidEmailCode": "Invalid code. Please try again.",
+  "auth.mfa.errors.emailCodeExpired": "This code has expired. Please request a new one.",
+  "auth.mfa.errors.mfaOtherFactorActive":
+    "Another two-step verification method is already on. Turn it off first.",
+  "auth.mfa.errors.noEmailAddress": "Your account has no e-mail address to send the code to.",
+  "auth.mfa.errors.resendTooSoon": "Please wait a moment before requesting another code.",
+  "auth.mfa.setup.chooseApp": "Authenticator app",
+  "screen:auth-mfa-disable-email.title": "Code by e-mail: on",
+  "auth.mfa.setup.chooseEmail": "Code by e-mail",
+  "auth.mfa.setup.emailIntro": "We will send a code to your account e-mail address.",
+  "auth.mfa.setup.emailSentTo": "We sent a 6-digit code to {email}. Enter it to finish.",
+  "auth-mfa.screen.auth-mfa-enable-email.subtitle":
+    "Receive a sign-in code by e-mail instead of using an authenticator app.",
+  "auth-mfa.screen.auth-mfa-disable-email.subtitle":
+    "You get a code by e-mail when you sign in. To turn it off you first confirm with a code.",
+  "mfa.enableEmail.start": "Send code",
+  "mfa.enableEmail.reveal.title": "Check your inbox",
+  "mfa.enableEmail.reveal.hint":
+    "We sent a 6-digit code to this address. Enter it below to turn on the e-mail code.",
+  "mfa.enableEmail.done": "The e-mail code is now turned on.",
+  "mfa.email.reveal.sentTo": "Code sent to",
+  "mfa.disableEmail.start": "Turn off",
+  "mfa.disableEmail.reveal.title": "Check your inbox",
+  "mfa.disableEmail.reveal.hint":
+    "We sent a 6-digit code to this address. Enter it below to turn off the e-mail code.",
+  "screen:my-passkeys.title": "Passkeys",
+  "screen:passkey-rename.title": "Rename passkey",
+  "auth.passkey.list.description":
+    "Sign in without a password using your fingerprint, face or device PIN.",
+  "auth.passkey.list.empty": "No passkeys yet",
+  "auth.passkey.list.col.name": "Name",
+  "auth.passkey.list.col.createdAt": "Added",
+  "auth.passkey.list.col.lastUsedAt": "Last used",
+  "auth.passkey.list.rename": "Rename",
+  "auth.passkey.list.delete": "Delete",
+  "auth.passkey.list.delete.confirm":
+    "Delete passkey “{name}”? You will no longer be able to sign in with this passkey. For security, you will be signed out on your other devices.",
+  "auth.passkey.rename.submit": "Save",
+  "auth.passkey.rename.done": "Passkey renamed",
+  "auth.passkey.field.name": "Name",
+  "auth.passkey.add.title": "Add a passkey",
+  "auth.passkey.add.name": "Name",
+  "auth.passkey.add.submit": "Add passkey",
+  "auth.passkey.add.success": "Passkey added",
+  "auth.passkey.add.unsupported": "This browser does not support passkeys.",
+  "auth.passkey.add.failed": "The passkey could not be added.",
+  "auth.passkey.add.defaultName": "Passkey",
+  "auth.passkey.add.fieldRequired": "Please fill in this field.",
+  "auth.passkey.add.codeIncomplete": "Please enter all 6 digits.",
+  "auth.passkey.add.codeNotSent": "Send the code by e-mail first.",
+  "auth-passkey:write:rename:title": "Rename passkey",
+  "auth-passkey:write:rename:field:id": "Passkey",
+  "auth-passkey:write:rename:field:name": "Name",
+  "auth-passkey:write:delete:title": "Delete passkey",
+  "auth-passkey:write:delete:field:id": "Passkey",
+  "auth-mfa:write:enable-email-confirm:title": "Confirm e-mail two-step verification setup",
+  "auth-mfa:write:enable-email-confirm:field:requestId": "Request",
+  "auth-mfa:write:enable-email-confirm:field:code": "Code",
+  "auth-mfa:write:disable-email-confirm:title": "Turn off e-mail two-step verification",
+  "auth-mfa:write:disable-email-confirm:field:requestId": "Request",
+  "auth-mfa:write:disable-email-confirm:field:code": "Code",
+  "auth-passkey:entity:__action-form__:field:id": "Passkey",
+  "auth.passkey.errors.invalidChallenge": "Your passkey request expired. Please try again.",
+  "auth.passkey.errors.registrationFailed": "The passkey could not be registered.",
+  "auth.passkey.errors.alreadyRegistered": "This passkey is already registered.",
+  "auth.passkey.errors.notFound": "Passkey not found.",
+  "auth.passkey.errors.loginFailed": "Passkey sign-in failed.",
+  "auth.signup.introPasswordless":
+    "Enter your email. We'll send you a link to confirm your account.",
+  "auth.signup.successBodyPasswordless":
+    "We've sent a link to {email}. Click it to confirm your account and sign in.",
+  "auth.signupComplete.titlePasswordless": "Activate account",
+  "auth.passkey.add.password": "Password (to confirm)",
+  "auth.passkey.add.mfaCode": "Code from your app",
+  "auth.passkey.errors.reauthRequired": "The password or the code from your app is not correct.",
+  "auth.passkey.errors.emailNotVerified": "Confirm your email address before adding a passkey.",
+  "auth.passkey.add.sendCode": "Send code by e-mail",
+  "auth.passkey.add.emailCode": "Code from the e-mail",
+  "auth.passkey.add.codeSent": "We sent a 6-digit code to your e-mail address.",
+  "auth.passkey.errors.codeInvalid": "The code is not correct or has expired.",
   "auth.mfa.errors.reauthFailed": "Password or code is incorrect.",
   "auth.mfa.errors.resetNeedsOwnMfa":
     "Set up two-factor authentication for your own account first, then try again.",
@@ -1421,7 +1424,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth-mfa.mail.adminReset.subject": "{app}: Two-factor authentication was reset",
   "auth-mfa.mail.adminReset.unknownAdmin": "An administrator",
   "auth-mfa.screen.auth-mfa-admin-reset.subtitle":
-    "For when the device is lost and no recovery codes are left. The person is signed out and receives an email. They then set up two-factor authentication again. Confirm with your own password and code.",
+    "For when the second factor is no longer available and no recovery codes are left. The person is signed out and receives an email. They then set up two-factor authentication again. Confirm with your own password and code.",
   "mfa.adminReset.submit": "Reset",
   "mfa.adminReset.done":
     "Two-factor authentication was reset. The person is signed out and has been notified by email.",

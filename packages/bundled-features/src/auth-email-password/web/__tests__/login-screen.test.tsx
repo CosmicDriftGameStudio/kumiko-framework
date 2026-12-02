@@ -387,7 +387,7 @@ describe("LoginScreen", () => {
       { reason: "rate_limited", needle: "Too many login attempts" },
       { reason: "invalid_body", needle: "Invalid input" },
       { reason: "weird_unknown", needle: "Login failed" },
-      { reason: "mfa_setup_required", needle: "Two-factor authentication required" },
+      { reason: "mfa_setup_required", needle: "Two-step verification required" },
     ];
     for (const { reason, needle } of cases) {
       const session = makeSessionApi({
@@ -443,7 +443,9 @@ describe("LoginScreen", () => {
     fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: "x" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await waitFor(() => {
-      expect(screen.getByRole("alert").textContent).toContain("doesn't support two-factor");
+      expect(screen.getByRole("alert").textContent).toContain(
+        "doesn't support two-step verification",
+      );
     });
   });
 
@@ -482,7 +484,7 @@ describe("LoginScreen", () => {
     fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: "x" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await waitFor(() => {
-      expect(screen.getByRole("alert").textContent).toContain("Two-factor authentication required");
+      expect(screen.getByRole("alert").textContent).toContain("Two-step verification required");
     });
   });
 

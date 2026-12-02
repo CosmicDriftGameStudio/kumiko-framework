@@ -9,9 +9,10 @@ import {
   gateEnforceEmailVerified,
 } from "../handlers/login.write.ts";
 
-// resolveAuthClaims is the only ctx member gateBuildSession touches.
+// resolveAuthClaims and the (absent) redis are all gateBuildSession touches.
 const authClaimsCtx = {
   auth: { resolveClaims: async () => ({}) },
+  services: {},
 } as unknown as HandlerContext;
 
 function row(over: Partial<AuthUserRow> = {}): AuthUserRow {

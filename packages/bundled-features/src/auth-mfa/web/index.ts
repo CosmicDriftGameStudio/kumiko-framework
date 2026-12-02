@@ -14,6 +14,16 @@ export type {
 export { confirmMfaSetupPreauth, startMfaSetupPreauth, verifyMfaChallenge } from "./mfa-client.ts";
 export type { MfaDisableDialogProps } from "./mfa-disable-dialog.tsx";
 export { MfaDisableDialog } from "./mfa-disable-dialog.tsx";
+export type {
+  MfaChallengeInfo,
+  MfaEmailResend,
+  MfaEmailSetupPreauthStart,
+} from "./mfa-email-client.ts";
+export {
+  fetchMfaChallengeInfo,
+  resendMfaEmailCode,
+  startMfaEmailSetupPreauth,
+} from "./mfa-email-client.ts";
 export type { MfaRecoveryCodesRevealProps } from "./mfa-recovery-codes-reveal.tsx";
 export { MfaRecoveryCodesReveal } from "./mfa-recovery-codes-reveal.tsx";
 export type { MfaRegenerateRecoveryDialogProps } from "./mfa-regenerate-recovery-dialog.tsx";

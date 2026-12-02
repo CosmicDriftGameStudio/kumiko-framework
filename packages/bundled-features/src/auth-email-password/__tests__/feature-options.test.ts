@@ -31,3 +31,46 @@ describe("createAuthEmailPasswordFeature hmacSecret validation", () => {
     ).not.toThrow();
   });
 });
+
+describe("createAuthEmailPasswordFeature loginMethods", () => {
+  function handlerNames(feature: ReturnType<typeof createAuthEmailPasswordFeature>): string[] {
+    return Object.keys(feature.writeHandlers);
+  }
+  const named = (names: string[], name: string) =>
+    names.some((registered) => registered === name || registered.endsWith(`:${name}`));
+
+  test("default registers the password login and no code handlers", () => {
+    const names = handlerNames(createAuthEmailPasswordFeature());
+    expect(named(names, "login")).toBe(true);
+    expect(named(names, "request-login-code")).toBe(false);
+    expect(named(names, "login-with-code")).toBe(false);
+  });
+
+  test('["password"] registers no code handlers', () => {
+    const names = handlerNames(createAuthEmailPasswordFeature({ loginMethods: ["password"] }));
+    expect(named(names, "request-login-code")).toBe(false);
+    expect(named(names, "login-with-code")).toBe(false);
+  });
+
+  test('["password", "code"] registers both ways', () => {
+    const names = handlerNames(
+      createAuthEmailPasswordFeature({ loginMethods: ["password", "code"] }),
+    );
+    expect(named(names, "login")).toBe(true);
+    expect(named(names, "request-login-code")).toBe(true);
+    expect(named(names, "login-with-code")).toBe(true);
+  });
+
+  test('["code"] drops the password login handler', () => {
+    const names = handlerNames(createAuthEmailPasswordFeature({ loginMethods: ["code"] }));
+    expect(named(names, "login")).toBe(false);
+    expect(named(names, "login-with-code")).toBe(true);
+  });
+
+  test("rejects an empty list and duplicates", () => {
+    expect(() => createAuthEmailPasswordFeature({ loginMethods: [] })).toThrow(/loginMethods/);
+    expect(() => createAuthEmailPasswordFeature({ loginMethods: ["code", "code"] })).toThrow(
+      /loginMethods/,
+    );
+  });
+});

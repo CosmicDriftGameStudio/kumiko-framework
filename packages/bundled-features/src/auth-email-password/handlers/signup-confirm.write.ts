@@ -46,7 +46,6 @@ import {
 // kumiko-lint-ignore cross-feature-import signup-confirm reads tenants.key for slug-uniqueness check (TOCTOU + DB-unique-index zusammen)
 import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { invalidSignupToken, signupEmailAlreadyRegistered } from "../errors.ts";
-import { passwordSchema } from "../password-policy.ts";
 import { INITIAL_SIGNUP_ROLES, provisionSignupAccount } from "../seeding.ts";
 import {
   burnSignupToken,
@@ -57,10 +56,15 @@ import {
   unburnSignupToken,
 } from "../signup-token-store.ts";
 import { gateEnforceMfa, type LoginHandlerOptions, type LoginResult } from "./login.write.ts";
+import {
+  type NewAccountPasswordMode,
+  newAccountPassword,
+  optionalNewPasswordSchema,
+} from "./new-account-password.ts";
 
 const SignupConfirmSchema = z.object({
   token: z.string().min(8),
-  password: passwordSchema,
+  password: optionalNewPasswordSchema,
 });
 
 // Mirrors the login handler's session shape so the route treats a successful
@@ -87,7 +91,8 @@ export type SignupConfirmData =
       };
     });
 
-export type SignupConfirmOptions = Pick<LoginHandlerOptions, "mfaStatusChecker">;
+export type SignupConfirmOptions = Pick<LoginHandlerOptions, "mfaStatusChecker"> &
+  NewAccountPasswordMode;
 
 const SIGNUP_CONFIRM_PROVISION_REASON =
   "provisions a new tenant, its first user and membership before any tenant context exists";
@@ -133,6 +138,69 @@ async function claimBoundHandover(
   return undefined;
 }
 
+type ProvisionedAccount =
+  | {
+      readonly ok: true;
+      readonly provisioned: { readonly userId: string; readonly tenantId: TenantId };
+      readonly tenantKey: string;
+      readonly registrationLocale: ReturnType<typeof registrationLocaleFromRequest>;
+    }
+  | { readonly ok: false; readonly failure: ReturnType<typeof signupEmailAlreadyRegistered> };
+
+async function provisionAccountWithTenant(
+  ctx: HandlerContext,
+  email: string,
+  password: string | undefined,
+): Promise<ProvisionedAccount> {
+  // Tenant key: a two-word slug from framework/random, with a DB conflict
+  // check against tenants.key. 22,500 default combinations plus a
+  // suffix fallback in case of collision (see generateUniqueName).
+  const dbConn = ctx.db.unsafeRawAllTenants();
+
+  const tenantKey = await generateUniqueName({
+    isAvailable: async (slug) => {
+      const existing = await fetchOne<{ id: string }>(dbConn, tenantTable, { key: slug });
+      return existing === undefined;
+    },
+  });
+
+  const tenantId = generateId() as TenantId; // @cast-boundary engine-payload
+  // Use the email prefix as a meaningful default display name; the user can
+  // change the tenant name and their own displayName later.
+  const displayName = email.split("@")[0] ?? email;
+
+  const registrationLocale = registrationLocaleFromRequest();
+
+  let provisioned: { readonly userId: string; readonly tenantId: TenantId };
+  try {
+    provisioned = await provisionSignupAccount(
+      dbConn,
+      {
+        email,
+        ...(password !== undefined && { password }),
+        displayName,
+        tenantId,
+        tenantKey,
+        // Generated slug as default name: no personal data (the email) in the tenant name.
+        tenantName: tenantKey,
+        ...registrationLocale,
+      },
+      // seedTenant's postSave hooks (tier-engine's auto-default-
+      // tier, an app's auto-default-compliance) must fire on self-signup
+      // exactly like they do on the regular TenantHandlers.create path.
+      { registry: ctx.registry, context: ctx },
+    );
+  } catch (err) {
+    // The email already has an account—provisionSignupAccount is create-only:
+    // return a clean user error and never create a session for that account.
+    // committed remains false, so finally releases the burn; a retry fails
+    // the same way without being blocked by a stale marker.
+    if (err instanceof ConflictError) return { ok: false, failure: signupEmailAlreadyRegistered() };
+    throw err;
+  }
+  return { ok: true, provisioned, tenantKey, registrationLocale };
+}
+
 export function createSignupConfirmHandler(opts: SignupConfirmOptions = {}) {
   return defineWriteHandler<"signup-confirm", typeof SignupConfirmSchema, SignupConfirmData>({
     name: "signup-confirm",
@@ -153,6 +221,9 @@ export function createSignupConfirmHandler(opts: SignupConfirmOptions = {}) {
         );
       }
 
+      const newPassword = newAccountPassword(opts, event.payload.password);
+      if (!newPassword.ok) return newPassword.failure;
+
       // Token lookup: nonexistent, expired, and already-consumed tokens all
       // collapse to invalid_signup_token to prevent enumeration.
       const email = await getEmailForSignupToken(ctx.services.redis, event.payload.token);
@@ -165,52 +236,9 @@ export function createSignupConfirmHandler(opts: SignupConfirmOptions = {}) {
 
       let committed = false;
       try {
-        // Tenant key: a two-word slug from framework/random, with a DB conflict
-        // check against tenants.key. 22,500 default combinations plus a
-        // suffix fallback in case of collision (see generateUniqueName).
-        const dbConn = ctx.db.unsafeRawAllTenants();
-
-        const tenantKey = await generateUniqueName({
-          isAvailable: async (slug) => {
-            const existing = await fetchOne<{ id: string }>(dbConn, tenantTable, { key: slug });
-            return existing === undefined;
-          },
-        });
-
-        const tenantId = generateId() as TenantId; // @cast-boundary engine-payload
-        // Use the email prefix as a meaningful default display name; the user can
-        // change the tenant name and their own displayName later.
-        const displayName = email.split("@")[0] ?? email;
-
-        const registrationLocale = registrationLocaleFromRequest();
-
-        let provisioned: { readonly userId: string; readonly tenantId: TenantId };
-        try {
-          provisioned = await provisionSignupAccount(
-            dbConn,
-            {
-              email,
-              password: event.payload.password,
-              displayName,
-              tenantId,
-              tenantKey,
-              // Generated slug as default name: no personal data (the email) in the tenant name.
-              tenantName: tenantKey,
-              ...registrationLocale,
-            },
-            // seedTenant's postSave hooks (tier-engine's auto-default-
-            // tier, an app's auto-default-compliance) must fire on self-signup
-            // exactly like they do on the regular TenantHandlers.create path.
-            { registry: ctx.registry, context: ctx },
-          );
-        } catch (err) {
-          // The email already has an account—provisionSignupAccount is create-only:
-          // return a clean user error and never create a session for that account.
-          // committed remains false, so finally releases the burn; a retry fails
-          // the same way without being blocked by a stale marker.
-          if (err instanceof ConflictError) return signupEmailAlreadyRegistered();
-          throw err;
-        }
+        const account = await provisionAccountWithTenant(ctx, email, newPassword.password);
+        if (!account.ok) return account.failure;
+        const { provisioned, tenantKey, registrationLocale } = account;
 
         // Build the SessionUser for JWT minting. Use roles from INITIAL_SIGNUP_ROLES
         // so the database write (provisionSignupAccount) and session claim share

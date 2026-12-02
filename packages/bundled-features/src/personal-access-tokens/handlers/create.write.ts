@@ -1,14 +1,14 @@
 import { insertOne } from "@cosmicdrift/kumiko-framework/db";
-import {
-  createSystemUser,
-  defineWriteHandler,
-  type HandlerContext,
-  type TenantId,
-} from "@cosmicdrift/kumiko-framework/engine";
+import { createSystemUser, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
-import { encryptForDirectWrite, unprocessable, verifyPassword } from "../../shared/index.ts";
+import {
+  encryptForDirectWrite,
+  type ReauthMfaVerifier,
+  reauthFailure,
+  unprocessable,
+} from "../../shared/index.ts";
 import { UserQueries } from "../../user/index.ts";
 import { mintPatToken } from "../hash.ts";
 import { apiTokenEntity, apiTokenTable } from "../schema/api-token.ts";
@@ -19,19 +19,14 @@ import {
   PatErrors,
 } from "../web/constants.ts";
 
-export type PatMfaVerifyResult = { readonly enrolled: boolean; readonly ok: boolean };
+export type PatMfaVerifyResult = Awaited<ReturnType<ReauthMfaVerifier>>;
 
 export type CreatePatOptions = {
   // Opt-in MFA re-auth gate — auth-mfa (if mounted) wires this in at
   // app-composition time via mfaVerifierFromFeature. Deliberately generic
   // here, same decoupling as login.write.ts's mfaStatusChecker: this
   // feature must not import auth-mfa's types, only this shape.
-  readonly mfaVerifier?: (
-    ctx: HandlerContext,
-    userId: string,
-    tenantId: TenantId,
-    code: string | undefined,
-  ) => Promise<PatMfaVerifyResult>;
+  readonly mfaVerifier?: ReauthMfaVerifier;
 };
 
 function reauthFailed() {
@@ -82,19 +77,16 @@ export function createPatCreateHandler(opts: CreatePatOptions = {}) {
       const me = (await ctx.dispatch.queryAs(systemUser, UserQueries.findForAuth, {
         id: event.user.id,
       })) as { passwordHash: string | null } | null; // @cast-boundary db-runner
+      // A token needs a password to re-verify: a passwordless account has none and stays refused.
       if (!me?.passwordHash) return reauthFailed();
-      const passwordOk = await verifyPassword(me.passwordHash, event.payload.currentPassword);
-      if (!passwordOk) return reauthFailed();
-
-      if (opts.mfaVerifier) {
-        const mfa = await opts.mfaVerifier(
-          ctx,
-          event.user.id,
-          event.user.tenantId,
-          event.payload.mfaCode,
-        );
-        if (mfa.enrolled && !mfa.ok) return reauthFailed();
-      }
+      const failure = await reauthFailure({
+        ctx,
+        user: event.user,
+        account: me,
+        input: event.payload,
+        mfaVerifier: opts.mfaVerifier,
+      });
+      if (failure !== null) return reauthFailed();
 
       const { raw, hash, prefix } = mintPatToken();
       const now = Temporal.Now.instant();

@@ -11,17 +11,19 @@ import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { revokeAllUserCredentials } from "../../auth-foundation/index.ts";
-import { burnToken, mintAuthSession } from "../../shared/index.ts";
+import { burnToken, credentialsChangedSince, mintAuthSession } from "../../shared/index.ts";
 import { isPrincipalBlockedForNewAuth, UserQueries } from "../../user/index.ts";
 import { base32Decode } from "../base32.ts";
 import { MFA_CREDENTIAL_REVOKE_REASON } from "../credential-revoke-reason.ts";
-import { findUserMfaRow } from "../db/queries.ts";
+import { findUserMfaEmailRow, findUserMfaRow } from "../db/queries.ts";
 import {
   invalidSetupToken,
   invalidTotpCode,
   mfaAlreadyEnabled,
+  mfaOtherFactorActive,
   tooManyAttempts,
 } from "../errors.ts";
+import { verifyMfaEmailSetupToken } from "../mfa-email-setup-token.ts";
 import { verifyMfaSetupToken } from "../mfa-setup-token.ts";
 import {
   clearMfaVerifyAttempts,
@@ -31,6 +33,7 @@ import {
 import { encodeRecoveryCodes, userMfaEntity, userMfaTable } from "../schema/user-mfa.ts";
 import { verifyTotp } from "../totp.ts";
 import { MFA_VERIFY_LOCKOUT_MINUTES, MFA_VERIFY_MAX_ATTEMPTS } from "../web/constants.ts";
+import { confirmEmailEnrollmentPreauth } from "./enable-email-preauth.write.ts";
 
 export type EnableConfirmPreauthOptions = {
   // Must match the secret enable-start-preauth.write.ts signs setupTokens
@@ -77,6 +80,22 @@ export function createEnableConfirmPreauthHandler(opts: EnableConfirmPreauthOpti
     // Payload carries the pre-auth setup token and the TOTP code; the call mints a session.
     agent: { expose: false },
     handler: async (event, ctx) => {
+      // The e-mail factor's setup token shares this route (see mfa-email-setup-token.ts).
+      const emailSetup = verifyMfaEmailSetupToken(event.payload.setupToken, opts.setupTokenSecret);
+      if (emailSetup.ok) {
+        if (
+          await credentialsChangedSince(
+            ctx.services.redis,
+            emailSetup.payload.userId,
+            emailSetup.issuedAtMs,
+            emailSetup.payload.claimId,
+          )
+        ) {
+          return invalidSetupToken();
+        }
+        return confirmEmailEnrollmentPreauth(ctx, emailSetup.payload, event.payload.code);
+      }
+
       const verify = verifyMfaSetupToken(event.payload.setupToken, opts.setupTokenSecret);
       if (!verify.ok) return invalidSetupToken();
       // A setupToken minted for the session-authed enable-start never
@@ -85,6 +104,16 @@ export function createEnableConfirmPreauthHandler(opts: EnableConfirmPreauthOpti
       // reach this pre-auth endpoint.
       const { userId, tenantId } = verify.payload;
       if (tenantId === undefined) return invalidSetupToken();
+      if (
+        await credentialsChangedSince(
+          ctx.services.redis,
+          userId,
+          verify.issuedAtMs,
+          verify.payload.claimId,
+        )
+      ) {
+        return invalidSetupToken();
+      }
 
       // Fail closed: unlike verify.write.ts/enable-confirm.write.ts, this
       // endpoint has NO gate before it (access: { roles: ["anonymous"] }, no JWT,
@@ -142,6 +171,9 @@ export function createEnableConfirmPreauthHandler(opts: EnableConfirmPreauthOpti
       const scopedUser: SessionUser = { id: userId, tenantId, roles: ["User"] };
       const existing = await findUserMfaRow(scopedDb, scopedUser);
       if (existing) return mfaAlreadyEnabled();
+      if (await findUserMfaEmailRow(scopedDb, scopedUser)) {
+        return mfaOtherFactorActive();
+      }
 
       // Status + membership must be verified BEFORE the entity-write below —
       // an admin can restrict/delete the account or revoke its tenant
@@ -214,7 +246,10 @@ export function createEnableConfirmPreauthHandler(opts: EnableConfirmPreauthOpti
       // means a rejected confirm never touches the user's other sessions.
       // No currentSid to exclude — this is the first session for this
       // login, not a follow-up on an already-running one.
-      await revokeAllUserCredentials(ctx.registry, ctx.db.unsafeRawAllTenants(), userId, {});
+      await revokeAllUserCredentials(ctx.registry, ctx.db.unsafeRawAllTenants(), userId, {
+        redis: ctx.services.redis,
+        afterCommit: ctx.lifecycle.afterCommit,
+      });
 
       return { isSuccess: true, data: { kind: "mfa-preauth-confirm-success", session } };
     },

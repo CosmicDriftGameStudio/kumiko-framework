@@ -47,9 +47,10 @@ describe("issueSignupActivation", () => {
       `https://app.example.com/activate?token=${encodeURIComponent(issued.token)}`,
     );
     expect(notifications[0]?.data).toMatchObject({
-      appName: expect.any(String),
       validFor: expect.any(String),
       validUntil: expect.any(String),
     });
+    // Without an app name the render takes the tenant or platform brand.
+    expect(notifications[0]?.data).not.toHaveProperty("appName");
   });
 });

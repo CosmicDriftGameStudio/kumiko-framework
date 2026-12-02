@@ -17,7 +17,9 @@ One entry per feature a package ships: purpose, import of its factory, required 
 - `auth-foundation`: Declares auth-middleware extension points: `tokenVerifier` (Bearer), `sessionStore` (revocable JWT sid), optional `tenantResolver` + `tenantExistence` for anonymous multi-tenant.
   `import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation"`
 - `auth-mfa`: TOTP-based two-factor authentication: enable/disable flow with QR-code setup, 8 single-use recovery codes, and (once wired into a login flow) a second login step after password verification.
-  `import { createAuthMfaFeature } from "@cosmicdrift/kumiko-bundled-features/auth-mfa"`; requires `user`, `config`, `tenant`
+  `import { createAuthMfaFeature } from "@cosmicdrift/kumiko-bundled-features/auth-mfa"`; requires `user`, `config`, `tenant`, `delivery`
+- `auth-passkey`: Passkey sign-in (WebAuthn): users register discoverable credentials and sign in with one tap.
+  `import { createAuthPasskeyFeature } from "@cosmicdrift/kumiko-bundled-features/auth-passkey"`; requires `user`, `tenant`, `delivery`
 - `auth-self-registration`: Runtime on/off switch for the auth-email-password self-signup flow.
   `import { createAuthSelfRegistrationToggleFeature } from "@cosmicdrift/kumiko-bundled-features/auth-email-password"`
 - `billing-foundation`: Plugin host for subscription billing.

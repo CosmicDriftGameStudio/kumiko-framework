@@ -663,4 +663,27 @@ describe("actionForm preview display, placement and result-driven texts", () => 
       expect(screen.getByTestId("render-edit-submit").textContent).toContain("Change, with cost"),
     );
   });
+
+  test("submitStyleField turns the submit danger once the preview answers it; the static look applies before, and for a missing or unknown value", async () => {
+    const variant = () => screen.getByTestId("render-edit-submit").getAttribute("data-variant");
+    const { unmount } = renderForm(answering({ count: 1, look: "danger" }), {
+      ...previewWith({ submitStyleField: "look" }),
+      submitStyle: "primary",
+    });
+    expect(variant()).not.toBe("destructive");
+    typeInto("status", "blocked");
+    await waitFor(() => expect(variant()).toBe("destructive"));
+    unmount();
+
+    for (const answer of [{ count: 1 }, { count: 1, look: "loud" }]) {
+      const view = renderForm(answering(answer), {
+        ...previewWith({ submitStyleField: "look" }),
+        submitStyle: "primary",
+      });
+      typeInto("status", "blocked");
+      await screen.findByText("1");
+      expect(variant()).not.toBe("destructive");
+      view.unmount();
+    }
+  });
 });

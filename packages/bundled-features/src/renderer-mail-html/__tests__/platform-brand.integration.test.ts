@@ -191,4 +191,36 @@ describe("renderer-mail-html :: platform brand", () => {
       }
     }
   });
+
+  async function renderAppNameMail(
+    tenantId: TenantId,
+    variables: Record<string, string>,
+  ): Promise<string> {
+    const result = await plugin.render(
+      {
+        kind: "mail",
+        payload: {
+          slug: SLUG,
+          locale: "de",
+          variables,
+          draft: {
+            content: '<p>Willkommen bei <span data-variable="appName"></span></p>',
+            meta: { subject: "Hinweis" },
+          },
+        },
+      },
+      rendererContextFor(tenantId),
+    );
+    if (result.kind !== "mail") throw new Error(`unexpected render kind ${result.kind}`);
+    return result.html;
+  }
+
+  test("a mail that names no app speaks as the platform brand, an explicit appName wins", async () => {
+    expect(await renderAppNameMail(SYSTEM_TENANT_ID, {})).toContain(
+      `Willkommen bei ${PLATFORM_TITLE}`,
+    );
+    expect(await renderAppNameMail(SYSTEM_TENANT_ID, { appName: "Meine App" })).toContain(
+      "Willkommen bei Meine App",
+    );
+  });
 });

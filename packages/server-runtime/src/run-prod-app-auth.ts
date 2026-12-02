@@ -124,7 +124,7 @@ export function buildProdAuthRoutes(
   const { authPublicOrigin } = composed;
   const { trustedProxyHops } = config;
   return {
-    ...buildSharedAuthRoutes(effectiveAuth, Boolean(authWiring.mfaFeature)),
+    ...buildSharedAuthRoutes(effectiveAuth, Boolean(authWiring.mfaFeature), composed.features),
     userQuery: UserQueries.findForAuth,
     // Redis-backed, not the in-memory default createAuthRoutes falls
     // back to — an in-process limiter only rate-limits within a single

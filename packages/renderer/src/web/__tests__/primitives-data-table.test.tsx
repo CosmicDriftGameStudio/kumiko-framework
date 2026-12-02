@@ -374,7 +374,7 @@ describe("DataTable", () => {
       expect(screen.queryByTestId("dt-pager")).toBeNull();
     });
 
-    test("pager with total=0: the footer stays with 0 of 0 and disabled paging", () => {
+    test("pager with total=0: no footer, as there is nothing to page through", () => {
       render(
         <DataTable
           columns={cols}
@@ -383,10 +383,7 @@ describe("DataTable", () => {
           pager={{ page: 1, limit: 50, total: 0, onPageChange: mock() }}
         />,
       );
-      screen.getByTestId("dt-pager");
-      expect(screen.getByTestId("dt-pager-status").textContent).toBe("0 of 0");
-      expect((screen.getByTestId("dt-pager-prev") as HTMLButtonElement).disabled).toBe(true);
-      expect((screen.getByTestId("dt-pager-next") as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.queryByTestId("dt-pager")).toBeNull();
     });
 
     test("page=1: Prev-Button disabled, Next aktiv", () => {
@@ -533,11 +530,11 @@ describe("DataTable", () => {
       expect(screen.getByTestId("dt-footer-count").textContent).toBe("1 entry");
     });
 
-    test("Footer remains visible with 0 rows, empty state is in the scroll container", () => {
+    test("with 0 rows the empty block is in the scroll container and no count line repeats it", () => {
       render(<DataTable columns={cols} rows={[]} testId="dt" scrollBody />);
-      expect(screen.getByTestId("dt-footer-count").textContent).toBe("0 entries");
       expect(screen.getByTestId("dt-scroll").contains(screen.getByTestId("dt-empty"))).toBe(true);
-      expect(screen.getByTestId("dt-scroll").contains(screen.getByTestId("dt-footer"))).toBe(false);
+      expect(screen.queryByTestId("dt-footer")).toBeNull();
+      expect(screen.queryByTestId("dt-footer-count")).toBeNull();
     });
 
     test("infinite: sentinel is in the scroll container, footer counts the loaded rows", () => {

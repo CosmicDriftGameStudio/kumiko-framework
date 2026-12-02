@@ -7,6 +7,34 @@ import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { parseJsonOrThrow } from "@cosmicdrift/kumiko-framework/utils";
 import type { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { userMfaEntity, userMfaTable } from "../schema/user-mfa.ts";
+import { userMfaEmailTable } from "../schema/user-mfa-email.ts";
+import type { MfaFactor } from "../web/constants.ts";
+
+export type UserMfaEmailRow = { readonly id: string; readonly version: number };
+
+export async function findUserMfaEmailRow(
+  db: TenantDb,
+  user: SessionUser,
+): Promise<UserMfaEmailRow | null> {
+  const row = await fetchOne<UserMfaEmailRow>(db, userMfaEmailTable, {
+    userId: user.id,
+    tenantId: user.tenantId,
+  });
+  return row ?? null;
+}
+
+// Presence check only (no decrypting read): which factor, if any, the user has on.
+export async function findActiveMfaFactor(
+  db: TenantDb,
+  user: SessionUser,
+): Promise<MfaFactor | null> {
+  const totp = await fetchOne<{ id: string }>(db, userMfaTable, {
+    userId: user.id,
+    tenantId: user.tenantId,
+  });
+  if (totp) return "totp";
+  return (await findUserMfaEmailRow(db, user)) ? "email" : null;
+}
 
 export type UserMfaRow = {
   readonly id: string;

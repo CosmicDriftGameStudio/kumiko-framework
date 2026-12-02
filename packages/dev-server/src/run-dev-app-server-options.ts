@@ -61,7 +61,7 @@ export function buildDevServerOptions(deps: {
     ...(effectiveFeatures !== undefined && { effectiveFeatures }),
     ...(effectiveAuth && {
       auth: {
-        ...buildSharedAuthRoutes(effectiveAuth, Boolean(auth.mfaFeature)),
+        ...buildSharedAuthRoutes(effectiveAuth, Boolean(auth.mfaFeature), config.features),
         ...(effectiveAuth.trustedProxyHops !== undefined && {
           trustedProxyHops: effectiveAuth.trustedProxyHops,
         }),

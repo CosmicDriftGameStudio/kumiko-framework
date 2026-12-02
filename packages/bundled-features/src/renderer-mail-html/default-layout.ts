@@ -28,6 +28,7 @@ export const DEFAULT_MAIL_LAYOUT_MJML = `<mjml lang="{{lang}}">
   <mj-head>
     <mj-title>{{subject}}</mj-title>
     <mj-preview>{{previewText}}</mj-preview>
+    <mj-style>p a { overflow-wrap: anywhere; word-break: break-word; }</mj-style>
     <mj-attributes>
       <mj-all font-family="Helvetica, Arial, sans-serif" />
       <mj-text font-size="14px" color="#333" line-height="1.6" />

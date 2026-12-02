@@ -25,6 +25,7 @@ import {
   base32Decode,
   createAuthMfaFeature,
   mfaStatusCheckerFromFeature,
+  userMfaEmailEntity,
   userMfaEntity,
   userMfaTable,
 } from "../../auth-mfa/index.ts";
@@ -117,6 +118,7 @@ beforeAll(async () => {
   await unsafeCreateEntityTable(stack.db, tenantEntity);
   await unsafeCreateEntityTable(stack.db, tenantInvitationEntity);
   await unsafeCreateEntityTable(stack.db, userMfaEntity);
+  await unsafeCreateEntityTable(stack.db, userMfaEmailEntity);
   await unsafePushTables(stack.db, {
     configValuesTable,
     tenantMembershipsTable,

@@ -3,11 +3,13 @@ import type { Dispatcher } from "../pipeline/dispatcher.ts";
 import { createAuthRouteContext } from "./auth-routes-context.ts";
 import { registerInviteRoutes } from "./auth-routes-invite.ts";
 import { registerLoginRoute } from "./auth-routes-login.ts";
+import { registerLoginCodeRoutes } from "./auth-routes-login-code.ts";
 import {
   registerMfaPreauthConfirmRoute,
   registerMfaPreauthEnableStartRoute,
   registerMfaVerifyRoute,
 } from "./auth-routes-mfa.ts";
+import { registerPasskeyRoutes } from "./auth-routes-passkey.ts";
 import { registerSessionRoutes } from "./auth-routes-session.ts";
 import { registerSessionExchangeRoute } from "./auth-routes-session-exchange.ts";
 import { registerSignupRoutes } from "./auth-routes-signup.ts";
@@ -30,7 +32,9 @@ export type {
   AuthRoutesConfig,
   EmailVerificationConfig,
   InviteConfig,
+  LoginCodeConfig,
   LoginRateLimiter,
+  PasskeyLoginConfig,
   PasswordResetConfig,
   RateLimitReservation,
   SessionChecker,
@@ -72,6 +76,8 @@ export function createAuthRoutes(
 ): Hono {
   const ctx = createAuthRouteContext(dispatcher, jwt, config);
   registerLoginRoute(ctx);
+  registerLoginCodeRoutes(ctx);
+  registerPasskeyRoutes(ctx);
   registerSessionExchangeRoute(ctx);
   registerMfaVerifyRoute(ctx);
   registerMfaPreauthEnableStartRoute(ctx);

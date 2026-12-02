@@ -55,6 +55,7 @@ const TYPED_EXTENSION_POINTS = [
   "emailAppTransport",
   "tenantDestructionHold",
   "credentialRevoker",
+  "accountClaimCleanup",
   "letterProvider",
 ] as const satisfies readonly (keyof KumikoExtensionOptionsMap)[];
 

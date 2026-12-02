@@ -46,8 +46,8 @@ describe("emailPasswordClient — authShell", () => {
     const client = emailPasswordClient({
       authShell: (card) => <div data-testid="brand-shell">{card}</div>,
     });
-    expect(client.providers).toHaveLength(1);
-    const [Provider] = client.providers;
+    expect(client.providers).toHaveLength(2);
+    const Provider = client.providers[1];
     if (!Provider) throw new Error("expected a provider");
     const ui = renderWithProviders(
       <Provider>
@@ -57,7 +57,7 @@ describe("emailPasswordClient — authShell", () => {
     ui.getByTestId("brand-shell");
   });
 
-  test("without authShell there is no provider", () => {
-    expect(emailPasswordClient().providers).toHaveLength(0);
+  test("without authShell only the welcome toast provider is mounted", () => {
+    expect(emailPasswordClient().providers).toHaveLength(1);
   });
 });

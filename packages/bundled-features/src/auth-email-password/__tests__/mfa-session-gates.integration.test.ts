@@ -20,6 +20,7 @@ import { createAuthMfaFeature } from "../../auth-mfa/feature.ts";
 import { mfaStatusCheckerFromFeature } from "../../auth-mfa/feature-exports.ts";
 import { base32Decode } from "../../auth-mfa/index.ts";
 import { userMfaEntity } from "../../auth-mfa/schema/user-mfa.ts";
+import { userMfaEmailEntity } from "../../auth-mfa/schema/user-mfa-email.ts";
 import { currentTotpCode } from "../../auth-mfa/totp.ts";
 import { AuthMfaHandlers } from "../../auth-mfa/web/constants.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
@@ -124,6 +125,7 @@ beforeAll(async () => {
   await unsafeCreateEntityTable(stack.db, tenantEntity);
   await unsafeCreateEntityTable(stack.db, tenantInvitationEntity);
   await unsafeCreateEntityTable(stack.db, userMfaEntity);
+  await unsafeCreateEntityTable(stack.db, userMfaEmailEntity);
   await unsafePushTables(stack.db, {
     configValuesTable,
     tenantMembershipsTable,

@@ -36,6 +36,18 @@ describe("mail template body helpers", () => {
     expect(out).toContain(">Stop</a>");
   });
 
+  test("a button with fallback text shows the address as text under it", () => {
+    const out = compileDocumentBodyToHandlebars(
+      mailButton("Open", "actionUrl", {
+        showIf: "actionUrl",
+        fallbackText: "If the button does not work: {actionUrl}",
+      }),
+      variables,
+    );
+    expect(out).toContain(">Open</a>");
+    expect(out).toContain("If the button does not work: {{actionUrl}}");
+  });
+
   test("repeated rows loop over the list and show the entry field", () => {
     const out = compileDocumentBodyToHandlebars(mailRepeatedRows("rows", "text"), variables);
     expect(out).toContain("{{#each rows}}");

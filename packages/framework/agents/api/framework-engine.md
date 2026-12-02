@@ -1321,6 +1321,7 @@ type NotificationTemplateMeta = {
   sender?: string;
   senderName?: string;
   replyTo?: string;
+  footerNote?: string; // Note above the site and unsubscribe links of the mail card; Handlebars text like the subject.
 };
 type NotifyDelivery = {
   channel: string;
@@ -1714,6 +1715,7 @@ type RowActionWriteHandler = {
   typeToConfirm?: TypeToConfirm; // The confirm dialog also asks to type a value; confirming stays locked until the input matches exactly.
   confirmLabel?: string; // i18n key for the confirm button text in the dialog.
   confirmTitle?: string | RowI18nRef; // i18n key for the confirm dialog heading.
+  successMessage?: string; // i18n key of the toast shown after the handler succeeded; default no toast.
   visible?: FieldCondition; // Conditional visibility per row.
   disabled?: FieldCondition; // Shown but not clickable while the condition holds.
   disabledReason?: string | RowI18nRef; // i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds.
@@ -1776,6 +1778,7 @@ type SecretMintScreenDefinition = { // Mint form → one-time reveal → explici
   access?: AccessRule;
   reveal: SecretReveal;
   submitLabel?: string; // i18n-key for the mint button.
+  submitStyle?: "primary" | "secondary"; // Visual style of the mint button.
   confirm?: SecretMintConfirmStep; // Proof-of-receipt step rendered on the reveal card in place of the bare acknowledge button — see `SecretMintConfirmStep` doc.
 };
 type SecretNamespaceDefinition = {

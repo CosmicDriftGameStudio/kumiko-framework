@@ -25,7 +25,11 @@ import {
 import { rendererError, rendererWarn } from "../dev-console.ts";
 import type { Dispatcher, ListRowViewModel, Translate } from "../headless/index.ts";
 import type { DataTableRowAction } from "../primitives.tsx";
-import { type ClientActionRuntime, runClientAction } from "./client-actions.tsx";
+import {
+  type ActionNotifier,
+  type ClientActionRuntime,
+  runClientAction,
+} from "./client-actions.tsx";
 import { buildExportCsvToolbarAction, type ExportCsvSource } from "./export-csv-toolbar-action.ts";
 import type { NavApi, ScreenTarget } from "./nav.tsx";
 import { lastSegment } from "./qn.ts";
@@ -372,6 +376,7 @@ export function buildWriteHandlerRowAction(
   translate: Translate,
   refetch: () => Promise<unknown>,
   dispatcher: Dispatcher,
+  notify?: ActionNotifier,
 ): DataTableRowAction {
   const writeVisible = action.visible;
   return {
@@ -392,6 +397,9 @@ export function buildWriteHandlerRowAction(
       // write() does not throw: an unthrown failure would close the confirm dialog silently.
       if (!result.isSuccess) {
         throw new WriteFailedError(result.error, dispatcherErrorText(result.error, translate));
+      }
+      if (action.successMessage !== undefined) {
+        notify?.({ tone: "success", text: translate(action.successMessage) });
       }
       await refetchAfterWrite(refetch);
     },
@@ -505,7 +513,9 @@ export function buildProjectionRowActions(options: {
     // writeHandler (default-kind) — a swallowed failure result must become a
     // thrown error (fw prod-bug 2026-06-07), same as every other write path.
     if (dispatcher === undefined) continue;
-    out.push(buildWriteHandlerRowAction(action, translate, refetch, dispatcher));
+    out.push(
+      buildWriteHandlerRowAction(action, translate, refetch, dispatcher, clientActions?.notify),
+    );
   }
   return out.length > 0 ? out : undefined;
 }

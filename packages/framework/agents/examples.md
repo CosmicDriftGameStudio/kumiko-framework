@@ -14,6 +14,7 @@
 | `app-config` | kumiko.config.ts with defineAppConfig: the one feature list, client entries and ports the tooling reads. | `examples/app-config.md` |
 | `auth-claims` | r.authClaims() — features contribute identity facts into the JWT at login time with auto-prefixed keys. | `examples/auth-claims.md` |
 | `auth-foundation-providers` | Register custom tenantResolver / tenantExistence via auth-foundation extension points (no anonymousAccess callbacks). | `examples/auth-foundation-providers.md` |
+| `auth-login-methods` | Passwordless login by mailed code plus passkeys, and createEmailLoginCodeStore for an app-owned confirmation flow. | `examples/auth-login-methods.md` |
 | `auth-mfa` | createAuthMfaFeature — TOTP/2FA enrollment, login challenge, and recovery codes wired into auth-email-password. | `examples/auth-mfa.md` |
 | `basic-entity` | The simplest possible CRUD demo. About six lines of actual code. | `examples/basic-entity.md` |
 | `boot-check` | A feature declares its own mount-invariant via r.bootCheck. | `examples/boot-check.md` |

@@ -29,18 +29,33 @@ function signRawSetupBody(body: unknown): string {
 describe("mfa-setup-token wire compatibility", () => {
   test("verifies a token with tenantId minted by the previous implementation", () => {
     const result = verifyMfaSetupToken(WITH_TENANT_TOKEN, SECRET, NOW);
-    expect(result).toEqual({ ok: true, payload: WITH_TENANT_PAYLOAD, expiresAtMs: EXPIRES_AT_MS });
+    expect(result).toEqual({
+      ok: true,
+      payload: WITH_TENANT_PAYLOAD,
+      expiresAtMs: EXPIRES_AT_MS,
+      issuedAtMs: 0,
+    });
   });
 
   test("verifies a token without tenantId minted by the previous implementation", () => {
     const result = verifyMfaSetupToken(NO_TENANT_TOKEN, SECRET, NOW);
-    expect(result).toEqual({ ok: true, payload: BASE_PAYLOAD, expiresAtMs: EXPIRES_AT_MS });
+    expect(result).toEqual({
+      ok: true,
+      payload: BASE_PAYLOAD,
+      expiresAtMs: EXPIRES_AT_MS,
+      issuedAtMs: 0,
+    });
     if (result.ok) expect("tenantId" in result.payload).toBe(false);
   });
 
-  test("signing reproduces the previous tokens byte for byte", () => {
-    expect(signMfaSetupToken(WITH_TENANT_PAYLOAD, 10, SECRET, NOW).token).toBe(WITH_TENANT_TOKEN);
-    expect(signMfaSetupToken(BASE_PAYLOAD, 10, SECRET, NOW).token).toBe(NO_TENANT_TOKEN);
+  test("a freshly signed token carries its issue time and verifies", () => {
+    const { token } = signMfaSetupToken(WITH_TENANT_PAYLOAD, 10, SECRET, NOW);
+    expect(verifyMfaSetupToken(token, SECRET, NOW)).toEqual({
+      ok: true,
+      payload: WITH_TENANT_PAYLOAD,
+      expiresAtMs: EXPIRES_AT_MS,
+      issuedAtMs: NOW.epochMilliseconds,
+    });
   });
 
   test("rejects the token after its ttl", () => {

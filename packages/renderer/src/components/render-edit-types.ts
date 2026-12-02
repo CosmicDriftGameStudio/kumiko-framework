@@ -117,7 +117,7 @@ export type RenderEditProps<TValues extends FormValues, TCtx = unknown> = {
    *  editable (all hidden or read-only); `true` also enables it while the form is unchanged. */
   readonly submitWithoutChanges?: boolean;
   /** Visual style of the submit button (actionForm `submitStyle`). Default "primary". */
-  readonly submitVariant?: "primary" | "danger";
+  readonly submitVariant?: "primary" | "secondary" | "danger";
   /** Extra footer buttons (actionForm `footerActions`): each sets its `patch`
    *  on the form values, then submits through the normal validate + write path. */
   readonly footerActions?: readonly ActionFormFooterAction[];

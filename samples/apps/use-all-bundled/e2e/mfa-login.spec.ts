@@ -81,7 +81,7 @@ async function ensureSessionForDisable(
   await page.goto("/");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   const codeField = page.getByLabel("Code");
   if (await codeField.isVisible().catch(() => false)) {
     // The sixth digit submits on its own; a Verify click would race the disabled button.
@@ -141,7 +141,7 @@ test("MFA enable → logout → login challenges → TOTP → shell", async ({ p
     await page.goto("/");
     await page.getByLabel("Email").fill(email);
     await page.getByLabel("Password").fill(password);
-    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
 
     await expect(page.getByLabel("Code")).toBeVisible({ timeout: E2E_TIMEOUT_MS.navigation });
     await Promise.all([

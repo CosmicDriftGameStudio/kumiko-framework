@@ -87,6 +87,7 @@ type ActionFormPreview = { // Preview panel above the submit button: runs a quer
   bannerAction?: ActionFormSuccessLink; // Link in the `bannerField` banner, e.g. "Open the contract".
   assistField?: string; // Flat result field holding an `ActionFormPreviewBanner`, shown as an assist banner with a sparkles icon below the facts and list.
   submitLabelField?: string; // Flat result field holding the submit button label (i18n key or literal).
+  submitStyleField?: string; // Flat result field holding "primary" or "danger", the submit button's look.
   submitDisabledField?: string; // Flat result field holding a boolean: while true the submit button is locked.
   submitDisabledReasonField?: string; // Flat result field holding the sentence (i18n key or literal) that says why the submit is locked; shown as the button's tooltip.
   lockedWhileIncomplete?: true | { reasonI18nKey: string; }; // While a required field of the form is empty the preview cannot run: the submit stays locked and the reason (i18n key) shows in the panel's place.
@@ -356,6 +357,10 @@ type DashboardScreenPanel = DashboardPanelNarrow & {
   id: string;
   screen: string; // Same-feature short id or cross-feature QN `<feature>:screen:<id>`.
   label?: string;
+  statusBadge?: {
+    label: string;
+    tone?: "ok" | "warn" | "bad" | "muted";
+  }; // Status pill beside the heading of a `chromeless` panel; `label` is an i18n key.
   visibleWhen?: DashboardPanelVisibility;
   fallback?: string; // Same-feature short id or cross-feature QN `<feature>:screen:<id>` embedded in this panel's place when `visibleWhen` is unmet or its query fails (nothing while it loads).
   chromeless?: boolean; // Render the embedded form without its own card frame and padding, aligned to the dashboard's page grid like a standalone settings screen.

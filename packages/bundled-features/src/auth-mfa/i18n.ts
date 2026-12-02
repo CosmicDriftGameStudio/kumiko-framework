@@ -9,18 +9,30 @@ import { AuthMfaHandlers as H } from "./web/constants.ts";
 type LocalizedString = { readonly en: string };
 
 export const AUTH_MFA_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = {
-  [handlerTitleKey(H.enableConfirm)]: { en: "Confirm two-factor setup" },
+  "auth-mfa:notify.mfa-email-code.label": { en: "Two-step verification code" },
+  "auth-mfa:notify.mfa-email-disable-code.label": { en: "Two-step verification turn-off code" },
+  "auth-mfa:notify.mfa-email-setup-code.label": { en: "Two-step verification setup code" },
+  [handlerTitleKey(H.enableConfirm)]: { en: "Confirm two-step verification setup" },
   [handlerFieldLabelKey(H.enableConfirm, "setupToken")]: { en: "Setup token" },
   [handlerFieldLabelKey(H.enableConfirm, "code")]: { en: "Code" },
+  [handlerTitleKey(H.enableEmailConfirm)]: { en: "Confirm e-mail two-step verification setup" },
+  [handlerFieldLabelKey(H.enableEmailConfirm, "requestId")]: { en: "Request" },
+  [handlerFieldLabelKey(H.enableEmailConfirm, "code")]: { en: "Code" },
+  [handlerTitleKey(H.disableEmailConfirm)]: { en: "Turn off e-mail two-step verification" },
+  [handlerFieldLabelKey(H.disableEmailConfirm, "requestId")]: { en: "Request" },
+  [handlerFieldLabelKey(H.disableEmailConfirm, "code")]: { en: "Code" },
   "screen:auth-mfa-enable.title": {
-    en: "Two-factor authentication",
+    en: "Two-step verification",
   },
 
   "auth-mfa.screen.auth-mfa-enable.subtitle": {
-    en: "Protect your account with a code from an authenticator app.",
+    en: "Enter an additional code from an authenticator app when you sign in.",
+  },
+  "auth-mfa.screen.auth-mfa-enable.subtitleWithEmail": {
+    en: "Enter an additional code by e-mail or from an authenticator app when you sign in.",
   },
   "auth-mfa.screen.auth-mfa-disable.subtitle": {
-    en: "Turn off two-factor authentication. Other sessions and access tokens are signed out.",
+    en: "Turn off two-step verification. Other sessions and access tokens are signed out.",
   },
   "auth-mfa.screen.auth-mfa-regenerate-recovery.subtitle": {
     en: "Replace all recovery codes. The new codes are shown only once.",
@@ -38,11 +50,11 @@ export const AUTH_MFA_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = 
   "mfa.enable.reveal.savedCodes": { en: "I have saved my recovery codes." },
 
   "mfa.enable.confirm.submit": { en: "Enable" },
-  "mfa.enable.confirm.done": { en: "Two-factor authentication is now enabled." },
+  "mfa.enable.confirm.done": { en: "Two-step verification is now enabled." },
 
-  "screen:auth-mfa-disable.title": { en: "Disable two-factor authentication" },
+  "screen:auth-mfa-disable.title": { en: "Disable two-step verification" },
   "mfa.disable.submit": { en: "Disable" },
-  "mfa.disable.done": { en: "Two-factor authentication is now turned off." },
+  "mfa.disable.done": { en: "Two-step verification is now turned off." },
 
   "screen:auth-mfa-regenerate-recovery.title": { en: "Generate new recovery codes" },
   "mfa.regenerate.submit": { en: "Generate new codes" },
@@ -55,10 +67,32 @@ export const AUTH_MFA_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = 
   // action-form-shim.ts) — required by the i18n boot-validator
   // (requiredKeysFromScreen); the declarative renderer resolves this through
   // the schema payload, not a client component's t().
-  "auth-mfa:entity:__action-form__:field:code": { en: "Code from your authenticator app" },
+  "auth-mfa:entity:__action-form__:field:code": { en: "Code" },
 
-  // Tenant-settings mask of the required policy. The mask only appears with
-  // `tenantMayTightenRequiredPolicy`; the keys stay registered unconditionally so the catalog is stable.
+  "auth-mfa.screen.auth-mfa-enable-email.subtitle": {
+    en: "Receive a sign-in code by e-mail instead of using an authenticator app.",
+  },
+  "auth-mfa.screen.auth-mfa-disable-email.subtitle": {
+    en: "You get a code by e-mail when you sign in. To turn it off you first confirm with a code.",
+  },
+  "screen:auth-mfa-enable-email.title": {
+    en: "Code by e-mail",
+  },
+  "screen:auth-mfa-disable-email.title": { en: "Code by e-mail: on" },
+  "mfa.enableEmail.start": { en: "Send code" },
+  "mfa.enableEmail.reveal.title": { en: "Check your inbox" },
+  "mfa.enableEmail.reveal.hint": {
+    en: "We sent a 6-digit code to this address. Enter it below to turn on the e-mail code.",
+  },
+  "mfa.enableEmail.done": {
+    en: "The e-mail code is now turned on.",
+  },
+  "mfa.email.reveal.sentTo": { en: "Code sent to" },
+  "mfa.disableEmail.start": { en: "Turn off" },
+  "mfa.disableEmail.reveal.title": { en: "Check your inbox" },
+  "mfa.disableEmail.reveal.hint": {
+    en: "We sent a 6-digit code to this address. Enter it below to turn off the e-mail code.",
+  },
   "auth-mfa.config.required": { en: "Two-factor authentication required" },
   "auth-mfa.config.required.description": {
     en: "Who has to sign in with a second factor. Stricter than the default is possible, weaker is not.",
@@ -82,7 +116,7 @@ export const AUTH_MFA_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = 
   "auth-mfa:notify.admin-reset.label": { en: "Two-factor reset by an administrator" },
   "screen:auth-mfa-admin-reset.title": { en: "Reset two-factor authentication" },
   "auth-mfa.screen.auth-mfa-admin-reset.subtitle": {
-    en: "For when the device is lost and no recovery codes are left. The person is signed out and receives an email. They then set up two-factor authentication again. Confirm with your own password and code.",
+    en: "For when the second factor is no longer available and no recovery codes are left. The person is signed out and receives an email. They then set up two-factor authentication again. Confirm with your own password and code.",
   },
   "mfa.adminReset.submit": { en: "Reset" },
   "mfa.adminReset.done": {

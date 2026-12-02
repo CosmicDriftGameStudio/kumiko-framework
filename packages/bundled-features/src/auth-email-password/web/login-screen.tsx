@@ -1,4 +1,4 @@
-// Login handler reason codes map 1:1 to i18n keys (reasonToI18nKey): a new
+// Login handler reason codes map 1:1 to i18n keys (reasonToKey): a new
 // reason code needs a bundle entry plus a line in that mapping.
 
 import {
@@ -13,13 +13,22 @@ import { type FormEvent, type ReactNode, useState } from "react";
 import {
   type KnownLoginFailureReason,
   type LoginFailure,
+  type LoginResponse,
   requestEmailVerification,
 } from "./auth-client.ts";
-import { AuthCard } from "./auth-form-primitives.tsx";
+import { isPlausibleEmail, readLoginCodeLink } from "./auth-form-logic.ts";
+import { AuthCard, AuthNotice, HintedAction, OrDivider } from "./auth-form-primitives.tsx";
 import { DEFAULT_AUTH_PATHS, DEFAULT_FORGOT_PASSWORD_PATH } from "./auth-paths.ts";
 import { appendReturnTo, followAfterLogin, readNextFromWindow } from "./auth-redirect.ts";
-import { AuthQueries } from "./constants.ts";
+import { AuthQueries, DEFAULT_LOGIN_METHODS, type LoginMethod } from "./constants.ts";
+import { LoginCodeForm } from "./login-code-form.tsx";
+import type { LoginOptions } from "./login-options.tsx";
+import { reasonToKey } from "./login-reason-key.ts";
+import { usePasskeyLoginCapability } from "./passkey-login-capability.tsx";
 import { useSession } from "./session.tsx";
+import { passkeySignInAvailable, usePasskeyLogin } from "./use-passkey-login.ts";
+
+const EMAIL_AUTOCOMPLETE_WITH_PASSKEY = "username webauthn";
 
 // Resend state for the confirmation mail offered under the error banner on reason=email_not_verified.
 type ResendStatus =
@@ -33,6 +42,8 @@ export type AuthLegalLink = {
   readonly label: string;
   readonly href: string;
 };
+
+export { reasonToKey };
 
 export type LoginScreenProps = {
   /** Overrides the `auth.login.title` key; only for a branded title that needs no translation. */
@@ -74,49 +85,57 @@ export type LoginScreenProps = {
   /** Set by the auth gate when it shows this screen on a deep link: after login only a `next` in
    *  the URL is followed, the postAuthLanding would replace the requested page. */
   readonly keepCurrentPageAfterLogin?: boolean;
+  /** Sign-in ways to offer. Unset: what the server offers (login-options), "password" until that is known. */
+  readonly loginMethods?: readonly LoginMethod[];
+  /** Offer "Sign in with a passkey" and the browser's passkey autofill. Unset: what the server offers (login-options). */
+  readonly passkey?: boolean;
 };
 
-// Maps login-handler reason codes to i18n keys and optional interpolation parameters.
-// Unknown codes fall back to `fallbackKey` (login: `auth.errors.loginFailed`).
-export function reasonToKey(
-  failure: LoginFailure,
-  fallbackKey = "auth.errors.loginFailed",
-): {
-  readonly key: string;
-  readonly params?: Readonly<Record<string, unknown>>;
-} {
-  switch (failure.reason) {
-    case "invalid_credentials":
-      return { key: "auth.errors.invalidCredentials" };
-    case "no_membership":
-      return { key: "auth.errors.noMembership" };
-    case "account_locked":
-      if (failure.retryAfterSeconds !== undefined) {
-        return {
-          key: "auth.errors.accountLockedRetry",
-          params: { minutes: Math.ceil(failure.retryAfterSeconds / 60) },
-        };
-      }
-      return { key: "auth.errors.accountLocked" };
-    case "email_not_verified":
-      return { key: "auth.errors.emailNotVerified" };
-    case "rate_limited":
-      return { key: "auth.errors.rateLimited" };
-    case "invalid_body":
-      return { key: "auth.errors.invalidBody" };
-    case "mfa_not_supported":
-      return { key: "auth.errors.mfaNotSupported" };
-    case "mfa_setup_required":
-      return { key: "auth.errors.mfaSetupRequired" };
-    case "invalid_invite_token":
-      return { key: "auth.errors.invalidInviteToken" };
-    case "invite_email_mismatch":
-      return { key: "auth.errors.inviteEmailMismatch" };
-    case "invite_already_accepted":
-      return { key: "auth.errors.inviteAlreadyAccepted" };
-    default:
-      return { key: fallbackKey };
-  }
+function LoginErrorBanner({
+  error,
+  showResend,
+  resendStatus,
+  unlockHref,
+  onResend,
+}: {
+  readonly error: LoginFailure;
+  readonly showResend: boolean;
+  readonly resendStatus: ResendStatus;
+  readonly unlockHref: string | null;
+  readonly onResend: () => void;
+}): ReactNode {
+  const t = useTranslation();
+  const { Button, Link } = usePrimitives();
+  const { key, params } = reasonToKey(error);
+  return (
+    <AuthNotice tone="error">
+      <div className="flex flex-col gap-1">
+        <span>{t(key, params)}</span>
+        {error.reason === "email_not_verified" && showResend && (
+          <span className="self-start">
+            <Button variant="link" onClick={onResend} disabled={resendStatus.kind === "sending"}>
+              {resendStatus.kind === "sending"
+                ? t("auth.login.submitting")
+                : t("auth.login.resendVerification")}
+            </Button>
+          </span>
+        )}
+        {error.reason === "account_locked" && unlockHref !== null && (
+          <span className="self-start">
+            <Link href={unlockHref} variant="default">
+              {t("auth.login.unlockAccount")}
+            </Link>
+          </span>
+        )}
+        {resendStatus.kind === "rateLimited" && (
+          <span className="text-xs">{t("auth.login.resendRateLimited")}</span>
+        )}
+        {resendStatus.kind === "error" && (
+          <span className="text-xs">{t("auth.login.resendError")}</span>
+        )}
+      </div>
+    </AuthNotice>
+  );
 }
 
 function LoginScreenBody({
@@ -130,10 +149,12 @@ function LoginScreenBody({
   onMfaChallenge,
   onMfaSetupRequired,
   keepCurrentPageAfterLogin = false,
+  loginMethods,
+  passkey,
   loginOptions,
 }: LoginScreenProps & { readonly loginOptions: LoginOptions | null }): ReactNode {
   const t = useTranslation();
-  const { Form, Field, Input, Button, Banner, Link } = usePrimitives();
+  const { Form, Field, Input, Button, Link } = usePrimitives();
   const session = useSession();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -161,7 +182,27 @@ function LoginScreenBody({
         : null
       : unlockAccountHref;
 
+  const [passkeyError, setPasskeyError] = useState<LoginFailure | null>(null);
+  const passkeyCapability = usePasskeyLoginCapability();
+  const offersPasskey = passkeySignInAvailable(
+    passkeyCapability,
+    passkey ?? loginOptions?.passkey === true,
+  );
+  const { signInWithButton: signInWithPasskeyButton, abortAutofill } = usePasskeyLogin({
+    capability: passkeyCapability,
+    enabled: offersPasskey,
+    onSuccess: (data: LoginResponse) => {
+      const keepCurrentPage = session.inputKeptOnSessionEnd === true;
+      void session.refresh().then(() => {
+        if (!keepCurrentPage) followAfterLogin(data.landingPath, keepCurrentPageAfterLogin);
+      });
+    },
+    onFailure: setPasskeyError,
+  });
+
   const doSubmit = async (): Promise<void> => {
+    abortAutofill();
+    setPasskeyError(null);
     setSubmitting(true);
     setError(null);
     setResendStatus({ kind: "idle" });
@@ -217,86 +258,125 @@ function LoginScreenBody({
     }
   };
 
+  const methods = loginMethods ?? loginOptions?.loginMethods ?? DEFAULT_LOGIN_METHODS;
+  const offersPassword = methods.includes("password");
+  const offersCode = methods.includes("code");
+  // A mail link with a code always opens the code way, even if the password form is the default.
+  const [openedByCodeLink] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      readLoginCodeLink(window.location.search, window.location.hash) !== null,
+  );
+  const [codeChosen, setCodeChosen] = useState(openedByCodeLink);
+  const [sendCodeOnOpen, setSendCodeOnOpen] = useState(false);
+  const showCodeForm = offersCode && (!offersPassword || codeChosen);
+
+  const passkeyButton = offersPasskey ? (
+    <HintedAction hint={t("auth.login.passkeyHint")}>
+      <Button
+        variant="secondary"
+        onClick={() => {
+          setPasskeyError(null);
+          void signInWithPasskeyButton();
+        }}
+      >
+        {t("auth.login.passkeySignIn")}
+      </Button>
+    </HintedAction>
+  ) : null;
+
   const effectiveTitle = title ?? t("auth.login.title");
   const effectiveSubmit = submitLabel ?? t("auth.login.submit");
 
   return (
     <AuthCard title={effectiveTitle} subtitle={subtitle}>
-      <Form onSubmit={onSubmit}>
-        <Field id="login-email" label={t("auth.login.email")} required>
-          <Input
-            kind="email"
-            id="login-email"
-            name="login-email"
-            value={email}
-            onChange={setEmail}
-            disabled={submitting}
-            required
-            autoComplete="email"
-          />
-        </Field>
-        <Field id="login-password" label={t("auth.login.password")} required>
-          <Input
-            kind="password"
-            id="login-password"
-            name="login-password"
-            value={password}
-            onChange={setPassword}
-            disabled={submitting}
-            required
-            autoComplete="current-password"
-          />
-        </Field>
-        {session.signedOutReason === "session-ended" && (
-          <Banner variant="info">{t("auth.login.sessionEnded")}</Banner>
-        )}
-        {resendStatus.kind === "success" ? (
-          <Banner variant="info">{t("auth.login.resendSuccess")}</Banner>
-        ) : error !== null ? (
-          <Banner variant="error">
-            <div className="flex flex-col gap-1">
-              <span>
-                {(() => {
-                  const { key, params } = reasonToKey(error);
-                  return t(key, params);
-                })()}
-              </span>
-              {error.reason === "email_not_verified" &&
-                email.trim().length > 0 &&
-                email === failedLoginEmail && (
-                  <span className="self-start">
-                    <Button
-                      variant="link"
-                      onClick={() => void onResend()}
-                      disabled={resendStatus.kind === "sending"}
-                    >
-                      {resendStatus.kind === "sending"
-                        ? t("auth.login.submitting")
-                        : t("auth.login.resendVerification")}
-                    </Button>
-                  </span>
-                )}
-              {error.reason === "account_locked" && effectiveUnlockHref !== null && (
-                <span className="self-start">
-                  <Link href={effectiveUnlockHref} variant="default">
-                    {t("auth.login.unlockAccount")}
-                  </Link>
-                </span>
-              )}
-              {resendStatus.kind === "rateLimited" && (
-                <span className="text-xs">{t("auth.login.resendRateLimited")}</span>
-              )}
-              {resendStatus.kind === "error" && (
-                <span className="text-xs">{t("auth.login.resendError")}</span>
-              )}
-            </div>
-          </Banner>
-        ) : null}
-        <Button type="submit" loading={submitting} disabled={submitting}>
-          {submitting ? t("auth.login.submitting") : effectiveSubmit}
-        </Button>
-      </Form>
-      {effectiveForgotHref !== null && (
+      {showCodeForm ? (
+        <LoginCodeForm
+          initialEmail={email}
+          {...(offersPasskey && { emailAutoComplete: EMAIL_AUTOCOMPLETE_WITH_PASSKEY })}
+          emailStageExtra={
+            passkeyButton === null ? null : (
+              <>
+                <OrDivider />
+                {passkeyButton}
+              </>
+            )
+          }
+          {...(offersPassword && { onUsePassword: () => setCodeChosen(false) })}
+          {...(onMfaChallenge !== undefined && { onMfaChallenge })}
+          {...(onMfaSetupRequired !== undefined && { onMfaSetupRequired })}
+          keepCurrentPageAfterLogin={keepCurrentPageAfterLogin}
+          sendOnMount={sendCodeOnOpen}
+        />
+      ) : (
+        <Form onSubmit={onSubmit}>
+          <Field id="login-email" label={t("auth.login.email")} required>
+            <Input
+              kind="email"
+              id="login-email"
+              name="login-email"
+              value={email}
+              onChange={setEmail}
+              disabled={submitting}
+              required
+              autoComplete={offersPasskey ? EMAIL_AUTOCOMPLETE_WITH_PASSKEY : "email"}
+            />
+          </Field>
+          <Field id="login-password" label={t("auth.login.password")} required>
+            <Input
+              kind="password"
+              id="login-password"
+              name="login-password"
+              value={password}
+              onChange={setPassword}
+              disabled={submitting}
+              required
+              autoComplete="current-password"
+            />
+          </Field>
+          {session.signedOutReason === "session-ended" && (
+            <AuthNotice tone="info">{t("auth.login.sessionEnded")}</AuthNotice>
+          )}
+          {resendStatus.kind === "success" ? (
+            <AuthNotice tone="success">{t("auth.login.resendSuccess")}</AuthNotice>
+          ) : error !== null ? (
+            <LoginErrorBanner
+              error={error}
+              showResend={email.trim().length > 0 && email === failedLoginEmail}
+              resendStatus={resendStatus}
+              unlockHref={effectiveUnlockHref}
+              onResend={() => void onResend()}
+            />
+          ) : null}
+          <Button type="submit" loading={submitting} disabled={submitting}>
+            {submitting ? t("auth.login.submitting") : effectiveSubmit}
+          </Button>
+        </Form>
+      )}
+      {passkeyError !== null && (
+        <AuthNotice tone="error">
+          {(() => {
+            const { key, params } = reasonToKey(passkeyError, "auth.login.passkeyFailed");
+            return t(key, params);
+          })()}
+        </AuthNotice>
+      )}
+      {!showCodeForm && (passkeyButton !== null || offersCode) && <OrDivider />}
+      {!showCodeForm && passkeyButton}
+      {!showCodeForm && offersCode && (
+        <HintedAction hint={t("auth.login.codeStartHint")}>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setSendCodeOnOpen(isPlausibleEmail(email));
+              setCodeChosen(true);
+            }}
+          >
+            {t("auth.login.codeStart")}
+          </Button>
+        </HintedAction>
+      )}
+      {!showCodeForm && effectiveForgotHref !== null && (
         <Link href={effectiveForgotHref} variant="muted" className="self-center">
           {t("auth.login.forgotPassword")}
         </Link>
@@ -322,13 +402,17 @@ function LoginScreenBody({
   );
 }
 
-type LoginOptions = { readonly passwordReset: boolean; readonly accountUnlock: boolean };
-
 function LoginScreenWithQueriedOptions(props: LoginScreenProps): ReactNode {
   const { data } = useQuery<LoginOptions>(
     AuthQueries.loginOptions,
     {},
-    { enabled: props.forgotPasswordHref === undefined || props.unlockAccountHref === undefined },
+    {
+      enabled:
+        props.forgotPasswordHref === undefined ||
+        props.unlockAccountHref === undefined ||
+        props.loginMethods === undefined ||
+        props.passkey === undefined,
+    },
   );
   return <LoginScreenBody {...props} loginOptions={data} />;
 }

@@ -1,5 +1,11 @@
 // Public API of the auth-foundation bundled-feature.
 
+export {
+  type AccountClaimCleanup,
+  EXT_ACCOUNT_CLAIM_CLEANUP,
+  isAccountClaimCleanup,
+  removeFactorsOfClaimedAccount,
+} from "./account-claim-cleanup.ts";
 export { revokeAllUserCredentials } from "./credential-revoker.ts";
 export { authEnvSchema } from "./env.ts";
 export {

@@ -42,6 +42,7 @@ import {
   ActionFormPreviewPanel,
   type PreviewSubmitGate,
   previewSlotProps,
+  type SubmitStyle,
 } from "./action-form-preview.tsx";
 import {
   actionFormSubmittableFields,
@@ -413,6 +414,15 @@ function resolveSubmitLabelProps(input: {
   return submitLabelFallback === undefined ? {} : { submitLabelText: submitLabelFallback };
 }
 
+// The preview's style (submitStyleField) wins over the screen's static submitStyle.
+function submitVariantProps(
+  previewStyle: SubmitStyle | undefined,
+  screenStyle: SubmitStyle | undefined,
+): { readonly submitVariant?: SubmitStyle } {
+  const submitVariant = previewStyle ?? screenStyle;
+  return submitVariant === undefined ? {} : { submitVariant };
+}
+
 function renderDetailTarget(input: {
   readonly actionId: string;
   readonly schema: FeatureSchema;
@@ -674,6 +684,7 @@ export function ActionFormBody({
   const [formEpoch, setFormEpoch] = useState(0);
   const [previewGate, setPreviewGate] = useState<PreviewSubmitGate | undefined>(undefined);
   const [previewSubmitLabel, setPreviewSubmitLabel] = useState<string | undefined>(undefined);
+  const [previewSubmitStyle, setPreviewSubmitStyle] = useState<SubmitStyle | undefined>(undefined);
   const confirmAndLabels = useActionFormConfirmAndLabels(
     screen,
     schema.featureName,
@@ -850,6 +861,7 @@ export function ActionFormBody({
         locale={locale}
         onSubmitGate={setPreviewGate}
         onSubmitLabel={setPreviewSubmitLabel}
+        onSubmitStyle={setPreviewSubmitStyle}
       />
     );
   const markedRequiredFields = new Set(
@@ -942,7 +954,7 @@ export function ActionFormBody({
         onDirtyChange={handleDirtyChange}
         {...((insideDrawer || screenFillsHeight(screen)) && { fillScreenHeight: true })}
         {...submitLabelProps}
-        {...(screen.submitStyle !== undefined && { submitVariant: screen.submitStyle })}
+        {...submitVariantProps(previewSubmitStyle, screen.submitStyle)}
         {...(screen.footerActions !== undefined && { footerActions: screen.footerActions })}
         formErrorOnTop
         {...(screen.fieldDescriptions !== undefined && {

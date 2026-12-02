@@ -20,9 +20,10 @@ import {
 import { type FormEvent, type ReactNode, useState } from "react";
 import { requestSignup } from "./auth-client.ts";
 import { retryAfterMinutes } from "./auth-form-logic.ts";
-import { AuthCard } from "./auth-form-primitives.tsx";
+import { ADDRESS_MARKER, AuthCard, AuthNotice, textWithAddress } from "./auth-form-primitives.tsx";
 import { resolveReturnTo } from "./auth-redirect.ts";
 import { AuthQueries } from "./constants.ts";
+import { isPasswordlessApp, WithLoginOptions } from "./login-options.tsx";
 import { hasLikelyAuthSession } from "./session.tsx";
 
 export type SignupScreenProps = {
@@ -36,15 +37,30 @@ export type SignupScreenProps = {
   readonly returnTo?: string;
 };
 
-function SignupScreenBody({
+function HaveAccountLine({ loginHref }: { readonly loginHref: string }): ReactNode {
+  const t = useTranslation();
+  const { Link } = usePrimitives();
+  return (
+    <p className="text-center text-sm text-muted-foreground">
+      {t("auth.signup.haveAccountPrompt")}{" "}
+      <Link href={loginHref}>{t("auth.signup.haveAccountLink")}</Link>
+    </p>
+  );
+}
+
+function SignupScreenView({
   title,
   subtitle,
   loginHref = "/login",
   returnTo,
   registrationOpen,
-}: SignupScreenProps & { readonly registrationOpen: boolean | "unknown" }): ReactNode {
+  passwordless,
+}: SignupScreenProps & {
+  readonly registrationOpen: boolean | "unknown";
+  readonly passwordless: boolean;
+}): ReactNode {
   const t = useTranslation();
-  const { Form, Field, Input, Button, Banner, Link } = usePrimitives();
+  const { Form, Field, Input, Button } = usePrimitives();
   const [email, setEmail] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
@@ -105,10 +121,8 @@ function SignupScreenBody({
   if (!registrationOpen) {
     return (
       <AuthCard title={effectiveTitle} subtitle={subtitle}>
-        <Banner variant="info">{t("auth.signup.closed")}</Banner>
-        <Link href={loginHref} variant="muted">
-          {t("auth.signup.haveAccount")}
-        </Link>
+        <AuthNotice tone="info">{t("auth.signup.closed")}</AuthNotice>
+        <HaveAccountLine loginHref={loginHref} />
       </AuthCard>
     );
   }
@@ -117,20 +131,30 @@ function SignupScreenBody({
     <AuthCard title={effectiveTitle} subtitle={subtitle}>
       {done ? (
         <>
-          <Banner variant="info">
+          <AuthNotice tone="success">
             <p className="font-medium text-foreground">{t("auth.signup.successTitle")}</p>
-            <p className="mt-1">{t("auth.signup.successBody")}</p>
-          </Banner>
+            <p className="mt-1">
+              {textWithAddress(
+                t(
+                  passwordless ? "auth.signup.successBodyPasswordless" : "auth.signup.successBody",
+                  {
+                    email: ADDRESS_MARKER,
+                  },
+                ),
+                email.trim(),
+              )}
+            </p>
+          </AuthNotice>
           <Button variant="secondary" onClick={onResend} disabled={submitting}>
             {t("auth.signup.resend")}
           </Button>
-          <Link href={loginHref} variant="muted">
-            {t("auth.signup.haveAccount")}
-          </Link>
+          <HaveAccountLine loginHref={loginHref} />
         </>
       ) : (
         <>
-          <p className="text-sm text-muted-foreground">{t("auth.signup.intro")}</p>
+          <p className="text-sm text-muted-foreground">
+            {t(passwordless ? "auth.signup.introPasswordless" : "auth.signup.intro")}
+          </p>
           <Form onSubmit={onSubmit}>
             <Field id="signup-email" label={t("auth.signup.email")} required>
               <Input
@@ -144,17 +168,26 @@ function SignupScreenBody({
                 autoComplete="email"
               />
             </Field>
-            {error !== null && <Banner variant="error">{error}</Banner>}
+            {error !== null && <AuthNotice tone="error">{error}</AuthNotice>}
             <Button type="submit" loading={submitting} disabled={submitting}>
               {submitting ? t("auth.signup.submitting") : t("auth.signup.submit")}
             </Button>
           </Form>
-          <Link href={loginHref} variant="muted" className="self-center">
-            {t("auth.signup.haveAccount")}
-          </Link>
+          <HaveAccountLine loginHref={loginHref} />
         </>
       )}
     </AuthCard>
+  );
+}
+
+// Passwordless apps (loginMethods without "password") do not set a password after the mail link, so the texts must not promise one.
+function SignupScreenBody(
+  props: SignupScreenProps & { readonly registrationOpen: boolean | "unknown" },
+): ReactNode {
+  return (
+    <WithLoginOptions>
+      {(options) => <SignupScreenView {...props} passwordless={isPasswordlessApp(options)} />}
+    </WithLoginOptions>
   );
 }
 

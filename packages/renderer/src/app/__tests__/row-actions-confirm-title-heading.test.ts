@@ -1,6 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import type { RelatedListToolbarAction } from "@cosmicdrift/kumiko-framework/ui-types";
-import type { Dispatcher } from "../../headless/index.ts";
+import type { Dispatcher, ListRowViewModel } from "../../headless/index.ts";
+import type { ActionNotice, ActionNotifier } from "../client-actions.tsx";
 import { buildListBulkActions } from "../list-bulk-actions.ts";
 import type { NavApi } from "../nav.tsx";
 import {
@@ -29,6 +30,46 @@ const writeWithTitle = {
   confirm: "confirm.text",
   confirmTitle: "confirm.title",
 } as const;
+
+describe("successMessage on a writeHandler row action", () => {
+  const row = { id: "r1", values: { id: "r1" } } as unknown as ListRowViewModel;
+  const okDispatcher = {
+    write: async () => ({ isSuccess: true, data: {} }),
+  } as unknown as Dispatcher;
+
+  function triggerDelete(successMessage: string | undefined, notify: ActionNotifier) {
+    const actions = buildProjectionRowActions({
+      rowActions: [
+        {
+          kind: "writeHandler",
+          id: "delete",
+          label: "actions.delete",
+          handler: "subs:write:sub:delete",
+          ...(successMessage !== undefined && { successMessage }),
+        },
+      ],
+      translate,
+      dispatcher: okDispatcher,
+      nav,
+      refetch: async () => {},
+      host: undefined,
+      clientActions: { handlers: undefined, notify },
+    });
+    return actions?.find((a) => a.id === "delete")?.onTrigger(row);
+  }
+
+  test("the translated message goes to the notifier as a success after the write", async () => {
+    const notify = mock((_notice: ActionNotice) => {});
+    await triggerDelete("actions.deleted", notify);
+    expect(notify).toHaveBeenCalledWith({ tone: "success", text: "t(actions.deleted)" });
+  });
+
+  test("without a message nothing is announced", async () => {
+    const notify = mock((_notice: ActionNotice) => {});
+    await triggerDelete(undefined, notify);
+    expect(notify).not.toHaveBeenCalled();
+  });
+});
 
 describe("confirmTitle", () => {
   test("a row action carries the translated dialog heading, without it the field is absent", () => {

@@ -14,6 +14,10 @@ export const Routes = {
   exportXlsx: "/export/xlsx",
   auth: "/auth",
   authLogin: "/auth/login",
+  authRequestLoginCode: "/auth/request-login-code",
+  authLoginWithCode: "/auth/login-with-code",
+  authPasskeyLoginOptions: "/auth/passkey/login-options",
+  authPasskeyLoginVerify: "/auth/passkey/login-verify",
   authSessionExchange: "/auth/session-exchange",
   authMfaVerify: "/auth/mfa/verify",
   authMfaPreauthEnableStart: "/auth/mfa/preauth-enable-start",
@@ -46,6 +50,10 @@ export const Routes = {
 // The auth middleware skips these paths.
 export const PUBLIC_API_PATHS: ReadonlySet<string> = new Set([
   `/api${Routes.authLogin}`,
+  `/api${Routes.authRequestLoginCode}`,
+  `/api${Routes.authPasskeyLoginOptions}`,
+  `/api${Routes.authLoginWithCode}`,
+  `/api${Routes.authPasskeyLoginVerify}`,
   `/api${Routes.authSessionExchange}`,
   `/api${Routes.authMfaVerify}`,
   `/api${Routes.authMfaPreauthEnableStart}`,
@@ -75,6 +83,8 @@ export const PUBLIC_API_PATHS: ReadonlySet<string> = new Set([
 // so the Origin guard covers them although no auth runs there.
 export const SESSION_MINTING_PUBLIC_API_PATHS: ReadonlySet<string> = new Set([
   `/api${Routes.authLogin}`,
+  `/api${Routes.authLoginWithCode}`,
+  `/api${Routes.authPasskeyLoginVerify}`,
   `/api${Routes.authSessionExchange}`,
   `/api${Routes.authMfaVerify}`,
   `/api${Routes.authMfaPreauthConfirm}`,

@@ -1,4 +1,5 @@
 import type { HandlerContext, SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine";
+import { rememberLoginIp } from "./known-login-ips.ts";
 import { sessionLocaleField } from "./session-locale-field.ts";
 import { sessionTimezoneField } from "./session-timezone-field.ts";
 
@@ -23,6 +24,7 @@ export async function mintAuthSession(
     ...sessionTimezoneField(input.timezone),
     ...sessionLocaleField(input.locale),
   };
+  await rememberLoginIp(ctx.services.redis, input.userId);
   const claims = await ctx.auth.resolveClaims(baseSession);
   return Object.keys(claims).length > 0 ? { ...baseSession, claims } : baseSession;
 }

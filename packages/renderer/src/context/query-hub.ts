@@ -31,6 +31,8 @@ export type QueryHub = {
   readonly subscribe: (key: string, request: QueryHubRequest, listener: () => void) => () => void;
   readonly getState: (key: string) => QueryEntryState | undefined;
   readonly load: (key: string, mode: QueryLoadMode) => Promise<void>;
+  // Reloads every mounted query of this type whatever its payload; for a writer that sits beside the list it changes.
+  readonly reloadType: (type: string) => Promise<void>;
   readonly watchLive: (
     key: string,
     subscribeLive: LiveEventSubscriber,
@@ -200,6 +202,17 @@ export function createQueryHub(dispatcher: Dispatcher, pools: QueryPools): Query
     getState: (key) => entries.get(key)?.state,
 
     load,
+
+    async reloadType(type) {
+      const keys = [...entries]
+        // An idle entry (autoLoad off, never answered) belongs to an owner that loads it on demand.
+        .filter(
+          ([, entry]) =>
+            entry.request.type === type && (entry.request.autoLoad || entry.state.hasData),
+        )
+        .map(([key]) => key);
+      await Promise.all(keys.map((key) => load(key, "refetch")));
+    },
 
     watchLive(key, subscribeLive, liveEntities) {
       const entry = entries.get(key);

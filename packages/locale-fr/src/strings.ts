@@ -78,10 +78,13 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Trop d'événements pour l'export. Choisissez une période plus courte.",
   "audit:nav.auditLog": "Journal d'audit",
   "audit:nav.auditLogAllTenants": "Journal d'audit global",
-  "auth-mfa:entity:__action-form__:field:code": "Code de votre application d'authentification",
+  "auth-mfa:entity:__action-form__:field:code": "Code",
   "auth.errors.accountLocked": "Compte temporairement verrouillé.",
   "auth.errors.accountLockedRetry": "Compte verrouillé. Réessayez dans {minutes} minutes.",
   "auth.errors.rateLimitedRetry": "Trop de demandes. Réessayez dans {minutes} minutes.",
+  "auth.errors.rateLimitedWait": "Trop de tentatives. Patientez {minutes} minutes.",
+  "auth.errors.rateLimitedCountdown":
+    "Trop de tentatives. Patientez avant de pouvoir demander un nouveau code.",
   "auth.errors.accountRestricted":
     "Compte suspendu (RGPD, art. 18). Levez la suspension pour vous reconnecter.",
   "auth.errors.emailNotVerified": "L'adresse e-mail n'est pas encore confirmée.",
@@ -96,6 +99,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.errors.invalidResetToken": "Le lien n'est pas valide ou a expiré. Demandez-en un nouveau.",
   "auth.errors.invalidSignupToken":
     "Le lien d'activation n'est pas valide ou a expiré. Demandez-en un nouveau.",
+  "auth.errors.invalidLoginCode":
+    "Le code est incorrect ou a expiré. Vérifiez les chiffres ou demandez un nouveau code.",
   "auth.errors.invalidUnlockToken":
     "Le lien de déverrouillage n'est pas valide ou a expiré. Demandez-en un nouveau.",
   "auth.errors.invalidVerificationToken": "Le lien de confirmation n'est pas valide ou a expiré.",
@@ -103,7 +108,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.errors.mfaNotSupported":
     "Cette application ne prend pas en charge la vérification en deux étapes. Contactez le support.",
   "auth.errors.mfaSetupRequired":
-    "L'authentification à deux facteurs est requise. Contactez votre administrateur.",
+    "La vérification en deux étapes est requise. Contactez votre administrateur.",
   "auth.errors.noMembership": "Ce compte n'a accès à aucune organisation.",
   "auth.errors.originNotAllowed": "Les requêtes provenant de cette origine ne sont pas autorisées.",
   "auth.errors.rateLimited": "Trop de tentatives de connexion. Patientez un instant.",
@@ -143,6 +148,29 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.login.resendSuccess": "Nous vous avons envoyé un nouvel e-mail de confirmation.",
   "auth.login.resendVerification": "Renvoyer l'e-mail de confirmation",
   "auth.login.sessionEnded": "Votre session a pris fin. Veuillez vous reconnecter.",
+  "auth.login.codeStart": "M'envoyer un code de connexion par e-mail",
+  "auth.login.or": "ou",
+  "auth.login.codeSend": "Envoyer le code",
+  "auth.login.codeSendIn": "Envoyer le code ({wait})",
+  "auth.login.codeStartHint": "Sans mot de passe, par code sur votre e-mail",
+  "auth.login.codeSent":
+    "Nous avons envoyé un code à {email}, s'il existe un compte pour cette adresse. Il est valable 10 minutes.",
+  "auth.login.codeResend": "Envoyer un nouveau code",
+  "auth.login.codeResendIn": "Envoyer un nouveau code ({seconds} s)",
+  "auth.login.codeSpamHint": "Pas de mail ? Regardez aussi dans vos courriers indésirables.",
+  "auth.login.codeFromLink": "Code de votre e-mail repris.",
+  "auth.login.codeEnter":
+    "Vous avez ouvert le lien sur un autre appareil. Par sécurité, saisissez le code reçu par e-mail.",
+  "auth.login.codeLabel": "Code",
+  "auth.login.codeSubmit": "Se connecter",
+  "auth.login.codeOtherEmail": "Utiliser une autre adresse",
+  "auth.login.codeUsePassword": "Se connecter avec un mot de passe",
+  "auth.login.passkeyHint": "Empreinte, visage ou code PIN de l'appareil",
+  "auth.login.codeIncomplete": "Saisissez les 6 chiffres.",
+  "auth.login.passkeySignIn": "Se connecter avec une clé d'accès",
+  "auth.login.passkeyFailed": "La connexion avec la clé d'accès a échoué.",
+  "auth.signupComplete.introPasswordless":
+    "Un dernier clic par sécurité. Vous n'avez pas besoin de mot de passe.",
   "auth.login.submit": "Se connecter",
   "auth.login.submitting": "…",
   "auth.login.title": "Connexion",
@@ -152,16 +180,16 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth-email-password:notify.email-verification.label": "Vérification de l'e-mail",
   "auth-email-password:notify.signup-activation.label": "Activation de l'inscription",
   "auth-email-password:notify.invite.label": "Invitation",
+  "auth-email-password:notify.login-code.label": "Code de connexion",
   "auth.login.unlockAccount": "Déverrouiller le compte ?",
   "auth.mail.activation.button": "Activer le compte",
-  "auth.mail.activation.expiry": "Le lien est valable {duration} (jusqu'au {when}).",
-  "auth.mail.activation.greeting": "Bienvenue,",
+  "auth.mail.activation.expiry": "Le lien est valable {duration}.",
+  "auth.mail.activation.greeting": "Bonjour,",
   "auth.mail.activation.ignore":
     "Si vous ne vous êtes pas inscrit, vous pouvez ignorer cet e-mail — aucun compte n'est créé tant que vous n'ouvrez pas le lien.",
   "auth.mail.activation.intro":
-    "cliquez sur le lien ci-dessous pour activer votre compte {app}. L'étape suivante consiste à choisir votre mot de passe :",
-  "auth.mail.activation.subject": "{app} — Activez votre compte",
-  "auth.mail.appNameDefault": "Compte",
+    "cliquez sur le lien ci-dessous pour activer votre compte. L'étape suivante consiste à choisir votre mot de passe :",
+  "auth.mail.activation.subject": "Activez votre compte",
   "auth.mail.initialPassword.button": "Définir le mot de passe",
   "auth.mail.initialPassword.expiry":
     "Le lien est valable {duration} (jusqu'au {when}). Ensuite, utilisez « Mot de passe oublié ? » sur la page de connexion.",
@@ -169,46 +197,54 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.mail.initialPassword.ignore":
     "Si vous n'attendiez pas ce compte, vous pouvez ignorer cet e-mail.",
   "auth.mail.initialPassword.intro":
-    "votre compte {app} a été créé. Cliquez sur le lien ci-dessous pour définir votre mot de passe :",
-  "auth.mail.initialPassword.subject": "{app} — Votre accès : définissez votre mot de passe",
+    "votre compte a été créé. Cliquez sur le lien ci-dessous pour définir votre mot de passe :",
+  "auth.mail.initialPassword.subject": "Votre accès : définissez votre mot de passe",
   "auth.mail.invite.button": "Accepter l'invitation",
   "auth.mail.invite.expiry": "Le lien est valable {duration} (jusqu'au {when}).",
   "auth.mail.invite.greeting": "Bonjour,",
   "auth.mail.invite.ignore":
     "Si vous n'attendiez pas cette invitation, vous pouvez ignorer cet e-mail.",
   "auth.mail.invite.intro":
-    "vous avez été invité à un espace de travail {app} en tant que {role}. Cliquez sur le lien ci-dessous pour accepter :",
-  "auth.mail.invite.subject": "{app} — Invitation à l'espace de travail",
+    "vous avez été invité à un espace de travail en tant que {role}. Cliquez sur le lien ci-dessous pour accepter :",
+  "auth.mail.invite.subject": "Invitation à l'espace de travail",
   "auth.mail.reset.button": "Réinitialiser le mot de passe",
   "auth.mail.reset.expiry": "Le lien est valable {duration} (jusqu'au {when}).",
   "auth.mail.reset.greeting": "Bonjour,",
   "auth.mail.reset.ignore":
     "Si vous n'avez pas demandé de réinitialisation, vous pouvez ignorer cet e-mail — votre mot de passe ne changera pas.",
   "auth.mail.reset.intro":
-    "vous avez demandé la réinitialisation du mot de passe de {app}. Cliquez sur le lien ci-dessous pour définir un nouveau mot de passe :",
-  "auth.mail.reset.subject": "{app} — Réinitialisez votre mot de passe",
+    "vous avez demandé la réinitialisation du mot de passe. Cliquez sur le lien ci-dessous pour définir un nouveau mot de passe :",
+  "auth.mail.reset.subject": "Réinitialisez votre mot de passe",
+  "auth.mail.loginCode.subject": "{code} est votre code de connexion",
+  "auth.mail.loginCode.title": "Votre code de connexion",
+  "auth.mail.loginCode.intro": "Utilisez ce code pour vous connecter :",
+  "auth.mail.loginCode.expiry":
+    "Le code est valable {validFor} et ne peut être utilisé qu'une seule fois.",
+  "auth.mail.loginCode.ignore":
+    "Si vous n'avez pas essayé de vous connecter, vous pouvez ignorer cet e-mail.",
+  "auth.mail.loginCode.linkText": "Ou connectez-vous directement :",
+  "auth.mail.loginCode.linkLabel": "Se connecter avec ce code",
   "auth.mail.unlock.button": "Déverrouiller le compte",
   "auth.mail.unlock.expiry": "Le lien est valable {duration} (jusqu'au {when}).",
   "auth.mail.unlock.greeting": "Bonjour,",
   "auth.mail.unlock.ignore":
     "Si vous n'êtes pas à l'origine de ce verrouillage, vous pouvez ignorer cet e-mail — le verrouillage expire de lui-même.",
   "auth.mail.unlock.intro":
-    "votre compte {app} a été temporairement verrouillé après plusieurs tentatives de connexion échouées. Cliquez sur le lien ci-dessous pour le déverrouiller immédiatement :",
-  "auth.mail.unlock.subject": "{app} — Déverrouillez votre compte",
+    "votre compte a été temporairement verrouillé après plusieurs tentatives de connexion échouées. Cliquez sur le lien ci-dessous pour le déverrouiller immédiatement :",
+  "auth.mail.unlock.subject": "Déverrouillez votre compte",
   "auth.mail.verify.button": "Confirmer l'e-mail",
   "auth.mail.verify.expiry": "Le lien est valable {duration} (jusqu'au {when}).",
   "auth.mail.verify.greeting": "Bienvenue,",
   "auth.mail.verify.ignore": "Si vous n'avez pas créé ce compte, vous pouvez ignorer cet e-mail.",
-  "auth.mail.verify.intro":
-    "veuillez confirmer votre adresse e-mail pour {app} afin d'activer votre compte :",
-  "auth.mail.verify.subject": "{app} — Confirmez votre adresse e-mail",
+  "auth.mail.verify.intro": "veuillez confirmer votre adresse e-mail afin d'activer votre compte :",
+  "auth.mail.verify.subject": "Confirmez votre adresse e-mail",
   "auth.mfa.disable.cancel": "Annuler",
   "auth.mfa.disable.code": "Code de votre application d'authentification",
   "auth.mfa.disable.confirm": "Désactiver",
   "auth.mfa.disable.description":
     "Confirmez avec un code de votre application d'authentification ou un code de récupération. Votre compte ne sera alors protégé que par votre mot de passe.",
-  "auth.mfa.disable.title": "Désactiver l'authentification à deux facteurs",
-  "auth.mfa.disable.trigger": "Désactiver l'authentification à deux facteurs",
+  "auth.mfa.disable.title": "Désactiver la vérification en deux étapes",
+  "auth.mfa.disable.trigger": "Désactiver la vérification en deux étapes",
   "auth.mfa.enable.acknowledge": "J'ai enregistré mes codes de récupération.",
   "auth.mfa.enable.code": "Code de votre application d'authentification",
   "auth.mfa.enable.manualEntry": "Ou saisissez-le manuellement :",
@@ -219,11 +255,12 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.mfa.errors.challengeExpired": "Votre connexion a expiré. Veuillez vous reconnecter.",
   "auth.mfa.errors.invalidChallengeToken": "Votre connexion a expiré. Veuillez vous reconnecter.",
   "auth.mfa.errors.invalidCode": "Code invalide. Veuillez réessayer.",
+  "auth.mfa.errors.codeIncomplete": "Saisissez les 6 chiffres.",
   "auth.mfa.errors.invalidRecoveryCode": "Code de récupération invalide.",
   "auth.mfa.errors.invalidSetupToken": "La configuration a expiré. Veuillez recommencer.",
   "auth.mfa.errors.invalidTotpCode": "Code invalide. Veuillez réessayer.",
-  "auth.mfa.errors.mfaAlreadyEnabled": "L'authentification à deux facteurs est déjà activée.",
-  "auth.mfa.errors.mfaNotEnabled": "L'authentification à deux facteurs n'est pas activée.",
+  "auth.mfa.errors.mfaAlreadyEnabled": "La vérification en deux étapes est déjà activée.",
+  "auth.mfa.errors.mfaNotEnabled": "La vérification en deux étapes n'est pas activée.",
   "auth.mfa.errors.setupFailed": "Échec de la configuration. Veuillez réessayer.",
   "auth.mfa.errors.tooManyAttempts": "Trop de tentatives échouées. Veuillez vous reconnecter.",
   "auth.mfa.errors.tooManyAttemptsWithSeconds":
@@ -246,8 +283,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Scannez le code QR avec une application d'authentification (p. ex. Google Authenticator, 1Password).",
   "auth.mfa.setup.start": "Démarrer la configuration",
   "auth.mfa.setup.subtitle":
-    "Votre compte exige l'authentification à deux facteurs. Configurez-la maintenant pour vous connecter.",
-  "auth.mfa.setup.title": "Authentification à deux facteurs requise",
+    "Votre compte nécessite une deuxième étape à la connexion. Choisissez comment la recevoir.",
+  "auth.mfa.setup.title": "Configurer la vérification en deux étapes",
   "auth.mfa.verify.backToLogin": "Retour à la connexion",
   "auth.mfa.verify.code": "Code",
   "auth.mfa.verify.recoveryCode": "Code de récupération",
@@ -302,12 +339,12 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.signup.submit": "Envoyer le lien d'activation",
   "auth.signup.submitting": "…",
   "auth.signup.successBody":
-    "Nous vous avons envoyé un lien d'activation. Cliquez dessus pour définir votre mot de passe et vous connecter.",
+    "Nous avons envoyé un lien d'activation à {email}. Cliquez dessus pour définir votre mot de passe et vous connecter.",
   "auth.signup.successTitle": "E-mail envoyé",
   "auth.signup.title": "Créer un compte",
   "auth.signupComplete.activated": "Votre compte est actif et vous êtes connecté.",
   "auth.signupComplete.activatedMfaPending":
-    "Votre compte est actif. Connectez-vous pour configurer l'authentification à deux facteurs.",
+    "Votre compte est actif. Connectez-vous pour configurer la vérification en deux étapes.",
   "auth.signupComplete.activatedTitle": "Compte activé",
   "auth.signupComplete.confirmPassword": "Confirmer le mot de passe",
   "auth.signupComplete.continue": "Continuer",
@@ -1284,8 +1321,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "metrics:jobStatus.queued": "En file d'attente",
   "metrics:jobStatus.running": "En cours",
   "mfa.disable.submit": "Désactiver",
-  "mfa.disable.done": "L'authentification à deux facteurs est maintenant désactivée.",
-  "mfa.enable.confirm.done": "L'authentification à deux facteurs est maintenant activée.",
+  "mfa.disable.done": "La vérification en deux étapes est maintenant désactivée.",
+  "mfa.enable.confirm.done": "La vérification en deux étapes est maintenant activée.",
   "mfa.enable.confirm.submit": "Activer",
   "mfa.enable.reveal.qr": "Scannez ce code QR",
   "mfa.enable.reveal.recoveryCodes": "Codes de récupération",
@@ -1334,7 +1371,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "personal-access-tokens:entity:__action-form__:field:name": "Nom",
   "personal-access-tokens:entity:__action-form__:field:scopes": "Accès par API",
   "profile.danger.cancelDeletion": "Annuler la suppression",
-  "profile.mfa.open": "Gérer l'authentification à deux facteurs",
+  "profile.mfa.open": "Gérer la vérification en deux étapes",
   "profile.danger.delete": "Supprimer le compte",
   "profile.danger.dialogDescription":
     "Après le délai de grâce, vos données seront définitivement supprimées. D'ici là, vous pouvez annuler.",
@@ -1371,8 +1408,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "screen:audit-log-all-tenants.title": "Journal d'audit (tous les locataires)",
   "screen:audit-log-detail.title": "Événement",
   "screen:audit-log.title": "Journal d'audit",
-  "screen:auth-mfa-disable.title": "Désactiver l'authentification à deux facteurs",
-  "screen:auth-mfa-enable.title": "Authentification à deux facteurs",
+  "screen:auth-mfa-disable.title": "Désactiver la vérification en deux étapes",
+  "screen:auth-mfa-enable.title": "Vérification en deux étapes",
   "screen:auth-mfa-regenerate-recovery.title": "Générer de nouveaux codes de récupération",
   "screen:billing-plans.title": "Facturation",
   "billing-foundation:feature.label": "Facturation",
@@ -1998,9 +2035,11 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "admin-shell.screen.tenant-overview.subtitle":
     "Activité, tâches et envois échoués, quotas et tâches d'administration ouvertes de cette organisation.",
   "auth-mfa.screen.auth-mfa-disable.subtitle":
-    "Désactivez l'authentification à deux facteurs. Les autres sessions et jetons d'accès sont déconnectés.",
+    "Désactivez la vérification en deux étapes. Les autres sessions et jetons d'accès sont déconnectés.",
   "auth-mfa.screen.auth-mfa-enable.subtitle":
-    "Protégez votre compte avec un code issu d'une application d'authentification.",
+    "Lors de la connexion, saisissez en plus un code issu d'une application d'authentification.",
+  "auth-mfa.screen.auth-mfa-enable.subtitleWithEmail":
+    "Lors de la connexion, saisissez en plus un code reçu par e-mail ou issu d'une application d'authentification.",
   "auth-mfa.screen.auth-mfa-regenerate-recovery.subtitle":
     "Remplacez tous les codes de récupération. Les nouveaux codes ne sont affichés qu'une seule fois.",
   "jobs.screen.job-run-detail.subtitle":
@@ -2621,7 +2660,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Le message n'a pas été envoyé : les pièces jointes dépassent ensemble 18 Mo.",
   "inboundMail.errors.invalidCursor": "Le curseur de pagination n'est pas valide.",
   "sessions.mine.current.yes": "Cette session",
-  "sessions.mine.current.no": "-",
+  "sessions.mine.current.no": "—",
   "sessions.list.col.device": "Appareil",
   "sessions.device.unknown": "Appareil inconnu",
   "audit.log.event": "{entity} {action}",
@@ -2856,7 +2895,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "helpdesk:entity:helpdesk-request:field:replyCount": "Réponses",
   "helpdesk:report.submit": "Envoyer le signalement",
   "helpdesk:reply.submit": "Envoyer la réponse",
-  "screen:report.title": "Signaler un problème",
+  "screen:report.title": "Contacter le support",
   "screen:request-list.title": "Demandes",
   "screen:request-detail.title": "Demande",
   "screen:reply.title": "Répondre",
@@ -3391,6 +3430,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "tenant:write:remove-member:title": "Retirer le membre",
   "tenant:write:remove-member:field:userId": "Utilisateur",
   "tenant:write:remove-member:field:tenantId": "Organisation",
+  "tenant:write:sign-out-member:title": "Terminer les sessions d'un membre",
+  "tenant:write:sign-out-member:field:userId": "Utilisateur",
   "document-draft:write:discard:title": "Supprimer le brouillon",
   "document-draft:write:discard:field:id": "Brouillon",
   "document-draft:write:discard:field:base": "Version du brouillon",
@@ -3623,6 +3664,183 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "connectors.files.col.path": "Chemin",
   "connectors.files.deleting": "suppression en cours",
   "connectors.files.first": "Retour aux premiers fichiers",
+  "auth.mfa.verify.emailSubtitle": "Nous avons envoyé un code à 6 chiffres à {email}.",
+  "auth.mfa.verify.emailCode": "Code reçu par e-mail",
+  "auth.mfa.verify.resend": "Envoyer un nouveau code",
+  "auth.mfa.verify.resent": "Un nouveau code est en route.",
+  "auth.mfa.errors.invalidEmailCode": "Code invalide. Veuillez réessayer.",
+  "auth.mfa.errors.emailCodeExpired": "Ce code a expiré. Veuillez en demander un nouveau.",
+  "auth.mfa.errors.mfaOtherFactorActive":
+    "Une autre vérification en deux étapes est déjà active. Désactivez-le d'abord.",
+  "auth.mfa.errors.noEmailAddress":
+    "Votre compte n'a pas d'adresse e-mail à laquelle envoyer le code.",
+  "auth.mfa.errors.resendTooSoon": "Veuillez patienter un instant avant de demander un autre code.",
+  "auth.mfa.setup.chooseApp": "Application d'authentification",
+  "auth.mfa.setup.chooseEmailHint": "Nous vous envoyons un code par e-mail à chaque connexion.",
+  "auth.mfa.setup.chooseAppHint":
+    "Un code généré par une application comme Google Authenticator ou 1Password.",
+  "auth.mfa.setup.emailDone": "Le code par e-mail est actif",
+  "auth.mfa.setup.chooseEmail": "Code par e-mail",
+  "auth.mfa.setup.emailIntro": "Nous enverrons un code à l'adresse e-mail de votre compte.",
+  "auth.mfa.setup.emailSentTo":
+    "Nous avons envoyé un code à 6 chiffres à {email}. Saisissez-le pour terminer.",
+  "auth-mfa.screen.auth-mfa-enable-email.subtitle":
+    "Recevez un code par e-mail à la connexion au lieu d'utiliser une application d'authentification.",
+  "auth-mfa.screen.auth-mfa-disable-email.subtitle":
+    "À la connexion, vous recevez un code par e-mail. Pour le désactiver, vous le confirmez d'abord avec un code.",
+  "screen:auth-mfa-enable-email.title": "Code par e-mail",
+  "screen:auth-mfa-disable-email.title": "Code par e-mail : actif",
+  "mfa.enableEmail.start": "Envoyer le code",
+  "mfa.enableEmail.reveal.title": "Consultez votre boîte de réception",
+  "mfa.enableEmail.reveal.hint":
+    "Nous avons envoyé un code à 6 chiffres à cette adresse. Saisissez-le ci-dessous pour activer le code par e-mail.",
+  "mfa.enableEmail.done": "Le code par e-mail est maintenant activé.",
+  "mfa.email.reveal.sentTo": "Code envoyé à",
+  "mfa.disableEmail.start": "Désactiver",
+  "mfa.disableEmail.reveal.title": "Consultez votre boîte de réception",
+  "mfa.disableEmail.reveal.hint":
+    "Nous avons envoyé un code à 6 chiffres à cette adresse. Saisissez-le ci-dessous pour désactiver le code par e-mail.",
+  "auth.mfa.mail.code.subject": "{code} est votre code",
+  "auth.mfa.mail.code.title": "Votre code",
+  "auth.mfa.mail.code.intro": "Votre code pour vous connecter :",
+  "auth.mfa.mail.code.expiry":
+    "Le code est valable {validFor} et ne peut être utilisé qu'une seule fois.",
+  "auth.mfa.mail.code.ignore":
+    "Ce n'était pas vous ? Connectez-vous et vérifiez vos appareils et vos passkeys sous Compte et sécurité.",
+  "auth-mfa:notify.mfa-email-code.label": "Code de vérification",
+  "screen:my-passkeys.title": "Passkeys",
+  "screen:passkey-rename.title": "Renommer la passkey",
+  "auth.passkey.list.description":
+    "Connectez-vous sans mot de passe avec votre empreinte, votre visage ou le code PIN de l'appareil.",
+  "auth.passkey.list.empty": "Aucune passkey pour l'instant",
+  "auth.passkey.list.col.name": "Nom",
+  "auth.passkey.list.col.createdAt": "Ajoutée",
+  "auth.passkey.list.col.lastUsedAt": "Dernière utilisation",
+  "auth.passkey.list.rename": "Renommer",
+  "auth.passkey.list.delete": "Supprimer",
+  "auth.passkey.list.delete.confirm":
+    "Supprimer la passkey « {name} » ? Vous ne pourrez plus vous connecter avec cette passkey. Par sécurité, vous serez déconnecté de vos autres appareils.",
+  "auth.passkey.rename.submit": "Enregistrer",
+  "auth.passkey.rename.done": "Passkey renommée",
+  "auth.passkey.field.name": "Nom",
+  "auth.passkey.add.title": "Ajouter une passkey",
+  "auth.passkey.add.name": "Nom",
+  "auth.passkey.add.submit": "Ajouter la passkey",
+  "auth.passkey.add.success": "Passkey ajoutée",
+  "auth.passkey.add.unsupported": "Ce navigateur ne prend pas en charge les passkeys.",
+  "auth.passkey.add.failed": "La passkey n'a pas pu être ajoutée.",
+  "auth.passkey.add.defaultName": "Passkey",
+  "auth.passkey.add.deviceHint":
+    "Suivez les instructions de votre appareil (empreinte, visage ou code PIN).",
+  "auth.passkey.add.another": "Ajouter une autre passkey",
+  "auth.passkey.add.fieldRequired": "Veuillez remplir ce champ.",
+  "auth.passkey.add.codeIncomplete": "Saisissez les 6 chiffres.",
+  "auth.passkey.add.codeNotSent": "Envoyez d'abord le code par e-mail.",
+  "auth-passkey:write:rename:title": "Renommer la passkey",
+  "auth-passkey:write:rename:field:id": "Passkey",
+  "auth-passkey:write:rename:field:name": "Nom",
+  "auth-passkey:write:delete:title": "Supprimer la passkey",
+  "auth-passkey:write:delete:field:id": "Passkey",
+  "auth-mfa:write:enable-email-confirm:title":
+    "Confirmer la vérification en deux étapes par e-mail",
+  "auth-mfa:write:enable-email-confirm:field:requestId": "Demande",
+  "auth-mfa:write:enable-email-confirm:field:code": "Code",
+  "auth-mfa:write:disable-email-confirm:title":
+    "Désactiver la vérification en deux étapes par e-mail",
+  "auth-mfa:write:disable-email-confirm:field:requestId": "Demande",
+  "auth-mfa:write:disable-email-confirm:field:code": "Code",
+  "auth-passkey:entity:__action-form__:field:id": "Passkey",
+  "auth.passkey.errors.invalidChallenge": "La demande de passkey a expiré. Veuillez réessayer.",
+  "auth.passkey.errors.registrationFailed": "La passkey n'a pas pu être enregistrée.",
+  "auth.passkey.errors.alreadyRegistered": "Cette passkey est déjà enregistrée.",
+  "auth.passkey.errors.notFound": "Passkey introuvable.",
+  "auth.passkey.errors.loginFailed": "La connexion avec la passkey a échoué.",
+  "auth.signup.introPasswordless":
+    "Saisissez votre adresse e-mail. Nous vous enverrons un lien pour confirmer votre compte.",
+  "auth.signup.successBodyPasswordless":
+    "Nous avons envoyé un lien à {email}. Cliquez dessus pour confirmer votre compte et vous connecter.",
+  "auth.signupComplete.titlePasswordless": "Activer le compte",
+  "auth.passkey.add.nameHint": "p. ex. Mon ordinateur portable",
+  "auth.passkey.add.addedHint":
+    "Sur cet appareil, vous pouvez désormais vous connecter avec votre empreinte, votre visage ou le code PIN de l'appareil.",
+  "auth.passkey.add.confirmPassword": "Par sécurité, confirmez avec votre mot de passe.",
+  "auth.passkey.add.confirmMail": "Par sécurité, confirmez avec le code reçu par e-mail.",
+  "auth.passkey.add.confirmPasswordMail":
+    "Par sécurité, confirmez avec votre mot de passe et le code reçu par e-mail.",
+  "auth.passkey.add.confirmPasswordMfa":
+    "Par sécurité, confirmez avec votre mot de passe et le code de votre application.",
+  "auth.passkey.add.confirmMfa": "Par sécurité, confirmez avec le code de votre application.",
+  "auth.passkey.add.password": "Mot de passe (pour confirmer)",
+  "auth.passkey.add.mfaCode": "Code de l'application",
+  "auth.passkey.errors.reauthRequired":
+    "Le mot de passe ou le code de l'application est incorrect.",
+  "auth.passkey.errors.emailNotVerified":
+    "Confirmez votre adresse e-mail avant d'ajouter une passkey.",
+  "auth.passkey.mail.added.subject": "Une nouvelle passkey a été ajoutée",
+  "auth.passkey.mail.added.ignoreNoPassword":
+    "Ce n'était pas vous ? Connectez-vous et vérifiez vos appareils et vos passkeys sous Compte et sécurité.",
+  "auth.passkey.mail.added.when": "Ajoutée le {addedAt}.",
+  "auth.passkey.mail.added.intro":
+    "Une nouvelle passkey a été ajoutée à votre compte : {passkeyName}",
+  "auth.passkey.mail.added.ignore":
+    "Ce n'était pas vous ? Connectez-vous et vérifiez vos appareils et vos passkeys sous Compte et sécurité. Changez aussi votre mot de passe.",
+  "auth.passkey.add.sendCode": "Envoyer le code par e-mail",
+  "auth.passkey.add.emailCode": "Code reçu par e-mail",
+  "auth.passkey.add.codeSent": "Nous avons envoyé un code à 6 chiffres à votre adresse e-mail.",
+  "auth.passkey.errors.codeInvalid": "Le code est incorrect ou a expiré.",
+  "auth.mail.activation.introPasswordless":
+    "cliquez sur le lien ci-dessous pour confirmer votre compte :",
+  "auth.passkey.mail.code.subject": "{code} est votre code pour la passkey",
+  "auth.passkey.mail.code.title": "Confirmer l'ajout d'une passkey",
+  "auth.passkey.mail.code.intro": "Utilisez ce code pour ajouter une passkey à votre compte :",
+  "auth.passkey.mail.code.expiry":
+    "Le code est valable {validFor} et ne peut être utilisé qu'une fois.",
+  "auth.passkey.mail.code.ignore":
+    "Ce n'était pas vous ? Connectez-vous et vérifiez vos appareils et vos passkeys sous Compte et sécurité.",
+  "auth.passkey.list.delete.title": "Supprimer la passkey",
+  "auth.passkey.list.delete.done": "Passkey supprimée",
+  "auth.signup.haveAccountPrompt": "Vous avez déjà un compte ?",
+  "auth.signup.haveAccountLink": "Connectez-vous",
+  "auth.signupComplete.welcome": "Bienvenue ! Votre compte est actif.",
+  "account-security:panel.mfa.title": "Vérification en deux étapes",
+  "account-security:panel.mfa.statusEmail": "Actif · code par e-mail",
+  "account-security:panel.mfa.statusApp": "Actif · application d'authentification",
+  "auth.mail.linkFallback":
+    "Si le bouton ne fonctionne pas, copiez ce lien dans votre navigateur :",
+  "auth.mail.loginCode.footer":
+    "Vous recevez cet e-mail parce qu'un code de connexion a été demandé pour cette adresse.",
+  "auth.mail.activation.footer":
+    "Vous recevez cet e-mail parce que quelqu'un s'est inscrit avec cette adresse.",
+  "auth.mail.activation.title": "Bienvenue !",
+  "auth.mfa.mail.code.footer":
+    "Vous recevez cet e-mail parce qu'un code de vérification en deux étapes a été demandé pour cette adresse.",
+  "auth.mfa.mail.setupCode.subject":
+    "{code} est votre code pour configurer la vérification en deux étapes",
+  "auth.mfa.mail.setupCode.title": "Configurer la vérification en deux étapes",
+  "auth.mfa.mail.setupCode.intro":
+    "Utilisez ce code pour configurer la vérification en deux étapes :",
+  "auth-mfa:notify.mfa-email-setup-code.label":
+    "Code de configuration de la vérification en deux étapes",
+  "auth.passkey.mail.code.footer":
+    "Vous recevez cet e-mail parce qu'un code pour ajouter une passkey a été demandé pour cette adresse.",
+  "auth.passkey.mail.added.footer":
+    "Vous recevez cet e-mail parce qu'une passkey a été ajoutée au compte associé à cette adresse.",
+  "auth.mail.reset.footer":
+    "Vous recevez cet e-mail parce qu'une réinitialisation du mot de passe a été demandée pour cette adresse.",
+  "auth.mail.initialPassword.footer":
+    "Vous recevez cet e-mail parce qu'un compte a été créé avec cette adresse.",
+  "auth.mail.unlock.footer":
+    "Vous recevez cet e-mail parce que la connexion au compte associé à cette adresse a été verrouillée.",
+  "auth.mail.verify.footer":
+    "Vous recevez cet e-mail parce que cette adresse doit être confirmée pour un compte.",
+  "auth.mail.invite.footer": "Vous recevez cet e-mail parce que quelqu'un a invité cette adresse.",
+  "auth.mfa.mail.disableCode.subject":
+    "{code} est votre code pour désactiver la vérification en deux étapes",
+  "auth.mfa.mail.disableCode.title": "Désactiver la vérification en deux étapes",
+  "auth.mfa.mail.disableCode.intro":
+    "Utilisez ce code pour désactiver la vérification en deux étapes :",
+  "auth-mfa:notify.mfa-email-disable-code.label":
+    "Code pour désactiver la vérification en deux étapes",
   "auth.mfa.errors.reauthFailed": "Le mot de passe ou le code est incorrect.",
   "auth.mfa.errors.resetNeedsOwnMfa":
     "Configurez d'abord l'authentification à deux facteurs de votre propre compte, puis réessayez.",
@@ -3652,7 +3870,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth-mfa.mail.adminReset.unknownAdmin": "Un administrateur",
   "screen:auth-mfa-admin-reset.title": "Réinitialiser l'authentification à deux facteurs",
   "auth-mfa.screen.auth-mfa-admin-reset.subtitle":
-    "Pour le cas où l'appareil est perdu et où il ne reste aucun code de récupération. La personne est déconnectée et reçoit un e-mail. Elle configure ensuite de nouveau l'authentification à deux facteurs. Confirmez avec votre propre mot de passe et votre code.",
+    "Pour le cas où le deuxième facteur n'est plus disponible et où il ne reste aucun code de récupération. La personne est déconnectée et reçoit un e-mail. Elle configure ensuite de nouveau l'authentification à deux facteurs. Confirmez avec votre propre mot de passe et votre code.",
   "mfa.adminReset.submit": "Réinitialiser",
   "mfa.adminReset.done":
     "L'authentification à deux facteurs a été réinitialisée. La personne est déconnectée et a été informée par e-mail.",

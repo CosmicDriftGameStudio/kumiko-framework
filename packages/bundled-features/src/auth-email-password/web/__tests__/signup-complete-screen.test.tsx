@@ -337,7 +337,7 @@ describe("SignupCompleteScreen", () => {
     fireEvent.click(screen.getByRole("button", { name: "Activate account" }));
 
     await waitFor(() => {
-      screen.getByText("Your account is active. Sign in to set up two-factor authentication.");
+      screen.getByText("Your account is active. Sign in to set up two-step verification.");
     });
     expect(screen.getByRole("link", { name: "Continue" }).getAttribute("href")).toBe("/sign-in");
   });

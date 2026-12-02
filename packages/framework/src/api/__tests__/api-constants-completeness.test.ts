@@ -64,6 +64,8 @@ describe("Routes / PUBLIC_API_PATHS classification completeness", () => {
   test("every public path is classified as session-minting or not", () => {
     const publicPathsWithoutSession = [
       Routes.authMfaPreauthEnableStart,
+      Routes.authRequestLoginCode,
+      Routes.authPasskeyLoginOptions,
       Routes.authRequestPasswordReset,
       Routes.authResetPassword,
       Routes.authRequestEmailVerification,
