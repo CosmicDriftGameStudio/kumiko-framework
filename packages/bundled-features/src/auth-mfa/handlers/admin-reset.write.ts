@@ -27,7 +27,7 @@ import {
   AdminResetNotificationType,
   adminResetMailLocale,
 } from "../admin-reset-mail.ts";
-import { findUserMfaRow } from "../db/queries.ts";
+import { findUserMfaEmailRow, findUserMfaRow } from "../db/queries.ts";
 import {
   cannotResetOwn,
   mfaNotEnabled,
@@ -36,10 +36,15 @@ import {
   resetNotAllowed,
 } from "../errors.ts";
 import { userMfaEntity, userMfaTable } from "../schema/user-mfa.ts";
+import { userMfaEmailEntity, userMfaEmailTable } from "../schema/user-mfa-email.ts";
 import { verifyTotpFactor } from "../verify-factor.ts";
 
 const executor = createEventStoreExecutor(userMfaTable, userMfaEntity, {
   entityName: "user-mfa",
+});
+
+const emailExecutor = createEventStoreExecutor(userMfaEmailTable, userMfaEmailEntity, {
+  entityName: "user-mfa-email",
 });
 
 export type AdminResetOptions = {
@@ -66,7 +71,9 @@ async function reauthFailure(
     );
   }
 
-  // Before the password check so a missing factor answers the same for a right and a wrong password.
+  // Only a TOTP factor can confirm (fail closed): an admin with just the e-mail factor has no second
+  // confirmation path here. Before the password check so a missing factor answers the same for a
+  // right and a wrong password.
   const ownMfa = await findUserMfaRow(ctx.db, actor);
   if (!ownMfa) return resetNeedsOwnMfa();
 
@@ -86,7 +93,10 @@ async function reauthFailure(
 
 type ResetTarget =
   | { readonly failure: WriteFailure }
-  | { readonly targetUser: TargetUserRow; readonly row: { readonly id: string } };
+  | {
+      readonly targetUser: TargetUserRow;
+      readonly factor: { readonly kind: "totp" | "email"; readonly rowId: string };
+    };
 
 async function loadResetTarget(
   ctx: HandlerContext,
@@ -112,9 +122,12 @@ async function loadResetTarget(
   if (outrankingRole !== undefined) return { failure: resetNotAllowed() };
 
   const targetAsUser = { id: targetUserId, tenantId, roles: [] };
-  const row = await findUserMfaRow(ctx.db, targetAsUser);
-  if (!row) return { failure: mfaNotEnabled() };
-  return { targetUser, row };
+  // A user has at most one active factor.
+  const totpRow = await findUserMfaRow(ctx.db, targetAsUser);
+  if (totpRow) return { targetUser, factor: { kind: "totp", rowId: totpRow.id } };
+  const emailRow = await findUserMfaEmailRow(ctx.db, targetAsUser);
+  if (emailRow) return { targetUser, factor: { kind: "email", rowId: emailRow.id } };
+  return { failure: mfaNotEnabled() };
 }
 
 // Sessions first: if they cannot be ended nothing is half-reset (the member keeps the factor); tokens likewise before the factor row goes.
@@ -128,9 +141,9 @@ async function revokeTargetCredentials(
   return revokeMemberAccessTokens(ctx, tenantId, targetUserId);
 }
 
-// An admin resets the second factor of a member of their own tenant who lost the device. The actor
-// re-confirms with password and own TOTP code, so a hijacked admin session alone cannot strip a
-// colleague's second factor.
+// An admin resets the second factor (TOTP or e-mail code) of a member of their own tenant who lost
+// access to it. The actor re-confirms with password and own TOTP code, so a hijacked admin session
+// alone cannot strip a colleague's second factor; an admin with only the e-mail factor cannot reset.
 export function createAdminResetHandler(opts: AdminResetOptions) {
   return defineWriteHandler({
     name: "admin-reset",
@@ -149,7 +162,7 @@ export function createAdminResetHandler(opts: AdminResetOptions) {
         "through their handlers as the system user.",
     },
     description:
-      "Removes the second factor of a member of the admin's own tenant who lost their device, signs the member out in this tenant, revokes their access tokens for this tenant and tells them by mail who did it; the admin re-confirms with password and own authenticator code; use it for a locked-out employee.",
+      "Removes the second factor (authenticator app or e-mail code) of a member of the admin's own tenant who lost their device, signs the member out in this tenant, revokes their access tokens for this tenant and tells them by mail who did it; the admin re-confirms with password and own authenticator code, so an admin who has only the e-mail factor cannot reset; use it for a locked-out employee.",
     agent: { expose: false, risk: "high" },
     handler: async (event, ctx) => {
       const { userId: targetUserId, currentPassword, mfaCode } = event.payload;
@@ -162,12 +175,13 @@ export function createAdminResetHandler(opts: AdminResetOptions) {
 
       const target = await loadResetTarget(ctx, event.user, targetUserId);
       if ("failure" in target) return target.failure;
-      const { targetUser, row } = target;
+      const { targetUser, factor } = target;
 
       const revokeFailure = await revokeTargetCredentials(ctx, tenantId, targetUserId);
       if (revokeFailure !== undefined) return revokeFailure;
 
-      const deleted = await executor.delete({ id: row.id }, event.user, ctx.db);
+      const factorExecutor = factor.kind === "totp" ? executor : emailExecutor;
+      const deleted = await factorExecutor.delete({ id: factor.rowId }, event.user, ctx.db);
       if (!deleted.isSuccess) return deleted;
 
       const locale = adminResetMailLocale(targetUser.locale);

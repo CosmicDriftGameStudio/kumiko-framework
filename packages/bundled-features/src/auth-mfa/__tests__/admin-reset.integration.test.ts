@@ -10,7 +10,11 @@ import {
   configureEntityFieldEncryption,
   selectMany,
 } from "@cosmicdrift/kumiko-framework/db";
-import type { SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  type SessionUser,
+  SYSTEM_TENANT_ID,
+  type TenantId,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { createTestEnvelopeCipher, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
@@ -24,6 +28,8 @@ import {
   authMailRendererFeatures,
   seedAuthMailTemplates,
 } from "../../auth-email-password/__tests__/auth-mail-stack.ts";
+import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
+import { AuthHandlers as AuthEmailPasswordHandlers } from "../../auth-email-password/web/constants.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
@@ -46,7 +52,9 @@ import { UserHandlers } from "../../user/index.ts";
 import { userEntity, userTable } from "../../user/schema/user.ts";
 import { base32Decode } from "../base32.ts";
 import { createAuthMfaFeature } from "../feature.ts";
+import { mfaStatusCheckerFromFeature } from "../feature-exports.ts";
 import { userMfaEntity } from "../schema/user-mfa.ts";
+import { userMfaEmailEntity, userMfaEmailTable } from "../schema/user-mfa-email.ts";
 import { currentTotpCode, STEP_SECONDS } from "../totp.ts";
 import { AuthMfaErrorCodes, AuthMfaHandlers, AuthMfaQueries } from "../web/constants.ts";
 
@@ -63,6 +71,13 @@ let sessionCallbacks: ReturnType<typeof createSessionCallbacks>;
 beforeAll(async () => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   configureEntityFieldEncryption(encryption);
+  const authMfaFeature = createAuthMfaFeature({
+    setupTokenSecret: "test-mfa-setup-token-secret-at-least-32-bytes!!",
+    issuer: "Kumiko Test",
+    challengeTokenSecret: "test-mfa-challenge-secret-at-least-32-bytes!!",
+    adminReset: { appName: APP_NAME },
+    factors: ["totp", "email"],
+  });
   stack = await setupTestStack({
     features: [
       createConfigFeature(),
@@ -79,11 +94,9 @@ beforeAll(async () => {
       createPersonalAccessTokensFeature({
         scopes: { tokens: { label: "Tokens", read: [PatQueries.mine] } },
       }),
-      createAuthMfaFeature({
-        setupTokenSecret: "test-mfa-setup-token-secret-at-least-32-bytes!!",
-        issuer: "Kumiko Test",
-        challengeTokenSecret: "test-mfa-challenge-secret-at-least-32-bytes!!",
-        adminReset: { appName: APP_NAME },
+      authMfaFeature,
+      createAuthEmailPasswordFeature({
+        mfaStatusChecker: mfaStatusCheckerFromFeature(authMfaFeature),
       }),
     ],
     extraContext: (deps) => ({
@@ -91,12 +104,18 @@ beforeAll(async () => {
       configResolver: createConfigResolver({ cipher: encryption }),
       configEncryption: encryption,
     }),
+    anonymousAccess: { defaultTenantId: SYSTEM_TENANT_ID },
+    authConfig: {
+      membershipQuery: "tenant:query:memberships",
+      loginHandler: AuthEmailPasswordHandlers.login,
+    },
   });
   sessionCallbacks = createSessionCallbacks({ db: stack.db });
 
   await unsafeCreateEntityTable(stack.db, userEntity);
   await unsafeCreateEntityTable(stack.db, tenantEntity);
   await unsafeCreateEntityTable(stack.db, userMfaEntity);
+  await unsafeCreateEntityTable(stack.db, userMfaEmailEntity);
   await unsafeCreateEntityTable(stack.db, userSessionEntity);
   await unsafeCreateEntityTable(stack.db, apiTokenEntity);
   await unsafePushTables(stack.db, {
@@ -112,7 +131,12 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await resetTestTables(stack.db, [userTable, tenantMembershipsTable, eventsTable]);
+  await resetTestTables(stack.db, [
+    userTable,
+    tenantMembershipsTable,
+    userMfaEmailTable,
+    eventsTable,
+  ]);
   await asRawClient(stack.db).unsafe(`DELETE FROM "${userSessionTable.tableName}"`);
   await asRawClient(stack.db).unsafe(`DELETE FROM "${apiTokenTable.tableName}"`);
   await stack.redis.flushNamespace();
@@ -151,6 +175,25 @@ async function enrollTotp(user: SessionUser): Promise<Buffer> {
     user,
   );
   return secret;
+}
+
+function lastMailedCode(): string {
+  const match = /\b(\d{3}) (\d{3})\b/.exec(emailTransport.sent.at(-1)?.text ?? "");
+  if (!match?.[1] || !match[2]) throw new Error("no mailed code found");
+  return `${match[1]}${match[2]}`;
+}
+
+async function enrollEmailFactor(user: SessionUser): Promise<void> {
+  const start = await stack.http.writeOk<{ requestId: string }>(
+    AuthMfaHandlers.enableEmailStart,
+    {},
+    user,
+  );
+  await stack.http.writeOk(
+    AuthMfaHandlers.enableEmailConfirm,
+    { requestId: start.requestId, code: lastMailedCode() },
+    user,
+  );
 }
 
 async function hasMfa(user: SessionUser): Promise<boolean> {
@@ -217,6 +260,47 @@ describe("auth-mfa:write:admin-reset", () => {
     );
     expect(deleted).toHaveLength(1);
     expect(deleted[0]?.["createdBy"]).toBe(actor.user.id);
+  });
+
+  test("a member with the e-mail factor is reset too, and signing in asks for no mailed code", async () => {
+    const actor = await seedEnrolledActor(["TenantAdmin"]);
+    const member = await seedMember("Max Member", TENANT_A, ["User"]);
+    await enrollEmailFactor(member);
+    expect(await hasMfa(member)).toBe(true);
+
+    await stack.http.writeOk(
+      AuthMfaHandlers.adminReset,
+      resetPayload(actor, member.id),
+      actor.user,
+    );
+
+    expect(await hasMfa(member)).toBe(false);
+    emailTransport.sent.length = 0;
+    const login = await stack.http.raw("POST", "/api/auth/login", {
+      email: emailByUserId.get(member.id),
+      password: PASSWORD,
+    });
+    expect(login.status).toBe(200);
+    expect(await login.json()).not.toHaveProperty("challengeToken");
+    expect(
+      emailTransport.sent.filter((mail) => mail.to === emailByUserId.get(member.id)),
+    ).toHaveLength(0);
+  });
+
+  test("an admin who has only the e-mail factor cannot reset", async () => {
+    const actor = await seedMember("Anna Admin", TENANT_A, ["TenantAdmin"]);
+    await enrollEmailFactor(actor);
+    const member = await seedMember("Max Member", TENANT_A, ["User"]);
+    await enrollTotp(member);
+
+    const err = await stack.http.writeErr(
+      AuthMfaHandlers.adminReset,
+      { userId: member.id, currentPassword: PASSWORD, mfaCode: "123456" },
+      actor,
+    );
+
+    expect(err.details).toMatchObject({ reason: AuthMfaErrorCodes.resetNeedsOwnMfa });
+    expect(await hasMfa(member)).toBe(true);
   });
 
   test("revokes the member's access tokens of this tenant and leaves those of another tenant", async () => {
