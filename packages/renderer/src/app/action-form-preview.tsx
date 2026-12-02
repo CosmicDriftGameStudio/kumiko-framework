@@ -392,7 +392,7 @@ function PreviewListView({
       <Text testId="action-form-preview-empty">{emptyStateText}</Text>
     );
   if (asList) {
-    if (keyValueRows.length > 0) return <KeyValueList rows={keyValueRows} />;
+    if (keyValueRows.length > 0) return <KeyValueList rows={keyValueRows} fullWidth />;
     return emptyNote ?? null;
   }
   return (
@@ -440,31 +440,34 @@ function PreviewResultView({
   const asList = preview.display === "list";
   const title = previewTitle(data, preview, translate);
   return (
-    // A sibling of the form's sections (also with preview.section), so a Section never nests in another.
-    <Section testId="action-form-preview" {...(title !== undefined && { title })}>
-      <Grid columns={1}>
-        {banner !== undefined && (
-          <PreviewBannerView
-            banner={banner}
-            action={banner.showAction === true ? bannerAction : undefined}
-            translate={translate}
-          />
-        )}
-        <ActionFormFacts
-          facts={facts}
-          testIdPrefix="action-form-preview-fact"
-          tiles={!asList}
-          nameValueOnly={asList}
-        />
-        <PreviewListView
-          preview={preview}
-          data={data}
-          hasFacts={facts.length > 0}
+    // Siblings of the form's sections (also with preview.section), so a Section never nests in another. The banner stands above the heading: it is the verdict the facts below explain.
+    <>
+      {banner !== undefined && (
+        <PreviewBannerView
+          banner={banner}
+          action={banner.showAction === true ? bannerAction : undefined}
           translate={translate}
         />
-        {assist !== undefined && <PreviewAssistView banner={assist} translate={translate} />}
-      </Grid>
-    </Section>
+      )}
+      <Section testId="action-form-preview" {...(title !== undefined && { title })}>
+        <Grid columns={1}>
+          <ActionFormFacts
+            facts={facts}
+            testIdPrefix="action-form-preview-fact"
+            tiles={!asList}
+            nameValueOnly={asList}
+            fullWidth
+          />
+          <PreviewListView
+            preview={preview}
+            data={data}
+            hasFacts={facts.length > 0}
+            translate={translate}
+          />
+          {assist !== undefined && <PreviewAssistView banner={assist} translate={translate} />}
+        </Grid>
+      </Section>
+    </>
   );
 }
 

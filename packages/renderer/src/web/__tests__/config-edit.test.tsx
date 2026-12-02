@@ -944,6 +944,36 @@ describe("KumikoScreen / configEdit write-only secret keys", () => {
     expect(document.body.textContent).not.toContain(MASK);
   });
 
+  test("the input revealed by Replace carries a lock icon", async () => {
+    const { input } = await renderSecretScreen(true);
+    expect(input.closest("[data-testid=field-apiKey]")?.querySelector("svg")).not.toBeNull();
+  });
+
+  test("the set marker carries a lock icon", async () => {
+    const dispatcher: Dispatcher = createMockDispatcher({
+      query: async () => ({
+        isSuccess: true,
+        data: { "demo:config:api-key": { value: MASK, scope: "system", source: "system-row" } },
+      }),
+    });
+    render(
+      <DispatcherProvider dispatcher={dispatcher}>
+        <KumikoScreen schema={secretSchema} qn="demo:screen:secrets-settings" />
+      </DispatcherProvider>,
+    );
+    const marker = await screen.findByTestId("field-write-only-set-apiKey");
+    expect(marker.parentElement?.querySelector("svg")).not.toBeNull();
+  });
+
+  test("typing keeps the same focused input element and its value", async () => {
+    const { user, input } = await renderSecretScreen(true);
+    await user.type(input, "abc");
+    const after = screen.getByTestId("field-apiKey").querySelector("input");
+    expect(after).toBe(input);
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe("abc");
+  });
+
   test("saving without touching the secret sends nothing", async () => {
     const { batchSpy, user, input } = await renderSecretScreen(true);
 

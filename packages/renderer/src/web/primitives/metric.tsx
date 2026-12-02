@@ -5,9 +5,9 @@ import { cn } from "../lib/cn.ts";
 import { StatCard } from "../widgets/stat.tsx";
 import { useIsBelowSmViewport } from "./use-narrow-viewport.ts";
 
-// Two tiles per row on phones, then the dashboard stat-group fill.
+// Two tiles per row on phones, then wrapping rows whose tiles share the full width; an odd last tile takes its row, so a narrow container (a drawer) never leaves a gap.
 const METRIC_TILE_GRID_CLASSES =
-  "grid grid-cols-2 gap-2 sm:gap-3 md:grid-cols-[repeat(auto-fit,minmax(min(12rem,100%),1fr))]";
+  "grid grid-cols-2 gap-2 sm:gap-3 [&>:last-child:nth-child(odd)]:col-span-full md:flex md:flex-wrap md:[&>*]:min-w-[min(12rem,100%)] md:[&>*]:flex-1";
 
 const InsideMetricBandContext = createContext<"none" | "band" | "flat">("none");
 

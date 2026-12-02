@@ -1,4 +1,7 @@
-import type { ProjectionDetailScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
+import type {
+  EditStepListSection,
+  ProjectionDetailScreenDefinition,
+} from "@cosmicdrift/kumiko-framework/ui-types";
 import { evalFieldCondition } from "@cosmicdrift/kumiko-framework/ui-types";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { rendererError } from "../dev-console.ts";
@@ -28,7 +31,7 @@ export function useProjectionDetailData(input: DetailDataInput) {
   const record = detailQuery.data;
   // A section hidden by `visibleWhen` drops out of the tab strip and the body alike; until the
   // record is loaded nothing is evaluated (the loading banner shows instead).
-  const visibleSections = useMemo(
+  const shownSections = useMemo(
     () =>
       screen.layout.sections.filter(
         (section) =>
@@ -36,6 +39,15 @@ export function useProjectionDetailData(input: DetailDataInput) {
           (record !== null && evalFieldCondition(section.visibleWhen, { ...record })),
       ),
     [screen.layout.sections, record],
+  );
+  // A step list placed above the tabs belongs to no tab: it leaves the strip and the tab body.
+  const aboveTabsStepLists = useMemo(
+    () => shownSections.filter(isAboveTabsStepList),
+    [shownSections],
+  );
+  const visibleSections = useMemo(
+    () => shownSections.filter((section) => !isAboveTabsStepList(section)),
+    [shownSections],
   );
   // Adjacent sections sharing one `id` form a single tab (several blocks under one tab label).
   const activeSections = useMemo(() => {
@@ -122,6 +134,7 @@ export function useProjectionDetailData(input: DetailDataInput) {
     activeSection,
     activeSections,
     visibleSections,
+    aboveTabsStepLists,
     hasTabs,
     entity,
     detailScreen,
@@ -129,6 +142,12 @@ export function useProjectionDetailData(input: DetailDataInput) {
     reloadNonce,
     reloadDetail,
   };
+}
+
+function isAboveTabsStepList(
+  section: ProjectionDetailScreenDefinition["layout"]["sections"][number],
+): section is EditStepListSection {
+  return "kind" in section && section.kind === "stepList" && section.placement === "above-tabs";
 }
 
 function initialTabId(

@@ -8,6 +8,7 @@ import {
 import { Fragment, type ReactNode } from "react";
 import { RenderEditActionButton } from "../components/render-edit-action-button.tsx";
 import type { RenderEditAction } from "../components/render-edit-types.ts";
+import { computeStepListSectionViewModel } from "../headless/index.ts";
 import { pluralKey } from "../headless/plural-key.ts";
 import type { BannerProps } from "../primitives.tsx";
 import {
@@ -65,38 +66,21 @@ function renderActionButtons(
   model: DetailGuidanceModel,
   resolved: readonly RenderEditAction[],
   specs: GuidanceActions | undefined,
-  showDisabledReason = false,
 ): ReactNode {
-  const { Button, Dialog, Grid, Text } = model.primitives;
+  const { Button, Dialog, Grid } = model.primitives;
   const hiddenIconIds = hiddenIconIdsOf(specs);
   const button = (action: RenderEditAction, hideIcon = hiddenIconIds.has(action.id)): ReactNode => {
-    const actionButton = (
+    return (
       <RenderEditActionButton
         key={action.id}
         action={action}
         size="sm"
         hideIcon={hideIcon}
+        reasonBelow
         Button={Button}
         Dialog={Dialog}
         onError={model.setActionError}
       />
-    );
-    if (!showDisabledReason || action.disabled !== true || action.disabledReason === undefined) {
-      return actionButton;
-    }
-    return (
-      <Fragment key={action.id}>
-        {wrapLayout(
-          model.primitives,
-          "items-start gap-1",
-          <>
-            {actionButton}
-            <Text variant="muted" testId={`render-edit-action-${action.id}-disabled-reason`}>
-              {action.disabledReason}
-            </Text>
-          </>,
-        )}
-      </Fragment>
     );
   };
   return (
@@ -246,20 +230,10 @@ function buildStepItem(
     ...(step.why !== undefined && step.whyOpen === true && { reasonOpen: true as const }),
     ...(step.why !== undefined && step.whyTitle !== undefined && { reasonTitle: step.whyTitle }),
     ...(mainAction !== undefined && {
-      actions: renderActionButtons(
-        model,
-        [mainAction],
-        spec.actions,
-        spec.disabledReasonVisible === true,
-      ),
+      actions: renderActionButtons(model, [mainAction], spec.actions),
     }),
     ...(otherActions.length > 0 && {
-      moreActions: renderActionButtons(
-        model,
-        otherActions,
-        spec.actions,
-        spec.disabledReasonVisible === true,
-      ),
+      moreActions: renderActionButtons(model, otherActions, spec.actions),
     }),
   };
 }
@@ -424,4 +398,27 @@ export function renderDetailGuidance(model: DetailGuidanceModel): ReactNode {
         : lower}
     </>
   );
+}
+
+/** Step lists declared `placement: "above-tabs"`, drawn as cards between the guidance and the tab strip. */
+export function renderAboveTabsStepLists(model: DetailGuidanceModel): ReactNode {
+  const { Card, StepList } = model.primitives;
+  const cards = model.aboveTabsStepLists.flatMap((section) => {
+    const view = computeStepListSectionViewModel(section, model.record, model.effectiveTranslate);
+    if (view.items.length === 0) return [];
+    const items = view.items.map((item, itemIndex) => ({ id: String(itemIndex), ...item }));
+    return [
+      <Card
+        key={section.id ?? section.title ?? "step-list"}
+        slots={{
+          ...(view.title !== undefined && { title: view.title }),
+          ...(view.subtitle !== undefined && { subtitle: view.subtitle }),
+        }}
+        testId="step-list-section"
+      >
+        <StepList items={items} testId="step-list" />
+      </Card>,
+    ];
+  });
+  return cards.length === 0 ? undefined : wrapLayout(model.primitives, PROGRESS_INSET, cards);
 }

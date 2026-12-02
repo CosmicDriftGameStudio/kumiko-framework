@@ -2,6 +2,7 @@ export type { ComputeEditViewModelInput, EditFormMode } from "./edit.ts";
 export {
   computeEditViewModel,
   computeRelatedListSectionViewModel,
+  computeStepListSectionViewModel,
   computeWriteFormSectionViewModel,
 } from "./edit.ts";
 export type {

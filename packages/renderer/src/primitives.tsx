@@ -454,6 +454,8 @@ export type InputProps =
       /** Icon button inside the field's trailing edge (clear a stored value,
        *  undo a pending removal). `label` is its accessible name + tooltip. */
       readonly trailingAction?: TrailingInputAction;
+      /** Closed FieldIconKey vocabulary; a "lock" marks a value that is stored but never shown. */
+      readonly icon?: FieldIconKey;
       readonly testId?: string;
     }
   | {

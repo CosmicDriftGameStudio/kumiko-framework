@@ -42,7 +42,7 @@ export function WriteOnlyTextInput({
   if (isSet && !replacing && !field.readOnly) {
     return (
       <Grid columns="auto">
-        <Text testId={`field-write-only-set-${field.field}`}>
+        <Text concealed testId={`field-write-only-set-${field.field}`}>
           {t("kumiko.field.writeOnly.maskedSet")}
         </Text>
         <Button
@@ -67,6 +67,7 @@ export function WriteOnlyTextInput({
         hasError={hasError}
         value=""
         onChange={() => {}}
+        icon="lock"
         autoComplete="new-password"
         placeholder={t("kumiko.field.writeOnly.willRemove")}
         testId={`field-write-only-removal-${field.field}`}
@@ -90,6 +91,7 @@ export function WriteOnlyTextInput({
       value={typeof field.value === "string" ? field.value : ""}
       onChange={(v) => onChange(v)}
       autoComplete="new-password"
+      icon="lock"
       {...(isSet && { placeholder: t("kumiko.field.writeOnly.setPlaceholder") })}
       {...(isSet &&
         !field.required &&

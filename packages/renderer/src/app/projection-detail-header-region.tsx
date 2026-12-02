@@ -5,6 +5,7 @@ import { requestTabSwitch } from "../leave-guard.ts";
 import type { ErrorNotice } from "./error-reference.tsx";
 import {
   type DetailGuidanceModel,
+  renderAboveTabsStepLists,
   renderDetailBreadcrumb,
   renderDetailGuidance,
   renderDetailSummary,
@@ -425,6 +426,7 @@ export function renderFlatDetailHeader(
       {renderMobileSummary(model)}
       {renderDetailSummary(model)}
       {renderDetailGuidance(model)}
+      {renderAboveTabsStepLists(model)}
       {pieces.actionErrorBanner !== false && pieces.actionErrorBanner !== null && (
         <FillContainer className="px-6 pt-3 max-sm:px-4">{pieces.actionErrorBanner}</FillContainer>
       )}
@@ -447,6 +449,7 @@ export function renderDetailHeaderContent(
         ? renderPageHeaderBranch(model, pieces, headerSlot, PageHeader)
         : renderHeaderCardBranch(model, pieces, headerSlot)}
       {renderDetailGuidance(model)}
+      {renderAboveTabsStepLists(model)}
       {renderMetricsAfterGuidance(model, pieces, headerSlot)}
       {hasTabs &&
         activeSection !== undefined &&

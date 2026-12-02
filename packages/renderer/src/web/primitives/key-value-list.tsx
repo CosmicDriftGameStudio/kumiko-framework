@@ -3,10 +3,10 @@ import type { KeyValueListProps } from "../../index.ts";
 import { cn } from "../lib/cn.ts";
 import { CopyButton } from "./share-actions.tsx";
 
-export function DefaultKeyValueList({ rows }: KeyValueListProps): ReactNode {
+export function DefaultKeyValueList({ rows, fullWidth }: KeyValueListProps): ReactNode {
   return (
-    // Capped width: on a wide banner the value would otherwise sit far away from its label.
-    <dl className="flex w-full max-w-md flex-col">
+    // Capped width by default: on a wide banner the value would otherwise sit far away from its label.
+    <dl className={cn("flex w-full flex-col", fullWidth !== true && "max-w-md")}>
       {rows.map((row) => (
         <div
           key={row.key}

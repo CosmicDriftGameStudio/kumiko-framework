@@ -29,12 +29,21 @@ function cardFrameProp<TValues extends FormValues, TCtx>(
 }
 
 // Cards mode: the section card carries title, subtitle and actions; the inner content renders bare.
+// The tab strip above already names the first section, so its card repeats nothing (`omitFirstTitle`).
+function omitsCardTitle<TValues extends FormValues, TCtx>(
+  model: RenderEditModel<TValues, TCtx>,
+  sectionIndex: number,
+): boolean {
+  return sectionIndex === 0 && model.engine.props.recordSections?.omitFirstTitle === true;
+}
+
 function cardHeaderSlots(
   section: EditSectionViewModel,
   sectionActionsEl: ReactNode,
+  omitTitle = false,
 ): { readonly title?: string; readonly headerActions?: ReactNode } {
   return {
-    ...(section.title !== undefined && { title: section.title }),
+    ...(section.title !== undefined && !omitTitle && { title: section.title }),
     ...(sectionActionsEl !== undefined && { headerActions: sectionActionsEl }),
   };
 }
@@ -96,7 +105,7 @@ function renderExtensionSection<TValues extends FormValues, TCtx>(
       key={section.title}
       {...(cards
         ? {
-            slots: cardHeaderSlots(section, sectionActionsEl),
+            slots: cardHeaderSlots(section, sectionActionsEl, omitsCardTitle(model, sectionIndex)),
             options: cardTitleOptions(section),
           }
         : {
@@ -197,7 +206,7 @@ function renderStepListSection<TValues extends FormValues, TCtx>(
       <Card
         key={section.title ?? `step-list-${sectionIndex}`}
         slots={{
-          ...cardHeaderSlots(section, undefined),
+          ...cardHeaderSlots(section, undefined, omitsCardTitle(model, sectionIndex)),
           ...(section.subtitle !== undefined && { subtitle: section.subtitle }),
         }}
         options={cardTitleOptions(section)}
@@ -238,7 +247,7 @@ function renderChartSection<TValues extends FormValues, TCtx>(
       <Card
         key={`chart-${section.id ?? ""}-${sectionIndex}`}
         slots={{
-          ...cardHeaderSlots(section, sectionActionsEl),
+          ...cardHeaderSlots(section, sectionActionsEl, omitsCardTitle(model, sectionIndex)),
           ...(section.subtitle !== undefined && { subtitle: section.subtitle }),
         }}
         options={cardTitleOptions(section)}
@@ -281,6 +290,7 @@ function renderWriteFormSection<TValues extends FormValues, TCtx>(
       hideTitle={props.hideSectionTitles}
       {...cardFrameProp(model)}
       {...(props.recordSections?.labelTitles === true && { labelTitle: true })}
+      {...(isCardsMode(model) && omitsCardTitle(model, sectionIndex) && { omitTitle: true })}
       onSubmitted={() => props.onReload?.()}
       recordValues={model.engine.form.snapshot.values}
       {...(sections.isLoneWriteFormTab && { onFooterAction: sections.setWriteFormFooterAction })}

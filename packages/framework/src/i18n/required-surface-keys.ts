@@ -383,6 +383,7 @@ function pushListEmptyStateKeys(
 ): void {
   pushKey(out, emptyState?.title);
   pushKey(out, emptyState?.description);
+  pushKey(out, emptyState?.tip);
   if (emptyState?.action !== undefined) pushRowActionKeys(out, emptyState.action);
 }
 

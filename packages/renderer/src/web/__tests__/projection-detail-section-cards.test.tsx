@@ -198,13 +198,14 @@ describe("projectionDetail sectionStyle cards", () => {
     expect(heading.className).toContain("max-sm:hidden");
   });
 
-  test("a section alone in its tab keeps its title", async () => {
+  test("a section alone in its tab leaves its title to the tab label", async () => {
     renderDetail(
       detailScreen({ mode: "tabs", sectionStyle: "cards" }, [recordsSection, noteSection]),
       "records",
     );
-    const heading = await screen.findByRole("heading", { name: "DNS records" });
-    expect(cardOf(heading)).not.toBeNull();
+    await screen.findByText("Add these at your DNS provider.");
+    expect(screen.getAllByRole("tab")[0]?.textContent).toBe("DNS records");
+    expect(screen.queryByRole("heading", { name: "DNS records" })).toBeNull();
   });
 
   test("without sectionStyle sections keep the uppercase label and no card", async () => {

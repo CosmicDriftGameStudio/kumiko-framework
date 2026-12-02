@@ -903,6 +903,7 @@ type InputProps =
     placeholder?: string; // Hint text shown when the field is empty (analog to kind:"text").
     autoComplete?: "current-password" | "new-password"; // "current-password" for login, "new-password" for reset/signup—browser password managers use this to decide whether to save the value.
     trailingAction?: TrailingInputAction; // Icon button inside the field's trailing edge (clear a stored value, undo a pending removal).
+    icon?: FieldIconKey; // Closed FieldIconKey vocabulary; a "lock" marks a value that is stored but never shown.
     testId?: string;
   }
   | {

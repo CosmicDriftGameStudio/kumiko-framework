@@ -208,6 +208,7 @@ function renderMenuActionButtons<TValues extends FormValues, TCtx>({
       <RenderEditActionButton
         key={action.id}
         action={action}
+        reasonBelow
         Button={Button}
         Dialog={Dialog}
         onError={state.setActionError}

@@ -222,6 +222,12 @@ function renderDefaultFieldsSection<TValues extends FormValues, TCtx>(
   return rc.wrapWizardStep(sectionKey, sectionEl);
 }
 
+function omitsFirstCardTitle<TValues extends FormValues, TCtx>(
+  rc: SectionRenderContext<TValues, TCtx>,
+): boolean {
+  return rc.sectionIndex === 0 && rc.model.engine.props.recordSections?.omitFirstTitle === true;
+}
+
 function renderCardFieldsSection<TValues extends FormValues, TCtx>(
   rc: SectionRenderContext<TValues, TCtx>,
   section: FieldsSection,
@@ -230,7 +236,7 @@ function renderCardFieldsSection<TValues extends FormValues, TCtx>(
   const { Card } = rc.model.engine.state.primitives;
   const subtitle = narrowAwareDescription(section.description, section.descriptionNarrow);
   const slots = {
-    ...(section.title !== undefined && { title: section.title }),
+    ...(section.title !== undefined && !omitsFirstCardTitle(rc) && { title: section.title }),
     ...(subtitle !== undefined && { subtitle }),
     ...(rc.sectionActionsEl !== undefined && { headerActions: rc.sectionActionsEl }),
   };
