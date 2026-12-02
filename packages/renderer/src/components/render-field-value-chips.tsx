@@ -82,11 +82,11 @@ export function ValueChipsControl({
                 size="sm"
                 className={choiceChipClass(selected)}
                 pressed={selected}
+                {...(selected && { icon: "check" as const })}
                 disabled={field.readOnly}
                 testId={`field-value-chip-${field.field}-${value}`}
                 onClick={() => pick(value)}
               >
-                {selected ? "✓ " : ""}
                 {chipText(field, value, currency, locale)}
               </Button>
             );

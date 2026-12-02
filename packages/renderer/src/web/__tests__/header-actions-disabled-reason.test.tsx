@@ -27,9 +27,9 @@ function renderBar(actions: readonly RenderEditAction[]): void {
 }
 
 describe("header action disabled reason", () => {
-  test("a disabled header action keeps its reason as tooltip and screen-reader description, not as a visible line", () => {
+  test("a disabled header action shows its reason as a visible line and keeps tooltip and screen-reader description", () => {
     renderBar([lockedAction]);
-    expect(screen.queryByTestId("render-edit-action-pay-disabled-reason")).toBeNull();
+    expect(screen.getByTestId("render-edit-action-pay-disabled-reason").textContent).toBe(REASON);
     const button = screen.getByTestId("render-edit-action-pay");
     expect(button.closest("span[title]")?.getAttribute("title")).toBe(REASON);
     const describedBy = button.getAttribute("aria-describedby");
@@ -39,9 +39,9 @@ describe("header action disabled reason", () => {
     expect(description?.className).toContain("sr-only");
   });
 
-  test("two disabled actions with the same reason do not print it twice as visible text", () => {
+  test("each disabled action shows its own reason line", () => {
     renderBar([lockedAction, { ...lockedAction, id: "send", label: "Send" }]);
-    expect(screen.queryAllByTestId(/-disabled-reason$/)).toHaveLength(0);
+    expect(screen.getAllByTestId(/-disabled-reason$/)).toHaveLength(2);
   });
 
   test("an enabled action has no description", () => {

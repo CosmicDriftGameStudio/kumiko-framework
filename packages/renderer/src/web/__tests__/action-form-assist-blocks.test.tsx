@@ -119,7 +119,9 @@ describe("multiSelect display chips and aiAssist.contextFields", () => {
       </DispatcherProvider>,
     );
     const user = userEvent.setup();
-    expect(screen.getByTestId("field-kinds").textContent).toContain("✓ front");
+    const frontChip = screen.getByRole("button", { name: /front/ });
+    expect(frontChip.querySelector("svg")).not.toBeNull();
+    expect(frontChip.textContent).not.toContain("✓");
     expect(calls).toHaveLength(0);
 
     await user.click(screen.getByRole("button", { name: /back/ }));
@@ -129,7 +131,7 @@ describe("multiSelect display chips and aiAssist.contextFields", () => {
       type: "demo:query:draft",
       payload: { kinds: ["front", "back"] },
     });
-    expect(screen.getByTestId("field-kinds").textContent).toContain("✓ back");
+    expect(screen.getByRole("button", { name: /back/ }).querySelector("svg")).not.toBeNull();
     await waitFor(() =>
       expect(
         (screen.getByTestId("field-note").querySelector("textarea") as HTMLTextAreaElement).value,
@@ -171,7 +173,7 @@ describe("multiSelect display chips and aiAssist.contextFields", () => {
         .click(screen.getByRole("button", { name: /back/ }));
 
       await waitFor(() =>
-        expect(screen.getByTestId("field-kinds").textContent).toContain("✓ back"),
+        expect(screen.getByRole("button", { name: /back/ }).querySelector("svg")).not.toBeNull(),
       );
       act(() => {
         jest.advanceTimersByTime(REFERENCE_SEARCH_DEBOUNCE_MS + 150);

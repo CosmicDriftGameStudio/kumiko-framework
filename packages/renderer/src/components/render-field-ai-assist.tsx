@@ -141,11 +141,12 @@ function AiAssistChips({ field, aiAssist, onChange, input, row }: AiAssistContro
             size="sm"
             className={choiceChipClass(active.has(index))}
             pressed={active.has(index)}
+            {...(active.has(index) && { icon: "check" as const })}
             disabled={busy || field.readOnly}
             testId={`field-ai-chip-${field.field}-${index}`}
             onClick={() => toggle(index)}
           >
-            {active.has(index) ? `✓ ${chip.label}` : chip.label}
+            {chip.label}
           </Button>
         ))}
         {aiAssist.prompt !== undefined && (
