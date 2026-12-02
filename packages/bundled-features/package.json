@@ -150,6 +150,7 @@
     "./auth-mfa/testing": "./src/auth-mfa/testing.ts",
     "./auth-passkey": "./src/auth-passkey/index.ts",
     "./auth-passkey/web": "./src/auth-passkey/web/index.ts",
+    "./auth-passkey/testing": "./src/auth-passkey/testing.ts",
     "./sessions/testing": "./src/sessions/testing.ts",
     "./personal-access-tokens": "./src/personal-access-tokens/index.ts",
     "./feature-toggles": "./src/feature-toggles/index.ts",
@@ -749,6 +750,10 @@
       "./auth-passkey/web": {
         "types": "./dist/auth-passkey/web/index.d.ts",
         "default": "./dist/auth-passkey/web/index.js"
+      },
+      "./auth-passkey/testing": {
+        "types": "./dist/auth-passkey/testing.d.ts",
+        "default": "./dist/auth-passkey/testing.js"
       },
       "./sessions/testing": {
         "types": "./dist/sessions/testing.d.ts",

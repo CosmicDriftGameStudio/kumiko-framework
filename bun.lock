@@ -646,6 +646,16 @@
         "@cosmicdrift/kumiko-framework": "workspace:*",
       },
     },
+    "samples/recipes/auth-login-methods": {
+      "name": "@cosmicdrift/kumiko-sample-auth-login-methods",
+      "dependencies": {
+        "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+        "@cosmicdrift/kumiko-framework": "workspace:*",
+      },
+      "devDependencies": {
+        "@cosmicdrift/kumiko-testing": "workspace:*",
+      },
+    },
     "samples/recipes/auth-mfa": {
       "name": "@cosmicdrift/kumiko-sample-auth-mfa",
       "dependencies": {
@@ -1531,6 +1541,8 @@
     "@cosmicdrift/kumiko-sample-auth-claims": ["@cosmicdrift/kumiko-sample-auth-claims@workspace:samples/recipes/auth-claims"],
 
     "@cosmicdrift/kumiko-sample-auth-foundation-providers": ["@cosmicdrift/kumiko-sample-auth-foundation-providers@workspace:samples/recipes/auth-foundation-providers"],
+
+    "@cosmicdrift/kumiko-sample-auth-login-methods": ["@cosmicdrift/kumiko-sample-auth-login-methods@workspace:samples/recipes/auth-login-methods"],
 
     "@cosmicdrift/kumiko-sample-auth-mfa": ["@cosmicdrift/kumiko-sample-auth-mfa@workspace:samples/recipes/auth-mfa"],
 

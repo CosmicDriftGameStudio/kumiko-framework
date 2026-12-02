@@ -1,0 +1,259 @@
+// Auth Login Methods Sample: Integration Test
+//
+// A passwordless app (loginMethods: ["code"]) with passkeys, driven over real HTTP:
+// mailed code -> session, passkey registration -> passkey login, and the app-owned
+// confirmation flow built on createEmailLoginCodeStore.
+
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import {
+  AuthErrors,
+  AuthHandlers,
+  createAuthEmailPasswordFeature,
+} from "@cosmicdrift/kumiko-bundled-features/auth-email-password";
+import {
+  AuthPasskeyHandlers,
+  createAuthPasskeyFeature,
+} from "@cosmicdrift/kumiko-bundled-features/auth-passkey";
+import { createSoftAuthenticator } from "@cosmicdrift/kumiko-bundled-features/auth-passkey/testing";
+import {
+  createChannelEmailFeature,
+  createInMemoryTransport,
+} from "@cosmicdrift/kumiko-bundled-features/channel-email";
+import {
+  configValuesTable,
+  createConfigFeature,
+} from "@cosmicdrift/kumiko-bundled-features/config";
+import {
+  createDeliveryFeature,
+  createDeliveryTestContext,
+  notificationPreferencesTable,
+} from "@cosmicdrift/kumiko-bundled-features/delivery";
+import { createRendererFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-foundation";
+import { createRendererMailHtmlFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-mail-html";
+import { createTemplateResolverFeature } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
+import { seedNotificationTemplates } from "@cosmicdrift/kumiko-bundled-features/template-resolver/seeding";
+import {
+  createTenantFeature,
+  tenantMembershipsTable,
+} from "@cosmicdrift/kumiko-bundled-features/tenant";
+import { seedTenantMembership } from "@cosmicdrift/kumiko-bundled-features/tenant/seeding";
+import { createUserFeature, UserHandlers } from "@cosmicdrift/kumiko-bundled-features/user";
+import { configureEntityFieldEncryption } from "@cosmicdrift/kumiko-framework/db";
+import type { SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine";
+import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  setupTestStack,
+  type TestStack,
+  unsafePushTables,
+} from "@cosmicdrift/kumiko-testing/stack";
+import { createSensitiveActionFeature, SensitiveActionHandlers } from "../feature";
+
+const TENANT: TenantId = testTenantId(1);
+const RP_ID = "example.test";
+const ORIGIN = "https://login.example.test";
+
+const emailTransport = createInMemoryTransport();
+const deliveredConfirmationCodes: { userId: string; code: string }[] = [];
+
+let stack: TestStack;
+
+beforeAll(async () => {
+  const encryption = createTestEnvelopeCipher();
+  configureEntityFieldEncryption(encryption);
+
+  stack = await setupTestStack({
+    features: [
+      createConfigFeature(),
+      createUserFeature(),
+      createTenantFeature(),
+      createTemplateResolverFeature(),
+      createRendererFoundationFeature(),
+      createRendererMailHtmlFeature(),
+      createDeliveryFeature(),
+      createChannelEmailFeature({
+        transport: emailTransport,
+        resolveEmail: async () => "unused@test.local",
+      }),
+      createAuthEmailPasswordFeature({ loginMethods: ["code"] }),
+      createAuthPasskeyFeature({ rpId: RP_ID, rpName: "Kumiko Sample", origins: [ORIGIN] }),
+      createSensitiveActionFeature({
+        deliverCode: async (userId, code) => {
+          deliveredConfirmationCodes.push({ userId, code });
+        },
+      }),
+    ],
+    extraContext: (deps) => createDeliveryTestContext(deps),
+    authConfig: {
+      membershipQuery: "tenant:query:memberships",
+      loginErrorStatusMap: { [AuthErrors.invalidLoginCode]: 422 },
+      loginCode: {
+        requestHandler: AuthHandlers.requestLoginCode,
+        loginHandler: AuthHandlers.loginWithCode,
+      },
+      passkey: {
+        optionsHandler: AuthPasskeyHandlers.loginOptions,
+        verifyHandler: AuthPasskeyHandlers.loginVerify,
+      },
+    },
+  });
+
+  await unsafePushTables(stack.db, {
+    configValuesTable,
+    tenantMembershipsTable,
+    notificationPreferencesTable,
+  });
+  // setupTestStack does not run boot seeds; a real app seeds at boot.
+  await seedNotificationTemplates(stack.db, stack.registry);
+});
+
+afterAll(async () => {
+  await stack.cleanup();
+  configureEntityFieldEncryption(undefined);
+});
+
+beforeEach(() => {
+  emailTransport.sent.length = 0;
+  deliveredConfirmationCodes.length = 0;
+});
+
+// Passwordless: the account has no password hash at all.
+async function seedPasswordlessUser(email: string): Promise<SessionUser> {
+  const created = await stack.http.writeOk<{ id: string }>(
+    UserHandlers.create,
+    { email, displayName: email.split("@")[0] ?? "user" },
+    TestUsers.systemAdmin,
+  );
+  await seedTenantMembership(stack.db, { userId: created.id, tenantId: TENANT, roles: ["User"] });
+  return { ...TestUsers.user, id: created.id, tenantId: TENANT };
+}
+
+function codeFromSentMail(): string {
+  const sent = emailTransport.sent[0];
+  const match = /\b(\d{6})\b/.exec(sent?.text ?? "");
+  if (!match?.[1]) throw new Error("no 6-digit code in the mail");
+  return match[1];
+}
+
+describe("code login without a password", () => {
+  test("request a code, read it from the mail, sign in", async () => {
+    const user = await seedPasswordlessUser("code@example.com");
+
+    const requested = await stack.http.raw("POST", "/api/auth/request-login-code", {
+      email: "code@example.com",
+    });
+    expect(requested.status).toBe(200);
+    const { requestId } = (await requested.json()) as { requestId: string };
+    expect(emailTransport.sent).toHaveLength(1);
+    expect(emailTransport.sent[0]?.to).toBe("code@example.com");
+
+    const login = await stack.http.raw("POST", "/api/auth/login-with-code", {
+      requestId,
+      code: codeFromSentMail(),
+    });
+    expect(login.status).toBe(200);
+    expect(login.headers.get("set-cookie")).toContain("kumiko_auth");
+    const session = (await login.json()) as { token: string; user: { id: string } };
+    expect(session.token).toBeTypeOf("string");
+    expect(session.user.id).toBe(user.id);
+  });
+
+  test("a wrong code is rejected", async () => {
+    await seedPasswordlessUser("wrong@example.com");
+    const requested = await stack.http.raw("POST", "/api/auth/request-login-code", {
+      email: "wrong@example.com",
+    });
+    const { requestId } = (await requested.json()) as { requestId: string };
+    const wrong = codeFromSentMail() === "000000" ? "000001" : "000000";
+
+    const login = await stack.http.raw("POST", "/api/auth/login-with-code", {
+      requestId,
+      code: wrong,
+    });
+    expect(login.status).toBe(422);
+  });
+
+  test("password login is not offered", async () => {
+    const login = await stack.http.raw("POST", "/api/auth/login", {
+      email: "code@example.com",
+      password: "whatever-long-enough",
+    });
+    expect(login.status).toBe(404);
+  });
+});
+
+describe("passkey", () => {
+  test("register a passkey, then sign in with it", async () => {
+    const user = await seedPasswordlessUser("passkey@example.com");
+    const authenticator = createSoftAuthenticator(RP_ID);
+
+    const start = await stack.http.writeOk<{ options: { challenge: string } }>(
+      AuthPasskeyHandlers.registerOptions,
+      {},
+      user,
+    );
+    await stack.http.writeOk(
+      AuthPasskeyHandlers.registerVerify,
+      { response: authenticator.register(start.options, ORIGIN), name: "Laptop" },
+      user,
+    );
+
+    const optionsRes = await stack.http.raw("POST", "/api/auth/passkey/login-options", {});
+    expect(optionsRes.status).toBe(200);
+    const { challengeId, options } = (await optionsRes.json()) as {
+      challengeId: string;
+      options: { challenge: string };
+    };
+    const verifyRes = await stack.http.raw("POST", "/api/auth/passkey/login-verify", {
+      challengeId,
+      response: authenticator.assert(options, { origin: ORIGIN }),
+    });
+    expect(verifyRes.status).toBe(200);
+    expect(verifyRes.headers.get("set-cookie")).toContain("kumiko_auth");
+    const session = (await verifyRes.json()) as { token: string; user: { id: string } };
+    expect(session.user.id).toBe(user.id);
+  });
+});
+
+describe("app-owned confirmation flow", () => {
+  test("the code from the callback confirms once, for the issuing user only", async () => {
+    const owner = await seedPasswordlessUser("owner@example.com");
+    const other = await seedPasswordlessUser("other@example.com");
+
+    const { requestId } = await stack.http.writeOk<{ requestId: string }>(
+      SensitiveActionHandlers.requestConfirmation,
+      {},
+      owner,
+    );
+    const delivered = deliveredConfirmationCodes[0];
+    if (!delivered) throw new Error("no code delivered");
+    expect(delivered.userId).toBe(owner.id);
+
+    const asOther = await stack.http.writeOk<{ confirmed: boolean }>(
+      SensitiveActionHandlers.confirm,
+      { requestId, code: delivered.code },
+      other,
+    );
+    expect(asOther.confirmed).toBe(false);
+
+    const second = await stack.http.writeOk<{ requestId: string }>(
+      SensitiveActionHandlers.requestConfirmation,
+      {},
+      owner,
+    );
+    const secondCode = deliveredConfirmationCodes[1]?.code ?? "";
+    const confirmed = await stack.http.writeOk<{ confirmed: boolean }>(
+      SensitiveActionHandlers.confirm,
+      { requestId: second.requestId, code: secondCode },
+      owner,
+    );
+    expect(confirmed.confirmed).toBe(true);
+
+    const replay = await stack.http.writeOk<{ confirmed: boolean }>(
+      SensitiveActionHandlers.confirm,
+      { requestId: second.requestId, code: secondCode },
+      owner,
+    );
+    expect(replay.confirmed).toBe(false);
+  });
+});

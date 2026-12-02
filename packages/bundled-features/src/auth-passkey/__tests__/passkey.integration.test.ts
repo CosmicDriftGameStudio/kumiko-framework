@@ -37,8 +37,8 @@ import { USER_STATUS } from "../../user/index.ts";
 import { userEntity, userTable } from "../../user/schema/user.ts";
 import { createAuthPasskeyFeature } from "../feature.ts";
 import { userPasskeyEntity } from "../schema/user-passkey.ts";
+import { createSoftAuthenticator, type SoftAuthenticator } from "../testing.ts";
 import { AuthPasskeyHandlers, AuthPasskeyQueries } from "../web/constants.ts";
-import { createSoftAuthenticator, type SoftAuthenticator } from "./soft-authenticator.ts";
 
 const RP_ID = "example.test";
 const ORIGIN = "https://login.example.test";

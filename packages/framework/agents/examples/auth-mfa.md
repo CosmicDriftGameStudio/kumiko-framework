@@ -370,6 +370,7 @@ export {
   base32Decode,
   createAuthMfaFeature,
   mfaStatusCheckerFromFeature,
+  userMfaEmailEntity,
   userMfaEntity,
 } from "@cosmicdrift/kumiko-bundled-features/auth-mfa";
 export { currentTotpCode } from "@cosmicdrift/kumiko-bundled-features/auth-mfa/testing";

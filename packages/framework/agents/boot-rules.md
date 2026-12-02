@@ -50,7 +50,10 @@
 
 | Rule | Summary | Fix | Source |
 | --- | --- | --- | --- |
+| <a id="auth-email-password-code-login-with-email-factor"></a>`auth-email-password/code-login-with-email-factor` | loginMethods with "code" is not combined with the e-mail factor of auth-mfa. | Drop "code" from loginMethods or "email" from the auth-mfa factors: both prove the same mailbox, so the code would count as two factors. | `packages/bundled-features/src/auth-email-password/boot-rules.ts` |
 | <a id="auth-email-password-hmac-secret-too-short"></a>`auth-email-password/hmac-secret-too-short` | Each configured token hmacSecret is at least the minimum length. | Pass an hmacSecret of at least the minimum length. | `packages/bundled-features/src/auth-email-password/boot-rules.ts` |
+| <a id="auth-email-password-login-methods-invalid"></a>`auth-email-password/login-methods-invalid` | loginMethods is not empty and lists each method once. | Pass at least one of the supported login methods, each only once. | `packages/bundled-features/src/auth-email-password/boot-rules.ts` |
+| <a id="auth-email-password-passwordless-with-password-option"></a>`auth-email-password/passwordless-with-password-option` | loginMethods without "password" is not combined with options that only apply to passwords (passwordReset, accountLockout, accountUnlock). | Drop the password-only option, or add "password" to loginMethods. | `packages/bundled-features/src/auth-email-password/boot-rules.ts` |
 
 ## auth-foundation
 

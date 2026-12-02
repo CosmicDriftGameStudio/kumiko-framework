@@ -62,6 +62,11 @@ A passkey login requires user verification (PIN or biometrics on the device) and
 - `rpId` must be the host of every origin or a parent domain of it; origins must be https except `localhost`.
 - Credential ID and public key are marked sensitive and never leave through webhooks.
 - The browser side uses the native WebAuthn API (`PublicKeyCredential.parseCreationOptionsFromJSON` and friends) through `registerPasskey`, `signInWithPasskey` and `isPasskeySupported` from `auth-passkey/web`. Native apps are not covered yet.
+- With `composeAuthStack({ passkey: { rpId, rpName, origins } })` the stack mounts the feature and adds the passkey panels to the account security page. On the client, add `authPasskeyClient()` to the client features: it registers the account screens and puts the "Sign in with passkey" button and the browser's passkey autofill on the login screen. Apps that compose features by hand pass the feature to `createAccountSecurityFeature({ authPasskey })`.
+
+## What the screens derive
+
+The login screen, signup completion, invite acceptance and the password section of the profile read `login-options` and show only the methods that are mounted: no password fields in a passwordless app, a code form when `"code"` is on, a passkey button when auth-passkey is mounted and the browser supports it. The MFA verify and setup screens read the active factor from the challenge and the offered factors from `mfa-options`. None of this needs a second setting on the client.
 
 ## Credential revocation
 

@@ -43,6 +43,8 @@ type AuthRoutesConfig = {
   membershipQuery: string;
   userQuery?: string;
   loginHandler?: string;
+  loginCode?: LoginCodeConfig;
+  passkey?: PasskeyLoginConfig;
   sessionExchangeHandlers?: Readonly<Record<string, string>>;
   loginErrorStatusMap?: Readonly<Record<string, number>>;
   loginRateLimit?: LoginRateLimiter | null;
@@ -90,11 +92,19 @@ type InviteConfig = {
   signupCompleteHandler: string;
   infoHandler?: string;
 };
+type LoginCodeConfig = {
+  requestHandler: string;
+  loginHandler: string;
+};
 type LoginRateLimiter = {
   check(key: string): Promise<boolean>;
   reset(key: string): Promise<void>;
   reserve?(key: string): Promise<RateLimitReservation>;
   refund?(key: string, window: string): Promise<void>;
+};
+type PasskeyLoginConfig = {
+  optionsHandler: string;
+  verifyHandler: string;
 };
 type PasswordResetConfig = {
   requestHandler: string;
@@ -1715,6 +1725,7 @@ type ExtensionSectionProps = {
     isLast: boolean;
   }; // Current wizard step, only set for `layout.mode === "wizard"` forms.
   reportStepComplete?: (complete: boolean) => void; // Only set for extension steps of a `layout.mode: "wizard"` entityEdit editing an existing record (update mode); undefined everywhere else.
+  reportEmpty?: (empty: boolean) => void; // Entity-edit and projectionDetail sections only: a section with nothing to show calls this with `true` to drop its frame, title included.
   activeTabId?: string; // Id of the active tab; only set in the `afterForm` slot of a projectionDetail screen with tabs, so the component can limit itself to one tab.
 };
 ```
