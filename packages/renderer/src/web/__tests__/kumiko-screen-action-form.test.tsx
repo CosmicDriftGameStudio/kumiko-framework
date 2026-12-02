@@ -38,6 +38,22 @@ function OpenPayout(): ReactNode {
   );
 }
 
+function OpenLeaseNote(): ReactNode {
+  const navigateWithInitialValues = useNavigateWithInitialValues();
+  return (
+    <button
+      type="button"
+      data-testid="open-lease-note"
+      onClick={() =>
+        navigateWithInitialValues(
+          { screenId: "lease-note" },
+          { leaseId: "L1", reason: "x", note: "from-handoff" },
+        )
+      }
+    />
+  );
+}
+
 const BottomAction = () => <button type="button" data-testid="action-form-footer-slot" />;
 
 describe("KumikoScreen", () => {
@@ -1050,6 +1066,64 @@ describe("KumikoScreen", () => {
     expect(inputValue("iban")).toBe("DE-from-agent");
     expect(inputValue("secret")).toBe("");
     expect(searchParamWrites).toEqual([]);
+  });
+
+  test("actionForm load: a handoff with the record id under load.idParam runs the load query and only the loaded values fill the form", async () => {
+    const leaseScreen: ActionFormScreenDefinition = {
+      id: "lease-note",
+      type: "actionForm",
+      handler: "tasks:write:lease:note",
+      fields: {
+        reason: { type: "text" },
+        note: { type: "text" },
+        leaseId: { type: "text" },
+      },
+      layout: { sections: [{ title: "x", fields: ["reason", "note"] }] },
+      load: { query: "tasks:query:lease:detail", idParam: "leaseId", passPrefill: true },
+    };
+    const queryPayloads: unknown[] = [];
+    const dispatcher = makeDispatcher({
+      query: async (_type: string, payload: unknown) => {
+        queryPayloads.push(payload);
+        return { isSuccess: true, data: { reason: "x", note: "aus load" } };
+      },
+    });
+    // biome-ignore lint/correctness/noComponentHookFactories: closes over the describe-local leaseScreen; defined once per test run, never during a render
+    function Harness(): ReactNode {
+      const [route, setRoute] = useState<{ screenId: string }>({ screenId: "home" });
+      const nav = {
+        route,
+        navigate: (target: NavTarget) => {
+          if ("screenId" in target) setRoute({ screenId: target.screenId });
+        },
+        replace: () => undefined,
+        hrefFor: () => "/x",
+        searchParams: {},
+        setSearchParams: () => undefined,
+      };
+      return (
+        <NavProvider value={nav}>
+          {route.screenId === "lease-note" ? (
+            <KumikoScreen
+              schema={{ ...schema, screens: [leaseScreen] }}
+              qn="tasks:screen:lease-note"
+            />
+          ) : (
+            <OpenLeaseNote />
+          )}
+        </NavProvider>
+      );
+    }
+    render(
+      <DispatcherProvider dispatcher={dispatcher}>
+        <Harness />
+      </DispatcherProvider>,
+    );
+    fireEvent.click(screen.getByTestId("open-lease-note"));
+    await waitFor(() => expect(inputValue("note")).toBe("aus load"));
+    expect(inputValue("reason")).toBe("x");
+    expect(queryPayloads[0]).toEqual({ leaseId: "L1", reason: "x", note: "from-handoff" });
+    expect(screen.queryByTestId("render-edit-form")).not.toBeNull();
   });
 
   test("actionForm: the same values as URL params do not prefill fields outside urlPrefillFields", async () => {

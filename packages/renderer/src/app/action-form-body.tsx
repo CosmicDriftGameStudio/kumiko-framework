@@ -588,15 +588,16 @@ export function ActionFormBody({
         .map(([name]) => name),
     [submittableFields],
   );
+  const loadPrefill = initialOverrides ?? handoffValues;
   const loadRecordId =
     screen.load !== undefined
       ? resolveActionFormRecordId({
           routeEntityId: entityId,
-          drawerOverrides: initialOverrides,
+          prefill: loadPrefill,
           searchParams: nav.searchParams,
+          idParam: screen.load.idParam,
         })
       : undefined;
-  const loadPrefill = initialOverrides ?? handoffValues;
   const loadState = useActionFormLoad(
     screen.load,
     loadRecordId,
