@@ -10,7 +10,7 @@
 // Link styles go through the Link primitive (variant="button"/"muted"); the
 // former authButtonClass/authMutedLinkClass moved there.
 
-import { usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
+import { useNow, usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import { BareFormProvider, cn } from "@cosmicdrift/kumiko-renderer/web";
 import {
   type ComponentType,
@@ -109,21 +109,25 @@ export function AuthCard({
   return shell(card);
 }
 
-// Inline notice for info and success messages; a plain Banner looks like a disabled field in the auth cards.
+// Inline notice for info, success and error messages: one build (bar, icon), only the color changes.
+// A plain Banner looks like a disabled field in the auth cards.
+const NOTICE_VARIANT = { info: "primary", success: "ok", error: "error" } as const;
+const NOTICE_ICON = { info: "info", success: "check", error: "alert-triangle" } as const;
+
 export function AuthNotice({
   tone,
   children,
   testId,
 }: {
-  readonly tone: "info" | "success";
+  readonly tone: "info" | "success" | "error";
   readonly children: ReactNode;
   readonly testId?: string;
 }): ReactNode {
   const { Banner } = usePrimitives();
   return (
     <Banner
-      variant={tone === "success" ? "ok" : "primary"}
-      icon={tone === "success" ? "check" : "info"}
+      variant={NOTICE_VARIANT[tone]}
+      icon={NOTICE_ICON[tone]}
       {...(testId !== undefined && { testId })}
     >
       {children}
@@ -164,14 +168,14 @@ export const CODE_FIELD_WIDTH_CLASS = "w-full max-w-[21rem]";
 // Marker passed as `{email}` so the translated sentence can be split around the address.
 export const ADDRESS_MARKER = "\uE000";
 
-// An address breaks anywhere but is never hyphenated ("beispiel-/kanzlei.de" reads as another address).
+// break-all, not overflow-wrap: the address must not prefer breaking at its own hyphen ("beispiel-/kanzlei.de" reads as another address).
 export function textWithAddress(translated: string, address: string): ReactNode {
   const at = translated.indexOf(ADDRESS_MARKER);
   if (at === -1) return translated;
   return (
     <>
       {translated.slice(0, at)}
-      <span className="hyphens-none [overflow-wrap:anywhere]">{address}</span>
+      <span className="hyphens-none [word-break:break-all]">{address}</span>
       {translated.slice(at + 1).replaceAll(ADDRESS_MARKER, address)}
     </>
   );
@@ -235,5 +239,41 @@ export function HintedAction({
         <Text variant="muted">{hint}</Text>
       </div>
     </div>
+  );
+}
+
+// Counts down a pause in which no new code may be requested; `start` restarts it.
+export function useSendWait(): {
+  readonly active: boolean;
+  readonly secondsLeft: number;
+  readonly start: (seconds: number) => void;
+} {
+  const [untilMs, setUntilMs] = useState<number | null>(null);
+  useNow(untilMs === null ? null : 1000);
+  const secondsLeft = untilMs === null ? 0 : Math.max(0, Math.ceil((untilMs - Date.now()) / 1000));
+  return {
+    active: secondsLeft > 0,
+    secondsLeft,
+    start: (seconds) => setUntilMs(Date.now() + seconds * 1000),
+  };
+}
+
+export function ResendCodeControl({
+  secondsLeft,
+  disabled,
+  onResend,
+}: {
+  readonly secondsLeft: number;
+  readonly disabled: boolean;
+  readonly onResend: () => void;
+}): ReactNode {
+  const t = useTranslation();
+  const { Button } = usePrimitives();
+  return (
+    <Button variant="secondary" onClick={onResend} disabled={disabled}>
+      {secondsLeft > 0
+        ? t("auth.login.codeResendIn", { seconds: secondsLeft })
+        : t("auth.login.codeResend")}
+    </Button>
   );
 }

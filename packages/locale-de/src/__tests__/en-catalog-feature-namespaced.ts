@@ -964,6 +964,8 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
   "auth.passkey.add.deviceHint": "Follow your device's instructions (fingerprint, face or PIN).",
   "auth.passkey.add.another": "Add another passkey",
   "auth.errors.rateLimitedWait": "Too many attempts. Please wait {minutes} minutes.",
+  "auth.errors.rateLimitedCountdown":
+    "Too many attempts. Please wait until the button is available again.",
   "auth.mfa.setup.chooseEmailHint": "We email you a code each time you sign in.",
   "auth.mfa.setup.chooseAppHint": "A code from an app such as Google Authenticator or 1Password.",
   "auth.mfa.setup.emailDone": "Code by e-mail is on",
@@ -985,17 +987,17 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
   "account-security:panel.mfa.title": "Two-step verification",
   "account-security:panel.mfa.statusEmail": "On · code by e-mail",
   "account-security:panel.mfa.statusApp": "On · authenticator app",
-  "auth.mail.linkFallback": "If the button does not work: {url}",
+  "auth.mail.linkFallback": "If the button does not work, copy this link into your browser:",
   "auth.mail.loginCode.footer":
     "You are getting this e-mail because a sign-in code was requested for this address.",
   "auth.mail.activation.footer":
     "You are getting this e-mail because someone signed up with this address.",
-  "auth.mail.activation.title": "Welcome to {app}",
+  "auth.mail.activation.title": "Welcome!",
   "auth.mfa.mail.code.footer":
     "You are getting this e-mail because a code for two-step verification was requested for this address.",
   "auth.mfa.mail.setupCode.subject": "{code} is your code for setting up two-step verification",
   "auth.mfa.mail.setupCode.title": "Set up two-step verification",
-  "auth.mfa.mail.setupCode.intro": "Use this code to set up two-step verification for {app}:",
+  "auth.mfa.mail.setupCode.intro": "Use this code to set up two-step verification:",
   "auth-mfa:notify.mfa-email-setup-code.label": "Two-step verification setup code",
   "auth.passkey.mail.code.footer":
     "You are getting this e-mail because a code for adding a passkey was requested for this address.",
@@ -1013,6 +1015,6 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
     "You are getting this e-mail because someone invited this address to join.",
   "auth.mfa.mail.disableCode.subject": "{code} is your code for turning off two-step verification",
   "auth.mfa.mail.disableCode.title": "Turn off two-step verification",
-  "auth.mfa.mail.disableCode.intro": "Use this code to turn off two-step verification for {app}:",
+  "auth.mfa.mail.disableCode.intro": "Use this code to turn off two-step verification:",
   "auth-mfa:notify.mfa-email-disable-code.label": "Two-step verification turn-off code",
 };

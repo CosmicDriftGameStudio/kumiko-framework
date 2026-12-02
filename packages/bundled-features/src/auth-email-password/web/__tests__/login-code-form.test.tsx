@@ -96,7 +96,7 @@ describe("LoginCodeForm", () => {
     expect(requestLoginCodeMock).toHaveBeenCalledTimes(1);
   });
 
-  test("a rate limit names the minutes and blocks sending with a countdown until then", async () => {
+  test("a rate limit names no duration and blocks sending with a countdown until then", async () => {
     requestLoginCodeMock.mockImplementationOnce(async () => ({
       ok: false,
       error: { reason: "rate_limited", retryAfterSeconds: 600 },
@@ -105,7 +105,7 @@ describe("LoginCodeForm", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Send code" }));
 
-    await screen.findByText("Too many attempts. Please wait 10 minutes.");
+    await screen.findByText("Too many attempts. Please wait until the button is available again.");
     const blocked = screen.getByRole("button", { name: /^Send code \(\d+:\d{2}\)$/ });
     expect((blocked as HTMLButtonElement).disabled).toBe(true);
   });

@@ -33,6 +33,7 @@ function structuredLayoutFrame(appearance: MailLayoutAppearance, lineColor: stri
   <mj-head>
     <mj-title>{{subject}}</mj-title>
     <mj-preview>{{previewText}}</mj-preview>
+    <mj-style>p a { overflow-wrap: anywhere; word-break: break-word; }</mj-style>
     <mj-attributes>
       <mj-all font-family="${escapeHtmlAttr(appearance.fontFamily)}" />
       <mj-text font-size="16px" color="#2A2F3A" line-height="1.65" padding="0" />

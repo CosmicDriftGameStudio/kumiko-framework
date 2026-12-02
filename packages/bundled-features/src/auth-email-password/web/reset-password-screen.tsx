@@ -31,7 +31,7 @@ export function ResetPasswordScreen({
   loginHref = "/login",
 }: ResetPasswordScreenProps): ReactNode {
   const t = useTranslation();
-  const { Form, Field, Input, Button, Banner, Link } = usePrimitives();
+  const { Form, Field, Input, Button, Link } = usePrimitives();
   const token = useUrlToken(tokenProp);
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -139,7 +139,7 @@ export function ResetPasswordScreen({
                 autoComplete="new-password"
               />
             </Field>
-            {error !== null && <Banner variant="error">{error}</Banner>}
+            {error !== null && <AuthNotice tone="error">{error}</AuthNotice>}
             <Button type="submit" loading={submitting} disabled={submitting}>
               {submitting ? t("auth.resetPassword.submitting") : t("auth.resetPassword.submit")}
             </Button>

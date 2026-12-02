@@ -3,12 +3,7 @@
 // requestId + code only pre-fills the form: submitting on page load would let any page or link
 // scanner that opens the URL sign the visitor in to somebody else's account.
 
-import {
-  useNow,
-  useOnKeyChange,
-  usePrimitives,
-  useTranslation,
-} from "@cosmicdrift/kumiko-renderer";
+import { useOnKeyChange, usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { type LoginFailure, loginWithCode, requestLoginCode } from "./auth-client.ts";
 import {
@@ -24,7 +19,9 @@ import {
   ADDRESS_MARKER,
   AuthNotice,
   AuthTextAction,
+  ResendCodeControl,
   textWithAddress,
+  useSendWait,
 } from "./auth-form-primitives.tsx";
 import { followAfterLogin, readNextFromWindow } from "./auth-redirect.ts";
 import {
@@ -79,47 +76,14 @@ function dropLinkFromAddressBar(): void {
   );
 }
 
-// Counts down a pause in which no new code may be requested; `start` restarts it.
-function useSendWait(): {
-  readonly active: boolean;
-  readonly secondsLeft: number;
-  readonly start: (seconds: number) => void;
-} {
-  const [untilMs, setUntilMs] = useState<number | null>(null);
-  useNow(untilMs === null ? null : 1000);
-  const secondsLeft = untilMs === null ? 0 : Math.max(0, Math.ceil((untilMs - Date.now()) / 1000));
-  return {
-    active: secondsLeft > 0,
-    secondsLeft,
-    start: (seconds) => setUntilMs(Date.now() + seconds * 1000),
-  };
-}
-
 function FailureBanner({ failure }: { readonly failure: LoginFailure }): ReactNode {
   const t = useTranslation();
-  const { Banner } = usePrimitives();
-  const { key, params } = reasonToKey(failure);
-  return <Banner variant="error">{t(key, params)}</Banner>;
-}
-
-function ResendCodeControl({
-  secondsLeft,
-  disabled,
-  onResend,
-}: {
-  readonly secondsLeft: number;
-  readonly disabled: boolean;
-  readonly onResend: () => void;
-}): ReactNode {
-  const t = useTranslation();
-  const { Button } = usePrimitives();
-  return (
-    <Button variant="secondary" onClick={onResend} disabled={disabled}>
-      {secondsLeft > 0
-        ? t("auth.login.codeResendIn", { seconds: secondsLeft })
-        : t("auth.login.codeResend")}
-    </Button>
-  );
+  // The resend button counts the wait down, so the text names no duration.
+  const { key, params } =
+    failure.reason === "rate_limited" && failure.retryAfterSeconds !== undefined
+      ? { key: "auth.errors.rateLimitedCountdown", params: undefined }
+      : reasonToKey(failure);
+  return <AuthNotice tone="error">{t(key, params)}</AuthNotice>;
 }
 
 export function LoginCodeForm({

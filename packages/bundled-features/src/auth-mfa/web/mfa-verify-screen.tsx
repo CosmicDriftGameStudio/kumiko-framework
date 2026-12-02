@@ -169,7 +169,7 @@ export function MfaVerifyScreen({
   onCancel,
 }: MfaVerifyScreenProps): ReactNode {
   const t = useTranslation();
-  const { Form, Banner } = usePrimitives();
+  const { Form } = usePrimitives();
   const session = useSession();
   const { challengeToken, info, resending, resent, resend } =
     useEmailChallenge(initialChallengeToken);
@@ -260,7 +260,7 @@ export function MfaVerifyScreen({
           inputKey={`${mode}-${attempt}`}
           onComplete={(next) => void doSubmit(next)}
         />
-        {error !== null ? <Banner variant="error">{t(reasonToKey(error))}</Banner> : null}
+        {error !== null ? <AuthNotice tone="error">{t(reasonToKey(error))}</AuthNotice> : null}
         {isEmail && resent && error === null ? (
           <AuthNotice tone="success">{t("auth.mfa.verify.resent")}</AuthNotice>
         ) : null}

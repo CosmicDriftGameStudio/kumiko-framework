@@ -150,7 +150,7 @@ function InviteAcceptBody({
   inviteInfo,
 }: InviteAcceptBodyProps & { readonly inviteInfo: InviteInfoState }): ReactNode {
   const t = useTranslation();
-  const { Banner, Link } = usePrimitives();
+  const { Link } = usePrimitives();
   // NOT useSession(): InviteAcceptScreen is a public route (anon invite-links
   // are the documented use case) — useSession() throws without a
   // <SessionProvider> ancestor. Read the context directly and fall back to
@@ -284,7 +284,7 @@ function InviteAcceptBody({
   if (inviteInfo.kind === "invalid") {
     return (
       <AuthCard title={effectiveTitle}>
-        <Banner variant="error">{t("auth.errors.invalidInviteToken")}</Banner>
+        <AuthNotice tone="error">{t("auth.errors.invalidInviteToken")}</AuthNotice>
         <Link href={loginHref} variant="muted">
           {t("auth.inviteAccept.goToLogin")}
         </Link>
@@ -349,11 +349,11 @@ function LoggedInAcceptForm({
   readonly onUseOtherAccount: () => void;
 }): ReactNode {
   const t = useTranslation();
-  const { Form, Button, Banner } = usePrimitives();
+  const { Form, Button } = usePrimitives();
   return (
     <Form onSubmit={onSubmit}>
       <p className="text-sm">{t("auth.inviteAccept.loggedInAs", { email })}</p>
-      {error !== null && <Banner variant="error">{error}</Banner>}
+      {error !== null && <AuthNotice tone="error">{error}</AuthNotice>}
       <Button type="submit" loading={submitting} disabled={submitting}>
         {submitting ? t("auth.inviteAccept.submitting") : t("auth.inviteAccept.acceptButton")}
       </Button>
@@ -489,7 +489,7 @@ function CredentialsAcceptForm({
   readonly onToggleMode: () => void;
 }): ReactNode {
   const t = useTranslation();
-  const { Form, Button, Banner } = usePrimitives();
+  const { Form, Button } = usePrimitives();
   const existingAccount = mode === "anon-existing";
   return (
     <Form onSubmit={onSubmit}>
@@ -507,7 +507,7 @@ function CredentialsAcceptForm({
       {passwordless && existingAccount && codeSent && (
         <InviteCodeField code={code} onCode={onCode} disabled={submitting} />
       )}
-      {error !== null && <Banner variant="error">{error}</Banner>}
+      {error !== null && <AuthNotice tone="error">{error}</AuthNotice>}
       <Button type="submit" loading={submitting} disabled={submitting}>
         {t(credentialsSubmitKey(submitting, passwordless && existingAccount && !codeSent))}
       </Button>

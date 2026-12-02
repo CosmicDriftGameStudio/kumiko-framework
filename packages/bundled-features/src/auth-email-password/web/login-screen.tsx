@@ -105,10 +105,10 @@ function LoginErrorBanner({
   readonly onResend: () => void;
 }): ReactNode {
   const t = useTranslation();
-  const { Button, Banner, Link } = usePrimitives();
+  const { Button, Link } = usePrimitives();
   const { key, params } = reasonToKey(error);
   return (
-    <Banner variant="error">
+    <AuthNotice tone="error">
       <div className="flex flex-col gap-1">
         <span>{t(key, params)}</span>
         {error.reason === "email_not_verified" && showResend && (
@@ -134,7 +134,7 @@ function LoginErrorBanner({
           <span className="text-xs">{t("auth.login.resendError")}</span>
         )}
       </div>
-    </Banner>
+    </AuthNotice>
   );
 }
 
@@ -154,7 +154,7 @@ function LoginScreenBody({
   loginOptions,
 }: LoginScreenProps & { readonly loginOptions: LoginOptions | null }): ReactNode {
   const t = useTranslation();
-  const { Form, Field, Input, Button, Banner, Link } = usePrimitives();
+  const { Form, Field, Input, Button, Link } = usePrimitives();
   const session = useSession();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -354,12 +354,12 @@ function LoginScreenBody({
         </Form>
       )}
       {passkeyError !== null && (
-        <Banner variant="error">
+        <AuthNotice tone="error">
           {(() => {
             const { key, params } = reasonToKey(passkeyError, "auth.login.passkeyFailed");
             return t(key, params);
           })()}
-        </Banner>
+        </AuthNotice>
       )}
       {!showCodeForm && (passkeyButton !== null || offersCode) && <OrDivider />}
       {!showCodeForm && passkeyButton}

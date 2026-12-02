@@ -35,7 +35,7 @@ export function EmailRequestScreen({
   submitEmail,
 }: EmailRequestScreenProps): ReactNode {
   const t = useTranslation();
-  const { Form, Field, Input, Button, Banner, Link } = usePrimitives();
+  const { Form, Field, Input, Button, Link } = usePrimitives();
   const [email, setEmail] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
@@ -102,7 +102,7 @@ export function EmailRequestScreen({
                 required
               />
             </Field>
-            {error !== null && <Banner variant="error">{error}</Banner>}
+            {error !== null && <AuthNotice tone="error">{error}</AuthNotice>}
             <Button type="submit" loading={submitting} disabled={submitting}>
               {submitting ? t(textKeys.submitting) : t(textKeys.submit)}
             </Button>

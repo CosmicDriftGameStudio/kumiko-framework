@@ -32,7 +32,7 @@ function bodyFor(locale: string): string {
     link: {
       text: text("linkText"),
       label: text("linkLabel"),
-      fallback: mailT(locale, "auth.mail.linkFallback", { url: "{actionUrl}" }),
+      fallback: mailT(locale, "auth.mail.linkFallback"),
     },
   });
 }

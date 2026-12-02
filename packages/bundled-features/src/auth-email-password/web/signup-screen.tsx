@@ -60,7 +60,7 @@ function SignupScreenView({
   readonly passwordless: boolean;
 }): ReactNode {
   const t = useTranslation();
-  const { Form, Field, Input, Button, Banner } = usePrimitives();
+  const { Form, Field, Input, Button } = usePrimitives();
   const [email, setEmail] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
@@ -168,7 +168,7 @@ function SignupScreenView({
                 autoComplete="email"
               />
             </Field>
-            {error !== null && <Banner variant="error">{error}</Banner>}
+            {error !== null && <AuthNotice tone="error">{error}</AuthNotice>}
             <Button type="submit" loading={submitting} disabled={submitting}>
               {submitting ? t("auth.signup.submitting") : t("auth.signup.submit")}
             </Button>

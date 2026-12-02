@@ -19,10 +19,14 @@ import { type FormEvent, type ReactNode, useState } from "react";
 import {
   ADDRESS_MARKER,
   AuthCard,
+  AuthNotice,
   AuthTextAction,
   type IncompleteCodeFeedback,
+  LOGIN_CODE_RESEND_WAIT_SECONDS,
+  ResendCodeControl,
   textWithAddress,
   useIncompleteCodeFeedback,
+  useSendWait,
 } from "../../auth-email-password/web/index.ts";
 import { MFA_CODE_LENGTH, type MfaFactor } from "./constants.ts";
 import { confirmMfaSetupPreauth, startMfaSetupPreauth } from "./mfa-client.ts";
@@ -170,7 +174,11 @@ function EmailCodeForm({
   onSubmit,
   onComplete,
   incompleteCode,
+  secondsLeft,
+  onResend,
 }: {
+  readonly secondsLeft: number;
+  readonly onResend: () => void;
   readonly maskedEmail: string;
   readonly code: string;
   readonly onCode: (value: string) => void;
@@ -212,6 +220,11 @@ function EmailCodeForm({
         <Button type="submit" variant="primary" width="full" loading={busy} disabled={busy}>
           {t("auth.mfa.setup.confirm")}
         </Button>
+        <ResendCodeControl
+          secondsLeft={secondsLeft}
+          disabled={busy || secondsLeft > 0}
+          onResend={onResend}
+        />
       </Stack>
     </Form>
   );
@@ -325,7 +338,6 @@ export function MfaSetupPreauthScreen({
   onCancel,
 }: MfaSetupPreauthScreenProps): ReactNode {
   const t = useTranslation();
-  const { Banner } = usePrimitives();
   const { toast } = useToast();
 
   const [setup, setSetup] = useState<SetupState | null>(null);
@@ -342,6 +354,7 @@ export function MfaSetupPreauthScreen({
   };
 
   const [emailSetup, setEmailSetup] = useState<MfaEmailSetupPreauthStart | null>(null);
+  const sendWait = useSendWait();
   // The server decides which factors it offers; null until its answer arrives.
   const [factors, setFactors] = useState<readonly MfaFactor[] | null>(null);
   useOnKeyChange(preauthSetupToken, () => {
@@ -378,6 +391,7 @@ export function MfaSetupPreauthScreen({
       const res = await startMfaEmailSetupPreauth(preauthSetupToken);
       if (res.kind !== "success") return showFailure(res.error);
       setEmailSetup(res.data);
+      sendWait.start(LOGIN_CODE_RESEND_WAIT_SECONDS);
       setCode("");
     });
 
@@ -455,11 +469,11 @@ export function MfaSetupPreauthScreen({
       subtitle={subtitle ?? defaultSetupSubtitle(t, [setup, emailSetup])}
     >
       {error !== null ? (
-        <Banner variant="error">
+        <AuthNotice tone="error">
           {error === "too_many_attempts" && retryAfterSeconds !== null
             ? t("auth.mfa.errors.tooManyAttemptsWithSeconds", { seconds: retryAfterSeconds })
             : t(reasonToKey(error))}
-        </Banner>
+        </AuthNotice>
       ) : null}
 
       {factors !== null && !setup && !emailSetup && (
@@ -483,6 +497,8 @@ export function MfaSetupPreauthScreen({
           onSubmit={onEmailSubmit}
           onComplete={(next) => void confirmEmailSetup(next)}
           incompleteCode={incompleteCode}
+          secondsLeft={sendWait.secondsLeft}
+          onResend={() => void startEmailSetup()}
         />
       )}
 

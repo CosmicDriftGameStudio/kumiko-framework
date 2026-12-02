@@ -793,7 +793,12 @@ export async function mailHtmlRender(
     imprint: safeFooterUrl(footer?.imprint),
     unsubscribeUrl: unsubscribeUrl ?? "",
   };
-  const context = { ...variables, ...systemPlaceholders };
+  // A mail whose sender names no app speaks as the tenant (or the platform brand).
+  const context = {
+    ...(tenantName !== "" && { appName: tenantName }),
+    ...variables,
+    ...systemPlaceholders,
+  };
   const variableDefs = resolveTemplateVariables(
     ctx.registry,
     template.slug,

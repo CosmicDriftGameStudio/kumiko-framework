@@ -91,7 +91,7 @@ export const passwordlessSignupActivationLocalizedTemplate =
   passwordlessActivationTemplates.localizedTemplate("signupActivation");
 
 export const AUTH_MAIL_VARIABLES: TemplateVariables = {
-  appName: templateVariable.text({ required: true }),
+  appName: templateVariable.text(),
   actionUrl: templateVariable.link({ required: true }),
   validFor: templateVariable.text({ required: true }),
   validUntil: templateVariable.text(),
@@ -141,6 +141,7 @@ function mailBody(locale: string, translationKey: string, introPart = "intro"): 
     `<p>${html(introPart)}</p>`,
     `<p><a data-button href="{{actionUrl}}">${html("button")}</a></p>`,
     `<p>${translatedHtml(locale, "auth.mail.linkFallback")}</p>`,
+    `<p><a href="{{actionUrl}}"><span data-variable="actionUrl"></span></a></p>`,
     `<p>${html("expiry")}</p>`,
     `<p>${html("ignore")}</p>`,
   ].join("");

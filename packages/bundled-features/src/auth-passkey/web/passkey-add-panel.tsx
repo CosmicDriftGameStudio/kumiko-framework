@@ -170,9 +170,11 @@ function ConfirmationFields({
         </Field>
       )}
       {asksMailCode && !mailCodeSent && (
-        <Button type="button" variant="secondary" disabled={busy} onClick={onSendCode}>
-          {t("auth.passkey.add.sendCode")}
-        </Button>
+        <div className="flex">
+          <Button type="button" variant="secondary" disabled={busy} onClick={onSendCode}>
+            {t("auth.passkey.add.sendCode")}
+          </Button>
+        </div>
       )}
       {asksMailCode && mailCodeSent && (
         <>
@@ -279,7 +281,7 @@ function useAddFormOpen(): {
 // Custom only because navigator.credentials has no declarative counterpart; list, rename and delete are declarative screens.
 export function PasskeyAddPanel(): ReactNode {
   const t = useTranslation();
-  const { Field, Input, Button, Banner, Card, Text } = usePrimitives();
+  const { Field, Input, Button, Card, Text } = usePrimitives();
   const dispatcher = useDispatcher();
   const { toast } = useToast();
   const reloadQueries = useReloadQueries();
@@ -402,7 +404,7 @@ export function PasskeyAddPanel(): ReactNode {
           busy={busy}
           onSendCode={onSendCode}
         />
-        {status.kind === "error" && <Banner variant="error">{t(status.messageKey)}</Banner>}
+        {status.kind === "error" && <AuthNotice tone="error">{t(status.messageKey)}</AuthNotice>}
         <div className="flex items-center justify-end gap-3">
           {registering && <Text variant="muted">{t("auth.passkey.add.deviceHint")}</Text>}
           <Button type="button" loading={busy} disabled={waiting} onClick={onAdd}>

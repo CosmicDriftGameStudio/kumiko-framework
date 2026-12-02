@@ -44,19 +44,20 @@ const PURPOSE_KEYS = {
 } as const;
 
 export const MFA_EMAIL_CODE_MAIL_EN: Readonly<Record<string, string>> = {
-  "auth.mfa.mail.code.subject": "{code} is your security code",
-  "auth.mfa.mail.code.title": "Your security code",
-  "auth.mfa.mail.code.intro": "Your security code for signing in to {app}:",
+  "auth.mfa.mail.code.subject": "{code} is your code",
+  "auth.mfa.mail.code.title": "Your code",
+  "auth.mfa.mail.code.intro": "Your code for signing in:",
   "auth.mfa.mail.code.expiry": "The code is valid for {validFor} and can be used once.",
-  "auth.mfa.mail.code.ignore": "Not you? Then change your password.",
+  "auth.mfa.mail.code.ignore":
+    "Not you? Sign in and check your devices and passkeys under Account & Security.",
   "auth.mfa.mail.code.footer":
     "You are getting this e-mail because a code for two-step verification was requested for this address.",
   "auth.mfa.mail.setupCode.subject": "{code} is your code for setting up two-step verification",
   "auth.mfa.mail.setupCode.title": "Set up two-step verification",
-  "auth.mfa.mail.setupCode.intro": "Use this code to set up two-step verification for {app}:",
+  "auth.mfa.mail.setupCode.intro": "Use this code to set up two-step verification:",
   "auth.mfa.mail.disableCode.subject": "{code} is your code for turning off two-step verification",
   "auth.mfa.mail.disableCode.title": "Turn off two-step verification",
-  "auth.mfa.mail.disableCode.intro": "Use this code to turn off two-step verification for {app}:",
+  "auth.mfa.mail.disableCode.intro": "Use this code to turn off two-step verification:",
 };
 registerMailTranslations("en", MFA_EMAIL_CODE_MAIL_EN);
 

@@ -8,7 +8,7 @@
 
 import type { NotifyFn } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
-import { mailT, resolveMailLocale } from "@cosmicdrift/kumiko-framework/i18n";
+import { resolveMailLocale } from "@cosmicdrift/kumiko-framework/i18n";
 import { type AuthMailLocale, tokenMailExpiry } from "./email-templates.ts";
 import { authMailTemplateLocale } from "./mail-notifications.ts";
 import { isSafeReturnPath, RETURN_TO_QUERY_PARAM } from "./web/return-path.ts";
@@ -88,8 +88,10 @@ export async function dispatchMagicLinkMail(
   await notify(spec.notificationType, {
     route: { email: params.email },
     data: {
-      appName:
-        params.appName ?? spec.fallbackAppName ?? mailT(templateLocale, "auth.mail.appNameDefault"),
+      // Without a name the render fills it from the tenant brand (or the platform brand).
+      ...((params.appName ?? spec.fallbackAppName) !== undefined && {
+        appName: params.appName ?? spec.fallbackAppName,
+      }),
       actionUrl: appendTokenAndReturnTo(
         resolveAppUrl(params.appUrl, urlLocale),
         params.token,

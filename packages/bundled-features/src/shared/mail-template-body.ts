@@ -26,7 +26,7 @@ export function mailHeading(text: string, level: 1 | 2 | 3 = 2): string {
 }
 
 type MailButtonOptions = MailParagraphOptions & {
-  // Paragraph under the button for clients that block it; its `{<linkVariable>}` slot shows the address as text.
+  // Lead-in under the button for clients that block it; the address follows as its own linked line.
   readonly fallbackText?: string;
 };
 
@@ -37,9 +37,13 @@ export function mailButton(
 ): string {
   const { fallbackText, ...paragraphOptions } = options ?? {};
   const button = `${paragraphOpenTag(paragraphOptions)}<a data-button href="{{${escapeHtmlAttr(linkVariable)}}}">${escapeHtml(label)}</a></p>`;
-  return fallbackText === undefined
-    ? button
-    : button + mailParagraph(fallbackText, paragraphOptions);
+  if (fallbackText === undefined) return button;
+  const address = escapeHtmlAttr(linkVariable);
+  return (
+    button +
+    mailParagraph(fallbackText, paragraphOptions) +
+    `${paragraphOpenTag(paragraphOptions)}<a href="{{${address}}}"><span data-variable="${address}"></span></a></p>`
+  );
 }
 
 export function mailParagraphWithLink(

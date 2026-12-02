@@ -20,7 +20,7 @@ import { usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { confirmSignup, type SignupConfirmSuccess } from "./auth-client.ts";
 import { passwordPairIssue, resolvePostAuthHref } from "./auth-form-logic.ts";
-import { AuthCard, useUrlToken } from "./auth-form-primitives.tsx";
+import { AuthCard, AuthNotice, useUrlToken } from "./auth-form-primitives.tsx";
 import { buildLoginRedirectUrl, readReturnToFromWindow } from "./auth-redirect.ts";
 import { isPasswordlessApp, WithLoginOptions } from "./login-options.tsx";
 import { rememberWelcomeToast } from "./welcome-toast.tsx";
@@ -62,7 +62,7 @@ function SignupCompleteBody({
   passwordless,
 }: SignupCompleteScreenProps & { readonly passwordless: boolean }): ReactNode {
   const t = useTranslation();
-  const { Form, Field, Input, Button, Banner, Link } = usePrimitives();
+  const { Form, Field, Input, Button, Link } = usePrimitives();
   const token = useUrlToken(tokenProp);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -217,7 +217,7 @@ function SignupCompleteBody({
             </Field>
           </>
         )}
-        {error !== null && <Banner variant="error">{error}</Banner>}
+        {error !== null && <AuthNotice tone="error">{error}</AuthNotice>}
         <Button type="submit" loading={submitting} disabled={submitting}>
           {submitting ? t("auth.signupComplete.submitting") : t("auth.signupComplete.submit")}
         </Button>

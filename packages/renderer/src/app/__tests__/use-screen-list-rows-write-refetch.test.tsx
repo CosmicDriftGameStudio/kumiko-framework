@@ -4,6 +4,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
 import type { ListAggregates } from "../../hooks/use-list-aggregates.ts";
+import { useQuery } from "../../hooks/use-query.ts";
 import { createMockDispatcher } from "../../testing.ts";
 import { useScreenListRows } from "../use-screen-list-rows.ts";
 
@@ -137,5 +138,36 @@ describe("useScreenListRows write completion", () => {
 
     await waitFor(() => expect(hook.result.current.rows[0]?.["action"]).toBe("Re-invite"));
     expect(searchQueryCount.value).toBe(2);
+  });
+
+  test("a write also reloads another mounted query of the same type, such as a panel beside the list", async () => {
+    let rows: readonly { id: string }[] = [{ id: "a" }];
+    const dispatcher = createMockDispatcher({
+      query: () => ({ isSuccess: true, data: { rows, nextCursor: null } }),
+    });
+    const wrapper = ({ children }: { readonly children: ReactNode }) => (
+      <DispatcherProvider dispatcher={dispatcher}>{children}</DispatcherProvider>
+    );
+    const hook = renderHook(
+      () => ({
+        list: useScreenListRows({
+          queryType: QUERY_TYPE,
+          payload: { limit: 20 },
+          infinite: false,
+          aggregates,
+        }),
+        panel: useQuery<{ rows: readonly { id: string }[] }>(QUERY_TYPE, { limit: 1 }),
+      }),
+      { wrapper },
+    );
+    await waitFor(() => expect(hook.result.current.panel.data?.rows).toHaveLength(1));
+
+    rows = [];
+    await act(async () => {
+      await hook.result.current.list.refreshAfterWrite();
+    });
+
+    await waitFor(() => expect(hook.result.current.panel.data?.rows).toHaveLength(0));
+    expect(hook.result.current.list.rows).toHaveLength(0);
   });
 });

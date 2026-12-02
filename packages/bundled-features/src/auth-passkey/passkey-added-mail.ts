@@ -53,15 +53,15 @@ export const PASSKEY_ADDED_MAIL_EN: Readonly<Record<string, string>> = {
   "auth.passkey.mail.added.intro": "A new passkey was added to your account: {passkeyName}",
   "auth.passkey.mail.added.when": "Added on {addedAt}.",
   "auth.passkey.mail.added.ignore":
-    "Not you? Remove the passkey in your account security settings and change your password.",
+    "Not you? Sign in and check your devices and passkeys under Account & Security. Also change your password.",
   "auth.passkey.mail.added.ignoreNoPassword":
-    "Not you? Remove the passkey and sign out all devices in your account security settings.",
+    "Not you? Sign in and check your devices and passkeys under Account & Security.",
   "auth.passkey.mail.code.subject": "{code} is your code for the passkey",
   "auth.passkey.mail.code.title": "Confirm adding a passkey",
   "auth.passkey.mail.code.intro": "Use this code to add a passkey to your account:",
   "auth.passkey.mail.code.expiry": "The code is valid for {validFor} and can be used once.",
   "auth.passkey.mail.code.ignore":
-    "Not you? Then change your password and review your security settings.",
+    "Not you? Sign in and check your devices and passkeys under Account & Security.",
   "auth.passkey.mail.added.footer":
     "You are getting this e-mail because a passkey was added to the account for this address.",
   "auth.passkey.mail.code.footer":

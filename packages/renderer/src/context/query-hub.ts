@@ -205,7 +205,11 @@ export function createQueryHub(dispatcher: Dispatcher, pools: QueryPools): Query
 
     async reloadType(type) {
       const keys = [...entries]
-        .filter(([, entry]) => entry.request.type === type)
+        // An idle entry (autoLoad off, never answered) belongs to an owner that loads it on demand.
+        .filter(
+          ([, entry]) =>
+            entry.request.type === type && (entry.request.autoLoad || entry.state.hasData),
+        )
         .map(([key]) => key);
       await Promise.all(keys.map((key) => load(key, "refetch")));
     },

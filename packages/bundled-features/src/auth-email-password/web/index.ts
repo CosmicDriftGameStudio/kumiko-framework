@@ -27,6 +27,7 @@ export {
   toLoginResponse,
   verifyEmail,
 } from "./auth-client.ts";
+export { LOGIN_CODE_RESEND_WAIT_SECONDS } from "./auth-form-logic.ts";
 export type { AuthCardProps, AuthShellRenderer } from "./auth-form-primitives.tsx";
 export {
   ADDRESS_MARKER,
@@ -36,8 +37,10 @@ export {
   AuthTextAction,
   CODE_FIELD_WIDTH_CLASS,
   makeAuthShellProvider,
+  ResendCodeControl,
   textWithAddress,
   useAuthShell,
+  useSendWait,
 } from "./auth-form-primitives.tsx";
 export type {
   AuthGateOptions,
