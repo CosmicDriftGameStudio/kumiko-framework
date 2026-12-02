@@ -169,7 +169,7 @@ describe("actionForm typeToConfirm", () => {
     renderForm(answering({ count: 1 }), { ...baseForm, typeToConfirm: "DELETE" });
 
     typeInto("status", "blocked");
-    screen.getByText("Type DELETE to confirm");
+    screen.getByText("Type “DELETE” to confirm");
     expect(submitDisabled()).toBe(true);
 
     const input = screen.getByTestId("action-form-type-to-confirm-input");
@@ -183,7 +183,7 @@ describe("actionForm typeToConfirm", () => {
     renderForm(answering({ count: 1 }), { ...baseForm, typeToConfirm: { field: "status" } });
 
     typeInto("status", "blocked");
-    screen.getByText("Type blocked to confirm");
+    screen.getByText("Type “blocked” to confirm");
     expect(submitDisabled()).toBe(true);
     fireEvent.change(screen.getByTestId("action-form-type-to-confirm-input"), {
       target: { value: "blocked" },

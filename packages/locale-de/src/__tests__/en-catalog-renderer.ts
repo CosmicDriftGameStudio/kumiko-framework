@@ -133,7 +133,7 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.sidebar.description": "The app's main navigation.",
   "kumiko.breadcrumb.label": "Breadcrumb",
   "kumiko.dialog.confirm": "Confirm",
-  "kumiko.dialog.typeToConfirm": "Type {value} to confirm",
+  "kumiko.dialog.typeToConfirm": "Type “{value}” to confirm",
   "kumiko.actions.restore": "Restore",
   "kumiko.list.trash.toggle": "Trash",
   "kumiko.list.trash.retention": "Permanently deleted after {days} days",
