@@ -76,6 +76,14 @@ export function createHelpdeskI18n(): Readonly<Record<string, LocalizedString>> 
     "helpdesk:report.field.phone": { en: "Phone", de: "Telefon" },
     "helpdesk:report.field.subject": { en: "Subject", de: "Betreff" },
     "helpdesk:report.field.message": { en: "What happened?", de: "Was ist passiert?" },
+    "helpdesk:report.field.message.question": {
+      en: "What would you like to know?",
+      de: "Was möchtest du wissen?",
+    },
+    "helpdesk:report.field.message.wish": {
+      en: "What would you like?",
+      de: "Was wünschst du dir?",
+    },
     "helpdesk:report.field.files": { en: "Files", de: "Dateien" },
     [`${FORM_FIELD}:name`]: { en: "Reporter", de: "Absender" },
     [`${FORM_FIELD}:email`]: { en: "Email", de: "E-Mail" },

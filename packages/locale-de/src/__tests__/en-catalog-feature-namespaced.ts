@@ -400,6 +400,8 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
   "helpdesk:report.field.phone": "Phone",
   "helpdesk:report.field.subject": "Subject",
   "helpdesk:report.field.message": "What happened?",
+  "helpdesk:report.field.message.question": "What would you like to know?",
+  "helpdesk:report.field.message.wish": "What would you like?",
   "helpdesk:report.field.files": "Files",
   "helpdesk:entity:__action-form__:field:name": "Reporter",
   "helpdesk:entity:__action-form__:field:email": "Email",

@@ -364,6 +364,8 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "helpdesk:report.summary":
     "Die Antwort kommt per Mail an die Adresse Ihres Kontos, meist am selben Werktag.",
   "helpdesk:report.section": "Ihre Meldung",
+  "helpdesk:report.field.message.question": "Was möchten Sie wissen?",
+  "helpdesk:report.field.message.wish": "Was wünschen Sie sich?",
   "helpdesk:report.success": "Danke, Ihre Meldung ist angekommen. Die Antwort kommt per Mail.",
   "documentDesigner.applyLayout.tooMany":
     "{count} Einträge gewählt, höchstens {max} pro Durchgang. Wählen Sie weniger Vorlagen aus.",
