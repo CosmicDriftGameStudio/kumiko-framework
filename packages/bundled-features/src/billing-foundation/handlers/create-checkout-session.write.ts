@@ -40,6 +40,7 @@ import {
   prepareConsent,
   recordConsent,
 } from "../consumer-protection/consent-gate.ts";
+import { subscriptionItemsSchema } from "../events.ts";
 import { withOwnProviderCustomer } from "../one-off-customer.ts";
 import type {
   ProviderPrice,
@@ -64,6 +65,11 @@ const createCheckoutSessionSchema = z.object({
   /** Optional: `"payment"` for a one-off checkout (e.g. credit top-up)
    *  instead of a recurring subscription. Defaults to `"subscription"`. */
   mode: z.enum(["subscription", "payment"]).optional(),
+  /** Optional quantity positions (seats, add-ons) bought with the plan price; only prices in
+   *  the provider's `quantityPriceIds` pass checkout-core's allowlist. */
+  lineItems: subscriptionItemsSchema.optional(),
+  /** Optional: provider-computed tax with tax-id collection; needs `supportsAutomaticTax`. */
+  automaticTax: z.boolean().optional(),
 });
 
 export function createCheckoutSessionHandler(options: ResolvedBillingFoundationOptions) {
@@ -96,6 +102,8 @@ export function createCheckoutSessionHandler(options: ResolvedBillingFoundationO
         cancelUrl: payload.cancelUrl,
         ...(payload.providerCustomerId && { providerCustomerId: payload.providerCustomerId }),
         ...(payload.mode && { mode: payload.mode }),
+        ...(payload.lineItems && { lineItems: payload.lineItems }),
+        ...(payload.automaticTax && { automaticTax: payload.automaticTax }),
       };
       const checkoutInput = await withOwnProviderCustomer(ctx, requestedInput);
 

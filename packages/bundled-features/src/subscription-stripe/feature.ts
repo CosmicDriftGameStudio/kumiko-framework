@@ -62,6 +62,7 @@ import {
   createStripeResumeSubscription,
   createStripeRetrievePrices,
   createStripeRetrieveSubscription,
+  createStripeSetQuantities,
 } from "./plugin-methods.ts";
 import { createStripeRuntimes } from "./runtime.ts";
 import { verifyAndParseStripeWebhook } from "./verify-webhook.ts";
@@ -144,6 +145,11 @@ export type SubscriptionStripeOptions = {
    *  explicit allowlist every one-off checkout is closed, the same
    *  fail-closed default `priceToTier` has for mode:"subscription". */
   readonly oneOffPriceIds?: readonly string[];
+  /** Allowlist of Stripe price-ids that may be held as quantity positions (seats, add-ons)
+   *  next to the plan price. Checkout `lineItems` and `setSubscriptionQuantities` reject any
+   *  other price; empty by default, so a mount without it has no quantity positions. These
+   *  prices are not in `priceToTier`: the tier comes from the plan position only. */
+  readonly quantityPriceIds?: readonly string[];
   /** Stripe SDK client config (host, protocol, retries) — lets tests point the
    *  client at a local fixture API. */
   readonly clientConfig?: Stripe.StripeConfig;
@@ -160,9 +166,16 @@ export function createSubscriptionStripeFeature(
   options: SubscriptionStripeOptions = {},
 ): FeatureWithEnvSchema<FeatureDefinition, typeof subscriptionStripeEnvSchema.shape> {
   validateOneOffPriceIds("subscription-stripe", options.oneOffPriceIds ?? []);
+  const planPriceIds = new Set(Object.keys(options.priceToTier ?? {}));
+  const overlappingPriceId = (options.quantityPriceIds ?? []).find((id) => planPriceIds.has(id));
+  if (overlappingPriceId !== undefined) {
+    throw new Error(
+      `subscription-stripe: price "${overlappingPriceId}" is in both quantityPriceIds and priceToTier; a price is either a plan or a quantity position.`,
+    );
+  }
   const feature: FeatureDefinition = defineFeature(SUBSCRIPTION_STRIPE_FEATURE, (r) => {
     r.describe(
-      'Stripe payment provider plugin for `billing-foundation`. Reads its Stripe API key + webhook secret from system config keys with `backing:"secrets"` (envelope-encrypted in the secrets store under the system tenant) and a `billingLive` **system config** flag — all at runtime, so keys rotate and prod goes live without a redeploy. The `mask` on each key derives the sysadmin settings screen + nav, so no app wires a hand-written config UI. Mount via `createSubscriptionStripeFeature({ priceToTier })`; the optional `apiKey`/`webhookSecret` options are env→secrets bridge fallbacks. The plugin always mounts — `createCheckoutSession` throws `feature_disabled` unless `billingLive` is true, so sk_test_ keys in prod never produce a live checkout. Implements webhook verify, checkout, portal, cancel, `retrievePrices` (10-minute TTL-cached price lookup for the billing-plans catalog), `createPlanSwitchSession` (auto-provisions a Customer-Portal configuration for switching an existing subscription to another plan tier — each tier needs its own Stripe product), `retrieveSubscription` (live provider-side snapshot for the `sync-subscriptions` backfill job, mapped identically to the webhook path), plus `isBillingEnabled` (billingLive + an api-key existence probe, no secret read).',
+      'Stripe payment provider plugin for `billing-foundation`. Reads its Stripe API key + webhook secret from system config keys with `backing:"secrets"` (envelope-encrypted in the secrets store under the system tenant) and a `billingLive` **system config** flag — all at runtime, so keys rotate and prod goes live without a redeploy. The `mask` on each key derives the sysadmin settings screen + nav, so no app wires a hand-written config UI. Mount via `createSubscriptionStripeFeature({ priceToTier })`; the optional `apiKey`/`webhookSecret` options are env→secrets bridge fallbacks. The plugin always mounts — `createCheckoutSession` throws `feature_disabled` unless `billingLive` is true, so sk_test_ keys in prod never produce a live checkout. Implements webhook verify, checkout, portal, cancel, `retrievePrices` (10-minute TTL-cached price lookup for the billing-plans catalog), `createPlanSwitchSession` (auto-provisions a Customer-Portal configuration for switching an existing subscription to another plan tier — each tier needs its own Stripe product), `retrieveSubscription` (live provider-side snapshot for the `sync-subscriptions` backfill job, mapped identically to the webhook path), plus `isBillingEnabled` (billingLive + an api-key existence probe, no secret read). A subscription can carry several line items: the webhook and the sync job project every item, the tier follows the plan item (the one price in `priceToTier`), and `setQuantities` sets target quantities for the prices in `quantityPriceIds` (add, change, 0 removes) with `create_prorations`. A checkout accepts extra `lineItems` of those prices and `automaticTax` (Stripe Tax with tax-id collection, prices net).',
     );
     r.uiHints({
       displayLabel: "Billing · Stripe",
@@ -266,6 +279,9 @@ export function createSubscriptionStripeFeature(
         priceCache,
         portalConfigurationCache,
       ),
+      quantityPriceIds: options.quantityPriceIds ?? [],
+      supportsAutomaticTax: true,
+      setQuantities: createStripeSetQuantities(runtimes.ctx),
     };
     r.applyExtension({ name: "subscriptionProvider", entity: STRIPE_PROVIDER_NAME, ...plugin });
 

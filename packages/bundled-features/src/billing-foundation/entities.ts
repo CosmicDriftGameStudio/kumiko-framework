@@ -1,6 +1,7 @@
 import { collectPiiSubjectFields } from "@cosmicdrift/kumiko-framework/crypto";
 import {
   createEntity,
+  createJsonbField,
   createTextField,
   createTimestampField,
 } from "@cosmicdrift/kumiko-framework/engine";
@@ -82,6 +83,8 @@ export const subscriptionEntity = createEntity({
     }),
     currentPeriodEnd: createTimestampField({ required: true }),
     cancelAt: createTimestampField({ required: false }),
+    // Every priced position `{ priceId, quantity }[]`; `tier` stays the plan position's tier.
+    items: createJsonbField({ emptyValue: "array" }),
   },
 });
 

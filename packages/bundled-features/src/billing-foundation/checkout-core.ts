@@ -18,6 +18,7 @@ import { assertOneOffAuthorized, assertOneOffPriceAllowed } from "./one-off-chec
 import type {
   BillingFoundationOptions,
   BillingPlanCatalog,
+  SubscriptionLineItem,
   SubscriptionProviderPlugin,
 } from "./types.ts";
 import {
@@ -291,7 +292,70 @@ export type OpenCheckoutInput = {
   readonly consentId?: string;
   readonly locale?: string;
   readonly submitMessage?: string;
+  /** Quantity positions bought together with `priceId`; mode "subscription" only, and only
+   *  prices the provider lists in `quantityPriceIds`. */
+  readonly lineItems?: readonly SubscriptionLineItem[];
+  /** Provider-computed tax with prices net plus tax-id collection; needs `supportsAutomaticTax`. */
+  readonly automaticTax?: boolean;
 };
+
+/** Rejects a quantity position whose price the provider does not list as a quantity price, or
+ *  whose quantity is not a positive whole number. Shared by checkout `lineItems` and
+ *  `setSubscriptionQuantities` (which also allows 0 = remove). */
+export function assertQuantityPricesAllowed(
+  plugin: SubscriptionProviderPlugin,
+  providerName: string,
+  items: readonly SubscriptionLineItem[],
+  { allowZero }: { readonly allowZero: boolean },
+): void {
+  const seen = new Set<string>();
+  for (const item of items) {
+    if (!plugin.quantityPriceIds?.includes(item.priceId)) {
+      throw new UnprocessableError("quantity_price_not_allowed", {
+        i18nKey: "billing-foundation.errors.unknownPrice",
+        message: `subscription-foundation: priceId "${item.priceId}" is not one of provider "${providerName}"'s quantityPriceIds`,
+      });
+    }
+    const minimum = allowZero ? 0 : 1;
+    if (!Number.isInteger(item.quantity) || item.quantity < minimum) {
+      throw new UnprocessableError("invalid_quantity", {
+        message: `subscription-foundation: quantity for priceId "${item.priceId}" must be a whole number of at least ${minimum}`,
+      });
+    }
+    if (seen.has(item.priceId)) {
+      throw new UnprocessableError("duplicate_quantity_price", {
+        message: `subscription-foundation: priceId "${item.priceId}" is listed twice`,
+      });
+    }
+    seen.add(item.priceId);
+  }
+}
+
+function assertCheckoutExtrasAllowed(
+  plugin: SubscriptionProviderPlugin,
+  mode: "subscription" | "payment",
+  input: OpenCheckoutInput,
+): void {
+  const lineItems = input.lineItems ?? [];
+  if (lineItems.length > 0) {
+    if (mode !== "subscription") {
+      throw new UnprocessableError("line_items_need_subscription_mode", {
+        message: "subscription-foundation: lineItems are only supported in mode:'subscription'",
+      });
+    }
+    assertQuantityPricesAllowed(plugin, input.providerName, lineItems, { allowZero: false });
+    if (lineItems.some((item) => item.priceId === input.priceId)) {
+      throw new UnprocessableError("duplicate_quantity_price", {
+        message: `subscription-foundation: lineItems must not repeat the plan priceId "${input.priceId}"`,
+      });
+    }
+  }
+  if (input.automaticTax === true && plugin.supportsAutomaticTax !== true) {
+    throw new UnprocessableError("automatic_tax_not_supported", {
+      message: `subscription-foundation: provider "${input.providerName}" does not support automaticTax`,
+    });
+  }
+}
 
 function assertSubscriptionPriceAllowed(
   plugin: SubscriptionProviderPlugin,
@@ -354,6 +418,7 @@ export async function assertCheckoutAllowed(
   assertRedirectOrigins([input.successUrl, input.cancelUrl], options.baseUrl);
 
   const mode = input.mode ?? "subscription";
+  assertCheckoutExtrasAllowed(plugin, mode, input);
   // Reused by the providerCustomerId check below to avoid a second lookup
   // when mode:"subscription" already ran assertNoActiveSubscription.
   let ownSubscription: Awaited<ReturnType<typeof getSubscriptionForTenant>> | undefined;
@@ -412,6 +477,9 @@ export async function startProviderCheckout(
     ...(input.mode && { mode: input.mode }),
     ...(input.locale && { locale: input.locale }),
     ...(input.submitMessage && { submitMessage: input.submitMessage }),
+    ...(input.lineItems !== undefined &&
+      input.lineItems.length > 0 && { lineItems: input.lineItems }),
+    ...(input.automaticTax === true && { automaticTax: true }),
   });
   await appendCheckoutOpened(ctx, ctx.user.tenantId, {
     providerName: input.providerName,

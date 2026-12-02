@@ -22,6 +22,7 @@ function subscriptionView(overrides: Partial<SubscriptionView> = {}): Subscripti
     providerSubscriptionId: "sub_own",
     currentPeriodEnd: Temporal.Instant.from("2024-02-01T00:00:00Z"),
     cancelAt: null,
+    items: [],
     lastChangedAt: Temporal.Instant.from("2024-01-01T00:00:00Z"),
     ...overrides,
   };

@@ -404,6 +404,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Dieser Anbieter unterstützt keinen Tarifwechsel.",
   "billing-foundation.errors.planSwitchPending":
     "Ein Tarifwechsel wird bereits verarbeitet. Warte einen Moment, bis er abgeschlossen ist.",
+  "billing-foundation.errors.planSwitchWithQuantities":
+    "Ein Tarifwechsel mit gebuchten Zusatzpositionen ist online nicht möglich. Bitte wende dich an den Support.",
   "billing-foundation.errors.planTiersShareProduct":
     "Jeder Tarif braucht ein eigenes Stripe-Produkt. Bitte den Support kontaktieren.",
   "billing-foundation.errors.priceUnavailable":
@@ -3388,6 +3390,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "billing-foundation:write:create-checkout-session:title": "Bezahlvorgang starten",
   "billing-foundation:write:create-checkout-session:field:providerName": "Zahlungsanbieter",
   "billing-foundation:write:create-checkout-session:field:priceId": "Preis",
+  "billing-foundation:write:create-checkout-session:field:lineItems": "Positionen",
+  "billing-foundation:write:create-checkout-session:field:automaticTax": "Automatische Steuer",
   "billing-foundation:write:create-checkout-session:field:successUrl": "Erfolgsseite",
   "billing-foundation:write:create-checkout-session:field:cancelUrl": "Abbruchseite",
   "billing-foundation:write:create-checkout-session:field:providerCustomerId":

@@ -50,6 +50,7 @@ import {
   SUBSCRIPTION_UPDATED_EVENT_QN,
   type SubscriptionEventHeaders,
   type SubscriptionEventPayload,
+  subscriptionItemsSchema,
 } from "../events.ts";
 import { getSubscriptionForTenant, type SubscriptionView } from "../get-subscription-for-tenant.ts";
 import { currentTierShortfalls } from "../plan-fit.ts";
@@ -95,6 +96,7 @@ export const processEventSchema = z.object({
   tier: z.string().min(1).max(50),
   currentPeriodEndIso: z.string().min(1),
   cancelAtIso: z.string().min(1).nullable().optional(),
+  items: subscriptionItemsSchema.optional(),
   providerEventAtIso: z.iso.datetime().optional(),
   providerCheckoutId: z.string().min(1).max(200).optional(),
 });
@@ -275,6 +277,7 @@ export async function appendSubscriptionEvent(
     tier: payload.tier,
     currentPeriodEndIso: payload.currentPeriodEndIso,
     ...(payload.cancelAtIso !== undefined && { cancelAtIso: payload.cancelAtIso }),
+    ...(payload.items !== undefined && { items: payload.items }),
     ...(consentId !== undefined && { consentId }),
     ...(payload.providerEventAtIso !== undefined && {
       providerEventAtIso: payload.providerEventAtIso,

@@ -286,6 +286,8 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
     "This provider does not support switching plans.",
   "billing-foundation.errors.planSwitchPending":
     "A plan switch is already being processed. Wait a moment for it to complete.",
+  "billing-foundation.errors.planSwitchWithQuantities":
+    "Switching plans with booked add-on positions is not available online. Please contact support.",
   "billing-foundation.errors.planTiersShareProduct":
     "Each plan needs its own Stripe product. Contact support.",
   "billing-foundation.errors.priceUnavailable": "This plan's price is temporarily unavailable.",

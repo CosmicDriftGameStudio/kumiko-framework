@@ -50,6 +50,12 @@ import type { ConsentLocale } from "./web/consumer-protection/consent-locale.ts"
 // Foundation has no direct knowledge of Stripe-/Mollie-types; the plugin
 // provides the abstraction.
 
+/** One priced position of a subscription: the plan price or a quantity add-on. */
+export type SubscriptionLineItem = {
+  readonly priceId: string;
+  readonly quantity: number;
+};
+
 export type SubscriptionEvent = {
   /** Discriminator against PaymentEvent. Optional (instead of required) so
    *  existing plugins like subscription-mollie, which don't set this field,
@@ -92,6 +98,9 @@ export type SubscriptionEvent = {
    *  Mollie), so projection.ts leaves the column unchanged instead of
    *  nulling it. */
   readonly cancelAt?: string | null;
+  /** Every priced position of the subscription as the provider reports it. Absent = the
+   *  provider reports none, so projection.ts leaves the stored positions unchanged. */
+  readonly items?: readonly SubscriptionLineItem[];
   /** ISO instant the provider emitted this event. process-event drops a
    *  state event older than the newest one already stored, since providers
    *  do not guarantee delivery order. Omitted by providers that report none. */
@@ -214,8 +223,39 @@ export type SubscriptionProviderPlugin = {
       readonly locale?: string;
       /** Text shown next to the submit button on the hosted page. */
       readonly submitMessage?: string;
+      /** Quantity positions bought together with `priceId` (mode "subscription" only). The
+       *  foundation only passes prices listed in `quantityPriceIds`. */
+      readonly lineItems?: readonly SubscriptionLineItem[];
+      /** Let the provider compute and collect tax (prices net) and collect the buyer's tax id.
+       *  The foundation only passes it when `supportsAutomaticTax` is set. */
+      readonly automaticTax?: boolean;
     },
   ) => Promise<{ readonly url: string; readonly providerCheckoutId: string }>;
+
+  /**
+   * Allowlist of the provider's price-ids that may be held as quantity positions next to the
+   * plan price (seats, add-ons): checkout `lineItems` and `setQuantities` reject any other
+   * price. Missing or empty → the provider has no quantity positions.
+   */
+  readonly quantityPriceIds?: readonly string[];
+
+  /** The provider's checkout honours `automaticTax`. */
+  readonly supportsAutomaticTax?: true;
+
+  /**
+   * Sets the target quantity per price on an existing subscription: a missing position is
+   * added, a different quantity changed, quantity 0 removes the position; positions not named
+   * stay as they are. The provider prorates the change. The state change itself arrives later
+   * through the webhook. Missing → the foundation rejects `setSubscriptionQuantities` with
+   * `set_quantities_not_supported`.
+   */
+  readonly setQuantities?: (
+    ctx: HandlerContext,
+    options: {
+      readonly providerSubscriptionId: string;
+      readonly quantities: readonly SubscriptionLineItem[];
+    },
+  ) => Promise<void>;
 
   /**
    * **Post-tenant-resolution** — called from a write handler with a
@@ -395,6 +435,8 @@ export type ProviderSubscriptionSnapshot = {
   /** ISO instant string, same shape as `SubscriptionEventPayload.currentPeriodEndIso`. */
   readonly currentPeriodEnd: string;
   readonly cancelAt: string | null;
+  /** Absent = the provider reports no positions, the stored ones stay. */
+  readonly items?: readonly SubscriptionLineItem[];
 };
 
 // =============================================================================
