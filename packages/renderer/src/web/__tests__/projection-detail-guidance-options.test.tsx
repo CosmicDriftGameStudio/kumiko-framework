@@ -169,6 +169,31 @@ describe("stepList placement above-tabs", () => {
     expect(tabs.map((tab) => tab.textContent)).toEqual(["One", "Two"]);
     expect(precedes(list, tabs[0] as HTMLElement)).toBe(true);
   });
+
+  test("the card header drops the title on phones when asked", async () => {
+    renderDetail(
+      {
+        ...tabbed,
+        layout: {
+          mode: "tabs",
+          sections: [
+            {
+              id: "setup",
+              kind: "stepList",
+              title: "Setup",
+              field: "flow",
+              placement: "above-tabs",
+              titleOnNarrow: false,
+            },
+            ...tabbed.layout.sections.slice(1),
+          ],
+        },
+      },
+      false,
+    );
+    const heading = await screen.findByRole("heading", { name: "Setup" });
+    expect(heading.className).toContain("max-sm:hidden");
+  });
 });
 
 describe("cards with tabs", () => {
