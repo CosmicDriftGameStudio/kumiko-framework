@@ -1,6 +1,6 @@
 import { defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
-import { AUTH_PASSKEY_LOGIN_VERIFY_HANDLER } from "../../auth-foundation/contract.ts";
+import { AUTH_PASSKEY_LOGIN_VERIFY_HANDLER } from "../../auth-foundation/web/index.ts";
 import { AuthHandlers, LOGIN_METHODS, type LoginMethod } from "../web/constants.ts";
 
 const LOGIN_METHOD_HANDLERS: Readonly<Record<LoginMethod, string>> = {

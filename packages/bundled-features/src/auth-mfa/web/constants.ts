@@ -1,9 +1,9 @@
-// Pure constants — client-marked so auth-mfa/web/ may import handler QNs
+// Pure constants so auth-mfa/web/ may import handler QNs
 // and the screen id without pulling the feature's server runtime barrel.
 import {
   AUTH_MFA_EMAIL_FACTOR_START_HANDLER,
   AUTH_MFA_FEATURE,
-} from "../../auth-foundation/contract.ts";
+} from "../../auth-foundation/web/index.ts";
 
 // Qualified write-handler names — feature is registered as "auth-mfa", each
 // short `name` below gets auto-prefixed to "auth-mfa:write:<name>" by

@@ -1,4 +1,3 @@
-// @runtime client
 // Side-effect-free names that auth-email-password must know about sibling auth features without importing them.
 // Both siblings import user and tenant, which already depend on auth-email-password, so a direct import would close a cycle.
 export const AUTH_MFA_FEATURE = "auth-mfa" as const;

@@ -1,6 +1,6 @@
 // Pure constants — client-marked so auth-passkey/web/ may import handler QNs
 // without pulling the feature's server runtime barrel.
-import { AUTH_PASSKEY_LOGIN_VERIFY_HANDLER } from "../../auth-foundation/contract.ts";
+import { AUTH_PASSKEY_LOGIN_VERIFY_HANDLER } from "../../auth-foundation/web/index.ts";
 
 export const AUTH_PASSKEY_FEATURE = "auth-passkey" as const;
 

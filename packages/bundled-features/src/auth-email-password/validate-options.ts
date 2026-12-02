@@ -2,7 +2,7 @@ import { bootRuleError, type FeatureDefinition } from "@cosmicdrift/kumiko-frame
 import {
   AUTH_MFA_EMAIL_FACTOR_START_HANDLER,
   AUTH_MFA_FEATURE,
-} from "../auth-foundation/contract.ts";
+} from "../auth-foundation/web/index.ts";
 import { AUTH_EMAIL_PASSWORD_BOOT_RULES } from "./boot-rules.ts";
 import { type LoginMethod, MIN_HMAC_SECRET_LENGTH } from "./web/constants.ts";
 
