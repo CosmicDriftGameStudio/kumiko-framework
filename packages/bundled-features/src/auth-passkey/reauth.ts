@@ -66,7 +66,7 @@ export async function notifyPasskeyAdded(
     email,
     passkeyName,
     userLocale: me.locale,
-    timeZone: me.timezone,
+    timeZone: me.timezone ?? ctx.tz.tenant,
     hasPassword: me.passwordHash !== null,
   });
 }

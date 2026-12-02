@@ -52,7 +52,7 @@ describe("MfaVerifyScreen", () => {
   test("rendert Titel + Code-Feld + Submit-Button (de)", async () => {
     void renderScreen(<MfaVerifyScreen challengeToken="challenge-1" />);
     await screen.findByLabelText(/^Code/);
-    screen.getByText("Two-factor verification");
+    screen.getByText("Two-step verification");
     screen.getByRole("button", { name: "Verify" });
   });
 

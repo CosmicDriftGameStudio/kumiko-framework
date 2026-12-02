@@ -30,6 +30,7 @@ import { userMfaEmailEntity, userMfaEmailTable } from "../../auth-mfa/schema/use
 import { currentTotpCode } from "../../auth-mfa/totp.ts";
 import { AuthMfaHandlers } from "../../auth-mfa/web/constants.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
+import { createConfigAccessorFactory } from "../../config/feature.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { configValuesTable } from "../../config/table.ts";
@@ -96,6 +97,7 @@ beforeAll(async () => {
     extraContext: (deps) => ({
       ...createDeliveryTestContext(deps),
       configResolver: resolver,
+      configAccessorFactory: createConfigAccessorFactory(deps.registry, resolver),
       configEncryption: encryption,
     }),
     authConfig: {
@@ -617,6 +619,21 @@ describe("an account without a password confirms by a code from its mailbox", ()
     expect(emailTransport.sent).toHaveLength(1);
     expect(emailTransport.sent[0]?.to).toBe("passkey-746@example.com");
     expect(emailTransport.sent[0]?.text).toContain("Work laptop");
+  });
+
+  test("without a user time zone the mail uses the tenant's", async () => {
+    const user = await seedLoginableUser(747);
+    const admin = createTestUser({ id: 9747, roles: ["TenantAdmin"] });
+    const setTenantZone = (value: string) =>
+      stack.http.writeOk("config:write:set", { key: "tenant:config:timezone", value }, admin);
+    await setTenantZone("Asia/Tokyo");
+    try {
+      emailTransport.sent.length = 0;
+      await registerPasskeyFor(user, createSoftAuthenticator(RP_ID), "Work laptop");
+      expect(emailTransport.sent[0]?.text).toContain("GMT+9");
+    } finally {
+      await setTenantZone("UTC");
+    }
   });
 });
 

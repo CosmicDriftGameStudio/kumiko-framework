@@ -41,6 +41,13 @@ export function resolvePostAuthHref<Args>(
 export const LOGIN_CODE_LENGTH = 6;
 export const LOGIN_CODE_RESEND_WAIT_SECONDS = 30;
 
+/** "23 s" below a minute, "4:59" from there on. */
+export function formatWaitTime(totalSeconds: number): string {
+  if (totalSeconds < 60) return `${totalSeconds} s`;
+  const minutes = Math.floor(totalSeconds / 60);
+  return `${minutes}:${String(totalSeconds % 60).padStart(2, "0")}`;
+}
+
 export function isPlausibleEmail(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 }

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  formatWaitTime,
   hashWithoutLoginCode,
   passwordPairIssue,
   readLoginCodeLink,
@@ -150,5 +151,14 @@ describe("hashWithoutLoginCode", () => {
   test("drops the code and keeps other fragment parameters", () => {
     expect(hashWithoutLoginCode("#code=123456&x=1")).toBe("#x=1");
     expect(hashWithoutLoginCode("#code=123456")).toBe("");
+  });
+});
+
+describe("formatWaitTime", () => {
+  test("seconds below a minute, m:ss from there", () => {
+    expect(formatWaitTime(23)).toBe("23 s");
+    expect(formatWaitTime(59)).toBe("59 s");
+    expect(formatWaitTime(60)).toBe("1:00");
+    expect(formatWaitTime(299)).toBe("4:59");
   });
 });

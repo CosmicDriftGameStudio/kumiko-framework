@@ -72,6 +72,11 @@ export const AUTH_PASSKEY_I18N: Readonly<Record<string, LocalizedString>> = {
     de: "Der Passkey konnte nicht hinzugefügt werden.",
   },
   "auth.passkey.add.defaultName": { en: "Passkey", de: "Passkey" },
+  "auth.passkey.add.deviceHint": {
+    en: "Follow your device's instructions (fingerprint, face or PIN).",
+    de: "Folge den Anweisungen deines Geräts (Fingerabdruck, Gesicht oder PIN).",
+  },
+  "auth.passkey.add.another": { en: "Add another passkey", de: "Weiteren Passkey hinzufügen" },
   "auth.passkey.add.fieldRequired": {
     en: "Please fill in this field.",
     de: "Bitte dieses Feld ausfüllen.",

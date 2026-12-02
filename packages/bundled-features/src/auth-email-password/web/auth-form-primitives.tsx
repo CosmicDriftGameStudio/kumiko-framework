@@ -150,3 +150,22 @@ export function OrDivider(): ReactNode {
     </div>
   );
 }
+
+// The renderer's Button has no second line, so the hint sits centred right under the button it explains.
+export function HintedAction({
+  hint,
+  children,
+}: {
+  readonly hint: string;
+  readonly children: ReactNode;
+}): ReactNode {
+  const { Text } = usePrimitives();
+  return (
+    <div className="flex flex-col gap-1.5">
+      {children}
+      <div className="text-center">
+        <Text variant="muted">{hint}</Text>
+      </div>
+    </div>
+  );
+}

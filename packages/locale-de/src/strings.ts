@@ -102,9 +102,9 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.errors.invalidVerificationToken": "Der Bestätigungs-Link ist ungültig oder abgelaufen.",
   "auth.errors.loginFailed": "Login fehlgeschlagen.",
   "auth.errors.mfaNotSupported":
-    "Diese App unterstützt keine Zwei-Faktor-Bestätigung. Bitte an den Support wenden.",
+    "Diese App unterstützt keine Bestätigung in zwei Schritten. Bitte an den Support wenden.",
   "auth.errors.mfaSetupRequired":
-    "Zwei-Faktor-Authentifizierung erforderlich. Bitte an den Administrator wenden.",
+    "Bestätigung in zwei Schritten erforderlich. Bitte an den Administrator wenden.",
   "auth.errors.noMembership": "Dieses Konto hat keinen Mandanten-Zugang.",
   "auth.errors.originNotAllowed": "Zugriff von dieser Herkunft ist nicht erlaubt.",
   "auth.errors.rateLimited": "Zu viele Login-Versuche. Bitte kurz warten.",
@@ -144,6 +144,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.login.codeStart": "Anmeldecode per E-Mail schicken",
   "auth.login.or": "oder",
   "auth.login.codeSend": "Code senden",
+  "auth.login.codeSendIn": "Code senden ({wait})",
+  "auth.login.codeStartHint": "Ohne Passwort, per Code an deine E-Mail",
   "auth.login.codeSent":
     "Wir haben einen Code an {email} geschickt, falls es dazu ein Konto gibt. Er ist 10 Minuten gültig.",
   "auth.login.codeResend": "Neuen Code senden",
@@ -240,8 +242,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.mfa.disable.confirm": "Deaktivieren",
   "auth.mfa.disable.description":
     "Bestätige mit einem Code aus deiner Authenticator-App oder einem Recovery-Code. Dein Konto ist danach nur noch durch dein Passwort geschützt.",
-  "auth.mfa.disable.title": "Zwei-Faktor-Authentifizierung deaktivieren",
-  "auth.mfa.disable.trigger": "Zwei-Faktor-Authentifizierung deaktivieren",
+  "auth.mfa.disable.title": "Bestätigung in zwei Schritten deaktivieren",
+  "auth.mfa.disable.trigger": "Bestätigung in zwei Schritten deaktivieren",
   "auth.mfa.enable.acknowledge": "Ich habe die Recovery-Codes gespeichert.",
   "auth.mfa.enable.code": "Code aus der Authenticator-App",
   "auth.mfa.enable.manualEntry": "Oder manuell eingeben:",
@@ -256,8 +258,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.mfa.errors.invalidRecoveryCode": "Ungültiger Recovery-Code.",
   "auth.mfa.errors.invalidSetupToken": "Die Einrichtung ist abgelaufen. Bitte erneut starten.",
   "auth.mfa.errors.invalidTotpCode": "Ungültiger Code. Bitte erneut versuchen.",
-  "auth.mfa.errors.mfaAlreadyEnabled": "Zwei-Faktor-Authentifizierung ist bereits aktiv.",
-  "auth.mfa.errors.mfaNotEnabled": "Zwei-Faktor-Authentifizierung ist nicht aktiv.",
+  "auth.mfa.errors.mfaAlreadyEnabled": "Bestätigung in zwei Schritten ist bereits aktiv.",
+  "auth.mfa.errors.mfaNotEnabled": "Bestätigung in zwei Schritten ist nicht aktiv.",
   "auth.mfa.errors.setupFailed": "Einrichtung fehlgeschlagen. Bitte erneut versuchen.",
   "auth.mfa.errors.tooManyAttempts": "Zu viele Fehlversuche. Bitte erneut einloggen.",
   "auth.mfa.errors.tooManyAttemptsWithSeconds":
@@ -281,7 +283,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.mfa.setup.start": "Einrichtung starten",
   "auth.mfa.setup.subtitle":
     "Dein Konto braucht bei der Anmeldung einen zweiten Schritt. Wähle, wie du ihn bekommst.",
-  "auth.mfa.setup.title": "Zusätzliche Sicherheit einrichten",
+  "auth.mfa.setup.title": "Bestätigung in zwei Schritten einrichten",
   "auth.mfa.verify.backToLogin": "Zurück zum Login",
   "auth.mfa.verify.code": "Code",
   "auth.mfa.verify.recoveryCode": "Recovery-Code",
@@ -290,7 +292,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.mfa.verify.submit": "Bestätigen",
   "auth.mfa.verify.submitting": "…",
   "auth.mfa.verify.subtitle": "Gib den 6-stelligen Code aus deiner Authenticator-App ein.",
-  "auth.mfa.verify.title": "Zwei-Faktor-Bestätigung",
+  "auth.mfa.verify.title": "Bestätigung in zwei Schritten",
   "auth.mfa.verify.useAuthenticatorCode": "Code aus der App verwenden",
   "auth.mfa.verify.useRecoveryCode": "Recovery-Code verwenden",
   "auth.requestUnlock.backToLogin": "Zurück zum Login",
@@ -339,7 +341,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.signup.title": "Konto erstellen",
   "auth.signupComplete.activated": "Dein Konto ist jetzt aktiv und du bist angemeldet.",
   "auth.signupComplete.activatedMfaPending":
-    "Dein Konto ist aktiv. Melde dich an, um die Zwei-Faktor-Authentifizierung einzurichten.",
+    "Dein Konto ist aktiv. Melde dich an, um die Bestätigung in zwei Schritten einzurichten.",
   "auth.signupComplete.activatedTitle": "Konto aktiviert",
   "auth.signupComplete.confirmPassword": "Passwort bestätigen",
   "auth.signupComplete.continue": "Weiter",
@@ -1303,8 +1305,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "metrics:jobStatus.queued": "In Warteschlange",
   "metrics:jobStatus.running": "Läuft",
   "mfa.disable.submit": "Deaktivieren",
-  "mfa.disable.done": "Zwei-Faktor-Authentifizierung ist jetzt ausgeschaltet.",
-  "mfa.enable.confirm.done": "Zwei-Faktor-Authentifizierung ist jetzt aktiviert.",
+  "mfa.disable.done": "Bestätigung in zwei Schritten ist jetzt ausgeschaltet.",
+  "mfa.enable.confirm.done": "Bestätigung in zwei Schritten ist jetzt aktiviert.",
   "mfa.enable.confirm.submit": "Aktivieren",
   "mfa.enable.reveal.qr": "Diesen QR-Code scannen",
   "mfa.enable.reveal.recoveryCodes": "Recovery-Codes",
@@ -1354,7 +1356,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "personal-access-tokens:entity:__action-form__:field:name": "Name",
   "personal-access-tokens:entity:__action-form__:field:scopes": "Zugriff pro API",
   "profile.danger.cancelDeletion": "Löschung abbrechen",
-  "profile.mfa.open": "Zwei-Faktor-Authentifizierung verwalten",
+  "profile.mfa.open": "Bestätigung in zwei Schritten verwalten",
   "profile.danger.delete": "Konto löschen",
   "profile.danger.dialogDescription":
     "Nach Ablauf der Frist werden deine Daten endgültig gelöscht. Bis dahin kannst du die Löschung abbrechen.",
@@ -1390,8 +1392,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "screen:audit-log-all-tenants.title": "Ereignisprotokoll (alle Mandanten)",
   "screen:audit-log-detail.title": "Ereignis",
   "screen:audit-log.title": "Ereignisprotokoll",
-  "screen:auth-mfa-disable.title": "Zwei-Faktor-Authentifizierung deaktivieren",
-  "screen:auth-mfa-enable.title": "Zwei-Faktor-Authentifizierung",
+  "screen:auth-mfa-disable.title": "Bestätigung in zwei Schritten deaktivieren",
+  "screen:auth-mfa-enable.title": "Bestätigung in zwei Schritten",
   "screen:auth-mfa-regenerate-recovery.title": "Neue Recovery-Codes erzeugen",
   "screen:billing-plans.title": "Abrechnung",
   "billing-foundation:feature.label": "Abrechnung",
@@ -2015,11 +2017,11 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "admin-shell.screen.tenant-overview.subtitle":
     "Aktivität, fehlgeschlagene Jobs und Zustellungen, Kontingente und offene Admin-Aufgaben dieses Mandanten.",
   "auth-mfa.screen.auth-mfa-disable.subtitle":
-    "Zwei-Faktor-Authentifizierung ausschalten. Andere Sitzungen und Zugriffstoken werden abgemeldet.",
+    "Bestätigung in zwei Schritten ausschalten. Andere Sitzungen und Zugriffstoken werden abgemeldet.",
   "auth-mfa.screen.auth-mfa-enable.subtitle":
-    "Das Konto mit einem Code aus einer Authenticator-App schützen.",
+    "Bei der Anmeldung zusätzlich einen Code aus einer Authenticator-App eingeben.",
   "auth-mfa.screen.auth-mfa-enable.subtitleWithEmail":
-    "Das Konto mit einem Code aus einer Authenticator-App oder alternativ per E-Mail schützen.",
+    "Bei der Anmeldung zusätzlich einen Code per E-Mail oder aus einer Authenticator-App eingeben.",
   "auth-mfa.screen.auth-mfa-regenerate-recovery.subtitle":
     "Alle Recovery-Codes ersetzen. Die neuen Codes werden nur einmal angezeigt.",
   "jobs.screen.job-run-detail.subtitle": "Status, Zeiten, Fehler und Logzeilen eines Job-Laufs.",
@@ -3521,7 +3523,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "delivery:write:set-preference:field:notificationType": "Benachrichtigungsart",
   "delivery:write:set-preference:field:channel": "Kanal",
   "delivery:write:set-preference:field:enabled": "Aktiviert",
-  "auth-mfa:write:enable-confirm:title": "Zwei-Faktor-Einrichtung bestätigen",
+  "auth-mfa:write:enable-confirm:title":
+    "Einrichtung der Bestätigung in zwei Schritten abschließen",
   "auth-mfa:write:enable-confirm:field:setupToken": "Einrichtungstoken",
   "auth-mfa:write:enable-confirm:field:code": "Code",
   "feature-toggles:write:set:title": "Feature umschalten",
@@ -3616,7 +3619,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.mfa.errors.emailCodeExpired":
     "Dieser Code ist abgelaufen. Bitte einen neuen Code anfordern.",
   "auth.mfa.errors.mfaOtherFactorActive":
-    "Ein anderer zweiter Faktor ist bereits aktiv. Bitte zuerst ausschalten.",
+    "Eine andere Bestätigung in zwei Schritten ist bereits aktiv. Bitte zuerst ausschalten.",
   "auth.mfa.errors.noEmailAddress":
     "Dem Konto ist keine E-Mail-Adresse zugeordnet, an die der Code gesendet werden kann.",
   "auth.mfa.errors.resendTooSoon":
@@ -3650,7 +3653,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.mfa.mail.code.intro": "Dein Sicherheitscode für die Anmeldung bei {app}:",
   "auth.mfa.mail.code.expiry": "Der Code ist {validFor} gültig und lässt sich einmal verwenden.",
   "auth.mfa.mail.code.ignore": "Du warst das nicht? Dann ändere dein Passwort.",
-  "auth-mfa:notify.mfa-email-code.label": "Bestätigungscode (zweiter Faktor)",
+  "auth-mfa:notify.mfa-email-code.label": "Code für die Bestätigung in zwei Schritten",
   "screen:my-passkeys.title": "Passkeys",
   "screen:passkey-rename.title": "Passkey umbenennen",
   "auth.passkey.list.description":
@@ -3673,6 +3676,9 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.passkey.add.unsupported": "Dieser Browser unterstützt keine Passkeys.",
   "auth.passkey.add.failed": "Der Passkey konnte nicht hinzugefügt werden.",
   "auth.passkey.add.defaultName": "Passkey",
+  "auth.passkey.add.deviceHint":
+    "Folge den Anweisungen deines Geräts (Fingerabdruck, Gesicht oder PIN).",
+  "auth.passkey.add.another": "Weiteren Passkey hinzufügen",
   "auth.passkey.add.fieldRequired": "Bitte dieses Feld ausfüllen.",
   "auth.passkey.add.codeIncomplete": "Bitte alle 6 Ziffern eingeben.",
   "auth.passkey.add.codeNotSent": "Sende zuerst den Code per E-Mail.",
@@ -3681,10 +3687,12 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth-passkey:write:rename:field:name": "Name",
   "auth-passkey:write:delete:title": "Passkey löschen",
   "auth-passkey:write:delete:field:id": "Passkey",
-  "auth-mfa:write:enable-email-confirm:title": "E-Mail als zweiten Faktor bestätigen",
+  "auth-mfa:write:enable-email-confirm:title":
+    "E-Mail-Code für die Bestätigung in zwei Schritten bestätigen",
   "auth-mfa:write:enable-email-confirm:field:requestId": "Anfrage",
   "auth-mfa:write:enable-email-confirm:field:code": "Code",
-  "auth-mfa:write:disable-email-confirm:title": "E-Mail als zweiten Faktor ausschalten",
+  "auth-mfa:write:disable-email-confirm:title":
+    "E-Mail-Code für die Bestätigung in zwei Schritten ausschalten",
   "auth-mfa:write:disable-email-confirm:field:requestId": "Anfrage",
   "auth-mfa:write:disable-email-confirm:field:code": "Code",
   "auth-passkey:entity:__action-form__:field:id": "Passkey",

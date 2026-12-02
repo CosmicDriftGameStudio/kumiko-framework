@@ -9,28 +9,28 @@ import { AuthMfaHandlers as H } from "./web/constants.ts";
 type LocalizedString = { readonly en: string };
 
 export const AUTH_MFA_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = {
-  "auth-mfa:notify.mfa-email-code.label": { en: "Verification code (second factor)" },
-  [handlerTitleKey(H.enableConfirm)]: { en: "Confirm two-factor setup" },
+  "auth-mfa:notify.mfa-email-code.label": { en: "Two-step verification code" },
+  [handlerTitleKey(H.enableConfirm)]: { en: "Confirm two-step verification setup" },
   [handlerFieldLabelKey(H.enableConfirm, "setupToken")]: { en: "Setup token" },
   [handlerFieldLabelKey(H.enableConfirm, "code")]: { en: "Code" },
-  [handlerTitleKey(H.enableEmailConfirm)]: { en: "Confirm e-mail two-factor setup" },
+  [handlerTitleKey(H.enableEmailConfirm)]: { en: "Confirm e-mail two-step verification setup" },
   [handlerFieldLabelKey(H.enableEmailConfirm, "requestId")]: { en: "Request" },
   [handlerFieldLabelKey(H.enableEmailConfirm, "code")]: { en: "Code" },
-  [handlerTitleKey(H.disableEmailConfirm)]: { en: "Turn off e-mail two-factor" },
+  [handlerTitleKey(H.disableEmailConfirm)]: { en: "Turn off e-mail two-step verification" },
   [handlerFieldLabelKey(H.disableEmailConfirm, "requestId")]: { en: "Request" },
   [handlerFieldLabelKey(H.disableEmailConfirm, "code")]: { en: "Code" },
   "screen:auth-mfa-enable.title": {
-    en: "Two-factor authentication",
+    en: "Two-step verification",
   },
 
   "auth-mfa.screen.auth-mfa-enable.subtitle": {
-    en: "Protect your account with a code from an authenticator app.",
+    en: "Enter an additional code from an authenticator app when you sign in.",
   },
   "auth-mfa.screen.auth-mfa-enable.subtitleWithEmail": {
-    en: "Protect your account with a code from an authenticator app, or alternatively by e-mail.",
+    en: "Enter an additional code by e-mail or from an authenticator app when you sign in.",
   },
   "auth-mfa.screen.auth-mfa-disable.subtitle": {
-    en: "Turn off two-factor authentication. Other sessions and access tokens are signed out.",
+    en: "Turn off two-step verification. Other sessions and access tokens are signed out.",
   },
   "auth-mfa.screen.auth-mfa-regenerate-recovery.subtitle": {
     en: "Replace all recovery codes. The new codes are shown only once.",
@@ -48,11 +48,11 @@ export const AUTH_MFA_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = 
   "mfa.enable.reveal.savedCodes": { en: "I have saved my recovery codes." },
 
   "mfa.enable.confirm.submit": { en: "Enable" },
-  "mfa.enable.confirm.done": { en: "Two-factor authentication is now enabled." },
+  "mfa.enable.confirm.done": { en: "Two-step verification is now enabled." },
 
-  "screen:auth-mfa-disable.title": { en: "Disable two-factor authentication" },
+  "screen:auth-mfa-disable.title": { en: "Disable two-step verification" },
   "mfa.disable.submit": { en: "Disable" },
-  "mfa.disable.done": { en: "Two-factor authentication is now turned off." },
+  "mfa.disable.done": { en: "Two-step verification is now turned off." },
 
   "screen:auth-mfa-regenerate-recovery.title": { en: "Generate new recovery codes" },
   "mfa.regenerate.submit": { en: "Generate new codes" },

@@ -18,8 +18,10 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.login.forgotPassword": "Forgot password?",
     "auth.login.unlockAccount": "Unlock account?",
     "auth.login.codeStart": "Email me a sign-in code",
+    "auth.login.codeStartHint": "No password needed, by code to your email",
     "auth.login.or": "or",
     "auth.login.codeSend": "Send code",
+    "auth.login.codeSendIn": "Send code ({wait})",
     "auth.login.codeSent":
       "We sent a code to {email} if there is an account for it. It is valid for 10 minutes.",
     "auth.login.codeEnter":
@@ -62,9 +64,9 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.errors.invalidBody": "Invalid input.",
     "auth.errors.loginFailed": "Login failed.",
     "auth.errors.mfaNotSupported":
-      "This app doesn't support two-factor verification. Please contact support.",
+      "This app doesn't support two-step verification. Please contact support.",
     "auth.errors.mfaSetupRequired":
-      "Two-factor authentication required. Please contact your administrator.",
+      "Two-step verification required. Please contact your administrator.",
     "auth.errors.invalidResetToken": "Link is invalid or expired. Please request a new one.",
     "auth.errors.invalidLoginCode":
       "The code is wrong or has expired. Check the digits or request a new code.",
@@ -154,7 +156,7 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.signupComplete.missingToken":
       "Activation link is missing a token. Please request a new one.",
     "auth.signupComplete.activatedMfaPending":
-      "Your account is active. Sign in to set up two-factor authentication.",
+      "Your account is active. Sign in to set up two-step verification.",
     "auth.signupComplete.activatedTitle": "Account activated",
     "auth.signupComplete.activated": "Your account is active and you're signed in.",
     "auth.signupComplete.continue": "Continue",

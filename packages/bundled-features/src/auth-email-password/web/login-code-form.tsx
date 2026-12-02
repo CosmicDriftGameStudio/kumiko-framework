@@ -12,6 +12,7 @@ import {
 import { type FormEvent, type ReactNode, useState } from "react";
 import { type LoginFailure, loginWithCode, requestLoginCode } from "./auth-client.ts";
 import {
+  formatWaitTime,
   hashWithoutLoginCode,
   isPlausibleEmail,
   LOGIN_CODE_LENGTH,
@@ -233,7 +234,9 @@ export function LoginCodeForm({
         onEmail={setEmail}
         emailAutoComplete={emailAutoComplete}
         submitting={submitting}
-        sendBlocked={sendWait.active && rateLimitedEmail === email.trim()}
+        sendBlockedSeconds={
+          sendWait.active && rateLimitedEmail === email.trim() ? sendWait.secondsLeft : 0
+        }
         errorBanner={errorBanner}
         emailStageExtra={emailStageExtra}
         onUsePassword={onUsePassword}
@@ -299,12 +302,23 @@ export function LoginCodeForm({
   );
 }
 
+function sendButtonLabel(
+  t: ReturnType<typeof useTranslation>,
+  submitting: boolean,
+  blockedSeconds: number,
+): string {
+  if (submitting) return t("auth.login.submitting");
+  if (blockedSeconds > 0)
+    return t("auth.login.codeSendIn", { wait: formatWaitTime(blockedSeconds) });
+  return t("auth.login.codeSend");
+}
+
 function EmailStage({
   email,
   onEmail,
   emailAutoComplete,
   submitting,
-  sendBlocked,
+  sendBlockedSeconds,
   errorBanner,
   emailStageExtra,
   onUsePassword,
@@ -314,7 +328,7 @@ function EmailStage({
   readonly onEmail: (value: string) => void;
   readonly emailAutoComplete: string;
   readonly submitting: boolean;
-  readonly sendBlocked: boolean;
+  readonly sendBlockedSeconds: number;
   readonly errorBanner: ReactNode;
   readonly emailStageExtra: ReactNode;
   readonly onUsePassword: (() => void) | undefined;
@@ -337,8 +351,8 @@ function EmailStage({
         />
       </Field>
       {errorBanner}
-      <Button type="submit" loading={submitting} disabled={submitting || sendBlocked}>
-        {submitting ? t("auth.login.submitting") : t("auth.login.codeSend")}
+      <Button type="submit" loading={submitting} disabled={submitting || sendBlockedSeconds > 0}>
+        {sendButtonLabel(t, submitting, sendBlockedSeconds)}
       </Button>
       {emailStageExtra}
       {onUsePassword !== undefined && (

@@ -102,7 +102,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.errors.mfaNotSupported":
     "Questa app non supporta la verifica in due passaggi. Contatta l'assistenza.",
   "auth.errors.mfaSetupRequired":
-    "È richiesta l'autenticazione a due fattori. Contatta il tuo amministratore.",
+    "È richiesta la verifica in due passaggi. Contatta il tuo amministratore.",
   "auth.errors.noMembership": "Questo account non ha accesso ad alcuna organizzazione.",
   "auth.errors.originNotAllowed": "Le richieste da questa origine non sono consentite.",
   "auth.errors.rateLimited": "Troppi tentativi di accesso. Attendi un momento.",
@@ -145,6 +145,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.login.codeStart": "Inviami un codice di accesso via e-mail",
   "auth.login.or": "oppure",
   "auth.login.codeSend": "Invia codice",
+  "auth.login.codeSendIn": "Invia codice ({wait})",
+  "auth.login.codeStartHint": "Senza password, con un codice via e-mail",
   "auth.login.codeSent":
     "Abbiamo inviato un codice a {email}, se esiste un account per questo indirizzo. È valido per 10 minuti.",
   "auth.login.codeResend": "Invia un nuovo codice",
@@ -234,8 +236,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.mfa.disable.confirm": "Disattiva",
   "auth.mfa.disable.description":
     "Conferma con un codice della tua app di autenticazione o con un codice di recupero. Il tuo account sarà poi protetto solo dalla password.",
-  "auth.mfa.disable.title": "Disattiva l'autenticazione a due fattori",
-  "auth.mfa.disable.trigger": "Disattiva l'autenticazione a due fattori",
+  "auth.mfa.disable.title": "Disattiva la verifica in due passaggi",
+  "auth.mfa.disable.trigger": "Disattiva la verifica in due passaggi",
   "auth.mfa.enable.acknowledge": "Ho salvato i miei codici di recupero.",
   "auth.mfa.enable.code": "Codice della tua app di autenticazione",
   "auth.mfa.enable.manualEntry": "Oppure inseriscilo manualmente:",
@@ -250,8 +252,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.mfa.errors.invalidRecoveryCode": "Codice di recupero non valido.",
   "auth.mfa.errors.invalidSetupToken": "La configurazione è scaduta. Ricomincia da capo.",
   "auth.mfa.errors.invalidTotpCode": "Codice non valido. Riprova.",
-  "auth.mfa.errors.mfaAlreadyEnabled": "L'autenticazione a due fattori è già attiva.",
-  "auth.mfa.errors.mfaNotEnabled": "L'autenticazione a due fattori non è attiva.",
+  "auth.mfa.errors.mfaAlreadyEnabled": "La verifica in due passaggi è già attiva.",
+  "auth.mfa.errors.mfaNotEnabled": "La verifica in due passaggi non è attiva.",
   "auth.mfa.errors.setupFailed": "Configurazione non riuscita. Riprova.",
   "auth.mfa.errors.tooManyAttempts": "Troppi tentativi falliti. Accedi di nuovo.",
   "auth.mfa.errors.tooManyAttemptsWithSeconds":
@@ -275,7 +277,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.mfa.setup.start": "Avvia la configurazione",
   "auth.mfa.setup.subtitle":
     "Il tuo account richiede un secondo passaggio all'accesso. Scegli come riceverlo.",
-  "auth.mfa.setup.title": "Configura una sicurezza aggiuntiva",
+  "auth.mfa.setup.title": "Configura la verifica in due passaggi",
   "auth.mfa.verify.backToLogin": "Torna all'accesso",
   "auth.mfa.verify.code": "Codice",
   "auth.mfa.verify.recoveryCode": "Codice di recupero",
@@ -333,7 +335,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.signup.title": "Crea account",
   "auth.signupComplete.activated": "Il tuo account è attivo e hai effettuato l'accesso.",
   "auth.signupComplete.activatedMfaPending":
-    "Il tuo account è attivo. Accedi per configurare l'autenticazione a due fattori.",
+    "Il tuo account è attivo. Accedi per configurare la verifica in due passaggi.",
   "auth.signupComplete.activatedTitle": "Account attivato",
   "auth.signupComplete.confirmPassword": "Conferma la password",
   "auth.signupComplete.continue": "Continua",
@@ -1299,8 +1301,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "metrics:jobStatus.queued": "In coda",
   "metrics:jobStatus.running": "In esecuzione",
   "mfa.disable.submit": "Disattiva",
-  "mfa.disable.done": "L'autenticazione a due fattori è ora disattivata.",
-  "mfa.enable.confirm.done": "L'autenticazione a due fattori è ora attiva.",
+  "mfa.disable.done": "La verifica in due passaggi è ora disattivata.",
+  "mfa.enable.confirm.done": "La verifica in due passaggi è ora attiva.",
   "mfa.enable.confirm.submit": "Attiva",
   "mfa.enable.reveal.qr": "Scansiona questo codice QR",
   "mfa.enable.reveal.recoveryCodes": "Codici di recupero",
@@ -1349,7 +1351,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "personal-access-tokens:entity:__action-form__:field:name": "Nome",
   "personal-access-tokens:entity:__action-form__:field:scopes": "Accesso per API",
   "profile.danger.cancelDeletion": "Annulla l'eliminazione",
-  "profile.mfa.open": "Gestisci l'autenticazione a due fattori",
+  "profile.mfa.open": "Gestisci la verifica in due passaggi",
   "profile.danger.delete": "Elimina l'account",
   "profile.danger.dialogDescription":
     "Dopo il periodo di tolleranza i tuoi dati verranno eliminati definitivamente. Fino ad allora puoi annullare.",
@@ -1386,8 +1388,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "screen:audit-log-all-tenants.title": "Registro di audit (tutte le organizzazioni)",
   "screen:audit-log-detail.title": "Evento",
   "screen:audit-log.title": "Registro di audit",
-  "screen:auth-mfa-disable.title": "Disattiva l'autenticazione a due fattori",
-  "screen:auth-mfa-enable.title": "Autenticazione a due fattori",
+  "screen:auth-mfa-disable.title": "Disattiva la verifica in due passaggi",
+  "screen:auth-mfa-enable.title": "Verifica in due passaggi",
   "screen:auth-mfa-regenerate-recovery.title": "Genera nuovi codici di recupero",
   "screen:billing-plans.title": "Fatturazione",
   "billing-foundation:feature.label": "Fatturazione",
@@ -1998,11 +2000,11 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "admin-shell.screen.tenant-overview.subtitle":
     "Attività, job e invii falliti, quote e attività di amministrazione aperte di questa organizzazione.",
   "auth-mfa.screen.auth-mfa-disable.subtitle":
-    "Disattiva l'autenticazione a due fattori. Le altre sessioni e i token di accesso vengono disconnessi.",
+    "Disattiva la verifica in due passaggi. Le altre sessioni e i token di accesso vengono disconnessi.",
   "auth-mfa.screen.auth-mfa-enable.subtitle":
-    "Proteggi il tuo account con un codice di un'app di autenticazione.",
+    "All'accesso, inserisci anche un codice di un'app di autenticazione.",
   "auth-mfa.screen.auth-mfa-enable.subtitleWithEmail":
-    "Proteggi il tuo account con un codice di un'app di autenticazione o, in alternativa, via e-mail.",
+    "All'accesso, inserisci anche un codice via e-mail o di un'app di autenticazione.",
   "auth-mfa.screen.auth-mfa-regenerate-recovery.subtitle":
     "Sostituisci tutti i codici di recupero. I nuovi codici vengono mostrati una sola volta.",
   "jobs.screen.job-run-detail.subtitle":
@@ -3525,7 +3527,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "delivery:write:set-preference:field:notificationType": "Tipo di notifica",
   "delivery:write:set-preference:field:channel": "Canale",
   "delivery:write:set-preference:field:enabled": "Attivo",
-  "auth-mfa:write:enable-confirm:title": "Conferma configurazione a due fattori",
+  "auth-mfa:write:enable-confirm:title": "Conferma configurazione della verifica in due passaggi",
   "auth-mfa:write:enable-confirm:field:setupToken": "Token di configurazione",
   "auth-mfa:write:enable-confirm:field:code": "Codice",
   "feature-toggles:write:set:title": "Attiva o disattiva funzione",
@@ -3619,7 +3621,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.mfa.errors.invalidEmailCode": "Codice non valido. Riprova.",
   "auth.mfa.errors.emailCodeExpired": "Questo codice è scaduto. Richiedine uno nuovo.",
   "auth.mfa.errors.mfaOtherFactorActive":
-    "Un altro secondo fattore è già attivo. Disattivalo prima.",
+    "Un altro metodo di verifica in due passaggi è già attivo. Disattivalo prima.",
   "auth.mfa.errors.noEmailAddress":
     "Il tuo account non ha un indirizzo e-mail a cui inviare il codice.",
   "auth.mfa.errors.resendTooSoon": "Attendi un momento prima di richiedere un altro codice.",
@@ -3676,6 +3678,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.passkey.add.unsupported": "Questo browser non supporta le passkey.",
   "auth.passkey.add.failed": "Impossibile aggiungere la passkey.",
   "auth.passkey.add.defaultName": "Passkey",
+  "auth.passkey.add.deviceHint": "Segui le istruzioni del tuo dispositivo (impronta, volto o PIN).",
+  "auth.passkey.add.another": "Aggiungi un'altra passkey",
   "auth.passkey.add.fieldRequired": "Compila questo campo.",
   "auth.passkey.add.codeIncomplete": "Inserisci tutte le 6 cifre.",
   "auth.passkey.add.codeNotSent": "Invia prima il codice via e-mail.",
@@ -3684,10 +3688,10 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth-passkey:write:rename:field:name": "Nome",
   "auth-passkey:write:delete:title": "Elimina passkey",
   "auth-passkey:write:delete:field:id": "Passkey",
-  "auth-mfa:write:enable-email-confirm:title": "Conferma il secondo fattore via e-mail",
+  "auth-mfa:write:enable-email-confirm:title": "Conferma la verifica in due passaggi via e-mail",
   "auth-mfa:write:enable-email-confirm:field:requestId": "Richiesta",
   "auth-mfa:write:enable-email-confirm:field:code": "Codice",
-  "auth-mfa:write:disable-email-confirm:title": "Disattiva il secondo fattore via e-mail",
+  "auth-mfa:write:disable-email-confirm:title": "Disattiva la verifica in due passaggi via e-mail",
   "auth-mfa:write:disable-email-confirm:field:requestId": "Richiesta",
   "auth-mfa:write:disable-email-confirm:field:code": "Codice",
   "auth-passkey:entity:__action-form__:field:id": "Passkey",

@@ -155,7 +155,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Wir haben Ihnen einen Aktivierungs-Link an Ihre E-Mail-Adresse geschickt. Klicken Sie ihn an, um Ihr Passwort zu setzen und sich einzuloggen.",
   "auth.signupComplete.activated": "Ihr Konto ist jetzt aktiv und Sie sind angemeldet.",
   "auth.signupComplete.activatedMfaPending":
-    "Ihr Konto ist aktiv. Melden Sie sich an, um die Zwei-Faktor-Authentifizierung einzurichten.",
+    "Ihr Konto ist aktiv. Melden Sie sich an, um die Bestätigung in zwei Schritten einzurichten.",
   "auth.passkey.errors.invalidChallenge":
     "Die Passkey-Anfrage ist abgelaufen. Bitte versuchen Sie es erneut.",
   "auth.signup.introPasswordless":
@@ -406,6 +406,9 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Der Code stimmt nicht oder ist abgelaufen. Prüfen Sie die Ziffern oder fordern Sie einen neuen Code an.",
   "auth.errors.rateLimitedWait": "Zu viele Versuche. Bitte warten Sie {minutes} Minuten.",
   "auth.login.codeSpamHint": "Keine Mail? Schauen Sie auch im Spam-Ordner nach.",
+  "auth.login.codeStartHint": "Ohne Passwort, per Code an Ihre E-Mail",
+  "auth.passkey.add.deviceHint":
+    "Folgen Sie den Anweisungen Ihres Geräts (Fingerabdruck, Gesicht oder PIN).",
   "auth.mfa.setup.chooseEmailHint": "Bei jeder Anmeldung schicken wir Ihnen einen Code per E-Mail.",
   "auth-mfa.screen.auth-mfa-disable-email.subtitle":
     "Bei der Anmeldung bekommen Sie einen Code per E-Mail. Zum Ausschalten bestätigen Sie zuerst mit einem Code.",

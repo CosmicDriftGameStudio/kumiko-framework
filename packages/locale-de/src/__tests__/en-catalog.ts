@@ -51,9 +51,9 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.errors.invalidVerificationToken": "Verification link is invalid or expired.",
   "auth.errors.loginFailed": "Login failed.",
   "auth.errors.mfaNotSupported":
-    "This app doesn't support two-factor verification. Please contact support.",
+    "This app doesn't support two-step verification. Please contact support.",
   "auth.errors.mfaSetupRequired":
-    "Two-factor authentication required. Please contact your administrator.",
+    "Two-step verification required. Please contact your administrator.",
   "auth.errors.noMembership": "This account has no tenant access.",
   "auth.errors.originNotAllowed": "Requests from this origin are not allowed.",
   "auth.errors.rateLimitedRetry": "Too many requests. Try again in {minutes} minutes.",
@@ -116,8 +116,8 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.mfa.disable.confirm": "Disable",
   "auth.mfa.disable.description":
     "Confirm with a code from your authenticator app or a recovery code. Your account will then be protected by your password alone.",
-  "auth.mfa.disable.title": "Disable two-factor authentication",
-  "auth.mfa.disable.trigger": "Disable two-factor authentication",
+  "auth.mfa.disable.title": "Disable two-step verification",
+  "auth.mfa.disable.trigger": "Disable two-step verification",
   "auth.mfa.enable.acknowledge": "I've saved my recovery codes.",
   "auth.mfa.enable.code": "Code from your authenticator app",
   "auth.mfa.enable.manualEntry": "Or enter manually:",
@@ -132,8 +132,8 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.mfa.errors.invalidRecoveryCode": "Invalid recovery code.",
   "auth.mfa.errors.invalidSetupToken": "Setup expired. Please start again.",
   "auth.mfa.errors.invalidTotpCode": "Invalid code. Please try again.",
-  "auth.mfa.errors.mfaAlreadyEnabled": "Two-factor authentication is already enabled.",
-  "auth.mfa.errors.mfaNotEnabled": "Two-factor authentication is not enabled.",
+  "auth.mfa.errors.mfaAlreadyEnabled": "Two-step verification is already enabled.",
+  "auth.mfa.errors.mfaNotEnabled": "Two-step verification is not enabled.",
   "auth.mfa.errors.setupFailed": "Setup failed. Please try again.",
   "auth.mfa.errors.tooManyAttempts": "Too many failed attempts. Please sign in again.",
   "auth.mfa.errors.tooManyAttemptsWithSeconds":
@@ -157,16 +157,16 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.mfa.setup.start": "Start setup",
   "auth.mfa.setup.subtitle":
     "Your account needs a second step when you sign in. Choose how you get it.",
-  "auth.mfa.setup.title": "Set up extra security",
+  "auth.mfa.setup.title": "Set up two-step verification",
   "auth.mfa.verify.backToLogin": "Back to login",
   "auth.mfa.verify.code": "Code",
   "auth.mfa.verify.recoveryCode": "Recovery code",
   "auth.mfa.verify.recoverySubtitle":
-    "Enter one of the recovery codes you saved when you set up two-factor authentication.",
+    "Enter one of the recovery codes you saved when you set up two-step verification.",
   "auth.mfa.verify.submit": "Verify",
   "auth.mfa.verify.submitting": "…",
   "auth.mfa.verify.subtitle": "Enter the 6-digit code from your authenticator app.",
-  "auth.mfa.verify.title": "Two-factor verification",
+  "auth.mfa.verify.title": "Two-step verification",
   "auth.mfa.verify.useAuthenticatorCode": "Use the code from your app",
   "auth.mfa.verify.useRecoveryCode": "Use a recovery code instead",
   "auth.requestUnlock.backToLogin": "Back to sign in",
@@ -213,7 +213,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.signup.title": "Create account",
   "auth.signupComplete.activated": "Your account is active and you're signed in.",
   "auth.signupComplete.activatedMfaPending":
-    "Your account is active. Sign in to set up two-factor authentication.",
+    "Your account is active. Sign in to set up two-step verification.",
   "auth.signupComplete.activatedTitle": "Account activated",
   "auth.signupComplete.confirmPassword": "Confirm password",
   "auth.signupComplete.continue": "Continue",
@@ -628,8 +628,8 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "metrics.errors.tenantFilterUnsupported":
     "This metric's source has no tenant column, so it cannot be narrowed to one tenant.",
   "mfa.disable.submit": "Disable",
-  "mfa.disable.done": "Two-factor authentication is now turned off.",
-  "mfa.enable.confirm.done": "Two-factor authentication is now enabled.",
+  "mfa.disable.done": "Two-step verification is now turned off.",
+  "mfa.enable.confirm.done": "Two-step verification is now enabled.",
   "mfa.enable.confirm.submit": "Enable",
   "mfa.enable.reveal.qr": "Scan this QR code",
   "mfa.enable.reveal.recoveryCodes": "Recovery codes",
@@ -669,7 +669,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "pat.list.revoke": "Revoke",
   "pat.list.revoke.confirm": "Revoke this token? Anything using it will stop working.",
   "profile.danger.cancelDeletion": "Cancel deletion",
-  "profile.mfa.open": "Manage two-factor authentication",
+  "profile.mfa.open": "Manage two-step verification",
   "profile.danger.delete": "Delete account",
   "profile.danger.dialogDescription":
     "After the grace period your data will be permanently deleted. Until then you can cancel.",
@@ -1061,11 +1061,11 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "admin-shell.screen.tenant-overview.subtitle":
     "Activity, failed jobs and deliveries, quotas and open admin tasks of this tenant.",
   "auth-mfa.screen.auth-mfa-disable.subtitle":
-    "Turn off two-factor authentication. Other sessions and access tokens are signed out.",
+    "Turn off two-step verification. Other sessions and access tokens are signed out.",
   "auth-mfa.screen.auth-mfa-enable.subtitle":
-    "Protect your account with a code from an authenticator app.",
+    "Enter an additional code from an authenticator app when you sign in.",
   "auth-mfa.screen.auth-mfa-enable.subtitleWithEmail":
-    "Protect your account with a code from an authenticator app, or alternatively by e-mail.",
+    "Enter an additional code by e-mail or from an authenticator app when you sign in.",
   "auth-mfa.screen.auth-mfa-regenerate-recovery.subtitle":
     "Replace all recovery codes. The new codes are shown only once.",
   "jobs.screen.job-run-detail.subtitle": "Status, timings, error and log lines of one job run.",
@@ -1417,7 +1417,8 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.mfa.verify.resent": "A new code is on its way.",
   "auth.mfa.errors.invalidEmailCode": "Invalid code. Please try again.",
   "auth.mfa.errors.emailCodeExpired": "This code has expired. Please request a new one.",
-  "auth.mfa.errors.mfaOtherFactorActive": "Another second factor is already on. Turn it off first.",
+  "auth.mfa.errors.mfaOtherFactorActive":
+    "Another two-step verification method is already on. Turn it off first.",
   "auth.mfa.errors.noEmailAddress": "Your account has no e-mail address to send the code to.",
   "auth.mfa.errors.resendTooSoon": "Please wait a moment before requesting another code.",
   "auth.mfa.setup.chooseApp": "Authenticator app",
@@ -1469,10 +1470,10 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth-passkey:write:rename:field:name": "Name",
   "auth-passkey:write:delete:title": "Delete passkey",
   "auth-passkey:write:delete:field:id": "Passkey",
-  "auth-mfa:write:enable-email-confirm:title": "Confirm e-mail two-factor setup",
+  "auth-mfa:write:enable-email-confirm:title": "Confirm e-mail two-step verification setup",
   "auth-mfa:write:enable-email-confirm:field:requestId": "Request",
   "auth-mfa:write:enable-email-confirm:field:code": "Code",
-  "auth-mfa:write:disable-email-confirm:title": "Turn off e-mail two-factor",
+  "auth-mfa:write:disable-email-confirm:title": "Turn off e-mail two-step verification",
   "auth-mfa:write:disable-email-confirm:field:requestId": "Request",
   "auth-mfa:write:disable-email-confirm:field:code": "Code",
   "auth-passkey:entity:__action-form__:field:id": "Passkey",

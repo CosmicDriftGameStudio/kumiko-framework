@@ -147,8 +147,8 @@ describe("PasskeyAddPanel", () => {
   test("registers a passkey under the name the user typed", async () => {
     const writes: Write[] = [];
     const view = renderPanel(writes);
-    const input = view.getByLabelText(/^Name/);
     await view.findByLabelText(/^Password/);
+    const input = view.getByLabelText(/^Name/);
     fireEvent.change(input, { target: { value: "Work laptop" } });
     fireEvent.change(view.getByLabelText(/^Password/), { target: { value: "my-password" } });
     fireEvent.change(view.getByLabelText(/^2FA code/), { target: { value: "123456" } });
@@ -187,10 +187,52 @@ describe("PasskeyAddPanel", () => {
     expect(asked.length).toBeGreaterThan(listAsksBefore);
   });
 
+  test("after adding, the form folds to an add-another button and the success hint; the button reopens it", async () => {
+    const view = renderPanel([], undefined, { password: true, mfa: false, mailCode: false });
+    fireEvent.change(await view.findByLabelText(/^Password/), { target: { value: "my-password" } });
+    fireEvent.click(view.getByRole("button", { name: "Add passkey" }));
+
+    await view.findByText(
+      "On this device you can now sign in with fingerprint, face or device PIN.",
+    );
+    expect(view.queryByLabelText(/^Password/)).toBeNull();
+    fireEvent.click(view.getByRole("button", { name: "Add another passkey" }));
+    await view.findByLabelText(/^Password/);
+    expect(view.queryByText(/On this device you can now sign in/)).toBeNull();
+  });
+
+  test("an account that already has passkeys starts with the folded form", async () => {
+    const view = renderPanel(
+      [],
+      undefined,
+      { password: true, mfa: false, mailCode: false },
+      { rows: () => [{ id: "p1", name: "Chrome 159" }], asked: [] },
+    );
+    await view.findByRole("button", { name: "Add another passkey" });
+    expect(view.queryByLabelText(/^Password/)).toBeNull();
+  });
+
+  test("while the browser asks for the device the name stays and the user is told what to do", async () => {
+    Object.defineProperty(navigator, "credentials", {
+      value: { create: () => new Promise(() => {}) },
+      configurable: true,
+    });
+    const view = renderPanel([], undefined, { password: true, mfa: false, mailCode: false });
+    const password = await view.findByLabelText(/^Password/);
+    fireEvent.change(view.getByLabelText(/^Name/), { target: { value: "Work laptop" } });
+    fireEvent.change(password, { target: { value: "my-password" } });
+    fireEvent.click(view.getByRole("button", { name: "Add passkey" }));
+
+    await view.findByText("Follow your device's instructions (fingerprint, face or PIN).");
+    const name = view.getByLabelText(/^Name/) as HTMLInputElement;
+    expect(name.value).toBe("Work laptop");
+    expect(name.disabled).toBe(false);
+  });
+
   test("an empty password is reported on click, not by a disabled button", async () => {
     const view = renderPanel([], undefined, { password: true, mfa: false, mailCode: false });
-    const add = view.getByRole("button", { name: "Add passkey" });
     await view.findByLabelText(/^Password/);
+    const add = view.getByRole("button", { name: "Add passkey" });
     expect(view.queryByLabelText(/^2FA code/)).toBeNull();
     expect(add.hasAttribute("disabled")).toBe(false);
     fireEvent.click(add);

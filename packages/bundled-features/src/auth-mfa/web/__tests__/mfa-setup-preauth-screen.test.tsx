@@ -67,7 +67,7 @@ describe("MfaSetupPreauthScreen", () => {
         <MfaSetupPreauthScreen preauthSetupToken="preauth-1" accountLabel="user@example.com" />
       </Wrapper>,
     );
-    screen.getByText("Set up extra security");
+    screen.getByText("Set up two-step verification");
     await screen.findByRole("button", { name: "Start setup" });
     expect(screen.queryByLabelText(/^Code from your authenticator app/)).toBeNull();
   });
@@ -185,7 +185,7 @@ describe("MfaSetupPreauthScreen", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Start setup" }));
 
     await waitFor(() => {
-      screen.getByText("Two-factor authentication is already enabled.");
+      screen.getByText("Two-step verification is already enabled.");
     });
     expect(screen.queryByText("ABCD1234")).toBeNull();
   });

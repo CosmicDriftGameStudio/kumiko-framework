@@ -148,6 +148,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.login.codeStart": "Enviarme un código de acceso por correo",
   "auth.login.or": "o",
   "auth.login.codeSend": "Enviar código",
+  "auth.login.codeSendIn": "Enviar código ({wait})",
+  "auth.login.codeStartHint": "Sin contraseña, con un código en tu correo",
   "auth.login.codeSent":
     "Hemos enviado un código a {email}, si existe una cuenta para esa dirección. Es válido durante 10 minutos.",
   "auth.login.codeResend": "Enviar un código nuevo",
@@ -277,7 +279,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.mfa.setup.start": "Iniciar configuración",
   "auth.mfa.setup.subtitle":
     "Tu cuenta necesita un segundo paso al iniciar sesión. Elige cómo recibirlo.",
-  "auth.mfa.setup.title": "Configura una seguridad adicional",
+  "auth.mfa.setup.title": "Configura la verificación en dos pasos",
   "auth.mfa.verify.backToLogin": "Volver al inicio de sesión",
   "auth.mfa.verify.code": "Código",
   "auth.mfa.verify.recoveryCode": "Código de recuperación",
@@ -336,7 +338,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.signup.title": "Crear cuenta",
   "auth.signupComplete.activated": "Tu cuenta está activa y has iniciado sesión.",
   "auth.signupComplete.activatedMfaPending":
-    "Tu cuenta está activa. Inicia sesión para configurar la autenticación de dos factores.",
+    "Tu cuenta está activa. Inicia sesión para configurar la verificación en dos pasos.",
   "auth.signupComplete.activatedTitle": "Cuenta activada",
   "auth.signupComplete.confirmPassword": "Confirmar contraseña",
   "auth.signupComplete.continue": "Continuar",
@@ -1993,9 +1995,9 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth-mfa.screen.auth-mfa-disable.subtitle":
     "Desactiva la verificación en dos pasos. Se cierran las demás sesiones y los tokens de acceso.",
   "auth-mfa.screen.auth-mfa-enable.subtitle":
-    "Protege tu cuenta con un código de una aplicación de autenticación.",
+    "Al iniciar sesión, introduce además un código de una aplicación de autenticación.",
   "auth-mfa.screen.auth-mfa-enable.subtitleWithEmail":
-    "Protege tu cuenta con un código de una aplicación de autenticación o, como alternativa, por correo electrónico.",
+    "Al iniciar sesión, introduce además un código por correo electrónico o de una aplicación de autenticación.",
   "auth-mfa.screen.auth-mfa-regenerate-recovery.subtitle":
     "Sustituye todos los códigos de recuperación. Los códigos nuevos se muestran una sola vez.",
   "jobs.screen.job-run-detail.subtitle":
@@ -3606,7 +3608,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.mfa.verify.resent": "Un código nuevo está en camino.",
   "auth.mfa.errors.invalidEmailCode": "Código no válido. Inténtalo de nuevo.",
   "auth.mfa.errors.emailCodeExpired": "Este código ha caducado. Solicita uno nuevo.",
-  "auth.mfa.errors.mfaOtherFactorActive": "Ya hay otro segundo factor activo. Desactívalo primero.",
+  "auth.mfa.errors.mfaOtherFactorActive":
+    "Ya hay otro método de verificación en dos pasos activo. Desactívalo primero.",
   "auth.mfa.errors.noEmailAddress":
     "Tu cuenta no tiene una dirección de correo a la que enviar el código.",
   "auth.mfa.errors.resendTooSoon": "Espera un momento antes de pedir otro código.",
@@ -3663,6 +3666,9 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.passkey.add.unsupported": "Este navegador no admite passkeys.",
   "auth.passkey.add.failed": "No se pudo añadir el passkey.",
   "auth.passkey.add.defaultName": "Passkey",
+  "auth.passkey.add.deviceHint":
+    "Sigue las instrucciones de tu dispositivo (huella, rostro o PIN).",
+  "auth.passkey.add.another": "Añadir otro passkey",
   "auth.passkey.add.fieldRequired": "Rellena este campo.",
   "auth.passkey.add.codeIncomplete": "Introduce los 6 dígitos.",
   "auth.passkey.add.codeNotSent": "Envía primero el código por correo.",
@@ -3671,10 +3677,11 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth-passkey:write:rename:field:name": "Nombre",
   "auth-passkey:write:delete:title": "Eliminar passkey",
   "auth-passkey:write:delete:field:id": "Passkey",
-  "auth-mfa:write:enable-email-confirm:title": "Confirmar el segundo factor por correo",
+  "auth-mfa:write:enable-email-confirm:title": "Confirmar la verificación en dos pasos por correo",
   "auth-mfa:write:enable-email-confirm:field:requestId": "Solicitud",
   "auth-mfa:write:enable-email-confirm:field:code": "Código",
-  "auth-mfa:write:disable-email-confirm:title": "Desactivar el segundo factor por correo",
+  "auth-mfa:write:disable-email-confirm:title":
+    "Desactivar la verificación en dos pasos por correo",
   "auth-mfa:write:disable-email-confirm:field:requestId": "Solicitud",
   "auth-mfa:write:disable-email-confirm:field:code": "Código",
   "auth-passkey:entity:__action-form__:field:id": "Passkey",

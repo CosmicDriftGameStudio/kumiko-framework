@@ -17,7 +17,7 @@ import {
   requestEmailVerification,
 } from "./auth-client.ts";
 import { isPlausibleEmail, readLoginCodeLink } from "./auth-form-logic.ts";
-import { AuthCard, OrDivider } from "./auth-form-primitives.tsx";
+import { AuthCard, HintedAction, OrDivider } from "./auth-form-primitives.tsx";
 import { DEFAULT_AUTH_PATHS, DEFAULT_FORGOT_PASSWORD_PATH } from "./auth-paths.ts";
 import { appendReturnTo, followAfterLogin, readNextFromWindow } from "./auth-redirect.ts";
 import { AuthQueries, DEFAULT_LOGIN_METHODS, type LoginMethod } from "./constants.ts";
@@ -154,7 +154,7 @@ function LoginScreenBody({
   loginOptions,
 }: LoginScreenProps & { readonly loginOptions: LoginOptions | null }): ReactNode {
   const t = useTranslation();
-  const { Form, Field, Input, Button, Banner, Link, Text } = usePrimitives();
+  const { Form, Field, Input, Button, Banner, Link } = usePrimitives();
   const session = useSession();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -272,7 +272,7 @@ function LoginScreenBody({
   const showCodeForm = offersCode && (!offersPassword || codeChosen);
 
   const passkeyButton = offersPasskey ? (
-    <>
+    <HintedAction hint={t("auth.login.passkeyHint")}>
       <Button
         variant="secondary"
         onClick={() => {
@@ -282,10 +282,7 @@ function LoginScreenBody({
       >
         {t("auth.login.passkeySignIn")}
       </Button>
-      <div className="text-center">
-        <Text variant="muted">{t("auth.login.passkeyHint")}</Text>
-      </div>
-    </>
+    </HintedAction>
   ) : null;
 
   const effectiveTitle = title ?? t("auth.login.title");
@@ -367,15 +364,17 @@ function LoginScreenBody({
       {!showCodeForm && (passkeyButton !== null || offersCode) && <OrDivider />}
       {!showCodeForm && passkeyButton}
       {!showCodeForm && offersCode && (
-        <Button
-          variant="secondary"
-          onClick={() => {
-            setSendCodeOnOpen(isPlausibleEmail(email));
-            setCodeChosen(true);
-          }}
-        >
-          {t("auth.login.codeStart")}
-        </Button>
+        <HintedAction hint={t("auth.login.codeStartHint")}>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setSendCodeOnOpen(isPlausibleEmail(email));
+              setCodeChosen(true);
+            }}
+          >
+            {t("auth.login.codeStart")}
+          </Button>
+        </HintedAction>
       )}
       {!showCodeForm && effectiveForgotHref !== null && (
         <Link href={effectiveForgotHref} variant="muted" className="self-center">

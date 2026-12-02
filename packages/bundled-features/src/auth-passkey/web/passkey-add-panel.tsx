@@ -18,6 +18,7 @@ const CODE_LENGTH = 6;
 type PanelStatus =
   | { readonly kind: "idle" }
   | { readonly kind: "busy" }
+  | { readonly kind: "registering" }
   | { readonly kind: "error"; readonly messageKey: string };
 
 export function suggestPasskeyName(userAgent: string | null): string | null {
@@ -243,6 +244,24 @@ async function requestMailCode(dispatcher: PasskeyWriteClient): Promise<string |
   return sent.isSuccess ? requestIdOf(sent.data) : null;
 }
 
+// The form starts open for an account without passkeys and folds away once there are some.
+function useAddFormOpen(): {
+  readonly loaded: boolean;
+  readonly open: boolean;
+  readonly setOpen: (open: boolean) => void;
+} {
+  const list = useQuery<{ readonly rows: readonly unknown[] }>(AuthPasskeyQueries.list, {
+    limit: 50,
+  });
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const hasPasskeys = (list.data?.rows.length ?? 0) > 0;
+  return {
+    loaded: list.data !== null || list.error !== null,
+    open: chosen ?? !hasPasskeys,
+    setOpen: setChosen,
+  };
+}
+
 // Custom only because navigator.credentials has no declarative counterpart; list, rename and delete are declarative screens.
 export function PasskeyAddPanel(): ReactNode {
   const t = useTranslation();
@@ -259,6 +278,7 @@ export function PasskeyAddPanel(): ReactNode {
   const [emailCode, setEmailCode] = useState("");
   const [status, setStatus] = useState<PanelStatus>({ kind: "idle" });
   const [justAdded, setJustAdded] = useState(false);
+  const addForm = useAddFormOpen();
   const asks = asksFor(confirmation.data);
   const [missing, setMissing] = useState<MissingInput>({});
   const clearingMissing =
@@ -299,7 +319,7 @@ export function PasskeyAddPanel(): ReactNode {
       return;
     }
     void (async () => {
-      setStatus({ kind: "busy" });
+      setStatus({ kind: "registering" });
       setJustAdded(false);
       const result = await registerPasskey(dispatcher, name.trim(), {
         currentPassword,
@@ -311,6 +331,7 @@ export function PasskeyAddPanel(): ReactNode {
         void reloadQueries(AuthPasskeyQueries.list);
         toast({ title: t("auth.passkey.add.success"), variant: "ok" });
         setJustAdded(true);
+        addForm.setOpen(false);
         setCurrentPassword("");
         setMfaCode("");
         setEmailRequestId(null);
@@ -320,12 +341,34 @@ export function PasskeyAddPanel(): ReactNode {
     })();
   };
 
-  const busy = status.kind === "busy";
+  const registering = status.kind === "registering";
+  const busy = status.kind === "busy" || registering;
   const waiting = busy || confirmation.loading;
+  if (!addForm.loaded) return <Card slots={{ title: t("auth.passkey.add.title") }}>{null}</Card>;
+  if (!addForm.open) {
+    return (
+      <Card slots={{ title: t("auth.passkey.add.title") }}>
+        <Stack gap="md">
+          {justAdded && <Banner variant="info">{t("auth.passkey.add.addedHint")}</Banner>}
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                setJustAdded(false);
+                addForm.setOpen(true);
+              }}
+            >
+              {t("auth.passkey.add.another")}
+            </Button>
+          </div>
+        </Stack>
+      </Card>
+    );
+  }
   return (
     <Card slots={{ title: t("auth.passkey.add.title") }}>
       <Stack gap="md">
-        {justAdded && <Banner variant="info">{t("auth.passkey.add.addedHint")}</Banner>}
         <Field
           id="passkey-add-name"
           label={t("auth.passkey.add.name")}
@@ -340,7 +383,6 @@ export function PasskeyAddPanel(): ReactNode {
             hasError={missing[FIELD_IDS.name] !== undefined}
             value={name}
             onChange={clearingMissing(setName)}
-            disabled={busy}
             required
           />
         </Field>
@@ -358,7 +400,8 @@ export function PasskeyAddPanel(): ReactNode {
           onSendCode={onSendCode}
         />
         {status.kind === "error" && <Banner variant="error">{t(status.messageKey)}</Banner>}
-        <div className="flex items-center justify-end gap-2">
+        <div className="flex items-center justify-end gap-3">
+          {registering && <Text variant="muted">{t("auth.passkey.add.deviceHint")}</Text>}
           <Button type="button" loading={busy} disabled={waiting} onClick={onAdd}>
             {t("auth.passkey.add.submit")}
           </Button>
