@@ -53,7 +53,7 @@ export function createHelpdeskI18n(): Readonly<Record<string, LocalizedString>> 
       en: "Now sends a test message to the chat.",
       de: "Schickt jetzt eine Testnachricht an den Chat.",
     },
-    "screen:report.title": { en: "Report a problem", de: "Problem melden" },
+    "screen:report.title": { en: "Contact support", de: "Support kontaktieren" },
     "screen:request-list.title": { en: "Requests", de: "Meldungen" },
     "screen:request-detail.title": { en: "Request", de: "Meldung" },
     "screen:reply.title": { en: "Reply", de: "Antworten" },

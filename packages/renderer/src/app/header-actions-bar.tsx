@@ -5,11 +5,7 @@ import { useActionMenuItems } from "../components/use-action-menu-items.tsx";
 import { useTranslation } from "../i18n.tsx";
 import type { usePrimitives } from "../primitives.tsx";
 import type { ErrorNotice } from "./error-reference.tsx";
-import {
-  compactHeaderPrimary,
-  orderPlainHeaderActions,
-  splitHeaderActions,
-} from "./header-actions.ts";
+import { compactHeaderButton, splitHeaderBarActions } from "./header-actions.ts";
 
 // Header actions bar: <=2 actions render as plain buttons; >2 with an
 // `ActionOverflowMenu` primitive collapse to the primary button plus a menu
@@ -29,8 +25,11 @@ export function HeaderActionsBar({
   inlineActionIds,
   menuActionIds,
   PageHeader,
+  reasonBelow = false,
   overflowTestId = "kumiko-screen-projection-detail-actions-overflow",
 }: {
+  /** A locked button stacks its reason under itself. Off in the shell header, where the caller shows the reasons once under the header. */
+  readonly reasonBelow?: boolean;
   /** `primaryAction` of the screen: wins over the edit/primary-style precedence. */
   readonly preferredPrimaryId?: string;
   /** `inlineActions` of the screen: stay buttons next to the primary instead of the menu. */
@@ -56,10 +55,11 @@ export function HeaderActionsBar({
     onError,
   });
   if (compact && PageHeader !== undefined) {
-    const compactPrimary = compactHeaderPrimary(
-      actions.filter((a) => !menuActionIds?.includes(a.id)),
-      preferredPrimaryId,
-    );
+    const compactPrimary = compactHeaderButton({
+      actions,
+      ...(preferredPrimaryId !== undefined && { preferredPrimaryId }),
+      ...(menuActionIds !== undefined && { menuActionIds }),
+    });
     const overflowActions = actions.filter((a) => a !== compactPrimary?.action);
     return (
       <>
@@ -80,38 +80,13 @@ export function HeaderActionsBar({
       </>
     );
   }
-  const dangerMenuActions = actions.filter(
-    (action) =>
-      (collapseAfterPrimary &&
-        action.style === "danger" &&
-        inlineActionIds?.includes(action.id) !== true) ||
-      menuActionIds?.includes(action.id) === true,
-  );
-  const visibleCandidates = actions.filter((action) => !dangerMenuActions.includes(action));
-  const maxPlainButtons = collapseAfterPrimary ? 1 : 2;
-  if (visibleCandidates.length <= maxPlainButtons && dangerMenuActions.length === 0) {
-    return (
-      <>
-        {orderPlainHeaderActions(actions, preferredPrimaryId).map((action) => (
-          <RenderEditActionButton
-            key={action.id}
-            action={action}
-            Button={Button}
-            Dialog={Dialog}
-            hideIcon
-            reasonBelow
-            onError={onError}
-          />
-        ))}
-      </>
-    );
-  }
-  const split =
-    visibleCandidates.length <= maxPlainButtons
-      ? { buttons: orderPlainHeaderActions(visibleCandidates, preferredPrimaryId), menu: [] }
-      : splitHeaderActions(visibleCandidates, preferredPrimaryId, inlineActionIds);
-  const { buttons } = split;
-  const menu = [...split.menu, ...dangerMenuActions];
+  const { buttons, menu } = splitHeaderBarActions({
+    actions,
+    collapseAfterPrimary,
+    ...(preferredPrimaryId !== undefined && { preferredPrimaryId }),
+    ...(inlineActionIds !== undefined && { inlineActionIds }),
+    ...(menuActionIds !== undefined && { menuActionIds }),
+  });
   return (
     <>
       {buttons.map((action) => (
@@ -121,7 +96,7 @@ export function HeaderActionsBar({
           Button={Button}
           Dialog={Dialog}
           hideIcon
-          reasonBelow
+          reasonBelow={reasonBelow}
           onError={onError}
         />
       ))}

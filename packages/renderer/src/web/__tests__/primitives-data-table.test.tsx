@@ -533,11 +533,11 @@ describe("DataTable", () => {
       expect(screen.getByTestId("dt-footer-count").textContent).toBe("1 entry");
     });
 
-    test("Footer remains visible with 0 rows, empty state is in the scroll container", () => {
+    test("with 0 rows the empty block is in the scroll container and no count line repeats it", () => {
       render(<DataTable columns={cols} rows={[]} testId="dt" scrollBody />);
-      expect(screen.getByTestId("dt-footer-count").textContent).toBe("0 entries");
       expect(screen.getByTestId("dt-scroll").contains(screen.getByTestId("dt-empty"))).toBe(true);
-      expect(screen.getByTestId("dt-scroll").contains(screen.getByTestId("dt-footer"))).toBe(false);
+      expect(screen.queryByTestId("dt-footer")).toBeNull();
+      expect(screen.queryByTestId("dt-footer-count")).toBeNull();
     });
 
     test("infinite: sentinel is in the scroll container, footer counts the loaded rows", () => {

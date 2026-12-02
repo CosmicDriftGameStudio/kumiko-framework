@@ -384,7 +384,7 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
   "helpdesk:entity:helpdesk-request:field:replyCount": "Replies",
   "helpdesk:report.submit": "Send report",
   "helpdesk:reply.submit": "Send reply",
-  "screen:report.title": "Report a problem",
+  "screen:report.title": "Contact support",
   "screen:request-list.title": "Requests",
   "screen:request-detail.title": "Request",
   "screen:reply.title": "Reply",

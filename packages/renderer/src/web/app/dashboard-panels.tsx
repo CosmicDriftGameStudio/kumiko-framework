@@ -673,7 +673,8 @@ export function ChartPlot({
           value: threshold.value,
           label: threshold.label !== undefined ? translate(threshold.label) : "",
           tone: THRESHOLD_STATUS_TONE[threshold.tone ?? "neutral"],
-          labelAlign: "end" as const,
+          // Newest values sit at the right edge and a limit is crossed there first, so the label stays on the quiet left side.
+          labelAlign: "start" as const,
         })),
         yHeadroom: THRESHOLD_Y_HEADROOM,
       })}
