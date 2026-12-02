@@ -394,7 +394,7 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
     "The answer comes by email to your account address, usually the same working day.",
   "helpdesk:report.section": "Your report",
   "helpdesk:report.section.description":
-    "We attach account, tenant, app version and browser automatically.",
+    "We attach account, app version and browser automatically.",
   "helpdesk:report.success": "Thanks, your report has arrived. The answer comes by email.",
   "helpdesk:report.field.kind": "Kind",
   "helpdesk:report.field.phone": "Phone",

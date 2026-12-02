@@ -2847,7 +2847,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Die Antwort kommt per Mail an die Adresse deines Kontos, meist am selben Werktag.",
   "helpdesk:report.section": "Deine Meldung",
   "helpdesk:report.section.description":
-    "Konto, Mandant, App-Version und Browser hängen wir automatisch an.",
+    "Konto, App-Version und Browser hängen wir automatisch an.",
   "helpdesk:report.success": "Danke, deine Meldung ist angekommen. Die Antwort kommt per Mail.",
   "helpdesk:report.field.kind": "Art",
   "helpdesk:report.field.phone": "Telefon",

@@ -65,8 +65,8 @@ export function createHelpdeskI18n(): Readonly<Record<string, LocalizedString>> 
     },
     "helpdesk:report.section": { en: "Your report", de: "Deine Meldung" },
     "helpdesk:report.section.description": {
-      en: "We attach account, tenant, app version and browser automatically.",
-      de: "Konto, Mandant, App-Version und Browser hängen wir automatisch an.",
+      en: "We attach account, app version and browser automatically.",
+      de: "Konto, App-Version und Browser hängen wir automatisch an.",
     },
     "helpdesk:report.success": {
       en: "Thanks, your report has arrived. The answer comes by email.",
