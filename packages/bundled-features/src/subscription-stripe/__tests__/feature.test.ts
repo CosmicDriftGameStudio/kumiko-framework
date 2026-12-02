@@ -85,6 +85,26 @@ describe("createSubscriptionStripeFeature — oneOffPriceIds validation", () => 
   });
 });
 
+describe("createSubscriptionStripeFeature — quantityPriceIds validation", () => {
+  test("mounts with quantity prices disjoint from the plan prices", () => {
+    expect(() =>
+      createSubscriptionStripeFeature({
+        priceToTier: { price_plan: "pro" },
+        quantityPriceIds: ["price_seat"],
+      }),
+    ).not.toThrow();
+  });
+
+  test("rejects a price that is both a plan and a quantity position", () => {
+    expect(() =>
+      createSubscriptionStripeFeature({
+        priceToTier: { price_plan: "pro" },
+        quantityPriceIds: ["price_seat", "price_plan"],
+      }),
+    ).toThrow(/"price_plan" is in both quantityPriceIds and priceToTier/);
+  });
+});
+
 describe("subscription-stripe — plugin-registration", () => {
   test("registers itself under entityName 'stripe' for billing-foundation's extension", () => {
     const feature = createSubscriptionStripeFeature(OPTIONS);

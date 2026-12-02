@@ -56,6 +56,16 @@ const statusEnum = z.enum([
   SubscriptionStatuses.incomplete,
 ]);
 
+// Stripe allows 20 items per subscription.
+export const SUBSCRIPTION_ITEMS_MAX = 20;
+export const subscriptionLineItemSchema = z.object({
+  priceId: z.string().min(1).max(200),
+  quantity: z.number().int().nonnegative(),
+});
+export const subscriptionItemsSchema = z
+  .array(subscriptionLineItemSchema)
+  .max(SUBSCRIPTION_ITEMS_MAX);
+
 // Common payload — all five events carry the same subscription-state
 // snapshot. The event type identifies what happened; the payload contains
 // the resulting state.
@@ -74,6 +84,9 @@ export const subscriptionEventPayloadSchema = z.object({
   // upcaster. null = the subscription renews; undefined = the provider
   // doesn't report cancelAt at all — projection.ts tells the two apart.
   cancelAtIso: z.string().min(1).nullable().optional(),
+  // Optional for the same reason as cancelAtIso: events stored before positions existed stay
+  // valid, and undefined = the provider reports none, so the projection keeps its positions.
+  items: subscriptionItemsSchema.optional(),
   consentId: z.string().min(1).max(100).optional(),
   // When the provider emitted the event; lets process-event drop late deliveries.
   providerEventAtIso: z.iso.datetime().optional(),

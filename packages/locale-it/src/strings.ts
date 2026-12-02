@@ -411,6 +411,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
     "Questo provider non supporta il cambio di piano.",
   "billing-foundation.errors.planSwitchPending":
     "Un cambio di piano è già in elaborazione. Attendi un momento che venga completato.",
+  "billing-foundation.errors.planSwitchWithQuantities":
+    "Il cambio di piano con posizioni aggiuntive prenotate non è disponibile online. Contatta il supporto.",
   "billing-foundation.errors.planTiersShareProduct":
     "Ogni piano richiede un proprio prodotto Stripe. Contatta l'assistenza.",
   "billing-foundation.errors.priceUnavailable":
@@ -3390,6 +3392,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "billing-foundation:write:create-checkout-session:title": "Avvia pagamento",
   "billing-foundation:write:create-checkout-session:field:providerName": "Fornitore di pagamento",
   "billing-foundation:write:create-checkout-session:field:priceId": "Prezzo",
+  "billing-foundation:write:create-checkout-session:field:lineItems": "Posizioni",
+  "billing-foundation:write:create-checkout-session:field:automaticTax": "Imposta automatica",
   "billing-foundation:write:create-checkout-session:field:successUrl": "Pagina di successo",
   "billing-foundation:write:create-checkout-session:field:cancelUrl": "Pagina di annullamento",
   "billing-foundation:write:create-checkout-session:field:providerCustomerId":

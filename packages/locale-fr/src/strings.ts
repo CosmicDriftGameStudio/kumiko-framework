@@ -421,6 +421,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Ce fournisseur ne permet pas de changer d'offre.",
   "billing-foundation.errors.planSwitchPending":
     "Un changement d'offre est déjà en cours de traitement. Patientez un instant jusqu'à ce qu'il soit terminé.",
+  "billing-foundation.errors.planSwitchWithQuantities":
+    "Un changement d'offre avec des positions complémentaires réservées n'est pas possible en ligne. Veuillez contacter le support.",
   "billing-foundation.errors.planTiersShareProduct":
     "Chaque offre nécessite son propre produit Stripe. Contactez le support.",
   "billing-foundation.errors.priceUnavailable":
@@ -3417,6 +3419,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "billing-foundation:write:create-checkout-session:title": "Démarrer le paiement",
   "billing-foundation:write:create-checkout-session:field:providerName": "Prestataire de paiement",
   "billing-foundation:write:create-checkout-session:field:priceId": "Prix",
+  "billing-foundation:write:create-checkout-session:field:lineItems": "Positions",
+  "billing-foundation:write:create-checkout-session:field:automaticTax": "Taxe automatique",
   "billing-foundation:write:create-checkout-session:field:successUrl": "Page de succès",
   "billing-foundation:write:create-checkout-session:field:cancelUrl": "Page d'annulation",
   "billing-foundation:write:create-checkout-session:field:providerCustomerId":

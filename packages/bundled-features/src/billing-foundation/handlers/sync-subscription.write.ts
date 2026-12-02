@@ -83,6 +83,7 @@ export const syncSubscriptionHandler = defineWriteHandler({
       tier: snapshot.tier,
       currentPeriodEnd: snapshot.currentPeriodEnd,
       cancelAt: snapshot.cancelAt,
+      ...(snapshot.items !== undefined && { items: snapshot.items }),
       snapshotEventAtIso: snapshotEventTime().toString(),
     });
   },

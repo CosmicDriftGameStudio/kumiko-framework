@@ -258,6 +258,20 @@ describe("billing option", () => {
     }
   });
 
+  test("stripe.quantityPriceIds reaches the subscription-stripe feature factory", () => {
+    const factory = spyOn(stripeFeatureModule, "createSubscriptionStripeFeature");
+    try {
+      resolveBillingOption(
+        { ...billing, stripe: { ...billing.stripe, quantityPriceIds: ["price_seat"] } },
+        {},
+      );
+      expect(factory).toHaveBeenCalledTimes(1);
+      expect(factory.mock.calls[0]?.[0]).toMatchObject({ quantityPriceIds: ["price_seat"] });
+    } finally {
+      factory.mockRestore();
+    }
+  });
+
   test("paddle alone mounts subscription-paddle on the shared route", () => {
     const resolved = resolveBillingOption(
       { paddle: { priceToTier: { pri_pro: "pro" } }, defaultTier: "free" },

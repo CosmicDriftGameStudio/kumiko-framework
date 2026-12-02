@@ -75,6 +75,13 @@ function cancelAtSetFromPayload(p: SubscriptionEventPayload): {
   return p.cancelAtIso !== undefined ? { cancelAt: p.cancelAtIso } : {};
 }
 
+/** Same leave-unchanged rule as cancelAt: only a payload that carries positions replaces them. */
+function itemsSetFromPayload(p: SubscriptionEventPayload): {
+  readonly items?: SubscriptionEventPayload["items"];
+} {
+  return p.items !== undefined ? { items: p.items } : {};
+}
+
 /** UPSERT helper for defensive applies: if the row does not exist yet
  *  (a plugin sends "updated" as a stream's first event, or a rebuild
  *  starts from nothing), create it instead of failing silently. Apply
@@ -96,6 +103,7 @@ async function upsert(
     tier: string;
     currentPeriodEnd: string;
     cancelAt: string | null;
+    items: SubscriptionEventPayload["items"];
   }>,
   fullPayload: SubscriptionEventPayload,
 ): Promise<void> {
@@ -113,6 +121,7 @@ async function upsert(
     tier: fullPayload.tier,
     currentPeriodEnd: fullPayload.currentPeriodEndIso,
     cancelAt: fullPayload.cancelAtIso ?? null,
+    items: fullPayload.items ?? [],
     modifiedAt: event.createdAt,
   };
   const definedSet = Object.fromEntries(Object.entries(set).filter(([, v]) => v !== undefined));
@@ -132,7 +141,12 @@ async function upsert(
 
 const applyFullSubscriptionState = defineApply<SubscriptionEventPayload>(async (event, tx) => {
   const full = fullSetFromPayload(event.payload);
-  await upsert(tx, event, { ...full, ...cancelAtSetFromPayload(event.payload) }, event.payload);
+  await upsert(
+    tx,
+    event,
+    { ...full, ...cancelAtSetFromPayload(event.payload), ...itemsSetFromPayload(event.payload) },
+    event.payload,
+  );
 });
 
 const applyStatusTierPeriodPatch = defineApply<SubscriptionEventPayload>(async (event, tx) => {

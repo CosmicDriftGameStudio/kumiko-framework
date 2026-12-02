@@ -843,6 +843,41 @@ describe("createStripePlanSwitchSession", () => {
     });
   });
 
+  test("with several positions the switch is rejected before any portal call", async () => {
+    const stripe = buildStripe();
+    spyOn(stripe.subscriptions, "retrieve").mockResolvedValue(
+      stripeSubscription({
+        items: {
+          data: [
+            { id: "si_seat", price: stripePrice({ id: "price_seat" }), quantity: 7 },
+            { id: "si_plan", price: stripePrice({ id: "price_switch_current" }), quantity: 1 },
+          ],
+        },
+      }),
+    );
+    const createSessionMock = spyOn(stripe.billingPortal.sessions, "create");
+    const listConfigsMock = spyOn(stripe.billingPortal.configurations, "list");
+
+    const planSwitch = createStripePlanSwitchSession(
+      ctxRuntime(stripe),
+      createStripePriceCache(),
+      new Map<string, string>(),
+    );
+    const rejection = await planSwitch(stubCtx, {
+      providerSubscriptionId: "sub_switch_001",
+      targetPriceId: "price_switch_target",
+      allowedPriceIds: ["price_switch_current", "price_switch_target"],
+      returnUrl: "https://example.com/return",
+    }).catch((error: unknown) => error);
+
+    expect(rejection).toBeInstanceOf(UnprocessableError);
+    expect((rejection as UnprocessableError).i18nKey).toBe(
+      "billing-foundation.errors.planSwitchWithQuantities",
+    );
+    expect(createSessionMock).not.toHaveBeenCalled();
+    expect(listConfigsMock).not.toHaveBeenCalled();
+  });
+
   test("a second call for the same price set reuses the in-process configuration cache", async () => {
     const stripe = buildStripe();
     spyOn(stripe.subscriptions, "retrieve").mockResolvedValue(stripeSubscription());
@@ -1104,7 +1139,7 @@ describe("createStripePlanSwitchSession", () => {
     expect(sharedCache.size).toBe(0);
   });
 
-  test("multi-item subscriptions are rejected", async () => {
+  test("multi-item subscriptions are rejected with the quantity-positions error", async () => {
     const stripe = buildStripe();
     spyOn(stripe.subscriptions, "retrieve").mockResolvedValue(
       stripeSubscription({
@@ -1128,7 +1163,7 @@ describe("createStripePlanSwitchSession", () => {
         allowedPriceIds: ["price_a", "price_b", "price_c"],
         returnUrl: "https://example.com/return",
       }),
-    ).rejects.toThrow(/must have exactly one line item/);
+    ).rejects.toBeInstanceOf(UnprocessableError);
   });
 
   test("switching to the currently-active price throws ConflictError('alreadyOnPlan')", async () => {
@@ -1236,6 +1271,7 @@ describe("createStripeRetrieveSubscription", () => {
       tier: "pro",
       currentPeriodEnd: "2027-01-15T08:00:00Z",
       cancelAt: null,
+      items: [{ priceId: "price_retrieve_pro", quantity: 1 }],
     });
   });
 

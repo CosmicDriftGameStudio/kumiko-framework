@@ -34,6 +34,7 @@
 import type {
   PaymentEvent,
   SubscriptionEvent,
+  SubscriptionLineItem,
 } from "@cosmicdrift/kumiko-bundled-features/billing-foundation";
 import {
   BillingEventKinds,
@@ -224,31 +225,29 @@ export type MappedStripeSubscriptionState = {
   readonly tier: string;
   readonly currentPeriodEnd: string;
   readonly cancelAt: string | null;
+  readonly items: readonly SubscriptionLineItem[];
 };
 
 /** Maps a Stripe subscription's price/status/period-end/cancel_at onto the
- *  foundation's normalized shape. Null when the subscription's price isn't
- *  in `priceToTier` (the app owner created the Stripe price but never
- *  mapped it to a tier) or the item has no price id at all. */
+ *  foundation's normalized shape. The tier comes from the plan position: the
+ *  first item whose price is in `priceToTier`; the other items (quantity
+ *  add-ons) only land in `items`. Null when no item is a plan price (the app
+ *  owner created the Stripe price but never mapped it to a tier). */
 export function mapStripeSubscriptionState(
   sub: Pick<Stripe.Subscription, "status" | "items" | "cancel_at" | "cancel_at_period_end">,
   priceToTier: Readonly<Record<string, string>>,
 ): MappedStripeSubscriptionState | null {
-  const priceId = sub.items.data[0]?.price.id;
-  if (!priceId) {
-    return null;
-  }
-  const tier = priceToTier[priceId];
-  if (!tier) {
+  const planItem = sub.items.data.find((item) => priceToTier[item.price.id] !== undefined);
+  const tier = planItem ? priceToTier[planItem.price.id] : undefined;
+  if (!planItem || !tier) {
     return null;
   }
 
   // Since 2024 Stripe reports period-end per item
   // (subscription.items.data[i].current_period_end), not per subscription.
-  // We read the first item; multi-item subscriptions (add-ons) aren't
-  // supported.
+  // The plan item's end is the subscription's.
   const status = mapStripeStatus(sub.status);
-  const periodEndUnixSec = sub.items.data[0]?.current_period_end ?? 0;
+  const periodEndUnixSec = planItem.current_period_end ?? 0;
   // Stripe returns Unix-seconds; Temporal.Instant.fromEpochMilliseconds
   // expects ms. Multiply, then ISO. (No-Date-API-Guard forbids
   // `new Date()` — static import above, not the ambient global.)
@@ -257,7 +256,12 @@ export function mapStripeSubscriptionState(
   ).toString();
   const cancelAt = stripeCancelAtIso(sub, currentPeriodEnd);
 
-  return { status, tier, currentPeriodEnd, cancelAt };
+  const items = sub.items.data.map((item) => ({
+    priceId: item.price.id,
+    quantity: item.quantity ?? 1,
+  }));
+
+  return { status, tier, currentPeriodEnd, cancelAt, items };
 }
 
 // =============================================================================

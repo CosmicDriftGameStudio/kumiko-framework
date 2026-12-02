@@ -768,6 +768,8 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
   "billing-foundation:write:create-checkout-session:title": "Start checkout",
   "billing-foundation:write:create-checkout-session:field:providerName": "Payment provider",
   "billing-foundation:write:create-checkout-session:field:priceId": "Price",
+  "billing-foundation:write:create-checkout-session:field:lineItems": "Line items",
+  "billing-foundation:write:create-checkout-session:field:automaticTax": "Automatic tax",
   "billing-foundation:write:create-checkout-session:field:successUrl": "Success page",
   "billing-foundation:write:create-checkout-session:field:cancelUrl": "Cancel page",
   "billing-foundation:write:create-checkout-session:field:providerCustomerId": "Provider customer",

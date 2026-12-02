@@ -149,6 +149,9 @@ export const BILLING_FOUNDATION_I18N: Readonly<Record<string, LocalizedString>> 
   "billing-foundation.errors.planSwitchPending": {
     en: "A plan switch is already being processed. Wait a moment for it to complete.",
   },
+  "billing-foundation.errors.planSwitchWithQuantities": {
+    en: "Switching plans with booked add-on positions is not available online. Please contact support.",
+  },
   "billing-foundation.errors.planSwitchNotSupported": {
     en: "This provider does not support switching plans.",
   },
@@ -188,6 +191,8 @@ export const BILLING_FOUNDATION_HANDLER_I18N = handlerTranslationKeys("billing-f
       fields: {
         providerName: { en: "Payment provider" },
         priceId: { en: "Price" },
+        lineItems: { en: "Line items" },
+        automaticTax: { en: "Automatic tax" },
         successUrl: { en: "Success page" },
         cancelUrl: { en: "Cancel page" },
         providerCustomerId: { en: "Provider customer" },

@@ -139,11 +139,24 @@ export function createStripeCheckoutSession(
       providerCustomerId: string | undefined,
     ): Stripe.Checkout.SessionCreateParams => ({
       mode,
-      line_items: [{ price: options.priceId, quantity: 1 }],
+      line_items: [
+        { price: options.priceId, quantity: 1 },
+        ...(options.lineItems ?? []).map((item) => ({
+          price: item.priceId,
+          quantity: item.quantity,
+        })),
+      ],
       success_url: options.successUrl,
       cancel_url: options.cancelUrl,
       submit_type: "pay",
       ...(allowPromotionCodes && { allow_promotion_codes: true }),
+      // Checkout carries the tax setting over to the subscription it creates. Stripe needs the
+      // existing customer's address and name updatable for tax and tax-id collection.
+      ...(options.automaticTax === true && {
+        automatic_tax: { enabled: true },
+        tax_id_collection: { enabled: true },
+        ...(providerCustomerId && { customer_update: { address: "auto", name: "auto" } }),
+      }),
       ...(options.locale && { locale: mapAppLocaleToStripeLocale(options.locale) }),
       ...(options.submitMessage && {
         custom_text: {
@@ -241,6 +254,47 @@ export function createStripeResumeSubscription(runtime: StripeCtxRuntime) {
     const stripe = await runtime.clientForCtx(ctx);
     await stripe.subscriptions.update(options.providerSubscriptionId, {
       cancel_at_period_end: false,
+    });
+  };
+}
+
+// =============================================================================
+// setQuantities
+// =============================================================================
+//
+// One subscriptions.update with every changed position, so Stripe books a single prorated
+// invoice item set. The following `customer.subscription.updated` webhook projects the result.
+
+export type StripeSetQuantitiesOptions = Parameters<
+  NonNullable<SubscriptionProviderPlugin["setQuantities"]>
+>[1];
+
+export function planStripeItemChanges(
+  existingItems: readonly Stripe.SubscriptionItem[],
+  quantities: StripeSetQuantitiesOptions["quantities"],
+): Stripe.SubscriptionUpdateParams.Item[] {
+  return quantities.flatMap((target): Stripe.SubscriptionUpdateParams.Item[] => {
+    const existing = existingItems.find((item) => item.price.id === target.priceId);
+    if (!existing) {
+      return target.quantity > 0 ? [{ price: target.priceId, quantity: target.quantity }] : [];
+    }
+    if (target.quantity === 0) return [{ id: existing.id, deleted: true }];
+    if ((existing.quantity ?? 1) === target.quantity) return [];
+    return [{ id: existing.id, quantity: target.quantity }];
+  });
+}
+
+export function createStripeSetQuantities(runtime: StripeCtxRuntime) {
+  return async (ctx: HandlerContext, options: StripeSetQuantitiesOptions): Promise<void> => {
+    await runtime.assertBillingLive(ctx, "set-subscription-quantities");
+    const stripe = await runtime.clientForCtx(ctx);
+    const subscription = await stripe.subscriptions.retrieve(options.providerSubscriptionId);
+    const items = planStripeItemChanges(subscription.items.data, options.quantities);
+    // skip: the subscription already holds the target quantities
+    if (items.length === 0) return;
+    await stripe.subscriptions.update(options.providerSubscriptionId, {
+      items,
+      proration_behavior: "create_prorations",
     });
   };
 }
@@ -601,15 +655,17 @@ export function createStripePlanSwitchSession(
 
     const subscription = await stripe.subscriptions.retrieve(options.providerSubscriptionId);
     const items = subscription.items.data;
-    if (items.length !== 1) {
-      throw new Error(
-        `subscription-stripe: subscription "${options.providerSubscriptionId}" must have exactly one line item to switch (has ${items.length}).`,
-      );
+    // The portal's subscription_update_confirm flow does not reliably swap one position of several.
+    if (items.length > 1) {
+      throw new UnprocessableError("plan_switch_with_quantities", {
+        i18nKey: "billing-foundation.errors.planSwitchWithQuantities",
+        message: `subscription-stripe: subscription "${options.providerSubscriptionId}" has ${items.length} line items; switching plans with booked quantity positions is not supported.`,
+      });
     }
     const item = items[0];
     if (!item) {
       throw new Error(
-        `subscription-stripe: subscription "${options.providerSubscriptionId}" has no line items to switch.`,
+        `subscription-stripe: subscription "${options.providerSubscriptionId}" has no line item to switch.`,
       );
     }
     if (item.price.id === options.targetPriceId) {

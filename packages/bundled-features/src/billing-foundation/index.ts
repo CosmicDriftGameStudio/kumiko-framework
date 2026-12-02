@@ -57,6 +57,10 @@ export {
 } from "./provider-shared.ts";
 export { billingPlansPanel, createBillingPlansScreen } from "./screens.ts";
 export {
+  type SetSubscriptionQuantitiesInput,
+  setSubscriptionQuantities,
+} from "./set-subscription-quantities.ts";
+export {
   createSubscriptionTierSync,
   effectiveTierFromSubscription,
   SUBSCRIPTION_WEBHOOK_PATH,
@@ -84,6 +88,7 @@ export {
   type ProviderSubscriptionSnapshot,
   type RecurringInterval,
   type SubscriptionEvent,
+  type SubscriptionLineItem,
   type SubscriptionProviderPlugin,
 } from "./types.ts";
 export {
