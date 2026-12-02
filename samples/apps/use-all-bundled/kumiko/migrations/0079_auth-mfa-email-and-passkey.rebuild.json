@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "tables": [
+    "read_user_mfa_email",
+    "read_user_passkey"
+  ]
+}
