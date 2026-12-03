@@ -13,6 +13,8 @@ import {
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import { entitiesOf } from "../shared/index.ts";
 import { TENANT_LIFECYCLE_BOOT_RULES } from "./boot-rules.ts";
+import { TENANT_LIFECYCLE_FEATURE } from "./constants.ts";
+import { DELEGATED_DESTROY_HOOK_OWNERS } from "./delegated-destroy-hooks.ts";
 
 const log = createFallbackLogger("kumiko:boot");
 
@@ -35,15 +37,26 @@ function hasTenantOwned(field: unknown): field is ResolvedPiiFlags {
 
 export function validateTenantDataHookCoverage(features: readonly FeatureDefinition[]): void {
   const hookedEntities = new Set<string>();
+  const delegatedEntityNames = new Set<string>();
   for (const f of features) {
     for (const usage of f.extensionUsages) {
-      if (usage.extensionName === EXT_TENANT_DATA) hookedEntities.add(usage.entityName);
+      if (usage.extensionName !== EXT_TENANT_DATA) continue;
+      const isDelegated =
+        f.name === TENANT_LIFECYCLE_FEATURE && DELEGATED_DESTROY_HOOK_OWNERS.has(usage.entityName);
+      if (isDelegated) delegatedEntityNames.add(usage.entityName);
+      else hookedEntities.add(usage.entityName);
     }
   }
 
   for (const feature of features) {
     for (const [entityName, entity] of entitiesOf(feature)) {
       if (hookedEntities.has(entityName)) continue;
+      if (
+        delegatedEntityNames.has(entityName) &&
+        DELEGATED_DESTROY_HOOK_OWNERS.get(entityName) === feature.name
+      ) {
+        continue;
+      }
       const tenantSubjectFields = Object.entries(entity.fields)
         .filter(([, field]) => hasTenantOwned(field))
         .map(([name]) => name);

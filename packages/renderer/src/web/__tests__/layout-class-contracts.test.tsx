@@ -149,11 +149,11 @@ describe("GridCell toggle width", () => {
 });
 
 describe("SidebarContent", () => {
-  test("keeps bottom padding and fades the scrolled content out", () => {
+  test("keeps bottom padding and carries no static mask class", () => {
     render(<SidebarContent data-testid="nav">x</SidebarContent>);
     const className = screen.getByTestId("nav").className;
     expect(className).toContain("pb-4");
-    expect(className).toContain("mask-image");
+    expect(className).not.toContain("mask-image");
   });
 });
 

@@ -1,6 +1,7 @@
 import { defineFeature, type FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
 import { ConsumerLagError } from "@cosmicdrift/kumiko-framework/pipeline";
 import { findTenantDestructionHoldProvider } from "../shared/index.ts";
+import { DATA_RETENTION_FEATURE } from "./constants.ts";
 import { policyForQuery } from "./handlers/policy-for.query.ts";
 import { resolveTenantRetentionPreset } from "./resolve-tenant-preset.ts";
 import { runRetentionCleanup } from "./run-retention-cleanup.ts";
@@ -54,7 +55,7 @@ export {
 //
 // The stream-retention cron prunes the event streams of entities that declare streamRetention.
 export function createDataRetentionFeature(): FeatureDefinition {
-  return defineFeature("data-retention", (r) => {
+  return defineFeature(DATA_RETENTION_FEATURE, (r) => {
     r.describe(
       "Resolves the effective retention policy for any entity using a 3-layer stack: entity-level default \u2192 tenant preset (`dsgvo-basic`, `dsgvo-hgb`, `swiss-dsg`) \u2192 per-tenant override stored in `tenantRetentionOverride`. Other features query the resolved policy via the `retention.policyFor` cross-feature API \u2014 most notably `user-data-rights`, which uses it to decide whether to anonymize instead of hard-delete a record that is still within a mandatory retention window.",
     );

@@ -2016,7 +2016,20 @@
       "configReads": [],
       "exposesApis": [],
       "usesApis": [],
-      "extensionsUsed": [],
+      "extensionsUsed": [
+        {
+          "extensionName": "userData",
+          "entityName": "account"
+        },
+        {
+          "extensionName": "userData",
+          "entityName": "transaction"
+        },
+        {
+          "extensionName": "userData",
+          "entityName": "schedule"
+        }
+      ],
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [
@@ -3912,6 +3925,26 @@
         {
           "extensionName": "tenantData",
           "entityName": "access-log"
+        },
+        {
+          "extensionName": "tenantData",
+          "entityName": "account"
+        },
+        {
+          "extensionName": "tenantData",
+          "entityName": "transaction"
+        },
+        {
+          "extensionName": "tenantData",
+          "entityName": "schedule"
+        },
+        {
+          "extensionName": "tenantData",
+          "entityName": "folder"
+        },
+        {
+          "extensionName": "tenantData",
+          "entityName": "folder-assignment"
         },
         {
           "extensionName": "tenantLifecycleStatus",

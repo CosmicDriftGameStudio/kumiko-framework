@@ -9,7 +9,6 @@ import {
   type FeatureDefinition,
   type TenantLifecycleStatusPlugin,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { accessLogTenantDestroyHook } from "../audit/index.ts";
 import { EXT_TENANT_DESTRUCTION_HOLD } from "../shared/index.ts";
 import {
   validateTenantDataHookCoverage,
@@ -28,6 +27,7 @@ import {
   TENANT_DESTRUCTION_STAGE_SUCCEEDED_EVENT_SHORT,
   TENANT_DESTRUCTION_STARTED_EVENT_SHORT,
 } from "./constants.ts";
+import { delegatedDestroyHookOptions as delegated } from "./delegated-destroy-hooks.ts";
 import {
   destructionCancelledSchema,
   destructionRequestedSchema,
@@ -43,12 +43,6 @@ import {
 import { cancelDestructionWrite } from "./handlers/cancel-destruction.write.ts";
 import { requestDestructionWrite } from "./handlers/request-destruction.write.ts";
 import { TENANT_LIFECYCLE_I18N } from "./i18n.ts";
-import {
-  COMPLIANCE_PROFILE_ENTITY_NAME,
-  complianceProfileTenantDestroyHook,
-  RETENTION_OVERRIDE_ENTITY_NAME,
-  retentionOverrideTenantDestroyHook,
-} from "./retention-config-destroy-hooks.ts";
 import {
   hasTenantDestructionWork,
   resolveTenantLifecycleGate,
@@ -91,25 +85,27 @@ export function createTenantLifecycleFeature(): FeatureDefinition {
       ...tenantDestructionHoldProvider,
     });
 
-    // Registered here because the hosts of these entities cannot require tenant-lifecycle (cycle,
-    // resp. standalone use); the override hook no-ops without data-retention, the access-log hook
-    // without audit.
+    // Registered here because the owners of these entities cannot require tenant-lifecycle; each hook
+    // no-ops when its owner is not mounted (see delegated-destroy-hooks.ts).
     r.applyExtension({
       name: EXT_TENANT_DATA,
-      entity: COMPLIANCE_PROFILE_ENTITY_NAME,
-      destroy: complianceProfileTenantDestroyHook,
-      phase: "tenant-row",
+      entity: "tenant-compliance-profile",
+      ...delegated("tenant-compliance-profile"),
     });
     r.applyExtension({
       name: EXT_TENANT_DATA,
-      entity: RETENTION_OVERRIDE_ENTITY_NAME,
-      destroy: retentionOverrideTenantDestroyHook,
-      phase: "tenant-row",
+      entity: "tenant-retention-override",
+      ...delegated("tenant-retention-override"),
     });
+    r.applyExtension({ name: EXT_TENANT_DATA, entity: "access-log", ...delegated("access-log") });
+    r.applyExtension({ name: EXT_TENANT_DATA, entity: "account", ...delegated("account") });
+    r.applyExtension({ name: EXT_TENANT_DATA, entity: "transaction", ...delegated("transaction") });
+    r.applyExtension({ name: EXT_TENANT_DATA, entity: "schedule", ...delegated("schedule") });
+    r.applyExtension({ name: EXT_TENANT_DATA, entity: "folder", ...delegated("folder") });
     r.applyExtension({
       name: EXT_TENANT_DATA,
-      entity: "access-log",
-      destroy: accessLogTenantDestroyHook,
+      entity: "folder-assignment",
+      ...delegated("folder-assignment"),
     });
 
     // Self-extension, same pattern as `user`/EXT_PRINCIPAL_STATUS — declares

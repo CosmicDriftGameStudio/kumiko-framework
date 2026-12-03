@@ -14,6 +14,11 @@ export {
   setFolderPayloadSchema,
 } from "./schemas.ts";
 export {
+  FOLDERS_TENANT_DESTROY_ARCHIVE_REASON,
+  folderAssignmentTenantDestroyHook,
+  folderTenantDestroyHook,
+} from "./user-data-hooks.ts";
+export {
   DEFAULT_FOLDER_ACCESS,
   DEFAULT_FOLDER_ROLES,
   FOLDER_SECTION_EXTENSION_NAME,

@@ -3,17 +3,14 @@
 // tenant-scoped pattern, no name-stripping (a folder name is tenant data, not per-user PII).
 
 import {
-  type EntityTableMeta,
-  type EventStoreExecutor,
-  WritePurposes,
-} from "@cosmicdrift/kumiko-framework/db";
-import {
   createEntityExecutor,
-  createSystemUser,
+  type TenantDataHookCtx,
   type UserDataDeleteHook,
   type UserDataExportHook,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { archiveAndDeleteTenantRows, tenantScopedDelete } from "../shared/index.ts";
 import { folderAssignmentEntity, folderEntity } from "./entity.ts";
+import { FOLDERS_FEATURE_NAME } from "./web/constants.ts";
 
 const { table: folderTable, executor: folderExecutor } = createEntityExecutor(folderEntity);
 const { table: folderAssignmentTable, executor: folderAssignmentExecutor } =
@@ -40,36 +37,34 @@ export const folderAssignmentExportHook: UserDataExportHook = async (ctx) => {
   return { entity: "folder-assignment", rows };
 };
 
-// Tenant-scoped erasure is only safe when the tenant is effectively single-user
-// (set by the forget orchestrator from the app's tenantModel + a runtime
-// sole-member check). In a multi-user tenant this stays a no-op: deleting by
-// tenant would destroy co-members' folders. anonymize is also a no-op — folder
-// rows carry no person-link to strip (name is tenant data, not PII), so a
-// retention hold simply keeps them.
-function tenantScopedDelete(
-  table: EntityTableMeta,
-  executor: EventStoreExecutor,
-): UserDataDeleteHook {
-  return async (ctx, strategy) => {
-    // skip: multi-user tenant — a tenant-wide delete would destroy co-members' folders
-    if (ctx.tenantModel !== "single-user") return;
-    // skip: anonymize is a no-op — folder rows carry no per-user PII to strip
-    if (strategy === "anonymize") return;
-    // Per-row via the executor (event -> rebuild-safe): a bulk deleteMany is
-    // eventless, so a projection rebuild resurrects the rows. Bounded — forget
-    // only fires for single-user tenants.
-    const systemUser = createSystemUser(ctx.tenantId);
-    const rows = await ctx.db.selectMany<{ id: string }>(table, { tenantId: ctx.tenantId });
-    for (const row of rows) {
-      await executor.delete({ id: row.id }, systemUser, ctx.db, {
-        writePurpose: WritePurposes.erasure,
-      });
-    }
-  };
-}
-
 export const folderDeleteHook: UserDataDeleteHook = tenantScopedDelete(folderTable, folderExecutor);
 export const folderAssignmentDeleteHook: UserDataDeleteHook = tenantScopedDelete(
   folderAssignmentTable,
   folderAssignmentExecutor,
 );
+
+export const FOLDERS_TENANT_DESTROY_ARCHIVE_REASON =
+  "tenant-destroy archives each folders entity's event-streams before the projection rows are deleted";
+
+// Registered by tenant-lifecycle (folders cannot require it), so a tenant without folders must no-op.
+export async function folderTenantDestroyHook(ctx: TenantDataHookCtx): Promise<void> {
+  // skip: folders is optional for tenant-lifecycle, without it the tables do not exist
+  if (!ctx.registry.getFeature(FOLDERS_FEATURE_NAME)) return;
+  await archiveAndDeleteTenantRows(
+    ctx,
+    folderTable,
+    "folder",
+    FOLDERS_TENANT_DESTROY_ARCHIVE_REASON,
+  );
+}
+
+export async function folderAssignmentTenantDestroyHook(ctx: TenantDataHookCtx): Promise<void> {
+  // skip: folders is optional for tenant-lifecycle, without it the tables do not exist
+  if (!ctx.registry.getFeature(FOLDERS_FEATURE_NAME)) return;
+  await archiveAndDeleteTenantRows(
+    ctx,
+    folderAssignmentTable,
+    "folder-assignment",
+    FOLDERS_TENANT_DESTROY_ARCHIVE_REASON,
+  );
+}

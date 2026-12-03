@@ -10,6 +10,7 @@ import { Slot } from "radix-ui"
 import { useIsMobile } from "./use-mobile.ts"
 import { useKeyDown } from "../hooks/use-key-down.ts"
 import { cn } from "../lib/cn.ts"
+import { useScrollEdgeFade } from "../primitives/scroll-edge-fade.ts"
 import { Button } from "./button.tsx"
 import { Input } from "./input.tsx"
 import { Separator } from "./separator.tsx"
@@ -377,15 +378,33 @@ function SidebarSeparator({
   )
 }
 
-function SidebarContent({ className, ...props }: React.ComponentProps<"div">) {
+function SidebarContent({
+  className,
+  style,
+  ref: callerRef,
+  ...props
+}: React.ComponentProps<"div">) {
+  const scrollerRef = React.useRef<HTMLDivElement | null>(null)
+  const { maskImage, scrollEnd } = useScrollEdgeFade(scrollerRef, "y")
+  const mergedRef = React.useCallback(
+    (node: HTMLDivElement | null) => {
+      scrollerRef.current = node
+      if (typeof callerRef === "function") callerRef(node)
+      else if (callerRef) callerRef.current = node
+    },
+    [callerRef]
+  )
   return (
     <div
+      ref={mergedRef}
       data-slot="sidebar-content"
       data-sidebar="content"
+      data-scroll-end={scrollEnd ? "" : undefined}
       className={cn(
-        "flex min-h-0 flex-1 flex-col gap-3 overflow-auto pb-4 [mask-image:linear-gradient(to_bottom,black_calc(100%-1.5rem),transparent)] group-data-[collapsible=icon]:overflow-hidden",
+        "flex min-h-0 flex-1 flex-col gap-3 overflow-auto pb-4 group-data-[collapsible=icon]:overflow-hidden",
         className
       )}
+      style={maskImage !== undefined ? { ...style, maskImage, WebkitMaskImage: maskImage } : style}
       {...props}
     />
   )
