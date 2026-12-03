@@ -503,6 +503,10 @@ function renderEnvSchema(appName: string): string {
     { specifier: "@cosmicdrift/kumiko-dev-server/env-schema", names: ["frameworkCoreEnvSchema"] },
     { specifier: "@cosmicdrift/kumiko-framework/config", names: ["allAppFeatures"] },
     { specifier: "@cosmicdrift/kumiko-framework/env", names: ["composeEnvSchema"] },
+    {
+      specifier: "@cosmicdrift/kumiko-framework/observability",
+      names: ["prometheusMetricsEnvSchema"],
+    },
     { specifier: "zod", names: ["z"] },
   ]);
   // The schema must cover the SAME features runProdApp mounts at boot:
@@ -519,6 +523,7 @@ export const envSchema = composeEnvSchema({
   core: frameworkCoreEnvSchema,
   features: allAppFeatures(appConfig),
   extend: z.object({
+    ...prometheusMetricsEnvSchema.shape,
     DEMO_ADMIN_PASSWORD: z
       .string()
       .min(12)
@@ -540,6 +545,10 @@ function renderMain(appName: string): string {
       specifier: "@cosmicdrift/kumiko-framework/crypto",
       names: ["resolveKmsWiring"],
     },
+    {
+      specifier: "@cosmicdrift/kumiko-framework/observability",
+      names: ["resolveObservabilityWiring"],
+    },
     { specifier: "../src/run-config", names: ["APP_FEATURES"] },
     { specifier: "../kumiko.config", names: [], defaultName: "appConfig" },
     { specifier: "./env-schema", names: ["envSchema"] },
@@ -553,7 +562,7 @@ function renderMain(appName: string): string {
   // Subject-key KMS is optional locally (plaintext + loud warning) but required
   // under NODE_ENV=production unless kumiko.config.ts sets kmsMode, which also resolves the *_CIPHERTEXT
   // form via the Key Manager.
-  return `// biome-ignore-all lint/style/noProcessEnv: KMS wiring and the demo admin password are read before runProdApp parses the env contract, and the scaffold has no bin/env.ts
+  return `// biome-ignore-all lint/style/noProcessEnv: KMS wiring, the metrics token and the demo admin password are read before runProdApp parses the env contract, and the scaffold has no bin/env.ts
 // Production-bootstrap. KUMIKO_DRY_RUN_ENV=boot exits after
 // composeFeatures + validateBoot + createRegistry without DB/Redis-connect
 // (see @cosmicdrift/kumiko-server-runtime runProdApp).
@@ -579,6 +588,7 @@ await runProdApp({
   envSchema,
   staticDir: "./dist",
   ...kmsWiring,
+  ...resolveObservabilityWiring(process.env["PROMETHEUS_METRICS_TOKEN"]),
 ${authBlock}
 });
 `;
@@ -697,6 +707,10 @@ JWT_SECRET=change-me-min-32-chars-change-me-min-32
 KUMIKO_SECRETS_MASTER_KEY_V1=
 
 ${adminBlock}
+# PROMETHEUS_METRICS_TOKEN: bearer token for /metrics, min 32 chars. Empty or unset
+# keeps /metrics off. Generate with: openssl rand -base64 32
+# PROMETHEUS_METRICS_TOKEN=
+
 # Subject-keys KMS for PII fields (user, tenant-invitation, fileRef). All-or-none.
 # Left commented out → local boot with plaintext PII + warning (an empty value is invalid); NODE_ENV=production requires
 # the trio (runProdApp kmsMode "required"); prod may supply any key as

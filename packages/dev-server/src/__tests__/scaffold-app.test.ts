@@ -634,6 +634,10 @@ describe("scaffoldApp", () => {
     expect(main).toContain("resolveKmsWiring(process.env");
     expect(main).not.toContain('if ("allowPlaintextPii" in kmsWiring)');
     expect(main).toContain("...kmsWiring,");
+    expect(main).toContain("resolveObservabilityWiring(");
+    expect(readFileSync(join(dest, "bin/env-schema.ts"), "utf-8")).toContain(
+      "prometheusMetricsEnvSchema",
+    );
   });
 
   test("src/run-config.ts mounts secrets + auth-foundation + sessions + tasks + HAS_AUTH", async () => {

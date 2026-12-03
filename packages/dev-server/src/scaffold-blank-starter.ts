@@ -24,6 +24,10 @@ export function renderBlankEnvSchema(): string {
     { specifier: "@cosmicdrift/kumiko-dev-server/env-schema", names: ["frameworkCoreEnvSchema"] },
     { specifier: "@cosmicdrift/kumiko-framework/config", names: ["allAppFeatures"] },
     { specifier: "@cosmicdrift/kumiko-framework/env", names: ["composeEnvSchema"] },
+    {
+      specifier: "@cosmicdrift/kumiko-framework/observability",
+      names: ["prometheusMetricsEnvSchema"],
+    },
   ]);
   return `// Env contract of the production processes (bin/main.ts, bin/kumiko.ts).
 // Importing it must not read process.env; validation happens in runProdApp.
@@ -35,6 +39,7 @@ import appConfig from "../kumiko.config";
 export const envSchema = composeEnvSchema({
   core: frameworkCoreEnvSchema,
   features: allAppFeatures(appConfig),
+  extend: prometheusMetricsEnvSchema,
 });
 `;
 }
@@ -48,6 +53,10 @@ export function renderBlankMain(appName: string): string {
       names: ["resolveKmsWiring"],
     },
     {
+      specifier: "@cosmicdrift/kumiko-framework/observability",
+      names: ["resolveObservabilityWiring"],
+    },
+    {
       specifier: "@cosmicdrift/kumiko-bundled-features/auth-email-password",
       names: ["DEFAULT_AUTH_PATHS"],
     },
@@ -55,7 +64,7 @@ export function renderBlankMain(appName: string): string {
     { specifier: "../kumiko.config", names: [], defaultName: "appConfig" },
     { specifier: "./env-schema", names: ["envSchema"] },
   ]);
-  return `// biome-ignore-all lint/style/noProcessEnv: KMS wiring and the demo admin password are read before runProdApp parses the env contract, and the scaffold has no bin/env.ts
+  return `// biome-ignore-all lint/style/noProcessEnv: KMS wiring, the metrics token and the demo admin password are read before runProdApp parses the env contract, and the scaffold has no bin/env.ts
 // Production-bootstrap. KUMIKO_DRY_RUN_ENV=boot exits after
 // composeFeatures + validateBoot + createRegistry without DB/Redis-connect
 // (see @cosmicdrift/kumiko-server-runtime runProdApp).
@@ -86,6 +95,7 @@ await runProdApp({
   envSchema,
   staticDir: "./dist",
   ...kmsWiring,
+  ...resolveObservabilityWiring(process.env["PROMETHEUS_METRICS_TOKEN"]),
   ...(mailAppUrl !== undefined && { mail: { transport: "smtp-env" } }),
   auth: {
     ...(mailAppUrl !== undefined && {
