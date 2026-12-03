@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { createAuditFeature } from "@cosmicdrift/kumiko-bundled-features/audit";
 import { createJobsFeature, JOBS_FEATURE } from "@cosmicdrift/kumiko-bundled-features/jobs";
 import {
   createEntity,
@@ -267,6 +268,19 @@ describe("composeFeatures listDefaults", () => {
     expect(screen.table?.resizing).toBe(false);
     expect(screen.table?.columnPicker).toBe(true);
     expect(screen.columns[0]).toBe("id");
+  });
+
+  test("the audit log keeps its CSV export and gets no second xlsx button", () => {
+    const features = composeFeatures([createAuditFeature()], {
+      includeBundled: true,
+      listDefaults: FULL,
+    });
+    const auditLog = listScreenOf(features, "audit", "audit-log");
+    expect(auditLog.table?.export).toBeUndefined();
+    expect(auditLog.table?.pinning).toBe(true);
+    expect(listScreenOf(features, "audit", "audit-log-all-tenants").table?.export).toEqual({
+      xlsx: true,
+    });
   });
 
   test("does not mutate the shared bundled screen constants", () => {

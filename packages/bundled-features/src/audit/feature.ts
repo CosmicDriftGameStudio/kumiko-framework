@@ -172,6 +172,8 @@ export function createAuditFeature(options: AuditFeatureOptions = {}): FeatureDe
             query: AuditQueries.export,
           },
         ],
+        // The CSV toolbar action is this screen's export; drops the app-wide xlsx default.
+        table: { export: undefined },
         pagination: "infinite",
         description: "audit.log.description",
         access: { roles: access.admin },

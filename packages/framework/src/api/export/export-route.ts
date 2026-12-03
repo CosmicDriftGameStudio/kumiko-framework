@@ -5,7 +5,7 @@ import type { Registry } from "../../engine/types/index.ts";
 import { RateLimitError } from "../../errors/classes.ts";
 import { toKumikoError } from "../../errors/to-kumiko-error.ts";
 
-import { createI18n } from "../../i18n/index.ts";
+import { createDeclaredI18n, createI18n } from "../../i18n/index.ts";
 import { DEFAULT_LOCALE } from "../../i18n/request-locale.ts";
 
 import type { Dispatcher } from "../../pipeline/dispatcher.ts";
@@ -70,6 +70,14 @@ export function createExportRoutes(
 ) {
   const api = new Hono();
   const i18n = createI18n(registry, { defaultLocale: DEFAULT_LOCALE });
+  // The list resolves keys verbatim as features declare them (an app writes
+  // "my-feature.col.x" without the "<feature>:" prefix); the registry store only knows the
+  // prefixed form, which entity-field keys still use.
+  const declaredI18n = createDeclaredI18n(registry);
+  const translate = (key: string, locale: string): string => {
+    const declared = declaredI18n.t(key, locale);
+    return declared === key ? i18n.t(key, locale) : declared;
+  };
   const exportsInFlight = new Set<string>();
 
   api.post(Routes.exportXlsx, async (c) => {
@@ -106,7 +114,7 @@ export function createExportRoutes(
       const bytes = await writeExportWorkbook(
         plan.columns,
         result.rows,
-        (key) => i18n.t(key, locale),
+        (key) => translate(key, locale),
         exportTimeZone(body.timeZone, user.timezone),
       );
       return new Response(bytes, {

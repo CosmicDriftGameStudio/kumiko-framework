@@ -239,6 +239,26 @@ describe("POST /api/export/xlsx", () => {
     expect(sheet.rows[1]?.[1]?.t).toBeUndefined();
   });
 
+  test("a projectionList export shows translated headers and options and a date cell in the renderer zone", async () => {
+    const sheet = await exportSheet({
+      screen: ROWS_SCREEN,
+      columns: ["decision", "decidedAt"],
+      timeZone: "America/New_York",
+    });
+    expect(sheet.rows[0]?.map((c) => c.text)).toEqual(["Decision", "Decided at"]);
+    expect(sheet.rows.slice(1).map((r) => r[0]?.text)).toEqual([
+      "Approved",
+      "Rejected",
+      "legacy-value",
+    ]);
+    // 2026-06-01T22:30Z is 07:30 on 2026-06-02 in Tokyo; the request zone (New York) is ignored.
+    const stamp = sheet.rows[1]?.[1];
+    expect(stamp?.t).toBeUndefined();
+    expect(Date.UTC(1899, 11, 30) + Number(stamp?.raw) * 86_400_000).toBe(
+      Date.UTC(2026, 5, 2, 7, 30),
+    );
+  });
+
   test.each([
     [
       "an unknown screen",
