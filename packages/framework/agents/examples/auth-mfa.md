@@ -101,7 +101,7 @@ features: [..., createSessionsFeature(), mfaFeature, createAccountSecurityFeatur
   mail naming the admin. The form opens from the members list through a
   `createTenantFeature({ memberRowActions: [...] })` entry that navigates to it with the row's `userId`.
 - `tenantMayTightenRequiredPolicy: true` lets tenant admins set `auth-mfa:config:required` for their tenant
-  (tenant settings, "Two-factor authentication"), never weaker than the app default or system value.
+  (tenant settings, "Two-step verification"), never weaker than the app default or system value.
 - `createAuditFeature({ objectFacetOptions: [{ value, label }] })` adds your own aggregate types to the
   Object facet of the audit log; the Person facet filters by who acted.
 
@@ -398,7 +398,7 @@ import { i18nKey, type RowAction } from "@cosmicdrift/kumiko-framework/engine";
 export const RESET_MEMBER_MFA_ACTION: RowAction = {
   kind: "navigate",
   id: "reset-member-mfa",
-  label: "Reset two-factor authentication",
+  label: "Reset two-step verification",
   screen: `auth-mfa:screen:${MFA_ADMIN_RESET_SCREEN_ID}`,
   params: { map: { userId: "userId" } },
   visible: { field: "status", eq: "active" },

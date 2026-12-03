@@ -93,6 +93,6 @@ features: [..., createSessionsFeature(), mfaFeature, createAccountSecurityFeatur
   mail naming the admin. The form opens from the members list through a
   `createTenantFeature({ memberRowActions: [...] })` entry that navigates to it with the row's `userId`.
 - `tenantMayTightenRequiredPolicy: true` lets tenant admins set `auth-mfa:config:required` for their tenant
-  (tenant settings, "Two-factor authentication"), never weaker than the app default or system value.
+  (tenant settings, "Two-step verification"), never weaker than the app default or system value.
 - `createAuditFeature({ objectFacetOptions: [{ value, label }] })` adds your own aggregate types to the
   Object facet of the audit log; the Person facet filters by who acted.

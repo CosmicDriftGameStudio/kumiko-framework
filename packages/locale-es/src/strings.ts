@@ -107,7 +107,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.errors.mfaNotSupported":
     "Esta aplicación no admite la verificación en dos pasos. Contacta con soporte.",
   "auth.errors.mfaSetupRequired":
-    "Se requiere autenticación en dos pasos. Contacta con el administrador.",
+    "Se requiere verificación en dos pasos. Contacta con el administrador.",
   "auth.errors.noMembership": "Esta cuenta no tiene acceso a ninguna organización.",
   "auth.errors.originNotAllowed": "El acceso desde este origen no está permitido.",
   "auth.errors.rateLimited": "Demasiados intentos de inicio de sesión. Espera un momento.",
@@ -1301,8 +1301,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "metrics:jobStatus.queued": "En cola",
   "metrics:jobStatus.running": "En ejecución",
   "mfa.disable.submit": "Desactivar",
-  "mfa.disable.done": "La autenticación en dos pasos ya está desactivada.",
-  "mfa.enable.confirm.done": "La autenticación en dos pasos ya está activada.",
+  "mfa.disable.done": "La verificación en dos pasos ya está desactivada.",
+  "mfa.enable.confirm.done": "La verificación en dos pasos ya está activada.",
   "mfa.enable.confirm.submit": "Activar",
   "mfa.enable.reveal.qr": "Escanea este código QR",
   "mfa.enable.reveal.recoveryCodes": "Códigos de recuperación",
@@ -1346,11 +1346,12 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "personal-access-tokens:entity:__action-form__:field:currentPassword":
     "Contraseña (para confirmar)",
   "personal-access-tokens:entity:__action-form__:field:expiresInDays": "Caduca en (días)",
-  "personal-access-tokens:entity:__action-form__:field:mfaCode": "Código 2FA (si está activado)",
+  "personal-access-tokens:entity:__action-form__:field:mfaCode":
+    "Código de verificación en dos pasos (si está activado)",
   "personal-access-tokens:entity:__action-form__:field:name": "Nombre",
   "personal-access-tokens:entity:__action-form__:field:scopes": "Acceso por API",
   "profile.danger.cancelDeletion": "Cancelar eliminación",
-  "profile.mfa.open": "Gestionar la autenticación en dos pasos",
+  "profile.mfa.open": "Gestionar la verificación en dos pasos",
   "profile.danger.delete": "Eliminar cuenta",
   "profile.danger.dialogDescription":
     "Cuando termine el plazo, tus datos se eliminarán definitivamente. Hasta entonces puedes cancelarlo.",
@@ -3535,7 +3536,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "delivery:write:set-preference:field:notificationType": "Tipo de notificación",
   "delivery:write:set-preference:field:channel": "Canal",
   "delivery:write:set-preference:field:enabled": "Activado",
-  "auth-mfa:write:enable-confirm:title": "Confirmar autenticación en dos pasos",
+  "auth-mfa:write:enable-confirm:title": "Confirmar verificación en dos pasos",
   "auth-mfa:write:enable-confirm:field:setupToken": "Token de configuración",
   "auth-mfa:write:enable-confirm:field:code": "Código",
   "feature-toggles:write:set:title": "Cambiar función",
@@ -3803,7 +3804,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
     "No se puede restablecer la verificación en dos pasos de este usuario.",
   "auth-mfa.config.required": "Verificación en dos pasos obligatoria",
   "auth-mfa.config.required.description":
-    "Quién debe iniciar sesión con un segundo factor. Se puede endurecer respecto al valor predeterminado, pero no relajar.",
+    "Quién debe iniciar sesión con la verificación en dos pasos. Se puede endurecer respecto al valor predeterminado, pero no relajar.",
   "auth-mfa.errors.policyOnlyTighten":
     "La obligación solo se puede endurecer, no relajar por debajo del ajuste heredado.",
   "screen:auth-mfa-tenant.title": "Verificación en dos pasos",
@@ -3821,7 +3822,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth-mfa.mail.adminReset.unknownAdmin": "Un administrador",
   "screen:auth-mfa-admin-reset.title": "Restablecer la verificación en dos pasos",
   "auth-mfa.screen.auth-mfa-admin-reset.subtitle":
-    "Para el caso de que la persona ya no pueda usar su segundo factor y no le queden códigos de recuperación. La persona se desconecta y recibe un correo. Después vuelve a configurar la autenticación de dos factores. Confirma con tu propia contraseña y tu código.",
+    "Para el caso de que la persona ya no reciba el código del segundo paso y no le queden códigos de recuperación. La persona se desconecta y recibe un correo. Después vuelve a configurar la verificación en dos pasos. Confirma con tu propia contraseña y tu código.",
   "mfa.adminReset.submit": "Restablecer",
   "mfa.adminReset.done":
     "Se restableció la verificación en dos pasos. La persona se ha desconectado y ha recibido un correo.",

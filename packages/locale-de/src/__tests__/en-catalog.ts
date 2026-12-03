@@ -675,7 +675,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "pat.list.revoke": "Revoke",
   "pat.list.revoke.confirm": "Revoke this token? Anything using it will stop working.",
   "profile.danger.cancelDeletion": "Cancel deletion",
-  "profile.mfa.open": "Manage two-factor authentication",
+  "profile.mfa.open": "Manage two-step verification",
   "profile.danger.delete": "Delete account",
   "profile.danger.dialogDescription":
     "After the grace period your data will be permanently deleted. Until then you can cancel.",
@@ -1411,27 +1411,27 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.mfa.errors.reauthFailed": "Password or code is incorrect.",
   "auth.mfa.errors.resetNeedsOwnMfa":
     "Resetting needs an authenticator app on your own account. Set one up (turn off the e-mail code first if it is on), then try again.",
-  "auth.mfa.errors.cannotResetOwn": "You cannot reset your own two-factor authentication here.",
-  "auth.mfa.errors.resetNotAllowed": "This user's two-factor authentication cannot be reset.",
-  "auth-mfa.config.required": "Two-factor authentication required",
+  "auth.mfa.errors.cannotResetOwn": "You cannot reset your own two-step verification here.",
+  "auth.mfa.errors.resetNotAllowed": "This user's two-step verification cannot be reset.",
+  "auth-mfa.config.required": "Two-step verification required",
   "auth-mfa.config.required.description":
-    "Who has to sign in with a second factor. Stricter than the default is possible, weaker is not.",
+    "Who has to sign in with two-step verification. Stricter than the default is possible, weaker is not.",
   "auth-mfa.errors.policyOnlyTighten":
     "The requirement can only be tightened, not relaxed below the inherited setting.",
-  "auth-mfa.settings": "Two-factor authentication",
-  "auth-mfa.settings.system": "Two-factor authentication defaults",
+  "auth-mfa.settings": "Two-step verification",
+  "auth-mfa.settings.system": "Two-step verification defaults",
   "auth-mfa.settings.section": "Sign-in requirement",
-  "auth-mfa.mail.adminReset.subject": "{app}: Two-factor authentication was reset",
+  "auth-mfa.mail.adminReset.subject": "{app}: Two-step verification was reset",
   "auth-mfa.mail.adminReset.unknownAdmin": "An administrator",
   "auth-mfa.screen.auth-mfa-admin-reset.subtitle":
-    "For when the person can no longer use their second factor and has no recovery codes left. The person is signed out and receives an email. They then set up two-factor authentication again. Confirm with your own password and code.",
+    "For when the person can no longer get the code for the second step and has no recovery codes left. The person is signed out and receives an email. They then set up two-step verification again. Confirm with your own password and code.",
   "mfa.adminReset.submit": "Reset",
   "mfa.adminReset.done":
-    "Two-factor authentication was reset. The person is signed out and has been notified by email.",
+    "Two-step verification was reset. The person is signed out and has been notified by email.",
   "auth-mfa.mail.adminReset.intro":
-    "{admin} reset the two-factor authentication of your {app} account.",
+    "{admin} reset the two-step verification of your {app} account.",
   "auth-mfa.mail.adminReset.next":
-    "All your sessions and access tokens in this organization were signed out. Sign in with your password and set up two-factor authentication again in your account settings.",
+    "All your sessions and access tokens in this organization were signed out. Sign in with your password and set up two-step verification again in your account settings.",
   "auth-mfa.mail.adminReset.notYou":
     "If you did not expect this, contact the administrators of your organization right away.",
 };
