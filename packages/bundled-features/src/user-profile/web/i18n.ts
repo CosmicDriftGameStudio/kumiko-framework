@@ -37,7 +37,7 @@ export const defaultTranslations: TranslationsByLocale = {
     "profile.danger.gracePeriodEnd": "Deletion date",
     "profile.danger.cancelDeletion": "Cancel deletion",
 
-    "profile.mfa.open": "Manage two-factor authentication",
+    "profile.mfa.open": "Manage two-step verification",
 
     "profile.errors.generic": "Something went wrong.",
     "profile.errors.emailUnchanged": "That is already your email address.",

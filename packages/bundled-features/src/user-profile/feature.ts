@@ -83,7 +83,7 @@ export function createUserProfileFeature(options?: UserProfileFeatureOptions): F
           en: "After the grace period your data will be permanently deleted. Until then you can cancel.",
         },
         "profile.danger.cancelDeletion": { en: "Cancel deletion" },
-        "profile.mfa.open": { en: "Manage two-factor authentication" },
+        "profile.mfa.open": { en: "Manage two-step verification" },
       },
     });
 

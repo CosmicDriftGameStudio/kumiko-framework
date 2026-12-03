@@ -52,7 +52,7 @@ export const PAT_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = {
   [mintFieldKey("scopes")]: { en: "Per-API access" },
   [mintFieldKey("expiresInDays")]: { en: "Expires in (days)" },
   [mintFieldKey("currentPassword")]: { en: "Password (to confirm)" },
-  [mintFieldKey("mfaCode")]: { en: "2FA code (if enabled)" },
+  [mintFieldKey("mfaCode")]: { en: "Two-step verification code (if enabled)" },
 };
 
 // Per-grant-option labels for the mint form's `scopes` multiSelect —

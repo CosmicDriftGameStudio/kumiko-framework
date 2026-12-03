@@ -1356,7 +1356,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "personal-access-tokens:entity:__action-form__:field:currentPassword":
     "Passwort (zur Bestätigung)",
   "personal-access-tokens:entity:__action-form__:field:expiresInDays": "Läuft ab in (Tagen)",
-  "personal-access-tokens:entity:__action-form__:field:mfaCode": "2FA-Code (falls aktiviert)",
+  "personal-access-tokens:entity:__action-form__:field:mfaCode":
+    "Code für die Bestätigung in zwei Schritten (falls aktiviert)",
   "personal-access-tokens:entity:__action-form__:field:name": "Name",
   "personal-access-tokens:entity:__action-form__:field:scopes": "Zugriff pro API",
   "profile.danger.cancelDeletion": "Löschung abbrechen",
@@ -3814,38 +3815,38 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.mfa.errors.resetNeedsOwnMfa":
     "Zum Zurücksetzen braucht dein eigenes Konto eine Authenticator-App. Richte sie ein (einen aktiven E-Mail-Code vorher ausschalten) und versuch es erneut.",
   "auth.mfa.errors.cannotResetOwn":
-    "Die eigene Zwei-Faktor-Authentifizierung lässt sich hier nicht zurücksetzen.",
+    "Die eigene Bestätigung in zwei Schritten lässt sich hier nicht zurücksetzen.",
   "auth.mfa.errors.resetNotAllowed":
-    "Die Zwei-Faktor-Authentifizierung dieses Benutzers lässt sich nicht zurücksetzen.",
-  "auth-mfa.config.required": "Zwei-Faktor-Authentifizierung verpflichtend",
+    "Die Bestätigung in zwei Schritten lässt sich für diesen Benutzer nicht zurücksetzen.",
+  "auth-mfa.config.required": "Bestätigung in zwei Schritten verpflichtend",
   "auth-mfa.config.required.description":
-    "Wer sich mit einem zweiten Faktor anmelden muss. Strenger als die Vorgabe ist möglich, lockerer nicht.",
+    "Wer sich in zwei Schritten anmelden muss. Strenger als die Vorgabe ist möglich, lockerer nicht.",
   "auth-mfa.errors.policyOnlyTighten":
     "Die Pflicht lässt sich nur verschärfen, nicht unter die geerbte Einstellung lockern.",
-  "screen:auth-mfa-tenant.title": "Zwei-Faktor-Authentifizierung",
-  "screen:auth-mfa-system.title": "Standard für Zwei-Faktor-Authentifizierung",
-  "auth-mfa.settings": "Zwei-Faktor-Pflicht",
-  "auth-mfa.settings.system": "Standard für Zwei-Faktor-Authentifizierung",
+  "screen:auth-mfa-tenant.title": "Bestätigung in zwei Schritten",
+  "screen:auth-mfa-system.title": "Standard für die Bestätigung in zwei Schritten",
+  "auth-mfa.settings": "Bestätigung in zwei Schritten",
+  "auth-mfa.settings.system": "Standard für die Bestätigung in zwei Schritten",
   "auth-mfa.settings.section": "Pflicht bei der Anmeldung",
   "config:entity:__config-edit__:field:required:option:optional": "Freiwillig",
   "config:entity:__config-edit__:field:required:option:systemAdmins": "Pflicht für Systemadmins",
   "config:entity:__config-edit__:field:required:option:admins": "Pflicht für Admins",
   "config:entity:__config-edit__:field:required:option:all": "Pflicht für alle",
-  "auth-mfa:notify.admin-reset.label": "Zwei-Faktor-Reset durch Admin",
-  "auth-mfa.mail.adminReset.subject": "{app}: Zwei-Faktor-Authentifizierung wurde zurückgesetzt",
+  "auth-mfa:notify.admin-reset.label": "Bestätigung in zwei Schritten durch Admin zurückgesetzt",
+  "auth-mfa.mail.adminReset.subject": "{app}: Bestätigung in zwei Schritten wurde zurückgesetzt",
   "auth-mfa.mail.adminReset.unknownAdmin": "Ein Administrator",
   "auth-mfa.mail.adminReset.intro":
-    "{admin} hat die Zwei-Faktor-Authentifizierung für das {app}-Konto zurückgesetzt.",
+    "{admin} hat die Bestätigung in zwei Schritten für das {app}-Konto zurückgesetzt.",
   "auth-mfa.mail.adminReset.next":
-    "Alle Anmeldungen und Zugriffstoken in diesem Mandanten wurden beendet. Neu anmelden mit dem Passwort und die Zwei-Faktor-Authentifizierung in den Kontoeinstellungen wieder einrichten.",
+    "Alle Anmeldungen und Zugriffstoken in diesem Mandanten wurden beendet. Neu anmelden mit dem Passwort und die Bestätigung in zwei Schritten in den Kontoeinstellungen wieder einrichten.",
   "auth-mfa.mail.adminReset.notYou":
     "Falls das unerwartet kommt, bitte sofort die Administratoren des Mandanten kontaktieren.",
-  "screen:auth-mfa-admin-reset.title": "Zwei-Faktor zurücksetzen",
+  "screen:auth-mfa-admin-reset.title": "Bestätigung in zwei Schritten zurücksetzen",
   "auth-mfa.screen.auth-mfa-admin-reset.subtitle":
-    "Für den Fall, dass die Person den zweiten Faktor nicht mehr nutzen kann und keine Wiederherstellungscodes mehr hat. Die Person wird abgemeldet und bekommt eine E-Mail. Danach richtet sie die Zwei-Faktor-Authentifizierung neu ein. Zur Bestätigung brauchst du dein eigenes Passwort und deinen Code.",
+    "Für den Fall, dass die Person den Code für den zweiten Schritt nicht mehr bekommt und keine Wiederherstellungscodes mehr hat. Die Person wird abgemeldet und bekommt eine E-Mail. Danach richtet sie die Bestätigung in zwei Schritten neu ein. Zur Bestätigung brauchst du dein eigenes Passwort und deinen Code.",
   "mfa.adminReset.submit": "Zurücksetzen",
   "mfa.adminReset.done":
-    "Die Zwei-Faktor-Authentifizierung wurde zurückgesetzt. Die Person ist abgemeldet und per E-Mail informiert.",
+    "Die Bestätigung in zwei Schritten wurde zurückgesetzt. Die Person ist abgemeldet und per E-Mail informiert.",
   "auth-mfa:entity:__action-form__:field:currentPassword": "Dein Passwort",
   "auth-mfa:entity:__action-form__:field:mfaCode": "Dein Code aus der Authenticator-App",
   "auth-mfa:entity:__action-form__:field:userId": "Person",

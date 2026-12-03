@@ -32,8 +32,8 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.mfa.errors.reauthFailed": "Password or code is incorrect.",
     "auth.mfa.errors.resetNeedsOwnMfa":
       "Resetting needs an authenticator app on your own account. Set one up (turn off the e-mail code first if it is on), then try again.",
-    "auth.mfa.errors.cannotResetOwn": "You cannot reset your own two-factor authentication here.",
-    "auth.mfa.errors.resetNotAllowed": "This user's two-factor authentication cannot be reset.",
+    "auth.mfa.errors.cannotResetOwn": "You cannot reset your own two-step verification here.",
+    "auth.mfa.errors.resetNotAllowed": "This user's two-step verification cannot be reset.",
     "auth.mfa.errors.invalidSetupToken": "Setup expired. Please start again.",
     "auth.mfa.errors.setupFailed": "Setup failed. Please try again.",
     "auth.mfa.errors.invalidRecoveryCode": "Invalid recovery code.",

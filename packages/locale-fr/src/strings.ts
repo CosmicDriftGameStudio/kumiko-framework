@@ -1367,7 +1367,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "personal-access-tokens:entity:__action-form__:field:currentPassword":
     "Mot de passe (pour confirmer)",
   "personal-access-tokens:entity:__action-form__:field:expiresInDays": "Expire dans (jours)",
-  "personal-access-tokens:entity:__action-form__:field:mfaCode": "Code 2FA (si activé)",
+  "personal-access-tokens:entity:__action-form__:field:mfaCode":
+    "Code de vérification en deux étapes (si activé)",
   "personal-access-tokens:entity:__action-form__:field:name": "Nom",
   "personal-access-tokens:entity:__action-form__:field:scopes": "Accès par API",
   "profile.danger.cancelDeletion": "Annuler la suppression",
@@ -3577,7 +3578,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "delivery:write:set-preference:field:notificationType": "Type de notification",
   "delivery:write:set-preference:field:channel": "Canal",
   "delivery:write:set-preference:field:enabled": "Activé",
-  "auth-mfa:write:enable-confirm:title": "Confirmer la configuration de la double authentification",
+  "auth-mfa:write:enable-confirm:title":
+    "Confirmer la configuration de la vérification en deux étapes",
   "auth-mfa:write:enable-confirm:field:setupToken": "Jeton de configuration",
   "auth-mfa:write:enable-confirm:field:code": "Code",
   "feature-toggles:write:set:title": "Activer ou désactiver la fonctionnalité",
@@ -3845,18 +3847,18 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.mfa.errors.resetNeedsOwnMfa":
     "Pour réinitialiser, votre propre compte doit avoir une application d'authentification. Configurez-en une (désactivez d'abord le code par e-mail s'il est actif), puis réessayez.",
   "auth.mfa.errors.cannotResetOwn":
-    "Vous ne pouvez pas réinitialiser ici votre propre authentification à deux facteurs.",
+    "Vous ne pouvez pas réinitialiser ici votre propre vérification en deux étapes.",
   "auth.mfa.errors.resetNotAllowed":
-    "L'authentification à deux facteurs de cet utilisateur ne peut pas être réinitialisée.",
-  "auth-mfa.config.required": "Authentification à deux facteurs obligatoire",
+    "La vérification en deux étapes de cet utilisateur ne peut pas être réinitialisée.",
+  "auth-mfa.config.required": "Vérification en deux étapes obligatoire",
   "auth-mfa.config.required.description":
-    "Qui doit se connecter avec un second facteur. Il est possible de durcir la valeur par défaut, pas de l'assouplir.",
+    "Qui doit se connecter avec la vérification en deux étapes. Il est possible de durcir la valeur par défaut, pas de l'assouplir.",
   "auth-mfa.errors.policyOnlyTighten":
     "L'obligation peut seulement être durcie, pas assouplie en dessous du réglage hérité.",
-  "screen:auth-mfa-tenant.title": "Authentification à deux facteurs",
-  "screen:auth-mfa-system.title": "Valeurs par défaut de l'authentification à deux facteurs",
-  "auth-mfa.settings": "Authentification à deux facteurs",
-  "auth-mfa.settings.system": "Valeurs par défaut de l'authentification à deux facteurs",
+  "screen:auth-mfa-tenant.title": "Vérification en deux étapes",
+  "screen:auth-mfa-system.title": "Valeurs par défaut de la vérification en deux étapes",
+  "auth-mfa.settings": "Vérification en deux étapes",
+  "auth-mfa.settings.system": "Valeurs par défaut de la vérification en deux étapes",
   "auth-mfa.settings.section": "Exigence à la connexion",
   "config:entity:__config-edit__:field:required:option:optional": "Facultative",
   "config:entity:__config-edit__:field:required:option:systemAdmins":
@@ -3864,23 +3866,23 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "config:entity:__config-edit__:field:required:option:admins":
     "Obligatoire pour les administrateurs",
   "config:entity:__config-edit__:field:required:option:all": "Obligatoire pour tous",
-  "auth-mfa:notify.admin-reset.label": "Réinitialisation à deux facteurs par un administrateur",
-  "auth-mfa.mail.adminReset.subject":
-    "{app} : l'authentification à deux facteurs a été réinitialisée",
+  "auth-mfa:notify.admin-reset.label":
+    "Vérification en deux étapes réinitialisée par un administrateur",
+  "auth-mfa.mail.adminReset.subject": "{app} : la vérification en deux étapes a été réinitialisée",
   "auth-mfa.mail.adminReset.unknownAdmin": "Un administrateur",
-  "screen:auth-mfa-admin-reset.title": "Réinitialiser l'authentification à deux facteurs",
+  "screen:auth-mfa-admin-reset.title": "Réinitialiser la vérification en deux étapes",
   "auth-mfa.screen.auth-mfa-admin-reset.subtitle":
-    "Pour le cas où la personne ne peut plus utiliser son deuxième facteur et n'a plus de code de récupération. La personne est déconnectée et reçoit un e-mail. Elle configure ensuite de nouveau l'authentification à deux facteurs. Confirmez avec votre propre mot de passe et votre code.",
+    "Pour le cas où la personne ne peut plus recevoir le code de la deuxième étape et n'a plus de code de récupération. La personne est déconnectée et reçoit un e-mail. Elle configure ensuite de nouveau la vérification en deux étapes. Confirmez avec votre propre mot de passe et votre code.",
   "mfa.adminReset.submit": "Réinitialiser",
   "mfa.adminReset.done":
-    "L'authentification à deux facteurs a été réinitialisée. La personne est déconnectée et a été informée par e-mail.",
+    "La vérification en deux étapes a été réinitialisée. La personne est déconnectée et a été informée par e-mail.",
   "auth-mfa:entity:__action-form__:field:currentPassword": "Votre mot de passe",
   "auth-mfa:entity:__action-form__:field:mfaCode": "Votre code de l'application d'authentification",
   "auth-mfa:entity:__action-form__:field:userId": "Personne",
   "auth-mfa.mail.adminReset.intro":
-    "{admin} a réinitialisé l'authentification à deux facteurs de votre compte {app}.",
+    "{admin} a réinitialisé la vérification en deux étapes de votre compte {app}.",
   "auth-mfa.mail.adminReset.next":
-    "Toutes vos sessions et tous vos jetons d'accès dans cette organisation ont été fermés. Connectez-vous avec votre mot de passe et configurez à nouveau l'authentification à deux facteurs dans les paramètres de votre compte.",
+    "Toutes vos sessions et tous vos jetons d'accès dans cette organisation ont été fermés. Connectez-vous avec votre mot de passe et configurez à nouveau la vérification en deux étapes dans les paramètres de votre compte.",
   "auth-mfa.mail.adminReset.notYou":
     "Si vous ne vous y attendiez pas, contactez immédiatement les administrateurs de votre organisation.",
 };

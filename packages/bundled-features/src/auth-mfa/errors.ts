@@ -79,7 +79,7 @@ export function cannotResetOwn(): WriteFailure {
 export function resetNotAllowed(): WriteFailure {
   return writeFailure(
     new AccessDeniedError({
-      message: "this user's two-factor authentication cannot be reset",
+      message: "this user's two-step verification cannot be reset",
       i18nKey: "auth.mfa.errors.resetNotAllowed",
     }),
   );

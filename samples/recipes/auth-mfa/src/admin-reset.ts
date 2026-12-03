@@ -14,7 +14,7 @@ import { i18nKey, type RowAction } from "@cosmicdrift/kumiko-framework/engine";
 export const RESET_MEMBER_MFA_ACTION: RowAction = {
   kind: "navigate",
   id: "reset-member-mfa",
-  label: "Reset two-factor authentication",
+  label: "Reset two-step verification",
   screen: `auth-mfa:screen:${MFA_ADMIN_RESET_SCREEN_ID}`,
   params: { map: { userId: "userId" } },
   visible: { field: "status", eq: "active" },
