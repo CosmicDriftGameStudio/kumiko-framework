@@ -3843,7 +3843,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Falls das unerwartet kommt, bitte sofort die Administratoren des Mandanten kontaktieren.",
   "screen:auth-mfa-admin-reset.title": "Bestätigung in zwei Schritten zurücksetzen",
   "auth-mfa.screen.auth-mfa-admin-reset.subtitle":
-    "Für den Fall, dass die Person den Code für den zweiten Schritt nicht mehr bekommt und keine Wiederherstellungscodes mehr hat. Die Person wird abgemeldet und bekommt eine E-Mail. Danach richtet sie die Bestätigung in zwei Schritten neu ein. Zur Bestätigung brauchst du dein eigenes Passwort und deinen Code.",
+    "Für den Fall, dass die Person den Code für den zweiten Schritt nicht mehr bekommt und keine Recovery-Codes mehr hat. Die Person wird abgemeldet und bekommt eine E-Mail. Danach richtet sie die Bestätigung in zwei Schritten neu ein. Zur Bestätigung brauchst du dein eigenes Passwort und deinen Code.",
   "mfa.adminReset.submit": "Zurücksetzen",
   "mfa.adminReset.done":
     "Die Bestätigung in zwei Schritten wurde zurückgesetzt. Die Person ist abgemeldet und per E-Mail informiert.",

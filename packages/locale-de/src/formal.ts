@@ -397,7 +397,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "tenant.errors.cannotRemoveSelf":
     "Sie können sich nicht selbst aus dem Team entfernen. Bitten Sie einen anderen Admin.",
   "auth-mfa.screen.auth-mfa-admin-reset.subtitle":
-    "Für den Fall, dass die Person den Code für den zweiten Schritt nicht mehr bekommt und keine Wiederherstellungscodes mehr hat. Die Person wird abgemeldet und bekommt eine E-Mail. Danach richtet sie die Bestätigung in zwei Schritten neu ein. Bestätigen Sie mit Ihrem eigenen Passwort und Code.",
+    "Für den Fall, dass die Person den Code für den zweiten Schritt nicht mehr bekommt und keine Recovery-Codes mehr hat. Die Person wird abgemeldet und bekommt eine E-Mail. Danach richtet sie die Bestätigung in zwei Schritten neu ein. Bestätigen Sie mit Ihrem eigenen Passwort und Code.",
   "auth-mfa:entity:__action-form__:field:currentPassword": "Ihr Passwort",
   "auth-mfa:entity:__action-form__:field:mfaCode": "Ihr Code aus der Authenticator-App",
   "templateResolver.errors.template_not_tenant_editable":
