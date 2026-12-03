@@ -1,4 +1,4 @@
-// biome-ignore-all lint/style/noProcessEnv: KMS wiring and the demo admin password are read before runProdApp parses the env contract, and the scaffold has no bin/env.ts
+// biome-ignore-all lint/style/noProcessEnv: KMS wiring, the metrics token and the demo admin password are read before runProdApp parses the env contract, and the scaffold has no bin/env.ts
 // Production-bootstrap. KUMIKO_DRY_RUN_ENV=boot exits after
 // composeFeatures + validateBoot + createRegistry without DB/Redis-connect
 // (see @cosmicdrift/kumiko-server-runtime runProdApp).
@@ -6,6 +6,7 @@
 import { DEFAULT_AUTH_PATHS } from "@cosmicdrift/kumiko-bundled-features/auth-email-password";
 import { resolveKmsWiring } from "@cosmicdrift/kumiko-framework/crypto";
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
+import { resolveObservabilityWiring } from "@cosmicdrift/kumiko-framework/observability";
 import { productionKmsMode, runProdApp } from "@cosmicdrift/kumiko-server-runtime";
 import appConfig from "../kumiko.config";
 import { APP_FEATURES } from "../src/run-config";
@@ -35,6 +36,7 @@ await runProdApp({
   envSchema,
   staticDir: "./dist",
   ...kmsWiring,
+  ...resolveObservabilityWiring(process.env["PROMETHEUS_METRICS_TOKEN"]),
   ...(mailAppUrl !== undefined && { mail: { transport: "smtp-env" } }),
   auth: {
     ...(mailAppUrl !== undefined && {
