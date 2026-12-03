@@ -109,7 +109,7 @@ type ActionFormPreviewFooterRow = { // One footer row under the preview table, e
 };
 type ActionFormPreviewList = { // Rows of the preview panel, read from an array in the preview query's result.
   field: string; // Flat field name of an array in the query result; an entry that is no object is skipped.
-  columns: { field: string; label: string; type?: ActionFormValueType | "file"; emphasize?: boolean; hideZeroOnCard?: boolean; }[];
+  columns: { field: string; label: string; type?: ActionFormValueType | "file"; emphasize?: boolean; hideZeroOnCard?: boolean; multiline?: true; }[];
   footer?: ActionFormPreviewFooterRow[]; // Rows under the table body, e.g. sums.
   emptyText?: string | false; // Text shown while the list has no rows (i18n key or literal; default "No entries yet."); `false` hides the list at zero rows.
   showHeader?: false; // `false` drops the header row of the table; `display: "list"` has none anyway.

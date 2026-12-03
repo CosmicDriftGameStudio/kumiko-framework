@@ -313,6 +313,8 @@ export type ActionFormPreviewList = {
     /** A phone card leaves out a zero amount or number of this column, so it lists only what
      *  counts; the table keeps it so the columns stay aligned. */
     readonly hideZeroOnCard?: boolean;
+    /** Free text: the cell wraps instead of ending in "…", and a line break (`\n`) in the value starts a new line (table and phone card). */
+    readonly multiline?: true;
   }[];
   /** Rows under the table body, e.g. sums. */
   readonly footer?: readonly ActionFormPreviewFooterRow[];
