@@ -10,11 +10,11 @@ investigate and ship a fix before the issue becomes widely known.
 
 1. [GitHub Private Vulnerability Reporting](https://github.com/cosmicdriftgamestudio/kumiko-framework/security/advisories/new) —
    no email needed, fully tracked in GitHub Security tab.
-2. Email **security@cosmicdriftgamestudio.com** with a description and reproduction steps.
+2. Email **hello@kumiko.rocks** with a description and reproduction steps.
 
 You can expect:
 
-- An initial acknowledgement within **3 working days**.
+- An initial acknowledgement within **72 hours**.
 - A public advisory + patch release once a fix is available.
 - Credit in the advisory unless you prefer to remain anonymous.
 

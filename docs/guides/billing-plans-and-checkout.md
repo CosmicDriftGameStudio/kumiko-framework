@@ -8,6 +8,23 @@ evidence: "packages/bundled-features/src/subscription-paddle/feature.ts, constan
 
 `billing-foundation` shows the plan cards, starts checkouts and turns provider webhooks into tier state. The provider plugins are `subscription-stripe`, `subscription-mollie` and `subscription-paddle`. This guide covers the parts added in October 2026: Paddle as merchant of record, one-off packs, the gross plan switch preview and the plan card note. Consent and cancellation are in [Billing consumer protection](billing-consumer-protection.md).
 
+## Providers and what they support
+
+What each plugin hands to `billing-foundation`, read from the plugin objects in `subscription-stripe`, `subscription-mollie` and `subscription-paddle`. A cell with a dash means the plugin does not provide it.
+
+| Capability | Stripe | Mollie | Paddle |
+|---|---|---|---|
+| Webhook verification and checkout | yes | yes | yes |
+| Customer portal | yes | - (Mollie has none) | yes |
+| Cancel and resume a subscription | yes | - (cancel in the Mollie dashboard or a route of your own) | yes |
+| One-off packs (`oneOffPriceIds`) | yes | - | yes |
+| Plan switch | through a Customer Portal session | - | in the app, with a preview of the proration |
+| Quantity positions (`quantityPriceIds`) | yes | - | - |
+| Live price lookup and subscription sync | yes | - | yes |
+| Merchant of record | - | - | yes, Paddle issues invoice and VAT |
+
+The sections below cover the October 2026 additions. Only the Paddle mount is shown in full; Stripe and Mollie mount through `createSubscriptionStripeFeature` and `createSubscriptionMollieFeature`.
+
 ## Paddle
 
 Paddle replaces Dodo Payments: `subscription-dodo` is removed in the first release after 0.393.0. Paddle sells to the customer in its own name and issues the invoice and the VAT. Mount it through the boot option:
