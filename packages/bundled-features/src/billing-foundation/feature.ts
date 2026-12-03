@@ -56,6 +56,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { registerConsumerProtection } from "./consumer-protection/register-consent.ts";
+import { registerDesiredQuantities } from "./desired-quantities.ts";
 import { paymentEntity, subscriptionEntity } from "./entities.ts";
 import {
   CHECKOUT_OPENED_EVENT_SHORT,
@@ -258,7 +259,8 @@ export function createBillingFoundationFeature<TTier extends string = string>(
         r.screen(createBillingPlansScreen(catalog.viewRoles));
       }
 
-      registerSyncSubscriptionsJob(r);
+      registerSyncSubscriptionsJob(r, widened.desiredQuantities);
+      if (widened.desiredQuantities) registerDesiredQuantities(r, widened.desiredQuantities);
       registerScrubRawPayloadHeadersJob(r);
       r.applyExtension({
         name: EXT_TENANT_DATA,

@@ -83,6 +83,7 @@ export {
   type BillingPlanView,
   type BillingProviderView,
   type ConsumerProtectionOptions,
+  type DesiredQuantities,
   KNOWN_RECURRING_INTERVALS,
   type LegalLinkSet,
   type OneOffCheckoutRequest,

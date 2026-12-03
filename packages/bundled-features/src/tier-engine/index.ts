@@ -42,6 +42,8 @@ export {
 export { isTrialActive, type TrialPolicy } from "./trial.ts";
 export {
   isTierAssignmentSource,
+  TIER_ASSIGNMENT_CREATED_EVENT_QN,
+  TIER_ASSIGNMENT_UPDATED_EVENT_QN,
   TIER_ENGINE_FEATURE,
   type TierAssignmentSource,
   TierAssignmentSources,
