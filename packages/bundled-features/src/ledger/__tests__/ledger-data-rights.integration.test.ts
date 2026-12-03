@@ -227,6 +227,24 @@ describe("ledger EXT_USER_DATA export", () => {
     expect((await accountExportHook(hookCtx(member)))?.rows).toHaveLength(2);
   });
 
+  test("an admin membership in another tenant does not unlock this tenant's export", async () => {
+    const crossMember = createTestUser({
+      id: "22222222-0000-4000-8000-000000000003",
+      roles: ["TenantMember"],
+      tenantId: tenantOne,
+    });
+    await seedMember(adminOne, ["TenantAdmin"]);
+    await seedTenantMembership(stack.db, {
+      userId: crossMember.id,
+      tenantId: tenantTwo,
+      roles: ["TenantAdmin"],
+    });
+    await bookRentBook(adminOne);
+
+    const adminOnly = createLedgerExportHooks({ roles: ["TenantAdmin"] });
+    expect(await adminOnly.account(hookCtx(crossMember))).toBeNull();
+  });
+
   test("a user without a membership in the tenant gets null", async () => {
     await bookRentBook(adminOne);
     expect(await accountExportHook(hookCtx(adminOne))).toBeNull();

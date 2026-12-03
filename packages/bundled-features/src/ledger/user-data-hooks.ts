@@ -36,6 +36,7 @@ function tenantExportHook(
   return async (ctx) => {
     const membership = await ctx.db.fetchOne<{ roles: string }>(tenantMembershipsTable, {
       userId: ctx.userId,
+      tenantId: ctx.tenantId,
     });
     if (!membership || !hasAccess({ roles: parseRoles(membership.roles) }, access)) return null;
     const rows = await ctx.db.selectMany(table, { tenantId: ctx.tenantId });
