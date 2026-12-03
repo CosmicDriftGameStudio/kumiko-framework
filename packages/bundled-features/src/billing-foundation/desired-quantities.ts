@@ -1,4 +1,4 @@
-import type { FeatureRegistrar } from "@cosmicdrift/kumiko-framework/engine";
+import type { FeatureRegistrar, JobContext } from "@cosmicdrift/kumiko-framework/engine";
 import {
   SUBSCRIPTION_CREATED_EVENT_QN,
   SUBSCRIPTION_STATE_EVENT_QNS,
@@ -9,7 +9,7 @@ import {
   QuantityReconcileSources,
 } from "./handlers/reconcile-quantities.write.ts";
 import type { DesiredQuantities } from "./types.ts";
-import { isSwitchableSubscriptionStatus, SubscriptionFoundationHandlers } from "./web/constants.ts";
+import { SubscriptionFoundationHandlers, SubscriptionStatuses } from "./web/constants.ts";
 
 export const RECONCILE_QUANTITIES_RETRY = { retries: 3, backoff: "exponential" } as const;
 
@@ -24,9 +24,14 @@ function statusOf(event: StoredStateEvent): string | undefined {
   return typeof status === "string" ? status : undefined;
 }
 
+function isRunningStatus(status: string): boolean {
+  return status === SubscriptionStatuses.active || status === SubscriptionStatuses.trialing;
+}
+
 // The event carries no previous status, so it comes from the state event before it in the
-// stream. An update that keeps a switchable status must not trigger: the app may be changing
-// quantities right now, and its own provider call echoes back as exactly such an update.
+// stream. An update that stays active must not trigger: the app may be changing quantities right
+// now, and its own provider call echoes back as exactly such an update. past_due counts as not
+// running, so quantities are caught up once a payment problem is resolved.
 export function becameSwitchable(
   stream: readonly StoredStateEvent[],
   triggerEventId: string,
@@ -35,13 +40,13 @@ export function becameSwitchable(
   const trigger = stream[index];
   if (!trigger) return false;
   const status = statusOf(trigger);
-  if (status === undefined || !isSwitchableSubscriptionStatus(status)) return false;
+  if (status === undefined || !isRunningStatus(status)) return false;
   const previous = stream
     .slice(0, index)
     .reverse()
     .find((event) => SUBSCRIPTION_STATE_EVENT_QNS.has(event.type));
   const previousStatus = previous && statusOf(previous);
-  return previousStatus === undefined || !isSwitchableSubscriptionStatus(previousStatus);
+  return previousStatus === undefined || !isRunningStatus(previousStatus);
 }
 
 // Only registered when the app supplies `desiredQuantities`. "sequential" never drops a trigger
@@ -51,6 +56,20 @@ export function registerDesiredQuantities(
   desiredQuantities: DesiredQuantities,
 ): void {
   r.writeHandler(createReconcileQuantitiesHandler(desiredQuantities));
+  // Its own job, so its retries never repeat the status sync's provider call.
+  r.job({
+    name: "reconcile-subscription-quantities",
+    trigger: { maintenance: true },
+    perTenant: true,
+    ...RECONCILE_QUANTITIES_RETRY,
+    handler: async (_payload, ctx) => {
+      await dispatchReconcile(
+        ctx,
+        "reconcile-subscription-quantities",
+        QuantityReconcileSources.daily,
+      );
+    },
+  });
   r.job({
     name: "set-desired-quantities",
     trigger: { on: [SUBSCRIPTION_CREATED_EVENT_QN, SUBSCRIPTION_UPDATED_EVENT_QN] },
@@ -63,17 +82,23 @@ export function registerDesiredQuantities(
         const stream = await ctx.events.load(triggerEvent.aggregateId);
         if (!becameSwitchable(stream, triggerEvent.id)) return;
       }
-      const result = await ctx.dispatch.write(SubscriptionFoundationHandlers.reconcileQuantities, {
-        source: QuantityReconcileSources.activation,
-      });
-      if (!result.isSuccess) {
-        throw new Error(
-          `billing-foundation:set-desired-quantities: reconcile-quantities write failed: ${JSON.stringify(result.error)}`,
-        );
-      }
-      ctx.obs.log.info(
-        `[billing-foundation:set-desired-quantities] ${JSON.stringify(result.data)}`,
-      );
+      await dispatchReconcile(ctx, "set-desired-quantities", QuantityReconcileSources.activation);
     },
   });
+}
+
+async function dispatchReconcile(
+  ctx: JobContext,
+  jobName: string,
+  source: (typeof QuantityReconcileSources)[keyof typeof QuantityReconcileSources],
+): Promise<void> {
+  const result = await ctx.dispatch.write(SubscriptionFoundationHandlers.reconcileQuantities, {
+    source,
+  });
+  if (!result.isSuccess) {
+    throw new Error(
+      `billing-foundation:${jobName}: reconcile-quantities write failed: ${JSON.stringify(result.error)}`,
+    );
+  }
+  ctx.obs.log.info(`[billing-foundation:${jobName}] ${JSON.stringify(result.data)}`);
 }

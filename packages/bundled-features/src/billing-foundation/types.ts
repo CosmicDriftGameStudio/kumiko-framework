@@ -620,7 +620,7 @@ export type BillingFoundationOptions<TTier extends string = string> = {
   ) => Promise<OneOffCheckoutVerdict>;
   /** Supplies the app's target quantity positions per tenant. The foundation sets them when a
    *  subscription becomes active (`subscription-created`, or a `subscription-updated` that moves
-   *  the status from one that does not allow changes to one that does, e.g. after 3DS) and compares them daily with the stored provider state, correcting
+   *  the status to active or trialing from another one, e.g. after 3DS or a resolved payment problem) and compares them daily with the stored provider state, correcting
    *  and logging a warning on drift. Absent = the foundation never touches quantities. */
   readonly desiredQuantities?: DesiredQuantities;
   /** Enables the consent gate on checkout; requires `baseUrl`. */

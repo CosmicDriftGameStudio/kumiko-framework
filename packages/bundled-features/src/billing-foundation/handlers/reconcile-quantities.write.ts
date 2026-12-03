@@ -5,6 +5,7 @@ import {
   type WriteResult,
 } from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
+import { findProviderPlugin, isBillingEnabled } from "../checkout-core.ts";
 import { getSubscriptionForTenant } from "../get-subscription-for-tenant.ts";
 import { setSubscriptionQuantities } from "../set-subscription-quantities.ts";
 import type { DesiredQuantities, SubscriptionLineItem } from "../types.ts";
@@ -25,9 +26,20 @@ export type QuantityDifference = {
   readonly actual: number;
 };
 
+export type ReconcileSkipReason =
+  | "no_switchable_subscription"
+  | "provider_unsupported"
+  | "billing_disabled"
+  | "quantity_price_not_allowed"
+  | "in_sync";
+
 export type ReconcileQuantitiesResult =
-  | { readonly applied: false; readonly reason: "no_switchable_subscription" | "in_sync" }
+  | { readonly applied: false; readonly reason: ReconcileSkipReason }
   | { readonly applied: true; readonly differences: readonly QuantityDifference[] };
+
+function skipped(reason: ReconcileSkipReason): WriteResult<ReconcileQuantitiesResult> {
+  return { isSuccess: true as const, data: { applied: false, reason } };
+}
 
 export function quantityDifferences(
   desired: readonly SubscriptionLineItem[],
@@ -55,7 +67,7 @@ function warnAboutDifferences(
 }
 
 // Provider call outside a transaction (perCommand), like sync-subscription. The stored
-// subscription is the "actual" side: the daily job runs sync-subscription first, which refreshes it.
+// subscription is the "actual" side, refreshed by the daily sync-subscriptions job.
 export function createReconcileQuantitiesHandler(desiredQuantities: DesiredQuantities) {
   return defineWriteHandler({
     name: "reconcile-quantities",
@@ -69,18 +81,24 @@ export function createReconcileQuantitiesHandler(desiredQuantities: DesiredQuant
       const tenantId = event.user.tenantId;
       const subscription = await getSubscriptionForTenant(ctx, tenantId);
       if (!subscription || !isSwitchableSubscriptionStatus(subscription.status)) {
-        return {
-          isSuccess: true as const,
-          data: { applied: false, reason: "no_switchable_subscription" },
-        };
+        return skipped("no_switchable_subscription");
       }
-      const differences = quantityDifferences(await desiredQuantities(ctx), subscription.items);
-      if (differences.length === 0) {
-        return {
-          isSuccess: true as const,
-          data: { applied: false, reason: "in_sync" },
-        };
+      // Permanent conditions answer instead of throwing, so a job retry never repeats them.
+      const provider = findProviderPlugin(ctx, subscription.providerName);
+      if (!provider?.plugin.setQuantities) return skipped("provider_unsupported");
+      if (!(await isBillingEnabled(ctx, provider.name))) return skipped("billing_disabled");
+      const desired = await desiredQuantities(ctx);
+      const unlisted = desired.filter(
+        (item) => !provider.plugin.quantityPriceIds?.includes(item.priceId),
+      );
+      if (unlisted.length > 0) {
+        ctx.obs.log.warn(
+          `[billing-foundation:reconcile-quantities] tenant=${tenantId} desiredQuantities names prices outside quantityPriceIds of provider ${provider.name}: ${unlisted.map((item) => item.priceId).join(", ")}`,
+        );
+        return skipped("quantity_price_not_allowed");
       }
+      const differences = quantityDifferences(desired, subscription.items);
+      if (differences.length === 0) return skipped("in_sync");
       if (event.payload.source === QuantityReconcileSources.daily) {
         warnAboutDifferences(ctx, tenantId, differences);
       }

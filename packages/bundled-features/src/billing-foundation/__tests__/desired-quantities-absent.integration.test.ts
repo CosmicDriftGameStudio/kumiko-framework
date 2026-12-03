@@ -82,6 +82,9 @@ describe("billing-foundation without desiredQuantities", () => {
     const registry = stack.registry;
     expect(registry.getJob("billing-foundation:job:set-desired-quantities")).toBeUndefined();
     expect(
+      registry.getJob("billing-foundation:job:reconcile-subscription-quantities"),
+    ).toBeUndefined();
+    expect(
       registry.getWriteHandler(SubscriptionFoundationHandlers.reconcileQuantities),
     ).toBeUndefined();
 
