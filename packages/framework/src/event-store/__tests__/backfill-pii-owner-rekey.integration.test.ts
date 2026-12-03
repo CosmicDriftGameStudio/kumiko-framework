@@ -14,17 +14,19 @@ import {
 } from "@cosmicdrift/kumiko-testing/stack";
 import {
   configurePiiSubjectKms,
+  decryptPiiFieldValues,
   decryptPiiValueForSubject,
   encryptPiiValueForSubject,
   InMemoryKmsAdapter,
   PII_CIPHERTEXT_PREFIX,
   PII_ERASED_SENTINEL,
 } from "../../crypto/index.ts";
+import { PII_CIPHERTEXT_PREFIX_JSON } from "../../crypto/pii-ciphertext-format.ts";
 import { backfillEventPiiEncryption } from "../../db/queries/backfill-pii.ts";
 import { asRawClient } from "../../db/query.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
 import { defineFeature } from "../../engine/define-feature.ts";
-import { createEntity, createTextField } from "../../engine/factories.ts";
+import { createEntity, createJsonbField, createTextField } from "../../engine/factories.ts";
 import { createRegistry } from "../../engine/registry.ts";
 import type { Registry, TenantId } from "../../engine/types/index.ts";
 import { generateId } from "../../utils/index.ts";
@@ -37,6 +39,7 @@ const memoEntity = createEntity({
   fields: {
     ownerId: createTextField({ personal: "ref" }),
     body: createTextField({ personal: { of: "ownerId", whenAbsent: "tenant" }, find: "none" }),
+    answers: createJsonbField({ personal: { of: "ownerId", whenAbsent: "tenant" } }),
   },
 });
 const memoTable = buildEntityTable(memoEntity);
@@ -148,6 +151,28 @@ describe("backfillEventPiiEncryption: owner re-key", () => {
     const body = await createdBody(memoId);
     expect(body).toStartWith(`${PII_CIPHERTEXT_PREFIX}user:${user}:`);
     expect(await decryptPiiValueForSubject(kms, body, { requestId: "test" }, "body")).toBe("Alice");
+  });
+
+  test("tenant-keyed jsonb value moves under the projection owner and still decrypts to the same object", async () => {
+    const user = generateId();
+    const memoId = generateId();
+    const answers = { question: "Alice?", nested: { yes: true, n: [1, 2] } };
+    await appendPlain(memoId, "memo", "memo.created", { id: memoId, answers });
+    armKms();
+    expect((await backfillEventPiiEncryption(testDb.db, registry)).failures).toEqual([]);
+    await seedMemoProjection(memoId, TENANT, user, "projection-row-body");
+
+    const result = await backfillEventPiiEncryption(testDb.db, registry, REKEY);
+
+    expect(result.failures).toEqual([]);
+    expect(result.rekeyedFields).toBe(1);
+    const events = await loadAggregate(testDb.db, memoId, TENANT);
+    const stored = (events[0]?.payload as Record<string, unknown> | undefined)?.["answers"];
+    expect(stored).toStartWith(`${PII_CIPHERTEXT_PREFIX_JSON}user:${user}:`);
+    const decrypted = await decryptPiiFieldValues({ answers: stored }, ["answers"], kms, {
+      requestId: "test",
+    });
+    expect(decrypted["answers"]).toEqual(answers);
   });
 
   test("projection owner null: the value stays tenant-keyed", async () => {

@@ -76,6 +76,7 @@ import {
 import { isPlainUserOwnedField } from "../../crypto/owner-transition-rekey.ts";
 import {
   configuredPiiSubjectKms,
+  decryptPiiFieldValues,
   decryptPiiValueForSubject,
   encryptPiiJsonValueForSubject,
   encryptPiiValueForSubject,
@@ -878,7 +879,7 @@ function encryptBackfillValue(
   kmsCtx: KmsContext,
   field: string,
   isJsonbField: boolean,
-): Promise<unknown> {
+): Promise<string> {
   return typeof value === "string" && !isJsonbField
     ? encryptPiiValueForSubject(subjectKms, subject, value, kmsCtx, field)
     : encryptPiiJsonValueForSubject(subjectKms, subject, value, kmsCtx, field);
@@ -948,8 +949,22 @@ async function rekeyTenantKeyedValue(deps: RekeyDeps, target: RekeyTarget): Prom
     return { kind: "unchanged" };
   }
 
-  return moveUnderUserSubject(deps, userSubject, ciphertext, field, () =>
-    decryptPiiValueForSubject(deps.subjectKms, ciphertext, deps.kmsCtx, field),
+  // decryptPiiValueForSubject refuses the jsonb format; this reader takes both formats.
+  return moveUnderUserSubject(
+    deps,
+    userSubject,
+    ciphertext,
+    field,
+    fieldDef.type === "jsonb",
+    async () => {
+      const decrypted = await decryptPiiFieldValues(
+        { [field]: ciphertext },
+        [field],
+        deps.subjectKms,
+        deps.kmsCtx,
+      );
+      return decrypted[field];
+    },
   );
 }
 
@@ -978,6 +993,7 @@ async function rekeySelfOwnedValue(deps: RekeyDeps, target: RekeyTarget): Promis
     { kind: "user", userId: ownerId },
     ciphertext,
     field,
+    false,
     async () => plaintext,
   );
 }
@@ -989,7 +1005,8 @@ async function moveUnderUserSubject(
   userSubject: SubjectId,
   ciphertext: string,
   field: string,
-  readPlaintext: () => Promise<string>,
+  isJsonbField: boolean,
+  readPlaintext: () => Promise<unknown>,
 ): Promise<RekeyOutcome> {
   if (await deps.isForgottenSubject(userSubject)) return { kind: "erased" };
   if (deps.dryRun) {
@@ -1000,12 +1017,13 @@ async function moveUnderUserSubject(
   const plaintext = await readPlaintext();
   if (plaintext === PII_ERASED_SENTINEL) return { kind: "erased" };
   try {
-    const value = await encryptPiiValueForSubject(
+    const value = await encryptBackfillValue(
       deps.subjectKms,
       userSubject,
       plaintext,
       deps.kmsCtx,
       field,
+      isJsonbField,
     );
     return { kind: "rekeyed", value };
   } catch (e) {
