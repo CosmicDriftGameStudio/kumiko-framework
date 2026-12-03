@@ -72,6 +72,15 @@ describe("prodBootEnvDefaults", () => {
 
     expect(Buffer.from(defaults["PLATFORM_KEK"] ?? "", "base64")).toHaveLength(32);
     expect(Buffer.from(defaults["KUMIKO_BLIND_INDEX_KEY"] ?? "", "base64")).toHaveLength(32);
+    expect(Buffer.from(defaults["KUMIKO_SECRETS_MASTER_KEY_V1"] ?? "", "base64")).toHaveLength(32);
+  });
+
+  test("covers the auth and proxy settings every production boot requires", () => {
+    const defaults = prodBootEnvDefaults();
+
+    expect(defaults["JWT_SECRET"]?.length).toBeGreaterThanOrEqual(32);
+    expect(defaults["KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION"]).toBe("1");
+    expect(defaults["KUMIKO_TRUSTED_PROXY_HOPS"]).toBe("0");
   });
 
   test("generates a different KEK per call", () => {

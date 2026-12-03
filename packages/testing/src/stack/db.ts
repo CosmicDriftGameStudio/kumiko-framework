@@ -197,14 +197,20 @@ export async function dropTestDb(baseUrl: string, dbName: string): Promise<void>
 }
 
 // createTestDb also creates the events table, which would hide a missing migration.
-export async function createEmptyDatabase(baseUrl: string, dbName: string): Promise<void> {
+export async function createEmptyDatabase(
+  baseUrl: string,
+  dbName: string,
+  options: { readonly applicationRole?: boolean } = {},
+): Promise<void> {
   const admin = createDbConnection({
     url: adminUrlOf(baseUrl),
     maxConnections: 1,
     rowLevelSecurity: "off",
   });
   try {
-    await createDatabase(admin.db, dbName, undefined, undefined);
+    if (options.applicationRole === true) await ensureApplicationRole(admin.db, baseUrl);
+    const owner = options.applicationRole === true ? TEST_APPLICATION_ROLE : undefined;
+    await createDatabase(admin.db, dbName, undefined, owner);
   } finally {
     await admin.close();
   }
