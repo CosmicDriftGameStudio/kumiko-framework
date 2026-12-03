@@ -90,6 +90,9 @@ export const SubscriptionFoundationHandlers = {
   /** Appends a provider snapshot fetched by `sync-subscription` when it differs from the stored subscription;
    *  locks the stream and re-reads the row first. System and SystemAdmin only. */
   applySubscriptionSnapshot: "billing-foundation:write:apply-subscription-snapshot",
+  /** Sets the tenant's quantity positions to the app's `desiredQuantities` where the stored
+   *  subscription differs. Only registered when `desiredQuantities` is set. System and SystemAdmin only. */
+  reconcileQuantities: "billing-foundation:write:reconcile-quantities",
 } as const;
 
 // Qualified query handler names.

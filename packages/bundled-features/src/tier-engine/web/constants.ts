@@ -16,6 +16,10 @@ export const TierEngineHandlers = {
   setTenantTier: "tier-engine:write:set-tenant-tier",
 } as const;
 
+// Entity lifecycle events of a tier-assignment row, for `r.job({ trigger: { on } })`.
+export const TIER_ASSIGNMENT_CREATED_EVENT_QN = "tier-assignment.created" as const;
+export const TIER_ASSIGNMENT_UPDATED_EVENT_QN = "tier-assignment.updated" as const;
+
 // Origin of a tier-assignment row; the billing sync must not touch "manual" rows.
 export const TierAssignmentSources = {
   manual: "manual",
