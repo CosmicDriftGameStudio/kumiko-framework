@@ -27,7 +27,7 @@ import {
   TENANT_DESTRUCTION_STAGE_SUCCEEDED_EVENT_SHORT,
   TENANT_DESTRUCTION_STARTED_EVENT_SHORT,
 } from "./constants.ts";
-import { delegatedDestroyHookOptions } from "./delegated-destroy-hooks.ts";
+import { delegatedDestroyHookOptions as delegated } from "./delegated-destroy-hooks.ts";
 import {
   destructionCancelledSchema,
   destructionRequestedSchema,
@@ -90,42 +90,22 @@ export function createTenantLifecycleFeature(): FeatureDefinition {
     r.applyExtension({
       name: EXT_TENANT_DATA,
       entity: "tenant-compliance-profile",
-      ...delegatedDestroyHookOptions("tenant-compliance-profile"),
+      ...delegated("tenant-compliance-profile"),
     });
     r.applyExtension({
       name: EXT_TENANT_DATA,
       entity: "tenant-retention-override",
-      ...delegatedDestroyHookOptions("tenant-retention-override"),
+      ...delegated("tenant-retention-override"),
     });
-    r.applyExtension({
-      name: EXT_TENANT_DATA,
-      entity: "access-log",
-      ...delegatedDestroyHookOptions("access-log"),
-    });
-    r.applyExtension({
-      name: EXT_TENANT_DATA,
-      entity: "account",
-      ...delegatedDestroyHookOptions("account"),
-    });
-    r.applyExtension({
-      name: EXT_TENANT_DATA,
-      entity: "transaction",
-      ...delegatedDestroyHookOptions("transaction"),
-    });
-    r.applyExtension({
-      name: EXT_TENANT_DATA,
-      entity: "schedule",
-      ...delegatedDestroyHookOptions("schedule"),
-    });
-    r.applyExtension({
-      name: EXT_TENANT_DATA,
-      entity: "folder",
-      ...delegatedDestroyHookOptions("folder"),
-    });
+    r.applyExtension({ name: EXT_TENANT_DATA, entity: "access-log", ...delegated("access-log") });
+    r.applyExtension({ name: EXT_TENANT_DATA, entity: "account", ...delegated("account") });
+    r.applyExtension({ name: EXT_TENANT_DATA, entity: "transaction", ...delegated("transaction") });
+    r.applyExtension({ name: EXT_TENANT_DATA, entity: "schedule", ...delegated("schedule") });
+    r.applyExtension({ name: EXT_TENANT_DATA, entity: "folder", ...delegated("folder") });
     r.applyExtension({
       name: EXT_TENANT_DATA,
       entity: "folder-assignment",
-      ...delegatedDestroyHookOptions("folder-assignment"),
+      ...delegated("folder-assignment"),
     });
 
     // Self-extension, same pattern as `user`/EXT_PRINCIPAL_STATUS — declares
