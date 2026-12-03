@@ -251,23 +251,31 @@ async function createTenantRow(tenantNumber: number): Promise<void> {
   );
 }
 
-async function postSubscriptionCreated(tenantNumber: number) {
+let eventCounter = 0;
+
+async function postSubscriptionCreated(tenantNumber: number, status = "active") {
   const subscriptionId = subscriptionIdOf(tenantNumber);
   await openSubscriptionCheckout(ledgerWriteAs(stack, testTenantId(tenantNumber)), {
     providerName: "stripe",
     providerSubscriptionId: subscriptionId,
     priceId: PLAN_PRICE,
   });
+  await postStripeEvent(tenantNumber, "customer.subscription.created", status);
+}
+
+async function postStripeEvent(tenantNumber: number, type: string, status: string) {
+  const subscriptionId = subscriptionIdOf(tenantNumber);
+  eventCounter += 1;
   const payload = JSON.stringify({
-    id: `evt_desired_created_${tenantNumber}`,
+    id: `evt_desired_${eventCounter}`,
     object: "event",
     api_version: "2026-04-22.dahlia",
-    created: 1_770_000_000,
-    type: "customer.subscription.created",
+    created: 1_770_000_000 + eventCounter,
+    type,
     livemode: false,
     pending_webhooks: 1,
     request: { id: null, idempotency_key: null },
-    data: { object: subscriptionObject(subscriptionId, tenantNumber, "active") },
+    data: { object: subscriptionObject(subscriptionId, tenantNumber, status) },
   });
   const signature = await stripeForFixtures.webhooks.generateTestHeaderStringAsync({
     payload,
@@ -340,6 +348,38 @@ describe("desiredQuantities", () => {
     expect(hookCalls).toContain(testTenantId(8103));
     expect(updates).toHaveLength(0);
     expect(warnings).toHaveLength(0);
+  });
+
+  test("an update that only changes quantities writes nothing at the provider, even when target and actual differ", async () => {
+    seedProvider(8106, 3);
+    desiredByTenant.set(testTenantId(8106), seats(3));
+    await postSubscriptionCreated(8106);
+    await stack.drainJobs();
+    desiredByTenant.set(testTenantId(8106), seats(1));
+    updates.length = 0;
+    hookCalls.length = 0;
+
+    await postStripeEvent(8106, "customer.subscription.updated", "active");
+    await stack.drainJobs();
+
+    expect(updates).toHaveLength(0);
+    expect(hookCalls).toHaveLength(0);
+    expect(seatsAtProvider(8106)).toBe(3);
+  });
+
+  test("created as incomplete, the quantities are set only when the update makes it active", async () => {
+    seedProvider(8107, 3);
+    desiredByTenant.set(testTenantId(8107), seats(5));
+    await postSubscriptionCreated(8107, "incomplete");
+    await stack.drainJobs();
+    expect(updates).toHaveLength(0);
+    expect(seatsAtProvider(8107)).toBe(3);
+
+    await postStripeEvent(8107, "customer.subscription.updated", "active");
+    await stack.drainJobs();
+
+    expect(seatsAtProvider(8107)).toBe(5);
+    expect(updates).toHaveLength(1);
   });
 
   test("a tenant whose lookup fails is retried and does not stop the other tenants", async () => {

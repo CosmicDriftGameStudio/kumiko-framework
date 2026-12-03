@@ -598,8 +598,9 @@ export type OneOffCheckoutVerdict =
   | { readonly allowed: false; readonly reason: string; readonly i18nKey: string };
 
 /** The quantity positions (seats, add-ons) the app wants on the calling tenant's subscription,
- *  e.g. computed from its stored state. Positions not named stay as they are; name a price with
- *  quantity 0 to have it removed. */
+ *  e.g. computed from its stored state. Name every quantity price the app uses, with quantity 0
+ *  when it has none: the foundation only touches named positions, so a surplus position at the
+ *  provider that is not named is never corrected. */
 export type DesiredQuantities = (ctx: HandlerContext) => Promise<readonly SubscriptionLineItem[]>;
 
 export type BillingFoundationOptions<TTier extends string = string> = {
@@ -618,8 +619,8 @@ export type BillingFoundationOptions<TTier extends string = string> = {
     request: OneOffCheckoutRequest,
   ) => Promise<OneOffCheckoutVerdict>;
   /** Supplies the app's target quantity positions per tenant. The foundation sets them when a
-   *  subscription becomes active (`subscription-created`, or `subscription-updated` while the
-   *  status allows changes) and compares them daily with the stored provider state, correcting
+   *  subscription becomes active (`subscription-created`, or a `subscription-updated` that moves
+   *  the status from one that does not allow changes to one that does, e.g. after 3DS) and compares them daily with the stored provider state, correcting
    *  and logging a warning on drift. Absent = the foundation never touches quantities. */
   readonly desiredQuantities?: DesiredQuantities;
   /** Enables the consent gate on checkout; requires `baseUrl`. */
