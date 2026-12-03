@@ -51,6 +51,8 @@ function buildBulkFormAction(
     id: bulk.id,
     label: translate(bulk.label),
     ...(bulk.icon !== undefined && { icon: bulk.icon }),
+    appliesTo: (row: ListRowViewModel) =>
+      bulk.visible === undefined || evalFieldCondition(bulk.visible, row.values),
     openForm: (rows: readonly ListRowViewModel[]) =>
       openBulkForm(
         bulk,

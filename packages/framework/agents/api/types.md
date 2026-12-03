@@ -1914,10 +1914,11 @@ type DataTableBulkActionBase = {
   typeToConfirm?: string; // The text the user has to type into the confirm dialog before it can be confirmed.
 };
 type DataTableBulkFormAction = DataTableBulkActionBase & {
+  appliesTo?: (row: ListRowViewModel) => boolean; // Absent: applies to every row.
   openForm: (rows: ListRowViewModel[]) => void; // Hands the whole selection to one form instead of running writes in the table.
 };
 type DataTableBulkWriteAction = DataTableBulkActionBase & {
-  appliesTo: (row: ListRowViewModel) => boolean; // False: the row action's `visible` hides it for this row; the run skips the row.
+  appliesTo: (row: ListRowViewModel) => boolean; // False: the row action's `visible` hides it for this row.
   writeRow: (row: ListRowViewModel) => Promise<BulkRowOutcome>; // Exactly one server write for one row.
 };
 ```
@@ -5592,6 +5593,7 @@ type ListBulkFormAction = { // Opens an `actionForm` screen for the whole select
   icon?: IconKey;
   screen: string; // Short id (same feature) or `<feature>:screen:<id>` of an `actionForm` screen.
   idsField: string; // Field of that form which receives the selected row ids: a `multiSelect` with `display: "count"`.
+  visible?: FieldCondition; // Rows the condition does not match are not handed to the form; no matching selected row hides the button.
 };
 type ListBulkRowAction = { // Runs a writeHandler row action once per checkbox-selected row.
   id: string; // Stable id, kebab-case, unique among the screen's bulk actions.

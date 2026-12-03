@@ -19,6 +19,8 @@ const rows = [
   { id: "r3", values: { id: "r3", name: "Cy", locked: false } },
 ];
 
+const NONE_APPLICABLE = "No action applies to the selected rows.";
+
 function archiveAction(overrides: Partial<DataTableBulkAction> = {}): DataTableBulkAction {
   return {
     id: "archive",
@@ -145,6 +147,59 @@ describe("DataTable bulk selection", () => {
     expect(isChecked("row-r5-select")).toBe(true);
     expect(isChecked("row-r6-select")).toBe(true);
     expect(isChecked("row-r1-select")).toBe(false);
+  });
+
+  test("the bar offers only the actions that apply to at least one selected row", () => {
+    const unlockedOnly = archiveAction({
+      id: "lock",
+      label: "Lock",
+      appliesTo: (row) => row.values["locked"] === false,
+    });
+    const lockedOnly = archiveAction({
+      id: "unlock",
+      label: "Unlock",
+      appliesTo: (row) => row.values["locked"] === true,
+    });
+    render(
+      <DataTable
+        columns={columns}
+        rows={rows}
+        testId="t"
+        bulk={{ actions: [unlockedOnly, lockedOnly], reload: mock(async () => {}) }}
+      />,
+    );
+    fireEvent.click(checkbox("row-r1-select"));
+    expect(screen.queryByTestId("bulk-action-lock")).not.toBeNull();
+    expect(screen.queryByTestId("bulk-action-unlock")).toBeNull();
+    expect(screen.queryByText(NONE_APPLICABLE)).toBeNull();
+    fireEvent.click(checkbox("row-r2-select"));
+    expect(screen.queryByTestId("bulk-action-lock")).not.toBeNull();
+    expect(screen.queryByTestId("bulk-action-unlock")).not.toBeNull();
+  });
+
+  test("without any applicable action the bar shows a hint next to the count and the clear button", () => {
+    const never = archiveAction({ appliesTo: () => false });
+    render(<DataTable columns={columns} rows={rows} testId="t" bulk={bulkOf(never)} />);
+    fireEvent.click(checkbox("row-r1-select"));
+    expect(screen.queryByTestId("bulk-action-archive")).toBeNull();
+    screen.getByText(NONE_APPLICABLE);
+    screen.getByTestId("bulk-selected-count");
+    screen.getByTestId("bulk-clear");
+  });
+
+  test("a form action without appliesTo stays visible and receives every selected row", () => {
+    const opened: string[][] = [];
+    const formAction: DataTableBulkAction = {
+      id: "reassign",
+      label: "Reassign",
+      openForm: (selected) => opened.push(selected.map((row) => row.id)),
+    };
+    render(<DataTable columns={columns} rows={rows} testId="t" bulk={bulkOf(formAction)} />);
+    fireEvent.click(checkbox("row-r1-select"));
+    fireEvent.click(checkbox("row-r2-select"));
+    fireEvent.click(screen.getByTestId("bulk-action-reassign"));
+    expect(opened).toEqual([["r1", "r2"]]);
+    expect(screen.queryByText(NONE_APPLICABLE)).toBeNull();
   });
 
   test("Space on a focused row toggles its selection when keyboard navigation is on", () => {

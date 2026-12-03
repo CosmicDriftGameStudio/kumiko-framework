@@ -19,7 +19,10 @@ import {
   type RowDecorationFields,
   resolveRowDecorationFields,
 } from "./row-decoration.ts";
-import { validateActionFieldRefs } from "./screens-action-field-refs.ts";
+import {
+  validateActionFieldRefs,
+  validateBulkFormVisibleFieldRefs,
+} from "./screens-action-field-refs.ts";
 import {
   assertWriteHandlerRegistered,
   resolveRowActionNavigateTarget,
@@ -342,6 +345,26 @@ function validateEntityListToolbarAction(
   );
 }
 
+function validateBulkFormVisibleRefs(
+  screenId: string,
+  screen: EntityListScreenDefinition,
+  fields: EntityListFields,
+  featureName: string,
+): void {
+  for (const bulk of screen.bulkActions ?? []) {
+    if (!("screen" in bulk) || bulk.visible === undefined) continue;
+    validateBulkFormVisibleFieldRefs(
+      featureName,
+      screenId,
+      bulk.id,
+      bulk.visible,
+      fields.fieldNames,
+      fields.rowMeta,
+      fields.derivedFieldNames,
+    );
+  }
+}
+
 function validateEntityListExpandableRow(
   ctx: ScreenValidationContext,
   screenId: string,
@@ -478,6 +501,7 @@ export function validateEntityListScreen(
     ctx,
     ctx.featureMap,
   );
+  validateBulkFormVisibleRefs(screenId, screen, fields, featureName);
   for (const action of screen.toolbarActions ?? []) {
     validateEntityListToolbarAction(ctx, screenId, fields, action);
   }

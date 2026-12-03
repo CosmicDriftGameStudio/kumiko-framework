@@ -21,18 +21,24 @@ type DataTableBulkActionBase = {
 };
 
 export type DataTableBulkWriteAction = DataTableBulkActionBase & {
-  /** False: the row action's `visible` hides it for this row; the run skips the row. */
+  /** False: the row action's `visible` hides it for this row. The bar shows an action only when it applies to a selected row. */
   readonly appliesTo: (row: ListRowViewModel) => boolean;
   /** Exactly one server write for one row. Never throws for a rejected write. */
   readonly writeRow: (row: ListRowViewModel) => Promise<BulkRowOutcome>;
 };
 
 export type DataTableBulkFormAction = DataTableBulkActionBase & {
+  /** Absent: applies to every row. Rows it rejects are not handed to the form. */
+  readonly appliesTo?: (row: ListRowViewModel) => boolean;
   /** Hands the whole selection to one form instead of running writes in the table. */
   readonly openForm: (rows: readonly ListRowViewModel[]) => void;
 };
 
 export type DataTableBulkAction = DataTableBulkWriteAction | DataTableBulkFormAction;
+
+export function bulkActionAppliesTo(action: DataTableBulkAction, row: ListRowViewModel): boolean {
+  return action.appliesTo === undefined || action.appliesTo(row);
+}
 
 export function isBulkFormAction(action: DataTableBulkAction): action is DataTableBulkFormAction {
   return "openForm" in action;

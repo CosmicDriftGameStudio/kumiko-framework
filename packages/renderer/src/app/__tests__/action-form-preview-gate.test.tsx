@@ -49,6 +49,48 @@ describe("ActionFormPreviewPanel banner and submit gate", () => {
     await waitFor(() => expect(gates.at(-1)).toEqual({ reason: "k.reason" }));
   });
 
+  test("a reload request asks the query again and locks the submit until that answer arrives", async () => {
+    let calls = 0;
+    let releaseReload: (() => void) | undefined;
+    const dispatcher = createMockDispatcher({
+      query: async () => {
+        calls += 1;
+        if (calls === 2) {
+          await new Promise<void>((resolve) => {
+            releaseReload = resolve;
+          });
+        }
+        return { isSuccess: true, data: { total: 1, blocked: false } };
+      },
+    });
+    const gates: (PreviewSubmitGate | undefined)[] = [];
+    const tree = (reloadCount: number) => (
+      <DispatcherProvider dispatcher={dispatcher}>
+        <ActionFormPreviewPanel
+          preview={preview}
+          fields={{}}
+          values={{}}
+          translate={(key) => key}
+          locale="en-US"
+          onSubmitGate={(gate) => gates.push(gate)}
+          reloadCount={reloadCount}
+        />
+      </DispatcherProvider>
+    );
+    const { rerender } = render(tree(0));
+    await waitFor(() => expect(gates.at(-1)).toBeUndefined());
+    expect(calls).toBe(1);
+
+    rerender(tree(1));
+
+    await waitFor(() => expect(releaseReload).toBeDefined());
+    expect(calls).toBe(2);
+    expect(gates.at(-1)).toEqual({});
+
+    releaseReload?.();
+    await waitFor(() => expect(gates.at(-1)).toBeUndefined());
+  });
+
   test("locks the submit from the moment a value changes until the answer for the new value arrives", async () => {
     let releaseSecondAnswer: (() => void) | undefined;
     const dispatcher = createMockDispatcher({

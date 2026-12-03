@@ -220,6 +220,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.form.selection-count": "{count} selected",
     "kumiko.list.bulk.clear": "Clear selection",
     "kumiko.list.bulk.limit": "At most {max} rows per selection",
+    "kumiko.list.bulk.none-applicable": "No action applies to the selected rows.",
     "kumiko.list.bulk.select-all": "Select all rows on this page",
     "kumiko.list.bulk.select-row": "Select {title}",
     "kumiko.list.bulk.progress": "{settled} of {total} done",

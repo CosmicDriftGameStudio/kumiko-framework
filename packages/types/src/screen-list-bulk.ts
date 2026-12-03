@@ -1,9 +1,17 @@
+import type { FieldCondition } from "./fields.ts";
 import type { IconKey } from "./nav-icon.ts";
 import type { TypeToConfirmValue } from "./screen-entity-list.ts";
 
 export const LIST_BULK_ACTION_KEYS = ["id", "rowAction", "confirm", "typeToConfirm"] as const;
 
-export const LIST_BULK_FORM_ACTION_KEYS = ["id", "label", "icon", "screen", "idsField"] as const;
+export const LIST_BULK_FORM_ACTION_KEYS = [
+  "id",
+  "label",
+  "icon",
+  "screen",
+  "idsField",
+  "visible",
+] as const;
 
 /** Most rows one selection can hold; the loaded page caps it further. */
 export const MAX_BULK_SELECTION = 100;
@@ -31,6 +39,8 @@ export type ListBulkFormAction = {
   readonly screen: string;
   /** Field of that form which receives the selected row ids: a `multiSelect` with `display: "count"`. The ids travel in memory, not in the URL. The client cap `MAX_BULK_SELECTION` is no protection: the form's write handler runs once, so access and audit no longer run per row. Boot enforces that the handler schema bounds the list (`z.array(...).max(MAX_BULK_SELECTION)`, in every option of a union; a schema that is no object or union of objects is rejected); the handler must still check every id with a tenant-scoped detail, answering `failNotFound` for a foreign or unknown one. */
   readonly idsField: string;
+  /** Rows the condition does not match are not handed to the form; no matching selected row hides the button. */
+  readonly visible?: FieldCondition;
 };
 
 /** An action over checkbox-selected rows: a writeHandler row action per row (`rowAction`) or one form for all rows (`screen` + `idsField`). */

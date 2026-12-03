@@ -267,6 +267,36 @@ describe("validateBoot — list bulkActions", () => {
       ).not.toThrow();
     });
 
+    test.each(KINDS)("%s: visible on a form action is an allowed key", (kind) => {
+      expect(() =>
+        validateBoot([featureWith(kind, [withEntry({ visible: { field: "name", eq: "draft" } })])]),
+      ).not.toThrow();
+    });
+
+    test("an entityList rejects a visible field the entity does not have", () => {
+      expect(() =>
+        validateBoot([
+          featureWith("entityList", [withEntry({ visible: { field: "nmae", eq: "draft" } })]),
+        ]),
+      ).toThrow(/bulkAction "rename-all" visible\.field references unknown field "nmae"/);
+    });
+
+    test("a visible that is no condition is rejected", () => {
+      expect(() =>
+        validateBoot([featureWith("entityList", [withEntry({ visible: "draft" })])]),
+      ).toThrow(/bulk action "rename-all" has a visible that is no field condition/);
+    });
+
+    test("a visible condition with a one-entry all is rejected", () => {
+      expect(() =>
+        validateBoot([
+          featureWith("entityList", [
+            withEntry({ visible: { all: [{ field: "name", eq: "draft" }] } }),
+          ]),
+        ]),
+      ).toThrow(/bulk action "rename-all" visible has an "all" condition with 1 entries/);
+    });
+
     test("a screen that does not exist is rejected", () => {
       expect(() =>
         validateBoot([featureWith("entityList", [withEntry({ screen: "nope" })])]),

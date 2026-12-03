@@ -152,7 +152,13 @@ export const taskBulkScreen: EntityListScreenDefinition = {
   ],
   bulkActions: [
     { id: "archive", rowAction: "archive" },
-    { id: "reassign", label: "Reassign", screen: "task-reassign", idsField: "taskIds" },
+    {
+      id: "reassign",
+      label: "Reassign",
+      screen: "task-reassign",
+      idsField: "taskIds",
+      visible: { field: "archived", ne: true },
+    },
   ],
 };
 

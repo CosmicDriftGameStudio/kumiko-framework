@@ -60,10 +60,10 @@ test.describe("list bulk actions", () => {
     expect(await writeLog(page)).toEqual(["archive:task-1", "archive:task-2", "archive:task-3"]);
     await expect(selectBox(page, "task-1")).toHaveAttribute("data-state", "unchecked");
 
-    // The reloaded rows carry archived: true, so the row action's `visible` now skips them.
+    // The reloaded rows carry archived: true, so the row action's `visible` hides the button for them.
     await select(page, "task-1");
-    await page.getByTestId("bulk-action-archive").click();
-    await expect(page.getByTestId("bulk-result-skipped")).toHaveText("Skipped: 1");
+    await expect(page.getByText("No action applies to the selected rows.")).toBeVisible();
+    await expect(page.getByTestId("bulk-action-archive")).toHaveCount(0);
     expect(await writeLog(page)).toHaveLength(3);
   });
 
