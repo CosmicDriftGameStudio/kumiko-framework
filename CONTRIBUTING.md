@@ -66,6 +66,7 @@ By contributing, you agree your contributions are licensed under the
 
 ## Reporting security issues
 
-Please **don't** open a public issue for security vulnerabilities. Email
-marc@cosmicdriftgamestudio.com directly. We aim to respond within 5
-business days.
+Please **don't** open a public issue for security vulnerabilities. Report them
+as described in [SECURITY.md](./.github/SECURITY.md): GitHub Private
+Vulnerability Reporting or hello@kumiko.rocks, with a first answer within
+72 hours.
