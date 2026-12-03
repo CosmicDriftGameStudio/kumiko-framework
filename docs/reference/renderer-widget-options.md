@@ -369,7 +369,7 @@ rowActions: [
 bulkActions: [{ id: "delete", rowAction: "delete" }],
 ```
 
-**Form action.** An entry `{ id, label, icon, screen, idsField }` opens the actionForm `screen` once for the whole selection instead of writing per row. The ids arrive as a `string[]` in `idsField`, a `multiSelect` with `display: "count"` that shows "n selected", so the form's handler runs once. The boot validator rejects an unknown screen, a screen that is no actionForm, and an `idsField` that is missing, not a count list, sensitive or left out of the layout. No `/api/write` runs per row and no confirm dialog appears; the form is the confirmation.
+**Form action.** An entry `{ id, label, icon, screen, idsField, visible }` opens the actionForm `screen` once for the whole selection instead of writing per row. The ids arrive as a `string[]` in `idsField`, a `multiSelect` with `display: "count"` that shows "n selected", so the form's handler runs once. The boot validator rejects an unknown screen, a screen that is no actionForm, and an `idsField` that is missing, not a count list, sensitive or left out of the layout. No `/api/write` runs per row and no confirm dialog appears; the form is the confirmation. An optional `visible` (a field condition like the one on a row action) limits the action to the rows it matches: the form receives only the matching selected rows, and the button is hidden while none of the selected rows matches. The boot validator rejects a `visible` that is no condition and, on an entityList, a field the entity does not have.
 
 ```ts illustration
 bulkActions: [{ id: "swap-company", label: "props.swap-company", icon: "edit", screen: "swap-company", idsField: "propertyIds" }],
@@ -378,7 +378,7 @@ bulkActions: [{ id: "swap-company", label: "props.swap-company", icon: "edit", s
 
 **Security.** A form action runs one write for all rows, so access and audit no longer run per row, and the client limit of 100 rows is no protection. The form's write handler must bound the list itself with `z.array(...).max(MAX_BULK_SELECTION)` (from `ui-types`) and check every id with a tenant-scoped read, answering `failNotFound` for an unknown or foreign id before it writes anything.
 
-With at least one bulk action the table gets a checkbox column on the left, a header checkbox for the loaded rows and a checkbox on every card in the card layout. A bar above the table shows "n selected", one button per action and "Clear selection". A list without `bulkActions` renders without the column.
+With at least one bulk action the table gets a checkbox column on the left, a header checkbox for the loaded rows and a checkbox on every card in the card layout. A bar above the table shows "n selected", one button per action and "Clear selection". The bar shows an action only when it applies to at least one selected row (a row action's `visible`, or the form action's `visible`). When no action applies, it shows "No action applies to the selected rows." next to the count instead of the buttons. A list without `bulkActions` renders without the column.
 
 ![Task board with two selected rows, the bar shows 2 selected, Delete and Clear selection](/screenshots/tables/bulk-actions.png)
 
@@ -407,6 +407,7 @@ preview: {
 - A fact or column takes `type` (`text` default, `number`, `money`, `date`, `timestamp`) and formats like a list cell. A fact also takes `file`: a stored file id or an array of them, shown with name, download link and PDF preview. A `money` value is an object `{ amount, currency }` with `amount` in minor units (1250 is 12.50 EUR); `date` and `timestamp` values are ISO strings. The same `type` on a success fact formats the success box.
 - On a phone the list turns into cards and every value carries its column label. A list column also takes `emphasize` (phone card: bold with a rule above, like a total; the table is unchanged) and `hideZeroOnCard` (phone card leaves out a zero amount or number; the table keeps it). Signs in the labels ("− Paid", "= Open") make a card read as a calculation.
 - `section` names a layout section id (fields section): the panel then renders at the end of that section instead of above the submit button. Boot rejects an id no fields section has. Without `title` the panel has no title row.
+- After a successful submit that leaves the form open (no `redirect`, no `resetOnSuccess`, not in a drawer) the preview reloads once and keeps the submit locked until the new answer arrives. With `resetOnSuccess` the form remount asks again anyway.
 - A failing query shows a warning in the panel and never blocks the submit. The panel shows a loading banner until the first result.
 - Let the query and the write handler call one pure function, so the preview shows what the handler will do. The boot validator rejects an unknown query, a `fields` entry that is no form field, a fact or column without a label and a preview without facts and list.
 

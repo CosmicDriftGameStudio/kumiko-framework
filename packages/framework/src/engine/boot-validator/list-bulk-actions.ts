@@ -5,12 +5,14 @@ import { unwrapSchemaThroughPipesTo } from "../handler-field-references.ts";
 import { isKebabSegment, isValidQn, parseQn } from "../qualified-name.ts";
 import type { FeatureDefinition } from "../types/index.ts";
 import {
+  type FieldCondition,
   LIST_BULK_ACTION_KEYS,
   LIST_BULK_FORM_ACTION_KEYS,
   MAX_BULK_SELECTION,
   type RowAction,
 } from "../types/screen.ts";
 import { bootRuleError } from "./boot-rule.ts";
+import { assertConditionShape } from "./condition-shape.ts";
 import { LIST_BULK_ACTION_RULES } from "./list-bulk-actions-rules.ts";
 import {
   findNavTargetEntry,
@@ -227,6 +229,26 @@ function validateBulkIdsBounded(
   });
 }
 
+function isFieldConditionLike(candidate: unknown): candidate is FieldCondition {
+  return typeof candidate === "boolean" || isPlainObject(candidate);
+}
+
+// Field names are checked where the list's fields are known (entityList).
+function validateBulkFormVisible(
+  where: string,
+  bulkId: string,
+  entry: Readonly<Record<string, unknown>>,
+): void {
+  const visible = entry["visible"];
+  if (visible === undefined) return;
+  if (!isFieldConditionLike(visible)) {
+    throw bootRuleError(LIST_BULK_ACTION_RULES.formVisibleNotCondition, {
+      message: `${where} bulk action "${bulkId}" has a visible that is no field condition. Use a boolean or { field, eq | ne | ... }.`,
+    });
+  }
+  assertConditionShape(`${where} bulk action "${bulkId}" visible`, visible);
+}
+
 function validateBulkFormTarget(
   where: string,
   bulkId: string,
@@ -238,6 +260,7 @@ function validateBulkFormTarget(
   const { screenId, form } = resolveBulkFormScreen(where, bulkId, entry, featureName, lookups);
   validateBulkIdsField(where, bulkId, entry, screenId, form);
   validateBulkIdsBounded(where, bulkId, String(entry["idsField"]), form, featureMap);
+  validateBulkFormVisible(where, bulkId, entry);
 }
 
 function rejectTypeToConfirmOnFormBulk(

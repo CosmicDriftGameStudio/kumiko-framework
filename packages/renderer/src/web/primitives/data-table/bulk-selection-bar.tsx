@@ -161,6 +161,11 @@ export function BulkSelectionBar({
                 {action.label}
               </DefaultButton>
             ))}
+            {actions.length === 0 && (
+              <span className="text-foreground-secondary">
+                {t("kumiko.list.bulk.none-applicable")}
+              </span>
+            )}
             {isFull && (
               <span data-testid="bulk-limit" className="text-foreground-secondary">
                 {t("kumiko.list.bulk.limit", { max: MAX_BULK_SELECTION })}

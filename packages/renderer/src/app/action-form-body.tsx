@@ -682,6 +682,7 @@ export function ActionFormBody({
   // Bumped after a successful submit with resetOnSuccess: remounts RenderEdit, which
   // re-seeds the form from `initial` (prefill kept, typed values cleared).
   const [formEpoch, setFormEpoch] = useState(0);
+  const [previewReloadCount, setPreviewReloadCount] = useState(0);
   const [previewGate, setPreviewGate] = useState<PreviewSubmitGate | undefined>(undefined);
   const [previewSubmitLabel, setPreviewSubmitLabel] = useState<string | undefined>(undefined);
   const [previewSubmitStyle, setPreviewSubmitStyle] = useState<SubmitStyle | undefined>(undefined);
@@ -755,6 +756,8 @@ export function ActionFormBody({
           const remountForm = (): void => setFormEpoch((epoch) => epoch + 1);
           if (refetchLoadedValues === undefined) remountForm();
           else void refetchLoadedValues().finally(remountForm);
+        } else {
+          setPreviewReloadCount((count) => count + 1);
         }
       }
       // Without a redirect the form stays put; returnTo only replaces an existing
@@ -862,6 +865,7 @@ export function ActionFormBody({
         onSubmitGate={setPreviewGate}
         onSubmitLabel={setPreviewSubmitLabel}
         onSubmitStyle={setPreviewSubmitStyle}
+        reloadCount={previewReloadCount}
       />
     );
   const markedRequiredFields = new Set(

@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from "react";
 import {
+  bulkActionAppliesTo,
   type DataTableBulk,
   type DataTableBulkAction,
   isBulkFormAction,
@@ -66,11 +67,16 @@ export function useBulkSelection({
 
   const isRunning = run.state.phase === "running";
   const reload = bulk.reload;
+  const applicableActions = bulk.actions.filter((action) =>
+    selection.selectedRows.some((row) => bulkActionAppliesTo(action, row)),
+  );
 
   async function execute(action: DataTableBulkAction): Promise<void> {
     setPendingAction(undefined);
+    // skip: the selection changed behind an open confirm dialog and no selected row fits any more
+    if (!selection.selectedRows.some((row) => bulkActionAppliesTo(action, row))) return;
     if (isBulkFormAction(action)) {
-      action.openForm(selection.selectedRows);
+      action.openForm(selection.selectedRows.filter((row) => bulkActionAppliesTo(action, row)));
       return;
     }
     setResultActionLabel(action.label);
@@ -100,7 +106,7 @@ export function useBulkSelection({
     bar: (
       <BulkSelectionBar
         flush={flush}
-        actions={bulk.actions}
+        actions={applicableActions}
         selectedCount={selection.selectedRows.length}
         isFull={selection.isFull}
         runState={run.state}

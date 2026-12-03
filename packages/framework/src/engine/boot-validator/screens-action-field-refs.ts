@@ -15,7 +15,7 @@ const NO_DERIVED_FIELDS: ReadonlySet<string> = new Set();
 type ActionFieldRefSite = {
   readonly featureName: string;
   readonly screenId: string;
-  readonly actionKind: "rowAction" | "toolbarAction" | "fieldAction";
+  readonly actionKind: "rowAction" | "toolbarAction" | "fieldAction" | "bulkAction";
   readonly actionId: string;
 };
 
@@ -90,6 +90,25 @@ function checkTypeToConfirmFieldRef(
       `typeToConfirm.field references unknown field "${name}" — the confirm dialog would stay locked. ` +
       `Known fields: ${sortedOrNone([...fieldNames, ...derivedFieldNames])}.`,
   });
+}
+
+/** A bulk form action's `visible` runs against the list's rows, like a row action's. */
+export function validateBulkFormVisibleFieldRefs(
+  featureName: string,
+  screenId: string,
+  bulkId: string,
+  visible: FieldCondition,
+  fieldNames: ReadonlySet<string>,
+  rowMeta: ReadonlySet<string>,
+  derivedFieldNames: ReadonlySet<string>,
+): void {
+  const site: ActionFieldRefSite = {
+    featureName,
+    screenId,
+    actionKind: "bulkAction",
+    actionId: bulkId,
+  };
+  checkVisibleFieldRef(site, visible, fieldNames, rowMeta, derivedFieldNames);
 }
 
 // Pin an action's declarative field references against the entity

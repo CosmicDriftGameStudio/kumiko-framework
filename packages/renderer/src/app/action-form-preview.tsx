@@ -12,7 +12,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { NAV_ICON_KEYS } from "@cosmicdrift/kumiko-types/nav-icon";
 import { isOneOf, isPlainObject, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
-import { type ReactNode, useEffect, useMemo } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import type { DataTableFooterRow } from "../data-table-view-types.ts";
 import {
   isCurrencyOnlyMoney,
@@ -512,7 +512,10 @@ export function ActionFormPreviewPanel({
   onSubmitGate,
   onSubmitLabel,
   onSubmitStyle,
+  reloadCount = 0,
 }: {
+  /** Each increment reloads the query once, e.g. after a write the preview describes. */
+  readonly reloadCount?: number;
   /** Reports the look from `submitStyleField`; undefined while the preview is incomplete or failed or the value is unknown. */
   readonly onSubmitStyle?: (style: SubmitStyle | undefined) => void;
   /** The form's layout; a required field its condition hides or locks does not hold the preview back. */
@@ -540,7 +543,18 @@ export function ActionFormPreviewPanel({
   // query.data keeps the previous values' answer until the new one settles, so a gate read in
   // that window could unlock the submit for values the server would block. A failed query stays a
   // hint only; the write handler enforces the rule.
-  const answerPending = liveSerialized !== serialized || query.loading;
+  const [handledReloadCount, setHandledReloadCount] = useState(reloadCount);
+  const reloadPending = reloadCount !== handledReloadCount;
+  const { refetch } = query;
+  useEffect(() => {
+    // skip: no reload requested, or no query ran for an incomplete form
+    if (!reloadPending || incomplete) return;
+    // A throwing dispatcher rejects refetch; the gate must open anyway and the preview stays a hint.
+    void refetch()
+      .catch(() => {})
+      .finally(() => setHandledReloadCount(reloadCount));
+  }, [reloadPending, incomplete, refetch, reloadCount]);
+  const answerPending = liveSerialized !== serialized || query.loading || reloadPending;
   const gate = useMemo(() => {
     if (incomplete) {
       const locked = preview.lockedWhileIncomplete;

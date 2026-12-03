@@ -18,6 +18,7 @@ import {
   PrimitivesProvider,
 } from "../../primitives.tsx";
 import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
+import { ActionFormBody } from "../action-form-body.tsx";
 import type { FeatureSchema } from "../feature-schema.ts";
 import { KumikoScreen } from "../kumiko-screen.tsx";
 import { type NavApi, NavProvider, type NavTarget, useNavigateWithInitialValues } from "../nav.tsx";
@@ -137,11 +138,18 @@ function App({
   opener,
   dispatcher,
   screenDef,
+  onDrawerSuccess,
 }: {
   readonly opener: Opener;
   readonly dispatcher: Dispatcher;
   readonly screenDef: ActionFormScreenDefinition;
+  readonly onDrawerSuccess?: () => void;
 }): ReactNode {
+  const schema = {
+    featureName: "shop",
+    entities: {},
+    screens: [screenDef, { id: "detail", type: "entityEdit", entity: "item" }],
+  } as FeatureSchema;
   const [screenId, setScreenId] = useState("home");
   opener.go = setScreenId;
   const nav: NavApi = {
@@ -164,18 +172,12 @@ function App({
         <NavProvider value={nav}>
           <PrimitivesProvider value={testPrimitives}>
             <OpenerHook opener={opener} />
-            {screenId === "compose" && (
-              <KumikoScreen
-                schema={
-                  {
-                    featureName: "shop",
-                    entities: {},
-                    screens: [screenDef, { id: "detail", type: "entityEdit", entity: "item" }],
-                  } as FeatureSchema
-                }
-                qn="shop:screen:compose"
-              />
-            )}
+            {screenId === "compose" &&
+              (onDrawerSuccess === undefined ? (
+                <KumikoScreen schema={schema} qn="shop:screen:compose" />
+              ) : (
+                <ActionFormBody schema={schema} screen={screenDef} onSuccess={onDrawerSuccess} />
+              ))}
           </PrimitivesProvider>
         </NavProvider>
       </DispatcherProvider>
@@ -187,6 +189,7 @@ function mount(
   respond: () => WriteResult = () => ({ isSuccess: true, data: {} }),
   screenDef: ActionFormScreenDefinition = screen,
   initialValues: Record<string, string> = { subject: "Hello" },
+  onDrawerSuccess?: () => void,
 ): {
   readonly opener: Opener;
   readonly writes: Write[];
@@ -201,6 +204,7 @@ function mount(
       opener={opener}
       dispatcher={makeDispatcher(writes, respond, queries)}
       screenDef={screenDef}
+      {...(onDrawerSuccess !== undefined && { onDrawerSuccess })}
     />,
   );
   return { opener, writes, queries, view };
@@ -407,5 +411,72 @@ describe("actionForm aiAssist with a load.passPrefill handoff", () => {
         payload: { subject: "Hello", style: "short" },
       }),
     );
+  });
+});
+
+describe("actionForm preview after a successful submit", () => {
+  const previewScreen: ActionFormScreenDefinition = {
+    ...screen,
+    preview: { query: "shop:query:draft", facts: [{ field: "total", label: "shop.fact.total" }] },
+  };
+  const previewQueries = (queries: readonly Write[]): number =>
+    queries.filter((query) => query.type === "shop:query:draft").length;
+  const settle = (): Promise<void> =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+  async function submitOnce(
+    screenDef: ActionFormScreenDefinition,
+    onDrawerSuccess?: () => void,
+  ): Promise<{ readonly queries: Write[]; readonly writes: Write[] }> {
+    const { opener, writes, queries, view } = mount(
+      undefined,
+      screenDef,
+      { subject: "Hello" },
+      onDrawerSuccess,
+    );
+    act(() => opener.offer("compose"));
+    await waitFor(() => view.getByTestId("input-subject"));
+    await waitFor(() => expect(previewQueries(queries)).toBe(1));
+    fireEvent.submit(view.getByTestId("form"));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    await settle();
+    return { queries, writes };
+  }
+
+  test("a form that stays open asks the preview query again", async () => {
+    const { opener, writes, queries, view } = mount(undefined, previewScreen);
+    act(() => opener.offer("compose"));
+    await waitFor(() => view.getByTestId("input-subject"));
+    await waitFor(() => expect(previewQueries(queries)).toBe(1));
+
+    fireEvent.submit(view.getByTestId("form"));
+
+    await waitFor(() => expect(writes).toHaveLength(1));
+    await waitFor(() => expect(previewQueries(queries)).toBe(2));
+  });
+
+  test("resetOnSuccess only remounts the preview and adds no reload on top", async () => {
+    const { queries } = await submitOnce({ ...previewScreen, resetOnSuccess: true });
+    // The form remount asks once; a reload request would make it three.
+    expect(previewQueries(queries)).toBe(2);
+  });
+
+  test("a redirect does not reload the preview", async () => {
+    const { queries } = await submitOnce({
+      ...previewScreen,
+      redirect: { screen: "detail", idFrom: "id" },
+    });
+    expect(previewQueries(queries)).toBe(1);
+  });
+
+  test("a drawer-hosted form closes through onSuccess and does not reload the preview", async () => {
+    let closed = 0;
+    const { queries } = await submitOnce(previewScreen, () => {
+      closed += 1;
+    });
+    expect(closed).toBe(1);
+    expect(previewQueries(queries)).toBe(1);
   });
 });

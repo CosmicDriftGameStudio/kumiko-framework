@@ -1064,6 +1064,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.form.selection-count": "{count} ausgewählt",
   "kumiko.list.bulk.clear": "Auswahl aufheben",
   "kumiko.list.bulk.limit": "Höchstens {max} Zeilen pro Auswahl",
+  "kumiko.list.bulk.none-applicable": "Keine Aktion passt zu den markierten Zeilen.",
   "kumiko.list.bulk.select-all": "Alle Zeilen dieser Seite auswählen",
   "kumiko.list.bulk.select-row": "{title} auswählen",
   "kumiko.list.bulk.progress": "{settled} von {total} erledigt",

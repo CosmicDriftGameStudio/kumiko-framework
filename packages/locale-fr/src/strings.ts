@@ -1075,6 +1075,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.form.selection-count": "{count} sélectionné(s)",
   "kumiko.list.bulk.clear": "Effacer la sélection",
   "kumiko.list.bulk.limit": "Au maximum {max} lignes par sélection",
+  "kumiko.list.bulk.none-applicable": "Aucune action ne s'applique aux lignes sélectionnées.",
   "kumiko.list.bulk.select-all": "Sélectionner toutes les lignes de cette page",
   "kumiko.list.bulk.select-row": "Sélectionner {title}",
   "kumiko.list.bulk.progress": "{settled} sur {total} terminé(s)",

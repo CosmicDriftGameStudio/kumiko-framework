@@ -95,6 +95,11 @@ export const LIST_BULK_ACTION_RULES = {
       "A bulk form action's idsField is shown by the target form's layout and not sensitive.",
     fix: "Add the field to the form layout (visible: false hides it but keeps the value) and drop sensitive.",
   },
+  formVisibleNotCondition: {
+    id: "list-bulk/form-visible-not-condition",
+    summary: "A bulk form action's visible is a boolean or a field condition.",
+    fix: 'Write visible as { field: "stage", eq: "draft" } or a boolean, or remove it.',
+  },
   formIdsFieldUnbounded: {
     id: "list-bulk/form-ids-field-unbounded",
     summary:
