@@ -13,6 +13,7 @@ import {
   seedRejectedInboundMessage,
   setInboundFullContent,
 } from "../../inbound-provider-inmemory/index.ts";
+import { seedTenantMembership } from "../../tenant/seeding.ts";
 import { inboundMessageAggregateId } from "../aggregate-id.ts";
 import {
   InboundMailFoundationHandlers,
@@ -114,6 +115,11 @@ describe("who may retry", () => {
       roles: ["TenantAdmin"],
     });
     const otherUser = createTestUser({ id: 6703, tenantId: owner.tenantId, roles: ["User"] });
+    await seedTenantMembership(env.stack.db, {
+      userId: owner.id,
+      tenantId: owner.tenantId,
+      roles: ["User"],
+    });
     const accountId = await connectAccount(owner, "user", "personal@tenant.example");
     await seedInboundMessage(accountId, rawMsg({ providerMessageId: "w-poison", text: "bad" }));
     await quarantinePoison(accountId, "w-poison");

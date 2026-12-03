@@ -9,7 +9,13 @@ import {
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { claimIdOfRequest } from "../shared/index.ts";
-import { type MfaRequiredPolicy, mfaRequiredConfigHandle, mfaRequiredConfigKey } from "./config.ts";
+import {
+  effectivePolicy,
+  isMfaRequiredPolicy,
+  type MfaRequiredPolicy,
+  mfaRequiredConfigHandle,
+  mfaRequiredConfigKey,
+} from "./config.ts";
 import { findUserMfaEmailRow, findUserMfaRow } from "./db/queries.ts";
 import { sendMfaEmailCode } from "./email-code-mail.ts";
 import { loadMfaMailTarget, maskEmailAddress, mfaEmailChallengeCodes } from "./email-factor.ts";
@@ -52,6 +58,9 @@ export function createMfaStatusChecker(opts: {
   readonly challengeTokenSecret: string;
   readonly issuer: string;
   readonly requiredPolicy?: MfaRequiredPolicy;
+  // Tenant rows are then written by tenant admins within the inherited floor, so a floor raised
+  // later wins; without it only operators write tenant rows and may deliberately relax.
+  readonly tenantMayTighten?: boolean;
 }): MfaStatusChecker {
   return async (ctx, userId, tenantId, roles) => {
     declareEscapeHatch({
@@ -118,15 +127,21 @@ export function createMfaStatusChecker(opts: {
     // identity's tenant for login) — wrong tenant here. ctx.services.configResolver takes tenantId
     // explicitly, which is what a pre-session check against the LOGGING-IN
     // user's tenant needs.
-    // @cast-boundary engine-payload — "select" config values are validated
-    // against the declared `options` at write-time by the config feature.
-    const policy = ((await ctx.services.configResolver?.get(
+    const cascade = await ctx.services.configResolver?.getCascade(
       mfaRequiredConfigHandle.name,
       mfaRequiredConfigKey(opts.requiredPolicy),
       tenantId,
       userId,
       scopedDb,
-    )) ?? "optional") as MfaRequiredPolicy | "optional";
+    );
+    const policy: MfaRequiredPolicy =
+      cascade === undefined
+        ? "optional"
+        : opts.tenantMayTighten
+          ? effectivePolicy(cascade)
+          : isMfaRequiredPolicy(cascade.value)
+            ? cascade.value
+            : "optional";
     if (policy === "optional") return { required: false };
     const buildSetupToken = (): string =>
       signMfaPreauthSetupToken(

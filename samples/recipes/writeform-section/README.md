@@ -16,6 +16,12 @@ shared chrome (footer, submit button) can be compared side by side.
   options `badge` (`{ label, tone }`) and `hintField` (a value field as muted hint) and a
   `suffix` behind the number field. `FormProps.topBanner` is not shown: no screen
   declaration reaches it
+- a date `fillAction` on `note-triage`: the `reviewBy` field gets a "Suggest a date" button that runs
+  `note-desk:query:note:suggest-review-date` with the picked `priority`, writes its `yyyy-mm-dd`
+  `date` into the field and lists `facts` (a number and a formatted date from the same answer) under
+  it until the date is typed over. `visible` hides the button unless the category is `bug`; its field
+  names are checked at boot like `params`. A business failure of the query shows its own message
+  instead of the generic one
 - `optionsQuery` rows with `disabled`, `hint` and `aside`: the `plan` field of `note-triage`
   is a `display: "radio"` select with `radioVariant: "card"` fed by `note-desk:query:note:plan-options`. A row with
   `disabled: true` is greyed out and cannot be picked (unless it is the stored value) and shows its `hint` as the reason ("Needs a signed contract

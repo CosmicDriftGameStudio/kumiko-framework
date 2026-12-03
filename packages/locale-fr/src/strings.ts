@@ -73,6 +73,9 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "audit.log.detail.subtitle":
     "Un événement avec son acteur, son horodatage et ses données enregistrées.",
   "audit.log.details": "Détails",
+  "audit.log.export": "Exporter en CSV",
+  "audit.log.export.tooManyRows":
+    "Trop d'événements pour l'export. Choisissez une période plus courte.",
   "audit:nav.auditLog": "Journal d'audit",
   "audit:nav.auditLogAllTenants": "Journal d'audit global",
   "auth-mfa:entity:__action-form__:field:code": "Code",
@@ -1823,9 +1826,18 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "tenant-settings.settings": "Paramètres de l'organisation",
   "tenant-settings.settings.section": "Devise et langue",
   "tenant-settings.settings.system": "Valeurs par défaut des organisations",
+  "tenant.errors.cannotSignOutSelf":
+    "Vous ne pouvez pas vous déconnecter depuis la liste des membres. Utilisez le menu utilisateur.",
+  "tenant.errors.cannotRemoveSelf":
+    "Vous ne pouvez pas vous retirer vous-même de l'équipe. Demandez à un autre administrateur.",
+  "tenant.errors.sessionsNotMounted":
+    "Les sessions ne peuvent pas être terminées, car la gestion des sessions n'est pas activée dans cette installation.",
   "tenant.errors.tenantProtected":
     "Cette organisation est protégée et ne peut être ni renommée ni désactivée.",
   "tenant.members.actions.editRoles": "Modifier les rôles",
+  "tenant.members.actions.signOut": "Terminer les sessions",
+  "tenant.members.actions.signOut.confirm":
+    "Toutes les sessions de {name} dans cette organisation seront terminées. Les jetons d'API personnels restent valides. La personne reste membre et peut se reconnecter.",
   "tenant.members.cancel": "Annuler l'invitation",
   "tenant.members.cancel.confirm":
     "Annuler cette invitation ? Le lien d'invitation cessera de fonctionner.",
@@ -2703,6 +2715,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "audit.log.event.field-definition-deleted": "Champ personnalisé supprimé",
   "audit.log.event.secret-read": "Secret lu",
   "audit.log.event.session-revoked": "Session terminée",
+  "audit.log.event.member-signed-out": "Sessions terminées",
   "audit.log.event.subject-forgotten": "Personne oubliée (données effacées)",
   "audit.log.event.forget-denied": "Demande d'effacement refusée",
   "audit.log.event.pat-revoked": "Jeton d'accès révoqué",
@@ -3417,6 +3430,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "tenant:write:remove-member:title": "Retirer le membre",
   "tenant:write:remove-member:field:userId": "Utilisateur",
   "tenant:write:remove-member:field:tenantId": "Organisation",
+  "tenant:write:sign-out-member:title": "Terminer les sessions d'un membre",
+  "tenant:write:sign-out-member:field:userId": "Utilisateur",
   "document-draft:write:discard:title": "Supprimer le brouillon",
   "document-draft:write:discard:field:id": "Brouillon",
   "document-draft:write:discard:field:base": "Version du brouillon",
@@ -3826,4 +3841,46 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Utilisez ce code pour désactiver la vérification en deux étapes :",
   "auth-mfa:notify.mfa-email-disable-code.label":
     "Code pour désactiver la vérification en deux étapes",
+  "auth.mfa.errors.reauthFailed": "Le mot de passe ou le code est incorrect.",
+  "auth.mfa.errors.resetNeedsOwnMfa":
+    "Pour réinitialiser, votre propre compte doit avoir une application d'authentification. Configurez-en une (désactivez d'abord le code par e-mail s'il est actif), puis réessayez.",
+  "auth.mfa.errors.cannotResetOwn":
+    "Vous ne pouvez pas réinitialiser ici votre propre authentification à deux facteurs.",
+  "auth.mfa.errors.resetNotAllowed":
+    "L'authentification à deux facteurs de cet utilisateur ne peut pas être réinitialisée.",
+  "auth-mfa.config.required": "Authentification à deux facteurs obligatoire",
+  "auth-mfa.config.required.description":
+    "Qui doit se connecter avec un second facteur. Il est possible de durcir la valeur par défaut, pas de l'assouplir.",
+  "auth-mfa.errors.policyOnlyTighten":
+    "L'obligation peut seulement être durcie, pas assouplie en dessous du réglage hérité.",
+  "screen:auth-mfa-tenant.title": "Authentification à deux facteurs",
+  "screen:auth-mfa-system.title": "Valeurs par défaut de l'authentification à deux facteurs",
+  "auth-mfa.settings": "Authentification à deux facteurs",
+  "auth-mfa.settings.system": "Valeurs par défaut de l'authentification à deux facteurs",
+  "auth-mfa.settings.section": "Exigence à la connexion",
+  "config:entity:__config-edit__:field:required:option:optional": "Facultative",
+  "config:entity:__config-edit__:field:required:option:systemAdmins":
+    "Obligatoire pour les administrateurs système",
+  "config:entity:__config-edit__:field:required:option:admins":
+    "Obligatoire pour les administrateurs",
+  "config:entity:__config-edit__:field:required:option:all": "Obligatoire pour tous",
+  "auth-mfa:notify.admin-reset.label": "Réinitialisation à deux facteurs par un administrateur",
+  "auth-mfa.mail.adminReset.subject":
+    "{app} : l'authentification à deux facteurs a été réinitialisée",
+  "auth-mfa.mail.adminReset.unknownAdmin": "Un administrateur",
+  "screen:auth-mfa-admin-reset.title": "Réinitialiser l'authentification à deux facteurs",
+  "auth-mfa.screen.auth-mfa-admin-reset.subtitle":
+    "Pour le cas où la personne ne peut plus utiliser son deuxième facteur et n'a plus de code de récupération. La personne est déconnectée et reçoit un e-mail. Elle configure ensuite de nouveau l'authentification à deux facteurs. Confirmez avec votre propre mot de passe et votre code.",
+  "mfa.adminReset.submit": "Réinitialiser",
+  "mfa.adminReset.done":
+    "L'authentification à deux facteurs a été réinitialisée. La personne est déconnectée et a été informée par e-mail.",
+  "auth-mfa:entity:__action-form__:field:currentPassword": "Votre mot de passe",
+  "auth-mfa:entity:__action-form__:field:mfaCode": "Votre code de l'application d'authentification",
+  "auth-mfa:entity:__action-form__:field:userId": "Personne",
+  "auth-mfa.mail.adminReset.intro":
+    "{admin} a réinitialisé l'authentification à deux facteurs de votre compte {app}.",
+  "auth-mfa.mail.adminReset.next":
+    "Toutes vos sessions et tous vos jetons d'accès dans cette organisation ont été fermés. Connectez-vous avec votre mot de passe et configurez à nouveau l'authentification à deux facteurs dans les paramètres de votre compte.",
+  "auth-mfa.mail.adminReset.notYou":
+    "Si vous ne vous y attendiez pas, contactez immédiatement les administrateurs de votre organisation.",
 };

@@ -3,7 +3,7 @@ import type { FieldCondition, FieldDefinition, SelectOptionTone } from "./fields
 import type { AccessRule, AgentScreenHints } from "./handlers.ts";
 import type { IconKey } from "./nav-icon.ts";
 import type { FieldRenderer, PlatformComponent, ScreenNavSugar, ScreenSlots } from "./screen.ts";
-import type { ActionFormRedirect } from "./screen-action-form.ts";
+import type { ActionFormRedirect, ActionFormSuccessFact } from "./screen-action-form.ts";
 import type { DashboardChartSpec, ScreenVisibility } from "./screen-dashboard.ts";
 import type {
   ListColumnSpec,
@@ -171,10 +171,15 @@ export type FieldFillAction = {
   /** Qualified query name, run with the current form values picked by `params`. */
   readonly query: string;
   /** Key in the query result written into the field; the value must be a
-   *  string or a number, anything else counts as a failed fill. */
+   *  string or a number, anything else counts as a failed fill. A date field
+   *  takes only a `yyyy-mm-dd` string. */
   readonly field: string;
+  /** While the condition is false for the current form values the field renders without the button. */
+  readonly visible?: FieldCondition;
   /** Form fields sent as the query payload (none: an empty payload). */
   readonly params?: RowFieldExtractor;
+  /** Result fields of the query shown as "label: value" rows under the field after a fill, until the user changes the value by hand. Same shape as `successFacts` of an actionForm. */
+  readonly facts?: readonly ActionFormSuccessFact[];
 };
 
 export type EmbeddedListEditSpec = {

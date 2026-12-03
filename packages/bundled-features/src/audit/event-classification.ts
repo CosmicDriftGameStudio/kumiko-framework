@@ -39,6 +39,7 @@ export const AUDIT_EVENT_STANCES: Readonly<Record<string, AuditEventStance>> = {
   "custom-fields:event:field-definition-deleted": label("field-definition-deleted"),
   "secrets:event:read": label("secret-read"),
   "sessions:event:session-revoked": label("session-revoked"),
+  "tenant:event:member-signed-out": label("member-signed-out"),
   "crypto-shredding:event:subject-forgotten": label("subject-forgotten"),
   "crypto-shredding:event:forget-denied": label("forget-denied"),
   "personal-access-tokens:event:pat-revoked": label("pat-revoked"),

@@ -513,3 +513,112 @@ describe("system scope", () => {
     expect(res.rows.some((r) => r.aggregateId === systemAggregateId)).toBe(false);
   });
 });
+
+describe("audit list facets: person and object", () => {
+  type FacetRow = { type: string; aggregateType: string; createdBy: string };
+  const WIDGET_CREATE = "audit-sec-widgets:write:widget:create";
+
+  async function listWith(filters: readonly unknown[], user: SessionUser) {
+    return stack.http.queryOk<{ rows: readonly FacetRow[] }>(AuditQueries.list, { filters }, user);
+  }
+
+  test("filtering by person returns only that person's entries", async () => {
+    await stack.http.writeOk(WIDGET_CREATE, { name: "by-admin" }, tenantAdmin());
+    await stack.http.writeOk(WIDGET_CREATE, { name: "by-hr" }, hrTenantAdmin());
+
+    const res = await listWith(
+      [{ field: "createdBy", op: "in", value: [hrAdminId] }],
+      tenantAdmin(),
+    );
+
+    expect(res.rows.length).toBeGreaterThan(0);
+    expect(res.rows.every((row) => row.createdBy === hrAdminId)).toBe(true);
+    expect(res.rows.some((row) => row.type === "widget.created")).toBe(true);
+  });
+
+  test("filtering by several persons returns the entries of each", async () => {
+    await stack.http.writeOk(WIDGET_CREATE, { name: "by-admin" }, tenantAdmin());
+    await stack.http.writeOk(WIDGET_CREATE, { name: "by-hr" }, hrTenantAdmin());
+
+    const res = await listWith(
+      [{ field: "createdBy", op: "in", value: [tenantAdminId, hrAdminId] }],
+      tenantAdmin(),
+    );
+
+    const actors = new Set(res.rows.map((row) => row.createdBy));
+    expect(actors.has(tenantAdminId)).toBe(true);
+    expect(actors.has(hrAdminId)).toBe(true);
+  });
+
+  test("the person facet stays inside the tenant: another tenant's actor yields nothing", async () => {
+    const otherTenant = testTenantId(2);
+    await seedTenant(stack.db, { id: otherTenant, key: "audit-other", name: "Other" });
+    const { id: outsiderId } = await seedUser(stack.db, {
+      email: "outsider-audit@example.com",
+      displayName: "Outsider",
+      passwordHash: await hashPassword("pw-audit-1234"),
+      emailVerified: true,
+    });
+    await seedTenantMembership(stack.db, {
+      userId: outsiderId,
+      tenantId: otherTenant,
+      roles: ["TenantAdmin"],
+    });
+    await stack.http.writeOk(
+      WIDGET_CREATE,
+      { name: "other-tenant" },
+      { id: outsiderId, tenantId: otherTenant, roles: ["TenantAdmin"] },
+    );
+
+    const res = await listWith(
+      [{ field: "createdBy", op: "in", value: [outsiderId] }],
+      tenantAdmin(),
+    );
+
+    expect(res.rows).toHaveLength(0);
+  });
+
+  test("filtering by object returns only that aggregate type", async () => {
+    await stack.http.writeOk(WIDGET_CREATE, { name: "a-widget" }, tenantAdmin());
+
+    const widgets = await listWith(
+      [{ field: "aggregateType", op: "in", value: ["widget"] }],
+      tenantAdmin(),
+    );
+    const dossiers = await listWith(
+      [{ field: "aggregateType", op: "in", value: ["dossier"] }],
+      tenantAdmin(),
+    );
+
+    expect(widgets.rows.length).toBeGreaterThan(0);
+    expect(widgets.rows.every((row) => row.aggregateType === "widget")).toBe(true);
+    expect(dossiers.rows).toHaveLength(0);
+  });
+
+  test("person and object facets combine", async () => {
+    await stack.http.writeOk(WIDGET_CREATE, { name: "by-admin" }, tenantAdmin());
+    await stack.http.writeOk(WIDGET_CREATE, { name: "by-hr" }, hrTenantAdmin());
+
+    const res = await listWith(
+      [
+        { field: "createdBy", op: "in", value: [tenantAdminId] },
+        { field: "aggregateType", op: "in", value: ["widget"] },
+      ],
+      tenantAdmin(),
+    );
+
+    expect(res.rows.length).toBeGreaterThan(0);
+    expect(
+      res.rows.every((row) => row.createdBy === tenantAdminId && row.aggregateType === "widget"),
+    ).toBe(true);
+  });
+
+  test("a person filter that is no uuid is rejected", async () => {
+    const res = await stack.http.query(
+      AuditQueries.list,
+      { filters: [{ field: "createdBy", op: "in", value: ["not-a-uuid"] }] },
+      tenantAdmin(),
+    );
+    expect([400, 422]).toContain(res.status);
+  });
+});

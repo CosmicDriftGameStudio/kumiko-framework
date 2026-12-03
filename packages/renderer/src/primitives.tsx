@@ -327,8 +327,7 @@ export type InputEndAction = {
   | { readonly label: string; readonly icon?: undefined; readonly ariaLabel?: undefined }
 );
 
-/** Button beside a single-line text/number input that fills it with a
- *  suggestion. Stays usable on a `disabled` input (the readOnly+fill case). */
+/** Fills a single-line text/number/date input with a suggestion; stays usable on a `disabled` one. */
 export type InputFillAction = {
   readonly label: string;
   readonly onPress: () => void;
@@ -588,6 +587,7 @@ export type InputProps =
        *  Dropdown-Range + ausgegraute Tage). */
       readonly min?: string;
       readonly max?: string;
+      readonly fill?: InputFillAction;
       readonly disabled?: boolean;
       readonly required?: boolean;
       readonly hasError?: boolean;

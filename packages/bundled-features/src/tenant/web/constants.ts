@@ -43,6 +43,7 @@ export const TenantHandlers = {
   enable: "tenant:write:enable",
   addMember: "tenant:write:add-member",
   removeMember: "tenant:write:remove-member",
+  signOutMember: "tenant:write:sign-out-member",
   updateMemberRoles: "tenant:write:update-member-roles",
   cancelInvitation: "tenant:write:cancel-invitation",
 } as const;
@@ -74,6 +75,9 @@ export const TenantErrors = {
   membershipNotFound: "membership_not_found",
   membershipAlreadyExists: "membership_already_exists",
   lastTenantAdmin: "last_tenant_admin",
+  cannotRemoveSelf: "cannot_remove_self",
+  cannotSignOutSelf: "cannot_sign_out_self",
+  sessionsNotMounted: "sessions_not_mounted",
   invitationSuperseded: "invitation_superseded",
   crossTenantMembershipDenied: "cross_tenant_membership_denied",
 } as const;

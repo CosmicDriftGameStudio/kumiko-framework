@@ -13,6 +13,7 @@ import {
 } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { NavOverrideProvider } from "../../app/nav.tsx";
+import { TextFileSaverProvider } from "../../app/text-file-saver-context.tsx";
 import { PageVisibilityProvider } from "../../context/page-visibility-context.tsx";
 import { rendererError, rendererWarn } from "../../dev-console.ts";
 import type {
@@ -77,6 +78,7 @@ import {
 import { createLiveDispatcher } from "../../live/index.ts";
 import { lastSegment } from "../layout/nav-tree.tsx";
 import { ScreenFocus } from "../layout/screen-focus.tsx";
+import { saveCsvTextAsFile } from "../lib/save-text-file.ts";
 import { clearFileMetaCache } from "../primitives/file-thumbnail.tsx";
 import { defaultPrimitives, ScreenWidthProvider } from "../primitives/index.tsx";
 import { ToastProvider } from "../primitives/toast.tsx";
@@ -798,32 +800,34 @@ export function createKumikoApp(options: CreateKumikoAppOptions = {}): { readonl
     >
       <BoundaryErrorHandlerContext.Provider value={handleBoundaryError}>
         <BasePathProvider basePath={basePath}>
-          <KumikoAppRoot
-            initialApp={initialApp}
-            screenQn={options.screenQn}
-            {...(options.schemaUrl !== undefined && { schemaUrl: options.schemaUrl })}
-            clientFeatures={clientFeatures}
-            providers={providers}
-            gates={gates}
-            customScreens={customScreens}
-            columnRenderers={columnRenderers}
-            extensionSectionComponents={extensionSectionComponents}
-            clientActions={clientActions}
-            contentEditors={contentEditors}
-            contentPreviews={contentPreviews}
-            resolvers={resolvers}
-            dispatcher={dispatcher}
-            sessionEndedSignal={sessionEndedSignal}
-            draftStorage={draftStorage}
-            primitives={primitives}
-            liveEvents={liveEvents}
-            localeResolver={localeResolver}
-            navAdapter={navAdapter}
-            screenWidth={options.screenWidth}
-            {...(options.translate !== undefined && { translate: options.translate })}
-            {...(options.onRowClick !== undefined && { onRowClick: options.onRowClick })}
-            {...(options.shell !== undefined && { shell: options.shell })}
-          />
+          <TextFileSaverProvider saver={saveCsvTextAsFile}>
+            <KumikoAppRoot
+              initialApp={initialApp}
+              screenQn={options.screenQn}
+              {...(options.schemaUrl !== undefined && { schemaUrl: options.schemaUrl })}
+              clientFeatures={clientFeatures}
+              providers={providers}
+              gates={gates}
+              customScreens={customScreens}
+              columnRenderers={columnRenderers}
+              extensionSectionComponents={extensionSectionComponents}
+              clientActions={clientActions}
+              contentEditors={contentEditors}
+              contentPreviews={contentPreviews}
+              resolvers={resolvers}
+              dispatcher={dispatcher}
+              sessionEndedSignal={sessionEndedSignal}
+              draftStorage={draftStorage}
+              primitives={primitives}
+              liveEvents={liveEvents}
+              localeResolver={localeResolver}
+              navAdapter={navAdapter}
+              screenWidth={options.screenWidth}
+              {...(options.translate !== undefined && { translate: options.translate })}
+              {...(options.onRowClick !== undefined && { onRowClick: options.onRowClick })}
+              {...(options.shell !== undefined && { shell: options.shell })}
+            />
+          </TextFileSaverProvider>
         </BasePathProvider>
       </BoundaryErrorHandlerContext.Provider>
     </ErrorBoundary>,

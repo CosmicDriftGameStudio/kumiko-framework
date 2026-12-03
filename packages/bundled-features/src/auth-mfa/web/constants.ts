@@ -25,6 +25,7 @@ export const AuthMfaHandlers = {
   disableEmailStart: "auth-mfa:write:disable-email-start",
   disableEmailConfirm: "auth-mfa:write:disable-email-confirm",
   emailChallengeResend: "auth-mfa:write:email-challenge-resend",
+  adminReset: "auth-mfa:write:admin-reset",
 } as const;
 
 export const MFA_FACTORS = ["totp", "email"] as const;
@@ -52,6 +53,10 @@ export const AuthMfaErrorCodes = {
   emailCodeExpired: "email_code_expired",
   noEmailAddress: "mfa_no_email_address",
   resendTooSoon: "resend_too_soon",
+  reauthFailed: "reauth_failed",
+  resetNeedsOwnMfa: "reset_needs_own_mfa",
+  cannotResetOwn: "cannot_reset_own",
+  resetNotAllowed: "reset_not_allowed",
 } as const;
 
 export const MFA_EMAIL_RESEND_COOLDOWN_SECONDS = 30;
@@ -71,3 +76,4 @@ export const MFA_ENABLE_EMAIL_SCREEN_ID = "auth-mfa-enable-email";
 export const MFA_DISABLE_EMAIL_SCREEN_ID = "auth-mfa-disable-email";
 
 export const MFA_CODE_LENGTH = 6;
+export const MFA_ADMIN_RESET_SCREEN_ID = "auth-mfa-admin-reset";

@@ -30,6 +30,8 @@ query and the fields to read, the query does the counting.
 - **Labels are translation keys**: declared with `r.translations`.
 - **`progress-list` head from the answer**: `labelParams` fills the `{month}` of the
   label from the query answer and `subtitleField` shows the period muted at the head's right.
+- **`list` title from the answer**: the same `labelParams` on a `list` panel fills the title
+  ("Recent tickets ({total} in all)") from a top-level field of the list's answer.
 - **List footer without a link**: `footerLink` with only `moreText` (no `label`)
   shows the muted "k more" count under the list.
 - **Record-bound dashboard**: `ticket-record-dashboard` binds to a record with `record`
@@ -300,6 +302,7 @@ export const ticketFeature = defineFeature("tickets", (r) => {
   r.translations({
     keys: {
       "tickets.dashboard.recent": { en: "Recent tickets" },
+      "tickets.dashboard.recent-total": { en: "Recent tickets ({total} in all)" },
       "tickets.dashboard.recent-more": { en: "{count} more tickets" },
       "tickets.dashboard.quota": { en: "Quota {month}" },
       "screen:ticket-list.title": { en: "Tickets" },
@@ -377,7 +380,9 @@ export const ticketFeature = defineFeature("tickets", (r) => {
       {
         kind: "list",
         id: "recent",
-        label: "tickets.dashboard.recent",
+        // The title takes its total from the query answer, like the quota panel's month.
+        label: "tickets.dashboard.recent-total",
+        labelParams: { total: "total" },
         query: "tickets:query:ticket:recent",
         // `badgeIcon: "sparkles"` draws an AI-prepared value as the soft blue AI pill with an icon.
         columns: ["title", { field: "status", display: "badge", badgeIcon: "sparkles" }],

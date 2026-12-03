@@ -3,6 +3,7 @@ import { AccessDeniedError } from "@cosmicdrift/kumiko-framework/errors";
 import {
   assertAssignableMembershipRoles,
   findForbiddenMembershipRole,
+  findRoleAboveActor,
 } from "./membership-roles.ts";
 
 describe("membership-roles", () => {
@@ -28,5 +29,19 @@ describe("membership-roles", () => {
 
   test("assertAssignableMembershipRoles passes legitimate roles", () => {
     expect(() => assertAssignableMembershipRoles(["Admin", "User"])).not.toThrow();
+  });
+
+  test("findRoleAboveActor blocks an unranked platform role of the target", () => {
+    expect(findRoleAboveActor(["Admin"], [], ["DataProtectionOfficer"])).toBe(
+      "DataProtectionOfficer",
+    );
+    expect(findRoleAboveActor(["TenantAdmin"], ["DataProtectionOfficer"], ["User"])).toBe(
+      "DataProtectionOfficer",
+    );
+  });
+
+  test("findRoleAboveActor still allows unranked app roles and lower ranked roles", () => {
+    expect(findRoleAboveActor(["Admin"], [], ["Billing"])).toBeUndefined();
+    expect(findRoleAboveActor(["Admin"], [], ["Editor", "User"])).toBeUndefined();
   });
 });

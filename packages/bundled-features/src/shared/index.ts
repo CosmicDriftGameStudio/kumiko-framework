@@ -151,6 +151,7 @@ export {
   type ResourceImageContentType,
   type ResourceImageFormat,
 } from "./resource-image-formats.ts";
+export { REVOKE_ALL_SESSIONS_QN, REVOKE_PAT_TOKENS_OF_USER_QN } from "./revoke-all-sessions-qn.ts";
 export {
   type RowBoundGrantResult,
   redeemRowBoundGrant,

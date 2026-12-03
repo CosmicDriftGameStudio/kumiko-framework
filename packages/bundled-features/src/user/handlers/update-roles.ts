@@ -22,12 +22,11 @@ import {
   writeFailure,
 } from "@cosmicdrift/kumiko-framework/errors";
 import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
+import { REVOKE_ALL_SESSIONS_QN } from "../../shared/index.ts";
 import { USER_STATUS, userEntity, userTable } from "../schema/user.ts";
 import { UserErrors } from "../web/constants.ts";
 
 const crud = createEventStoreExecutor(userTable, userEntity, { entityName: "user" });
-
-const REVOKE_ALL_SESSIONS_QN = "sessions:write:user-session:revoke-all-for-user";
 
 // Serializes last-SystemAdmin demotion checks globally inside the write TX
 // (dispatcher batch wraps handlers in transaction — xact lock holds through update).

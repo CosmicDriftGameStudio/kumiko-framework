@@ -4,6 +4,7 @@
 import { authMailEnCatalog } from "./en-catalog-auth-mail.ts";
 import { documentDesignerEnCatalog } from "./en-catalog-document-designer.ts";
 import { featureNamespacedEnCatalog } from "./en-catalog-feature-namespaced.ts";
+import { inboundMailEnCatalog } from "./en-catalog-inbound-mail.ts";
 import { letterEnCatalog } from "./en-catalog-letter.ts";
 import { rendererEnCatalog } from "./en-catalog-renderer.ts";
 import { userDataRightsEnCatalog } from "./en-catalog-user-data-rights.ts";
@@ -15,6 +16,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   ...userDataRightsEnCatalog,
   ...letterEnCatalog,
   ...authMailEnCatalog,
+  ...inboundMailEnCatalog,
   "audit.errors.systemScopeRequiresSystemAdmin": "Only SystemAdmin may read system events.",
   "audit.log.col.actor": "Actor",
   "audit.log.col.aggregateId": "Aggregate ID",
@@ -29,6 +31,8 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "audit.log.allTenants.description": "All events of all tenants. A row opens the details.",
   "audit.log.detail.subtitle": "One event with its actor, time and stored data.",
   "audit.log.details": "Details",
+  "audit.log.export": "Export as CSV",
+  "audit.log.export.tooManyRows": "Too many events to export. Choose a narrower time range.",
   "auth.errors.accountLocked": "Account temporarily locked.",
   "auth.errors.accountLockedRetry": "Account locked. Try again in {minutes} minutes.",
   "auth.errors.accountRestricted":
@@ -1036,8 +1040,16 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "tenant-settings.settings": "Tenant settings",
   "tenant-settings.settings.section": "Currency and language",
   "tenant-settings.settings.system": "Tenant defaults",
+  "tenant.errors.cannotRemoveSelf": "You cannot remove yourself from the team. Ask another admin.",
+  "tenant.errors.cannotSignOutSelf":
+    "You cannot sign yourself out from the member list. Use the user menu.",
+  "tenant.errors.sessionsNotMounted":
+    "Sessions cannot be ended because session management is not enabled in this installation.",
   "tenant.errors.tenantProtected": "This tenant is protected and cannot be renamed or disabled.",
   "tenant.members.actions.editRoles": "Edit roles",
+  "tenant.members.actions.signOut": "End sessions",
+  "tenant.members.actions.signOut.confirm":
+    "All sessions of {name} in this tenant will be ended. Personal API tokens stay valid. The person stays a member and can sign in again.",
   "tenant.members.cancel": "Cancel invitation",
   "tenant.members.cancel.confirm": "Cancel this invitation? The invite link will stop working.",
   "tenant.members.col.created": "Created",
@@ -1124,108 +1136,6 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "mail-transport-smtp.from": "Sender address",
   "mail-transport-smtp.from.description":
     "The address mails are sent from, for example status@example.com. Your provider must allow it.",
-  "inboundMail.accounts.col.name": "Name",
-  "inboundMail.accounts.col.address": "Address",
-  "inboundMail.accounts.col.provider": "Provider",
-  "inboundMail.accounts.col.status": "Status",
-  "inboundMail.accounts.col.connected": "Connected",
-  "inboundMail.accounts.col.lastError": "Problem",
-  "inboundMail.accounts.col.quarantined": "Quarantined",
-  "inboundMail.accounts.lastError.connection_failed":
-    "The mail server could not be reached. Syncing is retried automatically.",
-  "inboundMail.accounts.lastError.rate_limited":
-    "The mail server is limiting requests. Syncing is retried automatically.",
-  "inboundMail.accounts.lastError.message_quarantined":
-    "A mail could not be imported and was set aside. Confirm the quarantine once you have looked into it.",
-  "inboundMail.accounts.lastError.file_storage_unavailable":
-    "File storage is not available, so attachments and originals are not saved.",
-  "inboundMail.accounts.lastError.encryption_unavailable":
-    "The key store is unavailable. New mails are fetched again in the next interval.",
-  "inboundMail.accounts.lastError.ingest_unavailable":
-    "Mails cannot be imported right now. The next interval tries again.",
-  "inboundMail.accounts.errors.addressAlreadyConnected": "This mailbox is already connected.",
-  "inboundMail.accounts.errors.addressDisconnected":
-    "This mailbox was disconnected before. Use Reactivate in the mailbox list to keep its history.",
-  "inboundMail.accounts.errors.personalAddressNotOwn":
-    "A personal mailbox can only be connected with the email address of your own account. An admin connects other addresses as a shared mailbox.",
-  "inboundMail.accounts.reactivate": "Reactivate",
-  "inboundMail.accounts.quarantine": "Quarantine",
-  "inboundMail.accounts.errors.credentialRequired":
-    "This mailbox has no stored sign-in. Enter the password again to reactivate it.",
-  "inboundMail.quarantine.col.sender": "Sender",
-  "inboundMail.quarantine.col.subject": "Subject",
-  "inboundMail.quarantine.col.reason": "Reason",
-  "inboundMail.quarantine.col.mailbox": "Mailbox",
-  "inboundMail.quarantine.col.date": "Set aside",
-  "inboundMail.quarantine.retry": "Fetch again",
-  "inboundMail.quarantine.acknowledge": "Confirm",
-  "inboundMail.quarantine.reason.unparseable": "The mail could not be read.",
-  "inboundMail.quarantine.reason.invalid_message": "The mail is incomplete or invalid.",
-  "inboundMail.quarantine.reason.ingest_failed": "Importing the mail failed repeatedly.",
-  "inboundMail.accounts.acknowledgeQuarantine": "Confirm quarantine",
-  "inboundMail.accounts.status.active": "Active",
-  "inboundMail.accounts.status.auth_error": "Sign-in failed",
-  "inboundMail.accounts.status.degraded": "Interrupted",
-  "inboundMail.accounts.status.disconnected": "Disconnected",
-  "inboundMail.accounts.edit": "Rename",
-  "inboundMail.accounts.edit.submit": "Save",
-  "inboundMail.accounts.senderCheck": "Sender check",
-  "inboundMail.accounts.senderCheck.submit": "Save",
-  "inboundMail.accounts.senderCheckHint":
-    "Identifier of your mail server from the Authentication-Results header, for example mx.example.com. Enter it only if this server adds the header to every incoming mail, otherwise a sender can forge it. Only with it the system checks whether a sender is genuine. Leave empty to turn the check off.",
-  "inboundMail.accounts.disconnect": "Disconnect",
-  "inboundMail.accounts.disconnect.confirm":
-    "Disconnect this mailbox? No new mail is fetched; stored mail is kept.",
-  "inboundMail.accounts.connectImap": "Connect mailbox",
-  "inboundMail.accounts.reactivateOauth.confirm":
-    "You are taken to the provider's sign-in page. After signing in, the mailbox fetches mail again and keeps its history.",
-  "inboundMail.accounts.reconnect.invalidRow": "This mailbox cannot be reactivated from here.",
-  "inboundMail.imap.reconnect.hint":
-    "The sign-in is checked before saving. Then the system fetches the mail again.",
-  "inboundMail.imap.reconnect.submit": "Check and reconnect",
-  "inboundMail.imap.reconnect.errors.notPasswordImap":
-    "Only password IMAP mailboxes can be reconnected here.",
-  "inboundMail.imap.connect.server": "Server sign-in",
-  "inboundMail.imap.connect.submit": "Check and connect",
-  "inboundMail.imap.connect.errors.hostUnreachable":
-    "The IMAP server cannot be reached or is not allowed. Check the server name.",
-  "inboundMail.imap.connect.errors.loginRejected":
-    "The IMAP server rejected the sign-in. Check the user name and password.",
-  "inboundMail.imap.connect.errors.tlsFailed":
-    "The encrypted connection failed. Check that the port is the IMAPS port (usually 993).",
-  "inboundMail.imap.connect.errors.connectFailed":
-    "No connection to the IMAP server. Check the server name and port.",
-  "inboundMail.imap.connect.outgoing": "Sending",
-  "inboundMail.imap.connect.outgoingHint":
-    "Replies go out from this address over your own mail server, with the same user name and password. Leave the field empty if the server is called like the IMAP server, with smtp. instead of imap. Usually 587, even when your provider lists 465/SSL. Port 465 means SSL/TLS, every other port means STARTTLS.",
-  "inboundMail.imap.connect.senderCheck": "Sender check",
-  "inboundMail.imap.connect.senderCheckHint":
-    "Identifier of your mail server from the Authentication-Results header, for example mx.example.com. Enter it only if this server adds the header to every incoming mail, otherwise a sender can forge it. Only with it the system checks whether a sender is genuine. Leave empty if unknown.",
-  "inboundMail.imap.connect.errors.smtpHostUnreachable":
-    "Receiving works, but sending does not: the outgoing server cannot be reached or is not allowed. Check its name.",
-  "inboundMail.imap.connect.errors.smtpLoginRejected":
-    "Receiving works, but sending does not: the outgoing server rejected the sign-in.",
-  "inboundMail.imap.connect.errors.smtpTlsFailed":
-    "Receiving works, but sending does not: the encrypted connection to the outgoing server on port {port} failed.",
-  "inboundMail.imap.connect.errors.smtpConnectFailed":
-    "Receiving works, but sending does not: no connection to the outgoing server on port {port}.",
-  "inboundMail.send.errors.notConfigured":
-    "Sending is not set up for this mailbox. Connect the mailbox again with its outgoing server.",
-  "inboundMail.send.errors.loginRejected":
-    "The outgoing mail server rejected the sign-in. Check the mailbox password.",
-  "inboundMail.send.errors.serverUnreachable":
-    "The outgoing mail server cannot be reached. Try again later.",
-  "inboundMail.send.errors.rejected":
-    "The outgoing mail server refused the mail. Check the recipient address.",
-  "inboundMail.send.errors.outcomeUnknown":
-    "It is unclear whether this mail was sent. Check the mailbox's sent folder before you send it again.",
-  "inboundMail.send.errors.invalidMessage":
-    "The mail was not sent: a recipient, the subject or the reply reference is invalid.",
-  "inboundMail.send.errors.attachmentInvalid":
-    "The mail was not sent: an attachment is no longer available.",
-  "inboundMail.send.errors.attachmentsTooLarge":
-    "The mail was not sent: the attachments together are larger than 18 MB.",
-  "inboundMail.errors.invalidCursor": "The pagination cursor is invalid.",
   "audit.log.event": "{entity} {action}",
   "audit.log.action.created": "created",
   "audit.log.action.updated": "updated",
@@ -1279,6 +1189,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "audit.log.event.field-definition-deleted": "Custom field deleted",
   "audit.log.event.secret-read": "Secret read",
   "audit.log.event.session-revoked": "Session ended",
+  "audit.log.event.member-signed-out": "Member's sessions ended",
   "audit.log.event.subject-forgotten": "Person forgotten (data erased)",
   "audit.log.event.forget-denied": "Erasure request denied",
   "audit.log.event.pat-revoked": "Access token revoked",
@@ -1497,4 +1408,30 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.passkey.add.emailCode": "Code from the e-mail",
   "auth.passkey.add.codeSent": "We sent a 6-digit code to your e-mail address.",
   "auth.passkey.errors.codeInvalid": "The code is not correct or has expired.",
+  "auth.mfa.errors.reauthFailed": "Password or code is incorrect.",
+  "auth.mfa.errors.resetNeedsOwnMfa":
+    "Resetting needs an authenticator app on your own account. Set one up (turn off the e-mail code first if it is on), then try again.",
+  "auth.mfa.errors.cannotResetOwn": "You cannot reset your own two-factor authentication here.",
+  "auth.mfa.errors.resetNotAllowed": "This user's two-factor authentication cannot be reset.",
+  "auth-mfa.config.required": "Two-factor authentication required",
+  "auth-mfa.config.required.description":
+    "Who has to sign in with a second factor. Stricter than the default is possible, weaker is not.",
+  "auth-mfa.errors.policyOnlyTighten":
+    "The requirement can only be tightened, not relaxed below the inherited setting.",
+  "auth-mfa.settings": "Two-factor authentication",
+  "auth-mfa.settings.system": "Two-factor authentication defaults",
+  "auth-mfa.settings.section": "Sign-in requirement",
+  "auth-mfa.mail.adminReset.subject": "{app}: Two-factor authentication was reset",
+  "auth-mfa.mail.adminReset.unknownAdmin": "An administrator",
+  "auth-mfa.screen.auth-mfa-admin-reset.subtitle":
+    "For when the person can no longer use their second factor and has no recovery codes left. The person is signed out and receives an email. They then set up two-factor authentication again. Confirm with your own password and code.",
+  "mfa.adminReset.submit": "Reset",
+  "mfa.adminReset.done":
+    "Two-factor authentication was reset. The person is signed out and has been notified by email.",
+  "auth-mfa.mail.adminReset.intro":
+    "{admin} reset the two-factor authentication of your {app} account.",
+  "auth-mfa.mail.adminReset.next":
+    "All your sessions and access tokens in this organization were signed out. Sign in with your password and set up two-factor authentication again in your account settings.",
+  "auth-mfa.mail.adminReset.notYou":
+    "If you did not expect this, contact the administrators of your organization right away.",
 };

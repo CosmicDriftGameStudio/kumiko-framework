@@ -46,6 +46,29 @@ export const technicalEntriesFilterSchema = z.strictObject({
   value: z.array(z.literal(INCLUDE_TECHNICAL_FILTER)).max(1),
 });
 
+const MAX_FACET_VALUES = 100;
+
+// The person facet is a reference facet on the actor column and sends exactly this shape.
+export const actorFilterSchema = z.strictObject({
+  field: z.literal("createdBy"),
+  op: z.literal("in"),
+  value: z.array(z.uuid()).max(MAX_FACET_VALUES),
+});
+
+// The object facet is a select facet on the aggregate type column.
+export const objectFilterSchema = z.strictObject({
+  field: z.literal("aggregateType"),
+  op: z.literal("in"),
+  value: z.array(z.string().min(1)).max(MAX_FACET_VALUES),
+});
+
+export function facetValuesOf(
+  filters: readonly { readonly field: string; readonly value: readonly string[] }[] | undefined,
+  field: string,
+): readonly string[] | undefined {
+  return filters?.find((f) => f.field === field)?.value;
+}
+
 export function includesTechnicalEntries(
   filters: readonly { readonly field: string; readonly value: readonly unknown[] }[] | undefined,
 ): boolean {
@@ -84,6 +107,8 @@ export type AuditListFilters = {
   eventType?: string | undefined;
   search?: string | undefined;
   userId?: string | undefined;
+  actorIds?: readonly string[] | undefined;
+  aggregateTypes?: readonly string[] | undefined;
   from?: string | undefined;
   to?: string | undefined;
   cursor?: string | undefined;
@@ -96,9 +121,31 @@ export type AuditListFilters = {
 export function aggregateTypeCondition(
   aggregateType: string | undefined,
   hidden: readonly string[] | undefined,
+  facetTypes?: readonly string[] | undefined,
 ): unknown {
-  if (hidden === undefined) return aggregateType;
-  return { ...(aggregateType !== undefined && { in: [aggregateType] }), notIn: hidden };
+  if (hidden === undefined && facetTypes === undefined) return aggregateType;
+  // The facet narrows the requested type, never widens it.
+  const allowed =
+    facetTypes === undefined
+      ? aggregateType === undefined
+        ? undefined
+        : [aggregateType]
+      : aggregateType === undefined
+        ? facetTypes
+        : facetTypes.filter((type) => type === aggregateType);
+  return {
+    ...(allowed !== undefined && { in: allowed }),
+    ...(hidden !== undefined && { notIn: hidden }),
+  };
+}
+
+/** Who acted: the single `userId` and the person facet both narrow, so both must hold. */
+function actorCondition(
+  userId: string | undefined,
+  actorIds: readonly string[] | undefined,
+): unknown {
+  if (actorIds === undefined) return userId || undefined;
+  return userId ? { in: actorIds.filter((id) => id === userId) } : { in: actorIds };
 }
 
 /** `tenantCondition` is a tenant id, or an operator object for reads across tenants. */
@@ -111,6 +158,7 @@ export function buildAuditWhere(
   const aggregateType = aggregateTypeCondition(
     p.aggregateType || undefined,
     p.hiddenAggregateTypes,
+    p.aggregateTypes,
   );
   if (aggregateType !== undefined) where["aggregateType"] = aggregateType;
   if (p.aggregateId) where["aggregateId"] = p.aggregateId;
@@ -121,7 +169,8 @@ export function buildAuditWhere(
       ...(!p.includeTechnical && { notIn: TECHNICAL_EVENT_TYPES }),
     };
   }
-  if (p.userId) where["createdBy"] = p.userId;
+  const actor = actorCondition(p.userId, p.actorIds);
+  if (actor !== undefined) where["createdBy"] = actor;
   const range = buildDateRange(p.from, p.to);
   if (range) where["createdAt"] = range;
   const cursor = p.cursor ?? p.before;

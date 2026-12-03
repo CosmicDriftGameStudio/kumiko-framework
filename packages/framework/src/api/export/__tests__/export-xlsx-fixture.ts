@@ -77,14 +77,33 @@ export const exportFeature = defineFeature("xl", (r) => {
     }),
     access: OPEN_TO_ALL,
     outputSchema: z.object({
-      rows: z.array(z.object({ id: z.string(), label: z.string(), score: z.number() })),
+      rows: z.array(
+        z.object({
+          id: z.string(),
+          label: z.string(),
+          score: z.number(),
+          decision: z.string(),
+          decidedAt: z.string(),
+          decisions: z.array(z.string()),
+          statuses: z.array(z.string()),
+          decidedOn: z.string(),
+          closedAt: z.string(),
+        }),
+      ),
       nextCursor: z.string().nullable(),
     }),
     handler: async ({ payload }) => {
+      const decisions = ["approved", "rejected", "legacy-value"];
       const all = ["alpha", "beta", "gamma"].map((label, i) => ({
         id: `row-${i}`,
         label,
         score: i + 1,
+        decision: decisions[i] ?? "approved",
+        decidedAt: "2026-06-01T22:30:00.000Z",
+        decisions: i === 0 ? ["approved", "legacy-value"] : ["rejected"],
+        statuses: i === 0 ? ["open", "paid"] : ["paid"],
+        decidedOn: "2026-06-01",
+        closedAt: "2026-06-01T22:30:00.000Z",
       }));
       const offset = payload.offset ?? 0;
       return { rows: all.slice(offset, offset + (payload.limit ?? 200)), nextCursor: null };
@@ -105,6 +124,11 @@ export const exportFeature = defineFeature("xl", (r) => {
       "entity:item:field:contacts": { en: "Contacts", de: "Kontakte" },
       "entity:item:field:status:option:open": { en: "Open", de: "Offen" },
       "entity:item:field:status:option:paid": { en: "Paid", de: "Bezahlt" },
+      // Authored without the "xl:" prefix, the way an app writes projection labels.
+      "xl.rows.col.decision": { en: "Decision", de: "Entscheidung" },
+      "xl.rows.col.decidedAt": { en: "Decided at", de: "Entschieden am" },
+      "xl.rows.decision.approved": { en: "Approved", de: "Genehmigt" },
+      "xl.rows.decision.rejected": { en: "Rejected", de: "Abgelehnt" },
     },
   });
   r.screen({
@@ -135,7 +159,30 @@ export const exportFeature = defineFeature("xl", (r) => {
     id: "item-rows",
     type: "projectionList",
     query: "xl:query:item:rows",
-    columns: ["label", { field: "score", valueType: "number" }],
+    columns: [
+      "label",
+      { field: "score", valueType: "number" },
+      {
+        field: "decision",
+        label: "xl.rows.col.decision",
+        renderer: { format: "enumOption", keyPrefix: "xl.rows.decision." },
+      },
+      {
+        field: "decidedAt",
+        label: "xl.rows.col.decidedAt",
+        renderer: { format: "timestamp", timeZone: "Asia/Tokyo" },
+      },
+      // Array values: each element is translated on its own, as the web list does.
+      {
+        field: "decisions",
+        renderer: { format: "enumOption", keyPrefix: "xl.rows.decision." },
+      },
+      // The field-option convention: "xl:entity:item:field:status:option:<value>".
+      { field: "statuses", renderer: { format: "enumOption", optionsOf: "xl:item.status" } },
+      { field: "decidedOn", renderer: { format: "date" } },
+      // An invalid zone falls back to the zone of the request.
+      { field: "closedAt", renderer: { format: "timestamp", timeZone: "Not/AZone" } },
+    ],
     table: { export: { xlsx: true } },
   });
 });

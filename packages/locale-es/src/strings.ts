@@ -71,6 +71,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
     "Todos los eventos de todos los inquilinos. Una fila abre los detalles.",
   "audit.log.detail.subtitle": "Un evento con su actor, fecha y datos almacenados.",
   "audit.log.details": "Detalles",
+  "audit.log.export": "Exportar como CSV",
+  "audit.log.export.tooManyRows": "Demasiados eventos para exportar. Elija un periodo más corto.",
   "audit:nav.auditLog": "Registro de auditoría",
   "audit:nav.auditLogAllTenants": "Auditoría global",
   "auth-mfa:entity:__action-form__:field:code": "Código",
@@ -1796,9 +1798,18 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "tenant-settings.settings.section": "Moneda e idioma",
   "tenant-settings.settings.system":
     "Ajustes de la organización (valor predeterminado de la plataforma)",
+  "tenant.errors.cannotSignOutSelf":
+    "No puedes cerrar tu propia sesión desde la lista de miembros. Usa el menú de usuario.",
+  "tenant.errors.cannotRemoveSelf":
+    "No puedes eliminarte a ti mismo del equipo. Pide a otro administrador que lo haga.",
+  "tenant.errors.sessionsNotMounted":
+    "No se pueden cerrar las sesiones porque la gestión de sesiones no está activa en esta instalación.",
   "tenant.errors.tenantProtected":
     "Esta organización está protegida y no se puede renombrar ni desactivar.",
   "tenant.members.actions.editRoles": "Editar roles",
+  "tenant.members.actions.signOut": "Cerrar las sesiones",
+  "tenant.members.actions.signOut.confirm":
+    "Se cerrarán todas las sesiones de {name} en esta organización. Los tokens de API personales siguen siendo válidos. La persona sigue siendo miembro y puede volver a iniciar sesión.",
   "tenant.members.cancel": "Cancelar",
   "tenant.members.cancel.confirm": "¿Cancelar esta invitación? El enlace dejará de funcionar.",
   "tenant.members.col.created": "Creado",
@@ -2665,6 +2676,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "audit.log.event.field-definition-deleted": "Campo personalizado eliminado",
   "audit.log.event.secret-read": "Secreto leído",
   "audit.log.event.session-revoked": "Sesión finalizada",
+  "audit.log.event.member-signed-out": "Sesiones cerradas",
   "audit.log.event.subject-forgotten": "Persona olvidada (datos borrados)",
   "audit.log.event.forget-denied": "Solicitud de supresión denegada",
   "audit.log.event.pat-revoked": "Token de acceso revocado",
@@ -3377,6 +3389,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "tenant:write:remove-member:title": "Quitar miembro",
   "tenant:write:remove-member:field:userId": "Usuario",
   "tenant:write:remove-member:field:tenantId": "Organización",
+  "tenant:write:sign-out-member:title": "Cerrar las sesiones de un miembro",
+  "tenant:write:sign-out-member:field:userId": "Usuario",
   "document-draft:write:discard:title": "Descartar borrador",
   "document-draft:write:discard:field:id": "Borrador",
   "document-draft:write:discard:field:base": "Versión del borrador",
@@ -3780,4 +3794,44 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
     "Usa este código para desactivar la verificación en dos pasos:",
   "auth-mfa:notify.mfa-email-disable-code.label":
     "Código para desactivar la verificación en dos pasos",
+  "auth.mfa.errors.reauthFailed": "La contraseña o el código no es correcto.",
+  "auth.mfa.errors.resetNeedsOwnMfa":
+    "Para restablecer, tu propia cuenta necesita una app de autenticación. Configúrala (desactiva antes el código por correo, si está activo) y vuelve a intentarlo.",
+  "auth.mfa.errors.cannotResetOwn":
+    "Aquí no puedes restablecer tu propia verificación en dos pasos.",
+  "auth.mfa.errors.resetNotAllowed":
+    "No se puede restablecer la verificación en dos pasos de este usuario.",
+  "auth-mfa.config.required": "Verificación en dos pasos obligatoria",
+  "auth-mfa.config.required.description":
+    "Quién debe iniciar sesión con un segundo factor. Se puede endurecer respecto al valor predeterminado, pero no relajar.",
+  "auth-mfa.errors.policyOnlyTighten":
+    "La obligación solo se puede endurecer, no relajar por debajo del ajuste heredado.",
+  "screen:auth-mfa-tenant.title": "Verificación en dos pasos",
+  "screen:auth-mfa-system.title": "Valores predeterminados de la verificación en dos pasos",
+  "auth-mfa.settings": "Verificación en dos pasos",
+  "auth-mfa.settings.system": "Valores predeterminados de la verificación en dos pasos",
+  "auth-mfa.settings.section": "Requisito al iniciar sesión",
+  "config:entity:__config-edit__:field:required:option:optional": "Opcional",
+  "config:entity:__config-edit__:field:required:option:systemAdmins":
+    "Obligatoria para administradores del sistema",
+  "config:entity:__config-edit__:field:required:option:admins": "Obligatoria para administradores",
+  "config:entity:__config-edit__:field:required:option:all": "Obligatoria para todos",
+  "auth-mfa:notify.admin-reset.label": "Restablecimiento en dos pasos por un administrador",
+  "auth-mfa.mail.adminReset.subject": "{app}: Se restableció la verificación en dos pasos",
+  "auth-mfa.mail.adminReset.unknownAdmin": "Un administrador",
+  "screen:auth-mfa-admin-reset.title": "Restablecer la verificación en dos pasos",
+  "auth-mfa.screen.auth-mfa-admin-reset.subtitle":
+    "Para el caso de que la persona ya no pueda usar su segundo factor y no le queden códigos de recuperación. La persona se desconecta y recibe un correo. Después vuelve a configurar la autenticación de dos factores. Confirma con tu propia contraseña y tu código.",
+  "mfa.adminReset.submit": "Restablecer",
+  "mfa.adminReset.done":
+    "Se restableció la verificación en dos pasos. La persona se ha desconectado y ha recibido un correo.",
+  "auth-mfa:entity:__action-form__:field:currentPassword": "Tu contraseña",
+  "auth-mfa:entity:__action-form__:field:mfaCode": "Tu código de la app de autenticación",
+  "auth-mfa:entity:__action-form__:field:userId": "Persona",
+  "auth-mfa.mail.adminReset.intro":
+    "{admin} restableció la verificación en dos pasos de tu cuenta de {app}.",
+  "auth-mfa.mail.adminReset.next":
+    "Se cerraron todas tus sesiones y tokens de acceso en esta organización. Inicia sesión con tu contraseña y vuelve a configurar la verificación en dos pasos en los ajustes de tu cuenta.",
+  "auth-mfa.mail.adminReset.notYou":
+    "Si no lo esperabas, ponte en contacto de inmediato con los administradores de tu organización.",
 };

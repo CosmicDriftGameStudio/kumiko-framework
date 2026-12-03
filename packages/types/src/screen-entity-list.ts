@@ -541,10 +541,10 @@ export type RowActionClientAction = {
   readonly successMessage?: string | false;
 };
 
-// ToolbarAction — button in the list header. Three variants: navigate to
+// ToolbarAction — button in the list header. Four variants: navigate to
 // another screen (e.g. a full-page actionForm), dispatch a handler directly
-// (e.g. "Sync All" without a form), or mount an actionForm in a Drawer
-// without leaving the list.
+// (e.g. "Sync All" without a form), mount an actionForm in a Drawer
+// without leaving the list, or download the filtered list as a CSV file.
 export type ToolbarAction = (
   | {
       readonly kind: "navigate";
@@ -602,6 +602,18 @@ export type ToolbarAction = (
       /** `"wide"` opens a broad panel (up to 1280px) instead of the standard width; `"popup"` fills the viewport minus a 24px margin. */
       readonly width?: "wide" | "popup";
     }
+  | {
+      readonly kind: "exportCsv";
+      readonly id: string;
+      readonly label: string;
+      /** Qualified name of a query. It receives the list's current filter
+       *  input (facets, search, date range) without paging and sorting and
+       *  returns `{ fileName: string; csv: string }`. entityList and
+       *  projectionList toolbars only; elsewhere, and on platforms without a
+       *  file download (native), the action is not shown. */
+      readonly query: string;
+      readonly style?: "primary" | "secondary";
+    }
 ) & {
   /** Icon of the button, in every list (entityList, projectionList, relatedList). Without it the id-derived default applies (`create` → plus). */
   readonly icon?: IconKey;
@@ -647,6 +659,11 @@ export type RelatedListToolbarAction =
       /** Values extracted from the parent record, prefilling the drawer's
        *  actionForm. Without a parent record the action stays hidden. */
       readonly params?: RowFieldExtractor;
+    })
+  // Present only so a plain ToolbarAction stays assignable; a relatedList has no list filter to export, so the renderer drops it.
+  | (Extract<ToolbarAction, { readonly kind: "exportCsv" }> & {
+      readonly visible?: FieldCondition;
+      readonly params?: undefined;
     });
 
 /** An extra choice on a facet next to the field's own options: a named

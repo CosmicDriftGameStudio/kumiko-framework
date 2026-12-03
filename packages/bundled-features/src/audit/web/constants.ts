@@ -26,6 +26,7 @@ export const INCLUDE_TECHNICAL_FILTER = "include-technical" as const;
 
 export const AuditQueries = {
   list: "audit:query:list",
+  export: "audit:query:export",
   details: "audit:query:details",
   listAllTenants: "audit:query:list-all-tenants",
   detailsAllTenants: "audit:query:details-all-tenants",

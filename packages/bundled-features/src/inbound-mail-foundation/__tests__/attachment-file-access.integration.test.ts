@@ -12,6 +12,7 @@ import {
   resetPiiSubjectKmsForTests,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { resetInboundInMemory, seedInboundMessage } from "../../inbound-provider-inmemory/index.ts";
+import { seedTenantMembership } from "../../tenant/seeding.ts";
 import { inboundMessageAggregateId } from "../aggregate-id.ts";
 import { INBOUND_MESSAGE_AGGREGATE_TYPE } from "../events.ts";
 import { InboundMailFoundationHandlers, InboundMailFoundationQueries } from "../index.ts";
@@ -77,6 +78,11 @@ async function fileStatusAs(user: ReturnType<typeof createTestUser>, fileId: str
 describe("download of a mail attachment", () => {
   test("personal mailbox: only the owner may open it, admins and privileged file roles get 404", async () => {
     const connector = adminFor(6801);
+    await seedTenantMembership(env.stack.db, {
+      userId: connector.id,
+      tenantId: connector.tenantId,
+      roles: ["User"],
+    });
     const { accountId } = await env.stack.http.writeOk<{ accountId: string }>(
       InboundMailFoundationHandlers.connectAccount,
       {

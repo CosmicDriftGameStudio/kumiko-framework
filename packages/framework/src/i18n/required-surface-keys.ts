@@ -177,6 +177,7 @@ function pushEditFieldTextKeys(out: Set<string>, spec: EditFieldSpec, treatAsKey
     if (typeof affix === "string") pushKey(out, affix, treatAsKey);
   }
   pushKey(out, spec.fillAction?.label, treatAsKey);
+  for (const fact of spec.fillAction?.facts ?? []) pushKey(out, fact.label, treatAsKey);
   for (const chip of spec.aiAssist?.chips ?? []) pushKey(out, chip.label, treatAsKey);
   pushKey(out, spec.aiAssist?.prompt?.placeholder, treatAsKey);
 }

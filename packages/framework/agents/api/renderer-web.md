@@ -1000,6 +1000,7 @@ type InputProps =
     locale?: string; // Locale for display and input parsing.
     min?: string; // Datumsgrenzen als ISO `yyyy-mm-dd` — begrenzen Picker (Jahres- Dropdown-Range + ausgegraute Tage).
     max?: string;
+    fill?: InputFillAction;
     disabled?: boolean;
     required?: boolean;
     hasError?: boolean;

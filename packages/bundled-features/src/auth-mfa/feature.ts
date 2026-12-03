@@ -6,9 +6,12 @@ import {
 import { type FeatureWithEnvSchema, featureWithEnvSchema } from "@cosmicdrift/kumiko-framework/env";
 import { EXT_ACCOUNT_CLAIM_CLEANUP } from "../auth-foundation/index.ts";
 import { mfaAccountClaimCleanup } from "./account-claim-cleanup.ts";
-import { type MfaRequiredPolicy, mfaRequiredConfigKey } from "./config.ts";
+import { registerAdminResetMail } from "./admin-reset-mail.ts";
+import { mfaRequiredConfigKey } from "./config.ts";
 import { authMfaEnvSchema } from "./env.ts";
 import type { BindMfaTokenSecrets } from "./feature-exports.ts";
+import type { AuthMfaFeatureOptions } from "./feature-options.ts";
+import { createAdminResetHandler } from "./handlers/admin-reset.write.ts";
 import { createChallengeInfoQuery } from "./handlers/challenge-info.query.ts";
 import { createDisableHandler } from "./handlers/disable.write.ts";
 import { createDisableEmailConfirmHandler } from "./handlers/disable-email-confirm.write.ts";
@@ -28,12 +31,13 @@ import { mfaStatusQuery } from "./handlers/status.query.ts";
 import { createMfaVerifyHandler } from "./handlers/verify.write.ts";
 import { AUTH_MFA_FEATURE_I18N } from "./i18n.ts";
 import { createMfaCodeVerifier } from "./mfa-code-verifier.ts";
-import { resolveMfaFactors } from "./mfa-factors.ts";
+import { assertAdminResetFactors, resolveMfaFactors } from "./mfa-factors.ts";
 import { createMfaStatusChecker } from "./mfa-status-checker.ts";
 import { registerMfaEmailNotifications } from "./register-email-notifications.ts";
 import { userMfaEntity } from "./schema/user-mfa.ts";
 import { userMfaEmailEntity } from "./schema/user-mfa-email.ts";
 import {
+  mfaAdminResetScreen,
   mfaDisableEmailScreen,
   mfaDisableScreen,
   mfaEnableEmailScreen,
@@ -48,34 +52,9 @@ import {
   userMfaEmailExportHook,
   userMfaExportHook,
 } from "./user-data-hooks.ts";
-import type { MfaFactor } from "./web/constants.ts";
 
 const REENCRYPT_ESCAPE_HATCH_REASON =
   "re-encrypts MFA secrets of every tenant's users with the new master key";
-
-export type AuthMfaFeatureOptions = {
-  // HMAC secret for the stateless enable-flow token (carries the generated
-  // TOTP secret + recovery-code hashes between enable.start and
-  // enable.confirm). Distinct secret from any other token flow in the app —
-  // do not reuse passwordReset.hmacSecret. Unset: MFA_SETUP_TOKEN_SECRET or
-  // derived from the master secret when the boot binds the token secrets.
-  readonly setupTokenSecret?: string;
-  // otpauth:// URI issuer — shown in the user's authenticator app next to
-  // the account label ("Kumiko: jane@example.com").
-  readonly issuer: string;
-  // HMAC secret for the login-flow challenge token (carries {userId,
-  // tenantId} between the password-check and /auth/mfa/verify). Distinct
-  // secret from setupTokenSecret — a compromised setup-token secret must
-  // not also forge login challenges. Unset: same fallback as setupTokenSecret.
-  readonly challengeTokenSecret?: string;
-  // App-wide MFA enforcement default when no tenant row overrides it.
-  // Tenant admins cannot change the policy (system-only write), so this plus
-  // system writes is the only way to set it. Defaults to "optional".
-  readonly requiredPolicy?: MfaRequiredPolicy;
-  // Second factors offered to users, default ["totp"]. A user has at most one
-  // active factor; requiredPolicy is met by either. "email" needs `delivery`.
-  readonly factors?: readonly MfaFactor[];
-};
 
 function hasBothExplicitSecrets(opts: AuthMfaFeatureOptions): boolean {
   return (
@@ -90,6 +69,7 @@ export function createAuthMfaFeature(
   opts: AuthMfaFeatureOptions,
 ): FeatureWithEnvSchema<FeatureDefinition, typeof authMfaEnvSchema.shape> {
   const factors = resolveMfaFactors(opts.factors);
+  assertAdminResetFactors(opts.adminReset, factors);
   const hasTotp = factors.includes("totp");
   const hasEmail = factors.includes("email");
   const feature: FeatureDefinition = defineFeature("auth-mfa", (r) => {
@@ -108,7 +88,19 @@ export function createAuthMfaFeature(
     // the app boots clean and the first MFA login dies at runtime on an
     // unknown handler instead of failing at mount time.
     r.requires({ features: ["tenant"] });
-    r.config({ keys: { required: mfaRequiredConfigKey(opts.requiredPolicy) } });
+    r.config({
+      keys: {
+        required: mfaRequiredConfigKey(
+          opts.requiredPolicy,
+          opts.tenantMayTightenRequiredPolicy === true,
+        ),
+      },
+    });
+    if (opts.adminReset) {
+      r.requires({ features: ["delivery"] });
+      registerAdminResetMail(r);
+      r.screen(mfaAdminResetScreen);
+    }
 
     // Declarative secretMint screens (mint -> reveal -> confirm with a code); the app
     // places them via r.nav in its settings area, like personal-access-tokens.
@@ -256,6 +248,9 @@ export function createAuthMfaFeature(
           },
         }),
       ),
+      ...(opts.adminReset && {
+        adminReset: r.writeHandler(createAdminResetHandler(opts.adminReset)),
+      }),
     };
 
     const queries = {
@@ -275,6 +270,7 @@ export function createAuthMfaFeature(
       },
       issuer: opts.issuer,
       ...(opts.requiredPolicy && { requiredPolicy: opts.requiredPolicy }),
+      tenantMayTighten: opts.tenantMayTightenRequiredPolicy === true,
     });
 
     // No late-bind needed, same as checkMfaStatus.

@@ -18,3 +18,12 @@ export function resolveMfaFactors(factors: readonly MfaFactor[] | undefined): re
   }
   return resolved;
 }
+
+// The acting admin confirms a reset with an authenticator code, so without "totp" no admin could ever reset.
+export function assertAdminResetFactors(adminReset: unknown, factors: readonly MfaFactor[]): void {
+  if (adminReset && !factors.includes("totp")) {
+    throw new Error(
+      '[auth-mfa] adminReset needs "totp" in factors, the acting admin confirms with an authenticator code',
+    );
+  }
+}

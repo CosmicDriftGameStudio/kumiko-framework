@@ -11,6 +11,7 @@ import {
   seedInboundMessage,
   seedRejectedInboundMessage,
 } from "../../inbound-provider-inmemory/index.ts";
+import { seedTenantMembership } from "../../tenant/seeding.ts";
 import { InboundMailFoundationHandlers, InboundMailFoundationQueries } from "../constants.ts";
 import { INBOUND_MAIL_FOUNDATION_I18N } from "../i18n.ts";
 import { resolveInboundMailRoles } from "../mail-roles.ts";
@@ -143,6 +144,11 @@ describe("quarantine:list", () => {
       tenantId: owner.tenantId,
       roles: ["TenantAdmin"],
     });
+    await seedTenantMembership(env.stack.db, {
+      userId: owner.id,
+      tenantId: owner.tenantId,
+      roles: ["User"],
+    });
     const accountId = await connect(owner, "user", "mine@tenant.example");
     seedRejectedInboundMessage(accountId, "u-1");
     await createMailSupervisor(env.stack).pollOnce();
@@ -160,6 +166,11 @@ describe("quarantine:list", () => {
       id: 6811,
       tenantId: owner.tenantId,
       roles: ["TenantAdmin"],
+    });
+    await seedTenantMembership(env.stack.db, {
+      userId: owner.id,
+      tenantId: owner.tenantId,
+      roles: ["User"],
     });
     const personalId = await connect(owner, "user", "private@tenant.example");
     const sharedId = await connect(owner, "shared", "team@tenant.example");
@@ -192,6 +203,11 @@ describe("quarantine:list", () => {
   test("acknowledging one row leaves the other open, and a stranger may not", async () => {
     const admin = adminFor(6805);
     const stranger = createTestUser({ id: 6806, tenantId: admin.tenantId, roles: ["User"] });
+    await seedTenantMembership(env.stack.db, {
+      userId: admin.id,
+      tenantId: admin.tenantId,
+      roles: ["User"],
+    });
     const accountId = await connect(admin, "user", "ack@tenant.example");
     await quarantineTwo(accountId);
 

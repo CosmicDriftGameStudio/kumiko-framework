@@ -145,6 +145,11 @@ export {
   useReturnTarget,
 } from "./app/return-to.tsx";
 export { ScreenMissingState } from "./app/screen-shared.tsx";
+export {
+  type TextFileSaver,
+  TextFileSaverProvider,
+  useTextFileSaver,
+} from "./app/text-file-saver-context.tsx";
 export type { EmbeddedScreenTarget } from "./app/use-embedded-screen.ts";
 export { useEmbeddedScreen } from "./app/use-embedded-screen.ts";
 export { useRecordActions } from "./app/use-record-actions.ts";

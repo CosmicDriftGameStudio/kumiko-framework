@@ -9,6 +9,15 @@ export const TENANT_I18N: Readonly<Record<string, LocalizedString>> = {
   "screen:invite-create.title": { en: "New invitation" },
   "screen:member-roles-edit.title": { en: "Edit roles" },
   "tenant.nav.members": { en: "Team" },
+  "tenant.errors.cannotSignOutSelf": {
+    en: "You cannot sign yourself out from the member list. Use the user menu.",
+  },
+  "tenant.errors.cannotRemoveSelf": {
+    en: "You cannot remove yourself from the team. Ask another admin.",
+  },
+  "tenant.errors.sessionsNotMounted": {
+    en: "Sessions cannot be ended because session management is not enabled in this installation.",
+  },
   "tenant.errors.tenantProtected": {
     en: "This tenant is protected and cannot be renamed or disabled.",
   },
@@ -27,6 +36,10 @@ export const TENANT_I18N: Readonly<Record<string, LocalizedString>> = {
   "tenant.company.companyIban": { en: "IBAN" },
   "tenant.company.companyBic": { en: "BIC" },
   "tenant.members.actions.editRoles": { en: "Edit roles" },
+  "tenant.members.actions.signOut": { en: "End sessions" },
+  "tenant.members.actions.signOut.confirm": {
+    en: "All sessions of {name} in this tenant will be ended. Personal API tokens stay valid. The person stays a member and can sign in again.",
+  },
   "tenant.members.col.email": { en: "Email" },
   "tenant.members.col.roles": { en: "Roles" },
   "tenant.members.col.status": { en: "Status" },
@@ -96,6 +109,10 @@ export const TENANT_HANDLER_I18N = handlerTranslationKeys("tenant", {
     "remove-member": {
       title: { en: "Remove member" },
       fields: { userId: { en: "User" }, tenantId: { en: "Tenant" } },
+    },
+    "sign-out-member": {
+      title: { en: "End a member's sessions" },
+      fields: { userId: { en: "User" } },
     },
   },
 });

@@ -1,4 +1,8 @@
-import type { WriteFailure } from "@cosmicdrift/kumiko-framework/errors";
+import {
+  AccessDeniedError,
+  type WriteFailure,
+  writeFailure,
+} from "@cosmicdrift/kumiko-framework/errors";
 import { unprocessable } from "../shared/index.ts";
 import { AuthMfaErrorCodes as Code } from "./web/constants.ts";
 
@@ -56,4 +60,27 @@ export function tooManyAttempts(retryAfterSeconds: number): WriteFailure {
   return unprocessable(Code.tooManyAttempts, "auth.mfa.errors.tooManyAttempts", {
     retryAfterSeconds,
   });
+}
+
+export function reauthFailed(): WriteFailure {
+  return unprocessable(Code.reauthFailed, "auth.mfa.errors.reauthFailed");
+}
+
+export function resetNeedsOwnMfa(): WriteFailure {
+  return unprocessable(Code.resetNeedsOwnMfa, "auth.mfa.errors.resetNeedsOwnMfa");
+}
+
+export function cannotResetOwn(): WriteFailure {
+  return unprocessable(Code.cannotResetOwn, "auth.mfa.errors.cannotResetOwn");
+}
+
+// One answer for unknown user, foreign tenant, non-member and outranking target, so the reply
+// does not reveal whether a user exists elsewhere.
+export function resetNotAllowed(): WriteFailure {
+  return writeFailure(
+    new AccessDeniedError({
+      message: "this user's two-factor authentication cannot be reset",
+      i18nKey: "auth.mfa.errors.resetNotAllowed",
+    }),
+  );
 }

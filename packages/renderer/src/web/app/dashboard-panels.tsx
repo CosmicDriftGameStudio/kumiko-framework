@@ -66,6 +66,7 @@ import {
   DAY_MS,
   type DashboardFormats,
   HOUR_MS,
+  labelParamsFrom,
   PanelError,
   panelPayload,
   QueryPanel,
@@ -744,18 +745,6 @@ export function FeedPanelBody({
 type ProgressListEnvelope = {
   readonly rows?: readonly Readonly<Record<string, unknown>>[];
 } & Readonly<Record<string, unknown>>;
-
-function labelParamsFrom(
-  labelParams: NonNullable<DashboardProgressListPanel["labelParams"]>,
-  data: ProgressListEnvelope,
-): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(labelParams).map(([param, field]) => {
-      const value = data[field];
-      return [param, typeof value === "string" || typeof value === "number" ? String(value) : ""];
-    }),
-  );
-}
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);

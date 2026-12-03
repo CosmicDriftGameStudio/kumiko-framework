@@ -1,0 +1,59 @@
+import {
+  type FeatureRegistrar,
+  QnTypes,
+  qn,
+  type TemplateVariables,
+  templateVariable,
+} from "@cosmicdrift/kumiko-framework/engine";
+import { hasMailTranslations, mailT } from "@cosmicdrift/kumiko-framework/i18n";
+import { createMailLocaleTemplates, mailParagraph } from "../shared/index.ts";
+import "./admin-reset-mail-en.ts";
+import { AUTH_MFA_FEATURE } from "./web/constants.ts";
+
+const ADMIN_RESET_MAIL_NAME = "admin-reset";
+
+export const AdminResetNotificationType = qn(
+  AUTH_MFA_FEATURE,
+  QnTypes.notify,
+  ADMIN_RESET_MAIL_NAME,
+);
+
+const SUBJECT_KEY = "auth-mfa.mail.adminReset.subject";
+export const ADMIN_RESET_UNKNOWN_ADMIN_KEY = "auth-mfa.mail.adminReset.unknownAdmin";
+
+const SLOTS = { app: "{app}", admin: "{admin}" } as const;
+const SUBJECT_SLOTS = { app: "{{app}}", admin: "{{admin}}" } as const;
+
+const ADMIN_RESET_VARIABLES: TemplateVariables = {
+  app: templateVariable.text({ required: true }),
+  admin: templateVariable.text({ required: true }),
+};
+
+function body(locale: string): string {
+  return ["intro", "next", "notYou"]
+    .map((part) => mailParagraph(mailT(locale, `auth-mfa.mail.adminReset.${part}`, SLOTS)))
+    .join("");
+}
+
+const mailLocaleTemplates = createMailLocaleTemplates({
+  kinds: [ADMIN_RESET_MAIL_NAME],
+  notificationTypes: { [ADMIN_RESET_MAIL_NAME]: AdminResetNotificationType },
+  subjectKey: () => SUBJECT_KEY,
+  bodyFor: (_kind, locale) => body(locale),
+  subjectSlots: () => SUBJECT_SLOTS,
+});
+
+// The renderer has no locale fallback, so the sender picks a locale that has a template.
+export function adminResetMailLocale(userLocale: string | null): string {
+  const root = userLocale?.toLowerCase().split("-")[0];
+  const preferred = root !== undefined && hasMailTranslations(root) ? root : "en";
+  return mailLocaleTemplates.templateLocale(AdminResetNotificationType, preferred);
+}
+
+export function registerAdminResetMail(r: FeatureRegistrar): void {
+  r.notification({
+    name: "admin-reset",
+    variables: ADMIN_RESET_VARIABLES,
+    localizedTemplate: mailLocaleTemplates.localizedTemplate(ADMIN_RESET_MAIL_NAME),
+  });
+}

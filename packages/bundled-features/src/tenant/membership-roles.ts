@@ -6,7 +6,9 @@
 // this validator makes every membership-role write path enforce the same
 // invariant. Derived from the framework presets so it tracks access.privileged.
 
+import { ROLES } from "@cosmicdrift/kumiko-framework/auth";
 import {
+  canActorAssignRole,
   findForbiddenMembershipRole,
   findForbiddenRoleAssignment,
 } from "@cosmicdrift/kumiko-framework/engine";
@@ -31,4 +33,23 @@ export function unassignableMembershipRoleError(role: string): AccessDeniedError
 export function assertAssignableMembershipRoles(roles: readonly string[]): void {
   const forbidden = findForbiddenMembershipRole(roles);
   if (forbidden !== undefined) throw reservedMembershipRoleError(forbidden);
+}
+
+const PLATFORM_ROLE_NAMES: ReadonlySet<string> = new Set<string>(Object.values(ROLES));
+
+// The one rule for "may this actor act on that person": no global or membership role of the target
+// may outrank the actor's own. Platform roles without a rank (DataProtectionOfficer) slip through the
+// rank check, so they block unless the actor could assign them; unranked app roles stay allowed.
+export function findRoleAboveActor(
+  actorRoles: readonly string[],
+  targetGlobalRoles: readonly string[],
+  targetMembershipRoles: readonly string[],
+): string | undefined {
+  const targetRoles = [...targetGlobalRoles, ...targetMembershipRoles];
+  return (
+    findForbiddenRoleAssignment(actorRoles, [], targetRoles) ??
+    targetRoles.find(
+      (role) => PLATFORM_ROLE_NAMES.has(role) && !canActorAssignRole(actorRoles, role),
+    )
+  );
 }

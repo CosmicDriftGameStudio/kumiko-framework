@@ -43,6 +43,7 @@ export const ticketFeature = defineFeature("tickets", (r) => {
   r.translations({
     keys: {
       "tickets.dashboard.recent": { en: "Recent tickets" },
+      "tickets.dashboard.recent-total": { en: "Recent tickets ({total} in all)" },
       "tickets.dashboard.recent-more": { en: "{count} more tickets" },
       "tickets.dashboard.quota": { en: "Quota {month}" },
       "screen:ticket-list.title": { en: "Tickets" },
@@ -120,7 +121,9 @@ export const ticketFeature = defineFeature("tickets", (r) => {
       {
         kind: "list",
         id: "recent",
-        label: "tickets.dashboard.recent",
+        // The title takes its total from the query answer, like the quota panel's month.
+        label: "tickets.dashboard.recent-total",
+        labelParams: { total: "total" },
         query: "tickets:query:ticket:recent",
         // `badgeIcon: "sparkles"` draws an AI-prepared value as the soft blue AI pill with an icon.
         columns: ["title", { field: "status", display: "badge", badgeIcon: "sparkles" }],

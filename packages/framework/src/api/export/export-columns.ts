@@ -1,9 +1,11 @@
 import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
-import type { ListColumnSpec } from "@cosmicdrift/kumiko-types/screen";
+import type { FieldRenderer, ListColumnSpec } from "@cosmicdrift/kumiko-types/screen";
 import { holdsCiphertextOrSecret } from "../../db/entity-field-encryption.ts";
 import { userMayReadFieldInBulk } from "../../engine/field-access.ts";
+import { parseFieldOptionsRef } from "../../engine/parse-ref-target.ts";
 import { normalizeListColumn } from "../../engine/screen-helpers.ts";
 import type { SessionUser } from "../../engine/types/index.ts";
+import { isValidIanaTimeZone } from "../../time/index.ts";
 
 import type { ReferenceCellKind } from "./export-cells-reference.ts";
 import { exportRejection } from "./export-errors.ts";
@@ -21,7 +23,11 @@ export type SimpleCellKind =
   | "auto";
 
 export type ExportCellKind =
-  | { readonly kind: SimpleCellKind }
+  | {
+      readonly kind: SimpleCellKind;
+      /** Zone a column's own renderer pins; absent: the zone of the request. */
+      readonly timeZone?: string;
+    }
   | ReferenceCellKind
   | {
       readonly kind: "select" | "multiSelect";
@@ -84,11 +90,49 @@ function entityCellKind(
   return { kind: FIELD_KIND_BY_TYPE[type] ?? "text" };
 }
 
-function projectionCellKind(valueType: string | undefined): ExportCellKind {
+function optionPrefixOf(spec: {
+  readonly keyPrefix?: string;
+  readonly optionsOf?: string;
+}): string | undefined {
+  if (spec.keyPrefix !== undefined) return spec.keyPrefix;
+  const ref = spec.optionsOf === undefined ? undefined : parseFieldOptionsRef(spec.optionsOf);
+  if (ref === undefined) return undefined;
+  return `${fieldLabelKey(ref.featureName, ref.entityName, ref.fieldName)}:option:`;
+}
+
+function rendererCellKind(renderer: FieldRenderer | undefined): ExportCellKind | undefined {
+  if (typeof renderer !== "object" || !("format" in renderer)) return undefined;
+  switch (renderer.format) {
+    case "enumOption": {
+      const optionLabelKeyPrefix = optionPrefixOf(renderer);
+      return optionLabelKeyPrefix === undefined
+        ? undefined
+        : { kind: "multiSelect", optionLabelKeyPrefix };
+    }
+    case "timestamp":
+      return {
+        kind: "timestamp",
+        // An invalid zone would throw while the sheet is written; the request zone is the safe fallback.
+        ...(renderer.timeZone !== undefined &&
+          isValidIanaTimeZone(renderer.timeZone) && { timeZone: renderer.timeZone }),
+      };
+    case "date":
+      return { kind: "date" };
+    default:
+      return undefined;
+  }
+}
+
+// valueType wins where it applies; a declarative renderer only decides the otherwise "auto" cell.
+function projectionCellKind(
+  valueType: string | undefined,
+  renderer: FieldRenderer | undefined,
+): ExportCellKind {
   if (valueType === "number" || valueType === "decimal" || valueType === "bigInt") {
     return { kind: valueType };
   }
-  return { kind: valueType === "money" ? "money" : "auto" };
+  if (valueType === "money") return { kind: "money" };
+  return rendererCellKind(renderer) ?? { kind: "auto" };
 }
 
 function isExportableOnEntity(
@@ -129,7 +173,7 @@ export function resolveExportColumns(
     const cell =
       entity !== undefined
         ? entityCellKind(source, entity, field)
-        : projectionCellKind(column.valueType);
+        : projectionCellKind(column.valueType, column.renderer);
     const headerEntity = source.entityName ?? PROJECTION_PSEUDO_ENTITY;
     resolved.push({
       field,

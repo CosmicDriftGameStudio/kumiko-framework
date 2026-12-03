@@ -686,13 +686,36 @@ describe("actionForm screen", () => {
     }
   });
 
+  test("fillAction.visible reading a field outside the form → Throw, a form field passes", () => {
+    const withVisible = (visible: Record<string, unknown>) =>
+      validateBoot([
+        makeFeature({
+          queries: ["suggest-note"],
+          sections: fillSections({ fillAction: { ...fillAction, visible } }),
+        }),
+      ]);
+
+    expect(() => withVisible({ field: "ghost", eq: 1 })).toThrow(
+      /fillAction\.visible reads unknown field "ghost"/,
+    );
+    expect(() =>
+      withVisible({
+        all: [
+          { field: "priority", eq: 1 },
+          { field: "ghost", eq: 2 },
+        ],
+      }),
+    ).toThrow(/fillAction\.visible reads unknown field "ghost"/);
+    expect(() => withVisible({ field: "priority", eq: 1 })).not.toThrow();
+  });
+
   test.each([
     ["a password field", { type: "text", format: "password" }, /sensitive, writeOnly or password/],
     ["a sensitive field", { type: "text", sensitive: true }, /sensitive, writeOnly or password/],
     [
       "a boolean field",
       { type: "boolean" },
-      /fillAction needs a text, number, decimal, bigInt field/,
+      /fillAction needs a text, number, decimal, bigInt, date field/,
     ],
   ])("fillAction on %s → Throw", (_name, noteField, message) => {
     expect(() =>
@@ -704,6 +727,18 @@ describe("actionForm screen", () => {
         }),
       ]),
     ).toThrow(message);
+  });
+
+  test("fillAction on a date field → no throw", () => {
+    expect(() =>
+      validateBoot([
+        makeFeature({
+          queries: ["suggest-note"],
+          fields: { note: { type: "date" }, priority: { type: "number" } },
+          sections: fillSections({ fillAction }),
+        }),
+      ]),
+    ).not.toThrow();
   });
 
   test("fillAction on a number field → no throw", () => {

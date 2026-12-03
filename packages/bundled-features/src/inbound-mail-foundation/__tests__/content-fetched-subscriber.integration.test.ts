@@ -12,6 +12,7 @@ import {
   resetInboundInMemory,
   setInboundFullContent,
 } from "../../inbound-provider-inmemory/index.ts";
+import { seedTenantMembership } from "../../tenant/seeding.ts";
 import { inboundMessageAggregateId } from "../aggregate-id.ts";
 import { InboundMailFoundationHandlers } from "../constants.ts";
 import { INBOUND_MESSAGE_CONTENT_FETCHED_EVENT_QN } from "../events.ts";
@@ -132,6 +133,11 @@ describe("content-fetched subscriber", () => {
       id: 6952,
       tenantId: adminFor(6952).tenantId,
       roles: ["TenantAdmin", "SystemAdmin"],
+    });
+    await seedTenantMembership(env.stack.db, {
+      userId: owner.id,
+      tenantId: owner.tenantId,
+      roles: ["User"],
     });
     const { accountId } = await env.stack.http.writeOk<{ accountId: string }>(
       InboundMailFoundationHandlers.connectAccount,

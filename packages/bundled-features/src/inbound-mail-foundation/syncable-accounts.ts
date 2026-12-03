@@ -11,6 +11,7 @@ import {
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { errorCodeOf } from "@cosmicdrift/kumiko-types/type-guards";
+import { tenantMembershipsTable } from "../tenant/index.ts";
 import { type InboundMailAccountStatus, InboundMailAccountStatuses } from "./constants.ts";
 import { MAIL_ACCOUNT_PII_FIELDS } from "./entities.ts";
 import { mailAccountsProjectionTable } from "./projection.ts";
@@ -90,6 +91,24 @@ async function decryptedAddressOf(
   return undefined;
 }
 
+const membershipKey = (tenantId: string, userId: string): string => `${tenantId}:${userId}`;
+
+// A personal mailbox belongs to a person, not the tenant: once its owner left the tenant it must not
+// be read any more. Shared mailboxes (no owner) are the tenant's and stay untouched.
+async function stillMemberKeys(
+  db: DbConnection,
+  rows: readonly SyncableMailAccountRow[],
+): Promise<ReadonlySet<string>> {
+  const ownerIds = [...new Set(rows.flatMap((row) => (row.ownerUserId ? [row.ownerUserId] : [])))];
+  if (ownerIds.length === 0) return new Set();
+  const memberships = await selectMany<{ tenantId: string; userId: string }>(
+    db,
+    tenantMembershipsTable,
+    { userId: { in: ownerIds } },
+  );
+  return new Set(memberships.map((m) => membershipKey(m.tenantId, m.userId)));
+}
+
 export async function listSyncableAccounts(
   db: DbConnection,
   log: (line: string) => void,
@@ -101,8 +120,13 @@ export async function listSyncableAccounts(
     ...(onlyAccountId !== undefined && { id: onlyAccountId }),
   });
   const piiKms = configuredPiiSubjectKms();
+  const memberKeys = await stillMemberKeys(db, rows);
   const records: SyncableAccount[] = [];
   for (const row of rows) {
+    if (row.ownerUserId && !memberKeys.has(membershipKey(row.tenantId, row.ownerUserId))) {
+      log(`inbound-mail: account ${row.id} skipped — owner is no longer a member of the tenant`);
+      continue;
+    }
     const address = await decryptedAddressOf(row, piiKms, log, health);
     if (address === undefined) continue;
     records.push({

@@ -167,5 +167,5 @@ export function toExportCell(column: ExportColumn, context: ExportCellContext): 
   if (isNullish(value)) return null;
   if (cell.kind === "reference") return referenceCell(cell, field, context.row);
   if ("optionLabelKeyPrefix" in cell) return optionCell(cell, value, context.translate);
-  return SIMPLE_CELL_BUILDERS[cell.kind](value, context.timeZone);
+  return SIMPLE_CELL_BUILDERS[cell.kind](value, cell.timeZone ?? context.timeZone);
 }

@@ -24,6 +24,12 @@ shared chrome (footer, submit button) can be compared side by side.
   options `badge` (`{ label, tone }`) and `hintField` (a value field as muted hint) and a
   `suffix` behind the number field. `FormProps.topBanner` is not shown: no screen
   declaration reaches it
+- a date `fillAction` on `note-triage`: the `reviewBy` field gets a "Suggest a date" button that runs
+  `note-desk:query:note:suggest-review-date` with the picked `priority`, writes its `yyyy-mm-dd`
+  `date` into the field and lists `facts` (a number and a formatted date from the same answer) under
+  it until the date is typed over. `visible` hides the button unless the category is `bug`; its field
+  names are checked at boot like `params`. A business failure of the query shows its own message
+  instead of the generic one
 - `optionsQuery` rows with `disabled`, `hint` and `aside`: the `plan` field of `note-triage`
   is a `display: "radio"` select with `radioVariant: "card"` fed by `note-desk:query:note:plan-options`. A row with
   `disabled: true` is greyed out and cannot be picked (unless it is the stored value) and shows its `hint` as the reason ("Needs a signed contract
@@ -1309,7 +1315,11 @@ describe("plan options query", () => {
 // placement (see e2e/fixtures/client.tsx) is what makes a layout-parity
 // comparison between the two form kinds possible.
 
-import { createSelectField, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  createDateField,
+  createSelectField,
+  defineFeature,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
 import { z } from "zod";
 import { NOTE_DETAIL_FIELDS, PLAN_OPTIONS } from "./note-fixture";
@@ -1331,6 +1341,10 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
       "note-desk:triage.info-band": { en: "Check the category, then send the note on." },
       "note-desk:triage.badge-review": { en: "Needs review" },
       "note-desk:triage.priority-suffix": { en: "pts" },
+      "note-desk:triage.suggest-review": { en: "Suggest a date" },
+      "note-desk:triage.review-window": { en: "Review window (days)" },
+      "note-desk:triage.review-opened": { en: "Opened on" },
+      "note-desk:entity:__action-form__:field:reviewBy": { en: "Review by" },
       "note-desk:entity:note:field:title": { en: "Title" },
       "note-desk:entity:note:field:body": { en: "Body" },
       "note-desk:entity:note:field:category": { en: "Category" },
@@ -1434,6 +1448,7 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
         display: "radio",
         radioVariant: "card",
       }),
+      reviewBy: createDateField(),
     },
     layout: {
       sections: [
@@ -1445,6 +1460,22 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
             { field: "category" },
             { field: "body", hintField: "category" },
             { field: "priority", suffix: "note-desk:triage.priority-suffix" },
+            // A date fillAction: the button shows only for a bug, the query reads the priority, and
+            // `facts` list more of its answer under the field until the date is typed over.
+            {
+              field: "reviewBy",
+              fillAction: {
+                label: "note-desk:triage.suggest-review",
+                query: "note-desk:query:note:suggest-review-date",
+                field: "date",
+                params: { pick: ["priority"] },
+                visible: { field: "category", eq: "bug" },
+                facts: [
+                  { field: "windowDays", label: "note-desk:triage.review-window" },
+                  { field: "openedOn", label: "note-desk:triage.review-opened", type: "date" },
+                ],
+              },
+            },
           ],
         },
       ],
@@ -1507,6 +1538,19 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
     ],
     footerActions: ["approve"],
     access: open.access,
+  });
+  r.queryHandler({
+    name: "note:suggest-review-date",
+    schema: z.object({ priority: z.number().nullish() }),
+    handler: async (query) => {
+      const urgent = (query.payload.priority ?? 0) >= 3;
+      return {
+        date: urgent ? "2027-01-08" : "2027-01-22",
+        windowDays: urgent ? 7 : 21,
+        openedOn: "2026-12-31",
+      };
+    },
+    ...open,
   });
   r.queryHandler({
     name: "note:rows",
@@ -1640,6 +1684,7 @@ export const commentPayloadSchema = z.object({
   category: z.enum(NOTE_CATEGORIES).optional(),
   priority: z.number().optional(),
   plan: z.string().optional(),
+  reviewBy: z.string().optional(),
 });
 
 export const approvePayloadSchema = z.object({

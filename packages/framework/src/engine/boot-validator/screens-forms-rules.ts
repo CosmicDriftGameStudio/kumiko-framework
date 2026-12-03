@@ -33,12 +33,12 @@ export const FORM_FIELD_RULES = {
   },
   fillActionUnknownField: {
     id: "form/fill-action-unknown-field",
-    summary: "fillAction.params read fields of the same form.",
-    fix: "Name fields of the same form in pick or map.",
+    summary: "fillAction.params and fillAction.visible read fields of the same form.",
+    fix: "Name fields of the same form in pick, map and visible.",
   },
   fillActionFieldType: {
     id: "form/fill-action-field-type",
-    summary: "fillAction targets a text, number, decimal or bigInt field.",
+    summary: "fillAction targets a text, number, decimal, bigInt or date field.",
     fix: "Remove fillAction or use a fitting field type.",
   },
   fillActionSensitiveField: {

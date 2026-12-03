@@ -95,12 +95,13 @@ export function renderBooleanInput(
 
 export function renderDateInput(
   { field, Input, onChange, appLocale }: RenderInputArgs,
-  { common }: SharedInputProps,
+  { common, affixProps }: SharedInputProps,
 ): ReactNode {
   return (
     <Input
       kind="date"
       {...common}
+      {...(affixProps.fill !== undefined && { fill: affixProps.fill })}
       value={stringValue(field.value)}
       onChange={(v) => onChange(v)}
       locale={field.dateLocale ?? appLocale}

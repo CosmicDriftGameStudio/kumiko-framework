@@ -98,6 +98,7 @@ export function ProjectionListBody({
     appFeatures,
     userRoles,
     defaultEditScreen,
+    listPayload: query.queryPayload,
   });
 
   if (listRows.firstLoad) {

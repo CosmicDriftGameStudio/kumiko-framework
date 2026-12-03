@@ -239,6 +239,54 @@ describe("POST /api/export/xlsx", () => {
     expect(sheet.rows[1]?.[1]?.t).toBeUndefined();
   });
 
+  test("a projectionList export shows translated headers and options and a date cell in the renderer zone", async () => {
+    const sheet = await exportSheet({
+      screen: ROWS_SCREEN,
+      columns: ["decision", "decidedAt"],
+      timeZone: "America/New_York",
+    });
+    expect(sheet.rows[0]?.map((c) => c.text)).toEqual(["Decision", "Decided at"]);
+    expect(sheet.rows.slice(1).map((r) => r[0]?.text)).toEqual([
+      "Approved",
+      "Rejected",
+      "legacy-value",
+    ]);
+    // 2026-06-01T22:30Z is 07:30 on 2026-06-02 in Tokyo; the request zone (New York) is ignored.
+    const stamp = sheet.rows[1]?.[1];
+    expect(stamp?.t).toBeUndefined();
+    expect(Date.UTC(1899, 11, 30) + Number(stamp?.raw) * 86_400_000).toBe(
+      Date.UTC(2026, 5, 2, 7, 30),
+    );
+  });
+
+  test("projection renderers: array options, optionsOf, date, invalid zone, locale de", async () => {
+    const columns = ["decisions", "statuses", "decidedOn", "closedAt"];
+    const sheet = await exportSheet({
+      screen: ROWS_SCREEN,
+      columns,
+      timeZone: "America/New_York",
+    });
+    expect(sheet.rows[1]?.slice(0, 2).map((c) => c.text)).toEqual([
+      "Approved, legacy-value",
+      "Open, Paid",
+    ]);
+    expect(sheet.rows[2]?.slice(0, 2).map((c) => c.text)).toEqual(["Rejected", "Paid"]);
+    const excelMillis = (raw: string | undefined) =>
+      Math.round(Date.UTC(1899, 11, 30) + Number(raw) * 86_400_000);
+    expect(sheet.rows[1]?.[2]?.t).toBeUndefined();
+    expect(excelMillis(sheet.rows[1]?.[2]?.raw)).toBe(Date.UTC(2026, 5, 1));
+    // 22:30Z on 2026-06-01 is 18:30 in New York, the request zone.
+    expect(excelMillis(sheet.rows[1]?.[3]?.raw)).toBe(Date.UTC(2026, 5, 1, 18, 30));
+
+    const german = await exportSheet(
+      { screen: ROWS_SCREEN, columns: ["decision", "decisions"] },
+      admin,
+      { "X-Locale": "de" },
+    );
+    expect(german.rows[0]?.map((c) => c.text)).toEqual(["Entscheidung", "decisions"]);
+    expect(german.rows[1]?.map((c) => c.text)).toEqual(["Genehmigt", "Genehmigt, legacy-value"]);
+  });
+
   test.each([
     [
       "an unknown screen",

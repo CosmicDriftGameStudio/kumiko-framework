@@ -1,3 +1,4 @@
+import { evalFieldCondition } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactNode } from "react";
 import { type EditFieldViewModel, type FieldIssue, telHref } from "../headless/index.ts";
 import type { usePrimitives } from "../primitives.tsx";
@@ -196,6 +197,9 @@ const fillActionRule: ControlRule = (ctx) => {
   const { field, onChange, fillDisabled, Banner } = ctx;
   const fillAction = field.fillAction;
   if (fillAction === undefined) return undefined;
+  if (fillAction.visible !== undefined && !evalFieldCondition(fillAction.visible, rowOf(ctx))) {
+    return undefined;
+  }
   return (
     <FillActionControl
       field={field}

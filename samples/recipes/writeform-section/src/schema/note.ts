@@ -43,6 +43,7 @@ export const commentPayloadSchema = z.object({
   category: z.enum(NOTE_CATEGORIES).optional(),
   priority: z.number().optional(),
   plan: z.string().optional(),
+  reviewBy: z.string().optional(),
 });
 
 export const approvePayloadSchema = z.object({

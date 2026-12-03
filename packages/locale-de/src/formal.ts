@@ -137,6 +137,8 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "auth.mfa.regenerate.newCodesHint":
     "Speichern Sie diese Codes an einem sicheren Ort. Die alten Codes funktionieren ab sofort nicht mehr.",
   "auth.mfa.regenerate.newCodesTitle": "Ihre neuen Recovery-Codes",
+  "auth.mfa.errors.resetNeedsOwnMfa":
+    "Zum Zurücksetzen braucht Ihr eigenes Konto eine Authenticator-App. Richten Sie sie ein (einen aktiven E-Mail-Code vorher ausschalten) und versuchen Sie es erneut.",
   "auth.mfa.setup.subtitle":
     "Ihr Konto braucht bei der Anmeldung einen zweiten Schritt. Wählen Sie, wie Sie ihn bekommen.",
   "auth.mfa.verify.recoverySubtitle":
@@ -392,6 +394,12 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "{count} Einträge gewählt, höchstens {max} pro Durchgang. Wählen Sie weniger Vorlagen aus.",
   "documentDesigner.applyLayout.note":
     "Mail-Vorlagen erscheinen hier nicht. Sie brauchen das Bearbeitungsrecht auf jede gewählte Vorlage.",
+  "tenant.errors.cannotRemoveSelf":
+    "Sie können sich nicht selbst aus dem Team entfernen. Bitten Sie einen anderen Admin.",
+  "auth-mfa.screen.auth-mfa-admin-reset.subtitle":
+    "Für den Fall, dass die Person den zweiten Faktor nicht mehr nutzen kann und keine Wiederherstellungscodes mehr hat. Die Person wird abgemeldet und bekommt eine E-Mail. Danach richtet sie die Zwei-Faktor-Authentifizierung neu ein. Bestätigen Sie mit Ihrem eigenen Passwort und Code.",
+  "auth-mfa:entity:__action-form__:field:currentPassword": "Ihr Passwort",
+  "auth-mfa:entity:__action-form__:field:mfaCode": "Ihr Code aus der Authenticator-App",
   "templateResolver.errors.template_not_tenant_editable":
     "Diese Vorlage dürfen Sie nicht bearbeiten.",
   "documentDesigner.applyLayout.systemWarning.one":

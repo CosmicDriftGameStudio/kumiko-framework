@@ -1,20 +1,20 @@
 import {
   createEventStoreExecutor,
-  type DbRow,
   fetchOne,
   selectMany,
   type TenantDb,
 } from "@cosmicdrift/kumiko-framework/db";
 import {
-  createSystemUser,
+  access,
   defineWriteHandler,
-  parseTenantId,
+  type HandlerContext,
+  mayOverrideTenant,
   type SessionUser,
   type TenantId,
   withResponseData,
 } from "@cosmicdrift/kumiko-framework/engine";
 import {
-  NotFoundError,
+  ConflictError,
   type WriteFailure,
   writeFailure,
 } from "@cosmicdrift/kumiko-framework/errors";
@@ -26,7 +26,14 @@ import { userTable } from "../../user/index.ts";
 import { cancelPendingInvitation } from "../cancel-pending-invitation.ts";
 import { INVITATION_STATUS, tenantInvitationsTable } from "../invitation-table.ts";
 import { assertNotLastTenantAdmin } from "../last-tenant-admin.ts";
+import {
+  callerRankFailure,
+  loadTargetMembership,
+  resolveTargetTenant,
+} from "../member-admin-guards.ts";
+import { revokeMemberAccessTokens, revokeMemberSessions } from "../member-revocation.ts";
 import { tenantMembershipEntity, tenantMembershipsTable } from "../membership-table.ts";
+import { TenantErrors } from "../web/constants.ts";
 
 const executor = createEventStoreExecutor(tenantMembershipsTable, tenantMembershipEntity, {
   entityName: "tenant-membership",
@@ -66,70 +73,82 @@ async function cancelPendingInvitationsOfUser(
   return undefined;
 }
 
-// Literal QN, not an import off the sessions feature — tenant is
-// foundational and must boot without sessions mounted (no r.requires/
-// r.usesApi here, unlike user-data-rights:restrict-account's hard dep).
-const REVOKE_ALL_SESSIONS_QN = "sessions:write:user-session:revoke-all-for-user";
+function cannotRemoveSelfFailure(): WriteFailure {
+  return writeFailure(
+    new ConflictError({
+      message: "cannot remove yourself from the tenant",
+      i18nKey: "tenant.errors.cannotRemoveSelf",
+      details: { reason: TenantErrors.cannotRemoveSelf },
+    }),
+  );
+}
+
+async function lastTenantAdminFailure(
+  systemDb: NonNullable<HandlerContext["systemDb"]>,
+  currentRoles: readonly string[],
+  tenantId: string,
+  userId: string,
+): Promise<WriteFailure | undefined> {
+  if (!currentRoles.includes("TenantAdmin")) return undefined;
+  // assertNotLastTenantAdmin issues raw SQL, so it needs the raw runner, not
+  // the tenant-scoped `db` — the count is filtered by the explicit tenantId.
+  const lockRunner = systemDb.unsafeRaw(
+    "tenant:write:removeMember last-TenantAdmin advisory lock + membership count",
+  );
+  return assertNotLastTenantAdmin(lockRunner, tenantId, userId, "remove");
+}
 
 export const removeMemberWrite = defineWriteHandler({
   name: "removeMember",
-  schema: z.object({ userId: z.string(), tenantId: z.string() }),
-  access: { roles: ["SystemAdmin"] },
+  // tenantId is required for SystemAdmin (cross-tenant); admins act on their session tenant only.
+  schema: z.object({ userId: z.string(), tenantId: z.string().optional() }),
+  access: { roles: ["SystemAdmin", ...access.admin] },
   systemScope: true,
   description:
-    "Removes a user's membership in a tenant and signs their sessions in that tenant out, refusing to strip the tenant's last TenantAdmin; use it when someone should lose access to a workspace.",
+    "Removes a user's membership in a tenant and signs their sessions in that tenant out, revokes their access tokens there, refusing to strip the tenant's last TenantAdmin; admins remove members of their own tenant (not themselves, not anyone holding a role above their own), SystemAdmins any tenant via tenantId.",
   agent: { risk: "high" },
   handler: async (event, ctx) => {
     const { systemDb } = ctx;
-    const db = systemDb.acknowledgeCrossTenant("SystemAdmin manages memberships across tenants");
-    const streamTenantId = parseTenantId(event.payload.tenantId);
-    const existing =
-      streamTenantId === null
-        ? undefined
-        : await fetchOne(db, tenantMembershipsTable, {
-            userId: event.payload.userId,
-            tenantId: streamTenantId,
-          });
-    if (!existing || streamTenantId === null) {
-      return writeFailure(
-        new NotFoundError("membership", undefined, {
-          i18nKey: "tenant.errors.membershipNotFound",
-          i18nParams: { userId: event.payload.userId, tenantId: event.payload.tenantId },
-        }),
-      );
-    }
+    const isSystemAdmin = mayOverrideTenant(event.user);
+    const targetTenantId = resolveTargetTenant(
+      event.user,
+      event.payload,
+      isSystemAdmin,
+      cannotRemoveSelfFailure(),
+    );
+    if (typeof targetTenantId !== "string") return targetTenantId;
+    const db = isSystemAdmin
+      ? systemDb.acknowledgeCrossTenant("SystemAdmin manages memberships across tenants")
+      : systemDb.assertTenantMatch(event.user.tenantId);
+    const membership = await loadTargetMembership(db, event.payload.userId, targetTenantId);
+    if ("failure" in membership) return membership.failure;
+    const { existing, streamTenantId } = membership;
 
-    const currentRoles = parseRoles((existing as DbRow)["roles"]);
-    if (currentRoles.includes("TenantAdmin")) {
-      // assertNotLastTenantAdmin issues raw SQL, so it needs the raw runner, not
-      // the tenant-scoped `db` — the count is filtered by the explicit tenantId.
-      const lockRunner = systemDb.unsafeRaw(
-        "tenant:write:removeMember last-TenantAdmin advisory lock + membership count",
-      );
-      const lastAdmin = await assertNotLastTenantAdmin(
-        lockRunner,
-        event.payload.tenantId,
+    const currentRoles = parseRoles(existing["roles"]);
+    if (!isSystemAdmin) {
+      const roleFailure = await callerRankFailure(
+        db,
+        event.user,
         event.payload.userId,
-        "remove",
+        currentRoles,
       );
-      if (lastAdmin !== undefined) return lastAdmin;
+      if (roleFailure !== undefined) return roleFailure;
     }
+    const lastAdmin = await lastTenantAdminFailure(
+      systemDb,
+      currentRoles,
+      targetTenantId,
+      event.payload.userId,
+    );
+    if (lastAdmin !== undefined) return lastAdmin;
 
-    // Revoke THIS tenant's sessions BEFORE the delete — a removed member must
-    // not keep a valid session for the window between the delete and a
-    // post-delete revoke. Best-effort cross-feature call: sessions may not be
-    // mounted (registry lookup, see above). If the delete then fails, the
-    // member is logged out but the membership is intact — safe direction.
-    const revoker = ctx.registry.getWriteHandler(REVOKE_ALL_SESSIONS_QN);
-    if (revoker) {
-      await ctx.dispatch.writeAs(createSystemUser(event.payload.tenantId), REVOKE_ALL_SESSIONS_QN, {
-        userId: event.payload.userId,
-        tenantId: event.payload.tenantId,
-      });
-    }
+    const revokeFailure = await revokeMemberSessions(ctx, targetTenantId, event.payload.userId);
+    if (revokeFailure !== undefined) return revokeFailure;
+    const tokenFailure = await revokeMemberAccessTokens(ctx, targetTenantId, event.payload.userId);
+    if (tokenFailure !== undefined) return tokenFailure;
 
     const result = await executor.delete(
-      { id: (existing as DbRow)["id"] as string }, // @cast-boundary db-row
+      { id: existing["id"] as string }, // @cast-boundary db-row
       event.user,
       db,
       { streamTenantId },
@@ -138,13 +157,13 @@ export const removeMemberWrite = defineWriteHandler({
 
     const cancelFailure = await cancelPendingInvitationsOfUser(db, {
       userId: event.payload.userId,
-      tenantId: event.payload.tenantId,
+      tenantId: targetTenantId,
       actor: event.user,
       streamTenantId,
       redis: ctx.services.redis,
     });
     if (cancelFailure !== undefined) return cancelFailure;
 
-    return withResponseData(result, event.payload);
+    return withResponseData(result, { ...event.payload, tenantId: targetTenantId });
   },
 });

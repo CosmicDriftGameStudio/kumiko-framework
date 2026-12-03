@@ -148,6 +148,7 @@
     "./auth-mfa": "./src/auth-mfa/index.ts",
     "./auth-mfa/web": "./src/auth-mfa/web/index.ts",
     "./auth-mfa/testing": "./src/auth-mfa/testing.ts",
+    "./auth-mfa/admin-reset-mail-en": "./src/auth-mfa/admin-reset-mail-en.ts",
     "./auth-passkey": "./src/auth-passkey/index.ts",
     "./auth-passkey/web": "./src/auth-passkey/web/index.ts",
     "./auth-passkey/testing": "./src/auth-passkey/testing.ts",
@@ -738,6 +739,10 @@
       "./auth-mfa/web": {
         "types": "./dist/auth-mfa/web/index.d.ts",
         "default": "./dist/auth-mfa/web/index.js"
+      },
+      "./auth-mfa/admin-reset-mail-en": {
+        "types": "./dist/auth-mfa/admin-reset-mail-en.d.ts",
+        "default": "./dist/auth-mfa/admin-reset-mail-en.js"
       },
       "./auth-mfa/testing": {
         "types": "./dist/auth-mfa/testing.d.ts",

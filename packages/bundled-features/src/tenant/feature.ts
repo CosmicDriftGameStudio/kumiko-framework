@@ -30,6 +30,7 @@ import { membersQuery } from "./handlers/members.query.ts";
 import { membershipsQuery } from "./handlers/memberships.query.ts";
 import { removeMemberWrite } from "./handlers/remove-member.write.ts";
 import { resolveUserIdsQuery } from "./handlers/resolve-user-ids.query.ts";
+import { createSignOutMemberWrite } from "./handlers/sign-out-member.write.ts";
 import { teamListQuery } from "./handlers/team-list.query.ts";
 import { tenantDirectoryQuery } from "./handlers/tenant-directory.query.ts";
 import { createDisableWrite, enableWrite } from "./handlers/toggle-enabled.write.ts";
@@ -37,6 +38,7 @@ import { createUpdateWrite } from "./handlers/update.write.ts";
 import { updateMemberRolesWrite } from "./handlers/update-member-roles.write.ts";
 import { TENANT_HANDLER_I18N, TENANT_I18N } from "./i18n.ts";
 import { tenantInvitationEntity } from "./invitation-table.ts";
+import { MEMBER_SIGNED_OUT_EVENT_SHORT, memberSignedOutSchema } from "./member-signed-out-event.ts";
 import { tenantMembershipEntity } from "./membership-table.ts";
 import { tenantEntity } from "./schema/tenant.ts";
 import {
@@ -166,6 +168,10 @@ export function createTenantFeature(options?: TenantFeatureOptions): FeatureDefi
       },
     });
 
+    const memberSignedOut = r.defineEvent(MEMBER_SIGNED_OUT_EVENT_SHORT, memberSignedOutSchema, {
+      piiFields: "none",
+    });
+
     // Tenant CRUD
     const handlers = {
       create: r.writeHandler(createWrite),
@@ -174,6 +180,7 @@ export function createTenantFeature(options?: TenantFeatureOptions): FeatureDefi
       enable: r.writeHandler(enableWrite),
       addMember: r.writeHandler(addMemberWrite),
       removeMember: r.writeHandler(removeMemberWrite),
+      signOutMember: r.writeHandler(createSignOutMemberWrite(memberSignedOut)),
       updateMemberRoles: r.writeHandler(updateMemberRolesWrite),
       cancelInvitation: r.writeHandler(cancelInvitationWrite),
     };

@@ -82,6 +82,7 @@ import {
   isEntityEditScreenOfEntity,
   useNavigateToCreateFor,
 } from "./screen-shared.tsx";
+import { useTextFileSaver } from "./text-file-saver-context.tsx";
 import { buildTrashFacet, TRASH_FACET_FIELD, withTrashValue } from "./trash-facet.ts";
 import { useEntityFacetValueCounts } from "./use-entity-facet-value-counts.ts";
 import { useEntityListPayload } from "./use-entity-list-payload.ts";
@@ -757,6 +758,7 @@ function EntityListBody({
   });
   const bulk = trashActive ? undefined : declaredBulk;
 
+  const saveTextFile = useTextFileSaver();
   // ToolbarActions: Schema → Resolved-Form (analog rowActions), shared with
   // projectionList and relatedList sections via buildProjectionToolbarActions.
   const resolvedToolbarActions = useMemo(
@@ -770,9 +772,12 @@ function EntityListBody({
         openDrawer,
         host,
         access: { appFeatures, userRoles },
+        exportCsv: { listPayload: queryPayload, saveTextFile },
       }),
     [
       screen.toolbarActions,
+      queryPayload,
+      saveTextFile,
       effectiveTranslate,
       nav,
       host,

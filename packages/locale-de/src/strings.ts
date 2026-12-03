@@ -72,6 +72,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "audit.log.detail.subtitle":
     "Ein einzelnes Ereignis mit Akteur, Zeitpunkt und gespeicherten Daten.",
   "audit.log.details": "Details",
+  "audit.log.export": "Als CSV exportieren",
+  "audit.log.export.tooManyRows": "Zu viele Ereignisse für den Export. Zeitraum enger wählen.",
   "audit:nav.auditLog": "Ereignisprotokoll",
   "audit:nav.auditLogAllTenants": "Protokoll aller Mandanten",
   "auth-mfa:entity:__action-form__:field:code": "Code",
@@ -1818,9 +1820,18 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "tenant-settings.settings": "Mandanten-Einstellungen",
   "tenant-settings.settings.section": "Währung und Sprache",
   "tenant-settings.settings.system": "Standard-Mandanteneinstellungen",
+  "tenant.errors.cannotSignOutSelf":
+    "Die eigene Abmeldung läuft über das Benutzermenü, nicht über die Mitgliederliste.",
+  "tenant.errors.cannotRemoveSelf":
+    "Du kannst dich nicht selbst aus dem Team entfernen. Bitte einen anderen Admin darum.",
+  "tenant.errors.sessionsNotMounted":
+    "Die Sitzungen können nicht beendet werden, weil die Sitzungsverwaltung in dieser Installation nicht aktiv ist.",
   "tenant.errors.tenantProtected":
     "Dieser Mandant ist geschützt und kann nicht umbenannt oder deaktiviert werden.",
   "tenant.members.actions.editRoles": "Rollen bearbeiten",
+  "tenant.members.actions.signOut": "Sitzungen beenden",
+  "tenant.members.actions.signOut.confirm":
+    "Alle Sitzungen von {name} in diesem Mandanten werden beendet. Persönliche API-Tokens bleiben gültig. Die Person bleibt Mitglied und kann sich neu anmelden.",
   "tenant.members.cancel": "Zurückziehen",
   "tenant.members.cancel.confirm":
     "Einladung zurückziehen? Der Einladungslink funktioniert dann nicht mehr.",
@@ -2696,6 +2707,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "audit.log.event.field-definition-deleted": "Benutzerdefiniertes Feld gelöscht",
   "audit.log.event.secret-read": "Geheimnis gelesen",
   "audit.log.event.session-revoked": "Sitzung beendet",
+  "audit.log.event.member-signed-out": "Sitzungen beendet",
   "audit.log.event.subject-forgotten": "Person vergessen (Daten gelöscht)",
   "audit.log.event.forget-denied": "Löschanfrage abgelehnt",
   "audit.log.event.pat-revoked": "Zugriffstoken widerrufen",
@@ -3388,6 +3400,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "tenant:write:remove-member:title": "Mitglied entfernen",
   "tenant:write:remove-member:field:userId": "Benutzer",
   "tenant:write:remove-member:field:tenantId": "Mandant",
+  "tenant:write:sign-out-member:title": "Sitzungen eines Mitglieds beenden",
+  "tenant:write:sign-out-member:field:userId": "Benutzer",
   "document-draft:write:discard:title": "Entwurf verwerfen",
   "document-draft:write:discard:field:id": "Entwurf",
   "document-draft:write:discard:field:base": "Entwurfsversion",
@@ -3796,4 +3810,43 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Mit diesem Code schaltest du die Bestätigung in zwei Schritten aus:",
   "auth-mfa:notify.mfa-email-disable-code.label":
     "Code zum Ausschalten der Bestätigung in zwei Schritten",
+  "auth.mfa.errors.reauthFailed": "Passwort oder Code ist falsch.",
+  "auth.mfa.errors.resetNeedsOwnMfa":
+    "Zum Zurücksetzen braucht dein eigenes Konto eine Authenticator-App. Richte sie ein (einen aktiven E-Mail-Code vorher ausschalten) und versuch es erneut.",
+  "auth.mfa.errors.cannotResetOwn":
+    "Die eigene Zwei-Faktor-Authentifizierung lässt sich hier nicht zurücksetzen.",
+  "auth.mfa.errors.resetNotAllowed":
+    "Die Zwei-Faktor-Authentifizierung dieses Benutzers lässt sich nicht zurücksetzen.",
+  "auth-mfa.config.required": "Zwei-Faktor-Authentifizierung verpflichtend",
+  "auth-mfa.config.required.description":
+    "Wer sich mit einem zweiten Faktor anmelden muss. Strenger als die Vorgabe ist möglich, lockerer nicht.",
+  "auth-mfa.errors.policyOnlyTighten":
+    "Die Pflicht lässt sich nur verschärfen, nicht unter die geerbte Einstellung lockern.",
+  "screen:auth-mfa-tenant.title": "Zwei-Faktor-Authentifizierung",
+  "screen:auth-mfa-system.title": "Standard für Zwei-Faktor-Authentifizierung",
+  "auth-mfa.settings": "Zwei-Faktor-Pflicht",
+  "auth-mfa.settings.system": "Standard für Zwei-Faktor-Authentifizierung",
+  "auth-mfa.settings.section": "Pflicht bei der Anmeldung",
+  "config:entity:__config-edit__:field:required:option:optional": "Freiwillig",
+  "config:entity:__config-edit__:field:required:option:systemAdmins": "Pflicht für Systemadmins",
+  "config:entity:__config-edit__:field:required:option:admins": "Pflicht für Admins",
+  "config:entity:__config-edit__:field:required:option:all": "Pflicht für alle",
+  "auth-mfa:notify.admin-reset.label": "Zwei-Faktor-Reset durch Admin",
+  "auth-mfa.mail.adminReset.subject": "{app}: Zwei-Faktor-Authentifizierung wurde zurückgesetzt",
+  "auth-mfa.mail.adminReset.unknownAdmin": "Ein Administrator",
+  "auth-mfa.mail.adminReset.intro":
+    "{admin} hat die Zwei-Faktor-Authentifizierung für das {app}-Konto zurückgesetzt.",
+  "auth-mfa.mail.adminReset.next":
+    "Alle Anmeldungen und Zugriffstoken in diesem Mandanten wurden beendet. Neu anmelden mit dem Passwort und die Zwei-Faktor-Authentifizierung in den Kontoeinstellungen wieder einrichten.",
+  "auth-mfa.mail.adminReset.notYou":
+    "Falls das unerwartet kommt, bitte sofort die Administratoren des Mandanten kontaktieren.",
+  "screen:auth-mfa-admin-reset.title": "Zwei-Faktor zurücksetzen",
+  "auth-mfa.screen.auth-mfa-admin-reset.subtitle":
+    "Für den Fall, dass die Person den zweiten Faktor nicht mehr nutzen kann und keine Wiederherstellungscodes mehr hat. Die Person wird abgemeldet und bekommt eine E-Mail. Danach richtet sie die Zwei-Faktor-Authentifizierung neu ein. Zur Bestätigung brauchst du dein eigenes Passwort und deinen Code.",
+  "mfa.adminReset.submit": "Zurücksetzen",
+  "mfa.adminReset.done":
+    "Die Zwei-Faktor-Authentifizierung wurde zurückgesetzt. Die Person ist abgemeldet und per E-Mail informiert.",
+  "auth-mfa:entity:__action-form__:field:currentPassword": "Dein Passwort",
+  "auth-mfa:entity:__action-form__:field:mfaCode": "Dein Code aus der Authenticator-App",
+  "auth-mfa:entity:__action-form__:field:userId": "Person",
 };
