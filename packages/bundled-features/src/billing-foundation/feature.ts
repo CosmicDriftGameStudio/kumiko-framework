@@ -259,7 +259,7 @@ export function createBillingFoundationFeature<TTier extends string = string>(
         r.screen(createBillingPlansScreen(catalog.viewRoles));
       }
 
-      registerSyncSubscriptionsJob(r, widened.desiredQuantities);
+      registerSyncSubscriptionsJob(r);
       if (widened.desiredQuantities) registerDesiredQuantities(r, widened.desiredQuantities);
       registerScrubRawPayloadHeadersJob(r);
       r.applyExtension({

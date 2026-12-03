@@ -292,6 +292,8 @@ async function postStripeEvent(tenantNumber: number, type: string, status: strin
 async function runDailySync(): Promise<void> {
   if (!stack.jobRunner) throw new Error("stack.jobRunner not wired");
   await stack.jobRunner.dispatch("billing-foundation:job:sync-subscriptions", {});
+  await stack.drainJobs();
+  await stack.jobRunner.dispatch("billing-foundation:job:reconcile-subscription-quantities", {});
 }
 
 const seats = (quantity: number): readonly SubscriptionLineItem[] => [
