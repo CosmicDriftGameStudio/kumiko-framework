@@ -10,6 +10,17 @@ import {
   type TenantLifecycleStatusPlugin,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { accessLogTenantDestroyHook } from "../audit/index.ts";
+import {
+  FOLDERS_TENANT_DESTROY_ARCHIVE_REASON,
+  folderAssignmentTenantDestroyHook,
+  folderTenantDestroyHook,
+} from "../folders/user-data-hooks.ts";
+import {
+  accountTenantDestroyHook,
+  LEDGER_TENANT_DESTROY_ARCHIVE_REASON,
+  scheduleTenantDestroyHook,
+  transactionTenantDestroyHook,
+} from "../ledger/user-data-hooks.ts";
 import { EXT_TENANT_DESTRUCTION_HOLD } from "../shared/index.ts";
 import {
   validateTenantDataHookCoverage,
@@ -111,6 +122,22 @@ export function createTenantLifecycleFeature(): FeatureDefinition {
       entity: "access-log",
       destroy: accessLogTenantDestroyHook,
     });
+
+    // ledger and folders are standalone primitives that cannot require tenant-lifecycle; their
+    // destroy hooks live here and no-op when the feature is not mounted.
+    for (const [entity, destroy, reason] of [
+      ["account", accountTenantDestroyHook, LEDGER_TENANT_DESTROY_ARCHIVE_REASON],
+      ["transaction", transactionTenantDestroyHook, LEDGER_TENANT_DESTROY_ARCHIVE_REASON],
+      ["schedule", scheduleTenantDestroyHook, LEDGER_TENANT_DESTROY_ARCHIVE_REASON],
+      ["folder", folderTenantDestroyHook, FOLDERS_TENANT_DESTROY_ARCHIVE_REASON],
+      [
+        "folder-assignment",
+        folderAssignmentTenantDestroyHook,
+        FOLDERS_TENANT_DESTROY_ARCHIVE_REASON,
+      ],
+    ] as const) {
+      r.applyExtension({ name: EXT_TENANT_DATA, entity, destroy, escapeHatch: { reason } });
+    }
 
     // Self-extension, same pattern as `user`/EXT_PRINCIPAL_STATUS — declares
     // AND fulfils tenantLifecycleStatus so teardown state is visible with no per-app wiring.

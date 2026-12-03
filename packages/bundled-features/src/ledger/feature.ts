@@ -19,6 +19,7 @@ import {
   defineEntityListHandler,
   defineEntityUpdateHandler,
   defineFeature,
+  EXT_USER_DATA,
   type FeatureRegistrar,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { resolveFeatureAccess } from "../shared/index.ts";
@@ -38,6 +39,14 @@ import {
 } from "./handlers/totals.query.ts";
 import { LEDGER_I18N } from "./i18n.ts";
 import { requireScheduleSubjectPair } from "./schedule-subject-pair.ts";
+import {
+  accountDeleteHook,
+  accountExportHook,
+  scheduleDeleteHook,
+  scheduleExportHook,
+  transactionDeleteHook,
+  transactionExportHook,
+} from "./user-data-hooks.ts";
 import { DEFAULT_LEDGER_ACCESS, LEDGER_FEATURE_NAME } from "./web/constants.ts";
 
 // Opt-in tier-gating (mirrors folders): when set, the feature declares itself
@@ -65,6 +74,24 @@ function registerLedger(
   r.entity(accountEntity);
   r.entity(transactionEntity);
   r.entity(scheduleEntity);
+  r.applyExtension({
+    name: EXT_USER_DATA,
+    entity: "account",
+    export: accountExportHook,
+    delete: accountDeleteHook,
+  });
+  r.applyExtension({
+    name: EXT_USER_DATA,
+    entity: "transaction",
+    export: transactionExportHook,
+    delete: transactionDeleteHook,
+  });
+  r.applyExtension({
+    name: EXT_USER_DATA,
+    entity: "schedule",
+    export: scheduleExportHook,
+    delete: scheduleDeleteHook,
+  });
 
   // Chart of accounts — plain CRUD, no custom logic. No delete in v1: removing an
   // account that has postings would orphan them; a posting-aware guard lands with

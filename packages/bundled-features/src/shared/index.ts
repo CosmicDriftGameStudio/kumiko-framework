@@ -210,6 +210,7 @@ export {
   type TenantScopedSubject,
   tenantScopedSubject,
 } from "./tenant-scoped-subject.ts";
+export { tenantScopedDelete } from "./tenant-scoped-user-data-delete.ts";
 export { type BurnResult, burnToken, unburnToken } from "./token-burn-store.ts";
 export { unprocessable } from "./unprocessable.ts";
 export { webHost } from "./web-host.ts";

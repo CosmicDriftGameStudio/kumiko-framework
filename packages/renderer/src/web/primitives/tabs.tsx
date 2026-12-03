@@ -6,6 +6,7 @@ import { InsideScreenFormColumnContext } from "../../inside-screen-form-column-c
 import { cn } from "../lib/cn.ts";
 import { Tabs, TabsList, TabsTrigger } from "../ui/tabs.tsx";
 import { StatusBadge } from "../widgets/status-badge.tsx";
+import { useScrollEdgeFade } from "./scroll-edge-fade.ts";
 
 // The vendored ring/outline is neutralised and redrawn on a rounded ::before; the same ::before is the
 // hover wash. The ring is ring-inset because the overflow-x-auto scroller clips an outer box-shadow at
@@ -45,19 +46,6 @@ const STRIP_SPACING = {
 // The screen-form column already insets its children, so the first label sits on the column edge like the cards below.
 const PILL_SPACING_IN_FORM_COLUMN = { ...STRIP_SPACING.pill, scroller: "px-0" } as const;
 
-// A single fade-width both edges share — mask-image needs the same offset
-// on each side or the gradient reads as lopsided.
-const EDGE_FADE_PX = 24;
-
-function edgeFadeMaskImage(start: boolean, end: boolean): string | undefined {
-  if (start && end) {
-    return `linear-gradient(to right, transparent, black ${EDGE_FADE_PX}px, black calc(100% - ${EDGE_FADE_PX}px), transparent)`;
-  }
-  if (start) return `linear-gradient(to right, transparent, black ${EDGE_FADE_PX}px)`;
-  if (end) return `linear-gradient(to left, transparent, black ${EDGE_FADE_PX}px)`;
-  return undefined;
-}
-
 function scrollActiveTabIntoView(scroller: HTMLElement): void {
   // Radix marks the active trigger via aria-selected — reading it back
   // through the DOM avoids threading a ref through the vendored
@@ -95,13 +83,12 @@ export function DefaultTabs({
 }: TabsProps): ReactNode {
   const insideScreenFormColumn = useContext(InsideScreenFormColumnContext);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
-  // Two primitive booleans instead of one object: setState with a fresh
-  // object on every measurement would always change reference and force
-  // another render — with the unconditional-per-render effect below that
-  // would loop forever. Primitive setState lets React bail out once the
-  // value stops changing.
-  const [scrollStart, setScrollStart] = useState(false);
-  const [scrollEnd, setScrollEnd] = useState(false);
+  const {
+    maskImage,
+    scrollStart,
+    scrollEnd,
+    update: updateScrollEdges,
+  } = useScrollEdgeFade(scrollerRef, "x");
 
   const [indicatorLeft, setIndicatorLeft] = useState(0);
   const [indicatorWidth, setIndicatorWidth] = useState(0);
@@ -141,20 +128,6 @@ export function DefaultTabs({
     setIndicatorVisible(true);
   }, []);
 
-  const updateScrollEdges = useCallback(() => {
-    const el = scrollerRef.current;
-    if (el === null) {
-      setScrollStart(false);
-      setScrollEnd(false);
-      return;
-    }
-    const maxScrollLeft = el.scrollWidth - el.clientWidth;
-    // 1px slack absorbs sub-pixel layout rounding that would otherwise leave
-    // a fade permanently on for a strip that doesn't visually overflow.
-    setScrollStart(el.scrollLeft > 1);
-    setScrollEnd(el.scrollLeft < maxScrollLeft - 1);
-  }, []);
-
   // Gated on [activeId] instead of running unconditionally: an unconditional
   // effect also re-ran this on every render, including the render triggered
   // by the scroll listener's own setScrollStart/End below — so scrolling the
@@ -190,10 +163,7 @@ export function DefaultTabs({
   useLayoutEffect(() => {
     const el = scrollerRef.current;
     if (el === null) return;
-    el.addEventListener("scroll", updateScrollEdges, { passive: true });
-    if (typeof ResizeObserver === "undefined") {
-      return () => el.removeEventListener("scroll", updateScrollEdges);
-    }
+    if (typeof ResizeObserver === "undefined") return;
     // Observes both the scroller and the list: a growing TabsList (e.g. a
     // count badge finishing a load) can change scrollWidth without the
     // scroller's own box ever resizing, and pushes the active tab out of view.
@@ -205,13 +175,9 @@ export function DefaultTabs({
     observer.observe(el);
     const list = el.firstElementChild;
     if (list !== null) observer.observe(list);
-    return () => {
-      el.removeEventListener("scroll", updateScrollEdges);
-      observer.disconnect();
-    };
+    return () => observer.disconnect();
   }, [updateScrollEdges, measureIndicator]);
 
-  const maskImage = edgeFadeMaskImage(scrollStart, scrollEnd);
   const spacing =
     insideScreenFormColumn && appearance === "pill"
       ? PILL_SPACING_IN_FORM_COLUMN
