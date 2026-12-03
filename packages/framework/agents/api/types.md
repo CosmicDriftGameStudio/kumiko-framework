@@ -926,6 +926,7 @@ type ConfigKeyOptions<T extends ConfigKeyType> = {
   bounds?: T extends "number" ? ConfigBounds : never;
   currency?: T extends "number" ? MoneyCurrencySource : never;
   pattern?: T extends "text" ? { regex: string; flags?: string; } : never;
+  format?: T extends "text" ? CheckedTextFormat : never;
   computed?: ConfigComputedFn<T>;
   validate?: ConfigValidateFn<T>;
   required?: boolean;
@@ -2371,7 +2372,7 @@ type EditFieldViewModel = {
   columns?: 1 | 2 | 3 | 4; // Set for `type: "multiSelect"` when MultiSelectFieldDef.columns is defined — column count for the checkbox grid at the widest breakpoint.
   maxRows?: number; // Set for `type: "multiSelect"` when MultiSelectFieldDef.maxRows is defined — grid rows visible before the checkbox grid becomes scrollable.
   multiline?: boolean | { rows?: number; }; // For `type: "text"`, set when TextFieldDef.multiline is true — the renderer then renders a textarea instead of a single-line input.
-  format?: "email" | "url" | "phone" | "password" | "month" | "iban"; // From TextFieldDef.format — `password` makes the renderer mask the input.
+  format?: TextFieldDef["format"]; // From TextFieldDef.format — `password` makes the renderer mask the input.
   autoComplete?: string; // From TextFieldDef.autoComplete — HTML autocomplete token for the text input.
   writeOnly?: true; // From TextFieldDef.writeOnly — value is `true` (set) / `null` (empty), never plaintext.
   sensitive?: true; // From the field's `sensitive: true` — the value must not leave the form (drafts, URL prefill).
@@ -2981,6 +2982,7 @@ type DefaultAppShellUser = {
 ## packages/renderer/src/web/layout/shell-style.tsx
 
 ```ts
+type ShellNavIcons = "top-level";
 type ShellNavStyle = "default" | "plain";
 ```
 
@@ -2995,6 +2997,15 @@ type SidebarPanelProps = {
   storageKey?: string; // localStorage key for the dragged width.
   className?: string;
   tone?: "nav" | "surface"; // "nav" (default) matches the shell's own sidebar chrome.
+};
+```
+
+## packages/renderer/src/web/layout/workspace-shell.tsx
+
+```ts
+type NavVisibility = { // Who may see an entry: `roles` are checked against `nav.access`, and with `allowedNavQns` only listed entries count, exactly as NavTree filters.
+  roles?: string[] | undefined;
+  allowedNavQns?: ReadonlySet<string> | undefined;
 };
 ```
 
@@ -3457,6 +3468,7 @@ type ConfigMask = {
   readOnly?: boolean; // Shows the value on the generated settings screen without an input; a read-only key cannot also be `required`.
   compact?: true; // Draws the generated settings screen of this key compact (like `configEdit` `compact: true`: no origin icon or reset link, no accent bar, large section labels, no name-derived field icons).
   section?: string; // i18n key of a section title: keys sharing it form their own titled section on the generated settings screen, after the untitled-by-mask keys.
+  multiline?: true; // Only for type "text": the generated settings screen shows a multi-line input, so values such as an address or a list of names keep their line breaks.
 };
 type ConfigSeedDef = {
   key: string;
@@ -3963,6 +3975,14 @@ type WebhookEventDef = { // What `r.defineWebhookEvent` stores; `qn` is `<featur
   payload: z.ZodObject;
   version: number;
 };
+```
+
+## packages/types/src/field-format.ts
+
+```ts
+const CHECKED_TEXT_FORMATS: ["email", "url", "website", "iban", "bic", "vatId"];
+type CheckedTextFormat = (typeof CHECKED_TEXT_FORMATS)[number];
+type TextFieldFormat = "email" | "url" | "website" | "phone" | "password" | "month" | "iban" | "bic" | "vatId"; // "password" is a pure render hint (masked input) — no storage semantics.
 ```
 
 ## packages/types/src/field-state-conditions.ts

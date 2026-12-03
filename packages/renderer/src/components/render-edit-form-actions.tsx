@@ -177,6 +177,7 @@ function isSubmitDisabled<TValues extends FormValues, TCtx>({
     isSubmitHeldBack(state) ||
     props.disabled ||
     props.submitBlocked ||
+    (props.disableSubmitOnFieldErrors === true && Object.keys(form.snapshot.errors).length > 0) ||
     isSubmitBlockedByLayoutCondition(props.screen.layout, form.snapshot.values)
   );
 }

@@ -173,58 +173,6 @@ describe("KumikoScreen / configEdit", () => {
     expect(batchSpy).not.toHaveBeenCalled();
   });
 
-  test("out-of-bounds value shows the field message while typing; Save stays enabled and blocks on submit", async () => {
-    const boundedScreen: ConfigEditScreenDefinition = {
-      ...settingsScreen,
-      fields: {
-        siteName: { type: "text", required: true },
-        maxUploadMb: { type: "number", min: 1, max: 1000 },
-        // @cast-boundary inline schema-author shape — FieldDefinition union too narrow
-      } as ConfigEditScreenDefinition["fields"],
-    };
-    const boundedSchema: FeatureSchema = {
-      featureName: "demo",
-      entities: {},
-      screens: [boundedScreen],
-    };
-    const batchSpy = mock<MockBatchHandler>(async () => ({
-      isSuccess: true as const,
-      results: [],
-    }));
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { "demo:config:max-upload-mb": { value: 25, scope: "tenant" } },
-      }),
-      batch: batchSpy,
-    });
-    const user = userEvent.setup();
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={boundedSchema} qn="demo:screen:settings" />
-      </DispatcherProvider>,
-    );
-    await waitFor(() => screen.getByTestId("render-edit-form"));
-    const maxInput = screen
-      .getByTestId("field-maxUploadMb")
-      .querySelector("input") as HTMLInputElement;
-    await user.clear(maxInput);
-    await user.type(maxInput, "5000");
-    const submit = screen.getByTestId("render-edit-submit") as HTMLButtonElement;
-    expect(submit.disabled).toBe(false);
-    // Message stands at the field right after typing, before any submit.
-    expect(screen.getByTestId("field-maxUploadMb-errors").textContent).toBe(
-      "Must be 1000 or less.",
-    );
-    await user.clear(maxInput);
-    await user.type(maxInput, "0");
-    expect(screen.getByTestId("field-maxUploadMb-errors").textContent).toBe("Must be at least 1.");
-    await user.clear(maxInput);
-    await user.type(maxInput, "5000");
-    await user.click(submit);
-    expect(batchSpy).not.toHaveBeenCalled();
-  });
-
   test("submit dispatches one /api/batch with one command per changed field", async () => {
     const batchSpy = mock<MockBatchHandler>(
       async (_commands: ReadonlyArray<{ type: string; payload: unknown }>) => ({

@@ -21,7 +21,9 @@ export const TENANT_I18N: Readonly<Record<string, LocalizedString>> = {
   "tenant.errors.tenantProtected": {
     en: "This tenant is protected and cannot be renamed or disabled.",
   },
-  "tenant.company.section": { en: "Company details" },
+  "tenant.company.section.contact": { en: "Address and contact" },
+  "tenant.company.section.legal": { en: "Legal details" },
+  "tenant.company.section.bank": { en: "Bank details" },
   "screen:tenant-tenant.title": { en: "Company details" },
   "screen:tenant-system.title": { en: "Company details of all tenants" },
   "tenant.settings": { en: "Company details" },
@@ -35,6 +37,11 @@ export const TENANT_I18N: Readonly<Record<string, LocalizedString>> = {
   "tenant.company.companyBank": { en: "Bank" },
   "tenant.company.companyIban": { en: "IBAN" },
   "tenant.company.companyBic": { en: "BIC" },
+  "tenant.company.companyRegister.hint": { en: "Required on business letters of a GmbH." },
+  "tenant.company.companyManagement.hint": {
+    en: "One person per line, as in the commercial register.",
+  },
+  "tenant.company.companyIban.hint": { en: "Printed on invoices and payment reminders." },
   "tenant.members.actions.editRoles": { en: "Edit roles" },
   "tenant.members.actions.signOut": { en: "End sessions" },
   "tenant.members.actions.signOut.confirm": {

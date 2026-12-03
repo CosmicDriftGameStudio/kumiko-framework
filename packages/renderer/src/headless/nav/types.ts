@@ -24,6 +24,8 @@ export type NavNode = {
   // true → Children come at runtime from a nav-provider (lazy +
   // SSE-live), not from `children`. The renderer makes the node expandable.
   readonly provider?: boolean;
+  // A top-level pure group drawn as an expandable row instead of a section heading.
+  readonly collapsible?: true;
   readonly order: number;
   readonly children: readonly NavNode[];
 };

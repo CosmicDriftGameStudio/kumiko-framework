@@ -208,8 +208,12 @@ export function ConfigCascadeView({
           className: "text-muted-foreground",
         };
 
+  // A cleared text field is stored as "" on this level; resetting that to an empty default changes nothing.
+  const isClearedOverride =
+    activeDisplay?.level.value === "" &&
+    (fallbackLevel?.value === undefined || fallbackLevel.value === "");
   const resetButton =
-    hasOverride && onReset !== undefined && qualifiedKey !== undefined ? (
+    hasOverride && !isClearedOverride && onReset !== undefined && qualifiedKey !== undefined ? (
       <Button
         variant="ghost"
         size="sm"

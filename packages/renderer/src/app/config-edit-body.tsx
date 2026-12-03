@@ -31,6 +31,7 @@ import { useQuery } from "../hooks/use-query.ts";
 import { useTranslation } from "../i18n.tsx";
 import { usePrimitives } from "../primitives.tsx";
 import { screenFillsHeight } from "../screen-fills-height.ts";
+import { useClientActionRuntime } from "./client-actions.tsx";
 import { ConfigEditActionRow } from "./config-edit-action-row.tsx";
 import {
   buildConfigEditSchema,
@@ -281,6 +282,7 @@ export function ConfigEditBody({
   const t = useTranslation();
   const effectiveTranslate = translate ?? t;
   const dispatcher = useDispatcher();
+  const { notify } = useClientActionRuntime();
 
   // Detail load: config:query:values returns ALL keys of the tenant.
   // We map them via screen.configKeys from short to qualified name onto our
@@ -317,7 +319,6 @@ export function ConfigEditBody({
       ? { ...synthesized, layout: { ...synthesized.layout, width: "settings" as const } }
       : synthesized;
   }, [screen]);
-  const boundsSchema = useMemo(() => buildConfigEditSchema(screen.fields), [screen.fields]);
 
   // Initial values: per field name, fetch the value from `values[qualifiedKey]`.
   // If the key is missing on the server (= never set), we use the field
@@ -366,6 +367,11 @@ export function ConfigEditBody({
     screen.configKeys,
     screen.scope,
   ]);
+  // A stored value that predates a format check stays as it is until the user edits that field.
+  const boundsSchema = useMemo(
+    () => buildConfigEditSchema(screen.fields, initial ?? {}),
+    [screen.fields, initial],
+  );
 
   const readOnlyFields = useMemo(() => readOnlyLayoutFieldNames(synthScreen), [synthScreen]);
 
@@ -484,9 +490,12 @@ export function ConfigEditBody({
         cascadeQuery.refetch?.(),
         ...(secretKeys !== undefined ? [secretsQuery.refetch?.()] : []),
       ]);
+      notify?.({ tone: "success", text: effectiveTranslate("kumiko.form.saved") });
       return { validationBlocked: false, isSuccess: true, data: undefined };
     },
     [
+      notify,
+      effectiveTranslate,
       dispatcher,
       synthScreen,
       secretKeys,
@@ -562,6 +571,7 @@ export function ConfigEditBody({
       }}
       dirtyFooter
       validateOnChange
+      disableSubmitOnFieldErrors
       {...(screenFillsHeight(screen) && { fillScreenHeight: true })}
       {...(screen.submitLabel !== undefined && { submitLabel: screen.submitLabel })}
       {...(translate !== undefined && { translate })}

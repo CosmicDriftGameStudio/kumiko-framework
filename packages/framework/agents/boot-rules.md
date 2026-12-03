@@ -144,6 +144,8 @@
 | <a id="config-key-currency-non-number"></a>`config-key/currency-non-number` | A config key declares currency only when its type is number. | Remove currency or change the key type to "number". | `packages/framework/src/engine/boot-validator/config-key-rules.ts` |
 | <a id="config-key-default-above-max"></a>`config-key/default-above-max` | A config key's default is not above its bounds.max. | Lower the default or raise bounds.max. | `packages/framework/src/engine/boot-validator/config-key-rules.ts` |
 | <a id="config-key-default-below-min"></a>`config-key/default-below-min` | A config key's default is not below its bounds.min. | Raise the default or lower bounds.min. | `packages/framework/src/engine/boot-validator/config-key-rules.ts` |
+| <a id="config-key-format-non-text"></a>`config-key/format-non-text` | A config key declares format only when its type is "text". | Remove format or change the key type to "text". | `packages/framework/src/engine/boot-validator/config-key-rules.ts` |
+| <a id="config-key-mask-multiline-non-text"></a>`config-key/mask-multiline-non-text` | A config key declares mask.multiline only when its type is "text". | Remove mask.multiline or change the key type to "text". | `packages/framework/src/engine/boot-validator/config-key-rules.ts` |
 | <a id="config-key-mask-read-only-required"></a>`config-key/mask-read-only-required` | A config key is not both mask.readOnly and required, because nobody could fill it. | Drop required or mask.readOnly. | `packages/framework/src/engine/boot-validator/config-key-rules.ts` |
 | <a id="config-key-options-and-options-query"></a>`config-key/options-and-options-query` | A config key declares either static options or optionsQuery, not both. | Remove options or optionsQuery. | `packages/framework/src/engine/boot-validator/config-key-rules.ts` |
 | <a id="config-key-options-query-empty"></a>`config-key/options-query-empty` | A config key's optionsQuery is a non-empty query name when present. | Set it to a query name or remove it. | `packages/framework/src/engine/boot-validator/config-key-rules.ts` |
@@ -962,6 +964,7 @@
 
 | Rule | Summary | Fix | Source |
 | --- | --- | --- | --- |
+| <a id="nav-collapsible-not-pure-group"></a>`nav/collapsible-not-pure-group` | A collapsible nav entry is a pure group: it sets neither screen, target nor provider. | Remove collapsible, or remove screen/target/provider from the entry. | `packages/framework/src/engine/boot-validator/nav-rules.ts` |
 | <a id="nav-create-action-screen-unregistered"></a>`nav/create-action-screen-unregistered` | A nav createAction screen is a registered screen qualified name. | Use "<feature>:screen:<id>" pointing at an r.screen() declaration. | `packages/framework/src/engine/boot-validator/nav-rules.ts` |
 | <a id="nav-create-action-target-count"></a>`nav/create-action-target-count` | A nav createAction sets exactly one of "screen" and "target". | Set either "screen" or "target" on the action. | `packages/framework/src/engine/boot-validator/nav-rules.ts` |
 | <a id="nav-id-duplicate"></a>`nav/id-duplicate` | Nav ids are unique per feature. | Remove the standalone r.nav() call or the screen's inline nav. | `packages/framework/src/engine/boot-validator/definition-ui-extensions-rules.ts` |

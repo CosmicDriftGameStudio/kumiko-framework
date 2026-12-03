@@ -31,6 +31,7 @@
 
 import { isUiAccessGranted } from "@cosmicdrift/kumiko-framework/ui-types";
 import { type ReactNode, useCallback, useLayoutEffect, useMemo } from "react";
+import { bySortKey } from "../../headless/nav/resolve.ts";
 import type { AppSchema, FeatureSchema, WorkspaceSchema } from "../../index.ts";
 import {
   qualifyNavId,
@@ -54,7 +55,7 @@ import {
 import { EditorPanel } from "./editor-panel.tsx";
 import { fillClasses } from "./fill-classes.ts";
 import { FocusAwareSidebarBody, sidebarProviderProps } from "./focus-aware-sidebar.tsx";
-import { lastSegment, NavTree } from "./nav-tree.tsx";
+import { buildScreenAccessMap, lastSegment, NavTree, qualifyScreenId } from "./nav-tree.tsx";
 import { PageHeaderSlotProvider } from "./page-header-slot.tsx";
 import {
   ShellFocusProvider,
@@ -62,10 +63,20 @@ import {
   useShellFocusHost,
 } from "./shell-focus.tsx";
 import { ShellHeader } from "./shell-header.tsx";
-import { type ShellNavStyle, ShellNavStyleProvider } from "./shell-style.tsx";
+import {
+  type ShellNavIcons,
+  ShellNavIconsProvider,
+  type ShellNavStyle,
+  ShellNavStyleProvider,
+} from "./shell-style.tsx";
 import { usePersistedSidebarOpen } from "./sidebar-open-state.ts";
 import { SidebarPanelProvider, useSidebarPanelHost } from "./sidebar-panel.tsx";
 import { parseTargetFromSearchParams } from "./target-url.ts";
+import {
+  isFooterWorkspace,
+  WorkspaceBackHeader,
+  WorkspaceFooterLinks,
+} from "./workspace-sidebar-links.tsx";
 import { WorkspaceSwitcher } from "./workspace-switcher.tsx";
 
 export type WorkspaceShellUser = {
@@ -110,6 +121,8 @@ export type WorkspaceShellProps = {
    *  collapsed rail keep them), with uppercase group labels, quiet active entries, a panel-symbol
    *  sidebar trigger and a 58px title bar. `"default"` keeps the icon navigation. */
   readonly navStyle?: ShellNavStyle;
+  /** `"top-level"` draws the nav icons on top-level entries (groups included, children without) in the plain nav, where they are otherwise hidden while expanded. */
+  readonly navIcons?: ShellNavIcons;
   /** `"header"` (default) draws the notification bell in the title bar; `"overflow"` moves it into the "…" menu, which then shows on every width. */
   readonly notificationBellPlacement?: "header" | "overflow";
   /** Screen content. */
@@ -128,6 +141,7 @@ export function WorkspaceShell({
   fill = true,
   contentSurface = "card",
   navStyle = "default",
+  navIcons,
   notificationBellPlacement = "header",
   children,
 }: WorkspaceShellProps): ReactNode {
@@ -161,11 +175,10 @@ export function WorkspaceShell({
       // Pick the first nav-member that actually points at a screen so
       // the URL lands on something renderable instead of `/<workspace>`.
       // Section headers (nav entries without `screen`) are skipped.
-      const target = visible.find((ws) => ws.definition.id === id);
-      const screenId = firstNavScreenId(app, target?.navMembers);
+      const screenId = landingScreenId(app, findWorkspace(visible, id), user?.roles);
       nav.navigate({ workspaceId: id, screenId });
     },
-    [nav, app, visible],
+    [nav, app, visible, user?.roles],
   );
 
   // Initial sync: covers two URL states that need a default-fill so
@@ -194,20 +207,15 @@ export function WorkspaceShell({
     const workspaceMatches = routeWorkspaceId === activeId;
     // A link without workspace ("/connector-pair?userCode=X", as an RFC 8628 verification URI
     // has none) parses with the screen id in the workspace slot: keep it as the screen and its query.
-    if (
-      routeScreenEmpty &&
-      !workspaceMatches &&
-      routeWorkspaceId !== undefined &&
-      isScreenShortId(app, routeWorkspaceId)
-    ) {
+    if (isWorkspacelessScreenLink(app, routeWorkspaceId, routeScreenEmpty, workspaceMatches)) {
       nav.replace(
-        { workspaceId: activeId, screenId: routeWorkspaceId },
+        { workspaceId: activeId, screenId: routeWorkspaceId ?? "" },
         { searchParams: nav.searchParams },
       );
       return;
     }
     if (workspaceMatches && !routeScreenEmpty) return; // URL is fine
-    const target = visible.find((ws) => ws.definition.id === activeId);
+    const target = findWorkspace(visible, activeId);
     const navMembers = target?.navMembers;
     if ((navMembers === undefined || navMembers.length === 0) && !routeScreenEmpty) {
       // Workspace exists but no nav members — keep whatever screen the
@@ -215,7 +223,7 @@ export function WorkspaceShell({
       nav.replace({ workspaceId: activeId, screenId: nav.route?.screenId ?? "" });
       return;
     }
-    const screenId = firstNavScreenId(app, navMembers);
+    const screenId = landingScreenId(app, target, user?.roles);
     // Loop guard: if none of the nav-members has a screen property
     // (all are section headers or unknown QNs), nav.replace with
     // screenId="" would fire the effect again on every re-render and pin
@@ -223,12 +231,9 @@ export function WorkspaceShell({
     // workspace selector can then send the user to a leaf nav manually.
     if (screenId === "") return;
     nav.replace({ workspaceId: activeId, screenId });
-  }, [activeId, routeWorkspaceId, visible, nav, app]);
+  }, [activeId, routeWorkspaceId, visible, nav, app, user?.roles]);
 
-  const activeWorkspace = useMemo(
-    () => visible.find((ws) => ws.definition.id === activeId),
-    [visible, activeId],
-  );
+  const activeWorkspace = useMemo(() => findWorkspace(visible, activeId), [visible, activeId]);
 
   // Filter resolution has THREE branches and getting them right matters:
   //   * Schema declares workspaces + active resolved → filter to its members
@@ -245,9 +250,12 @@ export function WorkspaceShell({
     return new Set(activeWorkspace.navMembers);
   }, [app.workspaces, activeWorkspace]);
 
-  const switcher = activeId !== undefined && (
-    <WorkspaceSwitcher workspaces={visible} activeId={activeId} onSelect={handleSelect} />
-  );
+  const { switcher, footerLinks, hasFooterLinks } = useWorkspaceSidebarSlots({
+    visible,
+    activeId,
+    activeWorkspace,
+    onSelect: handleSelect,
+  });
 
   // One Nav: always NavTree. Dynamic nodes (r.nav({ provider: true }))
   // load their children client-side from the registered navProviders —
@@ -281,78 +289,159 @@ export function WorkspaceShell({
   const sidebarOpen = usePersistedSidebarOpen();
   return (
     <ShellNavStyleProvider value={navStyle}>
-      <ScreenFocusProvider>
-        <SidebarProvider {...fillCls.provider} {...sidebarProviderProps(focus, sidebarOpen)}>
-          <ShellFocusProvider value={focus.value}>
-            <ShellTopbarActionsProvider value={topbarActions}>
-              <SidebarPanelProvider value={panel.value}>
-                <Sidebar
-                  collapsible="icon"
-                  mobileTitle={t("kumiko.sidebar.title")}
-                  mobileDescription={t("kumiko.sidebar.description")}
-                >
-                  <FocusAwareSidebarBody
-                    focused={focus.focused}
-                    brand={brand}
-                    schema={app}
-                    user={user}
-                    allowedNavQns={allowedNavQns}
-                    railNavQns={focusRailNavQns}
-                    footer={sidebarFooter}
+      <ShellNavIconsProvider value={navIcons}>
+        <ScreenFocusProvider>
+          <SidebarProvider {...fillCls.provider} {...sidebarProviderProps(focus, sidebarOpen)}>
+            <ShellFocusProvider value={focus.value}>
+              <ShellTopbarActionsProvider value={topbarActions}>
+                <SidebarPanelProvider value={panel.value}>
+                  <Sidebar
+                    collapsible="icon"
+                    mobileTitle={t("kumiko.sidebar.title")}
+                    mobileDescription={t("kumiko.sidebar.description")}
                   >
-                    <SidebarHeader data-kumiko-layout="sidebar-header">
-                      {brand}
-                      {switcher}
-                    </SidebarHeader>
-                    <SidebarContent data-kumiko-layout="sidebar-nav">
-                      {sidebarContent}
-                    </SidebarContent>
-                    {sidebarFooter !== undefined && (
-                      <SidebarFooter
-                        data-kumiko-layout="sidebar-footer"
-                        className="border-t border-sidebar-border"
-                      >
-                        {sidebarFooter}
-                      </SidebarFooter>
-                    )}
-                  </FocusAwareSidebarBody>
-                  <SidebarRail
-                    aria-label={t("kumiko.sidebar.toggle")}
-                    title={t("kumiko.sidebar.toggle")}
-                  />
-                </Sidebar>
-                <div
-                  ref={panel.ref}
-                  data-kumiko-layout="sidebar-panel"
-                  className={panel.occupied ? "flex h-svh shrink-0 flex-col" : "hidden"}
-                />
-                <SidebarInset
-                  className={cn(fillCls.inset, contentSurface === "background" && "bg-background")}
-                >
-                  <PageHeaderSlotProvider>
-                    <ShellHeader
+                    <FocusAwareSidebarBody
+                      focused={focus.focused}
+                      brand={brand}
                       schema={app}
-                      {...(user !== undefined && { user })}
-                      {...(allowedNavQns !== undefined && { allowedNavQns })}
-                      {...(topbarActions !== undefined && { headerActions: topbarActions })}
-                      notificationBellPlacement={notificationBellPlacement}
-                    />
-                    <main className={fillCls.main}>
-                      {activeTarget !== undefined ? (
-                        <EditorPanel resolvers={resolvers} />
-                      ) : (
-                        <UserRolesProvider roles={user?.roles}>{children}</UserRolesProvider>
+                      user={user}
+                      allowedNavQns={allowedNavQns}
+                      railNavQns={focusRailNavQns}
+                      footer={sidebarFooter}
+                    >
+                      <SidebarHeader data-kumiko-layout="sidebar-header">
+                        {brand}
+                        {switcher}
+                      </SidebarHeader>
+                      <SidebarContent data-kumiko-layout="sidebar-nav">
+                        {sidebarContent}
+                      </SidebarContent>
+                      {(sidebarFooter !== undefined || hasFooterLinks) && (
+                        <SidebarFooter
+                          data-kumiko-layout="sidebar-footer"
+                          className="border-t border-sidebar-border"
+                        >
+                          {footerLinks}
+                          {sidebarFooter}
+                        </SidebarFooter>
                       )}
-                    </main>
-                  </PageHeaderSlotProvider>
-                </SidebarInset>
-              </SidebarPanelProvider>
-            </ShellTopbarActionsProvider>
-          </ShellFocusProvider>
-        </SidebarProvider>
-      </ScreenFocusProvider>
+                    </FocusAwareSidebarBody>
+                    <SidebarRail
+                      aria-label={t("kumiko.sidebar.toggle")}
+                      title={t("kumiko.sidebar.toggle")}
+                    />
+                  </Sidebar>
+                  <div
+                    ref={panel.ref}
+                    data-kumiko-layout="sidebar-panel"
+                    className={panel.occupied ? "flex h-svh shrink-0 flex-col" : "hidden"}
+                  />
+                  <SidebarInset
+                    className={cn(
+                      fillCls.inset,
+                      contentSurface === "background" && "bg-background",
+                    )}
+                  >
+                    <PageHeaderSlotProvider>
+                      <ShellHeader
+                        schema={app}
+                        {...(user !== undefined && { user })}
+                        {...(allowedNavQns !== undefined && { allowedNavQns })}
+                        {...(topbarActions !== undefined && { headerActions: topbarActions })}
+                        notificationBellPlacement={notificationBellPlacement}
+                      />
+                      <main className={fillCls.main}>
+                        {activeTarget !== undefined ? (
+                          <EditorPanel resolvers={resolvers} />
+                        ) : (
+                          <UserRolesProvider roles={user?.roles}>{children}</UserRolesProvider>
+                        )}
+                      </main>
+                    </PageHeaderSlotProvider>
+                  </SidebarInset>
+                </SidebarPanelProvider>
+              </ShellTopbarActionsProvider>
+            </ShellFocusProvider>
+          </SidebarProvider>
+        </ScreenFocusProvider>
+      </ShellNavIconsProvider>
     </ShellNavStyleProvider>
   );
+}
+
+function findWorkspace(
+  workspaces: readonly WorkspaceSchema[],
+  id: string | undefined,
+): WorkspaceSchema | undefined {
+  return workspaces.find((ws) => ws.definition.id === id);
+}
+
+// Lands on the first screen the user may see within the workspace's own nav members.
+function landingScreenId(
+  app: AppSchema,
+  workspace: WorkspaceSchema | undefined,
+  roles: readonly string[] | undefined,
+): string {
+  return firstNavScreenId(app, workspace?.navMembers, {
+    roles,
+    ...(workspace !== undefined && { allowedNavQns: new Set(workspace.navMembers) }),
+  });
+}
+
+// A link without workspace ("/connector-pair?userCode=X", as an RFC 8628 verification URI has
+// none) parses with the screen id in the workspace slot: keep it as the screen and its query.
+function isWorkspacelessScreenLink(
+  app: AppSchema,
+  routeWorkspaceId: string | undefined,
+  routeScreenEmpty: boolean,
+  workspaceMatches: boolean,
+): boolean {
+  return (
+    routeScreenEmpty &&
+    !workspaceMatches &&
+    routeWorkspaceId !== undefined &&
+    isScreenShortId(app, routeWorkspaceId)
+  );
+}
+
+// A sidebar-footer workspace is entered from the footer, not the dropdown; inside it the
+// sidebar shows the back link instead.
+function useWorkspaceSidebarSlots({
+  visible,
+  activeId,
+  activeWorkspace,
+  onSelect,
+}: {
+  readonly visible: readonly WorkspaceSchema[];
+  readonly activeId: string | undefined;
+  readonly activeWorkspace: WorkspaceSchema | undefined;
+  readonly onSelect: (workspaceId: string) => void;
+}): { switcher: ReactNode; footerLinks: ReactNode; hasFooterLinks: boolean } {
+  const switchable = useMemo(() => visible.filter((ws) => !isFooterWorkspace(ws)), [visible]);
+  const footerWorkspaces = useMemo(() => visible.filter(isFooterWorkspace), [visible]);
+  const inFooterWorkspace = activeWorkspace !== undefined && isFooterWorkspace(activeWorkspace);
+  const backTargetId = resolveDefaultId(switchable, undefined);
+  let switcher: ReactNode = null;
+  if (inFooterWorkspace) {
+    switcher = (
+      <WorkspaceBackHeader
+        workspace={activeWorkspace}
+        onBack={backTargetId === undefined ? undefined : () => onSelect(backTargetId)}
+      />
+    );
+  } else if (activeId !== undefined) {
+    switcher = (
+      <WorkspaceSwitcher workspaces={switchable} activeId={activeId} onSelect={onSelect} />
+    );
+  }
+  const footerLinks = inFooterWorkspace ? null : (
+    <WorkspaceFooterLinks workspaces={footerWorkspaces} onSelect={onSelect} />
+  );
+  return {
+    switcher,
+    footerLinks,
+    hasFooterLinks: footerLinks !== null && footerWorkspaces.length > 0,
+  };
 }
 
 // --- helpers (exported for tests) ---
@@ -373,14 +462,21 @@ function byOrderThenInsertion(a: WorkspaceSchema, b: WorkspaceSchema): number {
   return ao - bo;
 }
 
+/** Who may see an entry: `roles` are checked against `nav.access`, and with `allowedNavQns`
+ *  only listed entries count, exactly as NavTree filters. */
+export type NavVisibility = {
+  readonly roles?: readonly string[] | undefined;
+  readonly allowedNavQns?: ReadonlySet<string> | undefined;
+};
+
 /** Returns the short screen-id of the first nav-member that points at
- *  a screen. Walks the workspace's nav-list in order and skips section
- *  headers (NavDefinitions without `screen`) so a workspace whose first
- *  member is a header still resolves to a renderable screen.
+ *  a screen. Walks the workspace's nav-list in order; a member without a
+ *  `screen` (group header) is searched through its children in nav-tree
+ *  order, and only a subtree without any screen moves on to the next member.
  *
  *  Returns "" when:
  *    - navMembers is undefined or empty
- *    - all members are section headers (no `screen` property)
+ *    - no member (nor any descendant of a group header) has a `screen`
  *    - all members are unknown to the schema (drift between
  *      r.workspace.nav and the registered navs — the boot validator catches
  *      this server-side; this is only a graceful fallback)
@@ -399,16 +495,41 @@ function byOrderThenInsertion(a: WorkspaceSchema, b: WorkspaceSchema): number {
 export function firstNavScreenId(
   app: AppSchema,
   navMembers: readonly string[] | undefined,
+  visibility: NavVisibility = {},
 ): string {
   if (navMembers === undefined || navMembers.length === 0) return "";
-  for (const navQn of navMembers) {
-    for (const feature of app.features) {
-      for (const nav of feature.navs ?? []) {
-        if (qualifyNavId(feature.featureName, nav.id) !== navQn) continue;
-        if (nav.screen === undefined) break; // section-header → next member
-        return lastSegment(nav.screen);
-      }
+  const screenAccessByQn = buildScreenAccessMap(app);
+  const navs = app.features.flatMap((feature) =>
+    (feature.navs ?? []).map((nav) => ({
+      nav,
+      // Same rule as the nav tree: an entry without its own access inherits its screen's.
+      access:
+        nav.access ??
+        (nav.screen === undefined
+          ? undefined
+          : screenAccessByQn.get(qualifyScreenId(feature.featureName, nav.screen))),
+      qualifiedName: qualifyNavId(feature.featureName, nav.id),
+      parent: nav.parent === undefined ? undefined : qualifyNavId(feature.featureName, nav.parent),
+      order: nav.order ?? 0,
+    })),
+  );
+  // A group header has no screen of its own: its first child (nav-tree order) with a screen wins.
+  const firstScreenIn = (navQn: string): string => {
+    const entry = navs.find((candidate) => candidate.qualifiedName === navQn);
+    if (entry === undefined) return "";
+    if (visibility.allowedNavQns?.has(navQn) === false) return "";
+    if (!isUiAccessGranted(entry.access, visibility.roles)) return "";
+    if (entry.nav.screen !== undefined) return lastSegment(entry.nav.screen);
+    const children = navs.filter((candidate) => candidate.parent === navQn).sort(bySortKey);
+    for (const child of children) {
+      const found = firstScreenIn(child.qualifiedName);
+      if (found !== "") return found;
     }
+    return "";
+  };
+  for (const navQn of navMembers) {
+    const found = firstScreenIn(navQn);
+    if (found !== "") return found;
   }
   return "";
 }
@@ -425,8 +546,8 @@ export function resolveDefaultId(
   // 2. Engine-declared default if accessible.
   const defaulted = visible.find((ws) => ws.definition.default === true);
   if (defaulted !== undefined) return defaulted.definition.id;
-  // 3. First workspace the user can see.
-  return visible[0]?.definition.id;
+  // 3. First workspace the user can see; footer workspaces are only entered on purpose.
+  return (visible.find((ws) => !isFooterWorkspace(ws)) ?? visible[0])?.definition.id;
 }
 
 function isScreenShortId(app: AppSchema, shortId: string): boolean {

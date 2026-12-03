@@ -402,6 +402,7 @@ export { handlerFieldReference } from "./handler-field-references.ts";
 export { withResponseData } from "./handler-helpers.ts";
 export { HookPhases } from "./hook-helpers.ts";
 export { i18nKey } from "./i18n-key.ts";
+export { isValidIban } from "./iban.ts";
 export type { ListAllPagesOptions, ListPage, ListPageRequest } from "./list-all-pages.ts";
 export {
   forEachPage,

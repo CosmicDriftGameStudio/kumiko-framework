@@ -282,9 +282,10 @@ export type RenderEditProps<TValues extends FormValues, TCtx = unknown> = {
    *  embedded as a dashboard panel). */
   readonly dirtyFooter?: boolean;
   /** Validate the edited field right after each change instead of only on
-   *  submit, so a bounds violation shows at the field while the Save button
-   *  looks enabled. Set where Save never blocks on a pre-check (configEdit). */
+   *  submit, so a bounds violation shows at the field as soon as it is typed. */
   readonly validateOnChange?: boolean;
+  /** Keeps Save disabled while any field shows a validation error (configEdit). */
+  readonly disableSubmitOnFieldErrors?: boolean;
   /** Extra content rendered above the card, sharing its left padding and
    *  width — for a host with its own header region (title/metrics/tabs)
    *  that would otherwise render as unpadded siblings before RenderEdit.

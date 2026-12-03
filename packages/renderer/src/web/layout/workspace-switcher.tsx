@@ -27,6 +27,11 @@ import {
 } from "../primitives/dropdown-menu.tsx";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar.tsx";
 
+export function workspaceLabel(t: (key: string) => string, workspace: WorkspaceSchema): string {
+  const { label } = workspace.definition;
+  return label.includes(".") ? t(label) : label;
+}
+
 export type WorkspaceSwitcherProps = {
   readonly workspaces: readonly WorkspaceSchema[];
   readonly activeId: string;
@@ -51,8 +56,7 @@ export function WorkspaceSwitcher({
   // anyway. Render nothing instead of a useless one-button row.
   if (workspaces.length <= 1) return null;
 
-  const labelOf = (ws: WorkspaceSchema): string =>
-    ws.definition.label.includes(".") ? t(ws.definition.label) : ws.definition.label;
+  const labelOf = (ws: WorkspaceSchema): string => workspaceLabel(t, ws);
   const active = workspaces.find((ws) => ws.definition.id === activeId);
 
   return (

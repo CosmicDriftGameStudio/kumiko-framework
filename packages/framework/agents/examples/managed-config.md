@@ -411,6 +411,17 @@ export const integrationsFeature = defineFeature(FEATURE, (r) => {
           section: "integrations.mail",
         },
       }),
+      // multiline: the generated screen shows a multi-line input, so the signature keeps its line breaks.
+      "mail-signature": createTenantConfig("text", {
+        default: "",
+        mask: {
+          title: "integrations.mail-signature",
+          icon: "mail",
+          order: 3,
+          section: "integrations.mail",
+          multiline: true,
+        },
+      }),
     },
   });
 
@@ -431,6 +442,7 @@ export const integrationsFeature = defineFeature(FEATURE, (r) => {
       "integrations.settings": { de: "Integrationen", en: "Integrations" },
       "integrations.payment-api-key": { de: "Zahlungs-API-Schlüssel", en: "Payment API Key" },
       "integrations.smtp-host": { de: "SMTP-Server", en: "SMTP Host" },
+      "integrations.mail-signature": { de: "E-Mail-Signatur", en: "Mail signature" },
       "integrations.mail": { de: "E-Mail-Versand", en: "Mail delivery" },
     },
   });

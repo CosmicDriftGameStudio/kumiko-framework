@@ -157,6 +157,26 @@ describe("ConfigCascadeView — Scope-Filter (Bug 8)", () => {
     expect(resets).toEqual([{ key: "branding.title", scope: "tenant" }]);
   });
 
+  test("A cleared own value over an empty default offers no reset", () => {
+    const cleared: ConfigCascade = {
+      value: "",
+      source: "tenant-row",
+      levels: [
+        level({ source: "tenant-row", value: "", hasValue: true, isActive: true }),
+        level({ source: "default", value: "", hasValue: true }),
+      ],
+    };
+    render(
+      <ConfigCascadeView
+        cascade={cleared}
+        screenScope="tenant"
+        qualifiedKey="company.phone"
+        onReset={() => undefined}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Reset to default" })).toBeNull();
+  });
+
   test("Pure default field (no override, one value): not expandable, no button/panel/reset", async () => {
     const view = render(
       <ConfigCascadeView

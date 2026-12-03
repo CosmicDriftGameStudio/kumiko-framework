@@ -87,6 +87,107 @@ describe("firstNavScreenId", () => {
     expect(firstNavScreenId(app, ["shop:nav:header", "shop:nav:list"])).toBe("catalog");
   });
 
+  test("skips role-restricted and non-allowed entries, children and members alike", () => {
+    const restricted: AppSchema = {
+      features: [
+        {
+          featureName: "shop",
+          entities: {},
+          screens: [],
+          navs: [
+            { id: "group", label: "G", order: 10 },
+            {
+              id: "first",
+              label: "F",
+              parent: "group",
+              screen: "first-screen",
+              order: 10,
+              access: { roles: ["Admin"] },
+            },
+            { id: "second", label: "S", parent: "group", screen: "second-screen", order: 20 },
+            { id: "other", label: "O", screen: "other-screen", access: { roles: ["Admin"] } },
+            { id: "last", label: "L", screen: "last-screen" },
+          ],
+        },
+      ],
+    };
+    expect(firstNavScreenId(restricted, ["shop:nav:group"], { roles: ["User"] })).toBe(
+      "second-screen",
+    );
+    expect(firstNavScreenId(restricted, ["shop:nav:group"], { roles: ["Admin"] })).toBe(
+      "first-screen",
+    );
+    expect(
+      firstNavScreenId(restricted, ["shop:nav:other", "shop:nav:last"], { roles: ["User"] }),
+    ).toBe("last-screen");
+    expect(
+      firstNavScreenId(restricted, ["shop:nav:group", "shop:nav:last"], {
+        roles: ["Admin"],
+        allowedNavQns: new Set(["shop:nav:group", "shop:nav:second", "shop:nav:last"]),
+      }),
+    ).toBe("second-screen");
+  });
+
+  test("a group header resolves to its first child, ahead of a later flat entry", () => {
+    const grouped: AppSchema = {
+      features: [
+        {
+          featureName: "shop",
+          entities: {},
+          screens: [],
+          navs: [
+            { id: "group", label: "G", order: 10 },
+            { id: "second", label: "S", parent: "group", screen: "second-screen", order: 20 },
+            { id: "first", label: "F", parent: "group", screen: "first-screen", order: 10 },
+            { id: "flat", label: "Flat", screen: "flat-screen", order: 20 },
+          ],
+        },
+      ],
+    };
+    expect(firstNavScreenId(grouped, ["shop:nav:group", "shop:nav:flat"])).toBe("first-screen");
+  });
+
+  test("a parent that is already a qualified nav id still finds its children", () => {
+    const qualified: AppSchema = {
+      features: [
+        {
+          featureName: "core",
+          entities: {},
+          screens: [],
+          navs: [
+            { id: "group", label: "G", order: 10 },
+            { id: "flat", label: "Flat", screen: "flat-screen", order: 20 },
+          ],
+        },
+        {
+          featureName: "tenant",
+          entities: {},
+          screens: [],
+          navs: [{ id: "company", label: "C", parent: "core:nav:group", screen: "company-screen" }],
+        },
+      ],
+    };
+    expect(firstNavScreenId(qualified, ["core:nav:group", "core:nav:flat"])).toBe("company-screen");
+  });
+
+  test("a group without any screen below it moves on to the next member", () => {
+    const empty: AppSchema = {
+      features: [
+        {
+          featureName: "shop",
+          entities: {},
+          screens: [],
+          navs: [
+            { id: "group", label: "G" },
+            { id: "inner", label: "I", parent: "group" },
+            { id: "flat", label: "Flat", screen: "flat-screen" },
+          ],
+        },
+      ],
+    };
+    expect(firstNavScreenId(empty, ["shop:nav:group", "shop:nav:flat"])).toBe("flat-screen");
+  });
+
   test("empty or undefined navMembers → ''", () => {
     expect(firstNavScreenId(app, [])).toBe("");
     expect(firstNavScreenId(app, undefined)).toBe("");

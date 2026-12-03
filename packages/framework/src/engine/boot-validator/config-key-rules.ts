@@ -11,6 +11,16 @@ export const CONFIG_KEY_RULES = {
     summary: "A config key declares currency only when its type is number.",
     fix: 'Remove currency or change the key type to "number".',
   },
+  maskMultilineNonText: {
+    id: "config-key/mask-multiline-non-text",
+    summary: 'A config key declares mask.multiline only when its type is "text".',
+    fix: 'Remove mask.multiline or change the key type to "text".',
+  },
+  formatNonText: {
+    id: "config-key/format-non-text",
+    summary: 'A config key declares format only when its type is "text".',
+    fix: 'Remove format or change the key type to "text".',
+  },
   boundsMinAboveMax: {
     id: "config-key/bounds-min-above-max",
     summary: "A config key's bounds.min is at or below its bounds.max.",

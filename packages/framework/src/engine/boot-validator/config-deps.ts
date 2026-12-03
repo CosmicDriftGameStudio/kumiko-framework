@@ -39,13 +39,31 @@ export function warnOnToggleableDependencies(
 
 // --- Config key bounds consistency ---
 
+function validateConfigKeyOptionTypes(
+  featureName: string,
+  keyName: string,
+  keyDef: ConfigKeyDefinition,
+): void {
+  if (keyDef.currency !== undefined && keyDef.type !== "number") {
+    throw bootRuleError(CONFIG_KEY_RULES.currencyNonNumber, {
+      message: `[Feature ${featureName}] Config key "${keyName}" has currency but type is "${keyDef.type}" — currency is only valid for type="number"`,
+    });
+  }
+  if (keyDef.mask?.multiline === true && keyDef.type !== "text") {
+    throw bootRuleError(CONFIG_KEY_RULES.maskMultilineNonText, {
+      message: `[Feature ${featureName}] Config key "${keyName}" has mask.multiline but type is "${keyDef.type}" — multiline is only valid for type="text"`,
+    });
+  }
+  if (keyDef.format !== undefined && keyDef.type !== "text") {
+    throw bootRuleError(CONFIG_KEY_RULES.formatNonText, {
+      message: `[Feature ${featureName}] Config key "${keyName}" has format but type is "${keyDef.type}" — format is only valid for type="text"`,
+    });
+  }
+}
+
 export function validateConfigKeyBounds(feature: FeatureDefinition): void {
   for (const [keyName, keyDef] of Object.entries(feature.configKeys)) {
-    if (keyDef.currency !== undefined && keyDef.type !== "number") {
-      throw bootRuleError(CONFIG_KEY_RULES.currencyNonNumber, {
-        message: `[Feature ${feature.name}] Config key "${keyName}" has currency but type is "${keyDef.type}" — currency is only valid for type="number"`,
-      });
-    }
+    validateConfigKeyOptionTypes(feature.name, keyName, keyDef);
     const bounds = keyDef.bounds;
     // skip: no bounds declared, nothing to validate
     if (!bounds) continue;

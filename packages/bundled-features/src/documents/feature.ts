@@ -14,6 +14,7 @@ import {
   defineFeature,
   type EntityDefinition,
   type FeatureRegistrar,
+  type ProjectionListScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { DOCUMENTS_BOOT_RULES } from "./boot-rules.ts";
 import { type DocumentCaptureRule, registerCapture, validateCaptureRules } from "./capture.ts";
@@ -72,6 +73,8 @@ export type DocumentsFeatureOptions = {
   readonly adminRoles?: readonly string[];
   /** Window of the "expiring" bucket in expiry-overview. Default 30 days. */
   readonly expiringWithinDays?: number;
+  /** Header buttons of the document list screen (same shape as projectionList `toolbarActions`), e.g. a primary navigate to an upload screen. Without it the list has none. */
+  readonly listToolbarActions?: ProjectionListScreenDefinition["toolbarActions"];
 };
 
 export type DocumentsAccess = {
@@ -230,7 +233,7 @@ function registerDocuments(
   registerCapture(r, executors, capture, linkTargets);
   r.bootCheck((ctx) => validateCaptureRules(ctx, capture, opts.categories, linkTargets));
 
-  r.screen(createDocumentListScreen(access.read, opts.categories));
+  r.screen(createDocumentListScreen(access.read, opts.categories, opts.listToolbarActions));
   r.translations({
     keys: {
       ...DOCUMENTS_FEATURE_I18N,

@@ -30,6 +30,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/errors";
 import type { EnvelopeCipher } from "@cosmicdrift/kumiko-framework/secrets";
 import { assertUnreachable } from "@cosmicdrift/kumiko-framework/utils";
+import { fieldFormatViolation } from "@cosmicdrift/kumiko-types/field-format";
 import { isSystemAdmin } from "./read-redaction.ts";
 import { decryptStoredValue } from "./resolver.ts";
 import { configValuesTable } from "./table.ts";
@@ -380,6 +381,29 @@ export function validateBounds(
   }
 
   return null;
+}
+
+// Format enforcement for text config keys (keyDef.format), the same check the generated form runs
+// while typing. The violated variant rides in params.format so the field shows its own text.
+export function validateFormat(
+  value: string | number | boolean,
+  keyDef: ConfigKeyDefinition,
+): KumikoError | null {
+  if (keyDef.type !== "text" || keyDef.format === undefined) return null;
+  // skip: validateType runs first and guarantees a string for type==="text"
+  if (typeof value !== "string") return null;
+  const violation = fieldFormatViolation(keyDef.format, value);
+  if (violation === undefined) return null;
+  return new ValidationError({
+    fields: [
+      {
+        path: "value",
+        code: "invalid_format",
+        i18nKey: "errors.validation.invalid_format",
+        params: { format: violation },
+      },
+    ],
+  });
 }
 
 // Regex enforcement for text config keys (keyDef.pattern). Hard-reject on

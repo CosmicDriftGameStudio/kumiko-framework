@@ -190,7 +190,12 @@ export { ThemeToggle } from "./layout/theme-toggle.tsx";
 export type { TopbarProps } from "./layout/topbar.tsx";
 export { Topbar } from "./layout/topbar.tsx";
 export type { WorkspaceShellProps, WorkspaceShellUser } from "./layout/workspace-shell.tsx";
-export { filterByAccess, resolveDefaultId, WorkspaceShell } from "./layout/workspace-shell.tsx";
+export {
+  filterByAccess,
+  firstNavScreenId,
+  resolveDefaultId,
+  WorkspaceShell,
+} from "./layout/workspace-shell.tsx";
 export type { WorkspaceSwitcherProps } from "./layout/workspace-switcher.tsx";
 export { WorkspaceSwitcher } from "./layout/workspace-switcher.tsx";
 export { cn } from "./lib/cn.ts";

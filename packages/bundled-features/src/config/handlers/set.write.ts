@@ -27,6 +27,7 @@ import {
   resolvePiiSubject,
   validateBounds,
   validateExtensionPlugin,
+  validateFormat,
   validatePattern,
   validateScope,
   validateType,
@@ -108,6 +109,9 @@ export const setWrite = defineWriteHandler({
 
     const patternError = validatePattern(event.payload.value, keyDef);
     if (patternError) return writeFailure(patternError);
+
+    const formatError = validateFormat(event.payload.value, keyDef);
+    if (formatError) return writeFailure(formatError);
 
     if (keyDef.validate) {
       const validateDb = scopeTenantDbToTenant(db, tenantId);

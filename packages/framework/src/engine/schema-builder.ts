@@ -1,3 +1,4 @@
+import { fieldFormatViolation } from "@cosmicdrift/kumiko-types/field-format";
 import type {
   EmbeddedSubFieldDef,
   EntityDefinition,
@@ -108,6 +109,35 @@ type FieldOf<K extends FieldDefinition["type"]> = Extract<FieldDefinition, { typ
 
 type FieldToZodContext = { readonly applyDefaults: boolean; readonly isUpdate: boolean };
 
+type TextFormat = FieldOf<"text">["format"];
+
+// "" stays valid for an optional field; `required` rejects it via min(1) in the caller.
+function applyTextFormat(schema: z.ZodString, format: TextFormat): z.ZodString {
+  if (format === "email") return schema.email();
+  if (format === "url") return schema.url();
+  if (format === "iban") {
+    return schema.superRefine((value, ctx) => {
+      if (value !== "" && !isValidIban(value)) {
+        ctx.addIssue({ code: "invalid_format", format: "iban", input: value });
+      }
+    });
+  }
+  if (format === "website" || format === "bic" || format === "vatId") {
+    return schema.superRefine((value, ctx) => {
+      const violation = fieldFormatViolation(format, value);
+      if (violation !== undefined) {
+        ctx.addIssue({ code: "invalid_format", format: violation, input: value });
+      }
+    });
+  }
+  if (format === "month") {
+    return schema.refine((value) => value === "" || MONTH_PATTERN.test(value), {
+      message: "expected a month as YYYY-MM",
+    });
+  }
+  return schema;
+}
+
 function textFieldToZod(field: FieldOf<"text">, { applyDefaults, isUpdate }: FieldToZodContext) {
   let schema = z.string();
   if (field.maxLength) schema = schema.max(field.maxLength);
@@ -125,22 +155,7 @@ function textFieldToZod(field: FieldOf<"text">, { applyDefaults, isUpdate }: Fie
     if (!isUpdate) return field.required ? schema.min(1) : schema;
     return field.required ? schema : schema.nullable();
   }
-  if (field.format === "email") schema = schema.email();
-  if (field.format === "url") schema = schema.url();
-  if (field.format === "iban") {
-    // "" stays valid for an optional field; `required` rejects it via min(1) below.
-    schema = schema.superRefine((value, ctx) => {
-      if (value !== "" && !isValidIban(value)) {
-        ctx.addIssue({ code: "invalid_format", format: "iban", input: value });
-      }
-    });
-  }
-  if (field.format === "month") {
-    // "" stays valid for an optional field; `required` rejects it via min(1) below.
-    schema = schema.refine((value) => value === "" || MONTH_PATTERN.test(value), {
-      message: "expected a month as YYYY-MM",
-    });
-  }
+  schema = applyTextFormat(schema, field.format);
   if (field.required) schema = schema.min(1);
   return field.default !== undefined && applyDefaults ? schema.default(field.default) : schema;
 }

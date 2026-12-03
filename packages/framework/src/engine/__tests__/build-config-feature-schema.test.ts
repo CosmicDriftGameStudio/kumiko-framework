@@ -719,3 +719,45 @@ describe("buildConfigFeatureSchema — all keys sectioned", () => {
     expect(sections[1] && "description" in sections[1]).toBe(false);
   });
 });
+
+describe("mask.multiline", () => {
+  const notes = defineFeature("notes", (r) => {
+    r.config({
+      keys: {
+        address: createTenantConfig("text", { mask: { title: "notes.address", multiline: true } }),
+        phone: createTenantConfig("text", { mask: { title: "notes.phone" } }),
+      },
+    });
+  });
+  const screen = buildConfigFeatureSchema(createRegistry([notes])).screens.find(
+    (s): s is ConfigEditScreenDefinition => s.type === "configEdit" && s.id === "notes-tenant",
+  );
+
+  test("a multiline text key derives a multiline text field, others stay single-line", () => {
+    const address = screen?.fields["address"];
+    const phone = screen?.fields["phone"];
+    expect(address?.type === "text" && address.multiline).toBe(true);
+    expect(phone?.type === "text" && phone.multiline).toBeUndefined();
+  });
+});
+
+describe("key format", () => {
+  const bank = defineFeature("bank", (r) => {
+    r.config({
+      keys: {
+        iban: createTenantConfig("text", { format: "iban", mask: { title: "bank.iban" } }),
+        note: createTenantConfig("text", { mask: { title: "bank.note" } }),
+      },
+    });
+  });
+  const screen = buildConfigFeatureSchema(createRegistry([bank])).screens.find(
+    (s): s is ConfigEditScreenDefinition => s.type === "configEdit" && s.id === "bank-tenant",
+  );
+
+  test("the key's format lands on the derived text field", () => {
+    const iban = screen?.fields["iban"];
+    const note = screen?.fields["note"];
+    expect(iban?.type === "text" && iban.format).toBe("iban");
+    expect(note?.type === "text" && note.format).toBeUndefined();
+  });
+});

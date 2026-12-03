@@ -2,6 +2,7 @@ import type { ZodType } from "zod";
 import type { ConcurrencyMode } from "./concurrency-mode.ts";
 import type { ConfigScope } from "./config-scope.ts";
 import type { DbConnection } from "./db-connection.ts";
+import type { CheckedTextFormat } from "./field-format.ts";
 import type { EntityFieldDefinition, MoneyCurrencySource, OptionsQueryPayload } from "./fields.ts";
 import type { EscapeHatchDeclaration, JobContext, JobDeferral } from "./handlers.ts";
 import type { PostDeleteHookFn, PostSaveHookFn, PreDeleteHookFn, PreSaveHookFn } from "./hooks.ts";
@@ -134,6 +135,10 @@ export type ConfigKeyDefinition<T extends ConfigKeyType = ConfigKeyType> = {
   // is tenant-supplied (untrusted), an unbounded catastrophic-backtracking
   // regex applied to it would be a ReDoS vector.
   readonly pattern?: { readonly regex: string; readonly flags?: string };
+  /** Only for type "text": the value must pass this format check at write time (set.write
+   *  rejects it with ValidationError "invalid_format") and the generated form checks it while
+   *  typing. Empty stays valid. Same checks as `TextFieldDef.format`. */
+  readonly format?: CheckedTextFormat;
   readonly computed?: ConfigComputedFn<T>;
   // Async write gate: runs in config:write:set after type/bounds/pattern and before
   // persisting, for every scope and backing. Rejects by throwing a KumikoError
@@ -193,6 +198,8 @@ export type ConfigMask = {
   readonly compact?: true;
   /** i18n key of a section title: keys sharing it form their own titled section on the generated settings screen, after the untitled-by-mask keys. */
   readonly section?: string;
+  /** Only for type "text": the generated settings screen shows a multi-line input, so values such as an address or a list of names keep their line breaks. */
+  readonly multiline?: true;
 };
 
 export type ConfigDefinition = {

@@ -82,3 +82,64 @@ describe("WorkspaceShell navStyle", () => {
     expect(trigger?.querySelectorAll("svg").length).toBe(2);
   });
 });
+
+describe("WorkspaceShell navIcons", () => {
+  beforeEach(() => window.localStorage.clear());
+
+  const groupedSchema = {
+    featureName: "inbox",
+    entities: {},
+    screens: [
+      { id: "inbox", type: "entityList", entity: "x", columns: [] },
+      { id: "units", type: "entityList", entity: "x", columns: [] },
+    ],
+    navs: [
+      { id: "inbox", label: "Posteingang", screen: "inbox", icon: "list", order: 10 },
+      { id: "stock", label: "Bestand", icon: "building", collapsible: true, order: 20 },
+      {
+        id: "units",
+        label: "Einheiten",
+        screen: "units",
+        parent: "stock",
+        icon: "list",
+        order: 10,
+      },
+    ],
+  } as FeatureSchema;
+
+  function renderGrouped(navIcons?: "top-level"): void {
+    render(
+      <WorkspaceShell
+        brand={<span>Brand</span>}
+        schema={groupedSchema}
+        navStyle="plain"
+        {...(navIcons !== undefined && { navIcons })}
+      >
+        <span>Body</span>
+      </WorkspaceShell>,
+    );
+  }
+
+  function iconVisibleOn(label: string): boolean {
+    const button = [
+      ...document.querySelectorAll(
+        '[data-sidebar="menu-button"], [data-sidebar="menu-sub-button"]',
+      ),
+    ].find((el) => el.textContent?.includes(label));
+    const icon = button?.querySelector("svg");
+    return icon !== null && icon !== undefined && !icon.classList.contains("hidden");
+  }
+
+  test("without the option plain shows no expanded icons", () => {
+    renderGrouped();
+    expect(iconVisibleOn("Posteingang")).toBe(false);
+    expect(iconVisibleOn("Bestand")).toBe(false);
+  });
+
+  test('"top-level" shows icons on top-level entries and groups, not on children', () => {
+    renderGrouped("top-level");
+    expect(iconVisibleOn("Posteingang")).toBe(true);
+    expect(iconVisibleOn("Bestand")).toBe(true);
+    expect(iconVisibleOn("Einheiten")).toBe(false);
+  });
+});

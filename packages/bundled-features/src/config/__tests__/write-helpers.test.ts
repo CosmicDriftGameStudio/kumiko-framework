@@ -14,6 +14,7 @@ import {
   resolveScopeIds,
   validateBounds,
   validateExtensionPlugin,
+  validateFormat,
   validatePattern,
   validateScope,
   validateType,
@@ -181,6 +182,27 @@ describe("validateBounds", () => {
     expect(fieldCode(below)).toBe("out_of_bounds");
     expect(JSON.stringify(below?.details)).toContain("10");
     expect(JSON.stringify(below?.details)).not.toMatch(/"value":3\b/);
+  });
+});
+
+describe("validateFormat", () => {
+  const ibanKey = createTenantConfig("text", { format: "iban" });
+
+  test("accepts empty and a valid value, no format means no check", () => {
+    expect(validateFormat("", ibanKey)).toBeNull();
+    expect(validateFormat("DE89 3704 0044 0532 0130 00", ibanKey)).toBeNull();
+    expect(validateFormat("anything", createTenantConfig("text", {}))).toBeNull();
+  });
+
+  test("rejects a bad check digit with invalid_format and the violated variant", () => {
+    const err = validateFormat("DE89 3704 0044 0532 0130 01", ibanKey);
+    expect(fieldCode(err)).toBe("invalid_format");
+    expect(JSON.stringify(err?.details)).toContain('"format":"iban"');
+  });
+
+  test("a German VAT ID with the wrong digit count reports the German variant", () => {
+    const err = validateFormat("DE12345678", createTenantConfig("text", { format: "vatId" }));
+    expect(JSON.stringify(err?.details)).toContain('"format":"vatIdDe"');
   });
 });
 
