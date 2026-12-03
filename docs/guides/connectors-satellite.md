@@ -6,7 +6,7 @@ evidence: "packages/bundled-features/src/connectors/routes.ts, device-auth.ts, h
 
 # Connectors: a satellite delivers files into the app
 
-Installing and running the satellite on a machine (download, pairing, autostart, update) is described in the [kumiko-satellite README](https://github.com/CosmicDriftGameStudio/kumiko-satellite#readme). This page is the wire protocol for the satellite's author.
+Installing and running the satellite on a machine (download, pairing, autostart, update) is described in the [kumiko-satellite README](https://github.com/CosmicDriftGameStudio/kumiko-satellite#readme).
 
 `createConnectorsFeature()` lets a program on a customer's own machine (the satellite) pair with the app and deliver files. This guide is the wire protocol for the satellite's author. Mount the endpoints with `createConnectorRoutes()` as `extraRoutes`; they live outside `/api`, so the satellite needs no session.
 
