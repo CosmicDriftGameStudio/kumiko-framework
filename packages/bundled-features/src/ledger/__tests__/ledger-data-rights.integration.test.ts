@@ -238,7 +238,7 @@ describe("ledger EXT_USER_DATA export", () => {
     expect((await accountExportHook(hookCtx(member)))?.rows).toHaveLength(2);
   });
 
-  test("an admin membership in another tenant does not unlock this tenant's export", async () => {
+  test("export reads roles through the tenant-scoped db: an admin membership in another tenant does not count", async () => {
     const crossMember = await seedMember(tenantTwo, ["TenantAdmin"]);
     await seedTenantMembership(stack.db, {
       userId: crossMember.id,
