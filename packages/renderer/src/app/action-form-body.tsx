@@ -18,6 +18,7 @@ import { RenderEdit } from "../components/render-edit.tsx";
 import { useDispatcher } from "../context/dispatcher-context.tsx";
 import { rendererWarn } from "../dev-console.ts";
 import {
+  type Dispatcher,
   type FormSnapshot,
   type FormValues,
   resolveFieldText,
@@ -60,6 +61,7 @@ import {
   useActionFormLoad,
 } from "./action-form-support.tsx";
 import { useAppFeatures } from "./app-features-context.tsx";
+import { useClientActionRuntime } from "./client-actions.tsx";
 import {
   mergeSearchParamsIntoInitial,
   tenantCurrencyMoneyFieldNames,
@@ -444,6 +446,35 @@ function renderDetailTarget(input: {
   return renderDetail({ schema, screen, translate, entityId, onDirtyChange });
 }
 
+// A failed placeholder lookup still delivers the message, with the raw submitted values.
+function deliverSuccessMessage(input: {
+  readonly screen: ActionFormScreenDefinition;
+  readonly featureName: string;
+  readonly values: FormValues;
+  readonly dispatcher: Dispatcher;
+  readonly locale: string;
+  readonly translate: Translate;
+  readonly deliver: (text: string) => void;
+}): void {
+  const { screen, values, locale } = input;
+  const messageKey = screen.successMessage;
+  if (messageKey === undefined) return;
+  const show = (params: Record<string, string>): void =>
+    input.deliver(input.translate(messageKey, params));
+  void resolveSuccessMessageParams(screen, input.featureName, values, input.dispatcher, locale)
+    .then(show)
+    .catch(() => show(formatSummaryParams(values, locale)));
+}
+
+// Without a message of its own, a form that resets, redirects or declares success content still confirms the write.
+function showsDefaultSuccess(screen: ActionFormScreenDefinition): boolean {
+  return (
+    declaresSuccessContent(screen) ||
+    screen.resetOnSuccess === true ||
+    screen.redirect !== undefined
+  );
+}
+
 function declaresSuccessContent(screen: ActionFormScreenDefinition): boolean {
   return (
     (screen.successLinks?.length ?? 0) > 0 ||
@@ -700,6 +731,7 @@ export function ActionFormBody({
     },
     [],
   );
+  const { notify } = useClientActionRuntime();
   const handleSubmitted = useCallback(
     (result: SubmitResult<unknown>, values: FormValues) => {
       successSequence.current += 1;
@@ -713,6 +745,20 @@ export function ActionFormBody({
           ? screen.redirect
           : undefined;
       setConsumedHandoff(handoff);
+      const resolveMessage = (deliver: (text: string) => void): void =>
+        deliverSuccessMessage({
+          screen,
+          featureName: schema.featureName,
+          values,
+          dispatcher,
+          locale,
+          translate: effectiveTranslate,
+          deliver,
+        });
+      // A redirect leaves the form, so the success box would never be seen: toast the message.
+      if (redirect !== undefined) {
+        resolveMessage((text) => notify?.({ tone: "success", text }));
+      }
       if (onSuccess !== undefined) {
         onSuccess();
         navigateAfterDrawerSubmit({
@@ -737,18 +783,9 @@ export function ActionFormBody({
             }),
           );
         };
-        const messageKey = screen.successMessage;
-        if (messageKey !== undefined) {
-          const show = (params: Record<string, string>): void =>
-            publish(effectiveTranslate(messageKey, params));
-          void resolveSuccessMessageParams(screen, schema.featureName, values, dispatcher, locale)
-            .then(show)
-            .catch(() => show(formatSummaryParams(values, locale)));
-        } else if (
-          declaresSuccessContent(screen) ||
-          screen.resetOnSuccess === true ||
-          screen.redirect !== undefined
-        ) {
+        if (screen.successMessage !== undefined) {
+          resolveMessage(publish);
+        } else if (showsDefaultSuccess(screen)) {
           publish(effectiveTranslate("kumiko.actionForm.success"));
         }
         if (screen.resetOnSuccess === true) {
@@ -783,6 +820,7 @@ export function ActionFormBody({
       dispatcher,
       locale,
       effectiveTranslate,
+      notify,
       refetchLoadedValues,
       handoff,
       resetConfirmation,

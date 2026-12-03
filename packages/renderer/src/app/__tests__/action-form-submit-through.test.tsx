@@ -19,6 +19,7 @@ import {
 } from "../../primitives.tsx";
 import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
 import { ActionFormBody } from "../action-form-body.tsx";
+import { type ActionNotice, ActionNoticeProvider } from "../client-actions.tsx";
 import type { FeatureSchema } from "../feature-schema.ts";
 import { KumikoScreen } from "../kumiko-screen.tsx";
 import { type NavApi, NavProvider, type NavTarget, useNavigateWithInitialValues } from "../nav.tsx";
@@ -134,16 +135,32 @@ function OpenerHook({ opener }: { readonly opener: Opener }): ReactNode {
   return null;
 }
 
+function NoticeScope({
+  notify,
+  children,
+}: {
+  readonly notify: ((notice: ActionNotice) => void) | undefined;
+  readonly children: ReactNode;
+}): ReactNode {
+  return notify === undefined ? (
+    children
+  ) : (
+    <ActionNoticeProvider notify={notify}>{children}</ActionNoticeProvider>
+  );
+}
+
 function App({
   opener,
   dispatcher,
   screenDef,
   onDrawerSuccess,
+  notify,
 }: {
   readonly opener: Opener;
   readonly dispatcher: Dispatcher;
   readonly screenDef: ActionFormScreenDefinition;
   readonly onDrawerSuccess?: () => void;
+  readonly notify?: (notice: ActionNotice) => void;
 }): ReactNode {
   const schema = {
     featureName: "shop",
@@ -170,15 +187,17 @@ function App({
     >
       <DispatcherProvider dispatcher={dispatcher}>
         <NavProvider value={nav}>
-          <PrimitivesProvider value={testPrimitives}>
-            <OpenerHook opener={opener} />
-            {screenId === "compose" &&
-              (onDrawerSuccess === undefined ? (
-                <KumikoScreen schema={schema} qn="shop:screen:compose" />
-              ) : (
-                <ActionFormBody schema={schema} screen={screenDef} onSuccess={onDrawerSuccess} />
-              ))}
-          </PrimitivesProvider>
+          <NoticeScope notify={notify}>
+            <PrimitivesProvider value={testPrimitives}>
+              <OpenerHook opener={opener} />
+              {screenId === "compose" &&
+                (onDrawerSuccess === undefined ? (
+                  <KumikoScreen schema={schema} qn="shop:screen:compose" />
+                ) : (
+                  <ActionFormBody schema={schema} screen={screenDef} onSuccess={onDrawerSuccess} />
+                ))}
+            </PrimitivesProvider>
+          </NoticeScope>
         </NavProvider>
       </DispatcherProvider>
     </LocaleProvider>
@@ -190,6 +209,7 @@ function mount(
   screenDef: ActionFormScreenDefinition = screen,
   initialValues: Record<string, string> = { subject: "Hello" },
   onDrawerSuccess?: () => void,
+  notify?: (notice: ActionNotice) => void,
 ): {
   readonly opener: Opener;
   readonly writes: Write[];
@@ -205,6 +225,7 @@ function mount(
       dispatcher={makeDispatcher(writes, respond, queries)}
       screenDef={screenDef}
       {...(onDrawerSuccess !== undefined && { onDrawerSuccess })}
+      {...(notify !== undefined && { notify })}
     />,
   );
   return { opener, writes, queries, view };
@@ -478,5 +499,42 @@ describe("actionForm preview after a successful submit", () => {
     });
     expect(closed).toBe(1);
     expect(previewQueries(queries)).toBe(1);
+  });
+});
+
+describe("actionForm redirect with successMessage", () => {
+  const withMessage: ActionFormScreenDefinition = {
+    ...screen,
+    successMessage: "shop.msg.sent",
+    redirect: { screen: "detail", idFrom: "id", onlyWith: "id" },
+  };
+
+  async function submit(data: Record<string, unknown>): Promise<{
+    readonly notices: ActionNotice[];
+    readonly view: ReturnType<typeof render>;
+  }> {
+    const notices: ActionNotice[] = [];
+    const { opener, view } = mount(
+      () => ({ isSuccess: true, data }),
+      withMessage,
+      { subject: "Hello" },
+      undefined,
+      (notice) => notices.push(notice),
+    );
+    act(() => opener.offer("compose", { submitThrough }));
+    await waitFor(() => view.getByTestId("input-subject"));
+    fireEvent.submit(view.getByTestId("form"));
+    return { notices, view };
+  }
+
+  test("a taken redirect toasts the translated message", async () => {
+    const { notices } = await submit({ id: "rec-1" });
+    await waitFor(() => expect(notices).toEqual([{ tone: "success", text: "shop.msg.sent" }]));
+  });
+
+  test("a skipped onlyWith redirect keeps the success box and sends no notice", async () => {
+    const { notices, view } = await submit({});
+    await waitFor(() => expect(view.container.textContent).toContain("shop.msg.sent"));
+    expect(notices).toEqual([]);
   });
 });
