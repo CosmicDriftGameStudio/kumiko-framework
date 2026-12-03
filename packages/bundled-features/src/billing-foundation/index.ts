@@ -7,6 +7,11 @@ export {
   createBillingInfoQueryConfig,
 } from "./billing-info-query.ts";
 export {
+  type CancelSubscriptionForTenantInput,
+  type CancelSubscriptionForTenantResult,
+  cancelSubscriptionForTenant,
+} from "./cancel-subscription-for-tenant.ts";
+export {
   isBillingEnabled,
   type ResolvedProvider,
   resolveProviderPlugin,

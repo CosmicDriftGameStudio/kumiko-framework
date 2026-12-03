@@ -4,6 +4,7 @@ import {
   configuredPiiSubjectKms,
   decryptPiiFieldValues,
 } from "@cosmicdrift/kumiko-framework/crypto";
+import { hasSystemDb, requireSystemDb } from "@cosmicdrift/kumiko-framework/db";
 import type { HandlerContext } from "@cosmicdrift/kumiko-framework/engine";
 import { subscriptionAggregateId } from "./aggregate-id.ts";
 import { SUBSCRIPTION_PII_FIELDS } from "./entities.ts";
@@ -63,5 +64,20 @@ export async function getSubscriptionForTenant(
     cancelAt: (decrypted["cancelAt"] ?? null) as Temporal.Instant | null,
     items: parseStoredItems(decrypted["items"]),
     lastChangedAt: (decrypted["modifiedAt"] ?? decrypted["insertedAt"]) as Temporal.Instant,
+  };
+}
+
+/** Reader for `getSubscriptionForTenant` on behalf of a system-capable handler: the caller's own
+ *  tenant reads as usual, a foreign tenant needs `ctx.systemDb` (feature calls `r.systemScope()`)
+ *  and is acknowledged as a cross-tenant read under `callerName`. */
+export function subscriptionReaderFor(ctx: HandlerContext, tenantId: string, callerName: string) {
+  if (tenantId === ctx.user.tenantId) {
+    return hasSystemDb(ctx) ? { db: ctx.systemDb.scopedTo(ctx.user.tenantId) } : ctx;
+  }
+  const systemDb = requireSystemDb(ctx, `${callerName}(tenantId)`);
+  return {
+    db: systemDb.acknowledgeCrossTenant(
+      `${callerName} reads tenant ${tenantId}'s subscription for the calling system handler`,
+    ),
   };
 }
