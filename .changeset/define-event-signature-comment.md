@@ -1,5 +1,6 @@
 ---
 "@cosmicdrift/kumiko-feature-ast": patch
+"@cosmicdrift/kumiko-framework": patch
 ---
 
 The defineEvent pattern comment names the required piiFields option.
