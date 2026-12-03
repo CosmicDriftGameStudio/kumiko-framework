@@ -15,6 +15,11 @@ export {
   redactUrls,
 } from "@cosmicdrift/kumiko-framework/logging";
 export { acknowledgedSystemDb, requireSystemDb } from "./acknowledged-system-db.ts";
+export {
+  archiveAndDeleteTenantRows,
+  TENANT_DESTROY_ARCHIVE_REASON,
+  TENANT_DESTROY_ARCHIVED_BY,
+} from "./archive-and-delete-tenant-rows.ts";
 export { assertBillingLive, isBillingLive } from "./assert-billing-live.ts";
 export { collectErasureFailure, throwIfErasureFailed } from "./assert-erased.ts";
 export { assertNoWhereRuleInOwnershipWrite } from "./assert-no-where-rule-in-ownership-write.ts";

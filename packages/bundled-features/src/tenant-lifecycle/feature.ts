@@ -27,7 +27,7 @@ import {
   TENANT_DESTRUCTION_STAGE_SUCCEEDED_EVENT_SHORT,
   TENANT_DESTRUCTION_STARTED_EVENT_SHORT,
 } from "./constants.ts";
-import { registerDelegatedDestroyHooks } from "./delegated-destroy-hooks.ts";
+import { delegatedDestroyHookOptions } from "./delegated-destroy-hooks.ts";
 import {
   destructionCancelledSchema,
   destructionRequestedSchema,
@@ -85,7 +85,48 @@ export function createTenantLifecycleFeature(): FeatureDefinition {
       ...tenantDestructionHoldProvider,
     });
 
-    registerDelegatedDestroyHooks(r);
+    // Registered here because the owners of these entities cannot require tenant-lifecycle; each hook
+    // no-ops when its owner is not mounted (see delegated-destroy-hooks.ts).
+    r.applyExtension({
+      name: EXT_TENANT_DATA,
+      entity: "tenant-compliance-profile",
+      ...delegatedDestroyHookOptions("tenant-compliance-profile"),
+    });
+    r.applyExtension({
+      name: EXT_TENANT_DATA,
+      entity: "tenant-retention-override",
+      ...delegatedDestroyHookOptions("tenant-retention-override"),
+    });
+    r.applyExtension({
+      name: EXT_TENANT_DATA,
+      entity: "access-log",
+      ...delegatedDestroyHookOptions("access-log"),
+    });
+    r.applyExtension({
+      name: EXT_TENANT_DATA,
+      entity: "account",
+      ...delegatedDestroyHookOptions("account"),
+    });
+    r.applyExtension({
+      name: EXT_TENANT_DATA,
+      entity: "transaction",
+      ...delegatedDestroyHookOptions("transaction"),
+    });
+    r.applyExtension({
+      name: EXT_TENANT_DATA,
+      entity: "schedule",
+      ...delegatedDestroyHookOptions("schedule"),
+    });
+    r.applyExtension({
+      name: EXT_TENANT_DATA,
+      entity: "folder",
+      ...delegatedDestroyHookOptions("folder"),
+    });
+    r.applyExtension({
+      name: EXT_TENANT_DATA,
+      entity: "folder-assignment",
+      ...delegatedDestroyHookOptions("folder-assignment"),
+    });
 
     // Self-extension, same pattern as `user`/EXT_PRINCIPAL_STATUS — declares
     // AND fulfils tenantLifecycleStatus so teardown state is visible with no per-app wiring.

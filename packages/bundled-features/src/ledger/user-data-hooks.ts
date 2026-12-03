@@ -9,9 +9,8 @@ import {
   type TenantDataHookCtx,
   type UserDataExportHook,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { tenantScopedDelete } from "../shared/tenant-scoped-user-data-delete.ts";
+import { archiveAndDeleteTenantRows, tenantScopedDelete } from "../shared/index.ts";
 import { resolveLiveTenantRoles } from "../tenant/index.ts";
-import { archiveAndDeleteTenantRows } from "../tenant-lifecycle/archive-and-delete-tenant-rows.ts";
 import {
   accountExecutor,
   accountTable,

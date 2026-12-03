@@ -8,8 +8,7 @@ import {
   type UserDataDeleteHook,
   type UserDataExportHook,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { tenantScopedDelete } from "../shared/tenant-scoped-user-data-delete.ts";
-import { archiveAndDeleteTenantRows } from "../tenant-lifecycle/archive-and-delete-tenant-rows.ts";
+import { archiveAndDeleteTenantRows, tenantScopedDelete } from "../shared/index.ts";
 import { folderAssignmentEntity, folderEntity } from "./entity.ts";
 import { FOLDERS_FEATURE_NAME } from "./web/constants.ts";
 

@@ -1,25 +1,23 @@
-import {
-  EXT_TENANT_DATA,
-  type FeatureRegistrar,
-  type TenantDataDestroyHook,
-  type TenantDataDestroyPhase,
+import type {
+  TenantDataDestroyHook,
+  TenantDataDestroyPhase,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { AUDIT_FEATURE, accessLogTenantDestroyHook } from "../audit/index.ts";
 import { COMPLIANCE_PROFILES_FEATURE } from "../compliance-profiles/index.ts";
 import { DATA_RETENTION_FEATURE } from "../data-retention/index.ts";
 import {
+  FOLDERS_FEATURE_NAME,
   FOLDERS_TENANT_DESTROY_ARCHIVE_REASON,
   folderAssignmentTenantDestroyHook,
   folderTenantDestroyHook,
-} from "../folders/user-data-hooks.ts";
-import { FOLDERS_FEATURE_NAME } from "../folders/web/constants.ts";
+} from "../folders/index.ts";
 import {
   accountTenantDestroyHook,
+  LEDGER_FEATURE_NAME,
   LEDGER_TENANT_DESTROY_ARCHIVE_REASON,
   scheduleTenantDestroyHook,
   transactionTenantDestroyHook,
-} from "../ledger/user-data-hooks.ts";
-import { LEDGER_FEATURE_NAME } from "../ledger/web/constants.ts";
+} from "../ledger/index.ts";
 import {
   COMPLIANCE_PROFILE_ENTITY_NAME,
   complianceProfileTenantDestroyHook,
@@ -88,14 +86,20 @@ export const DELEGATED_DESTROY_HOOK_OWNERS: ReadonlyMap<string, string> = new Ma
   DELEGATED_DESTROY_HOOKS.map((hook) => [hook.entity, hook.owner]),
 );
 
-export function registerDelegatedDestroyHooks(r: Pick<FeatureRegistrar, "applyExtension">): void {
-  for (const { entity, destroy, phase, escapeHatchReason } of DELEGATED_DESTROY_HOOKS) {
-    r.applyExtension({
-      name: EXT_TENANT_DATA,
-      entity,
-      destroy,
-      ...(phase !== undefined && { phase }),
-      ...(escapeHatchReason !== undefined && { escapeHatch: { reason: escapeHatchReason } }),
-    });
-  }
+// Spread into literal r.applyExtension calls: the few-shot corpus parser only reads literal entity names.
+export function delegatedDestroyHookOptions(entity: string): {
+  readonly destroy: TenantDataDestroyHook;
+  readonly phase?: TenantDataDestroyPhase;
+  readonly escapeHatch?: { readonly reason: string };
+} {
+  const hook = DELEGATED_DESTROY_HOOKS.find((candidate) => candidate.entity === entity);
+  if (hook === undefined)
+    throw new Error(`No delegated destroy hook registered for entity "${entity}"`);
+  return {
+    destroy: hook.destroy,
+    ...(hook.phase !== undefined && { phase: hook.phase }),
+    ...(hook.escapeHatchReason !== undefined && {
+      escapeHatch: { reason: hook.escapeHatchReason },
+    }),
+  };
 }

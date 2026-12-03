@@ -2,7 +2,7 @@ export {
   archiveAndDeleteTenantRows,
   TENANT_DESTROY_ARCHIVE_REASON,
   TENANT_DESTROY_ARCHIVED_BY,
-} from "./archive-and-delete-tenant-rows.ts";
+} from "../shared/index.ts";
 export {
   TENANT_ACCOUNT_CLOSE_ROLES,
   TENANT_DESTRUCTION_STAGE_FAILED_EVENT_QN,

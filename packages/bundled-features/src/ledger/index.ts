@@ -62,6 +62,12 @@ export {
   reverseTransactionPayloadSchema,
 } from "./schemas.ts";
 export {
+  accountTenantDestroyHook,
+  LEDGER_TENANT_DESTROY_ARCHIVE_REASON,
+  scheduleTenantDestroyHook,
+  transactionTenantDestroyHook,
+} from "./user-data-hooks.ts";
+export {
   ACCOUNT_TYPES,
   type AccountType,
   DEFAULT_LEDGER_ACCESS,
