@@ -168,6 +168,7 @@ function previewColumns(
     cardLabel: true,
     ...(column.emphasize === true && { cardTotal: true }),
     ...(column.hideZeroOnCard === true && { cardHideZero: true }),
+    ...(column.multiline === true && { multiline: true }),
   }));
 }
 
