@@ -90,7 +90,6 @@ describe("createStripeCheckoutSession", () => {
       line_items: [{ price: "price_pro_monthly", quantity: 1 }],
       success_url: "https://example.com/success",
       cancel_url: "https://example.com/cancel",
-      submit_type: "pay",
       // Drift-Pin: metadata.tenantId MUST LAND on the subscription, NOT
       // directly on the checkout session; otherwise verifyAndParse-
       // Webhook cannot resolve the tenant in the subsequent webhook.
@@ -137,7 +136,7 @@ describe("createStripeCheckoutSession", () => {
 
   test("only tenantId rides on subscription_data (subscription) / payment_intent_data (payment)", async () => {
     const subscription = await createdParams({});
-    expect(subscription.submit_type).toBe("pay");
+    expect(subscription).not.toHaveProperty("submit_type");
     expect(subscription.subscription_data?.metadata).toEqual({ tenantId: "tenant-1" });
     const payment = await createdParams({ mode: "payment" });
     expect(payment.submit_type).toBe("pay");

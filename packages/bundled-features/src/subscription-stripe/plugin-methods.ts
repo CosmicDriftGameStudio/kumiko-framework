@@ -148,7 +148,8 @@ export function createStripeCheckoutSession(
       ],
       success_url: options.successUrl,
       cancel_url: options.cancelUrl,
-      submit_type: "pay",
+      // Stripe rejects submit_type in subscription mode; the button reads "Subscribe" there anyway.
+      ...(mode === "payment" && { submit_type: "pay" as const }),
       ...(allowPromotionCodes && { allow_promotion_codes: true }),
       // Checkout carries the tax setting over to the subscription it creates. Stripe needs the
       // existing customer's address and name updatable for tax and tax-id collection.
