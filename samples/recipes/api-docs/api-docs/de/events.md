@@ -7,7 +7,7 @@ Ein Webhook-Ereignis meldet deinem System, dass sich etwas geändert hat. Jedes 
 
 ## Zustellung
 
-Zustellungen sind signiert, damit du den Absender prüfen kannst. Eine fehlgeschlagene Zustellung wird einige Male wiederholt, bevor sie verworfen wird. Antworte innerhalb weniger Sekunden und behandle wiederholte Zustellungen desselben Ereignisses als eine.
+Webhook-Zustellungen kommen vom Zustelldienst, den der Betreiber deines Helpdesks betreibt. Frag den Betreiber, wie Zustellungen signiert sind und wie oft eine fehlgeschlagene wiederholt wird. Antworte innerhalb weniger Sekunden und behandle wiederholte Zustellungen desselben Ereignisses als eine.
 
 ## Versionen
 

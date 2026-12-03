@@ -7,7 +7,7 @@ A webhook event tells your system that something changed. Every event has a name
 
 ## Delivery
 
-Deliveries are signed so that you can verify the sender. A delivery that fails is retried a few times before it is dropped. Answer within a few seconds and treat repeated deliveries of the same event as one.
+Webhook deliveries come from the delivery service your Helpdesk operator runs. Ask the operator how deliveries are signed and how often a failed one is retried. Answer within a few seconds and treat repeated deliveries of the same event as one.
 
 ## Versions
 

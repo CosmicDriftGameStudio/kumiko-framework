@@ -575,7 +575,7 @@ export type MultiStreamProjectionPattern = {
   readonly irreversibleWithoutEntryHandler?: IrreversibleWithoutEntryHandler;
 };
 
-// `r.defineEvent(name, schema, options?)` — registers an event payload
+// `r.defineEvent(name, schema, { piiFields, ... })` — registers an event payload
 // shape and returns the qualified `EventDef`, so callers pass `.name` to
 // `ctx.events.append` instead of hand-building `<feature>:event:<short>`.
 // `options.version` declares the CURRENT schema generation (default 1).
