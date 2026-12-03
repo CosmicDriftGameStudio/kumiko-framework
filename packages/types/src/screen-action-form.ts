@@ -259,7 +259,8 @@ export type ActionFormRedirect = {
   /** Flat field of the success payload. The redirect only happens when it is a
    *  non-empty string; otherwise the form stays put and shows its success box
    *  (`successMessage`, `successFacts`, `successItems`, `successLinks`). Only
-   *  with `onlyWith` may those sit next to `redirect`. */
+   *  with `onlyWith` may those sit next to `redirect`; when it redirects,
+   *  `successMessage` shows as a success notice (toast). */
   readonly onlyWith?: string;
 };
 
