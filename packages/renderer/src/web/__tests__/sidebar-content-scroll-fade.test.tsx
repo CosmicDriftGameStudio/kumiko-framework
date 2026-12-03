@@ -2,6 +2,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { fireEvent } from "@testing-library/react";
+import { createRef } from "react";
 import { SidebarContent } from "../ui/sidebar.tsx";
 import { render, screen } from "./test-utils.tsx";
 
@@ -52,5 +53,23 @@ describe("SidebarContent scroll fade", () => {
     el.scrollTop = 200;
     fireEvent.scroll(el);
     expect(el.style.maskImage).toContain("calc(100%");
+  });
+});
+
+describe("SidebarContent caller ref", () => {
+  test("a caller ref receives the element and the fade still measures", () => {
+    const callerRef = createRef<HTMLDivElement>();
+    render(
+      <SidebarContent ref={callerRef} data-testid="nav">
+        x
+      </SidebarContent>,
+    );
+    const el = screen.getByTestId("nav");
+    expect(el === callerRef.current).toBe(true);
+    stubDimension(el, "scrollHeight", 800);
+    stubDimension(el, "clientHeight", 300);
+    el.scrollTop = 0;
+    fireEvent.scroll(el);
+    expect(el.getAttribute("data-scroll-end")).toBe("");
   });
 });

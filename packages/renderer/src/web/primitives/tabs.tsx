@@ -169,14 +169,13 @@ export function DefaultTabs({
     // scroller's own box ever resizing, and pushes the active tab out of view.
     const observer = new ResizeObserver(() => {
       scrollActiveTabIntoView(el);
-      updateScrollEdges();
       measureIndicator(null);
     });
     observer.observe(el);
     const list = el.firstElementChild;
     if (list !== null) observer.observe(list);
     return () => observer.disconnect();
-  }, [updateScrollEdges, measureIndicator]);
+  }, [measureIndicator]);
 
   const spacing =
     insideScreenFormColumn && appearance === "pill"

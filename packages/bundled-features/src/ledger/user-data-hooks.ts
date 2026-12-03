@@ -3,8 +3,15 @@
 // tenant-wide, erased only with a single-user tenant, and purged when the tenant is destroyed.
 
 import type { EntityTableMeta } from "@cosmicdrift/kumiko-framework/db";
-import type { TenantDataHookCtx, UserDataExportHook } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  type AccessRule,
+  hasAccess,
+  type TenantDataHookCtx,
+  type UserDataExportHook,
+} from "@cosmicdrift/kumiko-framework/engine";
+import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
 import { tenantScopedDelete } from "../shared/tenant-scoped-user-data-delete.ts";
+import { tenantMembershipsTable } from "../tenant/index.ts";
 import { archiveAndDeleteTenantRows } from "../tenant-lifecycle/archive-and-delete-tenant-rows.ts";
 import {
   accountExecutor,
@@ -19,8 +26,18 @@ import { LEDGER_FEATURE_NAME } from "./web/constants.ts";
 export const LEDGER_TENANT_DESTROY_ARCHIVE_REASON =
   "tenant-destroy archives each ledger entity's event-streams before the projection rows are deleted";
 
-function tenantExportHook(table: EntityTableMeta, entity: string): UserDataExportHook {
+// The export runs for any member; tenant-wide ledger rows only go to a member the ledger access rule
+// admits. The per-tenant feature toggle is not readable from UserDataHookCtx.
+function tenantExportHook(
+  table: EntityTableMeta,
+  entity: string,
+  access: AccessRule,
+): UserDataExportHook {
   return async (ctx) => {
+    const membership = await ctx.db.fetchOne<{ roles: string }>(tenantMembershipsTable, {
+      userId: ctx.userId,
+    });
+    if (!membership || !hasAccess({ roles: parseRoles(membership.roles) }, access)) return null;
     const rows = await ctx.db.selectMany(table, { tenantId: ctx.tenantId });
     if (rows.length === 0) return null;
     return { entity, rows };
@@ -35,9 +52,13 @@ function tenantDestroyHook(table: EntityTableMeta, entity: string) {
   };
 }
 
-export const accountExportHook = tenantExportHook(accountTable, "account");
-export const transactionExportHook = tenantExportHook(transactionTable, "transaction");
-export const scheduleExportHook = tenantExportHook(scheduleTable, "schedule");
+export function createLedgerExportHooks(access: AccessRule) {
+  return {
+    account: tenantExportHook(accountTable, "account", access),
+    transaction: tenantExportHook(transactionTable, "transaction", access),
+    schedule: tenantExportHook(scheduleTable, "schedule", access),
+  };
+}
 
 export const accountDeleteHook = tenantScopedDelete(accountTable, accountExecutor);
 export const transactionDeleteHook = tenantScopedDelete(transactionTable, transactionExecutor);

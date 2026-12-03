@@ -41,11 +41,9 @@ import { LEDGER_I18N } from "./i18n.ts";
 import { requireScheduleSubjectPair } from "./schedule-subject-pair.ts";
 import {
   accountDeleteHook,
-  accountExportHook,
+  createLedgerExportHooks,
   scheduleDeleteHook,
-  scheduleExportHook,
   transactionDeleteHook,
-  transactionExportHook,
 } from "./user-data-hooks.ts";
 import { DEFAULT_LEDGER_ACCESS, LEDGER_FEATURE_NAME } from "./web/constants.ts";
 
@@ -74,22 +72,23 @@ function registerLedger(
   r.entity(accountEntity);
   r.entity(transactionEntity);
   r.entity(scheduleEntity);
+  const exportHooks = createLedgerExportHooks(access);
   r.applyExtension({
     name: EXT_USER_DATA,
     entity: "account",
-    export: accountExportHook,
+    export: exportHooks.account,
     delete: accountDeleteHook,
   });
   r.applyExtension({
     name: EXT_USER_DATA,
     entity: "transaction",
-    export: transactionExportHook,
+    export: exportHooks.transaction,
     delete: transactionDeleteHook,
   });
   r.applyExtension({
     name: EXT_USER_DATA,
     entity: "schedule",
-    export: scheduleExportHook,
+    export: exportHooks.schedule,
     delete: scheduleDeleteHook,
   });
 

@@ -378,12 +378,25 @@ function SidebarSeparator({
   )
 }
 
-function SidebarContent({ className, style, ...props }: React.ComponentProps<"div">) {
+function SidebarContent({
+  className,
+  style,
+  ref: callerRef,
+  ...props
+}: React.ComponentProps<"div">) {
   const scrollerRef = React.useRef<HTMLDivElement | null>(null)
   const { maskImage, scrollEnd } = useScrollEdgeFade(scrollerRef, "y")
+  const mergedRef = React.useCallback(
+    (node: HTMLDivElement | null) => {
+      scrollerRef.current = node
+      if (typeof callerRef === "function") callerRef(node)
+      else if (callerRef) callerRef.current = node
+    },
+    [callerRef]
+  )
   return (
     <div
-      ref={scrollerRef}
+      ref={mergedRef}
       data-slot="sidebar-content"
       data-sidebar="content"
       data-scroll-end={scrollEnd ? "" : undefined}

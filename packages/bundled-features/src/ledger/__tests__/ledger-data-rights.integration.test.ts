@@ -22,6 +22,7 @@ import { createConfigFeature } from "../../config/index.ts";
 import { folderAssignmentEntity, folderEntity } from "../../folders/entity.ts";
 import { createFoldersFeature, FoldersHandlers } from "../../folders/index.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
+import { seedTenantMembership } from "../../tenant/seeding.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
 import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import {
@@ -34,13 +35,11 @@ import { accountTable, scheduleTable, transactionTable } from "../executor.ts";
 import { createLedgerFeature } from "../feature.ts";
 import {
   accountDeleteHook,
-  accountExportHook,
+  createLedgerExportHooks,
   scheduleDeleteHook,
-  scheduleExportHook,
   transactionDeleteHook,
-  transactionExportHook,
 } from "../user-data-hooks.ts";
-import { LedgerHandlers } from "../web/constants.ts";
+import { DEFAULT_LEDGER_ACCESS, LedgerHandlers } from "../web/constants.ts";
 
 const tenantOne = testTenantId(61);
 const tenantTwo = testTenantId(62);
@@ -89,6 +88,7 @@ beforeEach(async () => {
     "read_ledger_accounts",
     "read_ledger_transactions",
     "read_ledger_schedules",
+    "read_tenant_memberships",
     "read_folders",
     "read_folder_assignments",
   ]);
@@ -174,8 +174,19 @@ async function rebuildAll(): Promise<void> {
   }
 }
 
+const {
+  account: accountExportHook,
+  transaction: transactionExportHook,
+  schedule: scheduleExportHook,
+} = createLedgerExportHooks(DEFAULT_LEDGER_ACCESS);
+
+async function seedMember(user: typeof adminOne, roles: string[]): Promise<void> {
+  await seedTenantMembership(stack.db, { userId: user.id, tenantId: user.tenantId, roles });
+}
+
 describe("ledger EXT_USER_DATA export", () => {
   test("exports the tenant's accounts, transactions and schedules, and nothing of other tenants", async () => {
+    await seedMember(adminOne, ["TenantAdmin"]);
     await bookRentBook(adminOne);
     await bookRentBook(adminTwo);
 
@@ -192,9 +203,33 @@ describe("ledger EXT_USER_DATA export", () => {
   });
 
   test("returns null for a tenant without ledger rows", async () => {
+    await seedMember(adminOne, ["TenantAdmin"]);
     expect(await accountExportHook(hookCtx(adminOne))).toBeNull();
     expect(await transactionExportHook(hookCtx(adminOne))).toBeNull();
     expect(await scheduleExportHook(hookCtx(adminOne))).toBeNull();
+  });
+
+  test("a member with a ledger role gets the rows, one without gets null under a narrower rule", async () => {
+    const member = createTestUser({
+      id: "22222222-0000-4000-8000-000000000002",
+      roles: ["TenantMember"],
+      tenantId: tenantOne,
+    });
+    await seedMember(adminOne, ["TenantAdmin"]);
+    await seedMember(member, ["TenantMember"]);
+    await bookRentBook(adminOne);
+
+    const adminOnly = createLedgerExportHooks({ roles: ["TenantAdmin"] });
+    expect((await adminOnly.account(hookCtx(adminOne)))?.rows).toHaveLength(2);
+    expect(await adminOnly.account(hookCtx(member))).toBeNull();
+    expect(await adminOnly.transaction(hookCtx(member))).toBeNull();
+    expect(await adminOnly.schedule(hookCtx(member))).toBeNull();
+    expect((await accountExportHook(hookCtx(member)))?.rows).toHaveLength(2);
+  });
+
+  test("a user without a membership in the tenant gets null", async () => {
+    await bookRentBook(adminOne);
+    expect(await accountExportHook(hookCtx(adminOne))).toBeNull();
   });
 });
 
