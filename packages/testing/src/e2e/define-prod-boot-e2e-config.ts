@@ -20,12 +20,17 @@ const DEFAULT_SERVER_ENTRY = "dist-server/server.js";
 const DEFAULT_CLI_ENTRY = "dist-server/kumiko.js";
 const DEFAULT_TEST_DIR = "./e2e-prod-boot";
 
-// The production boot needs a KMS and an SMTP host; throwaway values keep real secrets out of app configs.
+// The production boot needs a KMS, an SMTP host, auth and secrets keys and a proxy-hop count;
+// throwaway values keep real secrets out of app configs. The launcher is reached directly, no proxy.
 export function prodBootEnvDefaults(): Record<string, string> {
   return {
     PLATFORM_KEK: randomBytes(32).toString("base64"),
     KUMIKO_BLIND_INDEX_KEY: randomBytes(32).toString("base64"),
     SMTP_HOST: "127.0.0.1",
+    JWT_SECRET: randomBytes(32).toString("base64"),
+    KUMIKO_SECRETS_MASTER_KEY_V1: randomBytes(32).toString("base64"),
+    KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: "1",
+    KUMIKO_TRUSTED_PROXY_HOPS: "0",
   };
 }
 
