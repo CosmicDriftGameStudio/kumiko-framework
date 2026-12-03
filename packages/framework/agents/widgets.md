@@ -206,6 +206,7 @@ Value exports of `@cosmicdrift/kumiko-renderer/web`.
 | `fileNameFromContentDisposition` |  |
 | `filterAppSchemaNavsByAllowlist` |  |
 | `filterByAccess` |  |
+| `firstNavScreenId` | Returns the short screen-id of the first nav-member that points at a screen. |
 | `formatMoney` |  |
 | `formatPath` |  |
 | `formatRelativeWhen` |  |

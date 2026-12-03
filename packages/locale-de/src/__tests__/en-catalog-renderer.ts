@@ -222,6 +222,7 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
     "Record was modified in the meantime. Reload and try again.",
   "kumiko.form.extension.save-failed": "A custom field could not be saved.",
   "kumiko.form.noUnsavedChanges": "No unsaved changes",
+  "kumiko.form.saved": "Saved",
   "kumiko.form.on-this-page": "On this page",
   "kumiko.form.saveChanges": "Save changes",
   "kumiko.form.selection-count": "{count} selected",
@@ -468,5 +469,6 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.wizard.up-next": "Up next",
   "kumiko.wizard.step-with-title": "Step {current} of {total} · {title}",
   "kumiko.workspace.select": "Select workspace",
+  "kumiko.workspace.backToWork": "Back to work",
   "kumiko.workspace.switch": "Switch workspace",
 };

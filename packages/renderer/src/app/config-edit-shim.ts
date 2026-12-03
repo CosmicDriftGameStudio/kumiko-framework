@@ -17,6 +17,7 @@ import type {
   EntityDefinition,
   EntityEditScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
+import { fieldFormatViolation, isCheckedTextFormat } from "@cosmicdrift/kumiko-types/field-format";
 import * as z from "zod";
 import { I18N_KEY_PARAM } from "../headless/index.ts";
 
@@ -49,12 +50,15 @@ export function synthesizeConfigEditScreen(
   };
 }
 
-/** Client-side range check for number keys with declared bounds, so an
- *  out-of-range value surfaces on its field instead of as the server's
- *  form-level "Validation failed." banner. Only bounds: required/format stay
- *  server-authoritative like in buildFormSchema. `.passthrough()` keeps every
+/** Client-side range check for number keys with declared bounds and format check
+ *  for text keys with a checked format (email, IBAN, ...), so an invalid value
+ *  surfaces on its field instead of as the server's form-level "Validation
+ *  failed." banner. Required stays server-authoritative like in buildFormSchema. `.passthrough()` keeps every
  *  form key visible to the superRefine. */
-export function buildConfigEditSchema(fields: ConfigEditScreenDefinition["fields"]): z.ZodType {
+export function buildConfigEditSchema(
+  fields: ConfigEditScreenDefinition["fields"],
+  loaded: Readonly<Record<string, unknown>> = {},
+): z.ZodType {
   return z
     .object({})
     .passthrough()
@@ -62,6 +66,18 @@ export function buildConfigEditSchema(fields: ConfigEditScreenDefinition["fields
       // @cast-boundary form-values
       const record = values as Record<string, unknown>;
       for (const [name, field] of Object.entries(fields)) {
+        if (field.type === "text") {
+          const value = record[name];
+          if (typeof value !== "string" || !isCheckedTextFormat(field.format)) continue;
+          // Only a field the user changed is checked: Save writes changed keys only, so a loaded
+          // legacy value must not block saving another field.
+          if (value === loaded[name]) continue;
+          const violation = fieldFormatViolation(field.format, value);
+          if (violation !== undefined) {
+            ctx.addIssue({ code: "invalid_format", format: violation, input: value, path: [name] });
+          }
+          continue;
+        }
         if (field.type !== "number") continue;
         const value = record[name];
         if (typeof value !== "number" || !Number.isFinite(value)) continue;

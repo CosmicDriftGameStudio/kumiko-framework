@@ -43,6 +43,7 @@ export function resolveNavigation(options: ResolveNavigationOptions): NavTree {
       ...(entry.actions !== undefined && { actions: entry.actions }),
       ...(entry.createAction !== undefined && { createAction: entry.createAction }),
       ...(entry.provider !== undefined && { provider: entry.provider }),
+      ...(entry.collapsible !== undefined && { collapsible: entry.collapsible }),
     };
   }
 
@@ -65,7 +66,10 @@ function isPureGroup(entry: NavDefinition): boolean {
   );
 }
 
-function bySortKey(a: NavNode, b: NavNode): number {
+export function bySortKey(
+  a: Pick<NavNode, "order" | "qualifiedName">,
+  b: Pick<NavNode, "order" | "qualifiedName">,
+): number {
   // Primary key: `order` ascending. Secondary: qualifiedName alphabetic,
   // which is a stable fallback — the registry-iteration order isn't
   // guaranteed across boots, so tied-order entries would otherwise

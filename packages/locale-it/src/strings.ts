@@ -670,6 +670,12 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "errors.validation.invalid_format.uuid":
     "ID non valido, ad es. 123e4567-e89b-12d3-a456-426614174000.",
   "errors.validation.invalid_format.iban": "IBAN non valido, ad es. DE89 3704 0044 0532 0130 00.",
+  "errors.validation.invalid_format.website":
+    "Indirizzo web non valido, ad es. www.esempio.it o https://esempio.it.",
+  "errors.validation.invalid_format.bic": "Un BIC ha 8 o 11 caratteri, ad es. COBADEFFXXX.",
+  "errors.validation.invalid_format.vatId":
+    "Una partita IVA UE inizia con un codice paese di due lettere seguito da 2-12 caratteri, ad es. ATU12345678.",
+  "errors.validation.invalid_format.vatIdDe": "Una partita IVA tedesca è composta da DE e 9 cifre.",
   "errors.validation.invalid_key": "Chiave non valida.",
   "errors.validation.invalid_option": "Scelta non valida.",
   "errors.validation.invalid_type": "Valore non valido.",
@@ -1014,6 +1020,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
     "Il record è stato modificato nel frattempo. Ricarica e riprova.",
   "kumiko.form.extension.save-failed": "Non è stato possibile salvare un campo personalizzato.",
   "kumiko.form.noUnsavedChanges": "Nessuna modifica non salvata",
+  "kumiko.form.saved": "Salvato",
   "kumiko.form.on-this-page": "In questa pagina",
   "kumiko.form.saveChanges": "Salva le modifiche",
   "kumiko.form.unsaved.one": "1 modifica non salvata",
@@ -1265,6 +1272,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.wizard.step-with-title": "Passaggio {current} di {total} · {title}",
   "kumiko.workspace.select": "Seleziona lo spazio di lavoro",
   "kumiko.workspace.switch": "Cambia spazio di lavoro",
+  "kumiko.workspace.backToWork": "Torna al lavoro",
   "managed-pages:actions.delete": "Elimina",
   "managed-pages:actions.edit": "Modifica",
   "managed-pages.errors.document.rejected":
@@ -1789,7 +1797,6 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "template-resolver.documentEditor.showHtml": "HTML",
   "template-resolver.documentEditor.underline": "Sottolineato",
   "tenant-settings.currency": "Valuta predefinita",
-  "tenant.company.section": "Dati aziendali",
   "screen:tenant-tenant.title": "Dati aziendali",
   "screen:tenant-system.title": "Dati aziendali di tutte le organizzazioni",
   "tenant.settings": "Dati aziendali",
@@ -1803,6 +1810,13 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "tenant.company.companyBank": "Banca",
   "tenant.company.companyIban": "IBAN",
   "tenant.company.companyBic": "BIC",
+  "tenant.company.section.contact": "Indirizzo e contatti",
+  "tenant.company.section.legal": "Dati legali",
+  "tenant.company.section.bank": "Coordinate bancarie",
+  "tenant.company.companyRegister.hint":
+    "Obbligatorio sulla corrispondenza commerciale di una GmbH.",
+  "tenant.company.companyManagement.hint": "Una persona per riga, come nel registro delle imprese.",
+  "tenant.company.companyIban.hint": "Compare su fatture e solleciti di pagamento.",
   "tenant-settings.locale": "Lingua predefinita",
   "tenant-settings.settings": "Impostazioni dell'organizzazione",
   "tenant-settings.settings.section": "Valuta e lingua",

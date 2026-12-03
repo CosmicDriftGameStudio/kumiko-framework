@@ -18,6 +18,7 @@ import { LockedHeaderScope, StandInChainBoundary } from "./locked-screen-header.
 import { ProjectionDetailBody } from "./projection-detail-body.tsx";
 import { ProjectionListBody } from "./projection-list-body.tsx";
 import { lastSegment } from "./qn.ts";
+import { qualifyNavId } from "./qualify-nav-id.ts";
 import { qualifyScreenId } from "./qualify-screen-id.ts";
 import { type ReturnHost, ReturnHostProvider, useReturnHost } from "./return-to.tsx";
 import { screenAccessAllows } from "./screen-access.ts";
@@ -60,15 +61,7 @@ export type KumikoScreenProps = {
   readonly onCopyLink?: () => Promise<void> | void;
 };
 
-export { qualifyScreenId };
-
-/** Mirrors qualifyScreenId for nav QNs (registry form `<feature>:nav:<short-id>`).
- *  Callers building QNs (e.g. the WorkspaceShell resolver) should use this instead of string-concat, so a QN-schema change only touches one place. */
-export function qualifyNavId(featureName: string, navId: string): string {
-  return `${featureName}:nav:${navId}`;
-}
-
-export { screenAccessAllows };
+export { qualifyNavId, qualifyScreenId, screenAccessAllows };
 
 export function KumikoScreen({
   schema,

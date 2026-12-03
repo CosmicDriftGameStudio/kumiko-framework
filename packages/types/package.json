@@ -46,6 +46,10 @@
       "types": "./src/minor-units.ts",
       "default": "./src/minor-units.ts"
     },
+    "./field-format": {
+      "types": "./src/field-format.ts",
+      "default": "./src/field-format.ts"
+    },
     "./identifiers": {
       "types": "./src/identifiers.ts",
       "default": "./src/identifiers.ts"
@@ -372,6 +376,10 @@
       "./minor-units": {
         "types": "./dist/minor-units.d.ts",
         "default": "./dist/minor-units.js"
+      },
+      "./field-format": {
+        "types": "./dist/field-format.d.ts",
+        "default": "./dist/field-format.js"
       },
       "./identifiers": {
         "types": "./dist/identifiers.d.ts",

@@ -28,6 +28,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { qualifyNavId } from "../../app/qualify-nav-id.ts";
 import { rendererWarn } from "../../dev-console.ts";
 import type { NavNode, NavRegistrySlice } from "../../headless/index.ts";
 import { resolveNavigation } from "../../headless/index.ts";
@@ -55,7 +56,7 @@ import {
 } from "../ui/sidebar.tsx";
 import { usePersistedNavCollapse } from "./nav-collapse-state.ts";
 import { resolveParentScreenId } from "./shell-breadcrumb.ts";
-import { useShellNavStyle } from "./shell-style.tsx";
+import { useShellNavIcons, useShellNavStyle } from "./shell-style.tsx";
 import { useDispatchTarget } from "./target-resolver-stub.tsx";
 import { parseTargetFromSearchParams } from "./target-url.ts";
 
@@ -295,6 +296,7 @@ function isPureSection(node: NavNode, plain: boolean): boolean {
     node.screen === undefined &&
     node.target === undefined &&
     node.provider !== true &&
+    node.collapsible !== true &&
     (plain || node.createAction === undefined) &&
     node.children.length > 0
   );
@@ -371,15 +373,19 @@ function NavLeadingIcon({
   node,
   active,
   expanded = false,
+  nested = false,
   label,
 }: {
   node: NavNode;
   active: boolean;
   expanded?: boolean;
+  /** A child entry; `navIcons="top-level"` draws icons only on the top level. */
+  nested?: boolean;
   /** Only needed for the rail fallback — see below. */
   label?: string;
 }): ReactNode {
-  const plain = useShellNavStyle() === "plain";
+  const topLevelIcons = useShellNavIcons() === "top-level" && !nested;
+  const plain = useShellNavStyle() === "plain" && !topLevelIcons;
   const iconKey = expanded && node.icon === "folder" ? "folder-open" : node.icon;
   const isKnownIcon = iconKey !== undefined && Object.hasOwn(NAV_ICONS, iconKey);
   const NavIcon = iconKey !== undefined && isKnownIcon ? NAV_ICON_LOOKUP[iconKey] : undefined;
@@ -981,7 +987,7 @@ function NavSubNode({ node, collapsed, onToggle }: NavSubProps): ReactNode {
             to={{ ...(s.workspaceId !== undefined && { workspaceId: s.workspaceId }), screenId }}
             {...(s.ariaCurrent && { "aria-current": "page" })}
           >
-            <NavLeadingIcon node={node} active={s.active} label={s.displayLabel} />
+            <NavLeadingIcon node={node} active={s.active} nested label={s.displayLabel} />
             <span
               className="min-w-0 truncate group-data-[collapsible=icon]:hidden"
               title={s.displayLabel}
@@ -1004,7 +1010,7 @@ function NavSubNode({ node, collapsed, onToggle }: NavSubProps): ReactNode {
       <SidebarMenuSubItem>
         <SidebarMenuSubButton asChild isActive={s.active} className={itemClass}>
           <button type="button" onClick={() => dispatch(target)}>
-            <NavLeadingIcon node={node} active={s.active} label={s.displayLabel} />
+            <NavLeadingIcon node={node} active={s.active} nested label={s.displayLabel} />
             <span
               className="min-w-0 truncate group-data-[collapsible=icon]:hidden"
               title={s.displayLabel}
@@ -1034,6 +1040,7 @@ function NavSubNode({ node, collapsed, onToggle }: NavSubProps): ReactNode {
             node={node}
             active={false}
             expanded={s.isExpanded}
+            nested
             label={s.displayLabel}
           />
           <span className="truncate group-data-[collapsible=icon]:hidden" title={s.displayLabel}>
@@ -1132,18 +1139,14 @@ function dropNavsWithNonexistentParent(navs: readonly NavDefinition[]): NavDefin
   }
 }
 
-// Exported (not part of the package's public index.ts surface) so other
-// modules under layout/ — e.g. filter-app-schema-navs.ts — qualify nav ids
-// the same way instead of keeping a second copy in sync.
-export function qualifyNavId(feature: string, id: string): string {
-  return id.includes(":nav:") ? id : `${feature}:nav:${id}`;
-}
+// Re-exported so other modules under layout/ — e.g. filter-app-schema-navs.ts — keep one import path.
+export { qualifyNavId };
 
-function qualifyScreenId(feature: string, id: string): string {
+export function qualifyScreenId(feature: string, id: string): string {
   return id.includes(":screen:") ? id : `${feature}:screen:${id}`;
 }
 
-function buildScreenAccessMap(app: AppSchema): Map<string, AccessRule | undefined> {
+export function buildScreenAccessMap(app: AppSchema): Map<string, AccessRule | undefined> {
   const map = new Map<string, AccessRule | undefined>();
   for (const feature of app.features) {
     for (const s of feature.screens) {

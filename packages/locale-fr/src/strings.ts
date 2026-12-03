@@ -682,6 +682,13 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "errors.validation.invalid_format.uuid":
     "Identifiant invalide, p. ex. 123e4567-e89b-12d3-a456-426614174000.",
   "errors.validation.invalid_format.iban": "IBAN invalide, p. ex. DE89 3704 0044 0532 0130 00.",
+  "errors.validation.invalid_format.website":
+    "Adresse web invalide, p. ex. www.exemple.fr ou https://exemple.fr.",
+  "errors.validation.invalid_format.bic": "Un BIC comporte 8 ou 11 caractères, p. ex. COBADEFFXXX.",
+  "errors.validation.invalid_format.vatId":
+    "Un numéro de TVA commence par un code pays de deux lettres suivi de 2 à 12 caractères, p. ex. ATU12345678.",
+  "errors.validation.invalid_format.vatIdDe":
+    "Un numéro de TVA allemand se compose de DE et de 9 chiffres.",
   "errors.validation.invalid_key": "Clé invalide.",
   "errors.validation.invalid_option": "Choix invalide.",
   "errors.validation.invalid_type": "Valeur invalide.",
@@ -1028,6 +1035,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "L'enregistrement a été modifié entre-temps. Rechargez et réessayez.",
   "kumiko.form.extension.save-failed": "Un champ personnalisé n'a pas pu être enregistré.",
   "kumiko.form.noUnsavedChanges": "Aucune modification non enregistrée",
+  "kumiko.form.saved": "Enregistré",
   "kumiko.form.on-this-page": "Sur cette page",
   "kumiko.form.saveChanges": "Enregistrer les modifications",
   "kumiko.form.unsaved.one": "1 modification non enregistrée",
@@ -1280,6 +1288,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.wizard.step-with-title": "Étape {current} sur {total} · {title}",
   "kumiko.workspace.select": "Sélectionner l'espace de travail",
   "kumiko.workspace.switch": "Changer d'espace de travail",
+  "kumiko.workspace.backToWork": "Retour au travail",
   "managed-pages:actions.delete": "Supprimer",
   "managed-pages:actions.edit": "Modifier",
   "managed-pages.errors.document.rejected":
@@ -1810,7 +1819,6 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "template-resolver.documentEditor.showHtml": "HTML",
   "template-resolver.documentEditor.underline": "Souligné",
   "tenant-settings.currency": "Devise par défaut",
-  "tenant.company.section": "Données de l'entreprise",
   "screen:tenant-tenant.title": "Données de l'entreprise",
   "screen:tenant-system.title": "Données de l'entreprise de toutes les organisations",
   "tenant.settings": "Données de l'entreprise",
@@ -1824,6 +1832,12 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "tenant.company.companyBank": "Banque",
   "tenant.company.companyIban": "IBAN",
   "tenant.company.companyBic": "BIC",
+  "tenant.company.section.contact": "Adresse et contact",
+  "tenant.company.section.legal": "Mentions légales",
+  "tenant.company.section.bank": "Coordonnées bancaires",
+  "tenant.company.companyRegister.hint": "Obligatoire sur les courriers commerciaux d'une GmbH.",
+  "tenant.company.companyManagement.hint": "Une personne par ligne, comme au registre du commerce.",
+  "tenant.company.companyIban.hint": "Figure sur les factures et les rappels de paiement.",
   "tenant-settings.locale": "Langue par défaut",
   "tenant-settings.settings": "Paramètres de l'organisation",
   "tenant-settings.settings.section": "Devise et langue",

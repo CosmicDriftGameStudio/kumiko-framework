@@ -42,4 +42,7 @@ export type WorkspaceDefinition = {
   // Default workspace at login when the user has access to multiple. Boot
   // validator rejects more than one default per app.
   readonly default?: boolean;
+  // "sidebar-footer": not listed in the workspace dropdown; the shell shows it as a footer entry
+  // (icon + label) in the other workspaces and a back link to the default workspace while active.
+  readonly placement?: "sidebar-footer";
 };

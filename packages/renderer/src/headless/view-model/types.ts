@@ -28,6 +28,7 @@ import type {
   ScreenSlots,
   SelectOptionTone,
 } from "@cosmicdrift/kumiko-framework/ui-types";
+import type { TextFieldDef } from "@cosmicdrift/kumiko-types/fields";
 
 // Runtime-only renderer — function form allowed here because the renderer
 // layer (render-list) injects reference-column lookup closures at mount time.
@@ -340,7 +341,7 @@ export type EditFieldViewModel = {
    *  `true` = default rows, `{ rows }` = explicit height. */
   readonly multiline?: boolean | { readonly rows?: number };
   /** From TextFieldDef.format — `password` makes the renderer mask the input. */
-  readonly format?: "email" | "url" | "phone" | "password" | "month" | "iban";
+  readonly format?: TextFieldDef["format"];
   /** From TextFieldDef.autoComplete — HTML autocomplete token for the text input. */
   readonly autoComplete?: string;
   /** From TextFieldDef.writeOnly — value is `true` (set) / `null` (empty), never plaintext. */

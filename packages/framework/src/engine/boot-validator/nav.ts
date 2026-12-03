@@ -61,24 +61,46 @@ export function validateNavs(
           `"<feature>:nav:<id>".`,
       });
     }
-    if (navDef.workspaces !== undefined) {
-      for (const wsQn of navDef.workspaces) {
-        if (!allWorkspaceQns.has(wsQn)) {
-          throw bootRuleError(NAV_RULES.workspaceUnregistered, {
-            message:
-              `[Feature ${feature.name}] Nav entry "${navId}" self-assigns to workspace "${wsQn}" ` +
-              `which is not registered. Expected a qualified name of the form ` +
-              `"<feature>:workspace:<id>" pointing at an r.workspace() declaration.`,
-          });
-        }
-      }
-    }
+    validateNavWorkspaceRefs(feature.name, navId, navDef, allWorkspaceQns);
+    validateCollapsibleIsPureGroup(feature.name, navId, navDef);
     if (navDef.createAction !== undefined) {
       validateTreeAction(feature.name, navId, "createAction", navDef.createAction, allScreenQns);
     }
     for (const [i, action] of (navDef.actions ?? []).entries()) {
       validateTreeAction(feature.name, navId, `actions[${i}]`, action, allScreenQns);
     }
+  }
+}
+
+function validateNavWorkspaceRefs(
+  featureName: string,
+  navId: string,
+  navDef: NavDefinition,
+  allWorkspaceQns: ReadonlyMap<string, unknown>,
+): void {
+  for (const wsQn of navDef.workspaces ?? []) {
+    if (!allWorkspaceQns.has(wsQn)) {
+      throw bootRuleError(NAV_RULES.workspaceUnregistered, {
+        message:
+          `[Feature ${featureName}] Nav entry "${navId}" self-assigns to workspace "${wsQn}" ` +
+          `which is not registered. Expected a qualified name of the form ` +
+          `"<feature>:workspace:<id>" pointing at an r.workspace() declaration.`,
+      });
+    }
+  }
+}
+
+function validateCollapsibleIsPureGroup(
+  featureName: string,
+  navId: string,
+  navDef: NavDefinition,
+): void {
+  const hasOwnTarget =
+    navDef.screen !== undefined || navDef.target !== undefined || navDef.provider !== undefined;
+  if (navDef.collapsible === true && hasOwnTarget) {
+    throw bootRuleError(NAV_RULES.collapsibleNotPureGroup, {
+      message: `[Feature ${featureName}] Nav entry "${navId}" is collapsible but sets screen, target or provider — collapsible only applies to a pure group of child entries.`,
+    });
   }
 }
 

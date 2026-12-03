@@ -58,6 +58,18 @@ function deriveNumberField(def: MaskedKey["def"]): FieldDefinition {
   });
 }
 
+function deriveTextField(def: MaskedKey["def"]): FieldDefinition {
+  // A stored secret never goes back to the client: the form shows set/empty
+  // and sends only a replacement or a clear.
+  return createTextField({
+    personal: false,
+    reason: "system_metadata",
+    ...(def.mask?.multiline === true && { multiline: true }),
+    ...(def.type === "text" && def.format !== undefined && { format: def.format }),
+    ...(def.type === "text" && isEncryptedAtRest(def) && { writeOnly: true }),
+  });
+}
+
 export function deriveField(
   key: MaskedKey,
   selectorPluginIds: readonly string[] | undefined,
@@ -95,12 +107,6 @@ export function deriveField(
         ? createSelectField({ options: def.options })
         : createTextField({ personal: false, reason: "system_metadata" });
     default:
-      // A stored secret never goes back to the client: the form shows set/empty
-      // and sends only a replacement or a clear.
-      return createTextField({
-        personal: false,
-        reason: "system_metadata",
-        ...(def.type === "text" && isEncryptedAtRest(def) && { writeOnly: true }),
-      });
+      return deriveTextField(def);
   }
 }

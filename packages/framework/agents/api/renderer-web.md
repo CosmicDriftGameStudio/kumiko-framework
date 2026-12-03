@@ -156,6 +156,7 @@ function fetchFileRefBlob(fileRefId: string): Promise<{ blob: Blob; fileName: st
 function fileNameFromContentDisposition(header: string | null): string | undefined;
 function filterAppSchemaNavsByAllowlist(schema: AppSchema, allowedNavQns: ReadonlySet<string>, reparentOverrides?: ReadonlyMap<string, NavReparentOverride>): AppSchema;
 function filterByAccess(workspaces: WorkspaceSchema[], userRoles: string[] | undefined): WorkspaceSchema[];
+function firstNavScreenId(app: AppSchema, navMembers: string[] | undefined, visibility?: NavVisibility): string; // Returns the short screen-id of the first nav-member that points at a screen.
 function formatMoney(amountMinor: number, currency: string, options?: FormatMoneyOptions): string;
 function formatPath(target: ScreenTarget): string;
 function formatRelativeWhen(value: string, now?: number): string;
@@ -1534,7 +1535,8 @@ type RenderEditProps<TValues extends FormValues, TCtx = unknown> = {
   actionFormScreenQn?: string; // QN of the actionForm screen this form renders; its file fields upload as pending for that screen.
   seedQueryOptionDefaults?: boolean; // Pre-fills an empty optionsQuery select with the query's default row.
   dirtyFooter?: boolean; // Show the unsaved-changes footer (count, Discard, "Save changes") even without an entity id or a screen-height form — for hosts that edit an existing server-side record through `customSubmit` (configEdit, also when embedded as a dashboard panel).
-  validateOnChange?: boolean; // Validate the edited field right after each change instead of only on submit, so a bounds violation shows at the field while the Save button looks enabled.
+  validateOnChange?: boolean; // Validate the edited field right after each change instead of only on submit, so a bounds violation shows at the field as soon as it is typed.
+  disableSubmitOnFieldErrors?: boolean; // Keeps Save disabled while any field shows a validation error (configEdit).
   headerRegion?: ReactNode | ((headerSlot: ReactNode | undefined) => ReactNode); // Extra content rendered above the card, sharing its left padding and width — for a host with its own header region (title/metrics/tabs) that would otherwise render as unpadded siblings before RenderEdit.
   buildSectionActions?: (actions: RowAction[], options?: { declaredIconsOnly?: boolean; }) => RenderEditAction[] | undefined; // resolves an `EditFieldsSection`/`EditExtensionSection`/ `EditRelatedListSection`/`EditWriteFormSection`'s own `actions` into already-bound buttons, rendered in that section's title row — same split as `onCopyLink`/header `actions`: RenderEdit has no dispatcher/nav context of its own, so the caller (which does) resolves each RowAction against the record being edited.
 };
@@ -2030,6 +2032,7 @@ type WorkspaceShellProps = {
   fill?: boolean; // Viewport-fit shell.
   contentSurface?: "card" | "background"; // Surface behind the screen content.
   navStyle?: ShellNavStyle; // `"plain"` renders the sidebar without leading icons while expanded (the focus rail and the collapsed rail keep them), with uppercase group labels, quiet active entries, a panel-symbol sidebar trigger and a 58px title bar.
+  navIcons?: ShellNavIcons; // `"top-level"` draws the nav icons on top-level entries (groups included, children without) in the plain nav, where they are otherwise hidden while expanded.
   notificationBellPlacement?: "header" | "overflow"; // `"header"` (default) draws the notification bell in the title bar; `"overflow"` moves it into the "…" menu, which then shows on every width.
   children: ReactNode; // Screen content.
 };

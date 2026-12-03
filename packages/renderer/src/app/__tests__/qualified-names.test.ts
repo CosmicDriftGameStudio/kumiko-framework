@@ -28,6 +28,7 @@ describe("qualifyScreenId / qualifyNavId", () => {
   test("baut featureName:screen:id bzw. featureName:nav:id", () => {
     expect(qualifyScreenId("tasks", "task-list")).toBe("tasks:screen:task-list");
     expect(qualifyNavId("tasks", "main")).toBe("tasks:nav:main");
+    expect(qualifyNavId("tasks", "other:nav:main")).toBe("other:nav:main");
   });
 
   test("lastSegment is the inverse of qualify*", () => {

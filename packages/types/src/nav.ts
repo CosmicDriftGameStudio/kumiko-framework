@@ -57,6 +57,10 @@ export type NavDefinition = {
   // expansion, live via SSE through treeEntities), keyed by this nav QN. This
   // makes the node expandable without static children.
   readonly provider?: boolean;
+  // Only for a pure group (no screen/target) at the top level: the sidebar draws it as a row
+  // with icon and chevron that opens and closes, instead of a static section heading. Without
+  // it, a top-level group stays a heading.
+  readonly collapsible?: true;
   // Role / openToAll gate. The nav resolver hides entries the user can't
   // reach; leave unset to always show (engine stays un-opinionated about
   // who sees what — apps that need default-deny can set { roles: [] }).

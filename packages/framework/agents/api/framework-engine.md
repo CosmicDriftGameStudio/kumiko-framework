@@ -125,6 +125,7 @@ function isTierResolverPlugin(v: unknown): v is TierResolverPlugin; // Narrows a
 function isToggleableFeature(feature: FeatureDefinition): feature is FeatureDefinition & { toggleableDefault: boolean; };
 function isUnchangedValue(a: unknown, b: unknown): boolean;
 function isUuid(value: unknown): value is string;
+function isValidIban(value: string): boolean;
 function isValidQn(value: string): boolean;
 function listAllPages<Row>(fetchPage: (request: ListPageRequest) => Promise<ListPage<Row>>, options?: ListAllPagesOptions): Promise<Row[]>;
 function maskWriteOnlyFields<T extends Readonly<Record<string, unknown>>>(entity: EntityDefinition, row: T): T;
@@ -448,6 +449,7 @@ type ConfigKeyDefinition<T extends ConfigKeyType = ConfigKeyType> = {
     regex: string;
     flags?: string;
   };
+  format?: CheckedTextFormat; // Only for type "text": the value must pass this format check at write time (set.write rejects it with ValidationError "invalid_format") and the generated form checks it while typing.
   computed?: ConfigComputedFn<T>;
   validate?: ConfigValidateFn<T>;
   required?: boolean;
@@ -1282,6 +1284,7 @@ type NavDefinition = {
   actions?: TreeAction[];
   createAction?: TreeAction;
   provider?: boolean;
+  collapsible?: true;
   access?: AccessRule;
   workspaces?: string[];
   adminArea?: AdminNavArea;
@@ -2019,6 +2022,7 @@ type WorkspaceDefinition = {
   nav?: string[];
   collectAdminArea?: AdminNavArea;
   default?: boolean;
+  placement?: "sidebar-footer";
 };
 type WriteEvent<TPayload = unknown> = {
   type: string;

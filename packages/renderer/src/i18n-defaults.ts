@@ -239,6 +239,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.form.changed": "changed",
     "kumiko.form.on-this-page": "On this page",
     "kumiko.form.noUnsavedChanges": "No unsaved changes",
+    "kumiko.form.saved": "Saved",
     "kumiko.form.discard": "Discard",
     "kumiko.form.saveChanges": "Save changes",
     "kumiko.form.unsaved.one": "1 unsaved change",
@@ -397,6 +398,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.nav.language": "Language",
 
     "kumiko.workspace.switch": "Switch workspace",
+    "kumiko.workspace.backToWork": "Back to work",
     // Workspace-Switcher fallback label when activeId points at no visible workspace.
     "kumiko.workspace.select": "Select workspace",
 
@@ -524,6 +526,12 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "errors.validation.invalid_format.uuid":
       "Invalid ID, e.g. 123e4567-e89b-12d3-a456-426614174000.",
     "errors.validation.invalid_format.iban": "Invalid IBAN, e.g. DE89 3704 0044 0532 0130 00.",
+    "errors.validation.invalid_format.website":
+      "Invalid web address, e.g. www.example.com or https://example.com.",
+    "errors.validation.invalid_format.bic": "A BIC has 8 or 11 characters, e.g. COBADEFFXXX.",
+    "errors.validation.invalid_format.vatId":
+      "A VAT ID starts with a two-letter country code followed by 2 to 12 characters, e.g. ATU12345678.",
+    "errors.validation.invalid_format.vatIdDe": "A German VAT ID consists of DE and 9 digits.",
     "errors.validation.not_multiple_of": "Must be a multiple of {divisor}.",
     "errors.validation.unrecognized_keys": "Unknown fields.",
     "errors.validation.invalid_union": "Invalid value.",

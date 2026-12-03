@@ -11,6 +11,7 @@ import type {
   CreateSeedOptions,
   CreateTenantSeedOptions,
 } from "@cosmicdrift/kumiko-types/config";
+import type { CheckedTextFormat } from "@cosmicdrift/kumiko-types/field-format";
 import type { MoneyCurrencySource, OptionsQueryPayload } from "@cosmicdrift/kumiko-types/fields";
 import type { ConfigScope } from "./constants.ts";
 import { SYSTEM_ROLE } from "./system-user.ts";
@@ -96,6 +97,7 @@ type ConfigKeyOptions<T extends ConfigKeyType> = {
   // the value is tenant-supplied, so an unbounded backtracking regex is a
   // ReDoS vector. See ConfigKeyDefinition.pattern.
   pattern?: T extends "text" ? { regex: string; flags?: string } : never;
+  format?: T extends "text" ? CheckedTextFormat : never;
   computed?: ConfigComputedFn<T>;
   validate?: ConfigValidateFn<T>;
   required?: boolean;
@@ -146,8 +148,7 @@ function createConfigKey<T extends ConfigKeyType>(
     ...(opts.options ? { options: opts.options } : {}),
     ...optionsQueryProps(opts),
     bounds: opts.bounds as ConfigBounds | undefined, // @cast-boundary schema-walk
-    ...(opts.currency ? { currency: opts.currency } : {}),
-    ...(opts.pattern ? { pattern: opts.pattern } : {}),
+    ...valueConstraintProps(opts),
     computed: opts.computed,
     validate: opts.validate,
     ...(opts.required === true ? { required: true } : {}),
@@ -156,6 +157,16 @@ function createConfigKey<T extends ConfigKeyType>(
     ...(opts.backing === "secrets" ? { backing: "secrets" } : {}),
     ...(opts.mask ? { mask: opts.mask } : {}),
     ...(opts.group ? { group: opts.group } : {}),
+  };
+}
+
+function valueConstraintProps(
+  opts: Pick<ConfigKeyOptions<ConfigKeyType>, "currency" | "pattern" | "format">,
+): Pick<ConfigKeyDefinition, "currency" | "pattern" | "format"> {
+  return {
+    ...(opts.currency ? { currency: opts.currency } : {}),
+    ...(opts.pattern ? { pattern: opts.pattern } : {}),
+    ...(opts.format ? { format: opts.format } : {}),
   };
 }
 

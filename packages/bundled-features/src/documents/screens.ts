@@ -22,6 +22,7 @@ const CATEGORY_OPTION_PREFIX = `${FIELD_PREFIX}category:option:`;
 export function createDocumentListScreen(
   access: AccessRule,
   categories: readonly string[],
+  toolbarActions?: ProjectionListScreenDefinition["toolbarActions"],
 ): ProjectionListScreenDefinition {
   return {
     id: DOCUMENTS_LIST_SCREEN_ID,
@@ -84,6 +85,7 @@ export function createDocumentListScreen(
         style: "danger",
       },
     ],
+    ...(toolbarActions !== undefined && toolbarActions.length > 0 && { toolbarActions }),
     access,
     // The app places it with r.nav("documents:screen:list").
     dormant: true,

@@ -929,7 +929,7 @@ type TextFieldDef = PiiAndFieldState & {
   sensitive?: boolean;
   writeOnly?: boolean; // Write-only secret (API key): the value is never returned to clients.
   readAsInstruction?: boolean; // A later run reads this field's value as an instruction — prompt, rule, template.
-  format?: "email" | "url" | "phone" | "password" | "month" | "iban"; // "password" is a pure render hint (masked input) — no storage semantics.
+  format?: TextFieldFormat; // Semantics per format: see TextFieldFormat.
   default?: string;
   access?: FieldAccess;
   multiline?: boolean | { rows?: number; }; // Multiline text causes DefaultInput to render a <textarea> instead of <input type="text">.
