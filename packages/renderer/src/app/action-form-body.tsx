@@ -866,6 +866,7 @@ export function ActionFormBody({
         onSubmitLabel={setPreviewSubmitLabel}
         onSubmitStyle={setPreviewSubmitStyle}
         reloadCount={previewReloadCount}
+        concealed={success !== undefined}
       />
     );
   const markedRequiredFields = new Set(

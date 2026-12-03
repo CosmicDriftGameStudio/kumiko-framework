@@ -513,9 +513,12 @@ export function ActionFormPreviewPanel({
   onSubmitLabel,
   onSubmitStyle,
   reloadCount = 0,
+  concealed = false,
 }: {
   /** Each increment reloads the query once, e.g. after a write the preview describes. */
   readonly reloadCount?: number;
+  /** Renders nothing but keeps querying and reporting the submit gate, e.g. under a success box the reloaded answer would contradict. */
+  readonly concealed?: boolean;
   /** Reports the look from `submitStyleField`; undefined while the preview is incomplete or failed or the value is unknown. */
   readonly onSubmitStyle?: (style: SubmitStyle | undefined) => void;
   /** The form's layout; a required field its condition hides or locks does not hold the preview back. */
@@ -580,6 +583,7 @@ export function ActionFormPreviewPanel({
     onSubmitStyle,
   });
 
+  if (concealed) return null;
   if (incomplete) {
     const locked = preview.lockedWhileIncomplete;
     if (locked === undefined || locked === true) return null;

@@ -49,6 +49,38 @@ describe("ActionFormPreviewPanel banner and submit gate", () => {
     await waitFor(() => expect(gates.at(-1)).toEqual({ reason: "k.reason" }));
   });
 
+  test("a concealed preview shows nothing but still locks the submit", async () => {
+    const dispatcher = createMockDispatcher({
+      query: async () => ({
+        isSuccess: true,
+        data: {
+          total: 5,
+          banner: { tone: "warn", text: "Skipped" },
+          blocked: true,
+          blockedReason: "k.reason",
+        },
+      }),
+    });
+    const gates: (PreviewSubmitGate | undefined)[] = [];
+    const { queryByTestId, container } = render(
+      <DispatcherProvider dispatcher={dispatcher}>
+        <ActionFormPreviewPanel
+          preview={preview}
+          fields={{}}
+          values={{}}
+          translate={(key) => key}
+          locale="en-US"
+          onSubmitGate={(gate) => gates.push(gate)}
+          concealed
+        />
+      </DispatcherProvider>,
+    );
+
+    await waitFor(() => expect(gates.at(-1)).toEqual({ reason: "k.reason" }));
+    expect(queryByTestId("action-form-preview-banner")).toBeNull();
+    expect(container.textContent).not.toContain("Skipped");
+  });
+
   test("a reload request asks the query again and locks the submit until that answer arrives", async () => {
     let calls = 0;
     let releaseReload: (() => void) | undefined;
