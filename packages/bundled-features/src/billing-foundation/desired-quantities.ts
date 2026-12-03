@@ -1,18 +1,51 @@
 import type { FeatureRegistrar } from "@cosmicdrift/kumiko-framework/engine";
-import { SUBSCRIPTION_CREATED_EVENT_QN, SUBSCRIPTION_UPDATED_EVENT_QN } from "./events.ts";
+import {
+  SUBSCRIPTION_CREATED_EVENT_QN,
+  SUBSCRIPTION_STATE_EVENT_QNS,
+  SUBSCRIPTION_UPDATED_EVENT_QN,
+} from "./events.ts";
 import {
   createReconcileQuantitiesHandler,
   QuantityReconcileSources,
 } from "./handlers/reconcile-quantities.write.ts";
 import type { DesiredQuantities } from "./types.ts";
-import { SubscriptionFoundationHandlers } from "./web/constants.ts";
+import { isSwitchableSubscriptionStatus, SubscriptionFoundationHandlers } from "./web/constants.ts";
 
 export const RECONCILE_QUANTITIES_RETRY = { retries: 3, backoff: "exponential" } as const;
 
+type StoredStateEvent = {
+  readonly id: string;
+  readonly type: string;
+  readonly payload: Record<string, unknown>;
+};
+
+function statusOf(event: StoredStateEvent): string | undefined {
+  const status = event.payload["status"];
+  return typeof status === "string" ? status : undefined;
+}
+
+// The event carries no previous status, so it comes from the state event before it in the
+// stream. An update that keeps a switchable status must not trigger: the app may be changing
+// quantities right now, and its own provider call echoes back as exactly such an update.
+export function becameSwitchable(
+  stream: readonly StoredStateEvent[],
+  triggerEventId: string,
+): boolean {
+  const index = stream.findIndex((event) => event.id === triggerEventId);
+  const trigger = stream[index];
+  if (!trigger) return false;
+  const status = statusOf(trigger);
+  if (status === undefined || !isSwitchableSubscriptionStatus(status)) return false;
+  const previous = stream
+    .slice(0, index)
+    .reverse()
+    .find((event) => SUBSCRIPTION_STATE_EVENT_QNS.has(event.type));
+  const previousStatus = previous && statusOf(previous);
+  return previousStatus === undefined || !isSwitchableSubscriptionStatus(previousStatus);
+}
+
 // Only registered when the app supplies `desiredQuantities`. "sequential" never drops a trigger
-// (a "skip" job would lose the ones that arrive while another run holds the lock); every run
-// compares against the stored subscription first, so an update that changes nothing is a no-op
-// without a provider call.
+// (a "skip" job would lose the ones that arrive while another run holds the lock).
 export function registerDesiredQuantities(
   r: FeatureRegistrar,
   desiredQuantities: DesiredQuantities,
@@ -24,6 +57,12 @@ export function registerDesiredQuantities(
     concurrency: "sequential",
     ...RECONCILE_QUANTITIES_RETRY,
     handler: async (_payload, ctx) => {
+      const triggerEvent = ctx.triggerEvent;
+      if (!triggerEvent) return;
+      if (ctx.triggerName === SUBSCRIPTION_UPDATED_EVENT_QN) {
+        const stream = await ctx.events.load(triggerEvent.aggregateId);
+        if (!becameSwitchable(stream, triggerEvent.id)) return;
+      }
       const result = await ctx.dispatch.write(SubscriptionFoundationHandlers.reconcileQuantities, {
         source: QuantityReconcileSources.activation,
       });
