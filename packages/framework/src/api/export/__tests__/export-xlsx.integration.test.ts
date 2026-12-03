@@ -259,6 +259,34 @@ describe("POST /api/export/xlsx", () => {
     );
   });
 
+  test("projection renderers: array options, optionsOf, date, invalid zone, locale de", async () => {
+    const columns = ["decisions", "statuses", "decidedOn", "closedAt"];
+    const sheet = await exportSheet({
+      screen: ROWS_SCREEN,
+      columns,
+      timeZone: "America/New_York",
+    });
+    expect(sheet.rows[1]?.slice(0, 2).map((c) => c.text)).toEqual([
+      "Approved, legacy-value",
+      "Open, Paid",
+    ]);
+    expect(sheet.rows[2]?.slice(0, 2).map((c) => c.text)).toEqual(["Rejected", "Paid"]);
+    const excelMillis = (raw: string | undefined) =>
+      Math.round(Date.UTC(1899, 11, 30) + Number(raw) * 86_400_000);
+    expect(sheet.rows[1]?.[2]?.t).toBeUndefined();
+    expect(excelMillis(sheet.rows[1]?.[2]?.raw)).toBe(Date.UTC(2026, 5, 1));
+    // 22:30Z on 2026-06-01 is 18:30 in New York, the request zone.
+    expect(excelMillis(sheet.rows[1]?.[3]?.raw)).toBe(Date.UTC(2026, 5, 1, 18, 30));
+
+    const german = await exportSheet(
+      { screen: ROWS_SCREEN, columns: ["decision", "decisions"] },
+      admin,
+      { "X-Locale": "de" },
+    );
+    expect(german.rows[0]?.map((c) => c.text)).toEqual(["Entscheidung", "decisions"]);
+    expect(german.rows[1]?.map((c) => c.text)).toEqual(["Genehmigt", "Genehmigt, legacy-value"]);
+  });
+
   test.each([
     [
       "an unknown screen",

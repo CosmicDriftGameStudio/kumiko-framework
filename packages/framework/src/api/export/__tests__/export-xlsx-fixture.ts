@@ -84,6 +84,10 @@ export const exportFeature = defineFeature("xl", (r) => {
           score: z.number(),
           decision: z.string(),
           decidedAt: z.string(),
+          decisions: z.array(z.string()),
+          statuses: z.array(z.string()),
+          decidedOn: z.string(),
+          closedAt: z.string(),
         }),
       ),
       nextCursor: z.string().nullable(),
@@ -96,6 +100,10 @@ export const exportFeature = defineFeature("xl", (r) => {
         score: i + 1,
         decision: decisions[i] ?? "approved",
         decidedAt: "2026-06-01T22:30:00.000Z",
+        decisions: i === 0 ? ["approved", "legacy-value"] : ["rejected"],
+        statuses: i === 0 ? ["open", "paid"] : ["paid"],
+        decidedOn: "2026-06-01",
+        closedAt: "2026-06-01T22:30:00.000Z",
       }));
       const offset = payload.offset ?? 0;
       return { rows: all.slice(offset, offset + (payload.limit ?? 200)), nextCursor: null };
@@ -164,6 +172,16 @@ export const exportFeature = defineFeature("xl", (r) => {
         label: "xl.rows.col.decidedAt",
         renderer: { format: "timestamp", timeZone: "Asia/Tokyo" },
       },
+      // Array values: each element is translated on its own, as the web list does.
+      {
+        field: "decisions",
+        renderer: { format: "enumOption", keyPrefix: "xl.rows.decision." },
+      },
+      // The field-option convention: "xl:entity:item:field:status:option:<value>".
+      { field: "statuses", renderer: { format: "enumOption", optionsOf: "xl:item.status" } },
+      { field: "decidedOn", renderer: { format: "date" } },
+      // An invalid zone falls back to the zone of the request.
+      { field: "closedAt", renderer: { format: "timestamp", timeZone: "Not/AZone" } },
     ],
     table: { export: { xlsx: true } },
   });

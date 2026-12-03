@@ -107,7 +107,7 @@ function rendererCellKind(renderer: FieldRenderer | undefined): ExportCellKind |
       const optionLabelKeyPrefix = optionPrefixOf(renderer);
       return optionLabelKeyPrefix === undefined
         ? undefined
-        : { kind: "select", optionLabelKeyPrefix };
+        : { kind: "multiSelect", optionLabelKeyPrefix };
     }
     case "timestamp":
       return {
