@@ -1,3 +1,4 @@
+export { DATA_RETENTION_FEATURE } from "./constants.ts";
 export type {
   EffectiveRetentionPolicy,
   ResolveForTenantArgs,

@@ -5,10 +5,14 @@ import {
   defineFeature,
   validateBoot,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { createAuditFeature } from "../../audit/index.ts";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/feature.ts";
 import { createConfigFeature } from "../../config/feature.ts";
+import { createDataRetentionFeature } from "../../data-retention/index.ts";
+import { createFoldersFeature } from "../../folders/index.ts";
 import { createLedgerFeature } from "../../ledger/feature.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
+import { createUserFeature } from "../../user/index.ts";
 import { TENANT_LIFECYCLE_BOOT_RULES } from "../boot-rules.ts";
 import { createTenantLifecycleFeature } from "../feature.ts";
 
@@ -41,6 +45,19 @@ function tenantLifecycleFeatures() {
 }
 
 describe("tenant-lifecycle destroy-hook coverage for delegated ledger and folders hooks", () => {
+  test("boots with the real owner features of every delegated hook", () => {
+    expect(() =>
+      validateBoot([
+        ...tenantLifecycleFeatures(),
+        createUserFeature(),
+        createAuditFeature(),
+        createDataRetentionFeature(),
+        createLedgerFeature(),
+        createFoldersFeature({ parents: ["account"] }),
+      ]),
+    ).not.toThrow();
+  });
+
   test("an app entity named like a ledger entity is not covered when ledger is not mounted", () => {
     expect(() =>
       validateBoot([...tenantLifecycleFeatures(), appFeatureWithAccountEntity()]),

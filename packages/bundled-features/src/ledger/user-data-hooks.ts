@@ -9,9 +9,8 @@ import {
   type TenantDataHookCtx,
   type UserDataExportHook,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
 import { tenantScopedDelete } from "../shared/tenant-scoped-user-data-delete.ts";
-import { tenantMembershipsTable } from "../tenant/index.ts";
+import { resolveLiveTenantRoles } from "../tenant/index.ts";
 import { archiveAndDeleteTenantRows } from "../tenant-lifecycle/archive-and-delete-tenant-rows.ts";
 import {
   accountExecutor,
@@ -34,11 +33,8 @@ function tenantExportHook(
   access: AccessRule,
 ): UserDataExportHook {
   return async (ctx) => {
-    const membership = await ctx.db.fetchOne<{ roles: string }>(tenantMembershipsTable, {
-      userId: ctx.userId,
-      tenantId: ctx.tenantId,
-    });
-    if (!membership || !hasAccess({ roles: parseRoles(membership.roles) }, access)) return null;
+    const live = await resolveLiveTenantRoles(ctx.db, ctx.userId, ctx.tenantId);
+    if (live.kind !== "active" || !hasAccess({ roles: live.roles }, access)) return null;
     const rows = await ctx.db.selectMany(table, { tenantId: ctx.tenantId });
     if (rows.length === 0) return null;
     return { entity, rows };

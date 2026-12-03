@@ -14,7 +14,7 @@ export type LiveTenantRoles =
 
 // Resolved on every request instead of read from a token claim, so a revoked right takes effect immediately.
 export async function resolveLiveTenantRoles(
-  db: DbRunner,
+  db: DbRunner | TenantDb,
   userId: string,
   tenantId: string,
 ): Promise<LiveTenantRoles> {

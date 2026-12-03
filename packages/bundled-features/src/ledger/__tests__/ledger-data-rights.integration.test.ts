@@ -3,6 +3,7 @@
 // Erasure and destroy go through the event store, so a projection rebuild must not bring rows back.
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { buildEntityTable, createTenantDb, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import type { TenantId, UserDataHookCtx } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
@@ -30,6 +31,8 @@ import {
   seedDestroyingTenant,
 } from "../../tenant-lifecycle/testing.ts";
 import { createUserFeature } from "../../user/index.ts";
+import { seedUser } from "../../user/seeding.ts";
+import { softDeleteUserViaEventStore } from "../../user/testing.ts";
 import { accountEntity, scheduleEntity, transactionEntity } from "../entity.ts";
 import { accountTable, scheduleTable, transactionTable } from "../executor.ts";
 import { createLedgerFeature } from "../feature.ts";
@@ -180,19 +183,32 @@ const {
   schedule: scheduleExportHook,
 } = createLedgerExportHooks(DEFAULT_LEDGER_ACCESS);
 
-async function seedMember(user: typeof adminOne, roles: string[]): Promise<void> {
-  await seedTenantMembership(stack.db, { userId: user.id, tenantId: user.tenantId, roles });
+let memberCounter = 0;
+
+async function seedMember(
+  tenantId: TenantId,
+  membershipRoles: string[],
+  globalRoles?: string[],
+): Promise<typeof adminOne> {
+  memberCounter += 1;
+  const { id } = await seedUser(stack.db, {
+    email: `ledger-export-member-${memberCounter}-${randomUUID()}@example.com`,
+    displayName: "Member",
+    ...(globalRoles !== undefined && { roles: globalRoles }),
+  });
+  await seedTenantMembership(stack.db, { userId: id, tenantId, roles: membershipRoles });
+  return createTestUser({ id, roles: membershipRoles, tenantId });
 }
 
 describe("ledger EXT_USER_DATA export", () => {
   test("exports the tenant's accounts, transactions and schedules, and nothing of other tenants", async () => {
-    await seedMember(adminOne, ["TenantAdmin"]);
+    const member = await seedMember(tenantOne, ["TenantAdmin"]);
     await bookRentBook(adminOne);
     await bookRentBook(adminTwo);
 
-    const accounts = await accountExportHook(hookCtx(adminOne));
-    const transactions = await transactionExportHook(hookCtx(adminOne));
-    const schedules = await scheduleExportHook(hookCtx(adminOne));
+    const accounts = await accountExportHook(hookCtx(member));
+    const transactions = await transactionExportHook(hookCtx(member));
+    const schedules = await scheduleExportHook(hookCtx(member));
 
     expect(accounts?.rows).toHaveLength(2);
     expect(transactions?.rows).toHaveLength(1);
@@ -203,24 +219,19 @@ describe("ledger EXT_USER_DATA export", () => {
   });
 
   test("returns null for a tenant without ledger rows", async () => {
-    await seedMember(adminOne, ["TenantAdmin"]);
-    expect(await accountExportHook(hookCtx(adminOne))).toBeNull();
-    expect(await transactionExportHook(hookCtx(adminOne))).toBeNull();
-    expect(await scheduleExportHook(hookCtx(adminOne))).toBeNull();
+    const member = await seedMember(tenantOne, ["TenantAdmin"]);
+    expect(await accountExportHook(hookCtx(member))).toBeNull();
+    expect(await transactionExportHook(hookCtx(member))).toBeNull();
+    expect(await scheduleExportHook(hookCtx(member))).toBeNull();
   });
 
   test("a member with a ledger role gets the rows, one without gets null under a narrower rule", async () => {
-    const member = createTestUser({
-      id: "22222222-0000-4000-8000-000000000002",
-      roles: ["TenantMember"],
-      tenantId: tenantOne,
-    });
-    await seedMember(adminOne, ["TenantAdmin"]);
-    await seedMember(member, ["TenantMember"]);
+    const admin = await seedMember(tenantOne, ["TenantAdmin"]);
+    const member = await seedMember(tenantOne, ["TenantMember"]);
     await bookRentBook(adminOne);
 
     const adminOnly = createLedgerExportHooks({ roles: ["TenantAdmin"] });
-    expect((await adminOnly.account(hookCtx(adminOne)))?.rows).toHaveLength(2);
+    expect((await adminOnly.account(hookCtx(admin)))?.rows).toHaveLength(2);
     expect(await adminOnly.account(hookCtx(member))).toBeNull();
     expect(await adminOnly.transaction(hookCtx(member))).toBeNull();
     expect(await adminOnly.schedule(hookCtx(member))).toBeNull();
@@ -228,26 +239,38 @@ describe("ledger EXT_USER_DATA export", () => {
   });
 
   test("an admin membership in another tenant does not unlock this tenant's export", async () => {
-    const crossMember = createTestUser({
-      id: "22222222-0000-4000-8000-000000000003",
-      roles: ["TenantMember"],
-      tenantId: tenantOne,
-    });
-    await seedMember(adminOne, ["TenantAdmin"]);
+    const crossMember = await seedMember(tenantTwo, ["TenantAdmin"]);
     await seedTenantMembership(stack.db, {
       userId: crossMember.id,
-      tenantId: tenantTwo,
-      roles: ["TenantAdmin"],
+      tenantId: tenantOne,
+      roles: ["TenantMember"],
     });
     await bookRentBook(adminOne);
 
     const adminOnly = createLedgerExportHooks({ roles: ["TenantAdmin"] });
-    expect(await adminOnly.account(hookCtx(crossMember))).toBeNull();
+    expect(await adminOnly.account(hookCtx({ ...crossMember, tenantId: tenantOne }))).toBeNull();
+  });
+
+  test("a global role grants access when the ledger rule names it", async () => {
+    const auditor = await seedMember(tenantOne, ["TenantMember"], ["LedgerAuditor"]);
+    await bookRentBook(adminOne);
+
+    const auditorsOnly = createLedgerExportHooks({ roles: ["LedgerAuditor"] });
+    expect((await auditorsOnly.account(hookCtx(auditor)))?.rows).toHaveLength(2);
+  });
+
+  test("a soft-deleted user gets null", async () => {
+    const member = await seedMember(tenantOne, ["TenantAdmin"]);
+    await bookRentBook(adminOne);
+    await softDeleteUserViaEventStore(stack.db, member.id);
+
+    expect(await accountExportHook(hookCtx(member))).toBeNull();
   });
 
   test("a user without a membership in the tenant gets null", async () => {
     await bookRentBook(adminOne);
-    expect(await accountExportHook(hookCtx(adminOne))).toBeNull();
+    const outsider = await seedMember(tenantTwo, ["TenantAdmin"]);
+    expect(await accountExportHook(hookCtx({ ...outsider, tenantId: tenantOne }))).toBeNull();
   });
 });
 
