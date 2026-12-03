@@ -6,8 +6,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
+  cancelSubscriptionForTenant,
   createBillingFoundationFeature,
   createSubscriptionWebhookRoute,
+  SubscriptionCancelTimings,
   setSubscriptionQuantities,
 } from "@cosmicdrift/kumiko-bundled-features/billing-foundation";
 import {
@@ -53,7 +55,11 @@ const EXTRA_PRICE = "price_extra";
 const ADDON_PRICE = "price_addon";
 const BASE_URL = "https://app.example.com";
 
-type RecordedRequest = { readonly path: string; readonly form: Record<string, string> };
+type RecordedRequest = {
+  readonly method: string;
+  readonly path: string;
+  readonly form: Record<string, string>;
+};
 const recorded: RecordedRequest[] = [];
 
 const subscriptionIdOf = (tenantNumber: number) => `sub_quantities_${tenantNumber}`;
@@ -71,7 +77,8 @@ const fixtureApi = Bun.serve({
   fetch: async (request) => {
     const url = new URL(request.url);
     const form = Object.fromEntries(new URLSearchParams(await request.text()));
-    if (request.method === "POST") recorded.push({ path: url.pathname, form });
+    if (request.method !== "GET")
+      recorded.push({ method: request.method, path: url.pathname, form });
     const subscriptionId = SUBSCRIPTION_PATH.exec(url.pathname)?.[1];
     if (subscriptionId) {
       return Response.json({
@@ -143,6 +150,32 @@ const systemAppFeature = defineFeature("quantities-system-app", (r) => {
   );
 });
 
+function cancelForTenantHandler(roles: readonly string[]) {
+  return defineWriteHandler({
+    name: "cancel-for-tenant",
+    schema: z.object({ tenantId: z.string() }),
+    access: { roles },
+    handler: async (event, ctx) => {
+      const result = await cancelSubscriptionForTenant(ctx, {
+        tenantId: event.payload.tenantId,
+        when: SubscriptionCancelTimings.immediately,
+      });
+      return { isSuccess: true as const, data: result };
+    },
+  });
+}
+
+const cancelSystemAppFeature = defineFeature("cancel-system-app", (r) => {
+  r.requires({ features: ["billing-foundation"] });
+  r.systemScope();
+  r.writeHandler(cancelForTenantHandler(["SystemAdmin"]));
+});
+
+const cancelAppFeature = defineFeature("cancel-app", (r) => {
+  r.requires({ features: ["billing-foundation"] });
+  r.writeHandler(cancelForTenantHandler(["TenantAdmin"]));
+});
+
 let stack: TestStack;
 const stripeForFixtures = new Stripe(TEST_API_KEY);
 
@@ -178,6 +211,8 @@ beforeAll(async () => {
       stripeFeature,
       appFeature,
       systemAppFeature,
+      cancelSystemAppFeature,
+      cancelAppFeature,
     ],
     masterKeyProvider,
     extraContext: ({ db: ctxDb, registry }) => ({
@@ -215,15 +250,18 @@ async function subscriptionRowOf(id: number) {
   return subs.rows[0];
 }
 
-async function postSubscriptionCreated(tenantNumber: number) {
+async function postSubscriptionEvent(
+  tenantNumber: number,
+  event: { readonly type: string; readonly status: string },
+) {
   const tenantId = testTenantId(tenantNumber);
   const subscriptionId = subscriptionIdOf(tenantNumber);
   const payload = JSON.stringify({
-    id: `evt_quantities_${tenantNumber}`,
+    id: `evt_quantities_${event.type}_${tenantNumber}`,
     object: "event",
     api_version: "2026-04-22.dahlia",
     created: 1_770_000_000,
-    type: "customer.subscription.created",
+    type: event.type,
     livemode: false,
     pending_webhooks: 1,
     request: { id: null, idempotency_key: null },
@@ -232,7 +270,7 @@ async function postSubscriptionCreated(tenantNumber: number) {
         id: subscriptionId,
         object: "subscription",
         customer: `cus_quantities_${tenantNumber}`,
-        status: "active",
+        status: event.status,
         metadata: { tenantId },
         items: {
           object: "list",
@@ -247,11 +285,6 @@ async function postSubscriptionCreated(tenantNumber: number) {
       },
     },
   });
-  await openSubscriptionCheckout(ledgerWriteAs(stack, tenantId), {
-    providerName: "stripe",
-    providerSubscriptionId: subscriptionId,
-    priceId: PLAN_PRICE,
-  });
   const sig = await stripeForFixtures.webhooks.generateTestHeaderStringAsync({
     payload,
     secret: TEST_SECRET,
@@ -260,6 +293,18 @@ async function postSubscriptionCreated(tenantNumber: number) {
     method: "POST",
     body: payload,
     headers: { "stripe-signature": sig, "content-type": "application/json" },
+  });
+}
+
+async function postSubscriptionCreated(tenantNumber: number) {
+  await openSubscriptionCheckout(ledgerWriteAs(stack, testTenantId(tenantNumber)), {
+    providerName: "stripe",
+    providerSubscriptionId: subscriptionIdOf(tenantNumber),
+    priceId: PLAN_PRICE,
+  });
+  return postSubscriptionEvent(tenantNumber, {
+    type: "customer.subscription.created",
+    status: "active",
   });
 }
 
@@ -373,6 +418,65 @@ describe("quantity positions on a Stripe subscription", () => {
       expect(error.httpStatus).toBe(422);
       expect(error.details).toMatchObject({ reason: "quantity_price_not_allowed" });
     }
+    expect(recorded).toHaveLength(0);
+  });
+
+  test("cancelSubscriptionForTenant ends another tenant's subscription at Stripe; a tenant without one is a no-op", async () => {
+    await postSubscriptionCreated(7010);
+    const systemAdmin = createTestUser({
+      id: 9004,
+      tenantId: SYSTEM_TENANT_ID,
+      roles: ["SystemAdmin"],
+    });
+    recorded.length = 0;
+    const cancelled = await stack.http.writeOk(
+      "cancel-system-app:write:cancel-for-tenant",
+      { tenantId: testTenantId(7010) },
+      systemAdmin,
+    );
+    expect(cancelled).toEqual({ cancelled: true });
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]?.method).toBe("DELETE");
+    expect(recorded[0]?.path).toBe(`/v1/subscriptions/${subscriptionIdOf(7010)}`);
+
+    recorded.length = 0;
+    const noSubscription = await stack.http.writeOk(
+      "cancel-system-app:write:cancel-for-tenant",
+      { tenantId: testTenantId(7011) },
+      systemAdmin,
+    );
+    expect(noSubscription).toEqual({ cancelled: false, reason: "no_subscription" });
+    expect(recorded).toHaveLength(0);
+  });
+
+  test("cancelSubscriptionForTenant leaves an already canceled subscription alone", async () => {
+    await postSubscriptionCreated(7012);
+    const deleted = await postSubscriptionEvent(7012, {
+      type: "customer.subscription.deleted",
+      status: "canceled",
+    });
+    expect(deleted.status).toBe(200);
+    expect((await subscriptionRowOf(7012))?.["status"]).toBe("canceled");
+    recorded.length = 0;
+    const result = await stack.http.writeOk(
+      "cancel-system-app:write:cancel-for-tenant",
+      { tenantId: testTenantId(7012) },
+      createTestUser({ id: 9005, tenantId: SYSTEM_TENANT_ID, roles: ["SystemAdmin"] }),
+    );
+    expect(result).toEqual({ cancelled: false, reason: "already_canceled" });
+    expect(recorded).toHaveLength(0);
+  });
+
+  test("cancelSubscriptionForTenant for a foreign tenant from a handler without system scope is refused", async () => {
+    await postSubscriptionCreated(7013);
+    recorded.length = 0;
+    const error = await stack.http.writeErr(
+      "cancel-app:write:cancel-for-tenant",
+      { tenantId: testTenantId(7013) },
+      admin(7014),
+    );
+    expect(error.httpStatus).toBe(500);
+    expect(JSON.stringify(error)).toContain("requires ctx.systemDb");
     expect(recorded).toHaveLength(0);
   });
 
