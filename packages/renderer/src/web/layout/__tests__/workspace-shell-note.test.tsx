@@ -15,7 +15,11 @@ const settings = {
     id: "settings",
     label: "Einstellungen",
     default: true,
-    note: { label: "Die Verwaltung pflegt Firmendaten.", roles: ["Clerk"] },
+    note: {
+      label: "Die Verwaltung pflegt Firmendaten.",
+      roles: ["Clerk"],
+      hiddenForRoles: ["Admin"],
+    },
   },
   navMembers: ["app:nav:company"],
 };
@@ -43,6 +47,11 @@ describe("workspace note", () => {
   test("shows below the nav for a user holding one of the note's roles", () => {
     renderWithRoles(["Clerk"]);
     screen.getByText("Die Verwaltung pflegt Firmendaten.");
+  });
+
+  test("is absent when the user also holds a hiddenForRoles role", () => {
+    renderWithRoles(["Clerk", "Admin"]);
+    expect(screen.queryByText("Die Verwaltung pflegt Firmendaten.")).toBeNull();
   });
 
   test("is absent for a user without those roles", () => {

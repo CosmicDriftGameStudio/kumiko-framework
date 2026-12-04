@@ -2029,6 +2029,7 @@ type WorkspaceDefinition = {
   note?: {
     label: string;
     roles: string[];
+    hiddenForRoles?: string[];
   };
 };
 type WriteEvent<TPayload = unknown> = {

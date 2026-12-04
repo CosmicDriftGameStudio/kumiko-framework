@@ -16,6 +16,13 @@ detail: The configEdit preview put each row into its own block container (hosts 
 <!-- kumiko-changes
 feature: renderer
 type: improvement
+title: WorkspaceDefinition.note can be hidden per role
+detail: note takes an optional hiddenForRoles; a user holding any of them never sees the hint, even with a role from roles, so the office itself is not told that the office maintains the data.
+-->
+
+<!-- kumiko-changes
+feature: renderer
+type: improvement
 title: NavDefinition.collapsedByDefault starts a collapsible group closed
 detail: With collapsible, collapsedByDefault starts the group closed unless the active screen is inside it; once the user opened or closed it the sidebar keeps that state for the session. Without collapsible the boot rule nav/collapsed-by-default-without-collapsible rejects it.
 -->
