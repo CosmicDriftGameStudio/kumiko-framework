@@ -47,14 +47,15 @@ const FieldWithIssues: ComponentType<FieldProps> = ({ id, issues, children }) =>
   </div>
 );
 
-const PlainForm: ComponentType<FormProps> = ({ onSubmit, children }) => (
+const PlainForm: ComponentType<FormProps> = ({ onSubmit, children, actions }) => (
   <form data-testid="form" onSubmit={onSubmit}>
     {children}
+    {actions}
   </form>
 );
 
-const PlainButton: ComponentType<ButtonProps> = ({ children, type, onClick }) => (
-  <button type={type ?? "button"} onClick={onClick}>
+const PlainButton: ComponentType<ButtonProps> = ({ children, type, onClick, disabled, testId }) => (
+  <button type={type ?? "button"} onClick={onClick} disabled={disabled} data-testid={testId}>
     {children}
   </button>
 );
@@ -284,6 +285,37 @@ describe("actionForm submitThrough", () => {
 
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0]).toEqual({ type: "shop:write:compose", payload: { subject: "Hello" } });
+  });
+
+  test("a handoff with submitThrough is submittable without any edit", async () => {
+    const { opener, view } = mount();
+    act(() => opener.offer("compose", { submitThrough }));
+    await waitFor(() => view.getByTestId("input-subject"));
+
+    expect((view.getByTestId("render-edit-submit") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  test("a handoff without submitThrough keeps the untouched prefilled form's submit disabled", async () => {
+    const { opener, view } = mount();
+    act(() => opener.offer("compose"));
+    await waitFor(() => view.getByTestId("input-subject"));
+
+    expect((view.getByTestId("render-edit-submit") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test("a handoff with an unfilled hidden required field keeps submit disabled", async () => {
+    const hiddenRequiredScreen: ActionFormScreenDefinition = {
+      ...screen,
+      fields: { ...screen.fields, token: { type: "text", required: true } },
+      layout: {
+        sections: [{ columns: 1, fields: ["subject", "note", { field: "token", visible: false }] }],
+      },
+    };
+    const { opener, view } = mount(undefined, hiddenRequiredScreen);
+    act(() => opener.offer("compose", { submitThrough }));
+    await waitFor(() => view.getByTestId("input-subject"));
+
+    expect((view.getByTestId("render-edit-submit") as HTMLButtonElement).disabled).toBe(true);
   });
 
   test("a handoff for another screen does not apply to this form", async () => {
