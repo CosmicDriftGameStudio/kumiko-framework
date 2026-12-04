@@ -47,6 +47,8 @@ export const FRAMEWORK_COLOR_NAMES = [
   "status-neutral-surface",
   "status-active",
   "status-active-surface",
+  "status-violet",
+  "status-violet-surface",
   "sender-frame",
   "sender-frame-border",
   "sender-sheet",

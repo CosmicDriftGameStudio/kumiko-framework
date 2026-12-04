@@ -61,6 +61,7 @@ import { cardTitleOptions } from "./card-title-options.ts";
 import { ListGroupPageBridges } from "./list-group-page-bridges.tsx";
 import { useRelatedListCellEditor } from "./related-list-cell-editor.ts";
 import { RelatedPhotoGrid } from "./related-photo-grid.tsx";
+import { RelatedTextBlocks } from "./related-text-blocks.tsx";
 import { RenderEditActionButton } from "./render-edit-action-button.tsx";
 import type { RenderEditAction } from "./render-edit-types.ts";
 import { RenderList } from "./render-list.tsx";
@@ -416,6 +417,7 @@ function useRelatedListFacets(
   filters: Parameters<typeof buildFilterPayload>[0],
   translate: Translate,
   featureName: string,
+  record: Readonly<Record<string, unknown>>,
 ) {
   const facetSpecs = useMemo(
     () => resolveProjectionFacetSpecs(section.facets, translate, featureName),
@@ -442,8 +444,8 @@ function useRelatedListFacets(
     [filters, resolvedFacetSpecs],
   );
   const filterFacets = useMemo<DataTableFacet[]>(
-    () => buildFilterFacets(resolvedFacetSpecs),
-    [resolvedFacetSpecs],
+    () => buildFilterFacets(resolvedFacetSpecs, record),
+    [resolvedFacetSpecs, record],
   );
   return { facetSpecs, filterFacets, filterPayload, handleFacetOptions };
 }
@@ -742,6 +744,85 @@ function relatedListLookProps({
   };
 }
 
+// The photo grid and the text blocks replace the table; undefined means the table is drawn.
+function renderTilesOrBlocks({
+  section,
+  rows,
+  emptyStateContent,
+  rowActions,
+  onActionError,
+}: {
+  readonly section: EditRelatedListSectionViewModel;
+  readonly rows: readonly Readonly<Record<string, unknown>>[];
+  readonly emptyStateContent: ReactNode;
+  readonly rowActions: ReturnType<typeof buildProjectionRowActions> | undefined;
+  readonly onActionError: (notice: ErrorNotice | null) => void;
+}): { readonly node: ReactNode } | undefined {
+  if (section.display === "textBlocks" && section.valueField !== undefined) {
+    return {
+      node:
+        rows.length === 0 ? (
+          emptyStateContent
+        ) : (
+          <RelatedTextBlocks
+            rows={rows}
+            fields={{
+              valueField: section.valueField,
+              ...(section.titleField !== undefined && { titleField: section.titleField }),
+              ...(section.metaField !== undefined && { metaField: section.metaField }),
+            }}
+            testId="related-text-blocks"
+          />
+        ),
+    };
+  }
+  if (section.photoGrid === undefined) return undefined;
+  return {
+    node:
+      rows.length === 0 ? (
+        emptyStateContent
+      ) : (
+        <RelatedPhotoGrid
+          rows={rows}
+          photoGrid={section.photoGrid}
+          rowActions={rowActions}
+          onActionError={onActionError}
+          testId="related-photo-grid"
+        />
+      ),
+  };
+}
+
+// "{done} of {total}" leads the section's header actions.
+function withHeaderProgress(
+  actions: ReactNode,
+  headerProgress: EditRelatedListSectionViewModel["headerProgress"],
+  rows: readonly Readonly<Record<string, unknown>>[],
+  translate: Translate,
+  Text: ReturnType<typeof usePrimitives>["Text"],
+): ReactNode {
+  if (headerProgress === undefined || rows.length === 0) return actions;
+  const done = rows.filter((row) => row[headerProgress.field] === headerProgress.equals).length;
+  return (
+    <>
+      <Text variant="muted" testId="related-list-header-progress">
+        {translate("kumiko.related-list.header-progress", { done, total: rows.length })}
+      </Text>
+      {actions}
+    </>
+  );
+}
+
+function RelatedListFootnote({ text }: { readonly text: string | undefined }): ReactNode {
+  const { FillContainer, Text } = usePrimitives();
+  if (text === undefined) return null;
+  return (
+    <FillContainer testId="related-list-footnote" className="px-4 pt-2 pb-3">
+      <Text variant="muted">{text}</Text>
+    </FillContainer>
+  );
+}
+
 export function RelatedListSection({
   section,
   parentId,
@@ -759,7 +840,7 @@ export function RelatedListSection({
   onAfterWrite,
   refreshToken,
 }: RelatedListSectionProps): ReactNode {
-  const { Banner } = usePrimitives();
+  const { Banner, Text } = usePrimitives();
   const [emptyStateActionError, setEmptyStateActionError] = useState<ErrorNotice | null>(null);
   const t = useTranslation();
   const effectiveTranslate = translate ?? t;
@@ -813,6 +894,7 @@ export function RelatedListSection({
     filters,
     effectiveTranslate,
     featureName,
+    record,
   );
 
   const serverSort = relatedListServerSort(section, sort);
@@ -948,6 +1030,13 @@ export function RelatedListSection({
   // A framed photo-grid card pads its body itself; padding the banners too would double it.
   const hasPhotoGrid = section.photoGrid !== undefined;
   const bannersPadded = !(framedCard === true && hasPhotoGrid);
+  const tilesOrBlocks = renderTilesOrBlocks({
+    section,
+    rows: listRows.rows,
+    emptyStateContent,
+    rowActions,
+    onActionError: setEmptyStateActionError,
+  });
   const content = listRows.firstLoad ? (
     <Banner padded={bannersPadded} variant="loading" testId="related-list-loading">
       {t("kumiko.widget.loading")}
@@ -968,18 +1057,8 @@ export function RelatedListSection({
       <NoticeBanner notice={emptyStateActionError} testId="related-list-empty-state-action-error" />
       <NoticeBanner notice={cellEditError} testId="related-list-cell-edit-error" />
       <ListGroupPageBridges {...aggregates.groupPages} />
-      {section.photoGrid !== undefined ? (
-        listRows.rows.length === 0 ? (
-          emptyStateContent
-        ) : (
-          <RelatedPhotoGrid
-            rows={listRows.rows}
-            photoGrid={section.photoGrid}
-            rowActions={rowActions}
-            onActionError={setEmptyStateActionError}
-            testId="related-photo-grid"
-          />
-        )
+      {tilesOrBlocks !== undefined ? (
+        tilesOrBlocks.node
       ) : (
         <PageHeaderSlotAvailableProvider value={false}>
           <RenderList
@@ -1017,6 +1096,7 @@ export function RelatedListSection({
           />
         </PageHeaderSlotAvailableProvider>
       )}
+      <RelatedListFootnote text={section.footnote} />
     </>
   );
 
@@ -1035,7 +1115,13 @@ export function RelatedListSection({
       labelTitle={labelTitle}
       omitTitle={omitTitle}
       anchorId={anchorId}
-      actions={actions}
+      actions={withHeaderProgress(
+        actions,
+        section.headerProgress,
+        listRows.rows,
+        effectiveTranslate,
+        Text,
+      )}
       embedded={embedded}
       framedCard={framedCard}
       bridges={bridges}

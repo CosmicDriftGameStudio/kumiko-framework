@@ -30,6 +30,7 @@ import {
   type ClientActionRuntime,
   runClientAction,
 } from "./client-actions.tsx";
+import { buildDownloadToolbarAction, canTriggerDownload } from "./download-actions.ts";
 import { buildExportCsvToolbarAction, type ExportCsvSource } from "./export-csv-toolbar-action.ts";
 import type { NavApi, ScreenTarget } from "./nav.tsx";
 import { lastSegment } from "./qn.ts";
@@ -725,6 +726,11 @@ export function buildProjectionToolbarActions(options: {
           exportCsv.saveTextFile,
         ),
       );
+      continue;
+    }
+    if (action.kind === "download") {
+      if (dispatcher === undefined || exportCsv === undefined || !canTriggerDownload()) continue;
+      out.push(buildDownloadToolbarAction(action, translate, dispatcher, exportCsv.listPayload));
       continue;
     }
     // writeHandler — skip without a dispatcher instead of crashing (same as rowActions).

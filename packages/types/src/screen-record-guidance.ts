@@ -59,6 +59,8 @@ export type RecordStep = {
   /** Shown instead of `detail` below `sm`. */
   readonly narrowDetail?: string;
   readonly tone?: SelectOptionTone;
+  /** Only with `RecordStepsSpec.placement`: `true` draws a green check before the title, `false` a yellow circle, instead of the plain row. */
+  readonly done?: boolean;
   /** Explanation behind a toggle next to the step. */
   readonly why?: string;
   /** With `why`: the explanation stands open as a box under the step from `sm` up; the toggle closes it. */
@@ -100,6 +102,8 @@ export type RecordBannerSpec = {
 export type RecordStepsSpec = {
   /** Holds `RecordStep[]`. */
   readonly field: string;
+  /** Draws the panel as a card inside the named tab, after that tab's sections, instead of above the tab strip; it then shows on that tab only. Needs `layout.mode: "tabs"` and an existing tab id; excludes `progress.placement: "beside-steps"`. A step action that opens another tab is a `navigate` action with `tab` to this screen. */
+  readonly placement?: { readonly tab: string };
   /** i18n key, default `kumiko.detail.steps.title`. */
   readonly title?: string;
   /** Record field with a plain-text subtitle. */

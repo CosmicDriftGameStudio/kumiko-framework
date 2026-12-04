@@ -586,6 +586,16 @@ type EditRelatedListSection = EditSectionPresentation & {
   columns: ListColumnSpec[];
   entity?: string; // Entity the query's rows belong to: an entity name (same feature) or `feature:entity`.
   description?: string; // i18n key for the one-line hint at the left of the tab toolbar.
+  descriptionField?: string; // Record field of the detail record whose text (i18n key or literal text) replaces `description`, for a hint that depends on the record.
+  headerProgress?: {
+    field: string; // Row field compared with `equals`.
+    equals: string | boolean;
+  }; // Right in the card header: "{n} of {m}", n counting the rows whose `field` equals `equals`, m all loaded rows.
+  display?: "table" | "textBlocks"; // `"textBlocks"` draws every row as a box instead of a table row: `titleField` in bold with the muted `metaField` beside it, below it the multi-line `valueField` in a bordered box, and a copy button for that text.
+  titleField?: string; // `display: "textBlocks"`: row field printed bold in the block header.
+  metaField?: string; // `display: "textBlocks"`: row field printed muted beside the title ("Event name · 30 characters · 27").
+  valueField?: string; // `display: "textBlocks"`: row field holding the block text, the text the copy button puts on the clipboard.
+  footnote?: string; // i18n key of a muted note under the list.
   itemNoun?: string; // i18n key holding plural forms for the footer count ("1 Position", "3 Positionen").
   pageSize?: number;
   table?: ListTableOptions; // Opt-in table behaviour: remembered state, reset, column picker, density.
@@ -609,8 +619,12 @@ type EditRelatedListSection = EditSectionPresentation & {
   actions?: RowAction[]; // Rendered top-right in the section's Card title row — same navigate/drawer/writeHandler dispatch as `ProjectionDetailScreenDefinition.actions`, evaluated against the parent record.
   emptyState?: RelatedListEmptyStateSpec; // Rendered inside the section's Card in place of the table when this section's query returns zero rows.
   photoGrid?: {
-    imageField: string; // Row field holding a FileRef id (or an id array, the first shows).
+    imageField?: string; // Row field holding a FileRef id (or an id array, the first shows).
+    imageUrlField?: string; // Row field holding an http(s) URL of the image, instead of a stored file.
     captionField?: string; // Row field printed under the image; without it the tile reads "Photo n".
+    titleField?: string; // Row field printed bold under the image, above `metaField`.
+    metaField?: string; // Row field printed muted under the title.
+    textField?: string; // Row field printed in italics under the meta line.
     badgeField?: string; // Row field whose non-empty text shows as a warn badge on the image's top left.
     badgeFirst?: true; // On a phone (below `sm`) tiles whose `badgeField` has text come first, the rest keep their order; from `sm` up the natural order stays.
   }; // Draws the rows as a tile grid of images instead of a table.
@@ -1134,6 +1148,9 @@ type ListColumnSpec =
     display?: ListColumnDisplay; // One of "bar" | "badge" | "datetime" | "button".
     variant?: "primary"; // `"primary"` draws a `display: "button"` link as a filled primary button instead of the outline default (dashboard list panels only).
     badgeToneField?: string; // Row field naming the badge tone: a `ListBadgeTone` word or a `SelectOptionTone` word (`ok`, `bad`, `critical`, `accent`); only with `display: "badge"`.
+    badgeDetailField?: string; // Row field holding a muted second line drawn under the badge pill; only with `display: "badge"`.
+    iconField?: string; // Row field holding a `NavIconKey`: the icon is drawn left of the cell value.
+    iconToneField?: string; // Row field naming the icon colour (a `ListBadgeTone`); needs `iconField`.
     badgeDot?: false; // `false` draws the badge pill without its leading dot; only with `display: "badge"`.
     badgeIcon?: "sparkles"; // `"sparkles"` marks an AI-prepared value: the dashboard list draws the badge as the soft blue AI pill with a sparkles icon, like an AI row action; only with `display: "badge"`.
     pillField?: string; // Row field holding a second label, drawn as a pill next to the cell's own value (e.g. a vehicle name with a "free" pill).
@@ -1154,7 +1171,9 @@ type ListFacetSpec =
     type: "select";
     label: string;
     narrowPlacement?: "behind-filter"; // Below `sm` the facet opens behind the filter icon next to the search field.
-    options: { value: string; label: string; }[];
+    display?: "select" | "chips" | "segment"; // How the facet is drawn: a dropdown (default), a row of single-choice chips with an "All" chip, or a segment toggle at the right of the toolbar.
+    optionTonesField?: string; // relatedList only: field of the enclosing detail record holding a `{ [optionValue]: ListBadgeTone }` map; a tone from it wins over the option's own `tone`.
+    options: { value: string; label: string; tone?: ListBadgeTone; }[];
   }
   | {
     field: string;
@@ -1291,6 +1310,9 @@ type NavDefinition = {
   access?: AccessRule;
   workspaces?: string[];
   adminArea?: AdminNavArea;
+  badge?: NavBadgeDefinition; // Count pill at the right of the row, e.g. open reports.
+  display?: "heading"; // Only for a pure group (no `screen`, `target` or `provider`) at any level: draws it as a non-clickable section heading with no chevron, indented by its level, and its children are always visible once the parent is open.
+  mergedScreens?: NavMergedScreen[]; // Screens that share this one row (set by `reparentAppSchemaNavs` through `mergeInto`, not authored by hand).
 };
 type NavIconKey = (typeof NAV_ICON_KEYS)[number];
 type NotificationDefinition = {
@@ -1507,6 +1529,7 @@ type ProjectionListScreenDefinition = {
   nav?: ScreenNavSugar;
   detailFor?: string;
   description?: string;
+  footnote?: string; // i18n key of a muted line drawn under the table; `{total}` is the hit count.
   agent?: AgentScreenHints;
   dormant?: boolean; // Screen has no nav entry by design (opened via link or navved by the app); exempts it from the nav-area boot check.
   visibleWhen?: ScreenVisibility; // UI-only gate, also on direct URL access; handlers still enforce access.
@@ -1897,7 +1920,7 @@ type TierResolverPlugin = { // Plugin shape for the tier-resolver extension.
   build: (deps: { db: DbConnection; registry: Registry; cacheSync?: CacheSyncBus; }) => Promise<EffectiveFeaturesResolver>;
 };
 type ToggleReader = (featureName: string) => boolean | undefined;
-type ToolbarAction = ({ kind: "navigate"; id: string; label: string; screen: string; tab?: string; style?: "primary" | "secondary" | "danger"; } | { kind: "writeHandler"; id: string; label: string; handler: string; payload?: Record<string, unknown>; confirm?: string; typeToConfirm?: TypeToConfirmValue; confirmLabel?: string; confirmTitle?: string; style?: "primary" | "secondary" | "danger"; } | { kind: "drawer"; id: string; label: string; screen: string; style?: "primary" | "secondary" | "danger"; title?: string; subtitle?: string; headingFields?: string[]; width?: "wide" | "popup"; } | { kind: "exportCsv"; id: string; label: string; query: string; style?: "primary" | "secondary"; }) & {
+type ToolbarAction = ({ kind: "navigate"; id: string; label: string; screen: string; tab?: string; style?: "primary" | "secondary" | "danger"; } | { kind: "writeHandler"; id: string; label: string; handler: string; payload?: Record<string, unknown>; confirm?: string; typeToConfirm?: TypeToConfirmValue; confirmLabel?: string; confirmTitle?: string; style?: "primary" | "secondary" | "danger"; } | { kind: "drawer"; id: string; label: string; screen: string; style?: "primary" | "secondary" | "danger"; title?: string; subtitle?: string; headingFields?: string[]; width?: "wide" | "popup"; } | { kind: "exportCsv"; id: string; label: string; query: string; style?: "primary" | "secondary"; } | { kind: "download"; id: string; label: string; query: string; style?: "primary" | "secondary"; }) & {
   icon?: IconKey; // Icon of the button, in every list (entityList, projectionList, relatedList).
   visibleWhen?: DashboardPanelVisibility; // Shown only while the query's `field` equals `eq` (live, empty payload).
   disabled?: true | DashboardPanelVisibility; // Shown but not clickable.

@@ -112,6 +112,12 @@ export const LIST_SCREEN_RULES = {
     summary: "A non-reference facet names a declared column.",
     fix: "Name a declared column or add the column.",
   },
+  facetOptionTonesWithoutRecord: {
+    id: "list/facet-option-tones-without-record",
+    summary:
+      "optionTonesField reads the enclosing detail record, so only a relatedList facet sets it; a projectionList has no record.",
+    fix: "Remove optionTonesField or move the facet to a relatedList section.",
+  },
   facetSelectNoOptions: {
     id: "list/facet-select-no-options",
     summary: "A select facet declares at least one option.",

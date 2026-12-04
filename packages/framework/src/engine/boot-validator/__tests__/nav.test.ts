@@ -446,3 +446,71 @@ describe("validateBoot nav allowlist wiring", () => {
     expect(unreachableWarnings()).toHaveLength(0);
   });
 });
+
+describe("validateBoot nav display heading and badge", () => {
+  function featureWithNav(nav: Omit<NavDefinition, "id">) {
+    return defineFeature("shop", (r) => {
+      r.entity(
+        createEntity({
+          name: "item",
+          fields: { title: createTextField({ personal: false, reason: "test_fixture" }) },
+        }),
+      );
+      r.queryHandler({
+        name: "item:list",
+        schema: z.object({}),
+        handler: async () => ({ rows: [], nextCursor: null }),
+        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+      });
+      r.screen({ id: "item-list", type: "entityList", entity: "item", columns: ["title"] });
+      r.nav({ id: "items", label: "Items", screen: "shop:screen:item-list" });
+      r.nav({ id: "entry", ...nav });
+    });
+  }
+
+  test("a heading with a screen is rejected", () => {
+    expect(() =>
+      validateBoot(
+        withBootValidatorFixture([
+          featureWithNav({ label: "Entry", display: "heading", screen: "shop:screen:item-list" }),
+        ]),
+      ),
+    ).toThrow(/display "heading"/);
+  });
+
+  test("a heading without a screen is accepted", () => {
+    expect(() =>
+      validateBoot(
+        withBootValidatorFixture([featureWithNav({ label: "Entry", display: "heading" })]),
+      ),
+    ).not.toThrow();
+  });
+
+  test("a badge pointing at an unknown query is rejected", () => {
+    expect(() =>
+      validateBoot(
+        withBootValidatorFixture([
+          featureWithNav({
+            label: "Entry",
+            screen: "shop:screen:item-list",
+            badge: { query: "shop:query:missing", field: "open" },
+          }),
+        ]),
+      ),
+    ).toThrow(/shop:query:missing/);
+  });
+
+  test("a badge pointing at a registered query is accepted", () => {
+    expect(() =>
+      validateBoot(
+        withBootValidatorFixture([
+          featureWithNav({
+            label: "Entry",
+            screen: "shop:screen:item-list",
+            badge: { query: "shop:query:item:list", field: "open" },
+          }),
+        ]),
+      ),
+    ).not.toThrow();
+  });
+});

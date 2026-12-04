@@ -30,7 +30,15 @@ export type PhotoGridProps = {
     readonly id: string;
     /** FileRef id of the image; a tile without one shows a placeholder. */
     readonly imageId?: string;
+    /** http(s) URL of the image, used when the tile has no `imageId`. */
+    readonly imageUrl?: string;
     readonly caption?: string;
+    /** Bold text under the image; with `title`, `meta` or `text` the actions stand on their own row below. */
+    readonly title?: string;
+    /** Muted line under the title. */
+    readonly meta?: string;
+    /** Italic text under the meta line. */
+    readonly text?: string;
     /** Short text shown as a warn badge on the image's top left. */
     readonly badge?: string;
     /** Moves the tile to the front on a phone (below `sm`); the DOM order stays. */
@@ -86,6 +94,8 @@ export type RecordStepsProps = {
     /** Replaces `detail` below the sm breakpoint. */
     readonly narrowDetail?: string;
     readonly tone?: SelectOptionTone;
+    /** `true` leads the row with a green check, `false` with a yellow circle; without it the row has no icon. */
+    readonly done?: boolean;
     readonly reason?: string;
     /** With `reason`: the box stands open from `sm` up. */
     readonly reasonOpen?: true;
@@ -98,5 +108,7 @@ export type RecordStepsProps = {
   }[];
   /** Total number of steps, shown small beside the heading even when `narrowLimit` shortens the list. */
   readonly count?: number;
+  /** The panel stands inside a tab, after its sections: no page padding of its own. */
+  readonly inTab?: true;
   readonly testId?: string;
 };

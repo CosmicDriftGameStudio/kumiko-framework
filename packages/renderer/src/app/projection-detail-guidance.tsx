@@ -240,6 +240,7 @@ function buildStepItem(
     }),
     ...(step.narrowDetail !== undefined && { narrowDetail: step.narrowDetail }),
     ...(step.tone !== undefined && { tone: step.tone }),
+    ...(step.done !== undefined && { done: step.done }),
     ...(step.why !== undefined && { reason: step.why }),
     ...(step.why !== undefined && step.whyOpen === true && { reasonOpen: true as const }),
     ...(step.why !== undefined && step.whyTitle !== undefined && { reasonTitle: step.whyTitle }),
@@ -267,9 +268,11 @@ function stepsCollapseProps(
   };
 }
 
-function renderSteps(model: DetailGuidanceModel): ReactNode {
+// A step list with `placement` is drawn by renderDetailStepsInTab only, never in the header region.
+function renderSteps(model: DetailGuidanceModel, inTab = false): ReactNode {
   const spec = model.screen.steps;
   if (spec === undefined) return undefined;
+  if (spec.placement !== undefined && !inTab) return undefined;
   if (
     spec.visibleWhen !== undefined &&
     !evalFieldCondition(spec.visibleWhen, { ...model.record })
@@ -293,9 +296,25 @@ function renderSteps(model: DetailGuidanceModel): ReactNode {
       {...stepsCollapseProps(spec, t)}
       items={items}
       count={items.length}
+      {...(inTab && { inTab: true as const })}
       testId="kumiko-screen-projection-detail-steps"
     />
   );
+}
+
+function renderDetailStepsInTab(model: DetailGuidanceModel): ReactNode {
+  const tab = model.screen.steps?.placement?.tab;
+  if (tab === undefined || model.activeSection?.id !== tab) return undefined;
+  return renderSteps(model, true);
+}
+
+/** RenderEdit props that draw the step list declared with `placement: { tab }` at the end of that tab; none without a placement. */
+export function detailStepsInTabProps(model: DetailGuidanceModel): {
+  readonly belowSections?: () => ReactNode;
+} {
+  return model.screen.steps?.placement === undefined
+    ? {}
+    : { belowSections: () => renderDetailStepsInTab(model) };
 }
 
 function renderProgress(model: DetailGuidanceModel, stacked: boolean): ReactNode {

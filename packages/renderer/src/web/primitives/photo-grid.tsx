@@ -19,10 +19,19 @@ export function DefaultPhotoGrid({ tiles, testId }: PhotoGridProps): ReactNode {
           )}
         >
           <div className="relative">
-            <FileThumbnail
-              fileId={tile.imageId ?? ""}
-              className="aspect-[3/2] w-full object-cover md:aspect-[2/1]"
-            />
+            {tile.imageId === undefined && tile.imageUrl !== undefined ? (
+              <img
+                src={tile.imageUrl}
+                alt=""
+                loading="lazy"
+                className="aspect-[3/2] w-full object-cover md:aspect-[2/1]"
+              />
+            ) : (
+              <FileThumbnail
+                fileId={tile.imageId ?? ""}
+                className="aspect-[3/2] w-full object-cover md:aspect-[2/1]"
+              />
+            )}
             {tile.badge !== undefined && (
               <span
                 data-slot="photo-badge"
@@ -32,17 +41,40 @@ export function DefaultPhotoGrid({ tiles, testId }: PhotoGridProps): ReactNode {
               </span>
             )}
           </div>
-          {/* One row: caption left, actions right; wraps when a phone tile is too narrow. */}
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 p-3">
-            {tile.caption !== undefined && (
-              <span className="min-w-0 truncate text-[13px] text-foreground">{tile.caption}</span>
-            )}
-            {tile.actions !== undefined && (
-              <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1">
-                {tile.actions}
-              </div>
-            )}
-          </div>
+          {tile.title !== undefined || tile.meta !== undefined || tile.text !== undefined ? (
+            <div className="flex flex-col gap-1.5 p-3">
+              {tile.title !== undefined && (
+                <span data-slot="photo-title" className="text-[13px] font-semibold text-foreground">
+                  {tile.title}
+                </span>
+              )}
+              {tile.meta !== undefined && (
+                <span data-slot="photo-meta" className="text-xs text-muted-foreground">
+                  {tile.meta}
+                </span>
+              )}
+              {tile.text !== undefined && (
+                <span data-slot="photo-text" className="text-[13px] italic text-foreground">
+                  {tile.text}
+                </span>
+              )}
+              {tile.actions !== undefined && (
+                <div className="mt-1 flex flex-wrap items-center gap-2">{tile.actions}</div>
+              )}
+            </div>
+          ) : (
+            // One row: caption left, actions right; wraps when a phone tile is too narrow.
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 p-3">
+              {tile.caption !== undefined && (
+                <span className="min-w-0 truncate text-[13px] text-foreground">{tile.caption}</span>
+              )}
+              {tile.actions !== undefined && (
+                <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1">
+                  {tile.actions}
+                </div>
+              )}
+            </div>
+          )}
         </li>
       ))}
     </ul>

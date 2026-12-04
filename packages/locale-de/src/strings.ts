@@ -1069,6 +1069,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Zeigt die ersten {count} Einträge. Es gibt weitere, die hier nicht angezeigt werden.",
   "kumiko.list.row-actions.more": "Weitere Aktionen",
   "kumiko.photo-grid.fallback-caption": "Foto {n}",
+  "kumiko.related-list.header-progress": "{done} von {total}",
   "kumiko.page-header.actions": "Seitenaktionen",
   "kumiko.list.actions": "Aktionen",
   "kumiko.sidebar.toggle": "Seitenleiste ein- oder ausblenden",

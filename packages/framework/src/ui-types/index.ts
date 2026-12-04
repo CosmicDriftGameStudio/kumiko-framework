@@ -78,7 +78,13 @@ export type {
 } from "../engine/types/fields.ts";
 export type { AccessRule } from "../engine/types/handlers.ts";
 export { isOpenToAllGranted, isUiAccessGranted } from "../engine/types/handlers.ts";
-export type { IconKey, NavDefinition, NavIconKey } from "../engine/types/nav.ts";
+export type {
+  IconKey,
+  NavBadgeDefinition,
+  NavDefinition,
+  NavIconKey,
+  NavMergedScreen,
+} from "../engine/types/nav.ts";
 export type {
   ActionFormFooterAction,
   ActionFormLoad,
@@ -106,8 +112,10 @@ export type {
   DashboardDateParam,
   DashboardFeedPanel,
   DashboardFilterDefinition,
+  DashboardHeaderCsvAction,
   DashboardI18nText,
   DashboardLayout,
+  DashboardListCountBadge,
   DashboardListFooterLink,
   DashboardListNarrow,
   DashboardListPanel,
@@ -135,6 +143,7 @@ export type {
   DashboardStatPanel,
   DashboardText,
   DashboardTextBlock,
+  DashboardTextListItem,
   DashboardTextPanel,
   DashboardTextParam,
   DashboardTimeRangeDefinition,

@@ -82,7 +82,13 @@ export function renderProjectionList(model: ProjectionListRenderModel): ReactNod
         effectiveTranslate,
         () => urlState.setNamedFilter(undefined),
       )}
-      {...projectionLeadProps(screen, effectiveTranslate, actions.emptyContent, isEmbeddedScreen)}
+      {...projectionLeadProps(
+        screen,
+        effectiveTranslate,
+        actions.emptyContent,
+        isEmbeddedScreen,
+        pager?.total ?? listRows.rows.length,
+      )}
       searchValue={urlState.q}
       onSearchChange={urlState.setQ}
       sort={query.activeSort}

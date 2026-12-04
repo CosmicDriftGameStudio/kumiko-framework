@@ -318,6 +318,30 @@ describe("validateBoot — list blocks (pill columns, photoGrid)", () => {
     ).toEqual(["list/pill-with-display"]);
   });
 
+  test("badgeDetailField on a badge column passes", () => {
+    expect(
+      bootRuleIds(listFeature({ field: "note", display: "badge", badgeDetailField: "state" })),
+    ).toEqual([]);
+  });
+
+  test("badgeDetailField without display badge", () => {
+    expect(bootRuleIds(listFeature({ field: "note", badgeDetailField: "state" }))).toEqual([
+      "list/badge-detail-without-badge",
+    ]);
+  });
+
+  test("iconToneField without iconField", () => {
+    expect(bootRuleIds(listFeature({ field: "note", iconToneField: "tone" }))).toEqual([
+      "list/icon-tone-without-icon",
+    ]);
+  });
+
+  test("an icon column passes", () => {
+    expect(
+      bootRuleIds(listFeature({ field: "note", iconField: "state", iconToneField: "tone" })),
+    ).toEqual([]);
+  });
+
   test("photoGrid naming a field that is not a column", () => {
     expect(bootRuleIds(detailWithPhotoGrid({ imageField: "ghost" }))).toEqual([
       "list/photo-grid-field-not-in-columns",

@@ -56,6 +56,7 @@ import { ActiveScreenProvider } from "./active-screen.tsx";
 import { EditorPanel } from "./editor-panel.tsx";
 import { fillClasses } from "./fill-classes.ts";
 import { FocusAwareSidebarBody, sidebarProviderProps } from "./focus-aware-sidebar.tsx";
+import { NavGroupTabs } from "./nav-group-tabs.tsx";
 import { buildScreenAccessMap, lastSegment, NavTree, qualifyScreenId } from "./nav-tree.tsx";
 import { PageHeaderSlotProvider } from "./page-header-slot.tsx";
 import {
@@ -371,6 +372,11 @@ export function WorkspaceShell({
                           notificationBellPlacement={notificationBellPlacement}
                         />
                         <main className={fillCls.main}>
+                          <NavGroupTabs
+                            schema={app}
+                            {...(user !== undefined && { user })}
+                            {...(allowedNavQns !== undefined && { allowedNavQns })}
+                          />
                           {activeTarget !== undefined ? (
                             <EditorPanel resolvers={resolvers} />
                           ) : (

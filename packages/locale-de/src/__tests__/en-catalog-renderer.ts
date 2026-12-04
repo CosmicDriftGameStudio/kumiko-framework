@@ -267,6 +267,7 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
     "Showing the first {count} entries. More are available but not loaded — this list does not paginate.",
   "kumiko.list.row-actions.more": "More actions",
   "kumiko.photo-grid.fallback-caption": "Photo {n}",
+  "kumiko.related-list.header-progress": "{done} of {total}",
   "kumiko.page-header.actions": "Page actions",
   "kumiko.theme.auto": "Automatic theme",
   "kumiko.theme.dark": "Dark theme",

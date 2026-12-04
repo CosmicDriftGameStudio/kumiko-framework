@@ -238,7 +238,19 @@ export type TimeseriesReferenceLine = {
   readonly labelAlign?: "start" | "end";
 };
 
-/** Time-series line chart (smoothed line with area fill). The x-axis uses
+export type TimeseriesLine = {
+  readonly key: string;
+  /** Translated by the caller. */
+  readonly label: string;
+  readonly points: readonly TimeseriesPoint[];
+  /** Raw CSS color of the line and its legend swatch. */
+  readonly color: string;
+  /** Display-ready text after the label in the legend. */
+  readonly legendValue?: string;
+};
+
+/** Time-series line chart (smoothed line with area fill). With `lines` it draws one plain
+ *  line per entry in its own color, with a legend below, instead of the single `points` series. The x-axis uses
  *  TIME within windowStartMs..windowEndMs rather than the index, so 5-minute
  *  data in a 30-day window correctly appears as a narrow strip on the right. */
 export function TimeseriesChart({
@@ -256,6 +268,7 @@ export function TimeseriesChart({
   referenceLines,
   yHeadroom = 0,
   yMax,
+  lines,
   emptyContent,
   testId,
 }: {
@@ -282,6 +295,8 @@ export function TimeseriesChart({
   readonly yHeadroom?: number;
   /** Fixed top of the y scale (e.g. 100 for percentages); wins over the data maximum, the reference lines and `yHeadroom`. */
   readonly yMax?: number;
+  /** Several lines on one y scale, each in its own color, plus a legend; replaces `points`. */
+  readonly lines?: readonly TimeseriesLine[];
   /** Rendered instead of the chart when there is no value; a single value
    *  is drawn as a point. */
   readonly emptyContent?: ReactNode;
@@ -300,7 +315,10 @@ export function TimeseriesChart({
   const heightClass = heightPx === undefined ? DEFAULT_TIMESERIES_HEIGHT_CLASS : undefined;
   const heightStyle = heightPx === undefined ? undefined : { height: heightPx };
 
-  const values = points.map((p) => p.value).filter((v): v is number => v !== null);
+  const lineSet = lines !== undefined && lines.length > 0 ? lines : undefined;
+  const values = (lineSet === undefined ? points : lineSet.flatMap((line) => line.points))
+    .map((p) => p.value)
+    .filter((v): v is number => v !== null);
   if (values.length === 0) {
     return (
       <div
@@ -385,7 +403,11 @@ export function TimeseriesChart({
           vectorEffect="non-scaling-stroke"
         />
       ))}
-      {singleValue === undefined ? (
+      {lineSet !== undefined ? (
+        lineSet.map((line) => (
+          <TimeseriesLinePath key={line.key} line={line} xOf={xOf} yOf={yOf} width={chartWidth} />
+        ))
+      ) : singleValue === undefined ? (
         <>
           <path d={areaPath} fill={`url(#${gradientId})`} stroke="none" />
           <path
@@ -524,6 +546,20 @@ export function TimeseriesChart({
           <div className="min-w-0 flex-1">{plot}</div>
         </div>
       )}
+      {lineSet !== undefined && (
+        <div className="mt-2">
+          <ChartLegend
+            formatValue={String}
+            items={lineSet.map((line) => ({
+              key: line.key,
+              label: line.label,
+              color: line.color,
+              swatch: "line" as const,
+              ...(line.legendValue !== undefined && { valueText: line.legendValue }),
+            }))}
+          />
+        </div>
+      )}
       {markers !== undefined && markers.length > 0 && (
         <div className="text-foreground">
           <MarkerPins markers={markers} windowStartMs={windowStartMs} windowEndMs={windowEndMs} />
@@ -533,6 +569,45 @@ export function TimeseriesChart({
         </div>
       )}
     </div>
+  );
+}
+
+function TimeseriesLinePath({
+  line,
+  xOf,
+  yOf,
+  width,
+}: {
+  readonly line: TimeseriesLine;
+  readonly xOf: (atMs: number) => number;
+  readonly yOf: (value: number) => number;
+  readonly width: number;
+}): ReactNode {
+  const drawn = line.points.flatMap((p) =>
+    p.value === null ? [] : [{ x: xOf(p.atMs), y: yOf(p.value) }],
+  );
+  const only = drawn.length === 1 ? drawn[0] : undefined;
+  if (only !== undefined) {
+    return (
+      <circle
+        data-testid={`timeseries-line-point-${line.key}`}
+        cx={width / 2}
+        cy={only.y}
+        r={SINGLE_POINT_RADIUS}
+        fill={line.color}
+      />
+    );
+  }
+  return (
+    <path
+      data-testid={`timeseries-line-${line.key}`}
+      d={smoothPath(drawn)}
+      fill="none"
+      stroke={line.color}
+      strokeWidth={1.5}
+      strokeLinejoin="round"
+      vectorEffect="non-scaling-stroke"
+    />
   );
 }
 

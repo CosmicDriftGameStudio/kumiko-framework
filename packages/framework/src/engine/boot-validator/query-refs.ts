@@ -140,6 +140,14 @@ function checkDashboardQueryRefs(
       () => `[Feature ${featureName}] Screen "${screenId}" (dashboard) headerSubtitle`,
     );
   }
+  for (const action of screen.headerActions ?? []) {
+    checkQueryRef(
+      queryHandlers,
+      action.query,
+      () =>
+        `[Feature ${featureName}] Screen "${screenId}" (dashboard) headerActions "${action.id}"`,
+    );
+  }
   checkDashboardHeaderNavigationQueryRefs(queryHandlers, featureName, screenId, screen);
   checkDashboardPanelQueryRefs(queryHandlers, featureName, screenId, screen);
   if (screen.filter?.optionsQuery !== undefined) {
@@ -363,8 +371,8 @@ function checkToolbarQueryRefs(
     if (typeof action.disabled === "object") {
       checkVisibleWhenQueryRef(queryHandlers, action.disabled.query, () => `${where} disabled`);
     }
-    if (action.kind === "exportCsv") {
-      checkQueryRef(queryHandlers, action.query, () => `${where} exportCsv`);
+    if (action.kind === "exportCsv" || action.kind === "download") {
+      checkQueryRef(queryHandlers, action.query, () => `${where} ${action.kind}`);
     }
   }
 }
@@ -469,6 +477,14 @@ export function validateQueryRefs(features: readonly FeatureDefinition[]): void 
         queryHandlers,
         keyDef.optionsQuery,
         () => `[Feature ${feature.name}] Config key "${keyName}" optionsQuery`,
+      );
+    }
+    for (const [navId, nav] of Object.entries(feature.navs)) {
+      if (nav.badge === undefined) continue;
+      checkQueryRef(
+        queryHandlers,
+        nav.badge.query,
+        () => `[Feature ${feature.name}] Nav entry "${navId}" badge`,
       );
     }
     for (const [screenId, screen] of Object.entries(feature.screens)) {

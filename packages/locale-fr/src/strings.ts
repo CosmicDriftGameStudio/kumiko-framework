@@ -1080,6 +1080,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Affichage des {count} premières entrées. D'autres sont disponibles mais non chargées — cette liste n'est pas paginée.",
   "kumiko.list.row-actions.more": "Plus d'actions",
   "kumiko.photo-grid.fallback-caption": "Photo {n}",
+  "kumiko.related-list.header-progress": "{done} sur {total}",
   "kumiko.page-header.actions": "Actions de la page",
   "kumiko.list.actions": "Actions",
   "kumiko.sidebar.toggle": "Afficher ou masquer la barre latérale",

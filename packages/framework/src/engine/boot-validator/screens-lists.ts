@@ -790,10 +790,16 @@ export function validateListFacets(
   columns: readonly ListColumnSpec[],
   currentFeatureName: string,
   featureMap: ReadonlyMap<string, FeatureDefinition>,
+  hasRecord = true,
 ): void {
   const columnFieldNames = new Set(columns.map((col) => normalizeListColumn(col).field));
   const seenFacetFields = new Set<string>();
   for (const facet of facets) {
+    if (!hasRecord && facet.type === "select" && facet.optionTonesField !== undefined) {
+      throw bootRuleError(LIST_SCREEN_RULES.facetOptionTonesWithoutRecord, {
+        message: `${prefix} facet "${facet.field}" sets optionTonesField, but this list has no enclosing record to read it from. Remove optionTonesField.`,
+      });
+    }
     if (seenFacetFields.has(facet.field)) {
       throw bootRuleError(LIST_SCREEN_RULES.facetDuplicate, {
         message: `${prefix} declares facet "${facet.field}" more than once. Declare each facet field once.`,

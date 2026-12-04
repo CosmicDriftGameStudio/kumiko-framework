@@ -135,6 +135,15 @@ export function validateDashboardActions(
   lookups: DashboardActionNavLookups,
 ): void {
   const { allScreenQns, navTargetShortIds, screensByShortId, detailForScreens } = lookups;
+  const headerActionIds = new Set<string>();
+  for (const action of screen.headerActions ?? []) {
+    if (headerActionIds.has(action.id)) {
+      throw bootRuleError(DASHBOARD_RULES.duplicateHeaderActionId, {
+        message: `[Feature ${featureName}] Screen "${screenId}" (dashboard) headerActions "${action.id}" is declared twice. Give each headerActions entry a unique id.`,
+      });
+    }
+    headerActionIds.add(action.id);
+  }
   const headerNavigationIds = new Set<string>();
   for (const action of screen.headerNavigation ?? []) {
     const where = `[Feature ${featureName}] Screen "${screenId}" (dashboard) headerNavigation "${action.id}"`;

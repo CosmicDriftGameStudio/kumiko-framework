@@ -204,6 +204,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.list.count.other": "{count} entries",
     "kumiko.list.row-actions.more": "More actions",
     "kumiko.photo-grid.fallback-caption": "Photo {n}",
+    "kumiko.related-list.header-progress": "{done} of {total}",
     "kumiko.page-header.actions": "Page actions",
     "kumiko.list.actions": "Actions",
     "kumiko.sidebar.toggle": "Toggle sidebar",

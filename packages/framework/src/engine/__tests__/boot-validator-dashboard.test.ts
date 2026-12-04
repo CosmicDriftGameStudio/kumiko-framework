@@ -238,6 +238,34 @@ describe("validateBoot — dashboard screens", () => {
     expect(() => validateBoot([nav("ghost-screen", gate)])).toThrow(/headerNavigation "go"/);
   });
 
+  describe("headerActions ids and queries", () => {
+    const csv = (...entries: ReadonlyArray<Record<string, unknown>>) =>
+      dashboardFeature([STAT_PANEL], undefined, {
+        headerActions: entries.map((entry) => ({
+          kind: "exportCsv" as const,
+          id: "export",
+          label: "demo:dashboard:panel:latest",
+          query: "demo:query:incident:open-count",
+          ...entry,
+        })),
+      });
+
+    test("accepts a CSV action on a registered query", () => {
+      expect(() => validateBoot([csv({})])).not.toThrow();
+    });
+
+    test("rejects duplicate headerActions ids", () => {
+      expect(() => validateBoot([csv({}, {})])).toThrow(/headerActions "export" is declared twice/);
+      expect(() => validateBoot([csv({}, { id: "other" })])).not.toThrow();
+    });
+
+    test("rejects a CSV action on an unregistered query", () => {
+      expect(() => validateBoot([csv({ query: "demo:query:ghost" })])).toThrow(
+        /headerActions "export"/,
+      );
+    });
+  });
+
   describe("headerNavigation visibleWhen and ids", () => {
     const gate = { query: "demo:query:incident:open-count", field: "count", eq: 0 };
     const nav = (...entries: ReadonlyArray<Record<string, unknown>>) =>

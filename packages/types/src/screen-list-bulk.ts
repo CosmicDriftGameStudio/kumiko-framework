@@ -43,5 +43,17 @@ export type ListBulkFormAction = {
   readonly visible?: FieldCondition;
 };
 
-/** An action over checkbox-selected rows: a writeHandler row action per row (`rowAction`) or one form for all rows (`screen` + `idsField`). */
-export type ListBulkAction = ListBulkRowAction | ListBulkFormAction;
+/** Downloads one file for the whole selection: the query gets `{ ids: string[] }` (at most `MAX_BULK_SELECTION`) and returns `{ fileName: string; url: string }`, which the browser then downloads. */
+export type ListBulkDownloadAction = {
+  readonly kind: "download";
+  /** Stable id, kebab-case, unique among the screen's bulk actions. */
+  readonly id: string;
+  /** i18n key of the button label. */
+  readonly label: string;
+  readonly icon?: IconKey;
+  /** Qualified name of the query; its schema bounds `ids` with `z.array(...).max(MAX_BULK_SELECTION)`. */
+  readonly query: string;
+};
+
+/** An action over checkbox-selected rows: a writeHandler row action per row (`rowAction`), one form for all rows (`screen` + `idsField`) or one download for all rows (`kind: "download"`). */
+export type ListBulkAction = ListBulkRowAction | ListBulkFormAction | ListBulkDownloadAction;

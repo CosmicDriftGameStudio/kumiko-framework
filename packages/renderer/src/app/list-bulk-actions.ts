@@ -13,6 +13,7 @@ import type {
   DataTableBulkWriteAction,
 } from "../data-table-bulk-types.ts";
 import type { Dispatcher, ListRowViewModel, Translate } from "../headless/index.ts";
+import { buildBulkDownloadAction, canTriggerDownload } from "./download-actions.ts";
 import { useNavigateWithInitialValues } from "./nav.tsx";
 import { lastSegment } from "./qn.ts";
 import {
@@ -25,6 +26,12 @@ import { dispatcherErrorText } from "./write-failed-error.ts";
 
 type BulkRowAction = Extract<ListBulkAction, { readonly rowAction: string }>;
 type BulkFormAction = Extract<ListBulkAction, { readonly screen: string }>;
+
+type BulkDownloadAction = Extract<ListBulkAction, { readonly kind: "download" }>;
+
+function isBulkDownloadDeclaration(bulk: ListBulkAction): bulk is BulkDownloadAction {
+  return "kind" in bulk;
+}
 
 function isBulkFormDeclaration(bulk: ListBulkAction): bulk is BulkFormAction {
   return "screen" in bulk;
@@ -107,6 +114,9 @@ export function buildListBulkActions(options: {
 }): readonly DataTableBulkAction[] {
   const { bulkActions, rowActions, translate, dispatcher, openBulkForm } = options;
   return bulkActions.flatMap((bulk): readonly DataTableBulkAction[] => {
+    if (isBulkDownloadDeclaration(bulk)) {
+      return canTriggerDownload() ? [buildBulkDownloadAction(bulk, translate, dispatcher)] : [];
+    }
     if (isBulkFormDeclaration(bulk)) {
       return openBulkForm === undefined ? [] : [buildBulkFormAction(bulk, translate, openBulkForm)];
     }

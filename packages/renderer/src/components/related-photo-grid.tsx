@@ -11,6 +11,20 @@ function viewModelOf(row: Readonly<Record<string, unknown>>): ListRowViewModel {
   return { id: String(row["id"] ?? ""), values: row };
 }
 
+// Row data is untrusted: only an http(s) URL reaches the image element.
+function httpUrlOf(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  return /^https?:\/\//i.test(value) ? value : undefined;
+}
+
+function textOf(
+  row: Readonly<Record<string, unknown>>,
+  field: string | undefined,
+): string | undefined {
+  const value = field === undefined ? undefined : row[field];
+  return typeof value === "string" && value !== "" ? value : undefined;
+}
+
 // One tile per row: the row's image and its row actions as buttons. The same
 // DataTableRowAction list the table would get, so confirm and visibility behave alike.
 export function RelatedPhotoGrid({
@@ -28,7 +42,7 @@ export function RelatedPhotoGrid({
 }): ReactNode {
   const t = useTranslation();
   const { PhotoGrid, Button, Dialog } = usePrimitives();
-  const { imageField, captionField, badgeField } = photoGrid;
+  const { imageField, imageUrlField, captionField, badgeField } = photoGrid;
   const leadsOnNarrow = (row: (typeof rows)[number]): boolean => {
     if (photoGrid.badgeFirst !== true || badgeField === undefined) return false;
     const value = row[badgeField];
@@ -45,11 +59,19 @@ export function RelatedPhotoGrid({
             ? captionValue
             : t("kumiko.photo-grid.fallback-caption", { n: index + 1 });
         const badge = badgeField === undefined ? undefined : row[badgeField];
-        const imageId = fileIdsOf(row[imageField])[0];
+        const imageId = imageField === undefined ? undefined : fileIdsOf(row[imageField])[0];
+        const imageUrl = imageUrlField === undefined ? undefined : httpUrlOf(row[imageUrlField]);
+        const title = textOf(row, photoGrid.titleField);
+        const meta = textOf(row, photoGrid.metaField);
+        const text = textOf(row, photoGrid.textField);
         return {
           id: vm.id === "" ? String(index) : vm.id,
           ...(imageId !== undefined && { imageId }),
+          ...(imageUrl !== undefined && { imageUrl }),
           caption,
+          ...(title !== undefined && { title }),
+          ...(meta !== undefined && { meta }),
+          ...(text !== undefined && { text }),
           ...(typeof badge === "string" && badge !== "" && { badge }),
           ...(leadsOnNarrow(row) && { leadsOnNarrow: true as const }),
           actions: (rowActions ?? [])

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { DataTableProps } from "../../index.ts";
 import { cn } from "../lib/cn.ts";
+import { ListFootnote } from "./data-table/list-footnote.tsx";
 import { renderTableContent } from "./data-table/table-content.tsx";
 import {
   buildModelFacetCluster,
@@ -54,6 +55,7 @@ export function DefaultDataTable(props: DataTableProps): ReactNode {
       {hasToolbar && renderToolbar(model, facetCluster)}
       {!mergesDescription && model.fillsHeight && renderToolbarDescription(model, hasToolbar)}
       {renderTableContent(model)}
+      {model.footnote !== undefined && <ListFootnote text={model.footnote} />}
     </div>
   );
 }

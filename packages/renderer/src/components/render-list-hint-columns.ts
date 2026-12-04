@@ -22,6 +22,7 @@ export function hintViewModel(
     ...(hint.reasonOpenField !== undefined && { reasonOpenField: hint.reasonOpenField }),
     ...(hint.reasonTitleField !== undefined && { reasonTitleField: hint.reasonTitleField }),
     ...(hint.detailField !== undefined && { detailField: hint.detailField }),
+    ...(hint.detailPlacement !== undefined && { detailPlacement: hint.detailPlacement }),
     ...(hint.narrowDetailField !== undefined && { narrowDetailField: hint.narrowDetailField }),
     ...(hint.narrowField !== undefined && { narrowField: hint.narrowField }),
     ...(hint.plainSentence === true && { plainSentence: true }),
@@ -48,6 +49,26 @@ export function withDisplayColumns(
       display: spec.display,
       ...(spec.badgeToneField !== undefined && { badgeToneField: spec.badgeToneField }),
       ...(spec.badgeDot !== undefined && { badgeDot: spec.badgeDot }),
+      ...(spec.badgeDetailField !== undefined && { badgeDetailField: spec.badgeDetailField }),
+    };
+  });
+}
+
+// The icon rides along with the pill step: both are optional row-field decorations of a cell.
+function withIconColumns(
+  columns: readonly ListColumnViewModel[],
+  screen: EntityListScreenDefinition,
+): readonly ListColumnViewModel[] {
+  const specs = new Map(
+    screen.columns.map((spec) => [normalizeListColumn(spec).field, normalizeListColumn(spec)]),
+  );
+  return columns.map((col) => {
+    const spec = specs.get(col.field);
+    if (spec?.iconField === undefined) return col;
+    return {
+      ...col,
+      iconField: spec.iconField,
+      ...(spec.iconToneField !== undefined && { iconToneField: spec.iconToneField }),
     };
   });
 }
@@ -59,15 +80,18 @@ export function withPillColumns(
   const specs = new Map(
     screen.columns.map((spec) => [normalizeListColumn(spec).field, normalizeListColumn(spec)]),
   );
-  return columns.map((col) => {
-    const spec = specs.get(col.field);
-    if (spec?.pillField === undefined) return col;
-    return {
-      ...col,
-      pillField: spec.pillField,
-      ...(spec.pillToneField !== undefined && { pillToneField: spec.pillToneField }),
-    };
-  });
+  return withIconColumns(
+    columns.map((col) => {
+      const spec = specs.get(col.field);
+      if (spec?.pillField === undefined) return col;
+      return {
+        ...col,
+        pillField: spec.pillField,
+        ...(spec.pillToneField !== undefined && { pillToneField: spec.pillToneField }),
+      };
+    }),
+    screen,
+  );
 }
 
 export function withEmptyPlaceholderColumns(

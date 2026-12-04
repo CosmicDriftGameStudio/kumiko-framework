@@ -100,6 +100,22 @@ export const LIST_BULK_ACTION_RULES = {
     summary: "A bulk form action's visible is a boolean or a field condition.",
     fix: 'Write visible as { field: "stage", eq: "draft" } or a boolean, or remove it.',
   },
+  downloadQueryMissing: {
+    id: "list-bulk/download-query-missing",
+    summary: 'A bulk action with kind "download" names the query that returns { fileName, url }.',
+    fix: "Set query to the QN of a registered query.",
+  },
+  downloadQueryUnregistered: {
+    id: "list-bulk/download-query-unregistered",
+    summary: "A bulk download action's query is a registered query-handler.",
+    fix: "Register the query with r.queryHandler or fix the QN.",
+  },
+  downloadIdsUnbounded: {
+    id: "list-bulk/download-ids-unbounded",
+    summary:
+      "A bulk download query's schema declares ids as z.array(...).max(n) with n <= MAX_BULK_SELECTION.",
+    fix: "Declare ids: z.array(z.string()).max(MAX_BULK_SELECTION) in the query schema.",
+  },
   formIdsFieldUnbounded: {
     id: "list-bulk/form-ids-field-unbounded",
     summary:

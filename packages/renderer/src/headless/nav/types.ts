@@ -1,4 +1,10 @@
-import type { NavDefinition, TargetRef, TreeAction } from "@cosmicdrift/kumiko-framework/ui-types";
+import type {
+  NavBadgeDefinition,
+  NavDefinition,
+  NavMergedScreen,
+  TargetRef,
+  TreeAction,
+} from "@cosmicdrift/kumiko-framework/ui-types";
 
 // A single resolved nav entry as the renderer consumes it. Labels are NOT
 // translated yet — nav can be used in SSR contexts where the locale isn't
@@ -28,6 +34,10 @@ export type NavNode = {
   readonly collapsible?: true;
   // Starts closed (with `collapsible`) until the user or the active screen decides otherwise.
   readonly collapsedByDefault?: true;
+  readonly badge?: NavBadgeDefinition;
+  // A pure group drawn as a static, non-clickable heading at any level.
+  readonly display?: "heading";
+  readonly mergedScreens?: readonly NavMergedScreen[];
   readonly order: number;
   readonly children: readonly NavNode[];
 };

@@ -45,6 +45,8 @@ export function ChartLegend({
     readonly color: string;
     /** Omitted: no sum next to the label. */
     readonly total?: number;
+    /** Display-ready text next to the label, e.g. "yesterday 412"; shown instead of `total`. */
+    readonly valueText?: string;
     readonly swatch?: ChartSwatchKind;
   }[];
   readonly formatValue: (value: number) => string;
@@ -59,8 +61,12 @@ export function ChartLegend({
         >
           <ChartSwatch color={item.color} swatch={item.swatch ?? "area"} />
           <span>{item.label}</span>
-          {item.total !== undefined && (
-            <span className="tabular-nums text-foreground">{formatValue(item.total)}</span>
+          {item.valueText !== undefined ? (
+            <span className="tabular-nums text-foreground">{item.valueText}</span>
+          ) : (
+            item.total !== undefined && (
+              <span className="tabular-nums text-foreground">{formatValue(item.total)}</span>
+            )
           )}
         </li>
       ))}

@@ -195,6 +195,16 @@ function readStepListItem(entry: unknown): StepListItem | undefined {
   };
 }
 
+// The record's text under `field` when it is a non-empty string, else the declared fallback.
+function recordTextOr(
+  values: Readonly<Record<string, unknown>>,
+  field: string | undefined,
+  fallback: string | undefined,
+): string | undefined {
+  const fromRecord = field === undefined ? undefined : values[field];
+  return typeof fromRecord === "string" && fromRecord !== "" ? fromRecord : fallback;
+}
+
 // Malformed entries of the record's array are skipped: the screen must not crash on a bad row.
 export function computeStepListSectionViewModel(
   sectionSpec: EditStepListSection,
@@ -207,12 +217,7 @@ export function computeStepListSectionViewModel(
     sectionSpec.titleField === undefined ? undefined : values[sectionSpec.titleField];
   const title =
     typeof recordTitle === "string" && recordTitle !== "" ? recordTitle : sectionSpec.title;
-  const recordSubtitle =
-    sectionSpec.subtitleField === undefined ? undefined : values[sectionSpec.subtitleField];
-  const subtitle =
-    typeof recordSubtitle === "string" && recordSubtitle !== ""
-      ? recordSubtitle
-      : sectionSpec.subtitle;
+  const subtitle = recordTextOr(values, sectionSpec.subtitleField, sectionSpec.subtitle);
   return {
     kind: "stepList" as const,
     ...(sectionSpec.id !== undefined && { id: sectionSpec.id }),
@@ -239,11 +244,12 @@ export function computeChartSectionViewModel(
   values: Readonly<Record<string, unknown>>,
   translate: Translate,
 ): EditChartSectionViewModel {
+  const subtitle = recordTextOr(values, sectionSpec.subtitleField, sectionSpec.subtitle);
   return {
     kind: "chart" as const,
     ...(sectionSpec.id !== undefined && { id: sectionSpec.id }),
     title: translate(sectionSpec.title),
-    ...(sectionSpec.subtitle !== undefined && { subtitle: translate(sectionSpec.subtitle) }),
+    ...(subtitle !== undefined && { subtitle: translate(subtitle) }),
     chart: sectionSpec.chart,
     data: values[sectionSpec.field],
     ...(sectionSpec.actions !== undefined && { actions: sectionSpec.actions }),
@@ -255,16 +261,28 @@ export function computeChartSectionViewModel(
 export function computeRelatedListSectionViewModel(
   sectionSpec: EditRelatedListSection,
   translate: Translate,
+  recordValues: Readonly<Record<string, unknown>> = {},
 ): EditRelatedListSectionViewModel {
+  const description = recordTextOr(
+    recordValues,
+    sectionSpec.descriptionField,
+    sectionSpec.description,
+  );
   return {
     kind: "relatedList" as const,
     ...(sectionSpec.id !== undefined && { id: sectionSpec.id }),
     title: translate(sectionSpec.title),
     query: sectionSpec.query,
     columns: sectionSpec.columns,
-    ...(sectionSpec.description !== undefined && {
-      description: translate(sectionSpec.description),
+    ...(description !== undefined && { description: translate(description) }),
+    ...(sectionSpec.footnote !== undefined && { footnote: translate(sectionSpec.footnote) }),
+    ...(sectionSpec.headerProgress !== undefined && {
+      headerProgress: sectionSpec.headerProgress,
     }),
+    ...(sectionSpec.display !== undefined && { display: sectionSpec.display }),
+    ...(sectionSpec.titleField !== undefined && { titleField: sectionSpec.titleField }),
+    ...(sectionSpec.metaField !== undefined && { metaField: sectionSpec.metaField }),
+    ...(sectionSpec.valueField !== undefined && { valueField: sectionSpec.valueField }),
     ...relatedListQueryProps(sectionSpec),
     ...relatedListRowProps(sectionSpec),
     ...relatedListEmptyStateProps(sectionSpec, translate),
@@ -865,7 +883,7 @@ function computeNonFieldsSectionViewModel(
   if (sectionSpec.kind === "chart") {
     return computeChartSectionViewModel(sectionSpec, values, translate);
   }
-  return computeRelatedListSectionViewModel(sectionSpec, translate);
+  return computeRelatedListSectionViewModel(sectionSpec, translate, values);
 }
 
 export function computeEditViewModel<
@@ -1115,7 +1133,8 @@ function withSectionPresentation(
     ...(spec.hideOnNarrow === true && { hideOnNarrow: true as const }),
     ...(spec.showOnNarrowOnly === true && { showOnNarrowOnly: true as const }),
     ...(spec.titleOnNarrow === false && { titleOnNarrow: false as const }),
-    ...(spec.width === "half" && { width: "half" as const }),
+    ...(spec.width !== undefined && { width: spec.width }),
+    ...(spec.stackWithPrevious === true && { stackWithPrevious: true as const }),
   };
 }
 

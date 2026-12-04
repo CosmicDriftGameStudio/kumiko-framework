@@ -28,6 +28,17 @@ export const LIST_ROW_GUIDANCE_RULES = {
     summary: "pillToneField colors the pillField pill, so it needs pillField.",
     fix: "Set pillField on the column or remove pillToneField.",
   },
+  badgeDetailWithoutBadge: {
+    id: "list/badge-detail-without-badge",
+    summary:
+      'badgeDetailField draws a second line under the badge pill, so it needs display "badge".',
+    fix: 'Set display: "badge" on the column or remove badgeDetailField.',
+  },
+  iconToneWithoutIcon: {
+    id: "list/icon-tone-without-icon",
+    summary: "iconToneField colors the iconField icon, so it needs iconField.",
+    fix: "Set iconField on the column or remove iconToneField.",
+  },
   pillWithDisplay: {
     id: "list/pill-with-display",
     summary: "pillField adds a pill beside the cell value and is not combined with display.",

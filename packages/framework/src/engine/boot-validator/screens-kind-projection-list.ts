@@ -129,6 +129,7 @@ export function validateProjectionListScreen(
       screen.columns,
       featureName,
       ctx.featureMap,
+      false,
     );
   }
   if (screen.rowActions !== undefined) {

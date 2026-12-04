@@ -3,7 +3,9 @@
 
 import type { EntityListFacetConfig, ListFacetSpec } from "@cosmicdrift/kumiko-framework/ui-types";
 import { parseRefTarget } from "@cosmicdrift/kumiko-framework/ui-types";
+import type { ListBadgeTone } from "@cosmicdrift/kumiko-types/screen";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import { isOneOf, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import type { Translate } from "../headless/index.ts";
 import type { DataTableFacet, DataTableFacetChip } from "../primitives.tsx";
 import { type FacetValueCounts, facetChipCount } from "./facet-value-counts.ts";
@@ -19,7 +21,17 @@ export type ResolvedFacetSpec = {
   readonly label: string;
   /** Empty for a "reference" facet until `ReferenceFacetBridges` resolves it
    *  at render time, unlike select/boolean's author-declared options. */
-  readonly options: readonly { readonly value: string; readonly label: string }[];
+  readonly options: readonly {
+    readonly value: string;
+    readonly label: string;
+    readonly tone?: ListBadgeTone;
+  }[];
+  /** Select facets only: chips with an "All" chip, or a segment toggle, instead of the dropdown. */
+  readonly display?: "chips" | "segment";
+  /** Translated label of the "All" chip that `display` adds. */
+  readonly allLabel?: string;
+  /** Field of the enclosing record holding `{ [optionValue]: ListBadgeTone }`. */
+  readonly optionTonesField?: string;
   /** Present only for a "reference" facet — the resolved lookup target
    *  `ReferenceFacetBridges` needs to fetch its options. */
   readonly reference?: {
@@ -65,8 +77,58 @@ function facetBase(spec: ResolvedFacetSpec): DataTableFacet {
   };
 }
 
-export function buildFilterFacets(specs: readonly ResolvedFacetSpec[]): DataTableFacet[] {
-  return specs.map(facetBase);
+const LIST_BADGE_TONES = [
+  "positive",
+  "warn",
+  "negative",
+  "neutral",
+  "info",
+  "violet",
+] as const satisfies readonly ListBadgeTone[];
+
+// The record's map wins over the option's static tone; a value that is no tone word is ignored.
+function optionToneOf(
+  spec: ResolvedFacetSpec,
+  option: ResolvedFacetSpec["options"][number],
+  record: Readonly<Record<string, unknown>> | undefined,
+): ListBadgeTone | undefined {
+  const map = spec.optionTonesField === undefined ? undefined : record?.[spec.optionTonesField];
+  const fromRecord = propertyOf(map, option.value);
+  return isOneOf(LIST_BADGE_TONES, fromRecord) ? fromRecord : option.tone;
+}
+
+function facetWithChoiceDisplay(
+  spec: ResolvedFacetSpec,
+  record: Readonly<Record<string, unknown>> | undefined,
+): DataTableFacet {
+  const base = facetBase(spec);
+  if (spec.display === undefined) return base;
+  return {
+    ...base,
+    chips: [
+      { id: ALL_CHIP_ID, label: spec.allLabel ?? "", values: [] },
+      ...spec.options.map((option) => {
+        const tone = optionToneOf(spec, option, record);
+        return {
+          id: option.value,
+          label: option.label,
+          values: [option.value],
+          ...(tone !== undefined && { tone }),
+        };
+      }),
+    ],
+    ...(spec.display === "segment" && { display: "segment" as const }),
+  };
+}
+
+const ALL_CHIP_ID = "__all";
+
+/** `record` is the enclosing detail record of a relatedList; it feeds `optionTonesField`. */
+export function buildFilterFacets(
+  specs: readonly ResolvedFacetSpec[],
+  record?: Readonly<Record<string, unknown>>,
+): DataTableFacet[] {
+  return specs.map((spec) => facetWithChoiceDisplay(spec, record));
 }
 
 type FacetConfigByField = Readonly<Record<string, EntityListFacetConfig | false>>;
@@ -227,9 +289,14 @@ export function resolveProjectionFacetSpecs(
           type: "select",
           label: tr(facet.label),
           ...placement,
+          ...(facet.display === "chips" || facet.display === "segment"
+            ? { display: facet.display, allLabel: translate("kumiko.list.filter.all") }
+            : {}),
+          ...(facet.optionTonesField !== undefined && { optionTonesField: facet.optionTonesField }),
           options: facet.options.map((opt) => ({
             value: opt.value,
             label: tr(opt.label),
+            ...(opt.tone !== undefined && { tone: opt.tone }),
           })),
         },
       ];

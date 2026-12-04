@@ -12,6 +12,7 @@ import { cn } from "../../lib/cn.ts";
 import { Checkbox } from "../../ui/checkbox.tsx";
 import { TableCell, TableHead } from "../../ui/table.tsx";
 import { cellTitle } from "../data-table-cell.tsx";
+import { useToast } from "../toast.tsx";
 import { BulkSelectionBar } from "./bulk-selection-bar.tsx";
 import { COLUMN_ROLE_ATTRIBUTE } from "./column-role.ts";
 import { EXPAND_TOGGLE_CELL_CLASS } from "./table-chrome.tsx";
@@ -61,6 +62,7 @@ export function useBulkSelection({
   const t = useOptionalTranslation() ?? keyAsText;
   const selection = useRowSelection(rows);
   const run = useBulkRun();
+  const { toast } = useToast();
   const [pendingAction, setPendingAction] = useState<DataTableBulkAction | undefined>(undefined);
   const [resultActionLabel, setResultActionLabel] = useState("");
   if (bulk === undefined) return INACTIVE;
@@ -76,7 +78,13 @@ export function useBulkSelection({
     // skip: the selection changed behind an open confirm dialog and no selected row fits any more
     if (!selection.selectedRows.some((row) => bulkActionAppliesTo(action, row))) return;
     if (isBulkFormAction(action)) {
-      action.openForm(selection.selectedRows.filter((row) => bulkActionAppliesTo(action, row)));
+      try {
+        await action.openForm(
+          selection.selectedRows.filter((row) => bulkActionAppliesTo(action, row)),
+        );
+      } catch (error) {
+        toast({ title: error instanceof Error ? error.message : String(error), variant: "bad" });
+      }
       return;
     }
     setResultActionLabel(action.label);

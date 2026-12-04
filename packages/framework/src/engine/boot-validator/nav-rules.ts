@@ -27,6 +27,12 @@ export const NAV_RULES = {
     summary: "collapsedByDefault only applies to a collapsible nav entry.",
     fix: "Add collapsible: true to the entry, or remove collapsedByDefault.",
   },
+  headingNotPureGroup: {
+    id: "nav/heading-not-pure-group",
+    summary:
+      'A nav entry with display "heading" is a pure group: it sets neither screen, target, provider nor collapsible.',
+    fix: 'Remove display: "heading", or remove screen/target/provider/collapsible from the entry.',
+  },
   createActionTargetCount: {
     id: "nav/create-action-target-count",
     summary: 'A nav createAction sets exactly one of "screen" and "target".',

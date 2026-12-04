@@ -34,12 +34,20 @@ import type { NavNode, NavRegistrySlice } from "../../headless/index.ts";
 import { resolveNavigation } from "../../headless/index.ts";
 import { createLiveRefetchScheduler } from "../../hooks/live-refetch-scheduler.ts";
 import type { AppSchema, FeatureSchema } from "../../index.ts";
-import { lastSegment, toAppSchema, useLiveEvents, useNav, useTranslation } from "../../index.ts";
+import {
+  lastSegment,
+  toAppSchema,
+  useLiveEvents,
+  useNav,
+  useQuery,
+  useTranslation,
+} from "../../index.ts";
 import { KumikoLink } from "../app/nav.tsx";
 import { useNavEntities, useNavProviders } from "../app/nav-providers-context.tsx";
 import { DrawnSearch } from "../drawn-icons.ts";
 import { NAV_ICONS } from "../icons.tsx";
 import { cn } from "../lib/cn.ts";
+import { LIST_BADGE_TONE } from "../primitives/data-table-cell.tsx";
 import {
   SidebarGroup,
   SidebarGroupContent,
@@ -54,6 +62,7 @@ import {
   SidebarMenuSubItem,
   useSidebar,
 } from "../ui/sidebar.tsx";
+import { StatusBadge } from "../widgets/status-badge.tsx";
 import { collapsedByDefaultNames, usePersistedNavCollapse } from "./nav-collapse-state.ts";
 import { resolveParentScreenId } from "./shell-breadcrumb.ts";
 import { useShellNavIcons, useShellNavStyle } from "./shell-style.tsx";
@@ -102,13 +111,19 @@ const NavFilterContext = createContext<NavFilter>({ q: "", matches: () => true }
 type ActiveScreenMarker = { readonly screenId: string; readonly exact: boolean } | undefined;
 const ActiveScreenMarkerContext = createContext<ActiveScreenMarker>(undefined);
 
+// A merged row (reparent `mergeInto`) shows its own screen and every merged one.
+export function nodeShowsScreen(node: NavNode, screenId: string): boolean {
+  return (
+    (node.screen !== undefined && lastSegment(node.screen) === screenId) ||
+    (node.mergedScreens?.some((merged) => lastSegment(merged.screen) === screenId) ?? false)
+  );
+}
+
 // Walks only the static `children` — provider-emitted nodes (treeNodeToNavNode
 // below) never set `screen`, so they can't hide a match this walk would miss.
 export function treeContainsScreen(nodes: readonly NavNode[], screenId: string): boolean {
   return nodes.some(
-    (n) =>
-      (n.screen !== undefined && lastSegment(n.screen) === screenId) ||
-      treeContainsScreen(n.children, screenId),
+    (n) => nodeShowsScreen(n, screenId) || treeContainsScreen(n.children, screenId),
   );
 }
 
@@ -118,7 +133,7 @@ function containerPathToScreen(
   screenId: string,
 ): readonly string[] | undefined {
   for (const node of nodes) {
-    if (node.screen !== undefined && lastSegment(node.screen) === screenId) return [];
+    if (nodeShowsScreen(node, screenId)) return [];
     const inner = containerPathToScreen(node.children, screenId);
     if (inner !== undefined) return [node.qualifiedName, ...inner];
   }
@@ -299,8 +314,42 @@ function NavBadge({ node }: { readonly node: NavNode }): ReactNode {
   const badges = useContext(NavBadgesContext);
   if (node.screen === undefined && node.target === undefined) return null;
   const badge = badges.get(lastSegment(node.qualifiedName));
-  if (badge === undefined) return null;
-  return <span className="ml-auto shrink-0">{badge}</span>;
+  return (
+    <>
+      {node.badge !== undefined && (
+        <NavCountBadge qualifiedName={node.qualifiedName} badge={node.badge} />
+      )}
+      {badge !== undefined && <span className="ml-auto shrink-0">{badge}</span>}
+    </>
+  );
+}
+
+// The query runs with the viewer's own rights: an error or a missing right shows no pill.
+function NavCountBadge({
+  qualifiedName,
+  badge,
+}: {
+  readonly qualifiedName: string;
+  readonly badge: NonNullable<NavNode["badge"]>;
+}): ReactNode {
+  const { data, error } = useQuery<Readonly<Record<string, unknown>>>(
+    badge.query,
+    {},
+    { live: true },
+  );
+  const count = data?.[badge.field];
+  if (error !== null || typeof count !== "number" || !(count > 0)) return null;
+  return (
+    <span className="ml-auto shrink-0 group-data-[collapsible=icon]:hidden">
+      <StatusBadge
+        tone={LIST_BADGE_TONE[badge.tone ?? "negative"] ?? "bad"}
+        dot={false}
+        testId={`nav-count-badge-${lastSegment(qualifiedName)}`}
+      >
+        {String(count)}
+      </StatusBadge>
+    </span>
+  );
 }
 
 // A pure section is a group header without its own screen that only groups
@@ -324,6 +373,9 @@ const PLAIN_ITEM_CLASS =
 
 const PLAIN_GROUP_LABEL_CLASS =
   "justify-between rounded-none px-2.5 pt-[11px] pb-[3px] text-[10.5px] font-normal uppercase tracking-[0.07em] text-sidebar-muted";
+
+const SUB_HEADING_CLASS =
+  "px-2 pt-2.5 pb-1 text-[10.5px] font-normal uppercase tracking-[0.07em] text-sidebar-muted group-data-[collapsible=icon]:hidden";
 
 const PLAIN_SEARCH_CLASS = "h-auto rounded-md border-0 py-[7px] text-[12.5px]";
 
@@ -368,7 +420,7 @@ type NavSubProps = {
 // If the label contains a dot, pass it through t(): the bundle translates
 // the key; otherwise the key remains visible as a reminder of a missing
 // translation. Literal string labels are left unchanged.
-function navLabel(t: ReturnType<typeof useTranslation>, raw: string): string {
+export function navLabel(t: ReturnType<typeof useTranslation>, raw: string): string {
   return raw.includes(".") ? t(raw) : raw;
 }
 
@@ -586,10 +638,7 @@ function useNavNodeState(node: NavNode, collapsed: ReadonlySet<string>): NavNode
     [nav.searchParams],
   );
   const activeMarker = useContext(ActiveScreenMarkerContext);
-  const screenActive =
-    node.screen !== undefined &&
-    activeMarker !== undefined &&
-    lastSegment(node.screen) === activeMarker.screenId;
+  const screenActive = activeMarker !== undefined && nodeShowsScreen(node, activeMarker.screenId);
   const screenIsExactMatch = screenActive && activeMarker?.exact === true;
   const targetActive = node.target !== undefined && targetsEqual(node.target, activeTarget);
   const childNodes = node.provider === true ? (providerChildren ?? []) : node.children;
@@ -841,6 +890,27 @@ function NavMenuNode({ node, collapsed, onToggle }: NavSubProps): ReactNode {
   const itemClass = usePlainItemClass();
   if (s.hidden) return null;
 
+  if (node.display === "heading") {
+    return (
+      <>
+        <li
+          data-testid={`nav-heading-${lastSegment(node.qualifiedName)}`}
+          className={SUB_HEADING_CLASS}
+        >
+          {s.displayLabel}
+        </li>
+        {s.childNodes.map((child) => (
+          <NavMenuNode
+            key={child.qualifiedName}
+            node={child}
+            collapsed={collapsed}
+            onToggle={onToggle}
+          />
+        ))}
+      </>
+    );
+  }
+
   const sub = s.isExpanded ? (
     <SidebarMenuSub>
       <ProviderStatus loading={s.providerLoading} error={s.providerError} />
@@ -961,6 +1031,27 @@ function NavSubNode({ node, collapsed, onToggle }: NavSubProps): ReactNode {
   const s = useNavNodeState(node, collapsed);
   const itemClass = usePlainItemClass();
   if (s.hidden) return null;
+
+  if (node.display === "heading") {
+    return (
+      <>
+        <li
+          data-testid={`nav-heading-${lastSegment(node.qualifiedName)}`}
+          className={SUB_HEADING_CLASS}
+        >
+          {s.displayLabel}
+        </li>
+        {s.childNodes.map((child) => (
+          <NavSubNode
+            key={child.qualifiedName}
+            node={child}
+            collapsed={collapsed}
+            onToggle={onToggle}
+          />
+        ))}
+      </>
+    );
+  }
 
   // Children go in their own SidebarMenuSub (<ul>): a sub-item is an <li>, so
   // nested <li> elements without an intervening <ul> would be invalid HTML

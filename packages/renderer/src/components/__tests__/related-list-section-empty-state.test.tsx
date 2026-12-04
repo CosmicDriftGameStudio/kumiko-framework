@@ -17,7 +17,7 @@ import {
   PrimitivesProvider,
   type TextProps,
 } from "../../primitives.tsx";
-import { createStubPrimitives } from "../../testing.ts";
+import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
 import { RelatedListSection } from "../related-list-section.tsx";
 
 const noop = () => {};
@@ -60,18 +60,13 @@ function renderEmpty(
   onWrite?: (type: string, payload: unknown) => void,
   record: Readonly<Record<string, unknown>> = { id: "order-1" },
 ) {
-  const dispatcher = {
-    write: (async (type: string, payload: unknown) => {
+  const dispatcher = createMockDispatcher({
+    write: (type, payload) => {
       onWrite?.(type, payload);
       return { isSuccess: true, data: null };
-    }) as never,
-    query: (async () => ({ isSuccess: true, data: { rows: [], nextCursor: null } })) as never,
-    batch: (async () => ({ isSuccess: true, results: [] })) as never,
-    statusStore: { getState: () => "online", subscribe: () => () => {} } as never,
-    async *stream() {},
-    pendingWrites: () => [],
-    pendingFiles: () => [],
-  };
+    },
+    query: () => ({ isSuccess: true, data: { rows: [], nextCursor: null } }),
+  });
   return render(
     <LocaleProvider
       resolver={createStaticLocaleResolver({ locale: "en-US" })}

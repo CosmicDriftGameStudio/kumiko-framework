@@ -16,6 +16,20 @@ describe("Icon (public export)", () => {
     "wrench",
     "target",
     "receipt",
+    "film",
+    "store",
+    "play",
+    "circle",
+    "flag",
+    "check",
+    "users",
+    "alert-triangle",
+    "image",
+    "calendar",
+    "check-circle",
+    "download",
+    "copy",
+    "external-link",
   ] as const)("%s resolves to an svg", (name) => {
     const { container } = render(<Icon name={name} />);
     expect(container.querySelector("svg")).not.toBeNull();

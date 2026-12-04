@@ -63,6 +63,7 @@ export function validateNavs(
     }
     validateNavWorkspaceRefs(feature.name, navId, navDef, allWorkspaceQns);
     validateCollapsibleIsPureGroup(feature.name, navId, navDef);
+    validateHeadingIsPureGroup(feature.name, navId, navDef);
     if (navDef.createAction !== undefined) {
       validateTreeAction(feature.name, navId, "createAction", navDef.createAction, allScreenQns);
     }
@@ -105,6 +106,21 @@ function validateCollapsibleIsPureGroup(
   if (navDef.collapsible === true && hasOwnTarget) {
     throw bootRuleError(NAV_RULES.collapsibleNotPureGroup, {
       message: `[Feature ${featureName}] Nav entry "${navId}" is collapsible but sets screen, target or provider — collapsible only applies to a pure group of child entries.`,
+    });
+  }
+}
+
+function validateHeadingIsPureGroup(
+  featureName: string,
+  navId: string,
+  navDef: NavDefinition,
+): void {
+  if (navDef.display !== "heading") return;
+  const hasOwnTarget =
+    navDef.screen !== undefined || navDef.target !== undefined || navDef.provider !== undefined;
+  if (hasOwnTarget || navDef.collapsible === true) {
+    throw bootRuleError(NAV_RULES.headingNotPureGroup, {
+      message: `[Feature ${featureName}] Nav entry "${navId}" has display "heading" but sets screen, target, provider or collapsible — a heading is a pure group of child entries.`,
     });
   }
 }

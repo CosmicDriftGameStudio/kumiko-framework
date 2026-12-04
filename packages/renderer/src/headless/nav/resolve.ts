@@ -52,6 +52,9 @@ export function resolveNavigation(options: ResolveNavigationOptions): NavTree {
       ...(entry.actions !== undefined && { actions: entry.actions }),
       ...(entry.createAction !== undefined && { createAction: entry.createAction }),
       ...(entry.provider !== undefined && { provider: entry.provider }),
+      ...(entry.badge !== undefined && { badge: entry.badge }),
+      ...(entry.display !== undefined && { display: entry.display }),
+      ...(entry.mergedScreens !== undefined && { mergedScreens: entry.mergedScreens }),
       ...collapseFlagsOf(entry),
     };
   }

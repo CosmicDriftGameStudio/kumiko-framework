@@ -154,6 +154,12 @@ export type ListColumnViewModel = {
   readonly badgeToneField?: string;
   /** `false`: the pill has no leading dot. */
   readonly badgeDot?: false;
+  /** Row field with a muted second line under the pill; only with `display: "badge"`. */
+  readonly badgeDetailField?: string;
+  /** Row field with a `NavIconKey` drawn left of the cell value (`ListColumnSpec.iconField`). */
+  readonly iconField?: string;
+  /** Row field naming the icon tone. */
+  readonly iconToneField?: string;
   /** Row field with the label of a pill drawn beside the cell value (`ListColumnSpec.pillField`). */
   readonly pillField?: string;
   /** Row field naming the pill tone. */
@@ -190,6 +196,8 @@ export type ListColumnCellDisplay = "badge" | "button";
 
 export type ListColumnHintViewModel = {
   readonly detailField?: string;
+  /** `ListColumnHint.detailPlacement`. */
+  readonly detailPlacement?: "below" | "inline";
   /** `ListColumnHint.narrowDetailField`: replaces `detailField` in the phone card. */
   readonly narrowDetailField?: string;
   /** `ListColumnHint.narrowField`: replaces the sentence value in the phone card. */
@@ -495,7 +503,8 @@ export type EditSectionPresentationViewModel = {
   readonly after?: PlatformComponent;
   readonly hideOnNarrow?: true;
   readonly showOnNarrowOnly?: true;
-  readonly width?: "half";
+  readonly width?: "half" | "third" | "two-thirds";
+  readonly stackWithPrevious?: true;
 };
 
 export type EditSectionViewModel = (
@@ -623,7 +632,14 @@ export type EditRelatedListSectionViewModel = Pick<
   | "pageSize"
   | "table"
   | "testId"
+  | "headerProgress"
+  | "display"
+  | "titleField"
+  | "metaField"
+  | "valueField"
 > & {
+  /** Translated `EditRelatedListSection.footnote`. */
+  readonly footnote?: string;
   readonly kind: "relatedList";
   readonly id?: string;
   readonly title: string;
@@ -646,12 +662,7 @@ export type EditRelatedListSectionViewModel = Pick<
    *  above the table itself). */
   readonly actions?: readonly RowAction[];
   /** From `EditRelatedListSection.photoGrid` — draws the rows as image tiles. */
-  readonly photoGrid?: {
-    readonly imageField: string;
-    readonly captionField?: string;
-    readonly badgeField?: string;
-    readonly badgeFirst?: true;
-  };
+  readonly photoGrid?: NonNullable<EditRelatedListSection["photoGrid"]>;
   /** From `EditRelatedListSection.emptyState` — forwarded to the
    *  DataTable's `emptyState` prop when the section has zero rows. */
   readonly emptyState?: {

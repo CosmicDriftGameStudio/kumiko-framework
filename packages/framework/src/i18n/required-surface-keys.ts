@@ -160,7 +160,7 @@ function pushKey(out: Set<string>, value: string | undefined, treatAsKey = false
 }
 
 function pushBulkActionKeys(out: Set<string>, bulk: ListBulkAction): void {
-  if ("screen" in bulk) pushKey(out, bulk.label);
+  if ("screen" in bulk || "query" in bulk) pushKey(out, bulk.label);
   else pushKey(out, bulk.confirm);
 }
 
@@ -255,6 +255,7 @@ function pushDashboardScreenKeys(out: Set<string>, dashboard: DashboardScreenDef
   pushKey(out, dashboard.scope?.notice);
   for (const action of dashboard.actions ?? []) pushRowActionKeys(out, action);
   for (const action of dashboard.headerNavigation ?? []) pushToolbarActionKeys(out, action);
+  for (const action of dashboard.headerActions ?? []) pushToolbarActionKeys(out, action);
 }
 
 function pushTimelineScreenKeys(out: Set<string>, timeline: TimelineScreenDefinition): void {
@@ -309,7 +310,10 @@ function pushDashboardTextBlockKeys(out: Set<string>, panel: DashboardTextPanel)
     // skip: code is shown verbatim, not translated
     if (block.kind === "code") continue;
     if (block.kind === "list") {
-      for (const item of block.items) pushDashboardTextKey(out, item);
+      for (const item of block.items) {
+        const isPlainText = typeof item === "string" || "i18nKey" in item;
+        pushDashboardTextKey(out, isPlainText ? item : item.text);
+      }
     } else {
       pushDashboardTextKey(out, block.text);
     }
@@ -481,6 +485,7 @@ function collectProjectionListKeys(
     if (normalized.label !== undefined) pushKey(ctx.out, normalized.label);
   }
   pushListChromeKeys(ctx.out, list);
+  pushKey(ctx.out, list.footnote);
 }
 
 function pushEditLayoutSectionKeys(

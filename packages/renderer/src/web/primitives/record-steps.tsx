@@ -1,6 +1,7 @@
 import { type ReactNode, useContext, useId, useState } from "react";
 import type { RecordStepsProps } from "../../index.ts";
 import { InsideScreenFormColumnContext } from "../../inside-screen-form-column-context.ts";
+import { Icon } from "../icons.tsx";
 import { cn } from "../lib/cn.ts";
 import { ReasonBox, ReasonInfoButton } from "./reason-box.tsx";
 import { useIsBelowSmViewport } from "./use-narrow-viewport.ts";
@@ -37,6 +38,18 @@ function StepRow({
       className="grid min-h-16 grid-cols-[minmax(0,1fr)_auto] content-center gap-x-3 gap-y-1 px-4 py-2.5"
     >
       <div className="col-start-1 row-start-1 flex min-w-0 items-start gap-2">
+        {item.done !== undefined && (
+          <span
+            data-slot="step-icon"
+            data-done={item.done}
+            className={cn(
+              "mt-0.5 flex shrink-0",
+              item.done ? "text-status-ok" : "text-status-warn",
+            )}
+          >
+            <Icon name={item.done ? "check-circle" : "circle"} className="size-4" />
+          </span>
+        )}
         <span className="font-medium text-foreground max-sm:text-[13.5px]" data-slot="step-what">
           <StepTitle item={item} />
         </span>
@@ -137,6 +150,7 @@ export function DefaultRecordSteps({
   lessLabel,
   moreActionsLabel,
   items,
+  inTab,
   testId,
 }: RecordStepsProps): ReactNode {
   const insideScreenFormColumn = useContext(InsideScreenFormColumnContext);
@@ -153,7 +167,11 @@ export function DefaultRecordSteps({
   return (
     <section
       data-testid={testId}
-      className={cn("shrink-0", !insideScreenFormColumn && "px-6 py-2 max-sm:px-4")}
+      className={cn(
+        "shrink-0",
+        inTab === true && "mt-4",
+        !insideScreenFormColumn && inTab !== true && "px-6 py-2 max-sm:px-4",
+      )}
     >
       <div className="rounded-[9px] border border-border bg-card">
         <StepsHeader title={title} subtitle={subtitle} />

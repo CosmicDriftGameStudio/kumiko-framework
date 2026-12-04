@@ -460,6 +460,37 @@ describe("validateBoot — projectionList screens", () => {
       expect(() => validateBoot([feature])).toThrow(/not a declared column/);
     });
 
+    test("optionTonesField on a projectionList facet is rejected: there is no record to read", () => {
+      const feature = defineFeature("ledger", (r) => {
+        r.queryHandler({
+          name: "schedule:list",
+          schema: z.object({ filters: z.unknown().optional() }),
+          handler: async () => ({ rows: [], nextCursor: null }),
+          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+        });
+        r.screen({
+          id: "schedule-list",
+          type: "projectionList",
+          query: "ledger:query:schedule:list",
+          columns: ["status"],
+          facets: [
+            {
+              field: "status",
+              type: "select",
+              label: "Status",
+              display: "chips",
+              optionTonesField: "tones",
+              options: [{ value: "active", label: "Active" }],
+            },
+          ],
+        });
+        r.translations({
+          keys: { "screen:schedule-list.title": { de: "Liste", en: "List" } },
+        });
+      });
+      expect(() => validateBoot([feature])).toThrow(/optionTonesField/);
+    });
+
     test("duplicate facet fields are rejected", () => {
       const feature = defineFeature("ledger", (r) => {
         r.queryHandler({

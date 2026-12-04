@@ -249,7 +249,12 @@ type DashboardFilterDefinition = {
   options?: { value: string; label: string; }[];
   optionsQuery?: string; // Query-Result-Contract: `{ rows: { value: string; label: string }[] }`.
 };
+type DashboardHeaderCsvAction = Extract<ToolbarAction, { kind: "exportCsv"; }>; // Header button that downloads a CSV: `query` gets the screen filter, time range and record params and answers `{ fileName, csv }` (same contract as the list `exportCsv` toolbar action).
 type DashboardLayout = "main-side"; // "main-side": from `lg` up the main column (2/3) stacks every panel without `column`, the side column (1/3) every `column: "side"` panel, each with its own heights; `column: "top"` panels span both columns above them; below `lg` they stack, below `sm` by `narrowOrder`.
+type DashboardListCountBadge = {
+  field: string;
+  tone?: ListBadgeTone;
+};
 type DashboardListFooterLink = { // Link to a screen from a panel; `label` is an i18n key, `namedFilter` only for list screens.
   label?: string; // i18n key of the link text.
   moreText?: string; // i18n key of the text before the link when more rows exist than shown; `{count}` is the rest.
@@ -278,6 +283,8 @@ type DashboardListPanel = DashboardPanelQueryOptions & DashboardPanelEmptyState 
   icon?: PlatformComponent; // Icon left of the one-line phone variant (`narrow.layout: "line"`); not drawn from `sm` up.
   showHeader?: boolean; // `false` drops the column header row; default true.
   subtitle?: string; // i18n key, a line under `label`; with `showTotal` it stands before the count.
+  subtitlePlacement?: "below" | "aside"; // "below" puts the subtitle in a line under the title; "aside" puts it as muted text right of the title in the same line.
+  countBadge?: DashboardListCountBadge; // Count pill right of the title: the number in `field` of the query answer, shown only while above 0.
   showTotal?: true | DashboardListShowTotal; // Adds "n of m" to the subtitle from the rows shown and the query's `total`.
   footerLink?: DashboardListFooterLink; // Link under the table to the full list; with a known `total` above the rows shown, "k more" stands before it.
   narrow?: DashboardListNarrow; // Phone layout below `sm`; the table stays from `sm` up.
@@ -355,6 +362,7 @@ type DashboardScreenDefinition = {
   record?: DashboardRecordBinding; // Binds the dashboard to one record via a URL search param, see DashboardRecordBinding.
   actions?: RowAction[]; // Header actions on the bound record (writeHandler, navigate, clientAction).
   headerNavigation?: DashboardNavigateAction[]; // Header buttons that only navigate and need no `record`; a `disabled` query gate reads the screen's own queries.
+  headerActions?: DashboardHeaderCsvAction[]; // CSV download buttons at the right of the header, next to `actions` and `headerNavigation`.
   refresh?: DashboardRefresh;
   filter?: DashboardFilterDefinition;
   timeRange?: DashboardTimeRangeDefinition; // Segmented control in the toolbar; the value lives in URL search param `id` and is merged into EVERY panel query (also ignoreScreenFilter ones).
@@ -439,7 +447,7 @@ type DashboardTextBlock =
   }
   | {
     kind: "list";
-    items: DashboardText[];
+    items: DashboardTextListItem[];
   }
   | {
     kind: "code";
@@ -454,6 +462,14 @@ type DashboardTextBlock =
     text: DashboardText; // Link label (i18n key or DashboardI18nText).
     screen: string; // Same-feature short id or cross-feature QN `<feature>:screen:<id>`.
     roles?: string[]; // Show the link only to users holding one of these roles.
+  }
+;
+type DashboardTextListItem = // A text-panel list entry: plain text, or an object that adds an icon left of the text, drawn in the colour of `tone`.
+  | DashboardText
+  | {
+    text: DashboardText;
+    icon?: NavIconKey;
+    tone?: ListBadgeTone;
   }
 ;
 type DashboardTextPanel = DashboardPanelGate & DashboardPanelQueryOptions & DashboardPanelNarrow & {
@@ -482,6 +498,7 @@ type EditChartSection = EditSectionPresentation & { // Chart fed from one field 
   kind: "chart";
   title: string;
   subtitle?: string; // i18n key under the title.
+  subtitleField?: string; // Record field whose text (i18n key or literal text) is the subtitle, for a sentence that depends on the record.
   field: string; // Output field of the detail query holding the chart data in the shape the chart kind's query returns on a dashboard (e.g. `{ points, windowStartMs, windowEndMs }` for "timeseries").
   chart: DashboardChartSpec;
   actions?: RowAction[]; // Buttons in the chart card's title row, top right (e.g. "Change size" next to a usage chart).
@@ -639,7 +656,7 @@ type FormDerivationScreen = {
 type FormWidth = "3xl" | "4xl" | "settings" | "full"; // "settings": 940px settings column (configEdit compact).
 type Formality = "formal" | "informal";
 type IconKey = NavIconKey;
-type ListBulkAction = ListBulkRowAction | ListBulkFormAction; // An action over checkbox-selected rows: a writeHandler row action per row (`rowAction`) or one form for all rows (`screen` + `idsField`).
+type ListBulkAction = ListBulkRowAction | ListBulkFormAction | ListBulkDownloadAction; // An action over checkbox-selected rows: a writeHandler row action per row (`rowAction`), one form for all rows (`screen` + `idsField`) or one download for all rows (`kind: "download"`).
 type ListColumnEdit = {
   handler: string; // Write-handler QN dispatched with the row id and the chosen value.
   field?: string; // Select field of the row entity the dropdown edits; default is the column's own field.
@@ -648,6 +665,7 @@ type ListColumnEdit = {
 };
 type ListColumnHint = {
   detailField?: string; // Row field with a second, muted line (e.g. the due date as text).
+  detailPlacement?: "below" | "inline"; // "inline" puts the muted `detailField` text on the sentence's line behind the value instead of below it; the phone card always stacks it below.
   narrowDetailField?: string; // Row field shown as the detail line below `sm` instead of `detailField` (a shorter line, e.g. "5 days · Anna Schneider").
   narrowField?: string; // Row field shown as the sentence on the phone card instead of the column's own value (a shorter sentence); the table keeps the column value.
   toneField?: string; // Row field holding a SelectOptionTone; defaults to the screen's `rowToneField`.
@@ -680,6 +698,17 @@ type ListTableSummaryRow = { // The query receives the list's current search, fi
   params?: Readonly<Record<string, unknown>>; // Extra payload keys merged over the list's own.
 };
 type ListToolbarActionsPlacement = (typeof LIST_TOOLBAR_ACTIONS_PLACEMENTS)[number];
+type NavBadgeDefinition = {
+  query: string; // Qualified name of a query handler.
+  field: string; // Field of the answer holding the number.
+  tone?: ListBadgeTone; // Default "negative".
+};
+type NavMergedScreen = {
+  screen: string; // Qualified screen name.
+  label: string; // i18n key or literal label of the merged nav entry, used as the tab label.
+  order: number;
+  access?: AccessRule; // Role gate of the merged nav entry; the tab shows only to users it admits.
+};
 type OptionsQueryPayload = Readonly<Record<string, OptionsQueryPayloadValue>>;
 type PageHelpSection = PageHelpStatusSection | PageHelpTextSection;
 type PageHelpSpec = { // General help of a page: a button labelled "Explanations" (icon only below `sm`) at the end of the shell header actions opens a drawer with one card per section.
@@ -778,6 +807,7 @@ type RecordStep = {
   detail?: string;
   narrowDetail?: string; // Shown instead of `detail` below `sm`.
   tone?: SelectOptionTone;
+  done?: boolean; // Only with `RecordStepsSpec.placement`: `true` draws a green check before the title, `false` a yellow circle, instead of the plain row.
   why?: string; // Explanation behind a toggle next to the step.
   whyOpen?: true; // With `why`: the explanation stands open as a box under the step from `sm` up; the toggle closes it.
   whyTitle?: string; // Bold lead-in of the `why` paragraph.
@@ -785,6 +815,9 @@ type RecordStep = {
 };
 type RecordStepsSpec = {
   field: string; // Holds `RecordStep[]`.
+  placement?: {
+    tab: string;
+  }; // Draws the panel as a card inside the named tab, after that tab's sections, instead of above the tab strip; it then shows on that tab only.
   title?: string; // i18n key, default `kumiko.detail.steps.title`.
   subtitleField?: string; // Record field with a plain-text subtitle.
   emptyLabel?: string; // i18n key for an empty list, default `kumiko.detail.steps.empty`.
@@ -816,7 +849,7 @@ type RelatedListRowTone = Exclude<FieldCondition, boolean> & { // Row tint rule:
   fill?: true; // Light background in the tone color in addition to the left stripe.
   tone: SelectOptionTone;
 };
-type RelatedListToolbarAction = (Extract<ToolbarAction, { kind: "navigate"; }> & { visible?: FieldCondition; params?: RowFieldExtractor; }) | (Extract<ToolbarAction, { kind: "writeHandler"; }> & { visible?: FieldCondition; params?: RowFieldExtractor; }) | (Extract<ToolbarAction, { kind: "drawer"; }> & { visible?: FieldCondition; params?: RowFieldExtractor; }) | (Extract<ToolbarAction, { kind: "exportCsv"; }> & { visible?: FieldCondition; params?: undefined; });
+type RelatedListToolbarAction = (Extract<ToolbarAction, { kind: "navigate"; }> & { visible?: FieldCondition; params?: RowFieldExtractor; }) | (Extract<ToolbarAction, { kind: "writeHandler"; }> & { visible?: FieldCondition; params?: RowFieldExtractor; }) | (Extract<ToolbarAction, { kind: "drawer"; }> & { visible?: FieldCondition; params?: RowFieldExtractor; }) | (Extract<ToolbarAction, { kind: "exportCsv"; }> & { visible?: FieldCondition; params?: undefined; }) | (Extract<ToolbarAction, { kind: "download"; …;
 type RowActionActive = { // Draws an inline row-action button as pressed (`aria-pressed`) while the row matches `when`.
   when: Exclude<FieldCondition, boolean>;
   style?: "danger";

@@ -118,6 +118,7 @@ export function readSteps(value: unknown): RecordStep[] {
       whyOpen,
       whyTitle,
       tone,
+      done,
       i18nKey,
       detailI18nKey,
       params,
@@ -143,6 +144,7 @@ export function readSteps(value: unknown): RecordStep[] {
       ...(typeof detail === "string" && { detail }),
       ...readStepWhy(why, whyOpen, whyTitle),
       ...(parsedTone !== undefined && { tone: parsedTone }),
+      ...(typeof done === "boolean" && { done }),
     });
   }
   return steps;

@@ -24,6 +24,7 @@ export function dashboardFeature(
       | "refresh"
       | "headerSubtitle"
       | "headerNavigation"
+      | "headerActions"
     >
   > = {},
 ) {

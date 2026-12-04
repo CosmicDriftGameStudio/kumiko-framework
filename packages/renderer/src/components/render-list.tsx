@@ -70,6 +70,7 @@ export function RenderList(props: RenderListProps): ReactNode {
     searchable = false,
     searchPlaceholder,
     description,
+    footnote,
     emptyContent,
     narrowed = false,
     namedFilterEmpty,
@@ -233,6 +234,7 @@ export function RenderList(props: RenderListProps): ReactNode {
           composedEmptyState,
           toolbarStart,
           description,
+          footnote,
           toolbarEnd,
           itemNoun,
         })}

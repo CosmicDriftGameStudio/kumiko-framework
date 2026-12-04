@@ -43,6 +43,21 @@ function featureWith(kind: ScreenKind, bulkActions: unknown) {
       access: OPEN_TO_ALL,
       outputSchema: rowsSchema,
     });
+    const zipOutput = z.object({ fileName: z.string(), url: z.string() });
+    r.queryHandler({
+      name: "item:zip",
+      schema: z.object({ ids: z.array(z.string()).max(MAX_BULK_SELECTION) }),
+      handler: async () => ({ fileName: "x.zip", url: "https://files.example/x.zip" }),
+      access: OPEN_TO_ALL,
+      outputSchema: zipOutput,
+    });
+    r.queryHandler({
+      name: "item:zip-unbounded",
+      schema: z.object({ ids: z.array(z.string()) }),
+      handler: async () => ({ fileName: "x.zip", url: "https://files.example/x.zip" }),
+      access: OPEN_TO_ALL,
+      outputSchema: zipOutput,
+    });
     r.writeHandler({
       name: "item:archive",
       schema: z.object({ id: z.string() }),
@@ -248,6 +263,40 @@ describe("validateBoot — list bulkActions", () => {
     expect(() => validateBoot([featureWith("entityList", [entry, entry])])).toThrow(
       /declares bulk action "archive" twice/,
     );
+  });
+
+  describe("download actions", () => {
+    const downloadEntry = {
+      kind: "download",
+      id: "zip",
+      label: "shop.zip",
+      query: "shop:query:item:zip",
+    };
+    const withDownload = (patch: Record<string, unknown>) => [{ ...downloadEntry, ...patch }];
+
+    test.each(KINDS)("%s: a download over a bounded ids query passes", (kind) => {
+      expect(() => validateBoot([featureWith(kind, [downloadEntry])])).not.toThrow();
+    });
+
+    test("a query without a bounded ids input is rejected", () => {
+      expect(() =>
+        validateBoot([
+          featureWith("entityList", withDownload({ query: "shop:query:item:zip-unbounded" })),
+        ]),
+      ).toThrow(/does not bound "ids"/);
+    });
+
+    test("an unregistered query is rejected", () => {
+      expect(() =>
+        validateBoot([featureWith("entityList", withDownload({ query: "shop:query:item:ghost" }))]),
+      ).toThrow(/not a registered query-handler/);
+    });
+
+    test("a missing query is rejected", () => {
+      expect(() =>
+        validateBoot([featureWith("entityList", withDownload({ query: undefined }))]),
+      ).toThrow(/needs query/);
+    });
   });
 
   describe("form actions", () => {

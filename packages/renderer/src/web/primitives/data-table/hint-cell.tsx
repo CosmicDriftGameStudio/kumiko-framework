@@ -127,6 +127,7 @@ export function HintCell({
   const toneValue = hint.toneField === undefined ? undefined : row[hint.toneField];
   const tone = isSelectOptionTone(toneValue) ? toneValue : undefined;
   const detail = hint.detailField === undefined ? undefined : nonEmptyText(row[hint.detailField]);
+  const inlineDetail = detail !== undefined && hint.detailPlacement === "inline";
   const sentenceClass = hintSentenceClass(tone, hint.plainSentence);
   return (
     <span data-hint-tone={tone} className="flex min-w-0 flex-col gap-0.5">
@@ -135,6 +136,14 @@ export function HintCell({
           <span className="flex h-[1lh] shrink-0 items-center">{leading}</span>
         )}
         <SentenceText text={sentence} className={sentenceClass} onOpen={onOpen} />
+        {inlineDetail && (
+          <small
+            data-hint-detail-inline="true"
+            className="self-center text-xs text-muted-foreground"
+          >
+            {detail}
+          </small>
+        )}
         {reason !== undefined && (
           <ReasonInfoButton
             label={hint.reasonLabel}
@@ -145,7 +154,9 @@ export function HintCell({
           />
         )}
       </span>
-      {detail !== undefined && <small className="text-xs text-muted-foreground">{detail}</small>}
+      {detail !== undefined && !inlineDetail && (
+        <small className="text-xs text-muted-foreground">{detail}</small>
+      )}
       {reason !== undefined && reasonOpen && !boxInRow && (
         <ReasonBox
           id={boxId}
