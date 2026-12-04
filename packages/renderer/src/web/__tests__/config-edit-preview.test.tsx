@@ -25,8 +25,7 @@ const previewScreen: ConfigEditScreenDefinition = {
     phone: { type: "text" },
     email: { type: "text" },
     iban: { type: "text" },
-    // @cast-boundary inline schema-author shape — FieldDefinition union too narrow
-  } as ConfigEditScreenDefinition["fields"],
+  },
   fieldLabels: { iban: "IBAN" },
   layout: { sections: [{ title: "Data", fields: ["name", "city", "phone", "email", "iban"] }] },
   preview: {

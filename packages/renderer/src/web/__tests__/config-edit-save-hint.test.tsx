@@ -16,8 +16,7 @@ const formatScreen: ConfigEditScreenDefinition = {
   fields: {
     iban: { type: "text", format: "iban" },
     bic: { type: "text", format: "bic" },
-    // @cast-boundary inline schema-author shape — FieldDefinition union too narrow
-  } as ConfigEditScreenDefinition["fields"],
+  },
   layout: { sections: [{ title: "Bank", fields: ["iban", "bic"] }] },
 };
 
