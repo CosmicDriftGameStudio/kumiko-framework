@@ -21,9 +21,9 @@ import {
   HANDBOOK_KNOWLEDGE_CATALOG_QUERY,
   HANDBOOK_KNOWLEDGE_PAGE_HTML_QUERY,
   HandbookKnowledgeScreens,
-} from "../../constants.ts";
-import { GUIDES_I18N } from "../guides-i18n.ts";
+} from "../constants.ts";
 import { HandbookGuidesScreen } from "../guides-screen.tsx";
+import { GUIDES_I18N } from "../i18n.ts";
 
 if (typeof globalThis.ResizeObserver === "undefined") {
   globalThis.ResizeObserver = class {
@@ -194,13 +194,17 @@ describe("HandbookGuidesScreen", () => {
     mount();
     const search = await screen.findByTestId("guides-search");
     fireEvent.change(search, { target: { value: "lease" } });
-    expect(await screen.findByTestId("guide-row-new-lease")).toBeDefined();
-    expect(screen.getByTestId("guide-row-end-lease")).toBeDefined();
+    expect((await screen.findByTestId("guide-row-new-lease")).textContent).toContain(
+      "Create a lease",
+    );
+    expect(screen.getByTestId("guide-row-end-lease").textContent).toContain("End a lease");
     expect(screen.queryByTestId("guide-row-pay-rent")).toBeNull();
     expect(screen.queryByTestId("guides-last-page")).toBeNull();
 
     fireEvent.change(search, { target: { value: "zebra" } });
-    expect(await screen.findByTestId("guides-no-hits")).toBeDefined();
+    expect((await screen.findByTestId("guides-no-hits")).textContent).toContain(
+      "No matching guide",
+    );
   });
 
   test("a click on a guide navigates to the guides screen with that page", async () => {

@@ -16,7 +16,6 @@
     "packages/bundled-features/src/documents/queries/expiry-overview.query.ts": 1,
     "packages/bundled-features/src/documents/queries/for-record.query.ts": 3,
     "packages/bundled-features/src/documents/queries/overview.query.ts": 1,
-    "packages/bundled-features/src/handbook-knowledge/handlers.ts": 3,
     "packages/bundled-features/src/helpdesk/feature.ts": 1,
     "packages/bundled-features/src/host-routing/feature.ts": 3,
     "packages/bundled-features/src/inbound-provider-imap/connect-mailbox.ts": 1,

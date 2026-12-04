@@ -5,15 +5,12 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { HANDBOOK_KNOWLEDGE_FEATURE } from "./constants.ts";
 import { createHandbookIndex } from "./handbook-index.ts";
-import {
-  createCatalogQuery,
-  createListPagesQuery,
-  createPageHtmlQuery,
-  createReadPageQuery,
-} from "./handlers.ts";
+import { createCatalogQuery } from "./handlers/catalog.query.ts";
+import { createListPagesQuery } from "./handlers/list-pages.query.ts";
+import { createPageHtmlQuery } from "./handlers/page-html.query.ts";
+import { createReadPageQuery } from "./handlers/read-page.query.ts";
 import { createGuidesScreen } from "./screens.ts";
-import { GUIDES_I18N } from "./web/guides-i18n.ts";
-import { HELP_PANEL_I18N } from "./web/help-panel-i18n.ts";
+import { GUIDES_I18N, HELP_PANEL_I18N } from "./web/i18n.ts";
 
 export type HandbookKnowledgeOptions = {
   /** The JSON written by `kumiko handbuch knowledge`; validated once at boot. */

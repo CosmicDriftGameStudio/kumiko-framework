@@ -1,5 +1,5 @@
-// Pure data: the web client plugin pivots it into the browser store and feature.ts registers it
-// server-side, so apps override single texts by registering the same key.
+// Keys of the guides screen and the help panel. Register with translationsByLocaleFromKeys on the client and r.translations on the server.
+
 type Localized = { readonly en: string; readonly de: string };
 
 export const GUIDES_I18N: Readonly<Record<string, Localized>> = {
@@ -88,5 +88,27 @@ export const GUIDES_I18N: Readonly<Record<string, Localized>> = {
   "handbook-knowledge:guides.reader.notFound": {
     en: "This guide does not exist.",
     de: "Diese Anleitung gibt es nicht.",
+  },
+};
+
+export const HELP_PANEL_I18N: Readonly<Record<string, Localized>> = {
+  "handbook-knowledge:help.button": { en: "Help for this page", de: "Hilfe zu dieser Seite" },
+  "handbook-knowledge:help.title": { en: "Help for “{title}”", de: "Hilfe zu „{title}“" },
+  "handbook-knowledge:help.titleFallback": { en: "Help", de: "Hilfe" },
+  "handbook-knowledge:help.close": { en: "Close help", de: "Hilfe schließen" },
+  "handbook-knowledge:help.morePage": { en: "More about this page", de: "Mehr zu dieser Seite" },
+  "handbook-knowledge:help.guidesHeading": {
+    en: "Guides that start here",
+    de: "Anleitungen, die hier anfangen",
+  },
+  "handbook-knowledge:help.noGuides": {
+    en: "There is no guide for this page yet.",
+    de: "Zu dieser Seite gibt es noch keine Anleitung.",
+  },
+  "handbook-knowledge:help.aiPrepares": { en: "AI prepares", de: "KI bereitet vor" },
+  "handbook-knowledge:help.allGuides": { en: "All guides", de: "Alle Anleitungen" },
+  "handbook-knowledge:help.reportProblem": {
+    en: "Report a problem on this page",
+    de: "Problem auf dieser Seite melden",
   },
 };

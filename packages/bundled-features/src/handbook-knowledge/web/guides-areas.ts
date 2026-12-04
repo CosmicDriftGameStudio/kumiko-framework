@@ -2,7 +2,7 @@ import { useAppFeatures, useTranslation, useUserRoles } from "@cosmicdrift/kumik
 import { resolveNavigation } from "@cosmicdrift/kumiko-renderer/headless";
 import { buildNavRegistrySliceForApp, type NavIconKey } from "@cosmicdrift/kumiko-renderer/web";
 import { useMemo } from "react";
-import { HANDBOOK_GUIDES_SCREEN_ID } from "../constants.ts";
+import { HANDBOOK_GUIDES_SCREEN_ID } from "./constants.ts";
 import {
   featureOfQualifiedScreen,
   findScreenQualifiedName,

@@ -1,6 +1,6 @@
 import { useOnKeyChange } from "@cosmicdrift/kumiko-renderer";
 import { useRef, useState, useSyncExternalStore } from "react";
-import { parseHandbookHref } from "../handbook-links.ts";
+import { parseHandbookHref } from "./handbook-links.ts";
 
 function scrollToAnchor(anchor: string): void {
   document.getElementById(anchor)?.scrollIntoView({ behavior: "smooth", block: "start" });

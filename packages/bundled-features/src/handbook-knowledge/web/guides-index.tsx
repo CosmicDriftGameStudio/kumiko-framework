@@ -3,6 +3,7 @@ import {
   EmptyState,
   Icon,
   SectionCard,
+  Stack,
   StatusBadge,
   useLastWorkScreenId,
 } from "@cosmicdrift/kumiko-renderer/web";
@@ -182,7 +183,7 @@ export function GuidesIndex({ catalog }: { readonly catalog: GuideCatalog }): Re
   const showingAllHits = expandedQuery === query || hits.length <= SEARCH_HIT_LIMIT;
   const shownHits = showingAllHits ? hits : hits.slice(0, SEARCH_HIT_LIMIT);
   return (
-    <div className="flex flex-col gap-6 p-6" data-testid="guides-index">
+    <Stack gap="lg" className="p-6" testId="guides-index">
       <div className="flex flex-col gap-3">
         <Input
           kind="text"
@@ -243,6 +244,6 @@ export function GuidesIndex({ catalog }: { readonly catalog: GuideCatalog }): Re
       <AskAndReport
         {...(catalog.reportScreen !== undefined && { reportScreen: catalog.reportScreen })}
       />
-    </div>
+    </Stack>
   );
 }

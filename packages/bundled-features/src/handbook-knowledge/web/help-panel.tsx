@@ -1,7 +1,7 @@
 import { usePrimitives, useQuery, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import { Drawer, Icon, Stack, useActiveScreenId } from "@cosmicdrift/kumiko-renderer/web";
 import { type ReactNode, useState } from "react";
-import { HANDBOOK_KNOWLEDGE_CATALOG_QUERY } from "../constants.ts";
+import { HANDBOOK_KNOWLEDGE_CATALOG_QUERY } from "./constants.ts";
 import { type GuideCatalog, guidesForScreen, isProcess, localScreenId } from "./guides-model.ts";
 import { useGuideNavigation } from "./guides-navigation.ts";
 
@@ -106,7 +106,7 @@ function HelpPanel({
           {startingGuides.length === 0 ? (
             <Text variant="muted">{t("handbook-knowledge:help.noGuides")}</Text>
           ) : (
-            <ul className="flex flex-col divide-y divide-border border-y border-border">
+            <ul className="flex flex-col divide-y divide-border">
               {startingGuides.map((guide) => (
                 <li key={guide.id}>
                   <Button

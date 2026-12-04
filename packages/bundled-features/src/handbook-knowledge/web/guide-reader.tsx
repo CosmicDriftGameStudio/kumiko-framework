@@ -13,7 +13,7 @@ import {
   Stack,
 } from "@cosmicdrift/kumiko-renderer/web";
 import { type ReactNode, useMemo, useState } from "react";
-import { HANDBOOK_KNOWLEDGE_PAGE_HTML_QUERY } from "../constants.ts";
+import { HANDBOOK_KNOWLEDGE_PAGE_HTML_QUERY } from "./constants.ts";
 import { useGuideAreas } from "./guides-areas.ts";
 import {
   findScreenQualifiedName,
@@ -85,10 +85,7 @@ function Feedback({
   const { openScreen } = useGuideNavigation();
   const [thanked, setThanked] = useState(false);
   return (
-    <div
-      className="mt-10 flex flex-wrap items-center gap-3 border-t border-border pt-6"
-      data-testid="guide-feedback"
-    >
+    <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-border pt-6">
       <span className="text-muted-foreground">{t("handbook-knowledge:guides.reader.helpful")}</span>
       {thanked ? (
         <span className="text-foreground">{t("handbook-knowledge:guides.reader.thanks")}</span>
@@ -166,7 +163,7 @@ export function GuideReader({
   const firstQuestion = data.questions[0];
 
   return (
-    <div className="flex flex-col gap-6 p-6" data-testid="guide-reader">
+    <Stack gap="lg" className="p-6" testId="guide-reader">
       <nav
         aria-label={t("handbook-knowledge:guides.reader.breadcrumbLabel")}
         className="flex items-center gap-2 text-sm"
@@ -215,6 +212,6 @@ export function GuideReader({
           {...(catalog.reportScreen !== undefined && { reportScreen: catalog.reportScreen })}
         />
       </SectionNavLayout>
-    </div>
+    </Stack>
   );
 }

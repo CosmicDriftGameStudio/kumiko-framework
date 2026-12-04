@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { handbookHrefRewriter, parseHandbookHref } from "../handbook-links.ts";
+import { handbookHrefRewriter } from "../handbook-links.ts";
+import { parseHandbookHref } from "../web/handbook-links.ts";
 
 describe("handbookHrefRewriter", () => {
   const fromProcess = handbookHrefRewriter("process");

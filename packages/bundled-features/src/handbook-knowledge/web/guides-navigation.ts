@@ -1,6 +1,6 @@
 import { lastSegment, useNav } from "@cosmicdrift/kumiko-renderer";
 import { useWorkspaceIdForScreen } from "@cosmicdrift/kumiko-renderer/web";
-import { HandbookKnowledgeScreens } from "../constants.ts";
+import { HandbookKnowledgeScreens } from "./constants.ts";
 
 type SearchParams = Readonly<Record<string, string>>;
 

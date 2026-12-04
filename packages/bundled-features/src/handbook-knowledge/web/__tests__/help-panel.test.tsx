@@ -14,9 +14,9 @@ import {
 import { createMockDispatcher } from "@cosmicdrift/kumiko-renderer/testing";
 import { defaultPrimitives, WorkspaceShell } from "@cosmicdrift/kumiko-renderer/web";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { HANDBOOK_KNOWLEDGE_CATALOG_QUERY, HandbookKnowledgeScreens } from "../../constants.ts";
+import { HANDBOOK_KNOWLEDGE_CATALOG_QUERY, HandbookKnowledgeScreens } from "../constants.ts";
 import { HandbookHelpAction } from "../help-panel.tsx";
-import { HELP_PANEL_I18N } from "../help-panel-i18n.ts";
+import { HELP_PANEL_I18N } from "../i18n.ts";
 
 if (typeof globalThis.ResizeObserver === "undefined") {
   globalThis.ResizeObserver = class {
@@ -215,7 +215,9 @@ describe("HandbookHelpAction", () => {
     mountAt("tenant-list");
     fireEvent.click(screen.getByTestId("handbook-help-button"));
     await screen.findByText("Help for “Tenants”");
-    expect(screen.getByTestId("handbook-help-guide-add-tenant")).toBeDefined();
+    expect(screen.getByTestId("handbook-help-guide-add-tenant").textContent).toContain(
+      "Add a tenant",
+    );
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByTestId("handbook-help-panel")).toBeNull();
   });

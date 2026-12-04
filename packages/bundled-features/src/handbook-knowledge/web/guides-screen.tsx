@@ -1,7 +1,7 @@
 import { useNav, useQuery } from "@cosmicdrift/kumiko-renderer";
 import { ErrorState, LoadingState } from "@cosmicdrift/kumiko-renderer/web";
 import type { ReactNode } from "react";
-import { HANDBOOK_KNOWLEDGE_CATALOG_QUERY } from "../constants.ts";
+import { HANDBOOK_KNOWLEDGE_CATALOG_QUERY } from "./constants.ts";
 import { GuideReader } from "./guide-reader.tsx";
 import { GuidesIndex } from "./guides-index.tsx";
 import type { GuideCatalog } from "./guides-model.ts";
