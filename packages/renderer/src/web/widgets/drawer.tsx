@@ -159,7 +159,13 @@ export function Drawer({
     belowHeader,
   });
   const handle = useDrawerResizeHandle(side, resizeState);
-  const resizeControls = { t, side, resize: resizeState, handle };
+  const resizeControls = {
+    t,
+    side,
+    resize: resizeState,
+    handle,
+    closeButtonShown: showCloseButton,
+  };
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange} modal={modal}>
@@ -184,7 +190,7 @@ export function Drawer({
       >
         {canResize && !narrow && renderMaximizeButton(resizeControls)}
         {(title !== undefined || description !== undefined) && (
-          <SheetHeader>
+          <SheetHeader className={headerClearanceClass(canResize && !narrow, showCloseButton)}>
             {title !== undefined && <SheetTitle>{title}</SheetTitle>}
             {description !== undefined && <SheetDescription>{description}</SheetDescription>}
           </SheetHeader>
@@ -199,4 +205,10 @@ export function Drawer({
       </DrawerSheetContent>
     </Sheet>
   );
+}
+
+// Close and maximize sit absolutely in the top right corner; a long title has to stop before them.
+function headerClearanceClass(maximizeShown: boolean, closeShown: boolean): string | undefined {
+  if (maximizeShown) return closeShown ? "pr-24" : "pr-12";
+  return closeShown ? "pr-10" : undefined;
 }
