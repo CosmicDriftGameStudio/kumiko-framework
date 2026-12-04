@@ -2667,6 +2667,7 @@ type EmptyStateProps = { // Calm centered "nothing here" page: icon in a soft ci
   actions?: ReactNode;
   testId?: string;
 };
+type FieldCellWidth = "text" | "number" | "money" | "date" | "timestamp" | "select" | "full" | "toggle"; // Width class of a field cell inside a `flow` grid: sized by what the field holds.
 type PromoPanelAction =
   | {
     label: string;
@@ -2806,7 +2807,6 @@ type DialogProps = { // Modal dialog for confirmations or compact sub-forms.
   children?: ReactNode; // Optional additional content between the description and buttons, such as an input when the dialog also collects data.
   testId?: string;
 };
-type FieldCellWidth = "text" | "number" | "money" | "date" | "timestamp" | "select" | "full" | "toggle"; // Width class of a field cell inside a `flow` grid: sized by what the field holds.
 type FillContainerProps = { // Chromeless flex-fill layout host — no title, no card frame, no padding, just a container that sizes to its content and, once the ancestor chain is height-constrained, shrinks so one scrolling child can scroll internally instead of the page growing.
   children: ReactNode;
   testId?: string;
@@ -5428,18 +5428,6 @@ type SecretRevealField = { // Author-declared field shown once after a mint-form
 ## packages/types/src/screen-custom-config.ts
 
 ```ts
-type ConfigEditPreview = { // A card beside the configEdit form (below it on narrow screens), drawn live from the current, also unsaved, form values.
-  title: string; // i18n key of the card title.
-  emptyHint: string; // i18n key shown while every line is empty.
-  head: ConfigEditPreviewLine[];
-  foot?: ConfigEditPreviewLine[]; // Drawn below a divider, after the head.
-};
-type ConfigEditPreviewLine = { // One line of a configEdit preview: the non-empty values of `fields` (form field names) joined by `separator`.
-  fields: string[];
-  separator?: string; // Default " · ".
-  emphasis?: "strong";
-  labeled?: true; // Prefixes each value with its field label (e.g. "IBAN DE89 ...").
-};
 type CustomScreenRoute = {
   path: string;
   component: PlatformComponent;

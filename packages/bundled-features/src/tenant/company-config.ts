@@ -1,8 +1,7 @@
 import { type ConfigKeyDefinition, createTenantConfig } from "@cosmicdrift/kumiko-framework/engine";
+import type { ConfigEditPreview } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { CheckedTextFormat } from "@cosmicdrift/kumiko-types/field-format";
 import type { NavIconKey } from "@cosmicdrift/kumiko-types/nav";
-
-type ConfigEditPreview = NonNullable<NonNullable<ConfigKeyDefinition["mask"]>["preview"]>;
 
 // Array order is the order on the settings screen (sections appear in the order of their first key).
 export const COMPANY_DATA_KEYS = [

@@ -3,12 +3,12 @@ import { type AppSchema, type FeatureSchema, type NavApi, NavProvider } from "..
 import { render, screen } from "../../__tests__/test-utils.tsx";
 import { WorkspaceShell } from "../workspace-shell.tsx";
 
-const feature = {
+const feature: FeatureSchema = {
   featureName: "app",
   entities: {},
   screens: [{ id: "company", type: "entityList", entity: "x", columns: [] }],
   navs: [{ id: "company", label: "Firma", screen: "company", order: 10 }],
-} as FeatureSchema;
+};
 
 const settings = {
   definition: {

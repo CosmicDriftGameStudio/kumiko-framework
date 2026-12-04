@@ -1,9 +1,9 @@
-import type { ConfigEditScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
+import type {
+  ConfigEditPreview as Preview,
+  ConfigEditPreviewLine as PreviewLine,
+} from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactNode } from "react";
 import { usePrimitives } from "../primitives.tsx";
-
-type Preview = NonNullable<ConfigEditScreenDefinition["preview"]>;
-type PreviewLine = Preview["head"][number];
 
 export type PreviewRow = {
   readonly key: string;

@@ -66,7 +66,7 @@ describe("configEdit save hint and blur validation", () => {
     await user.type(input("bic"), "GENODEF1S0");
     expect(screen.queryByTestId("field-bic-errors")).toBeNull();
     expect(screen.getByTestId("render-edit-fields-to-check").textContent).toBe("2 fields to check");
-    expect((screen.getByTestId("render-edit-submit") as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId("render-edit-submit").hasAttribute("disabled")).toBe(true);
 
     await user.clear(input("bic"));
     await user.type(input("bic"), "GENODEF1S04");

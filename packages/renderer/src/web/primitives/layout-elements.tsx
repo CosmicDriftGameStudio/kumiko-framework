@@ -402,15 +402,20 @@ export function DefaultGrid({
 // A native focusout listener instead of onBlur: the cell is a plain layout div, and a JSX handler would make it an interactive element for a11y lint.
 function useFocusLeave(onLeave: (() => void) | undefined): RefObject<HTMLDivElement | null> {
   const ref = useRef<HTMLDivElement | null>(null);
+  const onLeaveRef = useRef(onLeave);
+  onLeaveRef.current = onLeave;
+  const listens = onLeave !== undefined;
   useEffect(() => {
     const cell = ref.current;
-    if (cell === null || onLeave === undefined) return;
+    if (cell === null || !listens) return;
     const handle = (event: globalThis.FocusEvent): void => {
-      if (!(event.relatedTarget instanceof Node) || !cell.contains(event.relatedTarget)) onLeave();
+      if (!(event.relatedTarget instanceof Node) || !cell.contains(event.relatedTarget)) {
+        onLeaveRef.current?.();
+      }
     };
     cell.addEventListener("focusout", handle);
     return () => cell.removeEventListener("focusout", handle);
-  }, [onLeave]);
+  }, [listens]);
   return ref;
 }
 
