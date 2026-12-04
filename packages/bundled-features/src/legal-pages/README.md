@@ -89,7 +89,7 @@ without it.
 
 ### Contract termination pages
 
-`createContractTerminationRoutes({ paths?, wrapLayout? })` (billing-foundation,
+`createContractTerminationRoutes({ paths?, wrapLayout?, addressForm? })` (billing-foundation,
 consumer protection) serves `/legal/kuendigen` and `/legal/cancel`. It takes the
 same `wrapLayout` and wraps every page with it: form, review, result, 429 and
 error. `alternates` maps `de`/`en` to the configured paths (custom `paths`

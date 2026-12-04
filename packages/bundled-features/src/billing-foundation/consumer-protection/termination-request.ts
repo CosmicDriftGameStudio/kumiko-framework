@@ -133,6 +133,9 @@ async function sendTerminationMails(
           terminationKind: plan.declaration.terminationKind,
         },
         operatorEmail: consumerProtection.operatorEmail,
+        ...(consumerProtection.addressForm !== undefined && {
+          addressForm: consumerProtection.addressForm,
+        }),
         ...(plan.revokeUrl !== undefined && { revokeUrl: plan.revokeUrl }),
       }),
       locale: plan.locale,

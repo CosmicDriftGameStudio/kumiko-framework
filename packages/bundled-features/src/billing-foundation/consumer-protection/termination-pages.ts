@@ -16,6 +16,7 @@ import {
 } from "../../page-render/index.ts";
 import { CONTRACT_TERMINATION_DECLARATION_TYPES, CONTRACT_TERMINATION_KINDS } from "../events.ts";
 import { SubscriptionFoundationHandlers } from "../web/constants.ts";
+import type { ConsumerAddressForm } from "./address-form.ts";
 import type { ConsentLocale } from "./consent-text.ts";
 import { formatReceivedAt } from "./termination-mail.ts";
 import { requestContractTerminationSchema } from "./termination-request.ts";
@@ -24,7 +25,7 @@ import {
   type RevocationOutcome,
   revokeContractTerminationSchema,
 } from "./termination-revoke.ts";
-import { type PageTexts, TERMINATION_TEXTS } from "./termination-texts.ts";
+import { type PageTexts, terminationTexts } from "./termination-texts.ts";
 
 export type ContractTerminationRoutesOptions = {
   readonly paths?: Readonly<Partial<Record<ConsentLocale, string>>>;
@@ -33,6 +34,8 @@ export type ContractTerminationRoutesOptions = {
    *  `script-src 'none'`, framing, no-store) stay with the framework, so the
    *  layout must work without JavaScript and only returns the HTML string. */
   readonly wrapLayout?: PublicPageWrapLayout;
+  /** German wording: `"informal"` (default, "du") or `"formal"` ("Sie"). English is unaffected. */
+  readonly addressForm?: ConsumerAddressForm;
 };
 
 const PAGE_SLUG = "contract-termination";
@@ -40,6 +43,7 @@ const PAGE_SLUG = "contract-termination";
 // Everything a page render needs besides its own content.
 type PageContext = {
   readonly locale: ConsentLocale;
+  readonly addressForm: ConsumerAddressForm;
   readonly path: string;
   readonly wrapLayout: PublicPageWrapLayout;
   readonly alternates: Readonly<Record<ConsentLocale, string>>;
@@ -140,10 +144,14 @@ function payloadOf(values: FormValues, locale: ConsentLocale): Record<string, st
   };
 }
 
-function validationMessages(values: FormValues, locale: ConsentLocale): readonly string[] {
+function validationMessages(
+  values: FormValues,
+  locale: ConsentLocale,
+  addressForm: ConsumerAddressForm,
+): readonly string[] {
   const parsed = requestContractTerminationSchema.safeParse(payloadOf(values, locale));
   if (parsed.success) return [];
-  const page = TERMINATION_TEXTS[locale].page;
+  const page = terminationTexts(locale, addressForm).page;
   const byField: Readonly<Record<string, string>> = {
     name: page.errorName,
     email: page.errorEmail,
@@ -199,7 +207,7 @@ function formPage(
   status: 200 | 400,
 ): Response {
   const { locale, path } = ctx;
-  const texts = TERMINATION_TEXTS[locale];
+  const texts = terminationTexts(locale, ctx.addressForm);
   const { page } = texts;
   const body = `<h1>${escapeHtml(page.title)}</h1>
 <p>${escapeHtml(page.lead)}</p>
@@ -235,7 +243,7 @@ function hiddenInputs(values: FormValues): string {
 
 function reviewPage(ctx: PageContext, values: FormValues): Response {
   const { locale, path } = ctx;
-  const texts = TERMINATION_TEXTS[locale];
+  const texts = terminationTexts(locale, ctx.addressForm);
   const { page } = texts;
   // validationMessages already proved the enum values.
   const declarationType = isOneOf(CONTRACT_TERMINATION_DECLARATION_TYPES, values.declarationType)
@@ -268,7 +276,7 @@ ${hiddenInputs(values)}
 
 function resultPage(ctx: PageContext, receivedAtIso: string, requestId: string): Response {
   const { locale } = ctx;
-  const { page } = TERMINATION_TEXTS[locale];
+  const { page } = terminationTexts(locale, ctx.addressForm);
   const body = `<h1>${escapeHtml(page.resultTitle)}</h1>
 <p>${escapeHtml(page.resultLead)}</p>
 <p>${escapeHtml(page.resultReceivedAt)}: <strong>${escapeHtml(formatReceivedAt(receivedAtIso, locale))}</strong></p>
@@ -417,7 +425,7 @@ function revokeConfirmPage(
   revokePath: string,
   values: RevocationLinkValues,
 ): Response {
-  const { revoke } = TERMINATION_TEXTS[ctx.locale].page;
+  const { revoke } = terminationTexts(ctx.locale, ctx.addressForm).page;
   const hidden = (
     [
       ["r", values.requestId],
@@ -440,7 +448,7 @@ ${hidden}
 }
 
 function revokeResultPage(ctx: PageContext, outcome: RevocationOutcome | "rate-limited"): Response {
-  const { page } = TERMINATION_TEXTS[ctx.locale];
+  const { page } = terminationTexts(ctx.locale, ctx.addressForm);
   const { revoke } = page;
   const simple = (title: string, text: string, status: 200 | 400 | 429): Response =>
     htmlResponse(ctx, title, `<h1>${escapeHtml(title)}</h1><p>${escapeHtml(text)}</p>`, status);
@@ -488,7 +496,7 @@ function revokeRoutesFor(ctx: PageContext): AnonymousExtraRoute[] {
 }
 
 function routesFor(ctx: PageContext): AnonymousExtraRoute[] {
-  const { locale, path } = ctx;
+  const { locale, path, addressForm } = ctx;
   const slashVariant = slashVariantOf(path);
   return [
     {
@@ -515,12 +523,12 @@ function routesFor(ctx: PageContext): AnonymousExtraRoute[] {
       handler: async (c, deps) => {
         const { step, values } = await readForm(c);
         if (step === "edit") return formPage(ctx, values, [], 200);
-        const messages = validationMessages(values, locale);
+        const messages = validationMessages(values, locale, addressForm);
         if (messages.length > 0) return formPage(ctx, values, messages, 400);
         if (step !== "confirm") return reviewPage(ctx, values);
 
         const outcome = await submitDeclaration(c, deps.app, deps.clientIp, values, locale);
-        const { page } = TERMINATION_TEXTS[locale];
+        const { page } = terminationTexts(locale, addressForm);
         if (outcome.kind === "received") {
           return resultPage(ctx, outcome.receivedAtIso, outcome.requestId);
         }
@@ -550,7 +558,13 @@ export function createContractTerminationRoutes(
   };
   const wrapLayout = options.wrapLayout ?? wrapInLayout;
   return (["de", "en"] as const).flatMap((locale) => {
-    const pageContext = { locale, path: alternates[locale], wrapLayout, alternates };
+    const pageContext = {
+      locale,
+      addressForm: options.addressForm ?? "informal",
+      path: alternates[locale],
+      wrapLayout,
+      alternates,
+    };
     return [...routesFor(pageContext), ...revokeRoutesFor(pageContext)];
   });
 }

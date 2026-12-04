@@ -6,6 +6,7 @@ import {
   isDocumentPlaceholderHref,
 } from "../../template-resolver/index.ts";
 import type { CheckoutConsentRecordedPayload } from "../events.ts";
+import { type ConsumerAddressForm, DEFAULT_CONSUMER_ADDRESS_FORM } from "./address-form.ts";
 import { type ConsentLocale, resolveConsentLocale } from "./consent-text.ts";
 
 // Inline de/en like the consent texts: the confirmation repeats the legal
@@ -76,6 +77,24 @@ export const CONFIRMATION_LABELS: Readonly<Record<ConsentLocale, ConfirmationLab
     },
   },
 };
+
+const FORMAL_GERMAN_CONFIRMATION_LABELS: ConfirmationLabels = {
+  ...CONFIRMATION_LABELS.de,
+  intro:
+    "Vielen Dank für Ihre Bestellung. Hiermit bestätigen wir den Vertragsschluss mit folgendem Inhalt.",
+  consentHeading: "Ihre Zustimmungen",
+  contact: "Fragen zu Ihrem Vertrag richten Sie bitte an",
+};
+
+/** English has no formal variant; `"formal"` only changes the German wording. */
+export function confirmationLabels(
+  locale: ConsentLocale,
+  addressForm: ConsumerAddressForm = DEFAULT_CONSUMER_ADDRESS_FORM,
+): ConfirmationLabels {
+  return locale === "de" && addressForm === "formal"
+    ? FORMAL_GERMAN_CONFIRMATION_LABELS
+    : CONFIRMATION_LABELS[locale];
+}
 
 type TextRow = { readonly text: string };
 

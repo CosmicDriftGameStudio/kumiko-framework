@@ -140,7 +140,7 @@ export async function prepareConsent(
     consentId: generateId(),
     mode,
     locale,
-    submitMessage: submitMessageFor(locale, mode),
+    submitMessage: submitMessageFor(locale, mode, options.addressForm),
     consentTextVersion: consent.consentTextVersion,
     documentsAcknowledged: documentsRequired,
     termsHash: createHash("sha256").update(terms.content).digest("hex"),

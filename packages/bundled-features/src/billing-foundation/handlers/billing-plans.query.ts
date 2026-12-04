@@ -11,7 +11,7 @@ import {
 } from "../checkout-core.ts";
 import {
   type CONSENT_LOCALES,
-  CONSENT_TEXTS,
+  consentTexts,
   consentTextVersion,
   documentsAcknowledgementTextFor,
   hasProviderRefundLink,
@@ -149,7 +149,7 @@ function consentTextView(
   locale: (typeof CONSENT_LOCALES)[number],
   providerName?: string,
 ) {
-  const { earlyPerformance, withdrawalLoss } = CONSENT_TEXTS[locale];
+  const { earlyPerformance, withdrawalLoss } = consentTexts(locale, consumerProtection.addressForm);
   const documentsAcknowledgement = documentsAcknowledgementTextFor(
     consumerProtection,
     locale,

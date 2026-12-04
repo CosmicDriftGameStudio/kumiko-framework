@@ -16,6 +16,7 @@ export {
   type ResolvedProvider,
   resolveProviderPlugin,
 } from "./checkout-core.ts";
+export type { ConsumerAddressForm } from "./consumer-protection/address-form.ts";
 export {
   type ConsentPayload,
   consentPayloadSchema,
