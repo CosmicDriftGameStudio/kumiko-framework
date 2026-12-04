@@ -69,6 +69,20 @@ export function formatReceivedAt(iso: string, locale: ConsentLocale): string {
   }).format(epochMilliseconds);
 }
 
+// currentPeriodEnd is the instant the next period starts; the contract ends on that date.
+export function formatContractEndDate(iso: string, locale: ConsentLocale): string {
+  let epochMilliseconds: number;
+  try {
+    epochMilliseconds = Temporal.Instant.from(iso).epochMilliseconds;
+  } catch {
+    return iso;
+  }
+  return new Intl.DateTimeFormat(locale, {
+    dateStyle: "long",
+    timeZone: TIME_ZONE_BY_LOCALE[locale],
+  }).format(epochMilliseconds);
+}
+
 function declarationLines(
   declaration: OperatorNoticeDeclaration,
   locale: ConsentLocale,
@@ -125,7 +139,7 @@ export function terminationReceiptVariables(
       ...(args.contractEndsAtIso !== undefined
         ? [
             {
-              text: `${texts.contractEndsAt}: ${formatReceivedAt(args.contractEndsAtIso, args.locale)}`,
+              text: `${texts.contractEndsAt}: ${formatContractEndDate(args.contractEndsAtIso, args.locale)}`,
             },
           ]
         : []),

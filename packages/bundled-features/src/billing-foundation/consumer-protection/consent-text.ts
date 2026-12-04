@@ -22,7 +22,7 @@ export type ConsentTexts = {
 export const CONSENT_TEXTS: Readonly<Record<ConsentLocale, ConsentTexts>> = {
   de: {
     earlyPerformance:
-      "Ich verlange ausdrücklich, dass der Anbieter vor Ablauf der Widerrufsfrist mit der Ausführung des Vertrags beginnt. Widerrufe ich danach, zahle ich für die bis zum Widerruf erbrachte Leistung einen anteiligen Betrag (Wertersatz).",
+      "Ich verlange ausdrücklich, dass der Anbieter vor Ablauf der Widerrufsfrist mit der Ausführung des Vertrags beginnt. Widerrufe ich danach, zahle ich für die bis zum Widerruf erbrachten Leistungen einen anteiligen Betrag (Wertersatz).",
     withdrawalLoss:
       "Ich nehme zur Kenntnis, dass ich mein Widerrufsrecht verliere, sobald der Vertrag von dem Anbieter vollständig erfüllt ist, bei digitalen Inhalten sobald die Ausführung begonnen hat, nachdem ich ausdrücklich zugestimmt habe und bestätigt habe, dass ich dadurch mein Widerrufsrecht verliere.",
     subscriptionSubmitMessage:
@@ -32,7 +32,7 @@ export const CONSENT_TEXTS: Readonly<Record<ConsentLocale, ConsentTexts>> = {
   },
   en: {
     earlyPerformance:
-      "I expressly request that the provider begins performing the contract before the withdrawal period has expired. If I then withdraw, I pay a proportionate amount for what has been provided up to the withdrawal.",
+      "I expressly request that the provider begins performing the contract before the withdrawal period has expired. If I then withdraw, I pay a proportionate amount for the services provided up to the withdrawal.",
     withdrawalLoss:
       "I acknowledge that I lose my right of withdrawal once the provider has fully performed the contract, and for digital content once performance has begun, after I have expressly consented and confirmed that I lose my right of withdrawal as a result.",
     subscriptionSubmitMessage:

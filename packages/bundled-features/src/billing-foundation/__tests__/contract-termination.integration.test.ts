@@ -391,8 +391,8 @@ function mailsTo(address: string) {
 
 const REVOKE_LINK_PARAGRAPH = /<p>[^<]*<a href="[^"]*zuruecknehmen[^"]*"[^>]*>[^<]*<\/a><\/p>/;
 const CONTRACT_END_ROW = /<tr[^>]*>(?:(?!<\/tr>)[\s\S])*Vertragsende:(?:(?!<\/tr>)[\s\S])*<\/tr>/;
-const CONTRACT_END_DATE_DE = formatReceivedAt("2026-11-02T00:00:00Z", "de");
-const CONTRACT_END_DATE_EN = formatReceivedAt("2026-11-02T00:00:00Z", "en");
+const CONTRACT_END_DATE_DE = "2. November 2026";
+const CONTRACT_END_DATE_EN = "November 2, 2026";
 
 // Strips what legitimately differs per request so receipts of different
 // branches can be compared byte for byte. The revoke link and the contract end

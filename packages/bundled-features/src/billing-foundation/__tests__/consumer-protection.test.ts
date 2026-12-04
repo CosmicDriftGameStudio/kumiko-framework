@@ -39,8 +39,8 @@ describe("consent text", () => {
   test("the early-performance checkbox names the compensation owed on withdrawal", () => {
     expect(CONSENT_TEXTS.de.earlyPerformance).toContain("Wertersatz");
     expect(CONSENT_TEXTS.en.earlyPerformance).toContain("proportionate amount");
-    expect(consentTextVersion("de")).toBe("3ff074ed0ed33a21");
-    expect(consentTextVersion("en")).toBe("44c428dc3ef7e011");
+    expect(consentTextVersion("de")).toBe("d71f67c26af74343");
+    expect(consentTextVersion("en")).toBe("2442651411a6e89c");
   });
 
   test("stored versions resolve to the wording the buyer ticked, current and superseded", () => {
