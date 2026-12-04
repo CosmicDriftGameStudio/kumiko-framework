@@ -54,7 +54,7 @@ import {
   SidebarMenuSubItem,
   useSidebar,
 } from "../ui/sidebar.tsx";
-import { usePersistedNavCollapse } from "./nav-collapse-state.ts";
+import { collapsedByDefaultNames, usePersistedNavCollapse } from "./nav-collapse-state.ts";
 import { resolveParentScreenId } from "./shell-breadcrumb.ts";
 import { useShellNavIcons, useShellNavStyle } from "./shell-style.tsx";
 import { useDispatchTarget } from "./target-resolver-stub.tsx";
@@ -174,10 +174,19 @@ export function NavTree({
   // The collapsed set contains only explicitly collapsed qualified names.
   // Everything is therefore expanded by default, so new features appear open
   // without requiring the user to click first.
-  const { collapsed, toggle: onToggle, revealOnScreenChange } = usePersistedNavCollapse();
   // Keyed on the active screen only, so a container the user collapses while
   // staying on the screen is not reopened; other collapsed containers are left alone.
   const revealScreenId = activeMarker?.screenId;
+  const {
+    collapsed,
+    toggle: onToggle,
+    revealOnScreenChange,
+    applyCollapsedByDefault,
+  } = usePersistedNavCollapse({
+    qualifiedNames: collapsedByDefaultNames(tree),
+    keepOpen:
+      revealScreenId === undefined ? [] : (containerPathToScreen(tree, revealScreenId) ?? []),
+  });
   const treeRef = useRef(tree);
   treeRef.current = tree;
   useEffect(() => {
@@ -185,6 +194,14 @@ export function NavTree({
     const path = containerPathToScreen(treeRef.current, revealScreenId);
     if (path !== undefined) revealOnScreenChange(revealScreenId, path);
   }, [revealScreenId, revealOnScreenChange]);
+
+  useEffect(() => {
+    const names = collapsedByDefaultNames(tree);
+    if (names.length === 0) return;
+    const holdsActive =
+      revealScreenId === undefined ? [] : (containerPathToScreen(tree, revealScreenId) ?? []);
+    applyCollapsedByDefault(names, holdsActive);
+  }, [tree, revealScreenId, applyCollapsedByDefault]);
 
   // Runs after every commit because the reveal above only renders a collapsed path's entry in the
   // next commit; the ref keeps a later collapse elsewhere from pulling the list back.

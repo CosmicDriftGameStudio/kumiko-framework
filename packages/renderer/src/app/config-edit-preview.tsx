@@ -50,17 +50,24 @@ export function previewRows(
   return lines.flatMap((line) => rowsOfLine(line, values, labelOf));
 }
 
-function RowList({ rows }: { readonly rows: readonly PreviewRow[] }): ReactNode {
-  const { Text, Heading } = usePrimitives();
-  return rows.map((row) =>
-    row.strong ? (
-      <Heading key={row.key} variant="group">
-        {row.text}
-      </Heading>
-    ) : (
-      <Text key={row.key}>{row.text}</Text>
-    ),
-  );
+// Text renders inline in some hosts, so every row sits in its own block container.
+function RowList({
+  rows,
+  small = false,
+}: {
+  readonly rows: readonly PreviewRow[];
+  readonly small?: boolean;
+}): ReactNode {
+  const { Text, Heading, FillContainer } = usePrimitives();
+  return rows.map((row) => (
+    <FillContainer key={row.key}>
+      {row.strong ? (
+        <Heading variant="group">{row.text}</Heading>
+      ) : (
+        <Text {...(small && { variant: "small" as const })}>{row.text}</Text>
+      )}
+    </FillContainer>
+  ));
 }
 
 export function ConfigEditPreviewCard({
@@ -74,24 +81,27 @@ export function ConfigEditPreviewCard({
   readonly translate: (key: string) => string;
   readonly labelOf: (fieldName: string) => string;
 }): ReactNode {
-  const { Card, Text } = usePrimitives();
+  const { Card, Text, FillContainer } = usePrimitives();
   const head = previewRows(preview.head, values, labelOf);
   const foot = previewRows(preview.foot ?? [], values, labelOf);
   const isEmpty = head.length === 0 && foot.length === 0;
   return (
-    <Card
-      slots={{
-        title: translate(preview.title),
-        ...(foot.length > 0 && { footer: <RowList rows={foot} /> }),
-      }}
-      testId="config-edit-preview"
-    >
+    <Card slots={{ title: translate(preview.title) }} testId="config-edit-preview">
       {isEmpty ? (
         <Text variant="muted" testId="config-edit-preview-empty">
           {translate(preview.emptyHint)}
         </Text>
       ) : (
-        <RowList rows={head} />
+        <FillContainer className="gap-1">
+          <FillContainer>
+            <RowList rows={head} />
+          </FillContainer>
+          {foot.length > 0 && (
+            <FillContainer className="mt-4 flex-row flex-wrap gap-x-6 gap-y-1 border-t border-border pt-3 text-muted-foreground">
+              <RowList rows={foot} small />
+            </FillContainer>
+          )}
+        </FillContainer>
       )}
     </Card>
   );

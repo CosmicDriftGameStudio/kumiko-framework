@@ -1287,6 +1287,7 @@ type NavDefinition = {
   createAction?: TreeAction;
   provider?: boolean;
   collapsible?: true;
+  collapsedByDefault?: true;
   access?: AccessRule;
   workspaces?: string[];
   adminArea?: AdminNavArea;
@@ -2028,6 +2029,7 @@ type WorkspaceDefinition = {
   note?: {
     label: string;
     roles: string[];
+    hiddenForRoles?: string[];
   };
 };
 type WriteEvent<TPayload = unknown> = {

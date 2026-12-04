@@ -108,7 +108,7 @@ export type GridCellProps = {
   readonly width?: FieldCellWidth;
   /** Hidden below the `sm` breakpoint. */
   readonly hideOnNarrow?: boolean;
-  /** Fires when focus leaves everything inside the cell (not when it moves between its own controls). */
+  /** Fires when an input, textarea or select inside the cell loses focus, also to another control of the same cell. */
   readonly onFieldBlur?: () => void;
   readonly children: ReactNode;
 };

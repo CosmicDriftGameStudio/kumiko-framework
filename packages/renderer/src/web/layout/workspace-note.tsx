@@ -12,6 +12,8 @@ export function WorkspaceNote({
 }): ReactNode {
   const t = useTranslation();
   if (note === undefined || !isUiAccessGranted({ roles: note.roles }, userRoles)) return null;
+  const hiddenForRoles = note.hiddenForRoles ?? [];
+  if (userRoles?.some((role) => hiddenForRoles.includes(role)) === true) return null;
   return (
     <p className="px-3 py-2 text-xs text-sidebar-foreground/60 group-data-[collapsible=icon]:hidden">
       {t(note.label)}

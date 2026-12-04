@@ -79,6 +79,34 @@ describe("configEdit preview", () => {
     expect(screen.queryByTestId("config-edit-preview-empty")).toBeNull();
   });
 
+  test("every row is its own block, the footer is not tied to the head", async () => {
+    await renderForm({
+      name: "Acme GmbH",
+      city: "Hauptstr. 1\n04107 Leipzig",
+      phone: "0123",
+      iban: "DE89 3704 0044 0532 0130 00",
+    });
+    const rowOf = (text: string): HTMLElement => {
+      const row = screen.getByText(text).parentElement;
+      if (row === null) throw new Error(`no block around "${text}"`);
+      return row;
+    };
+    const blocks = [
+      rowOf("Acme GmbH"),
+      rowOf("Hauptstr. 1"),
+      rowOf("04107 Leipzig"),
+      rowOf("0123"),
+      rowOf("IBAN DE89 3704 0044 0532 0130 00"),
+    ];
+    expect(new Set(blocks).size).toBe(blocks.length);
+    for (const block of blocks) expect(block.textContent?.split("\n")).toHaveLength(1);
+    // Head rows share one container, the footer row sits in a different one.
+    expect(rowOf("Hauptstr. 1").parentElement).toBe(rowOf("0123").parentElement);
+    expect(rowOf("IBAN DE89 3704 0044 0532 0130 00").parentElement).not.toBe(
+      rowOf("0123").parentElement,
+    );
+  });
+
   test("follows unsaved input and labels a labeled line", async () => {
     const user = await renderForm({ name: "Acme GmbH" });
     const iban = screen.getByTestId("field-iban").querySelector("input");

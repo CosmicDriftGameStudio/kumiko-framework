@@ -964,6 +964,7 @@
 
 | Rule | Summary | Fix | Source |
 | --- | --- | --- | --- |
+| <a id="nav-collapsed-by-default-without-collapsible"></a>`nav/collapsed-by-default-without-collapsible` | collapsedByDefault only applies to a collapsible nav entry. | Add collapsible: true to the entry, or remove collapsedByDefault. | `packages/framework/src/engine/boot-validator/nav-rules.ts` |
 | <a id="nav-collapsible-not-pure-group"></a>`nav/collapsible-not-pure-group` | A collapsible nav entry is a pure group: it sets neither screen, target nor provider. | Remove collapsible, or remove screen/target/provider from the entry. | `packages/framework/src/engine/boot-validator/nav-rules.ts` |
 | <a id="nav-create-action-screen-unregistered"></a>`nav/create-action-screen-unregistered` | A nav createAction screen is a registered screen qualified name. | Use "<feature>:screen:<id>" pointing at an r.screen() declaration. | `packages/framework/src/engine/boot-validator/nav-rules.ts` |
 | <a id="nav-create-action-target-count"></a>`nav/create-action-target-count` | A nav createAction sets exactly one of "screen" and "target". | Set either "screen" or "target" on the action. | `packages/framework/src/engine/boot-validator/nav-rules.ts` |

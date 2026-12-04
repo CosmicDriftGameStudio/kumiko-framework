@@ -61,6 +61,9 @@ export type NavDefinition = {
   // with icon and chevron that opens and closes, instead of a static section heading. Without
   // it, a top-level group stays a heading.
   readonly collapsible?: true;
+  // Only with `collapsible`: the group starts closed unless the active screen sits inside it;
+  // once the user opened or closed it, the sidebar keeps that state.
+  readonly collapsedByDefault?: true;
   // Role / openToAll gate. The nav resolver hides entries the user can't
   // reach; leave unset to always show (engine stays un-opinionated about
   // who sees what — apps that need default-deny can set { roles: [] }).

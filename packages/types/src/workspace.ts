@@ -46,6 +46,11 @@ export type WorkspaceDefinition = {
   // (icon + label) in the other workspaces and a back link to the default workspace while active.
   readonly placement?: "sidebar-footer";
   // Short muted hint below the nav while this workspace is active, only for users holding one of
-  // `roles` (e.g. "the office maintains company data"). `label` is an i18n key.
-  readonly note?: { readonly label: string; readonly roles: readonly string[] };
+  // `roles` (e.g. "the office maintains company data"). `label` is an i18n key. A user holding
+  // any of `hiddenForRoles` (e.g. the office itself) never sees it, even with a matching role.
+  readonly note?: {
+    readonly label: string;
+    readonly roles: readonly string[];
+    readonly hiddenForRoles?: readonly string[];
+  };
 };

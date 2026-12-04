@@ -408,10 +408,18 @@ function useFocusLeave(onLeave: (() => void) | undefined): RefObject<HTMLDivElem
   useEffect(() => {
     const cell = ref.current;
     if (cell === null || !listens) return;
+    // The field counts as left when its input loses focus, also to a neighbour in the same
+    // cell (info or reset icon): tabbing on from the input must not wait for the next stop.
+    // Button-based controls (switch, combobox trigger) only count once focus leaves the cell,
+    // otherwise opening their popup or moving to the sibling icon would end the field early.
     const handle = (event: globalThis.FocusEvent): void => {
-      if (!(event.relatedTarget instanceof Node) || !cell.contains(event.relatedTarget)) {
-        onLeaveRef.current?.();
-      }
+      const { target, relatedTarget } = event;
+      const textControlLeft =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement;
+      const cellLeft = !(relatedTarget instanceof Node && cell.contains(relatedTarget));
+      if (textControlLeft || cellLeft) onLeaveRef.current?.();
     };
     cell.addEventListener("focusout", handle);
     return () => cell.removeEventListener("focusout", handle);
