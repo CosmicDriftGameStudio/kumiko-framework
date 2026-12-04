@@ -68,3 +68,34 @@ describe("renderSafeMarkdown — XSS protection", () => {
     expect(html).toContain("<li>a</li>");
   });
 });
+
+describe("renderSafeMarkdown — options", () => {
+  const TABLE = "| a | b |\n| - | - |\n| 1 | 2 |";
+
+  test("GFM is off by default and on with gfm: true", () => {
+    expect(renderSafeMarkdown(TABLE)).not.toContain("<table>");
+    expect(renderSafeMarkdown(TABLE, { gfm: true })).toContain("<table>");
+  });
+
+  test("rewriteHref rewrites links and images before the safety check", () => {
+    const html = renderSafeMarkdown("[a](x.md) ![i](y.png)", {
+      rewriteHref: (href) => `#rewritten:${href}`,
+    });
+    expect(html).toContain('href="#rewritten:x.md"');
+    expect(html).toContain('src="#rewritten:y.png"');
+  });
+
+  test("a rewrite into an unsafe scheme is still neutralized", () => {
+    const html = renderSafeMarkdown("[a](x.md)", { rewriteHref: () => "javascript:alert(1)" });
+    expect(html.toLowerCase()).not.toContain("javascript:");
+    expect(html).toContain('href="#"');
+  });
+
+  test("raw HTML stays escaped with gfm and rewriteHref", () => {
+    const html = renderSafeMarkdown("<script>alert(1)</script>", {
+      gfm: true,
+      rewriteHref: (href) => href,
+    });
+    expect(html).not.toContain("<script>");
+  });
+});

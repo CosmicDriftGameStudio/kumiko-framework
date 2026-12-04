@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import {
+  type FeatureDefinition,
   type SessionUser,
   SYSTEM_TENANT_ID,
   SYSTEM_USER_ID,
@@ -86,6 +87,56 @@ export type HelpdeskTestStack = {
 
 export const FAST_SPAM_PROTECTION = { minSubmitSeconds: 0, proofOfWorkBits: 8 } as const;
 
+export function helpdeskStackFeatures(args: {
+  readonly helpdeskOptions?: Partial<HelpdeskOptions>;
+  readonly tierEngine: boolean;
+  readonly telegramOrigin: string;
+}): FeatureDefinition[] {
+  const { helpdeskOptions = {}, tierEngine, telegramOrigin } = args;
+  return [
+    createConfigFeature(),
+    createSecretsFeature({ roles: ["TenantAdmin", "SystemAdmin"] }),
+    createUserFeature(),
+    createTenantFeature(),
+    ...(tierEngine ? [createTierEngineFeature()] : []),
+    ...authMailRendererFeatures(),
+    createDeliveryFeature(),
+    createChannelEmailFeature({
+      transport: emailTransport,
+      resolveEmail: async (userId, ctx) => {
+        const row = await fetchOne<{ email: string }>(ctx.db, userTable, { id: userId });
+        return row?.email ?? null;
+      },
+    }),
+    createChannelInAppFeature(),
+    createChannelTelegramFeature({
+      apiBaseUrl: telegramOrigin,
+      allowedHosts: ["127.0.0.1"],
+      requireHttps: false,
+      timeoutMs: 2000,
+    }),
+    createFilesFeature(),
+    createFileFoundationFeature(),
+    createFileProviderInMemoryFeature(),
+    createDataRetentionFeature(),
+    createComplianceProfilesFeature(),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    createAuthEmailPasswordFeature({
+      invite: { tokenTtlMinutes: 60, appUrl: "https://app.example.com/invite/accept" },
+      signup: { tokenTtlMinutes: 60, appUrl: "https://app.example.com/signup/activate" },
+    }),
+    createUserDataRightsFeature({ mailDefaults: { appName: "Acme" } }),
+    createNotesHistoryFeature({ parents: ["helpdesk-request"] }),
+    createHelpdeskFeature({
+      appName: "Acme",
+      telegram: true,
+      spamProtection: FAST_SPAM_PROTECTION,
+      ...helpdeskOptions,
+    }),
+  ];
+}
+
 export async function createHelpdeskTestStack(
   helpdeskOptions: Partial<HelpdeskOptions> = {},
   stackOptions: {
@@ -105,48 +156,11 @@ export async function createHelpdeskTestStack(
   });
   const configResolver = createConfigResolver();
   const stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createSecretsFeature({ roles: ["TenantAdmin", "SystemAdmin"] }),
-      createUserFeature(),
-      createTenantFeature(),
-      ...(stackOptions.tierEngine ? [createTierEngineFeature()] : []),
-      ...authMailRendererFeatures(),
-      createDeliveryFeature(),
-      createChannelEmailFeature({
-        transport: emailTransport,
-        resolveEmail: async (userId, ctx) => {
-          const row = await fetchOne<{ email: string }>(ctx.db, userTable, { id: userId });
-          return row?.email ?? null;
-        },
-      }),
-      createChannelInAppFeature(),
-      createChannelTelegramFeature({
-        apiBaseUrl: telegram.origin,
-        allowedHosts: ["127.0.0.1"],
-        requireHttps: false,
-        timeoutMs: 2000,
-      }),
-      createFilesFeature(),
-      createFileFoundationFeature(),
-      createFileProviderInMemoryFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createAuthEmailPasswordFeature({
-        invite: { tokenTtlMinutes: 60, appUrl: "https://app.example.com/invite/accept" },
-        signup: { tokenTtlMinutes: 60, appUrl: "https://app.example.com/signup/activate" },
-      }),
-      createUserDataRightsFeature({ mailDefaults: { appName: "Acme" } }),
-      createNotesHistoryFeature({ parents: ["helpdesk-request"] }),
-      createHelpdeskFeature({
-        appName: "Acme",
-        telegram: true,
-        spamProtection: FAST_SPAM_PROTECTION,
-        ...helpdeskOptions,
-      }),
-    ],
+    features: helpdeskStackFeatures({
+      helpdeskOptions,
+      tierEngine: stackOptions.tierEngine === true,
+      telegramOrigin: telegram.origin,
+    }),
     masterKeyProvider,
     ...(stackOptions.dbName !== undefined && { dbName: stackOptions.dbName }),
     ...(stackOptions.persistentDb !== undefined && { persistentDb: stackOptions.persistentDb }),

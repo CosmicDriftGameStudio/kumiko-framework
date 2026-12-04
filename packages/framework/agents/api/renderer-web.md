@@ -173,6 +173,7 @@ function smoothPath(pts: ReadonlyArray<{ x: number; y: number; }>): string; // Q
 function synthesizeActionFormEntity(fields: Readonly<Record<string, FieldDefinition>>): EntityDefinition; // Builds a minimal EntityDefinition from the inline fields of an ActionForm or SecretMint screen.
 function synthesizeActionFormScreen(screen: ActionFormScreenDefinition | SecretMintScreenDefinition): EntityEditScreenDefinition; // Converts an ActionFormScreenDefinition or SecretMintScreenDefinition to the EntityEditScreen shape expected by RenderEdit.
 function uploadFileRef(file: Blob, target?: FileRefTarget): Promise<string>; // Posts one file to the stack's file endpoint (double-submit CSRF) and returns the new FileRef id, or the claim handle when the server issued one (anonymous uploads), which a save must submit.
+function useActiveScreenId(): string | undefined; // Qualified name (`<feature>:screen:<id>`) of the screen the shell currently shows; undefined outside a WorkspaceShell or while no screen resolved.
 function useBrowserNavApi(options?: { hasWorkspaces?: boolean; basePath?: string; features?: FeatureSchema[]; }): NavApi; // React hook that builds a NavApi from browser history.
 function useBrowserTokensApi(): TokensApi; // Builds a TokensApi for the browser.
 function useDebouncedValue<T>(value: T, delayMs: number): T; // Returns `value` once it has stopped changing for `delayMs`.
@@ -187,6 +188,7 @@ function useForm<TValues extends FormValues, TCtx = unknown>(options: UseFormOpt
 function useIsNarrowViewport(): boolean;
 function useIsViewportBelow(breakpointPx: number): boolean;
 function useKeyDown(handler: (event: KeyboardEvent) => void, options?: { enabled?: boolean; }): void; // Calls `handler` for every keydown on the window without a raw useEffect in app code (the no-raw-hooks lint forbids those).
+function useLastWorkScreenId(): string | undefined; // Qualified name of the last screen shown in a workspace without placement "sidebar-footer", i.e. the last page the user worked on.
 function useLiveEvents(): LiveEventSubscriber; // Hook for a useQuery-like consumer.
 function useLocale(): LocaleResolver; // Provides the current LocaleResolver and automatically subscribes to locale changes — the calling component re-renders when the language changes.
 function useNav(): NavApi;
@@ -209,6 +211,7 @@ function useTokenController(): TokensApi; // Full API including theme toggling, 
 function useTokens(): Tokens; // Read-only tokens hook.
 function useTranslation(): (key: string, params?: Readonly<Record<string, unknown>>) => string; // `t("key", params)` resolves in this order: 1.
 function useUserRoles(): string[] | undefined;
+function useWorkspaceIdForScreen(): (screenId: string) => string | undefined; // Resolves the workspace whose nav lists a screen (qualified name), so a link can switch there instead of opening the screen inside the current workspace; undefined when none lists it.
 ```
 
 ## Constants

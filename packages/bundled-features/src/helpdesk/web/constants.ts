@@ -15,8 +15,8 @@ export const HELPDESK_WEBSITE_KINDS = [
   HELPDESK_KIND.Bug,
 ] as const;
 export const HELPDESK_ADMIN_KINDS = [
-  HELPDESK_KIND.Question,
   HELPDESK_KIND.Bug,
+  HELPDESK_KIND.Question,
   HELPDESK_KIND.Wish,
 ] as const;
 
@@ -85,6 +85,7 @@ export const HelpdeskQueries = {
   requestDetail: "helpdesk:query:request-detail",
   replies: "helpdesk:query:replies",
   requestDelivery: "helpdesk:query:request-delivery",
+  myRequests: "helpdesk:query:my-requests",
   // Entity-convention list QN: entityList screens resolve their query by this shape.
   requestList: "helpdesk:query:helpdesk-request:list",
 } as const;
@@ -93,6 +94,7 @@ export const HelpdeskScreens = {
   requestList: "helpdesk:screen:request-list",
   requestDetail: "helpdesk:screen:request-detail",
   report: "helpdesk:screen:report",
+  myRequests: "helpdesk:screen:my-requests",
   reply: "helpdesk:screen:reply",
   replyMail: "helpdesk:screen:reply-mail",
   forwarding: "helpdesk:screen:forwarding",

@@ -148,6 +148,11 @@ export type { NavIconKey } from "./icons.tsx";
 export { Icon } from "./icons.tsx";
 export type { AccentScopeProps } from "./layout/accent-scope.tsx";
 export { AccentScope, accentColorVars } from "./layout/accent-scope.tsx";
+export {
+  useActiveScreenId,
+  useLastWorkScreenId,
+  useWorkspaceIdForScreen,
+} from "./layout/active-screen.tsx";
 export type { AppLayoutProps } from "./layout/app-layout.tsx";
 export { AppLayout } from "./layout/app-layout.tsx";
 export type { AvatarProps, AvatarShape, AvatarSize } from "./layout/avatar.tsx";

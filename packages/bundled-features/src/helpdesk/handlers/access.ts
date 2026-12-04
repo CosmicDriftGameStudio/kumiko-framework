@@ -5,3 +5,11 @@ export const REPORT_ACCESS = {
     personalData: "tenant-members",
   },
 } as const;
+
+// Query handlers may not carry personalData: the handler filters to the caller's userId itself.
+export const MY_REQUESTS_ACCESS = {
+  openToAll: {
+    reason:
+      "every signed-in user reads the requests they reported themselves; the handler filters to the caller's userId from the session",
+  },
+} as const;

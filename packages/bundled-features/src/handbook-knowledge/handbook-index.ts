@@ -7,6 +7,7 @@ const handbookPageSchema = z.object({
   questions: z.array(z.string()),
   screens: z.array(z.string()),
   start: z.string().min(1).optional(),
+  processes: z.array(z.string().min(1)).optional(),
   bodyMd: z.string(),
 });
 

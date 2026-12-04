@@ -34,6 +34,30 @@ import { takeOverUploads } from "./take-over-uploads.ts";
 
 export type HelpdeskReportData = { readonly kind: "reported"; readonly id: string };
 
+type OptionalRequestFieldSources = {
+  readonly payload: { readonly phone?: string | undefined; readonly page?: string | undefined };
+  readonly tenantName: string | null;
+  readonly tenantPlan: string | null;
+  readonly appVersion: string | undefined;
+  readonly browser: string | null;
+};
+
+function nonEmpty(value: string | undefined): value is string {
+  return value !== undefined && value !== "";
+}
+
+function optionalRequestFields(sources: OptionalRequestFieldSources) {
+  const { payload, tenantName, tenantPlan, appVersion, browser } = sources;
+  return {
+    ...(tenantName !== null && { reporterTenantName: tenantName }),
+    ...(tenantPlan !== null && { reporterTenantPlan: tenantPlan }),
+    ...(nonEmpty(payload.phone) && { phone: payload.phone }),
+    ...(nonEmpty(payload.page) && { page: payload.page }),
+    ...(appVersion !== undefined && { appVersion }),
+    ...(browser !== null && { browser }),
+  };
+}
+
 export function createReportHandler(opts: HelpdeskOptions, settings: HelpdeskSettings) {
   return defineWriteHandler<"report", typeof HelpdeskReportSchema, HelpdeskReportData>({
     name: "report",
@@ -82,11 +106,13 @@ export function createReportHandler(opts: HelpdeskOptions, settings: HelpdeskSet
           locale: ctx.locale,
           reporterUserId: event.user.id,
           reporterTenantId: event.user.tenantId,
-          ...(tenantName !== null && { reporterTenantName: tenantName }),
-          ...(tenantPlan !== null && { reporterTenantPlan: tenantPlan }),
-          ...(payload.phone !== undefined && payload.phone !== "" && { phone: payload.phone }),
-          ...(opts.appVersion !== undefined && { appVersion: opts.appVersion }),
-          ...(browser !== null && { browser }),
+          ...optionalRequestFields({
+            payload,
+            tenantName,
+            tenantPlan,
+            appVersion: opts.appVersion,
+            browser,
+          }),
           submittedAt: ctx.tz.now(),
           ...(fileIds.length > 0 && { [HELPDESK_UPLOAD_FIELD]: fileIds }),
           fileCount: fileIds.length,

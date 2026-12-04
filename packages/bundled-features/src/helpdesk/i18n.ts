@@ -49,6 +49,22 @@ export function createHelpdeskI18n(): Readonly<Record<string, LocalizedString>> 
       en: "Goes straight to the {appName} team",
       de: "Geht direkt an das Team von {appName}",
     },
+    "helpdesk:report.field.message.description": {
+      en: "You do not need names or other personal data, the page is sent along.",
+      de: "Namen und andere persönliche Daten brauchst du nicht, die Seite geht mit.",
+    },
+    "helpdesk:report.field.page": {
+      en: "Sent along automatically: page",
+      de: "Wird automatisch mitgeschickt: Seite",
+    },
+    "helpdesk:my-requests.empty": { en: "No reports yet.", de: "Noch keine Meldungen." },
+    "helpdesk:my-requests.col.reported": { en: "Reported on", de: "Gemeldet am" },
+    "helpdesk:my-requests.col.answer": { en: "Answer", de: "Antwort" },
+    "screen:my-requests.title": { en: "My reports", de: "Meine Meldungen" },
+    "helpdesk:my-requests.description": {
+      en: "The answer comes by email and then appears here.",
+      de: "Die Antwort kommt per Mail und steht dann hier.",
+    },
     "helpdesk:config.send-test.description": {
       en: "Now sends a test message to the chat.",
       de: "Schickt jetzt eine Testnachricht an den Chat.",
@@ -60,8 +76,8 @@ export function createHelpdeskI18n(): Readonly<Record<string, LocalizedString>> 
     "screen:reply-mail.title": { en: "Reply", de: "Antworten" },
     "screen:forwarding.title": { en: "Forwarding of requests", de: "Weiterleitung von Meldungen" },
     "helpdesk:report.summary": {
-      en: "The answer comes by email to your account address, usually the same working day.",
-      de: "Die Antwort kommt per Mail an die Adresse deines Kontos, meist am selben Werktag.",
+      en: 'The answer comes by email to your account address and appears under "My reports", usually the same working day.',
+      de: "Die Antwort kommt per Mail an die Adresse deines Kontos und steht unter „Meine Meldungen“, meist am selben Werktag.",
     },
     "helpdesk:report.section": { en: "Your report", de: "Deine Meldung" },
     "helpdesk:report.section.description": {

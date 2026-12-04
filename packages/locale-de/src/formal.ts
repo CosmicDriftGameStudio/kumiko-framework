@@ -385,8 +385,23 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "inboundMail.send.errors.outcomeUnknown":
     "Unklar, ob diese Mail gesendet wurde. Sehen Sie im Ordner Gesendet des Postfachs nach, bevor Sie sie noch einmal senden.",
   "helpdesk:report.summary":
-    "Die Antwort kommt per Mail an die Adresse Ihres Kontos, meist am selben Werktag.",
+    "Die Antwort kommt per Mail an die Adresse Ihres Kontos und steht unter „Meine Meldungen“, meist am selben Werktag.",
   "helpdesk:report.section": "Ihre Meldung",
+  "handbook-knowledge:guides.search.placeholder": "Wobei brauchen Sie Hilfe? Zum Beispiel …",
+  "handbook-knowledge:guides.search.emptyHint":
+    "Probieren Sie andere Wörter oder fragen Sie unten die KI.",
+  "handbook-knowledge:guides.context.title": "Passt zu Ihrer letzten Seite: {screen}",
+  "handbook-knowledge:guides.ask.text":
+    "Die KI kennt dieselben Anleitungen und bereitet den Ablauf vor. Es geht nichts raus, ohne dass Sie es freigeben.",
+  "handbook-knowledge:guides.report.text":
+    "Sagen Sie uns, was schiefgelaufen ist, dann schauen wir es uns an.",
+  "handbook-knowledge:guides.reader.breadcrumbLabel": "Wo Sie sind",
+  "handbook-knowledge:guides.reader.aiStarted":
+    "Die KI hat einen Vorschlag angelegt. Sie prüfen die Schritte und geben sie frei.",
+  "handbook-knowledge:guides.reader.helpful": "Hat Ihnen das geholfen?",
+  "handbook-knowledge:guides.reader.thanks": "Danke für Ihre Rückmeldung.",
+  "helpdesk:report.field.message.description":
+    "Namen und andere persönliche Daten brauchen Sie nicht, die Seite geht mit.",
   "helpdesk:report.field.message.question": "Was möchten Sie wissen?",
   "helpdesk:report.field.message.wish": "Was wünschen Sie sich?",
   "helpdesk:report.success": "Danke, Ihre Meldung ist angekommen. Die Antwort kommt per Mail.",

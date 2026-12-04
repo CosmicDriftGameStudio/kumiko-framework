@@ -1,3 +1,4 @@
+import { MAX_LIST_LIMIT } from "@cosmicdrift/kumiko-framework/engine";
 import { canonicalizeLocaleTag, isValidLocaleTag } from "@cosmicdrift/kumiko-framework/i18n";
 import * as z from "zod";
 import {
@@ -71,6 +72,7 @@ export const HelpdeskReportSchema = z
     subject: singleLine(HELPDESK_FIELD_LIMITS.subject),
     message: multiLine(HELPDESK_FIELD_LIMITS.message),
     phone,
+    page: pagePath,
     fileIds: z.array(z.uuid()).max(HELPDESK_MAX_FILES).optional(),
   })
   .strict();
@@ -104,3 +106,13 @@ export const HelpdeskNotifyReporterInAppSchema = z
   .strict();
 
 export const HelpdeskEmptySchema = z.object({}).strict();
+
+// The list payload a projectionList screen sends (limit, sort, sortDirection); still strict so a
+// payload naming a user or tenant is rejected.
+export const HelpdeskMyRequestsSchema = z
+  .object({
+    limit: z.number().int().positive().max(MAX_LIST_LIMIT).optional(),
+    sort: z.string().optional(),
+    sortDirection: z.enum(["asc", "desc"]).optional(),
+  })
+  .strict();

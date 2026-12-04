@@ -278,7 +278,7 @@
         "recipes-handbook-knowledge"
       ],
       "hasVisualOutput": true,
-      "readmeSummary": "Feature: — createHandbookKnowledgeFeature({ pages, access, publicPath }). No entity, no migration; access decides which roles see the tools. - **list-pages** — catalog of id, kind, title and questions in the caller's language. - **read-page** — one page body; the language falls back to the handbook's default language, long pages are cut with a visible notice, unknown ids are not_found. - **Test** — setupTestStack and HTTP with an X-Locale header."
+      "readmeSummary": "Feature: — createHandbookKnowledgeFeature({ pages, access, publicPath }). No entity, no migration; access decides which roles see the tools. - **list-pages** — catalog of id, kind, title and questions in the caller's language. - **read-page** — one page body; the language falls back to the handbook's default language, long pages are cut with a visible notice, unknown ids are not_found. - **catalog / page-html** — what the guides screen for people uses (not agent tools): catalog adds screens, exampleSearches and reportScreen (feature options); page-html renders the full body as safe HTML, with GFM tables and links to other pages rewritten to #handbook:<id>. - **Test** — setupTestStack and HTTP with an X-Locale header."
     },
     "helpdesk": {
       "samples": [

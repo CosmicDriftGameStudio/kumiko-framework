@@ -10,8 +10,9 @@ const handbook = {
         kind: "process" as const,
         title: "Add a tenant",
         questions: ["How do I add a tenant?"],
-        screens: [],
-        bodyMd: "Open the lease, choose Add tenant and confirm the change.",
+        screens: ["lease-detail"],
+        bodyMd:
+          "Open the [lease](../masken/lease-detail.md), choose Add tenant.\n\n| Step | Result |\n| --- | --- |\n| Confirm | Tenant added |",
       },
       {
         id: "lease-detail",
@@ -39,4 +40,8 @@ export const handbookKnowledgeFeature = createHandbookKnowledgeFeature({
   pages: handbook,
   access: { roles: ["User"] },
   publicPath: "/handbuch",
+  // i18n keys the app translates; the guides screen shows them as search chips.
+  exampleSearches: ["handbook.example.add-tenant"],
+  // Guides get a report button that opens this screen with the guide as `page`.
+  reportScreen: "helpdesk:screen:report",
 });

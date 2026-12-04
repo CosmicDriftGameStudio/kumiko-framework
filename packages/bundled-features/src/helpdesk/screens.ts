@@ -1,13 +1,19 @@
-import { access, createFilesField, createTextField } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  access,
+  createFilesField,
+  createTextField,
+  MAX_LIST_LIMIT,
+} from "@cosmicdrift/kumiko-framework/engine";
 import type {
   ActionFormScreenDefinition,
   ConfigEditScreenDefinition,
   EntityListScreenDefinition,
   ProjectionDetailScreenDefinition,
+  ProjectionListScreenDefinition,
   ScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { DELIVERY_LOG_SCREEN_ID } from "../delivery/index.ts";
-import { REPORT_ACCESS } from "./handlers/access.ts";
+import { MY_REQUESTS_ACCESS, REPORT_ACCESS } from "./handlers/access.ts";
 import type { HelpdeskOptions, HelpdeskSettings } from "./options.ts";
 import {
   HELPDESK_ADMIN_KINDS,
@@ -66,8 +72,10 @@ function createReportScreen(
       }),
       subject: { type: "text", required: true },
       message: { type: "longText", required: true },
+      page: { type: "text" },
       [HELPDESK_UPLOAD_FIELD]: attachmentsField(),
     },
+    linkPrefillFields: ["page"],
     layout: {
       sections: [
         {
@@ -78,15 +86,25 @@ function createReportScreen(
             ...(withPhone ? ["phone"] : []),
             { field: "subject", span: 2 },
             "message",
+            {
+              field: "page",
+              span: 2,
+              readOnly: true,
+              visible: { field: "page", notIn: [null, ""] },
+            },
             HELPDESK_UPLOAD_FIELD,
           ],
         },
       ],
     },
+    fieldDescriptions: {
+      message: `${REPORT_FIELD_LABEL}.message.description`,
+    },
     fieldLabels: {
       kind: `${REPORT_FIELD_LABEL}.kind`,
       phone: `${REPORT_FIELD_LABEL}.phone`,
       subject: `${REPORT_FIELD_LABEL}.subject`,
+      page: `${REPORT_FIELD_LABEL}.page`,
       message: {
         byField: "kind",
         keys: {
@@ -148,6 +166,62 @@ function createReplyScreen(id: string, summarySubtitle: string): ActionFormScree
     access: { roles: access.systemAdmin },
   };
 }
+
+const requestStatusTones = {
+  [HELPDESK_STATUS.Open]: "warn",
+  [HELPDESK_STATUS.Answered]: "accent",
+  [HELPDESK_STATUS.Done]: "ok",
+} as const;
+
+const myRequestsScreen: ProjectionListScreenDefinition = {
+  id: "my-requests",
+  type: "projectionList",
+  dormant: true,
+  query: HelpdeskQueries.myRequests,
+  pagination: false,
+  pageSize: MAX_LIST_LIMIT,
+  defaultSort: { field: "createdAt", dir: "desc" },
+  description: `${HELPDESK_FEATURE}:my-requests.description`,
+  emptyState: { title: `${HELPDESK_FEATURE}:my-requests.empty` },
+  columns: [
+    { field: "subject", label: `${REQUEST_FIELD}:subject` },
+    {
+      field: "kind",
+      label: `${REQUEST_FIELD}:kind`,
+      narrowInline: true,
+      renderer: { format: "enumOption", keyPrefix: `${REQUEST_FIELD}:kind:option:` },
+    },
+    {
+      field: "createdAt",
+      label: `${HELPDESK_FEATURE}:my-requests.col.reported`,
+      narrowInline: true,
+      renderer: { format: "timestamp", dateStyle: "medium", timeStyle: "short" },
+    },
+    {
+      field: "status",
+      label: `${REQUEST_FIELD}:status`,
+      renderer: {
+        format: "enumOption",
+        keyPrefix: `${REQUEST_FIELD}:status:option:`,
+        tones: requestStatusTones,
+      },
+    },
+    {
+      field: "replyMessage",
+      label: `${HELPDESK_FEATURE}:my-requests.col.answer`,
+      emptyPlaceholder: "—",
+      multiline: true,
+    },
+    {
+      field: "answeredAt",
+      label: `${REQUEST_FIELD}:answeredAt`,
+      emptyPlaceholder: "—",
+      renderer: { format: "timestamp", dateStyle: "medium", timeStyle: "short" },
+      hideOnNarrow: true,
+    },
+  ],
+  access: MY_REQUESTS_ACCESS,
+};
 
 const requestListScreen: EntityListScreenDefinition = {
   id: "request-list",
@@ -510,6 +584,7 @@ export function createHelpdeskScreens(
 ): readonly ScreenDefinition[] {
   return [
     createReportScreen(opts, settings),
+    myRequestsScreen,
     requestListScreen,
     createRequestDetailScreen(opts, settings),
     createReplyScreen("reply", `${HELPDESK_FEATURE}:reply.summary.in-app`),

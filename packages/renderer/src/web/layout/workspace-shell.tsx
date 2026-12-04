@@ -52,6 +52,7 @@ import {
   SidebarProvider,
   SidebarRail,
 } from "../ui/sidebar.tsx";
+import { ActiveScreenProvider } from "./active-screen.tsx";
 import { EditorPanel } from "./editor-panel.tsx";
 import { fillClasses } from "./fill-classes.ts";
 import { FocusAwareSidebarBody, sidebarProviderProps } from "./focus-aware-sidebar.tsx";
@@ -288,86 +289,101 @@ export function WorkspaceShell({
   const panel = useSidebarPanelHost();
   const focus = useShellFocusHost();
   const sidebarOpen = usePersistedSidebarOpen();
+  const activeScreenQn = useMemo(
+    () => resolveScreenQn(app, nav.route?.screenId),
+    [app, nav.route?.screenId],
+  );
+  const inFooterWorkspace = activeWorkspace !== undefined && isFooterWorkspace(activeWorkspace);
+  const workspaceIdForScreen = useCallback(
+    (screenQn: string) => findWorkspaceIdForScreen(app, visible, activeId, screenQn),
+    [app, visible, activeId],
+  );
   return (
     <ShellNavStyleProvider value={navStyle}>
       <ShellNavIconsProvider value={navIcons}>
         <ScreenFocusProvider>
-          <SidebarProvider {...fillCls.provider} {...sidebarProviderProps(focus, sidebarOpen)}>
-            <ShellFocusProvider value={focus.value}>
-              <ShellTopbarActionsProvider value={topbarActions}>
-                <SidebarPanelProvider value={panel.value}>
-                  <Sidebar
-                    collapsible="icon"
-                    mobileTitle={t("kumiko.sidebar.title")}
-                    mobileDescription={t("kumiko.sidebar.description")}
-                  >
-                    <FocusAwareSidebarBody
-                      focused={focus.focused}
-                      brand={brand}
-                      schema={app}
-                      user={user}
-                      allowedNavQns={allowedNavQns}
-                      railNavQns={focusRailNavQns}
-                      footer={sidebarFooter}
+          <ActiveScreenProvider
+            screenId={activeScreenQn}
+            isWorkScreen={!inFooterWorkspace}
+            workspaceIdForScreen={workspaceIdForScreen}
+          >
+            <SidebarProvider {...fillCls.provider} {...sidebarProviderProps(focus, sidebarOpen)}>
+              <ShellFocusProvider value={focus.value}>
+                <ShellTopbarActionsProvider value={topbarActions}>
+                  <SidebarPanelProvider value={panel.value}>
+                    <Sidebar
+                      collapsible="icon"
+                      mobileTitle={t("kumiko.sidebar.title")}
+                      mobileDescription={t("kumiko.sidebar.description")}
                     >
-                      <SidebarHeader data-kumiko-layout="sidebar-header">
-                        {brand}
-                        {switcher}
-                      </SidebarHeader>
-                      <SidebarContent data-kumiko-layout="sidebar-nav">
-                        {sidebarContent}
-                        <WorkspaceNote
-                          note={activeWorkspace?.definition.note}
-                          userRoles={user?.roles}
-                        />
-                      </SidebarContent>
-                      {(sidebarFooter !== undefined || hasFooterLinks) && (
-                        <SidebarFooter
-                          data-kumiko-layout="sidebar-footer"
-                          className="border-t border-sidebar-border"
-                        >
-                          {footerLinks}
-                          {sidebarFooter}
-                        </SidebarFooter>
-                      )}
-                    </FocusAwareSidebarBody>
-                    <SidebarRail
-                      aria-label={t("kumiko.sidebar.toggle")}
-                      title={t("kumiko.sidebar.toggle")}
-                    />
-                  </Sidebar>
-                  <div
-                    ref={panel.ref}
-                    data-kumiko-layout="sidebar-panel"
-                    className={panel.occupied ? "flex h-svh shrink-0 flex-col" : "hidden"}
-                  />
-                  <SidebarInset
-                    className={cn(
-                      fillCls.inset,
-                      contentSurface === "background" && "bg-background",
-                    )}
-                  >
-                    <PageHeaderSlotProvider>
-                      <ShellHeader
+                      <FocusAwareSidebarBody
+                        focused={focus.focused}
+                        brand={brand}
                         schema={app}
-                        {...(user !== undefined && { user })}
-                        {...(allowedNavQns !== undefined && { allowedNavQns })}
-                        {...(topbarActions !== undefined && { headerActions: topbarActions })}
-                        notificationBellPlacement={notificationBellPlacement}
-                      />
-                      <main className={fillCls.main}>
-                        {activeTarget !== undefined ? (
-                          <EditorPanel resolvers={resolvers} />
-                        ) : (
-                          <UserRolesProvider roles={user?.roles}>{children}</UserRolesProvider>
+                        user={user}
+                        allowedNavQns={allowedNavQns}
+                        railNavQns={focusRailNavQns}
+                        footer={sidebarFooter}
+                      >
+                        <SidebarHeader data-kumiko-layout="sidebar-header">
+                          {brand}
+                          {switcher}
+                        </SidebarHeader>
+                        <SidebarContent data-kumiko-layout="sidebar-nav">
+                          {sidebarContent}
+                          <WorkspaceNote
+                            note={activeWorkspace?.definition.note}
+                            userRoles={user?.roles}
+                          />
+                        </SidebarContent>
+                        {(sidebarFooter !== undefined || hasFooterLinks) && (
+                          <SidebarFooter
+                            data-kumiko-layout="sidebar-footer"
+                            className="border-t border-sidebar-border"
+                          >
+                            {footerLinks}
+                            {sidebarFooter}
+                          </SidebarFooter>
                         )}
-                      </main>
-                    </PageHeaderSlotProvider>
-                  </SidebarInset>
-                </SidebarPanelProvider>
-              </ShellTopbarActionsProvider>
-            </ShellFocusProvider>
-          </SidebarProvider>
+                      </FocusAwareSidebarBody>
+                      <SidebarRail
+                        aria-label={t("kumiko.sidebar.toggle")}
+                        title={t("kumiko.sidebar.toggle")}
+                      />
+                    </Sidebar>
+                    <div
+                      ref={panel.ref}
+                      data-kumiko-layout="sidebar-panel"
+                      className={panel.occupied ? "flex h-svh shrink-0 flex-col" : "hidden"}
+                    />
+                    <SidebarInset
+                      className={cn(
+                        fillCls.inset,
+                        contentSurface === "background" && "bg-background",
+                      )}
+                    >
+                      <PageHeaderSlotProvider>
+                        <ShellHeader
+                          schema={app}
+                          {...(user !== undefined && { user })}
+                          {...(allowedNavQns !== undefined && { allowedNavQns })}
+                          {...(topbarActions !== undefined && { headerActions: topbarActions })}
+                          notificationBellPlacement={notificationBellPlacement}
+                        />
+                        <main className={fillCls.main}>
+                          {activeTarget !== undefined ? (
+                            <EditorPanel resolvers={resolvers} />
+                          ) : (
+                            <UserRolesProvider roles={user?.roles}>{children}</UserRolesProvider>
+                          )}
+                        </main>
+                      </PageHeaderSlotProvider>
+                    </SidebarInset>
+                  </SidebarPanelProvider>
+                </ShellTopbarActionsProvider>
+              </ShellFocusProvider>
+            </SidebarProvider>
+          </ActiveScreenProvider>
         </ScreenFocusProvider>
       </ShellNavIconsProvider>
     </ShellNavStyleProvider>
@@ -553,6 +569,39 @@ export function resolveDefaultId(
   if (defaulted !== undefined) return defaulted.definition.id;
   // 3. First workspace the user can see; footer workspaces are only entered on purpose.
   return (visible.find((ws) => !isFooterWorkspace(ws)) ?? visible[0])?.definition.id;
+}
+
+// Prefers the active workspace so a screen listed in several keeps the user where they are.
+function findWorkspaceIdForScreen(
+  app: AppSchema,
+  visible: readonly WorkspaceSchema[],
+  activeId: string | undefined,
+  screenQn: string,
+): string | undefined {
+  const navQns = new Set(
+    app.features.flatMap((feature) =>
+      (feature.navs ?? [])
+        .filter(
+          (nav) =>
+            nav.screen !== undefined &&
+            qualifyScreenId(feature.featureName, nav.screen) === screenQn,
+        )
+        .map((nav) => qualifyNavId(feature.featureName, nav.id)),
+    ),
+  );
+  const lists = (workspace: WorkspaceSchema): boolean =>
+    workspace.navMembers.some((member) => navQns.has(member));
+  const candidates = [...visible.filter((ws) => ws.definition.id === activeId), ...visible];
+  return candidates.find(lists)?.definition.id;
+}
+
+function resolveScreenQn(app: AppSchema, routeScreenId: string | undefined): string | undefined {
+  if (routeScreenId === undefined || routeScreenId === "") return undefined;
+  if (routeScreenId.includes(":screen:")) return routeScreenId;
+  const owner = app.features.find((feature) =>
+    feature.screens.some((screen) => lastSegment(screen.id) === routeScreenId),
+  );
+  return owner === undefined ? undefined : qualifyScreenId(owner.featureName, routeScreenId);
 }
 
 function isScreenShortId(app: AppSchema, shortId: string): boolean {

@@ -15,6 +15,7 @@ import {
 import { createChallengeQuery } from "./handlers/challenge.query.ts";
 import { createForwardRequestHandler } from "./handlers/forward-request.write.ts";
 import { markDoneHandler } from "./handlers/mark-done.write.ts";
+import { myRequestsQuery } from "./handlers/my-requests.query.ts";
 import { notifyReporterInAppHandler } from "./handlers/notify-reporter-in-app.write.ts";
 import { openCountQuery } from "./handlers/open-count.query.ts";
 import { repliesQuery } from "./handlers/replies.query.ts";
@@ -168,6 +169,7 @@ export function createHelpdeskFeature(opts: HelpdeskOptions): FeatureDefinition 
     r.queryHandler(createRequestListQuery(requestEntity));
     r.queryHandler(createRequestDetailQuery(opts));
     r.queryHandler(repliesQuery);
+    r.queryHandler(myRequestsQuery);
     r.queryHandler(createRequestDeliveryQuery(opts));
 
     for (const screen of createHelpdeskScreens(opts, settings)) r.screen(screen);

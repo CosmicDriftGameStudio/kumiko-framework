@@ -7,6 +7,9 @@ const LIST_PAGES = "handbook-knowledge:query:list-pages";
 const READ_PAGE = "handbook-knowledge:query:read-page";
 
 type ListResult = { locale: string; pages: { id: string; title: string }[] };
+const CATALOG = "handbook-knowledge:query:catalog";
+const PAGE_HTML = "handbook-knowledge:query:page-html";
+
 type ReadResult = { id: string; locale: string; bodyMd: string; publicPath?: string };
 
 const user = createTestUser({ roles: ["User"] });
@@ -41,5 +44,24 @@ describe("handbook-knowledge recipe", () => {
   test("read-page rejects an unknown id", async () => {
     const error = await stack.http.queryErr(READ_PAGE, { id: "missing" }, user);
     expect(error.code).toBe("not_found");
+  });
+
+  test("catalog lists the pages with their screens and the feature options", async () => {
+    const catalog = await queryIn<{
+      pages: { id: string; screens: string[] }[];
+      exampleSearches: string[];
+      reportScreen: string;
+    }>(CATALOG, {}, "en");
+    expect(catalog.pages.find((page) => page.id === "prozess-add-tenant")?.screens).toEqual([
+      "lease-detail",
+    ]);
+    expect(catalog.exampleSearches).toEqual(["handbook.example.add-tenant"]);
+    expect(catalog.reportScreen).toBe("helpdesk:screen:report");
+  });
+
+  test("page-html returns the full body with handbook links and GFM tables rendered", async () => {
+    const page = await queryIn<{ bodyHtml: string }>(PAGE_HTML, { id: "prozess-add-tenant" }, "en");
+    expect(page.bodyHtml).toContain('href="#handbook:lease-detail"');
+    expect(page.bodyHtml).toContain("<table>");
   });
 });

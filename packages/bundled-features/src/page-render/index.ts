@@ -21,6 +21,6 @@ export {
   tenantStyleBlock,
   wrapInLayout,
 } from "./layout.ts";
-export { renderSafeMarkdown } from "./markdown.ts";
+export { type RenderSafeMarkdownOptions, renderSafeMarkdown } from "./markdown.ts";
 export { securePageHeaders } from "./security-headers.ts";
 export { redirectToCanonicalPath, slashVariantOf } from "./trailing-slash.ts";

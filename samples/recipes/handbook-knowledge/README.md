@@ -12,11 +12,14 @@ handbook text.
 - **list-pages** — catalog of id, kind, title and questions in the caller's language.
 - **read-page** — one page body; the language falls back to the handbook's default
   language, long pages are cut with a visible notice, unknown ids are `not_found`.
+- **catalog / page-html** — what the guides screen for people uses (not agent tools): catalog adds
+  screens, `exampleSearches` and `reportScreen` (feature options); page-html renders the full
+  body as safe HTML, with GFM tables and links to other pages rewritten to `#handbook:<id>`.
 - **Test** — `setupTestStack` and HTTP with an `X-Locale` header.
 
 ## Files
 
 ```
 src/feature.ts                              fixed handbook JSON and the feature
-src/__tests__/feature.integration.test.ts   list-pages, read-page, fallback, not found
+src/__tests__/feature.integration.test.ts   list-pages, read-page, fallback, not found, catalog, page-html
 ```
