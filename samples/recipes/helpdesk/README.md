@@ -15,6 +15,9 @@ turns them on (`fields.phone`, `telegram: true`).
   files, notes-history)
 - The anonymous flow: `helpdesk:query:challenge` hands out a proof-of-work challenge,
   `helpdesk:write:submit` verifies it; spam gets the same 200 body and stores nothing
+- Signed-in reporters: `helpdesk:write:report` stores the page the report came from (query
+  string dropped); `helpdesk:query:my-requests` lists only the caller's own reports, with the
+  last reply but not its author
 - The browser client at `GET /helpdesk/client.js` (`window.KumikoHelpdesk.load()` / `submit()`)
 
 ## Layout
@@ -26,7 +29,7 @@ samples/recipes/helpdesk/
 └── src/
     ├── feature.ts                      # createHelpdeskFeature options
     └── __tests__/
-        └── feature.integration.test.ts # challenge query + client route
+        └── feature.integration.test.ts # challenge, client route, my-requests
 ```
 
 The behavior (submit, silent drops, replies, Telegram, GDPR export and erasure, retention) is

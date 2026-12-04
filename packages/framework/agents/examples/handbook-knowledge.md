@@ -20,13 +20,16 @@ handbook text.
 - **list-pages** — catalog of id, kind, title and questions in the caller's language.
 - **read-page** — one page body; the language falls back to the handbook's default
   language, long pages are cut with a visible notice, unknown ids are `not_found`.
+- **catalog / page-html** — what the guides screen for people uses (not agent tools): catalog adds
+  screens, `exampleSearches` and `reportScreen` (feature options); page-html renders the full
+  body as safe HTML, with GFM tables and links to other pages rewritten to `#handbook:<id>`.
 - **Test** — `setupTestStack` and HTTP with an `X-Locale` header.
 
 ## Files
 
 ```
 src/feature.ts                              fixed handbook JSON and the feature
-src/__tests__/feature.integration.test.ts   list-pages, read-page, fallback, not found
+src/__tests__/feature.integration.test.ts   list-pages, read-page, fallback, not found, catalog, page-html
 ```
 
 ## Source files
@@ -43,6 +46,9 @@ const LIST_PAGES = "handbook-knowledge:query:list-pages";
 const READ_PAGE = "handbook-knowledge:query:read-page";
 
 type ListResult = { locale: string; pages: { id: string; title: string }[] };
+const CATALOG = "handbook-knowledge:query:catalog";
+const PAGE_HTML = "handbook-knowledge:query:page-html";
+
 type ReadResult = { id: string; locale: string; bodyMd: string; publicPath?: string };
 
 const user = createTestUser({ roles: ["User"] });
@@ -78,6 +84,25 @@ describe("handbook-knowledge recipe", () => {
     const error = await stack.http.queryErr(READ_PAGE, { id: "missing" }, user);
     expect(error.code).toBe("not_found");
   });
+
+  test("catalog lists the pages with their screens and the feature options", async () => {
+    const catalog = await queryIn<{
+      pages: { id: string; screens: string[] }[];
+      exampleSearches: string[];
+      reportScreen: string;
+    }>(CATALOG, {}, "en");
+    expect(catalog.pages.find((page) => page.id === "prozess-add-tenant")?.screens).toEqual([
+      "lease-detail",
+    ]);
+    expect(catalog.exampleSearches).toEqual(["handbook.example.add-tenant"]);
+    expect(catalog.reportScreen).toBe("helpdesk:screen:report");
+  });
+
+  test("page-html returns the full body with handbook links and GFM tables rendered", async () => {
+    const page = await queryIn<{ bodyHtml: string }>(PAGE_HTML, { id: "prozess-add-tenant" }, "en");
+    expect(page.bodyHtml).toContain('href="#handbook:lease-detail"');
+    expect(page.bodyHtml).toContain("<table>");
+  });
 });
 ```
 
@@ -96,8 +121,9 @@ const handbook = {
         kind: "process" as const,
         title: "Add a tenant",
         questions: ["How do I add a tenant?"],
-        screens: [],
-        bodyMd: "Open the lease, choose Add tenant and confirm the change.",
+        screens: ["lease-detail"],
+        bodyMd:
+          "Open the [lease](../masken/lease-detail.md), choose Add tenant.\n\n| Step | Result |\n| --- | --- |\n| Confirm | Tenant added |",
       },
       {
         id: "lease-detail",
@@ -125,5 +151,9 @@ export const handbookKnowledgeFeature = createHandbookKnowledgeFeature({
   pages: handbook,
   access: { roles: ["User"] },
   publicPath: "/handbuch",
+  // i18n keys the app translates; the guides screen shows them as search chips.
+  exampleSearches: ["handbook.example.add-tenant"],
+  // Guides get a report button that opens this screen with the guide as `page`.
+  reportScreen: "helpdesk:screen:report",
 });
 ```
