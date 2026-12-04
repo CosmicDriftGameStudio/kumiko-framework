@@ -16,7 +16,6 @@ type MyRequestRow = {
   readonly status: string;
   readonly createdAt: string;
   readonly answeredAt: string | null;
-  readonly lastReply: { readonly message: string; readonly sentAt: string } | null;
   readonly replyMessage: string | null;
 };
 
@@ -68,7 +67,7 @@ describe("helpdesk my-requests", () => {
     expect((await myRequests(otto)).map((row) => row.subject)).toEqual(["Otto login"]);
   });
 
-  test("an admin reply shows as lastReply without author, channels or contact data", async () => {
+  test("an admin reply shows as replyMessage without author, channels or contact data", async () => {
     await report(rita, "Export fails");
     const [stored] = await loadRequests(ctx.stack);
     await ctx.stack.http.writeOk(
@@ -80,8 +79,16 @@ describe("helpdesk my-requests", () => {
     const [row] = await myRequests(rita);
     expect(row?.status).toBe("answered");
     expect(row?.answeredAt).not.toBeNull();
-    expect(row?.lastReply?.message).toBe("Fixed in the next release.");
-    expect(Object.keys(row?.lastReply ?? {}).sort()).toEqual(["message", "sentAt"]);
+    expect(row?.replyMessage).toBe("Fixed in the next release.");
+    expect(Object.keys(row ?? {}).sort()).toEqual([
+      "answeredAt",
+      "createdAt",
+      "id",
+      "kind",
+      "replyMessage",
+      "status",
+      "subject",
+    ]);
     const serialized = JSON.stringify(row);
     expect(serialized).not.toContain("Admin admin1@example.com");
     expect(serialized).not.toContain("rita@example.com");
@@ -100,11 +107,11 @@ describe("helpdesk my-requests", () => {
     expect(row?.replyMessage).toBe(longAnswer);
   });
 
-  test("a report without answer has no lastReply", async () => {
+  test("a report without answer has no replyMessage", async () => {
     await report(rita, "Still open");
     const [row] = await myRequests(rita);
     expect(row?.status).toBe("open");
-    expect(row?.lastReply).toBeNull();
+    expect(row?.replyMessage).toBeNull();
   });
 
   test("the page of the report is stored without query string", async () => {

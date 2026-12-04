@@ -1,46 +1,16 @@
-import {
-  lastSegment,
-  useNav,
-  usePrimitives,
-  useQuery,
-  useTranslation,
-} from "@cosmicdrift/kumiko-renderer";
-import {
-  Drawer,
-  Icon,
-  Stack,
-  useActiveScreenId,
-  useWorkspaceIdForScreen,
-} from "@cosmicdrift/kumiko-renderer/web";
+import { usePrimitives, useQuery, useTranslation } from "@cosmicdrift/kumiko-renderer";
+import { Drawer, Icon, Stack, useActiveScreenId } from "@cosmicdrift/kumiko-renderer/web";
 import { type ReactNode, useState } from "react";
-import { HANDBOOK_KNOWLEDGE_CATALOG_QUERY, HandbookKnowledgeScreens } from "../constants.ts";
-import { guidesForScreen, isProcess } from "./guides-model.ts";
+import { HANDBOOK_KNOWLEDGE_CATALOG_QUERY } from "../constants.ts";
+import { type GuideCatalog, guidesForScreen, isProcess, localScreenId } from "./guides-model.ts";
+import { useGuideNavigation } from "./guides-navigation.ts";
 
-type HelpPage = {
-  readonly id: string;
-  readonly kind: "process" | "screen";
-  readonly title: string;
-  readonly questions: readonly string[];
-  readonly screens: readonly string[];
-  readonly start?: string;
-  readonly processes?: readonly string[];
-};
-
-type HelpCatalog = { readonly pages: readonly HelpPage[] };
-
-const SCREEN_SEGMENT = ":screen:";
 const PANEL_WIDTH = 380;
 
 export type HandbookHelpActionProps = {
   /** Screen that takes a bug report; it receives the active screen as search param `page`. */
   readonly reportScreen?: string;
 };
-
-function localScreenId(qualifiedScreenId: string | undefined): string | undefined {
-  if (qualifiedScreenId === undefined) return undefined;
-  const at = qualifiedScreenId.indexOf(SCREEN_SEGMENT);
-  return at < 0 ? undefined : qualifiedScreenId.slice(at + SCREEN_SEGMENT.length);
-}
 
 /** Header button that opens a side panel with the guides for the page on screen. The work
  *  underneath stays open. Hang it into the shell's `topbarActions`. */
@@ -81,11 +51,10 @@ function HelpPanel({
 }): ReactNode {
   const { Button, Heading, Text, StatusBadge } = usePrimitives();
   const t = useTranslation();
-  const nav = useNav();
-  const workspaceIdForScreen = useWorkspaceIdForScreen();
+  const { openGuide, openIndex, openScreen } = useGuideNavigation();
   const activeScreenId = useActiveScreenId();
-  const localId = localScreenId(activeScreenId);
-  const catalog = useQuery<HelpCatalog>(HANDBOOK_KNOWLEDGE_CATALOG_QUERY, {});
+  const localId = activeScreenId === undefined ? undefined : localScreenId(activeScreenId);
+  const catalog = useQuery<GuideCatalog>(HANDBOOK_KNOWLEDGE_CATALOG_QUERY, {});
   const pages = catalog.data?.pages ?? [];
 
   const screenPage =
@@ -97,22 +66,10 @@ function HelpPanel({
       ? []
       : guidesForScreen(pages.filter(isProcess), localId, screenPage?.processes);
 
-  const goTo = (
-    screenQn: string,
-    searchParams: Readonly<Record<string, string>> | undefined,
-  ): void => {
-    const workspaceId = workspaceIdForScreen(screenQn);
-    nav.navigate(
-      { ...(workspaceId !== undefined && { workspaceId }), screenId: lastSegment(screenQn) },
-      searchParams === undefined ? undefined : { searchParams },
-    );
-  };
-  const openGuides = (page?: string): void =>
-    goTo(HandbookKnowledgeScreens.guides, page === undefined ? undefined : { page });
   const reportProblem = (): void => {
     if (reportScreen === undefined) return;
     const reportedPage = screenPage?.title ?? activeScreenId;
-    goTo(reportScreen, reportedPage === undefined ? undefined : { page: reportedPage });
+    openScreen(reportScreen, reportedPage === undefined ? undefined : { page: reportedPage });
   };
 
   return (
@@ -138,7 +95,7 @@ function HelpPanel({
             <Button
               variant="link"
               testId="handbook-help-more"
-              onClick={() => openGuides(screenPage.id)}
+              onClick={() => openGuide(screenPage.id)}
             >
               {t("handbook-knowledge:help.morePage")}
             </Button>
@@ -156,7 +113,7 @@ function HelpPanel({
                     variant="plain"
                     className="flex w-full items-center gap-2 py-2 text-left hover:bg-accent"
                     testId={`handbook-help-guide-${guide.id}`}
-                    onClick={() => openGuides(guide.id)}
+                    onClick={() => openGuide(guide.id)}
                   >
                     <span className="min-w-0 flex-1 text-sm font-medium text-foreground">
                       {guide.title}
@@ -172,7 +129,7 @@ function HelpPanel({
           )}
         </Stack>
         <div className="mt-auto flex flex-col items-start gap-1 pt-2">
-          <Button variant="link" testId="handbook-help-all" onClick={() => openGuides()}>
+          <Button variant="link" testId="handbook-help-all" onClick={openIndex}>
             {t("handbook-knowledge:help.allGuides")}
           </Button>
           {reportScreen !== undefined && (

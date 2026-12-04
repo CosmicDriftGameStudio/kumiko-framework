@@ -34,13 +34,22 @@ export const myRequestsQuery = defineQueryHandler({
       platformActor(),
       db,
     );
-    const replies = await listAllPages((page) =>
-      replyExecutor.list(
-        { filter: reporterFilter, sort: "sentAt", sortDirection: "desc", ...page },
-        platformActor(),
-        db,
-      ),
-    );
+    const requestIds = requests.rows.map((request) => request.id);
+    const replies =
+      requestIds.length === 0
+        ? []
+        : await listAllPages((page) =>
+            replyExecutor.list(
+              {
+                filter: { field: "requestId", op: "in", value: requestIds },
+                sort: "sentAt",
+                sortDirection: "desc",
+                ...page,
+              },
+              platformActor(),
+              db,
+            ),
+          );
     const latestReplyByRequest = new Map<string, (typeof replies)[number]>();
     for (const reply of replies) {
       if (!latestReplyByRequest.has(reply.requestId)) {
@@ -57,10 +66,6 @@ export const myRequestsQuery = defineQueryHandler({
           status: request.status,
           createdAt: request.submittedAt.toString(),
           answeredAt: request.answeredAt?.toString() ?? null,
-          lastReply:
-            reply === undefined
-              ? null
-              : { message: reply.message, sentAt: reply.sentAt.toString() },
           replyMessage: reply?.message ?? null,
         };
       }),

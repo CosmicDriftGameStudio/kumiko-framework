@@ -77,6 +77,10 @@ export const GUIDES_I18N: Readonly<Record<string, Localized>> = {
   },
   "handbook-knowledge:guides.reader.yes": { en: "Yes", de: "Ja" },
   "handbook-knowledge:guides.reader.no": { en: "No, report a problem", de: "Nein, Problem melden" },
+  "handbook-knowledge:guides.reader.reportPage": {
+    en: "Guide: {title}",
+    de: "Anleitung: {title}",
+  },
   "handbook-knowledge:guides.reader.thanks": {
     en: "Thank you for the feedback.",
     de: "Danke für deine Rückmeldung.",

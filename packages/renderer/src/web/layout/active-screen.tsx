@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 
 type WorkspaceIdForScreen = (screenId: string) => string | undefined;
 
@@ -63,17 +63,16 @@ export function ActiveScreenProvider({
     setStored(workScreenId);
   }, [workScreenId, stored]);
 
-  return (
-    <ActiveScreenContext.Provider
-      value={{
-        activeScreenId: screenId,
-        lastWorkScreenId: workScreenId ?? stored,
-        workspaceIdForScreen,
-      }}
-    >
-      {children}
-    </ActiveScreenContext.Provider>
+  const value = useMemo(
+    () => ({
+      activeScreenId: screenId,
+      lastWorkScreenId: workScreenId ?? stored,
+      workspaceIdForScreen,
+    }),
+    [screenId, workScreenId, stored, workspaceIdForScreen],
   );
+
+  return <ActiveScreenContext.Provider value={value}>{children}</ActiveScreenContext.Provider>;
 }
 
 /** Qualified name (`<feature>:screen:<id>`) of the screen the shell currently shows;

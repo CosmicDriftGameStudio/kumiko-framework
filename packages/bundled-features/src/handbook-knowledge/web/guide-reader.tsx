@@ -74,10 +74,10 @@ function StartWithAi({ start }: { readonly start: string }): ReactNode {
 }
 
 function Feedback({
-  guideId,
+  title,
   reportScreen,
 }: {
-  readonly guideId: string;
+  readonly title: string;
   readonly reportScreen?: string;
 }): ReactNode {
   const t = useTranslation();
@@ -107,7 +107,11 @@ function Feedback({
           variant="ghost"
           size="sm"
           testId="guide-helpful-no"
-          onClick={() => openScreen(reportScreen, { page: `Anleitung: ${guideId}` })}
+          onClick={() =>
+            openScreen(reportScreen, {
+              page: t("handbook-knowledge:guides.reader.reportPage", { title }),
+            })
+          }
         >
           {t("handbook-knowledge:guides.reader.no")}
         </Button>
@@ -207,7 +211,7 @@ export function GuideReader({
           dangerouslySetInnerHTML={{ __html: prepared.html }}
         />
         <Feedback
-          guideId={data.id}
+          title={data.title}
           {...(catalog.reportScreen !== undefined && { reportScreen: catalog.reportScreen })}
         />
       </SectionNavLayout>

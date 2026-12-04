@@ -188,7 +188,7 @@ describe("HandbookHelpAction", () => {
         target: { workspaceId: "help", screenId: guidesScreen },
         options: { searchParams: { page: "tenant-list" } },
       },
-      { target: { workspaceId: "help", screenId: guidesScreen }, options: undefined },
+      { target: { workspaceId: "help", screenId: guidesScreen }, options: { searchParams: {} } },
     ]);
   });
 

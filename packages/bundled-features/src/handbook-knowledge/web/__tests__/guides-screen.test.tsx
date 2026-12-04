@@ -172,7 +172,7 @@ function mount(options: { readonly initialPage?: string; readonly failStart?: bo
   return { navCalls, writes };
 }
 
-const guidesScreen = HandbookKnowledgeScreens.guides;
+const guidesScreen = HandbookKnowledgeScreens.guides.split(":").at(-1);
 
 describe("HandbookGuidesScreen", () => {
   beforeEach(() => {
@@ -226,6 +226,14 @@ describe("HandbookGuidesScreen", () => {
     const done = await screen.findByTestId("guide-start-ai-done");
     expect(done.textContent).toContain("The AI created a proposal");
     expect(writes).toEqual([{ type: START_QN, payload: {} }]);
+  });
+
+  test("'Do it yourself' switches into the workspace that lists the screen", async () => {
+    const { navCalls } = mount({ initialPage: "end-lease" });
+    fireEvent.click(await screen.findByTestId("guide-do-it-yourself"));
+    expect(navCalls).toEqual([
+      { target: { workspaceId: "work", screenId: "lease-list" }, options: undefined },
+    ]);
   });
 
   test("a guide without a start has no AI button", async () => {

@@ -22,5 +22,5 @@ detail: The screen is mounted with handbookKnowledgeClient() and navved by the a
 feature: helpdesk
 type: improvement
 title: "My requests" for signed-in users and the page a report came from
-detail: The query helpdesk:query:my-requests reads only the caller's own requests and returns the latest answer without author or delivery data. The report form prefills `page` from the link (`?page=`) and shows it read-only. No new column, no migration.
+detail: The query helpdesk:query:my-requests reads only the caller's own requests and returns the latest answer text without author or delivery data. The report form prefills `page` from the link (`?page=`) and shows it read-only. No new column, no migration.
 -->
