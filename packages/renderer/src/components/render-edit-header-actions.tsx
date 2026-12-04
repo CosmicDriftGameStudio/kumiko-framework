@@ -275,9 +275,10 @@ export function renderSidebarSlot<TValues extends FormValues, TCtx>(
   model: RenderEditModel<TValues, TCtx>,
 ): ReactNode {
   const { props, form, sections } = model.engine;
+  const content = props.sidebarContent?.(form.snapshot.values);
   const slot = props.screen.slots?.sidebar;
-  if (slot === undefined) return undefined;
-  return (
+  if (slot === undefined) return content;
+  const mounted = (
     <EditSlotMount
       slot={slot}
       slotName="sidebar"
@@ -287,6 +288,13 @@ export function renderSidebarSlot<TValues extends FormValues, TCtx>(
       values={form.snapshot.values}
       {...(props.onReload !== undefined && { reloadHost: props.onReload })}
     />
+  );
+  if (content === undefined) return mounted;
+  return (
+    <>
+      {content}
+      {mounted}
+    </>
   );
 }
 

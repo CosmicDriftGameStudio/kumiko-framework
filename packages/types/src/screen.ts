@@ -271,6 +271,8 @@ export type {
 } from "./screen-action-form.ts";
 export type {
   ConfigEditAction,
+  ConfigEditPreview,
+  ConfigEditPreviewLine,
   ConfigEditScreenDefinition,
   CustomScreenDefinition,
   CustomScreenRoute,

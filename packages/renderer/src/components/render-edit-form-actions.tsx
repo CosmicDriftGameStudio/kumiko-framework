@@ -6,6 +6,7 @@ import {
   STICKY_PRIMARY_ACTION_PROP,
 } from "../primitives.tsx";
 import { EditSlotMount } from "./edit-mounts.tsx";
+import { dryRunFieldIssues } from "./render-edit-helpers.tsx";
 import { isSubmitBlockedByLayoutCondition, resolveExtensionEntityId } from "./render-edit-logic.ts";
 import type { RenderEditModel } from "./render-edit-render-model.ts";
 import type { RenderEditState } from "./use-render-edit-state.ts";
@@ -162,10 +163,48 @@ function renderDiscardButton<TValues extends FormValues, TCtx>({
   );
 }
 
-function isSubmitDisabled<TValues extends FormValues, TCtx>({
-  engine: { props, state, form },
-  footer,
-}: RenderEditModel<TValues, TCtx>): boolean {
+// Fields with a shown error plus changed fields the schema rejects, even if the user has not left
+// them yet (their error is not drawn until blur, but Save must not go through).
+function fieldsBlockingSubmit<TValues extends FormValues, TCtx>({
+  engine: { props, form },
+}: RenderEditModel<TValues, TCtx>): ReadonlySet<string> {
+  if (props.disableSubmitOnFieldErrors !== true) return new Set();
+  const { snapshot } = form;
+  const blocking = new Set(Object.keys(snapshot.errors).map(rootFieldName));
+  if (props.schema !== undefined) {
+    for (const issue of dryRunFieldIssues(props.schema, snapshot, undefined, false)) {
+      const fieldName = rootFieldName(issue.path);
+      if (fieldName in snapshot.changes) blocking.add(fieldName);
+    }
+  }
+  return blocking;
+}
+
+function rootFieldName(path: string): string {
+  return path.split(".")[0] ?? path;
+}
+
+function renderBlockedFieldsHint<TValues extends FormValues, TCtx>(
+  { engine: { state } }: RenderEditModel<TValues, TCtx>,
+  blockedCount: number,
+): ReactNode {
+  const { Text } = state.primitives;
+  if (blockedCount === 0) return null;
+  const label =
+    blockedCount === 1
+      ? state.translate("kumiko.form.fieldsToCheck.one")
+      : state.translate("kumiko.form.fieldsToCheck.other", { count: blockedCount });
+  return (
+    <Text variant="small" announce testId="render-edit-fields-to-check">
+      {label}
+    </Text>
+  );
+}
+
+function isSubmitDisabled<TValues extends FormValues, TCtx>(
+  { engine: { props, state, form }, footer }: RenderEditModel<TValues, TCtx>,
+  blockedFieldCount: number,
+): boolean {
   const isPristine =
     form.snapshot.isUnchanged &&
     !state.extensionDirty &&
@@ -177,7 +216,7 @@ function isSubmitDisabled<TValues extends FormValues, TCtx>({
     isSubmitHeldBack(state) ||
     props.disabled ||
     props.submitBlocked ||
-    (props.disableSubmitOnFieldErrors === true && Object.keys(form.snapshot.errors).length > 0) ||
+    blockedFieldCount > 0 ||
     isSubmitBlockedByLayoutCondition(props.screen.layout, form.snapshot.values)
   );
 }
@@ -202,6 +241,7 @@ export function resolveSubmitLabelText<TValues extends FormValues, TCtx>(
 
 function renderSubmitButton<TValues extends FormValues, TCtx>(
   model: RenderEditModel<TValues, TCtx>,
+  blockedFieldCount: number,
 ): ReactNode {
   const { props, state } = model.engine;
   const { Button } = state.primitives;
@@ -209,7 +249,7 @@ function renderSubmitButton<TValues extends FormValues, TCtx>(
     model.footer.showSubmit && (
       <Button
         type="submit"
-        disabled={isSubmitDisabled(model)}
+        disabled={isSubmitDisabled(model, blockedFieldCount)}
         {...(props.submitBlocked &&
           props.submitBlockedReason !== undefined && { title: props.submitBlockedReason })}
         loading={state.isSubmitting}
@@ -225,6 +265,7 @@ function renderSubmitButton<TValues extends FormValues, TCtx>(
 export function renderFormActions<TValues extends FormValues, TCtx>(
   model: RenderEditModel<TValues, TCtx>,
 ): ReactNode {
+  const blockedFieldCount = fieldsBlockingSubmit(model).size;
   return (
     <>
       {renderWizardBackButton(model)}
@@ -233,7 +274,8 @@ export function renderFormActions<TValues extends FormValues, TCtx>(
       {renderWizardNextButton(model)}
       {renderFooterActionButtons(model)}
       {renderDiscardButton(model)}
-      {renderSubmitButton(model)}
+      {renderBlockedFieldsHint(model, blockedFieldCount)}
+      {renderSubmitButton(model, blockedFieldCount)}
       {model.engine.sections.writeFormFooterAction}
     </>
   );

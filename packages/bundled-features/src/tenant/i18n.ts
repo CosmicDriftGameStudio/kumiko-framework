@@ -24,6 +24,8 @@ export const TENANT_I18N: Readonly<Record<string, LocalizedString>> = {
   "tenant.company.section.contact": { en: "Address and contact" },
   "tenant.company.section.legal": { en: "Legal details" },
   "tenant.company.section.bank": { en: "Bank details" },
+  "tenant.company.preview.title": { en: "Letterhead preview" },
+  "tenant.company.preview.empty": { en: "Fill in the company details to see the letterhead." },
   "screen:tenant-tenant.title": { en: "Company details" },
   "screen:tenant-system.title": { en: "Company details of all tenants" },
   "tenant.settings": { en: "Company details" },

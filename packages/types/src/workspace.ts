@@ -45,4 +45,7 @@ export type WorkspaceDefinition = {
   // "sidebar-footer": not listed in the workspace dropdown; the shell shows it as a footer entry
   // (icon + label) in the other workspaces and a back link to the default workspace while active.
   readonly placement?: "sidebar-footer";
+  // Short muted hint below the nav while this workspace is active, only for users holding one of
+  // `roles` (e.g. "the office maintains company data"). `label` is an i18n key.
+  readonly note?: { readonly label: string; readonly roles: readonly string[] };
 };

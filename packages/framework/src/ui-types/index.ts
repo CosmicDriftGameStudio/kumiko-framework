@@ -93,6 +93,8 @@ export type {
   ActionFormSuccessLink,
   ActionFormValueType,
   ConfigEditAction,
+  ConfigEditPreview,
+  ConfigEditPreviewLine,
   ConfigEditScreenDefinition,
   CustomScreenDefinition,
   DashboardChartMarkerKind,

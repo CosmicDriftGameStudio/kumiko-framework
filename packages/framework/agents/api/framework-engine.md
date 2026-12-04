@@ -429,6 +429,7 @@ type ConfigEditScreenDefinition = {
   requiredFields?: string[]; // Field names whose config key declares `required: true` — drives the "Not set.
   submitLabel?: string; // i18n key for the submit button.
   compact?: true; // Compact rows: no origin icon, no reset link, no accent bar on changed fields; the form column is capped to a readable width.
+  preview?: ConfigEditPreview; // Live preview card beside the form.
   actions?: ConfigEditAction[]; // Handler buttons drawn as their own row after `afterField` (settings-list layout).
   slots?: ScreenSlots;
   access?: AccessRule;
@@ -727,6 +728,7 @@ type EntityListScreenDefinition = {
   emptyState?: ListEmptyStateSpec; // Replaces the default empty-list title/hint; the create button stays when the list can create.
   createLabel?: string; // i18n key for the primary create button label (default `kumiko.actions.create`).
   createIcon?: IconKey; // Icon of the create button, default "plus".
+  createVariant?: "primary" | "secondary"; // Emphasis of the create button next to the list header, default "primary".
   createPlacement?: "header" | "toolbar"; // "toolbar": from `md` up (below md the compact header keeps its "+") the create button ends the filter row instead of standing in the header.
   toolbarSort?: true; // From `sm` up, a "Sorted by" select in the filter row (same options as the narrow sort control); column headers stay sortable.
   narrowFacets?: ListNarrowFacets; // "pills": below `sm` the select facets render as rounded pill triggers with a stronger border; from `sm` up unchanged.
@@ -2023,6 +2025,10 @@ type WorkspaceDefinition = {
   collectAdminArea?: AdminNavArea;
   default?: boolean;
   placement?: "sidebar-footer";
+  note?: {
+    label: string;
+    roles: string[];
+  };
 };
 type WriteEvent<TPayload = unknown> = {
   type: string;

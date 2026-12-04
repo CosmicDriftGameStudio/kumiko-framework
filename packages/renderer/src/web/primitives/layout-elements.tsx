@@ -3,8 +3,10 @@ import {
   type CSSProperties,
   type MouseEvent,
   type ReactNode,
+  type RefObject,
   useContext,
   useEffect,
+  useRef,
 } from "react";
 import { isSafeHref } from "../../headless/index.ts";
 import type {
@@ -397,11 +399,39 @@ export function DefaultGrid({
   );
 }
 
-export function DefaultGridCell({ span, width, hideOnNarrow, children }: GridCellProps): ReactNode {
+// A native focusout listener instead of onBlur: the cell is a plain layout div, and a JSX handler would make it an interactive element for a11y lint.
+function useFocusLeave(onLeave: (() => void) | undefined): RefObject<HTMLDivElement | null> {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const onLeaveRef = useRef(onLeave);
+  onLeaveRef.current = onLeave;
+  const listens = onLeave !== undefined;
+  useEffect(() => {
+    const cell = ref.current;
+    if (cell === null || !listens) return;
+    const handle = (event: globalThis.FocusEvent): void => {
+      if (!(event.relatedTarget instanceof Node) || !cell.contains(event.relatedTarget)) {
+        onLeaveRef.current?.();
+      }
+    };
+    cell.addEventListener("focusout", handle);
+    return () => cell.removeEventListener("focusout", handle);
+  }, [listens]);
+  return ref;
+}
+
+export function DefaultGridCell({
+  span,
+  width,
+  hideOnNarrow,
+  onFieldBlur,
+  children,
+}: GridCellProps): ReactNode {
   const insideDrawerBody = useContext(DrawerBodyContext);
+  const cellRef = useFocusLeave(onFieldBlur);
   if (width !== undefined) {
     return (
       <div
+        ref={cellRef}
         className={cn(
           "min-w-0 max-w-full",
           hideOnNarrow === true && "max-sm:hidden",
@@ -421,6 +451,7 @@ export function DefaultGridCell({ span, width, hideOnNarrow, children }: GridCel
   const style: CSSProperties = { "--grid-span": s };
   return (
     <div
+      ref={cellRef}
       className={cn(
         "min-w-0 sm:[grid-column:span_var(--grid-span)]",
         hideOnNarrow === true && "max-sm:hidden",

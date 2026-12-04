@@ -41,6 +41,11 @@ describe("list empty state tip", () => {
     expect(screen.getByTestId("render-list-empty-tip").getAttribute("data-icon")).toBe("upload");
   });
 
+  test("an empty list draws no icon at all, so nothing reads as done", () => {
+    renderEmpty({ title: "Nothing yet" });
+    expect(document.body.querySelector("svg, [data-icon]")).toBeNull();
+  });
+
   test("an icon without a tip adds nothing", () => {
     renderEmpty({ title: "Nothing yet", icon: "upload" });
     expect(screen.queryByTestId("render-list-empty-tip")).toBeNull();

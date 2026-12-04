@@ -33,9 +33,10 @@ export function renderCreateButton(model: ListToolbarModel): ReactNode {
   const { Button, onCreate, createInPageHeader, pageHeaderCompact, effectiveCreateLabel, screen } =
     model;
   const createIcon = createIconOf(screen);
+  const variant = screen.createVariant ?? "primary";
   return onCreate !== undefined && createInPageHeader && pageHeaderCompact ? (
     <Button
-      variant="primary"
+      variant={variant}
       icon={createIcon}
       size="icon"
       ariaLabel={effectiveCreateLabel}
@@ -45,7 +46,7 @@ export function renderCreateButton(model: ListToolbarModel): ReactNode {
     />
   ) : onCreate !== undefined ? (
     <Button
-      variant="primary"
+      variant={variant}
       icon={createIcon}
       onClick={onCreate}
       testId="render-list-create"

@@ -22,11 +22,19 @@ import { RenderList } from "../render-list.tsx";
 import { composeEmptyState } from "../render-list-toolbar.tsx";
 import { withPlusIconFallback } from "../render-list-toolbar-model.ts";
 
-const TestButton: ComponentType<ButtonProps> = ({ children, onClick, testId, size, icon }) => (
+const TestButton: ComponentType<ButtonProps> = ({
+  children,
+  onClick,
+  testId,
+  size,
+  icon,
+  variant,
+}) => (
   <button
     type="button"
     data-testid={testId}
     data-icon={icon}
+    data-variant={variant}
     data-size={size ?? "md"}
     onClick={() => {
       void onClick?.();
@@ -105,7 +113,7 @@ const newContractAction = {
 function renderList(
   compact: boolean,
   createPlacement: "header" | "toolbar",
-  placement: Pick<EntityListScreenDefinition, "toolbarActionsPlacement"> = {},
+  placement: Pick<EntityListScreenDefinition, "toolbarActionsPlacement" | "createVariant"> = {},
   withAction = false,
   createIcon?: EntityListScreenDefinition["createIcon"],
 ): void {
@@ -201,6 +209,28 @@ describe("RenderList createIcon", () => {
       expected,
     );
   });
+});
+
+describe("RenderList createVariant", () => {
+  test.each([false, true])(
+    "compact=%p: the header create button is primary by default",
+    (compact) => {
+      renderList(compact, "header");
+      expect(rtlScreen.getByTestId("render-list-create").getAttribute("data-variant")).toBe(
+        "primary",
+      );
+    },
+  );
+
+  test.each([false, true])(
+    "compact=%p: createVariant secondary renders a secondary button",
+    (compact) => {
+      renderList(compact, "header", { createVariant: "secondary" });
+      expect(rtlScreen.getByTestId("render-list-create").getAttribute("data-variant")).toBe(
+        "secondary",
+      );
+    },
+  );
 });
 
 describe("RenderList toolbarActionsPlacement", () => {

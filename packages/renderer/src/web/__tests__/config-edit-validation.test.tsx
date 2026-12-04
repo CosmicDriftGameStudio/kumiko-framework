@@ -77,8 +77,10 @@ describe("KumikoScreen / configEdit validation", () => {
     await user.clear(maxInput);
     await user.type(maxInput, "5000");
     const submit = screen.getByTestId("render-edit-submit") as HTMLButtonElement;
-    // Message stands at the field right after typing and Save stays locked until it is fixed.
+    // Save is locked at once; the message waits until the field is left, then follows the typing.
     expect(submit.disabled).toBe(true);
+    expect(screen.queryByTestId("field-maxUploadMb-errors")).toBeNull();
+    await user.tab();
     expect(screen.getByTestId("field-maxUploadMb-errors").textContent).toBe(
       "Must be 1000 or less.",
     );
@@ -130,6 +132,7 @@ describe("KumikoScreen / configEdit validation", () => {
     await waitFor(() => screen.getByTestId("render-edit-form"));
     const ibanInput = screen.getByTestId("field-iban").querySelector("input") as HTMLInputElement;
     await user.type(ibanInput, "DE89 3704 0044 0532 0130 01");
+    await user.tab();
     expect(screen.getByTestId("field-iban-errors").textContent).toContain("Invalid IBAN");
     expect((screen.getByTestId("render-edit-submit") as HTMLButtonElement).disabled).toBe(true);
     await user.click(screen.getByTestId("render-edit-submit"));
@@ -217,6 +220,7 @@ describe("KumikoScreen / configEdit validation", () => {
       .getByTestId("field-website")
       .querySelector("input") as HTMLInputElement;
     await user.type(websiteInput, "!");
+    await user.tab();
     expect(screen.getByTestId("field-website-errors").textContent).toContain("Invalid web address");
   });
 });

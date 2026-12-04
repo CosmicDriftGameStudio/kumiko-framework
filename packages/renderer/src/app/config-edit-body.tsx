@@ -33,6 +33,7 @@ import { usePrimitives } from "../primitives.tsx";
 import { screenFillsHeight } from "../screen-fills-height.ts";
 import { useClientActionRuntime } from "./client-actions.tsx";
 import { ConfigEditActionRow } from "./config-edit-action-row.tsx";
+import { ConfigEditPreviewCard } from "./config-edit-preview.tsx";
 import {
   buildConfigEditSchema,
   synthesizeConfigEditEntity,
@@ -552,6 +553,7 @@ export function ConfigEditBody({
       )[String(value)];
   };
   const compact = screen.compact === true;
+  const previewSpec = screen.preview;
   const form = (
     <RenderEdit
       screen={synthScreen}
@@ -587,6 +589,18 @@ export function ConfigEditBody({
         markChangedFields: true,
       })}
       {...actionRowsAfterField(screen.actions, effectiveTranslate)}
+      {...(previewSpec !== undefined && {
+        sidebarContent: (values: Readonly<Record<string, unknown>>) => (
+          <ConfigEditPreviewCard
+            preview={previewSpec}
+            values={values}
+            translate={effectiveTranslate}
+            labelOf={(fieldName) =>
+              effectiveTranslate(screen.fieldLabels?.[fieldName] ?? fieldName)
+            }
+          />
+        ),
+      })}
       {...(screen.fieldDescriptions !== undefined && {
         fieldDescription: (fieldName: string) => {
           const key = screen.fieldDescriptions?.[fieldName];

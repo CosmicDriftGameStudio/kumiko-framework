@@ -1,4 +1,5 @@
 import { type ConfigKeyDefinition, createTenantConfig } from "@cosmicdrift/kumiko-framework/engine";
+import type { ConfigEditPreview } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { CheckedTextFormat } from "@cosmicdrift/kumiko-types/field-format";
 import type { NavIconKey } from "@cosmicdrift/kumiko-types/nav";
 
@@ -44,6 +45,23 @@ const COMPANY_KEY_LAYOUT: Readonly<Record<CompanyDataKey, CompanyKeyLayout>> = {
   companyBic: { icon: "hash", section: "bank" },
 };
 
+// Mirrors the letterhead layout: sender block on top, legal and bank details in the footer.
+export const COMPANY_LETTERHEAD_PREVIEW: ConfigEditPreview = {
+  title: "tenant.company.preview.title",
+  emptyHint: "tenant.company.preview.empty",
+  head: [
+    { fields: ["companyAddress"] },
+    { fields: ["companyPhone", "companyEmail", "companyWebsite"] },
+  ],
+  foot: [
+    { fields: ["companyManagement"] },
+    { fields: ["companyRegister"] },
+    { fields: ["companyVatId"], labeled: true },
+    { fields: ["companyBank"] },
+    { fields: ["companyIban", "companyBic"], labeled: true },
+  ],
+};
+
 export function companyI18nKey(key: CompanyDataKey): string {
   return `tenant.company.${key}`;
 }
@@ -74,6 +92,7 @@ export function companyDataConfig(key: CompanyDataKey): ConfigKeyDefinition<"tex
       section: COMPANY_SECTION_I18N_KEYS[layout.section],
       ...(layout.hasHint && { description: companyHintI18nKey(key) }),
       ...(layout.multiline && { multiline: true as const }),
+      ...(key === "companyAddress" && { preview: COMPANY_LETTERHEAD_PREVIEW }),
     },
   });
 }

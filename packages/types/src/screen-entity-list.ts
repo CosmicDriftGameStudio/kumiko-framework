@@ -803,6 +803,8 @@ export type EntityListScreenDefinition = {
   readonly createLabel?: string;
   /** Icon of the create button, default "plus". */
   readonly createIcon?: IconKey;
+  /** Emphasis of the create button next to the list header, default "primary". "secondary" lets another header action (a toolbar action with `style: "primary"`) be the main button while create stays reachable. */
+  readonly createVariant?: "primary" | "secondary";
   /** "toolbar": from `md` up (below md the compact header keeps its "+") the create button ends the filter row instead of standing in the header. Default "header". Needs a create button (no `allowCreate: false`). */
   readonly createPlacement?: "header" | "toolbar";
   /** From `sm` up, a "Sorted by" select in the filter row (same options as the narrow sort control); column headers stay sortable. */

@@ -9,6 +9,7 @@ import type { PostDeleteHookFn, PostSaveHookFn, PreDeleteHookFn, PreSaveHookFn }
 import type { TenantId } from "./identifiers.ts";
 import type { NavIconKey } from "./nav-icon.ts";
 import type { DashboardCustomPanel, DashboardScreenPanel } from "./screen.ts";
+import type { ConfigEditPreview } from "./screen-custom-config.ts";
 import type { TenantDb } from "./tenant-db-types.ts";
 
 // --- Config ---
@@ -200,6 +201,8 @@ export type ConfigMask = {
   readonly section?: string;
   /** Only for type "text": the generated settings screen shows a multi-line input, so values such as an address or a list of names keep their line breaks. */
   readonly multiline?: true;
+  /** A live preview card beside the generated settings screen; one key per screen is enough. Lines name the screen's field ids (the short key names). */
+  readonly preview?: ConfigEditPreview;
 };
 
 export type ConfigDefinition = {

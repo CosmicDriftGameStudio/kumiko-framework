@@ -43,6 +43,8 @@ import type { AccessRule } from "./types/handlers.ts";
 
 import type { NavDefinition, NavIconKey } from "./types/nav.ts";
 import type {
+  ConfigEditPreview,
+  ConfigEditPreviewLine,
   ConfigEditScreenDefinition,
   DashboardPanelDefinition,
   DashboardScreenDefinition,
@@ -878,6 +880,49 @@ function buildSettingsWorkspace(navs: readonly NavDefinition[]): WorkspaceSchema
   };
 }
 
+// Mask options that belong to the whole screen: one key carrying them is enough.
+function screenWideMaskOptions(
+  keys: readonly MaskedKey[],
+  fieldId: (k: MaskedKey) => string,
+  screenName: string,
+): Pick<ConfigEditScreenDefinition, "compact" | "preview"> {
+  const preview = keys.find((k) => k.def.mask?.preview !== undefined)?.def.mask?.preview;
+  return {
+    ...(keys.some((k) => k.def.mask?.compact === true) && { compact: true as const }),
+    ...(preview !== undefined && {
+      preview: resolvePreviewFields(preview, keys, fieldId, screenName),
+    }),
+  };
+}
+
+// A preview names fields by the declared key name (like optionsQuery field refs); the screen's field id differs for a qualified (foreign group / selector) key.
+function resolvePreviewFields(
+  preview: ConfigEditPreview,
+  keys: readonly MaskedKey[],
+  fieldId: (k: MaskedKey) => string,
+  screenName: string,
+): ConfigEditPreview {
+  const idByShortKey = new Map(keys.map((k) => [k.shortKey, fieldId(k)]));
+  const resolveLines = (lines: readonly ConfigEditPreviewLine[]): ConfigEditPreviewLine[] =>
+    lines.map((line) => ({
+      ...line,
+      fields: line.fields.map((name) => {
+        const id = idByShortKey.get(toKebab(name));
+        if (id === undefined) {
+          throw new Error(
+            `[Settings-Hub] screen "${screenName}": preview names field "${name}", which is not a key of this screen (known: ${[...idByShortKey.keys()].join(", ")}).`,
+          );
+        }
+        return id;
+      }),
+    }));
+  return {
+    ...preview,
+    head: resolveLines(preview.head),
+    ...(preview.foot !== undefined && { foot: resolveLines(preview.foot) }),
+  };
+}
+
 function buildScreen(
   shortId: string,
   scope: ConfigScope,
@@ -962,7 +1007,7 @@ function buildScreen(
     configKeys,
     fields,
     fieldLabels,
-    ...(keys.some((k) => k.def.mask?.compact === true) && { compact: true as const }),
+    ...screenWideMaskOptions(keys, fieldId, `${feature}:${shortId}`),
     ...(Object.keys(fieldDescriptions).length > 0 && { fieldDescriptions }),
     ...(requiredFields.length > 0 && { requiredFields }),
     ...(screenDescription !== undefined && { description: screenDescription }),

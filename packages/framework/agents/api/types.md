@@ -2667,6 +2667,7 @@ type EmptyStateProps = { // Calm centered "nothing here" page: icon in a soft ci
   actions?: ReactNode;
   testId?: string;
 };
+type FieldCellWidth = "text" | "number" | "money" | "date" | "timestamp" | "select" | "full" | "toggle"; // Width class of a field cell inside a `flow` grid: sized by what the field holds.
 type PromoPanelAction =
   | {
     label: string;
@@ -2806,7 +2807,6 @@ type DialogProps = { // Modal dialog for confirmations or compact sub-forms.
   children?: ReactNode; // Optional additional content between the description and buttons, such as an input when the dialog also collects data.
   testId?: string;
 };
-type FieldCellWidth = "text" | "number" | "money" | "date" | "timestamp" | "select" | "full" | "toggle"; // Width class of a field cell inside a `flow` grid: sized by what the field holds.
 type FillContainerProps = { // Chromeless flex-fill layout host — no title, no card frame, no padding, just a container that sizes to its content and, once the ancestor chain is height-constrained, shrinks so one scrolling child can scroll internally instead of the page growing.
   children: ReactNode;
   testId?: string;
@@ -3469,6 +3469,7 @@ type ConfigMask = {
   compact?: true; // Draws the generated settings screen of this key compact (like `configEdit` `compact: true`: no origin icon or reset link, no accent bar, large section labels, no name-derived field icons).
   section?: string; // i18n key of a section title: keys sharing it form their own titled section on the generated settings screen, after the untitled-by-mask keys.
   multiline?: true; // Only for type "text": the generated settings screen shows a multi-line input, so values such as an address or a list of names keep their line breaks.
+  preview?: ConfigEditPreview; // A live preview card beside the generated settings screen; one key per screen is enough.
 };
 type ConfigSeedDef = {
   key: string;

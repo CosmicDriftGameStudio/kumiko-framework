@@ -154,6 +154,18 @@ type ConfigEditAction = { // A button row on a configEdit form that calls a writ
   afterField: string; // Field (from the layout) after which the row is drawn.
   successMessage?: string; // Shown after a successful call; without it a success stays silent.
 };
+type ConfigEditPreview = { // A card beside the configEdit form (below it on narrow screens), drawn live from the current, also unsaved, form values.
+  title: string; // i18n key of the card title.
+  emptyHint: string; // i18n key shown while every line is empty.
+  head: ConfigEditPreviewLine[];
+  foot?: ConfigEditPreviewLine[]; // Drawn below a divider, after the head.
+};
+type ConfigEditPreviewLine = { // One line of a configEdit preview: the non-empty values of `fields` (form field names) joined by `separator`.
+  fields: string[];
+  separator?: string; // Default " · ".
+  emphasis?: "strong";
+  labeled?: true; // Prefixes each value with its field label (e.g. "IBAN DE89 ...").
+};
 type CustomScreenDefinition = {
   id: string;
   type: "custom";

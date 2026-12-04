@@ -12,6 +12,9 @@ export type RenderEditForm<TValues extends FormValues> = UseFormResult<TValues> 
   readonly scopeFieldNames: readonly string[] | undefined;
   readonly writeVerb: "create" | "update";
   readonly clearErrorsOnInput: (changedField: string) => void;
+  /** Live validation (`validateOnChange`) starts for a field once the user has left it after editing it. */
+  readonly markFieldLeft: (fieldName: string) => void;
+  readonly hasLeftField: (fieldName: string) => boolean;
 };
 
 // Must be computed before submitConfig/useForm bakes it in (the controller
@@ -126,5 +129,26 @@ export function useRenderEditForm<TValues extends FormValues, TCtx>(
     controller.rebase();
   }, [refreshToken, controller, initial]);
 
-  return { controller, snapshot, scopeFieldNames, writeVerb, clearErrorsOnInput };
+  const leftFieldsRef = useRef(new Set<string>());
+  const isDirty = snapshot.isDirty;
+  useEffect(() => {
+    if (!isDirty) leftFieldsRef.current.clear();
+  }, [isDirty]);
+  const markFieldLeft = (fieldName: string): void => {
+    // skip: a field the user only passed through shows no error
+    if (!(fieldName in controller.getSnapshot().changes)) return;
+    leftFieldsRef.current.add(fieldName);
+    controller.validate([fieldName]);
+  };
+  const hasLeftField = (fieldName: string): boolean => leftFieldsRef.current.has(fieldName);
+
+  return {
+    controller,
+    snapshot,
+    scopeFieldNames,
+    writeVerb,
+    clearErrorsOnInput,
+    markFieldLeft,
+    hasLeftField,
+  };
 }
