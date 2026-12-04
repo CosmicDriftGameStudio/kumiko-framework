@@ -789,6 +789,7 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
   "billing-foundation:write:switch-plan:field:tier": "Plan",
   "billing-foundation:write:switch-plan:title": "Switch plan",
   "billing-foundation:write:create-checkout-session:field:consent": "Consent",
+  "billing-foundation:write:request-contract-termination:field:contractReference": "Contract",
   "billing-foundation:write:request-contract-termination:field:customerReference":
     "Customer reference",
   "billing-foundation:write:request-contract-termination:field:declarationType": "Declaration",

@@ -308,6 +308,7 @@ type DeclarationInput = {
   readonly declarationType?: "termination" | "withdrawal";
   readonly terminationKind?: "ordinary" | "extraordinary";
   readonly reason?: string;
+  readonly contractReference?: string;
 };
 
 function declarationPayload(input: DeclarationInput) {
@@ -318,6 +319,7 @@ function declarationPayload(input: DeclarationInput) {
     email: input.email,
     locale: "de",
     ...(input.reason !== undefined && { reason: input.reason }),
+    ...(input.contractReference !== undefined && { contractReference: input.contractReference }),
   };
 }
 
@@ -388,13 +390,18 @@ function mailsTo(address: string) {
 }
 
 const REVOKE_LINK_PARAGRAPH = /<p>[^<]*<a href="[^"]*zuruecknehmen[^"]*"[^>]*>[^<]*<\/a><\/p>/;
+const CONTRACT_END_ROW = /<tr[^>]*>(?:(?!<\/tr>)[\s\S])*Vertragsende:(?:(?!<\/tr>)[\s\S])*<\/tr>/;
+const CONTRACT_END_DATE_DE = formatReceivedAt("2026-11-02T00:00:00Z", "de");
+const CONTRACT_END_DATE_EN = formatReceivedAt("2026-11-02T00:00:00Z", "en");
 
 // Strips what legitimately differs per request so receipts of different
-// branches can be compared byte for byte. The revoke link is the one intended
-// difference: it only goes to the entered address, and only for a match.
+// branches can be compared byte for byte. The revoke link and the contract end
+// row are the intended differences: they only go to the entered address, and
+// only for a match.
 function normalizedReceipt(html: string, receipt: DeclarationReceipt, email: string): string {
   return html
     .replace(REVOKE_LINK_PARAGRAPH, "")
+    .replace(CONTRACT_END_ROW, "")
     .replaceAll(receipt.requestId, "<REQUEST_ID>")
     .replaceAll(formatReceivedAt(receipt.receivedAtIso, "de"), "<RECEIVED_AT>")
     .replaceAll(email, "<EMAIL>");
@@ -421,7 +428,26 @@ describe("public pages", () => {
     expect(html).toContain(title);
     expect(html).toContain('name="email"');
     expect(html).toContain('name="declarationType"');
+    expect(html).toContain('name="contractReference"');
+    expect(html).toContain('data-kumiko-page-step="form"');
   });
+
+  test.each([
+    ["/legal/kuendigen", "nur bei außerordentlicher Kündigung nötig", "Nur nötig, wenn du mehrere"],
+    [
+      "/legal/cancel",
+      "only needed for an extraordinary termination",
+      "Only needed if you have more",
+    ],
+  ])(
+    "GET %s shows the reason and contract hints and the end-of-period text",
+    async (path, reasonHint, contractHint) => {
+      const html = await (await stack.app.request(path, {}, nextClientIp())).text();
+      expect(html).toContain(`(${reasonHint})`);
+      expect(html).toContain(contractHint);
+      expect(html).toMatch(/billing period|Abrechnungszeitraums/);
+    },
+  );
 
   async function postForm(path: string, fields: Record<string, string>, clientIp: string) {
     return stack.app.request(
@@ -441,6 +467,7 @@ describe("public pages", () => {
     name: "<script>alert(1)</script>",
     email: "page@example.com",
     customerReference: '"><img src=x onerror=alert(2)>',
+    contractReference: '"><img src=y onerror=alert(4)>',
     reason: "<script>alert(3)</script> because",
   };
 
@@ -456,6 +483,9 @@ describe("public pages", () => {
     expect(html).toContain("Cancel now");
     expect(html).not.toContain("<script>alert");
     expect(html).not.toContain("<img src=x");
+    expect(html).not.toContain("<img src=y");
+    expect(html).toContain('data-kumiko-page-step="review"');
+    expect(html).toContain("Contract");
   });
 
   test("invalid input returns the form again with messages and no declaration", async () => {
@@ -479,11 +509,13 @@ describe("public pages", () => {
     const requestId = WRITE_REQUEST_ID_PATTERN.exec(html)?.[0];
     expect(requestId).toBeDefined();
     expect(html).toContain("Deine Erklärung ist eingegangen");
+    expect(html).toContain('data-kumiko-page-step="result"');
     expect(html).toMatch(/Eingegangen am: <strong>[^<]+\d{2}:\d{2}:\d{2}/);
     await stack.drainJobs();
     expect(mailsTo("page@example.com")).toHaveLength(1);
     const mailHtml = mailsTo("page@example.com")[0]?.html ?? "";
     expect(mailHtml).not.toContain("alert(1)");
+    expect(mailHtml).not.toContain("alert(4)");
   });
 
   test.each([
@@ -571,6 +603,7 @@ describe("public declaration through /api/write", () => {
     const receiptHtml = mails[0]?.html ?? "";
     expect(receiptHtml.indexOf("Hallo,")).toBeGreaterThan(-1);
     expect(receiptHtml.indexOf("Hallo,")).toBeLessThan(receiptHtml.indexOf("wir bestätigen"));
+    expect(receiptHtml).toContain(`Vertragsende: ${CONTRACT_END_DATE_DE}`);
     expect(mailsTo(OPERATOR_EMAIL)).toHaveLength(0);
   });
 
@@ -599,8 +632,11 @@ describe("public declaration through /api/write", () => {
     const ambiguousMail = mailsTo(ambiguousEmail)[0];
     expect(matchedMail && unknownMail && ambiguousMail).toBeTruthy();
     expect(matchedMail?.html).toMatch(REVOKE_LINK_PARAGRAPH);
+    expect(matchedMail?.html).toContain("Vertragsende:");
     expect(unknownMail?.html).not.toContain("zuruecknehmen");
     expect(ambiguousMail?.html).not.toContain("zuruecknehmen");
+    expect(unknownMail?.html).not.toContain("Vertragsende");
+    expect(ambiguousMail?.html).not.toContain("Vertragsende");
     const expected = normalizedReceipt(matchedMail?.html ?? "", matched, matchedEmail);
     expect(normalizedReceipt(unknownMail?.html ?? "", unknown, unknownEmail)).toBe(expected);
     expect(normalizedReceipt(ambiguousMail?.html ?? "", ambiguous, ambiguousEmail)).toBe(expected);
@@ -821,6 +857,9 @@ describe("terminate-contract (account path)", () => {
       { providerSubscriptionId: "sub_account_term", when: "period-end" },
     ]);
     expect(mailsTo("admin-term@example.com")).toHaveLength(1);
+    expect(mailsTo("admin-term@example.com")[0]?.html).toContain(
+      `Contract ends: ${CONTRACT_END_DATE_EN}`,
+    );
     expect(mailsTo(OPERATOR_EMAIL)).toHaveLength(0);
     const events = await eventsOf(
       subscriptionAggregateId(testTenantId(8110)),
@@ -1078,6 +1117,7 @@ describe("public pages on a host-resolved tenant", () => {
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html).toContain("Deine Erklärung ist eingegangen");
+    expect(html).toContain('data-kumiko-page-step="result"');
     const requestId = WRITE_REQUEST_ID_PATTERN.exec(html)?.[0] ?? "";
     await hostStack.drainJobs();
 
@@ -1402,7 +1442,7 @@ describe("wrapLayout and slash redirects with custom paths", () => {
     expect(html).toContain(`data-lang="${lang}"`);
     expect(html).toContain('data-slug="contract-termination"');
     expect(html).toContain(`data-alternates='${JSON.stringify(CUSTOM_PATHS)}'`);
-    expect(html).toContain('<div data-kumiko-page="contract-termination">');
+    expect(html).toContain('<div data-kumiko-page="contract-termination" data-kumiko-page-step="');
   }
 
   test("form, review, result, 429 and error pages render inside the layout", async () => {
@@ -1411,6 +1451,7 @@ describe("wrapLayout and slash redirects with custom paths", () => {
     const formHtml = await form.text();
     expectInLayout(formHtml, "de");
     expect(formHtml).toContain('data-kumiko-form="contract-termination"');
+    expect(formHtml).toContain('data-kumiko-page-step="form"');
     expect(formHtml).toContain('data-kumiko-field-group="email"');
 
     const review = await postStep(
@@ -1424,6 +1465,7 @@ describe("wrapLayout and slash redirects with custom paths", () => {
     const reviewHtml = await review.text();
     expectInLayout(reviewHtml, "en");
     expect(reviewHtml).toContain("data-kumiko-review-table");
+    expect(reviewHtml).toContain('data-kumiko-page-step="review"');
     expect(reviewHtml).toContain('data-kumiko-button="confirm"');
 
     const result = await postStep(
@@ -1434,7 +1476,9 @@ describe("wrapLayout and slash redirects with custom paths", () => {
       tenantHost,
     );
     expect(result.status).toBe(200);
-    expectInLayout(await result.text(), "de");
+    const resultHtml = await result.text();
+    expectInLayout(resultHtml, "de");
+    expect(resultHtml).toContain('data-kumiko-page-step="result"');
 
     const ip = nextClientIp();
     for (let i = 0; i < 5; i += 1) {

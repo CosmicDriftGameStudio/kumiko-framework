@@ -19,12 +19,18 @@ describe("formal address form", () => {
   test("German form page has no du forms with addressForm formal", async () => {
     const html = await germanFormHtml("formal");
     expect(html).toContain("Sie brauchen dafür kein Kundenkonto");
+    expect(html).toContain("Das genaue Datum bestätigen wir Ihnen per E-Mail");
+    expect(html).toContain("Nur nötig, wenn Sie mehrere Verträge bei uns haben.");
+    expect(html).toContain("(nur bei außerordentlicher Kündigung nötig)");
+    expect(html).toContain('data-kumiko-page-step="form"');
     expect(html).not.toMatch(INFORMAL_PRONOUN);
   });
 
   test("German form page keeps the du wording without the option", async () => {
     const html = await germanFormHtml();
     expect(html).toContain("Du brauchst dafür kein Kundenkonto");
+    expect(html).toContain("Das genaue Datum bestätigen wir dir per E-Mail");
+    expect(html).toContain("Nur nötig, wenn du mehrere Verträge bei uns hast.");
   });
 
   test("receipt subject and body have no du forms when formal", () => {
@@ -40,6 +46,16 @@ describe("formal address form", () => {
     const body = terminationReceiptTemplate("formal")["de"]?.body ?? "";
     expect(body).toContain("Ihrer Erklärung");
     expect(body).not.toMatch(INFORMAL_PRONOUN);
+    const withEnd = terminationReceiptVariables({
+      ...args,
+      contractEndsAtIso: "2026-11-02T00:00:00Z",
+    });
+    expect(withEnd.details.at(-1)?.text).toStartWith("Vertragsende: ");
+    expect(
+      terminationReceiptVariables(args)
+        .details.map((row) => row.text)
+        .join(),
+    ).not.toContain("Vertragsende");
     expect(terminationReceiptVariables(args).subject).toBe("Eingangsbestätigung deiner Kündigung");
     expect(terminationReceiptTemplate()["de"]?.body).toContain("deiner Erklärung");
   });

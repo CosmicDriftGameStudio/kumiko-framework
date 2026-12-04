@@ -4,6 +4,7 @@ import {
   consentTextVersion,
   documentsAcknowledgementTextFor,
   legalLinksFor,
+  recordedConsentCheckboxTexts,
   refundLinkFor,
   resolveConsentLocale,
 } from "../consumer-protection/consent-text.ts";
@@ -33,6 +34,36 @@ describe("consent text", () => {
     expect(consentTextVersion("de")).toMatch(/^[0-9a-f]{16}$/);
     expect(consentTextVersion("de")).toBe(consentTextVersion("de"));
     expect(consentTextVersion("de")).not.toBe(consentTextVersion("en"));
+  });
+
+  test("the early-performance checkbox names the compensation owed on withdrawal", () => {
+    expect(CONSENT_TEXTS.de.earlyPerformance).toContain("Wertersatz");
+    expect(CONSENT_TEXTS.en.earlyPerformance).toContain("proportionate amount");
+    expect(consentTextVersion("de")).toBe("3ff074ed0ed33a21");
+    expect(consentTextVersion("en")).toBe("44c428dc3ef7e011");
+  });
+
+  test("stored versions resolve to the wording the buyer ticked, current and superseded", () => {
+    for (const locale of ["de", "en"] as const) {
+      const current = recordedConsentCheckboxTexts(consentTextVersion(locale), locale);
+      expect(current?.earlyPerformance).toBe(CONSENT_TEXTS[locale].earlyPerformance);
+    }
+    const oldDe = recordedConsentCheckboxTexts("250fb76ba2c88170", "de");
+    expect(oldDe?.earlyPerformance).toContain("mit der Ausführung des Vertrags beginnt.");
+    expect(oldDe?.earlyPerformance).not.toContain("Wertersatz");
+    const oldEn = recordedConsentCheckboxTexts("b015ba10668cf5e9", "en");
+    expect(oldEn?.earlyPerformance).not.toContain("proportionate");
+    expect(oldEn?.withdrawalLoss).toBe(CONSENT_TEXTS.en.withdrawalLoss);
+  });
+
+  test("an unknown version, a wrong locale or a missing documents text resolves to nothing", () => {
+    expect(recordedConsentCheckboxTexts("0000000000000000", "de")).toBeUndefined();
+    expect(recordedConsentCheckboxTexts("250fb76ba2c88170", "en")).toBeUndefined();
+    const documentsText = "Ich habe die AGB gelesen und bin mit ihnen einverstanden.";
+    expect(recordedConsentCheckboxTexts("250fb76ba2c88170", "de", documentsText)).toBeUndefined();
+    const withDocuments = consentTextVersion("de", documentsText);
+    expect(recordedConsentCheckboxTexts(withDocuments, "de", documentsText)).toBeDefined();
+    expect(recordedConsentCheckboxTexts(withDocuments, "de")).toBeUndefined();
   });
 
   test("documents text joins the version only when given, per locale and refund variant", () => {

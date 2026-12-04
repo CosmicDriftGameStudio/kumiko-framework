@@ -51,7 +51,10 @@ const membershipRowsSchema = z.array(
   z.object({ tenantId: z.string().min(1), roles: z.array(z.string()) }),
 );
 
-const terminableResultSchema = z.object({ terminable: z.boolean() });
+const terminableResultSchema = z.object({
+  terminable: z.boolean(),
+  currentPeriodEndIso: z.string().min(1).nullable(),
+});
 
 function hasReasonWhenExtraordinary(value: {
   readonly terminationKind: ContractTerminationKind;
@@ -68,6 +71,7 @@ export const requestContractTerminationSchema = z
     name: z.string().min(1).max(200),
     email: z.email(),
     customerReference: z.string().max(200).optional(),
+    contractReference: z.string().max(200).optional(),
     locale: z.enum(["de", "en"]).optional(),
   })
   .strict()
@@ -107,6 +111,7 @@ function needsOperatorNotice(declaration: {
 type TerminationMailPlan = OperatorNoticePlan & {
   readonly declaration: TerminationDeclaration;
   readonly revokeUrl?: string;
+  readonly contractEndsAtIso?: string;
 };
 
 function receiptWithheldReasons(verdict: ReceiptMailVerdict): readonly OperatorNoticeReason[] {
@@ -137,6 +142,9 @@ async function sendTerminationMails(
           addressForm: consumerProtection.addressForm,
         }),
         ...(plan.revokeUrl !== undefined && { revokeUrl: plan.revokeUrl }),
+        ...(plan.contractEndsAtIso !== undefined && {
+          contractEndsAtIso: plan.contractEndsAtIso,
+        }),
       }),
       locale: plan.locale,
       priority: "critical",
@@ -145,9 +153,11 @@ async function sendTerminationMails(
   const reasons = [...plan.reasons, ...receiptWithheldReasons(receiptVerdict)];
   // skip: no operator notice needed for this declaration
   if (reasons.length === 0) return;
-  const { revokeUrl: _revokeUrl, ...noticePlan } = plan;
+  const { revokeUrl: _revokeUrl, contractEndsAtIso: _contractEndsAtIso, ...noticePlan } = plan;
   await notifyOperator(ctx, consumerProtection, { ...noticePlan, reasons });
 }
+
+type TerminableTenant = { readonly tenantId: string; readonly currentPeriodEndIso: string | null };
 
 // Tenants the entered email can terminate a contract for: tenants where the
 // user holds a purchase role and the subscription is not terminal. Every identity
@@ -157,7 +167,7 @@ async function findTerminableTenantIds(
   options: ResolvedBillingFoundationOptions,
   requestTenantId: string,
   email: string,
-): Promise<readonly string[]> {
+): Promise<readonly TerminableTenant[]> {
   declareEscapeHatch({
     reason:
       "anonymous declarant has no session — finds the contract by email via user:find-for-auth and tenant:memberships as a system user; the calling handler declares its own escapeHatch",
@@ -183,7 +193,7 @@ async function findTerminableTenantIds(
         .map((membership) => membership.tenantId),
     ),
   ];
-  const terminable: string[] = [];
+  const terminable: TerminableTenant[] = [];
   for (const tenantId of adminTenantIds) {
     const probe = terminableResultSchema.safeParse(
       await ctx.dispatch.queryAs(
@@ -192,7 +202,9 @@ async function findTerminableTenantIds(
         {},
       ),
     );
-    if (probe.success && probe.data.terminable) terminable.push(tenantId);
+    if (probe.success && probe.data.terminable) {
+      terminable.push({ tenantId, currentPeriodEndIso: probe.data.currentPeriodEndIso });
+    }
   }
   return terminable;
 }
@@ -223,6 +235,7 @@ export function createRequestContractTerminationHandler(
       const locale = resolveConsentLocale(payload.locale);
       let matchedTenantId: string | undefined;
       let revokeUrl: string | undefined;
+      let contractEndsAtIso: string | undefined;
 
       const candidates = await findTerminableTenantIds(
         ctx,
@@ -232,10 +245,13 @@ export function createRequestContractTerminationHandler(
       );
       const [onlyCandidate] = candidates;
       if (candidates.length === 1 && onlyCandidate !== undefined) {
-        matchedTenantId = onlyCandidate;
+        matchedTenantId = onlyCandidate.tenantId;
+        if (terminationKind === "ordinary" && declarationType === "termination") {
+          contractEndsAtIso = onlyCandidate.currentPeriodEndIso ?? undefined;
+        }
         const revocation = createRevocationToken();
         const declared = await ctx.dispatch.writeAs(
-          createSystemUser(onlyCandidate),
+          createSystemUser(onlyCandidate.tenantId),
           SubscriptionFoundationHandlers.declareContractTermination,
           {
             requestId,
@@ -254,7 +270,7 @@ export function createRequestContractTerminationHandler(
             locale,
             requestId,
             token: revocation.token,
-            tenantId: onlyCandidate,
+            tenantId: onlyCandidate.tenantId,
           });
         }
       } else {
@@ -287,11 +303,15 @@ export function createRequestContractTerminationHandler(
           ...(payload.customerReference !== undefined && {
             customerReference: payload.customerReference,
           }),
+          ...(payload.contractReference !== undefined && {
+            contractReference: payload.contractReference,
+          }),
           ...(payload.reason !== undefined && { reason: payload.reason }),
         },
         reasons,
         ...(matchedTenantId !== undefined && { tenantId: matchedTenantId }),
         ...(revokeUrl !== undefined && { revokeUrl }),
+        ...(contractEndsAtIso !== undefined && { contractEndsAtIso }),
       });
 
       return {
@@ -374,6 +394,8 @@ export function createTerminateContractHandler(
         ],
         tenantId,
         providerCancel: data.providerCancel,
+        ...(declarationType === "termination" &&
+          data.effectiveAtIso !== null && { contractEndsAtIso: data.effectiveAtIso }),
       });
 
       return {

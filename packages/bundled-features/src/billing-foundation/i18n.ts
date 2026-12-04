@@ -209,6 +209,7 @@ export const BILLING_FOUNDATION_HANDLER_I18N = handlerTranslationKeys("billing-f
         name: { en: "Name" },
         email: { en: "Email" },
         customerReference: { en: "Customer reference" },
+        contractReference: { en: "Contract" },
         locale: { en: "Language" },
       },
     },
