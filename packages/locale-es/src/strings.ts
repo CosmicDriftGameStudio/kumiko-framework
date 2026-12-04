@@ -2886,7 +2886,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "helpdesk:entity:helpdesk-request:field:replyCount": "Respuestas",
   "helpdesk:report.submit": "Enviar el aviso",
   "helpdesk:reply.submit": "Enviar respuesta",
-  "screen:report.title": "Informar de un error",
+  "screen:report.title": "Contactar con soporte",
   "screen:my-requests.title": "Mis avisos",
   "screen:request-list.title": "Consultas",
   "screen:request-detail.title": "Consulta",
@@ -2894,7 +2894,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "screen:reply-mail.title": "Responder",
   "screen:forwarding.title": "Reenvío de consultas",
   "helpdesk:report.summary":
-    "Este formulario es para errores del software. Las preguntas sobre tu trabajo las responden la IA y las guías. La respuesta llega por correo y en «Mis avisos», normalmente el mismo día laborable.",
+    "La respuesta llega por correo a la dirección de tu cuenta y aparece en «Mis avisos», normalmente el mismo día laborable.",
   "helpdesk:report.section": "Tu aviso",
   "helpdesk:report.section.description":
     "Adjuntamos automáticamente la cuenta, la organización, la versión de la app y el navegador.",
@@ -2987,7 +2987,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "helpdesk:entity:helpdesk-delivery:field:status:option:failed": "Fallido",
   "helpdesk:entity:helpdesk-delivery:field:status:option:skipped": "Omitido",
   "helpdesk:entity:helpdesk-delivery:field:status:option:read": "Leído",
-  "helpdesk:report.hint": "Informar de un error en {appName}",
+  "helpdesk:report.hint": "Va directo al equipo de {appName}",
   "screen:guides.title": "Guías",
   "handbook-knowledge:guides.search.label": "Buscar guías",
   "handbook-knowledge:guides.search.placeholder": "¿En qué necesitas ayuda? Por ejemplo …",

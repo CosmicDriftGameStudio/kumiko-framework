@@ -2926,7 +2926,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "helpdesk:entity:helpdesk-request:field:replyCount": "Réponses",
   "helpdesk:report.submit": "Envoyer le signalement",
   "helpdesk:reply.submit": "Envoyer la réponse",
-  "screen:report.title": "Signaler une erreur",
+  "screen:report.title": "Contacter le support",
   "screen:my-requests.title": "Mes signalements",
   "screen:request-list.title": "Demandes",
   "screen:request-detail.title": "Demande",
@@ -2934,7 +2934,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "screen:reply-mail.title": "Répondre",
   "screen:forwarding.title": "Transfert des demandes",
   "helpdesk:report.summary":
-    "Ce formulaire sert à signaler des erreurs du logiciel. Les questions sur votre travail trouvent leur réponse auprès de l'IA et dans les guides. La réponse arrive par e-mail et sous « Mes signalements », en général le même jour ouvré.",
+    "La réponse arrive par e-mail à l'adresse de votre compte et figure sous « Mes signalements », en général le même jour ouvré.",
   "helpdesk:report.section": "Votre signalement",
   "helpdesk:report.section.description":
     "Nous joignons automatiquement le compte, l'organisation, la version de l'app et le navigateur.",
@@ -3028,7 +3028,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "helpdesk:entity:helpdesk-delivery:field:status:option:failed": "Échoué",
   "helpdesk:entity:helpdesk-delivery:field:status:option:skipped": "Ignoré",
   "helpdesk:entity:helpdesk-delivery:field:status:option:read": "Lu",
-  "helpdesk:report.hint": "Signaler une erreur dans {appName}",
+  "helpdesk:report.hint": "Arrive directement à l'équipe {appName}",
   "screen:guides.title": "Guides",
   "handbook-knowledge:guides.search.label": "Rechercher des guides",
   "handbook-knowledge:guides.search.placeholder":

@@ -46,8 +46,8 @@ export function createHelpdeskI18n(): Readonly<Record<string, LocalizedString>> 
     "helpdesk:entity:helpdesk-request:field:closedAt": { en: "Closed", de: "Abgeschlossen" },
     "helpdesk:entity:helpdesk-request:field:replyCount": { en: "Replies", de: "Antworten" },
     "helpdesk:report.hint": {
-      en: "Report an error in {appName}",
-      de: "Fehler in {appName} melden",
+      en: "Goes straight to the {appName} team",
+      de: "Geht direkt an das Team von {appName}",
     },
     "helpdesk:report.field.message.description": {
       en: "You do not need names or other personal data, the page is sent along.",
@@ -69,15 +69,15 @@ export function createHelpdeskI18n(): Readonly<Record<string, LocalizedString>> 
       en: "Now sends a test message to the chat.",
       de: "Schickt jetzt eine Testnachricht an den Chat.",
     },
-    "screen:report.title": { en: "Report an error", de: "Fehler melden" },
+    "screen:report.title": { en: "Contact support", de: "Support kontaktieren" },
     "screen:request-list.title": { en: "Requests", de: "Meldungen" },
     "screen:request-detail.title": { en: "Request", de: "Meldung" },
     "screen:reply.title": { en: "Reply", de: "Antworten" },
     "screen:reply-mail.title": { en: "Reply", de: "Antworten" },
     "screen:forwarding.title": { en: "Forwarding of requests", de: "Weiterleitung von Meldungen" },
     "helpdesk:report.summary": {
-      en: 'This form is for errors in the software. Questions about your work are answered by the AI and the guides. The answer comes by email and under "My reports", usually the same working day.',
-      de: "Dieses Formular ist für Fehler in der Software. Fragen zur Arbeit beantworten die KI und die Anleitungen. Die Antwort kommt per Mail und unter „Meine Meldungen“, meist am selben Werktag.",
+      en: 'The answer comes by email to your account address and appears under "My reports", usually the same working day.',
+      de: "Die Antwort kommt per Mail an die Adresse deines Kontos und steht unter „Meine Meldungen“, meist am selben Werktag.",
     },
     "helpdesk:report.section": { en: "Your report", de: "Deine Meldung" },
     "helpdesk:report.section.description": {

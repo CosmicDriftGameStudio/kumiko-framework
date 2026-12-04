@@ -386,7 +386,7 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
   "helpdesk:entity:helpdesk-request:field:replyCount": "Replies",
   "helpdesk:report.submit": "Send report",
   "helpdesk:reply.submit": "Send reply",
-  "screen:report.title": "Report an error",
+  "screen:report.title": "Contact support",
   "screen:my-requests.title": "My reports",
   "helpdesk:my-requests.description": "The answer comes by email and then appears here.",
   "screen:request-list.title": "Requests",
@@ -395,7 +395,7 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
   "screen:reply-mail.title": "Reply",
   "screen:forwarding.title": "Forwarding of requests",
   "helpdesk:report.summary":
-    'This form is for errors in the software. Questions about your work are answered by the AI and the guides. The answer comes by email and under "My reports", usually the same working day.',
+    'The answer comes by email to your account address and appears under "My reports", usually the same working day.',
   "helpdesk:report.section": "Your report",
   "helpdesk:report.section.description":
     "We attach account, app version and browser automatically.",
@@ -486,7 +486,7 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
   "helpdesk:entity:helpdesk-delivery:field:status:option:failed": "Failed",
   "helpdesk:entity:helpdesk-delivery:field:status:option:skipped": "Skipped",
   "helpdesk:entity:helpdesk-delivery:field:status:option:read": "Read",
-  "helpdesk:report.hint": "Report an error in {appName}",
+  "helpdesk:report.hint": "Goes straight to the {appName} team",
   "screen:guides.title": "Guides",
   "handbook-knowledge:guides.search.label": "Search guides",
   "handbook-knowledge:guides.search.placeholder": "What do you need help with? For example …",

@@ -2918,7 +2918,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "helpdesk:entity:helpdesk-request:field:replyCount": "Antworten",
   "helpdesk:report.submit": "Meldung senden",
   "helpdesk:reply.submit": "Antwort senden",
-  "screen:report.title": "Fehler melden",
+  "screen:report.title": "Support kontaktieren",
   "screen:my-requests.title": "Meine Meldungen",
   "helpdesk:my-requests.description": "Die Antwort kommt per Mail und steht dann hier.",
   "screen:request-list.title": "Meldungen",
@@ -2927,7 +2927,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "screen:reply-mail.title": "Antworten",
   "screen:forwarding.title": "Weiterleitung von Meldungen",
   "helpdesk:report.summary":
-    "Dieses Formular ist für Fehler in der Software. Fragen zur Arbeit beantworten die KI und die Anleitungen. Die Antwort kommt per Mail und unter „Meine Meldungen“, meist am selben Werktag.",
+    "Die Antwort kommt per Mail an die Adresse deines Kontos und steht unter „Meine Meldungen“, meist am selben Werktag.",
   "helpdesk:report.section": "Deine Meldung",
   "helpdesk:report.section.description":
     "Konto, App-Version und Browser hängen wir automatisch an.",
@@ -3019,7 +3019,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "helpdesk:entity:helpdesk-delivery:field:status:option:failed": "Fehlgeschlagen",
   "helpdesk:entity:helpdesk-delivery:field:status:option:skipped": "Übersprungen",
   "helpdesk:entity:helpdesk-delivery:field:status:option:read": "Gelesen",
-  "helpdesk:report.hint": "Fehler in {appName} melden",
+  "helpdesk:report.hint": "Geht direkt an das Team von {appName}",
   "screen:guides.title": "Anleitungen",
   "handbook-knowledge:guides.search.label": "Anleitungen durchsuchen",
   "handbook-knowledge:guides.search.placeholder": "Wobei brauchst du Hilfe? Zum Beispiel …",
