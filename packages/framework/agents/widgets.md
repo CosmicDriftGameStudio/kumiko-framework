@@ -151,6 +151,7 @@ Value exports of `@cosmicdrift/kumiko-renderer/web`.
 
 | Name | Description |
 | --- | --- |
+| `useActiveScreenId` | Qualified name (`<feature>:screen:<id>`) of the screen the shell currently shows; undefined outside a WorkspaceShell or while no screen resolved. |
 | `useBrowserNavApi` | React hook that builds a NavApi from browser history. |
 | `useBrowserTokensApi` | Builds a TokensApi for the browser. |
 | `useDebouncedValue` | Returns `value` once it has stopped changing for `delayMs`. |
@@ -165,6 +166,7 @@ Value exports of `@cosmicdrift/kumiko-renderer/web`.
 | `useIsNarrowViewport` |  |
 | `useIsViewportBelow` |  |
 | `useKeyDown` | Calls `handler` for every keydown on the window without a raw useEffect in app code (the no-raw-hooks lint forbids those). |
+| `useLastWorkScreenId` | Qualified name of the last screen shown in a workspace without placement "sidebar-footer", i.e. the last page the user worked on. |
 | `useLiveEvents` | Hook for a useQuery-like consumer. |
 | `useLocale` | Provides the current LocaleResolver and automatically subscribes to locale changes — the calling component re-renders when the language changes. |
 | `useNav` |  |
@@ -182,6 +184,7 @@ Value exports of `@cosmicdrift/kumiko-renderer/web`.
 | `useTokens` | Read-only tokens hook. |
 | `useTranslation` | `t("key", params)` resolves in this order: 1. |
 | `useUserRoles` |  |
+| `useWorkspaceIdForScreen` | Resolves the workspace whose nav lists a screen (qualified name), so a link can switch there instead of opening the screen inside the current workspace; undefined when none lists it. |
 
 ## Functions
 

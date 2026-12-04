@@ -187,6 +187,7 @@
     "./document-draft/web": "./src/document-draft/web/index.ts",
     "./signature/static-sign": "./src/signature/static-sign.ts",
     "./handbook-knowledge": "./src/handbook-knowledge/index.ts",
+    "./handbook-knowledge/web": "./src/handbook-knowledge/web/index.ts",
     "./page-render": "./src/page-render/index.ts",
     "./page-render/web": "./src/page-render/web.ts",
     "./branding": "./src/branding/index.ts",
@@ -895,6 +896,10 @@
       "./signature/static-sign": {
         "types": "./dist/signature/static-sign.d.ts",
         "default": "./dist/signature/static-sign.js"
+      },
+      "./handbook-knowledge/web": {
+        "types": "./dist/handbook-knowledge/web/index.d.ts",
+        "default": "./dist/handbook-knowledge/web/index.js"
       },
       "./handbook-knowledge": {
         "types": "./dist/handbook-knowledge/index.d.ts",

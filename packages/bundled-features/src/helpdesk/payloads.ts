@@ -71,6 +71,7 @@ export const HelpdeskReportSchema = z
     subject: singleLine(HELPDESK_FIELD_LIMITS.subject),
     message: multiLine(HELPDESK_FIELD_LIMITS.message),
     phone,
+    page: pagePath,
     fileIds: z.array(z.uuid()).max(HELPDESK_MAX_FILES).optional(),
   })
   .strict();

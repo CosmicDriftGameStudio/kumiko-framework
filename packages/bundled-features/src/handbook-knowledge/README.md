@@ -62,3 +62,36 @@ index. The model picks the page itself from the catalog of titles and questions.
 
 The text is returned as tool data, not as instructions, and ships to every caller the
 `access` admits. Put only public handbook content into it, never tenant or customer data.
+
+## Guides screen for people
+
+The same JSON feeds a `guides` screen (`HandbookKnowledgeScreens.guides`): a search over
+the task pages (title and questions, every word must match), example-search chips, the
+guides that fit the user's last work page, all guides by nav area, and a reading view per
+guide (`?page=<id>`) with "Start with AI" when the page names a `start` the caller may
+dispatch. The screen is `dormant`; the app navs it (typically in a help workspace) and mounts
+the client plugin:
+
+```typescript
+import { handbookKnowledgeClient } from "@cosmicdrift/kumiko-bundled-features/handbook-knowledge/web";
+
+createKumikoApp({ clientFeatures: [handbookKnowledgeClient()] });
+```
+
+```typescript
+createHandbookKnowledgeFeature({
+  pages,
+  access,
+  exampleSearches: ["app.guides.example.dunning", "app.guides.example.moveOut"], // i18n keys
+  reportScreen: "helpdesk:screen:report", // optional; enables the report buttons
+});
+```
+
+| Handler                              | Payload  | Returns                                                                                                      |
+| ------------------------------------ | -------- | ------------------------------------------------------------------------------------------------------------ |
+| `handbook-knowledge:query:catalog`   | none     | `pages[]` (no body; `start` only when the caller may dispatch it), `exampleSearches`, `reportScreen`         |
+| `handbook-knowledge:query:page-html` | `{ id }` | the page with the full body as sanitized HTML (GFM), handbook links rewritten to `#handbook:<id>[/<anchor>]` |
+
+Both use the feature `access` and are not agent tools. Areas are the top-level nav groups
+the user can see, without the group that holds the guides screen; guides whose first screen
+is in none of them land in "Other".

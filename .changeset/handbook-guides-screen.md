@@ -1,0 +1,20 @@
+---
+"@cosmicdrift/kumiko-bundled-features": patch
+"@cosmicdrift/kumiko-renderer": patch
+---
+
+handbook-knowledge gets a guides screen for people: search over the task pages, areas, guides that fit the last page, and a reading view per guide with "Start with AI". `HandbookHelpAction` is a header button that opens the guides for the page on screen in a side panel. helpdesk lists a signed-in user's own requests with status and the latest answer (`helpdesk:screen:my-requests`), and a report takes the page it came from. The renderer exports `useActiveScreenId`, `useLastWorkScreenId` and `useWorkspaceIdForScreen`. `renderSafeMarkdown` takes optional `gfm` and `rewriteHref`.
+
+<!-- kumiko-changes
+feature: handbook-knowledge
+type: improvement
+title: Guides screen with search, areas and a reading view, plus a "help for this page" panel
+detail: The screen is mounted with handbookKnowledgeClient() and navved by the app; exampleSearches and reportScreen are new options. HandbookHelpAction goes into the shell's topbarActions. The AI tools list-pages and read-page are unchanged. renderSafeMarkdown accepts gfm and rewriteHref.
+-->
+
+<!-- kumiko-changes
+feature: helpdesk
+type: improvement
+title: "My requests" for signed-in users and the page a report came from
+detail: The query helpdesk:query:my-requests reads only the caller's own requests and returns the latest answer without author or delivery data. The report form prefills `page` from the link (`?page=`) and shows it read-only. No new column, no migration.
+-->

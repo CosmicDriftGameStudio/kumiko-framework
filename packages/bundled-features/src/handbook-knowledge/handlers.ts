@@ -1,8 +1,16 @@
-import { type AccessRule, defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  type AccessRule,
+  defineQueryHandler,
+  hasAccess,
+  type Registry,
+  type SessionUser,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { NotFoundError } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
+import { renderSafeMarkdown } from "../page-render/markdown.ts";
 import { HANDBOOK_PAGE_MAX_CHARS } from "./constants.ts";
 import type { HandbookIndex } from "./handbook-index.ts";
+import { handbookHrefRewriter } from "./handbook-links.ts";
 
 const HANDBOOK_PAGE_ENTITY = "handbookPage";
 
@@ -73,6 +81,84 @@ export function createReadPageQuery(
           notice: `The page was cut after ${HANDBOOK_PAGE_MAX_CHARS} of ${page.bodyMd.length} characters.${pagePath === undefined ? "" : ` The full text is in the handbook at ${pagePath}.`}`,
         }),
         ...(pagePath !== undefined && { publicPath: pagePath }),
+      };
+    },
+  });
+}
+
+type StartAccessCheck = (start: string | undefined) => string | undefined;
+
+function startVisibleToCaller(
+  user: Pick<SessionUser, "roles">,
+  registry: Pick<Registry, "getWriteHandler">,
+): StartAccessCheck {
+  return (start) =>
+    start !== undefined && hasAccess(user, registry.getWriteHandler(start)?.access)
+      ? start
+      : undefined;
+}
+
+export type CatalogExtras = {
+  readonly exampleSearches: readonly string[];
+  readonly reportScreen?: string;
+};
+
+export function createCatalogQuery(
+  index: HandbookIndex,
+  access: AccessRule,
+  extras: CatalogExtras,
+) {
+  return defineQueryHandler({
+    name: "catalog",
+    agent: { expose: false },
+    schema: z.object({}),
+    access,
+    handler: async (_query, ctx) => {
+      const { locale, pages } = index.listPages(ctx.locale);
+      const visibleStart = startVisibleToCaller(ctx.user, ctx.registry);
+      return {
+        locale,
+        pages: pages.map(({ id, kind, title, questions, screens, start }) => {
+          const callerStart = visibleStart(start);
+          return {
+            id,
+            kind,
+            title,
+            questions,
+            screens,
+            ...(callerStart !== undefined && { start: callerStart }),
+          };
+        }),
+        exampleSearches: extras.exampleSearches,
+        ...(extras.reportScreen !== undefined && { reportScreen: extras.reportScreen }),
+      };
+    },
+  });
+}
+
+export function createPageHtmlQuery(index: HandbookIndex, access: AccessRule) {
+  return defineQueryHandler({
+    name: "page-html",
+    agent: { expose: false },
+    schema: z.strictObject({ id: z.string().min(1) }),
+    access,
+    handler: async (query, ctx) => {
+      const found = index.findPage(ctx.locale, query.payload.id);
+      if (!found) throw new NotFoundError(HANDBOOK_PAGE_ENTITY, query.payload.id);
+      const { page, locale } = found;
+      const callerStart = startVisibleToCaller(ctx.user, ctx.registry)(page.start);
+      return {
+        id: page.id,
+        kind: page.kind,
+        title: page.title,
+        questions: page.questions,
+        screens: page.screens,
+        ...(callerStart !== undefined && { start: callerStart }),
+        locale,
+        bodyHtml: renderSafeMarkdown(page.bodyMd, {
+          gfm: true,
+          rewriteHref: handbookHrefRewriter(page.kind),
+        }),
       };
     },
   });

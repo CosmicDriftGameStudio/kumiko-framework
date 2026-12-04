@@ -85,6 +85,7 @@ export function createReportHandler(opts: HelpdeskOptions, settings: HelpdeskSet
           ...(tenantName !== null && { reporterTenantName: tenantName }),
           ...(tenantPlan !== null && { reporterTenantPlan: tenantPlan }),
           ...(payload.phone !== undefined && payload.phone !== "" && { phone: payload.phone }),
+          ...(payload.page !== undefined && payload.page !== "" && { page: payload.page }),
           ...(opts.appVersion !== undefined && { appVersion: opts.appVersion }),
           ...(browser !== null && { browser }),
           submittedAt: ctx.tz.now(),

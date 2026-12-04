@@ -8,24 +8,43 @@ import { Marked } from "marked";
 // (no javascript:/data:). Markdown structure (headings, lists, links,
 // code) remains intact—this neutralizes XSS vectors without a sanitizer
 // dependency. Defense in depth complements `securePageHeaders` (`script-src
-// 'none'`). GFM and breaks are disabled—structured pages do not need
-// tables/strikethrough/task lists.
-const safeRenderer = new Marked({ gfm: false, breaks: false });
-safeRenderer.use({
-  walkTokens(token) {
-    if ((token.type === "link" || token.type === "image") && !isSafeHref(token.href)) {
-      token.href = "#";
-    }
-  },
-  renderer: {
-    html({ text }) {
-      return escapeHtml(text);
-    },
-  },
-});
+// 'none'`). GFM and breaks are disabled by default—structured pages do not
+// need tables/strikethrough/task lists; callers that do opt in with `gfm`.
 
-export function renderSafeMarkdown(markdown: string): string {
+export type RenderSafeMarkdownOptions = {
+  readonly gfm?: boolean;
+  // Runs before the safety check, so a rewritten href is still validated.
+  readonly rewriteHref?: (href: string) => string;
+};
+
+function createSafeRenderer(options: RenderSafeMarkdownOptions): Marked {
+  const renderer = new Marked({ gfm: options.gfm === true, breaks: false });
+  renderer.use({
+    walkTokens(token) {
+      if (token.type !== "link" && token.type !== "image") return;
+      if (options.rewriteHref) token.href = options.rewriteHref(token.href);
+      if (!isSafeHref(token.href)) token.href = "#";
+    },
+    renderer: {
+      html({ text }) {
+        return escapeHtml(text);
+      },
+    },
+  });
+  return renderer;
+}
+
+const defaultRenderer = createSafeRenderer({});
+const gfmRenderer = createSafeRenderer({ gfm: true });
+
+export function renderSafeMarkdown(markdown: string, options?: RenderSafeMarkdownOptions): string {
+  const renderer =
+    options?.rewriteHref !== undefined
+      ? createSafeRenderer(options)
+      : options?.gfm === true
+        ? gfmRenderer
+        : defaultRenderer;
   // @cast-boundary third-party-type-gap marked.parse return type is `string | Promise<string>`;
   // `{ async: false }` guarantees synchronous output (string)—the cast only fixes the API contract.
-  return safeRenderer.parse(markdown, { async: false }) as string;
+  return renderer.parse(markdown, { async: false }) as string;
 }
