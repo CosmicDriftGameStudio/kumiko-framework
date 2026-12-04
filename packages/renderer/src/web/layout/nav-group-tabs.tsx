@@ -2,7 +2,7 @@
 // stays one entry in the sidebar, the page offers the whole group as tabs.
 
 import { isUiAccessGranted } from "@cosmicdrift/kumiko-framework/ui-types";
-import { type ReactNode, useMemo, useRef } from "react";
+import { type ReactNode, useMemo } from "react";
 import type { NavNode } from "../../headless/index.ts";
 import { resolveNavigation } from "../../headless/index.ts";
 import type { AppSchema, FeatureSchema } from "../../index.ts";
@@ -65,11 +65,6 @@ export function NavGroupTabs({
   const t = useTranslation();
   const activeScreenId = nav.route?.screenId;
   const workspaceId = nav.route?.workspaceId;
-  // Radix activates a tab on mousedown and again on focus, both before the route re-renders;
-  // the second call starts from the same route and is dropped.
-  const pendingNavigation = useRef<{ readonly from: string; readonly to: string } | undefined>(
-    undefined,
-  );
   const tabs = useMemo(
     () =>
       activeScreenId === undefined
@@ -79,13 +74,12 @@ export function NavGroupTabs({
   );
   if (tabs === undefined || activeScreenId === undefined) return null;
   return (
+    // Automatic activation also fires on focus, so one click would navigate twice.
     <Tabs
+      activationMode="manual"
       value={activeScreenId}
       onValueChange={(screenId) => {
-        const pending = pendingNavigation.current;
         if (screenId === activeScreenId) return;
-        if (pending?.from === activeScreenId && pending.to === screenId) return;
-        pendingNavigation.current = { from: activeScreenId, to: screenId };
         nav.navigate({ ...(workspaceId !== undefined && { workspaceId }), screenId });
       }}
       data-testid="nav-group-tabs"

@@ -3,7 +3,7 @@ import { buildBulkDownloadAction } from "../../../app/download-actions.ts";
 import { buildFilterFacets, type ResolvedFacetSpec } from "../../../app/list-facets.ts";
 import type { ListRowViewModel } from "../../../headless/index.ts";
 import { createMockDispatcher } from "../../../testing.ts";
-import { fireEvent, render, screen } from "../../__tests__/test-utils.tsx";
+import { fireEvent, render, screen, waitFor } from "../../__tests__/test-utils.tsx";
 import { defaultPrimitives } from "../index.tsx";
 
 const { DataTable } = defaultPrimitives;
@@ -125,6 +125,39 @@ describe("hint detailPlacement", () => {
     const cell = screen.getByTestId("cell-r1-title");
     expect(cell.querySelector("[data-hint-detail-inline]")).toBeNull();
     expect(cell.textContent).toContain("1962");
+  });
+});
+
+describe("bulk form action in flight", () => {
+  test("a double click runs the action once while its promise is pending", async () => {
+    let release: () => void = () => {};
+    const openForm = mock(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    render(
+      <DataTable
+        columns={columns}
+        rows={rows}
+        testId="t"
+        bulk={{
+          reload: async () => {},
+          actions: [{ id: "dl", label: "Download", openForm }],
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("select-all"));
+    const button = await screen.findByTestId("bulk-action-dl");
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(openForm).toHaveBeenCalledTimes(1);
+    release();
+    await waitFor(() => {
+      fireEvent.click(screen.getByTestId("bulk-action-dl"));
+      expect(openForm).toHaveBeenCalledTimes(2);
+    });
   });
 });
 

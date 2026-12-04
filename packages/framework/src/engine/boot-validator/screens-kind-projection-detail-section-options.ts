@@ -1,3 +1,4 @@
+import { normalizeListColumn } from "../screen-helpers.ts";
 import type { ProjectionDetailScreenDefinition } from "../types/screen.ts";
 import { bootRuleError } from "./boot-rule.ts";
 import { PROJECTION_DETAIL_RULES } from "./screens-kind-projection-detail-rules.ts";
@@ -59,6 +60,25 @@ export function validateRelatedListSectionOptions(
   validateRelatedListRowDisplay(where, label, section);
   if (section.headerProgress !== undefined && section.headerProgress.field.trim().length === 0) {
     rejectOption(where, label, "sets headerProgress with an empty field.");
+  }
+  const columnFields = new Set(section.columns.map((col) => normalizeListColumn(col).field));
+  const readFields: readonly (readonly [string, string | undefined])[] = [
+    ["headerProgress.field", section.headerProgress?.field],
+    ...(section.display === "textBlocks"
+      ? ([
+          ["titleField", section.titleField],
+          ["metaField", section.metaField],
+          ["valueField", section.valueField],
+        ] as const)
+      : []),
+  ];
+  for (const [option, field] of readFields) {
+    if (field === undefined || columnFields.has(field)) continue;
+    rejectOption(
+      where,
+      label,
+      `${option} "${field}" is not one of the section's columns (${[...columnFields].join(", ")}). Add it to columns or name another field.`,
+    );
   }
 }
 

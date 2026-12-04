@@ -5581,7 +5581,8 @@ type EntityListFacetExtraOption = { // An extra choice on a facet next to the fi
   separatorAfter?: boolean; // Draws a divider line below this choice in the select dropdown (e.g. after a "needs action" bundle).
 };
 type EntityListTrash = Readonly<Record<string, never>>;
-type ListBadgeTone = "positive" | "warn" | "negative" | "neutral" | "info" | "violet"; // `info` is blue and `violet` is violet; both come from the theme's status tokens.
+const LIST_BADGE_TONES: ["positive", "warn", "negative", "neutral", "info", "violet"]; // `info` is blue and `violet` is violet; both come from the theme's status tokens.
+type ListBadgeTone = (typeof LIST_BADGE_TONES)[number];
 type ListColumnDisplay = "bar" | "badge" | "datetime" | "button";
 type ListPaginationMode = "pages" | "infinite" | false;
 type RowActionNavigateBase = {

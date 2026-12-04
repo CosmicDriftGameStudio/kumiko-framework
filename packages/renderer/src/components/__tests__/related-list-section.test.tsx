@@ -1799,3 +1799,78 @@ describe("RelatedListSection — sortable column over a declared entity", () => 
     expect(seenSortable.at(-1)).toEqual({ dueDate: true });
   });
 });
+
+describe("RelatedListSection — download toolbar action", () => {
+  test("queries with the parent pin and without paging", async () => {
+    const click = spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const queries: Array<{ type: string; payload: unknown }> = [];
+    const dispatcher = createMockDispatcher({
+      query: async (type, payload) => {
+        queries.push({ type, payload });
+        return type === "orders:query:notifications:zip"
+          ? { isSuccess: true, data: { fileName: "all.zip", url: "https://files.example/all.zip" } }
+          : { isSuccess: true, data: { rows: [{ id: "r1", name: "Alice" }], nextCursor: null } };
+      },
+    });
+    const withToolbarEnd: ComponentType<DataTableProps> = (props) => (
+      <>
+        {props.toolbarEnd}
+        {testDataTable(props)}
+      </>
+    );
+    const clickableButton = ({
+      children,
+      testId,
+      onClick,
+    }: {
+      readonly children?: ReactNode;
+      readonly testId?: string;
+      readonly onClick?: () => void;
+    }) => (
+      <button type="button" data-testid={testId} onClick={() => onClick?.()}>
+        {children}
+      </button>
+    );
+    render(
+      <LocaleProvider
+        resolver={createStaticLocaleResolver({ locale: "en-US" })}
+        fallbackBundles={[kumikoDefaultTranslations]}
+      >
+        <DispatcherProvider dispatcher={dispatcher}>
+          <PrimitivesProvider
+            value={{ ...testPrimitives(), DataTable: withToolbarEnd, Button: clickableButton }}
+          >
+            <NavProvider value={stubNav().nav}>
+              <RelatedListSection
+                section={{
+                  ...historySection,
+                  pageSize: 20,
+                  toolbarActions: [
+                    {
+                      kind: "download",
+                      id: "zip",
+                      label: "All as ZIP",
+                      query: "orders:query:notifications:zip",
+                    },
+                  ],
+                }}
+                parentId="order-1"
+                record={{ id: "order-1" }}
+                featureName="orders"
+              />
+            </NavProvider>
+          </PrimitivesProvider>
+        </DispatcherProvider>
+      </LocaleProvider>,
+    );
+
+    fireEvent.click(await rtlScreen.findByTestId("render-list-toolbar-action-zip"));
+    await waitFor(() =>
+      expect(queries.find((q) => q.type === "orders:query:notifications:zip")?.payload).toEqual({
+        id: "order-1",
+      }),
+    );
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+    click.mockRestore();
+  });
+});

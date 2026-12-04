@@ -248,6 +248,19 @@ describe("reparentAppSchemaNavs label, hidden and mergeInto", () => {
     ]);
   });
 
+  test("mergeInto into a hidden or itself merged target keeps the row", () => {
+    for (const targetOverride of [{ hidden: true }, { mergeInto: "docs:nav:secret" }]) {
+      const result = reparentAppSchemaNavs(
+        schema,
+        new Map([
+          ["docs:nav:extra", { mergeInto: "docs:nav:main" }],
+          ["docs:nav:main", targetOverride],
+        ]),
+      );
+      expect(result.features[0]?.navs?.map((nav) => nav.id)).toContain("extra");
+    }
+  });
+
   test("mergeInto into a missing target keeps the row", () => {
     const result = reparentAppSchemaNavs(
       schema,

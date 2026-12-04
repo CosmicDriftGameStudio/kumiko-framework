@@ -994,5 +994,62 @@ describe("validateBoot query output schema column refs", () => {
     test("a section countField present in the outputSchema passes", () => {
       expect(() => validateBoot([featureWithCountField("openCount")])).not.toThrow();
     });
+
+    function featureWithOptionTonesField(optionTonesField: string) {
+      return defineFeature("app", (r) => {
+        r.queryHandler({
+          name: "tenant:detail",
+          schema: z.object({}),
+          handler: async () => ({ id: "1", langTones: {} }),
+          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+          outputSchema: z.object({ id: z.string(), langTones: z.record(z.string(), z.string()) }),
+        });
+        r.queryHandler({
+          name: "tenant:rows",
+          schema: z.object({ filters: z.unknown().optional() }),
+          handler: async () => ({ rows: [], nextCursor: null }),
+          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+          outputSchema: z.object({
+            rows: z.array(z.object({ id: z.string(), lang: z.string() })),
+            nextCursor: z.string().nullable(),
+          }),
+        });
+        r.screen({
+          id: "tenant-detail",
+          type: "projectionDetail",
+          query: "app:query:tenant:detail",
+          layout: {
+            sections: [
+              {
+                kind: "relatedList",
+                title: "Rows",
+                query: "app:query:tenant:rows",
+                columns: ["lang"],
+                facets: [
+                  {
+                    field: "lang",
+                    type: "select",
+                    label: "Language",
+                    display: "chips",
+                    optionTonesField,
+                    options: [{ value: "pt", label: "PT" }],
+                  },
+                ],
+              },
+            ],
+          },
+        } as never);
+      });
+    }
+
+    test("a relatedList facet optionTonesField missing from the detail outputSchema throws", () => {
+      expect(() => validateBoot([featureWithOptionTonesField("ghostTones")])).toThrow(
+        /facet "lang" optionTonesField references field "ghostTones" which is not present/,
+      );
+    });
+
+    test("a relatedList facet optionTonesField present in the detail outputSchema passes", () => {
+      expect(() => validateBoot([featureWithOptionTonesField("langTones")])).not.toThrow();
+    });
   });
 });

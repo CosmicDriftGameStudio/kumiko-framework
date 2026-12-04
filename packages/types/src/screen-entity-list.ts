@@ -197,7 +197,15 @@ export type ListRowDecoration = {
 
 export type ListColumnDisplay = "bar" | "badge" | "datetime" | "button";
 /** `info` is blue and `violet` is violet; both come from the theme's status tokens. */
-export type ListBadgeTone = "positive" | "warn" | "negative" | "neutral" | "info" | "violet";
+export const LIST_BADGE_TONES = [
+  "positive",
+  "warn",
+  "negative",
+  "neutral",
+  "info",
+  "violet",
+] as const;
+export type ListBadgeTone = (typeof LIST_BADGE_TONES)[number];
 
 // Pagination modes for entityList:
 //   - "pages":     classic pager (← 1 2 ... N →) — bookmarkable via ?page=N
@@ -627,7 +635,7 @@ export type ToolbarAction = (
       readonly kind: "download";
       readonly id: string;
       readonly label: string;
-      /** Qualified name of a query that returns `{ fileName: string; url: string }`; the browser downloads the url. It receives the list's current filter input like `exportCsv`. entityList and projectionList toolbars only; on platforms without a browser download (native) the action is not shown. */
+      /** Qualified name of a query that returns `{ fileName: string; url: string }`; the browser downloads the url. It receives the list's current filter input like `exportCsv`, in a relatedList also the parent pin. On platforms without a browser download (native) the action is not shown. */
       readonly query: string;
       readonly style?: "primary" | "secondary";
     }

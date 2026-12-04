@@ -625,7 +625,7 @@ export type EditRelatedListSection = EditSectionPresentation & {
   readonly photoGrid?: {
     /** Row field holding a FileRef id (or an id array, the first shows). */
     readonly imageField?: string;
-    /** Row field holding an http(s) URL of the image, instead of a stored file. Any other value shows the placeholder. */
+    /** Row field holding an http(s) URL of the image, instead of a stored file. Any other value shows the placeholder. The browser loads the URL directly; only expose URLs the app trusts. */
     readonly imageUrlField?: string;
     /** Row field printed under the image; without it the tile reads "Photo n". Replaced by `titleField` when that is set. */
     readonly captionField?: string;

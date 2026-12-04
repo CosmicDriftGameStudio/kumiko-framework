@@ -1,11 +1,13 @@
 import type { SelectOptionTone } from "@cosmicdrift/kumiko-framework/ui-types";
 import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-types/kms-adapter-types";
 import { NAV_ICON_KEYS } from "@cosmicdrift/kumiko-types/nav-icon";
+import type { ListBadgeTone } from "@cosmicdrift/kumiko-types/screen";
 import { isOneOf, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { Check } from "lucide-react";
 import { Fragment, type MouseEvent, type ReactNode } from "react";
 import { rendererWarn } from "../../dev-console.ts";
 import { fileIdsOf } from "../../file-ids-of.ts";
+import { isHttpUrl } from "../../headless/format/escape.ts";
 import type {
   CellLink,
   CellLinkItem,
@@ -788,7 +790,25 @@ export function CellIcon({
   );
 }
 
-function BadgeDetailLine({
+/** Count pill that draws nothing for a missing, non-numeric or zero count. */
+export function CountPill({
+  count,
+  tone,
+  testId,
+}: {
+  readonly count: unknown;
+  readonly tone: ListBadgeTone | undefined;
+  readonly testId: string;
+}): ReactNode {
+  if (typeof count !== "number" || !(count > 0)) return null;
+  return (
+    <StatusBadge tone={LIST_BADGE_TONE[tone ?? "negative"] ?? "bad"} dot={false} testId={testId}>
+      {String(count)}
+    </StatusBadge>
+  );
+}
+
+export function BadgeDetailLine({
   row,
   badgeDetailField,
 }: {
@@ -830,16 +850,6 @@ export function DataTableCell(props: DataTableCellProps): ReactNode {
     );
   }
   return content;
-}
-
-function isHttpUrl(value: unknown): value is string {
-  if (typeof value !== "string") return false;
-  try {
-    const { protocol } = new URL(value);
-    return protocol === "https:" || protocol === "http:";
-  } catch {
-    return false;
-  }
 }
 
 function DataTableCellBody({
@@ -961,6 +971,7 @@ function DataTableCellBody({
         alt=""
         loading="lazy"
         decoding="async"
+        referrerPolicy="no-referrer"
         data-testid="cell-image-url"
         className="size-8 rounded-md border bg-muted object-cover"
       />

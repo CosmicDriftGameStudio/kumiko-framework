@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import {
   bulkActionAppliesTo,
   type DataTableBulk,
@@ -63,6 +63,7 @@ export function useBulkSelection({
   const selection = useRowSelection(rows);
   const run = useBulkRun();
   const { toast } = useToast();
+  const formInFlight = useRef(false);
   const [pendingAction, setPendingAction] = useState<DataTableBulkAction | undefined>(undefined);
   const [resultActionLabel, setResultActionLabel] = useState("");
   if (bulk === undefined) return INACTIVE;
@@ -78,12 +79,17 @@ export function useBulkSelection({
     // skip: the selection changed behind an open confirm dialog and no selected row fits any more
     if (!selection.selectedRows.some((row) => bulkActionAppliesTo(action, row))) return;
     if (isBulkFormAction(action)) {
+      // A download action awaits its query here; a second click meanwhile must not start another one.
+      if (formInFlight.current) return;
+      formInFlight.current = true;
       try {
         await action.openForm(
           selection.selectedRows.filter((row) => bulkActionAppliesTo(action, row)),
         );
       } catch (error) {
         toast({ title: error instanceof Error ? error.message : String(error), variant: "bad" });
+      } finally {
+        formInFlight.current = false;
       }
       return;
     }

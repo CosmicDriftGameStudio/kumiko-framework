@@ -72,6 +72,17 @@ function decodeHtmlEntities(value: string): string {
   });
 }
 
+/** True for an absolute http(s) URL; any other scheme or a non-URL is false. */
+export function isHttpUrl(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  try {
+    const { protocol } = new URL(value);
+    return protocol === "https:" || protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
 export function isSafeHref(href: string): boolean {
   const trimmed = stripControlChars(decodeHtmlEntities(href)).toLowerCase();
   if (!/^[a-z][a-z0-9+.-]*:/.test(trimmed)) return true;

@@ -2,6 +2,7 @@ import type { EditRelatedListSection } from "@cosmicdrift/kumiko-framework/ui-ty
 import type { ReactNode } from "react";
 import type { ErrorNotice } from "../app/error-reference.tsx";
 import { fileIdsOf } from "../file-ids-of.ts";
+import { isHttpUrl } from "../headless/format/escape.ts";
 import type { ListRowViewModel } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";
 import { type DataTableRowAction, usePrimitives } from "../primitives.tsx";
@@ -13,8 +14,7 @@ function viewModelOf(row: Readonly<Record<string, unknown>>): ListRowViewModel {
 
 // Row data is untrusted: only an http(s) URL reaches the image element.
 function httpUrlOf(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  return /^https?:\/\//i.test(value) ? value : undefined;
+  return isHttpUrl(value) ? value : undefined;
 }
 
 function textOf(

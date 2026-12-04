@@ -47,7 +47,7 @@ import { useNavEntities, useNavProviders } from "../app/nav-providers-context.ts
 import { DrawnSearch } from "../drawn-icons.ts";
 import { NAV_ICONS } from "../icons.tsx";
 import { cn } from "../lib/cn.ts";
-import { LIST_BADGE_TONE } from "../primitives/data-table-cell.tsx";
+import { CountPill } from "../primitives/data-table-cell.tsx";
 import {
   SidebarGroup,
   SidebarGroupContent,
@@ -62,7 +62,6 @@ import {
   SidebarMenuSubItem,
   useSidebar,
 } from "../ui/sidebar.tsx";
-import { StatusBadge } from "../widgets/status-badge.tsx";
 import { collapsedByDefaultNames, usePersistedNavCollapse } from "./nav-collapse-state.ts";
 import { resolveParentScreenId } from "./shell-breadcrumb.ts";
 import { useShellNavIcons, useShellNavStyle } from "./shell-style.tsx";
@@ -303,17 +302,14 @@ export function NavTree({
 // The runtime badge slot is keyed by the bare nav ID. With no entry it
 // renders nothing, avoiding layout shift. shrink-0 and ml-auto move it to the
 // right edge while the truncated label gives up space.
-// ponytail: badges are wired only to screen/target leaves, not container nodes
-// (which use the ml-auto chevron). A tier badge belongs on a leaf.
-// Defense-in-depth: current call sites already guard on
-// node.screen/node.target !== undefined before rendering <NavBadge>, so this
-// early return does not change current behavior. It prevents a future call
-// site without that guard from showing a leaf badge on an unrelated container
-// node that happens to share its last segment.
+// The declared count badge belongs on the row whether or not it is clickable.
+// The runtime badge slot is keyed by the bare nav ID, so it stays on screen/target
+// leaves: a container that shares its last segment with a leaf must not show the
+// leaf's badge.
 function NavBadge({ node }: { readonly node: NavNode }): ReactNode {
   const badges = useContext(NavBadgesContext);
-  if (node.screen === undefined && node.target === undefined) return null;
-  const badge = badges.get(lastSegment(node.qualifiedName));
+  const isLeaf = node.screen !== undefined || node.target !== undefined;
+  const badge = isLeaf ? badges.get(lastSegment(node.qualifiedName)) : undefined;
   return (
     <>
       {node.badge !== undefined && (
@@ -341,13 +337,11 @@ function NavCountBadge({
   if (error !== null || typeof count !== "number" || !(count > 0)) return null;
   return (
     <span className="ml-auto shrink-0 group-data-[collapsible=icon]:hidden">
-      <StatusBadge
-        tone={LIST_BADGE_TONE[badge.tone ?? "negative"] ?? "bad"}
-        dot={false}
+      <CountPill
+        count={count}
+        tone={badge.tone}
         testId={`nav-count-badge-${lastSegment(qualifiedName)}`}
-      >
-        {String(count)}
-      </StatusBadge>
+      />
     </span>
   );
 }
@@ -375,7 +369,7 @@ const PLAIN_GROUP_LABEL_CLASS =
   "justify-between rounded-none px-2.5 pt-[11px] pb-[3px] text-[10.5px] font-normal uppercase tracking-[0.07em] text-sidebar-muted";
 
 const SUB_HEADING_CLASS =
-  "px-2 pt-2.5 pb-1 text-[10.5px] font-normal uppercase tracking-[0.07em] text-sidebar-muted group-data-[collapsible=icon]:hidden";
+  "flex items-center px-2 pt-2.5 pb-1 text-[10.5px] font-normal uppercase tracking-[0.07em] text-sidebar-muted group-data-[collapsible=icon]:hidden";
 
 const PLAIN_SEARCH_CLASS = "h-auto rounded-md border-0 py-[7px] text-[12.5px]";
 
@@ -848,6 +842,7 @@ function NavSection({ node, collapsed, onToggle }: NavSubProps): ReactNode {
     <SidebarGroup>
       <SidebarGroupLabel className={plain ? PLAIN_GROUP_LABEL_CLASS : undefined}>
         {displayLabel}
+        <NavBadge node={node} />
         {plain && create !== undefined && (
           <TreeActionControl
             action={create}
@@ -898,6 +893,7 @@ function NavMenuNode({ node, collapsed, onToggle }: NavSubProps): ReactNode {
           className={SUB_HEADING_CLASS}
         >
           {s.displayLabel}
+          <NavBadge node={node} />
         </li>
         {s.childNodes.map((child) => (
           <NavMenuNode
@@ -1006,6 +1002,7 @@ function NavMenuNode({ node, collapsed, onToggle }: NavSubProps): ReactNode {
         <span className="truncate group-data-[collapsible=icon]:hidden" title={s.displayLabel}>
           {s.displayLabel}
         </span>
+        <NavBadge node={node} />
         {s.expandable &&
           (s.isExpanded ? (
             <ChevronDown className="ml-auto" />
@@ -1040,6 +1037,7 @@ function NavSubNode({ node, collapsed, onToggle }: NavSubProps): ReactNode {
           className={SUB_HEADING_CLASS}
         >
           {s.displayLabel}
+          <NavBadge node={node} />
         </li>
         {s.childNodes.map((child) => (
           <NavSubNode
@@ -1154,6 +1152,7 @@ function NavSubNode({ node, collapsed, onToggle }: NavSubProps): ReactNode {
           <span className="truncate group-data-[collapsible=icon]:hidden" title={s.displayLabel}>
             {s.displayLabel}
           </span>
+          <NavBadge node={node} />
         </button>
       </SidebarMenuSubButton>
       <NodeActions node={node} expandable={s.expandable} workspaceId={s.workspaceId} />

@@ -66,6 +66,24 @@ describe("relatedList row display", () => {
     expect(ruleIdsOf([detailWith({ sections })])).toContain(PRESENTATION_RULE);
   });
 
+  test.each(["titleField", "metaField", "valueField"])(
+    "textBlocks %s that is not a column fails",
+    (option) => {
+      const sections = [{ ...hints, display: "textBlocks", valueField: "name", [option]: "typo" }];
+      expect(ruleIdsOf([detailWith({ sections })])).toContain(PRESENTATION_RULE);
+    },
+  );
+
+  test("headerProgress.field that is not a column fails", () => {
+    const sections = [{ ...hints, headerProgress: { field: "typo", equals: true } }];
+    expect(ruleIdsOf([detailWith({ sections })])).toContain(PRESENTATION_RULE);
+  });
+
+  test("textBlocks fields that are columns pass", () => {
+    const sections = [{ ...hints, display: "textBlocks", valueField: "name" }];
+    expect(ruleIdsOf([detailWith({ sections })])).toEqual([]);
+  });
+
   test("valueField without display textBlocks fails", () => {
     const sections = [{ ...hints, valueField: "body" }];
     expect(ruleIdsOf([detailWith({ sections })])).toContain(PRESENTATION_RULE);

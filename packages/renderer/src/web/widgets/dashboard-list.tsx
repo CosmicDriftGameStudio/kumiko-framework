@@ -14,6 +14,7 @@ import { isSelectOptionTone } from "../../status-tone.ts";
 import { cn } from "../lib/cn.ts";
 import { HintCell } from "../primitives/data-table/hint-cell.tsx";
 import {
+  BadgeDetailLine,
   CellIcon,
   CellTextLink,
   LINK_BUTTON_CLASS,
@@ -201,13 +202,10 @@ export function DashboardListCell(props: DashboardListCellProps): ReactNode {
     column.badgeDetailField !== undefined &&
     !isBlankCellValue(row[column.field])
   ) {
-    const detail = row[column.badgeDetailField];
     content = (
       <span className="inline-flex flex-col items-start gap-0.5">
         {content}
-        {typeof detail === "string" && detail !== "" && (
-          <small className="text-xs text-muted-foreground">{detail}</small>
-        )}
+        <BadgeDetailLine row={row} badgeDetailField={column.badgeDetailField} />
       </span>
     );
   }

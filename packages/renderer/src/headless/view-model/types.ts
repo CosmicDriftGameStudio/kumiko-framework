@@ -141,7 +141,9 @@ export type ListColumnViewModel = {
   readonly grouping?: boolean;
   /** Set for file/image columns: from the entity field type, or from a
    *  `{ format: "image" | "file" }` renderer. The cell shows a thumbnail or the
-   *  file name instead of the FileRef UUID. */
+   *  file name instead of the FileRef UUID. An `image` column whose value is an
+   *  http(s) URL draws that URL as the thumbnail: the browser loads the URL
+   *  directly; only expose URLs the app trusts. */
   readonly fileDisplay?: ListColumnFileDisplay;
   /** "To do" cell (`ListColumnSpec.hint`), `emptyLabel` already translated. */
   readonly hint?: ListColumnHintViewModel;

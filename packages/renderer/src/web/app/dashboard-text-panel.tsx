@@ -5,6 +5,7 @@ import type {
   DashboardTextPanel,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { NAV_ICON_KEYS } from "@cosmicdrift/kumiko-types/nav-icon";
+import { LIST_BADGE_TONES, type ListBadgeTone } from "@cosmicdrift/kumiko-types/screen";
 import { isOneOf } from "@cosmicdrift/kumiko-types/type-guards";
 import type { ReactNode } from "react";
 import { navigateTargetAllows } from "../../app/screen-access.ts";
@@ -38,22 +39,20 @@ import {
 } from "./dashboard-shared.tsx";
 import { isDashboardI18nText, resolveDashboardText } from "./dashboard-text.ts";
 
-const LIST_ITEM_TONES = ["positive", "warn", "negative", "neutral", "info", "violet"] as const;
-
 function isTextListItem(value: unknown): value is DashboardTextListItem {
   if (isDashboardText(value)) return true;
   if (!isRecord(value) || !isDashboardText(value["text"])) return false;
   const { icon, tone } = value;
   return (
     (icon === undefined || isOneOf(NAV_ICON_KEYS, icon)) &&
-    (tone === undefined || isOneOf(LIST_ITEM_TONES, tone))
+    (tone === undefined || isOneOf(LIST_BADGE_TONES, tone))
   );
 }
 
 function listItemParts(item: DashboardTextListItem): {
   readonly text: DashboardText;
   readonly icon?: (typeof NAV_ICON_KEYS)[number];
-  readonly tone?: (typeof LIST_ITEM_TONES)[number];
+  readonly tone?: ListBadgeTone;
 } {
   return typeof item === "string" || isDashboardI18nText(item) ? { text: item } : item;
 }

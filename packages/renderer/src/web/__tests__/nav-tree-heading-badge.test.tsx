@@ -62,6 +62,33 @@ describe("NavTree count badge", () => {
   });
 });
 
+describe("NavTree count badge on a row without screen", () => {
+  const badge = { query: "demo:query:open-count", field: "open" };
+
+  test("a group row shows the number", async () => {
+    renderTree(
+      schemaWith([
+        { id: "area", label: "Area", badge },
+        { id: "child", label: "ChildEntry", parent: "area", screen: "child" },
+      ]),
+      () => ({ open: 4 }),
+    );
+    expect((await screen.findByTestId("nav-count-badge-area")).textContent).toBe("4");
+  });
+
+  test("a heading row shows the number", async () => {
+    renderTree(
+      schemaWith([
+        { id: "area", label: "Area" },
+        { id: "sub", label: "SubHeading", parent: "area", display: "heading", badge },
+        { id: "child", label: "ChildEntry", parent: "sub", screen: "child" },
+      ]),
+      () => ({ open: 2 }),
+    );
+    expect((await screen.findByTestId("nav-count-badge-sub")).textContent).toBe("2");
+  });
+});
+
 describe("NavTree heading group", () => {
   test("a display heading group below the top level is a non-clickable label with visible children", () => {
     renderTree(

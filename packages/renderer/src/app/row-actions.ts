@@ -671,7 +671,7 @@ export function buildProjectionToolbarActions(options: {
    *  entityList/projectionList toolbars have no record and omit this. */
   readonly record?: Readonly<Record<string, unknown>>;
   readonly host: ReturnHost | undefined;
-  /** The list an exportCsv action exports. Omitted (relatedList, dashboard) drops those actions. */
+  /** The list an exportCsv or download action reads. Omitted (dashboard) drops those actions; without `saveTextFile` (relatedList, native) exportCsv is dropped. */
   readonly exportCsv?: ExportCsvSource;
   /** With the user's roles, a navigate action is dropped when the user may not open its target
    *  screen. Omitted (embedded or test hosts without a screen registry) keeps every action. */

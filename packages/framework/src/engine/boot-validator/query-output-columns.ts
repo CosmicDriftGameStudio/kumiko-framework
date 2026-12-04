@@ -464,6 +464,18 @@ function checkSectionConditionFields(
         `${prefix} section "${section.title ?? section.id ?? "(untitled)"}" descriptionField references field "${descriptionField}" which is not present in query "${screen.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
     );
   }
+  if (section.kind === "relatedList") {
+    for (const facet of section.facets ?? []) {
+      if (facet.type !== "select" || facet.optionTonesField === undefined) continue;
+      const tonesField = facet.optionTonesField;
+      checkFieldExists(
+        recordShape,
+        tonesField,
+        () =>
+          `${prefix} section "${section.title ?? section.id ?? "(untitled)"}" facet "${facet.field}" optionTonesField references field "${tonesField}" which is not present in query "${screen.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
+      );
+    }
+  }
   checkVisibleWhenFields(
     recordShape,
     section.visibleWhen,

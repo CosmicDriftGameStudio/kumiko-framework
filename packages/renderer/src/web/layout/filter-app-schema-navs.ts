@@ -8,7 +8,7 @@ export type NavReparentOverride = {
   readonly label?: string;
   /** Drops the entry from the menu; its screen stays reachable by URL. */
   readonly hidden?: boolean;
-  /** Qualified name of another nav entry: this entry stops being a row of its own, the target row stays active while this entry's screen is open, and the screens of the group show a tab bar. Ignored while the target does not exist. */
+  /** Qualified name of another nav entry: this entry stops being a row of its own, the target row stays active while this entry's screen is open, and the screens of the group show a tab bar. Ignored while the target does not exist, is hidden, or is merged into another row itself. */
   readonly mergeInto?: string;
 };
 
@@ -45,6 +45,9 @@ export function reparentAppSchemaNavs(
         override.mergeInto === undefined ||
         override.mergeInto === navQn ||
         !existingNavQns.has(override.mergeInto) ||
+        // A hidden or itself merged target is dropped, which would take the merged screen with it.
+        overrides.get(override.mergeInto)?.hidden === true ||
+        overrides.get(override.mergeInto)?.mergeInto !== undefined ||
         nav.screen === undefined
       ) {
         continue;

@@ -4,6 +4,7 @@ import { resolveActionIcon } from "@cosmicdrift/kumiko-types/action-icon";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import type { ToolbarActionButton } from "../components/render-list.tsx";
 import type { DataTableBulkFormAction } from "../data-table-bulk-types.ts";
+import { isHttpUrl } from "../headless/format/escape.ts";
 import type { Dispatcher, ListRowViewModel, Translate } from "../headless/index.ts";
 import { exportCsvPayloadOf } from "./export-csv-toolbar-action.ts";
 import { dispatcherErrorText, WriteFailedError } from "./write-failed-error.ts";
@@ -16,12 +17,7 @@ export function canTriggerDownload(): boolean {
 // The url comes from a query result: only http(s) and same-origin paths may be navigated to.
 function isDownloadUrl(url: string): boolean {
   if (url.startsWith("/")) return !url.startsWith("//");
-  try {
-    const { protocol } = new URL(url);
-    return protocol === "https:" || protocol === "http:";
-  } catch {
-    return false;
-  }
+  return isHttpUrl(url);
 }
 
 function downloadFileOf(data: unknown): { readonly fileName: string; readonly url: string } {

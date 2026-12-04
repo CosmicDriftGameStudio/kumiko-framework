@@ -24,6 +24,7 @@ export function DefaultPhotoGrid({ tiles, testId }: PhotoGridProps): ReactNode {
                 src={tile.imageUrl}
                 alt=""
                 loading="lazy"
+                referrerPolicy="no-referrer"
                 className="aspect-[3/2] w-full object-cover md:aspect-[2/1]"
               />
             ) : (

@@ -21,10 +21,9 @@ import {
   usePrimitives,
   useUserRoles,
 } from "../../index.ts";
-import { LIST_BADGE_TONE } from "../primitives/data-table-cell.tsx";
+import { CountPill } from "../primitives/data-table-cell.tsx";
 import { useIsBelowSmViewport } from "../primitives/use-narrow-viewport.ts";
 import { dashboardListCellText } from "../widgets/dashboard-list.tsx";
-import { StatusBadge } from "../widgets/status-badge.tsx";
 import { dashboardNavigationLink } from "./dashboard-navigation-link.ts";
 import {
   type DashboardListTableColumn,
@@ -366,16 +365,12 @@ function labelParamsTitleFrom(
 function listCountBadge(panel: DashboardListPanel, data: ListEnvelope): ReactNode {
   const { countBadge } = panel;
   if (countBadge === undefined || !isRecord(data)) return null;
-  const count = data[countBadge.field];
-  if (typeof count !== "number" || !(count > 0)) return null;
   return (
-    <StatusBadge
-      tone={LIST_BADGE_TONE[countBadge.tone ?? "negative"] ?? "bad"}
-      dot={false}
+    <CountPill
+      count={data[countBadge.field]}
+      tone={countBadge.tone}
       testId={`dashboard-panel-${panel.id}-count-badge`}
-    >
-      {String(count)}
-    </StatusBadge>
+    />
   );
 }
 

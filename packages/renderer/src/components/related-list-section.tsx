@@ -988,6 +988,7 @@ export function RelatedListSection({
         record,
         host,
         access: { appFeatures, userRoles },
+        exportCsv: { listPayload: payload, saveTextFile: undefined },
         ...(onOpenDrawer !== undefined && {
           openDrawer: onOpenDrawer,
         }),
@@ -995,6 +996,7 @@ export function RelatedListSection({
     [
       appFeatures,
       userRoles,
+      payload,
       section.toolbarActions,
       section.parentParam,
       section.parentFilter,

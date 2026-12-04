@@ -3,7 +3,7 @@
 
 import type { EntityListFacetConfig, ListFacetSpec } from "@cosmicdrift/kumiko-framework/ui-types";
 import { parseRefTarget } from "@cosmicdrift/kumiko-framework/ui-types";
-import type { ListBadgeTone } from "@cosmicdrift/kumiko-types/screen";
+import { LIST_BADGE_TONES, type ListBadgeTone } from "@cosmicdrift/kumiko-types/screen";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { isOneOf, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import type { Translate } from "../headless/index.ts";
@@ -76,15 +76,6 @@ function facetBase(spec: ResolvedFacetSpec): DataTableFacet {
     ...(spec.searching !== undefined && { searching: spec.searching }),
   };
 }
-
-const LIST_BADGE_TONES = [
-  "positive",
-  "warn",
-  "negative",
-  "neutral",
-  "info",
-  "violet",
-] as const satisfies readonly ListBadgeTone[];
 
 // The record's map wins over the option's static tone; a value that is no tone word is ignored.
 function optionToneOf(
