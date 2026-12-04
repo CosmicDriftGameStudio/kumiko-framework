@@ -1772,7 +1772,7 @@
     },
     {
       "name": "handbook-knowledge",
-      "description": "Gives the AI agent the app's handbook as two read-only query tools: `list-pages` returns the catalog of task and screen pages with the questions each answers, `read-page` returns one page in the caller's language with a fallback to the default language and a fixed length cap. The pages come from a build-time JSON (`kumiko handbuch knowledge`), so no table, projection or search index is involved and the handbook text stays public content.",
+      "description": "Gives the AI agent the app's handbook as two read-only query tools: `list-pages` returns the catalog of task and screen pages with the questions each answers, `read-page` returns one page in the caller's language with a fallback to the default language and a fixed length cap. For people it adds a `guides` screen (search, areas, reading view with an AI start button) backed by `catalog` and `page-html`, which are not agent tools. The pages come from a build-time JSON (`kumiko handbuch knowledge`), so no table, projection or search index is involved and the handbook text stays public content.",
       "toggleableDefault": null,
       "requires": [],
       "optionalRequires": [],

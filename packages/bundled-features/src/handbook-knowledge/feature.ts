@@ -53,6 +53,7 @@ export function createHandbookKnowledgeFeature(
     );
     r.queryHandler(createPageHtmlQuery(index, readerAccess));
     r.screen(createGuidesScreen(readerAccess));
-    r.translations({ keys: { ...GUIDES_I18N, ...HELP_PANEL_I18N } });
+    r.translations({ keys: GUIDES_I18N });
+    r.translations({ keys: HELP_PANEL_I18N });
   });
 }
