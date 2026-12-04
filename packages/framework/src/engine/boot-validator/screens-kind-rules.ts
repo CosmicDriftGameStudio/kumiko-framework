@@ -171,4 +171,24 @@ export const SCREEN_KIND_RULES = {
     summary: "The readOnly condition field is a field of the screen's entity.",
     fix: "Name an existing entity field.",
   },
+  timelineLanesEmpty: {
+    id: "timeline/lanes-empty",
+    summary: "A timeline screen declares at least one lane.",
+    fix: "Declare at least one lane with an id, a label and a query.",
+  },
+  timelineLaneIdDuplicate: {
+    id: "timeline/lane-id-duplicate",
+    summary: "Lane ids of a timeline screen are unique and non-empty.",
+    fix: "Give every lane its own id.",
+  },
+  timelineFilterPayloadKeyReserved: {
+    id: "timeline/filter-payload-key-reserved",
+    summary: "A timeline filter payloadKey is not `from` or `to`, which carry the visible window.",
+    fix: "Pick another payloadKey for the filter.",
+  },
+  timelineFilterOptionsEmpty: {
+    id: "timeline/filter-options-empty",
+    summary: "A timeline filter declares at least one option and a payloadKey.",
+    fix: "Add options and a payloadKey, or drop the filter.",
+  },
 } as const satisfies BootRuleTable;

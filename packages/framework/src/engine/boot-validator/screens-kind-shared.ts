@@ -114,7 +114,7 @@ export function resolveScreenEntity(
 export function rejectMissingQuery(
   featureName: string,
   screenId: string,
-  kind: "projectionList" | "projectionDetail",
+  kind: "projectionList" | "projectionDetail" | "timeline",
   query: unknown,
 ): void {
   if (!query || typeof query !== "string") {

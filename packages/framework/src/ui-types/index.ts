@@ -222,6 +222,11 @@ export type {
   SecretMintScreenDefinition,
   SecretsEditScreenDefinition,
   StepListItem,
+  TimelineEntryKind,
+  TimelineFilter,
+  TimelineLane,
+  TimelineScreenDefinition,
+  TimelineView,
   ToolbarAction,
   TypeToConfirm,
 } from "../engine/types/screen.ts";

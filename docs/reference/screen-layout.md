@@ -590,3 +590,27 @@ fallback: { forbidden: "upgrade-plan", notFound: "app-list" },
 **Live queries.** `useQuery({ live: true })` and InfinityList also refetch on signals for every entity the query handler lists in `liveEntities`, so a query that reads a second entity stays live without a name under that entity.
 
 **Option tones.** `critical` and `accent` join `ok`, `warn`, `bad` and `neutral` for `optionTones`, enumOption tones, `rowTone` and `header.statusTones`. Use `accent` for an informative state such as "Ready".
+
+## Timeline screen
+
+A `timeline` screen draws lanes on a time axis, one query per lane. Use it for a plan such as a broadcast schedule, where entries run over days or weeks and may overlap.
+
+```ts
+r.screen({
+  id: "schedule",
+  type: "timeline",
+  defaultView: "quarter", // "month" | "quarter" | "year", default quarter
+  lanes: [{ id: "seasons", label: "broadcast.lane.seasons", query: "broadcast:query:plan:seasons", tone: "accent" }],
+  filter: { payloadKey: "market", label: "broadcast.filter.market", options: [{ value: "de", label: "broadcast.market.de" }] },
+});
+```
+
+- A lane query gets `{ from, to }` as ISO dates (`to` is the last visible day) plus the filter value under `filter.payloadKey` once one is picked. It answers `{ rows: [{ id, start, end?, title, subtitle?, kind: "bar" | "gap" | "flag", tone?, screen? }] }`. The renderer validates each answer once; a lane that breaks the contract shows an error.
+- A row without `end` is a flag. `gap` is drawn dashed. A date-only `end` counts through the end of that day.
+- Overlapping rows of one lane stack into extra rows.
+- The header has Back, Today, Next and a Month, Quarter, Year switch. A chip per lane switches the lane off. The year view shows all twelve months without sideways scrolling.
+- A row with `screen` opens that screen with the row `id` as record id, like a list row click.
+- `label` and the filter labels are translation keys; there is no `title`, the nav label comes from `screen:<id>.title`.
+- Boot fails on empty `lanes`, a duplicate lane id, an unregistered lane query or a `filter` without `payloadKey` or options.
+
+Example: `samples/recipes/timeline-screen`.

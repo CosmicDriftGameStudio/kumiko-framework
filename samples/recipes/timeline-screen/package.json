@@ -1,0 +1,11 @@
+{
+  "name": "@cosmicdrift/kumiko-sample-timeline-screen",
+  "description": "A broadcast schedule as a timeline screen: lanes backed by queries, gaps, flags and month/quarter/year views.",
+  "private": true,
+  "dependencies": {
+    "@cosmicdrift/kumiko-framework": "workspace:*"
+  },
+  "devDependencies": {
+    "@cosmicdrift/kumiko-testing": "workspace:*"
+  }
+}

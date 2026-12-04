@@ -37,6 +37,7 @@ import {
   rejectProjectionDetailOnlyCardsOptions,
   type ScreenValidationContext,
 } from "./screens-kind-shared.ts";
+import { validateTimelineScreen } from "./screens-kind-timeline.ts";
 import {
   validateExplicitListScreenExists,
   validateListActionTargets,
@@ -109,6 +110,7 @@ const SCREEN_KIND_VALIDATORS: ScreenKindValidators = {
   projectionList: validateProjectionListScreen,
   projectionDetail: validateProjectionDetailScreen,
   dashboard: validateDashboardKindScreen,
+  timeline: validateTimelineScreen,
   configEdit: validateConfigEditScreen,
   actionForm: validateActionFormScreen,
   secretMint: validateSecretMintScreen,

@@ -369,28 +369,36 @@ function checkToolbarQueryRefs(
   }
 }
 
+function checkScreenVisibleWhenQueryRef(
+  queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
+  featureName: string,
+  screenId: string,
+  screen: ScreenDefinition,
+): void {
+  if (screen.visibleWhen === undefined) return;
+  const { idParam } = screen.visibleWhen;
+  if (idParam !== undefined && screen.type !== "projectionDetail") {
+    throw bootRuleError(QUERY_RULES.visibleWhenIdParamUnsupported, {
+      message:
+        `[Feature ${featureName}] Screen "${screenId}" (${screen.type}) visibleWhen.idParam is only supported on projectionDetail, ` +
+        "where the route always carries a record id. Remove idParam or use a projectionDetail screen.",
+    });
+  }
+  checkVisibleWhenQueryRef(
+    queryHandlers,
+    screen.visibleWhen.query,
+    () => `[Feature ${featureName}] Screen "${screenId}" (${screen.type}) visibleWhen`,
+    idParam,
+  );
+}
+
 function checkScreenQueryRefs(
   queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
   featureName: string,
   screenId: string,
   screen: ScreenDefinition,
 ): void {
-  if (screen.visibleWhen !== undefined) {
-    const { idParam } = screen.visibleWhen;
-    if (idParam !== undefined && screen.type !== "projectionDetail") {
-      throw bootRuleError(QUERY_RULES.visibleWhenIdParamUnsupported, {
-        message:
-          `[Feature ${featureName}] Screen "${screenId}" (${screen.type}) visibleWhen.idParam is only supported on projectionDetail, ` +
-          "where the route always carries a record id. Remove idParam or use a projectionDetail screen.",
-      });
-    }
-    checkVisibleWhenQueryRef(
-      queryHandlers,
-      screen.visibleWhen.query,
-      () => `[Feature ${featureName}] Screen "${screenId}" (${screen.type}) visibleWhen`,
-      idParam,
-    );
-  }
+  checkScreenVisibleWhenQueryRef(queryHandlers, featureName, screenId, screen);
   if (screen.type === "projectionList") {
     checkQueryRef(
       queryHandlers,
@@ -441,6 +449,14 @@ function checkScreenQueryRefs(
     checkEditFormScreenQueryRefs(queryHandlers, featureName, screenId, screen);
   } else if (screen.type === "dashboard") {
     checkDashboardQueryRefs(queryHandlers, featureName, screenId, screen);
+  } else if (screen.type === "timeline") {
+    for (const lane of screen.lanes) {
+      checkQueryRef(
+        queryHandlers,
+        lane.query,
+        () => `[Feature ${featureName}] Screen "${screenId}" (timeline) lane "${lane.id}"`,
+      );
+    }
   }
 }
 

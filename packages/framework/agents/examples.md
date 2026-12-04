@@ -87,6 +87,7 @@
 | `tenant-isolation` | Multi-tenant separation. Your data stays your data. | `examples/tenant-isolation.md` |
 | `tenant-settings` | Tenant-Settings: per-tenant Currency + Locale defaults, auto-filled into a money field / locale field on create instead of a hard-coded literal. | `examples/tenant-settings.md` |
 | `tier-admin` | Manually grant a tier to a tenant without a billing purchase — the SystemAdmin operator flow and how the resolver cache stays in sync. | `examples/tier-admin.md` |
+| `timeline-screen` | A broadcast schedule as a timeline screen: lanes backed by queries, gaps, flags and month/quarter/year views. | `examples/timeline-screen.md` |
 | `timezones` | Every time-aware field type on one entity, plus the ctx.tz handler API. | `examples/timezones.md` |
 | `user-data-rights` | DSGVO-compliant in 5 LOC: r.useExtension(EXT_USER_DATA, ...) haengt eine Domain an Forget+Export-Pipeline. Forget-Cron, Export-ZIP, Magic-Link kommen alle aus user-data-rights. | `examples/user-data-rights.md` |
 | `user-profile` | user-profile bundled feature — Self-Service-Kontoseite (Passwort/E-Mail ändern, Konto löschen) als App-Screen verdrahten. | `examples/user-profile.md` |

@@ -124,6 +124,8 @@ export function generateE2ESpec(
     // dashboard: panel-driven (stat/chart/list queries); same reasoning, no
     // generic CRUD assumption possible.
     if (screen.type === "dashboard") continue;
+    // timeline: lane-query driven, read-only; same reasoning as dashboard.
+    if (screen.type === "timeline") continue;
     const { scope: feature, name: short } = parseQn(screenQn);
     const urlPath = `/t/${tenant}/${feature}/${short}`;
     const title = `${feature}/${short}`;

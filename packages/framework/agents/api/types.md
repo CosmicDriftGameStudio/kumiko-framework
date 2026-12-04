@@ -5699,6 +5699,13 @@ type RecordGuidanceAction = RowAction & { // A banner or step action.
 };
 ```
 
+## packages/types/src/screen-timeline.ts
+
+```ts
+const TIMELINE_ENTRY_KINDS: ["bar", "gap", "flag"]; // bar: start to end.
+const TIMELINE_VIEWS: ["month", "quarter", "year"];
+```
+
 ## packages/types/src/screen.ts
 
 ```ts
