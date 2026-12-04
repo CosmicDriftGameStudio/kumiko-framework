@@ -82,12 +82,38 @@ describe("searchGuides", () => {
   test("a short word does not match through the stem rule", () => {
     expect(searchGuides([guide("a", "Abo", [], [])], "abos")).toEqual([]);
   });
+
+  test("a word found on most pages only counts when no other word hits", () => {
+    const schaden = guide(
+      "prozess-schaden",
+      "Einen Schaden erfassen",
+      ["Die Heizung ist kalt und der Mieter ruft an."],
+      ["ticket-list"],
+    );
+    const tenantPages = Array.from({ length: 9 }, (_unused, index) =>
+      guide(`prozess-mieter-${index}`, `Mieter Thema ${index}`, [`Frage zum Mieter ${index}`], []),
+    );
+    const catalog = [...tenantPages, schaden];
+    expect(searchGuides(catalog, "heizung kalt mieter ruft an").map((entry) => entry.id)).toEqual([
+      "prozess-schaden",
+    ]);
+    expect(searchGuides(catalog, "mieter")).toHaveLength(10);
+  });
 });
 
 describe("guidesForScreen and localScreenId", () => {
   test("matches guides that list the local screen id", () => {
     expect(guidesForScreen(all, "lease-detail")).toEqual([auszug]);
     expect(guidesForScreen(all, "unknown")).toEqual([]);
+  });
+
+  test("a guide that lists the screen first comes before one that lists it later, then catalog order", () => {
+    const later = guide("later", "Später", [], ["lease-detail", "lease-list"]);
+    const firstA = guide("first-a", "Erste A", [], ["lease-list"]);
+    const firstB = guide("first-b", "Erste B", [], ["lease-list", "lease-detail"]);
+    expect(guidesForScreen([later, firstA, firstB], "lease-list").map((entry) => entry.id)).toEqual(
+      ["first-a", "first-b", "later"],
+    );
   });
 
   test("the local id is the part after :screen:", () => {
@@ -164,6 +190,21 @@ describe("groupGuidesByArea", () => {
       ["Abrechnung", ["g1", "g2"]],
       ["", ["g3"]],
     ]);
+  });
+
+  test("groups whose labels translate to the same text are one area", () => {
+    const twin: NavNode[] = [
+      node("app:nav:x", "billing.label", undefined, [node("n1", "N1", "billing:screen:s1")]),
+      node("app:nav:y", "costs.label", undefined, [node("n2", "N2", "costs:screen:s2")]),
+    ];
+    const areas = groupGuidesByArea(
+      [guide("g1", "Eins", [], ["s1"]), guide("g2", "Zwei", [], ["s2"])],
+      twin,
+      "guides",
+      () => undefined,
+      () => "Abrechnung",
+    );
+    expect(areas.map((area) => [area.label, area.guides.length])).toEqual([["billing.label", 2]]);
   });
 
   test("the group holding the guides screen is not an area", () => {

@@ -9,6 +9,10 @@ export const GUIDES_I18N: Readonly<Record<string, Localized>> = {
     en: "What do you need help with? For example …",
     de: "Wobei brauchst du Hilfe? Zum Beispiel …",
   },
+  "handbook-knowledge:guides.search.showAll": {
+    en: "Show all {count} results",
+    de: "Alle {count} Treffer zeigen",
+  },
   "handbook-knowledge:guides.search.results": { en: "{count} results", de: "{count} Treffer" },
   "handbook-knowledge:guides.search.emptyTitle": {
     en: "No matching guide",

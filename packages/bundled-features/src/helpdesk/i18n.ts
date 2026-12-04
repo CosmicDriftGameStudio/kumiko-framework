@@ -61,6 +61,10 @@ export function createHelpdeskI18n(): Readonly<Record<string, LocalizedString>> 
     "helpdesk:my-requests.col.reported": { en: "Reported on", de: "Gemeldet am" },
     "helpdesk:my-requests.col.answer": { en: "Answer", de: "Antwort" },
     "screen:my-requests.title": { en: "My reports", de: "Meine Meldungen" },
+    "helpdesk:my-requests.description": {
+      en: "The answer comes by email and then appears here.",
+      de: "Die Antwort kommt per Mail und steht dann hier.",
+    },
     "helpdesk:config.send-test.description": {
       en: "Now sends a test message to the chat.",
       de: "Schickt jetzt eine Testnachricht an den Chat.",
@@ -72,8 +76,8 @@ export function createHelpdeskI18n(): Readonly<Record<string, LocalizedString>> 
     "screen:reply-mail.title": { en: "Reply", de: "Antworten" },
     "screen:forwarding.title": { en: "Forwarding of requests", de: "Weiterleitung von Meldungen" },
     "helpdesk:report.summary": {
-      en: 'This form is for errors in the software. Questions about your work are answered by the AI and the guides. The answer comes by email and under "My reports".',
-      de: "Dieses Formular ist für Fehler in der Software. Fragen zur Arbeit beantworten die KI und die Anleitungen. Die Antwort kommt per Mail und unter „Meine Meldungen“.",
+      en: 'This form is for errors in the software. Questions about your work are answered by the AI and the guides. The answer comes by email and under "My reports", usually the same working day.',
+      de: "Dieses Formular ist für Fehler in der Software. Fragen zur Arbeit beantworten die KI und die Anleitungen. Die Antwort kommt per Mail und unter „Meine Meldungen“, meist am selben Werktag.",
     },
     "helpdesk:report.section": { en: "Your report", de: "Deine Meldung" },
     "helpdesk:report.section.description": {

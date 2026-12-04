@@ -2934,7 +2934,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "screen:reply-mail.title": "Répondre",
   "screen:forwarding.title": "Transfert des demandes",
   "helpdesk:report.summary":
-    "Ce formulaire sert à signaler des erreurs du logiciel. Les questions sur votre travail trouvent leur réponse auprès de l'IA et dans les guides. La réponse arrive par e-mail et sous « Mes signalements ».",
+    "Ce formulaire sert à signaler des erreurs du logiciel. Les questions sur votre travail trouvent leur réponse auprès de l'IA et dans les guides. La réponse arrive par e-mail et sous « Mes signalements », en général le même jour ouvré.",
   "helpdesk:report.section": "Votre signalement",
   "helpdesk:report.section.description":
     "Nous joignons automatiquement le compte, l'organisation, la version de l'app et le navigateur.",

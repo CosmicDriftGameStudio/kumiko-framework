@@ -20,6 +20,7 @@ import {
 import { useGuideNavigation } from "./guides-navigation.ts";
 
 const CONTEXT_GUIDE_LIMIT = 4;
+const SEARCH_HIT_LIMIT = 8;
 const ROW_CLASS =
   "flex w-full items-start justify-between gap-3 rounded-md px-3 py-2 text-left hover:bg-accent";
 
@@ -175,9 +176,12 @@ export function GuidesIndex({ catalog }: { readonly catalog: GuideCatalog }): Re
   const t = useTranslation();
   const { Input, Button } = usePrimitives();
   const [query, setQuery] = useState("");
+  const [expandedQuery, setExpandedQuery] = useState<string | undefined>(undefined);
   const processes = useMemo(() => catalog.pages.filter(isProcess), [catalog.pages]);
   const searching = query.trim() !== "";
   const hits = searching ? searchGuides(processes, query) : [];
+  const showingAllHits = expandedQuery === query || hits.length <= SEARCH_HIT_LIMIT;
+  const shownHits = showingAllHits ? hits : hits.slice(0, SEARCH_HIT_LIMIT);
   return (
     <div className="flex flex-col gap-6 p-6" data-testid="guides-index">
       <div className="flex flex-col gap-3">
@@ -219,7 +223,16 @@ export function GuidesIndex({ catalog }: { readonly catalog: GuideCatalog }): Re
             testId="guides-hits"
             title={t("handbook-knowledge:guides.search.results", { count: hits.length })}
           >
-            <GuideList guides={hits} />
+            <GuideList guides={shownHits} />
+            {!showingAllHits && (
+              <Button
+                variant="link"
+                testId="guides-show-all-hits"
+                onClick={() => setExpandedQuery(query)}
+              >
+                {t("handbook-knowledge:guides.search.showAll", { count: hits.length })}
+              </Button>
+            )}
           </SectionCard>
         )
       ) : (

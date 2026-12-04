@@ -2920,13 +2920,14 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "helpdesk:reply.submit": "Antwort senden",
   "screen:report.title": "Fehler melden",
   "screen:my-requests.title": "Meine Meldungen",
+  "helpdesk:my-requests.description": "Die Antwort kommt per Mail und steht dann hier.",
   "screen:request-list.title": "Meldungen",
   "screen:request-detail.title": "Meldung",
   "screen:reply.title": "Antworten",
   "screen:reply-mail.title": "Antworten",
   "screen:forwarding.title": "Weiterleitung von Meldungen",
   "helpdesk:report.summary":
-    "Dieses Formular ist für Fehler in der Software. Fragen zur Arbeit beantworten die KI und die Anleitungen. Die Antwort kommt per Mail und unter „Meine Meldungen“.",
+    "Dieses Formular ist für Fehler in der Software. Fragen zur Arbeit beantworten die KI und die Anleitungen. Die Antwort kommt per Mail und unter „Meine Meldungen“, meist am selben Werktag.",
   "helpdesk:report.section": "Deine Meldung",
   "helpdesk:report.section.description":
     "Konto, App-Version und Browser hängen wir automatisch an.",

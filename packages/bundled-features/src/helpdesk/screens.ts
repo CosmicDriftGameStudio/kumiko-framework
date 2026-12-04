@@ -181,6 +181,7 @@ const myRequestsScreen: ProjectionListScreenDefinition = {
   pagination: false,
   pageSize: MAX_LIST_LIMIT,
   defaultSort: { field: "createdAt", dir: "desc" },
+  description: `${HELPDESK_FEATURE}:my-requests.description`,
   emptyState: { title: `${HELPDESK_FEATURE}:my-requests.empty` },
   columns: [
     { field: "subject", label: `${REQUEST_FIELD}:subject` },

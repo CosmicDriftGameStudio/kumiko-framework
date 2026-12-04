@@ -2906,7 +2906,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "screen:reply-mail.title": "Rispondi",
   "screen:forwarding.title": "Inoltro delle richieste",
   "helpdesk:report.summary":
-    "Questo modulo serve per gli errori del software. Alle domande sul tuo lavoro rispondono l'IA e le guide. La risposta arriva via e-mail e sotto «Le mie segnalazioni».",
+    "Questo modulo serve per gli errori del software. Alle domande sul tuo lavoro rispondono l'IA e le guide. La risposta arriva via e-mail e sotto «Le mie segnalazioni», di solito lo stesso giorno lavorativo.",
   "helpdesk:report.section": "La tua segnalazione",
   "helpdesk:report.section.description":
     "Alleghiamo automaticamente account, organizzazione, versione dell'app e browser.",

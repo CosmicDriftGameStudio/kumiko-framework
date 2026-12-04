@@ -21,6 +21,7 @@ export const OTHER_AREA_KEY = "other";
 const SCREEN_SEGMENT = ":screen:";
 const MIN_PREFIX_LENGTH = 4;
 const MIN_SEARCH_WORD_LENGTH = 3;
+const COMMON_WORD_SHARE = 0.2;
 
 export function localScreenId(screenId: string): string {
   const at = screenId.indexOf(SCREEN_SEGMENT);
@@ -45,35 +46,53 @@ function wordMatches(word: string, text: string, textWords: readonly string[]): 
   );
 }
 
-// Number of search words found in title or questions; a whole sentence still finds the guide
-// that matches most of its words.
-function scoreGuide(entry: GuideEntry, searchWords: readonly string[]): number {
-  const text = [entry.title, ...entry.questions].join(" ").toLowerCase();
-  const textWords = wordsOf(text);
-  return searchWords.filter((word) => wordMatches(word, text, textWords)).length;
-}
-
 function significantWords(words: readonly string[]): readonly string[] {
   const longEnough = words.filter((word) => word.length >= MIN_SEARCH_WORD_LENGTH);
   return longEnough.length > 0 ? longEnough : words;
 }
 
+function searchTextOf(entry: GuideEntry): { text: string; words: readonly string[] } {
+  const text = [entry.title, ...entry.questions].join(" ").toLowerCase();
+  return { text, words: wordsOf(text) };
+}
+
+// A word found on more than a fifth of the pages ("Mieter" in a tenancy app) says little; it only
+// counts when no other word of the query hits anything.
 export function searchGuides(entries: readonly GuideEntry[], query: string): readonly GuideEntry[] {
   const allWords = wordsOf(query.toLowerCase());
   if (allWords.length === 0) return entries;
   const searchWords = significantWords(allWords);
+  const texts = entries.map(searchTextOf);
+  const matches = entries.map((_entry, index) =>
+    searchWords.map((word) =>
+      wordMatches(word, texts[index]?.text ?? "", texts[index]?.words ?? []),
+    ),
+  );
+  const isCommon = searchWords.map(
+    (_word, wordIndex) =>
+      matches.filter((row) => row[wordIndex] === true).length > entries.length * COMMON_WORD_SHARE,
+  );
+  const rareHit = matches.some((row) => row.some((hit, wordIndex) => hit && !isCommon[wordIndex]));
+  const scoreOf = (row: readonly boolean[]): number =>
+    row.filter((hit, wordIndex) => hit && (!rareHit || !isCommon[wordIndex])).length;
   return entries
-    .map((entry) => ({ entry, score: scoreGuide(entry, searchWords) }))
+    .map((entry, index) => ({ entry, score: scoreOf(matches[index] ?? []) }))
     .filter((scored) => scored.score > 0)
     .sort((a, b) => b.score - a.score || a.entry.title.localeCompare(b.entry.title))
     .map((scored) => scored.entry);
 }
 
+// A guide that lists the screen earlier in its `screens` really starts there, so it goes first;
+// equal positions keep the catalog order.
 export function guidesForScreen(
   entries: readonly GuideEntry[],
   screenId: string,
 ): readonly GuideEntry[] {
-  return entries.filter((entry) => entry.screens.includes(screenId));
+  return entries
+    .filter((entry) => entry.screens.includes(screenId))
+    .map((entry, order) => ({ entry, order, position: entry.screens.indexOf(screenId) }))
+    .sort((a, b) => a.position - b.position || a.order - b.order)
+    .map((sorted) => sorted.entry);
 }
 
 function qualifiedScreensUnder(node: NavNode): readonly string[] {
@@ -137,6 +156,7 @@ export function groupGuidesByArea(
   navTree: readonly NavNode[],
   excludedScreenId: string,
   featureOfScreen: (localScreenId: string) => string | undefined = () => undefined,
+  translateLabel: (label: string) => string = (label) => label,
 ): readonly GuideArea[] {
   const areas: AreaCandidate[] = navTree
     .map((node) => {
@@ -159,10 +179,11 @@ export function groupGuidesByArea(
   for (const { node } of areas) {
     const inArea = placed.get(node);
     if (inArea === undefined) continue;
-    const existing = merged.get(node.label);
+    const labelText = translateLabel(node.label);
+    const existing = merged.get(labelText);
     if (existing !== undefined) existing.guides.push(...inArea);
     else
-      merged.set(node.label, {
+      merged.set(labelText, {
         area: {
           key: node.qualifiedName,
           label: node.label,

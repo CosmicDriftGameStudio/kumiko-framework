@@ -1,4 +1,4 @@
-import { useAppFeatures, useUserRoles } from "@cosmicdrift/kumiko-renderer";
+import { useAppFeatures, useTranslation, useUserRoles } from "@cosmicdrift/kumiko-renderer";
 import { resolveNavigation } from "@cosmicdrift/kumiko-renderer/headless";
 import { buildNavRegistrySliceForApp, type NavIconKey } from "@cosmicdrift/kumiko-renderer/web";
 import { useMemo } from "react";
@@ -26,6 +26,7 @@ export function useGuideAreas(processes: readonly GuideEntry[]): {
 } {
   const features = useAppFeatures();
   const roles = useUserRoles();
+  const t = useTranslation();
   return useMemo(() => {
     const slice = buildNavRegistrySliceForApp({ features });
     const tree = resolveNavigation({
@@ -33,11 +34,17 @@ export function useGuideAreas(processes: readonly GuideEntry[]): {
       ...(roles !== undefined && { user: { id: "current-user", roles } }),
     });
     return {
-      areas: groupGuidesByArea(processes, tree, HANDBOOK_GUIDES_SCREEN_ID, (screenId) => {
-        const qualified = findScreenQualifiedName(features, screenId);
-        return qualified === undefined ? undefined : featureOfQualifiedScreen(qualified);
-      }),
+      areas: groupGuidesByArea(
+        processes,
+        tree,
+        HANDBOOK_GUIDES_SCREEN_ID,
+        (screenId) => {
+          const qualified = findScreenQualifiedName(features, screenId);
+          return qualified === undefined ? undefined : featureOfQualifiedScreen(qualified);
+        },
+        (label) => t(label),
+      ),
       iconOf: (areaKey: string) => navIconOf(slice.topLevel, areaKey),
     };
-  }, [features, roles, processes]);
+  }, [features, roles, processes, t]);
 }

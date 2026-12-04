@@ -2894,7 +2894,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "screen:reply-mail.title": "Responder",
   "screen:forwarding.title": "Reenvío de consultas",
   "helpdesk:report.summary":
-    "Este formulario es para errores del software. Las preguntas sobre tu trabajo las responden la IA y las guías. La respuesta llega por correo y en «Mis avisos».",
+    "Este formulario es para errores del software. Las preguntas sobre tu trabajo las responden la IA y las guías. La respuesta llega por correo y en «Mis avisos», normalmente el mismo día laborable.",
   "helpdesk:report.section": "Tu aviso",
   "helpdesk:report.section.description":
     "Adjuntamos automáticamente la cuenta, la organización, la versión de la app y el navegador.",
