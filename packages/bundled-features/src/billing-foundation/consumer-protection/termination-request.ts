@@ -246,9 +246,6 @@ export function createRequestContractTerminationHandler(
       const [onlyCandidate] = candidates;
       if (candidates.length === 1 && onlyCandidate !== undefined) {
         matchedTenantId = onlyCandidate.tenantId;
-        if (terminationKind === "ordinary" && declarationType === "termination") {
-          contractEndsAtIso = onlyCandidate.currentPeriodEndIso ?? undefined;
-        }
         const revocation = createRevocationToken();
         const declared = await ctx.dispatch.writeAs(
           createSystemUser(onlyCandidate.tenantId),
@@ -264,14 +261,20 @@ export function createRequestContractTerminationHandler(
         );
         if (!declared.isSuccess) {
           reasons.push("recording_failed");
-        } else if (options.baseUrl !== undefined) {
-          revokeUrl = revocationUrl({
-            baseUrl: options.baseUrl,
-            locale,
-            requestId,
-            token: revocation.token,
-            tenantId: onlyCandidate.tenantId,
-          });
+        } else {
+          // Only a recorded declaration may promise an end date.
+          if (terminationKind === "ordinary" && declarationType === "termination") {
+            contractEndsAtIso = onlyCandidate.currentPeriodEndIso ?? undefined;
+          }
+          if (options.baseUrl !== undefined) {
+            revokeUrl = revocationUrl({
+              baseUrl: options.baseUrl,
+              locale,
+              requestId,
+              token: revocation.token,
+              tenantId: onlyCandidate.tenantId,
+            });
+          }
         }
       } else {
         reasons.push(candidates.length === 0 ? "unmatched" : "ambiguous");

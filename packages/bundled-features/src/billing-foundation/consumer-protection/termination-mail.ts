@@ -55,7 +55,7 @@ const TIME_ZONE_BY_LOCALE: Readonly<Record<ConsentLocale, string>> = {
   en: "UTC",
 };
 
-export function formatReceivedAt(iso: string, locale: ConsentLocale): string {
+function formatInstant(iso: string, locale: ConsentLocale, withTime: boolean): string {
   let epochMilliseconds: number;
   try {
     epochMilliseconds = Temporal.Instant.from(iso).epochMilliseconds;
@@ -64,23 +64,18 @@ export function formatReceivedAt(iso: string, locale: ConsentLocale): string {
   }
   return new Intl.DateTimeFormat(locale, {
     dateStyle: "long",
-    timeStyle: "long",
+    ...(withTime && { timeStyle: "long" }),
     timeZone: TIME_ZONE_BY_LOCALE[locale],
   }).format(epochMilliseconds);
 }
 
+export function formatReceivedAt(iso: string, locale: ConsentLocale): string {
+  return formatInstant(iso, locale, true);
+}
+
 // currentPeriodEnd is the instant the next period starts; the contract ends on that date.
 export function formatContractEndDate(iso: string, locale: ConsentLocale): string {
-  let epochMilliseconds: number;
-  try {
-    epochMilliseconds = Temporal.Instant.from(iso).epochMilliseconds;
-  } catch {
-    return iso;
-  }
-  return new Intl.DateTimeFormat(locale, {
-    dateStyle: "long",
-    timeZone: TIME_ZONE_BY_LOCALE[locale],
-  }).format(epochMilliseconds);
+  return formatInstant(iso, locale, false);
 }
 
 function declarationLines(

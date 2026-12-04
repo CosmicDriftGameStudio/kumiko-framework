@@ -42,15 +42,13 @@ const PAGE_SLUG = "contract-termination";
 
 /** Exposed as `data-kumiko-page-step` on the page root so a wrapping layout can
  *  tell the steps apart without matching page text. */
-export const TERMINATION_PAGE_STEPS = [
-  "form",
-  "review",
-  "result",
-  "rate-limited",
-  "revoke-confirm",
-  "revoke-result",
-] as const;
-export type TerminationPageStep = (typeof TERMINATION_PAGE_STEPS)[number];
+type TerminationPageStep =
+  | "form"
+  | "review"
+  | "result"
+  | "rate-limited"
+  | "revoke-confirm"
+  | "revoke-result";
 
 // Everything a page render needs besides its own content.
 type PageContext = {
