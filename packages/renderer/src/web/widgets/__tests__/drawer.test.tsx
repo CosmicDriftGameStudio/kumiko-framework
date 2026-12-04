@@ -78,6 +78,35 @@ describe("Drawer", () => {
       screen.getByText("Mail");
       screen.getByRole("button", { name: /maximize drawer width/i });
     });
+
+    test("the header keeps clear of the corner buttons, maximize moves into the free corner", () => {
+      const { unmount } = render(
+        <Drawer open={true} onOpenChange={() => {}} title="Mail" resize={{}}>
+          <div>Body</div>
+        </Drawer>,
+      );
+      expect(screen.getByRole("button", { name: /maximize drawer width/i }).className).toContain(
+        "right-14",
+      );
+      expect(document.querySelector('[data-slot="sheet-header"]')?.className).toContain("pr-24");
+      unmount();
+
+      render(
+        <Drawer
+          open={true}
+          onOpenChange={() => {}}
+          title="Mail"
+          showCloseButton={false}
+          resize={{}}
+        >
+          <div>Body</div>
+        </Drawer>,
+      );
+      expect(screen.getByRole("button", { name: /maximize drawer width/i }).className).toContain(
+        "right-4",
+      );
+      expect(document.querySelector('[data-slot="sheet-header"]')?.className).toContain("pr-12");
+    });
   });
 
   describe("backdrop", () => {

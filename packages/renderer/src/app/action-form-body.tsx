@@ -940,7 +940,7 @@ export function ActionFormBody({
         // (incl. searchParams prefill, e.g. ?incidentId=...) as initialValues;
         // unlike entityEdit there is no record they could draw context from.
         extensionInitialValues={initial}
-        {...(screen.submitPrefilled === true && {
+        {...((screen.submitPrefilled === true || submitThrough !== undefined) && {
           submitWithoutChanges: hiddenRequiredFieldsFilled(synthScreen, screen.fields, initial),
         })}
         // Carried input is the user's own edit even though it now seeds the form, so it may be sent as is.

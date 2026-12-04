@@ -9,10 +9,11 @@ export type DrawerResizeControlsModel = {
   readonly side: "left" | "right" | "top" | "bottom";
   readonly resize: DrawerResizeState;
   readonly handle: DrawerResizeHandle;
+  readonly closeButtonShown: boolean;
 };
 
 export function renderMaximizeButton(model: DrawerResizeControlsModel): ReactNode {
-  const { t, resize } = model;
+  const { t, resize, closeButtonShown } = model;
   const { maximized, setMaximized } = resize;
   return (
     <button
@@ -22,7 +23,10 @@ export function renderMaximizeButton(model: DrawerResizeControlsModel): ReactNod
       aria-label={
         maximized ? t("kumiko.widget.drawer.restore") : t("kumiko.widget.drawer.maximize")
       }
-      className="absolute top-4 right-14 z-10 rounded-xs p-1 text-muted-foreground opacity-70 transition-opacity hover:opacity-100 hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+      className={cn(
+        "absolute top-4 z-10 rounded-xs p-1 text-muted-foreground opacity-70 transition-opacity hover:opacity-100 hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden",
+        closeButtonShown ? "right-14" : "right-4",
+      )}
     >
       {maximized ? <Minimize2Icon className="size-4" /> : <Maximize2Icon className="size-4" />}
     </button>
