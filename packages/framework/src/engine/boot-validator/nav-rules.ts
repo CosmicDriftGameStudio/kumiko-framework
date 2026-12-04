@@ -22,6 +22,11 @@ export const NAV_RULES = {
       "A collapsible nav entry is a pure group: it sets neither screen, target nor provider.",
     fix: "Remove collapsible, or remove screen/target/provider from the entry.",
   },
+  collapsedByDefaultWithoutCollapsible: {
+    id: "nav/collapsed-by-default-without-collapsible",
+    summary: "collapsedByDefault only applies to a collapsible nav entry.",
+    fix: "Add collapsible: true to the entry, or remove collapsedByDefault.",
+  },
   createActionTargetCount: {
     id: "nav/create-action-target-count",
     summary: 'A nav createAction sets exactly one of "screen" and "target".',

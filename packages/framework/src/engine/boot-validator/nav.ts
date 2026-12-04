@@ -97,6 +97,11 @@ function validateCollapsibleIsPureGroup(
 ): void {
   const hasOwnTarget =
     navDef.screen !== undefined || navDef.target !== undefined || navDef.provider !== undefined;
+  if (navDef.collapsedByDefault === true && navDef.collapsible !== true) {
+    throw bootRuleError(NAV_RULES.collapsedByDefaultWithoutCollapsible, {
+      message: `[Feature ${featureName}] Nav entry "${navId}" sets collapsedByDefault without collapsible — add collapsible: true or remove collapsedByDefault.`,
+    });
+  }
   if (navDef.collapsible === true && hasOwnTarget) {
     throw bootRuleError(NAV_RULES.collapsibleNotPureGroup, {
       message: `[Feature ${featureName}] Nav entry "${navId}" is collapsible but sets screen, target or provider — collapsible only applies to a pure group of child entries.`,

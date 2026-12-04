@@ -766,7 +766,7 @@ type GridCellProps = { // Span wrapper for a child within a grid.
   span?: number;
   width?: FieldCellWidth; // Only read inside a `flow` grid.
   hideOnNarrow?: boolean; // Hidden below the `sm` breakpoint.
-  onFieldBlur?: () => void; // Fires when focus leaves everything inside the cell (not when it moves between its own controls).
+  onFieldBlur?: () => void; // Fires when an input, textarea or select inside the cell loses focus, also to another control of the same cell.
   children: ReactNode;
 };
 type GridProps = { // Column-based layout.

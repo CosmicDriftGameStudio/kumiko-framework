@@ -408,8 +408,15 @@ function useFocusLeave(onLeave: (() => void) | undefined): RefObject<HTMLDivElem
   useEffect(() => {
     const cell = ref.current;
     if (cell === null || !listens) return;
+    // The field counts as left when its input loses focus, also to a neighbour in the same
+    // cell (info or reset icon): tabbing on from the input must not wait for the next stop.
     const handle = (event: globalThis.FocusEvent): void => {
-      if (!(event.relatedTarget instanceof Node) || !cell.contains(event.relatedTarget)) {
+      const { target } = event;
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement
+      ) {
         onLeaveRef.current?.();
       }
     };

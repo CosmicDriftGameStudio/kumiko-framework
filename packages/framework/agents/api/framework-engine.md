@@ -1287,6 +1287,7 @@ type NavDefinition = {
   createAction?: TreeAction;
   provider?: boolean;
   collapsible?: true;
+  collapsedByDefault?: true;
   access?: AccessRule;
   workspaces?: string[];
   adminArea?: AdminNavArea;

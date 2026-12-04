@@ -22,9 +22,19 @@ const formatScreen: ConfigEditScreenDefinition = {
 
 const schema: FeatureSchema = { featureName: "demo", entities: {}, screens: [formatScreen] };
 
+// Gives the iban field its origin info icon, a second tab stop in the same cell as the input.
+const ibanCascade = {
+  value: "",
+  source: "default",
+  levels: [{ source: "default", label: "default", value: "", isActive: true, hasValue: false }],
+};
+
 async function renderForm(): Promise<ReturnType<typeof userEvent.setup>> {
   const dispatcher: Dispatcher = createMockDispatcher({
-    query: async () => ({ isSuccess: true, data: {} }),
+    query: async (qn: string) => ({
+      isSuccess: true,
+      data: qn === "config:query:cascade" ? { "demo:config:iban": ibanCascade } : {},
+    }),
   });
   const user = userEvent.setup();
   render(
@@ -54,6 +64,15 @@ describe("configEdit save hint and blur validation", () => {
     await user.clear(input("iban"));
     await user.type(input("iban"), "DE89 3704 0044 0532 0130 00");
     expect(screen.queryByTestId("field-iban-errors")).toBeNull();
+  });
+
+  test("tabbing from the input onto the info icon of the same field already counts as leaving it", async () => {
+    const user = await renderForm();
+    await waitFor(() => screen.getByTestId("config-cascade-origin"));
+    await user.type(input("iban"), "DE89 3704 0044 0532 0130 01");
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByTestId("config-cascade-origin"));
+    expect(screen.getByTestId("field-iban-errors").textContent).toContain("Invalid IBAN");
   });
 
   test("a locked Save names every invalid changed field, also one not left yet", async () => {

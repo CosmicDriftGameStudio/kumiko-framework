@@ -26,6 +26,8 @@ export type NavNode = {
   readonly provider?: boolean;
   // A top-level pure group drawn as an expandable row instead of a section heading.
   readonly collapsible?: true;
+  // Starts closed (with `collapsible`) until the user or the active screen decides otherwise.
+  readonly collapsedByDefault?: true;
   readonly order: number;
   readonly children: readonly NavNode[];
 };

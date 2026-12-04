@@ -2,6 +2,15 @@ import type { NavDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import { isUiAccessGranted } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { NavNode, NavTree, ResolveNavigationOptions } from "./types.ts";
 
+function collapseFlagsOf(
+  entry: NavDefinition,
+): Pick<NavNode, "collapsible" | "collapsedByDefault"> {
+  return {
+    ...(entry.collapsible !== undefined && { collapsible: entry.collapsible }),
+    ...(entry.collapsedByDefault !== undefined && { collapsedByDefault: entry.collapsedByDefault }),
+  };
+}
+
 // Assembles the renderable nav tree from the registry's pre-grouped
 // indexes (topLevel + byParent). Walks top-down: each node is
 // access-checked; a hidden parent drops its entire subtree implicitly
@@ -43,7 +52,7 @@ export function resolveNavigation(options: ResolveNavigationOptions): NavTree {
       ...(entry.actions !== undefined && { actions: entry.actions }),
       ...(entry.createAction !== undefined && { createAction: entry.createAction }),
       ...(entry.provider !== undefined && { provider: entry.provider }),
-      ...(entry.collapsible !== undefined && { collapsible: entry.collapsible }),
+      ...collapseFlagsOf(entry),
     };
   }
 
