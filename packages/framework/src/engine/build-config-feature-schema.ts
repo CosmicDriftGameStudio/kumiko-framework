@@ -878,6 +878,17 @@ function buildSettingsWorkspace(navs: readonly NavDefinition[]): WorkspaceSchema
   };
 }
 
+// Mask options that belong to the whole screen: one key carrying them is enough.
+function screenWideMaskOptions(
+  keys: readonly MaskedKey[],
+): Pick<ConfigEditScreenDefinition, "compact" | "preview"> {
+  const preview = keys.find((k) => k.def.mask?.preview !== undefined)?.def.mask?.preview;
+  return {
+    ...(keys.some((k) => k.def.mask?.compact === true) && { compact: true as const }),
+    ...(preview !== undefined && { preview }),
+  };
+}
+
 function buildScreen(
   shortId: string,
   scope: ConfigScope,
@@ -962,7 +973,7 @@ function buildScreen(
     configKeys,
     fields,
     fieldLabels,
-    ...(keys.some((k) => k.def.mask?.compact === true) && { compact: true as const }),
+    ...screenWideMaskOptions(keys),
     ...(Object.keys(fieldDescriptions).length > 0 && { fieldDescriptions }),
     ...(requiredFields.length > 0 && { requiredFields }),
     ...(screenDescription !== undefined && { description: screenDescription }),

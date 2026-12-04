@@ -52,6 +52,7 @@ import {
   Headphones,
   Home,
   ImageIcon,
+  Inbox,
   Info,
   KeyRound,
   Languages,
@@ -88,6 +89,7 @@ import {
   Star,
   Table,
   Tag,
+  Target,
   Trash2,
   TrendingUp,
   Undo2,
@@ -96,6 +98,7 @@ import {
   Users,
   Wallet,
   Warehouse,
+  Wrench,
   X,
   XCircle,
 } from "lucide-react";
@@ -195,6 +198,9 @@ export const NAV_ICONS = {
   image: ImageIcon,
   camera: Camera,
   headphones: Headphones,
+  inbox: Inbox,
+  wrench: Wrench,
+  target: Target,
 } as const satisfies Readonly<Record<NavIconKey, typeof Folder>>;
 
 // Widened alias for runtime lookups against the plain `string` icon keys

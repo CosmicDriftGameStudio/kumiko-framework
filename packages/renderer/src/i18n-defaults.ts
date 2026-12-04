@@ -244,6 +244,8 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.form.saveChanges": "Save changes",
     "kumiko.form.unsaved.one": "1 unsaved change",
     "kumiko.form.unsaved.other": "{count} unsaved changes",
+    "kumiko.form.fieldsToCheck.one": "1 field to check",
+    "kumiko.form.fieldsToCheck.other": "{count} fields to check",
     "kumiko.form.unsavedChangesActionConfirm":
       "You have unsaved changes in this form. They will be lost if you continue.",
     "kumiko.form.unsavedChangesActionConfirmLabel": "Discard changes and continue",

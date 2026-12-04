@@ -1021,6 +1021,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.form.saveChanges": "Guardar cambios",
   "kumiko.form.unsaved.one": "1 cambio sin guardar",
   "kumiko.form.unsaved.other": "{count} cambios sin guardar",
+  "kumiko.form.fieldsToCheck.one": "Revisar 1 campo",
+  "kumiko.form.fieldsToCheck.other": "Revisar {count} campos",
   "kumiko.form.unsavedChangesActionConfirm":
     "Los cambios sin guardar de este formulario se perderán si continúas.",
   "kumiko.form.unsavedChangesActionConfirmLabel": "Descartar cambios y continuar",
@@ -1805,6 +1807,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "tenant.company.section.contact": "Dirección y contacto",
   "tenant.company.section.legal": "Datos legales",
   "tenant.company.section.bank": "Datos bancarios",
+  "tenant.company.preview.title": "Vista previa del membrete",
+  "tenant.company.preview.empty": "Rellene los datos de la empresa para ver el membrete.",
   "tenant.company.companyRegister.hint": "Obligatorio en la correspondencia comercial de una GmbH.",
   "tenant.company.companyManagement.hint": "Una persona por línea, como en el registro mercantil.",
   "tenant.company.companyIban.hint": "Aparece en facturas y requerimientos de pago.",

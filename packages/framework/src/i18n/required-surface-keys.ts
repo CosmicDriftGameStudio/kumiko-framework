@@ -762,6 +762,7 @@ export function requiredKeysFromNav(
 export function requiredKeysFromWorkspace(ws: WorkspaceDefinition): readonly string[] {
   const out = new Set<string>();
   pushKey(out, ws.label);
+  if (ws.note !== undefined) pushKey(out, ws.note.label);
   return [...out];
 }
 

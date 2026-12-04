@@ -766,6 +766,7 @@ type GridCellProps = { // Span wrapper for a child within a grid.
   span?: number;
   width?: FieldCellWidth; // Only read inside a `flow` grid.
   hideOnNarrow?: boolean; // Hidden below the `sm` breakpoint.
+  onFieldBlur?: () => void; // Fires when focus leaves everything inside the cell (not when it moves between its own controls).
   children: ReactNode;
 };
 type GridProps = { // Column-based layout.
@@ -1527,6 +1528,7 @@ type RenderEditProps<TValues extends FormValues, TCtx = unknown> = {
   fillScreenHeight?: boolean; // Screen body fills the shell height: the form gets `fillHeight` and `stickyActions` (sections scroll, footer pinned).
   leadContent?: ReactNode; // Rendered first inside the form, above the sections, in the same column and rhythm — for content that belongs to the form but is no field (e.g. the secret a confirm step refers to).
   aboveSections?: (values: Readonly<Record<string, unknown>>) => ReactNode; // Rendered before the sections, right after `leadContent`, with the live form values.
+  sidebarContent?: (values: Readonly<Record<string, unknown>>) => ReactNode; // Card beside the form from `xl` up (below it on narrower screens), drawn from the live form values.
   belowSections?: (values: Readonly<Record<string, unknown>>) => ReactNode; // Rendered after the sections, above the form actions, with the live form values.
   afterSection?: (sectionId: string, values: Readonly<Record<string, unknown>>) => ReactNode; // Rendered at the end of the fields section with this id, with the live form values.
   submitBlocked?: boolean; // Blocks submit (button and Enter) while fields stay editable — unlike `disabled`, which locks the whole form.

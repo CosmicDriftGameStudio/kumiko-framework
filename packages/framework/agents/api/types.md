@@ -3469,6 +3469,7 @@ type ConfigMask = {
   compact?: true; // Draws the generated settings screen of this key compact (like `configEdit` `compact: true`: no origin icon or reset link, no accent bar, large section labels, no name-derived field icons).
   section?: string; // i18n key of a section title: keys sharing it form their own titled section on the generated settings screen, after the untitled-by-mask keys.
   multiline?: true; // Only for type "text": the generated settings screen shows a multi-line input, so values such as an address or a list of names keep their line breaks.
+  preview?: ConfigEditPreview; // A live preview card beside the generated settings screen; one key per screen is enough.
 };
 type ConfigSeedDef = {
   key: string;
@@ -5427,6 +5428,18 @@ type SecretRevealField = { // Author-declared field shown once after a mint-form
 ## packages/types/src/screen-custom-config.ts
 
 ```ts
+type ConfigEditPreview = { // A card beside the configEdit form (below it on narrow screens), drawn live from the current, also unsaved, form values.
+  title: string; // i18n key of the card title.
+  emptyHint: string; // i18n key shown while every line is empty.
+  head: ConfigEditPreviewLine[];
+  foot?: ConfigEditPreviewLine[]; // Drawn below a divider, after the head.
+};
+type ConfigEditPreviewLine = { // One line of a configEdit preview: the non-empty values of `fields` (form field names) joined by `separator`.
+  fields: string[];
+  separator?: string; // Default " · ".
+  emphasis?: "strong";
+  labeled?: true; // Prefixes each value with its field label (e.g. "IBAN DE89 ...").
+};
 type CustomScreenRoute = {
   path: string;
   component: PlatformComponent;

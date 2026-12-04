@@ -141,7 +141,9 @@ function createFieldCellRenderer<TValues extends FormValues, TCtx>(
   const showsChangedMarker = !isCreate || props.markChangedFields;
   const clearErrorsAndValidate = (fieldName: string): void => {
     form.clearErrorsOnInput(fieldName);
-    if (props.validateOnChange === true) form.controller.validate([fieldName]);
+    if (props.validateOnChange === true && form.hasLeftField(fieldName)) {
+      form.controller.validate([fieldName]);
+    }
   };
   return (rawField) => {
     const field = facts ? spanLongValue(rawField, columns) : rawField;
@@ -160,6 +162,9 @@ function createFieldCellRenderer<TValues extends FormValues, TCtx>(
           accent: fieldAccent?.(field.field) === true,
         })}
         issues={snapshot.errors[field.field]}
+        {...(props.validateOnChange === true && {
+          onFieldBlur: () => form.markFieldLeft(field.field),
+        })}
         onChange={(v) => {
           model.setFieldUntyped(field.field, v);
           clearErrorsAndValidate(field.field);

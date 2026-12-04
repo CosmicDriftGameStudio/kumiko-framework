@@ -1033,6 +1033,8 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "tenant.company.section.contact": "Address and contact",
   "tenant.company.section.legal": "Legal details",
   "tenant.company.section.bank": "Bank details",
+  "tenant.company.preview.title": "Letterhead preview",
+  "tenant.company.preview.empty": "Fill in the company details to see the letterhead.",
   "tenant.settings": "Company details",
   "tenant.company.companyAddress": "Address",
   "tenant.company.companyPhone": "Phone",

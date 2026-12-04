@@ -92,6 +92,27 @@ export type ConfigEditAction = {
   readonly successMessage?: string;
 };
 
+/** One line of a configEdit preview: the non-empty values of `fields` (form field names) joined by `separator`. */
+export type ConfigEditPreviewLine = {
+  readonly fields: readonly string[];
+  /** Default " · ". */
+  readonly separator?: string;
+  readonly emphasis?: "strong";
+  /** Prefixes each value with its field label (e.g. "IBAN DE89 ..."). */
+  readonly labeled?: true;
+};
+
+/** A card beside the configEdit form (below it on narrow screens), drawn live from the current, also unsaved, form values. Lines without any value drop out. */
+export type ConfigEditPreview = {
+  /** i18n key of the card title. */
+  readonly title: string;
+  /** i18n key shown while every line is empty. */
+  readonly emptyHint: string;
+  readonly head: readonly ConfigEditPreviewLine[];
+  /** Drawn below a divider, after the head. */
+  readonly foot?: readonly ConfigEditPreviewLine[];
+};
+
 export type ConfigEditScreenDefinition = {
   readonly id: string;
   readonly type: "configEdit";
@@ -145,6 +166,8 @@ export type ConfigEditScreenDefinition = {
   /** Compact rows: no origin icon, no reset link, no accent bar on changed fields; the form
    *  column is capped to a readable width. */
   readonly compact?: true;
+  /** Live preview card beside the form. */
+  readonly preview?: ConfigEditPreview;
   /** Handler buttons drawn as their own row after `afterField` (settings-list layout). */
   readonly actions?: readonly ConfigEditAction[];
   readonly slots?: ScreenSlots;

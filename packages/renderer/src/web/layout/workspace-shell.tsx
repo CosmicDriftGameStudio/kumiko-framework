@@ -72,6 +72,7 @@ import {
 import { usePersistedSidebarOpen } from "./sidebar-open-state.ts";
 import { SidebarPanelProvider, useSidebarPanelHost } from "./sidebar-panel.tsx";
 import { parseTargetFromSearchParams } from "./target-url.ts";
+import { WorkspaceNote } from "./workspace-note.tsx";
 import {
   isFooterWorkspace,
   WorkspaceBackHeader,
@@ -315,6 +316,10 @@ export function WorkspaceShell({
                       </SidebarHeader>
                       <SidebarContent data-kumiko-layout="sidebar-nav">
                         {sidebarContent}
+                        <WorkspaceNote
+                          note={activeWorkspace?.definition.note}
+                          userRoles={user?.roles}
+                        />
                       </SidebarContent>
                       {(sidebarFooter !== undefined || hasFooterLinks) && (
                         <SidebarFooter

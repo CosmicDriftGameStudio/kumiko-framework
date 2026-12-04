@@ -104,6 +104,9 @@ export const NAV_ICON_KEYS = [
   "image",
   "camera",
   "headphones",
+  "inbox",
+  "wrench",
+  "target",
 ] as const;
 
 export type NavIconKey = (typeof NAV_ICON_KEYS)[number];

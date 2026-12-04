@@ -1040,6 +1040,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.form.saveChanges": "Enregistrer les modifications",
   "kumiko.form.unsaved.one": "1 modification non enregistrée",
   "kumiko.form.unsaved.other": "{count} modifications non enregistrées",
+  "kumiko.form.fieldsToCheck.one": "1 champ à vérifier",
+  "kumiko.form.fieldsToCheck.other": "{count} champs à vérifier",
   "kumiko.form.unsavedChangesActionConfirm":
     "Ce formulaire contient des modifications non enregistrées. Elles seront perdues si vous continuez.",
   "kumiko.form.unsavedChangesActionConfirmLabel": "Abandonner les modifications et continuer",
@@ -1835,6 +1837,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "tenant.company.section.contact": "Adresse et contact",
   "tenant.company.section.legal": "Mentions légales",
   "tenant.company.section.bank": "Coordonnées bancaires",
+  "tenant.company.preview.title": "Aperçu de l'en-tête",
+  "tenant.company.preview.empty": "Renseignez les données de l'entreprise pour voir l'en-tête.",
   "tenant.company.companyRegister.hint": "Obligatoire sur les courriers commerciaux d'une GmbH.",
   "tenant.company.companyManagement.hint": "Une personne par ligne, comme au registre du commerce.",
   "tenant.company.companyIban.hint": "Figure sur les factures et les rappels de paiement.",

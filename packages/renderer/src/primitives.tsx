@@ -1172,28 +1172,6 @@ export type GridProps = {
   readonly ruled?: boolean;
 };
 
-/** Width class of a field cell inside a `flow` grid: sized by what the field holds. */
-export type FieldCellWidth =
-  | "text"
-  | "number"
-  | "money"
-  | "date"
-  | "timestamp"
-  | "select"
-  | "full"
-  | "toggle";
-
-/** Span wrapper for a child within a grid. Web: `style={{gridColumn: span N}}`;
- *  native implementations calculate the width themselves. */
-export type GridCellProps = {
-  readonly span?: number;
-  /** Only read inside a `flow` grid. */
-  readonly width?: FieldCellWidth;
-  /** Hidden below the `sm` breakpoint. */
-  readonly hideOnNarrow?: boolean;
-  readonly children: ReactNode;
-};
-
 /** Semantic text. Variants map to standard typography roles: `body` is the default, `small` for secondary
  *  labels, `code` for inline monospace (entityId, screen-id), `required-mark` for the asterisk after labels,
  *  `muted` for dimmed body text (text-sm muted-foreground). Custom impls map these to their own type scale. */
@@ -1522,6 +1500,7 @@ export type ActionOverflowMenuProps = {
 import type {
   CopyButtonProps,
   EmptyStateProps,
+  GridCellProps,
   PromoPanelProps,
   SecretRevealProps,
   ShareButtonProps,
@@ -1532,6 +1511,8 @@ export type {
   CopyButtonProps,
   EmptyStateIcon,
   EmptyStateProps,
+  FieldCellWidth,
+  GridCellProps,
   PromoPanelAction,
   PromoPanelProps,
   SecretRevealProps,

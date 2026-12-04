@@ -212,21 +212,21 @@ export function ConfigCascadeView({
   const isClearedOverride =
     activeDisplay?.level.value === "" &&
     (fallbackLevel?.value === undefined || fallbackLevel.value === "");
+  const resetLabel = t(
+    screenScope === "system" ? "kumiko.config.cascade.resetToApp" : "kumiko.config.cascade.resetTo",
+  );
   const resetButton =
     hasOverride && !isClearedOverride && onReset !== undefined && qualifiedKey !== undefined ? (
       <Button
         variant="ghost"
-        size="sm"
+        size="icon"
+        icon="undo"
+        ariaLabel={resetLabel}
+        title={resetLabel}
         onClick={() => onReset(qualifiedKey, screenScope)}
         testId="config-cascade-reset"
-        className="h-auto px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-transparent hover:text-foreground"
-      >
-        {t(
-          screenScope === "system"
-            ? "kumiko.config.cascade.resetToApp"
-            : "kumiko.config.cascade.resetTo",
-        )}
-      </Button>
+        className="size-6 text-muted-foreground hover:bg-transparent hover:text-foreground"
+      />
     ) : null;
 
   const showsLevels = expandable && (cascade.levels.length > 2 || screenScope === "system");

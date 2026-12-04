@@ -88,3 +88,27 @@ export type EmptyStateProps = {
   readonly actions?: ReactNode;
   readonly testId?: string;
 };
+
+/** Width class of a field cell inside a `flow` grid: sized by what the field holds. */
+export type FieldCellWidth =
+  | "text"
+  | "number"
+  | "money"
+  | "date"
+  | "timestamp"
+  | "select"
+  | "full"
+  | "toggle";
+
+/** Span wrapper for a child within a grid. Web: `style={{gridColumn: span N}}`;
+ *  native implementations calculate the width themselves. */
+export type GridCellProps = {
+  readonly span?: number;
+  /** Only read inside a `flow` grid. */
+  readonly width?: FieldCellWidth;
+  /** Hidden below the `sm` breakpoint. */
+  readonly hideOnNarrow?: boolean;
+  /** Fires when focus leaves everything inside the cell (not when it moves between its own controls). */
+  readonly onFieldBlur?: () => void;
+  readonly children: ReactNode;
+};

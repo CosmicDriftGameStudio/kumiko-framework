@@ -1223,6 +1223,9 @@ describe("KumikoScreen / configEdit — tenant value shows in the control", () =
     });
     const resetButton = siteField.querySelector('[data-testid="config-cascade-reset"]');
     if (!(resetButton instanceof HTMLElement)) throw new Error("reset button missing");
+    expect(resetButton.getAttribute("aria-label")).toBe("Reset to default");
+    expect(resetButton.getAttribute("title")).toBe("Reset to default");
+    expect(resetButton.textContent).toBe("");
 
     await user.click(resetButton);
 

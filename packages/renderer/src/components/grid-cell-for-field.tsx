@@ -41,6 +41,8 @@ export type GridCellForFieldProps = {
   readonly keepsEditableWidth?: boolean;
   /** Passed through to RenderField — see RenderFieldProps.valueActions. */
   readonly valueActions?: ReactNode;
+  /** Fires when focus leaves the field's cell. */
+  readonly onFieldBlur?: () => void;
 };
 
 const FIELD_CELL_WIDTH_BY_TYPE: Readonly<Record<string, FieldCellWidth>> = {
@@ -97,6 +99,7 @@ export function GridCellForField({
   sectionTitle,
   keepsEditableWidth,
   valueActions,
+  onFieldBlur,
 }: GridCellForFieldProps): ReactNode {
   // RenderField renders nothing for a hidden field, but the GridCell around it still claims the row.
   if (!field.visible) return null;
@@ -114,6 +117,7 @@ export function GridCellForField({
         width: fieldCellWidth(keepsEditableWidth === true ? { ...field, readOnly: false } : field),
       })}
       {...(field.hideOnNarrow === true && { hideOnNarrow: true })}
+      {...(onFieldBlur !== undefined && { onFieldBlur })}
     >
       <RenderField
         field={field}

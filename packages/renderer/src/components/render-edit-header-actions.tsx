@@ -275,6 +275,7 @@ export function renderSidebarSlot<TValues extends FormValues, TCtx>(
   model: RenderEditModel<TValues, TCtx>,
 ): ReactNode {
   const { props, form, sections } = model.engine;
+  if (props.sidebarContent !== undefined) return props.sidebarContent(form.snapshot.values);
   const slot = props.screen.slots?.sidebar;
   if (slot === undefined) return undefined;
   return (
