@@ -38,6 +38,7 @@ import {
   isRowClickAction,
   rejectRedirectOnListRowAction,
   resolveRowActionNavigateTarget,
+  resolveScreenTargetQn,
   validateClientActionName,
   validateDrawerTargetAction,
   validateRowActionNavigateParams,
@@ -68,6 +69,21 @@ function navTargetScreenQns(nav: NavDefinition): readonly string[] {
   );
 }
 
+// A screen embedded as a dashboard panel is reached through that dashboard.
+function dashboardPanelScreenQns(feature: FeatureDefinition): readonly string[] {
+  return Object.values(feature.screens).flatMap((screen) =>
+    screen.type === "dashboard"
+      ? screen.panels.flatMap((panel) =>
+          panel.kind === "screen"
+            ? [panel.screen, panel.fallback]
+                .filter((ref): ref is string => ref !== undefined)
+                .map((ref) => resolveScreenTargetQn(feature.name, ref))
+            : [],
+        )
+      : [],
+  );
+}
+
 function getNavAreaIndex(featureMap: ReadonlyMap<string, FeatureDefinition>): NavAreaIndex {
   const cached = navAreaIndexByFeatureMap.get(featureMap);
   if (cached !== undefined) return cached;
@@ -76,6 +92,7 @@ function getNavAreaIndex(featureMap: ReadonlyMap<string, FeatureDefinition>): Na
   let anyNavRegistered = false;
   for (const f of featureMap.values()) {
     allScreens.push(...Object.values(f.screens));
+    for (const qn of dashboardPanelScreenQns(f)) navTargetQns.add(qn);
     for (const nav of Object.values(f.navs)) {
       anyNavRegistered = true;
       for (const qn of navTargetScreenQns(nav)) navTargetQns.add(qn);
@@ -158,6 +175,14 @@ type RelatedListSectionValidation = {
   >;
 };
 
+// A hidden column that only feeds a facet or the header progress count never needs to be shown.
+function hiddenBackingFieldsOf(section: EditRelatedListSection): readonly string[] {
+  return [
+    ...(section.facets ?? []).map((facet) => facet.field),
+    ...(section.headerProgress !== undefined ? [section.headerProgress.field] : []),
+  ];
+}
+
 // Shared by projectionDetail relatedList sections and entityList.expandableRow:
 // both render a relatedList whose rows come from an arbitrary query.
 function validateRelatedListTableAndBulk(args: RelatedListSectionValidation): void {
@@ -171,7 +196,13 @@ function validateRelatedListTableAndBulk(args: RelatedListSectionValidation): vo
     args.screenType === "entityList expandableRow",
   );
   validatePhotoGrid(`[Feature ${featureName}] ${where}`, section);
-  validateListTableOptions(`[Feature ${featureName}] ${where}`, section.table, section.columns);
+  validateListTableOptions(
+    `[Feature ${featureName}] ${where}`,
+    section.table,
+    section.columns,
+    false,
+    hiddenBackingFieldsOf(section),
+  );
   if (section.rowActions !== undefined) validateRelatedListRowActions(args, section.rowActions);
   validateListBulkActions(
     `[Feature ${featureName}] ${where}`,

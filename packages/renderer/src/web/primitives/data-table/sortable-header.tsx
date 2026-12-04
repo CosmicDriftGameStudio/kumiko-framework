@@ -27,6 +27,7 @@ export function SortableHeader({
   highlighted,
   numeric,
   actionColumn,
+  labelHidden,
   fitContent,
   compact,
   className,
@@ -43,6 +44,8 @@ export function SortableHeader({
   readonly numeric?: boolean;
   /** Per-row action column: from sm right-aligned and without visible header text. */
   readonly actionColumn?: boolean;
+  /** Thumbnail column: the header text is for screen readers only. */
+  readonly labelHidden?: boolean;
   readonly fitContent?: boolean;
   readonly compact?: boolean;
   readonly className?: string;
@@ -81,7 +84,13 @@ export function SortableHeader({
         )}
         {...cellExtras}
       >
-        {actionColumn === true ? <span className="sm:sr-only">{label}</span> : label}
+        {actionColumn === true ? (
+          <span className="sm:sr-only">{label}</span>
+        ) : labelHidden === true ? (
+          <span className="sr-only">{label}</span>
+        ) : (
+          label
+        )}
         {trailing}
       </TableHead>
     );

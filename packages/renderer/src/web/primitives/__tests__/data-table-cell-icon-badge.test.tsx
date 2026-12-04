@@ -117,4 +117,27 @@ describe("DataTable cell icon, badge detail and image URL", () => {
     expect(img?.getAttribute("src")).toBe("https://cdn.example.com/a.png");
     expect(screen.getByTestId("cell-r2-cover").querySelector("img[src^='javascript']")).toBeNull();
   });
+
+  test("an image column keeps its header text for screen readers only", () => {
+    render(
+      <DataTable
+        columns={[
+          NAME_COLUMN,
+          {
+            field: "cover",
+            label: "Cover",
+            type: "text",
+            sortable: false,
+            renderer: { format: "image" },
+            fileDisplay: { kind: "image" },
+          },
+        ]}
+        rows={[{ id: "r1", values: { name: "Pump", cover: "https://cdn.example.com/a.png" } }]}
+        testId="t"
+      />,
+    );
+    const header = screen.getByRole("columnheader", { name: "Cover" });
+    expect(header.querySelector(".sr-only")?.textContent).toBe("Cover");
+    expect(screen.getByRole("columnheader", { name: "Name" }).querySelector(".sr-only")).toBeNull();
+  });
 });

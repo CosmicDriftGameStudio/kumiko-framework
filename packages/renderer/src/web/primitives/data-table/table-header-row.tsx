@@ -25,6 +25,7 @@ function renderColumnHeader(m: DataTableModel, col: ListColumnViewModel): ReactN
       highlighted={col.highlighted === true}
       numeric={NUMERIC_COLUMN_TYPES.has(col.type)}
       actionColumn={isRowActionColumn(col)}
+      labelHidden={col.fileDisplay?.kind === "image"}
       fitContent={col.fileDisplay !== undefined}
       compact={m.compactHeader === true}
       className={cn(

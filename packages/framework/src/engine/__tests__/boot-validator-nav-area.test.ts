@@ -169,6 +169,30 @@ describe("validateBoot — every screen must resolve its own nav area", () => {
     );
   });
 
+  test("a screen embedded as a dashboard panel is reached through that dashboard → no throw", () => {
+    const feature = defineFeature("app", (r) => {
+      r.queryHandler({
+        name: "queue:list",
+        schema: z.object({}),
+        handler: async () => ({ rows: [], nextCursor: null }),
+        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+      });
+      r.nav({ id: "home", label: "app.nav.home", screen: "app:screen:board" });
+      r.screen({
+        id: "queue",
+        type: "projectionList",
+        query: "app:query:queue:list",
+        columns: ["name"],
+      });
+      r.screen({
+        id: "board",
+        type: "dashboard",
+        panels: [{ kind: "screen", id: "queue-panel", screen: "queue" }],
+      });
+    });
+    expect(() => validateBoot([feature])).not.toThrow();
+  });
+
   test("a feature set with no nav entries at all (sample/recipe) → the check does not run", () => {
     const feature = defineFeature("recipe", (r) => {
       r.screen({ id: "orphan", type: "custom", renderer: { react: "Orphan" } });
