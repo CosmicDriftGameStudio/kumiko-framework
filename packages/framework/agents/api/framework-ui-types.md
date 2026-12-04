@@ -946,6 +946,35 @@ type TextFieldDef = PiiAndFieldState & {
   access?: FieldAccess;
   multiline?: boolean | { rows?: number; }; // Multiline text causes DefaultInput to render a <textarea> instead of <input type="text">.
 };
+type TimelineEntryKind = (typeof TIMELINE_ENTRY_KINDS)[number];
+type TimelineFilter = {
+  payloadKey: string; // Key under which the selected value joins every lane query payload.
+  label: string; // i18n key.
+  options: { value: string; label: string; }[];
+};
+type TimelineLane = {
+  id: string;
+  label: string; // i18n key of the lane name.
+  query: string; // Qualified query name `<feature>:query:<short>`.
+  tone?: SelectOptionTone; // Default tone of the lane's entries; an entry's own `tone` wins.
+};
+type TimelineScreenDefinition = {
+  id: string;
+  type: "timeline";
+  nav?: ScreenNavSugar;
+  detailFor?: string;
+  description?: string;
+  agent?: AgentScreenHints;
+  dormant?: boolean; // Screen has no nav entry by design; exempts it from the nav-area boot check.
+  visibleWhen?: ScreenVisibility;
+  fallback?: ScreenFallback;
+  lanes: TimelineLane[];
+  defaultView?: TimelineView; // Default: "quarter".
+  filter?: TimelineFilter;
+  slots?: ScreenSlots;
+  access?: AccessRule;
+};
+type TimelineView = (typeof TIMELINE_VIEWS)[number];
 type TranslationValue = string | PluralForms;
 type TypeToConfirm = // Value the user has to type to unlock a confirm dialog: a fixed `value`, or the `field` of the row (for header actions of a record: of the record).
   | {

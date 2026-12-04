@@ -1394,6 +1394,15 @@
 | <a id="tenant-lifecycle-destroy-function-missing"></a>`tenant-lifecycle/destroy-function-missing` | A tenant data or tenant resource extension registration provides its destroy function, otherwise tenant destroy fails at that stage. | Provide destroy (EXT_TENANT_DATA) or destroyTenant (tenant resource extensions) in the registration options. | `packages/bundled-features/src/tenant-lifecycle/boot-rules.ts` |
 | <a id="tenant-lifecycle-tenant-subject-without-destroy-hook"></a>`tenant-lifecycle/tenant-subject-without-destroy-hook` | An entity with tenant-subject fields has an EXT_TENANT_DATA destroy hook, so tenant destroy erases its data. | Register r.applyExtension({ name: EXT_TENANT_DATA, entity: "<entity>", destroy }) or a documented no-op if crypto-shredding covers it. | `packages/bundled-features/src/tenant-lifecycle/boot-rules.ts` |
 
+## timeline
+
+| Rule | Summary | Fix | Source |
+| --- | --- | --- | --- |
+| <a id="timeline-filter-options-empty"></a>`timeline/filter-options-empty` | A timeline filter declares at least one option and a payloadKey. | Add options and a payloadKey, or drop the filter. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |
+| <a id="timeline-filter-payload-key-reserved"></a>`timeline/filter-payload-key-reserved` | A timeline filter payloadKey is not `from` or `to`, which carry the visible window. | Pick another payloadKey for the filter. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |
+| <a id="timeline-lane-id-duplicate"></a>`timeline/lane-id-duplicate` | Lane ids of a timeline screen are unique and non-empty. | Give every lane its own id. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |
+| <a id="timeline-lanes-empty"></a>`timeline/lanes-empty` | A timeline screen declares at least one lane. | Declare at least one lane with an id, a label and a query. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |
+
 ## transfer
 
 | Rule | Summary | Fix | Source |

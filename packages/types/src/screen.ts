@@ -16,6 +16,7 @@ import type {
   ProjectionDetailScreenDefinition,
   ProjectionListScreenDefinition,
 } from "./screen-projection.ts";
+import type { TimelineScreenDefinition } from "./screen-timeline.ts";
 
 export type { FieldIconKey } from "./field-icon.ts";
 
@@ -241,6 +242,7 @@ export type ScreenDefinition =
   | ProjectionListScreenDefinition
   | ProjectionDetailScreenDefinition
   | DashboardScreenDefinition
+  | TimelineScreenDefinition
   | EntityEditScreenDefinition
   | ActionFormScreenDefinition
   | ConfigEditScreenDefinition
@@ -484,3 +486,11 @@ export type {
   RecordSummarySpec,
   RecordTextParams,
 } from "./screen-record-guidance.ts";
+export type {
+  TimelineEntryKind,
+  TimelineFilter,
+  TimelineLane,
+  TimelineScreenDefinition,
+  TimelineView,
+} from "./screen-timeline.ts";
+export { TIMELINE_ENTRY_KINDS, TIMELINE_VIEWS } from "./screen-timeline.ts";

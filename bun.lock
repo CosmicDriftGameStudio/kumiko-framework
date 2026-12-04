@@ -1346,6 +1346,15 @@
         "@cosmicdrift/kumiko-testing": "workspace:*",
       },
     },
+    "samples/recipes/timeline-screen": {
+      "name": "@cosmicdrift/kumiko-sample-timeline-screen",
+      "dependencies": {
+        "@cosmicdrift/kumiko-framework": "workspace:*",
+      },
+      "devDependencies": {
+        "@cosmicdrift/kumiko-testing": "workspace:*",
+      },
+    },
     "samples/recipes/timezones": {
       "name": "@cosmicdrift/kumiko-sample-timezones",
       "dependencies": {
@@ -1695,6 +1704,8 @@
     "@cosmicdrift/kumiko-sample-tenant-settings": ["@cosmicdrift/kumiko-sample-tenant-settings@workspace:samples/recipes/tenant-settings"],
 
     "@cosmicdrift/kumiko-sample-tier-admin": ["@cosmicdrift/kumiko-sample-tier-admin@workspace:samples/recipes/tier-admin"],
+
+    "@cosmicdrift/kumiko-sample-timeline-screen": ["@cosmicdrift/kumiko-sample-timeline-screen@workspace:samples/recipes/timeline-screen"],
 
     "@cosmicdrift/kumiko-sample-timezones": ["@cosmicdrift/kumiko-sample-timezones@workspace:samples/recipes/timezones"],
 

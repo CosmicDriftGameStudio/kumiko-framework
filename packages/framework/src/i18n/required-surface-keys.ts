@@ -20,6 +20,7 @@ import type {
   RowAction,
   ScreenDefinition,
   SecretMintScreenDefinition,
+  TimelineScreenDefinition,
   ToolbarAction,
 } from "@cosmicdrift/kumiko-types/screen";
 import type { WorkspaceDefinition } from "@cosmicdrift/kumiko-types/workspace";
@@ -254,6 +255,13 @@ function pushDashboardScreenKeys(out: Set<string>, dashboard: DashboardScreenDef
   pushKey(out, dashboard.scope?.notice);
   for (const action of dashboard.actions ?? []) pushRowActionKeys(out, action);
   for (const action of dashboard.headerNavigation ?? []) pushToolbarActionKeys(out, action);
+}
+
+function pushTimelineScreenKeys(out: Set<string>, timeline: TimelineScreenDefinition): void {
+  for (const lane of timeline.lanes) pushKey(out, lane.label);
+  if (timeline.filter === undefined) return;
+  pushKey(out, timeline.filter.label);
+  for (const option of timeline.filter.options) pushKey(out, option.label);
 }
 
 function pushDashboardPanelKeys(out: Set<string>, panel: DashboardPanelDefinition): void {
@@ -712,6 +720,7 @@ const SCREEN_KEY_COLLECTORS: ScreenKeyCollectors = {
   secretsEdit: collectSecretsEditKeys,
   projectionDetail: collectProjectionDetailKeys,
   dashboard: (ctx, screen) => pushDashboardScreenKeys(ctx.out, screen),
+  timeline: (ctx, screen) => pushTimelineScreenKeys(ctx.out, screen),
   // Custom screens translate their own texts.
   custom: () => {},
 };

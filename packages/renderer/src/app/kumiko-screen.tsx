@@ -1,6 +1,7 @@
 import type {
   DashboardScreenDefinition,
   ScreenDefinition,
+  TimelineScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { type ReactNode, useMemo } from "react";
 import { useUserRoles } from "../context/user-roles-context.tsx";
@@ -26,6 +27,7 @@ import { ScreenAccessDeniedBanner, ScreenMissingState } from "./screen-shared.ts
 import { ScreenNotice, ScreenVisibilityGate } from "./screen-visibility-gate.tsx";
 import { SecretMintBody } from "./secret-mint-body.tsx";
 import { SecretsEditBody } from "./secrets-edit-body.tsx";
+import { useTimelineBody } from "./timeline-body.tsx";
 import { useEmbeddedScreen } from "./use-embedded-screen.ts";
 
 // KumikoScreen picks up a ScreenDefinition from the schema by qn and
@@ -237,6 +239,14 @@ function renderScreenBody({
           translate={translate}
         />
       );
+    case "timeline":
+      return (
+        <TimelineScreenBody
+          featureName={schema.featureName}
+          screen={screen}
+          translate={translate}
+        />
+      );
     case "actionForm":
       return (
         <ActionFormBody
@@ -280,6 +290,35 @@ function DashboardScreenBody({
     return (
       <Banner padded variant="info" testId="kumiko-screen-dashboard-placeholder">
         Dashboard screen <Text variant="code">{screen.id}</Text> — no dashboard body registered
+        (createKumikoApp from <Text variant="code">kumiko-renderer/web</Text> wires it
+        automatically).
+      </Banner>
+    );
+  }
+  return (
+    <Body
+      featureName={featureName}
+      screen={screen}
+      {...(translate !== undefined && { translate })}
+    />
+  );
+}
+
+function TimelineScreenBody({
+  featureName,
+  screen,
+  translate,
+}: {
+  readonly featureName: string;
+  readonly screen: TimelineScreenDefinition;
+  readonly translate?: Translate;
+}): ReactNode {
+  const { Banner, Text } = usePrimitives();
+  const Body = useTimelineBody();
+  if (Body === undefined) {
+    return (
+      <Banner padded variant="info" testId="kumiko-screen-timeline-placeholder">
+        Timeline screen <Text variant="code">{screen.id}</Text> — no timeline body registered
         (createKumikoApp from <Text variant="code">kumiko-renderer/web</Text> wires it
         automatically).
       </Banner>

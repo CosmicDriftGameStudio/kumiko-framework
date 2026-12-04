@@ -65,6 +65,7 @@ import {
   ScreenMissingState,
   type SessionEndedSignal,
   SessionEndedSignalProvider,
+  TimelineBodyProvider,
   TokensProvider,
   type TranslationsByLocale,
   toAppSchema,
@@ -101,6 +102,7 @@ import { OfflineBanner } from "./offline-banner.tsx";
 import { type ResolverComponent, ResolversProvider } from "./resolvers-context.tsx";
 import { RootErrorFallback } from "./root-error-fallback.tsx";
 import { ScreenErrorFallback } from "./screen-error-fallback.tsx";
+import { WebTimelineBody } from "./timeline-body.tsx";
 import { ToastActionNotifier } from "./toast-action-notifier.tsx";
 
 const documentVisibility = createDocumentVisibilityStore();
@@ -570,9 +572,11 @@ function KumikoAppRoot(props: KumikoAppRootProps): ReactNode {
                                                 props.providers,
                                                 stackWrappers(
                                                   props.gates,
-                                                  <ListStateStoreBoot>
-                                                    {screenNode}
-                                                  </ListStateStoreBoot>,
+                                                  <TimelineBodyProvider value={WebTimelineBody}>
+                                                    <ListStateStoreBoot>
+                                                      {screenNode}
+                                                    </ListStateStoreBoot>
+                                                  </TimelineBodyProvider>,
                                                 ),
                                               )}
                                             </SessionEndedSignalProvider>
