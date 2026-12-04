@@ -4,8 +4,13 @@ import type {
   ContractTerminationKind,
   ProviderCancelOutcome,
 } from "../events.ts";
+import type { ConsumerAddressForm } from "./address-form.ts";
 import type { ConsentLocale } from "./consent-text.ts";
-import { type OperatorNoticeReason, TERMINATION_TEXTS } from "./termination-texts.ts";
+import {
+  type OperatorNoticeReason,
+  TERMINATION_TEXTS,
+  terminationTexts,
+} from "./termination-texts.ts";
 
 type TextRow = { readonly text: string };
 
@@ -95,6 +100,7 @@ export type TerminationReceiptArgs = {
   readonly declaration: ReceiptDeclaration;
   readonly operatorEmail: string;
   readonly revokeUrl?: string;
+  readonly addressForm?: ConsumerAddressForm;
 };
 
 /** Apart from the revoke link, the content must not depend on whether the declaration
@@ -102,7 +108,7 @@ export type TerminationReceiptArgs = {
 export function terminationReceiptVariables(
   args: TerminationReceiptArgs,
 ): TerminationReceiptVariables {
-  const texts = TERMINATION_TEXTS[args.locale];
+  const texts = terminationTexts(args.locale, args.addressForm);
   return {
     subject: texts.receiptSubject[args.declaration.declarationType],
     receivedAt: formatReceivedAt(args.receivedAtIso, args.locale),

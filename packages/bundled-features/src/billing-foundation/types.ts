@@ -30,6 +30,7 @@ import type { TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import type { HandlerContext, TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import type { SecretsContext } from "@cosmicdrift/kumiko-framework/secrets";
 import type { StockCapSpec } from "../cap-counter/index.ts";
+import type { ConsumerAddressForm } from "./consumer-protection/address-form.ts";
 import type { OrderItem } from "./consumer-protection/consent-gate.ts";
 import {
   type BillingEventKinds,
@@ -565,6 +566,11 @@ export type ConsumerProtectionOptions = {
     >
   >;
   readonly operatorEmail: string;
+  /** German wording of the customer-facing consumer-protection texts (submit
+   *  messages, contract confirmation and termination receipt mails). `"informal"`
+   *  (default) says "du", `"formal"` says "Sie". English is unaffected. Pass the
+   *  same value to `createContractTerminationRoutes` for the public pages. */
+  readonly addressForm?: ConsumerAddressForm;
   /** Where the public § 312k declaration is reachable. `"tenant-host"`
    *  (default): on a host that resolves a tenant. `"platform"`: also on a
    *  host that resolves none (the platform apex) — the declaration then runs

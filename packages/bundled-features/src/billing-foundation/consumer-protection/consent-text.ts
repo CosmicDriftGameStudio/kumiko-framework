@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { type ConsumerProtectionOptions, isLegalLinkSet, type LegalLinkSet } from "../types.ts";
 import type { ConsentLocale } from "../web/consumer-protection/consent-locale.ts";
+import { type ConsumerAddressForm, DEFAULT_CONSUMER_ADDRESS_FORM } from "./address-form.ts";
 
 export {
   CONSENT_LOCALES,
@@ -39,6 +40,24 @@ export const CONSENT_TEXTS: Readonly<Record<ConsentLocale, ConsentTexts>> = {
     paymentSubmitMessage: "Paid one-off payment: by clicking the button you commit to paying.",
   },
 };
+
+const FORMAL_GERMAN_CONSENT_TEXTS: ConsentTexts = {
+  ...CONSENT_TEXTS.de,
+  subscriptionSubmitMessage:
+    "Kostenpflichtiges Abonnement: Es verlängert sich zum Ende jedes Abrechnungszeitraums automatisch, bis Sie es kündigen. Sie können jederzeit zum Ende des laufenden Zeitraums kündigen.",
+  paymentSubmitMessage:
+    "Kostenpflichtige Einmalzahlung: Mit Klick auf den Button verpflichten Sie sich zur Zahlung.",
+};
+
+/** English has no formal variant; `"formal"` only changes the German wording. */
+export function consentTexts(
+  locale: ConsentLocale,
+  addressForm: ConsumerAddressForm = DEFAULT_CONSUMER_ADDRESS_FORM,
+): ConsentTexts {
+  return locale === "de" && addressForm === "formal"
+    ? FORMAL_GERMAN_CONSENT_TEXTS
+    : CONSENT_TEXTS[locale];
+}
 
 const DOCUMENTS_ACKNOWLEDGEMENT_TEXTS: Readonly<
   Record<ConsentLocale, { readonly withRefund: string; readonly withoutRefund: string }>
@@ -127,13 +146,17 @@ export function consentTextVersion(
   locale: ConsentLocale,
   documentsAcknowledgementText?: string,
 ): string {
-  const { earlyPerformance, withdrawalLoss } = CONSENT_TEXTS[locale];
+  const { earlyPerformance, withdrawalLoss } = consentTexts(locale);
   const hash = createHash("sha256").update(`${earlyPerformance}\n${withdrawalLoss}`);
   if (documentsAcknowledgementText !== undefined) hash.update(`\n${documentsAcknowledgementText}`);
   return hash.digest("hex").slice(0, CONSENT_TEXT_VERSION_LENGTH);
 }
 
-export function submitMessageFor(locale: ConsentLocale, mode: "subscription" | "payment"): string {
-  const texts = CONSENT_TEXTS[locale];
+export function submitMessageFor(
+  locale: ConsentLocale,
+  mode: "subscription" | "payment",
+  addressForm?: ConsumerAddressForm,
+): string {
+  const texts = consentTexts(locale, addressForm);
   return mode === "subscription" ? texts.subscriptionSubmitMessage : texts.paymentSubmitMessage;
 }

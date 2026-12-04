@@ -10,9 +10,10 @@ import {
   mailParagraphWithLink,
   mailRepeatedRows,
 } from "../../shared/index.ts";
-import { CONFIRMATION_LABELS } from "./confirmation-mail.ts";
-import { CONSENT_LOCALES, CONSENT_TEXTS, type ConsentLocale } from "./consent-text.ts";
-import { TERMINATION_TEXTS } from "./termination-texts.ts";
+import type { ConsumerAddressForm } from "./address-form.ts";
+import { confirmationLabels } from "./confirmation-mail.ts";
+import { CONSENT_LOCALES, type ConsentLocale, consentTexts } from "./consent-text.ts";
+import { TERMINATION_TEXTS, terminationTexts } from "./termination-texts.ts";
 
 // Slot syntax for the translated texts: `{name}` becomes a template variable.
 const OPERATOR_EMAIL_SLOT = "{operatorEmail}";
@@ -56,9 +57,11 @@ function perLocale(
   );
 }
 
-export function terminationReceiptTemplate(): NotificationLocalizedTemplate {
+export function terminationReceiptTemplate(
+  addressForm?: ConsumerAddressForm,
+): NotificationLocalizedTemplate {
   return perLocale((locale) => {
-    const texts = TERMINATION_TEXTS[locale];
+    const texts = terminationTexts(locale, addressForm);
     return {
       subject: "{{subject}}",
       body: [
@@ -89,10 +92,12 @@ export function operatorNoticeTemplate(): NotificationLocalizedTemplate {
   }));
 }
 
-export function contractConfirmationTemplate(): NotificationLocalizedTemplate {
+export function contractConfirmationTemplate(
+  addressForm?: ConsumerAddressForm,
+): NotificationLocalizedTemplate {
   return perLocale((locale) => {
-    const labels = CONFIRMATION_LABELS[locale];
-    const consent = CONSENT_TEXTS[locale];
+    const labels = confirmationLabels(locale, addressForm);
+    const consent = consentTexts(locale, addressForm);
     return {
       subject: labels.subject,
       body: [
@@ -111,16 +116,19 @@ export function contractConfirmationTemplate(): NotificationLocalizedTemplate {
 }
 
 // The registered notification names are the tail of the QN types in constants.ts.
-export function registerConsumerProtectionMails(r: FeatureRegistrar): void {
+export function registerConsumerProtectionMails(
+  r: FeatureRegistrar,
+  addressForm?: ConsumerAddressForm,
+): void {
   r.notification({
     name: "contract-confirmation",
     variables: CONTRACT_CONFIRMATION_VARIABLES,
-    localizedTemplate: contractConfirmationTemplate,
+    localizedTemplate: () => contractConfirmationTemplate(addressForm),
   });
   r.notification({
     name: "contract-termination-receipt",
     variables: TERMINATION_RECEIPT_VARIABLES,
-    localizedTemplate: terminationReceiptTemplate,
+    localizedTemplate: () => terminationReceiptTemplate(addressForm),
   });
   r.notification({
     name: "contract-termination-operator-notice",

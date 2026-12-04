@@ -1,4 +1,5 @@
 import type { ContractTerminationDeclarationType, ContractTerminationKind } from "../events.ts";
+import { type ConsumerAddressForm, DEFAULT_CONSUMER_ADDRESS_FORM } from "./address-form.ts";
 import type { ConsentLocale } from "./consent-text.ts";
 
 // Legal wording shown to the consumer, deliberately inline de/en like the
@@ -326,3 +327,58 @@ export const TERMINATION_TEXTS: Readonly<Record<ConsentLocale, TerminationTexts>
     },
   },
 };
+
+const FORMAL_GERMAN_TERMINATION_TEXTS: TerminationTexts = {
+  ...TERMINATION_TEXTS.de,
+  receiptSubject: {
+    termination: "Eingangsbestätigung Ihrer Kündigung",
+    withdrawal: "Eingangsbestätigung Ihres Widerrufs",
+  },
+  receiptGreeting: "Guten Tag,",
+  receiptIntro:
+    "wir bestätigen den Eingang Ihrer Erklärung mit folgendem Inhalt. Diese E-Mail ist eine Eingangsbestätigung, keine Bestätigung der Wirksamkeit.",
+  receiptNextSteps:
+    "Wir prüfen Ihre Erklärung und melden uns, sobald sie bearbeitet ist oder wir Rückfragen haben.",
+  receiptRevoke: (operatorEmail) =>
+    `Haben Sie diese Erklärung nicht abgegeben oder möchten Sie sie zurücknehmen? Schreiben Sie uns bitte umgehend an ${operatorEmail}.`,
+  receiptNotMe:
+    "Wurde diese Erklärung nicht von Ihnen abgegeben? Dann nehmen Sie die Kündigung bis zu ihrem Wirksamwerden hier zurück:",
+  contact: "Fragen richten Sie bitte an",
+  page: {
+    ...TERMINATION_TEXTS.de.page,
+    lead: "Mit diesem Formular erklären Sie die Kündigung oder den Widerruf Ihres Vertrags. Sie brauchen dafür kein Kundenkonto.",
+    declarationTypeHeading: "Was möchten Sie erklären?",
+    reviewTitle: "Bitte prüfen Sie Ihre Angaben",
+    reviewLead: "Erst mit dem Klick auf den Button unten wird Ihre Erklärung abgegeben.",
+    resultTitle: "Ihre Erklärung ist eingegangen",
+    resultLead: "Wir haben Ihre Erklärung erhalten und senden Ihnen eine Eingangsbestätigung.",
+    resultMailNote: "Die Eingangsbestätigung geht an die von Ihnen angegebene E-Mail-Adresse.",
+    errorsHeading: "Bitte korrigieren Sie Ihre Angaben",
+    errorName: "Geben Sie bitte Ihren Namen an.",
+    errorEmail: "Geben Sie bitte eine gültige E-Mail-Adresse an.",
+    errorChoice: "Wählen Sie bitte eine Erklärung und die Art der Kündigung.",
+    errorGeneric: "Ihre Erklärung konnte nicht verarbeitet werden. Bitte versuchen Sie es erneut.",
+    rateLimitedBody:
+      "Von Ihrer Adresse kamen zu viele Anfragen. Bitte versuchen Sie es später erneut.",
+    revoke: {
+      ...TERMINATION_TEXTS.de.page.revoke,
+      confirmLead:
+        "Mit dem Klick auf den Button unten nehmen Sie die Kündigung zurück. Ihr Vertrag läuft dann weiter.",
+      revokedBody: "Ihr Vertrag läuft weiter. Wir haben den Betreiber informiert.",
+      tooLateBody:
+        "Die Kündigung ist bereits wirksam geworden. Bitte schreiben Sie dem Betreiber, die Adresse steht in der Eingangsbestätigung.",
+      invalidBody:
+        "Dieser Link ist ungültig oder abgelaufen. Bitte schreiben Sie dem Betreiber, die Adresse steht in der Eingangsbestätigung.",
+    },
+  },
+};
+
+/** English has no formal variant; `"formal"` only changes the German wording. */
+export function terminationTexts(
+  locale: ConsentLocale,
+  addressForm: ConsumerAddressForm = DEFAULT_CONSUMER_ADDRESS_FORM,
+): TerminationTexts {
+  return locale === "de" && addressForm === "formal"
+    ? FORMAL_GERMAN_TERMINATION_TEXTS
+    : TERMINATION_TEXTS[locale];
+}

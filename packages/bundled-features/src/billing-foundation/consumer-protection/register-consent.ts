@@ -47,7 +47,7 @@ export function registerConsumerProtection(
   consumerProtection: ConsumerProtectionOptions,
 ): void {
   r.requires({ features: ["template-resolver", "delivery", "user", "tenant"] });
-  registerConsumerProtectionMails(r);
+  registerConsumerProtectionMails(r, consumerProtection.addressForm);
   registerContractTermination(r, options, consumerProtection);
   r.defineEvent(CHECKOUT_CONSENT_RECORDED_EVENT_SHORT, checkoutConsentRecordedPayloadSchema, {
     piiFields: "none",
