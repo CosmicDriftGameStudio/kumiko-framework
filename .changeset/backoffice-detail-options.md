@@ -8,7 +8,7 @@ projectionDetail sections, relatedList sections and steps gain optional presenta
 
 <!-- kumiko-changes
 feature: renderer
-type: feat
+type: improvement
 title: Detail page layout options for sections, related lists and steps
 detail: Sections accept width "third" or "two-thirds" and stackWithPrevious in the cards layout. Related lists accept descriptionField, headerProgress, footnote, display "textBlocks" and photoGrid tiles built from imageUrlField, titleField, metaField and textField. Charts accept subtitleField. steps.placement draws the step card inside a tab, with a green check for done steps and a yellow circle for open ones. Boot validation rejects inconsistent combinations.
 -->
