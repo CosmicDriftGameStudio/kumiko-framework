@@ -36,20 +36,43 @@ const mieter = guide(
 const all = [mahnung, auszug, mieter];
 
 describe("searchGuides", () => {
-  test("every word must occur in title or questions, case-insensitive", () => {
+  test("matches case-insensitive and ranks by the number of matching words", () => {
     expect(searchGuides(all, "MIETER anlegen").map((entry) => entry.id)).toEqual([
       "prozess-mieter",
+      "prozess-auszug",
     ]);
-    expect(searchGuides(all, "mieter zahlen")).toEqual([]);
+    expect(searchGuides(all, "zahlen")).toEqual([]);
+  });
+
+  test("a whole sentence finds the guide that matches most of its words", () => {
+    const heizung = guide(
+      "prozess-heizung",
+      "Heizungsausfall melden",
+      ["Was tun, wenn die Heizung kalt bleibt?"],
+      ["ticket-list"],
+    );
+    const ranked = searchGuides([...all, heizung], "heizung kalt mieter ruft an");
+    expect(ranked.map((entry) => entry.id)).toEqual([
+      "prozess-heizung",
+      "prozess-auszug",
+      "prozess-mieter",
+    ]);
+  });
+
+  test("words under three letters are ignored unless nothing longer is left", () => {
+    expect(searchGuides(all, "an mahnlauf").map((entry) => entry.id)).toEqual(["prozess-mahnung"]);
+    expect(searchGuides([guide("a", "Ab Datum", [], [])], "ab").map((entry) => entry.id)).toEqual([
+      "a",
+    ]);
   });
 
   test("a blank query keeps everything in order", () => {
     expect(searchGuides(all, "  ")).toEqual(all);
   });
 
-  test("title hits and more matching questions rank first", () => {
+  test("equal scores are ordered by title", () => {
     const ranked = searchGuides(all, "mieter").map((entry) => entry.id);
-    expect(ranked).toEqual(["prozess-mieter", "prozess-auszug"]);
+    expect(ranked).toEqual(["prozess-auszug", "prozess-mieter"]);
   });
 
   test("an inflected word of four letters or more finds its stem", () => {
@@ -99,6 +122,47 @@ describe("groupGuidesByArea", () => {
       ["app:nav:money", ["prozess-mahnung"]],
       ["app:nav:people", ["prozess-auszug"]],
       [OTHER_AREA_KEY, ["prozess-mieter"]],
+    ]);
+  });
+
+  test("later screens of a guide are tried when the first has no nav", () => {
+    const detailFirst = guide("p", "Vertrag prüfen", [], ["lease-detail", "lease-list"]);
+    const areas = groupGuidesByArea([detailFirst], tree, "guides");
+    expect(areas.map((area) => area.key)).toEqual(["app:nav:people"]);
+  });
+
+  test("a guide without any nav screen goes to the group with most navs of its feature", () => {
+    const featureTree: NavNode[] = [
+      node("app:nav:a", "Alpha", undefined, [node("app:nav:a1", "A1", "leases:screen:one")]),
+      node("app:nav:b", "Beta", undefined, [
+        node("app:nav:b1", "B1", "leases:screen:two"),
+        node("app:nav:b2", "B2", "leases:screen:three"),
+      ]),
+    ];
+    const orphan = guide("p", "Vertrag ändern", [], ["lease-edit"]);
+    const areas = groupGuidesByArea([orphan], featureTree, "guides", (screenId) =>
+      screenId === "lease-edit" ? "leases" : undefined,
+    );
+    expect(areas.map((area) => [area.key, area.guides.length])).toEqual([["app:nav:b", 1]]);
+  });
+
+  test("groups with the same label are one area; only true leftovers land in other", () => {
+    const twin: NavNode[] = [
+      node("app:nav:x", "Abrechnung", undefined, [node("n1", "N1", "billing:screen:s1")]),
+      node("app:nav:y", "Abrechnung", undefined, [node("n2", "N2", "costs:screen:s2")]),
+    ];
+    const areas = groupGuidesByArea(
+      [
+        guide("g1", "Eins", [], ["s1"]),
+        guide("g2", "Zwei", [], ["s2"]),
+        guide("g3", "Drei", [], ["zzz"]),
+      ],
+      twin,
+      "guides",
+    );
+    expect(areas.map((area) => [area.label, area.guides.map((entry) => entry.id)])).toEqual([
+      ["Abrechnung", ["g1", "g2"]],
+      ["", ["g3"]],
     ]);
   });
 

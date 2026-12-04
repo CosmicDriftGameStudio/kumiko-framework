@@ -4,10 +4,18 @@ import {
   MAX_LIST_LIMIT,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { helpdeskDb, platformActor, replyExecutor, requestExecutor } from "../lib.ts";
-import { HelpdeskEmptySchema } from "../payloads.ts";
+import { HelpdeskMyRequestsSchema } from "../payloads.ts";
 import { MY_REQUESTS_ACCESS } from "./access.ts";
 
 const ANSWER_PREVIEW_CHARS = 200;
+
+// The screen sends its column names; only these map to request fields, anything else keeps the newest-first default.
+const SORT_FIELDS = new Map([
+  ["createdAt", "submittedAt"],
+  ["status", "status"],
+  ["kind", "kind"],
+]);
+const DEFAULT_SORT_FIELD = "submittedAt";
 
 function previewOf(message: string): string {
   return message.length <= ANSWER_PREVIEW_CHARS
@@ -17,7 +25,7 @@ function previewOf(message: string): string {
 
 export const myRequestsQuery = defineQueryHandler({
   name: "my-requests",
-  schema: HelpdeskEmptySchema,
+  schema: HelpdeskMyRequestsSchema,
   access: MY_REQUESTS_ACCESS,
   description:
     "Lists the caller's own helpdesk reports, newest first, with status and the latest answer (message and send time only, never the author, channels, attachments or contact data). The user comes from the session; the payload carries no user or tenant.",
@@ -27,9 +35,9 @@ export const myRequestsQuery = defineQueryHandler({
     const requests = await requestExecutor.list(
       {
         filter: reporterFilter,
-        sort: "submittedAt",
-        sortDirection: "desc",
-        limit: MAX_LIST_LIMIT,
+        sort: SORT_FIELDS.get(event.payload.sort ?? "") ?? DEFAULT_SORT_FIELD,
+        sortDirection: event.payload.sortDirection ?? "desc",
+        limit: event.payload.limit ?? MAX_LIST_LIMIT,
       },
       platformActor(),
       db,

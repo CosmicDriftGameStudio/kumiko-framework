@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
+import { MAX_LIST_LIMIT, type SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
 import { HelpdeskHandlers, HelpdeskQueries } from "../web/constants.ts";
 import { loadRequests, seedAdmin, seedReporter } from "./helpdesk-helpers.ts";
@@ -97,6 +97,25 @@ describe("helpdesk my-requests", () => {
     await report(rita, "Broken page", { page: "/invoices/42?token=secret#top" });
     const [stored] = await loadRequests(ctx.stack);
     expect(stored?.["page"]).toBe("/invoices/42");
+  });
+
+  test("the list payload of the projectionList screen is accepted and limit and sort direction apply", async () => {
+    await report(rita, "First");
+    await report(rita, "Second");
+    const screenPayload = { limit: MAX_LIST_LIMIT, sort: "createdAt", sortDirection: "desc" };
+    const newestFirst = await ctx.stack.http.queryOk<{ rows: readonly MyRequestRow[] }>(
+      HelpdeskQueries.myRequests,
+      screenPayload,
+      rita,
+    );
+    expect(newestFirst.rows.map((row) => row.subject)).toEqual(["Second", "First"]);
+
+    const oldestOnly = await ctx.stack.http.queryOk<{ rows: readonly MyRequestRow[] }>(
+      HelpdeskQueries.myRequests,
+      { ...screenPayload, sortDirection: "asc", limit: 1 },
+      rita,
+    );
+    expect(oldestOnly.rows.map((row) => row.subject)).toEqual(["First"]);
   });
 
   test("a payload naming a user or tenant is rejected", async () => {

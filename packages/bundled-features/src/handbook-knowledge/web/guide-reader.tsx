@@ -10,6 +10,7 @@ import {
   ErrorState,
   LoadingState,
   SectionNavLayout,
+  Stack,
 } from "@cosmicdrift/kumiko-renderer/web";
 import { type ReactNode, useMemo, useState } from "react";
 import { HANDBOOK_KNOWLEDGE_PAGE_HTML_QUERY } from "../constants.ts";
@@ -182,7 +183,7 @@ export function GuideReader({
           </>
         )}
       </nav>
-      <header className="flex flex-col gap-2">
+      <Stack gap="sm">
         <h1 className="text-2xl font-semibold text-foreground">{data.title}</h1>
         {firstQuestion !== undefined && <p className="text-muted-foreground">{firstQuestion}</p>}
         <div className="flex flex-wrap items-center gap-3 pt-2">
@@ -198,7 +199,7 @@ export function GuideReader({
             </Button>
           )}
         </div>
-      </header>
+      </Stack>
       <SectionNavLayout items={prepared.headings} testId="guide-body-layout">
         <div
           className={PROSE_CLASS}

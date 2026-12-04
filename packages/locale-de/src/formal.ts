@@ -385,8 +385,10 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "inboundMail.send.errors.outcomeUnknown":
     "Unklar, ob diese Mail gesendet wurde. Sehen Sie im Ordner Gesendet des Postfachs nach, bevor Sie sie noch einmal senden.",
   "helpdesk:report.summary":
-    "Die Antwort kommt per Mail an die Adresse Ihres Kontos, meist am selben Werktag.",
+    "Dieses Formular ist für Fehler in der Software. Fragen zur Arbeit beantworten die KI und die Anleitungen. Die Antwort kommt per Mail und unter „Meine Meldungen“.",
   "helpdesk:report.section": "Ihre Meldung",
+  "helpdesk:report.field.message.description":
+    "Namen und andere persönliche Daten brauchen Sie nicht, die Seite geht mit.",
   "helpdesk:report.field.message.question": "Was möchten Sie wissen?",
   "helpdesk:report.field.message.wish": "Was wünschen Sie sich?",
   "helpdesk:report.success": "Danke, Ihre Meldung ist angekommen. Die Antwort kommt per Mail.",

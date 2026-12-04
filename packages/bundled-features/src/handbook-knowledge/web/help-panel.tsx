@@ -6,7 +6,8 @@ import {
   useTranslation,
 } from "@cosmicdrift/kumiko-renderer";
 import {
-  SidebarPanel,
+  Drawer,
+  Icon,
   Stack,
   useActiveScreenId,
   useWorkspaceIdForScreen,
@@ -26,7 +27,7 @@ type HelpPage = {
 type HelpCatalog = { readonly pages: readonly HelpPage[] };
 
 const SCREEN_SEGMENT = ":screen:";
-const PANEL_WIDTH = 360;
+const PANEL_WIDTH = 380;
 
 export type HandbookHelpActionProps = {
   /** Screen that takes a bug report; it receives the active screen as search param `page`. */
@@ -76,7 +77,7 @@ function HelpPanel({
   readonly reportScreen?: string;
   readonly onClose: () => void;
 }): ReactNode {
-  const { Button, Card, Heading, Text, StatusBadge } = usePrimitives();
+  const { Button, Heading, Text, StatusBadge } = usePrimitives();
   const t = useTranslation();
   const nav = useNav();
   const workspaceIdForScreen = useWorkspaceIdForScreen();
@@ -113,58 +114,62 @@ function HelpPanel({
   };
 
   return (
-    <SidebarPanel defaultWidth={PANEL_WIDTH} minWidth={PANEL_WIDTH} maxWidth={PANEL_WIDTH}>
-      <div
-        className="flex h-full flex-col gap-4 overflow-y-auto p-4"
-        data-testid="handbook-help-panel"
-      >
-        <div className="flex items-start justify-between gap-2">
-          <Heading variant="section">
-            {screenPage === undefined
-              ? t("handbook-knowledge:help.titleFallback")
-              : t("handbook-knowledge:help.title", { title: screenPage.title })}
-          </Heading>
-          <Button
-            variant="ghost"
-            size="icon"
-            icon="x"
-            ariaLabel={t("handbook-knowledge:help.close")}
-            testId="handbook-help-close"
-            onClick={onClose}
-          />
-        </div>
+    <Drawer
+      open
+      onOpenChange={(isOpen) => {
+        if (!isOpen) onClose();
+      }}
+      modal={false}
+      belowHeader
+      width={PANEL_WIDTH}
+      testId="handbook-help-panel"
+      fillBody
+      title={
+        screenPage === undefined
+          ? t("handbook-knowledge:help.titleFallback")
+          : t("handbook-knowledge:help.title", { title: screenPage.title })
+      }
+    >
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pb-4">
         {screenPage !== undefined && (
-          <Button
-            variant="link"
-            testId="handbook-help-more"
-            onClick={() => openGuides(screenPage.id)}
-          >
-            {t("handbook-knowledge:help.morePage")}
-          </Button>
+          <div className="flex justify-start">
+            <Button
+              variant="link"
+              testId="handbook-help-more"
+              onClick={() => openGuides(screenPage.id)}
+            >
+              {t("handbook-knowledge:help.morePage")}
+            </Button>
+          </div>
         )}
         <Stack gap="sm">
           <Heading variant="group">{t("handbook-knowledge:help.guidesHeading")}</Heading>
           {startingGuides.length === 0 ? (
             <Text variant="muted">{t("handbook-knowledge:help.noGuides")}</Text>
           ) : (
-            startingGuides.map((guide) => (
-              <Card key={guide.id}>
-                <Button
-                  variant="plain"
-                  className="flex w-full items-center justify-between gap-2 p-2 text-left"
-                  testId={`handbook-help-guide-${guide.id}`}
-                  onClick={() => openGuides(guide.id)}
-                >
-                  <span>{guide.title}</span>
-                  {guide.start !== undefined && (
-                    <StatusBadge value={t("handbook-knowledge:help.aiPrepares")} />
-                  )}
-                </Button>
-              </Card>
-            ))
+            <ul className="flex flex-col divide-y divide-border border-y border-border">
+              {startingGuides.map((guide) => (
+                <li key={guide.id}>
+                  <Button
+                    variant="plain"
+                    className="flex w-full items-center gap-2 py-2 text-left hover:bg-accent"
+                    testId={`handbook-help-guide-${guide.id}`}
+                    onClick={() => openGuides(guide.id)}
+                  >
+                    <span className="min-w-0 flex-1 text-sm font-medium text-foreground">
+                      {guide.title}
+                    </span>
+                    {guide.start !== undefined && (
+                      <StatusBadge value={t("handbook-knowledge:help.aiPrepares")} />
+                    )}
+                    <Icon name="chevron-right" className="size-4 text-muted-foreground" />
+                  </Button>
+                </li>
+              ))}
+            </ul>
           )}
         </Stack>
-        <div className="mt-auto flex flex-col items-start gap-1">
+        <div className="mt-auto flex flex-col items-start gap-1 pt-2">
           <Button variant="link" testId="handbook-help-all" onClick={() => openGuides()}>
             {t("handbook-knowledge:help.allGuides")}
           </Button>
@@ -175,6 +180,6 @@ function HelpPanel({
           )}
         </div>
       </div>
-    </SidebarPanel>
+    </Drawer>
   );
 }

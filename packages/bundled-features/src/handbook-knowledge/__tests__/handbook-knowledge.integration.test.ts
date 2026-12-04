@@ -431,3 +431,44 @@ describe("handbook-knowledge page path with a trailing slash", () => {
     expect(data.publicPath).toBe("/handbuch/lease-detail");
   });
 });
+
+describe("handbook-knowledge readerAccess", () => {
+  let readerStack: TestStack;
+
+  beforeAll(async () => {
+    readerStack = await setupTestStack({
+      features: [
+        createHandbookKnowledgeFeature({
+          pages,
+          access: { roles: ["Member"] },
+          readerAccess: { roles: ["Other"] },
+        }),
+      ],
+    });
+  });
+
+  afterAll(async () => {
+    await readerStack.cleanup();
+  });
+
+  test("readers get catalog and page-html without the AI tool role, while the AI tools keep access", async () => {
+    await readerStack.http.queryOk(HANDBOOK_KNOWLEDGE_CATALOG_QUERY, {}, outsider);
+    await readerStack.http.queryOk(
+      HANDBOOK_KNOWLEDGE_PAGE_HTML_QUERY,
+      { id: "prozess-mieter" },
+      outsider,
+    );
+    const toolDenied = await readerStack.http.queryErr(
+      HandbookKnowledgeQueries.listPages,
+      {},
+      outsider,
+    );
+    expect(toolDenied.code).toBe("access_denied");
+    const readerDenied = await readerStack.http.queryErr(
+      HANDBOOK_KNOWLEDGE_CATALOG_QUERY,
+      {},
+      member,
+    );
+    expect(readerDenied.code).toBe("access_denied");
+  });
+});

@@ -20,7 +20,7 @@ export const OTHER_AREA_KEY = "other";
 
 const SCREEN_SEGMENT = ":screen:";
 const MIN_PREFIX_LENGTH = 4;
-const TITLE_HIT_WEIGHT = 2;
+const MIN_SEARCH_WORD_LENGTH = 3;
 
 export function localScreenId(screenId: string): string {
   const at = screenId.indexOf(SCREEN_SEGMENT);
@@ -45,29 +45,27 @@ function wordMatches(word: string, text: string, textWords: readonly string[]): 
   );
 }
 
+// Number of search words found in title or questions; a whole sentence still finds the guide
+// that matches most of its words.
 function scoreGuide(entry: GuideEntry, searchWords: readonly string[]): number {
-  const title = entry.title.toLowerCase();
-  const titleWords = wordsOf(title);
-  const questions = entry.questions.map((question) => question.toLowerCase());
-  let score = 0;
-  for (const word of searchWords) {
-    const inTitle = wordMatches(word, title, titleWords);
-    const questionHits = questions.filter((question) =>
-      wordMatches(word, question, wordsOf(question)),
-    ).length;
-    if (!inTitle && questionHits === 0) return 0;
-    score += (inTitle ? TITLE_HIT_WEIGHT : 0) + questionHits;
-  }
-  return score;
+  const text = [entry.title, ...entry.questions].join(" ").toLowerCase();
+  const textWords = wordsOf(text);
+  return searchWords.filter((word) => wordMatches(word, text, textWords)).length;
+}
+
+function significantWords(words: readonly string[]): readonly string[] {
+  const longEnough = words.filter((word) => word.length >= MIN_SEARCH_WORD_LENGTH);
+  return longEnough.length > 0 ? longEnough : words;
 }
 
 export function searchGuides(entries: readonly GuideEntry[], query: string): readonly GuideEntry[] {
-  const searchWords = wordsOf(query.toLowerCase());
-  if (searchWords.length === 0) return entries;
+  const allWords = wordsOf(query.toLowerCase());
+  if (allWords.length === 0) return entries;
+  const searchWords = significantWords(allWords);
   return entries
-    .map((entry, position) => ({ entry, position, score: scoreGuide(entry, searchWords) }))
+    .map((entry) => ({ entry, score: scoreGuide(entry, searchWords) }))
     .filter((scored) => scored.score > 0)
-    .sort((a, b) => b.score - a.score || a.position - b.position)
+    .sort((a, b) => b.score - a.score || a.entry.title.localeCompare(b.entry.title))
     .map((scored) => scored.entry);
 }
 
@@ -78,43 +76,106 @@ export function guidesForScreen(
   return entries.filter((entry) => entry.screens.includes(screenId));
 }
 
-function screensUnder(node: NavNode): readonly string[] {
+function qualifiedScreensUnder(node: NavNode): readonly string[] {
   return [
-    ...(node.screen !== undefined ? [localScreenId(node.screen)] : []),
-    ...node.children.flatMap(screensUnder),
+    ...(node.screen !== undefined ? [node.screen] : []),
+    ...node.children.flatMap(qualifiedScreensUnder),
   ];
 }
 
+export function featureOfQualifiedScreen(qualifiedScreenId: string): string | undefined {
+  const at = qualifiedScreenId.indexOf(SCREEN_SEGMENT);
+  return at < 0 ? undefined : qualifiedScreenId.slice(0, at);
+}
+
+type AreaCandidate = {
+  readonly node: NavNode;
+  readonly screenIds: readonly string[];
+  readonly navsPerFeature: ReadonlyMap<string, number>;
+};
+
+function countByFeature(qualifiedScreens: readonly string[]): ReadonlyMap<string, number> {
+  const counts = new Map<string, number>();
+  for (const qualified of qualifiedScreens) {
+    const feature = featureOfQualifiedScreen(qualified);
+    if (feature !== undefined) counts.set(feature, (counts.get(feature) ?? 0) + 1);
+  }
+  return counts;
+}
+
+function areaOfGuide(
+  guide: GuideEntry,
+  areas: readonly AreaCandidate[],
+  featureOfScreen: (localScreenId: string) => string | undefined,
+): AreaCandidate | undefined {
+  for (const screen of guide.screens) {
+    const direct = areas.find((area) => area.screenIds.includes(screen));
+    if (direct !== undefined) return direct;
+  }
+  for (const screen of guide.screens) {
+    const feature = featureOfScreen(screen);
+    if (feature === undefined) continue;
+    let best: AreaCandidate | undefined;
+    let bestCount = 0;
+    for (const area of areas) {
+      const count = area.navsPerFeature.get(feature) ?? 0;
+      if (count > bestCount) {
+        best = area;
+        bestCount = count;
+      }
+    }
+    if (best !== undefined) return best;
+  }
+  return undefined;
+}
+
+// A guide goes to the first nav group that holds one of its screens. Detail and edit screens have
+// no nav of their own, so those fall back to the group with the most navs of the screen's feature.
+// Groups with the same label are one area.
 export function groupGuidesByArea(
   guides: readonly GuideEntry[],
   navTree: readonly NavNode[],
   excludedScreenId: string,
+  featureOfScreen: (localScreenId: string) => string | undefined = () => undefined,
 ): readonly GuideArea[] {
-  const areas = navTree
-    .map((node) => ({ node, screenIds: screensUnder(node) }))
+  const areas: AreaCandidate[] = navTree
+    .map((node) => {
+      const qualified = qualifiedScreensUnder(node);
+      return {
+        node,
+        screenIds: qualified.map(localScreenId),
+        navsPerFeature: countByFeature(qualified),
+      };
+    })
     .filter(({ screenIds }) => !screenIds.includes(excludedScreenId));
-  const placed = new Map<string, GuideEntry[]>();
+  const placed = new Map<NavNode, GuideEntry[]>();
   const others: GuideEntry[] = [];
   for (const guide of guides) {
-    const first = guide.screens[0];
-    const area = first === undefined ? undefined : areas.find((a) => a.screenIds.includes(first));
+    const area = areaOfGuide(guide, areas, featureOfScreen);
     if (area === undefined) others.push(guide);
-    else
-      placed.set(area.node.qualifiedName, [...(placed.get(area.node.qualifiedName) ?? []), guide]);
+    else placed.set(area.node, [...(placed.get(area.node) ?? []), guide]);
   }
-  const result: GuideArea[] = areas.flatMap(({ node }) => {
-    const inArea = placed.get(node.qualifiedName);
-    return inArea === undefined
-      ? []
-      : [
-          {
-            key: node.qualifiedName,
-            label: node.label,
-            ...(node.icon !== undefined && { icon: node.icon }),
-            guides: inArea,
-          },
-        ];
-  });
+  const merged = new Map<string, { area: GuideArea; guides: GuideEntry[] }>();
+  for (const { node } of areas) {
+    const inArea = placed.get(node);
+    if (inArea === undefined) continue;
+    const existing = merged.get(node.label);
+    if (existing !== undefined) existing.guides.push(...inArea);
+    else
+      merged.set(node.label, {
+        area: {
+          key: node.qualifiedName,
+          label: node.label,
+          ...(node.icon !== undefined && { icon: node.icon }),
+          guides: [],
+        },
+        guides: [...inArea],
+      });
+  }
+  const result: GuideArea[] = [...merged.values()].map(({ area, guides: inArea }) => ({
+    ...area,
+    guides: inArea,
+  }));
   return others.length > 0
     ? [...result, { key: OTHER_AREA_KEY, label: "", guides: others }]
     : result;

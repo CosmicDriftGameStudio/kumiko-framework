@@ -3,7 +3,13 @@ import { resolveNavigation } from "@cosmicdrift/kumiko-renderer/headless";
 import { buildNavRegistrySliceForApp, type NavIconKey } from "@cosmicdrift/kumiko-renderer/web";
 import { useMemo } from "react";
 import { HANDBOOK_GUIDES_SCREEN_ID } from "../constants.ts";
-import { type GuideArea, type GuideEntry, groupGuidesByArea } from "./guides-model.ts";
+import {
+  featureOfQualifiedScreen,
+  findScreenQualifiedName,
+  type GuideArea,
+  type GuideEntry,
+  groupGuidesByArea,
+} from "./guides-model.ts";
 
 function navIconOf(
   topLevel: readonly { readonly id: string; readonly icon?: NavIconKey }[],
@@ -27,7 +33,10 @@ export function useGuideAreas(processes: readonly GuideEntry[]): {
       ...(roles !== undefined && { user: { id: "current-user", roles } }),
     });
     return {
-      areas: groupGuidesByArea(processes, tree, HANDBOOK_GUIDES_SCREEN_ID),
+      areas: groupGuidesByArea(processes, tree, HANDBOOK_GUIDES_SCREEN_ID, (screenId) => {
+        const qualified = findScreenQualifiedName(features, screenId);
+        return qualified === undefined ? undefined : featureOfQualifiedScreen(qualified);
+      }),
       iconOf: (areaKey: string) => navIconOf(slice.topLevel, areaKey),
     };
   }, [features, roles, processes]);

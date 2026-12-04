@@ -216,7 +216,7 @@ describe("HandbookHelpAction", () => {
     fireEvent.click(screen.getByTestId("handbook-help-button"));
     await screen.findByText("Help for “Tenants”");
     expect(screen.getByTestId("handbook-help-guide-add-tenant")).toBeDefined();
-    fireEvent.click(screen.getByTestId("handbook-help-close"));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByTestId("handbook-help-panel")).toBeNull();
   });
 });
