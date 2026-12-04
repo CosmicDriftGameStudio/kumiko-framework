@@ -1,7 +1,13 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { HandbuchConfig } from "./config";
-import { type BuildModelOptions, buildModel, type Chapter, type Model } from "./model";
+import {
+  type BuildModelOptions,
+  buildModel,
+  type Chapter,
+  type Model,
+  PROCESS_ID_PREFIX,
+} from "./model";
 
 export type KnowledgePageKind = "process" | "screen";
 
@@ -12,6 +18,8 @@ export type KnowledgePage = {
   questions: string[];
   screens: string[];
   start?: string;
+  /** Screen pages only: catalog ids of the guides in the order the page wants them. */
+  processes?: string[];
   bodyMd: string;
 };
 
@@ -35,6 +43,10 @@ function compareText(a: string, b: string): number {
   return a > b ? 1 : 0;
 }
 
+function processCatalogId(slug: string): string {
+  return slug.startsWith(PROCESS_ID_PREFIX) ? slug : `${PROCESS_ID_PREFIX}${slug}`;
+}
+
 function pageOf(chapter: Chapter, locale: string): KnowledgePage | undefined {
   const text = chapter.texts.get(locale);
   if (!text) return undefined;
@@ -46,6 +58,10 @@ function pageOf(chapter: Chapter, locale: string): KnowledgePage | undefined {
     questions: text.questions,
     screens: kind === "process" ? text.screens : [chapter.id],
     ...(kind === "process" && text.start !== undefined && { start: text.start }),
+    ...(kind === "screen" &&
+      text.prozesse.length > 0 && {
+        processes: text.prozesse.map(processCatalogId),
+      }),
     bodyMd: stripMarkdownImages(text.bodyMd),
   };
 }

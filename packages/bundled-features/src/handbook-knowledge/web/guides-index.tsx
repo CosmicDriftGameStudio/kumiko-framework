@@ -7,10 +7,11 @@ import {
   useLastWorkScreenId,
 } from "@cosmicdrift/kumiko-renderer/web";
 import { type ReactNode, useMemo, useState } from "react";
-import { useGuideAreas, useGuidesForScreen } from "./guides-areas.ts";
+import { useGuideAreas } from "./guides-areas.ts";
 import {
   type GuideCatalog,
   type GuideEntry,
+  guidesForScreen,
   isProcess,
   localScreenId,
   OTHER_AREA_KEY,
@@ -67,12 +68,11 @@ function LastPageSection({
 }): ReactNode {
   const t = useTranslation();
   const lastWorkScreen = useLastWorkScreenId();
-  const matching = useGuidesForScreen(processes, lastWorkScreen);
   if (lastWorkScreen === undefined) return null;
   const screenId = localScreenId(lastWorkScreen);
-  const screenTitle = catalog.pages.find(
-    (page) => page.kind === "screen" && page.id === screenId,
-  )?.title;
+  const screenPage = catalog.pages.find((page) => page.kind === "screen" && page.id === screenId);
+  const screenTitle = screenPage?.title;
+  const matching = guidesForScreen(processes, screenId, screenPage?.processes);
   if (screenTitle === undefined || matching.length === 0) return null;
   return (
     <SectionCard

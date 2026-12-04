@@ -123,6 +123,23 @@ describe("process pages in the model", () => {
     expect(process?.texts.get("de")?.staleTerms).toEqual(["Verschwunden"]);
   });
 
+  test("a screen page lists its guides by catalog id from the frontmatter prozesse", async () => {
+    writeFixture();
+    write(
+      "app/handbuch/de/alpha.md",
+      "---\ntitel: Alpha\nscreenId: alpha\nprozesse: [mieter-hinzufuegen, prozess-alt]\n---\n\n# Alpha\n\nText.",
+    );
+    const model = await buildModel(processConfig(), { rootDir: workDir });
+    const pages = buildKnowledge(model).locales["de"] ?? [];
+    expect(pages.find((page) => page.id === "alpha")?.processes).toEqual([
+      "prozess-mieter-hinzufuegen",
+      "prozess-alt",
+    ]);
+    expect("processes" in (pages.find((page) => page.kind === "process") ?? {})).toBe(false);
+    const englishAlpha = (buildKnowledge(model).locales["en"] ?? []).find((p) => p.id === "alpha");
+    expect(englishAlpha && "processes" in englishAlpha).toBe(false);
+  });
+
   test("the html shows the process group and its pages", async () => {
     writeFixture();
     const outDir = join(workDir, "out");

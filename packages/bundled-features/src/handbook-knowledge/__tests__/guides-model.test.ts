@@ -116,30 +116,20 @@ describe("guidesForScreen and localScreenId", () => {
     );
   });
 
-  test("on equal positions the guide with more screens of the same feature comes first", () => {
-    const featureOf = (screenId: string): string | undefined =>
-      screenId.startsWith("lease-") ? "leasing" : "billing";
-    const wide = guide(
-      "mahnen",
-      "Mahnen",
-      [],
-      [
-        "lease-list",
-        "lease-list-mahnung-faellig",
-        "lease-detail",
-        "lease-detail-mietkonto",
-        "lease-terminate",
-      ],
-    );
-    const narrow = guide("anlegen", "Anlegen", [], ["lease-list", "invoice-form"]);
-    const ordered = guidesForScreen([narrow, wide], "lease-list", {
-      feature: "leasing",
-      featureOfScreen: featureOf,
-    });
-    expect(ordered.map((entry) => entry.id)).toEqual(["mahnen", "anlegen"]);
-    expect(guidesForScreen([narrow, wide], "lease-list").map((entry) => entry.id)).toEqual([
-      "anlegen",
-      "mahnen",
+  test("the order the screen page lists comes first, the rest follows by screen position and catalog", () => {
+    const anlegen = guide("prozess-anlegen", "Anlegen", [], ["lease-list"]);
+    const mahnung = guide("prozess-mahnung", "Mahnen", [], ["lease-detail", "lease-list"]);
+    const kuendigen = guide("prozess-kuendigen", "Kündigen", [], ["lease-list"]);
+    const spaet = guide("prozess-spaet", "Spät", [], ["lease-detail", "lease-list"]);
+    const ordered = guidesForScreen([anlegen, mahnung, kuendigen, spaet], "lease-list", [
+      "prozess-mahnung",
+      "prozess-kuendigen",
+    ]);
+    expect(ordered.map((entry) => entry.id)).toEqual([
+      "prozess-mahnung",
+      "prozess-kuendigen",
+      "prozess-anlegen",
+      "prozess-spaet",
     ]);
   });
 

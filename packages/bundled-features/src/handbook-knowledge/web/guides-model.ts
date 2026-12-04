@@ -7,6 +7,7 @@ export type GuideEntry = {
   readonly questions: readonly string[];
   readonly screens: readonly string[];
   readonly start?: string;
+  readonly processes?: readonly string[];
 };
 
 export type GuideArea = {
@@ -82,36 +83,27 @@ export function searchGuides(entries: readonly GuideEntry[], query: string): rea
     .map((scored) => scored.entry);
 }
 
-export type ScreenFeatureContext = {
-  readonly feature: string;
-  readonly featureOfScreen: (localScreenId: string) => string | undefined;
-};
-
-// A guide that lists the screen earlier in its `screens` really starts there, so it goes first.
-// On equal positions the guide with more screens of the same feature goes first: most of it plays
-// out in this feature. Remaining ties keep the catalog order.
+// The order the screen's handbook page lists its guides in (`processes`) comes first, because a
+// person wrote it for exactly this page. The rest follows by the position of the screen in the
+// guide's `screens` (earlier means it really starts here), then the catalog order.
 export function guidesForScreen(
   entries: readonly GuideEntry[],
   screenId: string,
-  featureContext?: ScreenFeatureContext,
+  pageProcesses: readonly string[] = [],
 ): readonly GuideEntry[] {
-  const sameFeatureScreens = (entry: GuideEntry): number =>
-    featureContext === undefined
-      ? 0
-      : entry.screens.filter(
-          (screen) => featureContext.featureOfScreen(screen) === featureContext.feature,
-        ).length;
+  const listedRank = (entry: GuideEntry): number => {
+    const rank = pageProcesses.indexOf(entry.id);
+    return rank < 0 ? pageProcesses.length : rank;
+  };
   return entries
     .filter((entry) => entry.screens.includes(screenId))
     .map((entry, order) => ({
       entry,
       order,
+      listed: listedRank(entry),
       position: entry.screens.indexOf(screenId),
-      featureScreens: sameFeatureScreens(entry),
     }))
-    .sort(
-      (a, b) => a.position - b.position || b.featureScreens - a.featureScreens || a.order - b.order,
-    )
+    .sort((a, b) => a.listed - b.listed || a.position - b.position || a.order - b.order)
     .map((sorted) => sorted.entry);
 }
 

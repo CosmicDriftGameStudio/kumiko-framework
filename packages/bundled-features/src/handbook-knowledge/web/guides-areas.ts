@@ -9,8 +9,6 @@ import {
   type GuideArea,
   type GuideEntry,
   groupGuidesByArea,
-  guidesForScreen,
-  localScreenId,
 } from "./guides-model.ts";
 
 function navIconOf(
@@ -49,26 +47,4 @@ export function useGuideAreas(processes: readonly GuideEntry[]): {
       iconOf: (areaKey: string) => navIconOf(slice.topLevel, areaKey),
     };
   }, [features, roles, processes, t]);
-}
-
-export function useGuidesForScreen(
-  processes: readonly GuideEntry[],
-  qualifiedScreenId: string | undefined,
-): readonly GuideEntry[] {
-  const features = useAppFeatures();
-  if (qualifiedScreenId === undefined) return [];
-  const feature = featureOfQualifiedScreen(qualifiedScreenId);
-  return guidesForScreen(
-    processes,
-    localScreenId(qualifiedScreenId),
-    feature === undefined
-      ? undefined
-      : {
-          feature,
-          featureOfScreen: (screenId) => {
-            const qualified = findScreenQualifiedName(features, screenId);
-            return qualified === undefined ? undefined : featureOfQualifiedScreen(qualified);
-          },
-        },
-  );
 }

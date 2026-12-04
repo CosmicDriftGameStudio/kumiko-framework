@@ -118,7 +118,7 @@ export function createCatalogQuery(
       const visibleStart = startVisibleToCaller(ctx.user, ctx.registry);
       return {
         locale,
-        pages: pages.map(({ id, kind, title, questions, screens, start }) => {
+        pages: pages.map(({ id, kind, title, questions, screens, start, processes }) => {
           const callerStart = visibleStart(start);
           return {
             id,
@@ -127,6 +127,7 @@ export function createCatalogQuery(
             questions,
             screens,
             ...(callerStart !== undefined && { start: callerStart }),
+            ...(processes !== undefined && { processes }),
           };
         }),
         exampleSearches: extras.exampleSearches,

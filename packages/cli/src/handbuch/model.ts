@@ -23,7 +23,7 @@ export const VIEWPORT_WIDTH: Record<Viewport, number> = {
 
 const FALLBACK_GROUP_ID = "weitere";
 const PROCESS_GROUP_ID = "aufgaben";
-const PROCESS_ID_PREFIX = "prozess-";
+export const PROCESS_ID_PREFIX = "prozess-";
 
 const LIGHT_THEME_DIR = "default-light";
 const LOCAL_IMAGE_REF = /\.(png|jpe?g|webp|gif|svg)$/i;
