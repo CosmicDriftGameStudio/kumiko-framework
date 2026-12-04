@@ -238,6 +238,44 @@ describe("validateBoot — dashboard screens", () => {
     expect(() => validateBoot([nav("ghost-screen", gate)])).toThrow(/headerNavigation "go"/);
   });
 
+  describe("headerActions ids and queries", () => {
+    const csv = (...entries: ReadonlyArray<Record<string, unknown>>) =>
+      dashboardFeature([STAT_PANEL], undefined, {
+        headerActions: entries.map((entry) => ({
+          kind: "exportCsv" as const,
+          id: "export",
+          label: "demo:dashboard:panel:latest",
+          query: "demo:query:incident:open-count",
+          ...entry,
+        })),
+      });
+
+    test("accepts a CSV action on a registered query", () => {
+      expect(() => validateBoot([csv({})])).not.toThrow();
+    });
+
+    test("rejects duplicate headerActions ids", () => {
+      expect(() => validateBoot([csv({}, {})])).toThrow(/headerActions "export" is declared twice/);
+      expect(() => validateBoot([csv({}, { id: "other" })])).not.toThrow();
+    });
+
+    test("rejects a visibleWhen or disabled gate on an unregistered query", () => {
+      const gate = { query: "demo:query:ghost", field: "count", eq: 0 };
+      expect(() => validateBoot([csv({ visibleWhen: gate })])).toThrow(
+        /headerActions "export" visibleWhen/,
+      );
+      expect(() => validateBoot([csv({ disabled: gate })])).toThrow(
+        /headerActions "export" disabled/,
+      );
+    });
+
+    test("rejects a CSV action on an unregistered query", () => {
+      expect(() => validateBoot([csv({ query: "demo:query:ghost" })])).toThrow(
+        /headerActions "export"/,
+      );
+    });
+  });
+
   describe("headerNavigation visibleWhen and ids", () => {
     const gate = { query: "demo:query:incident:open-count", field: "count", eq: 0 };
     const nav = (...entries: ReadonlyArray<Record<string, unknown>>) =>
@@ -971,7 +1009,6 @@ describe("validateBoot — dashboard panel gates, stat-group subtitle and stacke
   test.each([
     ["markerKinds", { markerKinds: { payoff: { tone: "positive" } } }],
     ["legendTotals", { legendTotals: false }],
-    ["ranges", { ranges: RANGES }],
     ["brush", { brush: true }],
     ["dateFormat", { dateFormat: "month" }],
     ["initialWindow", { initialWindow: "from-today" }],
@@ -982,6 +1019,15 @@ describe("validateBoot — dashboard panel gates, stat-group subtitle and stacke
     expect(() => validateBoot([feature])).toThrow(
       new RegExp(`sets ${prop} on chart "stacked-bars"`),
     );
+  });
+
+  test("accepts ranges on stacked-bars but still rejects them on segment-bars", () => {
+    expect(() =>
+      validateBoot([gatedFeature([{ ...AREA, chart: "stacked-bars", ranges: RANGES }])]),
+    ).not.toThrow();
+    expect(() =>
+      validateBoot([gatedFeature([{ ...AREA, chart: "segment-bars", ranges: RANGES }])]),
+    ).toThrow(/sets ranges on chart "segment-bars"/);
   });
 
   test.each([

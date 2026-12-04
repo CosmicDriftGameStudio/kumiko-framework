@@ -267,6 +267,7 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
     "Showing the first {count} entries. More are available but not loaded — this list does not paginate.",
   "kumiko.list.row-actions.more": "More actions",
   "kumiko.photo-grid.fallback-caption": "Photo {n}",
+  "kumiko.related-list.header-progress": "{done} of {total}",
   "kumiko.page-header.actions": "Page actions",
   "kumiko.theme.auto": "Automatic theme",
   "kumiko.theme.dark": "Dark theme",
@@ -315,6 +316,7 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.list.export-too-many":
     "More than {max} rows. Narrow the list with a filter and export again.",
   "kumiko.list.export-failed": "The export failed. Please try again.",
+  "kumiko.download.failed": "The download failed. Please try again.",
   "kumiko.list.view.menu": "View",
   "kumiko.list.view.columns": "Columns",
   "kumiko.list.view.density": "Density",

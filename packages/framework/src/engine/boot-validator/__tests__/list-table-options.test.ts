@@ -25,6 +25,7 @@ function featureWith(
   table: unknown,
   columns: readonly ListColumnSpec[] = ["name"],
   facets?: readonly unknown[],
+  sectionExtras: Record<string, unknown> = {},
 ) {
   return defineFeature("shop", (r) => {
     r.entity(
@@ -74,6 +75,8 @@ function featureWith(
               query: "shop:query:item:rows",
               columns,
               ...(table !== undefined && { table }),
+              ...(facets !== undefined && { facets }),
+              ...sectionExtras,
             },
           ],
         },
@@ -171,6 +174,30 @@ describe("validateBoot — list table block", () => {
       validateBoot([
         featureWith("projectionList", undefined, ["name", { field: "id", hidden: true }], facets),
       ]),
+    ).not.toThrow();
+  });
+
+  test("relatedList: a hidden column that backs a facet needs no columnPicker", () => {
+    const facets = [
+      {
+        field: "id",
+        type: "select",
+        label: "shop:filter.id",
+        options: [{ value: "a", label: "A" }],
+      },
+    ];
+    expect(() =>
+      validateBoot([
+        featureWith("relatedList", undefined, ["name", { field: "id", hidden: true }], facets),
+      ]),
+    ).not.toThrow();
+  });
+
+  test("relatedList: a hidden column that feeds headerProgress needs no columnPicker", () => {
+    const columns = ["name", { field: "id", hidden: true }] as const;
+    const progress = { headerProgress: { field: "id", equals: "a" } };
+    expect(() =>
+      validateBoot([featureWith("relatedList", undefined, columns, undefined, progress)]),
     ).not.toThrow();
   });
 

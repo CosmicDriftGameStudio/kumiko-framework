@@ -232,7 +232,9 @@ export function useDashboardFormats(): DashboardFormats {
 export function PanelShell({
   testId,
   title,
+  titleBadge,
   subtitle,
+  subtitlePlacement = "aside",
   action,
   footer,
   children,
@@ -240,7 +242,11 @@ export function PanelShell({
   readonly testId: string;
   /** Without a title the panel has no header (a titleless stat-group). */
   readonly title?: string;
+  /** Pill right of the title. */
+  readonly titleBadge?: ReactNode;
   readonly subtitle?: string;
+  /** "aside" keeps the subtitle at the right of the header; "below" puts it under the title. */
+  readonly subtitlePlacement?: "below" | "aside";
   readonly action?: ReactNode;
   readonly footer?: ReactNode;
   readonly children: ReactNode;
@@ -253,12 +259,28 @@ export function PanelShell({
       {(title !== undefined || action !== undefined) && (
         <header className="flex shrink-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-2 px-4 pt-3.5">
           <div className="flex min-w-0 flex-col gap-0.5">
-            {title !== undefined && <h2 className="text-sm font-semibold break-words">{title}</h2>}
+            {title !== undefined &&
+              (titleBadge === undefined ? (
+                <h2 className="text-sm font-semibold break-words">{title}</h2>
+              ) : (
+                <div className="flex min-w-0 items-center gap-2">
+                  <h2 className="text-sm font-semibold break-words">{title}</h2>
+                  {titleBadge}
+                </div>
+              ))}
+            {subtitle !== undefined && subtitlePlacement === "below" && (
+              <p
+                data-slot="panel-subtitle"
+                className="text-[12.5px] tabular-nums text-muted-foreground"
+              >
+                {subtitle}
+              </p>
+            )}
           </div>
-          {(subtitle !== undefined || action !== undefined) && (
+          {((subtitle !== undefined && subtitlePlacement === "aside") || action !== undefined) && (
             // min-w-0: a long subtitle wraps instead of widening the panel; on a phone it stacks under the title.
             <div className="ml-auto flex min-w-0 items-baseline gap-3 max-sm:ml-0 max-sm:w-full max-sm:flex-col max-sm:items-start max-sm:gap-2">
-              {subtitle !== undefined && (
+              {subtitle !== undefined && subtitlePlacement === "aside" && (
                 <p
                   data-slot="panel-subtitle"
                   className="text-[12.5px] tabular-nums text-muted-foreground"
@@ -360,6 +382,9 @@ type QueryPanelProps<TData> = {
   /** A function derives the line from the loaded data (e.g. "n of m"); `staticSubtitle` stands in until then. */
   readonly subtitle?: string | ((data: TData) => string | undefined);
   readonly staticSubtitle?: string;
+  readonly subtitlePlacement?: "below" | "aside";
+  /** Pill right of the title, derived from the loaded data. */
+  readonly titleBadge?: (data: TData) => ReactNode;
   readonly action?: ReactNode;
   /** Rendered under the body, only once data is shown. */
   readonly footer?: (data: TData) => ReactNode;
@@ -374,12 +399,52 @@ type QueryPanelProps<TData> = {
   readonly children: (data: TData, formats: DashboardFormats) => ReactNode;
 };
 
+function panelBodyOf<TData>({
+  panel,
+  label,
+  translate,
+  skeleton,
+  isEmpty,
+  children,
+  formats,
+  state: { data, error, loading, refetch },
+}: Pick<
+  QueryPanelProps<TData>,
+  "panel" | "label" | "translate" | "skeleton" | "isEmpty" | "children"
+> & {
+  readonly formats: DashboardFormats;
+  readonly state: UseQueryResult<TData>;
+}): { readonly body: ReactNode; readonly shown: TData | undefined } {
+  if (loading && data === null)
+    return { body: <PanelSkeleton shape={skeleton} />, shown: undefined };
+  if (error !== null) {
+    return {
+      body: <PanelError label={label} error={error} onRetry={() => void refetch()} />,
+      shown: undefined,
+    };
+  }
+  if (data === null || isEmpty(data)) {
+    return {
+      body: (
+        <EmptyState
+          title={translate(panel.emptyLabel ?? "kumiko.list.no-entries")}
+          description={panel.emptyHint !== undefined ? translate(panel.emptyHint) : undefined}
+        />
+      ),
+      shown: undefined,
+    };
+  }
+  return { body: children(data, formats), shown: data };
+}
+
 export function QueryPanel<TData>({
   panel,
   label,
   titleFrom,
   subtitle,
   staticSubtitle,
+  subtitlePlacement,
+  titleBadge,
   action,
   footer,
   replaceShell,
@@ -396,29 +461,24 @@ export function QueryPanel<TData>({
     { ...(panel.resultField !== undefined && { resultField: panel.resultField }) },
   );
   useReportPanelLoaded(data, loading);
-  let body: ReactNode;
-  let shown: TData | undefined;
-  if (loading && data === null) {
-    body = <PanelSkeleton shape={skeleton} />;
-  } else if (error !== null) {
-    body = <PanelError label={label} error={error} onRetry={() => void refetch()} />;
-  } else if (data === null || isEmpty(data)) {
-    body = (
-      <EmptyState
-        title={translate(panel.emptyLabel ?? "kumiko.list.no-entries")}
-        description={panel.emptyHint !== undefined ? translate(panel.emptyHint) : undefined}
-      />
-    );
-  } else {
-    shown = data;
-    body = children(data, formats);
-  }
+  const { body, shown } = panelBodyOf({
+    panel,
+    label,
+    translate,
+    skeleton,
+    isEmpty,
+    children,
+    formats,
+    state: { data, error, loading, refetch },
+  });
   if (shown !== undefined && replaceShell !== undefined) return replaceShell(shown);
   return (
     <PanelShell
       testId={`dashboard-panel-${panel.id}`}
       title={(shown !== undefined ? titleFrom?.(shown) : undefined) ?? label}
+      {...(shown !== undefined && titleBadge !== undefined && { titleBadge: titleBadge(shown) })}
       subtitle={resolveSubtitle(subtitle, staticSubtitle, shown)}
+      {...(subtitlePlacement !== undefined && { subtitlePlacement })}
       action={action}
       footer={shown !== undefined ? footer?.(shown) : undefined}
     >

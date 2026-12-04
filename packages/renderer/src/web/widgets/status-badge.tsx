@@ -16,7 +16,7 @@ export const STATUS_TONE_TEXT: Record<StatusTone, string> = {
 };
 
 /** `accent` is a brand tone select options can request; toasts only use `StatusTone`. */
-export type StatusBadgeTone = StatusBadgeOptionTone;
+export type StatusBadgeTone = StatusBadgeOptionTone | "info" | "violet";
 
 // `muted` maps to the neutral tokens, not a status-* palette.
 export const TONE_PILL: Record<StatusBadgeTone, string> = {
@@ -26,6 +26,20 @@ export const TONE_PILL: Record<StatusBadgeTone, string> = {
   bad: "bg-status-bad-surface text-status-bad",
   critical: "bg-status-critical-surface text-status-critical",
   muted: "bg-status-neutral-surface text-status-neutral",
+  info: "bg-status-active-surface text-status-active",
+  violet: "bg-status-violet-surface text-status-violet",
+};
+
+/** Text colour of a tone, for an icon or a line that carries no pill. */
+export const TONE_TEXT: Record<StatusBadgeTone, string> = {
+  accent: "text-primary",
+  ok: "text-status-ok",
+  warn: "text-status-warn",
+  bad: "text-status-bad",
+  critical: "text-status-critical",
+  muted: "text-muted-foreground",
+  info: "text-status-active",
+  violet: "text-status-violet",
 };
 
 /** Pill badge with a status dot. Caller maps domain values to a tone

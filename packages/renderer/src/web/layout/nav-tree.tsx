@@ -17,7 +17,7 @@ import type {
   TreeNode,
 } from "@cosmicdrift/kumiko-framework/engine";
 import type { NavDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
-import { ChevronDown, ChevronRight, type Folder, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, Plus } from "lucide-react";
 import {
   createContext,
   type ReactNode,
@@ -54,16 +54,13 @@ import {
   SidebarMenuSubItem,
   useSidebar,
 } from "../ui/sidebar.tsx";
+import { EMPTY_BADGES, NavBadge, NavBadgesContext } from "./nav-badge.tsx";
 import { collapsedByDefaultNames, usePersistedNavCollapse } from "./nav-collapse-state.ts";
+import { NAV_ICON_LOOKUP, NavLeadingIcon } from "./nav-leading-icon.tsx";
 import { resolveParentScreenId } from "./shell-breadcrumb.ts";
-import { useShellNavIcons, useShellNavStyle } from "./shell-style.tsx";
+import { useShellNavStyle } from "./shell-style.tsx";
 import { useDispatchTarget } from "./target-resolver-stub.tsx";
 import { parseTargetFromSearchParams } from "./target-url.ts";
-
-// Widened alias for the two lookup sites below, which index by the plain
-// `string` icon key of the resolved NavNode/TreeAction tree — not the
-// closed NavIconKey union NAV_ICONS itself is typed against.
-const NAV_ICON_LOOKUP: Readonly<Record<string, typeof Folder | undefined>> = NAV_ICONS;
 
 export type NavTreeProps = {
   // Accepts both shapes: AppSchema (multi-feature) and FeatureSchema (legacy
@@ -85,9 +82,6 @@ export type NavTreeProps = {
   readonly navBadges?: ReadonlyMap<string, ReactNode>;
 };
 
-const EMPTY_BADGES: ReadonlyMap<string, ReactNode> = new Map();
-const NavBadgesContext = createContext<ReadonlyMap<string, ReactNode>>(EMPTY_BADGES);
-
 // The filter is inactive when `q` is empty (`matches` accepts everything).
 // `matches` resolves the node's label the way the tree shows it, so the search
 // field filters visible text rather than the key.
@@ -102,13 +96,19 @@ const NavFilterContext = createContext<NavFilter>({ q: "", matches: () => true }
 type ActiveScreenMarker = { readonly screenId: string; readonly exact: boolean } | undefined;
 const ActiveScreenMarkerContext = createContext<ActiveScreenMarker>(undefined);
 
+// A merged row (reparent `mergeInto`) shows its own screen and every merged one.
+export function nodeShowsScreen(node: NavNode, screenId: string): boolean {
+  return (
+    (node.screen !== undefined && lastSegment(node.screen) === screenId) ||
+    (node.mergedScreens?.some((merged) => lastSegment(merged.screen) === screenId) ?? false)
+  );
+}
+
 // Walks only the static `children` — provider-emitted nodes (treeNodeToNavNode
 // below) never set `screen`, so they can't hide a match this walk would miss.
 export function treeContainsScreen(nodes: readonly NavNode[], screenId: string): boolean {
   return nodes.some(
-    (n) =>
-      (n.screen !== undefined && lastSegment(n.screen) === screenId) ||
-      treeContainsScreen(n.children, screenId),
+    (n) => nodeShowsScreen(n, screenId) || treeContainsScreen(n.children, screenId),
   );
 }
 
@@ -118,7 +118,7 @@ function containerPathToScreen(
   screenId: string,
 ): readonly string[] | undefined {
   for (const node of nodes) {
-    if (node.screen !== undefined && lastSegment(node.screen) === screenId) return [];
+    if (nodeShowsScreen(node, screenId)) return [];
     const inner = containerPathToScreen(node.children, screenId);
     if (inner !== undefined) return [node.qualifiedName, ...inner];
   }
@@ -285,24 +285,6 @@ export function NavTree({
   );
 }
 
-// The runtime badge slot is keyed by the bare nav ID. With no entry it
-// renders nothing, avoiding layout shift. shrink-0 and ml-auto move it to the
-// right edge while the truncated label gives up space.
-// ponytail: badges are wired only to screen/target leaves, not container nodes
-// (which use the ml-auto chevron). A tier badge belongs on a leaf.
-// Defense-in-depth: current call sites already guard on
-// node.screen/node.target !== undefined before rendering <NavBadge>, so this
-// early return does not change current behavior. It prevents a future call
-// site without that guard from showing a leaf badge on an unrelated container
-// node that happens to share its last segment.
-function NavBadge({ node }: { readonly node: NavNode }): ReactNode {
-  const badges = useContext(NavBadgesContext);
-  if (node.screen === undefined && node.target === undefined) return null;
-  const badge = badges.get(lastSegment(node.qualifiedName));
-  if (badge === undefined) return null;
-  return <span className="ml-auto shrink-0">{badge}</span>;
-}
-
 // A pure section is a group header without its own screen that only groups
 // its children. At the top level it becomes a SidebarGroup with a toggleable
 // GroupLabel; a node with a screen remains a clickable menu entry even when it
@@ -324,6 +306,9 @@ const PLAIN_ITEM_CLASS =
 
 const PLAIN_GROUP_LABEL_CLASS =
   "justify-between rounded-none px-2.5 pt-[11px] pb-[3px] text-[10.5px] font-normal uppercase tracking-[0.07em] text-sidebar-muted";
+
+const SUB_HEADING_CLASS =
+  "flex items-center px-2 pt-2.5 pb-1 text-[10.5px] font-normal uppercase tracking-[0.07em] text-sidebar-muted group-data-[collapsible=icon]:hidden";
 
 const PLAIN_SEARCH_CLASS = "h-auto rounded-md border-0 py-[7px] text-[12.5px]";
 
@@ -368,7 +353,7 @@ type NavSubProps = {
 // If the label contains a dot, pass it through t(): the bundle translates
 // the key; otherwise the key remains visible as a reminder of a missing
 // translation. Literal string labels are left unchanged.
-function navLabel(t: ReturnType<typeof useTranslation>, raw: string): string {
+export function navLabel(t: ReturnType<typeof useTranslation>, raw: string): string {
   return raw.includes(".") ? t(raw) : raw;
 }
 
@@ -382,59 +367,6 @@ function resolveNavLabel(t: ReturnType<typeof useTranslation>, node: NavNode): s
 
 function useLabel(node: NavNode): string {
   return resolveNavLabel(useTranslation(), node);
-}
-
-// Without an icon only the collapsed rail shows the initial letter; expanded,
-// the label stands alone.
-function NavLeadingIcon({
-  node,
-  active,
-  expanded = false,
-  nested = false,
-  label,
-}: {
-  node: NavNode;
-  active: boolean;
-  expanded?: boolean;
-  /** A child entry; `navIcons="top-level"` draws icons only on the top level. */
-  nested?: boolean;
-  /** Only needed for the rail fallback — see below. */
-  label?: string;
-}): ReactNode {
-  const topLevelIcons = useShellNavIcons() === "top-level" && !nested;
-  const plain = useShellNavStyle() === "plain" && !topLevelIcons;
-  const iconKey = expanded && node.icon === "folder" ? "folder-open" : node.icon;
-  const isKnownIcon = iconKey !== undefined && Object.hasOwn(NAV_ICONS, iconKey);
-  const NavIcon = iconKey !== undefined && isKnownIcon ? NAV_ICON_LOOKUP[iconKey] : undefined;
-  useEffect(() => {
-    if (iconKey !== undefined && !isKnownIcon) {
-      rendererWarn(
-        `[kumiko] Nav entry "${node.qualifiedName}" references icon "${iconKey}", which is not ` +
-          `registered in NAV_ICONS — falling back to the dot indicator. Check the icon key spelling.`,
-      );
-    }
-  }, [iconKey, isKnownIcon, node.qualifiedName]);
-  if (NavIcon !== undefined) {
-    return (
-      <NavIcon
-        aria-hidden="true"
-        className={cn("shrink-0", plain && "hidden group-data-[collapsible=icon]:block")}
-      />
-    );
-  }
-  const initial = label?.trim().charAt(0).toUpperCase();
-  if (initial === undefined || initial === "") return null;
-  return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        "hidden size-4 shrink-0 items-center justify-center font-medium text-xs group-data-[collapsible=icon]:flex",
-        active ? "text-sidebar-accent-foreground" : "text-sidebar-foreground/70",
-      )}
-    >
-      {initial}
-    </span>
-  );
 }
 
 // A stable empty-list reference prevents a new `[]` on every render from
@@ -586,10 +518,7 @@ function useNavNodeState(node: NavNode, collapsed: ReadonlySet<string>): NavNode
     [nav.searchParams],
   );
   const activeMarker = useContext(ActiveScreenMarkerContext);
-  const screenActive =
-    node.screen !== undefined &&
-    activeMarker !== undefined &&
-    lastSegment(node.screen) === activeMarker.screenId;
+  const screenActive = activeMarker !== undefined && nodeShowsScreen(node, activeMarker.screenId);
   const screenIsExactMatch = screenActive && activeMarker?.exact === true;
   const targetActive = node.target !== undefined && targetsEqual(node.target, activeTarget);
   const childNodes = node.provider === true ? (providerChildren ?? []) : node.children;
@@ -799,6 +728,7 @@ function NavSection({ node, collapsed, onToggle }: NavSubProps): ReactNode {
     <SidebarGroup>
       <SidebarGroupLabel className={plain ? PLAIN_GROUP_LABEL_CLASS : undefined}>
         {displayLabel}
+        <NavBadge node={node} />
         {plain && create !== undefined && (
           <TreeActionControl
             action={create}
@@ -840,6 +770,25 @@ function NavMenuNode({ node, collapsed, onToggle }: NavSubProps): ReactNode {
   const s = useNavNodeState(node, collapsed);
   const itemClass = usePlainItemClass();
   if (s.hidden) return null;
+
+  if (node.display === "heading") {
+    return (
+      <>
+        <li className={SUB_HEADING_CLASS}>
+          {s.displayLabel}
+          <NavBadge node={node} />
+        </li>
+        {s.childNodes.map((child) => (
+          <NavMenuNode
+            key={child.qualifiedName}
+            node={child}
+            collapsed={collapsed}
+            onToggle={onToggle}
+          />
+        ))}
+      </>
+    );
+  }
 
   const sub = s.isExpanded ? (
     <SidebarMenuSub>
@@ -936,6 +885,7 @@ function NavMenuNode({ node, collapsed, onToggle }: NavSubProps): ReactNode {
         <span className="truncate group-data-[collapsible=icon]:hidden" title={s.displayLabel}>
           {s.displayLabel}
         </span>
+        <NavBadge node={node} />
         {s.expandable &&
           (s.isExpanded ? (
             <ChevronDown className="ml-auto" />
@@ -961,6 +911,25 @@ function NavSubNode({ node, collapsed, onToggle }: NavSubProps): ReactNode {
   const s = useNavNodeState(node, collapsed);
   const itemClass = usePlainItemClass();
   if (s.hidden) return null;
+
+  if (node.display === "heading") {
+    return (
+      <>
+        <li className={SUB_HEADING_CLASS}>
+          {s.displayLabel}
+          <NavBadge node={node} />
+        </li>
+        {s.childNodes.map((child) => (
+          <NavSubNode
+            key={child.qualifiedName}
+            node={child}
+            collapsed={collapsed}
+            onToggle={onToggle}
+          />
+        ))}
+      </>
+    );
+  }
 
   // Children go in their own SidebarMenuSub (<ul>): a sub-item is an <li>, so
   // nested <li> elements without an intervening <ul> would be invalid HTML
@@ -1063,6 +1032,7 @@ function NavSubNode({ node, collapsed, onToggle }: NavSubProps): ReactNode {
           <span className="truncate group-data-[collapsible=icon]:hidden" title={s.displayLabel}>
             {s.displayLabel}
           </span>
+          <NavBadge node={node} />
         </button>
       </SidebarMenuSubButton>
       <NodeActions node={node} expandable={s.expandable} workspaceId={s.workspaceId} />

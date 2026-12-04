@@ -12,6 +12,7 @@ import { namedFilterNavigateAllows, navigateTargetAllows } from "../../app/scree
 import { hintViewModel } from "../../components/render-list-hint-columns.ts";
 import { screenLinkFor } from "../../components/use-render-list-columns.ts";
 import { applyFormatSpec, type CellLink, type Translate } from "../../headless/index.ts";
+import { isRecord } from "../../headless/is-record.ts";
 import {
   extensionSectionName,
   useAppFeatures,
@@ -20,6 +21,7 @@ import {
   usePrimitives,
   useUserRoles,
 } from "../../index.ts";
+import { CountPill } from "../primitives/data-table-cell.tsx";
 import { useIsBelowSmViewport } from "../primitives/use-narrow-viewport.ts";
 import { dashboardListCellText } from "../widgets/dashboard-list.tsx";
 import { dashboardNavigationLink } from "./dashboard-navigation-link.ts";
@@ -301,6 +303,11 @@ function columnLookProps(
     ...(normalized.badgeToneField !== undefined && {
       badgeToneField: normalized.badgeToneField,
     }),
+    ...(normalized.badgeDetailField !== undefined && {
+      badgeDetailField: normalized.badgeDetailField,
+    }),
+    ...(normalized.iconField !== undefined && { iconField: normalized.iconField }),
+    ...(normalized.iconToneField !== undefined && { iconToneField: normalized.iconToneField }),
     ...(normalized.badgeDot !== undefined && { badgeDot: normalized.badgeDot }),
     ...(normalized.badgeIcon !== undefined && { badgeIcon: normalized.badgeIcon }),
     ...(normalized.emptyPlaceholder !== undefined && {
@@ -353,6 +360,12 @@ function labelParamsTitleFrom(
   return labelParams === undefined
     ? undefined
     : (data) => translate(panel.label, labelParamsFrom(labelParams, data));
+}
+
+function listCountBadge(panel: DashboardListPanel, data: ListEnvelope): ReactNode {
+  const { countBadge } = panel;
+  if (countBadge === undefined || !isRecord(data)) return null;
+  return <CountPill count={data[countBadge.field]} tone={countBadge.tone} />;
 }
 
 function listSubtitleFrom(
@@ -426,6 +439,12 @@ export function ListPanelBody({
             ),
           })}
         {...(panel.subtitle !== undefined && { staticSubtitle: translate(panel.subtitle) })}
+        {...(panel.subtitlePlacement !== undefined && {
+          subtitlePlacement: panel.subtitlePlacement,
+        })}
+        {...(panel.countBadge !== undefined && {
+          titleBadge: (data: ListEnvelope) => listCountBadge(panel, data),
+        })}
         footer={
           footerLink === undefined || (footerLink.narrowOnly === true && narrow === undefined)
             ? undefined

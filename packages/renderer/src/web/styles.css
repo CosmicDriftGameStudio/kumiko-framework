@@ -135,6 +135,8 @@
   --color-status-neutral-surface: #2a2926;
   --color-status-active: #7fb3c9;
   --color-status-active-surface: #14303c;
+  --color-status-violet: #b5a3d9;
+  --color-status-violet-surface: #2a2238;
 
   /* Sender content sits in a sand frame on sheets, AI content on a blue surface; light values below. */
   --color-sender-frame: #2a2926;
@@ -413,6 +415,8 @@
     --color-status-neutral-surface: #f0eee8;
     --color-status-active: #205265;
     --color-status-active-surface: #e1edf2;
+    --color-status-violet: #5a3f8f;
+    --color-status-violet-surface: #ece6f5;
 
     --color-sender-frame: #eceae4;
     --color-sender-frame-border: #e2e0d9;

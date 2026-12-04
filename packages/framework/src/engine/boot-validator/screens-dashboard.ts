@@ -127,14 +127,29 @@ type DashboardActionNavLookups = {
   readonly detailForScreens: Parameters<typeof resolveRowActionNavigateTarget>[8];
 };
 
-export function validateDashboardActions(
+function validateDashboardHeaderActionIds(
   featureName: string,
   screenId: string,
   screen: DashboardScreenDefinition,
-  allWriteHandlerQns: ReadonlySet<string>,
+): void {
+  const headerActionIds = new Set<string>();
+  for (const action of screen.headerActions ?? []) {
+    if (headerActionIds.has(action.id)) {
+      throw bootRuleError(DASHBOARD_RULES.duplicateHeaderActionId, {
+        message: `[Feature ${featureName}] Screen "${screenId}" (dashboard) headerActions "${action.id}" is declared twice. Give each headerActions entry a unique id.`,
+      });
+    }
+    headerActionIds.add(action.id);
+  }
+}
+
+function validateDashboardHeaderNavigation(
+  featureName: string,
+  screenId: string,
+  screen: DashboardScreenDefinition,
   lookups: DashboardActionNavLookups,
 ): void {
-  const { allScreenQns, navTargetShortIds, screensByShortId, detailForScreens } = lookups;
+  const { allScreenQns, navTargetShortIds } = lookups;
   const headerNavigationIds = new Set<string>();
   for (const action of screen.headerNavigation ?? []) {
     const where = `[Feature ${featureName}] Screen "${screenId}" (dashboard) headerNavigation "${action.id}"`;
@@ -157,6 +172,18 @@ export function validateDashboardActions(
     }
     validateDashboardPanelVisibleWhen(where, action.visibleWhen);
   }
+}
+
+export function validateDashboardActions(
+  featureName: string,
+  screenId: string,
+  screen: DashboardScreenDefinition,
+  allWriteHandlerQns: ReadonlySet<string>,
+  lookups: DashboardActionNavLookups,
+): void {
+  const { allScreenQns, navTargetShortIds, screensByShortId, detailForScreens } = lookups;
+  validateDashboardHeaderActionIds(featureName, screenId, screen);
+  validateDashboardHeaderNavigation(featureName, screenId, screen, lookups);
   // Header actions run on the bound record like projectionDetail's, minus
   // what needs a drawer host or a record screen to leave.
   for (const action of screen.actions ?? []) {
@@ -836,7 +863,9 @@ function validateStackedAreaOnlyProps(where: string, panel: DashboardChartSpec):
       "markerLabels",
     ] as const
   ).filter(
-    (prop) => panel[prop] !== undefined && !(prop === "ranges" && panel.chart === "timeseries"),
+    (prop) =>
+      panel[prop] !== undefined &&
+      !(prop === "ranges" && (panel.chart === "timeseries" || panel.chart === "stacked-bars")),
   );
   if (stackedAreaOnly.length > 0) {
     throw bootRuleError(DASHBOARD_CHART_RULES.chartStackedAreaOnly, {

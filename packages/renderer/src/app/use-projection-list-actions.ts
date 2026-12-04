@@ -16,10 +16,10 @@ import type { useReturnHost } from "./return-to.tsx";
 import {
   buildDefaultEditRowAction,
   buildProjectionRowActions,
-  buildProjectionToolbarActions,
   runProjectionRowNavigate,
 } from "./row-actions.ts";
-import { useTextFileSaver } from "./text-file-saver-context.tsx";
+import { useTextFileSaver, useUrlDownloader } from "./text-file-saver-context.tsx";
+import { buildProjectionToolbarActions } from "./toolbar-actions.ts";
 import { useGatedToolbarActions } from "./use-gated-toolbar-actions.tsx";
 import type { useProjectionListDefinitions } from "./use-projection-list-definitions.ts";
 
@@ -55,6 +55,7 @@ export function useProjectionListActions(input: ProjectionListActionsInput) {
     listPayload,
   } = input;
   const saveTextFile = useTextFileSaver();
+  const downloadUrl = useUrlDownloader();
   // Entity targets: see EntityListBody.runNavigate for why the resolution happens
   // in the NavApi impl. Unlike there: NO row["id"]
   // fallback — projectionList rows come from an arbitrary query projection
@@ -111,12 +112,13 @@ export function useProjectionListActions(input: ProjectionListActionsInput) {
         openDrawer,
         host,
         access: { appFeatures, userRoles },
-        exportCsv: { listPayload, saveTextFile },
+        exportCsv: { listPayload, saveTextFile, downloadUrl },
       }),
     [
       screen.toolbarActions,
       listPayload,
       saveTextFile,
+      downloadUrl,
       effectiveTranslate,
       nav,
       host,

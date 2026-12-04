@@ -1064,6 +1064,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
     "Vengono mostrate le prime {count} voci. Ce ne sono altre disponibili ma non caricate: questo elenco non è paginato.",
   "kumiko.list.row-actions.more": "Altre azioni",
   "kumiko.photo-grid.fallback-caption": "Foto {n}",
+  "kumiko.related-list.header-progress": "{done} di {total}",
   "kumiko.page-header.actions": "Azioni della pagina",
   "kumiko.list.actions": "Azioni",
   "kumiko.sidebar.toggle": "Mostra o nascondi la barra laterale",
@@ -1115,6 +1116,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.list.export-too-many":
     "Più di {max} righe. Restringi l'elenco con un filtro ed esporta di nuovo.",
   "kumiko.list.export-failed": "Esportazione non riuscita. Riprova.",
+  "kumiko.download.failed": "Download non riuscito. Riprova.",
   "kumiko.list.view.menu": "Vista",
   "kumiko.list.view.columns": "Colonne",
   "kumiko.list.view.density": "Densità",

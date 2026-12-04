@@ -298,8 +298,10 @@ export type {
   DashboardDateParam,
   DashboardFeedPanel,
   DashboardFilterDefinition,
+  DashboardHeaderCsvAction,
   DashboardI18nText,
   DashboardLayout,
+  DashboardListCountBadge,
   DashboardListFooterLink,
   DashboardListNarrow,
   DashboardListPanel,
@@ -332,6 +334,7 @@ export type {
   DashboardStatTone,
   DashboardText,
   DashboardTextBlock,
+  DashboardTextListItem,
   DashboardTextPanel,
   DashboardTextParam,
   DashboardTimeRangeDefinition,
@@ -416,6 +419,7 @@ export type {
   TypeToConfirm,
   TypeToConfirmValue,
 } from "./screen-entity-list.ts";
+export { LIST_BADGE_TONES } from "./screen-entity-list.ts";
 export type { EntityListExpandableRow, ExpandableRowGrouping } from "./screen-expandable-row.ts";
 export type {
   ScreenFallback,

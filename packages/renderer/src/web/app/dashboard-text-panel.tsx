@@ -1,8 +1,12 @@
 import type {
   DashboardText,
   DashboardTextBlock,
+  DashboardTextListItem,
   DashboardTextPanel,
 } from "@cosmicdrift/kumiko-framework/ui-types";
+import { NAV_ICON_KEYS } from "@cosmicdrift/kumiko-types/nav-icon";
+import { LIST_BADGE_TONES, type ListBadgeTone } from "@cosmicdrift/kumiko-types/screen";
+import { isOneOf } from "@cosmicdrift/kumiko-types/type-guards";
 import type { ReactNode } from "react";
 import { navigateTargetAllows } from "../../app/screen-access.ts";
 import type { Translate } from "../../headless/index.ts";
@@ -16,8 +20,11 @@ import {
   usePrimitives,
   useUserRoles,
 } from "../../index.ts";
+import { Icon } from "../icons.tsx";
 import { cn } from "../lib/cn.ts";
+import { LIST_BADGE_TONE } from "../primitives/data-table-cell.tsx";
 import { useIsBelowSmViewport } from "../primitives/use-narrow-viewport.ts";
+import { TONE_TEXT } from "../widgets/status-badge.tsx";
 import { renderBoldMarkup } from "./bold-markup.tsx";
 import {
   type DashboardFormats,
@@ -31,6 +38,24 @@ import {
   useReportPanelLoaded,
 } from "./dashboard-shared.tsx";
 import { isDashboardI18nText, resolveDashboardText } from "./dashboard-text.ts";
+
+function isTextListItem(value: unknown): value is DashboardTextListItem {
+  if (isDashboardText(value)) return true;
+  if (!isRecord(value) || !isDashboardText(value["text"])) return false;
+  const { icon, tone } = value;
+  return (
+    (icon === undefined || isOneOf(NAV_ICON_KEYS, icon)) &&
+    (tone === undefined || isOneOf(LIST_BADGE_TONES, tone))
+  );
+}
+
+function listItemParts(item: DashboardTextListItem): {
+  readonly text: DashboardText;
+  readonly icon?: (typeof NAV_ICON_KEYS)[number];
+  readonly tone?: ListBadgeTone;
+} {
+  return typeof item === "string" || isDashboardI18nText(item) ? { text: item } : item;
+}
 
 function isDashboardText(value: unknown): value is DashboardText {
   return typeof value === "string" || isDashboardI18nText(value);
@@ -69,7 +94,7 @@ const QUERY_BLOCK_READERS: Readonly<
   hint: ({ text }) => (isDashboardText(text) ? { kind: "hint", text } : undefined),
   paragraph: readParagraphBlock,
   list: ({ items }) =>
-    Array.isArray(items) && items.every(isDashboardText) ? { kind: "list", items } : undefined,
+    Array.isArray(items) && items.every(isTextListItem) ? { kind: "list", items } : undefined,
   code: ({ code }) => (typeof code === "string" ? { kind: "code", code } : undefined),
   link: readLinkBlock,
 };
@@ -142,9 +167,26 @@ function TextBlockView({
     case "list":
       return (
         <ul data-block="list" className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-          {withOccurrenceKeys(block.items, textKey).map(({ entry, key }) => (
-            <li key={key}>{resolve(entry)}</li>
-          ))}
+          {withOccurrenceKeys(block.items, listItemKey).map(({ entry, key }) => {
+            const { text, icon, tone } = listItemParts(entry);
+            if (icon === undefined) return <li key={key}>{resolve(text)}</li>;
+            return (
+              <li key={key} className="flex list-none items-center gap-2 -ml-5">
+                <span data-list-item-icon={icon} className="inline-flex shrink-0">
+                  <Icon
+                    name={icon}
+                    className={cn(
+                      "size-4",
+                      tone === undefined
+                        ? "text-muted-foreground"
+                        : TONE_TEXT[LIST_BADGE_TONE[tone] ?? "muted"],
+                    )}
+                  />
+                </span>
+                <span>{resolve(text)}</span>
+              </li>
+            );
+          })}
         </ul>
       );
     case "code":
@@ -213,10 +255,15 @@ function textKey(text: DashboardText): string {
   return typeof text === "string" ? text : JSON.stringify(text);
 }
 
+function listItemKey(item: DashboardTextListItem): string {
+  const { text, icon, tone } = listItemParts(item);
+  return `${icon ?? ""}:${tone ?? ""}:${textKey(text)}`;
+}
+
 function textBlockKey(block: DashboardTextBlock): string {
   switch (block.kind) {
     case "list":
-      return `list:${block.items.map(textKey).join("|")}`;
+      return `list:${block.items.map(listItemKey).join("|")}`;
     case "code":
       return `code:${block.code}`;
     default:

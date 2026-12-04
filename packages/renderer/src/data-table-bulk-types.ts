@@ -30,8 +30,8 @@ export type DataTableBulkWriteAction = DataTableBulkActionBase & {
 export type DataTableBulkFormAction = DataTableBulkActionBase & {
   /** Absent: applies to every row. Rows it rejects are not handed to the form. */
   readonly appliesTo?: (row: ListRowViewModel) => boolean;
-  /** Hands the whole selection to one form instead of running writes in the table. */
-  readonly openForm: (rows: readonly ListRowViewModel[]) => void;
+  /** Hands the whole selection to one form instead of running writes in the table. A returned promise that rejects shows its message as a toast (a download action does its query here). */
+  readonly openForm: (rows: readonly ListRowViewModel[]) => void | Promise<void>;
 };
 
 export type DataTableBulkAction = DataTableBulkWriteAction | DataTableBulkFormAction;

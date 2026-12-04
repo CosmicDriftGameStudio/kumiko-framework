@@ -107,6 +107,10 @@ export const NAV_ICON_KEYS = [
   "inbox",
   "wrench",
   "target",
+  "film",
+  "store",
+  "play",
+  "circle",
 ] as const;
 
 export type NavIconKey = (typeof NAV_ICON_KEYS)[number];

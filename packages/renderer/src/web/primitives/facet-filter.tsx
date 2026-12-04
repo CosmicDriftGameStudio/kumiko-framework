@@ -1,9 +1,12 @@
+import type { ListBadgeTone } from "@cosmicdrift/kumiko-types/screen";
 import { ChevronDown } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import type { DataTableDateRangeFacet, DataTableFacet, DataTableFacetChip } from "../../index.ts";
 import { cn } from "../lib/cn.ts";
 import { Badge } from "../ui/badge.tsx";
 import { Button as UiButton } from "../ui/button.tsx";
+import { type StatusBadgeTone, TONE_PILL, TONE_TEXT } from "../widgets/status-badge.tsx";
+import { LIST_BADGE_TONE } from "./data-table-cell.tsx";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -68,6 +71,7 @@ function FacetChips({
           testId={`facet-${facet.field}-${chip.id}`}
           className="rounded-full"
         >
+          {chip.tone !== undefined && <ToneDot tone={chip.tone} />}
           {chip.label}
           {facet.showCounts === true && chip.count !== undefined && (
             <span className="tabular-nums text-muted-foreground">{chip.count}</span>
@@ -75,6 +79,66 @@ function FacetChips({
         </DefaultButton>
       ))}
     </div>
+  );
+}
+
+function toneOf(tone: ListBadgeTone | undefined): StatusBadgeTone | undefined {
+  return tone === undefined ? undefined : LIST_BADGE_TONE[tone];
+}
+
+function ToneDot({ tone }: { readonly tone: ListBadgeTone }): ReactNode {
+  const statusTone = toneOf(tone);
+  if (statusTone === undefined) return null;
+  return (
+    <span
+      aria-hidden="true"
+      data-facet-chip-tone={tone}
+      className={cn("size-1.5 shrink-0 rounded-full bg-current", TONE_TEXT[statusTone])}
+    />
+  );
+}
+
+// Segment toggle: one button group, the selected segment takes its option's tone pill.
+function FacetSegment({
+  facet,
+  selected,
+  onChange,
+}: {
+  facet: DataTableFacet;
+  selected: readonly string[];
+  onChange: (field: string, values: readonly string[]) => void;
+}): ReactNode {
+  const chips = visibleChips(facet, selected);
+  return (
+    <fieldset
+      aria-label={facet.label}
+      className="ml-auto inline-flex w-fit overflow-hidden rounded-md border border-border"
+    >
+      {chips.map((chip) => {
+        const checked = sameValueSet(selected, chip.values);
+        const statusTone = toneOf(chip.tone);
+        return (
+          <button
+            key={chip.id}
+            type="button"
+            aria-pressed={checked}
+            onClick={() => onChange(facet.field, chip.values)}
+            className={cn(
+              "whitespace-nowrap border-l border-border px-3 py-1.5 text-sm first:border-l-0",
+              "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+              checked
+                ? cn(
+                    "font-semibold",
+                    statusTone === undefined ? "bg-primary/10 text-primary" : TONE_PILL[statusTone],
+                  )
+                : "bg-transparent font-medium text-foreground hover:bg-accent",
+            )}
+          >
+            {chip.label}
+          </button>
+        );
+      })}
+    </fieldset>
   );
 }
 
@@ -183,6 +247,9 @@ export function FacetFilter({
     const next = checked ? [...selected, value] : selected.filter((v) => v !== value);
     onChange(facet.field, next);
   };
+  if (facet.chips !== undefined && facet.display === "segment") {
+    return <FacetSegment facet={facet} selected={selected} onChange={onChange} />;
+  }
   if (facet.chips !== undefined && facet.display === "select") {
     return (
       <FacetSelect

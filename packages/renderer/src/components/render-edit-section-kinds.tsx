@@ -467,35 +467,115 @@ function layoutIndexesOf(
   });
 }
 
-// One grid for every section: `width: "half"` sections take one column from `lg` up, all others
-// span the row. A section hidden by CSS from `sm` up sits in a `display: none` cell, so it takes
-// no grid slot and does not split a pair of half sections.
+type GridCell = {
+  readonly lead: RenderedSection;
+  readonly stacked: RenderedSection[];
+};
+
+// A `stackWithPrevious` section joins the cell of the section before it; without a rendered
+// section before it, it takes a cell of its own.
+function gridCellsOf(rendered: readonly RenderedSection[]): readonly GridCell[] {
+  const cells: GridCell[] = [];
+  for (const entry of rendered) {
+    if (entry.node === null) continue;
+    const previous = cells.at(-1);
+    if (entry.section.stackWithPrevious === true && previous !== undefined) {
+      previous.stacked.push(entry);
+    } else {
+      cells.push({ lead: entry, stacked: [] });
+    }
+  }
+  return cells;
+}
+
+const SIX_COLUMN_SPAN = {
+  half: "lg:col-span-3",
+  third: "lg:col-span-2",
+  "two-thirds": "lg:col-span-4",
+} as const;
+
+function cellWidthTestId(width: "half" | "third" | "two-thirds" | undefined): string | undefined {
+  return width === undefined ? undefined : `section-${width}-cell`;
+}
+
+function cellClassName(
+  section: EditSectionViewModel,
+  sixColumns: boolean,
+  includeNarrowClass: boolean,
+): string {
+  const { width } = section;
+  const span =
+    width === undefined
+      ? "col-span-full"
+      : sixColumns
+        ? SIX_COLUMN_SPAN[width]
+        : // The two-column grid needs no span for a half cell.
+          undefined;
+  return [span, includeNarrowClass ? narrowClassOf(section) : undefined]
+    .filter((c) => c !== undefined)
+    .join(" ");
+}
+
+function renderGridCell(
+  { lead, stacked }: GridCell,
+  sixColumns: boolean,
+  FillContainer: ComponentType<FillContainerProps>,
+): ReactNode {
+  const className = cellClassName(lead.section, sixColumns, stacked.length === 0);
+  const testId = cellWidthTestId(lead.section.width);
+  const leadNarrowClass = narrowClassOf(lead.section);
+  return (
+    <FillContainer
+      key={`section-cell-${lead.layoutIndex}`}
+      {...(testId !== undefined && { testId })}
+      {...(className !== "" && { className })}
+    >
+      {stacked.length === 0 ? (
+        lead.node
+      ) : (
+        <FillContainer testId="section-stack" className="gap-4">
+          <FillContainer {...(leadNarrowClass !== undefined && { className: leadNarrowClass })}>
+            {lead.node}
+          </FillContainer>
+          {stacked.map(({ section, layoutIndex, node }) => {
+            const stackedNarrowClass = narrowClassOf(section);
+            return (
+              <FillContainer
+                key={`section-stacked-${layoutIndex}`}
+                {...(stackedNarrowClass !== undefined && { className: stackedNarrowClass })}
+              >
+                {node}
+              </FillContainer>
+            );
+          })}
+        </FillContainer>
+      )}
+    </FillContainer>
+  );
+}
+
+// One grid for every section: `width` sections take their share of the row from `lg` up, all
+// others span it. A section hidden by CSS from `sm` up sits in a `display: none` cell, so it
+// takes no grid slot and does not split a pair of half sections. Third and two-thirds widths need
+// six columns; a screen with halves only keeps the two-column grid.
 function renderCardGrid(
   rendered: readonly RenderedSection[],
   FillContainer: ComponentType<FillContainerProps>,
 ): ReactNode {
+  const sixColumns = rendered.some(
+    ({ section }) => section.width === "third" || section.width === "two-thirds",
+  );
   return (
     <FillContainer
       key="section-grid"
       testId="section-grid"
-      className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
+      className={
+        sixColumns
+          ? "grid grid-cols-1 gap-4 lg:grid-cols-[repeat(6,minmax(0,1fr))]"
+          : "grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
+      }
     >
-      {rendered.map(({ section, layoutIndex, node }) => {
-        if (node === null) return null;
-        const half = section.width === "half";
-        const className = [half ? undefined : "col-span-full", narrowClassOf(section)]
-          .filter((c) => c !== undefined)
-          .join(" ");
-        return (
-          <FillContainer
-            key={`section-cell-${layoutIndex}`}
-            {...(half && { testId: "section-half-cell" })}
-            {...(className !== "" && { className })}
-          >
-            {node}
-          </FillContainer>
-        );
-      })}
+      {gridCellsOf(rendered).map((cell) => renderGridCell(cell, sixColumns, FillContainer))}
     </FillContainer>
   );
 }

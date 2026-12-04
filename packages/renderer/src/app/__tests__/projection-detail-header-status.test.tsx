@@ -85,7 +85,7 @@ function renderDetail(options: {
   readonly statusFormat?: boolean;
   readonly layoutFormat?: boolean;
   readonly metricFormat?: boolean;
-  readonly tone?: "accent" | "critical";
+  readonly tone?: "accent" | "critical" | "violet";
 }): ReturnType<typeof render> {
   const screen = {
     id: "release-detail",
@@ -183,6 +183,11 @@ describe("projectionDetail header status text", () => {
   test("the accent option tone reaches the badge", async () => {
     const badge = await statusBadge(renderDetail({ tone: "accent" }));
     expect(badge.getAttribute("data-tone")).toBe("accent");
+  });
+
+  test("the violet tone reaches the badge", async () => {
+    const badge = await statusBadge(renderDetail({ tone: "violet" }));
+    expect(badge.getAttribute("data-tone")).toBe("violet");
   });
 
   test("the critical option tone reaches the badge", async () => {

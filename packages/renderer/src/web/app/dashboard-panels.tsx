@@ -26,6 +26,7 @@ import {
 } from "../../index.ts";
 import { cn } from "../lib/cn.ts";
 import { useIsBelowSmViewport } from "../primitives/use-narrow-viewport.ts";
+import { chartColor } from "../widgets/chart-data.ts";
 import {
   initialWindowSelection,
   pointsWithin,
@@ -46,6 +47,7 @@ import {
   StackedBarChart,
   TimeseriesChart,
   type TimeseriesHeight,
+  type TimeseriesLine,
   type TimeseriesPoint,
 } from "../widgets/charts.tsx";
 import { FeedList, type FeedRow } from "../widgets/feed-list.tsx";
@@ -323,7 +325,11 @@ type SeriesEnvelope = {
   readonly points: readonly TimeseriesPoint[];
 };
 
-type LineEnvelope = SeriesEnvelope & { readonly dashed?: boolean };
+type LineEnvelope = SeriesEnvelope & {
+  readonly dashed?: boolean;
+  /** Timeseries legend text, display-ready; shown after the label, separated by a comma. */
+  readonly legendValue?: string;
+};
 
 // Every field is optional and read defensively, so any record is an acceptable (maybe empty) envelope.
 export function isChartEnvelope(value: unknown): value is ChartEnvelope {
@@ -370,8 +376,11 @@ function isChartEmpty(
   if (chart === "segment-bars") return (data.rows ?? []).length === 0;
   if (chart === "stacked-bars") return distinctBucketCount(series) === 0;
   if (chart === "stacked-area") return distinctBucketCount(series) < 2;
-  const measured = (data.points ?? []).filter((p) => p.value !== null);
-  return measured.length < 2;
+  const timeseriesPoints = [
+    ...(data.points ?? []),
+    ...(data.lines ?? []).flatMap((line) => line.points),
+  ];
+  return timeseriesPoints.filter((p) => p.value !== null).length < 2;
 }
 
 function windowOf(
@@ -401,7 +410,10 @@ type ChartWindow = {
 
 export function useChartWindow(spec: DashboardChartSpec, translate: Translate): ChartWindow {
   const ranges: StackedAreaRanges | undefined =
-    (spec.chart === "stacked-area" || spec.chart === "timeseries") && spec.ranges !== undefined
+    (spec.chart === "stacked-area" ||
+      spec.chart === "timeseries" ||
+      spec.chart === "stacked-bars") &&
+    spec.ranges !== undefined
       ? {
           default: spec.ranges.default,
           options: spec.ranges.options.map((option) => ({
@@ -502,13 +514,33 @@ export function ChartPanelBody({
   );
 }
 
+function selectedRangeDays({ ranges, windowSelection }: ChartWindow): number | undefined {
+  if (windowSelection?.kind !== "range") return undefined;
+  return ranges?.options.find((option) => option.value === windowSelection.value)?.days;
+}
+
 function timeseriesVisibleWindow(
-  { ranges, windowSelection }: ChartWindow,
+  chartWindow: ChartWindow,
   full: { readonly startMs: number; readonly endMs: number },
 ): { readonly startMs: number; readonly endMs: number } {
-  if (windowSelection?.kind !== "range") return full;
-  const days = ranges?.options.find((option) => option.value === windowSelection.value)?.days;
+  const days = selectedRangeDays(chartWindow);
   return days === undefined ? full : trailingDaysWindow(days, full);
+}
+
+// Keeps the buckets of the last `days` days counted back from the newest bucket, so a daily
+// series shows exactly that many bars.
+function stackedBarsWithinDays(
+  series: readonly ChartSeries[],
+  days: number | undefined,
+): readonly ChartSeries[] {
+  if (days === undefined) return series;
+  const times = series.flatMap((s) => s.points.map((p) => p.atMs));
+  if (times.length === 0) return series;
+  const earliestExcludedMs = Math.max(...times) - days * DAY_MS;
+  return series.map((s) => ({
+    ...s,
+    points: s.points.filter((p) => p.atMs > earliestExcludedMs),
+  }));
 }
 
 export function ChartPlot({
@@ -541,7 +573,10 @@ export function ChartPlot({
   const { ranges, windowSelection, setWindowSelection } = chartWindow;
   const thresholds = panel.thresholds ?? [];
   const series = chartSeries(data, label, translate);
-  const { startMs, endMs } = windowOf(data, series);
+  const { startMs, endMs } = windowOf(
+    data,
+    panel.chart === "timeseries" ? [...series, ...(data.lines ?? [])] : series,
+  );
   const markers = resolveMarkers(data.markers, translate, formats, panel.markerKinds);
   const formatValue = formats.formatPanelValue(panel.valueFormat);
   if (panel.chart === "segment-bars") {
@@ -564,7 +599,8 @@ export function ChartPlot({
     );
   }
   if (panel.chart === "stacked-bars") {
-    const times = series.flatMap((s) => s.points.map((p) => p.atMs));
+    const visibleSeries = stackedBarsWithinDays(series, selectedRangeDays(chartWindow));
+    const times = visibleSeries.flatMap((s) => s.points.map((p) => p.atMs));
     const spacing = Math.min(
       ...[...new Set(times)]
         .sort((a, b) => a - b)
@@ -576,7 +612,7 @@ export function ChartPlot({
     );
     return (
       <StackedBarChart
-        series={series}
+        series={visibleSeries}
         windowEndMs={endMs}
         tones={tones}
         colors={colors}
@@ -643,6 +679,13 @@ export function ChartPlot({
   }
   const visibleWindow = timeseriesVisibleWindow(chartWindow, { startMs, endMs });
   const axisFormat = timeseriesAxisFormatFor(visibleWindow);
+  const timeseriesLines: readonly TimeseriesLine[] = (data.lines ?? []).map((line, index) => ({
+    key: line.key,
+    label: translate(line.label),
+    color: chartColor(line.key, index, tones, colors),
+    points: pointsWithin(line.points, visibleWindow),
+    ...(line.legendValue !== undefined && { legendValue: line.legendValue }),
+  }));
   return (
     <TimeseriesChart
       points={pointsWithin(data.points ?? [], visibleWindow)}
@@ -679,6 +722,7 @@ export function ChartPlot({
         })),
         yHeadroom: THRESHOLD_Y_HEADROOM,
       })}
+      {...(timeseriesLines.length > 0 && { lines: timeseriesLines })}
       {...(panel.yMax !== undefined && { yMax: panel.yMax })}
       {...(timeseriesHeight !== undefined && { height: timeseriesHeight })}
       ariaLabel={label}

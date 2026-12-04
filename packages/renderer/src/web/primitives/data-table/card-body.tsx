@@ -34,6 +34,7 @@ function cardHint(hint: ListColumnHintViewModel): ListColumnHintViewModel {
     reasonOpenField: _reasonOpen,
     reasonTitleField: _reasonTitle,
     detailField: _detail,
+    detailPlacement: _placement,
     narrowDetailField,
     narrowField: _narrowField,
     ...rest

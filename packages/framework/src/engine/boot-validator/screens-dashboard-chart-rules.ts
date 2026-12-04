@@ -14,7 +14,7 @@ export const DASHBOARD_CHART_RULES = {
   chartStackedAreaOnly: {
     id: "dashboard/chart-stacked-area-only",
     summary:
-      'Stacked-area chart props are only set on a "stacked-area" chart; ranges also on "timeseries".',
+      'Stacked-area chart props are only set on a "stacked-area" chart; ranges also on "timeseries" and "stacked-bars".',
     fix: 'Remove the props or use chart "stacked-area".',
   },
   chartBarOptionKindMismatch: {

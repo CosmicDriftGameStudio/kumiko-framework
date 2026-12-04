@@ -30,6 +30,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Circle,
   CircleHelp,
   CircleStop,
   ClipboardList,
@@ -43,6 +44,7 @@ import {
   Eye,
   EyeOff,
   FileText,
+  Film,
   Filter,
   Flag,
   Folder,
@@ -74,6 +76,7 @@ import {
   Palette,
   Phone,
   PiggyBank,
+  Play,
   Plus,
   Printer,
   Receipt,
@@ -87,6 +90,7 @@ import {
   Shield,
   ShieldCheck,
   Star,
+  Store,
   Table,
   Tag,
   Target,
@@ -201,6 +205,10 @@ export const NAV_ICONS = {
   inbox: Inbox,
   wrench: Wrench,
   target: Target,
+  film: Film,
+  store: Store,
+  play: Play,
+  circle: Circle,
 } as const satisfies Readonly<Record<NavIconKey, typeof Folder>>;
 
 // Widened alias for runtime lookups against the plain `string` icon keys

@@ -127,6 +127,12 @@ export type ListColumnSpec =
       readonly variant?: "primary";
       /** Row field naming the badge tone: a `ListBadgeTone` word or a `SelectOptionTone` word (`ok`, `bad`, `critical`, `accent`); only with `display: "badge"`. */
       readonly badgeToneField?: string;
+      /** Row field holding a muted second line drawn under the badge pill; only with `display: "badge"`. */
+      readonly badgeDetailField?: string;
+      /** Row field holding a `NavIconKey`: the icon is drawn left of the cell value. Combinable with `hint`. */
+      readonly iconField?: string;
+      /** Row field naming the icon colour (a `ListBadgeTone`); needs `iconField`. */
+      readonly iconToneField?: string;
       /** `false` draws the badge pill without its leading dot; only with `display: "badge"`. */
       readonly badgeDot?: false;
       /** `"sparkles"` marks an AI-prepared value: the dashboard list draws the badge as the soft blue AI pill with a sparkles icon, like an AI row action; only with `display: "badge"`. */
@@ -163,6 +169,8 @@ export type ListColumnEdit = {
 export type ListColumnHint = {
   /** Row field with a second, muted line (e.g. the due date as text). */
   readonly detailField?: string;
+  /** "inline" puts the muted `detailField` text on the sentence's line behind the value instead of below it; the phone card always stacks it below. Default "below". */
+  readonly detailPlacement?: "below" | "inline";
   /** Row field shown as the detail line below `sm` instead of `detailField` (a shorter line, e.g. "5 days · Anna Schneider"). Needs `detailField`. */
   readonly narrowDetailField?: string;
   /** Row field shown as the sentence on the phone card instead of the column's own value (a shorter sentence); the table keeps the column value. An empty value falls back to it. */
@@ -188,7 +196,16 @@ export type ListRowDecoration = {
 };
 
 export type ListColumnDisplay = "bar" | "badge" | "datetime" | "button";
-export type ListBadgeTone = "positive" | "warn" | "negative" | "neutral";
+/** `info` is blue and `violet` is violet; both come from the theme's status tokens. */
+export const LIST_BADGE_TONES = [
+  "positive",
+  "warn",
+  "negative",
+  "neutral",
+  "info",
+  "violet",
+] as const;
+export type ListBadgeTone = (typeof LIST_BADGE_TONES)[number];
 
 // Pagination modes for entityList:
 //   - "pages":     classic pager (← 1 2 ... N →) — bookmarkable via ?page=N
@@ -614,6 +631,14 @@ export type ToolbarAction = (
       readonly query: string;
       readonly style?: "primary" | "secondary";
     }
+  | {
+      readonly kind: "download";
+      readonly id: string;
+      readonly label: string;
+      /** Qualified name of a query that returns `{ fileName: string; url: string }`; the browser downloads the url. It receives the list's current filter input like `exportCsv`, in a relatedList also the parent pin. On platforms without a browser download (native) the action is not shown. */
+      readonly query: string;
+      readonly style?: "primary" | "secondary";
+    }
 ) & {
   /** Icon of the button, in every list (entityList, projectionList, relatedList). Without it the id-derived default applies (`create` → plus). */
   readonly icon?: IconKey;
@@ -662,6 +687,10 @@ export type RelatedListToolbarAction =
     })
   // Present only so a plain ToolbarAction stays assignable; a relatedList has no list filter to export, so the renderer drops it.
   | (Extract<ToolbarAction, { readonly kind: "exportCsv" }> & {
+      readonly visible?: FieldCondition;
+      readonly params?: undefined;
+    })
+  | (Extract<ToolbarAction, { readonly kind: "download" }> & {
       readonly visible?: FieldCondition;
       readonly params?: undefined;
     });

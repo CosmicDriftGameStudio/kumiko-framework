@@ -187,6 +187,20 @@ describe("projectionDetail sectionStyle cards", () => {
     expect(screen.getAllByTestId("section-half-cell")).toHaveLength(2);
   });
 
+  test("a stacked section does not inherit the narrow class of its lead", async () => {
+    renderDetail(
+      detailScreen({ sectionStyle: "cards" }, [
+        { ...stepsSection, width: "half", showOnNarrowOnly: true },
+        { ...noteSection, stackWithPrevious: true },
+      ]),
+    );
+    const note = await screen.findByRole("heading", { name: "Notes" });
+    const lead = await screen.findByRole("heading", { name: "Until the domain runs" });
+    expect(lead.closest(".sm\\:hidden")).not.toBeNull();
+    expect(note.closest(".sm\\:hidden")).toBeNull();
+    expect(screen.getByTestId("section-stack").closest(".sm\\:hidden")).toBeNull();
+  });
+
   test("the card header keeps the section icon and drops the title on phones when asked", async () => {
     renderDetail(
       detailScreen({ sectionStyle: "cards" }, [

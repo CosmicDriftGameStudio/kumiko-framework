@@ -1,7 +1,5 @@
 import type {
   EntityEditScreenDefinition,
-  FeatureSchema,
-  RelatedListToolbarAction,
   RowAction,
   RowActionActive,
   RowActionClientAction,
@@ -10,14 +8,12 @@ import type {
   RowActionWriteHandler,
   RowFieldExtractor,
   RowI18nRef,
-  ToolbarAction,
   TypeToConfirm,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { evalFieldCondition } from "@cosmicdrift/kumiko-framework/ui-types";
 import { resolveActionIcon } from "@cosmicdrift/kumiko-types/action-icon";
 import type { IconKey } from "@cosmicdrift/kumiko-types/nav-icon";
 import type { RenderEditAction } from "../components/render-edit-types.ts";
-import type { ToolbarActionButton } from "../components/render-list.tsx";
 import {
   FOOTER_WRITE_FORM_DIRTY_KEY,
   type WriteFormRegistry,
@@ -30,11 +26,9 @@ import {
   type ClientActionRuntime,
   runClientAction,
 } from "./client-actions.tsx";
-import { buildExportCsvToolbarAction, type ExportCsvSource } from "./export-csv-toolbar-action.ts";
 import type { NavApi, ScreenTarget } from "./nav.tsx";
 import { lastSegment } from "./qn.ts";
 import { navigateWithReturnTo, type ReturnHost } from "./return-to.tsx";
-import { navigateTargetAllows } from "./screen-access.ts";
 import { dispatcherErrorText, WriteFailedError } from "./write-failed-error.ts";
 
 // entityId is explicit: the edit screen may live in another feature than
@@ -267,7 +261,7 @@ type OpenDrawer = (
 
 // Only feeds the drawer heading; a missing value becomes "" so no "undefined" or raw
 // "{name}" ever shows.
-function headingValuesFrom(
+export function headingValuesFrom(
   headingFields: readonly string[],
   values: Readonly<Record<string, unknown>>,
 ): Readonly<Record<string, unknown>> {
@@ -292,7 +286,7 @@ export function resetDrawerActionWarningsForTests(): void {
   warnedDrawerActionIds.clear();
 }
 
-function warnDrawerActionDropped(
+export function warnDrawerActionDropped(
   actionKind: "rowAction" | "toolbarAction",
   actionId: string,
 ): void {
@@ -516,220 +510,6 @@ export function buildProjectionRowActions(options: {
     out.push(
       buildWriteHandlerRowAction(action, translate, refetch, dispatcher, clientActions?.notify),
     );
-  }
-  return out.length > 0 ? out : undefined;
-}
-
-type OpenToolbarDrawer = (
-  action: ToolbarAction & { readonly kind: "drawer" },
-  initialValues?: Readonly<Record<string, unknown>>,
-  recordId?: string,
-  headingValues?: Readonly<Record<string, unknown>>,
-) => void;
-
-// `true` locks the button here; a query gate only carries the reason, the gate hook locks it while it holds.
-function toolbarDisabledProps(action: ToolbarAction, translate: Translate) {
-  return {
-    ...(action.disabled === true && { disabled: true as const }),
-    ...(action.disabled !== undefined &&
-      action.disabledReason !== undefined && { disabledReason: translate(action.disabledReason) }),
-  };
-}
-
-function buildNavigateToolbarAction(
-  action: RelatedListToolbarAction & { readonly kind: "navigate" },
-  translate: Translate,
-  nav: NavApi,
-  host: ReturnHost | undefined,
-  prefill: Readonly<Record<string, unknown>> | undefined,
-  record: Readonly<Record<string, unknown>> | undefined,
-): ToolbarActionButton {
-  const actionIcon = resolveActionIcon(action.id, action.icon);
-  const target: ScreenTarget = { screenId: action.screen };
-  return {
-    id: action.id,
-    label: translate(action.label),
-    ...(action.style !== undefined && { style: action.style }),
-    confirmRequired: false,
-    ...(actionIcon !== undefined && { icon: actionIcon }),
-    ...toolbarDisabledProps(action, translate),
-    onTrigger: () => {
-      // A declared `params` extractor (evaluated against the relatedList's
-      // parent record) replaces the caller's implicit prefill (e.g. a
-      // relatedList's `{ [parentParam]: parentId }` or, with `parentFilter`
-      // set, `{ [parentFilter.field]: parentId }`) rather than merging
-      // with it — same "params present → drop the default" rule as
-      // rowActions.
-      const resolvedParams =
-        action.params !== undefined && record !== undefined
-          ? evalRowExtractor(action.params, record)
-          : prefill;
-      const stringifiedParams =
-        resolvedParams !== undefined ? stringifyNavParams(resolvedParams) : undefined;
-      const params =
-        action.tab === undefined ? stringifiedParams : { ...stringifiedParams, tab: action.tab };
-      navigateWithReturnTo(nav, target, host, params);
-    },
-  };
-}
-
-function buildDrawerToolbarAction(
-  action: RelatedListToolbarAction & { readonly kind: "drawer" },
-  translate: Translate,
-  openDrawer: OpenToolbarDrawer,
-  record: Readonly<Record<string, unknown>> | undefined,
-): ToolbarActionButton {
-  const actionIcon = resolveActionIcon(action.id, action.icon);
-  return {
-    id: action.id,
-    label: translate(action.label),
-    ...(action.style !== undefined && { style: action.style }),
-    confirmRequired: false,
-    ...(actionIcon !== undefined && { icon: actionIcon }),
-    ...toolbarDisabledProps(action, translate),
-    onTrigger: () => {
-      const initialValues =
-        action.params !== undefined && record !== undefined
-          ? evalRowExtractor(action.params, record)
-          : undefined;
-      const headingValues =
-        action.headingFields !== undefined && record !== undefined
-          ? headingValuesFrom(action.headingFields, record)
-          : undefined;
-      openDrawer(action, initialValues, undefined, headingValues);
-    },
-  };
-}
-
-function buildWriteHandlerToolbarAction(
-  action: RelatedListToolbarAction & { readonly kind: "writeHandler" },
-  translate: Translate,
-  refetch: () => Promise<unknown>,
-  dispatcher: Dispatcher,
-  record: Readonly<Record<string, unknown>> | undefined,
-): ToolbarActionButton {
-  const actionIcon = resolveActionIcon(action.id, action.icon);
-  return {
-    id: action.id,
-    label: translate(action.label),
-    ...(action.style !== undefined && { style: action.style }),
-    ...(actionIcon !== undefined && { icon: actionIcon }),
-    ...(action.confirm !== undefined && { confirm: translate(action.confirm) }),
-    ...(action.confirmLabel !== undefined && {
-      confirmLabel: translate(action.confirmLabel),
-    }),
-    ...(action.confirmTitle !== undefined && { confirmTitle: translate(action.confirmTitle) }),
-    ...(action.typeToConfirm !== undefined && { typeToConfirm: action.typeToConfirm.value }),
-    ...toolbarDisabledProps(action, translate),
-    onTrigger: async () => {
-      const extracted =
-        action.params !== undefined && record !== undefined
-          ? evalRowExtractor(action.params, record)
-          : undefined;
-      const result = await dispatcher.write(action.handler, { ...action.payload, ...extracted });
-      if (!result.isSuccess) {
-        throw new WriteFailedError(result.error, dispatcherErrorText(result.error, translate));
-      }
-      await refetchAfterWrite(refetch);
-    },
-  };
-}
-
-// Fail closed: `visible` and `params` are evaluated against the parent record, so without one
-// the action stays hidden. (navigate falls back to the implicit parent prefill without params.)
-function isToolbarActionHiddenForRecord(
-  action: RelatedListToolbarAction,
-  record: Readonly<Record<string, unknown>> | undefined,
-): boolean {
-  if (
-    action.visible !== undefined &&
-    (record === undefined || !evalFieldCondition(action.visible, record))
-  ) {
-    return true;
-  }
-  return action.kind !== "navigate" && action.params !== undefined && record === undefined;
-}
-
-// Shared by entityList, projectionList, and relatedList toolbars so the
-// three call sites can't drift apart.
-export function buildProjectionToolbarActions(options: {
-  readonly toolbarActions: readonly RelatedListToolbarAction[] | undefined;
-  readonly translate: Translate;
-  readonly dispatcher: Dispatcher | undefined;
-  readonly nav: NavApi;
-  readonly refetch: () => Promise<unknown>;
-  /** Omitted callers drop drawer-kind toolbar actions and get a dev warning,
-   *  mirroring the rowActions behavior above. */
-  readonly openDrawer?: OpenToolbarDrawer;
-  /** Search params set on the target after a navigate-kind action, e.g. a
-   *  relatedList's parent id for create-form prefill. */
-  readonly navigatePrefill?: Readonly<Record<string, unknown>>;
-  /** The relatedList's parent record — only a relatedList caller has one.
-   *  Enables `visible`/`params` (RelatedListToolbarAction), evaluated
-   *  against it exactly like header actions/RowAction.visible. Plain
-   *  entityList/projectionList toolbars have no record and omit this. */
-  readonly record?: Readonly<Record<string, unknown>>;
-  readonly host: ReturnHost | undefined;
-  /** The list an exportCsv action exports. Omitted (relatedList, dashboard) drops those actions. */
-  readonly exportCsv?: ExportCsvSource;
-  /** With the user's roles, a navigate action is dropped when the user may not open its target
-   *  screen. Omitted (embedded or test hosts without a screen registry) keeps every action. */
-  readonly access?: {
-    readonly appFeatures: readonly FeatureSchema[];
-    readonly userRoles: readonly string[] | undefined;
-  };
-}): readonly ToolbarActionButton[] | undefined {
-  const {
-    toolbarActions,
-    translate,
-    dispatcher,
-    nav,
-    refetch,
-    openDrawer,
-    navigatePrefill,
-    record,
-    host,
-    access,
-    exportCsv,
-  } = options;
-  if (toolbarActions === undefined) return undefined;
-  const out: ToolbarActionButton[] = [];
-  for (const action of toolbarActions) {
-    if (isToolbarActionHiddenForRecord(action, record)) continue;
-    if (action.kind === "navigate") {
-      if (
-        access !== undefined &&
-        !navigateTargetAllows({ screen: action.screen }, access.appFeatures, access.userRoles)
-      ) {
-        continue;
-      }
-      out.push(buildNavigateToolbarAction(action, translate, nav, host, navigatePrefill, record));
-      continue;
-    }
-    if (action.kind === "drawer") {
-      if (openDrawer === undefined) {
-        warnDrawerActionDropped("toolbarAction", action.id);
-        continue;
-      }
-      out.push(buildDrawerToolbarAction(action, translate, openDrawer, record));
-      continue;
-    }
-    if (action.kind === "exportCsv") {
-      if (dispatcher === undefined || exportCsv?.saveTextFile === undefined) continue;
-      out.push(
-        buildExportCsvToolbarAction(
-          action,
-          translate,
-          dispatcher,
-          exportCsv.listPayload,
-          exportCsv.saveTextFile,
-        ),
-      );
-      continue;
-    }
-    // writeHandler — skip without a dispatcher instead of crashing (same as rowActions).
-    if (dispatcher === undefined) continue;
-    out.push(buildWriteHandlerToolbarAction(action, translate, refetch, dispatcher, record));
   }
   return out.length > 0 ? out : undefined;
 }

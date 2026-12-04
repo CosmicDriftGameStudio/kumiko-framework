@@ -208,3 +208,64 @@ describe("reparentAppSchemaNavs", () => {
     expect(reparentAppSchemaNavs(schema, new Map())).toBe(schema);
   });
 });
+
+describe("reparentAppSchemaNavs label, hidden and mergeInto", () => {
+  const schema: AppSchema = {
+    features: [
+      feature({
+        featureName: "docs",
+        navs: [
+          { id: "main", label: "Main", screen: "docs:screen:main", order: 1 },
+          { id: "extra", label: "Extra", screen: "docs:screen:extra", order: 5 },
+          { id: "secret", label: "Secret", screen: "docs:screen:secret" },
+        ],
+      }),
+    ],
+  };
+
+  test("label overrides the nav label", () => {
+    const result = reparentAppSchemaNavs(
+      schema,
+      new Map([["docs:nav:main", { label: "docs.nav.renamed" }]]),
+    );
+    expect(result.features[0]?.navs?.[0]?.label).toBe("docs.nav.renamed");
+  });
+
+  test("hidden removes the nav from the menu", () => {
+    const result = reparentAppSchemaNavs(schema, new Map([["docs:nav:secret", { hidden: true }]]));
+    expect(result.features[0]?.navs?.map((nav) => nav.id)).toEqual(["main", "extra"]);
+  });
+
+  test("mergeInto drops the row and hands its screen to the target as a merged screen", () => {
+    const result = reparentAppSchemaNavs(
+      schema,
+      new Map([["docs:nav:extra", { mergeInto: "docs:nav:main", label: "docs.nav.extra-tab" }]]),
+    );
+    const navs = result.features[0]?.navs ?? [];
+    expect(navs.map((nav) => nav.id)).toEqual(["main", "secret"]);
+    expect(navs[0]?.mergedScreens).toEqual([
+      { screen: "docs:screen:extra", label: "docs.nav.extra-tab", order: 5 },
+    ]);
+  });
+
+  test("mergeInto into a hidden or itself merged target keeps the row", () => {
+    for (const targetOverride of [{ hidden: true }, { mergeInto: "docs:nav:secret" }]) {
+      const result = reparentAppSchemaNavs(
+        schema,
+        new Map([
+          ["docs:nav:extra", { mergeInto: "docs:nav:main" }],
+          ["docs:nav:main", targetOverride],
+        ]),
+      );
+      expect(result.features[0]?.navs?.map((nav) => nav.id)).toContain("extra");
+    }
+  });
+
+  test("mergeInto into a missing target keeps the row", () => {
+    const result = reparentAppSchemaNavs(
+      schema,
+      new Map([["docs:nav:extra", { mergeInto: "docs:nav:nowhere" }]]),
+    );
+    expect(result.features[0]?.navs?.map((nav) => nav.id)).toEqual(["main", "extra", "secret"]);
+  });
+});

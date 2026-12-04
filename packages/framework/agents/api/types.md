@@ -1916,7 +1916,7 @@ type DataTableBulkActionBase = {
 };
 type DataTableBulkFormAction = DataTableBulkActionBase & {
   appliesTo?: (row: ListRowViewModel) => boolean; // Absent: applies to every row.
-  openForm: (rows: ListRowViewModel[]) => void; // Hands the whole selection to one form instead of running writes in the table.
+  openForm: (rows: ListRowViewModel[]) => void | Promise<void>; // Hands the whole selection to one form instead of running writes in the table.
 };
 type DataTableBulkWriteAction = DataTableBulkActionBase & {
   appliesTo: (row: ListRowViewModel) => boolean; // False: the row action's `visible` hides it for this row.
@@ -1938,7 +1938,7 @@ type DataTableFacet = {
   label: string; // Translated Button-Label ("Status", "Active").
   options: { value: string; label: string; }[]; // Selectable values with display labels.
   chips?: DataTableFacetChip[]; // Present: render the facet as a row of single-choice toggle chips instead of a dropdown.
-  display?: "select"; // Chips only: "select" renders the chips as one single-choice dropdown instead of a row of toggles.
+  display?: "select" | "segment"; // Chips only: "select" renders the chips as one single-choice dropdown instead of a row of toggles; "segment" as a segment toggle at the right of the toolbar.
   showCounts?: boolean; // Chips only: show each chip's `count` next to its label.
   hideEmpty?: boolean; // Chips only: hide chips whose `count` is 0 (unless pressed).
   narrowPlacement?: "behind-filter"; // Below `sm` the facet opens behind the filter icon next to the search field instead of standing as a pill.
@@ -1951,6 +1951,7 @@ type DataTableFacetChip = {
   values: string[]; // Selection a click sets; `[]` clears the facet.
   separatorAfter?: boolean; // Select display: a divider line follows this chip.
   count?: number; // Matching row count, undefined while unknown.
+  tone?: ListBadgeTone; // Colour of the chip's dot (chips) or of the selected segment.
 };
 ```
 
@@ -2461,6 +2462,7 @@ type ListColumnFileDisplay = // How a list cell shows a FileRef value (id or id 
 ;
 type ListColumnHintViewModel = {
   detailField?: string;
+  detailPlacement?: "below" | "inline"; // `ListColumnHint.detailPlacement`.
   narrowDetailField?: string; // `ListColumnHint.narrowDetailField`: replaces `detailField` in the phone card.
   narrowField?: string; // `ListColumnHint.narrowField`: replaces the sentence value in the phone card.
   toneField?: string;
@@ -2499,6 +2501,9 @@ type ListColumnViewModel = {
   display?: ListColumnCellDisplay; // `ListColumnSpec.display` for list tables: a status pill or a link drawn as a button.
   badgeToneField?: string; // Row field naming the pill tone; only with `display: "badge"`.
   badgeDot?: false; // `false`: the pill has no leading dot.
+  badgeDetailField?: string; // Row field with a muted second line under the pill; only with `display: "badge"`.
+  iconField?: string; // Row field with a `NavIconKey` drawn left of the cell value (`ListColumnSpec.iconField`).
+  iconToneField?: string; // Row field naming the icon tone.
   pillField?: string; // Row field with the label of a pill drawn beside the cell value (`ListColumnSpec.pillField`).
   pillToneField?: string; // Row field naming the pill tone.
   emptyPlaceholder?: string | false; // An empty cell stays blank; a string is shown muted in its place.
@@ -2614,7 +2619,7 @@ type ChartProps = { // Chart of a record screen: `data` is the value the chart k
   testId?: string;
 };
 type PhotoGridProps = { // Grid of image tiles; each tile shows a stored file and its own action buttons underneath.
-  tiles: { id: string; imageId?: string; caption?: string; badge?: string; leadsOnNarrow?: true; actions?: ReactNode; }[];
+  tiles: { id: string; imageId?: string; imageUrl?: string; caption?: string; title?: string; meta?: string; text?: string; badge?: string; leadsOnNarrow?: true; actions?: ReactNode; }[];
   testId?: string;
 };
 type RecordBreadcrumbProps = { // Path above a record header; an item with a `link` is a link, the last item without one names the current record.
@@ -2631,8 +2636,9 @@ type RecordStepsProps = { // "Next steps" panel; an item's `reason` sits behind 
   moreLabel?: (hiddenCount: number) => string; // Toggle label for the hidden steps; receives their count.
   lessLabel?: string;
   moreActionsLabel?: string; // Label before the further actions of each item.
-  items: { id: string; title: string; narrowTitle?: string; detail?: string; narrowDetail?: string; tone?: SelectOptionTone; reason?: string; reasonOpen?: true; reasonTitle?: string; actions?: ReactNode; moreActions?: ReactNode; }[];
+  items: { id: string; title: string; narrowTitle?: string; detail?: string; narrowDetail?: string; tone?: SelectOptionTone; done?: boolean; reason?: string; reasonOpen?: true; reasonTitle?: string; actions?: ReactNode; moreActions?: ReactNode; }[];
   count?: number; // Total number of steps, shown small beside the heading even when `narrowLimit` shortens the list.
+  inTab?: true; // The panel stands inside a tab, after its sections: no page padding of its own.
   testId?: string;
 };
 type RecordSummaryProps = { // One emphasized sentence below a record header; `tone` sets the accent color.
@@ -2936,7 +2942,7 @@ type WizardStepGroupProps = { // Wraps a single wizard step so it stays mounted 
 ## packages/renderer/src/status-tone.ts
 
 ```ts
-type StatusBadgeOptionTone = StatusTone | "accent"; // Tones a select option can request: the status tones plus the brand `accent`.
+type StatusBadgeOptionTone = StatusTone | "accent" | "violet"; // Tones a badge can request: the status tones plus the brand `accent` and the palette's `violet`.
 ```
 
 ## packages/renderer/src/web/app/client-plugin.tsx
@@ -3135,6 +3141,18 @@ type StackedAreaWindowSelection =
     kind: "from-today";
   }
 ;
+```
+
+## packages/renderer/src/web/widgets/charts.tsx
+
+```ts
+type TimeseriesLine = {
+  key: string;
+  label: string; // Translated by the caller.
+  points: TimeseriesPoint[];
+  color: string; // Raw CSS color of the line and its legend swatch.
+  legendValue?: string; // Display-ready text in the legend, shown after the label, separated by a comma.
+};
 ```
 
 ## packages/renderer/src/web/widgets/form-fields.tsx
@@ -5528,7 +5546,8 @@ type EditSectionPresentation = { // Presentation options every section kind of a
   hideOnNarrow?: true; // Leaves the section out below `sm`.
   showOnNarrowOnly?: true; // Shows the section only below `sm` (e.g. a compact facts block for phones).
   titleOnNarrow?: false; // `false` leaves the section title out below `sm` (phone); the title stays from `sm` up.
-  width?: "half"; // Needs `layout.sectionStyle: "cards"`.
+  width?: "half" | "third" | "two-thirds"; // Needs `layout.sectionStyle: "cards"`.
+  stackWithPrevious?: true; // Needs `layout.sectionStyle: "cards"` and a rendered section before it: from `lg` up the section stands in the same grid cell as the section before it, under that card, instead of taking a cell of its own (e.g. a second card under a `"third"` card beside a `"two-thirds"` one).
 };
 type EditWriteFormShared = EditSectionPresentation & {
   id?: string; // Kebab-case tab id, used as the `?tab=` value.
@@ -5562,6 +5581,8 @@ type EntityListFacetExtraOption = { // An extra choice on a facet next to the fi
   separatorAfter?: boolean; // Draws a divider line below this choice in the select dropdown (e.g. after a "needs action" bundle).
 };
 type EntityListTrash = Readonly<Record<string, never>>;
+const LIST_BADGE_TONES: ["positive", "warn", "negative", "neutral", "info", "violet"]; // `info` is blue and `violet` is violet; both come from the theme's status tokens.
+type ListBadgeTone = (typeof LIST_BADGE_TONES)[number];
 type ListColumnDisplay = "bar" | "badge" | "datetime" | "button";
 type ListPaginationMode = "pages" | "infinite" | false;
 type RowActionNavigateBase = {
@@ -5608,6 +5629,13 @@ type ExpandableRowGrouping = Omit<ListTableGrouping, "field" | "userChoice" | "f
 ## packages/types/src/screen-list-bulk.ts
 
 ```ts
+type ListBulkDownloadAction = { // Downloads one file for the whole selection: the query gets `{ ids: string[] }` (at most `MAX_BULK_SELECTION`) and returns `{ fileName: string; url: string }`, which the browser then downloads.
+  kind: "download";
+  id: string; // Stable id, kebab-case, unique among the screen's bulk actions.
+  label: string; // i18n key of the button label.
+  icon?: IconKey;
+  query: string; // Qualified name of the query; its schema bounds `ids` with `z.array(...).max(MAX_BULK_SELECTION)`.
+};
 type ListBulkFormAction = { // Opens an `actionForm` screen for the whole selection.
   id: string; // Stable id, kebab-case, unique among the screen's bulk actions.
   label: string; // i18n key of the button label.
@@ -5685,7 +5713,7 @@ type RecordHeaderSpec = {
   subtitleHref?: string; // Record field holding an absolute http(s) URL.
   statusToneField?: string; // Record field whose value selects the `statusTones` entry, for a badge text that carries more than the state (e.g. "Terminated on 31.03.2027").
   statusTones?: {
-    [statusValue: string]: SelectOptionTone;
+    [statusValue: string]: SelectOptionTone | "violet";
   }; // Badge tone per `statusToneField` value (default: the `status` value); unlisted values fall back to the value heuristic.
 };
 ```

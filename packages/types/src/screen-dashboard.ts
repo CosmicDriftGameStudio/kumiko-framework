@@ -1,7 +1,13 @@
 import type { SelectOptionTone } from "./fields.ts";
 import type { AccessRule, AgentScreenHints } from "./handlers.ts";
+import type { NavIconKey } from "./nav-icon.ts";
 import type { PlatformComponent, ScreenNavSugar, ScreenSlots } from "./screen.ts";
-import type { ListColumnSpec, RowAction, ToolbarAction } from "./screen-entity-list.ts";
+import type {
+  ListBadgeTone,
+  ListColumnSpec,
+  RowAction,
+  ToolbarAction,
+} from "./screen-entity-list.ts";
 import type { ScreenFallback } from "./screen-fallback.ts";
 
 // --- dashboard ---
@@ -205,8 +211,9 @@ export type DashboardChartMarkerKind = {
 /** One option of a stacked-area or timeseries range switch. Without `months`/`days`
  *  the option shows every bucket. Stacked-area: `months` is a window of that many
  *  months anchored at `todayMs` (or the last bucket). Timeseries: `days` is a window
- *  of that many days ending at the last point. Not both; `months` is stacked-area
- *  only, `days` timeseries only. `label` is an i18n key. */
+ *  of that many days ending at the last point. Stacked-bars: `days` keeps the last
+ *  that many days of buckets, counted back from the newest bucket. Not both; `months`
+ *  is stacked-area only. `label` is an i18n key. */
 export type DashboardChartRangeOption = {
   readonly value: string;
   readonly label: string;
@@ -222,9 +229,12 @@ export type DashboardChartRanges = {
 // Query result contracts (field names like MetricResult); series/segment/row
 // labels go through t():
 //   timeseries    { points: { atMs, value | null }[], windowStartMs, windowEndMs,
-//                   markers?: { atMs, label: DashboardText }[] } — value=null draws a
+//                   markers?: { atMs, label: DashboardText }[],
+//                   lines?: { key, label, points, legendValue? }[] } — value=null draws a
 //                   dip; markers = numbered pins on the x axis plus a
-//                   numbered legend below.
+//                   numbered legend below. `lines` replaces `points`: one plain line per
+//                   entry on a shared y scale, each in its own chart color, with a legend
+//                   of label and optional display-ready `legendValue`.
 //   stacked-bars  { series: { key, label, points: { atMs, value | null }[] }[],
 //                   windowStartMs, windowEndMs } — vertically stacked per bucket;
 //                   the last bucket is labeled "today" when it contains windowEndMs.
@@ -346,6 +356,10 @@ export type DashboardListPanel = DashboardPanelQueryOptions &
     readonly showHeader?: boolean;
     /** i18n key, a line under `label`; with `showTotal` it stands before the count. */
     readonly subtitle?: string;
+    /** "below" puts the subtitle in a line under the title; "aside" puts it as muted text right of the title in the same line. Omitted keeps the current panel head (right of the title). */
+    readonly subtitlePlacement?: "below" | "aside";
+    /** Count pill right of the title: the number in `field` of the query answer, shown only while above 0. `tone` defaults to "negative". */
+    readonly countBadge?: DashboardListCountBadge;
     /** Adds "n of m" to the subtitle from the rows shown and the query's `total`. An object sets the text: `text` is an i18n key with `{shown}` and `{total}` ("the {shown} most urgent of {total} items"), `narrowText` replaces it below `sm`. */
     readonly showTotal?: true | DashboardListShowTotal;
     /** Link under the table to the full list; with a known `total` above the rows shown, "k more" stands before it. */
@@ -355,6 +369,11 @@ export type DashboardListPanel = DashboardPanelQueryOptions &
     /** Makes each table row a link to a screen; a small icon at the right edge marks it. The cards below `sm` get no extra icon. */
     readonly rowLink?: DashboardListRowLink;
   };
+
+export type DashboardListCountBadge = {
+  readonly field: string;
+  readonly tone?: ListBadgeTone;
+};
 
 /** "bar": stripe at the left edge of the row. "dot": small tone dot in front of the first cell. */
 export type DashboardListRowToneMarker = "bar" | "dot";
@@ -532,6 +551,15 @@ export type DashboardNavigateAction = Extract<ToolbarAction, { readonly kind: "n
 // Text panel of static blocks, optionally replaced by a query's blocks. A string
 // `text`/`items` entry is an i18n key (a missing translation falls back to the
 // literal); a DashboardI18nText is translated by the renderer; only `code` is shown verbatim.
+/** A text-panel list entry: plain text, or an object that adds an icon left of the text, drawn in the colour of `tone`. */
+export type DashboardTextListItem =
+  | DashboardText
+  | {
+      readonly text: DashboardText;
+      readonly icon?: NavIconKey;
+      readonly tone?: ListBadgeTone;
+    };
+
 export type DashboardTextBlock =
   | { readonly kind: "heading"; readonly text: DashboardText }
   | {
@@ -540,7 +568,7 @@ export type DashboardTextBlock =
       /** Default "muted", like body copy inside panels. "lead" is the larger serif opening sentence of a briefing. */
       readonly emphasis?: "muted" | "strong" | "lead";
     }
-  | { readonly kind: "list"; readonly items: readonly DashboardText[] }
+  | { readonly kind: "list"; readonly items: readonly DashboardTextListItem[] }
   | { readonly kind: "code"; readonly code: string }
   | { readonly kind: "hint"; readonly text: DashboardText }
   | {
@@ -681,6 +709,9 @@ export type DashboardRecordBinding = {
  *  (needs `record.query`), so a monitor can be polled at its own check interval. */
 export type DashboardRefresh = { readonly seconds: number } | { readonly field: string };
 
+/** Header button that downloads a CSV: `query` gets the screen filter, time range and record params and answers `{ fileName, csv }` (same contract as the list `exportCsv` toolbar action). Not shown where files cannot be saved (native). */
+export type DashboardHeaderCsvAction = Extract<ToolbarAction, { readonly kind: "exportCsv" }>;
+
 export type DashboardHeaderSubtitle = {
   readonly query: string;
   readonly field: string;
@@ -716,6 +747,8 @@ export type DashboardScreenDefinition = {
   readonly actions?: readonly RowAction[];
   /** Header buttons that only navigate and need no `record`; a `disabled` query gate reads the screen's own queries. */
   readonly headerNavigation?: readonly DashboardNavigateAction[];
+  /** CSV download buttons at the right of the header, next to `actions` and `headerNavigation`. */
+  readonly headerActions?: readonly DashboardHeaderCsvAction[];
   readonly refresh?: DashboardRefresh;
   readonly filter?: DashboardFilterDefinition;
   /** Segmented control in the toolbar; the value lives in URL search param

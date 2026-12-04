@@ -216,8 +216,10 @@ export type EditSectionPresentation = {
   readonly showOnNarrowOnly?: true;
   /** `false` leaves the section title out below `sm` (phone); the title stays from `sm` up. */
   readonly titleOnNarrow?: false;
-  /** Needs `layout.sectionStyle: "cards"`. From `lg` up, two consecutive rendered sections with `"half"` share one row; a lone half section stays half width, left. Below `lg` every section is full width. Not with `showOnNarrowOnly`. */
-  readonly width?: "half";
+  /** Needs `layout.sectionStyle: "cards"`. From `lg` up, consecutive rendered sections share one row of six columns: `"half"` takes three, `"third"` two, `"two-thirds"` four (a 2:1 row is `"two-thirds"` next to `"third"`). A section that does not fill its row stays left. Below `lg` every section is full width. Not with `showOnNarrowOnly`. */
+  readonly width?: "half" | "third" | "two-thirds";
+  /** Needs `layout.sectionStyle: "cards"` and a rendered section before it: from `lg` up the section stands in the same grid cell as the section before it, under that card, instead of taking a cell of its own (e.g. a second card under a `"third"` card beside a `"two-thirds"` one). Its own `width` is ignored there. Not with `showOnNarrowOnly`. */
+  readonly stackWithPrevious?: true;
 };
 
 // A section is a normal field-grid (default — `kind` omitted keeps every
@@ -346,6 +348,8 @@ export type EditChartSection = EditSectionPresentation & {
   readonly title: string;
   /** i18n key under the title. */
   readonly subtitle?: string;
+  /** Record field whose text (i18n key or literal text) is the subtitle, for a sentence that depends on the record. An empty value falls back to `subtitle`. */
+  readonly subtitleField?: string;
   /** Output field of the detail query holding the chart data in the shape the chart kind's query returns on a dashboard (e.g. `{ points, windowStartMs, windowEndMs }` for "timeseries"). */
   readonly field: string;
   readonly chart: DashboardChartSpec;
@@ -511,6 +515,24 @@ export type EditRelatedListSection = EditSectionPresentation & {
   readonly entity?: string;
   /** i18n key for the one-line hint at the left of the tab toolbar. */
   readonly description?: string;
+  /** Record field of the detail record whose text (i18n key or literal text) replaces `description`, for a hint that depends on the record. An empty value falls back to `description`. */
+  readonly descriptionField?: string;
+  /** Right in the card header: "{n} of {m}", n counting the rows whose `field` equals `equals`, m all loaded rows. Hidden while the list has no rows. */
+  readonly headerProgress?: {
+    /** Row field compared with `equals`. */
+    readonly field: string;
+    readonly equals: string | boolean;
+  };
+  /** `"textBlocks"` draws every row as a box instead of a table row: `titleField` in bold with the muted `metaField` beside it, below it the multi-line `valueField` in a bordered box, and a copy button for that text. Needs `valueField`; excludes `photoGrid`. Default `"table"`. */
+  readonly display?: "table" | "textBlocks";
+  /** `display: "textBlocks"`: row field printed bold in the block header. */
+  readonly titleField?: string;
+  /** `display: "textBlocks"`: row field printed muted beside the title ("Event name · 30 characters · 27"). */
+  readonly metaField?: string;
+  /** `display: "textBlocks"`: row field holding the block text, the text the copy button puts on the clipboard. */
+  readonly valueField?: string;
+  /** i18n key of a muted note under the list. */
+  readonly footnote?: string;
   /** i18n key holding plural forms for the footer count ("1 Position",
    *  "3 Positionen"). Omitted: generic "entries" wording. */
   readonly itemNoun?: string;
@@ -547,6 +569,10 @@ export type EditRelatedListSection = EditSectionPresentation & {
    *  handler must accept `filters` in its Zod schema — the boot-validator
    *  checks both. Selected values ride along as `payload.filters`. */
   readonly facets?: readonly ListFacetSpec[];
+  /** Initial facet selection per facet `field`: option values (select facets) or a boolean.
+   *  Applied on first render and sent in `payload.filters` of the first query; clearing the facet
+   *  ("All" chip) drops it, and reset returns to it. Fields that are no facet are ignored. */
+  readonly defaultFilters?: Readonly<Record<string, readonly string[] | boolean>>;
   /** Row click opens the target entity's detail screen via ObjectTarget —
    *  the `detailFor` lookup owns the entity→screen mapping, so no screenId
    *  is named here. `idColumn` names the row key holding that id (default
@@ -599,13 +625,20 @@ export type EditRelatedListSection = EditSectionPresentation & {
    *  ("kumiko.list.no-entries") applies. `action`'s icon must resolve, same
    *  as `actions` above. */
   readonly emptyState?: RelatedListEmptyStateSpec;
-  /** Draws the rows as a tile grid of images instead of a table. Each tile shows the file in
-   *  `imageField` and the row's `rowActions` underneath; `columns` only name the row fields. */
+  /** Draws the rows as a tile grid of images instead of a table. Each tile shows the image and the row's `rowActions` as buttons underneath; `columns` only name the row fields. Exactly one of `imageField` and `imageUrlField`. */
   readonly photoGrid?: {
     /** Row field holding a FileRef id (or an id array, the first shows). */
-    readonly imageField: string;
-    /** Row field printed under the image; without it the tile reads "Photo n". */
+    readonly imageField?: string;
+    /** Row field holding an http(s) URL of the image, instead of a stored file. Any other value shows the placeholder. The browser loads the URL directly; only expose URLs the app trusts. */
+    readonly imageUrlField?: string;
+    /** Row field printed under the image; without it the tile reads "Photo n". Replaced by `titleField` when that is set. */
     readonly captionField?: string;
+    /** Row field printed bold under the image, above `metaField`. */
+    readonly titleField?: string;
+    /** Row field printed muted under the title. */
+    readonly metaField?: string;
+    /** Row field printed in italics under the meta line. */
+    readonly textField?: string;
     /** Row field whose non-empty text shows as a warn badge on the image's top left. */
     readonly badgeField?: string;
     /** On a phone (below `sm`) tiles whose `badgeField` has text come first, the rest keep their order; from `sm` up the natural order stays. */

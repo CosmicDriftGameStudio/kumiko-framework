@@ -85,6 +85,7 @@ import {
   renderRecordMissing,
   renderTitleRow,
 } from "./dashboard-header.tsx";
+import { DashboardHeaderCsvActions } from "./dashboard-header-csv.tsx";
 import { DashboardHeaderNavigation } from "./dashboard-header-navigation.tsx";
 import { ListPanelBody } from "./dashboard-list-panel.tsx";
 import { HiddenOnNarrow } from "./dashboard-narrow-gate.tsx";
@@ -347,15 +348,25 @@ export function WebDashboardBody({
   };
   const recordActionsBar = renderHeaderActionsBar(model);
   const headerActionsBar =
-    screen.headerNavigation === undefined ? (
+    screen.headerNavigation === undefined && screen.headerActions === undefined ? (
       recordActionsBar
     ) : (
       <>
-        <DashboardHeaderNavigation
-          screenId={screen.id}
-          actions={screen.headerNavigation}
-          translate={effectiveTranslate}
-        />
+        {screen.headerNavigation !== undefined && (
+          <DashboardHeaderNavigation
+            screenId={screen.id}
+            actions={screen.headerNavigation}
+            translate={effectiveTranslate}
+          />
+        )}
+        {screen.headerActions !== undefined && (
+          <DashboardHeaderCsvActions
+            screenId={screen.id}
+            actions={screen.headerActions}
+            screenParams={screenParams}
+            translate={effectiveTranslate}
+          />
+        )}
         {recordActionsBar}
       </>
     );

@@ -26,6 +26,7 @@ import {
   ProjectionDetailFooterForm,
   useDetailScreenWithoutFooter,
 } from "./projection-detail-footer.tsx";
+import { detailStepsInTabProps } from "./projection-detail-guidance.tsx";
 import { hasRecordGuidance } from "./projection-detail-guidance-data.ts";
 import { isShownOnTab } from "./projection-detail-header-model.ts";
 import {
@@ -317,6 +318,7 @@ export function ProjectionDetailBody({
                 {...(translate !== undefined && { translate })}
                 {...(hasTabs && activeSection !== undefined && { activeTabId: activeSection.id })}
                 {...editLayout}
+                {...detailStepsInTabProps(regionModel)}
                 {...(!flatHeader &&
                   (hasHeaderRegion(screen, hasHeaderCard, hasTabs) ||
                     aboveTabsStepLists.length > 0) && {

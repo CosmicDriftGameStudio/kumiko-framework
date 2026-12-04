@@ -12,6 +12,7 @@ import type {
   PageHelpSpec,
 } from "./screen-entity-edit.ts";
 import type {
+  ListBadgeTone,
   ListColumnSpec,
   ListPaginationMode,
   ListRowDecoration,
@@ -65,7 +66,16 @@ export type ListFacetSpec =
       readonly label: string;
       /** Below `sm` the facet opens behind the filter icon next to the search field. */
       readonly narrowPlacement?: "behind-filter";
-      readonly options: readonly { readonly value: string; readonly label: string }[];
+      /** How the facet is drawn: a dropdown (default), a row of single-choice chips with an "All" chip, or a segment toggle at the right of the toolbar. */
+      readonly display?: "select" | "chips" | "segment";
+      /** relatedList only: field of the enclosing detail record holding a `{ [optionValue]: ListBadgeTone }` map; a tone from it wins over the option's own `tone`. */
+      readonly optionTonesField?: string;
+      readonly options: readonly {
+        readonly value: string;
+        readonly label: string;
+        /** Colour of this option's chip or segment (chips and segment display only). */
+        readonly tone?: ListBadgeTone;
+      }[];
     }
   | {
       readonly field: string;
@@ -115,6 +125,8 @@ export type ProjectionListScreenDefinition = {
   readonly nav?: ScreenNavSugar;
   readonly detailFor?: string;
   readonly description?: string;
+  /** i18n key of a muted line drawn under the table; `{total}` is the hit count. */
+  readonly footnote?: string;
   readonly agent?: AgentScreenHints;
   /** Screen has no nav entry by design (opened via link or navved by the
    *  app); exempts it from the nav-area boot check. */
@@ -249,8 +261,8 @@ export type RecordHeaderSpec = {
   /** Record field whose value selects the `statusTones` entry, for a badge text that
    *  carries more than the state (e.g. "Terminated on 31.03.2027"). Defaults to `status`. */
   readonly statusToneField?: string;
-  /** Badge tone per `statusToneField` value (default: the `status` value); unlisted values fall back to the value heuristic. */
-  readonly statusTones?: { readonly [statusValue: string]: SelectOptionTone };
+  /** Badge tone per `statusToneField` value (default: the `status` value); unlisted values fall back to the value heuristic. `violet` is the list badge palette's violet. */
+  readonly statusTones?: { readonly [statusValue: string]: SelectOptionTone | "violet" };
 };
 
 // Same shape as `RowActionNavigate`'s screen/entity choice, minus the fields

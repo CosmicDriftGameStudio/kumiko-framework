@@ -105,6 +105,21 @@ export function hintSentenceClass(
   return cn(weight, plainSentence !== true && tone !== undefined && HINT_TONE_TEXT_CLASS[tone]);
 }
 
+function hintToneOf(
+  hint: ListColumnHintViewModel,
+  row: Readonly<Record<string, unknown>>,
+): SelectOptionTone | undefined {
+  const toneValue = hint.toneField === undefined ? undefined : row[hint.toneField];
+  return isSelectOptionTone(toneValue) ? toneValue : undefined;
+}
+
+function hintDetailOf(
+  hint: ListColumnHintViewModel,
+  row: Readonly<Record<string, unknown>>,
+): string | undefined {
+  return hint.detailField === undefined ? undefined : nonEmptyText(row[hint.detailField]);
+}
+
 /** "To do" cell: an emphasized sentence in the row tone with an optional muted second line. */
 export function HintCell({
   value,
@@ -124,9 +139,9 @@ export function HintCell({
   const { reason, reasonOpen, toggleReason, boxInRow, boxId } = useHintReason(hint, row);
   const sentence = nonEmptyText(value);
   if (sentence === undefined) return <EmptyHint label={hint.emptyLabel} onOpen={onOpen} />;
-  const toneValue = hint.toneField === undefined ? undefined : row[hint.toneField];
-  const tone = isSelectOptionTone(toneValue) ? toneValue : undefined;
-  const detail = hint.detailField === undefined ? undefined : nonEmptyText(row[hint.detailField]);
+  const tone = hintToneOf(hint, row);
+  const detail = hintDetailOf(hint, row);
+  const inlineDetail = detail !== undefined && hint.detailPlacement === "inline";
   const sentenceClass = hintSentenceClass(tone, hint.plainSentence);
   return (
     <span data-hint-tone={tone} className="flex min-w-0 flex-col gap-0.5">
@@ -135,6 +150,14 @@ export function HintCell({
           <span className="flex h-[1lh] shrink-0 items-center">{leading}</span>
         )}
         <SentenceText text={sentence} className={sentenceClass} onOpen={onOpen} />
+        {inlineDetail && (
+          <small
+            data-hint-detail-inline="true"
+            className="self-center text-xs text-muted-foreground"
+          >
+            {detail}
+          </small>
+        )}
         {reason !== undefined && (
           <ReasonInfoButton
             label={hint.reasonLabel}
@@ -145,7 +168,9 @@ export function HintCell({
           />
         )}
       </span>
-      {detail !== undefined && <small className="text-xs text-muted-foreground">{detail}</small>}
+      {detail !== undefined && !inlineDetail && (
+        <small className="text-xs text-muted-foreground">{detail}</small>
+      )}
       {reason !== undefined && reasonOpen && !boxInRow && (
         <ReasonBox
           id={boxId}

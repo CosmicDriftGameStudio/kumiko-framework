@@ -41,6 +41,8 @@ export type RenderListProps = {
   readonly searchPlaceholder?: string;
   /** Hint at the left of the toolbar (already translated). */
   readonly description?: string;
+  /** Muted note under the table (already translated). */
+  readonly footnote?: string;
   /** Author-declared replacement for the default empty box (already translated). */
   readonly emptyContent?: ListEmptyStateContent;
   /** Search or filters changed the result; the empty box then says "no matches". */

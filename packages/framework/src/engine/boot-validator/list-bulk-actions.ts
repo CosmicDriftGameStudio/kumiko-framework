@@ -304,15 +304,51 @@ function validateBulkTypeToConfirm(
   }
 }
 
+const LIST_BULK_DOWNLOAD_ACTION_KEYS: readonly string[] = ["kind", "id", "label", "icon", "query"];
+
+// The query's `ids` input is the one place the selection cap can be enforced for a direct /api/query.
+function validateBulkDownloadTarget(
+  where: string,
+  bulkId: string,
+  entry: Readonly<Record<string, unknown>>,
+  featureMap: ReadonlyMap<string, FeatureDefinition>,
+): void {
+  const label = entry["label"];
+  if (typeof label !== "string" || label === "") {
+    throw bootRuleError(LIST_BULK_ACTION_RULES.formLabelMissing, {
+      message: `${where} bulk action "${bulkId}" needs label: the i18n key of its button.`,
+    });
+  }
+  const query = entry["query"];
+  if (typeof query !== "string" || query === "") {
+    throw bootRuleError(LIST_BULK_ACTION_RULES.downloadQueryMissing, {
+      message: `${where} bulk action "${bulkId}" needs query: the QN of the query that returns { fileName, url }.`,
+    });
+  }
+  const handler = isValidQn(query)
+    ? featureMap.get(parseQn(query).scope)?.queryHandlers[parseQn(query).name]
+    : undefined;
+  if (handler === undefined) {
+    throw bootRuleError(LIST_BULK_ACTION_RULES.downloadQueryUnregistered, {
+      message: `${where} bulk action "${bulkId}" names query "${query}", which is not a registered query-handler. Check the QN spelling.`,
+    });
+  }
+  const branches = objectBranchesOf(handler.schema);
+  if (branches === undefined || !branches.every((branch) => isIdsFieldBounded(branch, "ids"))) {
+    throw bootRuleError(LIST_BULK_ACTION_RULES.downloadIdsUnbounded, {
+      message:
+        `${where} bulk action "${bulkId}" sends the selected ids to query "${query}", whose schema does not bound ` +
+        `"ids" to at most ${MAX_BULK_SELECTION} (in every union option). Declare ids: z.array(z.string()).max(MAX_BULK_SELECTION).`,
+    });
+  }
+}
+
 function rejectUnknownBulkKeys(
   where: string,
   bulkId: string,
   entry: Readonly<Record<string, unknown>>,
-  opensForm: boolean,
+  allowedKeys: readonly string[],
 ): void {
-  const allowedKeys: readonly string[] = opensForm
-    ? LIST_BULK_FORM_ACTION_KEYS
-    : LIST_BULK_ACTION_KEYS;
   const unknown = Object.keys(entry).filter((key) => !allowedKeys.includes(key));
   if (unknown.length === 0) return;
   throw bootRuleError(LIST_BULK_ACTION_RULES.unknownKey, {
@@ -366,9 +402,19 @@ export function validateListBulkActions(
         message: `${where} declares bulk action "${id}" twice.`,
       });
     seen.add(id);
+    if (entry["kind"] === "download") {
+      rejectUnknownBulkKeys(where, id, entry, LIST_BULK_DOWNLOAD_ACTION_KEYS);
+      validateBulkDownloadTarget(where, id, entry, featureMap);
+      continue;
+    }
     const opensForm = Object.hasOwn(entry, "screen");
     if (opensForm) rejectTypeToConfirmOnFormBulk(where, id, entry);
-    rejectUnknownBulkKeys(where, id, entry, opensForm);
+    rejectUnknownBulkKeys(
+      where,
+      id,
+      entry,
+      opensForm ? LIST_BULK_FORM_ACTION_KEYS : LIST_BULK_ACTION_KEYS,
+    );
     if (opensForm) validateBulkFormTarget(where, id, entry, featureName, lookups, featureMap);
     else validateBulkRowActionEntry(where, id, entry, rowActions ?? []);
   }

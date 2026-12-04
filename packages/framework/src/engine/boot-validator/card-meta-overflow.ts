@@ -58,7 +58,9 @@ function countOverflow(
   storedTypeOf: (field: string) => string | undefined,
   entity: EntityDefinition | undefined,
 ): CardMetaOverflow | undefined {
-  const cardColumns = columns.map((spec) => {
+  // A hidden column starts out of the table and the card alike.
+  const startVisible = columns.filter((spec) => normalizeListColumn(spec).hidden !== true);
+  const cardColumns = startVisible.map((spec) => {
     const col = normalizeListColumn(spec);
     const type = resolveColumnType(spec, storedTypeOf(col.field), entity);
     const fileKind = cardFileDisplayKind(type, col.renderer);

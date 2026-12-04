@@ -1,10 +1,13 @@
 import type { SelectOptionTone } from "@cosmicdrift/kumiko-framework/ui-types";
 import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-types/kms-adapter-types";
-import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
+import { NAV_ICON_KEYS } from "@cosmicdrift/kumiko-types/nav-icon";
+import type { ListBadgeTone } from "@cosmicdrift/kumiko-types/screen";
+import { isOneOf, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { Check } from "lucide-react";
 import { Fragment, type MouseEvent, type ReactNode } from "react";
 import { rendererWarn } from "../../dev-console.ts";
 import { fileIdsOf } from "../../file-ids-of.ts";
+import { isHttpUrl } from "../../headless/format/escape.ts";
 import type {
   CellLink,
   CellLinkItem,
@@ -32,9 +35,11 @@ import {
 } from "../../index.ts";
 import { serverNowMs } from "../../server-clock.ts";
 import { isSelectOptionTone } from "../../status-tone.ts";
+import { Icon } from "../icons.tsx";
+import { cn } from "../lib/cn.ts";
 import { Badge } from "../ui/badge.tsx";
 import { buttonVariants } from "../ui/button.tsx";
-import { StatusBadge, type StatusBadgeTone } from "../widgets/status-badge.tsx";
+import { StatusBadge, type StatusBadgeTone, TONE_TEXT } from "../widgets/status-badge.tsx";
 import { HintCell } from "./data-table/hint-cell.tsx";
 import { FileDisplayCell, FileDownloadLink } from "./file-thumbnail.tsx";
 import { FileViewAction } from "./file-view-action.tsx";
@@ -369,6 +374,9 @@ type DataTableCellProps = {
   readonly display?: ListColumnCellDisplay;
   readonly badgeToneField?: string;
   readonly badgeDot?: false;
+  readonly badgeDetailField?: string;
+  readonly iconField?: string;
+  readonly iconToneField?: string;
   readonly pillField?: string;
   readonly pillToneField?: string;
   readonly emptyPlaceholder?: string | false;
@@ -436,6 +444,8 @@ export const LIST_BADGE_TONE: Readonly<Record<string, StatusBadgeTone>> = {
   bad: "bad",
   critical: "bad",
   accent: "muted",
+  info: "info",
+  violet: "violet",
 };
 
 // A multi reference may list the same id twice; the occurrence count keeps React keys unique.
@@ -756,17 +766,88 @@ export function CellPill({
   return <StatusBadge tone={tone}>{pillText}</StatusBadge>;
 }
 
-export function DataTableCell(props: DataTableCellProps): ReactNode {
-  const { pillField, pillToneField, row } = props;
-  if (pillField === undefined) return <DataTableCellBody {...props} />;
-  const pill = <CellPill row={row} pillField={pillField} pillToneField={pillToneField} />;
-  if (isEmptyCellValue(row[pillField])) return <DataTableCellBody {...props} />;
+/** The icon a column draws left of its value; nothing when the row holds no known `NavIconKey`. */
+export function CellIcon({
+  row,
+  iconField,
+  iconToneField,
+}: {
+  readonly row: Readonly<Record<string, unknown>>;
+  readonly iconField: string | undefined;
+  readonly iconToneField: string | undefined;
+}): ReactNode {
+  const name = iconField === undefined ? undefined : row[iconField];
+  if (!isOneOf(NAV_ICON_KEYS, name)) return null;
+  const toneKey = iconToneField === undefined ? undefined : row[iconToneField];
+  const tone = typeof toneKey === "string" ? LIST_BADGE_TONE[toneKey] : undefined;
   return (
-    <span className="inline-flex items-center gap-2">
-      <DataTableCellBody {...props} />
-      {pill}
+    <span data-cell-icon={name} className="inline-flex shrink-0">
+      <Icon
+        name={name}
+        className={cn("size-4", tone === undefined ? "text-muted-foreground" : TONE_TEXT[tone])}
+      />
     </span>
   );
+}
+
+/** Count pill that draws nothing for a missing, non-numeric or zero count. */
+export function CountPill({
+  count,
+  tone,
+}: {
+  readonly count: unknown;
+  readonly tone: ListBadgeTone | undefined;
+}): ReactNode {
+  if (typeof count !== "number" || !(count > 0)) return null;
+  return (
+    <StatusBadge tone={LIST_BADGE_TONE[tone ?? "negative"] ?? "bad"} dot={false}>
+      {String(count)}
+    </StatusBadge>
+  );
+}
+
+export function BadgeDetailLine({
+  row,
+  badgeDetailField,
+}: {
+  readonly row: Readonly<Record<string, unknown>>;
+  readonly badgeDetailField: string;
+}): ReactNode {
+  const detail = row[badgeDetailField];
+  if (typeof detail !== "string" || detail === "") return null;
+  return <small className="text-xs text-muted-foreground">{detail}</small>;
+}
+
+export function DataTableCell(props: DataTableCellProps): ReactNode {
+  const { pillField, pillToneField, row, iconField, iconToneField, badgeDetailField, display } =
+    props;
+  let content: ReactNode = <DataTableCellBody {...props} />;
+  if (badgeDetailField !== undefined && display === "badge" && !isEmptyCellValue(props.value)) {
+    content = (
+      <span className="inline-flex flex-col items-start gap-0.5">
+        {content}
+        <BadgeDetailLine row={row} badgeDetailField={badgeDetailField} />
+      </span>
+    );
+  }
+  if (pillField !== undefined && !isEmptyCellValue(row[pillField])) {
+    content = (
+      <span className="inline-flex items-center gap-2">
+        {content}
+        <CellPill row={row} pillField={pillField} pillToneField={pillToneField} />
+      </span>
+    );
+  }
+  // A hint cell draws the icon on its own sentence line, see DataTableCellBody.
+  if (iconField !== undefined && props.hint === undefined) {
+    return (
+      <span className="inline-flex items-center gap-2">
+        <CellIcon row={row} iconField={iconField} iconToneField={iconToneField} />
+        {content}
+      </span>
+    );
+  }
+  return content;
 }
 
 function DataTableCellBody({
@@ -790,6 +871,8 @@ function DataTableCellBody({
   display,
   badgeToneField,
   badgeDot,
+  iconField,
+  iconToneField,
   emptyPlaceholder,
   dateOnlyAfterDays,
   onOpenRow,
@@ -803,6 +886,9 @@ function DataTableCellBody({
         value={value}
         row={row}
         hint={hint}
+        {...(iconField !== undefined && {
+          leading: <CellIcon row={row} iconField={iconField} iconToneField={iconToneField} />,
+        })}
         {...(onOpenRow !== undefined && { onOpen: onOpenRow })}
       />
     );
@@ -875,6 +961,18 @@ function DataTableCellBody({
       translate,
     });
     return <ReferenceFileCell fileId={referenceFileId} label={label} />;
+  }
+  if (fileDisplay?.kind === "image" && isHttpUrl(value)) {
+    return (
+      <img
+        src={value}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        referrerPolicy="no-referrer"
+        className="size-8 rounded-md border bg-muted object-cover"
+      />
+    );
   }
   if (fileDisplay !== undefined) {
     return renderFileCell({ value, fileDisplay, compactFile, translate });

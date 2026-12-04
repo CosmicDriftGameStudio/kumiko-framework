@@ -1,3 +1,5 @@
+import type { ListBadgeTone } from "@cosmicdrift/kumiko-types/screen";
+
 // A faceted filter slot in the toolbar: an outline dropdown button
 // (like shadcn's "Columns" toggle) with multi-select checkboxes. KumikoScreen
 // builds it from the entity's filterable select/boolean fields.
@@ -12,8 +14,8 @@ export type DataTableFacet = {
   /** Present: render the facet as a row of single-choice toggle chips instead
    *  of a dropdown. A chip is pressed while the selection equals its values. */
   readonly chips?: readonly DataTableFacetChip[];
-  /** Chips only: "select" renders the chips as one single-choice dropdown instead of a row of toggles. */
-  readonly display?: "select";
+  /** Chips only: "select" renders the chips as one single-choice dropdown instead of a row of toggles; "segment" as a segment toggle at the right of the toolbar. */
+  readonly display?: "select" | "segment";
   /** Chips only: show each chip's `count` next to its label. */
   readonly showCounts?: boolean;
   /** Chips only: hide chips whose `count` is 0 (unless pressed). */
@@ -37,6 +39,8 @@ export type DataTableFacetChip = {
   readonly separatorAfter?: boolean;
   /** Matching row count, undefined while unknown. */
   readonly count?: number;
+  /** Colour of the chip's dot (chips) or of the selected segment. */
+  readonly tone?: ListBadgeTone;
 };
 
 // Time-range filter slot in the toolbar: two date inputs

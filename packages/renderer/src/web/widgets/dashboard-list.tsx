@@ -14,6 +14,8 @@ import { isSelectOptionTone } from "../../status-tone.ts";
 import { cn } from "../lib/cn.ts";
 import { HintCell } from "../primitives/data-table/hint-cell.tsx";
 import {
+  BadgeDetailLine,
+  CellIcon,
   CellTextLink,
   LINK_BUTTON_CLASS,
   LINK_BUTTON_PRIMARY_CLASS,
@@ -34,6 +36,12 @@ export type DashboardListColumn = {
   readonly badgeToneField?: string;
   readonly badgeDot?: false;
   readonly badgeIcon?: "sparkles";
+  /** Row field with a muted second line under the badge; only with `display: "badge"`. */
+  readonly badgeDetailField?: string;
+  /** Row field with a `NavIconKey` drawn left of the cell value. */
+  readonly iconField?: string;
+  /** Row field naming the icon tone (a `ListBadgeTone`). */
+  readonly iconToneField?: string;
   /** `false` leaves an empty cell blank instead of drawing the placeholder. */
   readonly emptyPlaceholder?: string | false;
   /** Resolves the raw cell value to display text, e.g. a reference id to its label. */
@@ -170,15 +178,47 @@ function buttonCell(
   );
 }
 
-export function DashboardListCell({
-  column,
-  row,
-  formatPercent,
-  formatNumber,
-  formatDateTime,
-  translate,
-  leading,
-}: {
+export function DashboardListCell(props: DashboardListCellProps): ReactNode {
+  const { column, row } = props;
+  const icon =
+    column.iconField === undefined ? undefined : (
+      <CellIcon row={row} iconField={column.iconField} iconToneField={column.iconToneField} />
+    );
+  if (column.hint !== undefined) {
+    const leading =
+      icon === undefined ? (
+        props.leading
+      ) : (
+        <>
+          {icon}
+          {props.leading}
+        </>
+      );
+    return dashboardListCellContent({ ...props, leading });
+  }
+  let content = dashboardListCellContent(props);
+  if (
+    column.display === "badge" &&
+    column.badgeDetailField !== undefined &&
+    !isBlankCellValue(row[column.field])
+  ) {
+    content = (
+      <span className="inline-flex flex-col items-start gap-0.5">
+        {content}
+        <BadgeDetailLine row={row} badgeDetailField={column.badgeDetailField} />
+      </span>
+    );
+  }
+  if (icon === undefined) return content;
+  return (
+    <span className="inline-flex items-center gap-2">
+      {icon}
+      {content}
+    </span>
+  );
+}
+
+type DashboardListCellProps = {
   /** Only a `hint` column takes it: it stands on the sentence's line, in front of it. */
   readonly leading?: ReactNode;
   readonly column: DashboardListColumn;
@@ -187,7 +227,17 @@ export function DashboardListCell({
   readonly formatNumber: (value: number) => string;
   readonly formatDateTime: (atMs: number) => string;
   readonly translate: (key: string) => string;
-}): ReactNode {
+};
+
+function dashboardListCellContent({
+  column,
+  row,
+  formatPercent,
+  formatNumber,
+  formatDateTime,
+  translate,
+  leading,
+}: DashboardListCellProps): ReactNode {
   const raw = row[column.field];
   const empty =
     column.emptyPlaceholder === false ? "" : (column.emptyPlaceholder ?? EMPTY_VALUE_PLACEHOLDER);

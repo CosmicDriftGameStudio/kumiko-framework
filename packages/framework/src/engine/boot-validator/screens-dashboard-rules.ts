@@ -16,6 +16,11 @@ export const DASHBOARD_RULES = {
     summary: "headerNavigation ids are unique within a dashboard.",
     fix: "Give each headerNavigation entry a unique id.",
   },
+  duplicateHeaderActionId: {
+    id: "dashboard/duplicate-header-action-id",
+    summary: "headerActions ids are unique within a dashboard.",
+    fix: "Give each headerActions entry a unique id.",
+  },
   actionRowClick: {
     id: "dashboard/action-row-click",
     summary: "A dashboard action does not set rowClick.",

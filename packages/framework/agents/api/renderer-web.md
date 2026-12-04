@@ -129,7 +129,7 @@ function TextField(props: TextFieldProps): ReactNode; // Text field = Field + In
 function TextareaField(props: TextareaFieldProps): ReactNode; // Multi-line text field = Field + Input(kind:"textarea").
 function ThemeMenuItem(props: ThemeMenuItemProps): ReactNode; // Theme toggle as a dropdown entry, for a user menu that carries the shell controls.
 function ThemeToggle(props: ThemeToggleProps): ReactNode;
-function TimeseriesChart(props: { points: TimeseriesPoint[]; windowStartMs: number; windowEndMs: number; tone?: StatusTone; ariaLabel: string; axisLabels?: { start: string; mid?: string; end: string; }; xAxis?: TimeseriesXAxis; yAxis?: TimeseriesYAxis; height?: TimeseriesHeight; markers?: ChartMarker[]; formatMarkerTime?: (atMs: number) => string; referenceLines?: TimeseriesReferenceLine[]; yHeadroom?: number; yMax?: number; emptyContent?: ReactNode; testId?: string; }): ReactNode; // Time-series line chart (smoothed line with area fill).
+function TimeseriesChart(props: { points: TimeseriesPoint[]; windowStartMs: number; windowEndMs: number; tone?: StatusTone; ariaLabel: string; axisLabels?: { start: string; mid?: string; end: string; }; xAxis?: TimeseriesXAxis; yAxis?: TimeseriesYAxis; height?: TimeseriesHeight; markers?: ChartMarker[]; formatMarkerTime?: (atMs: number) => string; referenceLines?: TimeseriesReferenceLine[]; yHeadroom?: number; yMax?: number; lines?: TimeseriesLine[]; emptyContent?: ReactNode; testId?: string; }): ReactNode; // Time-series line chart (smoothed line with area fill).
 function ToastProvider(props: ToastProviderProps): ReactNode;
 function TokensProvider(props: TokensProviderProps): ReactNode;
 function Topbar(props: TopbarProps): ReactNode;
@@ -519,7 +519,8 @@ type DataTableProps = DataTableTableBlock & {
     onPageSizeChange?: (next: number) => void;
   }; // Pagination state and callback.
   toolbarDescription?: string; // Hint at the left of the toolbar (relatedList tab description).
-  itemNoun?: (count: number) => string; // Noun for the footer count ("1–19 of 19 leases", "1 position"), resolved for the given count.
+  footnote?: string;
+  itemNoun?: (count: number) => string; // Noun for the footer count ("1–19 of 19 leases", "1 position"), resolved for the given count; omitted = generic wording.
   onReachEnd?: () => void; // Infinite-scroll callback.
   loadingMore?: boolean;
   hasMore?: boolean; // When false and `onReachEnd` is set, the renderer shows an end-of-list message instead of the sentinel.
@@ -1233,8 +1234,11 @@ type NavProviderProps = {
   value: NavApi;
 };
 type NavReparentOverride = {
-  parent: string;
-  order: number;
+  parent?: string;
+  order?: number;
+  label?: string; // i18n key replacing the entry's label.
+  hidden?: boolean; // Drops the entry from the menu; its screen stays reachable by URL.
+  mergeInto?: string; // Qualified name of another nav entry: this entry stops being a row of its own, the target row stays active while this entry's screen is open, and the screens of the group show a tab bar.
 };
 type NavRoute = {
   workspaceId?: string;
@@ -1579,6 +1583,7 @@ type RenderListProps = DataTableTableBlockProps & {
   searchable?: boolean; // Enables a search input in the toolbar.
   searchPlaceholder?: string; // Placeholder for the search input.
   description?: string; // Hint at the left of the toolbar (already translated).
+  footnote?: string; // Muted note under the table (already translated).
   emptyContent?: ListEmptyStateContent; // Author-declared replacement for the default empty box (already translated).
   narrowed?: boolean; // Search or filters changed the result; the empty box then says "no matches".
   namedFilterEmpty?: NamedFilterEmptyContent; // Empty sentence of the active named filter (already translated) with its reset; shown instead of "no matches" when no search term is set.
@@ -1755,7 +1760,7 @@ type StatDelta = {
   tone?: StatTone;
 };
 type StatTone = DashboardStatTone;
-type StatusBadgeTone = StatusBadgeOptionTone; // `accent` is a brand tone select options can request; toasts only use `StatusTone`.
+type StatusBadgeTone = StatusBadgeOptionTone | "info" | "violet"; // `accent` is a brand tone select options can request; toasts only use `StatusTone`.
 type StatusBarEntry = {
   key: string; // Stable key (z.B.
   level: number; // Bar height from 0 to 1 (e.g. operational=1, degraded=0.75, outage=0.25).

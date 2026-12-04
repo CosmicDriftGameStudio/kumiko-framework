@@ -7,7 +7,8 @@ import type {
 import { stubDispatcher } from "../../__tests__/stub-dispatcher.ts";
 import { compactHeaderPrimary, primaryHeaderAction } from "../header-actions.ts";
 import type { NavApi } from "../nav.tsx";
-import { buildProjectionToolbarActions, buildRecordActions } from "../row-actions.ts";
+import { buildRecordActions } from "../row-actions.ts";
+import { buildProjectionToolbarActions } from "../toolbar-actions.ts";
 
 const nav: NavApi = {
   route: undefined,

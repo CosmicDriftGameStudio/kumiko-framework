@@ -192,7 +192,9 @@ describe("DataTable bulk selection", () => {
     const formAction: DataTableBulkAction = {
       id: "reassign",
       label: "Reassign",
-      openForm: (selected) => opened.push(selected.map((row) => row.id)),
+      openForm: (selected) => {
+        opened.push(selected.map((row) => row.id));
+      },
     };
     render(<DataTable columns={columns} rows={rows} testId="t" bulk={bulkOf(formAction)} />);
     fireEvent.click(checkbox("row-r1-select"));

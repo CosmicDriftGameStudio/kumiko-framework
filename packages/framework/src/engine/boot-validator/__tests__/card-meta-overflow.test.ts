@@ -100,6 +100,13 @@ describe("collectCardMetaOverflow", () => {
     expect(found).toEqual([]);
   });
 
+  test("a hidden column starts out of the card and does not count", () => {
+    const found = collectCardMetaOverflow([
+      listFeature(["name", "a", "b", "c", { field: "d", hidden: true }]),
+    ]);
+    expect(found).toEqual([]);
+  });
+
   test("a select column does not count as status when it is the title", () => {
     const found = collectCardMetaOverflow([listFeature(["state", "name", "a", "b", "c"])]);
     expect(found).toHaveLength(1);

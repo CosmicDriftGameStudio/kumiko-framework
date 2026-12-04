@@ -99,8 +99,12 @@ export function validatePhotoGrid(
   section: {
     readonly columns: readonly ListColumnSpec[];
     readonly photoGrid?: {
-      readonly imageField: string;
+      readonly imageField?: string;
+      readonly imageUrlField?: string;
       readonly captionField?: string;
+      readonly titleField?: string;
+      readonly metaField?: string;
+      readonly textField?: string;
       readonly badgeField?: string;
     };
   },
@@ -110,7 +114,11 @@ export function validatePhotoGrid(
   const columnFields = new Set(section.columns.map((col) => normalizeListColumn(col).field));
   for (const [option, field] of [
     ["imageField", photoGrid.imageField],
+    ["imageUrlField", photoGrid.imageUrlField],
     ["captionField", photoGrid.captionField],
+    ["titleField", photoGrid.titleField],
+    ["metaField", photoGrid.metaField],
+    ["textField", photoGrid.textField],
     ["badgeField", photoGrid.badgeField],
   ] as const) {
     if (field === undefined || columnFields.has(field)) continue;
@@ -129,6 +137,19 @@ function validatePillColumn(where: string, column: ListColumn): void {
   if (column.pillField !== undefined && column.display !== undefined) {
     throw bootRuleError(LIST_ROW_GUIDANCE_RULES.pillWithDisplay, {
       message: `${where} column "${column.field}" sets both pillField and display. Remove one of them.`,
+    });
+  }
+}
+
+function validateIconAndBadgeDetail(where: string, column: ListColumn): void {
+  if (column.badgeDetailField !== undefined && column.display !== "badge") {
+    throw bootRuleError(LIST_ROW_GUIDANCE_RULES.badgeDetailWithoutBadge, {
+      message: `${where} column "${column.field}" sets badgeDetailField without display "badge". Set display: "badge" or remove badgeDetailField.`,
+    });
+  }
+  if (column.iconToneField !== undefined && column.iconField === undefined) {
+    throw bootRuleError(LIST_ROW_GUIDANCE_RULES.iconToneWithoutIcon, {
+      message: `${where} column "${column.field}" sets iconToneField without iconField. Set iconField or remove iconToneField.`,
     });
   }
 }
@@ -228,6 +249,7 @@ export function validateListRowGuidance(
     validateHintColumn(where, column);
     validateNarrowOnlyColumn(where, column);
     validatePillColumn(where, column);
+    validateIconAndBadgeDetail(where, column);
     validateButtonColumn(where, column, kind);
   }
   validateNamedFilterOptions(where, screen);

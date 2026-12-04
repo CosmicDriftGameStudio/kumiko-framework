@@ -103,47 +103,55 @@ function readStepWhy(
   };
 }
 
+function readStep(raw: Record<string, unknown>): RecordStep | undefined {
+  // `rest` is only input for the step actions' show/enabled predicates; it is never rendered.
+  const {
+    id,
+    title,
+    detail,
+    why,
+    whyOpen,
+    whyTitle,
+    tone,
+    done,
+    i18nKey,
+    detailI18nKey,
+    params,
+    ...rest
+  } = raw;
+  if (typeof id !== "string" || id === "" || typeof title !== "string" || title === "") {
+    return undefined;
+  }
+  const parsedTone = readTone(tone);
+  const titleKey = optionalString(i18nKey);
+  const detailKey = optionalString(detailI18nKey);
+  const parsedParams = readTextParams(params);
+  return {
+    ...rest,
+    id,
+    title,
+    ...(titleKey !== undefined && { i18nKey: titleKey }),
+    ...(detailKey !== undefined && { detailI18nKey: detailKey }),
+    ...(parsedParams !== undefined && { params: parsedParams }),
+    ...(typeof detail === "string" && { detail }),
+    ...readStepWhy(why, whyOpen, whyTitle),
+    ...(parsedTone !== undefined && { tone: parsedTone }),
+    ...(typeof done === "boolean" && { done }),
+  };
+}
+
 export function readSteps(value: unknown): RecordStep[] {
   if (!Array.isArray(value)) return [];
   const steps: RecordStep[] = [];
   const seenIds = new Set<string>();
   for (const raw of value) {
     if (!isPlainObject(raw)) continue;
-    // `rest` is only input for the step actions' show/enabled predicates; it is never rendered.
-    const {
-      id,
-      title,
-      detail,
-      why,
-      whyOpen,
-      whyTitle,
-      tone,
-      i18nKey,
-      detailI18nKey,
-      params,
-      ...rest
-    } = raw;
-    if (typeof id !== "string" || id === "" || typeof title !== "string" || title === "") {
-      continue;
-    }
+    const step = readStep(raw);
+    if (step === undefined) continue;
     // The id is the React key and the test id; the first step of an id wins.
-    if (seenIds.has(id)) continue;
-    seenIds.add(id);
-    const parsedTone = readTone(tone);
-    const titleKey = optionalString(i18nKey);
-    const detailKey = optionalString(detailI18nKey);
-    const parsedParams = readTextParams(params);
-    steps.push({
-      ...rest,
-      id,
-      title,
-      ...(titleKey !== undefined && { i18nKey: titleKey }),
-      ...(detailKey !== undefined && { detailI18nKey: detailKey }),
-      ...(parsedParams !== undefined && { params: parsedParams }),
-      ...(typeof detail === "string" && { detail }),
-      ...readStepWhy(why, whyOpen, whyTitle),
-      ...(parsedTone !== undefined && { tone: parsedTone }),
-    });
+    if (seenIds.has(step.id)) continue;
+    seenIds.add(step.id);
+    steps.push(step);
   }
   return steps;
 }

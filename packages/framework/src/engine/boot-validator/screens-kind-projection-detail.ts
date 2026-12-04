@@ -46,6 +46,10 @@ import {
 import { validateProjectionDetailGuidance } from "./screens-kind-projection-detail-guidance.ts";
 import { PROJECTION_DETAIL_RULES } from "./screens-kind-projection-detail-rules.ts";
 import {
+  validateRelatedListSectionOptions,
+  validateSectionStacking,
+} from "./screens-kind-projection-detail-section-options.ts";
+import {
   assertExtensionSectionHasComponent,
   editSectionLabel,
   listActionContext,
@@ -210,9 +214,9 @@ function validateSectionPresentationFlags(
       message: `${where} section "${label}" sets width without layout.sectionStyle "cards".`,
     });
   }
-  if (section.width === "half" && section.showOnNarrowOnly === true) {
+  if (section.width !== undefined && section.showOnNarrowOnly === true) {
     throw bootRuleError(PROJECTION_DETAIL_RULES.presentationOptionInvalid, {
-      message: `${where} section "${label}" sets width "half" with showOnNarrowOnly — it never shows from lg up, so it can't share a half row.`,
+      message: `${where} section "${label}" sets width "${section.width}" with showOnNarrowOnly — it never shows from lg up, so it can't share a row.`,
     });
   }
   if (
@@ -294,9 +298,11 @@ function validateProjectionDetailPresentation(
     });
   }
   const submitWithIds = new Set<string>();
-  for (const section of screen.layout.sections) {
+  for (const [index, section] of screen.layout.sections.entries()) {
     const label = editSectionLabel(section);
     validateSectionPresentationFlags(where, label, section, isTabs, screen.layout.sectionStyle);
+    validateSectionStacking(where, label, section, index, screen.layout.sectionStyle);
+    validateRelatedListSectionOptions(where, label, section);
     if (!isWriteFormEditSection(section) || section.submitWith === undefined) continue;
     validateSubmitWithSection(
       where,
@@ -377,11 +383,11 @@ function validateProjectionDetailStatusTones(
   screen: ProjectionDetailScreenDefinition,
 ): void {
   for (const [statusValue, tone] of Object.entries(screen.header?.statusTones ?? {})) {
-    if (!isSelectOptionTone(tone)) {
+    if (tone !== "violet" && !isSelectOptionTone(tone)) {
       throw bootRuleError(PROJECTION_DETAIL_RULES.statusToneInvalid, {
         message:
           `[Feature ${featureName}] Screen "${screenId}" (projectionDetail) header.statusTones["${statusValue}"] ` +
-          `is "${String(tone)}" — expected one of ${SELECT_OPTION_TONES.join(", ")}.`,
+          `is "${String(tone)}" — expected one of ${[...SELECT_OPTION_TONES, "violet"].join(", ")}.`,
       });
     }
   }

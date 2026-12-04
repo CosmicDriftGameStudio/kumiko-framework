@@ -627,18 +627,60 @@ export const orderFactsScreen: ScreenDefinition = {
   // Two short stacked sections need no "On this page" index.
   pageNavigation: false,
   layout: {
+    // Widths and stacking need the cards style.
+    sectionStyle: "cards",
     sections: [
-      {
-        id: "contact",
-        kind: "fields",
-        title: "order-desk.facts.contact",
-        fields: ["salesRep"],
-      },
+      // A 2:1 row: the wide card first, the narrow one beside it.
       {
         id: "address",
         kind: "fields",
         title: "order-desk.facts.address",
+        width: "two-thirds",
         fields: ["shippingAddress", "billingAddress"],
+      },
+      {
+        id: "contact",
+        kind: "fields",
+        title: "order-desk.facts.contact",
+        width: "third",
+        fields: ["salesRep"],
+      },
+      {
+        // One bar per day; the range switch keeps the last N daily buckets.
+        id: "daily",
+        kind: "chart",
+        title: "order-desk.facts.daily",
+        field: "ordersPerDay",
+        chart: {
+          chart: "stacked-bars",
+          ranges: {
+            default: "all",
+            options: [
+              { value: "all", label: "order-desk.facts.range-all" },
+              { value: "7d", label: "order-desk.facts.range-7d", days: 7 },
+            ],
+          },
+        },
+      },
+      {
+        // One block per row with its text; the row action sits right-aligned in the block's header.
+        id: "notes",
+        kind: "relatedList",
+        title: "order-desk.facts.notes",
+        display: "textBlocks",
+        titleField: "title",
+        metaField: "meta",
+        valueField: "body",
+        query: "order-desk:query:order:notes",
+        columns: [{ field: "title" }, { field: "meta" }, { field: "body" }],
+        rowActions: [
+          {
+            kind: "writeHandler",
+            id: "remind-note",
+            label: "order-desk.action.remind",
+            handler: "order-desk:write:order:remind",
+          },
+        ],
       },
     ],
   },

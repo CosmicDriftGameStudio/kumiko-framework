@@ -24,6 +24,27 @@ function validateGuidanceAction(
   }
 }
 
+function validateStepsPlacement(
+  ctx: ScreenValidationContext,
+  screenId: string,
+  screen: ProjectionDetailScreenDefinition,
+): void {
+  const tab = screen.steps?.placement?.tab;
+  if (tab === undefined) return;
+  const problem =
+    screen.layout.mode !== "tabs"
+      ? 'needs layout.mode "tabs"'
+      : !screen.layout.sections.some((section) => section.id === tab)
+        ? `names tab "${tab}", which is not a section id on this screen`
+        : screen.progress?.placement === "beside-steps"
+          ? 'excludes progress.placement "beside-steps"'
+          : undefined;
+  if (problem === undefined) return;
+  throw bootRuleError(PROJECTION_DETAIL_RULES.presentationOptionInvalid, {
+    message: `[Feature ${ctx.feature.name}] Screen "${screenId}" (projectionDetail) steps.placement ${problem}.`,
+  });
+}
+
 function validateGuidanceOptions(
   ctx: ScreenValidationContext,
   screenId: string,
@@ -43,6 +64,7 @@ function validateGuidanceOptions(
         `"after-metrics" without metrics. Add metrics or remove the placement.`,
     });
   }
+  validateStepsPlacement(ctx, screenId, screen);
   const narrowLimit = screen.steps?.narrowLimit;
   if (narrowLimit !== undefined && (!Number.isInteger(narrowLimit) || narrowLimit < 1)) {
     throw bootRuleError(PROJECTION_DETAIL_RULES.stepsNarrowLimitInvalid, {

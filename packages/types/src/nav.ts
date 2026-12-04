@@ -1,5 +1,6 @@
 import type { AccessRule } from "./handlers.ts";
 import type { NavIconKey } from "./nav-icon.ts";
+import type { ListBadgeTone } from "./screen-entity-list.ts";
 import type { TargetRef } from "./target-ref.ts";
 import type { TreeAction } from "./tree-node.ts";
 
@@ -79,6 +80,31 @@ export type NavDefinition = {
   readonly workspaces?: readonly string[];
   // Admin area this entry belongs to. A workspace with a matching collectAdminArea lists it without naming the QN.
   readonly adminArea?: AdminNavArea;
+  /** Count pill at the right of the row, e.g. open reports. The renderer runs `query` with the viewer's rights and draws the number found in `field` of the answer, only while it is above 0; a failed query or missing rights draws nothing. */
+  readonly badge?: NavBadgeDefinition;
+  /** Only for a pure group (no `screen`, `target` or `provider`) at any level: draws it as a non-clickable section heading with no chevron, indented by its level, and its children are always visible once the parent is open. Default: a group below the top level is an expandable node. */
+  readonly display?: "heading";
+  /** Screens that share this one row (set by `reparentAppSchemaNavs` through `mergeInto`, not authored by hand). The row is active while any of them is open, and those screens show a tab bar with the whole group. */
+  readonly mergedScreens?: readonly NavMergedScreen[];
+};
+
+export type NavBadgeDefinition = {
+  /** Qualified name of a query handler. */
+  readonly query: string;
+  /** Field of the answer holding the number. */
+  readonly field: string;
+  /** Default "negative". */
+  readonly tone?: ListBadgeTone;
+};
+
+export type NavMergedScreen = {
+  /** Qualified screen name. */
+  readonly screen: string;
+  /** i18n key or literal label of the merged nav entry, used as the tab label. */
+  readonly label: string;
+  readonly order: number;
+  /** Role gate of the merged nav entry; the tab shows only to users it admits. Without it the screen's own `access` decides. */
+  readonly access?: AccessRule;
 };
 
 // A feature's content collection — a set of template-resources of one `kind`,

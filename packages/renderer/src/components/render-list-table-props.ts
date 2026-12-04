@@ -6,7 +6,7 @@ import type { RenderListProps } from "./render-list-types.ts";
 type Pick2<K extends keyof RenderListProps> = Pick<RenderListProps, K>;
 
 export function tableChromeProps(
-  p: Pick2<"onRowClick" | "description"> & {
+  p: Pick2<"onRowClick" | "description" | "footnote"> & {
     readonly composedEmptyState: ReactNode;
     readonly toolbarStart: ReactNode;
     readonly toolbarEnd: ReactNode;
@@ -14,11 +14,13 @@ export function tableChromeProps(
   },
 ) {
   const { onRowClick, composedEmptyState, toolbarStart, description, toolbarEnd, itemNoun } = p;
+  const { footnote } = p;
   return {
     ...(onRowClick !== undefined && { onRowClick }),
     ...(composedEmptyState !== undefined && { emptyState: composedEmptyState }),
     ...(toolbarStart !== undefined && { toolbarStart }),
     ...(description !== undefined && { toolbarDescription: description }),
+    ...(footnote !== undefined && { footnote }),
     ...(toolbarEnd !== undefined && { toolbarEnd }),
     ...(itemNoun !== undefined && { itemNoun }),
   };

@@ -137,6 +137,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.list.export-too-many":
       "More than {max} rows. Narrow the list with a filter and export again.",
     "kumiko.list.export-failed": "The export failed. Please try again.",
+    "kumiko.download.failed": "The download failed. Please try again.",
     "kumiko.list.view.menu": "View",
     "kumiko.list.view.columns": "Columns",
     "kumiko.list.view.density": "Density",
@@ -204,6 +205,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.list.count.other": "{count} entries",
     "kumiko.list.row-actions.more": "More actions",
     "kumiko.photo-grid.fallback-caption": "Photo {n}",
+    "kumiko.related-list.header-progress": "{done} of {total}",
     "kumiko.page-header.actions": "Page actions",
     "kumiko.list.actions": "Actions",
     "kumiko.sidebar.toggle": "Toggle sidebar",

@@ -14,8 +14,12 @@ export function projectionLeadProps(
   effectiveTranslate: Translate,
   emptyContent: ReturnType<typeof useProjectionListActions>["emptyContent"],
   isEmbeddedScreen: boolean,
+  total: number,
 ) {
   return {
+    ...(screen.footnote !== undefined && {
+      footnote: effectiveTranslate(screen.footnote, { total }),
+    }),
     // An embedding tile already shows the description in its section head.
     ...(screen.description !== undefined &&
       !isEmbeddedScreen && {
