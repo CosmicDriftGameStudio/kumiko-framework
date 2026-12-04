@@ -386,6 +386,28 @@ describe("record-detail-layout showcase — payments row tone", () => {
   });
 });
 
+describe("record-detail-layout showcase — facts page options", () => {
+  const facts = () => {
+    const screen = registry.getScreen("order-desk:screen:order-facts");
+    if (screen?.type !== "projectionDetail") throw new Error("expected projectionDetail");
+    return screen.layout.sections;
+  };
+
+  test("boots with a two-thirds and third pair, a ranged stacked-bars chart and textBlocks with a row action", () => {
+    expect(facts().map((section) => section.id)).toEqual(["address", "contact", "daily", "notes"]);
+    expect(facts()[0]).toMatchObject({ width: "two-thirds" });
+    expect(facts()[1]).toMatchObject({ width: "third" });
+    expect(facts()[2]).toMatchObject({
+      kind: "chart",
+      chart: { chart: "stacked-bars", ranges: { options: [{ value: "all" }, { days: 7 }] } },
+    });
+    expect(facts()[3]).toMatchObject({
+      display: "textBlocks",
+      rowActions: [{ kind: "writeHandler", id: "remind-note" }],
+    });
+  });
+});
+
 describe("record-detail-layout showcase — chart section and copyable field", () => {
   function detailLayout() {
     const detail = registry.getScreen("order-desk:screen:order-detail");

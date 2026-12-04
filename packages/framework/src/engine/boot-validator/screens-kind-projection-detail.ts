@@ -383,11 +383,11 @@ function validateProjectionDetailStatusTones(
   screen: ProjectionDetailScreenDefinition,
 ): void {
   for (const [statusValue, tone] of Object.entries(screen.header?.statusTones ?? {})) {
-    if (!isSelectOptionTone(tone)) {
+    if (tone !== "violet" && !isSelectOptionTone(tone)) {
       throw bootRuleError(PROJECTION_DETAIL_RULES.statusToneInvalid, {
         message:
           `[Feature ${featureName}] Screen "${screenId}" (projectionDetail) header.statusTones["${statusValue}"] ` +
-          `is "${String(tone)}" — expected one of ${SELECT_OPTION_TONES.join(", ")}.`,
+          `is "${String(tone)}" — expected one of ${[...SELECT_OPTION_TONES, "violet"].join(", ")}.`,
       });
     }
   }

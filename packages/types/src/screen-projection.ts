@@ -261,8 +261,8 @@ export type RecordHeaderSpec = {
   /** Record field whose value selects the `statusTones` entry, for a badge text that
    *  carries more than the state (e.g. "Terminated on 31.03.2027"). Defaults to `status`. */
   readonly statusToneField?: string;
-  /** Badge tone per `statusToneField` value (default: the `status` value); unlisted values fall back to the value heuristic. */
-  readonly statusTones?: { readonly [statusValue: string]: SelectOptionTone };
+  /** Badge tone per `statusToneField` value (default: the `status` value); unlisted values fall back to the value heuristic. `violet` is the list badge palette's violet. */
+  readonly statusTones?: { readonly [statusValue: string]: SelectOptionTone | "violet" };
 };
 
 // Same shape as `RowActionNavigate`'s screen/entity choice, minus the fields

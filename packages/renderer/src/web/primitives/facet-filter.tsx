@@ -112,7 +112,6 @@ function FacetSegment({
   return (
     <fieldset
       aria-label={facet.label}
-      data-testid={`facet-${facet.field}`}
       className="ml-auto inline-flex w-fit overflow-hidden rounded-md border border-border"
     >
       {chips.map((chip) => {
@@ -123,7 +122,6 @@ function FacetSegment({
             key={chip.id}
             type="button"
             aria-pressed={checked}
-            data-testid={`facet-${facet.field}-${chip.id}`}
             onClick={() => onChange(facet.field, chip.values)}
             className={cn(
               "whitespace-nowrap border-l border-border px-3 py-1.5 text-sm first:border-l-0",

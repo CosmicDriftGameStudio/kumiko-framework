@@ -13,7 +13,7 @@ import type {
   DataTableBulkWriteAction,
 } from "../data-table-bulk-types.ts";
 import type { Dispatcher, ListRowViewModel, Translate } from "../headless/index.ts";
-import { buildBulkDownloadAction, canTriggerDownload } from "./download-actions.ts";
+import { buildBulkDownloadAction } from "./download-actions.ts";
 import { useNavigateWithInitialValues } from "./nav.tsx";
 import { lastSegment } from "./qn.ts";
 import {
@@ -22,6 +22,7 @@ import {
   resolveRowText,
   writeRowAction,
 } from "./row-actions.ts";
+import { type UrlDownloader, useUrlDownloader } from "./text-file-saver-context.tsx";
 import { dispatcherErrorText } from "./write-failed-error.ts";
 
 type BulkRowAction = Extract<ListBulkAction, { readonly rowAction: string }>;
@@ -111,11 +112,14 @@ export function buildListBulkActions(options: {
   readonly translate: Translate;
   readonly dispatcher: Dispatcher;
   readonly openBulkForm?: OpenBulkForm;
+  readonly downloadUrl?: UrlDownloader;
 }): readonly DataTableBulkAction[] {
-  const { bulkActions, rowActions, translate, dispatcher, openBulkForm } = options;
+  const { bulkActions, rowActions, translate, dispatcher, openBulkForm, downloadUrl } = options;
   return bulkActions.flatMap((bulk): readonly DataTableBulkAction[] => {
     if (isBulkDownloadDeclaration(bulk)) {
-      return canTriggerDownload() ? [buildBulkDownloadAction(bulk, translate, dispatcher)] : [];
+      return downloadUrl === undefined
+        ? []
+        : [buildBulkDownloadAction(bulk, translate, dispatcher, downloadUrl)];
     }
     if (isBulkFormDeclaration(bulk)) {
       return openBulkForm === undefined ? [] : [buildBulkFormAction(bulk, translate, openBulkForm)];
@@ -136,6 +140,7 @@ export function useListBulk(options: {
 }): DataTableBulk | undefined {
   const { bulkActions, rowActions, translate, dispatcher, reload } = options;
   const navigateWithInitialValues = useNavigateWithInitialValues();
+  const downloadUrl = useUrlDownloader();
   return useMemo(() => {
     if (bulkActions === undefined || dispatcher === undefined) return undefined;
     const openBulkForm: OpenBulkForm = (action, ids) =>
@@ -149,8 +154,17 @@ export function useListBulk(options: {
       translate,
       dispatcher,
       openBulkForm,
+      ...(downloadUrl !== undefined && { downloadUrl }),
     });
     if (actions.length === 0) return undefined;
     return { actions, reload: () => refetchAfterWrite(reload) };
-  }, [bulkActions, rowActions, translate, dispatcher, reload, navigateWithInitialValues]);
+  }, [
+    bulkActions,
+    rowActions,
+    translate,
+    dispatcher,
+    reload,
+    navigateWithInitialValues,
+    downloadUrl,
+  ]);
 }

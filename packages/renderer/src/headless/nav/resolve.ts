@@ -11,6 +11,25 @@ function collapseFlagsOf(
   };
 }
 
+function navNodeOf(entry: NavDefinition, children: NavNode[]): NavNode {
+  return {
+    qualifiedName: entry.id,
+    label: entry.label,
+    order: entry.order ?? 0,
+    children,
+    ...(entry.icon !== undefined && { icon: entry.icon }),
+    ...(entry.screen !== undefined && { screen: entry.screen }),
+    ...(entry.target !== undefined && { target: entry.target }),
+    ...(entry.actions !== undefined && { actions: entry.actions }),
+    ...(entry.createAction !== undefined && { createAction: entry.createAction }),
+    ...(entry.provider !== undefined && { provider: entry.provider }),
+    ...(entry.badge !== undefined && { badge: entry.badge }),
+    ...(entry.display !== undefined && { display: entry.display }),
+    ...(entry.mergedScreens !== undefined && { mergedScreens: entry.mergedScreens }),
+    ...collapseFlagsOf(entry),
+  };
+}
+
 // Assembles the renderable nav tree from the registry's pre-grouped
 // indexes (topLevel + byParent). Walks top-down: each node is
 // access-checked; a hidden parent drops its entire subtree implicitly
@@ -41,22 +60,7 @@ export function resolveNavigation(options: ResolveNavigationOptions): NavTree {
     // would render as an empty, unclickable heading.
     if (children.length === 0 && isPureGroup(entry)) return null;
     children.sort(bySortKey);
-    return {
-      qualifiedName: entry.id,
-      label: entry.label,
-      order: entry.order ?? 0,
-      children,
-      ...(entry.icon !== undefined && { icon: entry.icon }),
-      ...(entry.screen !== undefined && { screen: entry.screen }),
-      ...(entry.target !== undefined && { target: entry.target }),
-      ...(entry.actions !== undefined && { actions: entry.actions }),
-      ...(entry.createAction !== undefined && { createAction: entry.createAction }),
-      ...(entry.provider !== undefined && { provider: entry.provider }),
-      ...(entry.badge !== undefined && { badge: entry.badge }),
-      ...(entry.display !== undefined && { display: entry.display }),
-      ...(entry.mergedScreens !== undefined && { mergedScreens: entry.mergedScreens }),
-      ...collapseFlagsOf(entry),
-    };
+    return navNodeOf(entry, children);
   }
 
   const roots: NavNode[] = [];

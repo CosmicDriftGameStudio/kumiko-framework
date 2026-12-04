@@ -7,12 +7,8 @@ import type { DataTableBulkFormAction } from "../data-table-bulk-types.ts";
 import { isHttpUrl } from "../headless/format/escape.ts";
 import type { Dispatcher, ListRowViewModel, Translate } from "../headless/index.ts";
 import { exportCsvPayloadOf } from "./export-csv-toolbar-action.ts";
+import type { UrlDownloader } from "./text-file-saver-context.tsx";
 import { dispatcherErrorText, WriteFailedError } from "./write-failed-error.ts";
-
-/** A browser download needs a DOM; native hosts have none, so their download actions are dropped. */
-export function canTriggerDownload(): boolean {
-  return typeof document !== "undefined";
-}
 
 // The url comes from a query result: only http(s) and same-origin paths may be navigated to.
 function isDownloadUrl(url: string): boolean {
@@ -31,28 +27,19 @@ function downloadFileOf(data: unknown): { readonly fileName: string; readonly ur
   return { fileName, url };
 }
 
-function triggerBrowserDownload(fileName: string, url: string): void {
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = fileName;
-  anchor.rel = "noopener";
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-}
-
 async function runDownloadQuery(
   dispatcher: Dispatcher,
   query: string,
   payload: Record<string, unknown>,
   translate: Translate,
+  downloadUrl: UrlDownloader,
 ): Promise<void> {
   const result = await dispatcher.query(query, payload);
   if (!result.isSuccess) {
     throw new WriteFailedError(result.error, dispatcherErrorText(result.error, translate));
   }
   const { fileName, url } = downloadFileOf(result.data);
-  triggerBrowserDownload(fileName, url);
+  downloadUrl(fileName, url);
 }
 
 export function buildDownloadToolbarAction(
@@ -60,6 +47,7 @@ export function buildDownloadToolbarAction(
   translate: Translate,
   dispatcher: Dispatcher,
   listPayload: Readonly<Record<string, unknown>>,
+  downloadUrl: UrlDownloader,
 ): ToolbarActionButton {
   const actionIcon = resolveActionIcon(action.id, action.icon);
   return {
@@ -70,7 +58,13 @@ export function buildDownloadToolbarAction(
     icon: actionIcon ?? "download",
     ...(action.disabled === true && { disabled: true as const }),
     onTrigger: () =>
-      runDownloadQuery(dispatcher, action.query, exportCsvPayloadOf(listPayload), translate),
+      runDownloadQuery(
+        dispatcher,
+        action.query,
+        exportCsvPayloadOf(listPayload),
+        translate,
+        downloadUrl,
+      ),
   };
 }
 
@@ -79,6 +73,7 @@ export function buildBulkDownloadAction(
   bulk: Extract<ListBulkAction, { readonly kind: "download" }>,
   translate: Translate,
   dispatcher: Dispatcher,
+  downloadUrl: UrlDownloader,
 ): DataTableBulkFormAction {
   return {
     id: bulk.id,
@@ -90,6 +85,7 @@ export function buildBulkDownloadAction(
         bulk.query,
         { ids: rows.slice(0, MAX_BULK_SELECTION).map((row) => row.id) },
         translate,
+        downloadUrl,
       ),
   };
 }

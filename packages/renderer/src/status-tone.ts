@@ -4,8 +4,8 @@ import { isOneOf } from "@cosmicdrift/kumiko-types/type-guards";
 
 export type StatusTone = "ok" | "warn" | "bad" | "critical" | "muted";
 
-/** Tones a select option can request: the status tones plus the brand `accent`. */
-export type StatusBadgeOptionTone = StatusTone | "accent";
+/** Tones a badge can request: the status tones plus the brand `accent` and the palette's `violet`. */
+export type StatusBadgeOptionTone = StatusTone | "accent" | "violet";
 
 // Status value -> StatusTone heuristic, shared by every surface that shows a
 // raw status value without a tone of its own (projectionDetail header badge,
@@ -46,7 +46,10 @@ const STATUS_TONE_BY_OPTION_TONE: Readonly<Record<SelectOptionTone, StatusBadgeO
 };
 
 // Own-key check: an unknown tone from an untyped definition must yield undefined so callers fall back to the value heuristic.
-export function statusToneForOptionTone(tone: SelectOptionTone): StatusBadgeOptionTone | undefined {
+export function statusToneForOptionTone(
+  tone: SelectOptionTone | "violet",
+): StatusBadgeOptionTone | undefined {
+  if (tone === "violet") return "violet";
   return Object.hasOwn(STATUS_TONE_BY_OPTION_TONE, tone)
     ? STATUS_TONE_BY_OPTION_TONE[tone]
     : undefined;
@@ -69,7 +72,7 @@ export function isSelectOptionTone(value: unknown): value is SelectOptionTone {
 /** Tone of one select value: the declared option tone, else the value heuristic. */
 export function statusToneForOption(
   value: string,
-  optionTones: { readonly [value: string]: SelectOptionTone | undefined } | undefined,
+  optionTones: { readonly [value: string]: SelectOptionTone | "violet" | undefined } | undefined,
 ): StatusBadgeOptionTone | undefined {
   const declared =
     optionTones !== undefined && Object.hasOwn(optionTones, value) ? optionTones[value] : undefined;

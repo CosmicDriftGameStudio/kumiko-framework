@@ -907,10 +907,8 @@ export type DataTableProps = {
   };
   /** Hint at the left of the toolbar (relatedList tab description). */
   readonly toolbarDescription?: string;
-  /** Muted note under the table (already translated). */
   readonly footnote?: string;
-  /** Noun for the footer count ("1–19 of 19 leases", "1 position"),
-   *  resolved for the given count. Omitted = generic "entries" wording. */
+  /** Noun for the footer count ("1–19 of 19 leases", "1 position"), resolved for the given count; omitted = generic wording. */
   readonly itemNoun?: (count: number) => string;
   /** Infinite-scroll callback. When set, the renderer adds a bottom sentinel
    *  and calls `onReachEnd` when it enters the viewport (web:

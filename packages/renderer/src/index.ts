@@ -148,7 +148,9 @@ export { ScreenMissingState } from "./app/screen-shared.tsx";
 export {
   type TextFileSaver,
   TextFileSaverProvider,
+  type UrlDownloader,
   useTextFileSaver,
+  useUrlDownloader,
 } from "./app/text-file-saver-context.tsx";
 export type { TimelineBodyProps, TimelineBodyProviderProps } from "./app/timeline-body.tsx";
 export { TimelineBodyProvider, useTimelineBody } from "./app/timeline-body.tsx";

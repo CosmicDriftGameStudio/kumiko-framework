@@ -4,11 +4,8 @@ import type { Dispatcher, ListRowViewModel } from "../../headless/index.ts";
 import type { ActionNotice, ActionNotifier } from "../client-actions.tsx";
 import { buildListBulkActions } from "../list-bulk-actions.ts";
 import type { NavApi } from "../nav.tsx";
-import {
-  buildProjectionRowActions,
-  buildProjectionToolbarActions,
-  buildRecordActions,
-} from "../row-actions.ts";
+import { buildProjectionRowActions, buildRecordActions } from "../row-actions.ts";
+import { buildProjectionToolbarActions } from "../toolbar-actions.ts";
 
 const nav: NavApi = {
   route: undefined,

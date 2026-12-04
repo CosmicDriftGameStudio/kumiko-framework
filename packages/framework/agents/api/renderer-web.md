@@ -519,8 +519,8 @@ type DataTableProps = DataTableTableBlock & {
     onPageSizeChange?: (next: number) => void;
   }; // Pagination state and callback.
   toolbarDescription?: string; // Hint at the left of the toolbar (relatedList tab description).
-  footnote?: string; // Muted note under the table (already translated).
-  itemNoun?: (count: number) => string; // Noun for the footer count ("1–19 of 19 leases", "1 position"), resolved for the given count.
+  footnote?: string;
+  itemNoun?: (count: number) => string; // Noun for the footer count ("1–19 of 19 leases", "1 position"), resolved for the given count; omitted = generic wording.
   onReachEnd?: () => void; // Infinite-scroll callback.
   loadingMore?: boolean;
   hasMore?: boolean; // When false and `onReachEnd` is set, the renderer shows an end-of-list message instead of the sentinel.

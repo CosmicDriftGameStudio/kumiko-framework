@@ -569,6 +569,10 @@ export type EditRelatedListSection = EditSectionPresentation & {
    *  handler must accept `filters` in its Zod schema — the boot-validator
    *  checks both. Selected values ride along as `payload.filters`. */
   readonly facets?: readonly ListFacetSpec[];
+  /** Initial facet selection per facet `field`: option values (select facets) or a boolean.
+   *  Applied on first render and sent in `payload.filters` of the first query; clearing the facet
+   *  ("All" chip) drops it, and reset returns to it. Fields that are no facet are ignored. */
+  readonly defaultFilters?: Readonly<Record<string, readonly string[] | boolean>>;
   /** Row click opens the target entity's detail screen via ObjectTarget —
    *  the `detailFor` lookup owns the entity→screen mapping, so no screenId
    *  is named here. `idColumn` names the row key holding that id (default

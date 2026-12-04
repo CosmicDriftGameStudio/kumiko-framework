@@ -1,6 +1,10 @@
 import type { ReactNode } from "react";
+import type { ErrorNotice } from "../app/error-reference.tsx";
+import type { ListRowViewModel } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";
-import { usePrimitives } from "../primitives.tsx";
+import { type DataTableRowAction, usePrimitives } from "../primitives.tsx";
+import { editActionOf } from "./related-photo-grid.tsx";
+import { RenderEditActionButton } from "./render-edit-action-button.tsx";
 
 type TextBlockFields = {
   readonly titleField?: string;
@@ -8,21 +12,51 @@ type TextBlockFields = {
   readonly valueField: string;
 };
 
+function noopActionError(): void {}
+
 function textOf(row: Readonly<Record<string, unknown>>, field: string | undefined): string {
   const value = field === undefined ? undefined : row[field];
   if (typeof value === "string") return value;
   return typeof value === "number" ? String(value) : "";
 }
 
+function BlockActions({
+  actions,
+  vm,
+  onActionError,
+}: {
+  readonly actions: readonly DataTableRowAction[];
+  readonly vm: ListRowViewModel;
+  readonly onActionError: (notice: ErrorNotice | null) => void;
+}): ReactNode {
+  const { Button, Dialog } = usePrimitives();
+  return actions
+    .filter((action) => action.isVisible?.(vm) !== false)
+    .map((action) => (
+      <RenderEditActionButton
+        key={action.id}
+        action={editActionOf(action, vm)}
+        Button={Button}
+        Dialog={Dialog}
+        onError={onActionError}
+      />
+    ));
+}
+
 // One box per row: title and muted meta line on top, the text in a bordered box, a copy button
-// for exactly that text.
+// for exactly that text. Row actions replace the built-in copy button, so a section that
+// declares its own copy action does not draw two.
 export function RelatedTextBlocks({
   rows,
   fields,
+  rowActions,
+  onActionError,
   testId,
 }: {
   readonly rows: readonly Readonly<Record<string, unknown>>[];
   readonly fields: TextBlockFields;
+  readonly rowActions?: readonly DataTableRowAction[] | undefined;
+  readonly onActionError?: (notice: ErrorNotice | null) => void;
   readonly testId?: string;
 }): ReactNode {
   const t = useTranslation();
@@ -49,13 +83,23 @@ export function RelatedTextBlocks({
                 )}
                 {meta !== "" && <Text variant="muted">{meta}</Text>}
               </FillContainer>
-              <CopyButton
-                text={value}
-                label={t("kumiko.copy.copy")}
-                copiedLabel={t("kumiko.copy.copied")}
-                variant="secondary"
-                {...(testId !== undefined && { testId: `${testId}-copy-${id}` })}
-              />
+              {rowActions !== undefined && rowActions.length > 0 ? (
+                <FillContainer className="flex-row items-center gap-2">
+                  <BlockActions
+                    actions={rowActions}
+                    vm={{ id, values: row }}
+                    onActionError={onActionError ?? noopActionError}
+                  />
+                </FillContainer>
+              ) : (
+                <CopyButton
+                  text={value}
+                  label={t("kumiko.copy.copy")}
+                  copiedLabel={t("kumiko.copy.copied")}
+                  variant="secondary"
+                  {...(testId !== undefined && { testId: `${testId}-copy-${id}` })}
+                />
+              )}
             </FillContainer>
             <FillContainer
               {...(testId !== undefined && { testId: `${testId}-value-${id}` })}

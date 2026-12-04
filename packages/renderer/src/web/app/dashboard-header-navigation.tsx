@@ -1,6 +1,6 @@
 import type { DashboardNavigateAction } from "@cosmicdrift/kumiko-framework/ui-types";
 import { type ReactNode, useMemo } from "react";
-import { buildProjectionToolbarActions } from "../../app/row-actions.ts";
+import { buildProjectionToolbarActions } from "../../app/toolbar-actions.ts";
 import { useGatedToolbarActions } from "../../app/use-gated-toolbar-actions.tsx";
 import { ToolbarActionView } from "../../components/render-list-toolbar-action.tsx";
 import type { Translate } from "../../headless/index.ts";

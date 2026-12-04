@@ -36,12 +36,39 @@ describe("timeseries lines", () => {
 
   test("draws one line per entry and a legend with label and legend value", async () => {
     renderDashboard(chartScreen("timeseries"), handlers, { locale: "en" });
-    await screen.findByTestId("timeseries-line-visits");
-    expect(screen.getByTestId("timeseries-line-orders")).toBeTruthy();
+    await screen.findByTestId("chart-legend-visits");
+    expect(document.querySelectorAll('path[stroke-linejoin="round"]')).toHaveLength(2);
     const visits = screen.getByTestId("chart-legend-visits");
     expect(visits.textContent).toContain("Visits");
     expect(visits.textContent).toContain("412 yesterday");
     expect(screen.getByTestId("chart-legend-orders").textContent).toBe("Orders");
+  });
+});
+
+describe("timeseries legend value", () => {
+  test("a legend value follows its label after a comma", async () => {
+    renderDashboard(
+      chartScreen("timeseries"),
+      {
+        "demo:query:metric:chart": () =>
+          ok({
+            windowStartMs: day1,
+            windowEndMs: day1 + 9 * DAY,
+            lines: [
+              {
+                key: "active",
+                label: "aktiv",
+                points: dailyPoints(10),
+                legendValue: "gestern 412",
+              },
+            ],
+          }),
+      },
+      { locale: "en" },
+    );
+    expect((await screen.findByTestId("chart-legend-active")).textContent).toBe(
+      "aktiv, gestern 412",
+    );
   });
 });
 
@@ -94,8 +121,7 @@ describe("list panel head", () => {
     renderDashboard(listScreen({ countBadge: { field: "openCount" } }), rowsHandler(4), {
       locale: "en",
     });
-    const badge = await screen.findByTestId("dashboard-panel-open-count-badge");
-    expect(badge.textContent).toBe("4");
+    expect((await screen.findByText("4")).textContent).toBe("4");
   });
 
   test("countBadge draws nothing for 0", async () => {
@@ -103,7 +129,7 @@ describe("list panel head", () => {
       locale: "en",
     });
     await screen.findByText("Row");
-    expect(screen.queryByTestId("dashboard-panel-open-count-badge")).toBeNull();
+    expect(screen.queryByText("0")).toBeNull();
   });
 
   test("subtitlePlacement below puts the subtitle in the title column, aside keeps it on the right", async () => {

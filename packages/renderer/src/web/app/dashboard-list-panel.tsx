@@ -365,13 +365,7 @@ function labelParamsTitleFrom(
 function listCountBadge(panel: DashboardListPanel, data: ListEnvelope): ReactNode {
   const { countBadge } = panel;
   if (countBadge === undefined || !isRecord(data)) return null;
-  return (
-    <CountPill
-      count={data[countBadge.field]}
-      tone={countBadge.tone}
-      testId={`dashboard-panel-${panel.id}-count-badge`}
-    />
-  );
+  return <CountPill count={data[countBadge.field]} tone={countBadge.tone} />;
 }
 
 function listSubtitleFrom(

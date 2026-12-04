@@ -2942,7 +2942,7 @@ type WizardStepGroupProps = { // Wraps a single wizard step so it stays mounted 
 ## packages/renderer/src/status-tone.ts
 
 ```ts
-type StatusBadgeOptionTone = StatusTone | "accent"; // Tones a select option can request: the status tones plus the brand `accent`.
+type StatusBadgeOptionTone = StatusTone | "accent" | "violet"; // Tones a badge can request: the status tones plus the brand `accent` and the palette's `violet`.
 ```
 
 ## packages/renderer/src/web/app/client-plugin.tsx
@@ -3151,7 +3151,7 @@ type TimeseriesLine = {
   label: string; // Translated by the caller.
   points: TimeseriesPoint[];
   color: string; // Raw CSS color of the line and its legend swatch.
-  legendValue?: string; // Display-ready text after the label in the legend.
+  legendValue?: string; // Display-ready text in the legend, shown after the label, separated by a comma.
 };
 ```
 
@@ -5713,7 +5713,7 @@ type RecordHeaderSpec = {
   subtitleHref?: string; // Record field holding an absolute http(s) URL.
   statusToneField?: string; // Record field whose value selects the `statusTones` entry, for a badge text that carries more than the state (e.g. "Terminated on 31.03.2027").
   statusTones?: {
-    [statusValue: string]: SelectOptionTone;
+    [statusValue: string]: SelectOptionTone | "violet";
   }; // Badge tone per `statusToneField` value (default: the `status` value); unlisted values fall back to the value heuristic.
 };
 ```

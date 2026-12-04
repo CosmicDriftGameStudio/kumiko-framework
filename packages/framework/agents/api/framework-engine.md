@@ -603,6 +603,7 @@ type EditRelatedListSection = EditSectionPresentation & {
   serverSortFields?: string[]; // Derived by buildAppSchema, never authored (an authored value is overwritten): the columns the bound query orders itself, from its Zod `sort` param (enum literals, or for an `<entity>:list` query the fields its SQL sort accepts for every caller, so no field with its own `access.read`), plus `insertedAt` when the query can order by creation time.
   searchable?: boolean; // Renders a search box whose debounced term rides along as `payload.search` on this section's own query.
   facets?: ListFacetSpec[]; // User-toggleable facet dropdowns — same explicit-label `ListFacetSpec` as `projectionList.facets` (a relatedList has no entity to derive filterable fields from).
+  defaultFilters?: Readonly<Record<string, string[] | boolean>>; // Initial facet selection per facet `field`: option values (select facets) or a boolean.
   rowClick?: {
     entity: string;
     idColumn?: string;

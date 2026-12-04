@@ -82,7 +82,6 @@ export function NavGroupTabs({
         if (screenId === activeScreenId) return;
         nav.navigate({ ...(workspaceId !== undefined && { workspaceId }), screenId });
       }}
-      data-testid="nav-group-tabs"
       className="px-4 pt-3"
     >
       <TabsList variant="line">

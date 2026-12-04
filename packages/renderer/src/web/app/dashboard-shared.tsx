@@ -399,6 +399,44 @@ type QueryPanelProps<TData> = {
   readonly children: (data: TData, formats: DashboardFormats) => ReactNode;
 };
 
+function panelBodyOf<TData>({
+  panel,
+  label,
+  translate,
+  skeleton,
+  isEmpty,
+  children,
+  formats,
+  state: { data, error, loading, refetch },
+}: Pick<
+  QueryPanelProps<TData>,
+  "panel" | "label" | "translate" | "skeleton" | "isEmpty" | "children"
+> & {
+  readonly formats: DashboardFormats;
+  readonly state: UseQueryResult<TData>;
+}): { readonly body: ReactNode; readonly shown: TData | undefined } {
+  if (loading && data === null)
+    return { body: <PanelSkeleton shape={skeleton} />, shown: undefined };
+  if (error !== null) {
+    return {
+      body: <PanelError label={label} error={error} onRetry={() => void refetch()} />,
+      shown: undefined,
+    };
+  }
+  if (data === null || isEmpty(data)) {
+    return {
+      body: (
+        <EmptyState
+          title={translate(panel.emptyLabel ?? "kumiko.list.no-entries")}
+          description={panel.emptyHint !== undefined ? translate(panel.emptyHint) : undefined}
+        />
+      ),
+      shown: undefined,
+    };
+  }
+  return { body: children(data, formats), shown: data };
+}
+
 export function QueryPanel<TData>({
   panel,
   label,
@@ -423,23 +461,16 @@ export function QueryPanel<TData>({
     { ...(panel.resultField !== undefined && { resultField: panel.resultField }) },
   );
   useReportPanelLoaded(data, loading);
-  let body: ReactNode;
-  let shown: TData | undefined;
-  if (loading && data === null) {
-    body = <PanelSkeleton shape={skeleton} />;
-  } else if (error !== null) {
-    body = <PanelError label={label} error={error} onRetry={() => void refetch()} />;
-  } else if (data === null || isEmpty(data)) {
-    body = (
-      <EmptyState
-        title={translate(panel.emptyLabel ?? "kumiko.list.no-entries")}
-        description={panel.emptyHint !== undefined ? translate(panel.emptyHint) : undefined}
-      />
-    );
-  } else {
-    shown = data;
-    body = children(data, formats);
-  }
+  const { body, shown } = panelBodyOf({
+    panel,
+    label,
+    translate,
+    skeleton,
+    isEmpty,
+    children,
+    formats,
+    state: { data, error, loading, refetch },
+  });
   if (shown !== undefined && replaceShell !== undefined) return replaceShell(shown);
   return (
     <PanelShell

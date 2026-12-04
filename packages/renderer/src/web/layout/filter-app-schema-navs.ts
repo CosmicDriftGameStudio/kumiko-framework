@@ -14,6 +14,51 @@ export type NavReparentOverride = {
 
 type SchemaNav = NonNullable<FeatureSchema["navs"]>[number];
 
+// A hidden or itself merged target is dropped, which would take the merged screen with it.
+function canMergeInto(
+  mergeInto: string,
+  navQn: string,
+  existingNavQns: ReadonlySet<string>,
+  overrides: ReadonlyMap<string, NavReparentOverride>,
+): boolean {
+  const target = overrides.get(mergeInto);
+  return (
+    mergeInto !== navQn &&
+    existingNavQns.has(mergeInto) &&
+    target?.hidden !== true &&
+    target?.mergeInto === undefined
+  );
+}
+
+function mergedScreenOf(
+  featureName: string,
+  nav: SchemaNav,
+  screen: string,
+  override: NavReparentOverride,
+): NavMergedScreenOf {
+  return {
+    screen: qualifyScreenId(featureName, screen),
+    label: override.label ?? nav.label,
+    order: override.order ?? nav.order ?? 0,
+    ...(nav.access !== undefined && { access: nav.access }),
+  };
+}
+
+function rewrittenNav(
+  nav: SchemaNav,
+  override: NavReparentOverride | undefined,
+  merged: readonly NavMergedScreenOf[] | undefined,
+): SchemaNav {
+  if (override === undefined && merged === undefined) return nav;
+  return {
+    ...nav,
+    ...(override?.parent !== undefined && { parent: override.parent }),
+    ...(override?.order !== undefined && { order: override.order }),
+    ...(override?.label !== undefined && { label: override.label }),
+    ...(merged !== undefined && { mergedScreens: merged }),
+  };
+}
+
 // Rewrites the navs named in `overrides` (keyed by the nav's qualified QN):
 // parent/order, label, hiding and merging into another row. Every other nav and
 // schema field stays untouched. This is how an app reshapes a foreign,
@@ -41,26 +86,18 @@ export function reparentAppSchemaNavs(
         droppedNavQns.add(navQn);
         continue;
       }
+      const { mergeInto } = override;
       if (
-        override.mergeInto === undefined ||
-        override.mergeInto === navQn ||
-        !existingNavQns.has(override.mergeInto) ||
-        // A hidden or itself merged target is dropped, which would take the merged screen with it.
-        overrides.get(override.mergeInto)?.hidden === true ||
-        overrides.get(override.mergeInto)?.mergeInto !== undefined ||
-        nav.screen === undefined
+        mergeInto === undefined ||
+        nav.screen === undefined ||
+        !canMergeInto(mergeInto, navQn, existingNavQns, overrides)
       ) {
         continue;
       }
       droppedNavQns.add(navQn);
-      const merged = mergedByTarget.get(override.mergeInto) ?? [];
-      merged.push({
-        screen: qualifyScreenId(feature.featureName, nav.screen),
-        label: override.label ?? nav.label,
-        order: override.order ?? nav.order ?? 0,
-        ...(nav.access !== undefined && { access: nav.access }),
-      });
-      mergedByTarget.set(override.mergeInto, merged);
+      const merged = mergedByTarget.get(mergeInto) ?? [];
+      merged.push(mergedScreenOf(feature.featureName, nav, nav.screen, override));
+      mergedByTarget.set(mergeInto, merged);
     }
   }
   return {
@@ -72,18 +109,7 @@ export function reparentAppSchemaNavs(
         navs: feature.navs.flatMap((nav): SchemaNav[] => {
           const navQn = qualifyNavId(feature.featureName, nav.id);
           if (droppedNavQns.has(navQn)) return [];
-          const override = overrides.get(navQn);
-          const merged = mergedByTarget.get(navQn);
-          if (override === undefined && merged === undefined) return [nav];
-          return [
-            {
-              ...nav,
-              ...(override?.parent !== undefined && { parent: override.parent }),
-              ...(override?.order !== undefined && { order: override.order }),
-              ...(override?.label !== undefined && { label: override.label }),
-              ...(merged !== undefined && { mergedScreens: merged }),
-            },
-          ];
+          return [rewrittenNav(nav, overrides.get(navQn), mergedByTarget.get(navQn))];
         }),
       };
     }),

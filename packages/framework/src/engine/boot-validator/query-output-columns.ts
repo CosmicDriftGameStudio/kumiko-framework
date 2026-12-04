@@ -440,6 +440,35 @@ function checkSeriesSectionFields(
   }
 }
 
+type RelatedListDetailSection = Extract<DetailSection, { readonly kind: "relatedList" }>;
+
+function checkRelatedListSectionFields(
+  recordShape: ShapeLookup | undefined,
+  prefix: string,
+  screen: ProjectionDetailScreenDefinition,
+  section: RelatedListDetailSection,
+): void {
+  if (section.descriptionField !== undefined) {
+    const descriptionField = section.descriptionField;
+    checkFieldExists(
+      recordShape,
+      descriptionField,
+      () =>
+        `${prefix} section "${section.title ?? section.id ?? "(untitled)"}" descriptionField references field "${descriptionField}" which is not present in query "${screen.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
+    );
+  }
+  for (const facet of section.facets ?? []) {
+    if (facet.type !== "select" || facet.optionTonesField === undefined) continue;
+    const tonesField = facet.optionTonesField;
+    checkFieldExists(
+      recordShape,
+      tonesField,
+      () =>
+        `${prefix} section "${section.title ?? section.id ?? "(untitled)"}" facet "${facet.field}" optionTonesField references field "${tonesField}" which is not present in query "${screen.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
+    );
+  }
+}
+
 function checkSectionConditionFields(
   recordShape: ShapeLookup | undefined,
   prefix: string,
@@ -455,26 +484,8 @@ function checkSectionConditionFields(
         `${prefix} section "${section.title ?? "(untitled)"}" countField references field "${countField}" which is not present in query "${screen.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
     );
   }
-  if (section.kind === "relatedList" && section.descriptionField !== undefined) {
-    const descriptionField = section.descriptionField;
-    checkFieldExists(
-      recordShape,
-      descriptionField,
-      () =>
-        `${prefix} section "${section.title ?? section.id ?? "(untitled)"}" descriptionField references field "${descriptionField}" which is not present in query "${screen.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
-    );
-  }
   if (section.kind === "relatedList") {
-    for (const facet of section.facets ?? []) {
-      if (facet.type !== "select" || facet.optionTonesField === undefined) continue;
-      const tonesField = facet.optionTonesField;
-      checkFieldExists(
-        recordShape,
-        tonesField,
-        () =>
-          `${prefix} section "${section.title ?? section.id ?? "(untitled)"}" facet "${facet.field}" optionTonesField references field "${tonesField}" which is not present in query "${screen.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
-      );
-    }
+    checkRelatedListSectionFields(recordShape, prefix, screen, section);
   }
   checkVisibleWhenFields(
     recordShape,

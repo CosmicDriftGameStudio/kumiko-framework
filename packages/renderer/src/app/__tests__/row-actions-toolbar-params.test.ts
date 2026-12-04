@@ -3,7 +3,8 @@ import type { RelatedListToolbarAction } from "@cosmicdrift/kumiko-framework/ui-
 import type { Dispatcher } from "../../headless/index.ts";
 import { createMockDispatcher } from "../../testing.ts";
 import type { NavApi } from "../nav.tsx";
-import { buildProjectionToolbarActions, rowDisabledPredicate } from "../row-actions.ts";
+import { rowDisabledPredicate } from "../row-actions.ts";
+import { buildProjectionToolbarActions } from "../toolbar-actions.ts";
 
 const nav: NavApi = {
   route: undefined,

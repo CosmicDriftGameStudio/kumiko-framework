@@ -3,7 +3,7 @@ import { resolveActionIcon } from "@cosmicdrift/kumiko-types/action-icon";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import type { ToolbarActionButton } from "../components/render-list.tsx";
 import type { Dispatcher, Translate } from "../headless/index.ts";
-import type { TextFileSaver } from "./text-file-saver-context.tsx";
+import type { TextFileSaver, UrlDownloader } from "./text-file-saver-context.tsx";
 import { dispatcherErrorText, WriteFailedError } from "./write-failed-error.ts";
 
 /** What an exportCsv toolbar action needs from its list; a toolbar without a list (relatedList, dashboard) passes none and drops the action. */
@@ -12,6 +12,8 @@ export type ExportCsvSource = {
   readonly listPayload: Readonly<Record<string, unknown>>;
   /** Undefined where the platform cannot save a file (native). */
   readonly saveTextFile: TextFileSaver | undefined;
+  /** Undefined where the platform cannot download a url (native). */
+  readonly downloadUrl: UrlDownloader | undefined;
 };
 
 const PAGING_AND_SORT_KEYS = [

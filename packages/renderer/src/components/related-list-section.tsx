@@ -33,7 +33,6 @@ import { navigateWithReturnTo, useReturnHost } from "../app/return-to.tsx";
 import {
   buildDefaultEditRowAction,
   buildProjectionRowActions,
-  buildProjectionToolbarActions,
   buildRecordActions,
   findRowClickAction,
   isRowActionDisabled,
@@ -41,6 +40,8 @@ import {
   runProjectionRowNavigate,
 } from "../app/row-actions.ts";
 import { findEditScreenFor } from "../app/screen-access.ts";
+import { useUrlDownloader } from "../app/text-file-saver-context.tsx";
+import { buildProjectionToolbarActions } from "../app/toolbar-actions.ts";
 import { dispatcherErrorText } from "../app/write-failed-error.ts";
 import { useOptionalDispatcher } from "../context/dispatcher-context.tsx";
 import { useUserRoles } from "../context/user-roles-context.tsx";
@@ -771,6 +772,8 @@ function renderTilesOrBlocks({
               ...(section.titleField !== undefined && { titleField: section.titleField }),
               ...(section.metaField !== undefined && { metaField: section.metaField }),
             }}
+            rowActions={rowActions}
+            onActionError={onActionError}
             testId="related-text-blocks"
           />
         ),
@@ -899,6 +902,7 @@ export function RelatedListSection({
 
   const serverSort = relatedListServerSort(section, sort);
   const payload = useRelatedListPayload({ section, parentId, search, filterPayload, serverSort });
+  const downloadUrl = useUrlDownloader();
 
   const listRows = useRelatedListRows({
     section,
@@ -988,7 +992,7 @@ export function RelatedListSection({
         record,
         host,
         access: { appFeatures, userRoles },
-        exportCsv: { listPayload: payload, saveTextFile: undefined },
+        exportCsv: { listPayload: payload, saveTextFile: undefined, downloadUrl },
         ...(onOpenDrawer !== undefined && {
           openDrawer: onOpenDrawer,
         }),
@@ -997,6 +1001,7 @@ export function RelatedListSection({
       appFeatures,
       userRoles,
       payload,
+      downloadUrl,
       section.toolbarActions,
       section.parentParam,
       section.parentFilter,

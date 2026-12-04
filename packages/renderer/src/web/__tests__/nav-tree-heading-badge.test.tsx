@@ -51,14 +51,13 @@ describe("NavTree count badge", () => {
 
   test("shows the number while above 0", async () => {
     renderTree(badgeSchema, () => ({ open: 3 }));
-    const badge = await screen.findByTestId("nav-count-badge-inbox");
-    expect(badge.textContent).toBe("3");
+    expect((await screen.findByText("3")).closest("li")?.textContent).toContain("Inbox");
   });
 
   test("shows nothing for 0", async () => {
     renderTree(badgeSchema, () => ({ open: 0 }));
     await screen.findByText("Inbox");
-    expect(screen.queryByTestId("nav-count-badge-inbox")).toBeNull();
+    expect(screen.queryByText("0")).toBeNull();
   });
 });
 
@@ -73,7 +72,7 @@ describe("NavTree count badge on a row without screen", () => {
       ]),
       () => ({ open: 4 }),
     );
-    expect((await screen.findByTestId("nav-count-badge-area")).textContent).toBe("4");
+    expect((await screen.findByText("4")).textContent).toBe("4");
   });
 
   test("a heading row shows the number", async () => {
@@ -85,7 +84,7 @@ describe("NavTree count badge on a row without screen", () => {
       ]),
       () => ({ open: 2 }),
     );
-    expect((await screen.findByTestId("nav-count-badge-sub")).textContent).toBe("2");
+    expect((await screen.findByText("2")).closest("li")?.textContent).toContain("SubHeading");
   });
 });
 
@@ -99,9 +98,9 @@ describe("NavTree heading group", () => {
       ]),
       () => ({}),
     );
-    const heading = screen.getByTestId("nav-heading-sub");
-    expect(heading.textContent).toBe("SubHeading");
+    const heading = screen.getByText("SubHeading");
+    expect(heading.tagName).toBe("LI");
     expect(heading.querySelector("button")).toBeNull();
-    expect(screen.getByText("ChildEntry")).toBeTruthy();
+    expect(heading.nextElementSibling?.textContent).toContain("ChildEntry");
   });
 });

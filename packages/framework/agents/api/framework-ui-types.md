@@ -849,7 +849,7 @@ type RelatedListRowTone = Exclude<FieldCondition, boolean> & { // Row tint rule:
   fill?: true; // Light background in the tone color in addition to the left stripe.
   tone: SelectOptionTone;
 };
-type RelatedListToolbarAction = (Extract<ToolbarAction, { kind: "navigate"; }> & { visible?: FieldCondition; params?: RowFieldExtractor; }) | (Extract<ToolbarAction, { kind: "writeHandler"; }> & { visible?: FieldCondition; params?: RowFieldExtractor; }) | (Extract<ToolbarAction, { kind: "drawer"; }> & { visible?: FieldCondition; params?: RowFieldExtractor; }) | (Extract<ToolbarAction, { kind: "exportCsv"; }> & { visible?: FieldCondition; params?: undefined; });
+type RelatedListToolbarAction = (Extract<ToolbarAction, { kind: "navigate"; }> & { visible?: FieldCondition; params?: RowFieldExtractor; }) | (Extract<ToolbarAction, { kind: "writeHandler"; }> & { visible?: FieldCondition; params?: RowFieldExtractor; }) | (Extract<ToolbarAction, { kind: "drawer"; }> & { visible?: FieldCondition; params?: RowFieldExtractor; }) | (Extract<ToolbarAction, { kind: "exportCsv"; }> & { visible?: FieldCondition; params?: undefined; }) | (Extract<ToolbarAction, { kind: "download"; …;
 type RowActionActive = { // Draws an inline row-action button as pressed (`aria-pressed`) while the row matches `when`.
   when: Exclude<FieldCondition, boolean>;
   style?: "danger";

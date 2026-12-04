@@ -1464,6 +1464,28 @@ describe("record-detail-layout showcase — payments row tone", () => {
   });
 });
 
+describe("record-detail-layout showcase — facts page options", () => {
+  const facts = () => {
+    const screen = registry.getScreen("order-desk:screen:order-facts");
+    if (screen?.type !== "projectionDetail") throw new Error("expected projectionDetail");
+    return screen.layout.sections;
+  };
+
+  test("boots with a two-thirds and third pair, a ranged stacked-bars chart and textBlocks with a row action", () => {
+    expect(facts().map((section) => section.id)).toEqual(["address", "contact", "daily", "notes"]);
+    expect(facts()[0]).toMatchObject({ width: "two-thirds" });
+    expect(facts()[1]).toMatchObject({ width: "third" });
+    expect(facts()[2]).toMatchObject({
+      kind: "chart",
+      chart: { chart: "stacked-bars", ranges: { options: [{ value: "all" }, { days: 7 }] } },
+    });
+    expect(facts()[3]).toMatchObject({
+      display: "textBlocks",
+      rowActions: [{ kind: "writeHandler", id: "remind-note" }],
+    });
+  });
+});
+
 describe("record-detail-layout showcase — chart section and copyable field", () => {
   function detailLayout() {
     const detail = registry.getScreen("order-desk:screen:order-detail");
@@ -1860,6 +1882,18 @@ export function createOrderDeskFeature(): FeatureDefinition {
     });
 
     r.queryHandler({
+      name: "order:notes",
+      schema: rowIdSchema,
+      handler: async () => ({
+        rows: [
+          { id: "n1", title: "Delivery", meta: "24 characters", body: "Leave at the back door." },
+          { id: "n2", title: "Invoice", meta: "18 characters", body: "Send to accounting." },
+        ],
+      }),
+      access: accessRoles,
+    });
+
+    r.queryHandler({
       name: "order:remind-preview",
       schema: remindPreviewSchema,
       handler: async (query) => answerRemindPreview(query.payload),
@@ -1987,6 +2021,10 @@ export const ORDER_DESK_I18N = {
   "screen:order-facts.title": { en: "Order facts" },
   "order-desk.facts.contact": { en: "Contact" },
   "order-desk.facts.address": { en: "Address" },
+  "order-desk.facts.daily": { en: "Orders per day" },
+  "order-desk.facts.range-all": { en: "Since start" },
+  "order-desk.facts.range-7d": { en: "7 days" },
+  "order-desk.facts.notes": { en: "Notes" },
   "order-desk.tab.items": { en: "Items" },
   "order-desk.tab.payments": { en: "Payments" },
   "order-desk.tab.details": { en: "Details" },
@@ -2558,6 +2596,20 @@ export function answerOrderDetail(id: string) {
         { atMs: Date.UTC(2026, 7, 21), value: 1248 },
         { atMs: Date.UTC(2026, 7, 22), value: 1248 },
         { atMs: Date.UTC(2026, 7, 23), value: 312 },
+      ],
+    },
+    ordersPerDay: {
+      windowStartMs: Date.UTC(2026, 7, 1),
+      windowEndMs: Date.UTC(2026, 7, 10),
+      series: [
+        {
+          key: "orders",
+          label: "Orders",
+          points: Array.from({ length: 10 }, (_, day) => ({
+            atMs: Date.UTC(2026, 7, 1 + day),
+            value: 2 + (day % 4),
+          })),
+        },
       ],
     },
     shippingAddress: "Karl-Marx-Straße 12, 12043 Berlin",
@@ -3239,18 +3291,60 @@ export const orderFactsScreen: ScreenDefinition = {
   // Two short stacked sections need no "On this page" index.
   pageNavigation: false,
   layout: {
+    // Widths and stacking need the cards style.
+    sectionStyle: "cards",
     sections: [
-      {
-        id: "contact",
-        kind: "fields",
-        title: "order-desk.facts.contact",
-        fields: ["salesRep"],
-      },
+      // A 2:1 row: the wide card first, the narrow one beside it.
       {
         id: "address",
         kind: "fields",
         title: "order-desk.facts.address",
+        width: "two-thirds",
         fields: ["shippingAddress", "billingAddress"],
+      },
+      {
+        id: "contact",
+        kind: "fields",
+        title: "order-desk.facts.contact",
+        width: "third",
+        fields: ["salesRep"],
+      },
+      {
+        // One bar per day; the range switch keeps the last N daily buckets.
+        id: "daily",
+        kind: "chart",
+        title: "order-desk.facts.daily",
+        field: "ordersPerDay",
+        chart: {
+          chart: "stacked-bars",
+          ranges: {
+            default: "all",
+            options: [
+              { value: "all", label: "order-desk.facts.range-all" },
+              { value: "7d", label: "order-desk.facts.range-7d", days: 7 },
+            ],
+          },
+        },
+      },
+      {
+        // One block per row with its text; the row action sits right-aligned in the block's header.
+        id: "notes",
+        kind: "relatedList",
+        title: "order-desk.facts.notes",
+        display: "textBlocks",
+        titleField: "title",
+        metaField: "meta",
+        valueField: "body",
+        query: "order-desk:query:order:notes",
+        columns: [{ field: "title" }, { field: "meta" }, { field: "body" }],
+        rowActions: [
+          {
+            kind: "writeHandler",
+            id: "remind-note",
+            label: "order-desk.action.remind",
+            handler: "order-desk:write:order:remind",
+          },
+        ],
       },
     ],
   },

@@ -999,7 +999,6 @@ describe("validateBoot — dashboard panel gates, stat-group subtitle and stacke
   test.each([
     ["markerKinds", { markerKinds: { payoff: { tone: "positive" } } }],
     ["legendTotals", { legendTotals: false }],
-    ["ranges", { ranges: RANGES }],
     ["brush", { brush: true }],
     ["dateFormat", { dateFormat: "month" }],
     ["initialWindow", { initialWindow: "from-today" }],
@@ -1010,6 +1009,15 @@ describe("validateBoot — dashboard panel gates, stat-group subtitle and stacke
     expect(() => validateBoot([feature])).toThrow(
       new RegExp(`sets ${prop} on chart "stacked-bars"`),
     );
+  });
+
+  test("accepts ranges on stacked-bars but still rejects them on segment-bars", () => {
+    expect(() =>
+      validateBoot([gatedFeature([{ ...AREA, chart: "stacked-bars", ranges: RANGES }])]),
+    ).not.toThrow();
+    expect(() =>
+      validateBoot([gatedFeature([{ ...AREA, chart: "segment-bars", ranges: RANGES }])]),
+    ).toThrow(/sets ranges on chart "segment-bars"/);
   });
 
   test.each([

@@ -794,15 +794,13 @@ export function CellIcon({
 export function CountPill({
   count,
   tone,
-  testId,
 }: {
   readonly count: unknown;
   readonly tone: ListBadgeTone | undefined;
-  readonly testId: string;
 }): ReactNode {
   if (typeof count !== "number" || !(count > 0)) return null;
   return (
-    <StatusBadge tone={LIST_BADGE_TONE[tone ?? "negative"] ?? "bad"} dot={false} testId={testId}>
+    <StatusBadge tone={LIST_BADGE_TONE[tone ?? "negative"] ?? "bad"} dot={false}>
       {String(count)}
     </StatusBadge>
   );
@@ -972,7 +970,6 @@ function DataTableCellBody({
         loading="lazy"
         decoding="async"
         referrerPolicy="no-referrer"
-        data-testid="cell-image-url"
         className="size-8 rounded-md border bg-muted object-cover"
       />
     );

@@ -62,7 +62,7 @@ describe("DataTable cell icon, badge detail and image URL", () => {
     );
     const detail = screen.getByText("since Monday");
     expect(detail.className).toContain("text-muted-foreground");
-    expect(screen.getByText("Open")).toBeDefined();
+    expect(detail.previousElementSibling?.textContent).toBe("Open");
   });
 
   test("badgeDetailField draws nothing when the row has no detail", () => {

@@ -327,7 +327,7 @@ type SeriesEnvelope = {
 
 type LineEnvelope = SeriesEnvelope & {
   readonly dashed?: boolean;
-  /** Timeseries legend text after the label, display-ready. */
+  /** Timeseries legend text, display-ready; shown after the label, separated by a comma. */
   readonly legendValue?: string;
 };
 

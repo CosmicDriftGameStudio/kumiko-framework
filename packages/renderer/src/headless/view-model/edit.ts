@@ -305,6 +305,9 @@ function relatedListQueryProps(sectionSpec: EditRelatedListSection) {
     }),
     ...(sectionSpec.searchable !== undefined && { searchable: sectionSpec.searchable }),
     ...(sectionSpec.facets !== undefined && { facets: sectionSpec.facets }),
+    ...(sectionSpec.defaultFilters !== undefined && {
+      defaultFilters: sectionSpec.defaultFilters,
+    }),
   };
 }
 

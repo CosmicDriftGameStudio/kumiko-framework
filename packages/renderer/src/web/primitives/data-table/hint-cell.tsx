@@ -105,6 +105,21 @@ export function hintSentenceClass(
   return cn(weight, plainSentence !== true && tone !== undefined && HINT_TONE_TEXT_CLASS[tone]);
 }
 
+function hintToneOf(
+  hint: ListColumnHintViewModel,
+  row: Readonly<Record<string, unknown>>,
+): SelectOptionTone | undefined {
+  const toneValue = hint.toneField === undefined ? undefined : row[hint.toneField];
+  return isSelectOptionTone(toneValue) ? toneValue : undefined;
+}
+
+function hintDetailOf(
+  hint: ListColumnHintViewModel,
+  row: Readonly<Record<string, unknown>>,
+): string | undefined {
+  return hint.detailField === undefined ? undefined : nonEmptyText(row[hint.detailField]);
+}
+
 /** "To do" cell: an emphasized sentence in the row tone with an optional muted second line. */
 export function HintCell({
   value,
@@ -124,9 +139,8 @@ export function HintCell({
   const { reason, reasonOpen, toggleReason, boxInRow, boxId } = useHintReason(hint, row);
   const sentence = nonEmptyText(value);
   if (sentence === undefined) return <EmptyHint label={hint.emptyLabel} onOpen={onOpen} />;
-  const toneValue = hint.toneField === undefined ? undefined : row[hint.toneField];
-  const tone = isSelectOptionTone(toneValue) ? toneValue : undefined;
-  const detail = hint.detailField === undefined ? undefined : nonEmptyText(row[hint.detailField]);
+  const tone = hintToneOf(hint, row);
+  const detail = hintDetailOf(hint, row);
   const inlineDetail = detail !== undefined && hint.detailPlacement === "inline";
   const sentenceClass = hintSentenceClass(tone, hint.plainSentence);
   return (

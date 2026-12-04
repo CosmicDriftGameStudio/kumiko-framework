@@ -186,6 +186,18 @@ export function createOrderDeskFeature(): FeatureDefinition {
     });
 
     r.queryHandler({
+      name: "order:notes",
+      schema: rowIdSchema,
+      handler: async () => ({
+        rows: [
+          { id: "n1", title: "Delivery", meta: "24 characters", body: "Leave at the back door." },
+          { id: "n2", title: "Invoice", meta: "18 characters", body: "Send to accounting." },
+        ],
+      }),
+      access: accessRoles,
+    });
+
+    r.queryHandler({
       name: "order:remind-preview",
       schema: remindPreviewSchema,
       handler: async (query) => answerRemindPreview(query.payload),

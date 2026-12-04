@@ -66,7 +66,6 @@ import {
   buildClientActionRowAction,
   buildDefaultEditRowAction,
   buildDrawerRowAction,
-  buildProjectionToolbarActions,
   buildWriteHandlerRowAction,
   findRowClickAction,
   isRowActionDisabled,
@@ -82,7 +81,8 @@ import {
   isEntityEditScreenOfEntity,
   useNavigateToCreateFor,
 } from "./screen-shared.tsx";
-import { useTextFileSaver } from "./text-file-saver-context.tsx";
+import { useTextFileSaver, useUrlDownloader } from "./text-file-saver-context.tsx";
+import { buildProjectionToolbarActions } from "./toolbar-actions.ts";
 import { buildTrashFacet, TRASH_FACET_FIELD, withTrashValue } from "./trash-facet.ts";
 import { useEntityFacetValueCounts } from "./use-entity-facet-value-counts.ts";
 import { useEntityListPayload } from "./use-entity-list-payload.ts";
@@ -759,6 +759,7 @@ function EntityListBody({
   const bulk = trashActive ? undefined : declaredBulk;
 
   const saveTextFile = useTextFileSaver();
+  const downloadUrl = useUrlDownloader();
   // ToolbarActions: Schema → Resolved-Form (analog rowActions), shared with
   // projectionList and relatedList sections via buildProjectionToolbarActions.
   const resolvedToolbarActions = useMemo(
@@ -772,12 +773,13 @@ function EntityListBody({
         openDrawer,
         host,
         access: { appFeatures, userRoles },
-        exportCsv: { listPayload: queryPayload, saveTextFile },
+        exportCsv: { listPayload: queryPayload, saveTextFile, downloadUrl },
       }),
     [
       screen.toolbarActions,
       queryPayload,
       saveTextFile,
+      downloadUrl,
       effectiveTranslate,
       nav,
       host,

@@ -651,6 +651,7 @@ export type EditRelatedListSectionViewModel = Pick<
   readonly serverSortFields?: readonly string[];
   readonly searchable?: boolean;
   readonly facets?: readonly ListFacetSpec[];
+  readonly defaultFilters?: EditRelatedListSection["defaultFilters"];
   readonly rowClick?: { readonly entity: string; readonly idColumn?: string };
   readonly rowActions?: readonly RowAction[];
   readonly rowActionMode?: RowActionMode;

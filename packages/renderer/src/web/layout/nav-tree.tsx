@@ -17,7 +17,7 @@ import type {
   TreeNode,
 } from "@cosmicdrift/kumiko-framework/engine";
 import type { NavDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
-import { ChevronDown, ChevronRight, type Folder, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, Plus } from "lucide-react";
 import {
   createContext,
   type ReactNode,
@@ -34,20 +34,12 @@ import type { NavNode, NavRegistrySlice } from "../../headless/index.ts";
 import { resolveNavigation } from "../../headless/index.ts";
 import { createLiveRefetchScheduler } from "../../hooks/live-refetch-scheduler.ts";
 import type { AppSchema, FeatureSchema } from "../../index.ts";
-import {
-  lastSegment,
-  toAppSchema,
-  useLiveEvents,
-  useNav,
-  useQuery,
-  useTranslation,
-} from "../../index.ts";
+import { lastSegment, toAppSchema, useLiveEvents, useNav, useTranslation } from "../../index.ts";
 import { KumikoLink } from "../app/nav.tsx";
 import { useNavEntities, useNavProviders } from "../app/nav-providers-context.tsx";
 import { DrawnSearch } from "../drawn-icons.ts";
 import { NAV_ICONS } from "../icons.tsx";
 import { cn } from "../lib/cn.ts";
-import { CountPill } from "../primitives/data-table-cell.tsx";
 import {
   SidebarGroup,
   SidebarGroupContent,
@@ -62,16 +54,13 @@ import {
   SidebarMenuSubItem,
   useSidebar,
 } from "../ui/sidebar.tsx";
+import { EMPTY_BADGES, NavBadge, NavBadgesContext } from "./nav-badge.tsx";
 import { collapsedByDefaultNames, usePersistedNavCollapse } from "./nav-collapse-state.ts";
+import { NAV_ICON_LOOKUP, NavLeadingIcon } from "./nav-leading-icon.tsx";
 import { resolveParentScreenId } from "./shell-breadcrumb.ts";
-import { useShellNavIcons, useShellNavStyle } from "./shell-style.tsx";
+import { useShellNavStyle } from "./shell-style.tsx";
 import { useDispatchTarget } from "./target-resolver-stub.tsx";
 import { parseTargetFromSearchParams } from "./target-url.ts";
-
-// Widened alias for the two lookup sites below, which index by the plain
-// `string` icon key of the resolved NavNode/TreeAction tree — not the
-// closed NavIconKey union NAV_ICONS itself is typed against.
-const NAV_ICON_LOOKUP: Readonly<Record<string, typeof Folder | undefined>> = NAV_ICONS;
 
 export type NavTreeProps = {
   // Accepts both shapes: AppSchema (multi-feature) and FeatureSchema (legacy
@@ -92,9 +81,6 @@ export type NavTreeProps = {
   // such as tier badges that do not belong in the static schema.
   readonly navBadges?: ReadonlyMap<string, ReactNode>;
 };
-
-const EMPTY_BADGES: ReadonlyMap<string, ReactNode> = new Map();
-const NavBadgesContext = createContext<ReadonlyMap<string, ReactNode>>(EMPTY_BADGES);
 
 // The filter is inactive when `q` is empty (`matches` accepts everything).
 // `matches` resolves the node's label the way the tree shows it, so the search
@@ -299,53 +285,6 @@ export function NavTree({
   );
 }
 
-// The runtime badge slot is keyed by the bare nav ID. With no entry it
-// renders nothing, avoiding layout shift. shrink-0 and ml-auto move it to the
-// right edge while the truncated label gives up space.
-// The declared count badge belongs on the row whether or not it is clickable.
-// The runtime badge slot is keyed by the bare nav ID, so it stays on screen/target
-// leaves: a container that shares its last segment with a leaf must not show the
-// leaf's badge.
-function NavBadge({ node }: { readonly node: NavNode }): ReactNode {
-  const badges = useContext(NavBadgesContext);
-  const isLeaf = node.screen !== undefined || node.target !== undefined;
-  const badge = isLeaf ? badges.get(lastSegment(node.qualifiedName)) : undefined;
-  return (
-    <>
-      {node.badge !== undefined && (
-        <NavCountBadge qualifiedName={node.qualifiedName} badge={node.badge} />
-      )}
-      {badge !== undefined && <span className="ml-auto shrink-0">{badge}</span>}
-    </>
-  );
-}
-
-// The query runs with the viewer's own rights: an error or a missing right shows no pill.
-function NavCountBadge({
-  qualifiedName,
-  badge,
-}: {
-  readonly qualifiedName: string;
-  readonly badge: NonNullable<NavNode["badge"]>;
-}): ReactNode {
-  const { data, error } = useQuery<Readonly<Record<string, unknown>>>(
-    badge.query,
-    {},
-    { live: true },
-  );
-  const count = data?.[badge.field];
-  if (error !== null || typeof count !== "number" || !(count > 0)) return null;
-  return (
-    <span className="ml-auto shrink-0 group-data-[collapsible=icon]:hidden">
-      <CountPill
-        count={count}
-        tone={badge.tone}
-        testId={`nav-count-badge-${lastSegment(qualifiedName)}`}
-      />
-    </span>
-  );
-}
-
 // A pure section is a group header without its own screen that only groups
 // its children. At the top level it becomes a SidebarGroup with a toggleable
 // GroupLabel; a node with a screen remains a clickable menu entry even when it
@@ -428,59 +367,6 @@ function resolveNavLabel(t: ReturnType<typeof useTranslation>, node: NavNode): s
 
 function useLabel(node: NavNode): string {
   return resolveNavLabel(useTranslation(), node);
-}
-
-// Without an icon only the collapsed rail shows the initial letter; expanded,
-// the label stands alone.
-function NavLeadingIcon({
-  node,
-  active,
-  expanded = false,
-  nested = false,
-  label,
-}: {
-  node: NavNode;
-  active: boolean;
-  expanded?: boolean;
-  /** A child entry; `navIcons="top-level"` draws icons only on the top level. */
-  nested?: boolean;
-  /** Only needed for the rail fallback — see below. */
-  label?: string;
-}): ReactNode {
-  const topLevelIcons = useShellNavIcons() === "top-level" && !nested;
-  const plain = useShellNavStyle() === "plain" && !topLevelIcons;
-  const iconKey = expanded && node.icon === "folder" ? "folder-open" : node.icon;
-  const isKnownIcon = iconKey !== undefined && Object.hasOwn(NAV_ICONS, iconKey);
-  const NavIcon = iconKey !== undefined && isKnownIcon ? NAV_ICON_LOOKUP[iconKey] : undefined;
-  useEffect(() => {
-    if (iconKey !== undefined && !isKnownIcon) {
-      rendererWarn(
-        `[kumiko] Nav entry "${node.qualifiedName}" references icon "${iconKey}", which is not ` +
-          `registered in NAV_ICONS — falling back to the dot indicator. Check the icon key spelling.`,
-      );
-    }
-  }, [iconKey, isKnownIcon, node.qualifiedName]);
-  if (NavIcon !== undefined) {
-    return (
-      <NavIcon
-        aria-hidden="true"
-        className={cn("shrink-0", plain && "hidden group-data-[collapsible=icon]:block")}
-      />
-    );
-  }
-  const initial = label?.trim().charAt(0).toUpperCase();
-  if (initial === undefined || initial === "") return null;
-  return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        "hidden size-4 shrink-0 items-center justify-center font-medium text-xs group-data-[collapsible=icon]:flex",
-        active ? "text-sidebar-accent-foreground" : "text-sidebar-foreground/70",
-      )}
-    >
-      {initial}
-    </span>
-  );
 }
 
 // A stable empty-list reference prevents a new `[]` on every render from
@@ -888,10 +774,7 @@ function NavMenuNode({ node, collapsed, onToggle }: NavSubProps): ReactNode {
   if (node.display === "heading") {
     return (
       <>
-        <li
-          data-testid={`nav-heading-${lastSegment(node.qualifiedName)}`}
-          className={SUB_HEADING_CLASS}
-        >
+        <li className={SUB_HEADING_CLASS}>
           {s.displayLabel}
           <NavBadge node={node} />
         </li>
@@ -1032,10 +915,7 @@ function NavSubNode({ node, collapsed, onToggle }: NavSubProps): ReactNode {
   if (node.display === "heading") {
     return (
       <>
-        <li
-          data-testid={`nav-heading-${lastSegment(node.qualifiedName)}`}
-          className={SUB_HEADING_CLASS}
-        >
+        <li className={SUB_HEADING_CLASS}>
           {s.displayLabel}
           <NavBadge node={node} />
         </li>

@@ -76,6 +76,6 @@ describe("NavGroupTabs", () => {
 
   test("a screen outside the group shows no tab bar", () => {
     renderTabs("alone");
-    expect(screen.queryByTestId("nav-group-tabs")).toBeNull();
+    expect(screen.queryByRole("tablist")).toBeNull();
   });
 });

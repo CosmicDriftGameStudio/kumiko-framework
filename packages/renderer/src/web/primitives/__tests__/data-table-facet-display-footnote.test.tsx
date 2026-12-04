@@ -1,9 +1,9 @@
-import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, mock, test } from "bun:test";
 import { buildBulkDownloadAction } from "../../../app/download-actions.ts";
 import { buildFilterFacets, type ResolvedFacetSpec } from "../../../app/list-facets.ts";
 import type { ListRowViewModel } from "../../../headless/index.ts";
 import { createMockDispatcher } from "../../../testing.ts";
-import { fireEvent, render, screen, waitFor } from "../../__tests__/test-utils.tsx";
+import { fireEvent, render, screen, waitFor, within } from "../../__tests__/test-utils.tsx";
 import { defaultPrimitives } from "../index.tsx";
 
 const { DataTable } = defaultPrimitives;
@@ -73,9 +73,15 @@ describe("facet display chips and segment", () => {
 
   test("segment: button group, the click selects one option, All clears", () => {
     const onFilterChange = renderFacet({ ...languageSpec, display: "segment" }, {});
-    expect(screen.getByRole("group", { name: "Language" })).toBeTruthy();
-    expect(screen.getByTestId("facet-lang-__all").getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(screen.getByTestId("facet-lang-pt"));
+    const group = screen.getByRole("group", { name: "Language" });
+    const labels = within(group)
+      .getAllByRole("button")
+      .map((button) => button.textContent);
+    expect(labels).toEqual(["All", "DE", "PT"]);
+    expect(within(group).getByRole("button", { name: "All" }).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+    fireEvent.click(within(group).getByRole("button", { name: "PT" }));
     expect(onFilterChange).toHaveBeenCalledWith("lang", ["pt"]);
   });
 });
@@ -85,12 +91,12 @@ describe("DataTable footnote", () => {
     render(
       <DataTable columns={columns} rows={rows} testId="t" footnote="240 titles in the archive" />,
     );
-    expect(screen.getByTestId("list-footnote").textContent).toBe("240 titles in the archive");
+    expect(screen.getByRole("note").textContent).toBe("240 titles in the archive");
   });
 
   test("no footnote prop, no footnote", () => {
     render(<DataTable columns={columns} rows={rows} testId="t" />);
-    expect(screen.queryByTestId("list-footnote")).toBeNull();
+    expect(screen.queryByRole("note")).toBeNull();
   });
 });
 
@@ -171,7 +177,7 @@ describe("bulk download action", () => {
   ];
 
   test("sends the selected ids and triggers the returned file", async () => {
-    const click = spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const downloads: Array<{ fileName: string; url: string }> = [];
     const seen: unknown[] = [];
     const dispatcher = createMockDispatcher({
       query: (_name, payload) => {
@@ -179,17 +185,31 @@ describe("bulk download action", () => {
         return { isSuccess: true, data: { fileName: "x.zip", url: "https://files.example/x.zip" } };
       },
     });
-    await buildBulkDownloadAction(bulk, (key) => key, dispatcher).openForm(selection);
+    await buildBulkDownloadAction(
+      bulk,
+      (key) => key,
+      dispatcher,
+      (fileName, url) => downloads.push({ fileName, url }),
+    ).openForm(selection);
     expect(seen).toEqual([{ ids: ["a", "b"] }]);
-    expect(click).toHaveBeenCalledTimes(1);
+    expect(downloads).toEqual([{ fileName: "x.zip", url: "https://files.example/x.zip" }]);
   });
 
   test("rejects a javascript: url", async () => {
     const dispatcher = createMockDispatcher({
       query: () => ({ isSuccess: true, data: { fileName: "x", url: "javascript:alert(1)" } }),
     });
+    const downloads: string[] = [];
     await expect(
-      Promise.resolve(buildBulkDownloadAction(bulk, (key) => key, dispatcher).openForm(selection)),
+      Promise.resolve(
+        buildBulkDownloadAction(
+          bulk,
+          (key) => key,
+          dispatcher,
+          (_fileName, url) => downloads.push(url),
+        ).openForm(selection),
+      ),
     ).rejects.toThrow("http(s) url");
+    expect(downloads).toEqual([]);
   });
 });

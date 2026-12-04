@@ -531,6 +531,20 @@ export function answerOrderDetail(id: string) {
         { atMs: Date.UTC(2026, 7, 23), value: 312 },
       ],
     },
+    ordersPerDay: {
+      windowStartMs: Date.UTC(2026, 7, 1),
+      windowEndMs: Date.UTC(2026, 7, 10),
+      series: [
+        {
+          key: "orders",
+          label: "Orders",
+          points: Array.from({ length: 10 }, (_, day) => ({
+            atMs: Date.UTC(2026, 7, 1 + day),
+            value: 2 + (day % 4),
+          })),
+        },
+      ],
+    },
     shippingAddress: "Karl-Marx-Straße 12, 12043 Berlin",
     billingAddress: "Karl-Marx-Straße 12, 12043 Berlin",
     salesRep: "Jonas Weber",

@@ -245,7 +245,7 @@ export type TimeseriesLine = {
   readonly points: readonly TimeseriesPoint[];
   /** Raw CSS color of the line and its legend swatch. */
   readonly color: string;
-  /** Display-ready text after the label in the legend. */
+  /** Display-ready text in the legend, shown after the label, separated by a comma. */
   readonly legendValue?: string;
 };
 
@@ -588,19 +588,10 @@ function TimeseriesLinePath({
   );
   const only = drawn.length === 1 ? drawn[0] : undefined;
   if (only !== undefined) {
-    return (
-      <circle
-        data-testid={`timeseries-line-point-${line.key}`}
-        cx={width / 2}
-        cy={only.y}
-        r={SINGLE_POINT_RADIUS}
-        fill={line.color}
-      />
-    );
+    return <circle cx={width / 2} cy={only.y} r={SINGLE_POINT_RADIUS} fill={line.color} />;
   }
   return (
     <path
-      data-testid={`timeseries-line-${line.key}`}
       d={smoothPath(drawn)}
       fill="none"
       stroke={line.color}

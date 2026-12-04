@@ -10,6 +10,7 @@ const TONE_DOT: Readonly<Record<StatusBadgeOptionTone, string>> = {
   bad: "bg-status-bad",
   critical: "bg-status-critical",
   muted: "bg-status-neutral",
+  violet: "bg-status-violet",
 };
 
 function resolveTone(tone: SelectOptionTone | undefined): StatusBadgeOptionTone {

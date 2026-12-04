@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { normalizeDefaultFilters } from "../app/list-facets.ts";
 import { useListStateStore } from "../components/list-state-store.tsx";
 import type { EditRelatedListSectionViewModel } from "../headless/index.ts";
 import { useListTable } from "./use-list-table.ts";
@@ -14,6 +15,10 @@ export function useRelatedListState(
   const store = useListStateStore();
   const storeKey = `${parentScreenId ?? ""}#${section.id ?? section.query}`;
   const defaultSort = useMemo(() => section.defaultSort ?? null, [section.defaultSort]);
+  const defaultFilters = useMemo(
+    () => normalizeDefaultFilters(section.defaultFilters),
+    [section.defaultFilters],
+  );
   const schemaColumns = useMemo(() => listViewSchemaColumns(section.columns), [section.columns]);
   const known = useMemo(
     () => ({
@@ -27,6 +32,7 @@ export function useRelatedListState(
     store,
     remember: section.table?.rememberState === true,
     defaultSort,
+    defaultFilters,
     known,
   });
   const { props: listTable, groupField } = useListTable({
