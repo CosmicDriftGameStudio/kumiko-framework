@@ -13,7 +13,7 @@ import type {
   ScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { DELIVERY_LOG_SCREEN_ID } from "../delivery/index.ts";
-import { REPORT_ACCESS } from "./handlers/access.ts";
+import { MY_REQUESTS_ACCESS, REPORT_ACCESS } from "./handlers/access.ts";
 import type { HelpdeskOptions, HelpdeskSettings } from "./options.ts";
 import {
   HELPDESK_ADMIN_KINDS,
@@ -217,7 +217,7 @@ const myRequestsScreen: ProjectionListScreenDefinition = {
       hideOnNarrow: true,
     },
   ],
-  access: REPORT_ACCESS,
+  access: MY_REQUESTS_ACCESS,
 };
 
 const requestListScreen: EntityListScreenDefinition = {

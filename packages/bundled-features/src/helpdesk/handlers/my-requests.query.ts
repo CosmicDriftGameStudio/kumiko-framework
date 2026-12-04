@@ -5,7 +5,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { helpdeskDb, platformActor, replyExecutor, requestExecutor } from "../lib.ts";
 import { HelpdeskEmptySchema } from "../payloads.ts";
-import { REPORT_ACCESS } from "./access.ts";
+import { MY_REQUESTS_ACCESS } from "./access.ts";
 
 const ANSWER_PREVIEW_CHARS = 200;
 
@@ -18,7 +18,7 @@ function previewOf(message: string): string {
 export const myRequestsQuery = defineQueryHandler({
   name: "my-requests",
   schema: HelpdeskEmptySchema,
-  access: REPORT_ACCESS,
+  access: MY_REQUESTS_ACCESS,
   description:
     "Lists the caller's own helpdesk reports, newest first, with status and the latest answer (message and send time only, never the author, channels, attachments or contact data). The user comes from the session; the payload carries no user or tenant.",
   handler: async (event, ctx) => {
