@@ -39,6 +39,7 @@ export type TerminationDeclaration = {
   readonly name?: string;
   readonly email: string;
   readonly customerReference?: string;
+  readonly contractReference?: string;
   readonly reason?: string;
 };
 
@@ -54,7 +55,7 @@ const TIME_ZONE_BY_LOCALE: Readonly<Record<ConsentLocale, string>> = {
   en: "UTC",
 };
 
-export function formatReceivedAt(iso: string, locale: ConsentLocale): string {
+function formatInstant(iso: string, locale: ConsentLocale, withTime: boolean): string {
   let epochMilliseconds: number;
   try {
     epochMilliseconds = Temporal.Instant.from(iso).epochMilliseconds;
@@ -63,9 +64,18 @@ export function formatReceivedAt(iso: string, locale: ConsentLocale): string {
   }
   return new Intl.DateTimeFormat(locale, {
     dateStyle: "long",
-    timeStyle: "long",
+    ...(withTime && { timeStyle: "long" }),
     timeZone: TIME_ZONE_BY_LOCALE[locale],
   }).format(epochMilliseconds);
+}
+
+export function formatReceivedAt(iso: string, locale: ConsentLocale): string {
+  return formatInstant(iso, locale, true);
+}
+
+// currentPeriodEnd is the instant the next period starts; the contract ends on that date.
+export function formatContractEndDate(iso: string, locale: ConsentLocale): string {
+  return formatInstant(iso, locale, false);
 }
 
 function declarationLines(
@@ -80,6 +90,9 @@ function declarationLines(
     ...(declaration.email !== undefined ? [`${texts.email}: ${declaration.email}`] : []),
     ...(declaration.customerReference
       ? [`${texts.customerReference}: ${declaration.customerReference}`]
+      : []),
+    ...(declaration.contractReference
+      ? [`${texts.contractReference}: ${declaration.contractReference}`]
       : []),
     ...(declaration.reason ? [`${texts.reasonFieldLabel}: ${declaration.reason}`] : []),
   ];
@@ -100,11 +113,14 @@ export type TerminationReceiptArgs = {
   readonly declaration: ReceiptDeclaration;
   readonly operatorEmail: string;
   readonly revokeUrl?: string;
+  /** System data (the end of the running billing period), not declarant free text. */
+  readonly contractEndsAtIso?: string;
   readonly addressForm?: ConsumerAddressForm;
 };
 
-/** Apart from the revoke link, the content must not depend on whether the declaration
- *  matched a contract; the link only goes to the address the declarant entered. */
+/** Apart from the revoke link and the contract end date, the content must not depend on
+ *  whether the declaration matched a contract; both only go to the address the declarant
+ *  entered, which for a match is the account holder's own. */
 export function terminationReceiptVariables(
   args: TerminationReceiptArgs,
 ): TerminationReceiptVariables {
@@ -113,7 +129,16 @@ export function terminationReceiptVariables(
     subject: texts.receiptSubject[args.declaration.declarationType],
     receivedAt: formatReceivedAt(args.receivedAtIso, args.locale),
     requestId: args.requestId,
-    details: declarationLines(args.declaration, args.locale),
+    details: [
+      ...declarationLines(args.declaration, args.locale),
+      ...(args.contractEndsAtIso !== undefined
+        ? [
+            {
+              text: `${texts.contractEndsAt}: ${formatContractEndDate(args.contractEndsAtIso, args.locale)}`,
+            },
+          ]
+        : []),
+    ],
     operatorEmail: args.operatorEmail,
     ...(args.revokeUrl !== undefined && { revokeUrl: args.revokeUrl }),
   };

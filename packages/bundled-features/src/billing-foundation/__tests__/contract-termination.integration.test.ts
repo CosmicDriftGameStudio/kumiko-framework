@@ -50,7 +50,6 @@ import { createUserFeature } from "../../user/feature.ts";
 import { UserHandlers } from "../../user/index.ts";
 import { userEntity, userTable } from "../../user/schema/user.ts";
 import { subscriptionAggregateId, terminationUnmatchedAggregateId } from "../aggregate-id.ts";
-import { formatReceivedAt } from "../consumer-protection/termination-mail.ts";
 import { createContractTerminationRoutes } from "../consumer-protection/termination-pages.ts";
 import {
   CONTRACT_TERMINATION_DECLARED_EVENT_QN,
@@ -72,6 +71,7 @@ import {
 } from "../web/constants.ts";
 import { createSubscriptionWebhookRoute } from "../webhook-handler.ts";
 import { ledgerWriteAs, openSubscriptionCheckout } from "./ledgered-subscription.ts";
+import { normalizedReceipt, REVOKE_LINK_PARAGRAPH } from "./termination-receipt.ts";
 
 const PROVIDER = "mock-termination-provider";
 const TERMS_SLUG = "billing-terms";
@@ -385,19 +385,6 @@ async function eventsOf(
 
 function mailsTo(address: string) {
   return emailTransport.sent.filter((mail) => mail.to === address);
-}
-
-const REVOKE_LINK_PARAGRAPH = /<p>[^<]*<a href="[^"]*zuruecknehmen[^"]*"[^>]*>[^<]*<\/a><\/p>/;
-
-// Strips what legitimately differs per request so receipts of different
-// branches can be compared byte for byte. The revoke link is the one intended
-// difference: it only goes to the entered address, and only for a match.
-function normalizedReceipt(html: string, receipt: DeclarationReceipt, email: string): string {
-  return html
-    .replace(REVOKE_LINK_PARAGRAPH, "")
-    .replaceAll(receipt.requestId, "<REQUEST_ID>")
-    .replaceAll(formatReceivedAt(receipt.receivedAtIso, "de"), "<RECEIVED_AT>")
-    .replaceAll(email, "<EMAIL>");
 }
 
 describe("public pages", () => {
@@ -1402,7 +1389,7 @@ describe("wrapLayout and slash redirects with custom paths", () => {
     expect(html).toContain(`data-lang="${lang}"`);
     expect(html).toContain('data-slug="contract-termination"');
     expect(html).toContain(`data-alternates='${JSON.stringify(CUSTOM_PATHS)}'`);
-    expect(html).toContain('<div data-kumiko-page="contract-termination">');
+    expect(html).toContain('<div data-kumiko-page="contract-termination" data-kumiko-page-step="');
   }
 
   test("form, review, result, 429 and error pages render inside the layout", async () => {

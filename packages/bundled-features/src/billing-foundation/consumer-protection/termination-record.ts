@@ -112,8 +112,11 @@ export function createTerminableSubscriptionQuery() {
     access: { roles: [SYSTEM_ROLE] },
     handler: async (_query, ctx) => {
       const subscription = await getSubscriptionForTenant(ctx, ctx.user.tenantId);
+      const terminable =
+        subscription !== null && !isTerminalSubscriptionStatus(subscription.status);
       return {
-        terminable: subscription !== null && !isTerminalSubscriptionStatus(subscription.status),
+        terminable,
+        currentPeriodEndIso: terminable ? subscription.currentPeriodEnd.toString() : null,
       };
     },
   });

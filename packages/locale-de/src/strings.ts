@@ -3491,6 +3491,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "billing-foundation:write:switch-plan:field:tier": "Tarif",
   "billing-foundation:write:switch-plan:title": "Tarif wechseln",
   "billing-foundation:write:create-checkout-session:field:consent": "Einwilligung",
+  "billing-foundation:write:request-contract-termination:field:contractReference": "Vertrag",
   "billing-foundation:write:request-contract-termination:field:customerReference": "Kundenreferenz",
   "billing-foundation:write:request-contract-termination:field:declarationType": "Erklärung",
   "billing-foundation:write:request-contract-termination:field:email": "E-Mail",

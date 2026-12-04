@@ -14,6 +14,8 @@ export type TerminationTexts = {
   readonly name: string;
   readonly email: string;
   readonly customerReference: string;
+  readonly contractReference: string;
+  readonly contractEndsAt: string;
   readonly reasonFieldLabel: string;
   readonly receiptSubject: Readonly<Record<ContractTerminationDeclarationType, string>>;
   readonly receiptGreeting: string;
@@ -40,11 +42,14 @@ export type PageTexts = {
   readonly lead: string;
   readonly declarationTypeHeading: string;
   readonly kindHeading: string;
+  /** Lower-case fragment, rendered in parentheses after the reason label. */
   readonly reasonHint: string;
   readonly earliestDate: string;
   readonly nameLabel: string;
   readonly emailLabel: string;
   readonly customerReferenceLabel: string;
+  readonly contractReferenceLabel: string;
+  readonly contractReferenceHint: string;
   readonly reasonLabel: string;
   readonly reviewButton: string;
   readonly reviewTitle: string;
@@ -113,6 +118,8 @@ export const TERMINATION_TEXTS: Readonly<Record<ConsentLocale, TerminationTexts>
     name: "Name",
     email: "E-Mail",
     customerReference: "Kundennummer / Referenz",
+    contractReference: "Vertrag",
+    contractEndsAt: "Vertragsende",
     reasonFieldLabel: "Begründung",
     receiptSubject: {
       termination: "Eingangsbestätigung deiner Kündigung",
@@ -171,11 +178,14 @@ export const TERMINATION_TEXTS: Readonly<Record<ConsentLocale, TerminationTexts>
       lead: "Mit diesem Formular erklärst du die Kündigung oder den Widerruf deines Vertrags. Du brauchst dafür kein Kundenkonto.",
       declarationTypeHeading: "Was möchtest du erklären?",
       kindHeading: "Art der Kündigung",
-      reasonHint: "Pflicht bei außerordentlicher Kündigung.",
-      earliestDate: "Die Kündigung gilt zum nächstmöglichen Zeitpunkt.",
+      reasonHint: "nur bei außerordentlicher Kündigung nötig",
+      earliestDate:
+        "Bei ordentlicher Kündigung endet der Vertrag mit Ablauf des laufenden Abrechnungszeitraums. Das genaue Datum bestätigen wir dir per E-Mail.",
       nameLabel: "Name",
       emailLabel: "E-Mail-Adresse des Kontos",
       customerReferenceLabel: "Kundennummer (optional)",
+      contractReferenceLabel: "Vertrag (optional)",
+      contractReferenceHint: "Nur nötig, wenn du mehrere Verträge bei uns hast.",
       reasonLabel: "Begründung",
       reviewButton: "Weiter zur Prüfung",
       reviewTitle: "Bitte prüfe deine Angaben",
@@ -227,6 +237,8 @@ export const TERMINATION_TEXTS: Readonly<Record<ConsentLocale, TerminationTexts>
     name: "Name",
     email: "Email",
     customerReference: "Customer number / reference",
+    contractReference: "Contract",
+    contractEndsAt: "Contract ends",
     reasonFieldLabel: "Reason",
     receiptSubject: {
       termination: "Receipt for your termination",
@@ -284,11 +296,14 @@ export const TERMINATION_TEXTS: Readonly<Record<ConsentLocale, TerminationTexts>
       lead: "Use this form to terminate your contract or withdraw from it. You do not need a customer account.",
       declarationTypeHeading: "What do you want to declare?",
       kindHeading: "Kind of termination",
-      reasonHint: "Required for an extraordinary termination.",
-      earliestDate: "The termination takes effect at the earliest possible date.",
+      reasonHint: "only needed for an extraordinary termination",
+      earliestDate:
+        "With an ordinary termination, the contract ends when the current billing period ends. We confirm the exact date by email.",
       nameLabel: "Name",
       emailLabel: "Email address of the account",
       customerReferenceLabel: "Customer number (optional)",
+      contractReferenceLabel: "Contract (optional)",
+      contractReferenceHint: "Only needed if you have more than one contract with us.",
       reasonLabel: "Reason",
       reviewButton: "Continue to review",
       reviewTitle: "Please check your details",
@@ -348,6 +363,9 @@ const FORMAL_GERMAN_TERMINATION_TEXTS: TerminationTexts = {
     ...TERMINATION_TEXTS.de.page,
     lead: "Mit diesem Formular erklären Sie die Kündigung oder den Widerruf Ihres Vertrags. Sie brauchen dafür kein Kundenkonto.",
     declarationTypeHeading: "Was möchten Sie erklären?",
+    earliestDate:
+      "Bei ordentlicher Kündigung endet der Vertrag mit Ablauf des laufenden Abrechnungszeitraums. Das genaue Datum bestätigen wir Ihnen per E-Mail.",
+    contractReferenceHint: "Nur nötig, wenn Sie mehrere Verträge bei uns haben.",
     reviewTitle: "Bitte prüfen Sie Ihre Angaben",
     reviewLead: "Erst mit dem Klick auf den Button unten wird Ihre Erklärung abgegeben.",
     resultTitle: "Ihre Erklärung ist eingegangen",

@@ -1,3 +1,4 @@
+import { formatMoney } from "@cosmicdrift/kumiko-renderer/headless";
 import type { CapUnit } from "../types.ts";
 
 const MB_PER_GB = 1024;
@@ -22,10 +23,7 @@ export function formatCapAmount(value: number, unit: CapUnit | undefined, locale
       }).format(value / scaled.divisor);
     }
     if (unit === "cents") {
-      return new Intl.NumberFormat(locale, {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      }).format(value / 100);
+      return formatMoney(value, "EUR", { locale });
     }
     return new Intl.NumberFormat(locale).format(value);
   } catch {

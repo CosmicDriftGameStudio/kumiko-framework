@@ -12,7 +12,7 @@ import {
 } from "../../shared/index.ts";
 import type { ConsumerAddressForm } from "./address-form.ts";
 import { confirmationLabels } from "./confirmation-mail.ts";
-import { CONSENT_LOCALES, type ConsentLocale, consentTexts } from "./consent-text.ts";
+import { CONSENT_LOCALES, type ConsentLocale } from "./consent-text.ts";
 import { TERMINATION_TEXTS, terminationTexts } from "./termination-texts.ts";
 
 // Slot syntax for the translated texts: `{name}` becomes a template variable.
@@ -38,6 +38,7 @@ export const OPERATOR_NOTICE_VARIABLES: TemplateVariables = {
 
 export const CONTRACT_CONFIRMATION_VARIABLES: TemplateVariables = {
   contractLines: textRows(),
+  consentParagraphs: textRows(),
   consentGivenAt: templateVariable.text({ required: true }),
   termsParagraphs: templateVariable.list(
     { text: templateVariable.richText({ required: true }) },
@@ -97,15 +98,13 @@ export function contractConfirmationTemplate(
 ): NotificationLocalizedTemplate {
   return perLocale((locale) => {
     const labels = confirmationLabels(locale, addressForm);
-    const consent = consentTexts(locale, addressForm);
     return {
       subject: labels.subject,
       body: [
         mailParagraph(labels.intro),
         mailRepeatedRows("contractLines", "text"),
         mailHeading(labels.consentHeading),
-        mailParagraph(consent.earlyPerformance),
-        mailParagraph(consent.withdrawalLoss),
+        mailRepeatedRows("consentParagraphs", "text"),
         mailParagraph(`${labels.consentGivenAt}: {consentGivenAt}`),
         mailHeading(labels.termsHeading),
         mailRepeatedRows("termsParagraphs", "text"),

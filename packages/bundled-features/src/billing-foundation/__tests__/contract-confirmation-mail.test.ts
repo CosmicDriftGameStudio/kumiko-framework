@@ -35,6 +35,7 @@ function variablesFor(
 ) {
   return contractConfirmationVariables({
     consent: consentFor(locale),
+    consentCheckboxTexts: CONSENT_TEXTS[locale === "de" ? "de" : "en"],
     timeZone: "UTC",
     consentGivenAtIso: "2026-10-01T10:00:00Z",
     contractStartIso: "2026-10-02T12:30:00Z",
@@ -167,6 +168,7 @@ describe("contractConfirmationVariables", () => {
   test("omits the period end when the trigger did not carry one", () => {
     const variables = contractConfirmationVariables({
       consent: consentFor("en"),
+      consentCheckboxTexts: CONSENT_TEXTS.en,
       timeZone: "UTC",
       consentGivenAtIso: "2026-10-01T10:00:00Z",
       contractStartIso: "2026-10-02T12:30:00Z",
@@ -186,7 +188,13 @@ describe("contractConfirmationTemplate", () => {
     expect(Object.keys(template).sort()).toEqual(["de", "en"]);
     expect(template["de"]?.meta.subject).toBe("Vertragsbestätigung");
     expect(template["en"]?.meta.subject).toBe("Contract confirmation");
-    expect(template["de"]?.body).toContain(CONSENT_TEXTS.de.earlyPerformance);
-    expect(template["en"]?.body).toContain(CONSENT_TEXTS.en.withdrawalLoss);
+    expect(template["de"]?.body).toContain("consentParagraphs");
+    expect(template["en"]?.body).toContain("consentParagraphs");
+    expect(template["de"]?.body).not.toContain(CONSENT_TEXTS.de.earlyPerformance);
+  });
+
+  test("the variables carry the checkbox wording of the recorded version", () => {
+    const rows = variablesFor("de").consentParagraphs.map((row) => row.text);
+    expect(rows).toEqual([CONSENT_TEXTS.de.earlyPerformance, CONSENT_TEXTS.de.withdrawalLoss]);
   });
 });

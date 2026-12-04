@@ -7,7 +7,11 @@ import {
 } from "../../template-resolver/index.ts";
 import type { CheckoutConsentRecordedPayload } from "../events.ts";
 import { type ConsumerAddressForm, DEFAULT_CONSUMER_ADDRESS_FORM } from "./address-form.ts";
-import { type ConsentLocale, resolveConsentLocale } from "./consent-text.ts";
+import {
+  type ConsentCheckboxTexts,
+  type ConsentLocale,
+  resolveConsentLocale,
+} from "./consent-text.ts";
 
 // Inline de/en like the consent texts: the confirmation repeats the legal
 // wording the buyer agreed to, so it cannot follow the en-only i18n convention.
@@ -101,6 +105,7 @@ type TextRow = { readonly text: string };
 /** Variables of the contract confirmation template. */
 export type ContractConfirmationVariables = {
   readonly contractLines: readonly TextRow[];
+  readonly consentParagraphs: readonly TextRow[];
   readonly consentGivenAt: string;
   readonly termsParagraphs: readonly TextRow[];
   readonly operatorEmail: string;
@@ -108,6 +113,8 @@ export type ContractConfirmationVariables = {
 
 export type ContractConfirmationArgs = {
   readonly consent: CheckoutConsentRecordedPayload;
+  /** The checkbox wording of the recorded consent version. */
+  readonly consentCheckboxTexts: ConsentCheckboxTexts;
   readonly timeZone: string;
   /** Translated plan name; falls back to the raw tier. */
   readonly tierLabel?: string;
@@ -247,6 +254,10 @@ export function contractConfirmationVariables(
         ? [`${labels.currentPeriodEnd}: ${formatDate(args.currentPeriodEndIso, locale, timeZone)}`]
         : []),
       ...(vatNote !== undefined ? [vatNote] : []),
+    ].map((text) => ({ text })),
+    consentParagraphs: [
+      args.consentCheckboxTexts.earlyPerformance,
+      args.consentCheckboxTexts.withdrawalLoss,
     ].map((text) => ({ text })),
     consentGivenAt: formatDate(args.consentGivenAtIso, locale, timeZone),
     termsParagraphs: termsParagraphsOf(args.termsContent),

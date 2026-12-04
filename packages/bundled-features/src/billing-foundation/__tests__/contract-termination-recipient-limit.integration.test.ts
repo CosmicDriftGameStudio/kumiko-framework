@@ -310,6 +310,7 @@ describe("per-recipient receipt limit on request-contract-termination", () => {
           name: "Zebra Quirkmann",
           email: "freetext@example.com",
           customerReference: "ref-needle-4711",
+          contractReference: "contract-needle-4711",
           reason: "reason-needle-4711 http://evil.example",
           locale: "de",
         },
@@ -319,7 +320,13 @@ describe("per-recipient receipt limit on request-contract-termination", () => {
     await stack.drainJobs();
     const [receipt] = receiptMailsTo("freetext@example.com");
     expect(receipt?.html).toBeDefined();
-    for (const needle of ["Zebra", "ref-needle", "reason-needle", "evil.example"]) {
+    for (const needle of [
+      "Zebra",
+      "ref-needle",
+      "contract-needle",
+      "reason-needle",
+      "evil.example",
+    ]) {
       expect(receipt?.html).not.toContain(needle);
     }
     expect(
@@ -327,6 +334,11 @@ describe("per-recipient receipt limit on request-contract-termination", () => {
         .map((mail) => mail.html)
         .join("\n"),
     ).toContain("reason-needle-4711");
+    expect(
+      operatorMails()
+        .map((mail) => mail.html)
+        .join("\n"),
+    ).toContain("contract-needle-4711");
   });
 
   test("Redis holds neither the address nor its local part in any bucket key", async () => {

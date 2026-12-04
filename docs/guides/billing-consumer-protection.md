@@ -51,6 +51,8 @@ Each text needs `de` and `en`. A provider without an entry uses the global texts
 - A `consentTextVersion` that is not current for the locale returns 422 `consent_text_outdated`. The client should reload the plans query to get the new texts.
 - A terms block that cannot be resolved returns 422 `terms_unavailable`.
 
+The first checkbox (`earlyPerformance`) names the compensation owed on withdrawal: the buyer asks for performance to start before the withdrawal period ends and pays a proportionate amount (Wertersatz) for the services provided up to a withdrawal. Changing a checkbox text changes `consentTextVersion`; superseded wordings stay in the code so stored versions still resolve.
+
 After the provider accepted the checkout, the handler appends `checkout-consent-recorded` with the price, the provider, the text version, the terms hash and template version, the locale and the acting user. When a later subscription or payment event with the same `consentId` shows the contract is live, a job sends the contract confirmation mail once.
 
 A plan switch is a new agreement too. Providers with a hosted switch page (Stripe) collect it there. Providers that switch through the API (Paddle) get a confirmation in the app instead: `plan-switch-preview` returns what is due now, the tax, any credit and the new recurring price, and `switch-plan` then takes the same `consent` payload as a checkout and runs the same gate before it calls the provider. The confirmation mail follows once the provider's webhook reports the switch.
@@ -88,7 +90,8 @@ extraRoutes: [createSubscriptionWebhookRoute(), ...createContractTerminationRout
 ```
 
 - `paths` overrides the path per locale.
-- `wrapLayout` puts the app layout around every page (form, review, result, 429, error). It gets the HTML body and `alternates`, a locale-to-path map for a language switch built from plain links. The headers stay with the framework: the CSP has `script-src 'none'` and `frame-ancestors 'none'`, so a layout must work without JavaScript. The body sits in `<div data-kumiko-page="contract-termination">` with `data-kumiko-*` hooks.
+- `wrapLayout` puts the app layout around every page (form, review, result, 429, error). It gets the HTML body and `alternates`, a locale-to-path map for a language switch built from plain links. The headers stay with the framework: the CSP has `script-src 'none'` and `frame-ancestors 'none'`, so a layout must work without JavaScript. The body sits in `<div data-kumiko-page="contract-termination" data-kumiko-page-step="...">` with `data-kumiko-*` hooks. `data-kumiko-page-step` is one of `form`, `review`, `result`, `rate-limited`, `revoke-confirm` or `revoke-result`, so a layout can show something on some steps only without matching page text.
+- The form has an optional `contractReference` field (max 200) for customers with several contracts. It shows on the review page and in the operator mail, never in the receipt, which carries no free text. The receipt of a matched ordinary termination lists the contract end date, the end of the running billing period.
 - The trailing-slash form of each path answers 301 to the configured path for GET and HEAD.
 - The confirm POST re-enters `/api/write` and forwards `Host`, `X-Forwarded-Host`, `X-Forwarded-Proto`, `X-Tenant` and the `kumiko_tenant` cookie, so a host-based `tenantResolver` finds the same tenant. The session cookie, `Authorization` and `X-Forwarded-For` are not forwarded.
 
