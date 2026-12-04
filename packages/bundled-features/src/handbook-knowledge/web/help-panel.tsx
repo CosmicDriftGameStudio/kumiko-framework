@@ -14,7 +14,8 @@ import {
 } from "@cosmicdrift/kumiko-renderer/web";
 import { type ReactNode, useState } from "react";
 import { HANDBOOK_KNOWLEDGE_CATALOG_QUERY, HandbookKnowledgeScreens } from "../constants.ts";
-import { guidesForScreen, isProcess } from "./guides-model.ts";
+import { useGuidesForScreen } from "./guides-areas.ts";
+import { isProcess } from "./guides-model.ts";
 
 type HelpPage = {
   readonly id: string;
@@ -91,8 +92,7 @@ function HelpPanel({
     localId === undefined
       ? undefined
       : pages.find((page) => page.kind === "screen" && page.id === localId);
-  const startingGuides =
-    localId === undefined ? [] : guidesForScreen(pages.filter(isProcess), localId);
+  const startingGuides = useGuidesForScreen(pages.filter(isProcess), activeScreenId);
 
   const goTo = (
     screenQn: string,

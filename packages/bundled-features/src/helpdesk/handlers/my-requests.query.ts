@@ -7,8 +7,6 @@ import { helpdeskDb, platformActor, replyExecutor, requestExecutor } from "../li
 import { HelpdeskMyRequestsSchema } from "../payloads.ts";
 import { MY_REQUESTS_ACCESS } from "./access.ts";
 
-const ANSWER_PREVIEW_CHARS = 200;
-
 // The screen sends its column names; only these map to request fields, anything else keeps the newest-first default.
 const SORT_FIELDS = new Map([
   ["createdAt", "submittedAt"],
@@ -16,12 +14,6 @@ const SORT_FIELDS = new Map([
   ["kind", "kind"],
 ]);
 const DEFAULT_SORT_FIELD = "submittedAt";
-
-function previewOf(message: string): string {
-  return message.length <= ANSWER_PREVIEW_CHARS
-    ? message
-    : `${message.slice(0, ANSWER_PREVIEW_CHARS).trimEnd()}…`;
-}
 
 export const myRequestsQuery = defineQueryHandler({
   name: "my-requests",
@@ -69,7 +61,7 @@ export const myRequestsQuery = defineQueryHandler({
             reply === undefined
               ? null
               : { message: reply.message, sentAt: reply.sentAt.toString() },
-          replyPreview: reply === undefined ? null : previewOf(reply.message),
+          replyMessage: reply?.message ?? null,
         };
       }),
       nextCursor: null,

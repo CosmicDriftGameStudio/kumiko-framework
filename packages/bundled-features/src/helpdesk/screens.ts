@@ -188,11 +188,13 @@ const myRequestsScreen: ProjectionListScreenDefinition = {
     {
       field: "kind",
       label: `${REQUEST_FIELD}:kind`,
+      narrowInline: true,
       renderer: { format: "enumOption", keyPrefix: `${REQUEST_FIELD}:kind:option:` },
     },
     {
       field: "createdAt",
       label: `${HELPDESK_FEATURE}:my-requests.col.reported`,
+      narrowInline: true,
       renderer: { format: "timestamp", dateStyle: "medium", timeStyle: "short" },
     },
     {
@@ -205,10 +207,10 @@ const myRequestsScreen: ProjectionListScreenDefinition = {
       },
     },
     {
-      field: "replyPreview",
+      field: "replyMessage",
       label: `${HELPDESK_FEATURE}:my-requests.col.answer`,
       emptyPlaceholder: "—",
-      hideOnNarrow: true,
+      multiline: true,
     },
     {
       field: "answeredAt",

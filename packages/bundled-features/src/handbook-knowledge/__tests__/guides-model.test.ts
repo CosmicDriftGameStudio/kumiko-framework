@@ -116,6 +116,33 @@ describe("guidesForScreen and localScreenId", () => {
     );
   });
 
+  test("on equal positions the guide with more screens of the same feature comes first", () => {
+    const featureOf = (screenId: string): string | undefined =>
+      screenId.startsWith("lease-") ? "leasing" : "billing";
+    const wide = guide(
+      "mahnen",
+      "Mahnen",
+      [],
+      [
+        "lease-list",
+        "lease-list-mahnung-faellig",
+        "lease-detail",
+        "lease-detail-mietkonto",
+        "lease-terminate",
+      ],
+    );
+    const narrow = guide("anlegen", "Anlegen", [], ["lease-list", "invoice-form"]);
+    const ordered = guidesForScreen([narrow, wide], "lease-list", {
+      feature: "leasing",
+      featureOfScreen: featureOf,
+    });
+    expect(ordered.map((entry) => entry.id)).toEqual(["mahnen", "anlegen"]);
+    expect(guidesForScreen([narrow, wide], "lease-list").map((entry) => entry.id)).toEqual([
+      "anlegen",
+      "mahnen",
+    ]);
+  });
+
   test("the local id is the part after :screen:", () => {
     expect(localScreenId("leases:screen:lease-list")).toBe("lease-list");
     expect(localScreenId("lease-list")).toBe("lease-list");

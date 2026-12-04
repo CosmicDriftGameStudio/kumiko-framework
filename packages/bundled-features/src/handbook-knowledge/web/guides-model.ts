@@ -82,16 +82,36 @@ export function searchGuides(entries: readonly GuideEntry[], query: string): rea
     .map((scored) => scored.entry);
 }
 
-// A guide that lists the screen earlier in its `screens` really starts there, so it goes first;
-// equal positions keep the catalog order.
+export type ScreenFeatureContext = {
+  readonly feature: string;
+  readonly featureOfScreen: (localScreenId: string) => string | undefined;
+};
+
+// A guide that lists the screen earlier in its `screens` really starts there, so it goes first.
+// On equal positions the guide with more screens of the same feature goes first: most of it plays
+// out in this feature. Remaining ties keep the catalog order.
 export function guidesForScreen(
   entries: readonly GuideEntry[],
   screenId: string,
+  featureContext?: ScreenFeatureContext,
 ): readonly GuideEntry[] {
+  const sameFeatureScreens = (entry: GuideEntry): number =>
+    featureContext === undefined
+      ? 0
+      : entry.screens.filter(
+          (screen) => featureContext.featureOfScreen(screen) === featureContext.feature,
+        ).length;
   return entries
     .filter((entry) => entry.screens.includes(screenId))
-    .map((entry, order) => ({ entry, order, position: entry.screens.indexOf(screenId) }))
-    .sort((a, b) => a.position - b.position || a.order - b.order)
+    .map((entry, order) => ({
+      entry,
+      order,
+      position: entry.screens.indexOf(screenId),
+      featureScreens: sameFeatureScreens(entry),
+    }))
+    .sort(
+      (a, b) => a.position - b.position || b.featureScreens - a.featureScreens || a.order - b.order,
+    )
     .map((sorted) => sorted.entry);
 }
 

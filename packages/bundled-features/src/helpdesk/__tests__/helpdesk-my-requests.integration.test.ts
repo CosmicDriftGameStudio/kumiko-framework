@@ -17,6 +17,7 @@ type MyRequestRow = {
   readonly createdAt: string;
   readonly answeredAt: string | null;
   readonly lastReply: { readonly message: string; readonly sentAt: string } | null;
+  readonly replyMessage: string | null;
 };
 
 let ctx: HelpdeskTestStack;
@@ -84,6 +85,19 @@ describe("helpdesk my-requests", () => {
     const serialized = JSON.stringify(row);
     expect(serialized).not.toContain("Admin admin1@example.com");
     expect(serialized).not.toContain("rita@example.com");
+  });
+
+  test("a long answer is returned whole for the wrapping answer column", async () => {
+    await report(rita, "Long answer");
+    const [stored] = await loadRequests(ctx.stack);
+    const longAnswer = "Please try again after the update. ".repeat(20).trim();
+    await ctx.stack.http.writeOk(
+      HelpdeskHandlers.reply,
+      { requestId: String(stored?.["id"]), message: longAnswer },
+      admin,
+    );
+    const [row] = await myRequests(rita);
+    expect(row?.replyMessage).toBe(longAnswer);
   });
 
   test("a report without answer has no lastReply", async () => {
