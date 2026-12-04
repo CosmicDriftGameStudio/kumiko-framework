@@ -57,8 +57,8 @@ export function NavGroupTabs({
   allowedNavQns,
 }: {
   readonly schema: AppSchema | FeatureSchema;
-  readonly user?: { readonly id: string; readonly roles: readonly string[] };
-  readonly allowedNavQns?: ReadonlySet<string>;
+  readonly user?: { readonly id: string; readonly roles: readonly string[] } | undefined;
+  readonly allowedNavQns?: ReadonlySet<string> | undefined;
 }): ReactNode {
   const app = useMemo(() => toAppSchema(schema), [schema]);
   const nav = useNav();

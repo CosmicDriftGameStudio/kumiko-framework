@@ -372,11 +372,7 @@ export function WorkspaceShell({
                           notificationBellPlacement={notificationBellPlacement}
                         />
                         <main className={fillCls.main}>
-                          <NavGroupTabs
-                            schema={app}
-                            {...(user !== undefined && { user })}
-                            {...(allowedNavQns !== undefined && { allowedNavQns })}
-                          />
+                          <NavGroupTabs schema={app} user={user} allowedNavQns={allowedNavQns} />
                           {activeTarget !== undefined ? (
                             <EditorPanel resolvers={resolvers} />
                           ) : (
