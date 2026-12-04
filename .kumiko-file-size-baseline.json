@@ -1,7 +1,6 @@
 {
   "format": 1,
   "perFile": {
-    "packages/bundled-features/src/billing-foundation/__tests__/contract-termination.integration.test.ts": 1512,
     "packages/bundled-features/src/config/__tests__/config.integration.test.ts": 1951,
     "packages/bundled-features/src/delivery/__tests__/delivery.integration.test.ts": 2903,
     "packages/feature-ast/src/__tests__/parse.test.ts": 2747,

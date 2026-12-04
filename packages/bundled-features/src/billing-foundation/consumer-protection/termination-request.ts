@@ -31,7 +31,7 @@ import {
   SubscriptionFoundationHandlers,
   SubscriptionFoundationQueries,
 } from "../web/constants.ts";
-import { resolveConsentLocale } from "./consent-text.ts";
+import { type ConsentLocale, resolveConsentLocale } from "./consent-text.ts";
 import { type TerminationDeclaration, terminationReceiptVariables } from "./termination-mail.ts";
 import { notifyOperator, type OperatorNoticePlan, requireNotify } from "./termination-notify.ts";
 import { mayMailReceipt, type ReceiptMailVerdict } from "./termination-receipt-limit.ts";
@@ -209,6 +209,62 @@ async function findTerminableTenantIds(
   return terminable;
 }
 
+type MatchedTerminationInput = {
+  readonly requestId: string;
+  readonly declarationType: ContractTerminationDeclarationType;
+  readonly terminationKind: ContractTerminationKind;
+  readonly receivedAtIso: string;
+  readonly locale: ConsentLocale;
+};
+
+type MatchedTerminationOutcome = {
+  readonly recorded: boolean;
+  readonly revokeUrl?: string;
+  readonly contractEndsAtIso?: string;
+};
+
+// Records the declaration on the matched tenant. Only a recorded declaration
+// carries a revoke link and may promise a contract end date.
+async function recordMatchedTermination(
+  ctx: HandlerContext,
+  options: ResolvedBillingFoundationOptions,
+  candidate: TerminableTenant,
+  input: MatchedTerminationInput,
+): Promise<MatchedTerminationOutcome> {
+  const { requestId, declarationType, terminationKind, receivedAtIso, locale } = input;
+  const revocation = createRevocationToken();
+  const declared = await ctx.dispatch.writeAs(
+    createSystemUser(candidate.tenantId),
+    SubscriptionFoundationHandlers.declareContractTermination,
+    {
+      requestId,
+      declarationType,
+      terminationKind,
+      receivedAtIso,
+      locale,
+      revocationTokenHash: revocation.tokenHash,
+    },
+  );
+  if (!declared.isSuccess) return { recorded: false };
+  const endsAtIso =
+    terminationKind === "ordinary" && declarationType === "termination"
+      ? (candidate.currentPeriodEndIso ?? undefined)
+      : undefined;
+  return {
+    recorded: true,
+    ...(endsAtIso !== undefined && { contractEndsAtIso: endsAtIso }),
+    ...(options.baseUrl !== undefined && {
+      revokeUrl: revocationUrl({
+        baseUrl: options.baseUrl,
+        locale,
+        requestId,
+        token: revocation.token,
+        tenantId: candidate.tenantId,
+      }),
+    }),
+  };
+}
+
 export function createRequestContractTerminationHandler(
   options: ResolvedBillingFoundationOptions,
   consumerProtection: ConsumerProtectionOptions,
@@ -246,36 +302,16 @@ export function createRequestContractTerminationHandler(
       const [onlyCandidate] = candidates;
       if (candidates.length === 1 && onlyCandidate !== undefined) {
         matchedTenantId = onlyCandidate.tenantId;
-        const revocation = createRevocationToken();
-        const declared = await ctx.dispatch.writeAs(
-          createSystemUser(onlyCandidate.tenantId),
-          SubscriptionFoundationHandlers.declareContractTermination,
-          {
-            requestId,
-            declarationType,
-            terminationKind,
-            receivedAtIso,
-            locale,
-            revocationTokenHash: revocation.tokenHash,
-          },
-        );
-        if (!declared.isSuccess) {
-          reasons.push("recording_failed");
-        } else {
-          // Only a recorded declaration may promise an end date.
-          if (terminationKind === "ordinary" && declarationType === "termination") {
-            contractEndsAtIso = onlyCandidate.currentPeriodEndIso ?? undefined;
-          }
-          if (options.baseUrl !== undefined) {
-            revokeUrl = revocationUrl({
-              baseUrl: options.baseUrl,
-              locale,
-              requestId,
-              token: revocation.token,
-              tenantId: onlyCandidate.tenantId,
-            });
-          }
-        }
+        const matched = await recordMatchedTermination(ctx, options, onlyCandidate, {
+          requestId,
+          declarationType,
+          terminationKind,
+          receivedAtIso,
+          locale,
+        });
+        if (!matched.recorded) reasons.push("recording_failed");
+        revokeUrl = matched.revokeUrl;
+        contractEndsAtIso = matched.contractEndsAtIso;
       } else {
         reasons.push(candidates.length === 0 ? "unmatched" : "ambiguous");
         const recorded = await ctx.dispatch.writeAs(
