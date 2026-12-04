@@ -498,7 +498,11 @@ function cellWidthTestId(width: "half" | "third" | "two-thirds" | undefined): st
   return width === undefined ? undefined : `section-${width}-cell`;
 }
 
-function cellClassName(section: EditSectionViewModel, sixColumns: boolean): string {
+function cellClassName(
+  section: EditSectionViewModel,
+  sixColumns: boolean,
+  includeNarrowClass: boolean,
+): string {
   const { width } = section;
   const span =
     width === undefined
@@ -507,7 +511,9 @@ function cellClassName(section: EditSectionViewModel, sixColumns: boolean): stri
         ? SIX_COLUMN_SPAN[width]
         : // The two-column grid needs no span for a half cell.
           undefined;
-  return [span, narrowClassOf(section)].filter((c) => c !== undefined).join(" ");
+  return [span, includeNarrowClass ? narrowClassOf(section) : undefined]
+    .filter((c) => c !== undefined)
+    .join(" ");
 }
 
 function renderGridCell(
@@ -515,8 +521,9 @@ function renderGridCell(
   sixColumns: boolean,
   FillContainer: ComponentType<FillContainerProps>,
 ): ReactNode {
-  const className = cellClassName(lead.section, sixColumns);
+  const className = cellClassName(lead.section, sixColumns, stacked.length === 0);
   const testId = cellWidthTestId(lead.section.width);
+  const leadNarrowClass = narrowClassOf(lead.section);
   return (
     <FillContainer
       key={`section-cell-${lead.layoutIndex}`}
@@ -527,7 +534,9 @@ function renderGridCell(
         lead.node
       ) : (
         <FillContainer testId="section-stack" className="gap-4">
-          {lead.node}
+          <FillContainer {...(leadNarrowClass !== undefined && { className: leadNarrowClass })}>
+            {lead.node}
+          </FillContainer>
           {stacked.map(({ section, layoutIndex, node }) => {
             const stackedNarrowClass = narrowClassOf(section);
             return (

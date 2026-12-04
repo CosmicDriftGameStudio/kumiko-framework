@@ -4,25 +4,37 @@ import { resolveActionIcon } from "@cosmicdrift/kumiko-types/action-icon";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import type { ToolbarActionButton } from "../components/render-list.tsx";
 import type { DataTableBulkFormAction } from "../data-table-bulk-types.ts";
+import { rendererWarn } from "../dev-console.ts";
 import { isHttpUrl } from "../headless/format/escape.ts";
 import type { Dispatcher, ListRowViewModel, Translate } from "../headless/index.ts";
 import { exportCsvPayloadOf } from "./export-csv-toolbar-action.ts";
 import type { UrlDownloader } from "./text-file-saver-context.tsx";
 import { dispatcherErrorText, WriteFailedError } from "./write-failed-error.ts";
 
+const SAME_ORIGIN_PROBE = "https://same-origin.invalid";
+
 // The url comes from a query result: only http(s) and same-origin paths may be navigated to.
-function isDownloadUrl(url: string): boolean {
-  if (url.startsWith("/")) return !url.startsWith("//");
-  return isHttpUrl(url);
+// Browsers read a backslash as a slash, so a path is resolved instead of prefix-checked.
+export function isDownloadUrl(url: string): boolean {
+  if (!url.startsWith("/")) return isHttpUrl(url);
+  try {
+    return new URL(url, SAME_ORIGIN_PROBE).origin === SAME_ORIGIN_PROBE;
+  } catch {
+    return false;
+  }
 }
 
-function downloadFileOf(data: unknown): { readonly fileName: string; readonly url: string } {
+function downloadFileOf(
+  data: unknown,
+  translate: Translate,
+): { readonly fileName: string; readonly url: string } {
   const fileName = propertyOf(data, "fileName");
   const url = propertyOf(data, "url");
   if (typeof fileName !== "string" || typeof url !== "string" || !isDownloadUrl(url)) {
-    throw new Error(
+    rendererWarn(
       "download query must return { fileName: string; url: string } with an http(s) url",
     );
+    throw new Error(translate("kumiko.download.failed"));
   }
   return { fileName, url };
 }
@@ -38,7 +50,7 @@ async function runDownloadQuery(
   if (!result.isSuccess) {
     throw new WriteFailedError(result.error, dispatcherErrorText(result.error, translate));
   }
-  const { fileName, url } = downloadFileOf(result.data);
+  const { fileName, url } = downloadFileOf(result.data, translate);
   downloadUrl(fileName, url);
 }
 

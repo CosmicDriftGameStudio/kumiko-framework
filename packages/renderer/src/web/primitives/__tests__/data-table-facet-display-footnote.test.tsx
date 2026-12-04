@@ -209,7 +209,7 @@ describe("bulk download action", () => {
           (_fileName, url) => downloads.push(url),
         ).openForm(selection),
       ),
-    ).rejects.toThrow("http(s) url");
+    ).rejects.toThrow("kumiko.download.failed");
     expect(downloads).toEqual([]);
   });
 });

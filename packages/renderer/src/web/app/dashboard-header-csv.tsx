@@ -2,6 +2,7 @@ import type { DashboardHeaderCsvAction } from "@cosmicdrift/kumiko-framework/ui-
 import { type ReactNode, useMemo } from "react";
 import { buildExportCsvToolbarAction } from "../../app/export-csv-toolbar-action.ts";
 import { useTextFileSaver } from "../../app/text-file-saver-context.tsx";
+import { useGatedToolbarActions } from "../../app/use-gated-toolbar-actions.tsx";
 import { ToolbarActionView } from "../../components/render-list-toolbar-action.tsx";
 import { useDispatcher } from "../../context/dispatcher-context.tsx";
 import type { Translate } from "../../headless/index.ts";
@@ -24,7 +25,7 @@ export function DashboardHeaderCsvActions({
   const dispatcher = useDispatcher();
   const saveTextFile = useTextFileSaver();
   const payload = useMemo(() => panelPayload({}, screenParams), [screenParams]);
-  const buttons = useMemo(
+  const resolved = useMemo(
     () =>
       saveTextFile === undefined
         ? []
@@ -33,18 +34,24 @@ export function DashboardHeaderCsvActions({
           ),
     [actions, translate, dispatcher, payload, saveTextFile],
   );
-  if (buttons.length === 0) return null;
+  const { actions: gated, gateQueries } = useGatedToolbarActions(actions, resolved);
+  if (resolved.length === 0) return null;
   return (
-    <Grid columns="auto" testId={`dashboard-${screenId}-csv-actions`}>
-      {buttons.map((action) => (
-        <ToolbarActionView
-          key={action.id}
-          action={action}
-          Button={Button}
-          Dialog={Dialog}
-          Banner={Banner}
-        />
-      ))}
-    </Grid>
+    <>
+      {gateQueries}
+      {gated !== undefined && (
+        <Grid columns="auto" testId={`dashboard-${screenId}-csv-actions`}>
+          {gated.map((action) => (
+            <ToolbarActionView
+              key={action.id}
+              action={action}
+              Button={Button}
+              Dialog={Dialog}
+              Banner={Banner}
+            />
+          ))}
+        </Grid>
+      )}
+    </>
   );
 }

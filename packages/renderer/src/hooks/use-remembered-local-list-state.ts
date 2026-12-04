@@ -17,7 +17,11 @@ function sameSort(a: ListSort | null, b: ListSort | null): boolean {
   return a === b || (a !== null && b !== null && a.field === b.field && a.dir === b.dir);
 }
 
-function toParams(state: LocalListState, defaultSort: ListSort | null): Record<string, string> {
+function toParams(
+  state: LocalListState,
+  defaultSort: ListSort | null,
+  defaultFilters: LocalFilters,
+): Record<string, string> {
   const params: Record<string, string> = {};
   if (state.search !== "") params["q"] = state.search;
   if (!sameSort(state.sort, defaultSort) && state.sort !== null) {
@@ -26,6 +30,11 @@ function toParams(state: LocalListState, defaultSort: ListSort | null): Record<s
   }
   for (const [field, values] of Object.entries(state.filters)) {
     if (values.length > 0) params[`${FILTER_PREFIX}${field}`] = values.join(",");
+  }
+  // An emptied default facet is stored as "", otherwise the default would come back on the next mount.
+  for (const field of Object.keys(defaultFilters)) {
+    const key = `${FILTER_PREFIX}${field}`;
+    if (params[key] === undefined) params[key] = "";
   }
   return params;
 }
@@ -93,12 +102,12 @@ export function useRememberedLocalListState({
   useEffect(() => {
     // skip: remembering is not enabled
     if (!remember) return;
-    const params = toParams(state, defaultSort);
+    const params = toParams(state, defaultSort, defaultFilters);
     const existing = store.read(storeKey);
     // skip: nothing stored and nothing to store
     if (existing?.params === undefined && Object.keys(params).length === 0) return;
     store.write(storeKey, { ...existing, params });
-  }, [remember, state, defaultSort, store, storeKey]);
+  }, [remember, state, defaultSort, defaultFilters, store, storeKey]);
 
   const setSearch = useCallback((search: string) => setState((prev) => ({ ...prev, search })), []);
   const setFilters: Dispatch<SetStateAction<LocalFilters>> = useCallback(

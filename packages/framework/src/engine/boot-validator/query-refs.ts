@@ -4,6 +4,7 @@ import type {
   DashboardScreenDefinition,
   EditLayout,
   ScreenDefinition,
+  ToolbarAction,
 } from "@cosmicdrift/kumiko-types/screen";
 import { toKebab } from "../qualified-name.ts";
 import { isFieldsEditSection, normalizeEditField, sectionFieldSpecs } from "../screen-helpers.ts";
@@ -141,12 +142,9 @@ function checkDashboardQueryRefs(
     );
   }
   for (const action of screen.headerActions ?? []) {
-    checkQueryRef(
-      queryHandlers,
-      action.query,
-      () =>
-        `[Feature ${featureName}] Screen "${screenId}" (dashboard) headerActions "${action.id}"`,
-    );
+    const where = `[Feature ${featureName}] Screen "${screenId}" (dashboard) headerActions "${action.id}"`;
+    checkQueryRef(queryHandlers, action.query, () => where);
+    checkActionGateQueryRefs(queryHandlers, action, where);
   }
   checkDashboardHeaderNavigationQueryRefs(queryHandlers, featureName, screenId, screen);
   checkDashboardPanelQueryRefs(queryHandlers, featureName, screenId, screen);
@@ -160,6 +158,19 @@ function checkDashboardQueryRefs(
   }
 }
 
+function checkActionGateQueryRefs(
+  queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
+  action: Pick<ToolbarAction, "visibleWhen" | "disabled">,
+  where: string,
+): void {
+  if (typeof action.disabled === "object") {
+    checkVisibleWhenQueryRef(queryHandlers, action.disabled.query, () => `${where} disabled`);
+  }
+  if (action.visibleWhen !== undefined) {
+    checkVisibleWhenQueryRef(queryHandlers, action.visibleWhen.query, () => `${where} visibleWhen`);
+  }
+}
+
 function checkDashboardHeaderNavigationQueryRefs(
   queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
   featureName: string,
@@ -168,16 +179,7 @@ function checkDashboardHeaderNavigationQueryRefs(
 ): void {
   for (const action of screen.headerNavigation ?? []) {
     const where = `[Feature ${featureName}] Screen "${screenId}" (dashboard) headerNavigation "${action.id}"`;
-    if (typeof action.disabled === "object") {
-      checkVisibleWhenQueryRef(queryHandlers, action.disabled.query, () => `${where} disabled`);
-    }
-    if (action.visibleWhen !== undefined) {
-      checkVisibleWhenQueryRef(
-        queryHandlers,
-        action.visibleWhen.query,
-        () => `${where} visibleWhen`,
-      );
-    }
+    checkActionGateQueryRefs(queryHandlers, action, where);
   }
 }
 
@@ -361,16 +363,7 @@ function checkToolbarQueryRefs(
 ): void {
   for (const action of screen.toolbarActions ?? []) {
     const where = `[Feature ${featureName}] Screen "${screenId}" (${screen.type}) toolbarAction "${action.id}"`;
-    if (action.visibleWhen !== undefined) {
-      checkVisibleWhenQueryRef(
-        queryHandlers,
-        action.visibleWhen.query,
-        () => `${where} visibleWhen`,
-      );
-    }
-    if (typeof action.disabled === "object") {
-      checkVisibleWhenQueryRef(queryHandlers, action.disabled.query, () => `${where} disabled`);
-    }
+    checkActionGateQueryRefs(queryHandlers, action, where);
     if (action.kind === "exportCsv" || action.kind === "download") {
       checkQueryRef(queryHandlers, action.query, () => `${where} ${action.kind}`);
     }

@@ -123,6 +123,25 @@ describe("useRememberedLocalListState", () => {
     expect(second.result.current.sort).toEqual(defaultSort);
   });
 
+  test("a default facet the user cleared stays cleared after a remount", () => {
+    const store = createMemoryListStateStore();
+    const args = {
+      storeKey: "p#rel",
+      store,
+      remember: true,
+      defaultSort,
+      defaultFilters: { status: ["open"] },
+      known,
+    };
+    const first = renderHook(() => useRememberedLocalListState(args));
+    expect(first.result.current.filters).toEqual({ status: ["open"] });
+    act(() => first.result.current.setFilters({}));
+    first.unmount();
+
+    const second = renderHook(() => useRememberedLocalListState(args));
+    expect(second.result.current.filters).toEqual({ status: [] });
+  });
+
   test("without rememberState the store is never touched", () => {
     const store = createMemoryListStateStore();
     const { result } = renderHook(() =>

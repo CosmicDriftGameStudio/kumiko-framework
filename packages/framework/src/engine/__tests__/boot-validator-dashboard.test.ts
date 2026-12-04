@@ -259,6 +259,16 @@ describe("validateBoot — dashboard screens", () => {
       expect(() => validateBoot([csv({}, { id: "other" })])).not.toThrow();
     });
 
+    test("rejects a visibleWhen or disabled gate on an unregistered query", () => {
+      const gate = { query: "demo:query:ghost", field: "count", eq: 0 };
+      expect(() => validateBoot([csv({ visibleWhen: gate })])).toThrow(
+        /headerActions "export" visibleWhen/,
+      );
+      expect(() => validateBoot([csv({ disabled: gate })])).toThrow(
+        /headerActions "export" disabled/,
+      );
+    });
+
     test("rejects a CSV action on an unregistered query", () => {
       expect(() => validateBoot([csv({ query: "demo:query:ghost" })])).toThrow(
         /headerActions "export"/,

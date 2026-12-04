@@ -1121,6 +1121,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.list.export-too-many":
     "Mehr als {max} Zeilen. Grenze die Liste mit einem Filter ein und exportiere erneut.",
   "kumiko.list.export-failed": "Der Export ist fehlgeschlagen. Bitte versuche es erneut.",
+  "kumiko.download.failed": "Der Download ist fehlgeschlagen. Bitte versuche es erneut.",
   "kumiko.list.view.menu": "Ansicht",
   "kumiko.list.view.columns": "Spalten",
   "kumiko.list.view.density": "Dichte",

@@ -1116,6 +1116,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.list.export-too-many":
     "Più di {max} righe. Restringi l'elenco con un filtro ed esporta di nuovo.",
   "kumiko.list.export-failed": "Esportazione non riuscita. Riprova.",
+  "kumiko.download.failed": "Download non riuscito. Riprova.",
   "kumiko.list.view.menu": "Vista",
   "kumiko.list.view.columns": "Colonne",
   "kumiko.list.view.density": "Densità",

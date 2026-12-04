@@ -6,13 +6,8 @@ import { CountPill } from "../primitives/data-table-cell.tsx";
 export const EMPTY_BADGES: ReadonlyMap<string, ReactNode> = new Map();
 export const NavBadgesContext = createContext<ReadonlyMap<string, ReactNode>>(EMPTY_BADGES);
 
-// The runtime badge slot is keyed by the bare nav ID. With no entry it
-// renders nothing, avoiding layout shift. shrink-0 and ml-auto move it to the
-// right edge while the truncated label gives up space.
-// The declared count badge belongs on the row whether or not it is clickable.
-// The runtime badge slot is keyed by the bare nav ID, so it stays on screen/target
-// leaves: a container that shares its last segment with a leaf must not show the
-// leaf's badge.
+// The declared badge shows on every row. The runtime badge only shows on screen/target leaves:
+// its slot is keyed by the bare nav ID, so a container sharing a leaf's last segment must not show it.
 export function NavBadge({ node }: { readonly node: NavNode }): ReactNode {
   const badges = useContext(NavBadgesContext);
   const isLeaf = node.screen !== undefined || node.target !== undefined;

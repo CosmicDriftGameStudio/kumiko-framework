@@ -222,4 +222,52 @@ describe("dashboard header CSV action", () => {
       payload: { status: "open", range: "30d" },
     });
   });
+
+  test("visibleWhen hides and a disabled gate locks a CSV button by its query answer", async () => {
+    const gate = `${FEATURE}:query:orders:gate`;
+    const csv = `${FEATURE}:query:orders:csv`;
+    const dispatcher = createMockDispatcher({
+      query: async (type: string) =>
+        type === gate ? ok({ ready: true, locked: true }) : ok({ fileName: "x.csv", csv: "" }),
+    });
+    render(
+      <DispatcherProvider dispatcher={dispatcher}>
+        <TextFileSaverProvider saver={() => undefined}>
+          <DashboardHeaderCsvActions
+            screenId="orders"
+            translate={(key) => key}
+            actions={[
+              {
+                kind: "exportCsv",
+                id: "shown",
+                label: "Shown CSV",
+                query: csv,
+                visibleWhen: { query: gate, field: "ready", eq: true },
+              },
+              {
+                kind: "exportCsv",
+                id: "hidden",
+                label: "Hidden CSV",
+                query: csv,
+                visibleWhen: { query: gate, field: "ready", eq: false },
+              },
+              {
+                kind: "exportCsv",
+                id: "locked",
+                label: "Locked CSV",
+                query: csv,
+                disabled: { query: gate, field: "locked", eq: true },
+              },
+            ]}
+            screenParams={{ filterParams: {}, rangeParams: {}, recordParams: {} }}
+          />
+        </TextFileSaverProvider>
+      </DispatcherProvider>,
+    );
+    expect(
+      (await screen.findByRole("button", { name: "Shown CSV" })).hasAttribute("disabled"),
+    ).toBe(false);
+    expect(screen.queryByRole("button", { name: "Hidden CSV" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Locked CSV" }).hasAttribute("disabled")).toBe(true);
+  });
 });

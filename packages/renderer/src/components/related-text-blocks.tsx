@@ -12,8 +12,6 @@ type TextBlockFields = {
   readonly valueField: string;
 };
 
-function noopActionError(): void {}
-
 function textOf(row: Readonly<Record<string, unknown>>, field: string | undefined): string {
   const value = field === undefined ? undefined : row[field];
   if (typeof value === "string") return value;
@@ -56,7 +54,7 @@ export function RelatedTextBlocks({
   readonly rows: readonly Readonly<Record<string, unknown>>[];
   readonly fields: TextBlockFields;
   readonly rowActions?: readonly DataTableRowAction[] | undefined;
-  readonly onActionError?: (notice: ErrorNotice | null) => void;
+  readonly onActionError: (notice: ErrorNotice | null) => void;
   readonly testId?: string;
 }): ReactNode {
   const t = useTranslation();
@@ -88,7 +86,7 @@ export function RelatedTextBlocks({
                   <BlockActions
                     actions={rowActions}
                     vm={{ id, values: row }}
-                    onActionError={onActionError ?? noopActionError}
+                    onActionError={onActionError}
                   />
                 </FillContainer>
               ) : (
