@@ -531,13 +531,21 @@ function EntityListBody({
   // lists on the same route do not fight over the same query keys. The default
   // sort from the screen definition only wins when the URL has no sort:
   // author default vs user choice.
+  // A default named filter is active while the URL names none; the hook drops author defaults only for a
+  // URL-named filter, so drop them here too or the UI would show a choice the query never sends.
   const defaultFilters = useMemo(
-    () => normalizeDefaultFilters(screen.defaultFilters),
-    [screen.defaultFilters],
+    () =>
+      screen.defaultNamedFilter === undefined
+        ? normalizeDefaultFilters(screen.defaultFilters)
+        : normalizeDefaultFilters(undefined),
+    [screen.defaultFilters, screen.defaultNamedFilter],
   );
   const urlState = useListUrlState(screen.id, defaultFilters);
   // Gated on the screen offering named filters, so a stale URL cannot send a param the list rejects.
-  const activeNamedFilter = screen.namedFilters === undefined ? undefined : urlState.namedFilter;
+  const activeNamedFilter =
+    screen.namedFilters === undefined
+      ? undefined
+      : (urlState.namedFilter ?? screen.defaultNamedFilter);
   const limit = urlState.pageSize ?? screen.pageSize ?? 50;
   const paginationMode = screen.pagination ?? "pages";
   const usePager = paginationMode === "pages";
@@ -834,7 +842,7 @@ function EntityListBody({
           onRetry={listRows.retry}
         />
         <NamedFilterRemove
-          active={activeNamedFilter !== undefined}
+          active={urlState.namedFilter !== undefined}
           translate={effectiveTranslate}
           onRemove={() => urlState.setNamedFilter(undefined)}
         />

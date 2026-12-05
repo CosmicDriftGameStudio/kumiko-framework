@@ -28,6 +28,8 @@ const LIST_QUERY = "shop:query:ticket:list";
 
 function shopFeature(options: {
   readonly listNamedFilters?: readonly { id: string; label: string }[];
+  readonly listDefaultNamedFilter?: string;
+  readonly listNamedFilterFacet?: NamedFilterFacetOptions;
   readonly stat?: Partial<DashboardStatPanel>;
   readonly listFilter?: { field: string; op: "eq"; value: string };
 }) {
@@ -47,6 +49,12 @@ function shopFeature(options: {
       defaultSort: { field: "status", dir: "asc" },
       ...(options.listNamedFilters !== undefined && { namedFilters: options.listNamedFilters }),
       ...(options.listFilter !== undefined && { filter: options.listFilter }),
+      ...(options.listDefaultNamedFilter !== undefined && {
+        defaultNamedFilter: options.listDefaultNamedFilter,
+      }),
+      ...(options.listNamedFilterFacet !== undefined && {
+        namedFilterFacet: options.listNamedFilterFacet,
+      }),
     });
     if (options.stat !== undefined) {
       r.screen({
@@ -90,6 +98,25 @@ describe("validateBoot — named list filters", () => {
 
   test("entityList accepts ids the entity defines", () => {
     expect(() => validateBoot([shopFeature({ listNamedFilters: OPEN_REF })])).not.toThrow();
+  });
+
+  test("entityList rejects a defaultNamedFilter that is not one of its namedFilters", () => {
+    const feature = shopFeature({ listNamedFilters: OPEN_REF, listDefaultNamedFilter: "gone" });
+    expect(() => validateBoot([feature])).toThrow(/defaultNamedFilter "gone"/);
+  });
+
+  test("entityList accepts a defaultNamedFilter that names a declared filter", () => {
+    const feature = shopFeature({ listNamedFilters: OPEN_REF, listDefaultNamedFilter: "open" });
+    expect(() => validateBoot([feature])).not.toThrow();
+  });
+
+  test("entityList rejects allChip together with defaultNamedFilter", () => {
+    const feature = shopFeature({
+      listNamedFilters: OPEN_REF,
+      listDefaultNamedFilter: "open",
+      listNamedFilterFacet: { display: "chips", allChip: true },
+    });
+    expect(() => validateBoot([feature])).toThrow(/allChip together with defaultNamedFilter/);
   });
 
   test("projectionList rejects a query schema without a namedFilter key", () => {

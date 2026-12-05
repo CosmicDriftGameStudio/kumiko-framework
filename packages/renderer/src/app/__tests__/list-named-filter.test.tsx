@@ -138,7 +138,13 @@ const QN = "tasks:screen:task-list";
 function taskSchema(
   extra: Pick<
     EntityListScreenDefinition,
-    "facets" | "defaultFilters" | "namedFilters" | "namedFilterFacet" | "searchable" | "filter"
+    | "facets"
+    | "defaultFilters"
+    | "namedFilters"
+    | "namedFilterFacet"
+    | "defaultNamedFilter"
+    | "searchable"
+    | "filter"
   >,
 ): FeatureSchema {
   const screen: EntityListScreenDefinition = {
@@ -499,5 +505,36 @@ describe("entityList named filter counts", () => {
     expect(all?.payload).toHaveProperty("filters");
     expect(overdue?.payload).not.toHaveProperty("filters");
     expect(all?.payload).toMatchObject({ limit: 1, totalCount: true });
+  });
+});
+
+describe("entityList defaultNamedFilter", () => {
+  const TWO = [...OVERDUE, { id: "open", label: "Offen" }];
+  const withDefault = { namedFilters: TWO, defaultNamedFilter: "overdue" } as const;
+
+  test("opens with the default chip active and the filter in every query", async () => {
+    reset();
+    renderScreen(taskSchema(withDefault), QN, {});
+    const props = await capturedTable();
+    expect(props.filterValues?.["__namedFilter"]).toEqual(["overdue"]);
+    await waitFor(() => expect(queryCalls.length).toBeGreaterThan(0));
+    expect(queryCalls.every((call) => namedFilterOf(call.payload) === "overdue")).toBe(true);
+  });
+
+  test("a filter named in the URL wins over the default", async () => {
+    reset();
+    renderScreen(taskSchema(withDefault), QN, { "task-list.filter": "open" });
+    const props = await capturedTable();
+    expect(props.filterValues?.["__namedFilter"]).toEqual(["open"]);
+    await waitFor(() => expect(queryCalls.length).toBeGreaterThan(0));
+    expect(queryCalls.every((call) => namedFilterOf(call.payload) === "open")).toBe(true);
+  });
+
+  test("pressing the default chip keeps it active", async () => {
+    reset();
+    renderScreen(taskSchema(withDefault), QN, {});
+    await capturedTable();
+    await act(async () => getCapturedProps()?.onFilterChange?.("__namedFilter", ["overdue"]));
+    expect(getCapturedProps()?.filterValues?.["__namedFilter"]).toEqual(["overdue"]);
   });
 });

@@ -850,6 +850,8 @@ export type EntityListScreenDefinition = {
   readonly namedFilters?: readonly NamedListFilterRef[];
   /** Presentation of `namedFilters` in the toolbar; needs `namedFilters`. */
   readonly namedFilterFacet?: NamedFilterFacetOptions;
+  /** Id from `namedFilters` that is active while the URL names none, so the list opens filtered and its chip shows as selected. The user switches to another chip; the default itself cannot be switched off. While it applies, `defaultFilters` are not applied. */
+  readonly defaultNamedFilter?: string;
   /** Replaces the default empty-list title/hint; the create button stays when the list can create. */
   readonly emptyState?: ListEmptyStateSpec;
   /** i18n key for the primary create button label (default `kumiko.actions.create`). */
