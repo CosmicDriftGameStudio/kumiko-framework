@@ -2072,6 +2072,27 @@ describe("dashboard list showTotal, footer link and stat-group link", () => {
     expect(screen.getByTestId("dashboard-stat-group-link").textContent).toContain("demo:open-jobs");
   });
 
+  test("a footnote is drawn below the table as a note", async () => {
+    const withNote: DashboardScreenDefinition = {
+      ...listScreen,
+      panels: [
+        {
+          kind: "list",
+          id: "now",
+          label: "demo:now",
+          query: "demo:query:jobs:list",
+          columns: ["name"],
+          footnote: "demo:source-note",
+        },
+      ],
+    };
+    renderDashboard(withNote, {
+      "demo:query:jobs:list": () => ok({ rows: [{ name: "A" }] }),
+    });
+    await waitFor(() => screen.getByRole("note"));
+    expect(screen.getByRole("note").textContent).toBe("demo:source-note");
+  });
+
   test("without a total no remaining count is shown", async () => {
     renderDashboard(listScreen, {
       "demo:query:jobs:list": () => ok({ rows: [{ name: "A" }] }),

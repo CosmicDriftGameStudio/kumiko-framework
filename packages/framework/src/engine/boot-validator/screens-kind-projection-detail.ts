@@ -244,7 +244,8 @@ function validateSubmitWithSection(
     action === undefined ||
     action.kind === "navigate" ||
     action.kind === "drawer" ||
-    action.kind === "clientAction"
+    action.kind === "clientAction" ||
+    action.kind === "download"
   ) {
     throw bootRuleError(PROJECTION_DETAIL_RULES.submitWithInvalid, {
       message: `${where} section "${label}" sets submitWith "${submitWith}", which is not a writeHandler action in screen.actions.`,

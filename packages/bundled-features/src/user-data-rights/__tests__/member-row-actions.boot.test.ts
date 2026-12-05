@@ -37,7 +37,11 @@ function memberRowActionsOf(tenant: ReturnType<typeof createTenantFeature>): rea
 }
 
 const writeHandlerOf = (action: RowAction | undefined): string | undefined =>
-  action && action.kind !== "navigate" && action.kind !== "drawer" && action.kind !== "clientAction"
+  action &&
+  action.kind !== "navigate" &&
+  action.kind !== "drawer" &&
+  action.kind !== "clientAction" &&
+  action.kind !== "download"
     ? action.handler
     : undefined;
 

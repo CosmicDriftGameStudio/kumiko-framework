@@ -89,6 +89,19 @@ describe("relatedList row display", () => {
     expect(ruleIdsOf([detailWith({ sections })])).toContain(PRESENTATION_RULE);
   });
 
+  test.each([
+    ["display textBlocks", { display: "textBlocks", valueField: "name" }],
+    ["photoGrid", { photoGrid: { imageField: "file" } }],
+  ])("showHeader false together with %s fails", (_name, rowDisplay) => {
+    const sections = [{ ...hints, showHeader: false, ...rowDisplay }];
+    expect(ruleIdsOf([detailWith({ sections })])).toContain(PRESENTATION_RULE);
+  });
+
+  test("showHeader false on a plain table passes", () => {
+    const sections = [{ ...hints, showHeader: false }];
+    expect(ruleIdsOf([detailWith({ sections })])).toEqual([]);
+  });
+
   test("photoGrid with both image sources fails", () => {
     const sections = [{ ...hints, photoGrid: { imageField: "file", imageUrlField: "url" } }];
     expect(ruleIdsOf([detailWith({ sections })])).toContain(PRESENTATION_RULE);
@@ -113,5 +126,48 @@ describe("steps.placement", () => {
         ),
       ]),
     ).toContain(PRESENTATION_RULE);
+  });
+});
+
+describe("download header action", () => {
+  const download = {
+    kind: "download",
+    id: "pdf",
+    label: "actions.pdf",
+    query: "shop:query:order:pdf",
+    icon: "download",
+  };
+  const pdfHandler = (r: Parameters<Parameters<typeof defineFeature>[1]>[0]) =>
+    r.queryHandler({
+      name: "order:pdf",
+      schema: z.object({}),
+      handler: async () => ({ fileName: "a.pdf", url: "/files/a.pdf" }),
+      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+    });
+  const detailWithActions = (actions: readonly unknown[], withHandler: boolean) =>
+    defineFeature("shop", (r) => {
+      if (withHandler) pdfHandler(r);
+      r.queryHandler({
+        name: "order:detail",
+        schema: z.object({}),
+        handler: async () => ({ rows: [] }),
+        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+      });
+      r.screen({
+        id: "order-detail",
+        type: "projectionDetail",
+        query: "shop:query:order:detail",
+        idParam: "id",
+        layout: { sections: [facts] },
+        actions,
+      } as never);
+    });
+
+  test("a registered query passes", () => {
+    expect(ruleIdsOf([detailWithActions([download], true)])).toEqual([]);
+  });
+
+  test("an unregistered query fails", () => {
+    expect(ruleIdsOf([detailWithActions([download], false)]).length).toBeGreaterThan(0);
   });
 });

@@ -3,6 +3,7 @@ import type {
   RowAction,
   RowActionActive,
   RowActionClientAction,
+  RowActionDownload,
   RowActionDrawer,
   RowActionNavigate,
   RowActionWriteHandler,
@@ -26,9 +27,11 @@ import {
   type ClientActionRuntime,
   runClientAction,
 } from "./client-actions.tsx";
+import { runDownloadQuery } from "./download-actions.ts";
 import type { NavApi, ScreenTarget } from "./nav.tsx";
 import { lastSegment } from "./qn.ts";
 import { navigateWithReturnTo, type ReturnHost } from "./return-to.tsx";
+import type { UrlDownloader } from "./text-file-saver-context.tsx";
 import { dispatcherErrorText, WriteFailedError } from "./write-failed-error.ts";
 
 // entityId is explicit: the edit screen may live in another feature than
@@ -506,7 +509,8 @@ export function buildProjectionRowActions(options: {
     }
     // writeHandler (default-kind) — a swallowed failure result must become a
     // thrown error (fw prod-bug 2026-06-07), same as every other write path.
-    if (dispatcher === undefined) continue;
+    // A download action is a projectionDetail header action; the boot validator rejects it on lists.
+    if (action.kind === "download" || dispatcher === undefined) continue;
     out.push(
       buildWriteHandlerRowAction(action, translate, refetch, dispatcher, clientActions?.notify),
     );
@@ -726,6 +730,32 @@ function buildClientActionRecordAction(
   };
 }
 
+function buildDownloadRecordAction(
+  action: RowActionDownload,
+  options: {
+    readonly record: Readonly<Record<string, unknown>>;
+    readonly translate: Translate;
+    readonly actionIcon: IconKey | undefined;
+    readonly dispatcher: Dispatcher;
+    readonly downloadUrl: UrlDownloader;
+    readonly defaultWritePayloadId: string | undefined;
+  },
+): RenderEditAction {
+  const { record, translate, actionIcon, dispatcher, downloadUrl, defaultWritePayloadId } = options;
+  const payload =
+    action.payload !== undefined
+      ? evalRowExtractor(action.payload, record)
+      : { id: defaultWritePayloadId ?? record["id"] };
+  return {
+    id: action.id,
+    label: resolveRowText(action.label, translate, record),
+    ...(action.style !== undefined && { style: action.style }),
+    confirmRequired: false,
+    icon: actionIcon ?? "download",
+    onPress: () => runDownloadQuery(dispatcher, action.query, payload, translate, downloadUrl),
+  };
+}
+
 // Entity delete handler QN: `<feature>:write:<entity>:delete` (see
 // entityWriteCommand in kumiko-screen.tsx).
 const ENTITY_DELETE_HANDLER_PATTERN = /:write:[^:]+:delete$/;
@@ -870,6 +900,8 @@ export function buildRecordActions(options: {
    *  form holds unsaved input so it is not lost silently. */
   readonly discardChanges?: DiscardChanges;
   readonly clientActions?: ClientActionRuntime;
+  /** Saves the file a `download` action's query returns; without it (native) those actions are dropped. */
+  readonly downloadUrl?: UrlDownloader;
   readonly writeForms?: WriteFormRegistry;
   /** Ids of the actions that a writeForm section submits (`submitWith`). */
   readonly submitWithIds?: ReadonlySet<string>;
@@ -895,6 +927,7 @@ export function buildRecordActions(options: {
     defaultWritePayloadId,
     discardChanges,
     clientActions,
+    downloadUrl,
     writeForms,
     submitWithIds,
     dirtyWriteForms,
@@ -949,6 +982,21 @@ export function buildRecordActions(options: {
           onWriteSuccess,
           defaultWritePayloadId,
           discardChanges,
+        }),
+      );
+      continue;
+    }
+    if (action.kind === "download") {
+      // Without a browser download (native) or a dispatcher the action is not shown.
+      if (dispatcher === undefined || downloadUrl === undefined) continue;
+      push(
+        buildDownloadRecordAction(action, {
+          record,
+          translate,
+          actionIcon,
+          dispatcher,
+          downloadUrl,
+          defaultWritePayloadId,
         }),
       );
       continue;

@@ -28,8 +28,8 @@ export type ResolvedFacetSpec = {
   }[];
   /** Select facets only: chips with an "All" chip, or a segment toggle, instead of the dropdown. */
   readonly display?: "chips" | "segment";
-  /** Translated label of the "All" chip that `display` adds. */
-  readonly allLabel?: string;
+  /** Translated label of the "All" chip that `display` adds; `false` adds none. */
+  readonly allLabel?: string | false;
   /** Field of the enclosing record holding `{ [optionValue]: ListBadgeTone }`. */
   readonly optionTonesField?: string;
   /** Present only for a "reference" facet — the resolved lookup target
@@ -97,7 +97,9 @@ function facetWithChoiceDisplay(
   return {
     ...base,
     chips: [
-      { id: ALL_CHIP_ID, label: spec.allLabel ?? "", values: [] },
+      ...(spec.allLabel === false
+        ? []
+        : [{ id: ALL_CHIP_ID, label: spec.allLabel ?? "", values: [] }]),
       ...spec.options.map((option) => {
         const tone = optionToneOf(spec, option, record);
         return {
@@ -283,7 +285,12 @@ export function resolveProjectionFacetSpecs(
           ...(facet.display === "chips" || facet.display === "segment"
             ? {
                 display: facet.display,
-                allLabel: tr(facet.allLabel ?? "kumiko.list.filter.all"),
+                allLabel:
+                  facet.allLabel === false
+                    ? false
+                    : facet.allLabel === undefined
+                      ? translate("kumiko.list.filter.all")
+                      : tr(facet.allLabel),
               }
             : {}),
           ...(facet.optionTonesField !== undefined && { optionTonesField: facet.optionTonesField }),

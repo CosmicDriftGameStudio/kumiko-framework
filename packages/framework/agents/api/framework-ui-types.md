@@ -282,6 +282,7 @@ type DashboardListPanel = DashboardPanelQueryOptions & DashboardPanelEmptyState 
   rowToneMarker?: DashboardListRowToneMarker; // How `rowToneField` marks a table row from `sm` up: "bar" (default) draws a stripe at the left edge, "dot" a small dot in front of the first cell.
   icon?: PlatformComponent; // Icon left of the one-line phone variant (`narrow.layout: "line"`); not drawn from `sm` up.
   showHeader?: boolean; // `false` drops the column header row; default true.
+  footnote?: string; // i18n key, a muted note drawn below the table (like `ListFootnote` on lists).
   subtitle?: string; // i18n key, a line under `label`; with `showTotal` it stands before the count.
   subtitlePlacement?: "below" | "aside"; // "below" puts the subtitle in a line under the title; "aside" puts it as muted text right of the title in the same line.
   countBadge?: DashboardListCountBadge; // Count pill right of the title: the number in `field` of the query answer, shown only while above 0.
@@ -874,6 +875,20 @@ type RowActionClientAction = {
   successMessage?: string | false; // i18n key of the toast shown after the handler reported `{ ok: true }` (default `kumiko.clientAction.success`); `false` shows no toast.
 };
 type RowActionDisplay = "button" | "link" | "icon" | "responsive" | "text"; // How a row action renders inline in the row-action column.
+type RowActionDownload = { // projectionDetail header action only: runs `query` with a payload from the shown record and downloads the file the query returns.
+  kind: "download";
+  display?: RowActionDisplay;
+  id: string;
+  label: string | RowI18nRef; // Display text (i18n key); a `RowI18nRef` fills placeholders from the record.
+  query: string; // Qualified name of a query that returns `{ fileName: string; url: string }`; the browser downloads the url (http(s) or a same-origin path).
+  payload?: RowFieldExtractor; // Query payload picked from the shown record.
+  visible?: FieldCondition; // Conditional visibility against the shown record.
+  disabled?: FieldCondition; // Shown but not clickable while the condition holds.
+  disabledReason?: string | RowI18nRef; // i18n key of the sentence that says why the action is disabled.
+  showOnTabs?: string[]; // Shown while one of these tab (section) ids is active.
+  style?: "primary" | "secondary";
+  icon?: IconKey; // Overrides the id-based default icon (default `download`).
+};
 type RowActionDrawer = {
   kind: "drawer";
   id: string;

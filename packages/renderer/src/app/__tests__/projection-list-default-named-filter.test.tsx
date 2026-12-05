@@ -100,8 +100,12 @@ const screen: ProjectionListScreenDefinition = {
   defaultNamedFilter: "open",
 };
 
-function renderList(embedded: boolean, initialParams: Record<string, string> = {}): void {
-  const body = <KumikoScreen schema={schemaOf(screen)} qn="ledger:screen:invoice-list" />;
+function renderList(
+  embedded: boolean,
+  initialParams: Record<string, string> = {},
+  definition: ProjectionListScreenDefinition = screen,
+): void {
+  const body = <KumikoScreen schema={schemaOf(definition)} qn="ledger:screen:invoice-list" />;
   render(
     <LocaleProvider
       resolver={createStaticLocaleResolver({ locale: "de-DE" })}
@@ -177,5 +181,35 @@ describe.each([
     const table = await capturedTable();
 
     expect(table.filterValues?.["__namedFilter"]).toEqual(["overdue"]);
+  });
+});
+
+describe("projectionList namedFilterFacet.placement", () => {
+  const { defaultNamedFilter: _default, ...withoutDefault } = screen;
+  const withFacet: ProjectionListScreenDefinition = {
+    ...withoutDefault,
+    facets: [
+      {
+        field: "status",
+        type: "select",
+        label: "Status",
+        options: [{ value: "paid", label: "Paid" }],
+      },
+    ],
+  };
+  const facetFields = async (definition: ProjectionListScreenDefinition) => {
+    renderList(false, {}, definition);
+    return (await capturedTable()).filterFacets?.map((facet) => facet.field);
+  };
+
+  test("named filters follow the facets by default", async () => {
+    expect(await facetFields(withFacet)).toEqual(["status", "__namedFilter"]);
+  });
+
+  test("placement first draws them before the facets", async () => {
+    expect(await facetFields({ ...withFacet, namedFilterFacet: { placement: "first" } })).toEqual([
+      "__namedFilter",
+      "status",
+    ]);
   });
 });

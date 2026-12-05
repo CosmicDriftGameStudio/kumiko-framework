@@ -5038,6 +5038,7 @@ type NamedFilterFacetOptions = { // How the named filters appear in the toolbar:
   narrowPlacement?: "behind-filter"; // "behind-filter": the select opens behind the filter icon next to the search field instead of standing as a pill.
   label?: string; // i18n key for the select's label, e.g. "To do".
   allChip?: boolean; // Chips display: a leading "All" chip that clears the named filter, so users need not press the active chip twice.
+  placement?: "first"; // `"first"` draws the named filters before the screen's `facets`; default after them.
 };
 type NamedListFilterCondition = {
   field: string;

@@ -354,6 +354,8 @@ export type DashboardListPanel = DashboardPanelQueryOptions &
     readonly icon?: PlatformComponent;
     /** `false` drops the column header row; default true. */
     readonly showHeader?: boolean;
+    /** i18n key, a muted note drawn below the table (like `ListFootnote` on lists). */
+    readonly footnote?: string;
     /** i18n key, a line under `label`; with `showTotal` it stands before the count. */
     readonly subtitle?: string;
     /** "below" puts the subtitle in a line under the title; "aside" puts it as muted text right of the title in the same line. Omitted keeps the current panel head (right of the title). */

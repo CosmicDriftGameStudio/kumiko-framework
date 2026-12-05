@@ -271,7 +271,7 @@ function buildListRowActions({
       if (action.kind === "clientAction") {
         return buildClientActionRowAction(action, translate, clientActions, refresh);
       }
-      if (dispatcher === undefined) return null;
+      if (action.kind === "download" || dispatcher === undefined) return null;
       return buildWriteHandlerRowAction(
         action,
         translate,

@@ -151,4 +151,24 @@ describe("facet allLabel", () => {
     await screen.findByRole("button", { name: "Everything" });
     expect(screen.queryByRole("button", { name: "All" })).toBeNull();
   });
+
+  test("false draws no All chip, the default filter applies and a click on the chosen chip keeps it", async () => {
+    const payloads: unknown[] = [];
+    renderSection(
+      {
+        ...baseSection,
+        facets: [{ ...langFacet, allLabel: false }],
+        defaultFilters: { lang: ["de"] },
+      },
+      [{ id: "a", name: "Hint" }],
+      payloads,
+    );
+    const de = await screen.findByRole("button", { name: "DE" });
+    expect(screen.queryByRole("button", { name: "All" })).toBeNull();
+    expect(de.getAttribute("aria-pressed")).toBe("true");
+    expect(JSON.stringify(payloads[0])).toContain('"value":["de"]');
+
+    await userEvent.click(de);
+    expect(screen.getByRole("button", { name: "DE" }).getAttribute("aria-pressed")).toBe("true");
+  });
 });

@@ -796,6 +796,26 @@ function renderTilesOrBlocks({
   };
 }
 
+type TilesOrBlocks = ReturnType<typeof renderTilesOrBlocks>;
+
+// Without facets the blocks stand alone; with facets they go under the list's toolbar.
+function relatedListBody(
+  tilesOrBlocks: TilesOrBlocks,
+  filterFacets: readonly DataTableFacet[],
+): {
+  readonly standalone: ReactNode | undefined;
+  readonly bodyProps: { bodyOverride?: ReactNode };
+} {
+  if (tilesOrBlocks === undefined) return { standalone: undefined, bodyProps: {} };
+  return filterFacets.length === 0
+    ? { standalone: tilesOrBlocks.node, bodyProps: {} }
+    : { standalone: undefined, bodyProps: { bodyOverride: tilesOrBlocks.node } };
+}
+
+function relatedListHeaderProps(section: EditRelatedListSectionViewModel) {
+  return section.showHeader === false ? { showHeader: false as const } : {};
+}
+
 // "{done} of {total}" leads the section's header actions.
 function withHeaderProgress(
   actions: ReactNode,
@@ -1044,6 +1064,7 @@ export function RelatedListSection({
     rowActions,
     onActionError: setEmptyStateActionError,
   });
+  const body = relatedListBody(tilesOrBlocks, filterFacets);
   const content = listRows.firstLoad ? (
     <Banner padded={bannersPadded} variant="loading" testId="related-list-loading">
       {t("kumiko.widget.loading")}
@@ -1064,8 +1085,8 @@ export function RelatedListSection({
       <NoticeBanner notice={emptyStateActionError} testId="related-list-empty-state-action-error" />
       <NoticeBanner notice={cellEditError} testId="related-list-cell-edit-error" />
       <ListGroupPageBridges {...aggregates.groupPages} />
-      {tilesOrBlocks !== undefined && filterFacets.length === 0 ? (
-        tilesOrBlocks.node
+      {body.standalone !== undefined ? (
+        body.standalone
       ) : (
         <PageHeaderSlotAvailableProvider value={false}>
           <RenderList
@@ -1097,8 +1118,8 @@ export function RelatedListSection({
               emptyStateContent,
             })}
             {...listTable}
-            {...(section.showHeader === false && { showHeader: false as const })}
-            {...(tilesOrBlocks !== undefined && { bodyOverride: tilesOrBlocks.node })}
+            {...relatedListHeaderProps(section)}
+            {...body.bodyProps}
             screenPadding={false}
             {...relatedListLookProps({ rowTone, rowStruck, rowFill, aggregates, hideTitle })}
             {...chromelessProp(embedded, framedCard)}

@@ -273,6 +273,7 @@ function pushDashboardPanelKeys(out: Set<string>, panel: DashboardPanelDefinitio
     pushKey(out, panel.subtitle);
   }
   if (panel.kind === "list") pushKey(out, panel.footerLink?.label);
+  if (panel.kind === "list") pushKey(out, panel.footnote);
   if (panel.kind === "stat-group") pushKey(out, panel.link?.label);
   if (panel.kind === "text") pushDashboardTextBlockKeys(out, panel);
   if (panel.kind === "chart") pushDashboardChartSpecKeys(out, panel);

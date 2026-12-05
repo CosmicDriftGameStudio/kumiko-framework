@@ -21,6 +21,7 @@ import {
   usePrimitives,
   useUserRoles,
 } from "../../index.ts";
+import { ListFootnote } from "../primitives/data-table/list-footnote.tsx";
 import { CountPill } from "../primitives/data-table-cell.tsx";
 import { useIsBelowSmViewport } from "../primitives/use-narrow-viewport.ts";
 import { dashboardListCellText } from "../widgets/dashboard-list.tsx";
@@ -282,6 +283,7 @@ function NarrowCardsPanel({
         {...(panel.narrow?.titleField !== undefined && { titleField: panel.narrow.titleField })}
         {...(panel.rowToneField !== undefined && { rowToneField: panel.rowToneField })}
       />
+      {panel.footnote !== undefined && <ListFootnote text={translate(panel.footnote)} />}
       {footerLink !== undefined && (
         <footer
           data-testid="dashboard-list-more-bar"
@@ -463,25 +465,28 @@ export function ListPanelBody({
         isEmpty={(data) => (data.rows ?? []).length === 0}
       >
         {(data) => (
-          <DashboardReferenceListTable
-            columns={columns}
-            rows={limitedEnvelope(data, narrowLimit).rows ?? []}
-            featureName={featureName}
-            formatPercent={formatPercent}
-            formatNumber={formatNumber}
-            formatDateTime={formatDateTime}
-            translate={translate}
-            {...(narrowLayout === "cards" && { narrowCards: true })}
-            {...(panel.rowLink !== undefined && {
-              rowLink: {
-                linkFor: withPopup(rowLinkResolverOf(panel.rowLink, resolveScreenLink)),
-                icon: panel.rowLink.icon ?? "arrow",
-              },
-            })}
-            {...(panel.rowToneField !== undefined && { rowToneField: panel.rowToneField })}
-            {...(panel.rowToneMarker !== undefined && { rowToneMarker: panel.rowToneMarker })}
-            {...(panel.showHeader !== undefined && { showHeader: panel.showHeader })}
-          />
+          <>
+            <DashboardReferenceListTable
+              columns={columns}
+              rows={limitedEnvelope(data, narrowLimit).rows ?? []}
+              featureName={featureName}
+              formatPercent={formatPercent}
+              formatNumber={formatNumber}
+              formatDateTime={formatDateTime}
+              translate={translate}
+              {...(narrowLayout === "cards" && { narrowCards: true })}
+              {...(panel.rowLink !== undefined && {
+                rowLink: {
+                  linkFor: withPopup(rowLinkResolverOf(panel.rowLink, resolveScreenLink)),
+                  icon: panel.rowLink.icon ?? "arrow",
+                },
+              })}
+              {...(panel.rowToneField !== undefined && { rowToneField: panel.rowToneField })}
+              {...(panel.rowToneMarker !== undefined && { rowToneMarker: panel.rowToneMarker })}
+              {...(panel.showHeader !== undefined && { showHeader: panel.showHeader })}
+            />
+            {panel.footnote !== undefined && <ListFootnote text={translate(panel.footnote)} />}
+          </>
         )}
       </QueryPanel>
       {popupHost}

@@ -215,6 +215,7 @@ export type {
   RowActionActive,
   RowActionClientAction,
   RowActionDisplay,
+  RowActionDownload,
   RowActionDrawer,
   RowActionMode,
   RowActionNavigate,

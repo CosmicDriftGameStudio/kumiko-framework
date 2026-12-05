@@ -253,7 +253,13 @@ function checkRelatedListRowConditions(
 ): void {
   checkRowActionTypeToConfirmFields(rowShape, section.rowActions, describe);
   for (const action of section.rowActions ?? []) {
-    if (action.kind === "navigate" || action.kind === "clientAction") continue;
+    if (
+      action.kind === "navigate" ||
+      action.kind === "clientAction" ||
+      action.kind === "download"
+    ) {
+      continue;
+    }
     checkVisibleWhenFields(
       rowShape,
       action.active?.when,

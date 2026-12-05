@@ -36,6 +36,7 @@ import type { NavigateSourceScreenType, NavigateTargetLookups } from "./screens-
 import {
   assertWriteHandlerRegistered,
   isRowClickAction,
+  rejectDownloadActionOutsideDetailHeader,
   rejectRedirectOnListRowAction,
   resolveRowActionNavigateTarget,
   resolveScreenTargetQn,
@@ -417,6 +418,17 @@ export function validateRowActionTarget(
     validateDrawerTargetAction(featureName, screenId, screenType, actionLabel, action, ctx.screens);
   } else if (action.kind === "clientAction") {
     validateClientActionName(featureName, screenId, screenType, actionLabel, action);
+  } else if (action.kind === "download") {
+    // The query reference itself is checked with the other query refs.
+    if (screenType !== "projectionDetail" || actionLabel !== "action") {
+      rejectDownloadActionOutsideDetailHeader(
+        featureName,
+        screenId,
+        screenType,
+        actionLabel,
+        action,
+      );
+    }
   } else {
     assertWriteHandlerRegistered(
       featureName,

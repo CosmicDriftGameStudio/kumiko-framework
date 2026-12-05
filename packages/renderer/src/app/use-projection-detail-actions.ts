@@ -30,6 +30,7 @@ import {
 import { buildRecordActions } from "./row-actions.ts";
 import { findEditScreenFor } from "./screen-access.ts";
 import { findEntityListScreen, navigateAfterRedirect } from "./screen-shared.tsx";
+import { useUrlDownloader } from "./text-file-saver-context.tsx";
 import type { useProjectionDetailData } from "./use-projection-detail-data.ts";
 
 type DetailActionsInput = {
@@ -55,6 +56,7 @@ type DetailActionsInput = {
 };
 
 export function useProjectionDetailActions(input: DetailActionsInput) {
+  const downloadUrl = useUrlDownloader();
   const {
     schema,
     screen,
@@ -283,6 +285,7 @@ export function useProjectionDetailActions(input: DetailActionsInput) {
       ...(discardChanges !== undefined && { discardChanges }),
       sameEntityScreenId,
       clientActions,
+      ...(downloadUrl !== undefined && { downloadUrl }),
       writeForms,
       submitWithIds,
       dirtyWriteForms,
@@ -305,6 +308,7 @@ export function useProjectionDetailActions(input: DetailActionsInput) {
     handleRecordLeft,
     discardChanges,
     sameEntityScreenId,
+    downloadUrl,
     writeForms,
     submitWithIds,
     dirtyWriteForms,

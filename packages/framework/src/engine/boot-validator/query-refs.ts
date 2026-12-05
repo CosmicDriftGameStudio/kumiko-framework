@@ -3,6 +3,7 @@ import type { QueryHandlerDef } from "@cosmicdrift/kumiko-types/handlers";
 import type {
   DashboardScreenDefinition,
   EditLayout,
+  RowAction,
   ScreenDefinition,
   ToolbarAction,
 } from "@cosmicdrift/kumiko-types/screen";
@@ -393,6 +394,23 @@ function checkScreenVisibleWhenQueryRef(
   );
 }
 
+function checkDetailDownloadQueryRefs(
+  queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
+  featureName: string,
+  screenId: string,
+  actions: readonly RowAction[] | undefined,
+): void {
+  for (const action of actions ?? []) {
+    if (action.kind !== "download") continue;
+    checkQueryRef(
+      queryHandlers,
+      action.query,
+      () =>
+        `[Feature ${featureName}] Screen "${screenId}" (projectionDetail) action "${action.id}" download`,
+    );
+  }
+}
+
 function checkScreenQueryRefs(
   queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
   featureName: string,
@@ -441,6 +459,7 @@ function checkScreenQueryRefs(
       "projectionDetail",
       screen.layout,
     );
+    checkDetailDownloadQueryRefs(queryHandlers, featureName, screenId, screen.actions);
   } else if (
     screen.type === "entityEdit" ||
     screen.type === "actionForm" ||

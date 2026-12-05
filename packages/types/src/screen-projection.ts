@@ -68,8 +68,8 @@ export type ListFacetSpec =
       readonly narrowPlacement?: "behind-filter";
       /** How the facet is drawn: a dropdown (default), a row of single-choice chips with an "All" chip, or a segment toggle at the right of the toolbar. */
       readonly display?: "select" | "chips" | "segment";
-      /** i18n key replacing the default "All" chip text (chips and segment display only). */
-      readonly allLabel?: string;
+      /** i18n key replacing the default "All" chip text (chips and segment display only); `false` draws no "All" chip, so without a choice `defaultFilters` (relatedList) or no filter applies. */
+      readonly allLabel?: string | false;
       /** relatedList only: field of the enclosing detail record holding a `{ [optionValue]: ListBadgeTone }` map; a tone from it wins over the option's own `tone`. */
       readonly optionTonesField?: string;
       readonly options: readonly {

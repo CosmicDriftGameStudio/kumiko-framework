@@ -175,7 +175,9 @@ describe("privacy-center screen (projectionDetail conversion)", () => {
     });
     const restrictAction = byId["restrict"];
     expect(
-      restrictAction?.kind === "navigate" || restrictAction?.kind === "drawer"
+      restrictAction?.kind === "navigate" ||
+        restrictAction?.kind === "drawer" ||
+        restrictAction?.kind === "download"
         ? undefined
         : restrictAction?.confirm,
     ).toBe("userDataRights.privacyCenter.restriction.dialogDescription");

@@ -307,6 +307,7 @@ export type RowAction = (
   | RowActionNavigate
   | RowActionDrawer
   | RowActionClientAction
+  | RowActionDownload
 ) & {
   /** projectionDetail `footerActions` only: "start" sets the button apart on the left of the footer. */
   readonly align?: "start";
@@ -556,6 +557,30 @@ export type RowActionClientAction = {
   /** i18n key of the toast shown after the handler reported `{ ok: true }`
    *  (default `kumiko.clientAction.success`); `false` shows no toast. */
   readonly successMessage?: string | false;
+};
+
+/** projectionDetail header action only: runs `query` with a payload from the shown record and downloads the file the query returns. */
+export type RowActionDownload = {
+  readonly kind: "download";
+  readonly display?: RowActionDisplay;
+  readonly id: string;
+  /** Display text (i18n key); a `RowI18nRef` fills placeholders from the record. */
+  readonly label: string | RowI18nRef;
+  /** Qualified name of a query that returns `{ fileName: string; url: string }`; the browser downloads the url (http(s) or a same-origin path). On platforms without a browser download (native) the action is not shown. */
+  readonly query: string;
+  /** Query payload picked from the shown record. Default `{ id: record.id }`. */
+  readonly payload?: RowFieldExtractor;
+  /** Conditional visibility against the shown record. */
+  readonly visible?: FieldCondition;
+  /** Shown but not clickable while the condition holds. */
+  readonly disabled?: FieldCondition;
+  /** i18n key of the sentence that says why the action is disabled. Needs `disabled`. */
+  readonly disabledReason?: string | RowI18nRef;
+  /** Shown while one of these tab (section) ids is active. Needs `layout.mode: "tabs"`; default every tab. */
+  readonly showOnTabs?: readonly string[];
+  readonly style?: "primary" | "secondary";
+  /** Overrides the id-based default icon (default `download`). */
+  readonly icon?: IconKey;
 };
 
 // ToolbarAction — button in the list header. Four variants: navigate to
