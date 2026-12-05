@@ -55,7 +55,7 @@ async function composeWith(appOverrides: RunProdAppOptions["appOverrides"]): Pro
 }
 
 test("composeProdFeatures: a file provider set via appOverrides satisfies the boot gate", async () => {
-  await composeWith({ [FILE_PROVIDER_CONFIG_KEY]: "s3-env" });
+  await expect(composeWith({ [FILE_PROVIDER_CONFIG_KEY]: "s3-env" })).resolves.toBeUndefined();
 });
 
 test("composeProdFeatures: without env or override the boot gate rejects", async () => {

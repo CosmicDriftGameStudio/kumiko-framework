@@ -35,7 +35,7 @@ async function validateWith(appOverrides: RunDevAppOptions["appOverrides"]): Pro
 }
 
 test("validateDevBoot: a file provider set via appOverrides satisfies the boot gate", async () => {
-  await validateWith({ [FILE_PROVIDER_CONFIG_KEY]: "s3-env" });
+  await expect(validateWith({ [FILE_PROVIDER_CONFIG_KEY]: "s3-env" })).resolves.toBeUndefined();
 });
 
 test("validateDevBoot: without env or override the boot gate rejects", async () => {
