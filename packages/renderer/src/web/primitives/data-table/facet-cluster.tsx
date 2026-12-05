@@ -57,16 +57,18 @@ function FacetResetButton({ onReset }: { readonly onReset: () => void }): ReactN
   );
 }
 
-// Without an "All" chip the active chip is the only way back to "no filter", unless a default always keeps one chosen.
-function isDeselectable(
-  facet: NonNullable<FacetClusterProps["filterFacets"]>[number],
-  defaults: FacetClusterProps["defaultFilterValues"],
-): boolean {
-  const hasAllChip = facet.chips?.some((chip) => chip.values.length === 0) === true;
-  return facet.chips !== undefined && !hasAllChip && (defaults?.[facet.field]?.length ?? 0) === 0;
+type Facet = NonNullable<FacetClusterProps["filterFacets"]>[number];
+
+function hasAllChip(facet: Facet): boolean {
+  return facet.chips?.some((chip) => chip.values.length === 0) === true;
 }
 
-type Facet = NonNullable<FacetClusterProps["filterFacets"]>[number];
+// Without an "All" chip the active chip is the only way back to "no filter", unless a default always keeps one chosen.
+function isDeselectable(facet: Facet, defaults: FacetClusterProps["defaultFilterValues"]): boolean {
+  return (
+    facet.chips !== undefined && !hasAllChip(facet) && (defaults?.[facet.field]?.length ?? 0) === 0
+  );
+}
 
 // A chip facet without an "All" chip and with a default always has one option chosen; leaving its default is a choice, not an active filter.
 function isMandatoryChoice(
@@ -74,17 +76,15 @@ function isMandatoryChoice(
   defaults: FacetClusterProps["defaultFilterValues"],
 ): boolean {
   return (
-    facet.chips !== undefined &&
-    !facet.chips.some((chip) => chip.values.length === 0) &&
-    (defaults?.[facet.field]?.length ?? 0) > 0
+    facet.chips !== undefined && !hasAllChip(facet) && (defaults?.[facet.field]?.length ?? 0) > 0
   );
 }
 
-function onlyFields(
+function withoutFields(
   values: Readonly<Record<string, readonly string[]>>,
   fields: ReadonlySet<string>,
 ): Readonly<Record<string, readonly string[]>> {
-  return Object.fromEntries(Object.entries(values).filter(([field]) => fields.has(field)));
+  return Object.fromEntries(Object.entries(values).filter(([field]) => !fields.has(field)));
 }
 
 /** The toolbar's filter controls; undefined when the list has none. */
@@ -109,18 +109,18 @@ export function buildFacetCluster({
     dateRangeFacets !== undefined && dateRangeFacets.length > 0 && onDateRangeChange !== undefined;
   const hasRangeFacets =
     rangeFacets !== undefined && rangeFacets.length > 0 && onRangeChange !== undefined;
-  const optionalFields = new Set(
+  const mandatoryFields = new Set(
     (filterFacets ?? [])
-      .filter((facet) => !isMandatoryChoice(facet, defaultFilterValues))
+      .filter((facet) => isMandatoryChoice(facet, defaultFilterValues))
       .map((facet) => facet.field),
   );
   const hasActiveFilters =
     filterValues !== undefined &&
     selectionDiffersFromDefaults(
-      onlyFields(filterValues, optionalFields),
+      withoutFields(filterValues, mandatoryFields),
       defaultFilterValues === undefined
         ? undefined
-        : onlyFields(defaultFilterValues, optionalFields),
+        : withoutFields(defaultFilterValues, mandatoryFields),
     );
   const showsResetAll = resetAll?.active === true;
   if (

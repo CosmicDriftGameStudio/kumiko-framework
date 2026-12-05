@@ -160,7 +160,7 @@ function firstNavScreenId(app: AppSchema, navMembers: string[] | undefined, visi
 function formatMoney(amountMinor: number, currency: string, options?: FormatMoneyOptions): string;
 function formatPath(target: ScreenTarget): string;
 function formatRelativeWhen(value: string, now?: number): string;
-function niceTicks(min: number, max: number, tickCount: number, options?: { wholeNumbers?: boolean; }): number[]; // Evenly spaced round tick values covering min..max; the outer ticks may lie beyond the data.
+function niceTicks(min: number, max: number, tickCount: number): number[]; // Evenly spaced round tick values covering min..max; the outer ticks may lie beyond the data.
 function parsePath(pathname: string, hasWorkspaces?: boolean): NavRoute | undefined;
 function parseTargetFromSearchParams(params: Readonly<Record<string, string>>): TargetRef | undefined; // Parses the current search parameters back into a TargetRef.
 function postWithDownload(dispatcher: Dispatcher, type: string, payload: unknown): Promise<DispatcherError | null>;

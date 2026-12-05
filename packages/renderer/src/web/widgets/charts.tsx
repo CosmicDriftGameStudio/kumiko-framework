@@ -21,8 +21,7 @@ import {
   valueAt,
 } from "./chart-data.ts";
 import { MarkerLegend, MarkerPins } from "./chart-markers.tsx";
-import { ChartLegend, evenYTickValues, Y_TICK_COUNT, YAxisLabel, YTicks } from "./chart-parts.tsx";
-import { niceTicks } from "./chart-scale.ts";
+import { ChartLegend, evenYTickValues, YAxisLabel, YTicks } from "./chart-parts.tsx";
 import { STATUS_TONE_TEXT, type StatusTone } from "./status-badge.tsx";
 
 // Inline SVG charts without a chart dependency. Colors come exclusively from the
@@ -658,6 +657,7 @@ function linearYTicks(max: number, tickCount: number): readonly number[] {
 }
 
 const BAR_LABEL_TARGET = 8;
+const BAR_Y_TICK_COUNT = 3;
 
 /** Vertically stacked bars per bucket (x axis = bucket, not time).
  *  The last bucket carries `todayLabel` when it contains `windowEndMs` and
@@ -717,7 +717,7 @@ export function StackedBarChart({
   const maxTotal = Math.max(...totals);
   const wholeNumbers = totals.every(Number.isInteger);
   const yTickValues = wholeNumbers
-    ? niceTicks(0, maxTotal, Y_TICK_COUNT, { wholeNumbers })
+    ? niceYTicks(maxTotal, BAR_Y_TICK_COUNT, true)
     : evenYTickValues(niceCeil(maxTotal));
   const max = yTickValues[yTickValues.length - 1] ?? niceCeil(maxTotal);
   const lastIdx = times.length - 1;

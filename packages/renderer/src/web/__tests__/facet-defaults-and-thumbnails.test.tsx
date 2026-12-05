@@ -56,6 +56,14 @@ describe("reset button against defaultFilterValues", () => {
     expect(screen.queryByTestId("facet-reset")).toBeNull();
   });
 
+  test("a filter key without a visible facet still counts as a deviation", () => {
+    renderTable({
+      filterValues: { language: ["de"], hidden: ["x"] },
+      defaultFilterValues: { language: ["de"] },
+    });
+    expect(screen.queryByTestId("facet-reset")).not.toBeNull();
+  });
+
   test("shows once another facet leaves its default, even next to a mandatory one", () => {
     render(
       <DataTable

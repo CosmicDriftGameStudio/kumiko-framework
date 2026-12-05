@@ -78,7 +78,7 @@ export function ChartLegend({
   );
 }
 
-export const Y_TICK_COUNT = 3;
+const Y_TICK_COUNT = 3;
 
 export function evenYTickValues(max: number): readonly number[] {
   return Array.from({ length: Y_TICK_COUNT }, (_, i) => (max / (Y_TICK_COUNT - 1)) * i);
