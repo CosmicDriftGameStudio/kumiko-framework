@@ -8,6 +8,7 @@ import type { DashboardStatTone, ScreenVisibility } from "./screen-dashboard.ts"
 import type {
   EditLayout,
   EntityEditAction,
+  EntityEditActionPlacement,
   ListEmptyStateSpec,
   PageHelpSpec,
 } from "./screen-entity-edit.ts";
@@ -19,6 +20,7 @@ import type {
   ListSortOption,
   ListSortSpec,
   RowAction,
+  RowActionDownload,
   RowActionMode,
   RowFieldExtractor,
   ScreenFilter,
@@ -307,6 +309,11 @@ export type MetricSpec = {
   readonly showOnTabs?: readonly string[];
 };
 
+/** An entry of `ProjectionDetailScreenDefinition.actions`: any record action, or a `download` that only a detail header can show. */
+export type ProjectionDetailAction =
+  | EntityEditAction
+  | (RowActionDownload & { readonly placement?: EntityEditActionPlacement });
+
 export type ProjectionDetailScreenDefinition = {
   readonly id: string;
   readonly type: "projectionDetail";
@@ -398,7 +405,7 @@ export type ProjectionDetailScreenDefinition = {
    *  rejected by the boot-validator. `placement: "menu"` puts the action
    *  into the header "…" menu instead of a button (without a header menu it
    *  falls back to inline). */
-  readonly actions?: readonly EntityEditAction[];
+  readonly actions?: readonly ProjectionDetailAction[];
   /** Id of the action that stays the visible header button when the actions
    *  collapse into a menu (and the one that keeps the phone icon slot when it
    *  has an icon and no confirm). An `actions` id or `"edit"` (the default edit

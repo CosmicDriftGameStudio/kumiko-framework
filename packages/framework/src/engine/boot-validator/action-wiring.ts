@@ -158,6 +158,7 @@ function validateDetailActionWiring(
   screen: ScreenOfType<"projectionDetail">,
 ): void {
   for (const action of screen.actions ?? []) {
+    if (action.kind === "download") continue;
     validateActionNoFunctions(featureName, screen.id, "action", action);
     validateActionConfirmOptions(featureName, screen.id, "action", action);
   }

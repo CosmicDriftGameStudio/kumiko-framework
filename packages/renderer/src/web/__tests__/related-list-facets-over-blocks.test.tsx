@@ -143,6 +143,12 @@ describe("relatedList showHeader", () => {
 });
 
 describe("facet allLabel", () => {
+  test("without allLabel the chip shows the translated default, not the raw key", async () => {
+    renderSection({ ...baseSection, facets: [langFacet] }, [{ id: "a", name: "Hint" }]);
+    await screen.findByRole("button", { name: "All" });
+    expect(screen.queryByText("kumiko.list.filter.all")).toBeNull();
+  });
+
   test("replaces the default All chip text with the translated key", async () => {
     renderSection(
       { ...baseSection, facets: [{ ...langFacet, allLabel: "orders.filter.everything" }] },

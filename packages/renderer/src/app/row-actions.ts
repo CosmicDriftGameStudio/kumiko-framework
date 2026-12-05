@@ -208,7 +208,7 @@ export function rowActivePredicate(active: RowActionActive | undefined): {
 }
 
 function recordActionDisabled(
-  action: RowAction,
+  action: RowAction | RowActionDownload,
   record: Readonly<Record<string, unknown>>,
   translate: Translate,
 ): { readonly disabled?: true; readonly disabledReason?: string } {
@@ -509,8 +509,7 @@ export function buildProjectionRowActions(options: {
     }
     // writeHandler (default-kind) — a swallowed failure result must become a
     // thrown error (fw prod-bug 2026-06-07), same as every other write path.
-    // A download action is a projectionDetail header action; the boot validator rejects it on lists.
-    if (action.kind === "download" || dispatcher === undefined) continue;
+    if (dispatcher === undefined) continue;
     out.push(
       buildWriteHandlerRowAction(action, translate, refetch, dispatcher, clientActions?.notify),
     );
@@ -730,30 +729,34 @@ function buildClientActionRecordAction(
   };
 }
 
-function buildDownloadRecordAction(
+function pushDownloadRecordAction(
   action: RowActionDownload,
   options: {
     readonly record: Readonly<Record<string, unknown>>;
     readonly translate: Translate;
     readonly actionIcon: IconKey | undefined;
-    readonly dispatcher: Dispatcher;
-    readonly downloadUrl: UrlDownloader;
+    readonly dispatcher: Dispatcher | undefined;
+    readonly downloadUrl: UrlDownloader | undefined;
     readonly defaultWritePayloadId: string | undefined;
+    readonly push: (built: RenderEditAction) => void;
   },
-): RenderEditAction {
-  const { record, translate, actionIcon, dispatcher, downloadUrl, defaultWritePayloadId } = options;
+): void {
+  const { record, translate, actionIcon, dispatcher, downloadUrl, defaultWritePayloadId, push } =
+    options;
+  // Without a browser download (native) or a dispatcher the action is not shown.
+  if (dispatcher === undefined || downloadUrl === undefined) return;
   const payload =
     action.payload !== undefined
       ? evalRowExtractor(action.payload, record)
       : { id: defaultWritePayloadId ?? record["id"] };
-  return {
+  push({
     id: action.id,
     label: resolveRowText(action.label, translate, record),
     ...(action.style !== undefined && { style: action.style }),
     confirmRequired: false,
     icon: actionIcon ?? "download",
     onPress: () => runDownloadQuery(dispatcher, action.query, payload, translate, downloadUrl),
-  };
+  });
 }
 
 // Entity delete handler QN: `<feature>:write:<entity>:delete` (see
@@ -863,7 +866,7 @@ export type RecordLeftHandler = (
 // resolved against the record currently being viewed/edited, independent of
 // any table row.
 export function buildRecordActions(options: {
-  readonly actions: readonly RowAction[];
+  readonly actions: readonly (RowAction | RowActionDownload)[];
   readonly record: Readonly<Record<string, unknown>>;
   readonly translate: Translate;
   readonly nav: NavApi;
@@ -987,18 +990,15 @@ export function buildRecordActions(options: {
       continue;
     }
     if (action.kind === "download") {
-      // Without a browser download (native) or a dispatcher the action is not shown.
-      if (dispatcher === undefined || downloadUrl === undefined) continue;
-      push(
-        buildDownloadRecordAction(action, {
-          record,
-          translate,
-          actionIcon,
-          dispatcher,
-          downloadUrl,
-          defaultWritePayloadId,
-        }),
-      );
+      pushDownloadRecordAction(action, {
+        record,
+        translate,
+        actionIcon,
+        dispatcher,
+        downloadUrl,
+        defaultWritePayloadId,
+        push,
+      });
       continue;
     }
     // writeHandler — skip without a dispatcher instead of crashing.

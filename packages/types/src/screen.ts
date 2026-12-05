@@ -472,6 +472,7 @@ export type {
   ListFacetSpec,
   MetricNavigate,
   MetricSpec,
+  ProjectionDetailAction,
   ProjectionDetailInitialTab,
   ProjectionDetailScreenDefinition,
   ProjectionListScreenDefinition,

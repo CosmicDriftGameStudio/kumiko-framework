@@ -1517,7 +1517,7 @@ type ProjectionDetailScreenDefinition = {
   slots?: ScreenSlots;
   access?: AccessRule;
   pageHelp?: PageHelpSpec; // General help of the page, plus the help sections of its relatedList sections; a status section needs `entity` here.
-  actions?: EntityEditAction[]; // Header action buttons.
+  actions?: ProjectionDetailAction[]; // Header action buttons.
   primaryAction?: string; // Id of the action that stays the visible header button when the actions collapse into a menu (and the one that keeps the phone icon slot when it has an icon and no confirm).
   inlineActions?: string[]; // Action ids that stay visible buttons next to the primary action when the rest collapses into the menu.
   footerActions?: string[]; // Ids of `actions` shown in the pinned footer bar instead of the header, in declaration order.
@@ -1734,7 +1734,7 @@ type RoleAccessRule = {
   personalData?: RoleAccessPersonalData;
   anySignedIn?: true;
 };
-type RowAction = (RowActionWriteHandler | RowActionNavigate | RowActionDrawer | RowActionClientAction | RowActionDownload) & {
+type RowAction = (RowActionWriteHandler | RowActionNavigate | RowActionDrawer | RowActionClientAction) & {
   align?: "start"; // projectionDetail `footerActions` only: "start" sets the button apart on the left of the footer.
 };
 type RowActionWriteHandler = {

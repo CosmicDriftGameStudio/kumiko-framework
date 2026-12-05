@@ -97,6 +97,7 @@ import type {
   RecordHeaderSubtitlePart,
   RelatedListToolbarAction,
   RowAction,
+  RowActionDownload,
   ScreenDefinition,
   SecretMintScreenDefinition,
   ToolbarAction,
@@ -383,7 +384,7 @@ function keepTreeAction(action: TreeAction, keptScreenQns: ReadonlySet<string>):
 // `undefined` (never an empty array) when everything was — same JSON-safety
 // convention as buildAppSchema.
 
-type ScreenTargetAction = RowAction | ToolbarAction | RelatedListToolbarAction;
+type ScreenTargetAction = RowAction | RowActionDownload | ToolbarAction | RelatedListToolbarAction;
 
 function keepScreenTargetAction(
   action: ScreenTargetAction,

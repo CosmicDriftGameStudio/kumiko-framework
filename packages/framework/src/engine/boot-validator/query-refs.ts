@@ -3,7 +3,7 @@ import type { QueryHandlerDef } from "@cosmicdrift/kumiko-types/handlers";
 import type {
   DashboardScreenDefinition,
   EditLayout,
-  RowAction,
+  ProjectionDetailAction,
   ScreenDefinition,
   ToolbarAction,
 } from "@cosmicdrift/kumiko-types/screen";
@@ -398,7 +398,7 @@ function checkDetailDownloadQueryRefs(
   queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
   featureName: string,
   screenId: string,
-  actions: readonly RowAction[] | undefined,
+  actions: readonly ProjectionDetailAction[] | undefined,
 ): void {
   for (const action of actions ?? []) {
     if (action.kind !== "download") continue;

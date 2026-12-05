@@ -35,7 +35,6 @@ import { validateListRowGuidance } from "./list-row-guidance.ts";
 import {
   assertWriteHandlerRegistered,
   isRowClickAction,
-  rejectDownloadActionOutsideDetailHeader,
   resolveRowActionNavigateTarget,
   resolveScreenTargetQn,
   validateActionHasIcon,
@@ -202,8 +201,6 @@ export function validateDashboardActions(
           `writeHandler or clientAction action.`,
       });
     }
-    rejectDownloadActionOutsideDetailHeader(featureName, screenId, "dashboard", "action", action);
-    if (action.kind === "download") continue;
     if (action.kind === "navigate") {
       const target = resolveRowActionNavigateTarget(
         featureName,

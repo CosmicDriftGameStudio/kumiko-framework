@@ -737,6 +737,7 @@ type PlatformComponent = {
   react?: unknown;
   native?: unknown;
 };
+type ProjectionDetailAction = EntityEditAction | (RowActionDownload & { placement?: EntityEditActionPlacement; }); // An entry of `ProjectionDetailScreenDefinition.actions`: any record action, or a `download` that only a detail header can show.
 type ProjectionDetailInitialTab = { // One `initialTab` rule: `tab` is a section id of the layout.
   when: Exclude<FieldCondition, boolean>;
   tab: string;

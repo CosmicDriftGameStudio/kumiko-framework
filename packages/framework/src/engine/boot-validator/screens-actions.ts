@@ -845,21 +845,6 @@ export function validateClientActionName(
   });
 }
 
-export function rejectDownloadActionOutsideDetailHeader(
-  featureName: string,
-  screenId: string,
-  screenKind: string,
-  actionLabel: string,
-  action: RowAction,
-): void {
-  if (action.kind !== "download") return;
-  throw bootRuleError(SCREEN_ACTION_RULES.downloadActionPlacement, {
-    message:
-      `[Feature ${featureName}] Screen "${screenId}" (${screenKind}) ${actionLabel} "${action.id}" is a download action — ` +
-      `it only works as an action of a projectionDetail screen's header. Move it there or use a toolbar download action.`,
-  });
-}
-
 // redirect is only honored on record actions; on list/related-list row
 // actions it would be silently dropped, so the author would believe it works.
 export function rejectRedirectOnListRowAction(
@@ -872,7 +857,6 @@ export function rejectRedirectOnListRowAction(
     action.kind !== "navigate" &&
     action.kind !== "drawer" &&
     action.kind !== "clientAction" &&
-    action.kind !== "download" &&
     action.redirect !== undefined
   ) {
     throw bootRuleError(SCREEN_ACTION_RULES.redirectOnListRowAction, {
@@ -897,7 +881,6 @@ export function validateRecordActionRedirect(
     action.kind !== "navigate" &&
     action.kind !== "drawer" &&
     action.kind !== "clientAction" &&
-    action.kind !== "download" &&
     action.redirect !== undefined
   ) {
     validateRedirectTarget(feature, screenId, screenKind, action.redirect, lookups);

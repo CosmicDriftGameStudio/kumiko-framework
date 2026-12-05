@@ -934,7 +934,9 @@ export function validateProjectionDetailScreen(
   validatePrimaryActionTarget(featureName, screenId, screen);
   for (const action of screen.actions ?? []) {
     validateActionHasIcon(featureName, screenId, "projectionDetail", "action", action);
-    validateRecordHeaderAction(ctx, screenId, "projectionDetail", screen.detailFor, action);
+    if (action.kind !== "download") {
+      validateRecordHeaderAction(ctx, screenId, "projectionDetail", screen.detailFor, action);
+    }
     validateShowOnTabs(featureName, screenId, screen, `action "${action.id}"`, action.showOnTabs);
   }
   validateProjectionDetailGuidance(ctx, screenId, screen);

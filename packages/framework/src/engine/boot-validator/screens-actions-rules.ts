@@ -236,11 +236,6 @@ export const SCREEN_ACTION_RULES = {
     summary: "A clientAction names its handler as <feature>:<kebab-name>.",
     fix: 'Use a name like "auth-email-password:request-password-reset".',
   },
-  downloadActionPlacement: {
-    id: "screen/download-action-placement",
-    summary: "A download action is a projectionDetail header action only.",
-    fix: "Use it in the actions of a projectionDetail screen, or use a toolbar download action on a list.",
-  },
   redirectOnListRowAction: {
     id: "screen/redirect-on-list-row-action",
     summary: "List and related-list row actions do not set redirect.",

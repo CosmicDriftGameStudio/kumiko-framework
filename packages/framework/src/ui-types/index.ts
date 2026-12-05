@@ -192,6 +192,7 @@ export type {
   PageHelpStatusSection,
   PageHelpTextSection,
   PlatformComponent,
+  ProjectionDetailAction,
   ProjectionDetailInitialTab,
   ProjectionDetailScreenDefinition,
   ProjectionListScreenDefinition,

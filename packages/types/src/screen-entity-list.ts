@@ -307,7 +307,6 @@ export type RowAction = (
   | RowActionNavigate
   | RowActionDrawer
   | RowActionClientAction
-  | RowActionDownload
 ) & {
   /** projectionDetail `footerActions` only: "start" sets the button apart on the left of the footer. */
   readonly align?: "start";

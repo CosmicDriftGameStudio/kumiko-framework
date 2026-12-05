@@ -1,5 +1,6 @@
 import {
   isWriteFormEditSection,
+  type ProjectionDetailAction,
   type RowAction,
   type RowActionWriteHandler,
 } from "@cosmicdrift/kumiko-framework/ui-types";
@@ -328,7 +329,7 @@ export function useProjectionDetailActions(input: DetailActionsInput) {
         : recordActions
             ?.filter((a) => footerIds.includes(a.id))
             .map((a) =>
-              screen.actions?.find((declared) => declared.id === a.id)?.align === "start"
+              declaredAlignOf(screen.actions, a.id) === "start"
                 ? { ...a, align: "start" as const, pinnedOnPhone: true as const }
                 : { ...a, pinnedOnPhone: true as const },
             ),
@@ -403,6 +404,14 @@ export function omitActionsDefaultingToShownRecordId(
         action.payload === undefined
       ),
   );
+}
+
+function declaredAlignOf(
+  actions: readonly ProjectionDetailAction[] | undefined,
+  id: string,
+): "start" | undefined {
+  const declared = actions?.find((action) => action.id === id);
+  return declared === undefined || declared.kind === "download" ? undefined : declared.align;
 }
 
 function stringId(value: unknown): string | undefined {

@@ -22,7 +22,6 @@ import type {
 import type { NavigateSourceScreenType, NavigateTargetLookups } from "./screens-actions.ts";
 import {
   isRowClickAction,
-  rejectDownloadActionOutsideDetailHeader,
   type resolveRowActionNavigateTarget,
   validateActionHasIcon,
   validateNavigateActionTab,
@@ -276,13 +275,6 @@ export function validateRecordSectionActions(
   for (const action of section.actions ?? []) {
     if (!textOnly || action.icon !== undefined)
       validateActionHasIcon(ctx.feature.name, screenId, kind, actionContext, action);
-    rejectDownloadActionOutsideDetailHeader(
-      ctx.feature.name,
-      screenId,
-      kind,
-      actionContext,
-      action,
-    );
     validateRecordActionRedirect(ctx.feature, screenId, kind, action, ctx);
     validateNavigateActionTab(ctx.feature.name, screenId, kind, actionContext, action, ctx);
   }

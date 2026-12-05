@@ -271,7 +271,7 @@ function buildListRowActions({
       if (action.kind === "clientAction") {
         return buildClientActionRowAction(action, translate, clientActions, refresh);
       }
-      if (action.kind === "download" || dispatcher === undefined) return null;
+      if (dispatcher === undefined) return null;
       return buildWriteHandlerRowAction(
         action,
         translate,
@@ -655,14 +655,17 @@ function EntityListBody({
       screen.namedFilterFacet,
       facetCounts,
     );
+    const named = namedFacet !== undefined ? [namedFacet] : [];
+    const declared = buildEntityFilterFacets(
+      mergeReferenceFacetOptions(entityFacetSpecs, entityReferenceFacetOptions),
+      screen.facets,
+      effectiveTranslate,
+      facetValueCounts,
+    );
     return [
-      ...buildEntityFilterFacets(
-        mergeReferenceFacetOptions(entityFacetSpecs, entityReferenceFacetOptions),
-        screen.facets,
-        effectiveTranslate,
-        facetValueCounts,
-      ),
-      ...(namedFacet !== undefined ? [namedFacet] : []),
+      ...(screen.namedFilterFacet?.placement === "first"
+        ? [...named, ...declared]
+        : [...declared, ...named]),
       ...(screen.trash !== undefined ? [buildTrashFacet(effectiveTranslate)] : []),
     ];
   }, [
