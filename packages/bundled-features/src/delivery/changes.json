@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "A sent inline mail keeps its idempotency key when the attempt log fails"
+  },
+  {
     "version": "0.427.0",
     "type": "improvement",
     "title": "Notify tenant members by role"

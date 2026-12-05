@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "The helpdesk hint no longer names the tenant"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "\"My requests\" for signed-in users and the page a report came from"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Report form message label follows the kind"
+  },
+  {
     "version": "0.425.0",
     "type": "improvement",
     "title": "helpdeskWebsiteClient gives websites a checked helpdesk client"

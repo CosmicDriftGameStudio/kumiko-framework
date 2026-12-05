@@ -1,5 +1,509 @@
 # @cosmicdrift/kumiko-renderer
 
+## 0.428.0
+
+### Patch Changes
+
+- d2d3dca: An action form opened with a handoff that carries submitThrough can be submitted right away, without the user changing a field first.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: actionForm with a submitThrough handoff is submittable without edits
+  detail: A form opened through useNavigateWithInitialValues with submitThrough shows its prefilled values as sendable, so the submit button is enabled and no longer reads "no unsaved changes", as long as the hidden required fields are filled.
+  -->
+- 1023332: actionForm load finds its record id under `load.idParam` in the prefill and URL params, so forms opened by the assistant or a mapped navigate action load their record.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: actionForm load reads its record id from load.idParam in the prefill and URL params
+  detail: A form opened by the assistant or a navigate action with params.map now finds its record id under the name load.idParam, so the load query runs instead of showing the missing-id hint.
+  -->
+- 1428764: An action form hides its preview while the success box shows. The preview still reloads after the submit and keeps the submit locked when its answer says so, but its new facts and banner (for example "2 skipped" right after both rows were handled) no longer sit under the success message. The next edit clears the success box and shows the preview again.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Action-form preview hidden under the success box
+  detail: ActionFormPreviewPanel takes a concealed flag that renders nothing but keeps querying and reporting the submit gate; the action form sets it while its success box shows.
+  -->
+- 146cfa7: The hint banner in an action-form preview takes an optional `icon`, default sparkles.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Optional icon on the action-form preview banner
+  detail: ActionFormPreviewBanner accepts icon (IconKey); without it the banner keeps the sparkles icon.
+  -->
+- 2b2b450: A column of an action-form preview list takes `multiline: true`, so free text wraps and `\n` starts a new line in the table and on the phone card.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Multiline option on action-form preview list columns
+  detail: ActionFormPreviewList columns accept multiline (true); the cell wraps instead of truncating and keeps line breaks, as on entity-list columns.
+  -->
+- 53b09ce: An action form that redirects after the submit shows its successMessage as a toast. Before, the redirect left the form without any feedback, so users submitted again to be sure. Without a redirect the success box stays as before. On wide screens the toast viewport now sits above the sticky footer, so a toast no longer covers the submit button of the next form or the list pagination.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Action form toasts its success message on redirect
+  detail: A redirecting form with a successMessage sends it as a success notice to the ActionNotifier, which the web shell shows as a toast. The desktop toast viewport sits above the sticky footer (sm:bottom-16 instead of sm:bottom-0); phones keep the top position.
+  -->
+- 146cfa7: List screens can export their current filtered selection as CSV through the new `exportCsv` toolbar action, and the audit log uses it.
+  
+  <!-- kumiko-changes
+  feature: audit
+  type: improvement
+  title: CSV export for the audit log and a reusable exportCsv toolbar action
+  detail: ToolbarAction gains kind "exportCsv" (query returns { fileName, csv }, called with the list's filter input without paging or sorting; shown on web only, boot rejects an unknown query). audit:query:export reuses the list's filters and tenant scope, writes time, event, object, object id and actor without payload, refuses more than 10 000 rows, and the tenant audit log shows "Export as CSV".
+  -->
+- 2679df6: Dashboard screen panels can carry a status badge, writeHandler row actions announce a success toast, and secretMint screens can render a secondary submit button.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Status badge on screen panels, success toast on row actions, secondary secretMint button
+  detail: DashboardScreenPanel.statusBadge ({ label, tone }) shows a badge beside the heading of a chromeless screen panel. A writeHandler row action with successMessage shows that translated text as a success toast after the write succeeded. SecretMintScreenDefinition.submitStyle "secondary" renders the first submit button as an outline button, for a quiet action such as turning something off.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Banner with an icon gets a colored bar for ok and error, and stays one row beside its text
+  detail: An ok or error Banner that carries an icon now shows the same left bar as the primary one, so info, success and error notices share one build and only the color changes. A primary Banner without actions keeps its icon beside the text on phones instead of stacking it above. Banner text wraps with text-wrap pretty.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Banner aligns its icon and actions to the first text line
+  detail: Every Banner now aligns its content to the top instead of the vertical center, so the icon sits on the first line of multi-line text. Action buttons beside one-line text sit at the top of the banner as well. This applies to all banners, not only the auth notices.
+  -->
+- 4dc4a80: A relatedList with `display: "textBlocks"` or `photoGrid` draws its facets above the blocks, `showHeader: false` drops the table header row, a select facet takes `allLabel`, and a primary header action listed in `inlineActions` keeps its declared position.
+  
+  Changed behavior: screens whose `inlineActions` contain the primary action id now show the header buttons in the order the actions are declared; before, the primary action always led.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: relatedList facets over text blocks and photo grid, showHeader, facet allLabel
+  detail: Facets of a relatedList with display "textBlocks" or photoGrid are drawn above the blocks, also when empty (DataTableProps.bodyOverride). EditRelatedListSection takes showHeader false (rejected at boot with textBlocks/photoGrid). A select facet with chips or segment display takes allLabel, an i18n key replacing the "All" chip. When inlineActions lists the primary action, the header buttons follow the declared action order.
+  -->
+- 4dc4a80: A select facet takes `allLabel: false` (no "All" chip), image-only columns keep a screen-reader header, a projectionDetail header action can be `kind: "download"`, `namedFilterFacet.placement: "first"` draws named filters before the facets, a dashboard list panel takes `footnote`, and a projectionList takes `defaultFilters` like an entityList. The facet reset button shows only while the selection differs from `defaultFilters` (`DataTableProps.defaultFilterValues`), a list reset (entityList, projectionList, relatedList) returns to its `defaultFilters` instead of clearing those facets, pressing the active chip of an `allLabel: false` facet without a default clears it, a projectionList footnote sits inside the card under the pager, and an image url that fails to load shows the same placeholder as a missing file. An explicit `toolbarActionsPlacement: "header"` puts every toolbar action without confirm into the page header with its own style; the default still promotes only primary ones. A dashboard list panel column with `ellipsis: true` stays on one line, and a fill-height list footnote takes the pager's inset. A timeseries chart panel takes `plotHeight` (px) instead of the 64px sparkline height, and a dashboard `timeRange.placement: "header"` puts the range switch into the page header before the header actions.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: download header action, header placements for toolbar actions and the time range, timeseries plotHeight, list footnotes, facet allLabel false
+  detail: A select facet's allLabel may be false and then draws no "All" chip. A column with renderer format image gets its header text for screen readers only. A projectionDetail action with kind "download" (query returning { fileName, url }, payload via map/pick, showOnTabs, visible, icon) downloads like a toolbar download action; it is its own type (ProjectionDetailAction), so lists, dashboards and sections cannot declare it, and its query ref is checked at boot. namedFilterFacet.placement "first" draws the named filters before the screen facets. A dashboard list panel takes footnote (i18n key), drawn below the table; a fill-height list footnote takes the pager's inset and a projectionList footnote sits inside the card under the pager. A projectionList takes defaultFilters (same semantics as entityList: applies while the URL has no value). The facet reset button shows only while the selection differs from defaultFilters, and a reset of an entityList, projectionList or relatedList returns to them; before, an entityList reset cleared facets that had a default. An explicit toolbarActionsPlacement "header" puts every toolbar action without confirm into the page header with its own style. A dashboard list panel column with ellipsis: true stays on one line. A timeseries chart panel takes plotHeight (px) instead of the 64px sparkline height. A dashboard timeRange with placement "header" sits in the shell page header before the header actions; without a page header, and below sm, it stays above the panels.
+  -->
+- fdd4f00: projectionDetail sections, relatedList sections and steps gain optional presentation options: two-thirds and third widths with `stackWithPrevious`, `chart.subtitleField`, `relatedList.descriptionField`, `headerProgress`, `footnote`, `display: "textBlocks"`, richer `photoGrid` tiles from URL columns, and `steps.placement` with done and open step icons. Every option is additive; screens without them render as before. Charts of kind "stacked-bars" also accept `ranges`, textBlocks sections draw the section's `rowActions` in each block header (replacing the built-in copy button), the projectionDetail header `statusTones` accepts "violet", and relatedList sections accept `defaultFilters` for a preselected facet chip. Hidden relatedList columns that back a facet or `headerProgress` need no column picker, a screen embedded as a dashboard panel counts as reachable for the nav check, image columns keep their header text for screen readers only, and the card meta line check no longer counts hidden columns.
+  
+  Review fixes: download urls resolve backslash paths like `/\evil.com` as foreign hosts and a failed download shows a translated message, dashboard `headerActions` honor `visibleWhen` and `disabled` gates (boot-checked), `rememberState` keeps an emptied default facet empty, and a section stacked under a narrow-only lead keeps its own visibility.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Detail page layout options for sections, related lists and steps
+  detail: Sections accept width "third" or "two-thirds" and stackWithPrevious in the cards layout. Related lists accept descriptionField, headerProgress, footnote, display "textBlocks" and photoGrid tiles built from imageUrlField, titleField, metaField and textField. Charts accept subtitleField. steps.placement draws the step card inside a tab, with a green check for done steps and a yellow circle for open ones. Stacked-bars charts accept ranges, textBlocks draw row actions, header statusTones accept violet, and relatedList defaultFilters preselect a facet. Hidden related-list columns behind a facet or headerProgress need no column picker, dashboard-embedded screens count as reachable, image column headers are screen-reader only, and hidden columns no longer count as card meta lines. Boot validation rejects inconsistent combinations.
+  -->
+- fdd4f00: `NavDefinition.badge { query, field, tone? }` draws a count pill at the right of a menu row, only while the number is above 0; a failed query or missing rights draws nothing.
+  
+  The icon set gains `film`, `store`, `play` and `circle`.
+  
+  `reparentAppSchemaNavs` entries take `label` (i18n key) and `hidden` (out of the menu, screen still reachable by URL).
+  
+  `mergeInto` on a reparent entry folds a nav into another nav's row: the row is active while one of its screens is open, and those screens show a tab bar with the whole group.
+  
+  `NavDefinition.display: "heading"` draws a pure group at any level as a non-clickable section heading with its children always visible; boot rejects it together with `screen`, `target`, `provider` or `collapsible`.
+  
+  `DashboardListPanel.countBadge { field, tone? }` shows a count pill right of the panel title, only above 0; `subtitlePlacement: "below" | "aside"` moves the subtitle under the title or keeps it at the right.
+  
+  A timeseries chart answers `lines: { key, label, points, legendValue? }[]` to draw one colored line per entry with a legend; without `lines` nothing changes.
+  
+  Chart `ranges` options with `days` also work on stacked-bars and keep the last N days of buckets.
+  
+  `DashboardScreenDefinition.headerActions` takes `exportCsv` actions that download a CSV from a query with the current dashboard filter, range and record params.
+  
+  Text-panel list items may be `{ text, icon?, tone? }` to draw an icon in the tone colour left of the text.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Nav badges, heading groups, merged nav rows and dashboard options for backoffice screens
+  detail: Optional nav badge, display heading, reparent label/hidden/mergeInto with tab bar, list countBadge and subtitlePlacement, timeseries lines with legend, days ranges on stacked-bars, dashboard headerActions CSV, icon list items in text panels and four new icons. All additive.
+  -->
+- a5bfa04: The branding settings screen can upload a logo, and only logo uploads can be served as the logo.
+  
+  <!-- kumiko-changes
+  feature: branding
+  type: fix
+  title: Logo upload from the branding settings screen works; the public logo route serves only logo uploads
+  detail: POST /files now accepts a configEdit screen QN in `actionForm` (with `fieldName` naming a file field of that screen). The caller needs the screen access and write access to the config key behind the field; the file is stored with the screen QN as entityType and the config key as entityId. The branding settings screen sends this, so uploading a logo there no longer fails with 400. Setting `branding:config:logo-file` now requires a file of the same tenant that came in through the logo write route or this screen upload, and GET /branding/logo (including If-None-Match revalidation) answers 404 for any other file. Logos stored before this change stay served. Apps that set the key to a plain upload must upload through the settings screen field (`actionForm: "branding:screen:branding-settings"`, `fieldName: "logoFile"`) or the logo write route instead.
+  migration: upload the logo with actionForm "branding:screen:branding-settings" and fieldName "logoFile" before setting branding:config:logo-file
+  -->
+- d5ebfd9: The selection bar of a list shows only the bulk actions that apply to at least one selected row. For existing lists this means the button is gone when every selected row is hidden by the row action's `visible`, where the run used to skip all rows and report them as skipped; the new key `kumiko.list.bulk.none-applicable` ("No action applies to the selected rows.") appears in the bar instead. A bulk form action takes an optional `visible` condition that filters the rows handed to the form; boot checks its shape and, on an entity list, its field names. An action-form preview reloads once after a successful submit that leaves the form open.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Bulk actions that apply to no selected row are hidden
+  detail: The selection bar lists only actions matching a selected row and shows the new text kumiko.list.bulk.none-applicable when none matches; ListBulkFormAction gets an optional visible condition, and the action-form preview reloads after a successful submit so its gate follows the new state.
+  -->
+- cc6d025: A dashboard chart takes `yAxisLabel` (i18n key), a caption above the y axis of a "timeseries" or "stacked-bars" chart. A timeseries chart also draws its y axis when plotHeight or yAxisLabel is set, and both charts use whole-number ticks when every value is a whole number.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: timeseries y axis, whole-number ticks and yAxisLabel on dashboard charts
+  detail: A dashboard chart with chart "timeseries" draws its y axis also when plotHeight or yAxisLabel is set (before only with valueFormat, unit, yMax or thresholds), with round tick values: three on the 64px sparkline, five from a plotHeight of 120px. When every value is a whole number, "timeseries" and "stacked-bars" use whole-number ticks only, so a maximum of 1 reads 0 and 1 instead of 0, 0.5, 1. The new optional yAxisLabel (i18n key) on a "timeseries" or "stacked-bars" chart draws a small caption above the y axis; stacked-bars hides it together with hideYAxis.
+  -->
+- 146cfa7: A dashboard list panel can fill its title from the query answer with `labelParams`, as a progress-list panel already can.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Dashboard list panels take a dynamic title through labelParams
+  detail: DashboardListPanel accepts the optional labelParams (placeholder name to top-level answer field), e.g. label "{done} of {total}" with labelParams { done: "done", total: "total" }. The title is filled from the query answer in the table and in the narrow cards and line view; until the answer arrives the placeholders are empty.
+  -->
+- cc6d025: A dashboard list `rowLink` with `paramField` opens the detail screen with the row's value as its record id; before, the value was handed over bare and the detail screen got no id.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: dashboard list rowLink paramField passes the record id
+  detail: A dashboard list panel with rowLink { screen, paramField } now opens the target screen with the string in that row field as its record id. Before, the bare value was passed where an object with entityId is expected, so a projectionDetail target opened without an id and failed with "needs a row id in the path". An empty or non-string value opens the screen without an id.
+  -->
+- d2d3dca: A long drawer title no longer runs under the close and maximize buttons in the top right corner.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Drawer header keeps clear of its corner buttons
+  detail: The drawer header reserves room for the close and maximize buttons, and a resizable drawer with showCloseButton={false} puts its maximize button into the free corner.
+  -->
+- 31b8167: An empty paged list shows only its empty state, without the "0 of 0" pager bar. The helpdesk hint no longer names the tenant.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Empty paged lists drop the "0 of 0" pager
+  detail: The pager of a server-paged list no longer renders when the query total is zero: there is no page to reach, and the empty block already says the list is empty. A page that comes back empty while the total is above zero keeps its pager, so the user can still page back.
+  -->
+  
+  <!-- kumiko-changes
+  feature: helpdesk
+  type: fix
+  title: The helpdesk hint no longer names the tenant
+  detail: "We attach account, app version and browser automatically." The tenant was an internal term for customers.
+  -->
+- a00b56f: entityList `defaultNamedFilter` opens the list with one named filter active.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: entityList can open with a default named filter
+  detail: `defaultNamedFilter` names one id of `namedFilters`, like on a projectionList. While the URL carries no filter, that chip is active and the filter is sent with every list and count query; `defaultFilters` are not applied meanwhile. The user switches to another chip; the default itself cannot be switched off. Boot fails when the id is not in `namedFilters` or together with `namedFilterFacet.allChip`.
+  -->
+- cc6d025: The list "Reset" link ignores a chip facet without an "All" chip that has a default (`allLabel: false`): picking another option there is a choice, so the link shows only when another facet differs from its default.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: facet reset link ignores mandatory-choice facets
+  detail: A chip facet with allLabel false and a default always has one option chosen, for example language chips DE/EN/ES with defaultFilters { language: ["de"] }. Switching to EN no longer shows "Reset"; before, the link appeared and jumped back to the default. The link still shows while any other facet differs from its default, and a reset still returns every facet to its default. Applies to entityList, projectionList and relatedList alike.
+  -->
+- 146cfa7: `fillAction` also works on a date field (the query result must be a `yyyy-mm-dd` string), takes an optional `visible` condition (while it is false for the form values, the field renders without the button) and optional `facts` shown under the field after a fill. A failed query shows its own message when it has one. A field with a fill button or a description under its control aligns its form row to the top, so the neighbouring field no longer sits lower than its label row.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: fillAction on date fields and an optional visible condition
+  detail: A fillAction button can now sit beside a date field, filling it from a yyyy-mm-dd query result. fillAction.visible takes the same condition as a field's visible and hides the button while it is false; its field names must belong to the same form (boot rule form/fill-action-unknown-field). A query failure with its own translatable message (i18n key or unprocessable reason) shows that message instead of the generic "Could not fetch a suggestion". fillAction.facts lists result fields (same shape as actionForm successFacts, label an i18n key, dates formatted) as label/value rows under the field after a fill, until the value is changed by hand. In the flow layout a row now aligns to the top as soon as one of its fields has a fill button or a description under the control; before, the shorter neighbour was pushed to the bottom of the row.
+  -->
+- 05eb61c: handbook-knowledge gets a guides screen for people: search over the task pages, areas, guides that fit the last page, and a reading view per guide with "Start with AI". `HandbookHelpAction` is a header button that opens the guides for the page on screen in a side panel. helpdesk lists a signed-in user's own requests with status and the latest answer (`helpdesk:screen:my-requests`), and a report takes the page it came from. The renderer exports `useActiveScreenId`, `useLastWorkScreenId` and `useWorkspaceIdForScreen`. `renderSafeMarkdown` takes optional `gfm` and `rewriteHref`.
+  
+  <!-- kumiko-changes
+  feature: handbook-knowledge
+  type: improvement
+  title: Guides screen with search, areas and a reading view, plus a "help for this page" panel
+  detail: The screen is mounted with handbookKnowledgeClient() and navved by the app; exampleSearches, reportScreen and readerAccess (who may read the guides; defaults to access, which gates the AI tools) are new options. Screen pages in the handbook set the order of their guides with `prozesse` in the frontmatter (the catalog carries it as `processes`, guide ids like `prozess-mahnung`). Search ranks by the number of matching words; guides without a nav screen are placed by their feature. HandbookHelpAction goes into the shell's topbarActions. The AI tools list-pages and read-page are unchanged. renderSafeMarkdown accepts gfm and rewriteHref.
+  -->
+  
+  <!-- kumiko-changes
+  feature: helpdesk
+  type: improvement
+  title: "My requests" for signed-in users and the page a report came from
+  detail: The query helpdesk:query:my-requests reads only the caller's own requests and returns the latest answer text without author or delivery data. The report form prefills `page` from the link (`?page=`) and shows it read-only. No new column, no migration.
+  -->
+- 11f2112: Locked buttons in the shell header look and sit like any other button again: their reason shows once as a muted line under the header (same sentence once, different reasons one under the other) instead of stacking under each button. An empty list no longer shows an "0 entries" count under its empty state. The upload size hint reads "10 MB" instead of "10MB". The helpdesk form is titled "Contact support" instead of "Report a problem", since it also carries wishes and add-on requests. The threshold label of a dashboard line chart sits on the left, away from the newest values.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Locked header buttons keep the header line, reasons show once under it; empty lists drop the 0-count line
+  detail: A locked header action rendered its reason under the button and pushed the shell header out of line. The button now renders like any locked button (tooltip and screen-reader text unchanged) and the reasons stand once, deduplicated, in a text-xs muted line under the header; form action rows and the overflow menu are unchanged. A list that shows its empty state no longer renders the "0 entries" footer below it. The dropzone size hint spaces number and unit ("10 MB"). The threshold label of a timeseries panel is left-aligned so it does not cover the newest values.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: ActionFormPreview submitStyleField lets the preview query set the submit button look
+  detail: A flat result field holding "primary" or "danger" wins over the screen's `submitStyle`. A failed or incomplete preview, a missing field or any other value falls back to `submitStyle`. Why: only the preview query knows whether the action is risky.
+  -->
+- e311684: The letterhead preview draws every line as its own block and sets the footer left-aligned in small muted text, and a configEdit field counts as left as soon as its input loses focus.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Letterhead preview lines no longer run together, format errors show on tabbing to the info icon
+  detail: The configEdit preview put each row into its own block container (hosts render Text inline) and the footer rows sit side by side, left-aligned, small and muted. A field is now left when its input, textarea or select loses focus, also to the info or reset icon in the same cell, so the format error shows on the first Tab.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: WorkspaceDefinition.note can be hidden per role
+  detail: note takes an optional hiddenForRoles; a user holding any of them never sees the hint, even with a role from roles, so the office itself is not told that the office maintains the data.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: NavDefinition.collapsedByDefault starts a collapsible group closed
+  detail: With collapsible, collapsedByDefault starts the group closed unless the active screen is inside it; once the user opened or closed it the sidebar keeps that state for the session. Without collapsible the boot rule nav/collapsed-by-default-without-collapsible rejects it.
+  -->
+- fdd4f00: A list column can draw an icon left of its value with `iconField` (a row field holding a `NavIconKey`) and `iconToneField` (a row field holding a `ListBadgeTone`); it combines with `hint` and works in list tables, phone cards and dashboard lists.
+  
+  A `display: "badge"` column can show a muted second line under the pill with `badgeDetailField`; boot rejects the option without `display: "badge"`, and `iconToneField` without `iconField`.
+  
+  `ListBadgeTone` gains `info` (blue) and `violet`, backed by the status theme tokens `--color-status-active` and the new `--color-status-violet`, light and dark.
+  
+  A column with `format: "image"` draws an http(s) URL value as a thumbnail; other schemes are not rendered as an image.
+  
+  A select facet takes `display: "chips"` (an "All" chip plus one chip per option) or `"segment"` (a segment toggle at the right of the toolbar). Options take a `tone`; `optionTonesField` names a field of the enclosing detail record holding `{ [optionValue]: ListBadgeTone }` that wins over the static tone, so a relatedList can colour a chip by data. Boot rejects `optionTonesField` on a projectionList.
+  
+  A projectionList takes `footnote` (an i18n key, `{total}` is the hit count) shown under the table; `DataTable` takes the translated text as `footnote`.
+  
+  A toolbar action `{ kind: "download", query }` and a bulk action `{ kind: "download", query }` run a query returning `{ fileName, url }` and start the browser download (hidden on native). The bulk query receives the selected `ids`; boot requires its schema to bound `ids` to `MAX_BULK_SELECTION`.
+  
+  `ListColumnHint.detailPlacement: "inline"` puts the muted detail on the sentence line behind the value; the phone card keeps it below.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: List columns with icon, badge detail line, info and violet tones, image URLs
+  detail: ListColumnSpec gains iconField and iconToneField (icon left of the value, also next to a hint) and badgeDetailField (muted line under a badge). ListBadgeTone gains info and violet. An image column draws an http(s) URL value as a thumbnail. Boot rejects badgeDetailField without display badge and iconToneField without iconField. Select facets gain display chips or segment, option tones (static or from the detail record via optionTonesField), projectionList gains footnote, toolbar and bulk actions gain kind download, hints gain detailPlacement inline.
+  -->
+- f820238: A list row action whose write outlives a change of the list query (for example a debounced search that lands while the write runs) now reloads the rows the list shows when the write completes, not the query from the moment of the click.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: A row write reloads the list query shown at completion
+  detail: When a debounced search lands while a row action write is still running, the list now reloads the searched rows after the write instead of the unfiltered query from the click, so the row shows its new state.
+  -->
+- cc6d025: A projectionList, relatedList or entityList `rowActions` entry can be `kind: "download"`: one click calls its `query` with `{ ids: [row.id] }` (or the row's `payload` pick) and downloads the file the query returns, like a one-row bulk download.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: download row action for lists
+  detail: A row action with kind "download" (id, label, query, optional icon, display, visible, disabled, payload) on a projectionList, relatedList or entityList downloads the row's file with one click. The query gets { ids: [row.id] } by default, the same payload a bulk download sends for one selected row, or the row fields picked by payload. The answer { fileName, url } is handled like a bulk or toolbar download; a failure or an unusable url shows an error toast. The query must be registered, checked at boot. A host without a browser download (native) does not show the action. An object-typed use of the same kind stays what it was, a projectionDetail header action.
+  -->
+- 546aeb0: Settings screens and lists, round two: more icons, a clearer save lock, per-field reset icon, a live letterhead preview, a secondary create button and a workspace note.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: configEdit tells why Save is locked, checks formats after leaving a field, shows a live preview
+  detail: A locked Save shows "1 field to check" or "N fields to check", counting every invalid changed field including ones not left yet. Format and bounds errors appear once the field is left and then follow the typing. The per-field reset link became a small undo icon button with aria-label and title. ConfigMask.preview (ConfigEditScreenDefinition.preview) draws a card beside the form from the live, unsaved values (below it on narrow screens); lines without values drop out. RenderEdit takes sidebarContent for this. The company details screen uses it as a letterhead preview. German reset text is now "Auf Vorgabe zurücksetzen".
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Icons inbox, wrench and target, createVariant on entityList, WorkspaceDefinition.note
+  detail: NavIconKey gains inbox, wrench and target (receipt already existed). entityList takes createVariant "primary" | "secondary" for the header create button, so another header action can be the main button. WorkspaceDefinition.note { label, roles } shows a muted hint below the nav for users with one of the roles.
+  -->
+- eceeb1b: The link on an action form's preview banner (`preview.bannerAction`) now opens in a new tab, so following it no longer throws away what the user typed into the form.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: The preview banner link of an action form opens in a new tab
+  detail: The link of preview.bannerAction opens in a new tab, so following it no longer discards what the user typed into the form.
+  -->
+- cc6d025: A framed relatedList card with `display: "textBlocks"` pads its body like a photo-grid card, so facet chips above the blocks sit inside the card edge instead of on it; the blocks drop their own inset there and line up with the card title.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: facet chips over text blocks sit inside a framed card
+  detail: A framed relatedList card with display "textBlocks" now pads its body like a photo-grid card. Before, the facet toolbar above the blocks touched the card border while the blocks had their own 16px inset. Inside a framed card the blocks drop that inset and line up with the card title; outside one they keep it.
+  -->
+- 60330e1: Disabled actions show their reason everywhere; banners, drawer values and tiles use the full layout.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Disabled actions show their reason everywhere; banners, drawer values and tiles use the full layout
+  detail: A disabled menu, step, banner or guidance action prints its disabledReason under the button, so touch users read it without hover; a disabled page-header action shows it as a tooltip. The preview banner sits above the preview, metric tiles run full width, and a cards screen with tabs no longer repeats the tab label as the first card title. A stored secret shows a lock. New optional options: EditStepListSection.placement "above-tabs" draws the step list above the tab strip, ListEmptyStateSpec.tip and .icon add a hint box to an empty list, and a danger action in inlineActions stays a button instead of moving into the overflow menu. The steps option disabledReasonVisible now has no effect, the reason is always visible.
+  -->
+- eceeb1b: A disabled page-header action shows its reason as a tooltip and screen-reader description instead of a text line under the button.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: A disabled page-header action shows its reason as a tooltip, not as a line under the button
+  detail: Header actions in the shell header stay in one row again. The disabledReason of a disabled action is the tooltip of its button and is announced to screen readers through aria-describedby; the overflow menu on narrow screens still prints it as text. Step, banner and guidance actions and form menu actions keep the visible reason line.
+  -->
+- 2679df6: `useReloadQueries()` lets a custom panel reload every mounted query of one type, so a list on the same screen shows a row the panel just created.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Custom panels can reload the lists on their screen
+  detail: Call `const reloadQueries = useReloadQueries()` and, after a successful write, `reloadQueries("<feature>:<query>")`. Every mounted query of that type reloads with its current page, sort and search. Useful for entities without live signals, such as user-scoped global entities.
+  -->
+- a5bfa04: Renderer review fixes: card sections, action form previews, return-to carries, header overflow, tabs, and the new `useKeyDown` and `useDebouncedWrite` hooks.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Card sections, previews, carried input, overflow menu and tab focus behave as declared
+  detail: With `sectionStyle: "cards"` the card header keeps a section's `icon` and `titleOnNarrow: false`, a phone-hidden section no longer breaks a half-width pair, typed input in a half writeForm survives a reload that hides an earlier section, and a photo grid card is padded. A relatedList accepts `testId`; with `rowActionsWhen` a drawer row click is locked like the row actions while a navigate click stays open. actionForm previews ignore hidden, read-only and write-excluded required fields, show `emptyText` under facts, show a layout badge next to a `markRequired` star and honour `hideRequiredMarker`; reference help texts resolve the label through `optionsQuery`; a bulk action takes a plain string `confirmTitle` and falls back to its label for a `{ key, params }` title. A carried input is kept per host along a returnTo chain and does not ask on a tab switch. The header overflow menu shows a disabled reason only for disabled items and keeps it readable, tab focus draws a visible outline in forced-colors mode, the tab indicator follows changed tab content, and a related list queries once after a row write when the host reloads it. New `useKeyDown` (web) and `useDebouncedWrite` hooks; `SidebarPanel` draws no drag handle when `minWidth` equals `maxWidth`. `EditorWorkbench` hides its save bar when `save` is left out; a read-only textarea looks like a read-only input.
+  -->
+- e8602cb: Disabled header actions show their reason as a visible line, and selected chips use the check icon instead of a text glyph.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Visible disabled reasons on header actions, check icon on chips
+  detail: Header action buttons print their disabledReason under the button (still aria-describedby), and selected chips render the check icon from the icon set.
+  -->
+- eceeb1b: Web renderer polish: the sticky actions column of a data table takes the surface the table sits on (no grey strip inside a card), text fields in a drawer use the full width, action-form preview facts (display list) show a label column with left-aligned values, chosen chips keep their fill on hover, record title, banner and tabs line up with the cards below them inside the screen-form column, unchosen radio cards use the card surface, and disabled menu items are grey whatever their tone.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Web renderer surface polish for tables, drawers, previews, chips and menus
+  detail: Sticky actions column takes the table surface, drawer text fields use the full width, preview facts show a label column, chosen chips keep their fill on hover, record title, banner and tabs align with the cards, unchosen radio cards use the card surface and disabled menu items are grey whatever their tone.
+  -->
+- 515cadd: A top-level nav group can opt in to `collapsible: true` and is then drawn as a row with icon and chevron that opens and closes, instead of a static heading. A config key mask takes `multiline: true` (type "text" only) for a multi-line input. A config key and a text field take `format` (`email`, `url`, `website`, `iban`, `bic`, `vatId`; the field formats `website`, `bic` and `vatId` are new): the value is checked on write and, in generated settings forms, while typing, with a message at the field. The company details settings have three sections, multi-line address and management, and checked email, website, VAT ID, IBAN and BIC. The documents feature takes `listToolbarActions` to put header buttons (for example a primary "Upload document") on the document list. Switching workspace now lands on the first screen of the first nav group (children in nav-tree order) instead of skipping groups; `qualifyNavId` leaves an already qualified nav id unchanged and `firstNavScreenId` is exported from the web entry. A workspace with `placement: "sidebar-footer"` (for example settings) leaves the workspace dropdown and shows as an icon entry at the bottom of the sidebar; inside it the sidebar shows its title and a "Back to work" link to the default workspace. A configEdit form keeps Save disabled while a field shows a validation error, confirms a save with a "Saved" notice, and offers "Reset to default" only where the field holds a value of its own. `WorkspaceShell` takes `navIcons="top-level"`: with `navStyle="plain"` the nav icons then show on top-level entries and groups (children stay without). The bank section of the company details is ordered bank name, IBAN, BIC.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Collapsible nav groups, multi-line and checked config keys, document list toolbar actions
+  detail: NavDefinition accepts collapsible (true) on a top-level group; ConfigMask accepts multiline (true); ConfigKeyDefinition and TextFieldDef accept format (website, bic and vatId are new TextFieldDef formats), validated by set.write and by the generated settings form with a per-format message. Tenant company details gain three sections and format checks. WorkspaceDefinition accepts placement: "sidebar-footer". documents accepts listToolbarActions for the list screen header.
+  -->
+- 801c8a6: The sidebar navigation fades only the edge that hides content: no fade without overflow, and none at the bottom once scrolled to the end.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Sidebar navigation fades only where content is hidden
+  detail: SidebarContent no longer carries a fixed bottom mask. The shared useScrollEdgeFade hook (also used by tab strips) masks the top edge when scrolled down and the bottom edge while more content follows, so the last entry is never cut off at the end of the list.
+  -->
+- 493e7ca: New `timeline` screen type: lanes on a time axis, one query per lane, with bars, gaps, flags and month, quarter and year views.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: New timeline screen type with lanes, gaps and month/quarter/year views
+  detail: A timeline screen draws one lane per query on a month, quarter or year axis with Back, Today and Next; overlapping entries stack, entries without an end are flags, a gap is dashed, lane chips switch lanes off and an optional select filter joins every lane query.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: New timeline screen type with lanes, gaps and month/quarter/year views
+  detail: Boot validates a timeline screen: lanes must not be empty, lane ids must be unique, every lane query must be registered and a filter needs a payload key other than from or to, and options.
+  -->
+- eceeb1b: Timeseries charts show time labels on the x axis and accept a range switch with day windows.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Timeseries charts get an x axis with time labels and an optional range switch
+  detail: Line charts in dashboards and record sections now label the x axis on local midnights (days) or full hours (window up to two days), at most 8 labels wide and 4 narrow, each at its real time position; TimeseriesChart xAxis also takes explicit label times via `at`. The range switch is as wide as its content, and a threshold label sits right-aligned above its line on a solid chip. A chart "timeseries" accepts ranges, whose options set days (window length ending at the last point; omitted shows everything) instead of months. Boot rejects an option with both months and days, months on a timeseries, days on a stacked-area and a days value that is not a positive integer. brush and initialWindow stay stacked-area only.
+  -->
+- d25cb87: The type-to-confirm dialog puts the value to type in typographic quotation marks of each language.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Type-to-confirm text quotes the value in typographic quotation marks
+  detail: kumiko.dialog.typeToConfirm now reads Zum Bestätigen „{value}“ eingeben in German and Type “{value}” to confirm in English, with the usual quotation marks in Spanish, French and Italian.
+  -->
+- a5bfa04: Search lists refetch after the index holds the write, and `kek rewrap` prints how many subjects a concurrent run took over.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Search lists no longer refetch before the search index holds the write
+  detail: The search consumer sends a `search.indexed` frame per tenant and entity type once the index accepted the write, because the entity's own event frame often arrives earlier. Held events send nothing, and a failing publish is logged without holding the cursor. `SearchEventConsumerOptions.onIndexed` exposes the hook.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Queries with a search term refetch on the index-commit signal
+  detail: `useQuery({ live: true })` refetches on `search.indexed` only when the payload has a non-empty `search`; other queries ignore it. `useLiveRefetch` refetches on it by default and takes `refetchOnSearchIndexed: false` to opt out. The event type is exported as `SEARCH_INDEXED_EVENT_TYPE`.
+  -->
+  
+  <!-- kumiko-changes
+  feature: cli
+  type: fix
+  title: kek rewrap reports subjects skipped because a concurrent run moved them
+  detail: The summary of `kumiko kek rewrap` has a `skipped concurrent` line next to `skipped erased`.
+  -->
+- Updated dependencies [146cfa7]
+- Updated dependencies [2b2b450]
+- Updated dependencies [146cfa7]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [4dc4a80]
+- Updated dependencies [4dc4a80]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [cc6d025]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [d5ebfd9]
+- Updated dependencies [97b4ac9]
+- Updated dependencies [cc6d025]
+- Updated dependencies [146cfa7]
+- Updated dependencies [4d88fe6]
+- Updated dependencies [a00b56f]
+- Updated dependencies [146cfa7]
+- Updated dependencies [d48ec23]
+- Updated dependencies [d48ec23]
+- Updated dependencies [146cfa7]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [05eb61c]
+- Updated dependencies [11f2112]
+- Updated dependencies [e311684]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [cc6d025]
+- Updated dependencies [546aeb0]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [ecc3ad4]
+- Updated dependencies [60330e1]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [515cadd]
+- Updated dependencies [493e7ca]
+- Updated dependencies [eceeb1b]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [d48ec23]
+  - @cosmicdrift/kumiko-types@0.428.0
+  - @cosmicdrift/kumiko-framework@0.428.0
+
 ## 0.427.0
 
 ### Patch Changes

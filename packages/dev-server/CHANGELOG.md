@@ -1,5 +1,223 @@
 # @cosmicdrift/kumiko-dev-server
 
+## 0.428.0
+
+### Minor Changes
+
+- a5bfa04: Apps below another git root no longer need a `prepare` script, scaffolded apps require Bun 1.4.5, and the server bundle error names the pin sources that are missing.
+  
+  <!-- kumiko-changes
+  feature: dev-server
+  type: fix
+  title: Monorepo subfolder apps need no prepare script and the pin error names the missing sources
+  detail: `checkAppScripts` takes `atGitRoot` and does not require `prepare` below another git root, where `.husky` is not managed; `isAppAtGitRoot` is exported next to it. Scaffolded apps declare `engines.bun >=1.4.5`. A failed server build names only the pin sources that are not installed.
+  -->
+  
+  <!-- kumiko-changes
+  feature: dev-server
+  type: breaking
+  title: The server bundle build fails for a runtime dependency without a version pin (since 0.427.0)
+  detail: A runtime dependency no source pins used to get the range "*"; since 0.427.0 the build stops and names every package without a pin, which that release listed only as a fix. The pin sources are the installed @cosmicdrift/kumiko-framework and @cosmicdrift/kumiko-bundled-features and the app's package.json. sharp and @node-rs/argon2 are always runtime externals and only bundled-features pins them, so an app without @cosmicdrift/kumiko-bundled-features fails even when it imports neither. A package named in `kumiko.extraRuntimeExternals` that the app lists only transitively or in devDependencies fails the same way.
+  migration: Declare every package the build names in `dependencies` of the app's package.json, including each package of `kumiko.extraRuntimeExternals`, and add sharp and @node-rs/argon2 if the app does not depend on @cosmicdrift/kumiko-bundled-features.
+  affects: all
+  -->
+
+### Patch Changes
+
+- 2679df6: Auth routes for the new sign-in ways: `POST /api/auth/request-login-code`, `/api/auth/login-with-code` and `/api/auth/passkey/login-options` + `/login-verify`, mounted when the matching handlers are registered.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Sign-in routes for code and passkey login
+  detail: createAuthRoutes takes loginCode and passkey, and every sign-in route answers through one shared outcome helper (session cookie, MFA challenge or MFA setup). runProdApp and runDevApp mount the routes from the registered handlers, so loginMethods is chosen once, on the auth-email-password feature or in the auth block that builds it. Passkey sign-in no longer goes through session-exchange, which still refuses to run next to auth-mfa. loginMethods with "code" next to the auth-mfa e-mail factor fails the boot.
+  -->
+- 2679df6: Passkey management in the account dashboard, and composeAuthStack hands auth-mfa to account-security.
+  
+  <!-- kumiko-changes
+  feature: auth-passkey
+  type: improvement
+  title: Manage passkeys in account-security
+  detail: Pass authPasskey (the mounted auth-passkey feature) to createAccountSecurityFeature to show a list of your passkeys with rename and delete, plus an add button; add authPasskeyClient() from ./auth-passkey/web to your client features. composeAuthStack now passes the auth-mfa feature to account-security itself, so the MFA panels follow its factors without a second option. Passkey sign-in checks the user's roles as a string array.
+  -->
+- d48ec23: The boot rule file-storage/provider-env-missing accepts a provider chosen through appOverrides, not only the FILE_STORAGE_PROVIDER environment variable.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Boot accepts a file provider set through appOverrides
+  detail: An app that selects its file provider with appOverrides for file-foundation:config:provider no longer aborts boot with file-storage/provider-env-missing. A non-empty override counts like the env variable; with neither, the rule still rejects.
+  -->
+- 4d88fe6: The create-kumiko-app scaffold wires /metrics to PROMETHEUS_METRICS_TOKEN.
+  
+  <!-- kumiko-changes
+  feature: dev-server
+  type: fix
+  title: Scaffolded apps enable /metrics when PROMETHEUS_METRICS_TOKEN is set
+  detail: bin/main.ts of both starters now passes resolveObservabilityWiring(PROMETHEUS_METRICS_TOKEN) to runProdApp and bin/env-schema.ts declares the variable. Before, setting the token had no effect and prod boots only logged the missing-token warning. .env.example documents the variable.
+  -->
+- a5bfa04: An aborted request no longer crashes the process, `rewrapSubjectKeys` skips subjects a concurrent run is rewrapping, boot seeds can run once per key, and a worker writes a heartbeat file.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: A request abort during parallel reads no longer raises an unhandled rejection
+  detail: The tenant-db statement runner returned a synchronous throw for an already aborted request signal, so sibling reads inside `Promise.all` were left without a handler and the process crashed. It now returns a rejected promise. The fatal handler is unchanged and still treats an AbortError like any other.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Write-result masking keeps binary values intact
+  detail: `ArrayBuffer` and typed-array values in a write result are passed through instead of being walked as objects and emptied.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: A failing auth-claims or principal lookup no longer poisons the handler transaction
+  detail: Claims resolution, the active-membership lookup and the member profile read run in a savepoint on a handler transaction, so a failed statement does not leave the transaction in 25P02. A failing claims factory is logged without values and the request continues without those claims.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: KEK rewrap reports concurrent runs and failures without leaking secrets
+  detail: `rewrapSubjectKeys` counts a row that a parallel run already moved as `skippedConcurrent` instead of erased, refuses a target version below the source version or the same KEK on both sides, checks a target-version row against the target KEK even in a dry run, names the side (source or target) in KEK configuration errors, and reports a failed UPDATE by its SQLSTATE only, never key material or database message text.
+  -->
+  
+  <!-- kumiko-changes
+  feature: server-runtime
+  type: improvement
+  title: Boot seeds can be keyed and run until they report done
+  detail: A seed entry in `runProdApp` and `runDevApp` can be `{ key, run }` where `run` resolves "done" or "retry". The marker `boot-seed:<key>` is stored in `kumiko_es_operations` (operation type `boot-seed`), so the app needs no migration. A throw or "retry" leaves no marker and the seed runs again on the next boot; parallel replicas run it once. Duplicate or empty keys fail the boot. Plain seed functions still run on every boot.
+  -->
+  
+  <!-- kumiko-changes
+  feature: server-runtime
+  type: improvement
+  title: The worker writes a heartbeat file for an exec readiness probe
+  detail: With `KUMIKO_WORKER_HEARTBEAT_FILE` set, the worker writes that file after a successful boot immediately and every 10 seconds, and deletes it on shutdown. A write failure logs one warning and never crashes the worker. A probe such as `find <file> -mmin -1` works only on a writable path. Without the variable no file is written.
+  -->
+  
+  `runInOwnSavepoint` is exported from `@cosmicdrift/kumiko-framework/db`.
+- 15a4b66: The welcome banner links to the quickstart page that exists.
+  
+  <!-- kumiko-changes
+  feature: dev-server
+  type: fix
+  title: Welcome banner links to the live quickstart page
+  detail: The default docs URL in the first-run banner pointed to a page that answered 404. It now opens https://docs.kumiko.rocks/en/quickstart/quickstart/.
+  -->
+- Updated dependencies [d2d3dca]
+- Updated dependencies [1023332]
+- Updated dependencies [1428764]
+- Updated dependencies [146cfa7]
+- Updated dependencies [2b2b450]
+- Updated dependencies [53b09ce]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [15a4b66]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [146cfa7]
+- Updated dependencies [146cfa7]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [146cfa7]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [4dc4a80]
+- Updated dependencies [4dc4a80]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [5de87f2]
+- Updated dependencies [6000bcf]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [cb84d80]
+- Updated dependencies [cc6d025]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [d5ebfd9]
+- Updated dependencies [5644c0a]
+- Updated dependencies [eceeb1b]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [5644c0a]
+- Updated dependencies [5e3f480]
+- Updated dependencies [97b4ac9]
+- Updated dependencies [cc6d025]
+- Updated dependencies [146cfa7]
+- Updated dependencies [cc6d025]
+- Updated dependencies [4d88fe6]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [d2d3dca]
+- Updated dependencies [31b8167]
+- Updated dependencies [a00b56f]
+- Updated dependencies [2679df6]
+- Updated dependencies [146cfa7]
+- Updated dependencies [cc6d025]
+- Updated dependencies [d48ec23]
+- Updated dependencies [d48ec23]
+- Updated dependencies [146cfa7]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [05eb61c]
+- Updated dependencies [11f2112]
+- Updated dependencies [d25cb87]
+- Updated dependencies [146cfa7]
+- Updated dependencies [801c8a6]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [e311684]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [f820238]
+- Updated dependencies [cc6d025]
+- Updated dependencies [acd7b23]
+- Updated dependencies [546aeb0]
+- Updated dependencies [bc4ef75]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [ecc3ad4]
+- Updated dependencies [eceeb1b]
+- Updated dependencies [b807208]
+- Updated dependencies [cc6d025]
+- Updated dependencies [60330e1]
+- Updated dependencies [eceeb1b]
+- Updated dependencies [2679df6]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [e8602cb]
+- Updated dependencies [eceeb1b]
+- Updated dependencies [515cadd]
+- Updated dependencies [801c8a6]
+- Updated dependencies [7f36555]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [146cfa7]
+- Updated dependencies [146cfa7]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [5644c0a]
+- Updated dependencies [493e7ca]
+- Updated dependencies [eceeb1b]
+- Updated dependencies [d25cb87]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [9c7a859]
+- Updated dependencies [d48ec23]
+  - @cosmicdrift/kumiko-renderer@0.428.0
+  - @cosmicdrift/kumiko-types@0.428.0
+  - @cosmicdrift/kumiko-bundled-features@0.428.0
+  - @cosmicdrift/kumiko-framework@0.428.0
+  - @cosmicdrift/kumiko-server-runtime@0.428.0
+  - @cosmicdrift/kumiko-feature-ast@0.428.0
+  - @cosmicdrift/kumiko-testing@0.428.0
+  - @cosmicdrift/kumiko-guards@0.428.0
+
 ## 0.427.0
 
 ### Minor Changes

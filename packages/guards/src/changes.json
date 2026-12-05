@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Licence scan of a worktree without node_modules reads the hoisting parent workspace"
+  },
+  {
     "version": "0.427.0",
     "type": "fix",
     "title": "License scan reads the repo's own install and Bun's isolated store"
