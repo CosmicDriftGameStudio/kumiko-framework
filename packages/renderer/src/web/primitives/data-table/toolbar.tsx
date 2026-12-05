@@ -32,6 +32,7 @@ export function buildBehindFilterCluster(m: DataTableModel): ReactNode {
   return buildFacetCluster({
     filterFacets: behind,
     filterValues: m.filterValues,
+    defaultFilterValues: m.defaultFilterValues,
     onFilterChange: m.onFilterChange,
     dense: false,
     pills: false,
@@ -44,6 +45,7 @@ export function buildModelFacetCluster(m: DataTableModel): ReactNode {
     filterValues: m.filterValues,
     onFilterChange: m.onFilterChange,
     onFilterReset: m.onFilterReset,
+    defaultFilterValues: m.defaultFilterValues,
     dateRangeFacets: m.dateRangeFacets,
     onDateRangeChange: m.onDateRangeChange,
     rangeFacets: m.rangeFacets,

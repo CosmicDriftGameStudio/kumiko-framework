@@ -558,6 +558,30 @@ export type RowActionClientAction = {
   readonly successMessage?: string | false;
 };
 
+/** projectionDetail header action only: runs `query` with a payload from the shown record and downloads the file the query returns. */
+export type RowActionDownload = {
+  readonly kind: "download";
+  readonly display?: RowActionDisplay;
+  readonly id: string;
+  /** Display text (i18n key); a `RowI18nRef` fills placeholders from the record. */
+  readonly label: string | RowI18nRef;
+  /** Qualified name of a query that returns `{ fileName: string; url: string }`; the browser downloads the url (http(s) or a same-origin path). On platforms without a browser download (native) the action is not shown. */
+  readonly query: string;
+  /** Query payload picked from the shown record. Default `{ id: record.id }`. */
+  readonly payload?: RowFieldExtractor;
+  /** Conditional visibility against the shown record. */
+  readonly visible?: FieldCondition;
+  /** Shown but not clickable while the condition holds. */
+  readonly disabled?: FieldCondition;
+  /** i18n key of the sentence that says why the action is disabled. Needs `disabled`. */
+  readonly disabledReason?: string | RowI18nRef;
+  /** Shown while one of these tab (section) ids is active. Needs `layout.mode: "tabs"`; default every tab. */
+  readonly showOnTabs?: readonly string[];
+  readonly style?: "primary" | "secondary";
+  /** Overrides the id-based default icon (default `download`). */
+  readonly icon?: IconKey;
+};
+
 // ToolbarAction — button in the list header. Four variants: navigate to
 // another screen (e.g. a full-page actionForm), dispatch a handler directly
 // (e.g. "Sync All" without a form), mount an actionForm in a Drawer
@@ -840,7 +864,7 @@ export type EntityListScreenDefinition = {
   readonly toolbarSort?: true;
   /** "pills": below `sm` the select facets render as rounded pill triggers with a stronger border; from `sm` up unchanged. */
   readonly narrowFacets?: ListNarrowFacets;
-  /** "toolbar": from `md` up the `toolbarActions` end the filter row, after the "Sorted by" select and the create button, instead of standing in the page header. Below `md` they stay in the header. Default "header". Needs `toolbarActions`. */
+  /** "toolbar": from `md` up the `toolbarActions` end the filter row, after the "Sorted by" select and the create button, instead of standing in the page header. Below `md` they stay in the header. Default "header": only `style: "primary"` actions without confirm stand in the page header. Set "header" explicitly and every action without confirm stands there, with its own style. Needs `toolbarActions`. */
   readonly toolbarActionsPlacement?: ListToolbarActionsPlacement;
   /** General help of the page: a button labelled "Explanations" (icon only below `sm`) in the shell header opens a drawer with the sections. */
   readonly pageHelp?: PageHelpSpec;

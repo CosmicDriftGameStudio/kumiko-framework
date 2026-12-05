@@ -3,6 +3,7 @@ import type {
   RowAction,
   RowActionActive,
   RowActionClientAction,
+  RowActionDownload,
   RowActionDrawer,
   RowActionNavigate,
   RowActionWriteHandler,
@@ -26,9 +27,11 @@ import {
   type ClientActionRuntime,
   runClientAction,
 } from "./client-actions.tsx";
+import { runDownloadQuery } from "./download-actions.ts";
 import type { NavApi, ScreenTarget } from "./nav.tsx";
 import { lastSegment } from "./qn.ts";
 import { navigateWithReturnTo, type ReturnHost } from "./return-to.tsx";
+import type { UrlDownloader } from "./text-file-saver-context.tsx";
 import { dispatcherErrorText, WriteFailedError } from "./write-failed-error.ts";
 
 // entityId is explicit: the edit screen may live in another feature than
@@ -205,7 +208,7 @@ export function rowActivePredicate(active: RowActionActive | undefined): {
 }
 
 function recordActionDisabled(
-  action: RowAction,
+  action: RowAction | RowActionDownload,
   record: Readonly<Record<string, unknown>>,
   translate: Translate,
 ): { readonly disabled?: true; readonly disabledReason?: string } {
@@ -726,6 +729,36 @@ function buildClientActionRecordAction(
   };
 }
 
+function pushDownloadRecordAction(
+  action: RowActionDownload,
+  options: {
+    readonly record: Readonly<Record<string, unknown>>;
+    readonly translate: Translate;
+    readonly actionIcon: IconKey | undefined;
+    readonly dispatcher: Dispatcher | undefined;
+    readonly downloadUrl: UrlDownloader | undefined;
+    readonly defaultWritePayloadId: string | undefined;
+    readonly push: (built: RenderEditAction) => void;
+  },
+): void {
+  const { record, translate, actionIcon, dispatcher, downloadUrl, defaultWritePayloadId, push } =
+    options;
+  // Without a browser download (native) or a dispatcher the action is not shown.
+  if (dispatcher === undefined || downloadUrl === undefined) return;
+  const payload =
+    action.payload !== undefined
+      ? evalRowExtractor(action.payload, record)
+      : { id: defaultWritePayloadId ?? record["id"] };
+  push({
+    id: action.id,
+    label: resolveRowText(action.label, translate, record),
+    ...(action.style !== undefined && { style: action.style }),
+    confirmRequired: false,
+    icon: actionIcon ?? "download",
+    onPress: () => runDownloadQuery(dispatcher, action.query, payload, translate, downloadUrl),
+  });
+}
+
 // Entity delete handler QN: `<feature>:write:<entity>:delete` (see
 // entityWriteCommand in kumiko-screen.tsx).
 const ENTITY_DELETE_HANDLER_PATTERN = /:write:[^:]+:delete$/;
@@ -833,7 +866,7 @@ export type RecordLeftHandler = (
 // resolved against the record currently being viewed/edited, independent of
 // any table row.
 export function buildRecordActions(options: {
-  readonly actions: readonly RowAction[];
+  readonly actions: readonly (RowAction | RowActionDownload)[];
   readonly record: Readonly<Record<string, unknown>>;
   readonly translate: Translate;
   readonly nav: NavApi;
@@ -870,6 +903,8 @@ export function buildRecordActions(options: {
    *  form holds unsaved input so it is not lost silently. */
   readonly discardChanges?: DiscardChanges;
   readonly clientActions?: ClientActionRuntime;
+  /** Saves the file a `download` action's query returns; without it (native) those actions are dropped. */
+  readonly downloadUrl?: UrlDownloader;
   readonly writeForms?: WriteFormRegistry;
   /** Ids of the actions that a writeForm section submits (`submitWith`). */
   readonly submitWithIds?: ReadonlySet<string>;
@@ -895,6 +930,7 @@ export function buildRecordActions(options: {
     defaultWritePayloadId,
     discardChanges,
     clientActions,
+    downloadUrl,
     writeForms,
     submitWithIds,
     dirtyWriteForms,
@@ -951,6 +987,18 @@ export function buildRecordActions(options: {
           discardChanges,
         }),
       );
+      continue;
+    }
+    if (action.kind === "download") {
+      pushDownloadRecordAction(action, {
+        record,
+        translate,
+        actionIcon,
+        dispatcher,
+        downloadUrl,
+        defaultWritePayloadId,
+        push,
+      });
       continue;
     }
     // writeHandler — skip without a dispatcher instead of crashing.

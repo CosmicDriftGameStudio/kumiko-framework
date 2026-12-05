@@ -5,6 +5,7 @@ import { type ListUrlStateApi, useListUrlState } from "../hooks/use-list-url-sta
 import {
   buildFilterPayload,
   mergeReferenceFacetOptions,
+  normalizeDefaultFilters,
   resolveProjectionFacetSpecs,
 } from "./list-facets.ts";
 import { namedFilterSort } from "./named-filter-facet.ts";
@@ -45,7 +46,16 @@ function resolveActiveSort(
 export function useProjectionListQuery(input: ProjectionListQueryInput) {
   const { screen, featureName, effectiveTranslate, entity, searchable, sortable, paginated } =
     input;
-  const urlState = useListUrlState(screen.id);
+  // A default named filter is active while the URL names none; the hook drops author defaults only for a
+  // URL-named filter, so drop them here too or the UI would show a choice the query never sends.
+  const defaultFilters = useMemo(
+    () =>
+      screen.defaultNamedFilter === undefined
+        ? normalizeDefaultFilters(screen.defaultFilters)
+        : normalizeDefaultFilters(undefined),
+    [screen.defaultFilters, screen.defaultNamedFilter],
+  );
+  const urlState = useListUrlState(screen.id, defaultFilters);
   const activeNamedFilter =
     screen.namedFilters === undefined
       ? undefined
@@ -147,6 +157,7 @@ export function useProjectionListQuery(input: ProjectionListQueryInput) {
 
   return {
     listPayloadFor,
+    defaultFilters,
     urlState,
     activeSearch,
     activeSort,

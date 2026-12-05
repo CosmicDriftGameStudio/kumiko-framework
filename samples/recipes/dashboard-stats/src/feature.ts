@@ -70,6 +70,9 @@ export const ticketFeature = defineFeature("tickets", (r) => {
       "tickets.design.escalated": { en: "Escalated" },
       "tickets.design.weekly": { en: "Opened per day" },
       "tickets.design.by-team": { en: "By team" },
+      "tickets.design.trend": { en: "Opened, trend" },
+      "tickets.design.range-7d": { en: "7 days" },
+      "tickets.design.range-30d": { en: "30 days" },
     },
   });
 
@@ -203,6 +206,8 @@ export const ticketFeature = defineFeature("tickets", (r) => {
     query: "tickets:query:ticket:rows",
     columns: ["title", "status"],
     access: readerRoles,
+    // Set explicitly, every toolbar action without confirm stands in the page header, not only primary ones.
+    toolbarActionsPlacement: "header",
     toolbarActions: [
       {
         kind: "writeHandler",

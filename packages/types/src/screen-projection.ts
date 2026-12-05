@@ -8,6 +8,7 @@ import type { DashboardStatTone, ScreenVisibility } from "./screen-dashboard.ts"
 import type {
   EditLayout,
   EntityEditAction,
+  EntityEditActionPlacement,
   ListEmptyStateSpec,
   PageHelpSpec,
 } from "./screen-entity-edit.ts";
@@ -19,6 +20,7 @@ import type {
   ListSortOption,
   ListSortSpec,
   RowAction,
+  RowActionDownload,
   RowActionMode,
   RowFieldExtractor,
   ScreenFilter,
@@ -68,6 +70,8 @@ export type ListFacetSpec =
       readonly narrowPlacement?: "behind-filter";
       /** How the facet is drawn: a dropdown (default), a row of single-choice chips with an "All" chip, or a segment toggle at the right of the toolbar. */
       readonly display?: "select" | "chips" | "segment";
+      /** i18n key replacing the default "All" chip text (chips and segment display only); `false` draws no "All" chip, so without a choice `defaultFilters` (relatedList, projectionList) or no filter applies. */
+      readonly allLabel?: string | false;
       /** relatedList only: field of the enclosing detail record holding a `{ [optionValue]: ListBadgeTone }` map; a tone from it wins over the option's own `tone`. */
       readonly optionTonesField?: string;
       readonly options: readonly {
@@ -150,7 +154,7 @@ export type ProjectionListScreenDefinition = {
   /** Bulk actions over checkbox-selected rows, each pointing at a writeHandler row action. Adds a checkbox column and a selection bar; without it the list has no checkboxes. */
   readonly bulkActions?: readonly ListBulkAction[];
   readonly toolbarActions?: readonly ToolbarAction[];
-  /** "toolbar": from `md` up the `toolbarActions` end the filter row, after the "Sorted by" select, instead of standing in the page header. Below `md` they stay in the header. Default "header". Needs `toolbarActions`. */
+  /** "toolbar": from `md` up the `toolbarActions` end the filter row, after the "Sorted by" select, instead of standing in the page header. Below `md` they stay in the header. Default "header": only `style: "primary"` actions without confirm stand in the page header. Set "header" explicitly and every action without confirm stands there, with its own style. Needs `toolbarActions`. */
   readonly toolbarActionsPlacement?: ListToolbarActionsPlacement;
   /** From `sm` up, a "Sorted by" select in the filter row (same options as the narrow sort control); column headers stay sortable. Needs `sortOptions`. */
   readonly toolbarSort?: true;
@@ -196,6 +200,8 @@ export type ProjectionListScreenDefinition = {
    *  "dateRange" facet instead needs its two `params` keys in that schema;
    *  it sends no `filters` entry. */
   readonly facets?: readonly ListFacetSpec[];
+  /** Initial facet selection per facet `field`: option values or a boolean. Same semantics as `EntityListScreenDefinition.defaultFilters`: applies only while the URL carries no value for that field, "no filter" is remembered in the URL, a reset returns to it, and it is not applied while a named filter is active. */
+  readonly defaultFilters?: Readonly<Record<string, readonly string[] | boolean>>;
   /** Named work-queue rules the bound query understands: its Zod schema must have a
    *  `namedFilter` key (boot-checked) and is sent the selected id in every list and count query. */
   readonly namedFilters?: readonly NamedListFilterRef[];
@@ -305,6 +311,11 @@ export type MetricSpec = {
   readonly showOnTabs?: readonly string[];
 };
 
+/** An entry of `ProjectionDetailScreenDefinition.actions`: any record action, or a `download` that only a detail header can show. */
+export type ProjectionDetailAction =
+  | EntityEditAction
+  | (RowActionDownload & { readonly placement?: EntityEditActionPlacement });
+
 export type ProjectionDetailScreenDefinition = {
   readonly id: string;
   readonly type: "projectionDetail";
@@ -396,7 +407,7 @@ export type ProjectionDetailScreenDefinition = {
    *  rejected by the boot-validator. `placement: "menu"` puts the action
    *  into the header "…" menu instead of a button (without a header menu it
    *  falls back to inline). */
-  readonly actions?: readonly EntityEditAction[];
+  readonly actions?: readonly ProjectionDetailAction[];
   /** Id of the action that stays the visible header button when the actions
    *  collapse into a menu (and the one that keeps the phone icon slot when it
    *  has an icon and no confirm). An `actions` id or `"edit"` (the default edit

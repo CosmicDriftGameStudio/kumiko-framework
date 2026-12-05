@@ -1171,9 +1171,69 @@ describe("record-detail-layout showcase — registration", () => {
     expect(screen.actions?.map((a) => a.id)).toEqual([
       "refresh-order",
       "download-invoice",
+      "invoice-pdf",
       "record-payment",
     ]);
     expect(screen.inlineActions).toEqual(["download-invoice"]);
+  });
+
+  test("a download action names a registered query, takes its payload from the record and shows on one tab", () => {
+    const screen = registry.getScreen("order-desk:screen:order-detail");
+    if (screen?.type !== "projectionDetail") throw new Error("expected projectionDetail");
+    expect(screen.actions?.find((a) => a.id === "invoice-pdf")).toMatchObject({
+      kind: "download",
+      query: "order-desk:query:order:invoice-file",
+      payload: { map: { orderId: "id" } },
+      showOnTabs: ["payments"],
+    });
+  });
+
+  test("the payments facet renames the All chip with an i18n key", () => {
+    const screen = registry.getScreen("order-desk:screen:order-detail");
+    if (screen?.type !== "projectionDetail") throw new Error("expected projectionDetail");
+    expect(screen.layout.sections.find((s) => s.id === "payments")).toMatchObject({
+      facets: [
+        { field: "status", allLabel: "order-desk.payments.all" },
+        { field: "method", allLabel: false },
+      ],
+    });
+    // `method` has no `defaultFilters` entry, so its active chip can be pressed again to clear it.
+    expect(
+      (screen.layout.sections.find((s) => s.id === "payments") as { defaultFilters?: unknown })
+        .defaultFilters,
+    ).toBeUndefined();
+  });
+
+  test("orders-by-chip opens on a status segment without an All entry and lists the named filters first", () => {
+    const screen = registry.getScreen("order-desk:screen:orders-by-chip");
+    if (screen?.type !== "projectionList") throw new Error("expected projectionList");
+    expect(screen.facets).toMatchObject([{ field: "status", display: "segment", allLabel: false }]);
+    expect(screen.defaultFilters).toEqual({ status: ["processing"] });
+    expect(screen.namedFilterFacet).toMatchObject({ placement: "first" });
+  });
+
+  test("the today list panel carries a footnote", () => {
+    const today = registry.getScreen("order-desk:screen:today");
+    if (today?.type !== "dashboard") throw new Error("expected dashboard");
+    expect(today.panels.find((p) => p.id === "now")).toMatchObject({
+      footnote: "order-desk.today.now-footnote",
+    });
+  });
+
+  test("the deadlines list keeps a long title on one line", () => {
+    const today = registry.getScreen("order-desk:screen:today");
+    if (today?.type !== "dashboard") throw new Error("expected dashboard");
+    expect(today.panels.find((p) => p.id === "deadlines")).toMatchObject({
+      columns: [{ field: "due" }, { field: "title", ellipsis: true }],
+    });
+  });
+
+  test("the items tab drops its column header row", () => {
+    const screen = registry.getScreen("order-desk:screen:order-detail");
+    if (screen?.type !== "projectionDetail") throw new Error("expected projectionDetail");
+    expect(screen.layout.sections.find((s) => s.id === "items")).toMatchObject({
+      showHeader: false,
+    });
   });
 
   test("relatedList columns carry their own header label, there is no entity to resolve it from", () => {
@@ -1484,6 +1544,13 @@ describe("record-detail-layout showcase — facts page options", () => {
       rowActions: [{ kind: "writeHandler", id: "remind-note" }],
     });
   });
+
+  test("the notes blocks carry chip facets without an All chip and a default language", () => {
+    expect(facts()[3]).toMatchObject({
+      facets: [{ field: "language", display: "chips", allLabel: false }],
+      defaultFilters: { language: ["de"] },
+    });
+  });
 });
 
 describe("record-detail-layout showcase — chart section and copyable field", () => {
@@ -1776,6 +1843,12 @@ const orderAttachmentEntity = createEntity({
 });
 
 const rowIdSchema = z.object({ id: z.string() });
+// A relatedList with `facets` sends the chosen values as `filters`; the query has to accept them.
+const filteredRowsSchema = rowIdSchema.extend({
+  filters: z
+    .array(z.object({ field: z.string(), op: z.string(), value: z.array(z.string()) }))
+    .optional(),
+});
 const noPayloadSchema = z.object({});
 
 export function createOrderDeskFeature(): FeatureDefinition {
@@ -1871,24 +1944,62 @@ export function createOrderDeskFeature(): FeatureDefinition {
 
     r.queryHandler({
       name: "order:payments",
-      schema: rowIdSchema,
-      handler: async () => ({
-        rows: [
+      schema: filteredRowsSchema,
+      handler: async (query) => {
+        const chosen = (field: string) =>
+          query.payload.filters?.find((f) => f.field === field)?.value;
+        const statuses = chosen("status");
+        const methods = chosen("method");
+        const rows = [
           { paidAt: "2026-08-21", amount: 93600, method: "card", status: "settled" },
           { paidAt: "2026-08-25", amount: 31200, method: "invoice", status: "pending" },
-        ],
-      }),
+        ];
+        return {
+          rows: rows.filter(
+            (r) =>
+              (statuses === undefined || statuses.includes(r.status)) &&
+              (methods === undefined || methods.includes(r.method)),
+          ),
+        };
+      },
       access: accessRoles,
     });
 
     r.queryHandler({
       name: "order:notes",
-      schema: rowIdSchema,
-      handler: async () => ({
-        rows: [
-          { id: "n1", title: "Delivery", meta: "24 characters", body: "Leave at the back door." },
-          { id: "n2", title: "Invoice", meta: "18 characters", body: "Send to accounting." },
-        ],
+      schema: filteredRowsSchema,
+      handler: async (query) => {
+        const languages = query.payload.filters?.find((f) => f.field === "language")?.value;
+        const rows = [
+          {
+            id: "n1",
+            title: "Delivery",
+            meta: "24 characters",
+            body: "Leave at the back door.",
+            language: "en",
+          },
+          {
+            id: "n2",
+            title: "Rechnung",
+            meta: "18 characters",
+            body: "An die Buchhaltung.",
+            language: "de",
+          },
+        ];
+        return {
+          rows: languages === undefined ? rows : rows.filter((r) => languages.includes(r.language)),
+        };
+      },
+      access: accessRoles,
+    });
+
+    // The answer a `kind: "download"` action expects: a file name and a same-origin path or http(s) url.
+    r.queryHandler({
+      name: "order:invoice-file",
+      schema: z.object({ orderId: z.string() }),
+      handler: async (query) => ({
+        fileName: `invoice-${query.payload.orderId}.pdf`,
+        url: `/files/invoice-${query.payload.orderId}.pdf`,
       }),
       access: accessRoles,
     });
@@ -2025,6 +2136,20 @@ export const ORDER_DESK_I18N = {
   "order-desk.facts.range-all": { en: "Since start" },
   "order-desk.facts.range-7d": { en: "7 days" },
   "order-desk.facts.notes": { en: "Notes" },
+  "order-desk.today.now-footnote": { en: "Sorted by urgency." },
+  "order-desk.payments.all": { en: "Every payment" },
+  "order-desk.payments.settled": { en: "Settled" },
+  "order-desk.payments.pending": { en: "Pending" },
+  "order-desk.payments.card": { en: "Card" },
+  "order-desk.payments.invoice": { en: "Invoice" },
+  "order-desk.status.processing": { en: "Processing" },
+  "order-desk.status.shipped": { en: "Shipped" },
+  "order-desk.status.closing": { en: "Closing" },
+  "order-desk.status.delivered": { en: "Delivered" },
+  "order-desk.facts.notes-language": { en: "Language" },
+  "order-desk.facts.notes-de": { en: "German" },
+  "order-desk.facts.notes-en": { en: "English" },
+  "order-desk.action.downloadInvoicePdf": { en: "Invoice PDF" },
   "order-desk.tab.items": { en: "Items" },
   "order-desk.tab.payments": { en: "Payments" },
   "order-desk.tab.details": { en: "Details" },
@@ -2083,6 +2208,10 @@ const AGGREGATE_MEASURE_KINDS = ["sum", "avg", "count", "min", "max"] as const;
 
 export const orderListSchema = z.object({
   namedFilter: z.enum(NAMED_FILTER_IDS).optional(),
+  // Facet choices: one `{ field, op: "in", value }` entry per narrowed facet.
+  filters: z
+    .array(z.object({ field: z.string(), op: z.string(), value: z.array(z.string()) }))
+    .optional(),
   search: z.string().optional(),
   sort: z.string().optional(),
   sortDirection: z.enum(["asc", "desc"]).optional(),
@@ -2301,8 +2430,12 @@ function compareRows(
 function filteredRows(payload: OrderListPayload): readonly OrderRow[] {
   const predicate =
     payload.namedFilter === undefined ? undefined : NAMED_FILTER_PREDICATES[payload.namedFilter];
+  const statuses = payload.filters?.find((filter) => filter.field === "status")?.value;
   return ORDER_ROWS.filter(
-    (row) => (predicate === undefined || predicate(row)) && matchesSearch(row, payload.search),
+    (row) =>
+      (predicate === undefined || predicate(row)) &&
+      (statuses === undefined || statuses.includes(row.status)) &&
+      matchesSearch(row, payload.search),
   );
 }
 
@@ -2811,6 +2944,7 @@ export const ordersByChipScreen: ScreenDefinition = {
     { field: "orderNumber", label: "order-desk.col.order" },
     { field: "customerName", label: "order-desk.col.customer" },
     { field: "openAmount", label: "order-desk.col.open-amount" },
+    { field: "status", label: "order-desk.col.status" },
   ],
   namedFilters: [
     { id: "action-needed", label: "order-desk.filter.action-needed" },
@@ -2818,7 +2952,26 @@ export const ordersByChipScreen: ScreenDefinition = {
     { id: "ending-soon", label: "order-desk.filter.ending-soon" },
   ],
   defaultSort: { field: "urgency", dir: "desc" },
-  namedFilterFacet: { display: "chips", showCounts: true, allChip: true },
+  // `placement: "first"` draws the named filters before the status segment below.
+  namedFilterFacet: { display: "chips", showCounts: true, allChip: true, placement: "first" },
+  // Without an "All" segment one status is always chosen: `defaultFilters` opens on it, and a
+  // reset returns to it. The query takes the choice as `filters`.
+  facets: [
+    {
+      field: "status",
+      type: "select",
+      display: "segment",
+      allLabel: false,
+      label: "order-desk.col.status",
+      options: [
+        { value: "processing", label: "order-desk.status.processing" },
+        { value: "shipped", label: "order-desk.status.shipped" },
+        { value: "closing", label: "order-desk.status.closing" },
+        { value: "delivered", label: "order-desk.status.delivered" },
+      ],
+    },
+  ],
+  defaultFilters: { status: ["processing"] },
   access: accessRoles,
 };
 
@@ -2891,6 +3044,8 @@ export const todayScreen: ScreenDefinition = {
         namedFilter: "action-needed",
       },
       query: "order-desk:query:order:now",
+      // A muted note under the table.
+      footnote: "order-desk.today.now-footnote",
       rowToneField: "tone",
       columns: [
         { field: "urgencyLabel", display: "badge", badgeToneField: "urgencyTone" },
@@ -2934,7 +3089,11 @@ export const todayScreen: ScreenDefinition = {
         screen: "orders",
       },
       query: "order-desk:query:order:deadlines",
-      columns: [{ field: "due", display: "datetime" }, { field: "title" }],
+      // A long title stays on one truncated line in the third-wide card.
+      columns: [
+        { field: "due", display: "datetime" },
+        { field: "title", ellipsis: true },
+      ],
     },
     {
       kind: "list",
@@ -3115,6 +3274,8 @@ export const orderDetailScreen: ScreenDefinition = {
         kind: "relatedList",
         title: "order-desk.tab.items",
         countField: "itemsCount",
+        // No column header row; the tab title already says what the columns hold.
+        showHeader: false,
         after: { react: { __component: "OrderItemsFooter" } },
         query: "order-desk:query:order:items",
         columns: [
@@ -3137,6 +3298,32 @@ export const orderDetailScreen: ScreenDefinition = {
         // First matching rule wins.
         // No row actions while the order has no payment.
         rowActionsWhen: { field: "paymentsCount", ne: 0 },
+        // `allLabel` replaces the text of the "All" chip.
+        facets: [
+          {
+            field: "status",
+            type: "select",
+            display: "chips",
+            allLabel: "order-desk.payments.all",
+            label: "order-desk.col.status",
+            options: [
+              { value: "settled", label: "order-desk.payments.settled" },
+              { value: "pending", label: "order-desk.payments.pending" },
+            ],
+          },
+          // `allLabel: false` and no `defaultFilters` entry: pressing the active chip clears the facet again.
+          {
+            field: "method",
+            type: "select",
+            display: "chips",
+            allLabel: false,
+            label: "order-desk.col.method",
+            options: [
+              { value: "card", label: "order-desk.payments.card" },
+              { value: "invoice", label: "order-desk.payments.invoice" },
+            ],
+          },
+        ],
         rowTone: [
           // `fill` tints the row (4 % of the tone) and draws no stripe.
           { field: "status", eq: "pending", tone: "warn", fill: true },
@@ -3270,6 +3457,16 @@ export const orderDetailScreen: ScreenDefinition = {
       disabledReason: "order-desk.action.downloadInvoiceDisabled",
     },
     {
+      // Runs the query with a payload from the shown record and downloads the `{ fileName, url }` it answers.
+      kind: "download",
+      id: "invoice-pdf",
+      label: "order-desk.action.downloadInvoicePdf",
+      query: "order-desk:query:order:invoice-file",
+      payload: { map: { orderId: "id" } },
+      icon: "download",
+      showOnTabs: ["payments"],
+    },
+    {
       kind: "navigate",
       id: "record-payment",
       label: "order-desk.action.recordPayment",
@@ -3332,11 +3529,27 @@ export const orderFactsScreen: ScreenDefinition = {
         kind: "relatedList",
         title: "order-desk.facts.notes",
         display: "textBlocks",
+        // Facets sit above the blocks. `allLabel: false` drops the "All" chip, so one language is always
+        // chosen: `defaultFilters` picks it until the user picks the other.
+        facets: [
+          {
+            field: "language",
+            type: "select",
+            display: "chips",
+            allLabel: false,
+            label: "order-desk.facts.notes-language",
+            options: [
+              { value: "de", label: "order-desk.facts.notes-de" },
+              { value: "en", label: "order-desk.facts.notes-en" },
+            ],
+          },
+        ],
+        defaultFilters: { language: ["de"] },
         titleField: "title",
         metaField: "meta",
         valueField: "body",
         query: "order-desk:query:order:notes",
-        columns: [{ field: "title" }, { field: "meta" }, { field: "body" }],
+        columns: [{ field: "title" }, { field: "meta" }, { field: "body" }, { field: "language" }],
         rowActions: [
           {
             kind: "writeHandler",

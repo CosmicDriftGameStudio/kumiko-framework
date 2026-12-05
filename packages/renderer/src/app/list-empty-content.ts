@@ -2,6 +2,7 @@ import type { ListEmptyStateSpec } from "@cosmicdrift/kumiko-framework/ui-types"
 import { useMemo } from "react";
 import type { ListEmptyStateContent } from "../components/list-empty-state.tsx";
 import type { Translate } from "../headless/index.ts";
+import { selectionDiffersFromDefaults } from "../hooks/use-list-url-state.ts";
 import { buildRecordActions } from "./row-actions.ts";
 
 type ActionBindings = Pick<
@@ -62,14 +63,5 @@ export function isListNarrowed(
   filters: Readonly<Record<string, readonly string[]>>,
   defaultFilters: Readonly<Record<string, readonly string[]>> = {},
 ): boolean {
-  if (search.trim() !== "") return true;
-  const fields = new Set([...Object.keys(filters), ...Object.keys(defaultFilters)]);
-  for (const field of fields) {
-    const current = filters[field] ?? [];
-    const baseline = defaultFilters[field] ?? [];
-    if (current.length !== baseline.length || current.some((v) => !baseline.includes(v))) {
-      return true;
-    }
-  }
-  return false;
+  return search.trim() !== "" || selectionDiffersFromDefaults(filters, defaultFilters);
 }

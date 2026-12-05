@@ -531,6 +531,8 @@ export type EditRelatedListSection = EditSectionPresentation & {
   readonly metaField?: string;
   /** `display: "textBlocks"`: row field holding the block text, the text the copy button puts on the clipboard. */
   readonly valueField?: string;
+  /** `false` draws the table without its header row (a short read-only list whose columns explain themselves). Excludes `display: "textBlocks"` and `photoGrid`, which have no header. */
+  readonly showHeader?: false;
   /** i18n key of a muted note under the list. */
   readonly footnote?: string;
   /** i18n key holding plural forms for the footer count ("1 Position",

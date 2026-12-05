@@ -244,7 +244,8 @@ function validateSubmitWithSection(
     action === undefined ||
     action.kind === "navigate" ||
     action.kind === "drawer" ||
-    action.kind === "clientAction"
+    action.kind === "clientAction" ||
+    action.kind === "download"
   ) {
     throw bootRuleError(PROJECTION_DETAIL_RULES.submitWithInvalid, {
       message: `${where} section "${label}" sets submitWith "${submitWith}", which is not a writeHandler action in screen.actions.`,
@@ -933,7 +934,9 @@ export function validateProjectionDetailScreen(
   validatePrimaryActionTarget(featureName, screenId, screen);
   for (const action of screen.actions ?? []) {
     validateActionHasIcon(featureName, screenId, "projectionDetail", "action", action);
-    validateRecordHeaderAction(ctx, screenId, "projectionDetail", screen.detailFor, action);
+    if (action.kind !== "download") {
+      validateRecordHeaderAction(ctx, screenId, "projectionDetail", screen.detailFor, action);
+    }
     validateShowOnTabs(featureName, screenId, screen, `action "${action.id}"`, action.showOnTabs);
   }
   validateProjectionDetailGuidance(ctx, screenId, screen);

@@ -876,15 +876,15 @@ export type DataTableProps = {
    *  view switch. The web implementation moves the cluster to the right edge
    *  with `ml-auto`. */
   readonly toolbarEnd?: ReactNode;
-  /** Faceted filter dropdowns for select/boolean fields. The renderer places
-   *  them beside the search input; an empty or undefined value renders no filters. */
+  /** Faceted filter dropdowns for select/boolean fields beside the search input; empty or undefined renders none. */
   readonly filterFacets?: readonly DataTableFacet[];
   /** Currently selected values for each facet field, supplied by URL state. */
   readonly filterValues?: Readonly<Record<string, readonly string[]>>;
+  /** The selection the facets open with (`defaultFilters`); a chip facet without "All" is deselectable only without a default. */
+  readonly defaultFilterValues?: Readonly<Record<string, readonly string[]>>;
   /** Toggling a facet value: the caller updates URL state and refetches. */
   readonly onFilterChange?: (field: string, values: readonly string[]) => void;
-  /** Clears all active facets. The renderer shows the reset button only when
-   *  at least one facet is active. */
+  /** Returns the facets to `defaultFilterValues`; the reset button shows only while the selection differs from them. */
   readonly onFilterReset?: () => void;
   /** Time-range filters beside the facet dropdowns. */
   readonly dateRangeFacets?: readonly DataTableDateRangeFacet[];
@@ -943,18 +943,16 @@ export type DataTableProps = {
   readonly headerTone?: "muted";
   /** `false` draws the table without its header row (a short read-only list whose columns explain themselves). */
   readonly showHeader?: false;
-  /** Fills the available height of its flex container and scrolls rows
-   *  internally instead of growing with row count — for a host that would
-   *  otherwise have a long table stretch the whole page, or a short table
-   *  leave dead space below it (a tab panel). Requires the same
-   *  flex-fill chain FormProps.fillHeight sets up above it; without that
-   *  ancestor chain this collapses to zero height (Web: `flex-1 min-h-0`
-   *  has no effect outside a sized flex-col ancestor). When true the table
-   *  also takes the full board layout: the wrapper fills its container
-   *  (`h-full`), toolbar and footer (pager or entry count) stay pinned
-   *  outside the scrolling body, no card frame and no outer padding.
-   *  Default false: unchanged document-flow table that grows with its
-   *  content, pager below the last row. */
+  /** Replaces table, cards and pager while the toolbar stays (relatedList text blocks, photo grid); a native DataTable honours it too. */
+  readonly bodyOverride?: ReactNode;
+  /** Fills the available height of its flex container and scrolls rows internally instead of growing
+   *  with row count, for a host that would otherwise have a long table stretch the whole page, or a
+   *  short table leave dead space below it (a tab panel). Requires the same flex-fill chain
+   *  FormProps.fillHeight sets up above it; without that ancestor chain this collapses to zero height
+   *  (Web: `flex-1 min-h-0` has no effect outside a sized flex-col ancestor). When true the table also
+   *  takes the full board layout: the wrapper fills its container (`h-full`), toolbar and footer
+   *  (pager or entry count) stay pinned outside the scrolling body, no card frame and no outer
+   *  padding. Default false: unchanged document-flow table that grows with its content. */
   readonly scrollBody?: boolean;
   /** Drops the "n entries" footer of a `scrollBody` table (a pager stays). */
   readonly hideCountFooter?: boolean;

@@ -41,7 +41,7 @@ import { Badge } from "../ui/badge.tsx";
 import { buttonVariants } from "../ui/button.tsx";
 import { StatusBadge, type StatusBadgeTone, TONE_TEXT } from "../widgets/status-badge.tsx";
 import { HintCell } from "./data-table/hint-cell.tsx";
-import { FileDisplayCell, FileDownloadLink } from "./file-thumbnail.tsx";
+import { FileDisplayCell, FileDownloadLink, UrlThumbnail } from "./file-thumbnail.tsx";
 import { FileViewAction } from "./file-view-action.tsx";
 import "../react-css-custom-properties.ts";
 import { useOptionalTranslation } from "../../index.ts";
@@ -963,16 +963,7 @@ function DataTableCellBody({
     return <ReferenceFileCell fileId={referenceFileId} label={label} />;
   }
   if (fileDisplay?.kind === "image" && isHttpUrl(value)) {
-    return (
-      <img
-        src={value}
-        alt=""
-        loading="lazy"
-        decoding="async"
-        referrerPolicy="no-referrer"
-        className="size-8 rounded-md border bg-muted object-cover"
-      />
-    );
+    return <UrlThumbnail url={value} className="size-8" />;
   }
   if (fileDisplay !== undefined) {
     return renderFileCell({ value, fileDisplay, compactFile, translate });

@@ -327,6 +327,8 @@ export function WebDashboardBody({
   }
 
   const usesPageHeaderSlot = headerSlotAvailable;
+  // Below sm the compact header has no room for a segmented switch beside the actions.
+  const rangeInHeader = screen.timeRange?.placement === "header" && usesPageHeaderSlot && !belowSm;
   const model: DashboardHeaderModel = {
     screen,
     screenParams,
@@ -341,17 +343,20 @@ export function WebDashboardBody({
     screenTitle: screen.showTitle === true ? t(screenTitleKey(screen.id)) : undefined,
     scopeBadge,
     picker: params.picker,
-    rangeControl: params.rangeControl,
+    rangeControl: rangeInHeader ? null : params.rangeControl,
     loadedAtMs: params.loadedAtMs,
     formatLongDate,
     belowSm,
   };
   const recordActionsBar = renderHeaderActionsBar(model);
   const headerActionsBar =
-    screen.headerNavigation === undefined && screen.headerActions === undefined ? (
+    screen.headerNavigation === undefined &&
+    screen.headerActions === undefined &&
+    !rangeInHeader ? (
       recordActionsBar
     ) : (
       <>
+        {rangeInHeader && params.rangeControl}
         {screen.headerNavigation !== undefined && (
           <DashboardHeaderNavigation
             screenId={screen.id}

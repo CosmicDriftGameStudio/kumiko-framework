@@ -314,6 +314,8 @@ export type DashboardChartSpec = {
   readonly thresholds?: readonly DashboardChartThreshold[];
   /** Only for chart "timeseries": fixed top of the y axis, e.g. 100 for a percentage, so the axis reads 0 to 100 instead of following the data and thresholds. Replaces the headroom a threshold would add; a value above it is clipped at the top edge. */
   readonly yMax?: number;
+  /** Only for chart "timeseries": plot height in px. Default 64, a sparkline; a wide panel that is the page's main chart wants about 150. */
+  readonly plotHeight?: number;
 };
 
 export type DashboardChartPanel = DashboardPanelQueryOptions &
@@ -354,6 +356,8 @@ export type DashboardListPanel = DashboardPanelQueryOptions &
     readonly icon?: PlatformComponent;
     /** `false` drops the column header row; default true. */
     readonly showHeader?: boolean;
+    /** i18n key, a muted note drawn below the table (like `ListFootnote` on lists). */
+    readonly footnote?: string;
     /** i18n key, a line under `label`; with `showTotal` it stands before the count. */
     readonly subtitle?: string;
     /** "below" puts the subtitle in a line under the title; "aside" puts it as muted text right of the title in the same line. Omitted keeps the current panel head (right of the title). */
@@ -673,6 +677,8 @@ export type DashboardTimeRangeDefinition = {
   /** `label` is an i18n key. */
   readonly options: readonly { readonly value: string; readonly label: string }[];
   readonly default: string;
+  /** "header": the switch sits in the shell's page header before the header actions instead of in its own row above the panels. Without a page header, and below `sm`, it stays in that row. */
+  readonly placement?: "header";
 };
 
 // i18n keys: `badge` is a pill next to the title, `notice` an info strip under the toolbar.

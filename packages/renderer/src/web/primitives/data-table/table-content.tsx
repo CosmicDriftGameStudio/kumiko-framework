@@ -3,6 +3,7 @@ import { cn } from "../../lib/cn.ts";
 import { InfiniteSentinel, Pager } from "../pager.tsx";
 import { CARD_SURFACE_CLASS, hasSeparateCardRows, isInsideCardFrame } from "./card-frame.ts";
 import { renderCardsView } from "./card-view.tsx";
+import { ListFootnote } from "./list-footnote.tsx";
 import { renderEmptyBlock } from "./row-render-parts.tsx";
 import { DataTableFooter } from "./table-footer.tsx";
 import { renderTableView } from "./table-view.tsx";
@@ -55,6 +56,19 @@ function showsCountFooter(m: DataTableModel): boolean {
   return m.fillsHeight && m.hideCountFooter !== true && !m.isEmpty;
 }
 
+// Inside the frame the note stays on the card, under the pager; a fill-height card would otherwise push
+// a note below it out of the viewport. A full-bleed fill-height table has no padded parent, so the note
+// takes the pager's inset.
+function footnoteClass(m: DataTableModel, framed: boolean): string | undefined {
+  if (framed) return "shrink-0 px-4 pt-2 pb-3";
+  return m.fillsHeight ? "shrink-0 bg-card pl-4 pr-2 pb-3 md:px-6" : undefined;
+}
+
+function renderFootnote(m: DataTableModel, framed: boolean): ReactNode {
+  if (m.footnote === undefined) return undefined;
+  return <ListFootnote text={m.footnote} className={footnoteClass(m, framed)} />;
+}
+
 export function renderTableContent(m: DataTableModel): ReactNode {
   const { testId, itemNoun, serverGroups } = m;
   const tableContent = renderTableBodyContent(m);
@@ -97,6 +111,7 @@ export function renderTableContent(m: DataTableModel): ReactNode {
 
   // Frame card: content and footer share one bordered card. A fill-height card is as tall as
   // its rows and shrinks into the scroll container; the 24px sides match the toolbar's inset.
+  const footnote = renderFootnote(m, framed);
   return (
     <>
       {m.selection.bar}
@@ -111,11 +126,13 @@ export function renderTableContent(m: DataTableModel): ReactNode {
         >
           {content}
           {footer}
+          {footnote}
         </div>
       ) : (
         <>
           {content}
           {footer}
+          {footnote}
         </>
       )}
     </>

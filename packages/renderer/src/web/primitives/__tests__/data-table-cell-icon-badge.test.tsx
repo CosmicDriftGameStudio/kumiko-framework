@@ -118,6 +118,26 @@ describe("DataTable cell icon, badge detail and image URL", () => {
     expect(screen.getByTestId("cell-r2-cover").querySelector("img[src^='javascript']")).toBeNull();
   });
 
+  test("a column with only an image renderer keeps its header text for screen readers only", () => {
+    render(
+      <DataTable
+        columns={[
+          {
+            field: "cover",
+            label: "Cover",
+            type: "text",
+            sortable: false,
+            renderer: { format: "image" },
+          },
+        ]}
+        rows={[{ id: "r1", values: { cover: "https://cdn.example.com/a.png" } }]}
+        testId="t"
+      />,
+    );
+    const header = screen.getByRole("columnheader", { name: "Cover" });
+    expect(header.querySelector(".sr-only")?.textContent).toBe("Cover");
+  });
+
   test("an image column keeps its header text for screen readers only", () => {
     render(
       <DataTable

@@ -677,6 +677,7 @@ export function ChartPlot({
       />
     );
   }
+  const plotHeight = timeseriesHeight ?? panel.plotHeight;
   const visibleWindow = timeseriesVisibleWindow(chartWindow, { startMs, endMs });
   const axisFormat = timeseriesAxisFormatFor(visibleWindow);
   const timeseriesLines: readonly TimeseriesLine[] = (data.lines ?? []).map((line, index) => ({
@@ -724,7 +725,7 @@ export function ChartPlot({
       })}
       {...(timeseriesLines.length > 0 && { lines: timeseriesLines })}
       {...(panel.yMax !== undefined && { yMax: panel.yMax })}
-      {...(timeseriesHeight !== undefined && { height: timeseriesHeight })}
+      {...(plotHeight !== undefined && { height: plotHeight })}
       ariaLabel={label}
       testId={testId}
     />

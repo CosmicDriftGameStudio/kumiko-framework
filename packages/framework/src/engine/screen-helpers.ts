@@ -17,6 +17,7 @@ import type {
   ListColumnSpec,
   ProjectionDetailScreenDefinition,
   RowAction,
+  RowActionDownload,
   ScreenDefinition,
   SecretMintScreenDefinition,
   ToolbarAction,
@@ -68,7 +69,7 @@ export function resolveNavParentScreen(
   // rowActions, toolbarActions, the `actions` of a record screen, and drawer-kind actions (which
   // mount inline and have no page of their own) all count as "reached from" that screen.
   const navigatesToDetail = (
-    actions: readonly (RowAction | ToolbarAction)[] | undefined,
+    actions: readonly (RowAction | RowActionDownload | ToolbarAction)[] | undefined,
   ): boolean =>
     (actions ?? []).some(
       (a) =>

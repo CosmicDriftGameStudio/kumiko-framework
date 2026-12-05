@@ -595,6 +595,7 @@ type EditRelatedListSection = EditSectionPresentation & {
   titleField?: string; // `display: "textBlocks"`: row field printed bold in the block header.
   metaField?: string; // `display: "textBlocks"`: row field printed muted beside the title ("Event name · 30 characters · 27").
   valueField?: string; // `display: "textBlocks"`: row field holding the block text, the text the copy button puts on the clipboard.
+  showHeader?: false; // `false` draws the table without its header row (a short read-only list whose columns explain themselves).
   footnote?: string; // i18n key of a muted note under the list.
   itemNoun?: string; // i18n key holding plural forms for the footer count ("1 Position", "3 Positionen").
   pageSize?: number;
@@ -1173,6 +1174,7 @@ type ListFacetSpec =
     label: string;
     narrowPlacement?: "behind-filter"; // Below `sm` the facet opens behind the filter icon next to the search field.
     display?: "select" | "chips" | "segment"; // How the facet is drawn: a dropdown (default), a row of single-choice chips with an "All" chip, or a segment toggle at the right of the toolbar.
+    allLabel?: string | false; // i18n key replacing the default "All" chip text (chips and segment display only); `false` draws no "All" chip, so without a choice `defaultFilters` (relatedList, projectionList) or no filter applies.
     optionTonesField?: string; // relatedList only: field of the enclosing detail record holding a `{ [optionValue]: ListBadgeTone }` map; a tone from it wins over the option's own `tone`.
     options: { value: string; label: string; tone?: ListBadgeTone; }[];
   }
@@ -1515,7 +1517,7 @@ type ProjectionDetailScreenDefinition = {
   slots?: ScreenSlots;
   access?: AccessRule;
   pageHelp?: PageHelpSpec; // General help of the page, plus the help sections of its relatedList sections; a status section needs `entity` here.
-  actions?: EntityEditAction[]; // Header action buttons.
+  actions?: ProjectionDetailAction[]; // Header action buttons.
   primaryAction?: string; // Id of the action that stays the visible header button when the actions collapse into a menu (and the one that keeps the phone icon slot when it has an icon and no confirm).
   inlineActions?: string[]; // Action ids that stay visible buttons next to the primary action when the rest collapses into the menu.
   footerActions?: string[]; // Ids of `actions` shown in the pinned footer bar instead of the header, in declaration order.
@@ -1563,6 +1565,7 @@ type ProjectionListScreenDefinition = {
   paginated?: boolean; // Derived by buildAppSchema from the query handler's Zod schema (`cursor` or `offset` param present).
   filter?: ScreenFilter; // Server-side filter, fixed on the screen — see `ScreenFilter` doc above (entityList).
   facets?: ListFacetSpec[]; // User-toggleable facet dropdowns — see `ListFacetSpec` doc.
+  defaultFilters?: Readonly<Record<string, string[] | boolean>>; // Initial facet selection per facet `field`: option values or a boolean.
   namedFilters?: NamedListFilterRef[]; // Named work-queue rules the bound query understands: its Zod schema must have a `namedFilter` key (boot-checked) and is sent the selected id in every list and count query.
   namedFilterFacet?: NamedFilterFacetOptions; // Presentation of `namedFilters` in the toolbar; needs `namedFilters`.
   defaultNamedFilter?: string; // Id from `namedFilters` that is active while the URL names none, so the list opens filtered and its chip shows as selected.

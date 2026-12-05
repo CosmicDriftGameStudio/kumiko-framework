@@ -50,13 +50,20 @@ export type SplitHeaderActions = {
 };
 
 // The primary action leads the visible buttons, the declared inline actions follow it,
-// everything else goes into the menu.
+// everything else goes into the menu. A screen that lists the primary's id in its inline
+// actions opts into the declared order instead: the primary keeps its position among them.
 export function splitHeaderActions(
   actions: readonly RenderEditAction[],
   preferredId?: string,
   inlineIds?: readonly string[],
 ): SplitHeaderActions {
   const primary = primaryHeaderAction(actions, preferredId);
+  if (primary !== undefined && inlineIds?.includes(primary.id) === true) {
+    const visible = actions.filter(
+      (action) => action.id === primary.id || inlineIds.includes(action.id),
+    );
+    return { buttons: visible, menu: actions.filter((action) => !visible.includes(action)) };
+  }
   const others = actions.filter((action) => action.id !== primary?.id);
   const inline = others.filter((action) => inlineIds?.includes(action.id) === true);
   return {

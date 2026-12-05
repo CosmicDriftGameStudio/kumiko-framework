@@ -17,7 +17,14 @@ function validateRelatedListRowDisplay(
   label: string,
   section: Extract<DetailSection, { kind: "relatedList" }>,
 ): void {
-  const { photoGrid, display, valueField, titleField, metaField } = section;
+  const { photoGrid, display, valueField, titleField, metaField, showHeader } = section;
+  if (showHeader === false && (photoGrid !== undefined || display === "textBlocks")) {
+    rejectOption(
+      where,
+      label,
+      'sets showHeader: false together with photoGrid or display "textBlocks" — they draw no table header.',
+    );
+  }
   if (photoGrid !== undefined) {
     const hasFile = photoGrid.imageField !== undefined;
     const hasUrl = photoGrid.imageUrlField !== undefined;

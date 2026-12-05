@@ -69,4 +69,6 @@ export type NamedFilterFacetOptions = {
   readonly label?: string;
   /** Chips display: a leading "All" chip that clears the named filter, so users need not press the active chip twice. Select always has it. Not combinable with `defaultNamedFilter`, which would re-apply the default after "All". */
   readonly allChip?: boolean;
+  /** `"first"` draws the named filters before the screen's `facets`; default after them. */
+  readonly placement?: "first";
 };

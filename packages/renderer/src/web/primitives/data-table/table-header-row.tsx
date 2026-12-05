@@ -13,6 +13,17 @@ import { EXPAND_TOGGLE_CELL_CLASS } from "./table-chrome.tsx";
 import { EXPAND_COLUMN_KEY, SELECT_COLUMN_KEY } from "./use-column-pins.ts";
 import type { DataTableModel } from "./use-data-table-state.ts";
 
+// A column without a field definition (dashboard, preview list) has no fileDisplay, only the renderer.
+function drawsImageOnly(col: ListColumnViewModel): boolean {
+  const { renderer } = col;
+  const rendererIsImage =
+    typeof renderer === "object" &&
+    renderer !== null &&
+    "format" in renderer &&
+    renderer.format === "image";
+  return col.fileDisplay?.kind === "image" || rendererIsImage;
+}
+
 function renderColumnHeader(m: DataTableModel, col: ListColumnViewModel): ReactNode {
   const { sizing, sort, onSortChange } = m;
   const headerPin = m.pins.headerCell(col.field);
@@ -25,7 +36,7 @@ function renderColumnHeader(m: DataTableModel, col: ListColumnViewModel): ReactN
       highlighted={col.highlighted === true}
       numeric={NUMERIC_COLUMN_TYPES.has(col.type)}
       actionColumn={isRowActionColumn(col)}
-      labelHidden={col.fileDisplay?.kind === "image"}
+      labelHidden={drawsImageOnly(col)}
       fitContent={col.fileDisplay !== undefined}
       compact={m.compactHeader === true}
       className={cn(

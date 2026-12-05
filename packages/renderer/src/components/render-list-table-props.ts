@@ -78,6 +78,7 @@ export function tableFilterProps(
   p: Pick2<
     | "filterFacets"
     | "filterValues"
+    | "defaultFilterValues"
     | "onFilterChange"
     | "onFilterReset"
     | "dateRangeFacets"
@@ -87,6 +88,7 @@ export function tableFilterProps(
   const {
     filterFacets,
     filterValues,
+    defaultFilterValues,
     onFilterChange,
     onFilterReset,
     dateRangeFacets,
@@ -95,6 +97,7 @@ export function tableFilterProps(
   return {
     ...(filterFacets !== undefined && { filterFacets }),
     ...(filterValues !== undefined && { filterValues }),
+    ...(defaultFilterValues !== undefined && { defaultFilterValues }),
     ...(onFilterChange !== undefined && { onFilterChange }),
     ...(onFilterReset !== undefined && { onFilterReset }),
     ...(dateRangeFacets !== undefined && { dateRangeFacets }),
@@ -109,6 +112,8 @@ export function tableLayoutProps(
     | "scrollBody"
     | "hideCountFooter"
     | "plainPhoneCards"
+    | "showHeader"
+    | "bodyOverride"
     | "screenPadding"
     | "expandedRowIds"
     | "onToggleRowExpanded"
@@ -120,6 +125,8 @@ export function tableLayoutProps(
     headerTone,
     scrollBody,
     plainPhoneCards,
+    showHeader,
+    bodyOverride,
     screenPadding,
     expandedRowIds,
     onToggleRowExpanded,
@@ -132,6 +139,8 @@ export function tableLayoutProps(
     ...(scrollBody !== undefined && { scrollBody }),
     ...(hideCountFooter && { hideCountFooter }),
     ...(plainPhoneCards !== undefined && { plainPhoneCards }),
+    ...(showHeader !== undefined && { showHeader }),
+    ...(bodyOverride !== undefined && { bodyOverride }),
     ...(screenPadding !== undefined && { screenPadding }),
     ...(expandedRowIds !== undefined && { expandedRowIds }),
     ...(onToggleRowExpanded !== undefined && { onToggleRowExpanded }),

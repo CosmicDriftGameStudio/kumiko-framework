@@ -254,6 +254,22 @@ describe("entityList namedFilters", () => {
     expect(queryCalls.every((call) => namedFilterOf(call.payload) === "overdue")).toBe(true);
   });
 
+  test("namedFilterFacet.placement first draws the named filter before the facets", async () => {
+    reset();
+    renderScreen(
+      taskSchema({
+        namedFilters: OVERDUE,
+        facets: { status: { display: "chips" } },
+        namedFilterFacet: { placement: "first" },
+      }),
+      QN,
+      {},
+    );
+    const props = await capturedTable();
+    expect(props.filterFacets?.[0]?.field).toBe("__namedFilter");
+    expect(props.filterFacets?.length).toBeGreaterThan(1);
+  });
+
   test("without the URL key no namedFilter is sent", async () => {
     reset();
     renderScreen(taskSchema({ namedFilters: OVERDUE }), QN, {});

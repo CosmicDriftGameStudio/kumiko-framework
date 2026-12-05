@@ -4,7 +4,7 @@ import { RenderList } from "../components/render-list.tsx";
 import type { ListRowViewModel, Translate } from "../headless/index.ts";
 import type { usePrimitives } from "../primitives.tsx";
 import type { FeatureSchema } from "./feature-schema.ts";
-import { isListNarrowed } from "./list-empty-content.ts";
+import { isDefaultFilterActive, isListNarrowed } from "./list-empty-content.ts";
 import { translatedSortOptionProps } from "./list-sort-options.ts";
 import { buildNamedFilterEmpty } from "./named-filter-facet.ts";
 import {
@@ -72,8 +72,13 @@ export function renderProjectionList(model: ProjectionListRenderModel): ReactNod
       searchable={definitions.searchable}
       narrowed={
         query.activeNamedFilter !== undefined ||
-        isListNarrowed(query.activeSearch, urlState.filters)
+        isListNarrowed(query.activeSearch, urlState.filters, query.defaultFilters)
       }
+      defaultFilterActive={isDefaultFilterActive(
+        query.activeSearch,
+        urlState.filters,
+        query.defaultFilters,
+      )}
       namedFilterEmpty={buildNamedFilterEmpty(
         screen.namedFilters,
         query.activeNamedFilter,
@@ -114,6 +119,7 @@ export function renderProjectionList(model: ProjectionListRenderModel): ReactNod
         dateRangeFacets,
         urlState,
         query.activeNamedFilter,
+        query.defaultFilters,
       )}
     />
   );

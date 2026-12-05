@@ -504,10 +504,11 @@ type DataTableProps = DataTableTableBlock & {
   toolbarTitle?: ReactNode; // Optional title slot at the left of the toolbar, typically the screen title ("Items", "Bestellungen").
   toolbarStart?: ReactNode; // Toolbar slot in the middle, typically a search input.
   toolbarEnd?: ReactNode; // Toolbar slot on the right, typically for a + New button, filters, or a view switch.
-  filterFacets?: DataTableFacet[]; // Faceted filter dropdowns for select/boolean fields.
+  filterFacets?: DataTableFacet[]; // Faceted filter dropdowns for select/boolean fields beside the search input; empty or undefined renders none.
   filterValues?: Readonly<Record<string, string[]>>; // Currently selected values for each facet field, supplied by URL state.
+  defaultFilterValues?: Readonly<Record<string, string[]>>; // The selection the facets open with (`defaultFilters`); a chip facet without "All" is deselectable only without a default.
   onFilterChange?: (field: string, values: string[]) => void; // Toggling a facet value: the caller updates URL state and refetches.
-  onFilterReset?: () => void; // Clears all active facets.
+  onFilterReset?: () => void; // Returns the facets to `defaultFilterValues`; the reset button shows only while the selection differs from them.
   dateRangeFacets?: DataTableDateRangeFacet[]; // Time-range filters beside the facet dropdowns.
   onDateRangeChange?: (field: string, bound: "from" | "to", value: string) => void; // One bound changed ("" clears it) → caller writes URL state + refetch.
   pager?: {
@@ -532,7 +533,8 @@ type DataTableProps = DataTableTableBlock & {
   chromeless?: boolean; // Drops the table's own rounded/border/card background — for a host that already provides the surrounding boundary (a tab panel) and would otherwise show a card nested inside that boundary.
   headerTone?: "muted"; // "muted": the header row gets the muted background (tabs-mode related list).
   showHeader?: false; // `false` draws the table without its header row (a short read-only list whose columns explain themselves).
-  scrollBody?: boolean; // Fills the available height of its flex container and scrolls rows internally instead of growing with row count — for a host that would otherwise have a long table stretch the whole page, or a short table leave dead space below it (a tab panel).
+  bodyOverride?: ReactNode; // Replaces table, cards and pager while the toolbar stays (relatedList text blocks, photo grid); a native DataTable honours it too.
+  scrollBody?: boolean; // Fills the available height of its flex container and scrolls rows internally instead of growing with row count, for a host that would otherwise have a long table stretch the whole page, or a short table leave dead space below it (a tab panel).
   hideCountFooter?: boolean; // Drops the "n entries" footer of a `scrollBody` table (a pager stays).
   plainPhoneCards?: boolean; // Phone cards as a plain feed: no sort line, the above-title meta joined with commas, the last meta line in the text colour.
   screenPadding?: boolean; // Uses the shared screen padding (wider bottom inset) instead of the table's symmetric embedded inset — for a table that IS the screen body (entityList/projectionList), so a list screen ends at the same footer distance as a form or custom screen.
@@ -1612,6 +1614,7 @@ type RenderListProps = DataTableTableBlockProps & {
   toolbarActions?: ToolbarActionButton[]; // Toolbar actions in the list header in resolved form.
   filterFacets?: DataTableFacet[]; // Faceted filter dropdowns.
   filterValues?: Readonly<Record<string, string[]>>; // Currently selected facet values by field (from URL state).
+  defaultFilterValues?: Readonly<Record<string, string[]>>; // Facet selection a fresh list opens with; forwarded to `DataTableProps.defaultFilterValues`.
   onFilterChange?: (field: string, values: string[]) => void; // Toggles a facet value (sets URL state and refetches).
   onFilterReset?: () => void; // Reset aller aktiven Facets.
   dateRangeFacets?: DataTableDateRangeFacet[]; // Time-range filters — forwarded to the DataTable.
@@ -1620,6 +1623,8 @@ type RenderListProps = DataTableTableBlockProps & {
   headerTone?: "muted"; // Forwarded to `DataTableProps.headerTone`.
   scrollBody?: boolean; // Forwarded to `DataTableProps.scrollBody` — bounds the table height and scrolls rows internally instead of growing the page (relatedList in a tabs-mode section).
   hideCountFooter?: boolean; // Forwarded to `DataTableProps.hideCountFooter` (relatedList: the tab label already says how many).
+  showHeader?: false; // Forwarded to `DataTableProps.showHeader` (relatedList `showHeader: false`).
+  bodyOverride?: ReactNode; // Forwarded to `DataTableProps.bodyOverride` (relatedList text blocks / photo grid).
   plainPhoneCards?: boolean; // Forwarded to `DataTableProps.plainPhoneCards` (relatedList: a history reads as a plain feed on the phone).
   screenPadding?: boolean; // Forwarded to `DataTableProps.screenPadding` — `true`: the table carries the shared screen padding because it is the screen body (entityList/ projectionList).
   expandedRowIds?: ReadonlySet<string>; // Forwarded to `DataTableProps.expandedRowIds` / `onToggleRowExpanded` / `renderExpandedRow` (entityList `expandableRow`).

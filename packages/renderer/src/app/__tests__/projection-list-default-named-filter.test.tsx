@@ -100,8 +100,12 @@ const screen: ProjectionListScreenDefinition = {
   defaultNamedFilter: "open",
 };
 
-function renderList(embedded: boolean, initialParams: Record<string, string> = {}): void {
-  const body = <KumikoScreen schema={schemaOf(screen)} qn="ledger:screen:invoice-list" />;
+function renderList(
+  embedded: boolean,
+  initialParams: Record<string, string> = {},
+  definition: ProjectionListScreenDefinition = screen,
+): void {
+  const body = <KumikoScreen schema={schemaOf(definition)} qn="ledger:screen:invoice-list" />;
   render(
     <LocaleProvider
       resolver={createStaticLocaleResolver({ locale: "de-DE" })}
@@ -177,5 +181,98 @@ describe.each([
     const table = await capturedTable();
 
     expect(table.filterValues?.["__namedFilter"]).toEqual(["overdue"]);
+  });
+});
+
+describe("projectionList namedFilterFacet.placement", () => {
+  const { defaultNamedFilter: _default, ...withoutDefault } = screen;
+  const withFacet: ProjectionListScreenDefinition = {
+    ...withoutDefault,
+    facets: [
+      {
+        field: "status",
+        type: "select",
+        label: "Status",
+        options: [{ value: "paid", label: "Paid" }],
+      },
+    ],
+  };
+  const facetFields = async (definition: ProjectionListScreenDefinition) => {
+    renderList(false, {}, definition);
+    return (await capturedTable()).filterFacets?.map((facet) => facet.field);
+  };
+
+  test("named filters follow the facets by default", async () => {
+    expect(await facetFields(withFacet)).toEqual(["status", "__namedFilter"]);
+  });
+
+  test("placement first draws them before the facets", async () => {
+    expect(await facetFields({ ...withFacet, namedFilterFacet: { placement: "first" } })).toEqual([
+      "__namedFilter",
+      "status",
+    ]);
+  });
+});
+
+describe("projectionList defaultFilters", () => {
+  const { defaultNamedFilter: _default, namedFilters: _named, ...base } = screen;
+  const withDefault: ProjectionListScreenDefinition = {
+    ...base,
+    facets: [
+      {
+        field: "language",
+        type: "select",
+        display: "segment",
+        allLabel: false,
+        label: "Language",
+        options: [
+          { value: "de", label: "DE" },
+          { value: "en", label: "EN" },
+        ],
+      },
+    ],
+    defaultFilters: { language: ["de"] },
+  };
+  const filtersOf = (payload: unknown): unknown => (payload as { filters?: unknown }).filters;
+
+  test("opens with the default chosen and the filter in the query", async () => {
+    renderList(false, {}, withDefault);
+    const table = await capturedTable();
+    expect(table.filterValues?.["language"]).toEqual(["de"]);
+    await waitFor(() => expect(queryCalls.length).toBeGreaterThan(0));
+    expect(JSON.stringify(filtersOf(queryCalls[0]?.payload))).toContain('"de"');
+  });
+
+  test("a value in the URL wins over the default", async () => {
+    renderList(false, { "invoice-list.f.language": "en" }, withDefault);
+    const table = await capturedTable();
+    expect(table.filterValues?.["language"]).toEqual(["en"]);
+  });
+
+  test("with a default named filter the shown facet values equal the sent filters", async () => {
+    renderList(
+      false,
+      {},
+      { ...withDefault, ...{ defaultNamedFilter: "open", namedFilters: screen.namedFilters } },
+    );
+    const table = await capturedTable();
+    await waitFor(() => expect(queryCalls.length).toBeGreaterThan(0));
+    const sent = filtersOf(queryCalls[0]?.payload);
+    expect(table.filterValues?.["language"] ?? []).toEqual(
+      JSON.stringify(sent ?? []).includes('"de"') ? ["de"] : [],
+    );
+  });
+
+  test("picking the other value and then resetting returns to the default", async () => {
+    renderList(false, {}, withDefault);
+    const table = await capturedTable();
+    act(() => table.onFilterChange?.("language", ["en"]));
+    await waitFor(() => expect(getCapturedProps()?.filterValues?.["language"]).toEqual(["en"]));
+    act(() => getCapturedProps()?.onFilterReset?.());
+    await waitFor(() => expect(getCapturedProps()?.filterValues?.["language"]).toEqual(["de"]));
+    await waitFor(() => {
+      const last = queryCalls[queryCalls.length - 1];
+      expect(JSON.stringify(filtersOf(last?.payload))).toContain('"de"');
+    });
   });
 });

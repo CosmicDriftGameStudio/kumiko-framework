@@ -661,6 +661,7 @@ function relatedListSearchFilterProps({
   setSearch,
   filterFacets,
   filters,
+  defaultFilters,
   onFilterChange,
   onFilterReset,
 }: {
@@ -669,6 +670,7 @@ function relatedListSearchFilterProps({
   readonly setSearch: (value: string) => void;
   readonly filterFacets: readonly DataTableFacet[];
   readonly filters: Readonly<Record<string, readonly string[]>>;
+  readonly defaultFilters: Readonly<Record<string, readonly string[]>>;
   readonly onFilterChange: (field: string, values: readonly string[]) => void;
   readonly onFilterReset: () => void;
 }) {
@@ -681,6 +683,7 @@ function relatedListSearchFilterProps({
     ...(filterFacets.length > 0 && {
       filterFacets,
       filterValues: filters,
+      defaultFilterValues: defaultFilters,
       onFilterChange,
       onFilterReset,
     }),
@@ -796,6 +799,26 @@ function renderTilesOrBlocks({
   };
 }
 
+type TilesOrBlocks = ReturnType<typeof renderTilesOrBlocks>;
+
+// Without facets the blocks stand alone; with facets they go under the list's toolbar.
+function relatedListBody(
+  tilesOrBlocks: TilesOrBlocks,
+  filterFacets: readonly DataTableFacet[],
+): {
+  readonly standalone: ReactNode | undefined;
+  readonly bodyProps: { bodyOverride?: ReactNode };
+} {
+  if (tilesOrBlocks === undefined) return { standalone: undefined, bodyProps: {} };
+  return filterFacets.length === 0
+    ? { standalone: tilesOrBlocks.node, bodyProps: {} }
+    : { standalone: undefined, bodyProps: { bodyOverride: tilesOrBlocks.node } };
+}
+
+function relatedListHeaderProps(section: EditRelatedListSectionViewModel) {
+  return section.showHeader === false ? { showHeader: false as const } : {};
+}
+
 // "{done} of {total}" leads the section's header actions.
 function withHeaderProgress(
   actions: ReactNode,
@@ -889,8 +912,17 @@ export function RelatedListSection({
   // stable URL key to namespace against — the section's sort is local for the
   // same reason. With `table.rememberState` the state is seeded from and written back to
   // the list-state store instead, so it survives a reload.
-  const { search, filters, sort, setSearch, setFilters, setSort, listTable, groupField } =
-    useRelatedListState(section, nav.route?.screenId);
+  const {
+    search,
+    filters,
+    defaultFilters,
+    sort,
+    setSearch,
+    setFilters,
+    setSort,
+    listTable,
+    groupField,
+  } = useRelatedListState(section, nav.route?.screenId);
 
   const { facetSpecs, filterFacets, filterPayload, handleFacetOptions } = useRelatedListFacets(
     section,
@@ -922,7 +954,8 @@ export function RelatedListSection({
       setFilters((prev) => ({ ...prev, [field]: values })),
     [setFilters],
   );
-  const onFilterReset = useCallback(() => setFilters({}), [setFilters]);
+  // Back to the opening selection: with no "All" chip an empty one would leave nothing chosen.
+  const onFilterReset = useCallback(() => setFilters(defaultFilters), [setFilters, defaultFilters]);
 
   // Same execution path as projectionList's rowActions (kumiko-screen.tsx) —
   // a relatedList row has the identical "no guaranteed id field" shape a
@@ -1044,6 +1077,7 @@ export function RelatedListSection({
     rowActions,
     onActionError: setEmptyStateActionError,
   });
+  const body = relatedListBody(tilesOrBlocks, filterFacets);
   const content = listRows.firstLoad ? (
     <Banner padded={bannersPadded} variant="loading" testId="related-list-loading">
       {t("kumiko.widget.loading")}
@@ -1064,8 +1098,8 @@ export function RelatedListSection({
       <NoticeBanner notice={emptyStateActionError} testId="related-list-empty-state-action-error" />
       <NoticeBanner notice={cellEditError} testId="related-list-cell-edit-error" />
       <ListGroupPageBridges {...aggregates.groupPages} />
-      {tilesOrBlocks !== undefined ? (
-        tilesOrBlocks.node
+      {body.standalone !== undefined ? (
+        body.standalone
       ) : (
         <PageHeaderSlotAvailableProvider value={false}>
           <RenderList
@@ -1084,6 +1118,7 @@ export function RelatedListSection({
               setSearch,
               filterFacets,
               filters,
+              defaultFilters,
               onFilterChange,
               onFilterReset,
             })}
@@ -1097,6 +1132,8 @@ export function RelatedListSection({
               emptyStateContent,
             })}
             {...listTable}
+            {...relatedListHeaderProps(section)}
+            {...body.bodyProps}
             screenPadding={false}
             {...relatedListLookProps({ rowTone, rowStruck, rowFill, aggregates, hideTitle })}
             {...chromelessProp(embedded, framedCard)}

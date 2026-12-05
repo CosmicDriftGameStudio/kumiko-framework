@@ -1,6 +1,7 @@
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
 import type { DataTableListNotice } from "../../../data-table-aggregate-types.ts";
+import { selectionDiffersFromDefaults } from "../../../hooks/use-list-url-state.ts";
 import { type DataTableProps, useOptionalTranslation } from "../../../index.ts";
 import { Button as UiButton } from "../../ui/button.tsx";
 import { DateRangeFacetFilter, FacetFilter } from "../facet-filter.tsx";
@@ -11,6 +12,7 @@ type FacetClusterProps = Pick<
   DataTableProps,
   | "filterFacets"
   | "filterValues"
+  | "defaultFilterValues"
   | "onFilterChange"
   | "onFilterReset"
   | "dateRangeFacets"
@@ -55,10 +57,20 @@ function FacetResetButton({ onReset }: { readonly onReset: () => void }): ReactN
   );
 }
 
+// Without an "All" chip the active chip is the only way back to "no filter", unless a default always keeps one chosen.
+function isDeselectable(
+  facet: NonNullable<FacetClusterProps["filterFacets"]>[number],
+  defaults: FacetClusterProps["defaultFilterValues"],
+): boolean {
+  const hasAllChip = facet.chips?.some((chip) => chip.values.length === 0) === true;
+  return facet.chips !== undefined && !hasAllChip && (defaults?.[facet.field]?.length ?? 0) === 0;
+}
+
 /** The toolbar's filter controls; undefined when the list has none. */
 export function buildFacetCluster({
   filterFacets,
   filterValues,
+  defaultFilterValues,
   onFilterChange,
   onFilterReset,
   dateRangeFacets,
@@ -77,7 +89,7 @@ export function buildFacetCluster({
   const hasRangeFacets =
     rangeFacets !== undefined && rangeFacets.length > 0 && onRangeChange !== undefined;
   const hasActiveFilters =
-    filterValues !== undefined && Object.values(filterValues).some((v) => v.length > 0);
+    filterValues !== undefined && selectionDiffersFromDefaults(filterValues, defaultFilterValues);
   const showsResetAll = resetAll?.active === true;
   if (
     !hasFacets &&
@@ -97,6 +109,7 @@ export function buildFacetCluster({
             facet={facet}
             selected={filterValues?.[facet.field] ?? []}
             onChange={onFilterChange}
+            deselectable={isDeselectable(facet, defaultFilterValues)}
             dense={dense}
             pill={pills}
           />

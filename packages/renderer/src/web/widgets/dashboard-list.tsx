@@ -56,6 +56,8 @@ export type DashboardListColumn = {
   readonly numeric?: true;
   /** `hideOnNarrow`: a table column that the phone cards leave out. */
   readonly hiddenInCards?: true;
+  /** `ellipsis`: short text such as a date that stays on one line. */
+  readonly singleLine?: true;
 };
 
 export type DashboardListRow = Readonly<Record<string, unknown>>;
@@ -463,7 +465,8 @@ export function DashboardListTable({
                         (column.display === "button" || column.numeric === true) && "text-right",
                         column.numeric === true && "tabular-nums",
                         // Free text keeps wrapping; a one-third panel would otherwise cut its headline.
-                        column.numeric === true && "whitespace-nowrap",
+                        (column.numeric === true || column.singleLine === true) &&
+                          "whitespace-nowrap",
                         !showHeader && "max-sm:block",
                       )}
                     >

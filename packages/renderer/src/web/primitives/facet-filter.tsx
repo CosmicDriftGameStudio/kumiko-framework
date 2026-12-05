@@ -41,16 +41,27 @@ function visibleChips(
   );
 }
 
+// Pressing the active chip of a facet without "All" chip unselects it, when nothing forces a choice.
+function nextChipSelection(
+  chip: DataTableFacetChip,
+  selected: readonly string[],
+  deselectable: boolean,
+): readonly string[] {
+  return deselectable && sameValueSet(selected, chip.values) ? [] : chip.values;
+}
+
 // Single-choice chip row for a facet with `chips`: a chip is pressed while the
 // current selection equals its values, a click replaces the selection.
 function FacetChips({
   facet,
   selected,
   onChange,
+  deselectable,
 }: {
   facet: DataTableFacet;
   selected: readonly string[];
   onChange: (field: string, values: readonly string[]) => void;
+  deselectable: boolean;
 }): ReactNode {
   const chips = visibleChips(facet, selected);
   return (
@@ -67,7 +78,7 @@ function FacetChips({
           variant="secondary"
           size="sm"
           pressed={sameValueSet(selected, chip.values)}
-          onClick={() => onChange(facet.field, chip.values)}
+          onClick={() => onChange(facet.field, nextChipSelection(chip, selected, deselectable))}
           testId={`facet-${facet.field}-${chip.id}`}
           className="rounded-full"
         >
@@ -103,10 +114,12 @@ function FacetSegment({
   facet,
   selected,
   onChange,
+  deselectable,
 }: {
   facet: DataTableFacet;
   selected: readonly string[];
   onChange: (field: string, values: readonly string[]) => void;
+  deselectable: boolean;
 }): ReactNode {
   const chips = visibleChips(facet, selected);
   return (
@@ -122,7 +135,7 @@ function FacetSegment({
             key={chip.id}
             type="button"
             aria-pressed={checked}
-            onClick={() => onChange(facet.field, chip.values)}
+            onClick={() => onChange(facet.field, nextChipSelection(chip, selected, deselectable))}
             className={cn(
               "whitespace-nowrap border-l border-border px-3 py-1.5 text-sm first:border-l-0",
               "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
@@ -232,12 +245,15 @@ export function FacetFilter({
   facet,
   selected,
   onChange,
+  deselectable = false,
   dense = false,
   pill = false,
 }: {
   facet: DataTableFacet;
   selected: readonly string[];
   onChange: (field: string, values: readonly string[]) => void;
+  /** Chip and segment facets: pressing the active chip clears the selection (set when there is no "All" chip and no default). */
+  deselectable?: boolean;
   /** Toolbar of a scrollBody table: h32 with the stronger border. */
   dense?: boolean;
   /** Compact pill trigger for the dropdown facets: rounded, auto width. */
@@ -248,7 +264,14 @@ export function FacetFilter({
     onChange(facet.field, next);
   };
   if (facet.chips !== undefined && facet.display === "segment") {
-    return <FacetSegment facet={facet} selected={selected} onChange={onChange} />;
+    return (
+      <FacetSegment
+        facet={facet}
+        selected={selected}
+        onChange={onChange}
+        deselectable={deselectable}
+      />
+    );
   }
   if (facet.chips !== undefined && facet.display === "select") {
     return (
@@ -262,7 +285,14 @@ export function FacetFilter({
     );
   }
   if (facet.chips !== undefined) {
-    return <FacetChips facet={facet} selected={selected} onChange={onChange} />;
+    return (
+      <FacetChips
+        facet={facet}
+        selected={selected}
+        onChange={onChange}
+        deselectable={deselectable}
+      />
+    );
   }
   if (facet.onSearchChange !== undefined) {
     return (

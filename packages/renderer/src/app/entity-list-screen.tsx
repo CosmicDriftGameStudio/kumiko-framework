@@ -157,12 +157,14 @@ function facetPropsFor({
   filterFacets,
   range,
   filterValues,
+  defaultFilterValues,
   onFilterChange,
   onFilterReset,
 }: {
   readonly filterFacets: readonly DataTableFacet[];
   readonly range: ReturnType<typeof useEntityRangeFacets>;
   readonly filterValues: RenderListProps["filterValues"];
+  readonly defaultFilterValues: RenderListProps["defaultFilterValues"];
   readonly onFilterChange: RenderListProps["onFilterChange"];
   readonly onFilterReset: RenderListProps["onFilterReset"];
 }): RenderListProps {
@@ -171,7 +173,7 @@ function facetPropsFor({
   return {
     ...(hasFacets && { filterFacets, onFilterChange }),
     ...(hasRange && { rangeFacets: range.rangeFacets, onRangeChange: range.onRangeChange }),
-    ...((hasFacets || hasRange) && { filterValues, onFilterReset }),
+    ...((hasFacets || hasRange) && { filterValues, defaultFilterValues, onFilterReset }),
   };
 }
 
@@ -655,14 +657,17 @@ function EntityListBody({
       screen.namedFilterFacet,
       facetCounts,
     );
+    const named = namedFacet !== undefined ? [namedFacet] : [];
+    const declared = buildEntityFilterFacets(
+      mergeReferenceFacetOptions(entityFacetSpecs, entityReferenceFacetOptions),
+      screen.facets,
+      effectiveTranslate,
+      facetValueCounts,
+    );
     return [
-      ...buildEntityFilterFacets(
-        mergeReferenceFacetOptions(entityFacetSpecs, entityReferenceFacetOptions),
-        screen.facets,
-        effectiveTranslate,
-        facetValueCounts,
-      ),
-      ...(namedFacet !== undefined ? [namedFacet] : []),
+      ...(screen.namedFilterFacet?.placement === "first"
+        ? [...named, ...declared]
+        : [...declared, ...named]),
       ...(screen.trash !== undefined ? [buildTrashFacet(effectiveTranslate)] : []),
     ];
   }, [
@@ -871,6 +876,7 @@ function EntityListBody({
     filterFacets,
     range,
     filterValues,
+    defaultFilterValues: defaultFilters,
     onFilterChange,
     onFilterReset,
   });

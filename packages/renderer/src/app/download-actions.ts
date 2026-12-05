@@ -39,7 +39,7 @@ function downloadFileOf(
   return { fileName, url };
 }
 
-async function runDownloadQuery(
+export async function runDownloadQuery(
   dispatcher: Dispatcher,
   query: string,
   payload: Record<string, unknown>,

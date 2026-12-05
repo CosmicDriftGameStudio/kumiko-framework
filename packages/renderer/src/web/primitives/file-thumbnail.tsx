@@ -27,17 +27,16 @@ function thumbnailSources(fileId: string, variant: string | undefined): readonly
 // (the variant is resolved per field), while the original always serves. So the
 // chain is variant -> original -> placeholder instead of a broken-image icon.
 function ThumbnailChain({
-  fileId,
-  variant,
+  sources,
   className,
   testId,
+  imageFit = "object-contain",
 }: {
-  readonly fileId: string;
-  readonly variant: string | undefined;
+  readonly sources: readonly string[];
   readonly className: string;
   readonly testId: string | undefined;
+  readonly imageFit?: string;
 }): ReactNode {
-  const sources = thumbnailSources(fileId, variant);
   const [failedCount, setFailedCount] = useState(0);
   const src = sources[failedCount];
   if (src === undefined) {
@@ -59,9 +58,10 @@ function ThumbnailChain({
       alt=""
       loading="lazy"
       decoding="async"
+      referrerPolicy="no-referrer"
       data-testid={testId}
       onError={() => setFailedCount((n) => n + 1)}
-      className={cn("bg-muted rounded-md border object-contain", className)}
+      className={cn("bg-muted rounded-md border", imageFit, className)}
     />
   );
 }
@@ -80,10 +80,31 @@ export function FileThumbnail({
   return (
     <ThumbnailChain
       key={`${fileId}:${variant ?? ""}`}
-      fileId={fileId}
-      variant={variant}
+      sources={thumbnailSources(fileId, variant)}
       className={className}
       testId={testId}
+    />
+  );
+}
+
+/** An image by url (a list column or tile whose value is a link): a url that fails to load
+ *  falls back to the same placeholder a missing file shows, not the browser's broken-image icon. */
+export function UrlThumbnail({
+  url,
+  className,
+  imageFit = "object-cover",
+}: {
+  readonly url: string;
+  readonly className: string;
+  readonly imageFit?: string;
+}): ReactNode {
+  return (
+    <ThumbnailChain
+      key={url}
+      sources={[url]}
+      className={className}
+      testId={undefined}
+      imageFit={imageFit}
     />
   );
 }

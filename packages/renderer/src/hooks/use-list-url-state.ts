@@ -117,6 +117,19 @@ function parsePage(value: string | undefined): number {
   return Number.isFinite(n) && n > 0 ? n : 1;
 }
 
+/** True once a facet selection differs from the author defaults, field by field, ignoring value order. */
+export function selectionDiffersFromDefaults(
+  filters: Readonly<Record<string, readonly string[]>> | undefined,
+  defaults: Readonly<Record<string, readonly string[]>> | undefined,
+): boolean {
+  const fields = new Set([...Object.keys(filters ?? {}), ...Object.keys(defaults ?? {})]);
+  return [...fields].some((field) => {
+    const current = filters?.[field] ?? [];
+    const baseline = defaults?.[field] ?? [];
+    return current.length !== baseline.length || current.some((v) => !baseline.includes(v));
+  });
+}
+
 export function useListUrlState(
   screenId: string,
   defaultFilters?: Readonly<Record<string, readonly string[]>>,
@@ -257,11 +270,12 @@ export function useListUrlState(
       [key(screenId, "page")]: null,
       [listNamedFilterUrlKey(screenId)]: null,
     };
+    // A reset returns to the author defaults, the baseline the reset button compares against.
     for (const field of Object.keys(filters)) {
-      updates[key(screenId, `f.${field}`)] = clearedFilterValue(field);
+      updates[key(screenId, `f.${field}`)] = null;
     }
     nav.setSearchParams(updates);
-  }, [nav, screenId, filters, clearedFilterValue]);
+  }, [nav, screenId, filters]);
 
   return {
     sort,

@@ -1,5 +1,6 @@
 import {
   isWriteFormEditSection,
+  type ProjectionDetailAction,
   type RowAction,
   type RowActionWriteHandler,
 } from "@cosmicdrift/kumiko-framework/ui-types";
@@ -30,6 +31,7 @@ import {
 import { buildRecordActions } from "./row-actions.ts";
 import { findEditScreenFor } from "./screen-access.ts";
 import { findEntityListScreen, navigateAfterRedirect } from "./screen-shared.tsx";
+import { useUrlDownloader } from "./text-file-saver-context.tsx";
 import type { useProjectionDetailData } from "./use-projection-detail-data.ts";
 
 type DetailActionsInput = {
@@ -55,6 +57,7 @@ type DetailActionsInput = {
 };
 
 export function useProjectionDetailActions(input: DetailActionsInput) {
+  const downloadUrl = useUrlDownloader();
   const {
     schema,
     screen,
@@ -283,6 +286,7 @@ export function useProjectionDetailActions(input: DetailActionsInput) {
       ...(discardChanges !== undefined && { discardChanges }),
       sameEntityScreenId,
       clientActions,
+      ...(downloadUrl !== undefined && { downloadUrl }),
       writeForms,
       submitWithIds,
       dirtyWriteForms,
@@ -305,6 +309,7 @@ export function useProjectionDetailActions(input: DetailActionsInput) {
     handleRecordLeft,
     discardChanges,
     sameEntityScreenId,
+    downloadUrl,
     writeForms,
     submitWithIds,
     dirtyWriteForms,
@@ -324,7 +329,7 @@ export function useProjectionDetailActions(input: DetailActionsInput) {
         : recordActions
             ?.filter((a) => footerIds.includes(a.id))
             .map((a) =>
-              screen.actions?.find((declared) => declared.id === a.id)?.align === "start"
+              declaredAlignOf(screen.actions, a.id) === "start"
                 ? { ...a, align: "start" as const, pinnedOnPhone: true as const }
                 : { ...a, pinnedOnPhone: true as const },
             ),
@@ -399,6 +404,14 @@ export function omitActionsDefaultingToShownRecordId(
         action.payload === undefined
       ),
   );
+}
+
+function declaredAlignOf(
+  actions: readonly ProjectionDetailAction[] | undefined,
+  id: string,
+): "start" | undefined {
+  const declared = actions?.find((action) => action.id === id);
+  return declared === undefined || declared.kind === "download" ? undefined : declared.align;
 }
 
 function stringId(value: unknown): string | undefined {

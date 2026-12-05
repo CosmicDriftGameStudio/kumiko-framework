@@ -57,7 +57,11 @@ query and the fields to read, the query does the counting.
   column two fifths. A `stat-group` with `framed: false` shows separate cards, and `subToneField`
   colors each sub line from the answer. `stacked-bars` takes `barValueLabels`, `highlightLast`,
   `hideYAxis`, `hideLegend`, `labelEveryBucket` and `lastBucketLabel: "date"`; `segment-bars` takes
-  `layout: "rows"`, `hideLegend` and `singleTone`.
+  `layout: "rows"`, `hideLegend` and `singleTone`. A `timeseries` chart takes `plotHeight` for a
+  taller main line, and `timeRange.placement: "header"` puts the range switch into the page header
+  (below `sm` it stays above the panels).
+- **Header toolbar actions (`ticket-list`)**: an explicit `toolbarActionsPlacement: "header"` puts
+  every toolbar action without confirm into the page header, not only primary ones.
 
 ## When to reach for it
 
@@ -245,6 +249,22 @@ describe("dashboard-stats recipe", () => {
   test("the screens, including the design options dashboard, pass boot validation", () => {
     expect(() => validateBoot(withBootValidatorFixture([ticketFeature]))).not.toThrow();
   });
+
+  test("the design dashboard puts its range in the page header and draws a tall trend line", () => {
+    const screen = ticketFeature.screens["ticket-design"];
+    if (screen?.type !== "dashboard") throw new Error("ticket-design is not a dashboard screen");
+    expect(screen.timeRange).toMatchObject({ id: "range", default: "7d", placement: "header" });
+    expect(screen.panels.find((panel) => panel.id === "trend")).toMatchObject({
+      chart: "timeseries",
+      plotHeight: 150,
+    });
+  });
+
+  test("the ticket list puts its plain toolbar action into the page header", () => {
+    expect(ticketFeature.screens["ticket-list"]).toMatchObject({
+      toolbarActionsPlacement: "header",
+    });
+  });
 });
 ```
 
@@ -329,6 +349,9 @@ export const ticketFeature = defineFeature("tickets", (r) => {
       "tickets.design.escalated": { en: "Escalated" },
       "tickets.design.weekly": { en: "Opened per day" },
       "tickets.design.by-team": { en: "By team" },
+      "tickets.design.trend": { en: "Opened, trend" },
+      "tickets.design.range-7d": { en: "7 days" },
+      "tickets.design.range-30d": { en: "30 days" },
     },
   });
 
@@ -462,6 +485,8 @@ export const ticketFeature = defineFeature("tickets", (r) => {
     query: "tickets:query:ticket:rows",
     columns: ["title", "status"],
     access: readerRoles,
+    // Set explicitly, every toolbar action without confirm stands in the page header, not only primary ones.
+    toolbarActionsPlacement: "header",
     toolbarActions: [
       {
         kind: "writeHandler",
@@ -553,7 +578,8 @@ const OPENED_PER_DAY = [4, 7, 3, 9, 6, 5, 8];
 // Each panel reads its part through `resultField`.
 export const ticketDesignQuery = defineQueryHandler({
   name: "ticket:design",
-  schema: z.object({}),
+  // The screen time range arrives as `range`; the fixed figures ignore it.
+  schema: z.object({ range: z.string().optional() }),
   handler: async () => ({
     subtitle: "Support desk, November 2026",
     kpis: {
@@ -577,6 +603,14 @@ export const ticketDesignQuery = defineQueryHandler({
           })),
         },
       ],
+    },
+    trend: {
+      windowStartMs: WINDOW_END_MS - 6 * DAY_MS,
+      windowEndMs: WINDOW_END_MS,
+      points: OPENED_PER_DAY.map((value, index) => ({
+        atMs: WINDOW_END_MS - (6 - index) * DAY_MS,
+        value,
+      })),
     },
     byTeam: {
       rows: [
@@ -797,6 +831,16 @@ export function createTicketDesignScreen(designQuery: string): ScreenDefinition 
     showTitle: true,
     headerSubtitle: { query: designQuery, field: "subtitle" },
     layout: "main-side",
+    // The range switch sits in the page header before the header actions instead of above the panels.
+    timeRange: {
+      id: "range",
+      options: [
+        { value: "7d", label: "tickets.design.range-7d" },
+        { value: "30d", label: "tickets.design.range-30d" },
+      ],
+      default: "7d",
+      placement: "header",
+    },
     // Side column two fifths wide instead of one third.
     sideWidth: "wide",
     panels: [
@@ -844,6 +888,16 @@ export function createTicketDesignScreen(designQuery: string): ScreenDefinition 
         hideLegend: true,
         labelEveryBucket: true,
         lastBucketLabel: "date",
+      },
+      {
+        kind: "chart",
+        id: "trend",
+        label: "tickets.design.trend",
+        chart: "timeseries",
+        query: designQuery,
+        resultField: "trend",
+        // The page's main line chart rather than a 64px sparkline.
+        plotHeight: 150,
       },
       {
         kind: "chart",

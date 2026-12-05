@@ -82,10 +82,12 @@ export function projectionFilterStateProps(
   dateRangeFacets: ReturnType<typeof useProjectionListQuery>["dateRangeFacets"],
   urlState: ListUrlStateApi,
   activeNamedFilter: string | undefined,
+  defaultFilters: ReturnType<typeof useProjectionListQuery>["defaultFilters"],
 ) {
   return {
     ...((filterFacets.length > 0 || dateRangeFacets.length > 0) && {
       filterValues: withNamedFilterValues(urlState.filters, activeNamedFilter),
+      defaultFilterValues: defaultFilters,
       onFilterReset: urlState.clearFilters,
     }),
   };

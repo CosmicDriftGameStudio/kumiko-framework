@@ -105,6 +105,8 @@ export type RenderListProps = {
   readonly filterFacets?: readonly DataTableFacet[];
   /** Currently selected facet values by field (from URL state). */
   readonly filterValues?: Readonly<Record<string, readonly string[]>>;
+  /** Facet selection a fresh list opens with; forwarded to `DataTableProps.defaultFilterValues`. */
+  readonly defaultFilterValues?: Readonly<Record<string, readonly string[]>>;
   /** Toggles a facet value (sets URL state and refetches). */
   readonly onFilterChange?: (field: string, values: readonly string[]) => void;
   /** Reset aller aktiven Facets. */
@@ -123,6 +125,10 @@ export type RenderListProps = {
   readonly scrollBody?: boolean;
   /** Forwarded to `DataTableProps.hideCountFooter` (relatedList: the tab label already says how many). */
   readonly hideCountFooter?: boolean;
+  /** Forwarded to `DataTableProps.showHeader` (relatedList `showHeader: false`). */
+  readonly showHeader?: false;
+  /** Forwarded to `DataTableProps.bodyOverride` (relatedList text blocks / photo grid). */
+  readonly bodyOverride?: ReactNode;
   /** Forwarded to `DataTableProps.plainPhoneCards` (relatedList: a history reads as a plain feed on the phone). */
   readonly plainPhoneCards?: boolean;
   /** Forwarded to `DataTableProps.screenPadding` — `true`: the table carries

@@ -82,10 +82,11 @@ export function useProjectionListData(input: ProjectionListDataInput) {
       screen.namedFilterFacet,
       facetCounts,
     );
-    return [
-      ...buildFilterFacets(resolvedFacetSpecs),
-      ...(namedFacet !== undefined ? [namedFacet] : []),
-    ];
+    const named = namedFacet !== undefined ? [namedFacet] : [];
+    const declared = buildFilterFacets(resolvedFacetSpecs);
+    return screen.namedFilterFacet?.placement === "first"
+      ? [...named, ...declared]
+      : [...declared, ...named];
   }, [
     resolvedFacetSpecs,
     screen.namedFilters,
