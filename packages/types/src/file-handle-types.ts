@@ -30,6 +30,13 @@ export type FileContext = {
   // ledger first, so a crash before the commit leaves something the sweep can find. A plain
   // `ref(key).write()` is not tracked and is never swept (derivatives, exports).
   writeUploadBytes(key: string, data: Uint8Array, mimeType: string): Promise<void>;
+  // Same ledger contract as writeUploadBytes, for bytes that must not sit in memory as a whole:
+  // the provider's writeStream consumes `source` chunk by chunk.
+  writeUploadStream(
+    key: string,
+    source: AsyncIterable<Uint8Array>,
+    mimeType: string,
+  ): Promise<void>;
   // Drops the ledger entry of bytes that were deleted again without a committed fileRef row.
   forgetUploadBytes(key: string): Promise<void>;
 };

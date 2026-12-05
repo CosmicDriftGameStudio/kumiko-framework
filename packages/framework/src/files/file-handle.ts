@@ -95,6 +95,11 @@ export function createFileContext(
       await requireUploadLedger().record(key);
       await (await getProvider()).write(key, data, mimeType);
     },
+    writeUploadStream: async (key, source, mimeType) => {
+      assertOwnKey("writeUploadStream", key);
+      await requireUploadLedger().record(key);
+      await (await getProvider()).writeStream(key, source, { mimeType });
+    },
     forgetUploadBytes: async (key) => {
       assertOwnKey("forgetUploadBytes", key);
       await requireUploadLedger().forget(key);

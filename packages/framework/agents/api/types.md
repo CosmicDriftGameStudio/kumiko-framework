@@ -4452,6 +4452,7 @@ type FileContext = {
   listFromFileRef(row: { storageKey: string; }): Promise<string[]>;
   list(prefix: string): Promise<string[]>;
   writeUploadBytes(key: string, data: Uint8Array, mimeType: string): Promise<void>;
+  writeUploadStream(key: string, source: AsyncIterable<Uint8Array>, mimeType: string): Promise<void>;
   forgetUploadBytes(key: string): Promise<void>;
 };
 type FileDownloadLink = {

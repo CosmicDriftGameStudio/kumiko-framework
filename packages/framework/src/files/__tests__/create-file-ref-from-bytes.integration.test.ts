@@ -23,6 +23,7 @@ import { loadAggregate } from "../../event-store/index.ts";
 import { createTestUser, testTenantId } from "../../seeding/seed-users.ts";
 import {
   createFileRefFromBytes,
+  createFileRefFromStream,
   createFileRefFromUploadedBytes,
   uploadFileBytesBeforeTransaction,
 } from "../create-file-ref-from-bytes.ts";
@@ -114,6 +115,43 @@ const fixtureFeature = defineFeature("file-ref-from-bytes-fixture", (r) => {
         mimeType: "application/pdf",
         data,
         ...(event.payload.maxSize !== undefined && { maxSize: event.payload.maxSize }),
+      });
+    },
+    access: { openToAll: { reason: "test fixture: every signed-in user may store bytes" } },
+  });
+
+  // The stream is generated server-side in `chunkSize` pieces, starting with the PDF header.
+  r.writeHandler({
+    name: "store-stream",
+    schema: z.object({
+      fileName: z.string(),
+      mimeType: z.string(),
+      size: z.number(),
+      chunkSize: z.number(),
+      maxSize: z.number().optional(),
+      attachTo: z.object({ entityType: z.string(), fieldName: z.string() }).optional(),
+    }),
+    handler: (event, ctx) => {
+      const { size, chunkSize } = event.payload;
+      let produced = 0;
+      const stream = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (produced >= size) {
+            controller.close();
+            return;
+          }
+          const chunk = new Uint8Array(Math.min(chunkSize, size - produced));
+          chunk.set(PDF_BYTES.subarray(produced, produced + chunk.byteLength));
+          produced += chunk.byteLength;
+          controller.enqueue(chunk);
+        },
+      });
+      return createFileRefFromStream(ctx, {
+        fileName: event.payload.fileName,
+        mimeType: event.payload.mimeType,
+        stream,
+        ...(event.payload.maxSize !== undefined && { maxSize: event.payload.maxSize }),
+        ...(event.payload.attachTo && { attachTo: event.payload.attachTo }),
       });
     },
     access: { openToAll: { reason: "test fixture: every signed-in user may store bytes" } },
@@ -447,6 +485,85 @@ describe("createFileRefFromBytes from a write handler", () => {
 
     expect(err.httpStatus).toBe(422);
     expect(JSON.stringify(err.details)).toContain("unresolvable_field");
+    await expectNothingStored();
+  });
+});
+
+describe("createFileRefFromStream from a write handler", () => {
+  const MB = 1024 * 1024;
+  const storeStream = (payload: Record<string, unknown>) =>
+    stack.http.writeOk<Stored & { contentSha256: string }>(
+      "file-ref-from-bytes-fixture:write:store-stream",
+      payload,
+      userA,
+    );
+
+  test("a multi-chunk stream becomes a fileRef with the counted size, hash and readable bytes", async () => {
+    const size = 3 * MB + 17;
+    const stored = await storeStream({
+      fileName: "series.pdf",
+      mimeType: "application/pdf",
+      size,
+      chunkSize: 256 * 1024,
+      maxSize: 25 * MB,
+    });
+
+    expect(stored.size).toBe(size);
+    expect(stored.mimeType).toBe("application/pdf");
+    const expected = new Uint8Array(size);
+    expected.set(PDF_BYTES);
+    expect(stored.contentSha256).toBe(createHash("sha256").update(expected).digest("hex"));
+    const res = await download(userA, stored.id);
+    expect(res.status).toBe(200);
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(expected);
+  });
+
+  test("a stream shorter than the content-check head is stored whole", async () => {
+    const stored = await storeStream({
+      fileName: "tiny.pdf",
+      mimeType: "application/pdf",
+      size: PDF_BYTES.byteLength,
+      chunkSize: 4,
+    });
+    expect(stored.size).toBe(PDF_BYTES.byteLength);
+    expect(new Uint8Array(await (await download(userA, stored.id)).arrayBuffer())).toEqual(
+      PDF_BYTES,
+    );
+  });
+
+  test("bytes that contradict the declared type are rejected like a buffer upload", async () => {
+    const err = await stack.http.writeErr(
+      "file-ref-from-bytes-fixture:write:store-stream",
+      {
+        fileName: "scan.bmp",
+        mimeType: "image/png",
+        size: 1024,
+        chunkSize: 100,
+        attachTo: { entityType: "report", fieldName: "rawScan" },
+      },
+      userA,
+    );
+
+    expect(err.httpStatus).toBe(422);
+    expect(JSON.stringify(err.details)).toContain("content_mismatch");
+    await expectNothingStored();
+  });
+
+  test("a stream over maxSize is rejected while writing and leaves no bytes or row", async () => {
+    const err = await stack.http.writeErr(
+      "file-ref-from-bytes-fixture:write:store-stream",
+      {
+        fileName: "big.pdf",
+        mimeType: "application/pdf",
+        size: 5 * MB,
+        chunkSize: 512 * 1024,
+        maxSize: MB,
+      },
+      userA,
+    );
+
+    expect(err.httpStatus).toBe(422);
+    expect(JSON.stringify(err.details)).toContain("file_too_large");
     await expectNothingStored();
   });
 });
