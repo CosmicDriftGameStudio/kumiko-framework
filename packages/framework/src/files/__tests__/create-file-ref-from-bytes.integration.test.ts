@@ -133,6 +133,7 @@ const fixtureFeature = defineFeature("file-ref-from-bytes-fixture", (r) => {
       maxSize: z.number().optional(),
       attachTo: z.object({ entityType: z.string(), fieldName: z.string() }).optional(),
       zipLead: z.boolean().optional(),
+      failAfterFirstChunk: z.boolean().optional(),
     }),
     handler: (event, ctx) => {
       const { size, chunkSize } = event.payload;
@@ -143,6 +144,10 @@ const fixtureFeature = defineFeature("file-ref-from-bytes-fixture", (r) => {
           streamCancelled = true;
         },
         pull(controller) {
+          if (event.payload.failAfterFirstChunk === true && produced > 0) {
+            controller.error(new Error("upstream answered 403"));
+            return;
+          }
           if (produced >= size) {
             controller.close();
             return;
@@ -603,6 +608,50 @@ describe("createFileRefFromStream from a write handler", () => {
       provider.writeStream = original;
     }
     expect(streamCancelled).toBe(true);
+    await expectNothingStored();
+  });
+
+  test("a plain 1 MB application/zip streams through: only entry-dependent types like docx are held back", async () => {
+    const stored = await storeStream({
+      fileName: "archive.zip",
+      mimeType: "application/zip",
+      size: MB,
+      chunkSize: 128 * 1024,
+      maxSize: 2 * MB,
+      zipLead: true,
+    });
+    expect(stored.size).toBe(MB);
+    expect(new Uint8Array(await (await download(userA, stored.id)).arrayBuffer()).byteLength).toBe(
+      MB,
+    );
+  });
+
+  test("a video/mp4 beyond the checked head streams through", async () => {
+    const stored = await storeStream({
+      fileName: "clip.mp4",
+      mimeType: "video/mp4",
+      size: 300 * 1024,
+      chunkSize: 64 * 1024,
+      maxSize: 2 * MB,
+    });
+    expect(stored.size).toBe(300 * 1024);
+    expect(stored.mimeType).toBe("video/mp4");
+  });
+
+  test("a source that fails after its first chunk yields an error, no fileRef and no bytes", async () => {
+    const err = await stack.http.writeErr(
+      "file-ref-from-bytes-fixture:write:store-stream",
+      {
+        fileName: "clip.mp4",
+        mimeType: "video/mp4",
+        size: 300 * 1024,
+        chunkSize: 64 * 1024,
+        maxSize: 2 * MB,
+        failAfterFirstChunk: true,
+      },
+      userA,
+    );
+    expect(err.httpStatus).toBe(500);
     await expectNothingStored();
   });
 
