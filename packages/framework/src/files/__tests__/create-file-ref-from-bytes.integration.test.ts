@@ -30,6 +30,7 @@ import {
 import { createFilesFeature } from "../feature.ts";
 import { fileRefsTable } from "../file-ref-table.ts";
 import { createInMemoryFileProvider, type InMemoryFileProvider } from "../in-memory-provider.ts";
+import { tenantKeyCategoryPrefix } from "../types.ts";
 
 const FILE_REF_CREATED = entityEventName("fileRef", "created");
 
@@ -94,6 +95,7 @@ const fixtureFeature = defineFeature("file-ref-from-bytes-fixture", (r) => {
           entityId: z.string().optional(),
         })
         .optional(),
+      keyCategory: z.string().optional(),
     }),
     handler: (event, ctx) =>
       createFileRefFromBytes(ctx, {
@@ -101,6 +103,7 @@ const fixtureFeature = defineFeature("file-ref-from-bytes-fixture", (r) => {
         mimeType: event.payload.mimeType,
         data: Uint8Array.from(event.payload.bytes),
         ...(event.payload.attachTo ? { attachTo: event.payload.attachTo } : {}),
+        ...(event.payload.keyCategory ? { keyCategory: event.payload.keyCategory } : {}),
       }),
     access: { openToAll: { reason: "test fixture: every signed-in user may store bytes" } },
   });
@@ -270,6 +273,7 @@ function store(
     mimeType: string;
     bytes: Uint8Array;
     attachTo?: { entityType: string; fieldName: string; subField?: string; entityId?: string };
+    keyCategory?: string;
   },
 ): Promise<Stored> {
   return stack.http.writeOk<Stored>(
@@ -375,6 +379,27 @@ describe("createFileRefFromBytes from a write handler", () => {
 
     expect(err.httpStatus).toBe(422);
     await expectNothingStored();
+  });
+
+  test("a keyCategory puts the key under the category prefix; an invalid one is rejected", async () => {
+    const stored = await store(userA, {
+      fileName: "a.png",
+      mimeType: "image/png",
+      bytes: PNG_BYTES,
+      keyCategory: "media-export",
+    });
+    expect(
+      stored.storageKey.startsWith(tenantKeyCategoryPrefix(userA.tenantId, "media-export")),
+    ).toBe(true);
+
+    const err = await storeErr({
+      fileName: "a.png",
+      mimeType: "image/png",
+      bytes: PNG_BYTES,
+      keyCategory: "Bad/Cat",
+    });
+    expect(JSON.stringify(err.details)).toContain("invalid_keyCategory");
+    expect(provider.keys()).toHaveLength(1);
   });
 
   test("oversized file for a field with maxSize is rejected with 422 and leaves nothing behind", async () => {

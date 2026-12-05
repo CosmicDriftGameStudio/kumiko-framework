@@ -547,11 +547,14 @@ export function buildStorageKey(
   // type — the storage key then reflects the sniffed type, not the user's
   // (wrong) original extension.
   extensionOverride?: string,
+  // App-chosen kebab-case segment after the tenant, so an app can list its own throwaway files by prefix.
+  keyCategory?: string,
 ): string {
   const rawExt = extensionOverride ?? extractExtension(fileName) ?? "";
   const ext = /^[A-Za-z0-9]+$/.test(rawExt) ? rawExt.toLowerCase() : "bin";
   const entitySegment = entityId === undefined || entityId === "" ? NO_ENTITY_ID_SEGMENT : entityId;
-  return `${tenantId}/${entityType}/${entitySegment}/${fieldName}/${uniqueId}.${ext}`;
+  const categorySegment = keyCategory === undefined ? "" : `${keyCategory}/`;
+  return `${tenantId}/${categorySegment}${entityType}/${entitySegment}/${fieldName}/${uniqueId}.${ext}`;
 }
 
 const EXPORTS_PREFIX_SEGMENT = "exports";
@@ -597,4 +600,27 @@ export function tenantExportPrefix(tenantId: TenantId): string {
  */
 export function tenantStoragePrefixes(tenantId: TenantId): readonly string[] {
   return [`${tenantId}/`, tenantExportPrefix(tenantId), tenantNoBackupPrefix(tenantId)];
+}
+
+const KEY_CATEGORY_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
+/** True for a key category an app may pass to createFileRefFromBytes/Stream: kebab-case, no `/`. */
+export function isValidKeyCategory(keyCategory: string): boolean {
+  return KEY_CATEGORY_PATTERN.test(keyCategory);
+}
+
+/**
+ * Prefix of every key stored with the given `keyCategory`: `<tenant>/<category>/`, or
+ * `nobackup/<tenant>/<category>/` with `backup: false`. List it to find an app's own files.
+ */
+export function tenantKeyCategoryPrefix(
+  tenantId: TenantId,
+  keyCategory: string,
+  options?: { readonly backup?: false },
+): string {
+  if (!isValidKeyCategory(keyCategory)) {
+    throw new Error(`keyCategory "${keyCategory}" must be kebab-case without "/"`);
+  }
+  const base = options?.backup === false ? tenantNoBackupPrefix(tenantId) : `${tenantId}/`;
+  return `${base}${keyCategory}/`;
 }

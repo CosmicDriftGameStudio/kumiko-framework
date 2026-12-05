@@ -5,6 +5,7 @@ import {
   buildStorageKey,
   isOwnUploadKey,
   tenantExportPrefix,
+  tenantKeyCategoryPrefix,
   tenantNoBackupPrefix,
   tenantStoragePrefixes,
 } from "../types.ts";
@@ -97,5 +98,41 @@ describe("assertSafeStorageKey", () => {
 
   test.each(["T1/../T2/x.png", "./x.png", "T1/a/.."])("rejects traversal segment in %s", (key) => {
     expect(() => assertSafeStorageKey(key)).toThrow(/path-traversal/);
+  });
+});
+
+describe("key categories", () => {
+  const tenant = "T1" as never;
+
+  test("a category sits right after the tenant, under the helper's prefix", () => {
+    const key = buildStorageKey(tenant, "u", undefined, "file", "a.zip", "u1", undefined, "export");
+    expect(key).toBe("T1/export/u/none/file/u1.zip");
+    expect(key.startsWith(tenantKeyCategoryPrefix(tenant, "export"))).toBe(true);
+    const noBackup = buildNoBackupStorageKey(
+      tenant,
+      "u",
+      undefined,
+      "file",
+      "a.zip",
+      "u1",
+      undefined,
+      "export",
+    );
+    expect(noBackup).toBe("nobackup/T1/export/u/none/file/u1.zip");
+    expect(noBackup.startsWith(tenantKeyCategoryPrefix(tenant, "export", { backup: false }))).toBe(
+      true,
+    );
+  });
+
+  test("without a category the key is unchanged", () => {
+    expect(buildStorageKey(tenant, "u", undefined, "file", "a.zip", "u1")).toBe(
+      "T1/u/none/file/u1.zip",
+    );
+  });
+
+  test("the helper rejects anything but kebab-case", () => {
+    for (const bad of ["", "a/b", "Export", "a_b", "-a", "a--b"]) {
+      expect(() => tenantKeyCategoryPrefix(tenant, bad)).toThrow(/kebab-case/);
+    }
   });
 });

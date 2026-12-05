@@ -16,6 +16,7 @@ import {
   buildNoBackupStorageKey,
   buildStorageKey,
   effectiveFileFieldAccept,
+  isValidKeyCategory,
   parseMaxSize,
   resolveUploadMimeType,
   validateFile,
@@ -64,6 +65,8 @@ export type StoreFileInput = {
   readonly actionForm?: string | undefined;
   /** `false`: store under `nobackup/<tenant>/` (see createFileRefFromBytes). */
   readonly backup?: false | undefined;
+  /** Kebab-case segment after the tenant in the storage key (see tenantKeyCategoryPrefix). */
+  readonly keyCategory?: string | undefined;
 };
 
 export type StoreFileDeps = {
@@ -133,7 +136,10 @@ type AcceptedFile =
 // reject anything but a safe identifier so a caller can't path-traverse
 // out of its tenant's storage prefix (../.. segments, absolute paths).
 function invalidIdentifierError(input: StoreFileInput): string | undefined {
-  const { entityType, entityId, fieldName, subField } = input;
+  const { entityType, entityId, fieldName, subField, keyCategory } = input;
+  if (keyCategory !== undefined && !isValidKeyCategory(keyCategory)) {
+    return "invalid_keyCategory: must be kebab-case without /";
+  }
   for (const [field, value] of [
     ["entityType", entityType],
     ["entityId", entityId],
@@ -264,6 +270,7 @@ function planUpload(
     fileName,
     generateId(),
     extension,
+    input.keyCategory,
   );
 
   // A configEdit upload names the config key it feeds as its entityId: no record will claim it
