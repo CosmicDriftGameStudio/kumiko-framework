@@ -7,11 +7,13 @@ export type { FileRefCopyTarget, PendingUploadSource } from "./copy-pending-file
 export { copyPendingFileRefsToTenant } from "./copy-pending-file-refs-to-tenant.ts";
 export type {
   CreatedFileRef,
+  CreateFileRefFromStreamInput,
   CreateFileRefInput,
   UploadedFileBytes,
 } from "./create-file-ref-from-bytes.ts";
 export {
   createFileRefFromBytes,
+  createFileRefFromStream,
   createFileRefFromUploadedBytes,
   uploadFileBytesBeforeTransaction,
 } from "./create-file-ref-from-bytes.ts";

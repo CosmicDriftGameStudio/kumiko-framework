@@ -15,6 +15,7 @@ import {
   createFileRefRow,
   DEFAULT_MAX_UPLOAD_SIZE,
   storeFileAsFileRef,
+  storeStreamAsFileRef,
   type UploadedFileBytes,
   writeAcceptedFileBytes,
 } from "./create-file-ref.ts";
@@ -51,7 +52,10 @@ export type CreateFileRefInput = {
   readonly backup?: false;
 };
 
-function defaultUploadLimit(registry: Registry, input: CreateFileRefInput): string | number {
+function defaultUploadLimit(
+  registry: Registry,
+  input: Pick<CreateFileRefInput, "maxSize">,
+): string | number {
   return input.maxSize ?? readFilesRouteOptions(registry).maxUploadSize ?? DEFAULT_MAX_UPLOAD_SIZE;
 }
 
@@ -112,6 +116,64 @@ export async function createFileRefFromBytes(
       // Only the HTTP route supplies the lock re-check, so this path cannot produce it.
       return writeFailure(
         new InternalError({ message: "createFileRefFromBytes: unexpected target-locked outcome" }),
+      );
+  }
+}
+
+export type CreateFileRefFromStreamInput = Omit<CreateFileRefInput, "data"> & {
+  /** Consumed once, chunk by chunk. The size is counted while writing; `maxSize` still applies, and the content checks see only the first 64 KiB. */
+  readonly stream: ReadableStream<Uint8Array>;
+};
+
+// Streaming counterpart of createFileRefFromBytes for files too big to hold in memory (exports of
+// large videos): same validation, storage layout and fileRef.created event, but the bytes go
+// through the provider's writeStream. A file over `maxSize` is rejected and its partial bytes
+// removed.
+export async function createFileRefFromStream(
+  ctx: CreateFileRefContext,
+  input: CreateFileRefFromStreamInput,
+): Promise<WriteResult<CreatedFileRef>> {
+  const { files } = ctx.services;
+  if (!files) {
+    return writeFailure(
+      new InternalError({ message: filesUnavailableMessage("createFileRefFromStream") }),
+    );
+  }
+  const outcome = await storeStreamAsFileRef(
+    {
+      user: ctx.user,
+      tenantDb: ctx.db,
+      rowInOwnTransaction: runnerCanBeginTransaction(tenantDbRunner(ctx.db)),
+      registry: ctx.registry,
+      attachTargets: "entities-and-read-models",
+      defaultMaxUploadSize: defaultUploadLimit(ctx.registry, input),
+      writeStream: (key, source, mimeType) => files.writeUploadStream(key, source, mimeType),
+      deleteBytes: async (key) => {
+        await files.ref(key).delete();
+        await files.forgetUploadBytes(key);
+      },
+    },
+    {
+      fileName: input.fileName,
+      declaredMimeType: input.mimeType,
+      stream: input.stream,
+      entityType: input.attachTo?.entityType,
+      entityId: input.attachTo?.entityId,
+      fieldName: input.attachTo?.fieldName,
+      subField: input.attachTo?.subField,
+      backup: input.backup,
+    },
+  );
+  switch (outcome.kind) {
+    case "created":
+      return { isSuccess: true, data: outcome.fileRef };
+    case "rejected":
+      return fileRejectedFailure(outcome.error);
+    case "failed":
+      return outcome.failure;
+    case "target-locked":
+      return writeFailure(
+        new InternalError({ message: "createFileRefFromStream: unexpected target-locked outcome" }),
       );
   }
 }

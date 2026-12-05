@@ -16,6 +16,7 @@ import {
   buildNoBackupStorageKey,
   buildStorageKey,
   effectiveFileFieldAccept,
+  parseMaxSize,
   resolveUploadMimeType,
   validateFile,
   validateFileContent,
@@ -119,7 +120,12 @@ export type StoreFileOutcome =
   | { readonly kind: "failed"; readonly failure: WriteFailure };
 
 type AcceptedFile =
-  | { readonly kind: "accepted"; readonly mimeType: string; readonly extension: string | undefined }
+  | {
+      readonly kind: "accepted";
+      readonly mimeType: string;
+      readonly extension: string | undefined;
+      readonly maxSize: string | number;
+    }
   | { readonly kind: "rejected"; readonly error: string };
 
 // These interpolate directly into the storage key (buildStorageKey) —
@@ -143,10 +149,14 @@ function invalidIdentifierError(input: StoreFileInput): string | undefined {
   return undefined;
 }
 
+type AcceptedContent =
+  | { readonly kind: "accepted"; readonly mimeType: string; readonly extension: string | undefined }
+  | { readonly kind: "rejected"; readonly error: string };
+
 function acceptFileContent(
   input: StoreFileInput,
   accept: readonly string[] | undefined,
-): AcceptedFile {
+): AcceptedContent {
   const { fileName, declaredMimeType, data } = input;
   const contentValidation = validateFileContent(fileName, data, accept);
   if (contentValidation.kind === "rejected") {
@@ -183,11 +193,14 @@ function acceptFileContent(
   };
 }
 
+// `size` is the file's size for the limit check; a streamed upload passes 0 here and counts the
+// bytes while writing, with `data` being only the head the content checks read.
 function acceptFile(
   deps: Pick<StoreFileDeps, "registry" | "attachTargets" | "defaultMaxUploadSize">,
   input: StoreFileInput,
+  size: number,
 ): AcceptedFile {
-  const { fileName, declaredMimeType, data } = input;
+  const { fileName, declaredMimeType } = input;
   const rejected = (error: string): AcceptedFile => ({ kind: "rejected", error });
 
   const identifierError = invalidIdentifierError(input);
@@ -205,24 +218,33 @@ function acceptFile(
   const accept = fieldDef ? effectiveFileFieldAccept(fieldDef) : undefined;
 
   const validationError = validateFile(
-    { fileName, mimeType: declaredMimeType, size: data.byteLength },
+    { fileName, mimeType: declaredMimeType, size },
     { maxSize, accept },
   );
   if (validationError) return rejected(validationError);
-  return acceptFileContent(input, accept);
+  const content = acceptFileContent(input, accept);
+  return content.kind === "rejected" ? content : { ...content, maxSize };
 }
 
-// Upload step: validates and writes the binary. Outside any transaction on purpose — network/disk
-// I/O doesn't belong inside a PG connection's tx window.
-export async function writeAcceptedFileBytes(
-  deps: Pick<
-    StoreFileDeps,
-    "user" | "registry" | "attachTargets" | "defaultMaxUploadSize" | "writeBytes"
-  >,
+type PlannedUpload =
+  | {
+      readonly kind: "planned";
+      readonly storageKey: string;
+      readonly mimeType: string;
+      readonly maxSize: string | number;
+      readonly metadata: Omit<UploadedFileBytes, "size" | "contentSha256">;
+    }
+  | { readonly kind: "rejected"; readonly error: string };
+
+// Everything an upload decides before its first byte is stored: accepted type, storage key and
+// the row metadata that does not depend on the bytes.
+function planUpload(
+  deps: Pick<StoreFileDeps, "user" | "registry" | "attachTargets" | "defaultMaxUploadSize">,
   input: StoreFileInput,
-): Promise<UploadBytesOutcome> {
-  const { fileName, data, entityType, entityId, fieldName, actionForm } = input;
-  const accepted = acceptFile(deps, input);
+  size: number,
+): PlannedUpload {
+  const { fileName, entityType, entityId, fieldName, actionForm } = input;
+  const accepted = acceptFile(deps, input, size);
   if (accepted.kind === "rejected") return accepted;
   const { mimeType, extension } = accepted;
 
@@ -237,7 +259,6 @@ export async function writeAcceptedFileBytes(
     generateId(),
     extension,
   );
-  await deps.writeBytes(storageKey, data, mimeType);
 
   // A configEdit upload names the config key it feeds as its entityId: no record will claim it
   // (the pending sweep only takes rows without entityId), and the owner of the key can tell
@@ -248,18 +269,162 @@ export async function writeAcceptedFileBytes(
       : undefined;
 
   return {
-    kind: "uploaded",
-    uploaded: {
+    kind: "planned",
+    storageKey,
+    mimeType,
+    maxSize: accepted.maxSize,
+    metadata: {
       storageKey,
       fileName,
       mimeType,
-      size: data.byteLength,
-      contentSha256: createHash("sha256").update(data).digest("hex"),
       entityType: actionForm ?? entityType,
       entityId: configEditKey ?? entityId,
       fieldName,
     },
   };
+}
+
+// Upload step: validates and writes the binary. Outside any transaction on purpose — network/disk
+// I/O doesn't belong inside a PG connection's tx window.
+export async function writeAcceptedFileBytes(
+  deps: Pick<
+    StoreFileDeps,
+    "user" | "registry" | "attachTargets" | "defaultMaxUploadSize" | "writeBytes"
+  >,
+  input: StoreFileInput,
+): Promise<UploadBytesOutcome> {
+  const { data } = input;
+  const plan = planUpload(deps, input, data.byteLength);
+  if (plan.kind === "rejected") return plan;
+  await deps.writeBytes(plan.storageKey, data, plan.mimeType);
+  return {
+    kind: "uploaded",
+    uploaded: {
+      ...plan.metadata,
+      size: data.byteLength,
+      contentSha256: createHash("sha256").update(data).digest("hex"),
+    },
+  };
+}
+
+export type StoreStreamInput = Omit<StoreFileInput, "data"> & {
+  readonly stream: ReadableStream<Uint8Array>;
+};
+
+export type StoreStreamDeps = Pick<
+  StoreFileDeps,
+  "user" | "registry" | "attachTargets" | "defaultMaxUploadSize" | "deleteBytes"
+> & {
+  // Must record the upload in the ledger before the bytes land (FileContext.writeUploadStream).
+  readonly writeStream: (
+    storageKey: string,
+    source: AsyncIterable<Uint8Array>,
+    mimeType: string,
+  ) => Promise<void>;
+};
+
+// The content checks (magic bytes, declared type) read this many leading bytes of a stream, where
+// a buffer upload hands them the whole file.
+const STREAM_HEAD_BYTES = 64 * 1024;
+
+function concatChunks(chunks: readonly Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0));
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
+async function readStreamHead(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+): Promise<readonly Uint8Array[]> {
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (total < STREAM_HEAD_BYTES) {
+    const next = await reader.read();
+    if (next.done) break;
+    chunks.push(next.value);
+    total += next.value.byteLength;
+  }
+  return chunks;
+}
+
+type StreamTally = {
+  size: number;
+  exceeded: boolean;
+  readonly hash: ReturnType<typeof createHash>;
+};
+
+// Yields the already-read head, then the rest of the stream, hashing and counting on the way.
+// Past the limit it stops with an error so the provider aborts instead of storing an oversize file.
+async function* tallyChunks(
+  head: readonly Uint8Array[],
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  maxBytes: number,
+  tally: StreamTally,
+): AsyncGenerator<Uint8Array> {
+  const take = (chunk: Uint8Array): Uint8Array => {
+    tally.size += chunk.byteLength;
+    if (tally.size > maxBytes) {
+      tally.exceeded = true;
+      throw new Error(`upload exceeds ${maxBytes} bytes`);
+    }
+    tally.hash.update(chunk);
+    return chunk;
+  };
+  try {
+    for (const chunk of head) yield take(chunk);
+    for (;;) {
+      const next = await reader.read();
+      if (next.done) return;
+      yield take(next.value);
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+}
+
+// Streaming counterpart of writeAcceptedFileBytes: the file never sits in memory as a whole. The
+// size limit is enforced while writing; the content checks see only the stream's first bytes.
+export async function writeAcceptedFileStream(
+  deps: StoreStreamDeps,
+  input: StoreStreamInput,
+): Promise<UploadBytesOutcome> {
+  const { stream, ...rest } = input;
+  const reader = stream.getReader();
+  try {
+    const head = await readStreamHead(reader);
+    const plan = planUpload(deps, { ...rest, data: concatChunks(head) }, 0);
+    if (plan.kind === "rejected") {
+      await reader.cancel().catch(() => undefined);
+      return plan;
+    }
+    const maxBytes = typeof plan.maxSize === "number" ? plan.maxSize : parseMaxSize(plan.maxSize);
+    const tally: StreamTally = { size: 0, exceeded: false, hash: createHash("sha256") };
+    try {
+      await deps.writeStream(
+        plan.storageKey,
+        tallyChunks(head, reader, maxBytes, tally),
+        plan.mimeType,
+      );
+    } catch (error) {
+      // The bytes may be partly stored: a failed upload must not leave them behind.
+      await deps.deleteBytes(plan.storageKey).catch(() => undefined);
+      if (!tally.exceeded) throw error;
+      return {
+        kind: "rejected",
+        error: `file_too_large: more than ${plan.maxSize} (${maxBytes} bytes) in the stream`,
+      };
+    }
+    return {
+      kind: "uploaded",
+      uploaded: { ...plan.metadata, size: tally.size, contentSha256: tally.hash.digest("hex") },
+    };
+  } finally {
+    reader.releaseLock();
+  }
 }
 
 // Row step: id is explicit so the response + storageKey stay consistent; tenantId, insertedAt and
@@ -314,6 +479,24 @@ export async function storeFileAsFileRef(
 ): Promise<StoreFileOutcome> {
   const upload = await writeAcceptedFileBytes(deps, input);
   if (upload.kind === "rejected") return upload;
+  return createRowForUpload(deps, upload.uploaded);
+}
+
+// The pipeline behind createFileRefFromStream.
+export async function storeStreamAsFileRef(
+  deps: Omit<StoreFileDeps, "writeBytes"> & Pick<StoreStreamDeps, "writeStream">,
+  input: StoreStreamInput,
+): Promise<StoreFileOutcome> {
+  const upload = await writeAcceptedFileStream(deps, input);
+  if (upload.kind === "rejected") return upload;
+  return createRowForUpload(deps, upload.uploaded);
+}
+
+async function createRowForUpload(
+  deps: Omit<StoreFileDeps, "writeBytes">,
+  uploaded: UploadedFileBytes,
+): Promise<StoreFileOutcome> {
+  const upload = { uploaded };
 
   // A failed create deletes the bytes again; a later rollback of an enclosing transaction or a
   // crash cannot, so the upload ledger sweep removes those bytes after its grace period.
