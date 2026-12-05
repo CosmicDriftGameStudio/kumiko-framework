@@ -80,6 +80,12 @@ const orderAttachmentEntity = createEntity({
 });
 
 const rowIdSchema = z.object({ id: z.string() });
+// A relatedList with `facets` sends the chosen values as `filters`; the query has to accept them.
+const filteredRowsSchema = rowIdSchema.extend({
+  filters: z
+    .array(z.object({ field: z.string(), op: z.string(), value: z.array(z.string()) }))
+    .optional(),
+});
 const noPayloadSchema = z.object({});
 
 export function createOrderDeskFeature(): FeatureDefinition {
@@ -175,24 +181,55 @@ export function createOrderDeskFeature(): FeatureDefinition {
 
     r.queryHandler({
       name: "order:payments",
-      schema: rowIdSchema,
-      handler: async () => ({
-        rows: [
+      schema: filteredRowsSchema,
+      handler: async (query) => {
+        const statuses = query.payload.filters?.find((f) => f.field === "status")?.value;
+        const rows = [
           { paidAt: "2026-08-21", amount: 93600, method: "card", status: "settled" },
           { paidAt: "2026-08-25", amount: 31200, method: "invoice", status: "pending" },
-        ],
-      }),
+        ];
+        return {
+          rows: statuses === undefined ? rows : rows.filter((r) => statuses.includes(r.status)),
+        };
+      },
       access: accessRoles,
     });
 
     r.queryHandler({
       name: "order:notes",
-      schema: rowIdSchema,
-      handler: async () => ({
-        rows: [
-          { id: "n1", title: "Delivery", meta: "24 characters", body: "Leave at the back door." },
-          { id: "n2", title: "Invoice", meta: "18 characters", body: "Send to accounting." },
-        ],
+      schema: filteredRowsSchema,
+      handler: async (query) => {
+        const languages = query.payload.filters?.find((f) => f.field === "language")?.value;
+        const rows = [
+          {
+            id: "n1",
+            title: "Delivery",
+            meta: "24 characters",
+            body: "Leave at the back door.",
+            language: "en",
+          },
+          {
+            id: "n2",
+            title: "Rechnung",
+            meta: "18 characters",
+            body: "An die Buchhaltung.",
+            language: "de",
+          },
+        ];
+        return {
+          rows: languages === undefined ? rows : rows.filter((r) => languages.includes(r.language)),
+        };
+      },
+      access: accessRoles,
+    });
+
+    // The answer a `kind: "download"` action expects: a file name and a same-origin path or http(s) url.
+    r.queryHandler({
+      name: "order:invoice-file",
+      schema: z.object({ orderId: z.string() }),
+      handler: async (query) => ({
+        fileName: `invoice-${query.payload.orderId}.pdf`,
+        url: `/files/invoice-${query.payload.orderId}.pdf`,
       }),
       access: accessRoles,
     });

@@ -248,4 +248,17 @@ describe("projectionList defaultFilters", () => {
     const table = await capturedTable();
     expect(table.filterValues?.["language"]).toEqual(["en"]);
   });
+
+  test("picking the other value and then resetting returns to the default", async () => {
+    renderList(false, {}, withDefault);
+    const table = await capturedTable();
+    act(() => table.onFilterChange?.("language", ["en"]));
+    await waitFor(() => expect(getCapturedProps()?.filterValues?.["language"]).toEqual(["en"]));
+    act(() => getCapturedProps()?.onFilterReset?.());
+    await waitFor(() => expect(getCapturedProps()?.filterValues?.["language"]).toEqual(["de"]));
+    await waitFor(() => {
+      const last = queryCalls[queryCalls.length - 1];
+      expect(JSON.stringify(filtersOf(last?.payload))).toContain('"de"');
+    });
+  });
 });

@@ -50,7 +50,16 @@ export function useProjectionListQuery(input: ProjectionListQueryInput) {
     () => normalizeDefaultFilters(screen.defaultFilters),
     [screen.defaultFilters],
   );
-  const urlState = useListUrlState(screen.id, defaultFilters);
+  const fieldsWithoutAll = useMemo(
+    () =>
+      new Set(
+        (screen.facets ?? []).flatMap((facet) =>
+          facet.type === "select" && facet.allLabel === false ? [facet.field] : [],
+        ),
+      ),
+    [screen.facets],
+  );
+  const urlState = useListUrlState(screen.id, defaultFilters, fieldsWithoutAll);
   const activeNamedFilter =
     screen.namedFilters === undefined
       ? undefined

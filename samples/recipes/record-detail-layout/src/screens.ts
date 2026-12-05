@@ -147,6 +147,7 @@ export const ordersByChipScreen: ScreenDefinition = {
     { field: "orderNumber", label: "order-desk.col.order" },
     { field: "customerName", label: "order-desk.col.customer" },
     { field: "openAmount", label: "order-desk.col.open-amount" },
+    { field: "status", label: "order-desk.col.status" },
   ],
   namedFilters: [
     { id: "action-needed", label: "order-desk.filter.action-needed" },
@@ -154,7 +155,26 @@ export const ordersByChipScreen: ScreenDefinition = {
     { id: "ending-soon", label: "order-desk.filter.ending-soon" },
   ],
   defaultSort: { field: "urgency", dir: "desc" },
-  namedFilterFacet: { display: "chips", showCounts: true, allChip: true },
+  // `placement: "first"` draws the named filters before the status segment below.
+  namedFilterFacet: { display: "chips", showCounts: true, allChip: true, placement: "first" },
+  // Without an "All" segment one status is always chosen: `defaultFilters` opens on it, and a
+  // reset returns to it. The query takes the choice as `filters`.
+  facets: [
+    {
+      field: "status",
+      type: "select",
+      display: "segment",
+      allLabel: false,
+      label: "order-desk.col.status",
+      options: [
+        { value: "processing", label: "order-desk.status.processing" },
+        { value: "shipped", label: "order-desk.status.shipped" },
+        { value: "closing", label: "order-desk.status.closing" },
+        { value: "delivered", label: "order-desk.status.delivered" },
+      ],
+    },
+  ],
+  defaultFilters: { status: ["processing"] },
   access: accessRoles,
 };
 
@@ -227,6 +247,8 @@ export const todayScreen: ScreenDefinition = {
         namedFilter: "action-needed",
       },
       query: "order-desk:query:order:now",
+      // A muted note under the table.
+      footnote: "order-desk.today.now-footnote",
       rowToneField: "tone",
       columns: [
         { field: "urgencyLabel", display: "badge", badgeToneField: "urgencyTone" },
@@ -451,6 +473,8 @@ export const orderDetailScreen: ScreenDefinition = {
         kind: "relatedList",
         title: "order-desk.tab.items",
         countField: "itemsCount",
+        // No column header row; the tab title already says what the columns hold.
+        showHeader: false,
         after: { react: { __component: "OrderItemsFooter" } },
         query: "order-desk:query:order:items",
         columns: [
@@ -473,6 +497,20 @@ export const orderDetailScreen: ScreenDefinition = {
         // First matching rule wins.
         // No row actions while the order has no payment.
         rowActionsWhen: { field: "paymentsCount", ne: 0 },
+        // `allLabel` replaces the text of the "All" chip.
+        facets: [
+          {
+            field: "status",
+            type: "select",
+            display: "chips",
+            allLabel: "order-desk.payments.all",
+            label: "order-desk.col.status",
+            options: [
+              { value: "settled", label: "order-desk.payments.settled" },
+              { value: "pending", label: "order-desk.payments.pending" },
+            ],
+          },
+        ],
         rowTone: [
           // `fill` tints the row (4 % of the tone) and draws no stripe.
           { field: "status", eq: "pending", tone: "warn", fill: true },
@@ -606,6 +644,16 @@ export const orderDetailScreen: ScreenDefinition = {
       disabledReason: "order-desk.action.downloadInvoiceDisabled",
     },
     {
+      // Runs the query with a payload from the shown record and downloads the `{ fileName, url }` it answers.
+      kind: "download",
+      id: "invoice-pdf",
+      label: "order-desk.action.downloadInvoicePdf",
+      query: "order-desk:query:order:invoice-file",
+      payload: { map: { orderId: "id" } },
+      icon: "download",
+      showOnTabs: ["payments"],
+    },
+    {
       kind: "navigate",
       id: "record-payment",
       label: "order-desk.action.recordPayment",
@@ -668,11 +716,27 @@ export const orderFactsScreen: ScreenDefinition = {
         kind: "relatedList",
         title: "order-desk.facts.notes",
         display: "textBlocks",
+        // Facets sit above the blocks. `allLabel: false` drops the "All" chip, so one language is always
+        // chosen: `defaultFilters` picks it until the user picks the other.
+        facets: [
+          {
+            field: "language",
+            type: "select",
+            display: "chips",
+            allLabel: false,
+            label: "order-desk.facts.notes-language",
+            options: [
+              { value: "de", label: "order-desk.facts.notes-de" },
+              { value: "en", label: "order-desk.facts.notes-en" },
+            ],
+          },
+        ],
+        defaultFilters: { language: ["de"] },
         titleField: "title",
         metaField: "meta",
         valueField: "body",
         query: "order-desk:query:order:notes",
-        columns: [{ field: "title" }, { field: "meta" }, { field: "body" }],
+        columns: [{ field: "title" }, { field: "meta" }, { field: "body" }, { field: "language" }],
         rowActions: [
           {
             kind: "writeHandler",

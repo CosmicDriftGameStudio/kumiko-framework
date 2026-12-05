@@ -120,6 +120,8 @@ function parsePage(value: string | undefined): number {
 export function useListUrlState(
   screenId: string,
   defaultFilters?: Readonly<Record<string, readonly string[]>>,
+  // Facets without an "All" entry (`allLabel: false`): a reset returns to the default instead of "no selection".
+  fieldsWithoutAll?: ReadonlySet<string>,
 ): ListUrlStateApi {
   const nav = useNav();
   const params = nav.searchParams;
@@ -169,10 +171,12 @@ export function useListUrlState(
 
   const clearedFilterValue = useCallback(
     (field: string): string | null =>
-      effectiveDefaultFilters !== undefined && Object.hasOwn(effectiveDefaultFilters, field)
+      effectiveDefaultFilters !== undefined &&
+      Object.hasOwn(effectiveDefaultFilters, field) &&
+      fieldsWithoutAll?.has(field) !== true
         ? NO_FILTER_URL_VALUE
         : null,
-    [effectiveDefaultFilters],
+    [effectiveDefaultFilters, fieldsWithoutAll],
   );
 
   const setSort = useCallback(

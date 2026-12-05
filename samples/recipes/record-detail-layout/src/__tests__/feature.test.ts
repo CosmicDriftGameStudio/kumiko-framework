@@ -93,9 +93,53 @@ describe("record-detail-layout showcase — registration", () => {
     expect(screen.actions?.map((a) => a.id)).toEqual([
       "refresh-order",
       "download-invoice",
+      "invoice-pdf",
       "record-payment",
     ]);
     expect(screen.inlineActions).toEqual(["download-invoice"]);
+  });
+
+  test("a download action names a registered query, takes its payload from the record and shows on one tab", () => {
+    const screen = registry.getScreen("order-desk:screen:order-detail");
+    if (screen?.type !== "projectionDetail") throw new Error("expected projectionDetail");
+    expect(screen.actions?.find((a) => a.id === "invoice-pdf")).toMatchObject({
+      kind: "download",
+      query: "order-desk:query:order:invoice-file",
+      payload: { map: { orderId: "id" } },
+      showOnTabs: ["payments"],
+    });
+  });
+
+  test("the payments facet renames the All chip with an i18n key", () => {
+    const screen = registry.getScreen("order-desk:screen:order-detail");
+    if (screen?.type !== "projectionDetail") throw new Error("expected projectionDetail");
+    expect(screen.layout.sections.find((s) => s.id === "payments")).toMatchObject({
+      facets: [{ field: "status", allLabel: "order-desk.payments.all" }],
+    });
+  });
+
+  test("orders-by-chip opens on a status segment without an All entry and lists the named filters first", () => {
+    const screen = registry.getScreen("order-desk:screen:orders-by-chip");
+    if (screen?.type !== "projectionList") throw new Error("expected projectionList");
+    expect(screen.facets).toMatchObject([{ field: "status", display: "segment", allLabel: false }]);
+    expect(screen.defaultFilters).toEqual({ status: ["processing"] });
+    expect(screen.namedFilterFacet).toMatchObject({ placement: "first" });
+  });
+
+  test("the today list panel carries a footnote", () => {
+    const today = registry.getScreen("order-desk:screen:today");
+    if (today?.type !== "dashboard") throw new Error("expected dashboard");
+    expect(today.panels.find((p) => p.id === "now")).toMatchObject({
+      footnote: "order-desk.today.now-footnote",
+    });
+  });
+
+  test("the items tab drops its column header row", () => {
+    const screen = registry.getScreen("order-desk:screen:order-detail");
+    if (screen?.type !== "projectionDetail") throw new Error("expected projectionDetail");
+    expect(screen.layout.sections.find((s) => s.id === "items")).toMatchObject({
+      showHeader: false,
+    });
   });
 
   test("relatedList columns carry their own header label, there is no entity to resolve it from", () => {
@@ -404,6 +448,13 @@ describe("record-detail-layout showcase — facts page options", () => {
     expect(facts()[3]).toMatchObject({
       display: "textBlocks",
       rowActions: [{ kind: "writeHandler", id: "remind-note" }],
+    });
+  });
+
+  test("the notes blocks carry chip facets without an All chip and a default language", () => {
+    expect(facts()[3]).toMatchObject({
+      facets: [{ field: "language", display: "chips", allLabel: false }],
+      defaultFilters: { language: ["de"] },
     });
   });
 });

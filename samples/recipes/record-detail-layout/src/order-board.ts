@@ -16,6 +16,10 @@ const AGGREGATE_MEASURE_KINDS = ["sum", "avg", "count", "min", "max"] as const;
 
 export const orderListSchema = z.object({
   namedFilter: z.enum(NAMED_FILTER_IDS).optional(),
+  // Facet choices: one `{ field, op: "in", value }` entry per narrowed facet.
+  filters: z
+    .array(z.object({ field: z.string(), op: z.string(), value: z.array(z.string()) }))
+    .optional(),
   search: z.string().optional(),
   sort: z.string().optional(),
   sortDirection: z.enum(["asc", "desc"]).optional(),
@@ -234,8 +238,12 @@ function compareRows(
 function filteredRows(payload: OrderListPayload): readonly OrderRow[] {
   const predicate =
     payload.namedFilter === undefined ? undefined : NAMED_FILTER_PREDICATES[payload.namedFilter];
+  const statuses = payload.filters?.find((filter) => filter.field === "status")?.value;
   return ORDER_ROWS.filter(
-    (row) => (predicate === undefined || predicate(row)) && matchesSearch(row, payload.search),
+    (row) =>
+      (predicate === undefined || predicate(row)) &&
+      (statuses === undefined || statuses.includes(row.status)) &&
+      matchesSearch(row, payload.search),
   );
 }
 
