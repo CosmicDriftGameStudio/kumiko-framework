@@ -265,8 +265,6 @@ function validateEntityListRowAction(
     (navigateAction, target) =>
       rejectCrossFeatureEditTargetWithoutEntityId(featureName, screenId, navigateAction, target),
   );
-  // skip: a download row action sends only the row id unless it picks a payload; nothing to pin here
-  if (action.kind === "download") return;
   // skip: an undeclared decoration outputSchema leaves the action's field names unpinnable
   if (decoration?.kind === "opaque") return;
   validateActionFieldRefs(
