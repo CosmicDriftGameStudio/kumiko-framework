@@ -21,7 +21,7 @@ import {
   valueAt,
 } from "./chart-data.ts";
 import { MarkerLegend, MarkerPins } from "./chart-markers.tsx";
-import { ChartLegend, evenYTickValues, YTicks } from "./chart-parts.tsx";
+import { ChartLegend, evenYTickValues, YAxisLabel, YTicks } from "./chart-parts.tsx";
 import { STATUS_TONE_TEXT, type StatusTone } from "./status-badge.tsx";
 
 // Inline SVG charts without a chart dependency. Colors come exclusively from the
@@ -185,6 +185,8 @@ export type TimeseriesYAxis = {
   /** Ready-to-display unit (e.g. "ms"), shown once above the tick labels so
    *  `format` can stay unit-free. */
   readonly unit?: string;
+  /** Ready-to-display axis caption, drawn above the axis at its left edge. */
+  readonly label?: string;
 };
 
 /** Pixel height, or one height per viewport class. `narrowBelowPx` defaults
@@ -351,7 +353,12 @@ export function TimeseriesChart({
     yAxis === undefined
       ? []
       : yMax === undefined
-        ? niceYTicks(dataMax, yAxis.ticks)
+        ? niceYTicks(
+            dataMax,
+            yAxis.ticks,
+            values.every(Number.isInteger) &&
+              drawableLines.every((line) => Number.isInteger(line.value)),
+          )
         : linearYTicks(yMax, yAxis.ticks);
   const maxValue = yTicks.length > 0 ? (yTicks[yTicks.length - 1] ?? dataMax) : dataMax;
   const yOf = (value: number) => chartHeight - (value / maxValue) * chartHeight;
@@ -511,40 +518,43 @@ export function TimeseriesChart({
       {yAxis === undefined ? (
         plot
       ) : (
-        <div className={cn("flex gap-1.5", yAxis.unit !== undefined && "pt-4")}>
-          <div
-            aria-hidden="true"
-            className={cn(
-              "relative w-12 shrink-0 text-right text-[11px] text-muted-foreground",
-              heightClass,
-            )}
-            style={heightStyle}
-          >
-            {yAxis.unit !== undefined && (
-              <span
-                data-testid={testId === undefined ? undefined : `${testId}-y-unit`}
-                data-y-unit=""
-                className="absolute right-0 bottom-full mb-1 whitespace-nowrap leading-none"
-              >
-                {yAxis.unit}
-              </span>
-            )}
-            {yTicks.map((tick, index) => (
-              <span
-                key={tick}
-                data-y-label=""
-                className={cn(
-                  "absolute right-0 whitespace-nowrap leading-none",
-                  yTickPosition(index, yTicks.length),
-                )}
-                style={{ top: `${(yOf(tick) / chartHeight) * 100}%` }}
-              >
-                {(yAxis.format ?? String)(tick)}
-              </span>
-            ))}
+        <>
+          {yAxis.label !== undefined && <YAxisLabel>{yAxis.label}</YAxisLabel>}
+          <div className={cn("flex gap-1.5", yAxis.unit !== undefined && "pt-4")}>
+            <div
+              aria-hidden="true"
+              className={cn(
+                "relative w-12 shrink-0 text-right text-[11px] text-muted-foreground",
+                heightClass,
+              )}
+              style={heightStyle}
+            >
+              {yAxis.unit !== undefined && (
+                <span
+                  data-testid={testId === undefined ? undefined : `${testId}-y-unit`}
+                  data-y-unit=""
+                  className="absolute right-0 bottom-full mb-1 whitespace-nowrap leading-none"
+                >
+                  {yAxis.unit}
+                </span>
+              )}
+              {yTicks.map((tick, index) => (
+                <span
+                  key={tick}
+                  data-y-label=""
+                  className={cn(
+                    "absolute right-0 whitespace-nowrap leading-none",
+                    yTickPosition(index, yTicks.length),
+                  )}
+                  style={{ top: `${(yOf(tick) / chartHeight) * 100}%` }}
+                >
+                  {(yAxis.format ?? String)(tick)}
+                </span>
+              ))}
+            </div>
+            <div className="min-w-0 flex-1">{plot}</div>
           </div>
-          <div className="min-w-0 flex-1">{plot}</div>
-        </div>
+        </>
       )}
       {lineSet !== undefined && (
         <div className="mt-2">
@@ -623,9 +633,15 @@ function niceCeil(max: number): number {
   return step * magnitude;
 }
 
-function niceYTicks(max: number, tickCount: number): readonly number[] {
-  const count = clampTickCount(tickCount);
-  const step = niceCeil(max / (count - 1));
+// Whole-number data gets whole-number ticks only, so a maximum of 1 reads 0 and 1 instead of 0, 0.5, 1.
+function niceYTicks(max: number, tickCount: number, wholeNumbers = false): readonly number[] {
+  const requested = clampTickCount(tickCount);
+  const step = wholeNumbers
+    ? Math.max(1, niceCeil(max / (requested - 1)))
+    : niceCeil(max / (requested - 1));
+  const count = wholeNumbers
+    ? Math.max(2, Math.min(requested, Math.ceil(max / step - 1e-9) + 1))
+    : requested;
   // toPrecision strips float noise such as 3 * 0.2 = 0.6000000000000001 from labels and keys.
   return Array.from({ length: count }, (_, i) => Number((i * step).toPrecision(12)));
 }
@@ -637,6 +653,18 @@ function linearYTicks(max: number, tickCount: number): readonly number[] {
 }
 
 const BAR_LABEL_TARGET = 8;
+const BAR_Y_TICK_COUNT = 3;
+
+function barYAxisOf(totals: readonly number[]): {
+  readonly yTickValues: readonly number[];
+  readonly max: number;
+} {
+  const maxTotal = Math.max(...totals);
+  const yTickValues = totals.every(Number.isInteger)
+    ? niceYTicks(maxTotal, BAR_Y_TICK_COUNT, true)
+    : evenYTickValues(niceCeil(maxTotal));
+  return { yTickValues, max: yTickValues[yTickValues.length - 1] ?? niceCeil(maxTotal) };
+}
 
 /** Vertically stacked bars per bucket (x axis = bucket, not time).
  *  The last bucket carries `todayLabel` when it contains `windowEndMs` and
@@ -655,6 +683,7 @@ export function StackedBarChart({
   formatValueLabel = formatAxisValue,
   highlightLast = false,
   hideYAxis = false,
+  yAxisLabel,
   hideLegend = false,
   labelEveryBucket = false,
   lastBucketLabel = "today",
@@ -678,6 +707,8 @@ export function StackedBarChart({
   /** The last bar keeps its color, the others are lighter. */
   readonly highlightLast?: boolean;
   readonly hideYAxis?: boolean;
+  /** Ready-to-display caption above the y axis; hidden with `hideYAxis`. */
+  readonly yAxisLabel?: string;
   readonly hideLegend?: boolean;
   /** A label under every bar instead of about eight evenly spaced ones. */
   readonly labelEveryBucket?: boolean;
@@ -690,7 +721,7 @@ export function StackedBarChart({
   if (times.length === 0) return <div data-testid={testId}>{emptyContent}</div>;
 
   const totals = times.map((atMs) => series.reduce((sum, s) => sum + valueAt(s, atMs), 0));
-  const max = niceCeil(Math.max(...totals));
+  const { yTickValues, max } = barYAxisOf(totals);
   const lastIdx = times.length - 1;
   const lastAtMs = times[lastIdx] ?? 0;
   const prevAtMs = times[lastIdx - 1];
@@ -703,10 +734,11 @@ export function StackedBarChart({
 
   return (
     <div data-testid={testId} className="flex flex-col gap-3">
+      {!hideYAxis && yAxisLabel !== undefined && <YAxisLabel>{yAxisLabel}</YAxisLabel>}
       <div className="flex gap-2">
         {!hideYAxis && (
           <YTicks
-            values={evenYTickValues(max)}
+            values={yTickValues}
             formatValue={formatAxisValue}
             className={cn("h-40 pb-5", plotTopPadding)}
           />

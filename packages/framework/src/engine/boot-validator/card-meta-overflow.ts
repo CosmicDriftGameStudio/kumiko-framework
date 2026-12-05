@@ -4,6 +4,7 @@ import type {
   EditRelatedListSection,
   EntityListScreenDefinition,
   ListColumnSpec,
+  ListRowAction,
 } from "@cosmicdrift/kumiko-types/screen";
 import {
   CARD_META_MAX,
@@ -214,7 +215,7 @@ function rowOpensRecordWithField(
   );
 }
 
-function hasRowClickAction(rowActions: EntityListScreenDefinition["rowActions"]): boolean {
+function hasRowClickAction(rowActions: readonly ListRowAction[] | undefined): boolean {
   return rowActions?.some((action) => "rowClick" in action && action.rowClick === true) === true;
 }
 

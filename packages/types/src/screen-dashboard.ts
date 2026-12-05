@@ -316,6 +316,8 @@ export type DashboardChartSpec = {
   readonly yMax?: number;
   /** Only for chart "timeseries": plot height in px. Default 64, a sparkline; a wide panel that is the page's main chart wants about 150. */
   readonly plotHeight?: number;
+  /** Only for chart "timeseries" and "stacked-bars": i18n key of a small caption above the y axis, e.g. what the numbers count. Default none. */
+  readonly yAxisLabel?: string;
 };
 
 export type DashboardChartPanel = DashboardPanelQueryOptions &

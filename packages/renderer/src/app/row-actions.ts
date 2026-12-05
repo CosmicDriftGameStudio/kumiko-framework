@@ -1,5 +1,6 @@
 import type {
   EntityEditScreenDefinition,
+  ListRowAction,
   RowAction,
   RowActionActive,
   RowActionClientAction,
@@ -60,7 +61,7 @@ export function evalRowExtractor(
   return Object.fromEntries(Object.entries(extractor.map).map(([to, from]) => [to, row[from]]));
 }
 
-export function isWriteHandlerRowAction(action: RowAction): action is RowActionWriteHandler {
+export function isWriteHandlerRowAction(action: ListRowAction): action is RowActionWriteHandler {
   return action.kind === "writeHandler" || action.kind === undefined;
 }
 
@@ -170,7 +171,7 @@ export function isRowActionDisabled(
 }
 
 export function rowDisabledPredicate(
-  action: Pick<RowAction, "disabled" | "disabledReason">,
+  action: Pick<ListRowAction, "disabled" | "disabledReason">,
   translate: Translate,
 ): {
   readonly isDisabled?: (row: ListRowViewModel) => boolean;
@@ -318,7 +319,7 @@ export function runDrawerRowAction(
 /** The action that claims the row-body click (`rowClick: true`); the boot
  *  validator allows at most one per list. */
 export function findRowClickAction(
-  rowActions: readonly RowAction[] | undefined,
+  rowActions: readonly ListRowAction[] | undefined,
 ): RowActionNavigate | RowActionDrawer | undefined {
   return rowActions?.find(
     (a): a is RowActionNavigate | RowActionDrawer =>
@@ -346,9 +347,9 @@ export function buildDrawerRowAction(
 // Prepends defaultEditRowAction unless a declared action already claims id
 // "edit" — declared wins.
 function mergeDefaultEditAction(
-  rowActions: readonly RowAction[] | undefined,
+  rowActions: readonly ListRowAction[] | undefined,
   defaultEditRowAction: RowActionNavigate | undefined,
-): readonly RowAction[] {
+): readonly ListRowAction[] {
   const declaredHasEdit = rowActions?.some((a) => a.id === "edit") === true;
   return defaultEditRowAction !== undefined && !declaredHasEdit
     ? [defaultEditRowAction, ...(rowActions ?? [])]
@@ -454,6 +455,37 @@ export function buildClientActionRowAction(
   };
 }
 
+/** A list row's download: the same query contract as a bulk download, with the row's id as the only selected id. A failure rejects, so the row-action trigger toasts it. */
+export function buildDownloadRowAction(
+  action: RowActionDownload,
+  translate: Translate,
+  dispatcher: Dispatcher,
+  downloadUrl: UrlDownloader,
+): DataTableRowAction {
+  const { visible } = action;
+  return {
+    id: action.id,
+    label: resolveRowText(action.label, translate, {}),
+    ...(action.style !== undefined && { style: action.style }),
+    ...(action.display !== undefined && { display: action.display }),
+    icon: resolveActionIcon(action.id, action.icon) ?? "download",
+    onTrigger: (row: ListRowViewModel) =>
+      runDownloadQuery(
+        dispatcher,
+        action.query,
+        action.payload !== undefined
+          ? evalRowExtractor(action.payload, row.values)
+          : { ids: [row.id] },
+        translate,
+        downloadUrl,
+      ),
+    ...(visible !== undefined && {
+      isVisible: (row: ListRowViewModel) => evalFieldCondition(visible, row.values),
+    }),
+    ...rowDisabledPredicate(action, translate),
+  };
+}
+
 // Builds the DataTable-ready row-action set for a query-driven row source
 // (projectionList, relatedList) — navigate dispatches through
 // runProjectionRowNavigate, writeHandler dispatches through the shared
@@ -461,7 +493,9 @@ export function buildClientActionRowAction(
 // projectionList's rowActions and a projectionDetail relatedList section's
 // rowActions can't drift apart (fw editable-detail-screens).
 export function buildProjectionRowActions(options: {
-  readonly rowActions: readonly RowAction[] | undefined;
+  readonly rowActions: readonly ListRowAction[] | undefined;
+  /** Saves a download row action's file; without it (native) download actions are dropped. */
+  readonly downloadUrl?: UrlDownloader;
   readonly translate: Translate;
   readonly dispatcher: Dispatcher | undefined;
   readonly nav: NavApi;
@@ -486,6 +520,7 @@ export function buildProjectionRowActions(options: {
     defaultEditRowAction,
     host,
     clientActions,
+    downloadUrl,
   } = options;
   const effectiveActions = mergeDefaultEditAction(rowActions, defaultEditRowAction);
   if (effectiveActions.length === 0) return undefined;
@@ -505,6 +540,12 @@ export function buildProjectionRowActions(options: {
     }
     if (action.kind === "clientAction") {
       out.push(buildClientActionRowAction(action, translate, clientActions, refetch));
+      continue;
+    }
+    if (action.kind === "download") {
+      if (dispatcher !== undefined && downloadUrl !== undefined) {
+        out.push(buildDownloadRowAction(action, translate, dispatcher, downloadUrl));
+      }
       continue;
     }
     // writeHandler (default-kind) — a swallowed failure result must become a

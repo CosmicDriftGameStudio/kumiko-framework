@@ -28,7 +28,7 @@ import type { $ZodType } from "zod/v4/core";
 import { bootRuleError } from "./boot-rule.ts";
 import { HANDLER_FIELD_REFERENCE_RULES } from "./handler-field-references-rules.ts";
 
-// Drills through wrapper types (.nullable(), .optional(), .default()) a
+// Drills through wrapper types (.nullable(), .optional(), .default(), .catch()) a
 // handler's schema may use around its actual object/array shape — e.g. a
 // detail query returning `Row | null` when the record doesn't exist.
 // Bounded to avoid looping on a pathological schema.
@@ -38,7 +38,8 @@ function unwrapZodType(schema: ZodType): ZodType {
     if (
       current instanceof ZodOptional ||
       current instanceof ZodNullable ||
-      current instanceof ZodDefault
+      current instanceof ZodDefault ||
+      current instanceof ZodCatch
     ) {
       // @cast-boundary schema-walk — Zod v4's .unwrap() types its result as
       // the core $ZodType, not the z.ZodType wrapper; same runtime instance

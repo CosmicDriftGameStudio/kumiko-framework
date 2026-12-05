@@ -543,6 +543,14 @@ function stackedBarsWithinDays(
   }));
 }
 
+const TALL_PLOT_MIN_HEIGHT_PX = 120;
+
+// The 64px sparkline fits three labels; a plot of a real chart height has room for five.
+function yTickCountFor(height: TimeseriesHeight | undefined): number {
+  const wideHeight = typeof height === "object" ? height.wide : height;
+  return wideHeight !== undefined && wideHeight >= TALL_PLOT_MIN_HEIGHT_PX ? 5 : 3;
+}
+
 export function ChartPlot({
   spec: panel,
   data,
@@ -625,6 +633,7 @@ export function ChartPlot({
         formatValueLabel={formats.formatPanelCompactNumber(panel.valueFormat)}
         highlightLast={panel.highlightLast === true}
         hideYAxis={panel.hideYAxis === true}
+        {...(panel.yAxisLabel !== undefined && { yAxisLabel: translate(panel.yAxisLabel) })}
         hideLegend={panel.hideLegend === true}
         labelEveryBucket={panel.labelEveryBucket === true}
         {...(panel.lastBucketLabel !== undefined && {
@@ -706,11 +715,14 @@ export function ChartPlot({
       {...((panel.valueFormat !== undefined ||
         panel.unit !== undefined ||
         panel.yMax !== undefined ||
+        panel.plotHeight !== undefined ||
+        panel.yAxisLabel !== undefined ||
         thresholds.length > 0) && {
         yAxis: {
-          ticks: 3,
+          ticks: yTickCountFor(plotHeight),
           format: formats.formatPanelAxisValue(panel.valueFormat),
           ...(panel.unit !== undefined && { unit: translate(panel.unit) }),
+          ...(panel.yAxisLabel !== undefined && { label: translate(panel.yAxisLabel) }),
         },
       })}
       {...(thresholds.length > 0 && {

@@ -180,6 +180,7 @@ export type {
   ListColumnSpec,
   ListEmptyStateSpec,
   ListFacetSpec,
+  ListRowAction,
   ListRowDecoration,
   ListSortOption,
   ListSortSpec,

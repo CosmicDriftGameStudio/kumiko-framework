@@ -84,6 +84,10 @@ export function evenYTickValues(max: number): readonly number[] {
   return Array.from({ length: Y_TICK_COUNT }, (_, i) => (max / (Y_TICK_COUNT - 1)) * i);
 }
 
+export function YAxisLabel({ children }: { readonly children: string }): ReactNode {
+  return <div className="pb-1 text-[11px] leading-none text-muted-foreground">{children}</div>;
+}
+
 export function YTicks({
   values,
   formatValue,

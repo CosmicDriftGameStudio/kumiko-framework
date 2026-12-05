@@ -1,7 +1,7 @@
 import {
   type EntityListScreenDefinition,
   entityHasFilterableFields,
-  type RowAction,
+  type ListRowAction,
 } from "@cosmicdrift/kumiko-types/screen";
 import { LIST_ROW_META_COLUMNS } from "../../ui-types/list-row-meta.ts";
 import { normalizeListColumn } from "../screen-helpers.ts";
@@ -133,7 +133,7 @@ function checkSortSpecColumn(
 function checkDetailNavigate(feature: FeatureDefinition, screen: EntityListScreenDefinition): void {
   // skip: only lists with a detail screen need a navigate row action
   if (!hasEntityEditDetail(feature, screen.entity)) return;
-  const opensDetailInDrawer = (action: RowAction): boolean => {
+  const opensDetailInDrawer = (action: ListRowAction): boolean => {
     if (action.kind !== "drawer" || action.rowClick !== true) return false;
     const target = feature.screens[action.screen];
     // A detail without detailFor names its record only through its query, so only a different detailFor rules it out.

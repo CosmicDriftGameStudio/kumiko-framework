@@ -1936,6 +1936,7 @@ type TimeseriesYAxis = {
   ticks: number; // Number of gridlines including the zero baseline (min 2).
   format?: (value: number) => string; // Label text per tick value (unit, locale).
   unit?: string; // Ready-to-display unit (e.g. "ms"), shown once above the tick labels so `format` can stay unit-free.
+  label?: string; // Ready-to-display axis caption, drawn above the axis at its left edge.
 };
 type ToastOptions = {
   title: string;

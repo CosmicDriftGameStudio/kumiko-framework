@@ -1,8 +1,8 @@
 import { conditionFields } from "../screen-helpers.ts";
 import type {
   FieldCondition,
+  ListRowAction,
   RelatedListToolbarAction,
-  RowAction,
   RowFieldExtractor,
   ToolbarAction,
 } from "../types/screen.ts";
@@ -75,7 +75,7 @@ function checkVisibleFieldRef(
 
 function checkTypeToConfirmFieldRef(
   site: ActionFieldRefSite,
-  action: RowAction | ToolbarAction | RelatedListToolbarAction,
+  action: ListRowAction | ToolbarAction | RelatedListToolbarAction,
   fieldNames: ReadonlySet<string>,
   rowMeta: ReadonlySet<string>,
   derivedFieldNames: ReadonlySet<string>,
@@ -126,7 +126,7 @@ export function validateActionFieldRefs(
   screenId: string,
   actionKind: "rowAction" | "toolbarAction" | "fieldAction",
   actionId: string,
-  action: RowAction | ToolbarAction | RelatedListToolbarAction,
+  action: ListRowAction | ToolbarAction | RelatedListToolbarAction,
   fieldNames: ReadonlySet<string>,
   rowMeta: ReadonlySet<string>,
   derivedFieldNames: ReadonlySet<string> = NO_DERIVED_FIELDS,

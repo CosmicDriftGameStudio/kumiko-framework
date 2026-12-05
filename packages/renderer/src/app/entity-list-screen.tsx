@@ -1,7 +1,7 @@
 import type {
   EntityDefinition,
   EntityListScreenDefinition,
-  RowAction,
+  ListRowAction,
   RowActionNavigate,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { evalFieldCondition } from "@cosmicdrift/kumiko-framework/ui-types";
@@ -65,6 +65,7 @@ import { navigateWithReturnTo, useReturnHost } from "./return-to.tsx";
 import {
   buildClientActionRowAction,
   buildDefaultEditRowAction,
+  buildDownloadRowAction,
   buildDrawerRowAction,
   buildWriteHandlerRowAction,
   findRowClickAction,
@@ -244,8 +245,10 @@ function buildListRowActions({
   runNavigate,
   refresh,
   openDrawer,
+  downloadUrl,
 }: {
   readonly screen: EntityListScreenDefinition;
+  readonly downloadUrl: ReturnType<typeof useUrlDownloader>;
   readonly defaultEditScreen: ReturnType<typeof findEditScreenFor>;
   readonly translate: Translate;
   readonly dispatcher: ReturnType<typeof useOptionalDispatcher>;
@@ -261,11 +264,11 @@ function buildListRowActions({
     declaredHasEdit || screen.allowEdit === false
       ? undefined
       : buildDefaultEditRowAction(defaultEditScreen);
-  const effectiveActions: readonly RowAction[] =
+  const effectiveActions: readonly ListRowAction[] =
     defaultEditRowAction !== undefined ? [defaultEditRowAction, ...declared] : declared;
   if (effectiveActions.length === 0) return undefined;
   return effectiveActions
-    .map((action: RowAction): DataTableRowAction | null => {
+    .map((action: ListRowAction): DataTableRowAction | null => {
       // The navigate variant needs no dispatcher; nav is always present
       // (provider from createKumikoApp).
       if (action.kind === "navigate") return buildNavigateRowAction(action, translate, runNavigate);
@@ -274,6 +277,11 @@ function buildListRowActions({
         return buildClientActionRowAction(action, translate, clientActions, refresh);
       }
       if (dispatcher === undefined) return null;
+      if (action.kind === "download") {
+        return downloadUrl === undefined
+          ? null
+          : buildDownloadRowAction(action, translate, dispatcher, downloadUrl);
+      }
       return buildWriteHandlerRowAction(
         action,
         translate,
@@ -730,6 +738,7 @@ function EntityListBody({
   }, [hasRowActions, dispatcher, screen.id]);
   const runNavigate = useRowNavigateRunner({ schema, entityName: screen.entity });
 
+  const downloadUrl = useUrlDownloader();
   const rowActions = useMemo(
     () =>
       buildListRowActions({
@@ -741,9 +750,11 @@ function EntityListBody({
         runNavigate,
         refresh: refreshRowsAfterWrite,
         openDrawer,
+        downloadUrl,
       }),
     [
       screen,
+      downloadUrl,
       defaultEditScreen,
       effectiveTranslate,
       dispatcher,
@@ -772,7 +783,6 @@ function EntityListBody({
   const bulk = trashActive ? undefined : declaredBulk;
 
   const saveTextFile = useTextFileSaver();
-  const downloadUrl = useUrlDownloader();
   // ToolbarActions: Schema → Resolved-Form (analog rowActions), shared with
   // projectionList and relatedList sections via buildProjectionToolbarActions.
   const resolvedToolbarActions = useMemo(

@@ -3,6 +3,7 @@ import type { QueryHandlerDef } from "@cosmicdrift/kumiko-types/handlers";
 import type {
   DashboardScreenDefinition,
   EditLayout,
+  ListRowAction,
   ProjectionDetailAction,
   ScreenDefinition,
   ToolbarAction,
@@ -80,6 +81,17 @@ function checkVisibleWhenQueryRef(
   });
 }
 
+function checkRowDownloadQueryRefs(
+  queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
+  where: string,
+  rowActions: readonly ListRowAction[] | undefined,
+): void {
+  for (const action of rowActions ?? []) {
+    if (action.kind !== "download") continue;
+    checkQueryRef(queryHandlers, action.query, () => `${where} rowAction "${action.id}" download`);
+  }
+}
+
 // relatedList is currently only reachable on projectionDetail — screens.ts
 // rejects it outright on entityEdit/actionForm/configEdit. Walking
 // the shared EditLayout uniformly here (instead of excluding those three
@@ -118,6 +130,11 @@ function checkEditLayoutQueryRefs(
       section.query,
       () =>
         `[Feature ${featureName}] Screen "${screenId}" (${screenType}) relatedList section "${section.title}"`,
+    );
+    checkRowDownloadQueryRefs(
+      queryHandlers,
+      `[Feature ${featureName}] Screen "${screenId}" (${screenType}) relatedList section "${section.title}"`,
+      section.rowActions,
     );
   }
 }
@@ -425,6 +442,11 @@ function checkScreenQueryRefs(
       () => `[Feature ${featureName}] Screen "${screenId}" (projectionList)`,
     );
     checkToolbarQueryRefs(queryHandlers, featureName, screenId, screen);
+    checkRowDownloadQueryRefs(
+      queryHandlers,
+      `[Feature ${featureName}] Screen "${screenId}" (projectionList)`,
+      screen.rowActions,
+    );
     checkRowDecorationQueryRef(queryHandlers, featureName, screenId, screen);
     checkEmptyStateParamsQueryRefs(queryHandlers, featureName, screenId, screen);
   } else if (screen.type === "entityList") {
@@ -436,6 +458,11 @@ function checkScreenQueryRefs(
       () => `[Feature ${featureName}] Screen "${screenId}" (entityList)`,
     );
     checkToolbarQueryRefs(queryHandlers, featureName, screenId, screen);
+    checkRowDownloadQueryRefs(
+      queryHandlers,
+      `[Feature ${featureName}] Screen "${screenId}" (entityList)`,
+      screen.rowActions,
+    );
     checkRowDecorationQueryRef(queryHandlers, featureName, screenId, screen);
     checkEmptyStateParamsQueryRefs(queryHandlers, featureName, screenId, screen);
     if (screen.expandableRow !== undefined) {

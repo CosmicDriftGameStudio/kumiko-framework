@@ -397,6 +397,7 @@ export type {
   ListColumnHint,
   ListColumnSpec,
   ListPaginationMode,
+  ListRowAction,
   ListRowDecoration,
   ListSortDir,
   ListSortOption,

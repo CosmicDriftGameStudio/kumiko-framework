@@ -16,10 +16,10 @@ import type {
   ListBadgeTone,
   ListColumnSpec,
   ListPaginationMode,
+  ListRowAction,
   ListRowDecoration,
   ListSortOption,
   ListSortSpec,
-  RowAction,
   RowActionDownload,
   RowActionMode,
   RowFieldExtractor,
@@ -148,7 +148,7 @@ export type ProjectionListScreenDefinition = {
   /** Computed row fields from an app query, merged into the query rows; see `ListRowDecoration`. */
   readonly rowDecoration?: ListRowDecoration;
   readonly rowRenderer?: PlatformComponent;
-  readonly rowActions?: readonly RowAction[];
+  readonly rowActions?: readonly ListRowAction[];
   /** Layout of the row-action column — see `RowActionMode`. */
   readonly rowActionMode?: RowActionMode;
   /** Bulk actions over checkbox-selected rows, each pointing at a writeHandler row action. Adds a checkbox column and a selection bar; without it the list has no checkboxes. */

@@ -16,8 +16,8 @@ import type {
   FieldTextRef,
   ListBulkAction,
   ListEmptyStateSpec,
+  ListRowAction,
   PageHelpSpec,
-  RowAction,
   ScreenDefinition,
   SecretMintScreenDefinition,
   TimelineScreenDefinition,
@@ -220,7 +220,7 @@ function pushActionFormShapedKeys(
   }
 }
 
-function pushRowActionKeys(out: Set<string>, action: RowAction): void {
+function pushRowActionKeys(out: Set<string>, action: ListRowAction): void {
   pushKey(out, typeof action.label === "object" ? action.label.key : action.label);
   pushKey(
     out,

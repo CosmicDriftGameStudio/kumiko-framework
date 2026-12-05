@@ -219,6 +219,7 @@ type DashboardChartSpec = { // Chart look and data contract shared by the dashbo
   thresholds?: DashboardChartThreshold[]; // Only for chart "timeseries": dashed horizontal limit lines in the tone's theme color, each with an optional label at its left end; the y axis always reaches the highest one with some room above.
   yMax?: number; // Only for chart "timeseries": fixed top of the y axis, e.g. 100 for a percentage, so the axis reads 0 to 100 instead of following the data and thresholds.
   plotHeight?: number; // Only for chart "timeseries": plot height in px.
+  yAxisLabel?: string; // Only for chart "timeseries" and "stacked-bars": i18n key of a small caption above the y axis, e.g. what the numbers count.
 };
 type DashboardChartThreshold = { // Horizontal limit line across the plot; `label` is an i18n key shown at the left end of the line, `tone` defaults to "neutral".
   value: number;
@@ -685,6 +686,7 @@ type ListEmptyStateSpec = { // Replacement for the default "no rows" box of a li
   icon?: IconKey; // Leads the `tip`; without a `tip` it draws nothing.
   action?: RowAction;
 };
+type ListRowAction = RowAction | RowActionDownload; // A row action of a projectionList or relatedList: any `RowAction`, or a `download` that fetches the row's file.
 type ListRowDecoration = { // Computed fields for the loaded rows: `query` calls with `{ ...params, ids }`, answering `{ rows: [{ id, ...fields }] }`.
   query: string;
   params?: Readonly<Record<string, unknown>>;
@@ -878,13 +880,13 @@ type RowActionClientAction = {
   successMessage?: string | false; // i18n key of the toast shown after the handler reported `{ ok: true }` (default `kumiko.clientAction.success`); `false` shows no toast.
 };
 type RowActionDisplay = "button" | "link" | "icon" | "responsive" | "text"; // How a row action renders inline in the row-action column.
-type RowActionDownload = { // projectionDetail header action only: runs `query` with a payload from the shown record and downloads the file the query returns.
+type RowActionDownload = { // Runs `query` and downloads the file it returns.
   kind: "download";
   display?: RowActionDisplay;
   id: string;
   label: string | RowI18nRef; // Display text (i18n key); a `RowI18nRef` fills placeholders from the record.
   query: string; // Qualified name of a query that returns `{ fileName: string; url: string }`; the browser downloads the url (http(s) or a same-origin path).
-  payload?: RowFieldExtractor; // Query payload picked from the shown record.
+  payload?: RowFieldExtractor; // Query payload picked from the shown record (header action) or the row (row action).
   visible?: FieldCondition; // Conditional visibility against the shown record.
   disabled?: FieldCondition; // Shown but not clickable while the condition holds.
   disabledReason?: string | RowI18nRef; // i18n key of the sentence that says why the action is disabled.

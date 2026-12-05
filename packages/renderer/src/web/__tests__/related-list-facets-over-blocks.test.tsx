@@ -64,6 +64,7 @@ function renderSection(
   section: EditRelatedListSectionViewModel,
   rows: readonly Record<string, unknown>[],
   payloads: unknown[] = [],
+  framedCard = false,
 ): void {
   const dispatcher = createMockDispatcher({
     query: async (_type: string, payload: unknown) => {
@@ -88,6 +89,7 @@ function renderSection(
                   parentId="o1"
                   record={{ id: "o1" }}
                   featureName="orders"
+                  {...(framedCard && { framedCard: true })}
                 />
               </DispatcherProvider>
             </LiveEventsProvider>
@@ -125,6 +127,21 @@ describe("relatedList facets over text blocks", () => {
 
     await screen.findByRole("button", { name: "EN" });
     expect(screen.queryByTestId("related-text-blocks-value-a")).toBeNull();
+  });
+
+  test("in a framed card the chips sit inside the padded body and the blocks add no own inset", async () => {
+    renderSection(blocks, [{ id: "a", name: "Hint", body: "Look behind the door" }], [], true);
+
+    const chip = await screen.findByRole("button", { name: "EN" });
+    expect(chip.closest('[class*="px-[var(--card-padding)]"]')).not.toBeNull();
+    expect(screen.getByTestId("related-text-blocks").classList.contains("p-4")).toBe(false);
+  });
+
+  test("outside a framed card the blocks keep their own inset", async () => {
+    renderSection(blocks, [{ id: "a", name: "Hint", body: "Look behind the door" }]);
+
+    await screen.findByTestId("related-text-blocks-value-a");
+    expect(screen.getByTestId("related-text-blocks").classList.contains("p-4")).toBe(true);
   });
 });
 
