@@ -189,6 +189,7 @@ export async function bootWorkerProcess(
   });
   const bootCrypto = resolveBootCrypto(envSource, options.masterKey);
   validateBootAndWarnTz(features, {
+    ...(options.appOverrides && { configOverrides: options.appOverrides }),
     env: envSource,
     ...(bootCrypto.entityFieldCipher && { entityFieldCipher: bootCrypto.entityFieldCipher }),
     ...options.validateBootOptions,
