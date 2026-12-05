@@ -2,6 +2,10 @@ import { expect, test } from "bun:test";
 import { withBootValidatorFixture, withEnv } from "@cosmicdrift/kumiko-testing/helpers";
 import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
+import {
+  FILE_PROVIDER_CONFIG_KEY,
+  FILE_STORAGE_PROVIDER_BOOT_SENTINEL,
+} from "../../extension-names.ts";
 import { createEntity } from "../../factories.ts";
 
 function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
@@ -71,7 +75,7 @@ test("file-storage gate accepts a provider override of the config key, not the s
       }),
     ];
     const fixtured = withBootValidatorFixture(features);
-    const key = "file-foundation:config:provider";
+    const key = FILE_PROVIDER_CONFIG_KEY;
     expect(() =>
       validateBootRaw(fixtured, { env: {}, configOverrides: { [key]: "s3-env" } }),
     ).not.toThrow();
@@ -79,7 +83,10 @@ test("file-storage gate accepts a provider override of the config key, not the s
       /FILE_STORAGE_PROVIDER.*required/i,
     );
     expect(() =>
-      validateBootRaw(fixtured, { env: {}, configOverrides: { [key]: "configured" } }),
+      validateBootRaw(fixtured, {
+        env: {},
+        configOverrides: { [key]: FILE_STORAGE_PROVIDER_BOOT_SENTINEL },
+      }),
     ).toThrow(/FILE_STORAGE_PROVIDER.*required/i);
     expect(() => validateBootRaw(fixtured, { env: {}, configOverrides: {} })).toThrow(
       /FILE_STORAGE_PROVIDER.*required/i,

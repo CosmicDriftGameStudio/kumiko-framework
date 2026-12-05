@@ -1,0 +1,55 @@
+import { expect, test } from "bun:test";
+import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
+import {
+  createEntity,
+  defineFeature,
+  FILE_PROVIDER_CONFIG_KEY,
+} from "@cosmicdrift/kumiko-framework/engine";
+import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
+import type { RunProdAppOptions } from "../run-prod-app.ts";
+import { composeProdFeatures, resolveProdBootConfig } from "../run-prod-app-config.ts";
+
+const imageFeature = defineFeature("gallery-app", (r) => {
+  r.entity(
+    createEntity({
+      name: "photo",
+      table: "Photos",
+      fields: { image: { type: "image", personal: false, reason: "is_business_data" } },
+    }),
+  );
+});
+
+async function composeWith(appOverrides: RunProdAppOptions["appOverrides"]): Promise<void> {
+  const options: RunProdAppOptions = {
+    rowLevelSecurity: "off",
+    features: [createConfigFeature(), imageFeature],
+    allowPlaintextPii: "test: file provider boot gate, not PII crypto",
+    ...(appOverrides && { appOverrides }),
+  };
+  const log = createFallbackLogger("test");
+  const config = await resolveProdBootConfig(
+    options,
+    {
+      DATABASE_URL: "postgres://localhost:5432/unused",
+      REDIS_URL: "redis://localhost:6379",
+      JWT_SECRET: "test-runprod-secret-32-chars-min!!",
+    },
+    log,
+    () => {},
+  );
+  try {
+    composeProdFeatures(options, config, log);
+  } finally {
+    await config.bootKms.close();
+  }
+}
+
+test("composeProdFeatures: a file provider set via appOverrides satisfies the boot gate", async () => {
+  await composeWith({ [FILE_PROVIDER_CONFIG_KEY]: "s3-env" });
+});
+
+test("composeProdFeatures: without env or override the boot gate rejects", async () => {
+  await expect(composeWith(undefined)).rejects.toThrow(
+    /file-storage\/provider-env-missing|FILE_STORAGE_PROVIDER/,
+  );
+});

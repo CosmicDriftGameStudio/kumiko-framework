@@ -4,7 +4,7 @@ export const BOOT_ENVIRONMENT_RULES = {
   fileStorageProviderMissing: {
     id: "file-storage/provider-env-missing",
     summary:
-      "An app with file or image fields sets the FILE_STORAGE_PROVIDER environment variable.",
+      "An app with file or image fields sets the FILE_STORAGE_PROVIDER environment variable or the appOverrides entry for the file-provider config key.",
     fix: "Set FILE_STORAGE_PROVIDER in the environment, or pass appOverrides { file-foundation:config:provider: <provider> } to runProdApp/runDevApp.",
   },
   duplicateExposedApi: {

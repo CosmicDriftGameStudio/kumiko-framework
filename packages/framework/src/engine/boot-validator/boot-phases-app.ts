@@ -162,7 +162,7 @@ export function runEnvironmentPhase(
       !(options?.env ?? process.env)[FILE_STORAGE_PROVIDER_ENV]
     ) {
       throw bootRuleError(BOOT_ENVIRONMENT_RULES.fileStorageProviderMissing, {
-        message: `${FILE_STORAGE_PROVIDER_ENV} environment variable is required (file/image fields in use)`,
+        message: `${FILE_STORAGE_PROVIDER_ENV} environment variable or a non-empty appOverrides["${FILE_PROVIDER_CONFIG_KEY}"] is required (file/image fields in use)`,
       });
     }
   });
