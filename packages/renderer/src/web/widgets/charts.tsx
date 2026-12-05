@@ -519,11 +519,7 @@ export function TimeseriesChart({
         plot
       ) : (
         <>
-          {yAxis.label !== undefined && (
-            <YAxisLabel testId={testId === undefined ? undefined : `${testId}-y-label`}>
-              {yAxis.label}
-            </YAxisLabel>
-          )}
+          {yAxis.label !== undefined && <YAxisLabel>{yAxis.label}</YAxisLabel>}
           <div className={cn("flex gap-1.5", yAxis.unit !== undefined && "pt-4")}>
             <div
               aria-hidden="true"
@@ -659,6 +655,17 @@ function linearYTicks(max: number, tickCount: number): readonly number[] {
 const BAR_LABEL_TARGET = 8;
 const BAR_Y_TICK_COUNT = 3;
 
+function barYAxisOf(totals: readonly number[]): {
+  readonly yTickValues: readonly number[];
+  readonly max: number;
+} {
+  const maxTotal = Math.max(...totals);
+  const yTickValues = totals.every(Number.isInteger)
+    ? niceYTicks(maxTotal, BAR_Y_TICK_COUNT, true)
+    : evenYTickValues(niceCeil(maxTotal));
+  return { yTickValues, max: yTickValues[yTickValues.length - 1] ?? niceCeil(maxTotal) };
+}
+
 /** Vertically stacked bars per bucket (x axis = bucket, not time).
  *  The last bucket carries `todayLabel` when it contains `windowEndMs` and
  *  has day granularity. */
@@ -714,12 +721,7 @@ export function StackedBarChart({
   if (times.length === 0) return <div data-testid={testId}>{emptyContent}</div>;
 
   const totals = times.map((atMs) => series.reduce((sum, s) => sum + valueAt(s, atMs), 0));
-  const maxTotal = Math.max(...totals);
-  const wholeNumbers = totals.every(Number.isInteger);
-  const yTickValues = wholeNumbers
-    ? niceYTicks(maxTotal, BAR_Y_TICK_COUNT, true)
-    : evenYTickValues(niceCeil(maxTotal));
-  const max = yTickValues[yTickValues.length - 1] ?? niceCeil(maxTotal);
+  const { yTickValues, max } = barYAxisOf(totals);
   const lastIdx = times.length - 1;
   const lastAtMs = times[lastIdx] ?? 0;
   const prevAtMs = times[lastIdx - 1];
@@ -732,11 +734,7 @@ export function StackedBarChart({
 
   return (
     <div data-testid={testId} className="flex flex-col gap-3">
-      {!hideYAxis && yAxisLabel !== undefined && (
-        <YAxisLabel testId={testId === undefined ? undefined : `${testId}-y-label`}>
-          {yAxisLabel}
-        </YAxisLabel>
-      )}
+      {!hideYAxis && yAxisLabel !== undefined && <YAxisLabel>{yAxisLabel}</YAxisLabel>}
       <div className="flex gap-2">
         {!hideYAxis && (
           <YTicks

@@ -126,8 +126,7 @@ describe("dashboard chart and list options", () => {
         ok({ windowStartMs: day1, windowEndMs: day3, points: dayPoints([0, 1, 1]) }),
     };
     renderDashboard(chartScreen("timeseries", { yAxisLabel: "Sign-ups" }), handler);
-    await waitFor(() => screen.getByTestId("dashboard-chart-main-y-label"));
-    expect(screen.getByTestId("dashboard-chart-main-y-label").textContent).toBe("Sign-ups");
+    await waitFor(() => screen.getByText("Sign-ups"));
   });
 
   test("stacked-bars with whole counts up to 1 labels the axis 0 and 1 only", async () => {
@@ -135,7 +134,7 @@ describe("dashboard chart and list options", () => {
       "demo:query:metric:chart": () =>
         ok({ windowStartMs: day1, windowEndMs: day3, points: dayPoints([0, 1, 1]) }),
     });
-    await waitFor(() => screen.getByTestId("dashboard-chart-main-y-label"));
+    await waitFor(() => screen.getByText("Sign-ups"));
     const chart = screen.getByTestId("dashboard-chart-main");
     expect(chart.textContent).not.toContain("0.5");
     expect(chart.textContent).not.toContain("0,5");
