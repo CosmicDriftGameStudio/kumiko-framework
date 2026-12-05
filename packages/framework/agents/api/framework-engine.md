@@ -1174,7 +1174,7 @@ type ListFacetSpec =
     label: string;
     narrowPlacement?: "behind-filter"; // Below `sm` the facet opens behind the filter icon next to the search field.
     display?: "select" | "chips" | "segment"; // How the facet is drawn: a dropdown (default), a row of single-choice chips with an "All" chip, or a segment toggle at the right of the toolbar.
-    allLabel?: string | false; // i18n key replacing the default "All" chip text (chips and segment display only); `false` draws no "All" chip, so without a choice `defaultFilters` (relatedList, projectionList, entityList) or no filter applies.
+    allLabel?: string | false; // i18n key replacing the default "All" chip text (chips and segment display only); `false` draws no "All" chip, so without a choice `defaultFilters` (relatedList, projectionList) or no filter applies.
     optionTonesField?: string; // relatedList only: field of the enclosing detail record holding a `{ [optionValue]: ListBadgeTone }` map; a tone from it wins over the option's own `tone`.
     options: { value: string; label: string; tone?: ListBadgeTone; }[];
   }

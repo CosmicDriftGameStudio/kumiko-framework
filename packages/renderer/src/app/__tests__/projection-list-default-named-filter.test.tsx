@@ -249,6 +249,20 @@ describe("projectionList defaultFilters", () => {
     expect(table.filterValues?.["language"]).toEqual(["en"]);
   });
 
+  test("with a default named filter the shown facet values equal the sent filters", async () => {
+    renderList(
+      false,
+      {},
+      { ...withDefault, ...{ defaultNamedFilter: "open", namedFilters: screen.namedFilters } },
+    );
+    const table = await capturedTable();
+    await waitFor(() => expect(queryCalls.length).toBeGreaterThan(0));
+    const sent = filtersOf(queryCalls[0]?.payload);
+    expect(table.filterValues?.["language"] ?? []).toEqual(
+      JSON.stringify(sent ?? []).includes('"de"') ? ["de"] : [],
+    );
+  });
+
   test("picking the other value and then resetting returns to the default", async () => {
     renderList(false, {}, withDefault);
     const table = await capturedTable();

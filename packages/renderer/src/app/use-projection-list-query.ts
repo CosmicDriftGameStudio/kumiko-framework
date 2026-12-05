@@ -46,15 +46,24 @@ function resolveActiveSort(
 export function useProjectionListQuery(input: ProjectionListQueryInput) {
   const { screen, featureName, effectiveTranslate, entity, searchable, sortable, paginated } =
     input;
+  // A default named filter is active while the URL names none; the hook drops author defaults only for a
+  // URL-named filter, so drop them here too or the UI would show a choice the query never sends.
   const defaultFilters = useMemo(
-    () => normalizeDefaultFilters(screen.defaultFilters),
-    [screen.defaultFilters],
+    () =>
+      screen.defaultNamedFilter === undefined
+        ? normalizeDefaultFilters(screen.defaultFilters)
+        : normalizeDefaultFilters(undefined),
+    [screen.defaultFilters, screen.defaultNamedFilter],
   );
   const fieldsWithoutAll = useMemo(
     () =>
       new Set(
         (screen.facets ?? []).flatMap((facet) =>
-          facet.type === "select" && facet.allLabel === false ? [facet.field] : [],
+          facet.type === "select" &&
+          (facet.display === "chips" || facet.display === "segment") &&
+          facet.allLabel === false
+            ? [facet.field]
+            : [],
         ),
       ),
     [screen.facets],

@@ -168,6 +168,6 @@ describe("download header action", () => {
   });
 
   test("an unregistered query fails", () => {
-    expect(ruleIdsOf([detailWithActions([download], false)]).length).toBeGreaterThan(0);
+    expect(ruleIdsOf([detailWithActions([download], false)])).toContain("query/not-registered");
   });
 });
