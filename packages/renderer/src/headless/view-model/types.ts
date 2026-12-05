@@ -16,6 +16,7 @@ import type {
   ListBulkAction,
   ListColumnSpec,
   ListFacetSpec,
+  ListRowAction,
   ListSortSpec,
   OptionsQueryPayload,
   PageHelpSpec,
@@ -654,7 +655,7 @@ export type EditRelatedListSectionViewModel = Pick<
   readonly facets?: readonly ListFacetSpec[];
   readonly defaultFilters?: EditRelatedListSection["defaultFilters"];
   readonly rowClick?: { readonly entity: string; readonly idColumn?: string };
-  readonly rowActions?: readonly RowAction[];
+  readonly rowActions?: readonly ListRowAction[];
   readonly rowActionMode?: RowActionMode;
   readonly bulkActions?: readonly ListBulkAction[];
   readonly rowTone?: RelatedListRowTone | readonly RelatedListRowTone[];

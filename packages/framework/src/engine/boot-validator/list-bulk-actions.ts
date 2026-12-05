@@ -8,8 +8,8 @@ import {
   type FieldCondition,
   LIST_BULK_ACTION_KEYS,
   LIST_BULK_FORM_ACTION_KEYS,
+  type ListRowAction,
   MAX_BULK_SELECTION,
-  type RowAction,
 } from "../types/screen.ts";
 import { bootRuleError } from "./boot-rule.ts";
 import { assertConditionShape } from "./condition-shape.ts";
@@ -26,7 +26,7 @@ function validateBulkActionTarget(
   where: string,
   bulkId: string,
   target: unknown,
-  rowActions: readonly RowAction[],
+  rowActions: readonly ListRowAction[],
 ): void {
   if (typeof target !== "string" || target === "") {
     throw bootRuleError(LIST_BULK_ACTION_RULES.rowActionMissing, {
@@ -278,7 +278,7 @@ function validateBulkTypeToConfirm(
   where: string,
   bulkId: string,
   entry: Readonly<Record<string, unknown>>,
-  rowActions: readonly RowAction[],
+  rowActions: readonly ListRowAction[],
 ): void {
   const typeToConfirm = entry["typeToConfirm"];
   if (typeToConfirm === undefined) {
@@ -362,7 +362,7 @@ function validateBulkRowActionEntry(
   where: string,
   bulkId: string,
   entry: Readonly<Record<string, unknown>>,
-  rowActions: readonly RowAction[],
+  rowActions: readonly ListRowAction[],
 ): void {
   validateBulkActionTarget(where, bulkId, entry["rowAction"], rowActions);
   validateBulkTypeToConfirm(where, bulkId, entry, rowActions);
@@ -372,7 +372,7 @@ function validateBulkRowActionEntry(
 export function validateListBulkActions(
   where: string,
   bulkActions: unknown,
-  rowActions: readonly RowAction[] | undefined,
+  rowActions: readonly ListRowAction[] | undefined,
   featureName: string,
   lookups: NavigateTargetLookups,
   featureMap: ReadonlyMap<string, FeatureDefinition>,

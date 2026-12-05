@@ -4,7 +4,12 @@ import { rowMetaFieldNames } from "../../db/table-builder.ts";
 import { qualifyEntityName } from "../qualified-name.ts";
 import { getAllowedFilterOps, isFieldFilterable } from "../screen-filter-ops.ts";
 import { normalizeListColumn } from "../screen-helpers.ts";
-import type { EntityListScreenDefinition, RowAction, ToolbarAction } from "../types/screen.ts";
+import type {
+  EntityListScreenDefinition,
+  ListRowAction,
+  RowAction,
+  ToolbarAction,
+} from "../types/screen.ts";
 import { bootRuleError } from "./boot-rule.ts";
 import { isSortableSqlDerivedField } from "./derived-sql-fields.ts";
 import { validateEntityListAggregateOptions } from "./entity-list-aggregate-options.ts";
@@ -244,7 +249,7 @@ function validateEntityListRowAction(
   screen: EntityListScreenDefinition,
   fields: EntityListFields,
   decoration: RowDecorationFields | undefined,
-  action: RowAction,
+  action: ListRowAction,
 ): void {
   const featureName = ctx.feature.name;
   validateListActionTargets(
@@ -260,6 +265,8 @@ function validateEntityListRowAction(
     (navigateAction, target) =>
       rejectCrossFeatureEditTargetWithoutEntityId(featureName, screenId, navigateAction, target),
   );
+  // skip: a download row action sends only the row id unless it picks a payload; nothing to pin here
+  if (action.kind === "download") return;
   // skip: an undeclared decoration outputSchema leaves the action's field names unpinnable
   if (decoration?.kind === "opaque") return;
   validateActionFieldRefs(

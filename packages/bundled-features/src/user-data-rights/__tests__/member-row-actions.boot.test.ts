@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { type RowAction, validateBoot } from "@cosmicdrift/kumiko-framework/engine";
+import { validateBoot } from "@cosmicdrift/kumiko-framework/engine";
 import { createFilesFeature } from "@cosmicdrift/kumiko-framework/files";
+import type { ListRowAction } from "@cosmicdrift/kumiko-framework/ui-types";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/feature.ts";
 import { createConfigFeature } from "../../config/feature.ts";
@@ -30,14 +31,20 @@ function userDataRightsStack() {
   ];
 }
 
-function memberRowActionsOf(tenant: ReturnType<typeof createTenantFeature>): readonly RowAction[] {
+function memberRowActionsOf(
+  tenant: ReturnType<typeof createTenantFeature>,
+): readonly ListRowAction[] {
   const screen = tenant.screens[MEMBERS_SCREEN_ID];
   if (screen?.type !== "projectionList") throw new Error("expected projectionList");
   return screen.rowActions ?? [];
 }
 
-const writeHandlerOf = (action: RowAction | undefined): string | undefined =>
-  action && action.kind !== "navigate" && action.kind !== "drawer" && action.kind !== "clientAction"
+const writeHandlerOf = (action: ListRowAction | undefined): string | undefined =>
+  action &&
+  action.kind !== "navigate" &&
+  action.kind !== "drawer" &&
+  action.kind !== "clientAction" &&
+  action.kind !== "download"
     ? action.handler
     : undefined;
 

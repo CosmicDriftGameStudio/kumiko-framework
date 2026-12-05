@@ -1,6 +1,6 @@
 import type {
   ListBulkAction,
-  RowAction,
+  ListRowAction,
   RowActionWriteHandler,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { evalFieldCondition } from "@cosmicdrift/kumiko-framework/ui-types";
@@ -108,7 +108,7 @@ function buildBulkAction(
 /** Resolves each bulk action against its writeHandler row action; one that resolves to nothing is dropped. Form actions need `openBulkForm`. */
 export function buildListBulkActions(options: {
   readonly bulkActions: readonly ListBulkAction[];
-  readonly rowActions: readonly RowAction[] | undefined;
+  readonly rowActions: readonly ListRowAction[] | undefined;
   readonly translate: Translate;
   readonly dispatcher: Dispatcher;
   readonly openBulkForm?: OpenBulkForm;
@@ -133,7 +133,7 @@ export function buildListBulkActions(options: {
 /** DataTable `bulk` prop of a list screen; undefined without bulk actions or dispatcher. */
 export function useListBulk(options: {
   readonly bulkActions: readonly ListBulkAction[] | undefined;
-  readonly rowActions: readonly RowAction[] | undefined;
+  readonly rowActions: readonly ListRowAction[] | undefined;
   readonly translate: Translate;
   readonly dispatcher: Dispatcher | undefined;
   readonly reload: () => Promise<unknown>;

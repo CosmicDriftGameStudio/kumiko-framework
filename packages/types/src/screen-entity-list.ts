@@ -312,6 +312,9 @@ export type RowAction = (
   readonly align?: "start";
 };
 
+/** A row action of a projectionList or relatedList: any `RowAction`, or a `download` that fetches the row's file. */
+export type ListRowAction = RowAction | RowActionDownload;
+
 /** Value the user has to type to unlock a confirm dialog: a fixed `value`, or the `field` of the row (for header actions of a record: of the record). */
 export type TypeToConfirm = { readonly field: string } | { readonly value: string };
 
@@ -558,7 +561,7 @@ export type RowActionClientAction = {
   readonly successMessage?: string | false;
 };
 
-/** projectionDetail header action only: runs `query` with a payload from the shown record and downloads the file the query returns. */
+/** Runs `query` and downloads the file it returns. A projectionDetail header action sends a payload from the shown record; a row action of an entityList, projectionList or relatedList sends `{ ids: [row.id] }` like a bulk download. */
 export type RowActionDownload = {
   readonly kind: "download";
   readonly display?: RowActionDisplay;
@@ -567,7 +570,7 @@ export type RowActionDownload = {
   readonly label: string | RowI18nRef;
   /** Qualified name of a query that returns `{ fileName: string; url: string }`; the browser downloads the url (http(s) or a same-origin path). On platforms without a browser download (native) the action is not shown. */
   readonly query: string;
-  /** Query payload picked from the shown record. Default `{ id: record.id }`. */
+  /** Query payload picked from the shown record (header action) or the row (row action). Default `{ id: record.id }` on a header action, `{ ids: [row.id] }` on a row action. */
   readonly payload?: RowFieldExtractor;
   /** Conditional visibility against the shown record. */
   readonly visible?: FieldCondition;
@@ -798,7 +801,7 @@ export type EntityListScreenDefinition = {
    *  Adaptive (default, see `rowActionMode`): the primary action as a link,
    *  the rest in the kebab menu; actions with an explicit `display` stay
    *  inline. Array order is UI order. */
-  readonly rowActions?: readonly RowAction[];
+  readonly rowActions?: readonly ListRowAction[];
   /** Layout of the row-action column — see `RowActionMode`. */
   readonly rowActionMode?: RowActionMode;
   /** Bulk actions over checkbox-selected rows, each pointing at a writeHandler row action. Adds a checkbox column and a selection bar; without it the list has no checkboxes. */

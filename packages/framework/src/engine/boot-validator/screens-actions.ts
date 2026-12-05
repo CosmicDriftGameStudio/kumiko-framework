@@ -17,6 +17,7 @@ import type {
   ActionFormSuccessLink,
   DashboardScreenDefinition,
   EditLayout,
+  ListRowAction,
   ProjectionDetailScreenDefinition,
   RowAction,
   RowActionNavigateBase,
@@ -27,7 +28,7 @@ import type {
 import { bootRuleError } from "./boot-rule.ts";
 import { SCREEN_ACTION_RULES } from "./screens-actions-rules.ts";
 
-export function isRowClickAction(action: RowAction): boolean {
+export function isRowClickAction(action: ListRowAction): boolean {
   return (action.kind === "navigate" || action.kind === "drawer") && action.rowClick === true;
 }
 
@@ -38,7 +39,7 @@ export function validateAtMostOneRowClick(
   featureName: string,
   screenId: string,
   screenType: "entityList" | "projectionList",
-  rowActions: readonly RowAction[],
+  rowActions: readonly ListRowAction[],
 ): void {
   const rowClickActions = rowActions.filter(isRowClickAction);
   const orphan = rowActions.find(
@@ -851,12 +852,13 @@ export function rejectRedirectOnListRowAction(
   featureName: string,
   screenId: string,
   screenKind: string,
-  action: RowAction,
+  action: ListRowAction,
 ): void {
   if (
     action.kind !== "navigate" &&
     action.kind !== "drawer" &&
     action.kind !== "clientAction" &&
+    action.kind !== "download" &&
     action.redirect !== undefined
   ) {
     throw bootRuleError(SCREEN_ACTION_RULES.redirectOnListRowAction, {

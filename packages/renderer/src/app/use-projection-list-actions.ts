@@ -79,6 +79,7 @@ export function useProjectionListActions(input: ProjectionListActionsInput) {
     () =>
       buildProjectionRowActions({
         rowActions: screen.rowActions,
+        downloadUrl,
         translate: effectiveTranslate,
         dispatcher,
         nav,
@@ -90,6 +91,7 @@ export function useProjectionListActions(input: ProjectionListActionsInput) {
       }),
     [
       screen.rowActions,
+      downloadUrl,
       effectiveTranslate,
       dispatcher,
       clientActions,

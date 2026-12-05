@@ -17,6 +17,7 @@ import type {
   EditRelatedListSection,
   ListColumnSpec,
   ListFacetSpec,
+  ListRowAction,
   RowAction,
   ScreenDefinition,
 } from "../types/screen.ts";
@@ -350,7 +351,7 @@ export type ListActionTargetContext = NavigateTargetLookups & {
 function rejectEmptyStateActionParams(
   ctx: ListActionTargetContext,
   actionLabel: "rowAction" | "emptyState action",
-  action: RowAction,
+  action: ListRowAction,
 ): void {
   const params = action.kind === "navigate" || action.kind === "drawer" ? action.params : undefined;
   if (params !== undefined) {
@@ -372,7 +373,7 @@ type NavigateTargetCheck = (
 export function validateListActionTargets(
   ctx: ListActionTargetContext,
   actionLabel: "rowAction" | "emptyState action",
-  action: RowAction,
+  action: ListRowAction,
   onNavigateTarget?: NavigateTargetCheck,
 ): void {
   rejectRedirectOnListRowAction(ctx.featureName, ctx.screenId, ctx.screenType, action);
@@ -387,7 +388,7 @@ export function validateRowActionTarget(
   ctx: ListActionTargetContext,
   actionLabel: "rowAction" | "emptyState action" | "action",
   paramsLabel: "rowAction" | "emptyState action",
-  action: RowAction,
+  action: ListRowAction,
   onNavigateTarget?: NavigateTargetCheck,
 ): void {
   const { featureName, screenId, screenType } = ctx;
@@ -417,7 +418,8 @@ export function validateRowActionTarget(
     validateDrawerTargetAction(featureName, screenId, screenType, actionLabel, action, ctx.screens);
   } else if (action.kind === "clientAction") {
     validateClientActionName(featureName, screenId, screenType, actionLabel, action);
-  } else {
+  } else if (action.kind !== "download") {
+    // A download row action names a query, not a write handler; its query ref is checked with the other query refs.
     assertWriteHandlerRegistered(
       featureName,
       `${ctx.where} ${actionLabel} "${action.id}"`,

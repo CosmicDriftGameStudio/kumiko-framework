@@ -981,6 +981,7 @@ export function RelatedListSection({
     () =>
       buildProjectionRowActions({
         rowActions: section.rowActions,
+        downloadUrl,
         translate: effectiveTranslate,
         dispatcher,
         nav,
@@ -992,6 +993,7 @@ export function RelatedListSection({
       }),
     [
       section.rowActions,
+      downloadUrl,
       effectiveTranslate,
       dispatcher,
       clientActions,

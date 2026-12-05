@@ -9,9 +9,9 @@ import type {
   EditRelatedListSection,
   FieldCondition,
   ListColumnSpec,
+  ListRowAction,
   ProjectionDetailScreenDefinition,
   ProjectionListScreenDefinition,
-  RowAction,
   ScreenDefinition,
 } from "@cosmicdrift/kumiko-types/screen";
 import type { ZodType } from "zod";
@@ -234,7 +234,7 @@ function checkRelatedListColumnEditFields(
 // The confirm dialog reads typeToConfirm.field from the row; a name the row lacks keeps it locked.
 function checkRowActionTypeToConfirmFields(
   rowShape: ShapeLookup | undefined,
-  rowActions: readonly RowAction[] | undefined,
+  rowActions: readonly ListRowAction[] | undefined,
   describe: (rule: string, field: string) => string,
 ): void {
   for (const action of rowActions ?? []) {
@@ -253,7 +253,13 @@ function checkRelatedListRowConditions(
 ): void {
   checkRowActionTypeToConfirmFields(rowShape, section.rowActions, describe);
   for (const action of section.rowActions ?? []) {
-    if (action.kind === "navigate" || action.kind === "clientAction") continue;
+    if (
+      action.kind === "navigate" ||
+      action.kind === "clientAction" ||
+      action.kind === "download"
+    ) {
+      continue;
+    }
     checkVisibleWhenFields(
       rowShape,
       action.active?.when,

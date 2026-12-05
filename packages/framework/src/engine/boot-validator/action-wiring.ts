@@ -2,7 +2,7 @@ import type {
   EditFieldSpec,
   EditLayout,
   ListColumnSpec,
-  RowAction,
+  ListRowAction,
   ToolbarAction,
 } from "@cosmicdrift/kumiko-types/screen";
 import {
@@ -41,7 +41,7 @@ function validateActionNoFunctions(
   featureName: string,
   screenId: string,
   actionKind: "rowAction" | "toolbarAction" | "action",
-  action: RowAction | ToolbarAction,
+  action: ListRowAction | ToolbarAction,
 ): void {
   const record = action as unknown as Record<string, unknown>;
   for (const field of ACTION_FUNCTION_FIELDS) {
@@ -71,7 +71,7 @@ function validateSectionActionOptions(
 ): void {
   const groups: Array<{
     readonly kind: "rowAction" | "toolbarAction" | "action";
-    readonly actions: readonly (RowAction | ToolbarAction)[];
+    readonly actions: readonly (ListRowAction | ToolbarAction)[];
   }> = [];
   if ("actions" in section && section.actions !== undefined) {
     groups.push({ kind: "action", actions: section.actions });
@@ -105,7 +105,7 @@ function validateActionConfirmOptions(
   featureName: string,
   screenId: string,
   actionKind: "rowAction" | "toolbarAction" | "action",
-  action: RowAction | ToolbarAction,
+  action: ListRowAction | ToolbarAction,
 ): void {
   const where = `[Feature ${featureName}] Screen "${screenId}" ${actionKind} "${action.id}"`;
   validateDisabledReason(where, action);

@@ -609,7 +609,7 @@ type EditRelatedListSection = EditSectionPresentation & {
     entity: string;
     idColumn?: string;
   }; // Row click opens the target entity's detail screen via ObjectTarget — the `detailFor` lookup owns the entity→screen mapping, so no screenId is named here.
-  rowActions?: RowAction[]; // Per-row actions — same type and dispatch semantics as `entityList`/ `projectionList`'s `rowActions` (writeHandler dispatch with a declarative `payload` extractor, or navigate).
+  rowActions?: ListRowAction[]; // Per-row actions — same type and dispatch semantics as `entityList`/ `projectionList`'s `rowActions` (writeHandler dispatch with a declarative `payload` extractor, or navigate).
   rowActionMode?: RowActionMode; // Layout of the row-action column — see `RowActionMode`.
   bulkActions?: ListBulkAction[]; // Bulk actions over checkbox-selected rows, each pointing at a writeHandler row action.
   rowTone?: RelatedListRowTone | RelatedListRowTone[]; // Tints rows whose field matches — a declarative rule, not a function, so the screen definition stays serializable.
@@ -726,7 +726,7 @@ type EntityListScreenDefinition = {
   trash?: EntityListTrash; // Adds a "Trash" toggle to the filter row: it lists only the soft-deleted rows, each with a restore action.
   rowDecoration?: ListRowDecoration; // Computed row fields from an app query, readable by `rowToneField`, column `hint`, `linkScreenField`/`linkParamsField` and rowAction `visible`/`params`/`payload`; a column may name a decoration field.
   rowRenderer?: PlatformComponent;
-  rowActions?: RowAction[]; // Per-row actions, rendered as an actions column on the right.
+  rowActions?: ListRowAction[]; // Per-row actions, rendered as an actions column on the right.
   rowActionMode?: RowActionMode; // Layout of the row-action column — see `RowActionMode`.
   bulkActions?: ListBulkAction[]; // Bulk actions over checkbox-selected rows, each pointing at a writeHandler row action.
   toolbarActions?: ToolbarAction[]; // Toolbar actions (list header).
@@ -1543,7 +1543,7 @@ type ProjectionListScreenDefinition = {
   mutedRowField?: string; // Row field (boolean): a row with a true value is drawn entirely in the muted text colour.
   rowDecoration?: ListRowDecoration; // Computed row fields from an app query, merged into the query rows; see `ListRowDecoration`.
   rowRenderer?: PlatformComponent;
-  rowActions?: RowAction[];
+  rowActions?: ListRowAction[];
   rowActionMode?: RowActionMode; // Layout of the row-action column — see `RowActionMode`.
   bulkActions?: ListBulkAction[]; // Bulk actions over checkbox-selected rows, each pointing at a writeHandler row action.
   toolbarActions?: ToolbarAction[];
