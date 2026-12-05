@@ -4,16 +4,14 @@
 // never from the caller, so the stored evidence matches what is charged.
 
 import { defineWriteHandler, type WriteResult } from "@cosmicdrift/kumiko-framework/engine";
-import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
-import { findProviderPlugin } from "../checkout-core.ts";
+import { lookupPrice, resolveProviderPlugin } from "../checkout-core.ts";
 import {
   consentPayloadSchema,
   prepareConsent,
   recordConsent,
 } from "../consumer-protection/consent-gate.ts";
 import type { ConsumerProtectionOptions } from "../types.ts";
-import { lookupPrice } from "./create-checkout-session.write.ts";
 
 const schema = z
   .object({
@@ -44,14 +42,8 @@ export function createRecordChargeConsentHandler(consumerProtection: ConsumerPro
     },
     handler: async (event, ctx): Promise<WriteResult<{ readonly consentId: string }>> => {
       const { consent, tier, priceId, providerName, orderItem } = event.payload;
-      const provider = findProviderPlugin(ctx, providerName);
-      if (!provider) {
-        throw new UnprocessableError("unknown_price", {
-          i18nKey: "billing-foundation.errors.unknownPrice",
-          message: `billing-foundation: provider "${providerName}" is not registered`,
-        });
-      }
-      const price = await lookupPrice(ctx, provider.plugin, providerName, priceId);
+      const { plugin } = resolveProviderPlugin(ctx, providerName);
+      const price = await lookupPrice(ctx, plugin, providerName, priceId);
       const prepared = await prepareConsent(
         ctx,
         consumerProtection,
@@ -59,12 +51,14 @@ export function createRecordChargeConsentHandler(consumerProtection: ConsumerPro
         "subscription",
         providerName,
       );
-      await recordConsent(
-        ctx,
-        prepared,
-        { tier, priceId, price, providerName, ...(orderItem && { orderItem }) },
-        true,
-      );
+      await recordConsent(ctx, prepared, {
+        tier,
+        priceId,
+        price,
+        providerName,
+        isChargeOnRunningContract: true,
+        ...(orderItem && { orderItem }),
+      });
       return { isSuccess: true as const, data: { consentId: prepared.consentId } };
     },
   });

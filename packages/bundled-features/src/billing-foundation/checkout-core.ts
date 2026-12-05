@@ -8,6 +8,7 @@ import type { HandlerContext } from "@cosmicdrift/kumiko-framework/engine";
 import {
   ConflictError,
   FeatureDisabledError,
+  InternalError,
   UnconfiguredError,
   UnprocessableError,
 } from "@cosmicdrift/kumiko-framework/errors";
@@ -18,6 +19,7 @@ import { assertOneOffAuthorized, assertOneOffPriceAllowed } from "./one-off-chec
 import type {
   BillingFoundationOptions,
   BillingPlanCatalog,
+  ProviderPrice,
   SubscriptionLineItem,
   SubscriptionProviderPlugin,
 } from "./types.ts";
@@ -500,4 +502,36 @@ export async function openCheckout(
 ): Promise<{ readonly url: string; readonly providerName: string }> {
   const plugin = await assertCheckoutAllowed(ctx, options, input);
   return startProviderCheckout(ctx, plugin, input);
+}
+
+// The price is part of the consent record, so it must be known before the
+// buyer is sent to the provider.
+export async function lookupPrice(
+  ctx: HandlerContext,
+  plugin: SubscriptionProviderPlugin,
+  providerName: string,
+  priceId: string,
+): Promise<ProviderPrice> {
+  if (!plugin.retrievePrices) {
+    throw new InternalError({
+      message: `billing-foundation: provider "${providerName}" lacks retrievePrices, required by consumerProtection`,
+    });
+  }
+  let price: ProviderPrice | undefined;
+  try {
+    const prices = await plugin.retrievePrices(ctx, [priceId]);
+    price = prices.find((p) => p.priceId === priceId);
+  } catch (cause) {
+    throw priceUnavailable(priceId, cause);
+  }
+  if (!price) throw priceUnavailable(priceId);
+  return price;
+}
+
+function priceUnavailable(priceId: string, cause?: unknown): UnprocessableError {
+  return new UnprocessableError("price_unavailable", {
+    i18nKey: "billing-foundation.errors.priceUnavailable",
+    message: `billing-foundation: no live price resolved for priceId "${priceId}"`,
+    ...(cause instanceof Error && { cause }),
+  });
 }

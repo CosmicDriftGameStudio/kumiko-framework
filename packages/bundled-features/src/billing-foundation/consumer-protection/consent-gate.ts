@@ -92,6 +92,8 @@ export type ConsentPriceDetails = {
   > | null;
   readonly orderItem?: OrderItem;
   readonly providerName?: string;
+  /** Set by requireChargeConsent: the contract already runs, so the confirmation mail follows the consent event itself. */
+  readonly isChargeOnRunningContract?: boolean;
 };
 
 export async function prepareConsent(
@@ -169,7 +171,6 @@ export async function recordConsent(
   ctx: HandlerContext,
   prepared: PreparedConsent,
   details: ConsentPriceDetails,
-  isChargeOnRunningContract = false,
 ): Promise<void> {
   const payload: CheckoutConsentRecordedPayload = {
     consentId: prepared.consentId,
@@ -187,7 +188,7 @@ export async function recordConsent(
     locale: prepared.locale,
     actorUserId: String(ctx.user.id),
     ...(details.providerName !== undefined && { providerName: details.providerName }),
-    ...(isChargeOnRunningContract && { isChargeOnRunningContract: true }),
+    ...(details.isChargeOnRunningContract && { isChargeOnRunningContract: true }),
     ...(details.orderItem && {
       itemLabelKey: details.orderItem.labelKey,
       ...(details.orderItem.params && { itemLabelParams: details.orderItem.params }),
