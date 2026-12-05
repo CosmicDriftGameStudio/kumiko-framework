@@ -242,8 +242,8 @@ Der Fahrplan schneidet die Reihenfolge aus Abschnitt 4.1 in Arbeitspakete. Ein P
 
 | Zähler | Quelle | Stand 2026-12-05 |
 |---|---|---|
-| Arbeitspakete erledigt | Checkliste im Tracking-Issue | Phase 0: 4 von 6, sonst 0 |
-| Bausteine nativ, von den 45 des Vertrags `CorePrimitives` | Guard zum Gleichstand (Festlegung 3), zählt ab Paket F1 von selbst. Der Rest steht in der Liste „nur Web“, die nur schrumpfen darf. 36 der 45 sind laut Baustein-Liste nativ nötig. | 0 gemergt |
+| Arbeitspakete erledigt | Checkliste im Tracking-Issue | Phase 0: 4 von 6. F1 bis F3 gebaut und lokal geprüft, Pull Request offen |
+| Bausteine nativ, von den 45 des Vertrags `CorePrimitives` | Guard zum Gleichstand (Festlegung 3), zählt ab Paket F1 von selbst. Der Rest steht in der Liste „nur Web“, die nur schrumpfen darf. 36 der 45 sind laut Baustein-Liste nativ nötig. | 4 von 45 (Knopf, Tabelle, Text, Überschrift), 41 in der Liste „nur Web“ |
 | Abläufe des Entwurfs grün gegen den echten publicstatus-Server | Maestro, 23 Abläufe | 0 von 23 |
 | Masken von publicstatus abgenommen | Bildfolgen und Rollenprüfung je Masken-Typ | 0 von 36 |
 
