@@ -50,7 +50,10 @@ import { createUserFeature } from "../../user/feature.ts";
 import { UserHandlers } from "../../user/index.ts";
 import { userEntity, userTable } from "../../user/schema/user.ts";
 import { subscriptionAggregateId, terminationUnmatchedAggregateId } from "../aggregate-id.ts";
-import { createContractTerminationRoutes } from "../consumer-protection/termination-pages.ts";
+import {
+  createContractTerminationRoutes,
+  terminationPagePath,
+} from "../consumer-protection/termination-pages.ts";
 import {
   CONTRACT_TERMINATION_DECLARED_EVENT_QN,
   CONTRACT_TERMINATION_REQUESTED_EVENT_QN,
@@ -408,6 +411,33 @@ describe("public pages", () => {
     expect(html).toContain(title);
     expect(html).toContain('name="email"');
     expect(html).toContain('name="declarationType"');
+  });
+
+  function checkedRadio(html: string, name: string): string | undefined {
+    return new RegExp(`<input type="radio" name="${name}" value="([^"]+)" checked>`).exec(
+      html,
+    )?.[1];
+  }
+
+  test.each([
+    ["/legal/kuendigen?type=withdrawal", "withdrawal", "Vertrag widerrufen"],
+    ["/legal/cancel?type=withdrawal", "withdrawal", "Withdraw from your contract"],
+    ["/legal/kuendigen?type=termination", "termination", "Vertrag kündigen oder widerrufen"],
+    ["/legal/kuendigen?type=bogus", "termination", "Vertrag kündigen oder widerrufen"],
+    ["/legal/cancel", "termination", "Terminate or withdraw from your contract"],
+  ])("GET %s preselects %s and shows %s", async (path, checked, title) => {
+    const res = await stack.app.request(path, {}, nextClientIp());
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(checkedRadio(html, "declarationType")).toBe(checked);
+    expect(html).toContain(`<h1>${title}</h1>`);
+  });
+
+  test("terminationPagePath builds the preselecting link and falls back to the default path", () => {
+    expect(terminationPagePath("de", { declarationType: "withdrawal" })).toBe(
+      "/legal/kuendigen?type=withdrawal",
+    );
+    expect(terminationPagePath("en", { paths: { en: "/x/cancel" } })).toBe("/x/cancel");
   });
 
   async function postForm(path: string, fields: Record<string, string>, clientIp: string) {

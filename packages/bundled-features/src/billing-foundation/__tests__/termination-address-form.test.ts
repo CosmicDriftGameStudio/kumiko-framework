@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { type Context, Hono } from "hono";
 import { consentTexts, submitMessageFor } from "../consumer-protection/consent-text.ts";
 import { terminationReceiptTemplate } from "../consumer-protection/mail-notifications.ts";
 import { terminationReceiptVariables } from "../consumer-protection/termination-mail.ts";
@@ -11,7 +12,10 @@ async function germanFormHtml(addressForm?: "formal"): Promise<string> {
   const routes = createContractTerminationRoutes(addressForm ? { addressForm } : {});
   const form = routes.find((route) => route.method === "GET" && route.path === "/legal/kuendigen");
   if (!form) throw new Error("german form route missing");
-  const response = await (form.handler as () => Promise<Response> | Response)();
+  const app = new Hono();
+  // The form route reads only the request, never the deps.
+  app.get(form.path, form.handler as (c: Context) => Response | Promise<Response>);
+  const response = await app.request(form.path);
   return response.text();
 }
 
