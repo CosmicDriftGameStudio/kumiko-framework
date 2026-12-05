@@ -384,6 +384,7 @@ export function validateFileContent(
   fileName: string,
   content: Uint8Array,
   accept?: readonly string[],
+  options: { readonly headOnly?: boolean } = {},
 ): FileContentValidationResult {
   const ext = extractExtension(fileName);
   if (!ext) return { kind: "ok" };
@@ -400,6 +401,13 @@ export function validateFileContent(
   if (signatureMimeTypes.length === 0) return { kind: "ok" };
   const sniffed = sniffMimeType(content);
   // sniffMimeType only sees the ZIP container; any .xlsx/.pptx/.zip shares it.
+  if (sniffed === DOCX_MIME_TYPE && options.headOnly === true) {
+    // The entry names sit in the central directory at the end of the ZIP; a head cannot show them.
+    return {
+      kind: "rejected",
+      error: `stream_unverifiable: ".${ext}" is a ZIP-based type whose entries cannot be checked on a stream; use createFileRefFromBytes`,
+    };
+  }
   if (sniffed === DOCX_MIME_TYPE && !hasDocxPart(content)) {
     return {
       kind: "rejected",
@@ -417,6 +425,15 @@ export function validateFileContent(
     kind: "rejected",
     error: `content_mismatch: ".${ext}" upload bytes are ${sniffed ?? "unrecognized"}, expected ${signatureMimeTypes.join(" or ")}`,
   };
+}
+
+/** Content check for the first bytes of a stream that continues beyond `head`. Checks that need the whole file (the ZIP entries of a docx) reject instead of guessing. */
+export function validateFileHead(
+  fileName: string,
+  head: Uint8Array,
+  accept?: readonly string[],
+): FileContentValidationResult {
+  return validateFileContent(fileName, head, accept, { headOnly: true });
 }
 
 // OLE and ZIP are left out on purpose: their signature is shared by several formats (doc/xls,

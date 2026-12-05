@@ -335,6 +335,7 @@ function pushStepListOrChartSectionKeys(
 
 function pushDashboardChartSpecKeys(out: Set<string>, spec: DashboardChartSpec): void {
   pushKey(out, spec.unit);
+  pushKey(out, spec.yAxisLabel);
   for (const option of spec.ranges?.options ?? []) pushKey(out, option.label);
   for (const kind of Object.values(spec.markerKinds ?? {})) pushKey(out, kind.label);
   for (const threshold of spec.thresholds ?? []) pushKey(out, threshold.label);

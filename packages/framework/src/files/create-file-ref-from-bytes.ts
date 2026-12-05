@@ -14,6 +14,7 @@ import {
   type CreatedFileRef,
   createFileRefRow,
   DEFAULT_MAX_UPLOAD_SIZE,
+  type StoreFileOutcome,
   storeFileAsFileRef,
   storeStreamAsFileRef,
   type UploadedFileBytes,
@@ -65,6 +66,56 @@ export function filesUnavailableMessage(caller: string): string {
   return `${caller}: ctx.services.files is unavailable because no file-provider resolver is wired on this dispatcher context. Mount a file-provider-* feature and build the dispatcher context with withFileProviderResolver (HTTP, job and seed dispatchers each need it)`;
 }
 
+function fileRefDeps(
+  ctx: CreateFileRefContext,
+  files: FileContext,
+  input: Pick<CreateFileRefInput, "maxSize">,
+) {
+  return {
+    user: ctx.user,
+    tenantDb: ctx.db,
+    rowInOwnTransaction: runnerCanBeginTransaction(tenantDbRunner(ctx.db)),
+    registry: ctx.registry,
+    attachTargets: "entities-and-read-models" as const,
+    defaultMaxUploadSize: defaultUploadLimit(ctx.registry, input),
+    deleteBytes: async (key: string) => {
+      await files.ref(key).delete();
+      await files.forgetUploadBytes(key);
+    },
+  };
+}
+
+function storeInputOf(input: Omit<CreateFileRefInput, "data">) {
+  return {
+    fileName: input.fileName,
+    declaredMimeType: input.mimeType,
+    entityType: input.attachTo?.entityType,
+    entityId: input.attachTo?.entityId,
+    fieldName: input.attachTo?.fieldName,
+    subField: input.attachTo?.subField,
+    backup: input.backup,
+  };
+}
+
+function outcomeToWriteResult(
+  caller: string,
+  outcome: StoreFileOutcome,
+): WriteResult<CreatedFileRef> {
+  switch (outcome.kind) {
+    case "created":
+      return { isSuccess: true, data: outcome.fileRef };
+    case "rejected":
+      return fileRejectedFailure(outcome.error);
+    case "failed":
+      return outcome.failure;
+    case "target-locked":
+      // Only the HTTP route supplies the lock re-check, so this path cannot produce it.
+      return writeFailure(
+        new InternalError({ message: `${caller}: unexpected target-locked outcome` }),
+      );
+  }
+}
+
 // Server-side counterpart of POST /files for handlers/jobs that produce bytes
 // themselves (generated PDFs, exports). Same validation, storage layout and
 // fileRef.created event as an upload; the tenant is always ctx.user.tenantId.
@@ -82,46 +133,16 @@ export async function createFileRefFromBytes(
   }
   const outcome = await storeFileAsFileRef(
     {
-      user: ctx.user,
-      tenantDb: ctx.db,
-      rowInOwnTransaction: runnerCanBeginTransaction(tenantDbRunner(ctx.db)),
-      registry: ctx.registry,
-      attachTargets: "entities-and-read-models",
-      defaultMaxUploadSize: defaultUploadLimit(ctx.registry, input),
+      ...fileRefDeps(ctx, files, input),
       writeBytes: (key, data, mimeType) => files.writeUploadBytes(key, data, mimeType),
-      deleteBytes: async (key) => {
-        await files.ref(key).delete();
-        await files.forgetUploadBytes(key);
-      },
     },
-    {
-      fileName: input.fileName,
-      declaredMimeType: input.mimeType,
-      data: input.data,
-      entityType: input.attachTo?.entityType,
-      entityId: input.attachTo?.entityId,
-      fieldName: input.attachTo?.fieldName,
-      subField: input.attachTo?.subField,
-      backup: input.backup,
-    },
+    { ...storeInputOf(input), data: input.data },
   );
-  switch (outcome.kind) {
-    case "created":
-      return { isSuccess: true, data: outcome.fileRef };
-    case "rejected":
-      return fileRejectedFailure(outcome.error);
-    case "failed":
-      return outcome.failure;
-    case "target-locked":
-      // Only the HTTP route supplies the lock re-check, so this path cannot produce it.
-      return writeFailure(
-        new InternalError({ message: "createFileRefFromBytes: unexpected target-locked outcome" }),
-      );
-  }
+  return outcomeToWriteResult("createFileRefFromBytes", outcome);
 }
 
 export type CreateFileRefFromStreamInput = Omit<CreateFileRefInput, "data"> & {
-  /** Consumed once, chunk by chunk. The size is counted while writing; `maxSize` still applies, and the content checks see only the first 64 KiB. */
+  /** Consumed once, chunk by chunk. The size is counted while writing and `maxSize` still applies. The content checks see only the first 64 KiB, so a ZIP-based type such as docx, whose entries sit at the end of the file, is rejected unless the whole stream fits into that head; use createFileRefFromBytes for those. */
   readonly stream: ReadableStream<Uint8Array>;
 };
 
@@ -141,41 +162,12 @@ export async function createFileRefFromStream(
   }
   const outcome = await storeStreamAsFileRef(
     {
-      user: ctx.user,
-      tenantDb: ctx.db,
-      rowInOwnTransaction: runnerCanBeginTransaction(tenantDbRunner(ctx.db)),
-      registry: ctx.registry,
-      attachTargets: "entities-and-read-models",
-      defaultMaxUploadSize: defaultUploadLimit(ctx.registry, input),
+      ...fileRefDeps(ctx, files, input),
       writeStream: (key, source, mimeType) => files.writeUploadStream(key, source, mimeType),
-      deleteBytes: async (key) => {
-        await files.ref(key).delete();
-        await files.forgetUploadBytes(key);
-      },
     },
-    {
-      fileName: input.fileName,
-      declaredMimeType: input.mimeType,
-      stream: input.stream,
-      entityType: input.attachTo?.entityType,
-      entityId: input.attachTo?.entityId,
-      fieldName: input.attachTo?.fieldName,
-      subField: input.attachTo?.subField,
-      backup: input.backup,
-    },
+    { ...storeInputOf(input), stream: input.stream },
   );
-  switch (outcome.kind) {
-    case "created":
-      return { isSuccess: true, data: outcome.fileRef };
-    case "rejected":
-      return fileRejectedFailure(outcome.error);
-    case "failed":
-      return outcome.failure;
-    case "target-locked":
-      return writeFailure(
-        new InternalError({ message: "createFileRefFromStream: unexpected target-locked outcome" }),
-      );
-  }
+  return outcomeToWriteResult("createFileRefFromStream", outcome);
 }
 
 export type UploadFileBytesContext = Pick<
