@@ -13,6 +13,7 @@ import {
 } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { NavOverrideProvider } from "../../app/nav.tsx";
+import { findEditScreenForEntity, findOwnerFeature } from "../../app/screen-lookup.ts";
 import { TextFileSaverProvider } from "../../app/text-file-saver-context.tsx";
 import { PageVisibilityProvider } from "../../context/page-visibility-context.tsx";
 import { rendererError, rendererWarn } from "../../dev-console.ts";
@@ -908,21 +909,6 @@ function BrowserNavBoot({
   );
 }
 
-// Finds the feature that owns a fully qualified ScreenQn.
-// Returns undefined if the screen isn't declared in any feature schema —
-// KumikoScreen then renders the "Screen not found" banner.
-function findOwnerFeature(
-  features: readonly FeatureSchema[],
-  qn: string,
-): FeatureSchema | undefined {
-  for (const feature of features) {
-    for (const s of feature.screens) {
-      if (qualifyScreenId(feature.featureName, s.id) === qn) return feature;
-    }
-  }
-  return undefined;
-}
-
 type ScreenDef = FeatureSchema["screens"][number];
 
 type ActiveRoute = {
@@ -931,22 +917,6 @@ type ActiveRoute = {
   readonly entityId: string | undefined;
   readonly activeScreen: ScreenDef | undefined;
 };
-
-// Single source for "which entityEdit screen does a row click land on", shared
-// by the click handler and hasRowClickTarget so a row never looks clickable
-// without a target (or the reverse).
-function findEditScreenForEntity(
-  features: readonly FeatureSchema[],
-  entityName: string,
-): ScreenDef | undefined {
-  for (const feature of features) {
-    const editScreen = feature.screens.find(
-      (s) => s.type === "entityEdit" && s.entity === entityName,
-    );
-    if (editScreen) return editScreen;
-  }
-  return undefined;
-}
 
 // A list screen with no reachable click target (no `detailFor`
 // screen for its entity, no app-wide onRowClick, no entityEdit screen)

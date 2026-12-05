@@ -10,6 +10,7 @@ import type {
   FieldCondition,
   FieldStateConditions,
 } from "./field-state-conditions.ts";
+import type { IconKey } from "./nav-icon.ts";
 
 export type {
   EmbeddedDerivedCellDef,
@@ -400,6 +401,8 @@ export type SelectFieldDef<TOptions extends readonly string[] = readonly string[
   readonly radioVariant?: "list" | "card";
   /** Status tone per option (toned badge in lists and detail bands); unlisted options keep the value heuristic. */
   readonly optionTones?: { readonly [K in TOptions[number]]?: SelectOptionTone };
+  /** Icon per option, drawn beside the status by native shells only; the web ignores it. Unlisted options show no icon. */
+  readonly optionIcons?: { readonly [K in TOptions[number]]?: IconKey };
   /** Loads the options from this query (QN), labels shown verbatim: `{ rows: { value, label,
    *  description?, group?, default?, disabled?, hint?, aside? }[] }`; description is a muted second line (`hint` replaces it), group a heading, `aside` the right-aligned text of a card (needs `radioVariant: "card"`); a `disabled` row is not choosable, the write handler must reject it.
    *  actionForm only: the first `default: true` row seeds an empty field like a prefill (not a

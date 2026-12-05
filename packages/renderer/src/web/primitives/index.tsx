@@ -55,9 +55,10 @@ import {
 import { ActionOverflowMenu } from "./row-actions.tsx";
 import { DefaultSecretReveal } from "./secret-reveal.tsx";
 
+export { defaultCellRender } from "../../headless/cell-text.ts";
 export { DefaultCard } from "./card.tsx";
 export { BareFormProvider, EmbeddedFormProvider, ScreenWidthProvider } from "./contexts.tsx";
-export { defaultCellRender, isComponentRendererRef } from "./data-table-cell.tsx";
+export { isComponentRendererRef } from "./data-table-cell.tsx";
 export type { FormScreenShellWidth } from "./form.tsx";
 export { FormScreenShell } from "./form.tsx";
 export { END_LABEL_MIN_ROWS } from "./pager.tsx";

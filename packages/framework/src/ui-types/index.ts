@@ -271,6 +271,7 @@ export {
   referencedFileFieldOf,
 } from "./card-column-roles.ts";
 export { type Formality, formalLocaleTag } from "./formality.ts";
+export { resolveHomeScreenQn } from "./home-screen.ts";
 export {
   LIST_ROW_META_COLUMNS,
   LIST_ROW_META_REFERENCES,

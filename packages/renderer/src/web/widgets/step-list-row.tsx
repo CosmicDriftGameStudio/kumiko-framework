@@ -1,63 +1,11 @@
 import { AlertTriangle, Check, Loader2, Lock, X } from "lucide-react";
 import { type ReactNode, useId } from "react";
+import type { StepSelectionState, StepStatus } from "../../headless/step-list-selection.ts";
 import { usePrimitives, useTranslation } from "../../index.ts";
+import type { StepAction, StepListItem, StepRowSelection, StepTag } from "../../step-list-types.ts";
 import { cn } from "../lib/cn.ts";
 import { Checkbox } from "../ui/checkbox.tsx";
 import { StatusBadge, type StatusBadgeTone } from "./status-badge.tsx";
-import type { StepSelectability, StepSelectionState, StepStatus } from "./step-list-selection.ts";
-
-export type { StepSelectability, StepStatus } from "./step-list-selection.ts";
-
-export type StepAction = {
-  readonly id: string;
-  readonly label: string;
-  readonly onClick: () => void;
-  readonly variant?: "primary" | "secondary" | "ghost";
-  readonly disabled?: boolean;
-  readonly pending?: boolean;
-};
-
-export type StepTag = {
-  readonly label: string;
-  readonly tone?: "accent" | "muted" | "warn" | "ok" | "bad";
-  /** A note about the step's history (e.g. just changed) reads after what it waits for. */
-  readonly afterWaiting?: boolean;
-  /** Sits in the right column of the row, above a trailing link (e.g. a risk chip over "Preview"). */
-  readonly side?: true;
-};
-
-export type StepListItem = {
-  readonly id: string;
-  readonly title: string;
-  readonly description?: string;
-  readonly status: StepStatus;
-  /** Shown for "locked" as muted tag "Wartet auf: ..." and as the icon's accessible name. */
-  readonly lockedReason?: string;
-  readonly tags?: readonly StepTag[];
-  readonly meta?: string;
-  readonly link?: {
-    readonly label: string;
-    readonly href?: string;
-    readonly onClick?: () => void;
-    /** "below" puts an action that changes the step (e.g. taking a rejection back) under its text; default is the trailing link to what the step made. */
-    readonly placement?: "trailing" | "below";
-  };
-  /** Where the step comes from, e.g. "Quelle: Seite 3, § 5" (caller-localized); each renders as a link under the description. */
-  readonly sources?: readonly StepSource[];
-  /** Marks the step the reader is looking at (warm background). */
-  readonly highlighted?: boolean;
-  /** Read only when the list has `selection`. Default: selectable while open or locked, otherwise none. */
-  readonly selectable?: StepSelectability;
-  /** Ids of prerequisite steps; selecting this step selects them too. */
-  readonly dependsOn?: readonly string[];
-  /** Rendered only while status is "open". */
-  readonly actions?: readonly StepAction[];
-};
-
-export type StepSource = {
-  readonly label: string;
-  readonly onClick: () => void;
-};
 
 const STATUS_LABEL_KEY: Record<StepStatus, string> = {
   done: "kumiko.widget.step-list.statusDone",
@@ -292,13 +240,6 @@ function StepActions({ step }: { readonly step: StepListItem }): ReactNode {
     </div>
   );
 }
-
-export type StepRowSelection = {
-  readonly state: StepSelectionState;
-  /** The checkbox replaces the status icon of a selectable row. */
-  readonly compact?: true;
-  readonly onToggle: () => void;
-};
 
 function selectionTags(
   state: StepSelectionState,

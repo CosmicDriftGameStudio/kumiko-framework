@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { fireEvent } from "@testing-library/react";
 import { act } from "react";
+import { groupOptions } from "../../headless/option-groups.ts";
 import { ComboboxInput } from "../primitives/combobox.tsx";
 import { defaultPrimitives } from "../primitives/index.tsx";
-import { groupOptions } from "../primitives/option-groups.ts";
 import { render, screen, within } from "./test-utils.tsx";
 
 const { Input } = defaultPrimitives;

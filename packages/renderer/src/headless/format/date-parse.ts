@@ -1,4 +1,4 @@
-// Shared date parse/format utils for the web date primitives (DateInput,
+// Shared date parse/format utils for the date primitives (DateInput,
 // TimestampInput). PlainDate semantics: pure calendar date, no timezone
 // conversion — "2026-04-25" stays the 25th regardless of the browser's
 // zone. TZ/wall-clock conversion for timestamp fields deliberately stays
@@ -14,11 +14,6 @@ import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 // Statics (compare/equals/since) — mixed Temporal brands throw TypeError.
 function activeTemporal(): typeof Temporal {
   return (globalThis as unknown as { Temporal?: typeof Temporal }).Temporal ?? Temporal;
-}
-
-export function guessLocale(): string {
-  if (typeof navigator !== "undefined" && navigator.language) return navigator.language;
-  return "en-US";
 }
 
 // overflow:"reject" throws on overflow (Feb 31 → RangeError) instead of

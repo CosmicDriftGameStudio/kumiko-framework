@@ -3,9 +3,9 @@
 // LocatedTimestampInput, shared TZ_OPTIONS source.
 
 import type { ReactNode } from "react";
+import { TZ_OPTIONS } from "../../headless/format/tz-options.ts";
 import { useTranslation } from "../../index.ts";
 import { ComboboxInput } from "./combobox.tsx";
-import { TZ_OPTIONS } from "./tz-options.ts";
 
 export type TzInputProps = {
   readonly id: string;

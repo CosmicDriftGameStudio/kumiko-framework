@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { isEmptyCellValue, NUMERIC_COLUMN_TYPES } from "../../../headless/cell-text.ts";
 import type { ListColumnViewModel, ListRowViewModel } from "../../../headless/index.ts";
 import { Icon } from "../../icons.tsx";
 import { cn } from "../../lib/cn.ts";
@@ -9,8 +10,6 @@ import {
   DataTableCell,
   FIT_CONTENT_CELL_CLASS,
   FirstCellLink,
-  isEmptyCellValue,
-  NUMERIC_COLUMN_TYPES,
   TABULAR_COLUMN_TYPES,
 } from "../data-table-cell.tsx";
 import { CopyButton } from "../share-actions.tsx";

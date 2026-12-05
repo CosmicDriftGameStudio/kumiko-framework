@@ -8,6 +8,7 @@
 // keypad.
 
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { parseLocaleNumber } from "../../headless/format/locale-number.ts";
 import { resolveSafeLocale } from "../../headless/format/safe-locale.ts";
 import {
   currencyDecimals,
@@ -16,7 +17,6 @@ import {
 } from "../../headless/index.ts";
 import { cn } from "../lib/cn.ts";
 import { inlineSuffixStyle } from "./inline-suffix.ts";
-import { parseLocaleNumber } from "./locale-number.ts";
 
 // Re-exported for backward compat — callers used to import this from here
 // before it moved to headless (shared with RenderField).

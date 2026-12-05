@@ -2,6 +2,7 @@ import { ArrowDown, ArrowUp, Copy, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { fieldIssueText } from "../../field-issue-text.ts";
 import { fileIdsOf } from "../../file-ids-of.ts";
+import { formatLocaleNumber } from "../../headless/format/locale-number.ts";
 import { applyFormatSpec, type FieldIssue } from "../../headless/index.ts";
 import type {
   EmbeddedListCellType,
@@ -17,7 +18,6 @@ import { ComboboxInput } from "./combobox.tsx";
 import { selectPill } from "./data-table-cell.tsx";
 import { DateInput } from "./date-input.tsx";
 import { EmbeddedFileCell } from "./embedded-file-cell.tsx";
-import { formatLocaleNumber } from "./locale-number.ts";
 import { formatMoney, MoneyInput } from "./money-input.tsx";
 import { NumberInput } from "./number-input.tsx";
 import { SegmentedControl } from "./segmented-select.tsx";

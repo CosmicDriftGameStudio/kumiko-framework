@@ -1,3 +1,4 @@
+import type { ActionIntent } from "./action-intent.ts";
 import type { FieldCondition } from "./fields.ts";
 import type { AccessRule, AgentScreenHints } from "./handlers.ts";
 import type {
@@ -101,6 +102,10 @@ export type ListColumnSpec =
       readonly tone?: "muted";
       /** The phone card shows this column as its badge: right of the title, as an outlined neutral pill (a `display: "badge"` column keeps its own pill). Without one the first select column is the badge. */
       readonly cardBadge?: true;
+      /** Phone card: this column is the card title, instead of the first column that is no hint. At most one per list; not with `hideOnNarrow`. */
+      readonly cardTitle?: true;
+      /** Marks the column that holds the time of the row (native shells draw it as the card's time). The column also stays among the card's meta lines. At most one per list; not with `hideOnNarrow`. Without it the first timestamp, date or relative-time column is used. */
+      readonly cardTime?: true;
       /** Timestamp or relativeTime column: a value older than this many days shows the date only, without the time. */
       readonly dateOnlyAfterDays?: number;
       /** Start state for the column picker: the column begins hidden and the
@@ -310,6 +315,8 @@ export type RowAction = (
 ) & {
   /** projectionDetail `footerActions` only: "start" sets the button apart on the left of the footer. */
   readonly align?: "start";
+  /** Kind of the action for native shells; the web ignores it. Without it `resolveActionIntent` derives it from `style` and the id. */
+  readonly intent?: ActionIntent;
 };
 
 /** A row action of a projectionList or relatedList: any `RowAction`, or a `download` that fetches the row's file. */
@@ -583,6 +590,8 @@ export type RowActionDownload = {
   readonly style?: "primary" | "secondary";
   /** Overrides the id-based default icon (default `download`). */
   readonly icon?: IconKey;
+  /** Kind of the action for native shells; the web ignores it. Without it `resolveActionIntent` derives it from the id. */
+  readonly intent?: ActionIntent;
 };
 
 // ToolbarAction — button in the list header. Four variants: navigate to
@@ -669,6 +678,8 @@ export type ToolbarAction = (
 ) & {
   /** Icon of the button, in every list (entityList, projectionList, relatedList). Without it the id-derived default applies (`create` → plus). */
   readonly icon?: IconKey;
+  /** Kind of the action for native shells; the web ignores it. Without it `resolveActionIntent` derives it from `style` and the id. */
+  readonly intent?: ActionIntent;
   /** Shown only while the query's `field` equals `eq` (live, empty payload). Hidden while the
    *  query loads and when it fails. Named like the screen and panel gates because it is
    *  query-based; a list toolbar has no record to evaluate a row condition against. */

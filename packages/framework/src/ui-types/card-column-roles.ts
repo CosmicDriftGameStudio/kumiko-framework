@@ -8,6 +8,10 @@ export type CardRoleColumn = {
   readonly hideOnNarrow?: boolean;
   readonly narrowInline?: boolean;
   readonly cardBadge?: boolean;
+  /** Author-declared card title; wins over the heuristic and over `highlighted`. */
+  readonly cardTitle?: boolean;
+  /** Author-declared time column of the card. */
+  readonly cardTime?: boolean;
   readonly fileDisplay?: { readonly kind: string };
   /** A "to do" hint column: never the default card title. */
   readonly hint?: unknown;
@@ -22,6 +26,8 @@ export type CardColumnRoles<C extends CardRoleColumn> = {
   readonly title: C | undefined;
   readonly status: C | undefined;
   readonly meta: readonly C[];
+  /** Pointer to the time column; it also stays in `meta`, so the web card is unchanged. */
+  readonly time?: C;
 };
 
 // An explicit `{ format: "image" | "file" }` renderer wins over the field type, the
@@ -51,6 +57,18 @@ export function referencedFileFieldOf(
   return fileFields.length === 1 && only?.[1].type === "file" ? only[0] : undefined;
 }
 
+function isTimeColumn(col: CardRoleColumn): boolean {
+  if (col.type === "timestamp" || col.type === "date" || col.type === "locatedTimestamp") {
+    return true;
+  }
+  return (
+    typeof col.renderer === "object" &&
+    col.renderer !== null &&
+    "format" in col.renderer &&
+    col.renderer.format === "relativeTime"
+  );
+}
+
 // One rule for the narrow-layout list card, shared by the renderer and the
 // boot validator so the validator counts exactly what the card would draw.
 // The first image column is the card's leading preview, neither title nor meta.
@@ -67,6 +85,7 @@ export function cardColumnRoles<C extends CardRoleColumn>(
   const titleCandidates = textColumns.filter((col) => col.hideOnNarrow !== true);
   const isLeadCandidate = (col: C): boolean => col.hint !== undefined || col.emphasis === true;
   const title =
+    titleCandidates.find((col) => col.cardTitle === true) ??
     titleCandidates.find((col) => col.highlighted === true) ??
     titleCandidates.find((col) => !isLeadCandidate(col)) ??
     titleCandidates[0];
@@ -87,7 +106,8 @@ export function cardColumnRoles<C extends CardRoleColumn>(
   const meta = textColumns.filter(
     (col) => col !== title && col !== status && col !== lead && col.hideOnNarrow !== true,
   );
-  return { image, lead, title, status, meta };
+  const time = meta.find((col) => col.cardTime === true) ?? meta.find((col) => isTimeColumn(col));
+  return { image, lead, title, status, meta, time };
 }
 
 // A run of consecutive `narrowInline` columns shares one line; every other column has its own.

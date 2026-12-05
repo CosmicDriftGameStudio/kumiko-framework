@@ -176,6 +176,8 @@ export type DashboardStatPanel = DashboardPanelQueryOptions &
      *  panels; the registered component usually ignores
      *  entityName/entityId/filterParams (a plain icon has no entity context). */
     readonly icon?: PlatformComponent;
+    /** Neutral icon key for native shells, next to `icon`; the web ignores it. */
+    readonly iconKey?: NavIconKey;
     /** Static CSS color value (e.g. "var(--color-debt)") for the icon chip,
      *  passed straight to the tile without a registry lookup. Applies ONLY when
      *  `icon` is set (StatCard renders the chip only together with an icon);
