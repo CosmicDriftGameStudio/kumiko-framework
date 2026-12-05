@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { unzipSync } from "fflate";
 import { getTemporal } from "../../time/index.ts";
-import { createZipStream, type ZipEntry } from "../zip-stream.ts";
+import { assertZipOffset, createZipStream, type ZipEntry } from "../zip-stream.ts";
 
 async function* fromString(s: string): AsyncIterable<Uint8Array> {
   yield new TextEncoder().encode(s);
@@ -381,7 +381,7 @@ describe("createZipStream :: streamed entries (bit 3 + data descriptor)", () => 
             path: "ü/b.txt",
             open: async () => {
               opened.push("ü/b.txt");
-              return new TextEncoder().encode("hello");
+              return streamOf([new TextEncoder().encode("hello")]);
             },
           },
           { path: "buffered.txt", data: fromString("mixed in") },
@@ -467,5 +467,12 @@ describe("createZipStream :: streamed entries (bit 3 + data descriptor)", () => 
         ),
       ),
     ).rejects.toThrow("open broke");
+  });
+});
+
+describe("assertZipOffset :: 4 GB limit without ZIP64", () => {
+  test("accepts the largest uint32 offset, rejects the next one", () => {
+    expect(() => assertZipOffset("a.bin", 0xffffffff)).not.toThrow();
+    expect(() => assertZipOffset("a.bin", 0x100000000)).toThrow(/exceeds 4 GB.*a\.bin/);
   });
 });

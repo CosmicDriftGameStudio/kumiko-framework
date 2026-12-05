@@ -76,7 +76,7 @@ export type ZipStreamedEntry = ZipEntryBase & {
    * Called when the entry's turn comes (entries are opened one after another, never
    * in parallel). A thrown error, or an error of the returned stream, aborts the whole archive.
    */
-  readonly open: () => Promise<ReadableStream<Uint8Array> | Uint8Array>;
+  readonly open: () => Promise<ReadableStream<Uint8Array>>;
   readonly data?: never;
 };
 
@@ -89,7 +89,11 @@ export type ZipEntry = ZipBufferedEntry | ZipStreamedEntry;
  * Entries with `data` are collected in memory (one at a time) so the local header
  * carries CRC32 and size. Entries with `open` are streamed with a data descriptor
  * (bit 3), which needs no seeking in the output and no buffering; use them for
- * large bodies. Without ZIP64 each entry stays below 4 GB.
+ * large bodies. Without ZIP64 each entry and the whole archive stay below 4 GB.
+ *
+ * Streamed entries are STORE with a data descriptor. Readers that use the central
+ * directory (unzip, Finder, Windows, Python zipfile) handle them; readers that parse
+ * forward only (e.g. Java ZipInputStream) do not accept STORE with a data descriptor.
  */
 export async function* createZipStream(
   entries: AsyncIterable<ZipEntry>,
@@ -107,6 +111,7 @@ export async function* createZipStream(
     const filenameBytes = new TextEncoder().encode(entry.path);
     const dosTime = toDosTime(entry.mtime ?? getTemporal().Now.instant());
     const entryOffset = offset;
+    assertZipOffset(entry.path, entryOffset);
     let crc: number;
     let size: number;
     let flags: number;
@@ -174,6 +179,7 @@ export async function* createZipStream(
 
   // Central directory: all entries back to back.
   const centralDirStart = offset;
+  assertZipOffset("central directory", centralDirStart);
   let centralDirSize = 0;
   for (const record of centralDirRecords) {
     yield record;
@@ -192,6 +198,16 @@ export async function* createZipStream(
   eocdView.setUint32(16, centralDirStart, true);
   eocdView.setUint16(20, 0, true); // .zip comment length
   yield eocd;
+}
+
+// ponytail: local-header and central-directory offsets are uint32, so the archive caps at 4 GiB; upgrade path is ZIP64.
+export function assertZipOffset(what: string, offset: number): void {
+  if (offset > ZIP_MAX_ENTRY_SIZE) {
+    throw new Error(
+      `ZIP archive exceeds 4 GB at "${what}" (offset ${offset}). ` +
+        `Without ZIP64 the archive caps at uint32 offsets. Add ZIP64-support before exporting more.`,
+    );
+  }
 }
 
 function assertEntrySize(path: string, size: number): void {
@@ -228,13 +244,7 @@ function localHeader(
   return lfh;
 }
 
-async function* chunksOf(
-  source: ReadableStream<Uint8Array> | Uint8Array,
-): AsyncGenerator<Uint8Array> {
-  if (source instanceof Uint8Array) {
-    yield source;
-    return;
-  }
+async function* chunksOf(source: ReadableStream<Uint8Array>): AsyncGenerator<Uint8Array> {
   const reader = source.getReader();
   try {
     for (;;) {
