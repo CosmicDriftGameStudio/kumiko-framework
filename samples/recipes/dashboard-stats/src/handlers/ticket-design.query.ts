@@ -10,7 +10,8 @@ const OPENED_PER_DAY = [4, 7, 3, 9, 6, 5, 8];
 // Each panel reads its part through `resultField`.
 export const ticketDesignQuery = defineQueryHandler({
   name: "ticket:design",
-  schema: z.object({}),
+  // The screen time range arrives as `range`; the fixed figures ignore it.
+  schema: z.object({ range: z.string().optional() }),
   handler: async () => ({
     subtitle: "Support desk, November 2026",
     kpis: {
@@ -34,6 +35,14 @@ export const ticketDesignQuery = defineQueryHandler({
           })),
         },
       ],
+    },
+    trend: {
+      windowStartMs: WINDOW_END_MS - 6 * DAY_MS,
+      windowEndMs: WINDOW_END_MS,
+      points: OPENED_PER_DAY.map((value, index) => ({
+        atMs: WINDOW_END_MS - (6 - index) * DAY_MS,
+        value,
+      })),
     },
     byTeam: {
       rows: [

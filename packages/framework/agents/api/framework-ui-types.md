@@ -218,6 +218,7 @@ type DashboardChartSpec = { // Chart look and data contract shared by the dashbo
   layout?: DashboardChartLayout; // Only for chart "segment-bars": "rows" draws one line per row, label left, bar in the middle, value right-aligned.
   thresholds?: DashboardChartThreshold[]; // Only for chart "timeseries": dashed horizontal limit lines in the tone's theme color, each with an optional label at its left end; the y axis always reaches the highest one with some room above.
   yMax?: number; // Only for chart "timeseries": fixed top of the y axis, e.g. 100 for a percentage, so the axis reads 0 to 100 instead of following the data and thresholds.
+  plotHeight?: number; // Only for chart "timeseries": plot height in px.
 };
 type DashboardChartThreshold = { // Horizontal limit line across the plot; `label` is an i18n key shown at the left end of the line, `tone` defaults to "neutral".
   value: number;
@@ -488,6 +489,7 @@ type DashboardTimeRangeDefinition = {
   id: string;
   options: { value: string; label: string; }[]; // `label` is an i18n key.
   default: string;
+  placement?: "header"; // "header": the switch sits in the shell's page header before the header actions instead of in its own row above the panels.
 };
 type DerivedCellRoundingTarget = {
   type: EmbeddedSubFieldDef["type"];

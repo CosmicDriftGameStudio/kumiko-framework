@@ -407,6 +407,18 @@ describe("dashboard timeRange, filter and scope", () => {
     expect(group.closest("header")).not.toBeNull();
   });
 
+  test("placement header without a shell page header keeps the range switch above the panels", async () => {
+    window.history.replaceState(null, "", "/ranged");
+    const timeRange = rangeScreen.timeRange;
+    if (timeRange === undefined) throw new Error("rangeScreen declares a time range");
+    renderDashboard(
+      { ...rangeScreen, timeRange: { ...timeRange, placement: "header" } },
+      kpiHandlers,
+    );
+    await waitFor(() => screen.getByText("scoped-7d"));
+    expect(screen.getByTestId("dashboard-time-range-range").closest("header")).toBeNull();
+  });
+
   test("an unknown range in the URL falls back to the default", async () => {
     window.history.replaceState(null, "", "/ranged?range=bogus");
     renderDashboard(rangeScreen, kpiHandlers);

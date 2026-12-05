@@ -10,6 +10,16 @@ export function createTicketDesignScreen(designQuery: string): ScreenDefinition 
     showTitle: true,
     headerSubtitle: { query: designQuery, field: "subtitle" },
     layout: "main-side",
+    // The range switch sits in the page header before the header actions instead of above the panels.
+    timeRange: {
+      id: "range",
+      options: [
+        { value: "7d", label: "tickets.design.range-7d" },
+        { value: "30d", label: "tickets.design.range-30d" },
+      ],
+      default: "7d",
+      placement: "header",
+    },
     // Side column two fifths wide instead of one third.
     sideWidth: "wide",
     panels: [
@@ -57,6 +67,16 @@ export function createTicketDesignScreen(designQuery: string): ScreenDefinition 
         hideLegend: true,
         labelEveryBucket: true,
         lastBucketLabel: "date",
+      },
+      {
+        kind: "chart",
+        id: "trend",
+        label: "tickets.design.trend",
+        chart: "timeseries",
+        query: designQuery,
+        resultField: "trend",
+        // The page's main line chart rather than a 64px sparkline.
+        plotHeight: 150,
       },
       {
         kind: "chart",
