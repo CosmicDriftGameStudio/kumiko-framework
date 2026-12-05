@@ -735,3 +735,7 @@ Rejected: a workaround comment form matched against the kumiko-upgrade changelog
 **Parity with the web is tracked, not assumed.** Every standard block of the renderer runs natively or is listed as web-only in a list that may only shrink; a guard checks this against the shared `CorePrimitives` contract and contract tests run against both bindings. Device tests stay on Maestro and remain the proof of real rendering.
 
 Plan, measurements and the order of implementation are in `docs/plans/native-app-aus-dem-schema.md`. Nothing of this is built yet.
+
+### 2026-12-05 The native binding is a workspace-only subpath until its dist build is isolated
+
+`@cosmicdrift/kumiko-renderer/native` is listed in the package's `kumiko.workspaceOnlyExports`: it resolves inside the workspace, `tsconfig.build.json` excludes `src/native`, and the published package neither contains it nor declares React Native as a peer. Two things stand in the way of publishing it. React Native's ambient types redefine `setTimeout` and `setInterval` to return a number, and the dist build compiles one program per package with its dependencies as source, so server code of the framework stops type-checking and declarations of the web layer could change. And check:dist imports every published subpath under Node and Bun, where React Native does not load even when installed, so `kumiko.optionalPeerExports` does not fit. The subpath is published with the Expo template (package F5 of `docs/plans/native-app-aus-dem-schema.md`), together with a check:dist consumer that bundles with Metro.

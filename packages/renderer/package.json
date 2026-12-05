@@ -6,7 +6,10 @@
   "author": "Marc Frost <marc@cosmicdriftgamestudio.com>",
   "type": "module",
   "kumiko": {
-    "runtime": "client"
+    "runtime": "client",
+    "workspaceOnlyExports": [
+      "./native"
+    ]
   },
   "exports": {
     ".": {
@@ -75,32 +78,12 @@
     "zod": "^4.6.7"
   },
   "peerDependencies": {
-    "@react-navigation/native": "^7.5.2",
-    "@react-navigation/native-stack": "^7.21.1",
     "@tailwindcss/cli": "^4.3.5",
-    "react-native": ">=0.88.1",
-    "react-native-safe-area-context": ">=5.11.1",
-    "react-native-screens": ">=4.30.1",
     "tailwindcss": "^4.3.5"
   },
   "peerDependenciesMeta": {
-    "@react-navigation/native": {
-      "optional": true
-    },
-    "@react-navigation/native-stack": {
-      "optional": true
-    },
     "@tailwindcss/cli": {
       "optional": false
-    },
-    "react-native": {
-      "optional": true
-    },
-    "react-native-safe-area-context": {
-      "optional": true
-    },
-    "react-native-screens": {
-      "optional": true
     },
     "tailwindcss": {
       "optional": false
@@ -166,10 +149,6 @@
       "./live": {
         "types": "./dist/live/index.d.ts",
         "default": "./dist/live/index.js"
-      },
-      "./native": {
-        "types": "./dist/native/index.d.ts",
-        "default": "./dist/native/index.js"
       },
       "./web": {
         "types": "./dist/web/index.d.ts",

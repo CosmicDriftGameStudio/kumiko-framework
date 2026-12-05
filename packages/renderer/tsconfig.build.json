@@ -11,5 +11,10 @@
     "preserveSymlinks": true,
     "paths": {}
   },
-  "exclude": ["**/__tests__/**", "**/*.test.ts", "**/*.test.tsx"]
+  "exclude": [
+    "./src/native/**",
+    "**/__tests__/**",
+    "**/*.test.ts",
+    "**/*.test.tsx"
+  ]
 }
