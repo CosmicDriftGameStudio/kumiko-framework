@@ -93,8 +93,17 @@ describe("dashboard chart and list options", () => {
       (el) => el.textContent ?? "",
     );
 
-  test("a timeseries chart draws a y axis with whole-number ticks for count data", async () => {
+  test("a bare timeseries sparkline keeps drawing no y axis", async () => {
     renderDashboard(chartScreen("timeseries"), {
+      "demo:query:metric:chart": () =>
+        ok({ windowStartMs: day1, windowEndMs: day3, points: dayPoints([0, 1, 1]) }),
+    });
+    await waitFor(() => screen.getByTestId("dashboard-chart-main"));
+    expect(yLabels()).toEqual([]);
+  });
+
+  test("a timeseries chart draws a y axis with whole-number ticks for count data", async () => {
+    renderDashboard(chartScreen("timeseries", { plotHeight: 64 }), {
       "demo:query:metric:chart": () =>
         ok({ windowStartMs: day1, windowEndMs: day3, points: dayPoints([0, 1, 1]) }),
     });

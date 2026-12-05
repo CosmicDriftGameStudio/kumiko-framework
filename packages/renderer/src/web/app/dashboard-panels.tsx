@@ -712,12 +712,19 @@ export function ChartPlot({
       }}
       markers={markers === undefined ? undefined : pointsWithin(markers, visibleWindow)}
       formatMarkerTime={formats.formatDay}
-      yAxis={{
-        ticks: yTickCountFor(plotHeight),
-        format: formats.formatPanelAxisValue(panel.valueFormat),
-        ...(panel.unit !== undefined && { unit: translate(panel.unit) }),
-        ...(panel.yAxisLabel !== undefined && { label: translate(panel.yAxisLabel) }),
-      }}
+      {...((panel.valueFormat !== undefined ||
+        panel.unit !== undefined ||
+        panel.yMax !== undefined ||
+        panel.plotHeight !== undefined ||
+        panel.yAxisLabel !== undefined ||
+        thresholds.length > 0) && {
+        yAxis: {
+          ticks: yTickCountFor(plotHeight),
+          format: formats.formatPanelAxisValue(panel.valueFormat),
+          ...(panel.unit !== undefined && { unit: translate(panel.unit) }),
+          ...(panel.yAxisLabel !== undefined && { label: translate(panel.yAxisLabel) }),
+        },
+      })}
       {...(thresholds.length > 0 && {
         referenceLines: thresholds.map((threshold) => ({
           value: threshold.value,
