@@ -18,9 +18,11 @@ export {
 } from "./checkout-core.ts";
 export type { ConsumerAddressForm } from "./consumer-protection/address-form.ts";
 export {
+  type ChargeDetails,
   type ConsentPayload,
   consentPayloadSchema,
   type OrderItem,
+  requireChargeConsent,
 } from "./consumer-protection/consent-gate.ts";
 export {
   type ContractTerminationRoutesOptions,

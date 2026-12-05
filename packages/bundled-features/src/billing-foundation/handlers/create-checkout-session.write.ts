@@ -152,7 +152,7 @@ export function createCheckoutSessionHandler(options: ResolvedBillingFoundationO
 
 // The price is part of the consent record, so it must be known before the
 // buyer is sent to the provider.
-async function lookupPrice(
+export async function lookupPrice(
   ctx: HandlerContext,
   plugin: SubscriptionProviderPlugin,
   providerName: string,
