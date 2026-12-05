@@ -555,7 +555,7 @@ type RelatedListFrameProps = Pick<
   readonly content: ReactNode;
   /** Rows the list reports, undefined until the first load; shown in the embedded title. */
   readonly shownCount: number | undefined;
-  readonly hasPhotoGrid: boolean;
+  readonly padsFramedBody: boolean;
 };
 
 // Stacked (non-tabs) sections keep their own Section card and document-flow height since they
@@ -596,7 +596,7 @@ function StackedRelatedListSection({
 // fillHeight flex chain that Card's `options.fillHeight` continues. A platform primitive (not a
 // raw `<div>`) because `renderer` stays DOM-free.
 function RelatedListFrame(props: RelatedListFrameProps): ReactNode {
-  const { section, parentId, bridges, content, shownCount, hasPhotoGrid } = props;
+  const { section, parentId, bridges, content, shownCount, padsFramedBody } = props;
   const { FillContainer } = usePrimitives();
 
   if (props.embedded === true) {
@@ -623,7 +623,7 @@ function RelatedListFrame(props: RelatedListFrameProps): ReactNode {
           title={props.omitTitle === true ? undefined : section.title}
           subtitle={section.description}
           actions={props.actions}
-          padded={hasPhotoGrid}
+          padded={padsFramedBody}
           titleOptions={cardTitleOptions(section)}
           testId={section.testId ?? `related-list-${section.title}`}
         >
@@ -755,12 +755,14 @@ function renderTilesOrBlocks({
   emptyStateContent,
   rowActions,
   onActionError,
+  insetBlocks,
 }: {
   readonly section: EditRelatedListSectionViewModel;
   readonly rows: readonly Readonly<Record<string, unknown>>[];
   readonly emptyStateContent: ReactNode;
   readonly rowActions: ReturnType<typeof buildProjectionRowActions> | undefined;
   readonly onActionError: (notice: ErrorNotice | null) => void;
+  readonly insetBlocks: boolean;
 }): { readonly node: ReactNode } | undefined {
   if (section.display === "textBlocks" && section.valueField !== undefined) {
     return {
@@ -778,6 +780,7 @@ function renderTilesOrBlocks({
             rowActions={rowActions}
             onActionError={onActionError}
             testId="related-text-blocks"
+            inset={insetBlocks}
           />
         ),
     };
@@ -1067,15 +1070,19 @@ export function RelatedListSection({
   });
 
   // The section has no pager; the banner says more rows exist than are shown.
-  // A framed photo-grid card pads its body itself; padding the banners too would double it.
-  const hasPhotoGrid = section.photoGrid !== undefined;
-  const bannersPadded = !(framedCard === true && hasPhotoGrid);
+  // A framed card with photo grid or text blocks pads its body, so the facet toolbar sits inside
+  // the card edge like the grid; padding the banners or the blocks too would double it.
+  const padsFramedBody =
+    section.photoGrid !== undefined ||
+    (section.display === "textBlocks" && section.valueField !== undefined);
+  const bannersPadded = !(framedCard === true && padsFramedBody);
   const tilesOrBlocks = renderTilesOrBlocks({
     section,
     rows: listRows.rows,
     emptyStateContent,
     rowActions,
     onActionError: setEmptyStateActionError,
+    insetBlocks: framedCard !== true,
   });
   const body = relatedListBody(tilesOrBlocks, filterFacets);
   const content = listRows.firstLoad ? (
@@ -1171,7 +1178,7 @@ export function RelatedListSection({
       bridges={bridges}
       content={content}
       shownCount={shownCount}
-      hasPhotoGrid={hasPhotoGrid}
+      padsFramedBody={padsFramedBody}
     />
   );
 }

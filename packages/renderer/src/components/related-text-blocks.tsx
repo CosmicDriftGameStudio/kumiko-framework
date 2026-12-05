@@ -50,17 +50,23 @@ export function RelatedTextBlocks({
   rowActions,
   onActionError,
   testId,
+  inset = true,
 }: {
   readonly rows: readonly Readonly<Record<string, unknown>>[];
   readonly fields: TextBlockFields;
   readonly rowActions?: readonly DataTableRowAction[] | undefined;
   readonly onActionError: (notice: ErrorNotice | null) => void;
   readonly testId?: string;
+  /** false inside a card that already pads its body, so blocks line up with the card title. */
+  readonly inset?: boolean;
 }): ReactNode {
   const t = useTranslation();
   const { FillContainer, Text, CopyButton } = usePrimitives();
   return (
-    <FillContainer {...(testId !== undefined && { testId })} className="gap-4 p-4">
+    <FillContainer
+      {...(testId !== undefined && { testId })}
+      className={inset ? "gap-4 p-4" : "gap-4"}
+    >
       {rows.map((row, index) => {
         const id = String(row["id"] ?? index);
         const title = textOf(row, fields.titleField);
