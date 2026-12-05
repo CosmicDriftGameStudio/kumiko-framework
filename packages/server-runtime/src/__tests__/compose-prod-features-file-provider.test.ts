@@ -5,7 +5,8 @@ import {
   defineFeature,
   FILE_PROVIDER_CONFIG_KEY,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
+import { composeEnvSchema } from "@cosmicdrift/kumiko-framework/env";
+import type { Logger } from "@cosmicdrift/kumiko-framework/logging";
 import type { RunProdAppOptions } from "../run-prod-app.ts";
 import { composeProdFeatures, resolveProdBootConfig } from "../run-prod-app-config.ts";
 
@@ -19,14 +20,23 @@ const imageFeature = defineFeature("gallery-app", (r) => {
   );
 });
 
+const silentLogger: Logger = {
+  info: () => {},
+  warn: () => {},
+  error: () => {},
+  debug: () => {},
+  child: () => silentLogger,
+};
+
 async function composeWith(appOverrides: RunProdAppOptions["appOverrides"]): Promise<void> {
   const options: RunProdAppOptions = {
     rowLevelSecurity: "off",
     features: [createConfigFeature(), imageFeature],
     allowPlaintextPii: "test: file provider boot gate, not PII crypto",
+    envSchema: composeEnvSchema({ features: [] }),
     ...(appOverrides && { appOverrides }),
   };
-  const log = createFallbackLogger("test");
+  const log = silentLogger;
   const config = await resolveProdBootConfig(
     options,
     {
