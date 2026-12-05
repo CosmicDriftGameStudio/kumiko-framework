@@ -1,5 +1,69 @@
 # @cosmicdrift/kumiko-testing
 
+## 0.428.0
+
+### Patch Changes
+
+- 2679df6: The preload, e2e config and dry-run boot tests no longer pick up a developer's local `.env`.
+  
+  <!-- kumiko-changes
+  feature: testing
+  type: fix
+  title: Env tests ignore a local .env
+  detail: The preload and dry-run boot tests start their child process with `bun --no-env-file`, and the infra-default test of defineAppE2eConfig runs in an empty temporary directory. Before, a `.env` in the checkout refilled the variables the tests had removed, so they failed locally while CI stayed green.
+  -->
+- b807208: The prod-boot e2e launcher runs migrations and the server as the non-bypass application role and brings throwaway auth, secrets and proxy settings, so a production boot with row level security on starts locally instead of stopping at the superuser or env checks.
+  
+  <!-- kumiko-changes
+  feature: testing
+  type: fix
+  title: prod-boot e2e boots as the non-bypass application role with throwaway auth and secrets keys
+  detail: defineProdBootE2eConfig created its database as the superuser from DATABASE_URL and booted with it, which the production RLS check refuses ("has SUPERUSER and BYPASSRLS"). The launcher now creates the database owned by kumiko_app (createEmptyDatabase takes applicationRole) and applies the schema and boots the server with that role, as setupTestStack does. prodBootEnvDefaults also sets random JWT_SECRET and KUMIKO_SECRETS_MASTER_KEY_V1, KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION=1 and KUMIKO_TRUSTED_PROXY_HOPS=0; values in the app's env option still win.
+  -->
+- Updated dependencies [146cfa7]
+- Updated dependencies [2b2b450]
+- Updated dependencies [146cfa7]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [4dc4a80]
+- Updated dependencies [4dc4a80]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [cc6d025]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [d5ebfd9]
+- Updated dependencies [97b4ac9]
+- Updated dependencies [cc6d025]
+- Updated dependencies [146cfa7]
+- Updated dependencies [4d88fe6]
+- Updated dependencies [a00b56f]
+- Updated dependencies [146cfa7]
+- Updated dependencies [d48ec23]
+- Updated dependencies [d48ec23]
+- Updated dependencies [146cfa7]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [05eb61c]
+- Updated dependencies [11f2112]
+- Updated dependencies [e311684]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [cc6d025]
+- Updated dependencies [546aeb0]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [ecc3ad4]
+- Updated dependencies [60330e1]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [515cadd]
+- Updated dependencies [493e7ca]
+- Updated dependencies [eceeb1b]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [d48ec23]
+  - @cosmicdrift/kumiko-types@0.428.0
+  - @cosmicdrift/kumiko-framework@0.428.0
+  - @cosmicdrift/kumiko-guards@0.428.0
+
 ## 0.427.0
 
 ### Patch Changes

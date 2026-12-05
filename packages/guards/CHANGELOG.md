@@ -1,5 +1,59 @@
 # @cosmicdrift/kumiko-guards
 
+## 0.428.0
+
+### Patch Changes
+
+- a5bfa04: The licence scan of a worktree without its own `node_modules` also reads the parent workspace that hoists the repo it fell back to, and negated workspace patterns are honoured.
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: fix
+  title: Licence scan of a worktree without node_modules reads the hoisting parent workspace
+  detail: A `.wt/` worktree before install fell back to the repo's `node_modules` but skipped the parent workspace that lists the repo as a member, so hoisted packages were never scanned. The parent workspace of the fallback install is read now. A negated workspace pattern such as `!repo` removes its matches, so a parent that excludes the repo is no longer read. README and the check-licenses header describe the scan scope.
+  -->
+- Updated dependencies [146cfa7]
+- Updated dependencies [2b2b450]
+- Updated dependencies [146cfa7]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [4dc4a80]
+- Updated dependencies [4dc4a80]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [cc6d025]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [d5ebfd9]
+- Updated dependencies [97b4ac9]
+- Updated dependencies [cc6d025]
+- Updated dependencies [146cfa7]
+- Updated dependencies [4d88fe6]
+- Updated dependencies [a00b56f]
+- Updated dependencies [146cfa7]
+- Updated dependencies [d48ec23]
+- Updated dependencies [d48ec23]
+- Updated dependencies [146cfa7]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [05eb61c]
+- Updated dependencies [11f2112]
+- Updated dependencies [e311684]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [cc6d025]
+- Updated dependencies [546aeb0]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [ecc3ad4]
+- Updated dependencies [60330e1]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [515cadd]
+- Updated dependencies [493e7ca]
+- Updated dependencies [eceeb1b]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [d48ec23]
+  - @cosmicdrift/kumiko-types@0.428.0
+  - @cosmicdrift/kumiko-framework@0.428.0
+
 ## 0.427.0
 
 ### Patch Changes

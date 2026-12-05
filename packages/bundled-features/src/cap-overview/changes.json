@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Cap overview shows cents caps as a euro amount"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "A quota that is exactly full shows the warn tone, not critical"
+  },
+  {
     "version": "0.427.0",
     "type": "improvement",
     "title": "cap-overview shows amounts in `cents`"

@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Inbound item moves and the duplicate merge no longer race"
+  },
+  {
     "version": "0.427.0",
     "type": "fix",
     "title": "connector items are keyed by connector and hash; a new path moves the item instead of storing it again"

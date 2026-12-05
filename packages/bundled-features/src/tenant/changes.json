@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Tenant admins can remove members of their own tenant"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Tenant admins sign a member out everywhere"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Tenants can be protected from rename and disable"
+  },
+  {
     "version": "0.425.0",
     "type": "improvement",
     "title": "Team list reads only the newest session per member"
