@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import type { ComponentType } from "react";
 import type { DataTableProps } from "../../primitives.tsx";
@@ -12,6 +12,7 @@ import {
 import { defaultPrimitives } from "../../web/primitives/index.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
+const reactNative = await import("react-native");
 const { NativeDataTable } = await import("../data-table.tsx");
 const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
 
@@ -142,3 +143,91 @@ function describeDataTableContract(name: string, DataTable: ComponentType<DataTa
 
 describeDataTableContract("web", defaultPrimitives.DataTable);
 describeDataTableContract("native", NativeDataTable);
+
+describe("DataTable native: confirm before a row action", () => {
+  const { Alert } = reactNative;
+  const base: DataTableProps = { columns: LEASE_COLUMNS, rows: LEASE_ROWS };
+  type AlertButton = { readonly text?: string; readonly onPress?: () => void };
+  const alertSpy = spyOn(Alert, "alert");
+
+  beforeEach(() => {
+    setViewportWidth(PHONE_WIDTH);
+    alertSpy.mockReset();
+  });
+  afterEach(() => {
+    alertSpy.mockReset();
+  });
+
+  async function chooseAction(label: string): Promise<void> {
+    const user = userEvent.setup();
+    await user.click(
+      within(screen.getByTestId("row-l3")).getByRole("button", { name: "More actions" }),
+    );
+    await user.click(await screen.findByRole("menuitem", { name: label }));
+  }
+
+  function alertButtons(): readonly AlertButton[] {
+    const buttons: unknown = alertSpy.mock.calls[0]?.[2];
+    return Array.isArray(buttons) ? buttons : [];
+  }
+
+  test("a danger action asks first and runs only after confirming", async () => {
+    const onTrigger = mock(() => {});
+    render(
+      <NativeDataTable
+        {...base}
+        rowActions={[{ id: "delete", label: "Löschen", style: "danger", onTrigger }]}
+      />,
+    );
+    await chooseAction("Löschen");
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+    expect(onTrigger).not.toHaveBeenCalled();
+    alertButtons()
+      .find((button) => button.text === "Löschen")
+      ?.onPress?.();
+    expect(onTrigger).toHaveBeenCalledWith(LEASE_ROWS[2]);
+  });
+
+  test("cancelling the confirmation does not run the action", async () => {
+    const onTrigger = mock(() => {});
+    render(
+      <NativeDataTable
+        {...base}
+        rowActions={[{ id: "delete", label: "Löschen", style: "danger", onTrigger }]}
+      />,
+    );
+    await chooseAction("Löschen");
+    const cancel = alertButtons().find((button) => button.text === "Cancel");
+    expect(cancel).toBeDefined();
+    cancel?.onPress?.();
+    expect(onTrigger).not.toHaveBeenCalled();
+  });
+
+  test("an action without a confirm need runs at once", async () => {
+    const onTrigger = mock(() => {});
+    render(
+      <NativeDataTable {...base} rowActions={[{ id: "print", label: "Drucken", onTrigger }]} />,
+    );
+    await chooseAction("Drucken");
+    expect(alertSpy).not.toHaveBeenCalled();
+    expect(onTrigger).toHaveBeenCalledTimes(1);
+  });
+
+  test("an action with typeToConfirm is not offered in the menu", async () => {
+    const user = userEvent.setup();
+    render(
+      <NativeDataTable
+        {...base}
+        rowActions={[
+          { id: "wipe", label: "Endgültig", typeToConfirm: () => "l3", onTrigger: mock(() => {}) },
+          { id: "print", label: "Drucken", onTrigger: mock(() => {}) },
+        ]}
+      />,
+    );
+    await user.click(
+      within(screen.getByTestId("row-l3")).getByRole("button", { name: "More actions" }),
+    );
+    expect(await screen.findByRole("menuitem", { name: "Drucken" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Endgültig" })).toBeNull();
+  });
+});

@@ -250,12 +250,28 @@ describe("validateBoot — entityList card roles and action intent", () => {
     ).toMatch(/marks 2 columns cardTime/);
   });
 
-  test("list/card-time-on-title-or-badge", () => {
+  test("list/card-time-on-other-role", () => {
+    const clash = /sets cardTime together with cardTitle, cardBadge, hint or emphasis/;
     expect(bootError({ columns: [{ field: "name", cardTime: true, cardTitle: true }] })).toMatch(
-      /sets cardTime together with cardTitle or cardBadge/,
+      clash,
     );
     expect(bootError({ columns: [{ field: "name", cardTime: true, cardBadge: true }] })).toMatch(
-      /sets cardTime together with cardTitle or cardBadge/,
+      clash,
+    );
+    expect(bootError({ columns: [{ field: "name", cardTime: true, emphasis: true }] })).toMatch(
+      clash,
+    );
+  });
+
+  test("list/card-title-hidden-on-narrow", () => {
+    expect(
+      bootError({ columns: [{ field: "name", cardTitle: true, hideOnNarrow: true }] }),
+    ).toMatch(/sets cardTitle together with hideOnNarrow/);
+  });
+
+  test("list/card-time-hidden-on-narrow", () => {
+    expect(bootError({ columns: [{ field: "name", cardTime: true, hideOnNarrow: true }] })).toMatch(
+      /sets cardTime together with hideOnNarrow/,
     );
   });
 

@@ -70,6 +70,8 @@ export function LoginPage({ serverUrl }: { readonly serverUrl: string }): ReactN
           autoCapitalize="none"
           autoCorrect={false}
           keyboardType="email-address"
+          textContentType="username"
+          autoComplete="email"
         />
       </View>
       <View style={styles.field}>
@@ -81,7 +83,8 @@ export function LoginPage({ serverUrl }: { readonly serverUrl: string }): ReactN
           value={password}
           onChangeText={setPassword}
           secureTextEntry
-          textContentType="oneTimeCode"
+          textContentType="password"
+          autoComplete="current-password"
           autoCapitalize="none"
           autoCorrect={false}
           onSubmitEditing={() => void submit()}

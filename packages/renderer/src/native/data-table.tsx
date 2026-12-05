@@ -2,6 +2,7 @@ import { cardColumnRoles, cardMetaLines } from "@cosmicdrift/kumiko-framework/ui
 import { type ReactNode, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   Modal,
   Pressable,
@@ -10,11 +11,13 @@ import {
   View,
 } from "react-native";
 import { resolveRowActions, resolveRowExpansion } from "../app/data-table-model.ts";
+import { needsActionConfirm } from "../components/render-edit-action-button.tsx";
 import { defaultCellRender, isEmptyCellValue } from "../headless/cell-text.ts";
 import type { ListColumnViewModel, ListRowViewModel } from "../headless/index.ts";
 import { pagerRange } from "../headless/pager-range.ts";
 import { useOptionalLocale, useTranslation } from "../i18n.tsx";
 import type { DataTableProps, DataTableRowAction } from "../primitives.tsx";
+import { useReportGap } from "./placeholders.tsx";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 const tableStyles = createThemedStyles((colors) =>
@@ -84,6 +87,41 @@ function cellText(
   return defaultCellRender(value, col.type, col.optionLabels, locale, col.field);
 }
 
+function textOf(text: string | ((row: ListRowViewModel) => string), row: ListRowViewModel): string {
+  return typeof text === "function" ? text(row) : text;
+}
+
+// typeToConfirm needs a text field in the dialog, which Alert cannot offer: such actions never run natively.
+function isRunnableNatively(action: DataTableRowAction): boolean {
+  return action.typeToConfirm === undefined;
+}
+
+function triggerWithConfirm(action: DataTableRowAction, row: ListRowViewModel, t: Translate): void {
+  if (!needsActionConfirm(action)) {
+    void action.onTrigger(row);
+    return;
+  }
+  Alert.alert(
+    action.confirmTitle !== undefined ? textOf(action.confirmTitle, row) : action.label,
+    action.confirm !== undefined ? textOf(action.confirm, row) : undefined,
+    [
+      { text: t("kumiko.dialog.cancel"), style: "cancel" },
+      {
+        text: action.confirmLabel ?? action.label,
+        style: action.style === "danger" ? "destructive" : "default",
+        onPress: () => {
+          void action.onTrigger(row);
+        },
+      },
+    ],
+  );
+}
+
+function TypeToConfirmGap(): ReactNode {
+  useReportGap("RowAction typeToConfirm");
+  return null;
+}
+
 function RowMenu({
   row,
   actions,
@@ -121,8 +159,7 @@ function RowMenu({
                 style={styles.menuItem}
                 onPress={() => {
                   setOpen(false);
-                  // No confirm dialog, danger/confirm/typeToConfirm actions fire directly
-                  void action.onTrigger(row);
+                  triggerWithConfirm(action, row, t);
                 }}
               >
                 <Text style={[styles.menuItemText, action.style === "danger" && styles.danger]}>
@@ -186,9 +223,11 @@ function Card({
   const locale = useOptionalLocale();
   const rowTestId = props.getRowTestId?.(row) ?? `row-${row.id}`;
   const { menuActions, rowOpener } = resolveRowActions(props);
-  const actions = (menuActions ?? []).filter(
+  const visibleActions = (menuActions ?? []).filter(
     (action) => action.isVisible === undefined || action.isVisible(row),
   );
+  const actions = visibleActions.filter(isRunnableNatively);
+  const hasUnrunnableAction = visibleActions.length > actions.length;
   const openRow = rowOpener(row);
   const expansion = resolveRowExpansion(props);
   const { expandedRowIds } = props;
@@ -230,6 +269,7 @@ function Card({
         ) : (
           <View style={styles.body}>{body}</View>
         )}
+        {hasUnrunnableAction && <TypeToConfirmGap />}
         {actions.length > 0 && <RowMenu row={row} actions={actions} testId={rowTestId} />}
       </View>
       {expandable && expanded && (

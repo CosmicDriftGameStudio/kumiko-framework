@@ -122,8 +122,7 @@ const shellStyles = createThemedStyles((colors) =>
 );
 
 function routeKey(route: NavRoute | undefined): string {
-  if (route === undefined) return HOME_SCREEN_ID;
-  return route.entityId === undefined ? route.screenId : `${route.screenId}/${route.entityId}`;
+  return route?.screenId ?? HOME_SCREEN_ID;
 }
 
 function collectScreenLabels(nodes: readonly NavNode[], into: Map<string, string>): void {
