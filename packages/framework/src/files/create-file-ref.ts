@@ -20,6 +20,7 @@ import {
   resolveUploadMimeType,
   validateFile,
   validateFileContent,
+  validateFileHead,
   verifyDeclaredMimeType,
 } from "./types.ts";
 import { type AttachTargets, resolveUploadField } from "./upload-field-resolution.ts";
@@ -156,9 +157,12 @@ type AcceptedContent =
 function acceptFileContent(
   input: StoreFileInput,
   accept: readonly string[] | undefined,
+  headOnly: boolean,
 ): AcceptedContent {
   const { fileName, declaredMimeType, data } = input;
-  const contentValidation = validateFileContent(fileName, data, accept);
+  const contentValidation = headOnly
+    ? validateFileHead(fileName, data, accept)
+    : validateFileContent(fileName, data, accept);
   if (contentValidation.kind === "rejected") {
     return { kind: "rejected", error: contentValidation.error };
   }
@@ -199,6 +203,7 @@ function acceptFile(
   deps: Pick<StoreFileDeps, "registry" | "attachTargets" | "defaultMaxUploadSize">,
   input: StoreFileInput,
   size: number,
+  headOnly: boolean,
 ): AcceptedFile {
   const { fileName, declaredMimeType } = input;
   const rejected = (error: string): AcceptedFile => ({ kind: "rejected", error });
@@ -222,7 +227,7 @@ function acceptFile(
     { maxSize, accept },
   );
   if (validationError) return rejected(validationError);
-  const content = acceptFileContent(input, accept);
+  const content = acceptFileContent(input, accept, headOnly);
   return content.kind === "rejected" ? content : { ...content, maxSize };
 }
 
@@ -242,9 +247,10 @@ function planUpload(
   deps: Pick<StoreFileDeps, "user" | "registry" | "attachTargets" | "defaultMaxUploadSize">,
   input: StoreFileInput,
   size: number,
+  headOnly = false,
 ): PlannedUpload {
   const { fileName, entityType, entityId, fieldName, actionForm } = input;
-  const accepted = acceptFile(deps, input, size);
+  const accepted = acceptFile(deps, input, size, headOnly);
   if (accepted.kind === "rejected") return accepted;
   const { mimeType, extension } = accepted;
 
@@ -339,16 +345,16 @@ function concatChunks(chunks: readonly Uint8Array[]): Uint8Array {
 
 async function readStreamHead(
   reader: ReadableStreamDefaultReader<Uint8Array>,
-): Promise<readonly Uint8Array[]> {
+): Promise<{ readonly chunks: readonly Uint8Array[]; readonly complete: boolean }> {
   const chunks: Uint8Array[] = [];
   let total = 0;
   while (total < STREAM_HEAD_BYTES) {
     const next = await reader.read();
-    if (next.done) break;
+    if (next.done) return { chunks, complete: true };
     chunks.push(next.value);
     total += next.value.byteLength;
   }
-  return chunks;
+  return { chunks, complete: false };
 }
 
 type StreamTally = {
@@ -395,8 +401,8 @@ export async function writeAcceptedFileStream(
   const { stream, ...rest } = input;
   const reader = stream.getReader();
   try {
-    const head = await readStreamHead(reader);
-    const plan = planUpload(deps, { ...rest, data: concatChunks(head) }, 0);
+    const { chunks: head, complete } = await readStreamHead(reader);
+    const plan = planUpload(deps, { ...rest, data: concatChunks(head) }, 0, !complete);
     if (plan.kind === "rejected") {
       await reader.cancel().catch(() => undefined);
       return plan;
@@ -410,6 +416,8 @@ export async function writeAcceptedFileStream(
         plan.mimeType,
       );
     } catch (error) {
+      // The source stays open when the provider failed before reading it.
+      await reader.cancel().catch(() => undefined);
       // The bytes may be partly stored: a failed upload must not leave them behind.
       await deps.deleteBytes(plan.storageKey).catch(() => undefined);
       if (!tally.exceeded) throw error;

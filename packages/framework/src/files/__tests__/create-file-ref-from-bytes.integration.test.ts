@@ -66,6 +66,8 @@ let jobStoredIds: string[] = [];
 let jobStoreFailure: string | undefined;
 let capturedRelease: (() => Promise<void>) | undefined;
 let capturedStorageKey: string | undefined;
+let streamCancelled = false;
+const ZIP_LEAD = new Uint8Array([0x50, 0x4b, 0x03, 0x04]);
 
 const uploadedPayload = z.object({
   storageKey: z.string(),
@@ -130,18 +132,23 @@ const fixtureFeature = defineFeature("file-ref-from-bytes-fixture", (r) => {
       chunkSize: z.number(),
       maxSize: z.number().optional(),
       attachTo: z.object({ entityType: z.string(), fieldName: z.string() }).optional(),
+      zipLead: z.boolean().optional(),
     }),
     handler: (event, ctx) => {
       const { size, chunkSize } = event.payload;
+      const lead = event.payload.zipLead === true ? ZIP_LEAD : PDF_BYTES;
       let produced = 0;
       const stream = new ReadableStream<Uint8Array>({
+        cancel() {
+          streamCancelled = true;
+        },
         pull(controller) {
           if (produced >= size) {
             controller.close();
             return;
           }
           const chunk = new Uint8Array(Math.min(chunkSize, size - produced));
-          chunk.set(PDF_BYTES.subarray(produced, produced + chunk.byteLength));
+          chunk.set(lead.subarray(produced, produced + chunk.byteLength));
           produced += chunk.byteLength;
           controller.enqueue(chunk);
         },
@@ -246,6 +253,7 @@ beforeEach(async () => {
   jobStoreFailure = undefined;
   capturedRelease = undefined;
   capturedStorageKey = undefined;
+  streamCancelled = false;
 });
 
 type Stored = { id: string; fileName: string; mimeType: string; size: number; storageKey: string };
@@ -546,6 +554,55 @@ describe("createFileRefFromStream from a write handler", () => {
 
     expect(err.httpStatus).toBe(422);
     expect(JSON.stringify(err.details)).toContain("content_mismatch");
+    await expectNothingStored();
+  });
+
+  test("a docx beyond the checked head is rejected with a clear message, a fitting one is checked in full", async () => {
+    const big = await stack.http.writeErr(
+      "file-ref-from-bytes-fixture:write:store-stream",
+      {
+        fileName: "letter.docx",
+        mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        size: 200 * 1024,
+        chunkSize: 32 * 1024,
+        zipLead: true,
+      },
+      userA,
+    );
+    expect(big.httpStatus).toBe(422);
+    expect(JSON.stringify(big.details)).toContain("stream_unverifiable");
+    await expectNothingStored();
+
+    const small = await stack.http.writeErr(
+      "file-ref-from-bytes-fixture:write:store-stream",
+      {
+        fileName: "letter.docx",
+        mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        size: 1024,
+        chunkSize: 512,
+        zipLead: true,
+      },
+      userA,
+    );
+    expect(JSON.stringify(small.details)).toContain("without word/ entries");
+  });
+
+  test("a provider that fails before reading leaves the source cancelled and no bytes behind", async () => {
+    const original = provider.writeStream;
+    provider.writeStream = async () => {
+      throw new Error("provider down");
+    };
+    try {
+      const err = await stack.http.writeErr(
+        "file-ref-from-bytes-fixture:write:store-stream",
+        { fileName: "a.pdf", mimeType: "application/pdf", size: 200 * 1024, chunkSize: 32 * 1024 },
+        userA,
+      );
+      expect(err.httpStatus).toBe(500);
+    } finally {
+      provider.writeStream = original;
+    }
+    expect(streamCancelled).toBe(true);
     await expectNothingStored();
   });
 
