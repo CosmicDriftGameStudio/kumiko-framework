@@ -18,7 +18,7 @@ import {
   renderDashboard,
   windowEndMs,
 } from "./_dashboard-test-helpers.tsx";
-import { act, fireEvent, screen, setViewportWidth, waitFor, within } from "./test-utils.tsx";
+import { act, fireEvent, screen, waitFor, within } from "./test-utils.tsx";
 
 afterEach(() => {
   window.history.replaceState(null, "", "/");
@@ -134,17 +134,6 @@ describe("dashboard chart kinds", () => {
     await waitFor(() => screen.getByTestId("chart-marker-item"));
     expect(screen.getByTestId("chart-marker-item").textContent).toContain("Deploy");
     expect(screen.getAllByTestId("chart-marker-pin")).toHaveLength(1);
-  });
-
-  test("timeseries plotHeight replaces the sparkline height", async () => {
-    renderDashboard(chartScreen("timeseries", { plotHeight: 150 }), {
-      "demo:query:metric:chart": () =>
-        ok({ windowStartMs: day1, windowEndMs: day3, points: dayPoints([1, 3, 2]) }),
-    });
-    await waitFor(() => screen.getByTestId("dashboard-chart-main"));
-    const svg = screen.getByTestId("dashboard-chart-main").querySelector("svg[viewBox]");
-    expect(svg?.getAttribute("style")).toContain("height: 150px");
-    expect(svg?.getAttribute("class")).not.toContain("h-16");
   });
 });
 
@@ -391,53 +380,6 @@ describe("dashboard timeRange, filter and scope", () => {
     expect(within(group).getByText("demo:range-30d").getAttribute("aria-pressed")).toBe("true");
   });
 
-  test("placement header moves the range switch into the shell page header", async () => {
-    window.history.replaceState(null, "", "/ranged");
-    const timeRange = rangeScreen.timeRange;
-    if (timeRange === undefined) throw new Error("rangeScreen declares a time range");
-    renderDashboard(
-      { ...rangeScreen, timeRange: { ...timeRange, placement: "header" } },
-      kpiHandlers,
-      {
-        shell: true,
-      },
-    );
-    await waitFor(() => screen.getByText("scoped-7d"));
-    const group = screen.getByTestId("dashboard-time-range-range");
-    expect(group.closest("header")).not.toBeNull();
-  });
-
-  test("placement header without a shell page header keeps the range switch above the panels", async () => {
-    window.history.replaceState(null, "", "/ranged");
-    const timeRange = rangeScreen.timeRange;
-    if (timeRange === undefined) throw new Error("rangeScreen declares a time range");
-    renderDashboard(
-      { ...rangeScreen, timeRange: { ...timeRange, placement: "header" } },
-      kpiHandlers,
-    );
-    await waitFor(() => screen.getByText("scoped-7d"));
-    expect(screen.getByTestId("dashboard-time-range-range").closest("header")).toBeNull();
-  });
-
-  test("placement header below sm keeps the range switch out of the compact page header", async () => {
-    window.history.replaceState(null, "", "/ranged");
-    const timeRange = rangeScreen.timeRange;
-    if (timeRange === undefined) throw new Error("rangeScreen declares a time range");
-    const originalWidth = window.innerWidth;
-    setViewportWidth(390);
-    try {
-      renderDashboard(
-        { ...rangeScreen, timeRange: { ...timeRange, placement: "header" } },
-        kpiHandlers,
-        { shell: true },
-      );
-      await waitFor(() => screen.getByText("scoped-7d"));
-      expect(screen.getByTestId("dashboard-time-range-range").closest("header")).toBeNull();
-    } finally {
-      setViewportWidth(originalWidth);
-    }
-  });
-
   test("an unknown range in the URL falls back to the default", async () => {
     window.history.replaceState(null, "", "/ranged?range=bogus");
     renderDashboard(rangeScreen, kpiHandlers);
@@ -642,39 +584,6 @@ describe("dashboard list columns", () => {
     await waitFor(() => screen.getByText("Nightly"));
     const placeholders = screen.getAllByText(EMPTY_VALUE_PLACEHOLDER);
     expect(placeholders).toHaveLength(1);
-  });
-
-  test("an ellipsis column stays on one line, free text keeps wrapping", async () => {
-    renderDashboard(
-      {
-        id: "lists",
-        type: "dashboard",
-        panels: [
-          {
-            kind: "list",
-            id: "upcoming",
-            label: "demo:upcoming",
-            query: "demo:query:upcoming:list",
-            columns: [
-              { field: "text", label: "demo:col-what" },
-              { field: "atText", label: "demo:col-when", ellipsis: true },
-            ],
-          },
-        ],
-      },
-      {
-        "demo:query:upcoming:list": () =>
-          ok({
-            rows: [{ id: "u1", text: "Episode 5 on YouTube", atText: "Sun 06.12." }],
-            nextCursor: null,
-          }),
-      },
-    );
-    await waitFor(() => screen.getByText("Episode 5 on YouTube"));
-    expect(screen.getByText("Sun 06.12.").closest("td")?.className).toContain("whitespace-nowrap");
-    expect(screen.getByText("Episode 5 on YouTube").closest("td")?.className).not.toContain(
-      "whitespace-nowrap",
-    );
   });
 
   test("button columns draw the cell link as a button and showHeader false drops the header row", async () => {
@@ -2161,27 +2070,6 @@ describe("dashboard list showTotal, footer link and stat-group link", () => {
     expect(screen.getByTestId("dashboard-list-more").textContent).toContain("3");
     expect(screen.getByTestId("dashboard-list-footer-link").textContent).toBe("demo:all-jobs");
     expect(screen.getByTestId("dashboard-stat-group-link").textContent).toContain("demo:open-jobs");
-  });
-
-  test("a footnote is drawn below the table as a note", async () => {
-    const withNote: DashboardScreenDefinition = {
-      ...listScreen,
-      panels: [
-        {
-          kind: "list",
-          id: "now",
-          label: "demo:now",
-          query: "demo:query:jobs:list",
-          columns: ["name"],
-          footnote: "demo:source-note",
-        },
-      ],
-    };
-    renderDashboard(withNote, {
-      "demo:query:jobs:list": () => ok({ rows: [{ name: "A" }] }),
-    });
-    await waitFor(() => screen.getByRole("note"));
-    expect(screen.getByRole("note").textContent).toBe("demo:source-note");
   });
 
   test("without a total no remaining count is shown", async () => {

@@ -117,7 +117,7 @@ describe("relatedList facets over text blocks", () => {
     await waitFor(() =>
       expect(JSON.stringify(payloads[payloads.length - 1])).toContain('"value":["en"]'),
     );
-    expect(screen.getByRole("button", { name: "All" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "All" })).not.toBeNull();
   });
 
   test("an empty result still shows the chips next to the empty state", async () => {

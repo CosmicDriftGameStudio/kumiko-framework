@@ -53,12 +53,12 @@ describe("reset button against defaultFilterValues", () => {
 
   test("shows once the selection leaves the default", () => {
     renderTable({ filterValues: { language: ["en"] }, defaultFilterValues: { language: ["de"] } });
-    expect(screen.getByTestId("facet-reset")).toBeDefined();
+    expect(screen.queryByTestId("facet-reset")).not.toBeNull();
   });
 
   test("without defaults any selection shows it", () => {
     renderTable({ filterValues: { language: ["en"] } });
-    expect(screen.getByTestId("facet-reset")).toBeDefined();
+    expect(screen.queryByTestId("facet-reset")).not.toBeNull();
   });
 });
 
