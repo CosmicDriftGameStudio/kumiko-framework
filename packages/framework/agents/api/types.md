@@ -4373,14 +4373,6 @@ type NumberFieldDef = PiiAndFieldState & { // Storage: `integer` flag decides th
   unit?: string | { field: string; }; // Display-only suffix: a static string, or a sibling field name whose value supplies it.
   grouping?: boolean; // Thousands-grouping in the rendered display (Intl `useGrouping`).
 };
-type OptionsQueryPayloadValue = // One `optionsQueryPayload` entry: a literal, or `{ field }` = the current value of a sibling field of the same form (config keys: another key of the owner feature).
-  | string
-  | number
-  | boolean
-  | {
-    field: string;
-  }
-;
 type PiiAndFieldState = ResolvedPiiFlags & FieldStateConditions;
 type ReferenceFieldDef = PiiAndFieldState & {
   type: "reference";
@@ -4418,31 +4410,6 @@ type ResolvedPiiStance =
     subjectRef: true;
   }
 ;
-const SELECT_OPTION_TONES: ["ok", "warn", "bad", "critical", "accent", "neutral"];
-type SelectConditionalOptions<TOption extends string = string> = { // Options of a select field that are only available while `when` holds for the row values.
-  options: TOption[];
-  when: Exclude<FieldCondition, boolean>;
-};
-type SelectFieldDef<TOptions extends string[] = string[]> = PiiAndFieldState & {
-  type: "select";
-  description?: string;
-  options: TOptions;
-  required?: boolean;
-  sortable?: boolean;
-  sortNulls?: SortNulls;
-  filterable?: boolean;
-  sensitive?: boolean;
-  default?: TOptions[number];
-  access?: FieldAccess;
-  display?: "radio" | "dropdown"; // Renderer metadata: `"radio"` always renders the option set as a visible radio group, `"dropdown"` always renders the combobox.
-  radioVariant?: "list" | "card"; // `"card"` draws bordered option cards (label, description, `aside`); needs `display: "radio"`.
-  optionTones?: { [K in TOptions[number]]?: SelectOptionTone; }; // Status tone per option (toned badge in lists and detail bands); unlisted options keep the value heuristic.
-  optionIcons?: { [K in TOptions[number]]?: IconKey; }; // Icon per option, drawn beside the status by native shells only; the web ignores it.
-  optionsQuery?: string; // Loads the options from this query (QN), labels shown verbatim: `{ rows: { value, label, description?, group?, default?, disabled?, hint?, aside?
-  optionsQueryPayload?: OptionsQueryPayload; // Payload sent with every `optionsQuery` call.
-  optionsAvailabilityQuery?: string; // Marks static options as unavailable per tenant (e.g. by tier).
-  conditionalOptions?: SelectConditionalOptions<TOptions[number]>[]; // Options that are only available while `when` holds for the row values; options in no rule are always available.
-};
 type SortNulls = "first" | "last"; // Where rows without a value sort in a list, in both directions.
 type StreamRetentionDef = { // Event-log retention for an entity that holds short-lived technical state.
   keepFor: string;
@@ -5854,6 +5821,44 @@ interface SecretsContext {
   set(tenantId: TenantId, key: SecretKeyRef, value: string, opts?: { redact?: (plaintext: string) => string; hint?: string; updatedBy?: string; }): Promise<void>;
   delete(tenantId: TenantId, key: SecretKeyRef, opts?: { deletedBy?: string; }): Promise<boolean>;
 }
+```
+
+## packages/types/src/select-field.ts
+
+```ts
+type OptionsQueryPayloadValue = // One `optionsQueryPayload` entry: a literal, or `{ field }` = the current value of a sibling field of the same form (config keys: another key of the owner feature).
+  | string
+  | number
+  | boolean
+  | {
+    field: string;
+  }
+;
+const SELECT_OPTION_TONES: ["ok", "warn", "bad", "critical", "accent", "neutral"];
+type SelectConditionalOptions<TOption extends string = string> = { // Options of a select field that are only available while `when` holds for the row values.
+  options: TOption[];
+  when: Exclude<FieldCondition, boolean>;
+};
+type SelectFieldDef<TOptions extends string[] = string[]> = PiiAndFieldState & {
+  type: "select";
+  description?: string;
+  options: TOptions;
+  required?: boolean;
+  sortable?: boolean;
+  sortNulls?: SortNulls;
+  filterable?: boolean;
+  sensitive?: boolean;
+  default?: TOptions[number];
+  access?: FieldAccess;
+  display?: "radio" | "dropdown"; // Renderer metadata: `"radio"` always renders the option set as a visible radio group, `"dropdown"` always renders the combobox.
+  radioVariant?: "list" | "card"; // `"card"` draws bordered option cards (label, description, `aside`); needs `display: "radio"`.
+  optionTones?: { [K in TOptions[number]]?: SelectOptionTone; }; // Status tone per option (toned badge in lists and detail bands); unlisted options keep the value heuristic.
+  optionIcons?: { [K in TOptions[number]]?: IconKey; }; // Icon per option, drawn beside the status by native shells only; the web ignores it.
+  optionsQuery?: string; // Loads the options from this query (QN), labels shown verbatim: `{ rows: { value, label, description?, group?, default?, disabled?, hint?, aside?
+  optionsQueryPayload?: OptionsQueryPayload; // Payload sent with every `optionsQuery` call.
+  optionsAvailabilityQuery?: string; // Marks static options as unavailable per tenant (e.g. by tier).
+  conditionalOptions?: SelectConditionalOptions<TOptions[number]>[]; // Options that are only available while `when` holds for the row values; options in no rule are always available.
+};
 ```
 
 ## packages/types/src/step.ts

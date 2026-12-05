@@ -168,10 +168,42 @@ function walk(dir: string, skippedDirs: readonly string[] = []): string[] {
   return out;
 }
 
+function importPatternsFor(file: string): readonly RegExp[] {
+  return [
+    ...FORBIDDEN_IMPORTS,
+    ...(rendererSrcSubdir(file, "headless") !== "" ? HEADLESS_FORBIDDEN_IMPORTS : []),
+    ...(isSharedLayer(file) ? SHARED_FORBIDDEN_IMPORTS : []),
+    ...(rendererSrcSubdir(file, "native") !== "" ? NATIVE_FORBIDDEN_IMPORTS : []),
+  ];
+}
+
+function violatesImportRules(file: string, line: string): boolean {
+  return (
+    importPatternsFor(file).some((pattern) => pattern.test(line)) || escapesHeadless(file, line)
+  );
+}
+
+function lineRuleNames(line: string): string[] {
+  const rules: string[] = [];
+  for (const pattern of FORBIDDEN_SYMBOLS) {
+    if (pattern.test(line)) rules.push("forbidden-symbol");
+  }
+  for (const jsxMatch of line.matchAll(FORBIDDEN_JSX_TAG)) {
+    rules.push(`forbidden-jsx-tag (<${jsxMatch[2]}>)`);
+  }
+  if (ARBITRARY_SELECTOR_VARIANT.test(line)) {
+    rules.push(
+      "arbitrary-selector-variant (`[&…]` in the platform-neutral renderer layer; express it as a primitive prop)",
+    );
+  }
+  return rules;
+}
+
 export function findViolations(file: string, root: string, importRulesOnly = false): Violation[] {
   const text = fs.readFileSync(file, "utf-8");
   const lines = text.split("\n");
   const violations: Violation[] = [];
+  const relativeFile = path.relative(root, file);
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? "";
     // Skip comments. Pure heuristic — multi-line block comments aren't
@@ -179,46 +211,10 @@ export function findViolations(file: string, root: string, importRulesOnly = fal
     const trimmed = line.trim();
     if (trimmed.startsWith("//") || trimmed.startsWith("*")) continue;
 
-    const importPatterns = [
-      ...FORBIDDEN_IMPORTS,
-      ...(rendererSrcSubdir(file, "headless") !== "" ? HEADLESS_FORBIDDEN_IMPORTS : []),
-      ...(isSharedLayer(file) ? SHARED_FORBIDDEN_IMPORTS : []),
-      ...(rendererSrcSubdir(file, "native") !== "" ? NATIVE_FORBIDDEN_IMPORTS : []),
-    ];
-    if (importPatterns.some((pattern) => pattern.test(line)) || escapesHeadless(file, line)) {
-      violations.push({
-        file: path.relative(root, file),
-        line: i + 1,
-        rule: "forbidden-import",
-        excerpt: trimmed,
-      });
-    }
-    if (importRulesOnly) continue;
-    for (const pattern of FORBIDDEN_SYMBOLS) {
-      if (pattern.test(line)) {
-        violations.push({
-          file: path.relative(root, file),
-          line: i + 1,
-          rule: "forbidden-symbol",
-          excerpt: trimmed,
-        });
-      }
-    }
-    for (const jsxMatch of line.matchAll(FORBIDDEN_JSX_TAG)) {
-      violations.push({
-        file: path.relative(root, file),
-        line: i + 1,
-        rule: `forbidden-jsx-tag (<${jsxMatch[2]}>)`,
-        excerpt: trimmed,
-      });
-    }
-    if (ARBITRARY_SELECTOR_VARIANT.test(line)) {
-      violations.push({
-        file: path.relative(root, file),
-        line: i + 1,
-        rule: "arbitrary-selector-variant (`[&…]` in the platform-neutral renderer layer; express it as a primitive prop)",
-        excerpt: trimmed,
-      });
+    const rules = violatesImportRules(file, line) ? ["forbidden-import"] : [];
+    if (!importRulesOnly) rules.push(...lineRuleNames(line));
+    for (const rule of rules) {
+      violations.push({ file: relativeFile, line: i + 1, rule, excerpt: trimmed });
     }
   }
   return violations;

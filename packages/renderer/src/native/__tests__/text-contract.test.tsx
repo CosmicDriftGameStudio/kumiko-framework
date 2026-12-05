@@ -13,18 +13,18 @@ function describeTextContract(name: string, Text: ComponentType<TextProps>): voi
       "variant %s shows its children",
       (variant) => {
         render(<Text variant={variant}>Hello</Text>);
-        expect(screen.getByText("Hello")).toBeTruthy();
+        screen.getByText("Hello");
       },
     );
 
     test("testId is found by test id", () => {
       render(<Text testId="greeting">Hello</Text>);
-      expect(screen.getByTestId("greeting")).toBeTruthy();
+      screen.getByTestId("greeting");
     });
 
     test("concealed still shows its children", () => {
       render(<Text concealed>Secret</Text>);
-      expect(screen.getByText("Secret")).toBeTruthy();
+      screen.getByText("Secret");
     });
 
     test("decorative text is hidden from the accessibility tree", () => {
@@ -33,7 +33,7 @@ function describeTextContract(name: string, Text: ComponentType<TextProps>): voi
           /
         </Text>,
       );
-      expect(screen.getByText("/").closest("[aria-hidden='true']")).toBeTruthy();
+      expect(screen.getByText("/").closest("[aria-hidden='true']")).not.toBeNull();
     });
   });
 }
@@ -44,13 +44,13 @@ function describeHeadingContract(name: string, Heading: ComponentType<HeadingPro
       "variant %s is found as a heading by its name",
       (variant) => {
         render(<Heading variant={variant}>Title</Heading>);
-        expect(screen.getByRole("heading", { name: "Title" })).toBeTruthy();
+        screen.getByRole("heading", { name: "Title" });
       },
     );
 
     test("testId is found by test id", () => {
       render(<Heading testId="title">Title</Heading>);
-      expect(screen.getByTestId("title")).toBeTruthy();
+      screen.getByTestId("title");
     });
   });
 }
@@ -63,7 +63,7 @@ describeHeadingContract("native", NativeHeading);
 describe("native Text on a phone", () => {
   test("narrow wording replaces the children", () => {
     render(<NativeText narrow="Short">Long wording</NativeText>);
-    expect(screen.getByText("Short")).toBeTruthy();
+    screen.getByText("Short");
     expect(screen.queryByText("Long wording")).toBeNull();
   });
 });

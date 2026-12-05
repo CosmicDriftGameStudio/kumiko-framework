@@ -42,8 +42,8 @@ describe("placeholders", () => {
         <Banner>{OPEN_INCIDENT}</Banner>
       </GapCollectorProvider>,
     );
-    expect(screen.getByText("Noch nicht nativ: Banner")).toBeTruthy();
-    expect(screen.getByText(OPEN_INCIDENT)).toBeTruthy();
+    screen.getByText("Noch nicht nativ: Banner");
+    screen.getByText(OPEN_INCIDENT);
     expect(collector.names()).toEqual(["Banner"]);
   });
 
@@ -61,7 +61,7 @@ describe("placeholders", () => {
       </GapCollectorProvider>,
     );
     expect(collector.names()).toEqual(["Field", "Section"]);
-    expect(screen.getByText("echt")).toBeTruthy();
+    screen.getByText("echt");
   });
 
   test("an unregistered custom screen shows the notice and reports custom:<id>", () => {
@@ -72,7 +72,7 @@ describe("placeholders", () => {
         <Missing />
       </GapCollectorProvider>,
     );
-    expect(screen.getByText("Diese Maske gibt es in der App noch nicht.")).toBeTruthy();
+    screen.getByText("Diese Maske gibt es in der App noch nicht.");
     expect(collector.names()).toEqual(["custom:monitor-detail"]);
   });
 });

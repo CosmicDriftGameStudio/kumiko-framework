@@ -11,8 +11,8 @@ function describeButtonContract(name: string, Button: ComponentType<ButtonProps>
   describe(`Button contract: ${name}`, () => {
     test("label is visible and the button is found by role and name", () => {
       render(<Button>Save</Button>);
-      expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
-      expect(screen.getByText("Save")).toBeTruthy();
+      screen.getByRole("button", { name: "Save" });
+      screen.getByText("Save");
     });
 
     test("click calls onClick exactly once", () => {
@@ -42,17 +42,17 @@ function describeButtonContract(name: string, Button: ComponentType<ButtonProps>
       );
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
       expect(onClick).not.toHaveBeenCalled();
-      expect(screen.getByText("Save")).toBeTruthy();
+      screen.getByText("Save");
     });
 
     test("testId is found by test id", () => {
       render(<Button testId="save-btn">Save</Button>);
-      expect(screen.getByTestId("save-btn")).toBeTruthy();
+      screen.getByTestId("save-btn");
     });
 
     test("ariaLabel is the accessible name", () => {
       render(<Button ariaLabel="Close dialog">X</Button>);
-      expect(screen.getByRole("button", { name: "Close dialog" })).toBeTruthy();
+      screen.getByRole("button", { name: "Close dialog" });
     });
   });
 }

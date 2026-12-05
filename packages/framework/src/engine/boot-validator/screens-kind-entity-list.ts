@@ -441,20 +441,16 @@ function validateTrashOption(
   }
 }
 
-export function validateEntityListScreen(
+type EntityListDecoration = ReturnType<typeof resolveRowDecorationFields>;
+
+function validateEntityListPaging(
   ctx: ScreenValidationContext,
   screenId: string,
   screen: EntityListScreenDefinition,
+  fields: EntityListFields,
+  where: string,
 ): void {
   const featureName = ctx.feature.name;
-  const fields = resolveEntityListFields(ctx, screenId, screen.entity);
-  const decoration = resolveRowDecorationFields(ctx.featureMap.values(), screen.rowDecoration);
-  validateEntityListColumns(ctx, screenId, screen, fields, decoration);
-  validateListRowGuidance(featureName, screenId, "entityList", screen, {
-    entityName: screen.entity,
-    fieldNames: new Set([...fields.columnFieldNames, ...LIST_ROW_META_COLUMN_NAMES]),
-    rowDecorationFields: decoration,
-  });
   // Validate pagination, sorting, and search at boot so authoring errors
   // fail before runtime debugging of empty or incorrectly sorted lists.
   if (screen.pageSize !== undefined && screen.pageSize <= 0) {
@@ -464,7 +460,6 @@ export function validateEntityListScreen(
         `must be a positive integer.`,
     });
   }
-  const where = `[Feature ${featureName}] Screen "${screenId}" (entityList)`;
   validateListTableOptions(
     where,
     screen.table,
@@ -478,17 +473,33 @@ export function validateEntityListScreen(
   if (screen.defaultSort !== undefined) {
     validateEntityListDefaultSort(featureName, screenId, screen.defaultSort, fields);
   }
+}
+
+function validateEntityListCreateScreen(
+  ctx: ScreenValidationContext,
+  screenId: string,
+  screen: EntityListScreenDefinition,
+): void {
   if (
     screen.createScreen !== undefined &&
     !Object.hasOwn(ctx.feature.screens, screen.createScreen)
   ) {
     throw bootRuleError(SCREEN_KIND_RULES.createScreenUnresolved, {
       message:
-        `[Feature ${featureName}] Screen "${screenId}" (entityList) createScreen ` +
+        `[Feature ${ctx.feature.name}] Screen "${screenId}" (entityList) createScreen ` +
         `"${screen.createScreen}" does not resolve to a registered screen in this feature. ` +
         `Known screens in this feature: ${Object.keys(ctx.feature.screens).sort().join(", ") || "(none)"}.`,
     });
   }
+}
+
+function validateEntityListPresentation(
+  ctx: ScreenValidationContext,
+  screenId: string,
+  screen: EntityListScreenDefinition,
+  fields: EntityListFields,
+  where: string,
+): void {
   validateToolbarOptions(where, screen);
   validateCardRoleColumns(where, screen.columns);
   for (const action of [...(screen.rowActions ?? []), ...(screen.toolbarActions ?? [])]) {
@@ -496,8 +507,18 @@ export function validateEntityListScreen(
   }
   validateTrashOption(ctx, where, screen, fields.entityDef);
   if (screen.filter !== undefined) {
-    validateEntityListFilter(featureName, screenId, screen.filter, fields);
+    validateEntityListFilter(ctx.feature.name, screenId, screen.filter, fields);
   }
+}
+
+function validateEntityListActions(
+  ctx: ScreenValidationContext,
+  screenId: string,
+  screen: EntityListScreenDefinition,
+  fields: EntityListFields,
+  decoration: EntityListDecoration,
+): void {
+  const featureName = ctx.feature.name;
   if (screen.rowActions !== undefined) {
     for (const action of screen.rowActions) {
       validateEntityListRowAction(ctx, screenId, screen, fields, decoration, action);
@@ -519,4 +540,25 @@ export function validateEntityListScreen(
   if (screen.expandableRow !== undefined) {
     validateEntityListExpandableRow(ctx, screenId, screen.expandableRow, fields);
   }
+}
+
+export function validateEntityListScreen(
+  ctx: ScreenValidationContext,
+  screenId: string,
+  screen: EntityListScreenDefinition,
+): void {
+  const featureName = ctx.feature.name;
+  const fields = resolveEntityListFields(ctx, screenId, screen.entity);
+  const decoration = resolveRowDecorationFields(ctx.featureMap.values(), screen.rowDecoration);
+  validateEntityListColumns(ctx, screenId, screen, fields, decoration);
+  validateListRowGuidance(featureName, screenId, "entityList", screen, {
+    entityName: screen.entity,
+    fieldNames: new Set([...fields.columnFieldNames, ...LIST_ROW_META_COLUMN_NAMES]),
+    rowDecorationFields: decoration,
+  });
+  const where = `[Feature ${featureName}] Screen "${screenId}" (entityList)`;
+  validateEntityListPaging(ctx, screenId, screen, fields, where);
+  validateEntityListCreateScreen(ctx, screenId, screen);
+  validateEntityListPresentation(ctx, screenId, screen, fields, where);
+  validateEntityListActions(ctx, screenId, screen, fields, decoration);
 }

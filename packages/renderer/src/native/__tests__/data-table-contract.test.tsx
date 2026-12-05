@@ -32,15 +32,15 @@ function describeDataTableContract(name: string, DataTable: ComponentType<DataTa
     test("values of all rows are visible as text, money and date formatted", () => {
       render(<DataTable {...base} />);
       for (const row of LEASE_ROWS) {
-        expect(screen.getByText(String(row.values["tenant"]))).toBeTruthy();
-        expect(screen.getByText(String(row.values["property"]))).toBeTruthy();
+        screen.getByText(String(row.values["tenant"]));
+        screen.getByText(String(row.values["property"]));
       }
-      expect(screen.getByText("€850.00")).toBeTruthy();
-      expect(screen.getByText("€1,290.00")).toBeTruthy();
-      expect(screen.getByText("03/01/2021")).toBeTruthy();
+      screen.getByText("€850.00");
+      screen.getByText("€1,290.00");
+      screen.getByText("03/01/2021");
       expect(screen.queryByText("2021-03-01")).toBeNull();
       expect(screen.getAllByText("Laufend")).toHaveLength(4);
-      expect(screen.getByText("Gekündigt")).toBeTruthy();
+      screen.getByText("Gekündigt");
     });
 
     test("clicking a row calls onRowClick with exactly that row", async () => {
@@ -53,14 +53,14 @@ function describeDataTableContract(name: string, DataTable: ComponentType<DataTa
 
     test("empty rows show the emptyState", () => {
       render(<DataTable {...base} rows={[]} emptyState={<span>Keine Mietverträge</span>} />);
-      expect(screen.getByText("Keine Mietverträge")).toBeTruthy();
+      screen.getByText("Keine Mietverträge");
       expect(screen.queryByText("Anna Becker")).toBeNull();
     });
 
     test("rows carry row-<id> as test id", () => {
       render(<DataTable {...base} />);
       for (const row of LEASE_ROWS) {
-        expect(screen.getByTestId(`row-${row.id}`)).toBeTruthy();
+        screen.getByTestId(`row-${row.id}`);
       }
     });
 
@@ -135,7 +135,7 @@ function describeDataTableContract(name: string, DataTable: ComponentType<DataTa
           renderExpandedRow={renderExpandedRow}
         />,
       );
-      expect(screen.getByText("Mietverlauf l2")).toBeTruthy();
+      screen.getByText("Mietverlauf l2");
       expect(screen.queryByText("Mietverlauf l1")).toBeNull();
     });
   });
@@ -148,14 +148,17 @@ describe("DataTable native: confirm before a row action", () => {
   const { Alert } = reactNative;
   const base: DataTableProps = { columns: LEASE_COLUMNS, rows: LEASE_ROWS };
   type AlertButton = { readonly text?: string; readonly onPress?: () => void };
-  const alertSpy = spyOn(Alert, "alert");
+  let alertSpy: ReturnType<typeof spyOn<typeof Alert, "alert">>;
+  let originalWidth = 0;
 
   beforeEach(() => {
+    originalWidth = window.innerWidth;
     setViewportWidth(PHONE_WIDTH);
-    alertSpy.mockReset();
+    alertSpy = spyOn(Alert, "alert");
   });
   afterEach(() => {
-    alertSpy.mockReset();
+    alertSpy.mockRestore();
+    setViewportWidth(originalWidth);
   });
 
   async function chooseAction(label: string): Promise<void> {
@@ -227,7 +230,7 @@ describe("DataTable native: confirm before a row action", () => {
     await user.click(
       within(screen.getByTestId("row-l3")).getByRole("button", { name: "More actions" }),
     );
-    expect(await screen.findByRole("menuitem", { name: "Drucken" })).toBeTruthy();
+    await screen.findByRole("menuitem", { name: "Drucken" });
     expect(screen.queryByRole("menuitem", { name: "Endgültig" })).toBeNull();
   });
 });
