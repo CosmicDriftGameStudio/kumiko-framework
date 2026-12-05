@@ -44,6 +44,9 @@ import { iterateSseChunks } from "./sse-stream.ts";
 //   const dispatcher = createLiveDispatcher({ baseUrl: "https://api.example.com" });
 //   // Requires CORS + matching cookie SameSite=None; Secure.
 
+// The dispatcher only ever calls fetch(url, init); a narrow type lets a wrapper (e.g. a bearer-token one) be passed.
+export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+
 export type LiveDispatcherOptions = {
   // Base URL for API calls. Default "" → relative paths (same-origin via
   // Vite-proxy in dev, reverse-proxy in prod). Set to a full origin only
@@ -54,7 +57,7 @@ export type LiveDispatcherOptions = {
   // non-browser runtimes missing a polyfill) the dispatcher throws at
   // first call instead of construction (no reason to fail boot in an
   // SSR pre-pass where fetch may be wired in later).
-  readonly fetch?: typeof fetch;
+  readonly fetch?: FetchLike;
   // Source of the CSRF token. Defaults to `document.cookie`. Tests
   // inject a string; React-Native apps could inject a token fetched
   // from a /session endpoint when they don't have same-origin cookies.

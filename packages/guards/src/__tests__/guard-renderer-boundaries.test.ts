@@ -297,4 +297,38 @@ describe("check.run — subtree import rules", () => {
       }),
     ).toEqual(["packages/renderer/src/app/x.ts", "packages/renderer/src/hooks/y.ts"]);
   });
+
+  test("native may not import Expo, DOM libraries or src/web (type imports included)", async () => {
+    expect(
+      await violationsFor({
+        "native/a.ts": 'import { x } from "expo";\n',
+        "native/b.ts": 'import { x } from "expo-constants";\n',
+        "native/c.ts": 'import { x } from "@expo/vector-icons";\n',
+        "native/d.ts": 'import { x } from "react-dom";\n',
+        "native/e.ts": 'import { x } from "lucide-react";\n',
+        "native/f.ts": 'import { x } from "radix-ui";\n',
+        "native/g.ts": 'import type { X } from "../web/widgets/step-list.tsx";\n',
+        "native/h.ts": 'import { x } from "@cosmicdrift/kumiko-renderer/web";\n',
+      }),
+    ).toEqual(
+      ["a", "b", "c", "d", "e", "f", "g", "h"].map((n) => `packages/renderer/src/native/${n}.ts`),
+    );
+  });
+
+  test("native may import live and react-native, but still gets the symbol rules", async () => {
+    expect(
+      await violationsFor({
+        "native/ok.ts":
+          'import { c } from "../live/index.ts";\nimport { View } from "react-native";\nimport { z } from "./z.ts";\n',
+        "native/dom.ts": "export const a = () => window.alert(1);\n",
+        "native/tag.tsx": "export const v = () => <div />;\n",
+      }),
+    ).toEqual(["packages/renderer/src/native/dom.ts", "packages/renderer/src/native/tag.tsx"]);
+  });
+
+  test("Expo imports outside native are not this rule's business", async () => {
+    expect(await violationsFor({ "app/x.ts": 'import { x } from "expo-constants";\n' })).toEqual(
+      [],
+    );
+  });
 });

@@ -773,6 +773,8 @@ const FORWARDED_FIELD_PROPERTIES: readonly (readonly [
   // Select: the options list is plain JSON, so forward it.
   ["options", Array.isArray],
   ["optionTones", isJsonSafeObject],
+  // Native shells only; the web badge has no icon slot.
+  ["optionIcons", isJsonSafeObject],
   // Reference: entity target, labelField, and multiple are required by the
   // renderer. ReferenceInput builds the options query from refEntity/refFeature
   // and resolves the label through labelField; without these properties, the

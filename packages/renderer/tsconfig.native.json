@@ -1,0 +1,18 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "composite": true,
+    "emitDeclarationOnly": true,
+    "rewriteRelativeImportExtensions": false,
+    "rootDir": "./src",
+    "outDir": "./dist/native-check",
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx"
+  },
+  "include": ["./src/native/**/*"],
+  "references": [
+    { "path": "." },
+    { "path": "../framework" },
+    { "path": "../locale-de" }
+  ]
+}

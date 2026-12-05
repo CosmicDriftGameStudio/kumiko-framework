@@ -81,8 +81,10 @@ describe("screens-nav showcase — nav tree", () => {
       screen: "bookshop:screen:book-list",
       order: 10,
     });
+    expect(books?.home).toBe(true);
     const audit = registry.getNav("bookshop-admin:nav:audit");
     expect(audit?.access).toEqual({ roles: ["Admin"] });
+    expect(audit?.home).toBeUndefined();
   });
 
   test("feature.navs (unregistered) keeps the short id side-by-side with the qualified registry-side", () => {

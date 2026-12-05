@@ -250,6 +250,14 @@
       "types": "./src/action-icon.ts",
       "default": "./src/action-icon.ts"
     },
+    "./action-intent": {
+      "types": "./src/action-intent.ts",
+      "default": "./src/action-intent.ts"
+    },
+    "./ui-tone": {
+      "types": "./src/ui-tone.ts",
+      "default": "./src/ui-tone.ts"
+    },
     "./field-icon": {
       "types": "./src/field-icon.ts",
       "default": "./src/field-icon.ts"
@@ -584,6 +592,14 @@
       "./action-icon": {
         "types": "./dist/action-icon.d.ts",
         "default": "./dist/action-icon.js"
+      },
+      "./action-intent": {
+        "types": "./dist/action-intent.d.ts",
+        "default": "./dist/action-intent.js"
+      },
+      "./ui-tone": {
+        "types": "./dist/ui-tone.d.ts",
+        "default": "./dist/ui-tone.js"
       },
       "./field-icon": {
         "types": "./dist/field-icon.d.ts",

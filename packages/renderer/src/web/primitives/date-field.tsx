@@ -9,17 +9,21 @@
 
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { type ReactNode, useState } from "react";
-import { useTranslation } from "../../index.ts";
-import { cn } from "../lib/cn.ts";
-import { CalendarPopover } from "./calendar-popover.tsx";
 import {
   formatDateForInput,
   formatDatePlaceholder,
-  guessLocale,
   parseIso,
   parseTypedDate,
   toIso,
-} from "./date-parse.ts";
+} from "../../headless/format/date-parse.ts";
+import { useTranslation } from "../../index.ts";
+import { cn } from "../lib/cn.ts";
+import { CalendarPopover } from "./calendar-popover.tsx";
+
+function guessLocale(): string {
+  if (typeof navigator !== "undefined" && navigator.language) return navigator.language;
+  return "en-US";
+}
 
 // CalendarPopover wraps react-day-picker, which only accepts native Date
 // objects — the PlainDate↔Date boundary conversion stays confined to

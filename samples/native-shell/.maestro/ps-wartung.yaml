@@ -1,0 +1,20 @@
+appId: host.exp.Exponent
+---
+- runFlow: login.yaml
+- scrollUntilVisible:
+    element: Geplante Wartung
+    timeout: 8000
+- tapOn: Geplante Wartung
+- takeScreenshot: 12-geplante-wartung
+- tapOn:
+    id: ".*-menu"
+- takeScreenshot: 13-wartung-zeilenmenue
+- tapOn: Starten
+- takeScreenshot: 14-nach-starten
+- tapOn:
+    point: 9%,9%
+- scrollUntilVisible:
+    element: Laufende Wartung
+    timeout: 8000
+- tapOn: Laufende Wartung
+- takeScreenshot: 15-laufende-wartung-danach

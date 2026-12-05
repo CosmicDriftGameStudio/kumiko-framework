@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
+import { NUMERIC_COLUMN_TYPES } from "../../../headless/cell-text.ts";
 import type { ListColumnViewModel } from "../../../headless/index.ts";
 import { cn } from "../../lib/cn.ts";
 import { TableHead, TableHeader, TableRow } from "../../ui/table.tsx";
-import { NUMERIC_COLUMN_TYPES } from "../data-table-cell.tsx";
 import { ActionsHeaderCell, stickyActionsCellClass } from "./actions-column.tsx";
 import { ColumnResizeHandle } from "./column-resize-handle.tsx";
 import { COLUMN_ROLE_ATTRIBUTE } from "./column-role.ts";

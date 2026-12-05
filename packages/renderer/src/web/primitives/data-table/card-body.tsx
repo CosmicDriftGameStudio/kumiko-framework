@@ -1,6 +1,11 @@
 import { type cardColumnRoles, cardMetaLines } from "@cosmicdrift/kumiko-framework/ui-types";
 import { Sparkles } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
+import {
+  isEmptyCellValue,
+  isMoneyValue,
+  NUMERIC_COLUMN_TYPES,
+} from "../../../headless/cell-text.ts";
 import type {
   ListColumnHintViewModel,
   ListColumnViewModel,
@@ -13,10 +18,7 @@ import {
   DataTableCell,
   hasEmptyLabelFormat,
   isBadgeColumn,
-  isEmptyCellValue,
-  isMoneyValue,
   isUnlabeledFalse,
-  NUMERIC_COLUMN_TYPES,
   showsBareCheckMark,
 } from "../data-table-cell.tsx";
 import { CardLeadingImage } from "../file-thumbnail.tsx";

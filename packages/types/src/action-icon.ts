@@ -45,8 +45,7 @@ function kebabFirstSegment(id: string): string {
 
 // Resolution order: author-declared `icon` wins, then the id-derived
 // default (full id, then its last kebab segment, then its first kebab
-// segment). `declared` is `undefined` for ToolbarAction, which has no
-// author-facing icon field.
+// segment). `declared` is `undefined` when the action declares no `icon`.
 export function resolveActionIcon(id: string, declared?: IconKey | false): IconKey | undefined {
   if (declared === false) return undefined;
   if (declared !== undefined) return declared;

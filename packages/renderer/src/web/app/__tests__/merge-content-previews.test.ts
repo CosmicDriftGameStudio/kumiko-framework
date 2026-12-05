@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { mergeContentPreviews } from "../../../app/app-boot.ts";
 import type { PreviewRenderer } from "../../../index.ts";
 import type { ClientFeatureDefinition } from "../client-plugin.tsx";
-import { mergeContentPreviews } from "../create-app.tsx";
 
 const renderer = (): PreviewRenderer => (() => null) as PreviewRenderer;
 

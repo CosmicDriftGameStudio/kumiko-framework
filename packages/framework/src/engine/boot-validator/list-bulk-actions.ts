@@ -19,6 +19,7 @@ import {
   isSensitiveOrPasswordField,
   type NavigateTargetLookups,
   renderedEditFieldNames,
+  validateActionIntent,
 } from "./screens-actions.ts";
 import { SCREEN_ACTION_RULES } from "./screens-actions-rules.ts";
 
@@ -304,7 +305,14 @@ function validateBulkTypeToConfirm(
   }
 }
 
-const LIST_BULK_DOWNLOAD_ACTION_KEYS: readonly string[] = ["kind", "id", "label", "icon", "query"];
+const LIST_BULK_DOWNLOAD_ACTION_KEYS: readonly string[] = [
+  "kind",
+  "id",
+  "label",
+  "icon",
+  "intent",
+  "query",
+];
 
 // The query's `ids` input is the one place the selection cap can be enforced for a direct /api/query.
 function validateBulkDownloadTarget(
@@ -402,6 +410,7 @@ export function validateListBulkActions(
         message: `${where} declares bulk action "${id}" twice.`,
       });
     seen.add(id);
+    validateActionIntent(`${where} bulk`, { id, intent: entry["intent"] });
     if (entry["kind"] === "download") {
       rejectUnknownBulkKeys(where, id, entry, LIST_BULK_DOWNLOAD_ACTION_KEYS);
       validateBulkDownloadTarget(where, id, entry, featureMap);

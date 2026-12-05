@@ -11,6 +11,7 @@ import {
   type PageVisibilityState,
 } from "../../../context/page-visibility-context.tsx";
 import { createStore, type Dispatcher, type WriteResult } from "../../../headless/index.ts";
+import { usePresence } from "../../../hooks/use-presence.ts";
 import {
   DispatcherProvider,
   type LiveEvent,
@@ -20,7 +21,6 @@ import {
 import { act, cleanup, createMockDispatcher, render, screen } from "../../__tests__/test-utils.tsx";
 import { PresenceAvatars } from "../presence-avatars.tsx";
 import { PresenceNotice } from "../presence-notice.tsx";
-import { usePresence } from "../use-presence.ts";
 
 const NOW = Date.parse("2026-11-01T10:10:00.000Z");
 

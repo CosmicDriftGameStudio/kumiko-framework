@@ -1,87 +1,37 @@
 import { type ReactNode, type RefObject, useState } from "react";
 import { pluralKey } from "../../headless/plural-key.ts";
-import { usePrimitives, useTranslation } from "../../index.ts";
-import { cn } from "../lib/cn.ts";
-import { Checkbox } from "../ui/checkbox.tsx";
-import { ProgressBar } from "./progress-bar.tsx";
-import { StatusBadge, type StatusBadgeTone } from "./status-badge.tsx";
-import { useStepFold } from "./step-list-fit.ts";
-import {
-  type StepAction,
-  StepActionButton,
-  type StepListItem,
-  StepRow,
-  type StepRowSelection,
-} from "./step-list-row.tsx";
 import {
   resolveStepSelection,
   type StepSelectionSummary,
   toggleAllStepSelection,
   toggleStepSelection,
-} from "./step-list-selection.ts";
+} from "../../headless/step-list-selection.ts";
+import { usePrimitives, useTranslation } from "../../index.ts";
+import type {
+  StepAction,
+  StepListItem,
+  StepListProps,
+  StepListSelection,
+  StepRowSelection,
+} from "../../step-list-types.ts";
+import { cn } from "../lib/cn.ts";
+import { Checkbox } from "../ui/checkbox.tsx";
+import { ProgressBar } from "./progress-bar.tsx";
+import { StatusBadge } from "./status-badge.tsx";
+import { useStepFold } from "./step-list-fit.ts";
+import { StepActionButton, StepRow } from "./step-list-row.tsx";
 
 export type {
   StepAction,
   StepListItem,
+  StepListProps,
+  StepListSelection,
   StepSelectability,
+  StepSelectionAction,
   StepSource,
   StepStatus,
   StepTag,
-} from "./step-list-row.tsx";
-
-export type StepSelectionAction = {
-  readonly id: string;
-  /** Without a number: the list appends " (n)" with the effective selection size (see `labelForCount`). */
-  readonly label: string;
-  /** Replaces the appended " (n)": the label for the effective selection size. The action is disabled at 0. */
-  readonly labelForCount?: (count: number) => string;
-  /** No counter, never disabled by an empty selection (e.g. "Review one by one"); `onClick` still gets the selection. */
-  readonly ignoresSelection?: true;
-  /** Receives the effective selection in list order, prerequisites included. */
-  readonly onClick: (stepIds: readonly string[]) => void;
-  readonly variant?: "primary" | "secondary" | "ghost";
-  readonly disabled?: boolean;
-  readonly pending?: boolean;
-};
-
-export type StepListSelection = {
-  /** Explicitly chosen step ids (controlled); prerequisites are added on top. */
-  readonly selectedIds: readonly string[];
-  readonly onSelectionChange: (selectedIds: readonly string[]) => void;
-  /** Replace `footerActions` while at least one step is selected. */
-  readonly actions: readonly StepSelectionAction[];
-  /** Phone-card style: no select-all row, the actions stay visible at 0 selected (disabled unless `ignoresSelection`), a muted header and left-aligned footer. */
-  readonly compact?: true;
-};
-
-export type StepListProps = {
-  readonly title: string;
-  /** Second line under the title, e.g. who completed the list and when. */
-  readonly subtitle?: string;
-  /** Badge next to the title, e.g. "Erledigt" for a finished list. */
-  readonly status?: { readonly label: string; readonly tone: StatusBadgeTone };
-  readonly steps: readonly StepListItem[];
-  /** Footer row: a ghost action for the whole list next to the primary next-step action. */
-  readonly footerActions?: readonly StepAction[];
-  /** Quiet line under the footer actions, e.g. "Nothing is saved without you." */
-  readonly footerNote?: string;
-  /** Show only the first n steps plus "und k weitere Schritte" (expands on click). */
-  readonly collapsedAfter?: number;
-  /** "always" (default) folds after `collapsedAfter`; "overflow" folds a `fill` list only when its steps do not fit its height, then shows as many as fit but at least `collapsedAfter`. */
-  readonly collapseWhen?: "always" | "overflow";
-  /** "ai" (default) = AiSurface background, "plain" = no background. */
-  readonly surface?: "ai" | "plain";
-  /** Stretch to the container height: steps scroll in the middle, the footer stays pinned at the bottom. */
-  readonly fill?: boolean;
-  /** "full" (default) = "x von y erledigt" plus bar, "count" = only the count, "total" = only "n steps" (rejected ones left out), "none" = neither, e.g. when `status` already says the list is done. */
-  readonly progress?: "full" | "count" | "total" | "none";
-  readonly emptyContent?: ReactNode;
-  /** Adds a checkbox per selectable step, a select-all row and selection footer actions. */
-  readonly selection?: StepListSelection;
-  /** On a phone the list reads as a card: the header sits inside the surface and the steps in a framed white box. */
-  readonly phoneCard?: boolean;
-  readonly testId?: string;
-};
+} from "../../step-list-types.ts";
 
 function selectionFooterActions(
   selection: StepListSelection,

@@ -16,9 +16,9 @@ import { Command } from "cmdk";
 import { Check, ChevronDown, Loader2, Plus } from "lucide-react";
 import { Popover as PopoverPrimitive } from "radix-ui";
 import { type ReactNode, useEffect, useState } from "react";
+import { groupOptions } from "../../headless/option-groups.ts";
 import { REFERENCE_SEARCH_DEBOUNCE_MS, useTranslation } from "../../index.ts";
 import { cn } from "../lib/cn.ts";
-import { groupOptions } from "./option-groups.ts";
 
 export type ComboboxOption = {
   readonly value: string;

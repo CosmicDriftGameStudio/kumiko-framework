@@ -6,6 +6,7 @@ Register screens and navigation.
 
 - `r.screen` + `r.nav` with cross-feature parents
 - How the admin shell discovers the tree
+- `home: true` on a nav entry with a `screen`: the screen a native shell opens first
 
 ## Source
 

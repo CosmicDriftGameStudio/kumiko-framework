@@ -1,0 +1,28 @@
+appId: host.exp.Exponent
+---
+- runFlow: login.yaml
+- takeScreenshot: 01-menue
+- tapOn: Übersicht
+- takeScreenshot: 02-uebersicht
+- tapOn:
+    point: 9%,9%
+- tapOn: Komponente + Monitor
+- takeScreenshot: 03-komponente-monitor
+- tapOn:
+    point: 9%,9%
+- tapOn: Uptime-Monitore
+- takeScreenshot: 04-uptime-monitore
+- tapOn:
+    id: ".*-menu"
+- takeScreenshot: 05-monitore-zeilenmenue
+- tapOn:
+    point: 50%,30%
+- tapOn:
+    point: 9%,9%
+- tapOn: Offene Vorfälle
+- takeScreenshot: 06-offene-vorfaelle
+- tapOn:
+    id: ".*-menu"
+- takeScreenshot: 07-vorfall-zeilenmenue
+- tapOn: Beheben
+- takeScreenshot: 08-vorfall-beheben

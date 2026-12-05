@@ -1,0 +1,16 @@
+appId: host.exp.Exponent
+---
+- runFlow: login.yaml
+- tapOn: Vorfall-Historie
+- takeScreenshot: 09-vorfall-historie
+- tapOn:
+    id: ".*-menu"
+- takeScreenshot: 10-historie-zeilenmenue
+- tapOn:
+    point: 50%,30%
+- tapOn:
+    point: 9%,9%
+- scrollUntilVisible:
+    element: Wartung
+    timeout: 8000
+- takeScreenshot: 11-menue-wartung-suche

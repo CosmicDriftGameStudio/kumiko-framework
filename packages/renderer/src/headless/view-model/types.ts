@@ -191,6 +191,10 @@ export type ListColumnViewModel = {
   readonly tone?: "muted";
   /** Mirrors `ListColumnSpec.cardBadge`. */
   readonly cardBadge?: true;
+  /** Mirrors `ListColumnSpec.cardTitle`. */
+  readonly cardTitle?: true;
+  /** Mirrors `ListColumnSpec.cardTime`. */
+  readonly cardTime?: true;
   /** Mirrors `ListColumnSpec.dateOnlyAfterDays`. */
   readonly dateOnlyAfterDays?: number;
 };

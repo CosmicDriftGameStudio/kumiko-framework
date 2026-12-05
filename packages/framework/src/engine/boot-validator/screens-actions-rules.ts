@@ -43,6 +43,11 @@ export const SCREEN_ACTION_RULES = {
     summary: "Every screen action resolves to a registered icon.",
     fix: "Set icon to a registered NAV_ICONS key or use an action id that resolves one via the default icon map.",
   },
+  actionIntentInvalid: {
+    id: "screen/action-intent-invalid",
+    summary: "An action intent is one of ACTION_INTENTS.",
+    fix: "Use create, complete, destructive or neutral, or remove intent.",
+  },
   rowClickAtMostOne: {
     id: "screen/row-click-at-most-one",
     summary: "At most one row-body click target (rowClick) is declared per list.",

@@ -18,9 +18,9 @@
 
 import type { TargetRef } from "@cosmicdrift/kumiko-framework/engine";
 import { useCallback } from "react";
+import { serializeTarget } from "../../app/target-url.ts";
 import { rendererDebug } from "../../dev-console.ts";
 import { requestLeave, useNav } from "../../index.ts";
-import { serializeTarget } from "./target-url.ts";
 
 type DispatchListener = (target: TargetRef) => void;
 

@@ -1,5 +1,6 @@
 import type { DashboardScreenPanel } from "@cosmicdrift/kumiko-framework/ui-types";
 import { type ReactNode, useContext } from "react";
+import { screenTitleKey } from "../../app/shell-breadcrumb.ts";
 import type { Translate } from "../../headless/index.ts";
 import {
   EmbeddedScreenProvider,
@@ -8,7 +9,6 @@ import {
   KumikoScreen,
   useEmbeddedScreen,
 } from "../../index.ts";
-import { screenTitleKey } from "../layout/shell-breadcrumb.ts";
 import { cn } from "../lib/cn.ts";
 import { EmbeddedFormProvider } from "../primitives/index.tsx";
 import { SectionCard } from "../widgets/section-card.tsx";

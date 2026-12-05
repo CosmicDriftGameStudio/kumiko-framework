@@ -1,5 +1,5 @@
+import { hasDescriptionOrGroup } from "../../headless/option-groups.ts";
 import { defaultSelectPresentation } from "./field.tsx";
-import { hasDescriptionOrGroup } from "./option-groups.ts";
 
 type SelectPresentation = ReturnType<typeof defaultSelectPresentation>;
 

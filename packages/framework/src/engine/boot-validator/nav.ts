@@ -64,6 +64,11 @@ export function validateNavs(
     validateNavWorkspaceRefs(feature.name, navId, navDef, allWorkspaceQns);
     validateCollapsibleIsPureGroup(feature.name, navId, navDef);
     validateHeadingIsPureGroup(feature.name, navId, navDef);
+    if (navDef.home === true && navDef.screen === undefined) {
+      throw bootRuleError(NAV_RULES.homeNeedsScreen, {
+        message: `[Feature ${feature.name}] Nav entry "${navId}" sets home: true without a screen — set screen or remove home.`,
+      });
+    }
     if (navDef.createAction !== undefined) {
       validateTreeAction(feature.name, navId, "createAction", navDef.createAction, allScreenQns);
     }

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { reparentAppSchemaNavs } from "../../../app/filter-app-schema-navs.ts";
 import type { AppSchema, FeatureSchema } from "../../../index.ts";
-import { reparentAppSchemaNavs } from "../filter-app-schema-navs.ts";
 import { navGroupTabs } from "../nav-group-tabs.tsx";
 
 const feature = {

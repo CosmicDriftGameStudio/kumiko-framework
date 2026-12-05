@@ -1,0 +1,108 @@
+import type { ReactNode } from "react";
+import { ActivityIndicator, Pressable, StyleSheet, Text, type TextStyle } from "react-native";
+import type { ButtonProps } from "../primitives.tsx";
+import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
+
+type Variant = NonNullable<ButtonProps["variant"]>;
+
+const buttonStyles = createThemedStyles((colors) => {
+  const styles = StyleSheet.create({
+    base: {
+      alignItems: "center",
+      justifyContent: "center",
+      flexDirection: "row",
+      gap: 8,
+      borderRadius: 6,
+    },
+    md: { height: 36, paddingHorizontal: 16 },
+    sm: { height: 32, paddingHorizontal: 12 },
+    icon: { height: 36, width: 36 },
+    full: { alignSelf: "stretch", width: "100%" },
+    dim: { opacity: 0.5 },
+    label: { fontSize: 14, fontWeight: "500" },
+    underline: { textDecorationLine: "underline" },
+    primary: { backgroundColor: colors.primary },
+    secondary: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.borderStrong },
+    danger: { backgroundColor: colors.destructive },
+    bare: { backgroundColor: "transparent" },
+    plain: { justifyContent: "flex-start" },
+    pressedTint: {
+      borderWidth: 1,
+      borderColor: colors.primary,
+      backgroundColor: "rgba(26,28,30,0.1)",
+    },
+  });
+
+  const variantStyle = {
+    primary: styles.primary,
+    secondary: styles.secondary,
+    danger: styles.danger,
+    link: styles.bare,
+    "danger-ghost": styles.bare,
+    ghost: styles.bare,
+    plain: styles.plain,
+  } satisfies Record<Variant, object>;
+
+  const labelColor: Record<Variant, string> = {
+    primary: colors.primaryForeground,
+    secondary: colors.foreground,
+    danger: colors.destructiveForeground,
+    link: colors.primary,
+    "danger-ghost": colors.destructive,
+    ghost: colors.primary,
+    plain: colors.foreground,
+  };
+  return { styles, variantStyle, labelColor };
+});
+
+export function NativeButton({
+  onClick,
+  disabled,
+  loading,
+  variant = "primary",
+  size = "md",
+  ariaLabel,
+  pressed,
+  expanded,
+  width = "auto",
+  children,
+  testId,
+}: ButtonProps): ReactNode {
+  const { styles, variantStyle, labelColor } = useThemedStyles(buttonStyles);
+  const colors = useNativeTheme();
+  const blocked = disabled === true || loading === true;
+  const labelStyle: TextStyle = {
+    ...styles.label,
+    color: pressed === true ? colors.primary : labelColor[variant],
+    ...(variant === "link" ? styles.underline : {}),
+  };
+  // No native icon set yet: icons are not rendered.
+  const content =
+    typeof children === "string" || typeof children === "number" ? (
+      <Text style={labelStyle}>{children}</Text>
+    ) : (
+      children
+    );
+  const sized = variant === "link" || variant === "plain" ? undefined : styles[size];
+  return (
+    <Pressable
+      role="button"
+      onPress={onClick}
+      disabled={blocked}
+      accessibilityLabel={ariaLabel}
+      accessibilityState={{ disabled: blocked, busy: loading === true, expanded, checked: pressed }}
+      testID={testId}
+      style={[
+        styles.base,
+        sized,
+        variantStyle[variant],
+        pressed === true ? styles.pressedTint : undefined,
+        width === "full" ? styles.full : undefined,
+        blocked ? styles.dim : undefined,
+      ]}
+    >
+      {loading === true ? <ActivityIndicator size="small" color={labelColor[variant]} /> : null}
+      {content}
+    </Pressable>
+  );
+}

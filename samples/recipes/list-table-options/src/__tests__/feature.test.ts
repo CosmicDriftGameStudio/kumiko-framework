@@ -4,7 +4,7 @@ import {
   defineFeature,
   validateBoot as validateBootRaw,
 } from "@cosmicdrift/kumiko-framework/engine";
-import type { ListTableOptions } from "@cosmicdrift/kumiko-framework/ui-types";
+import { type ListTableOptions, normalizeListColumn } from "@cosmicdrift/kumiko-framework/ui-types";
 import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { openAccess } from "../access";
@@ -53,10 +53,31 @@ describe("list-table-options recipe", () => {
         id: "set-status",
         label: "Set status",
         icon: "pencil",
+        intent: "neutral",
         screen: "task-set-status",
         idsField: "taskIds",
       },
     ]);
+  });
+
+  test("native-shell hints stay on the registered schema: optionIcons, cardTitle, cardTime, intent", () => {
+    const feature = createTaskBoardFeature();
+    expect(() => validateBoot([feature])).not.toThrow();
+    const screen = createRegistry([feature]).getScreen("task-board:screen:task-list");
+    if (screen?.type !== "entityList") throw new Error("expected entityList");
+    expect(taskEntity.fields["status"]).toMatchObject({
+      optionIcons: {
+        open: "circle",
+        inProgress: "loader",
+        blocked: "alert-triangle",
+        done: "check",
+      },
+    });
+    const columns = screen.columns.map(normalizeListColumn);
+    expect(columns.find((col) => col.field === "title")?.cardTitle).toBe(true);
+    expect(columns.find((col) => col.field === "lastUpdate")?.cardTime).toBe(true);
+    const deleteAction = screen.rowActions?.find((action) => action.id === "delete");
+    expect(deleteAction?.intent).toBe("destructive");
   });
 
   test("the form bulk action boots and a missing count field is rejected", () => {

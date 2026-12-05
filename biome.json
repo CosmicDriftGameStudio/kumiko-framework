@@ -64,7 +64,24 @@
       "tailwindDirectives": true
     }
   },
+  "linter": {
+    "rules": {
+      "correctness": { "noReactNativeRawText": "off" }
+    }
+  },
   "overrides": [
+    {
+      "includes": [
+        "packages/renderer/src/native/**",
+        "!**/__tests__/**",
+        "!**/test-setup/**"
+      ],
+      "linter": {
+        "rules": {
+          "correctness": { "noReactNativeRawText": "error" }
+        }
+      }
+    },
     {
       "includes": ["app/**"],
       "linter": {
@@ -88,6 +105,7 @@
         "packages/create-kumiko-app/**",
         "packages/guards/**",
         "packages/dev-server/src/schema-apply.ts",
+        "samples/native-shell/src/gap-log.ts",
         "**/scripts/**"
       ],
       "linter": {

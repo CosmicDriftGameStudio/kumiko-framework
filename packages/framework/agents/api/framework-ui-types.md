@@ -33,6 +33,7 @@ function nullsSortFirst(descending: boolean, declared: SortNulls | undefined): b
 function parseFieldOptionsRef(raw: string): ParsedFieldOptionsRef | undefined;
 function pickEmptyStateText<Variant extends EmptyStateText & { when: FieldCondition; }, EmptyState extends EmptyStateText & { variants?: Variant[]; }>(emptyState: EmptyState | undefined, record: Readonly<Record<string, unknown>>): EmptyState | Variant | undefined; // Picks the first emptyState variant whose `when` matches the record, else the base emptyState.
 function referencedFileFieldOf(entity: { fields: Readonly<Record<string, { type: string; }>>; } | undefined): string | undefined;
+function resolveHomeScreenQn(features: HomeScreenFeature[]): string | undefined;
 function resolveNavParentScreen(screens: ScreenDefinition[], detail: ScreenDefinition, getId: (screen: ScreenDefinition) => string): ScreenDefinition | undefined;
 function resolveTranslationValue(value: TranslationValue, locale: string, params?: Readonly<Record<string, unknown>>): string; // Resolve a TranslationValue to display text: a plural entry picks its CLDR category via `Intl.PluralRules` from `params.count`, falling back to `other` when `count` is missing, non-finite, or `locale` is invalid.
 function roundDerivedCellValue(value: number, target: DerivedCellRoundingTarget): number; // Rounds a derived cell's computed value to the precision its target sub-field declares — commercial rounding (round-half-away-from-zero, correct for signed minor-unit money).
@@ -430,6 +431,7 @@ type DashboardStatPanel = DashboardPanelQueryOptions & DashboardPanelGate & Dash
   deltaDirectionField?: string;
   deltaToneField?: string;
   icon?: PlatformComponent; // Static icon next to the label.
+  iconKey?: NavIconKey; // Neutral icon key for native shells, next to `icon`; the web ignores it.
   accentColor?: string; // Static CSS color value (e.g. "var(--color-debt)") for the icon chip, passed straight to the tile without a registry lookup.
   navigate?: {
     screen: string;
@@ -893,6 +895,7 @@ type RowActionDownload = { // Runs `query` and downloads the file it returns.
   showOnTabs?: string[]; // Shown while one of these tab (section) ids is active.
   style?: "primary" | "secondary";
   icon?: IconKey; // Overrides the id-based default icon (default `download`).
+  intent?: ActionIntent; // Kind of the action for native shells; the web ignores it.
 };
 type RowActionDrawer = {
   kind: "drawer";

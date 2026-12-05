@@ -18,6 +18,6 @@
     "packages/renderer/src/web/__tests__/projection-detail.test.tsx": 2049,
     "packages/renderer/src/web/__tests__/render-edit-states-slots.test.tsx": 1764,
     "packages/server-runtime/src/__tests__/run-prod-app.integration.test.ts": 1685,
-    "packages/types/src/fields.ts": 1280
+    "packages/types/src/fields.ts": 1220
   }
 }

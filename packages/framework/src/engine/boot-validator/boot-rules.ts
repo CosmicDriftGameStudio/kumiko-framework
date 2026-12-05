@@ -5,6 +5,7 @@ import { BOOT_CHECK_RULES } from "./boot-check-rules.ts";
 import { BOOT_ENVIRONMENT_RULES } from "./boot-environment-rules.ts";
 import type { BootRule } from "./boot-rule.ts";
 import { CARD_META_OVERFLOW_RULES } from "./card-meta-overflow-rules.ts";
+import { CARD_ROLES_RULES } from "./card-roles-rules.ts";
 import { CHILD_SEARCH_RULES } from "./child-search-rules.ts";
 import { CONFIG_EDIT_ACTION_RULES } from "./config-edit-action-rules.ts";
 import { CONFIG_KEY_RULES } from "./config-key-rules.ts";
@@ -59,6 +60,7 @@ export const FRAMEWORK_BOOT_RULE_TABLES = [
   NAMED_FILTER_RULES,
   I18N_RULES,
   CARD_META_OVERFLOW_RULES,
+  CARD_ROLES_RULES,
   SCREEN_ACTION_RULES,
   CONFIG_EDIT_ACTION_RULES,
   API_EXT_RULES,

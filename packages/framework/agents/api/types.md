@@ -1591,6 +1591,7 @@ type CardColumnRoles<C extends CardRoleColumn> = {
   title: C | undefined;
   status: C | undefined;
   meta: C[];
+  time?: C; // Pointer to the time column; it also stays in `meta`, so the web card is unchanged.
 };
 type CardRoleColumn = {
   field: string;
@@ -1600,11 +1601,22 @@ type CardRoleColumn = {
   hideOnNarrow?: boolean;
   narrowInline?: boolean;
   cardBadge?: boolean;
+  cardTitle?: boolean; // Author-declared card title; wins over the heuristic and over `highlighted`.
+  cardTime?: boolean; // Author-declared time column of the card.
   fileDisplay?: {
     kind: string;
   };
   hint?: unknown; // A "to do" hint column: never the default card title.
   emphasis?: boolean; // Leads the card like a hint column; covers computed columns, which need a renderer and so cannot take `hint`.
+};
+```
+
+## packages/framework/src/ui-types/home-screen.ts
+
+```ts
+type HomeScreenFeature = Pick<FeatureSchema, "featureName"> & {
+  screens: { id: string; }[];
+  navs?: Pick<NonNullable<FeatureSchema["navs"]>[number], "screen" | "home" | "order">[];
 };
 ```
 
@@ -2518,6 +2530,8 @@ type ListColumnViewModel = {
   emphasis?: true; // Mirrors `ListColumnSpec.emphasis`: medium weight, foreground colour.
   tone?: "muted"; // Mirrors `ListColumnSpec.tone`.
   cardBadge?: true; // Mirrors `ListColumnSpec.cardBadge`.
+  cardTitle?: true; // Mirrors `ListColumnSpec.cardTitle`.
+  cardTime?: true; // Mirrors `ListColumnSpec.cardTime`.
   dateOnlyAfterDays?: number; // Mirrors `ListColumnSpec.dateOnlyAfterDays`.
 };
 type ListRowViewModel = {
@@ -2943,6 +2957,12 @@ type WizardStepGroupProps = { // Wraps a single wizard step so it stays mounted 
 
 ```ts
 type StatusBadgeOptionTone = StatusTone | "accent" | "violet"; // Tones a badge can request: the status tones plus the brand `accent` and the palette's `violet`.
+```
+
+## packages/renderer/src/step-list-types.ts
+
+```ts
+type StepListStatusTone = StatusBadgeOptionTone | "info" | "violet";
 ```
 
 ## packages/renderer/src/web/app/client-plugin.tsx
@@ -3383,6 +3403,13 @@ type BatchCommand = {
 type RequestHelperOptions = {
   sessionCreator?: SessionCreator;
 };
+```
+
+## packages/types/src/action-intent.ts
+
+```ts
+const ACTION_INTENTS: ["create", "complete", "destructive", "neutral"];
+type ActionIntent = (typeof ACTION_INTENTS)[number];
 ```
 
 ## packages/types/src/agent-hints.ts
@@ -4346,14 +4373,6 @@ type NumberFieldDef = PiiAndFieldState & { // Storage: `integer` flag decides th
   unit?: string | { field: string; }; // Display-only suffix: a static string, or a sibling field name whose value supplies it.
   grouping?: boolean; // Thousands-grouping in the rendered display (Intl `useGrouping`).
 };
-type OptionsQueryPayloadValue = // One `optionsQueryPayload` entry: a literal, or `{ field }` = the current value of a sibling field of the same form (config keys: another key of the owner feature).
-  | string
-  | number
-  | boolean
-  | {
-    field: string;
-  }
-;
 type PiiAndFieldState = ResolvedPiiFlags & FieldStateConditions;
 type ReferenceFieldDef = PiiAndFieldState & {
   type: "reference";
@@ -4391,30 +4410,6 @@ type ResolvedPiiStance =
     subjectRef: true;
   }
 ;
-const SELECT_OPTION_TONES: ["ok", "warn", "bad", "critical", "accent", "neutral"];
-type SelectConditionalOptions<TOption extends string = string> = { // Options of a select field that are only available while `when` holds for the row values.
-  options: TOption[];
-  when: Exclude<FieldCondition, boolean>;
-};
-type SelectFieldDef<TOptions extends string[] = string[]> = PiiAndFieldState & {
-  type: "select";
-  description?: string;
-  options: TOptions;
-  required?: boolean;
-  sortable?: boolean;
-  sortNulls?: SortNulls;
-  filterable?: boolean;
-  sensitive?: boolean;
-  default?: TOptions[number];
-  access?: FieldAccess;
-  display?: "radio" | "dropdown"; // Renderer metadata: `"radio"` always renders the option set as a visible radio group, `"dropdown"` always renders the combobox.
-  radioVariant?: "list" | "card"; // `"card"` draws bordered option cards (label, description, `aside`); needs `display: "radio"`.
-  optionTones?: { [K in TOptions[number]]?: SelectOptionTone; }; // Status tone per option (toned badge in lists and detail bands); unlisted options keep the value heuristic.
-  optionsQuery?: string; // Loads the options from this query (QN), labels shown verbatim: `{ rows: { value, label, description?, group?, default?, disabled?, hint?, aside?
-  optionsQueryPayload?: OptionsQueryPayload; // Payload sent with every `optionsQuery` call.
-  optionsAvailabilityQuery?: string; // Marks static options as unavailable per tenant (e.g. by tier).
-  conditionalOptions?: SelectConditionalOptions<TOptions[number]>[]; // Options that are only available while `when` holds for the row values; options in no rule are always available.
-};
 type SortNulls = "first" | "last"; // Where rows without a value sort in a list, in both directions.
 type StreamRetentionDef = { // Event-log retention for an entity that holds short-lived technical state.
   keepFor: string;
@@ -5636,12 +5631,14 @@ type ListBulkDownloadAction = { // Downloads one file for the whole selection: t
   id: string; // Stable id, kebab-case, unique among the screen's bulk actions.
   label: string; // i18n key of the button label.
   icon?: IconKey;
+  intent?: ActionIntent; // Kind of the action for native shells; the web ignores it.
   query: string; // Qualified name of the query; its schema bounds `ids` with `z.array(...).max(MAX_BULK_SELECTION)`.
 };
 type ListBulkFormAction = { // Opens an `actionForm` screen for the whole selection.
   id: string; // Stable id, kebab-case, unique among the screen's bulk actions.
   label: string; // i18n key of the button label.
   icon?: IconKey;
+  intent?: ActionIntent; // Kind of the action for native shells; the web ignores it.
   screen: string; // Short id (same feature) or `<feature>:screen:<id>` of an `actionForm` screen.
   idsField: string; // Field of that form which receives the selected row ids: a `multiSelect` with `display: "count"`.
   visible?: FieldCondition; // Rows the condition does not match are not handed to the form; no matching selected row hides the button.
@@ -5651,6 +5648,7 @@ type ListBulkRowAction = { // Runs a writeHandler row action once per checkbox-s
   rowAction: string; // Id of a writeHandler entry in the same screen's `rowActions`; it supplies handler, payload, label, style and `visible`.
   confirm?: string; // i18n key of the one confirm dialog for the whole selection; gets `{count}` and `{action}`.
   typeToConfirm?: TypeToConfirmValue; // The confirm dialog also asks to type this fixed value; confirming stays locked until the input matches exactly.
+  intent?: ActionIntent; // Kind of the action for native shells; the web ignores it.
 };
 ```
 
@@ -5824,6 +5822,44 @@ interface SecretsContext {
   set(tenantId: TenantId, key: SecretKeyRef, value: string, opts?: { redact?: (plaintext: string) => string; hint?: string; updatedBy?: string; }): Promise<void>;
   delete(tenantId: TenantId, key: SecretKeyRef, opts?: { deletedBy?: string; }): Promise<boolean>;
 }
+```
+
+## packages/types/src/select-field.ts
+
+```ts
+type OptionsQueryPayloadValue = // One `optionsQueryPayload` entry: a literal, or `{ field }` = the current value of a sibling field of the same form (config keys: another key of the owner feature).
+  | string
+  | number
+  | boolean
+  | {
+    field: string;
+  }
+;
+const SELECT_OPTION_TONES: ["ok", "warn", "bad", "critical", "accent", "neutral"];
+type SelectConditionalOptions<TOption extends string = string> = { // Options of a select field that are only available while `when` holds for the row values.
+  options: TOption[];
+  when: Exclude<FieldCondition, boolean>;
+};
+type SelectFieldDef<TOptions extends string[] = string[]> = PiiAndFieldState & {
+  type: "select";
+  description?: string;
+  options: TOptions;
+  required?: boolean;
+  sortable?: boolean;
+  sortNulls?: SortNulls;
+  filterable?: boolean;
+  sensitive?: boolean;
+  default?: TOptions[number];
+  access?: FieldAccess;
+  display?: "radio" | "dropdown"; // Renderer metadata: `"radio"` always renders the option set as a visible radio group, `"dropdown"` always renders the combobox.
+  radioVariant?: "list" | "card"; // `"card"` draws bordered option cards (label, description, `aside`); needs `display: "radio"`.
+  optionTones?: { [K in TOptions[number]]?: SelectOptionTone; }; // Status tone per option (toned badge in lists and detail bands); unlisted options keep the value heuristic.
+  optionIcons?: { [K in TOptions[number]]?: IconKey; }; // Icon per option, drawn beside the status by native shells only; the web ignores it.
+  optionsQuery?: string; // Loads the options from this query (QN), labels shown verbatim: `{ rows: { value, label, description?, group?, default?, disabled?, hint?, aside?
+  optionsQueryPayload?: OptionsQueryPayload; // Payload sent with every `optionsQuery` call.
+  optionsAvailabilityQuery?: string; // Marks static options as unavailable per tenant (e.g. by tier).
+  conditionalOptions?: SelectConditionalOptions<TOptions[number]>[]; // Options that are only available while `when` holds for the row values; options in no rule are always available.
+};
 ```
 
 ## packages/types/src/step.ts

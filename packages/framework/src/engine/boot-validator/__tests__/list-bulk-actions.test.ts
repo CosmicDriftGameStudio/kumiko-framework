@@ -473,7 +473,9 @@ describe("validateBoot — list bulkActions", () => {
     test("rowAction next to screen is an unknown key of the form variant", () => {
       expect(() =>
         validateBoot([featureWith("entityList", [withEntry({ rowAction: "archive" })])]),
-      ).toThrow(/unknown key\(s\) "rowAction"\. Allowed keys: id, label, icon, screen, idsField/);
+      ).toThrow(
+        /unknown key\(s\) "rowAction"\. Allowed keys: id, label, icon, intent, screen, idsField/,
+      );
     });
   });
 

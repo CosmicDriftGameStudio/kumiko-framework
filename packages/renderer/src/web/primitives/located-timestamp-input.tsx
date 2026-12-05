@@ -6,10 +6,10 @@
 // the zone uses a searchable combobox of IANA zones.
 
 import type { ReactNode } from "react";
+import { TZ_OPTIONS } from "../../headless/format/tz-options.ts";
 import { useTranslation } from "../../index.ts";
 import { ComboboxInput } from "./combobox.tsx";
 import { TimestampInput } from "./timestamp-input.tsx";
-import { TZ_OPTIONS } from "./tz-options.ts";
 
 export type LocatedTimestampValue = {
   readonly at: string;

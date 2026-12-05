@@ -1806,7 +1806,7 @@ type StepListProps = {
   subtitle?: string; // Second line under the title, e.g. who completed the list and when.
   status?: {
     label: string;
-    tone: StatusBadgeTone;
+    tone: StepListStatusTone;
   }; // Badge next to the title, e.g. "Erledigt" for a finished list.
   steps: StepListItem[];
   footerActions?: StepAction[]; // Footer row: a ghost action for the whole list next to the primary next-step action.

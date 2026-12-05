@@ -8,5 +8,6 @@
     "composite": true
   },
   "references": [{ "path": "../framework" }, { "path": "../locale-de" }],
-  "include": ["./src/**/*"]
+  "include": ["./src/**/*"],
+  "exclude": ["./src/native/**"]
 }

@@ -3,6 +3,12 @@
 // helpers: createKumikoApp (react-dom bootstrap), defaultPrimitives (HTML),
 // useBrowserNavApi (window.history), createEventSourceLiveEvents, KumikoLink.
 
+export type { NavReparentOverride } from "../app/filter-app-schema-navs.ts";
+export {
+  filterAppSchemaNavsByAllowlist,
+  reparentAppSchemaNavs,
+} from "../app/filter-app-schema-navs.ts";
+export { parseTargetFromSearchParams } from "../app/target-url.ts";
 export type { FormatMoneyOptions } from "../headless/index.ts";
 // --- Shared re-exports (Components, Hooks, Types, Contexts) ---
 export type {
@@ -161,11 +167,6 @@ export type { DefaultAppShellProps } from "./layout/default-app-shell.tsx";
 export { DefaultAppShell } from "./layout/default-app-shell.tsx";
 export type { EditorPanelProps, ResolverComponent } from "./layout/editor-panel.tsx";
 export { EditorPanel } from "./layout/editor-panel.tsx";
-export type { NavReparentOverride } from "./layout/filter-app-schema-navs.ts";
-export {
-  filterAppSchemaNavsByAllowlist,
-  reparentAppSchemaNavs,
-} from "./layout/filter-app-schema-navs.ts";
 export type { HeaderActionGroupProps } from "./layout/header-action-group.tsx";
 export { HeaderActionGroup } from "./layout/header-action-group.tsx";
 export { HeaderActionPinned } from "./layout/header-action-pinned.tsx";
@@ -187,7 +188,6 @@ export { SidebarPanel } from "./layout/sidebar-panel.tsx";
 export type { SidebarUserProps } from "./layout/sidebar-user.tsx";
 export { SidebarUser } from "./layout/sidebar-user.tsx";
 export { useDispatchTarget } from "./layout/target-resolver-stub.tsx";
-export { parseTargetFromSearchParams } from "./layout/target-url.ts";
 export type { ThemeMenuItemProps } from "./layout/theme-menu-item.tsx";
 export { ThemeMenuItem } from "./layout/theme-menu-item.tsx";
 export type { ThemeToggleProps } from "./layout/theme-toggle.tsx";

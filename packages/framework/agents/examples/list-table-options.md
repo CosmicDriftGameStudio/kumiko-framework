@@ -31,6 +31,10 @@ the `table` block renders and behaves as before.
 - `table.export`: an Export button downloads the whole filtered list as an XLSX
   file; `maxRows` lowers the default limit of 10000 rows.
   Reference columns export their label and timestamps use the browser time zone.
+- Native-shell hints, ignored by the web except `cardTitle`: `optionIcons` on the `status` select (a symbol per option),
+  `cardTitle` on `title` (names the phone card's title), `cardTime` on `lastUpdate` (marks the row's time; the column stays a meta line,
+  so the web card is unchanged) and `intent` on the delete row action and the "Set status" bulk action
+  (`create`, `complete`, `destructive` or `neutral`; without it the id and `style` decide).
 - `rowActions[].inMenu: false` on the row-click "Open" action: it runs on a row click without adding a menu entry (`true` would keep it in the menu as well).
 - `confirmTitle` on the delete row action: the heading of the confirm dialog; a `{ key, params }` form fills placeholders from the row (here the task title).
 - `concealed: true` on the `estimateHours` column: the cell shows the value muted with a lock icon.
@@ -522,7 +526,7 @@ import {
   defineFeature,
   validateBoot as validateBootRaw,
 } from "@cosmicdrift/kumiko-framework/engine";
-import type { ListTableOptions } from "@cosmicdrift/kumiko-framework/ui-types";
+import { type ListTableOptions, normalizeListColumn } from "@cosmicdrift/kumiko-framework/ui-types";
 import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { openAccess } from "../access";
@@ -571,10 +575,31 @@ describe("list-table-options recipe", () => {
         id: "set-status",
         label: "Set status",
         icon: "pencil",
+        intent: "neutral",
         screen: "task-set-status",
         idsField: "taskIds",
       },
     ]);
+  });
+
+  test("native-shell hints stay on the registered schema: optionIcons, cardTitle, cardTime, intent", () => {
+    const feature = createTaskBoardFeature();
+    expect(() => validateBoot([feature])).not.toThrow();
+    const screen = createRegistry([feature]).getScreen("task-board:screen:task-list");
+    if (screen?.type !== "entityList") throw new Error("expected entityList");
+    expect(taskEntity.fields["status"]).toMatchObject({
+      optionIcons: {
+        open: "circle",
+        inProgress: "loader",
+        blocked: "alert-triangle",
+        done: "check",
+      },
+    });
+    const columns = screen.columns.map(normalizeListColumn);
+    expect(columns.find((col) => col.field === "title")?.cardTitle).toBe(true);
+    expect(columns.find((col) => col.field === "lastUpdate")?.cardTime).toBe(true);
+    const deleteAction = screen.rowActions?.find((action) => action.id === "delete");
+    expect(deleteAction?.intent).toBe("destructive");
   });
 
   test("the form bulk action boots and a missing count field is rejected", () => {
@@ -1391,6 +1416,13 @@ export const taskEntity = createEntity({
       default: "open",
       sortable: true,
       filterable: true,
+      // Native shells draw this symbol beside the status; the web shows the badge without it.
+      optionIcons: {
+        open: "circle",
+        inProgress: "loader",
+        blocked: "alert-triangle",
+        done: "check",
+      },
     }),
     priority: createSelectField({
       options: ["low", "medium", "high"] as const,
@@ -1438,7 +1470,8 @@ export function createTaskListScreen(taskTable: ListTableOptions): ScreenDefinit
     entity: "task",
     columns: [
       // Starts pinned left; width and minWidth are start values for resizing.
-      { field: "title", pinned: "left", width: 280, minWidth: 160 },
+      // cardTitle names the phone card's title instead of leaving it to the first column.
+      { field: "title", pinned: "left", width: 280, minWidth: 160, cardTitle: true },
       "status",
       // The phone card shows the priority as its outlined pill instead of the first select column.
       { field: "priority", cardBadge: true },
@@ -1462,7 +1495,8 @@ export function createTaskListScreen(taskTable: ListTableOptions): ScreenDefinit
         emptyPlaceholder: false,
       },
       // Recent edits show date and time, older ones the date only.
-      { field: "lastUpdate", dateOnlyAfterDays: 7, hideOnNarrow: true },
+      // cardTime tells native shells which column is the row's time; it stays a meta line on the card.
+      { field: "lastUpdate", dateOnlyAfterDays: 7, cardTime: true },
       // Muted with a lock icon: the effort is not for every viewer's eyes.
       { field: "estimateHours", concealed: true, hideOnNarrow: true },
       { field: "plannedMonth", hidden: true, hideOnNarrow: true },
@@ -1504,6 +1538,8 @@ export function createTaskListScreen(taskTable: ListTableOptions): ScreenDefinit
         label: "Delete",
         handler: "task-board:write:task:delete",
         style: "danger",
+        // Native shells place and colour the action by intent; "danger" alone would resolve to the same value.
+        intent: "destructive",
         // Done tasks are skipped by the bulk run and counted as skipped.
         visible: { field: "status", ne: "done" },
         // A blocked task stays visible but locked; the reason shows as tooltip and hint.
@@ -1529,6 +1565,7 @@ export function createTaskListScreen(taskTable: ListTableOptions): ScreenDefinit
         id: "set-status",
         label: "Set status",
         icon: "pencil",
+        intent: "neutral",
         screen: "task-set-status",
         idsField: "taskIds",
       },

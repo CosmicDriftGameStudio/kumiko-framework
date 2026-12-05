@@ -1,3 +1,4 @@
+import { NAV_ICON_KEYS } from "@cosmicdrift/kumiko-types/nav-icon";
 import {
   DASHBOARD_CHART_LAST_BUCKET_LABELS,
   DASHBOARD_CHART_THRESHOLD_TONES,
@@ -625,6 +626,7 @@ function validateDashboardStatGroupPanel(
         message: `[Feature ${featureName}] Screen "${screenId}" (dashboard) stat-group "${panel.id}" child "${stat.id}" has empty valueField. Set valueField to a field of the query result.`,
       });
     }
+    validateStatIconKey(featureName, screenId, stat.id, stat.iconKey);
     validateDashboardValueFormat(
       featureName,
       screenId,
@@ -633,6 +635,18 @@ function validateDashboardStatGroupPanel(
       STAT_VALUE_FORMATS,
     );
   }
+}
+
+function validateStatIconKey(
+  featureName: string,
+  screenId: string,
+  panelId: string,
+  iconKey: unknown,
+): void {
+  if (iconKey === undefined || isOneOf(NAV_ICON_KEYS, iconKey)) return;
+  throw bootRuleError(DASHBOARD_RULES.statIconKeyInvalid, {
+    message: `[Feature ${featureName}] Screen "${screenId}" (dashboard) stat "${panelId}" has iconKey "${String(iconKey)}" — expected a key of NAV_ICON_KEYS.`,
+  });
 }
 
 function validateFromTodayWindowReach(where: string, panel: DashboardChartSpec): void {
@@ -1045,6 +1059,7 @@ function validateDashboardQueryPanel(
         message: `[Feature ${featureName}] Screen "${screenId}" (dashboard) stat-panel "${panel.id}" has empty valueField. Set valueField to a field of the query result.`,
       });
     }
+    validateStatIconKey(featureName, screenId, panel.id, panel.iconKey);
     validateDashboardValueFormat(
       featureName,
       screenId,

@@ -84,6 +84,8 @@ export type NavDefinition = {
   readonly badge?: NavBadgeDefinition;
   /** Only for a pure group (no `screen`, `target` or `provider`) at any level: draws it as a non-clickable section heading with no chevron, indented by its level, and its children are always visible once the parent is open. Default: a group below the top level is an expandable node. */
   readonly display?: "heading";
+  /** Marks this entry (with a `screen`) as a start screen for native shells; the web ignores it. Several entries may carry it, e.g. one per role; the first one visible to the session in menu order wins. */
+  readonly home?: boolean;
   /** Screens that share this one row (set by `reparentAppSchemaNavs` through `mergeInto`, not authored by hand). The row is active while any of them is open, and those screens show a tab bar with the whole group. */
   readonly mergedScreens?: readonly NavMergedScreen[];
 };

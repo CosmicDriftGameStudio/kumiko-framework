@@ -24,6 +24,7 @@ import {
   useContext,
 } from "react";
 import { fieldIssueText } from "../../field-issue-text.ts";
+import { groupOptions } from "../../headless/option-groups.ts";
 import {
   type FieldProps,
   type InputFillAction,
@@ -36,7 +37,6 @@ import { Label as UiLabel } from "../ui/label.tsx";
 import { StatusBadge } from "../widgets/status-badge.tsx";
 import { inFieldIconButtonClass } from "./calendar-popover.tsx";
 import type { ComboboxOption } from "./combobox.tsx";
-import { groupOptions } from "./option-groups.ts";
 import { SegmentedControl } from "./segmented-select.tsx";
 import "../react-css-custom-properties.ts";
 import { DefaultButton } from "./button.tsx";

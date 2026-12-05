@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
+import { pagerRange } from "../../headless/pager-range.ts";
 import { useOptionalLocale, useTranslation } from "../../index.ts";
 import { cn } from "../lib/cn.ts";
 import "../react-css-custom-properties.ts";
@@ -125,10 +126,7 @@ export function Pager({
 }): ReactNode {
   const t = useTranslation();
   const locale = useOptionalLocale();
-  const totalPages = Math.max(1, Math.ceil(total / limit));
-  const safePage = Math.max(1, Math.min(page, totalPages));
-  const from = total === 0 ? 0 : (safePage - 1) * limit + 1;
-  const to = Math.min(safePage * limit, total);
+  const { totalPages, safePage, from, to } = pagerRange({ page, limit, total });
 
   return (
     <div

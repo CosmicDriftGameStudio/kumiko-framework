@@ -22,6 +22,12 @@ import {
   useRef,
   useState,
 } from "react";
+import {
+  activeNavLabel,
+  type BreadcrumbCrumb,
+  resolveDetailBreadcrumb,
+  screenTitleKey,
+} from "../../app/shell-breadcrumb.ts";
 import { resolveNavigation } from "../../headless/index.ts";
 import type { AppSchema, FeatureSchema } from "../../index.ts";
 import {
@@ -53,12 +59,6 @@ import {
 import { buildNavRegistrySliceForApp } from "./nav-tree.tsx";
 import { NotificationBell } from "./notification-bell.tsx";
 import { usePageHeaderSlot } from "./page-header-slot.tsx";
-import {
-  activeNavLabel,
-  type BreadcrumbCrumb,
-  resolveDetailBreadcrumb,
-  screenTitleKey,
-} from "./shell-breadcrumb.ts";
 import { useShellFocused } from "./shell-focus.tsx";
 import { useShellNavStyle } from "./shell-style.tsx";
 import { SHELL_HEADER_CONTROLS_CLASSES } from "./uniform-bar-controls.ts";

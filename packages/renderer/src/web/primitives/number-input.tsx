@@ -7,11 +7,11 @@
 // not parse clears the value, so the parent never holds a stale prefix.
 
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { formatLocaleNumber, parseLocaleNumber } from "../../headless/format/locale-number.ts";
 import { resolveSafeLocale } from "../../headless/format/safe-locale.ts";
 import { cn } from "../lib/cn.ts";
 import { Input as UiInput } from "../ui/input.tsx";
 import { inlineSuffixStyle } from "./inline-suffix.ts";
-import { formatLocaleNumber, parseLocaleNumber } from "./locale-number.ts";
 
 export type NumberInputProps = {
   readonly id: string;

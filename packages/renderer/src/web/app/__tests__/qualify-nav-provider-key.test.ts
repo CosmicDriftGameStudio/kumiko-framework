@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { qualifyNavProviderKey } from "../../../app/app-boot.ts";
 import { qualifyNavId } from "../../../index.ts";
-import { qualifyNavProviderKey } from "../create-app.tsx";
 
 // This cross-feature bridge merges the tree and navigation: a bundled-feature client
 // provides its navProvider, while the app owns the r.nav node. If the NavTree node

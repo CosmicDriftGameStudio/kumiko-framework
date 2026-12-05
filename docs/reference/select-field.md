@@ -49,6 +49,7 @@ will, lässt `display` weg.
 
 - `radioVariant: "card"` am Primitive (`Input kind="select"`) rendert die Radio-Liste als Karten. Eine `description` erscheint in beiden Varianten als Erklärzeile unter dem Label.
 - `optionTones` am Feld (`{ [wert]: "ok" | "warn" | "bad" | "neutral" }`) färbt den Wert in Listen und Detail-Bändern als Status-Badge.
+- `optionIcons` am Feld (`{ [wert]: NavIconKey }`) gibt jeder Option ein Symbol. Jeder Schlüssel muss eine der `options` sein, jeder Wert ein `NavIconKey`; sonst schlägt der Boot fehl. Nur native Shells zeigen es, das Web ignoriert es.
 
 ## Optionen aus einer Query
 

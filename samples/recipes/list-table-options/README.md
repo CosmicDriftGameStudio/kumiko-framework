@@ -23,6 +23,10 @@ the `table` block renders and behaves as before.
 - `table.export`: an Export button downloads the whole filtered list as an XLSX
   file; `maxRows` lowers the default limit of 10000 rows.
   Reference columns export their label and timestamps use the browser time zone.
+- Native-shell hints, ignored by the web except `cardTitle`: `optionIcons` on the `status` select (a symbol per option),
+  `cardTitle` on `title` (names the phone card's title), `cardTime` on `lastUpdate` (marks the row's time; the column stays a meta line,
+  so the web card is unchanged) and `intent` on the delete row action and the "Set status" bulk action
+  (`create`, `complete`, `destructive` or `neutral`; without it the id and `style` decide).
 - `rowActions[].inMenu: false` on the row-click "Open" action: it runs on a row click without adding a menu entry (`true` would keep it in the menu as well).
 - `confirmTitle` on the delete row action: the heading of the confirm dialog; a `{ key, params }` form fills placeholders from the row (here the task title).
 - `concealed: true` on the `estimateHours` column: the cell shows the value muted with a lock icon.
