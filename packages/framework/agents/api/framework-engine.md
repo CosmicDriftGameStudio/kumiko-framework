@@ -1174,7 +1174,7 @@ type ListFacetSpec =
     label: string;
     narrowPlacement?: "behind-filter"; // Below `sm` the facet opens behind the filter icon next to the search field.
     display?: "select" | "chips" | "segment"; // How the facet is drawn: a dropdown (default), a row of single-choice chips with an "All" chip, or a segment toggle at the right of the toolbar.
-    allLabel?: string | false; // i18n key replacing the default "All" chip text (chips and segment display only); `false` draws no "All" chip, so without a choice `defaultFilters` (relatedList) or no filter applies.
+    allLabel?: string | false; // i18n key replacing the default "All" chip text (chips and segment display only); `false` draws no "All" chip, so without a choice `defaultFilters` (relatedList, projectionList, entityList) or no filter applies.
     optionTonesField?: string; // relatedList only: field of the enclosing detail record holding a `{ [optionValue]: ListBadgeTone }` map; a tone from it wins over the option's own `tone`.
     options: { value: string; label: string; tone?: ListBadgeTone; }[];
   }
@@ -1565,6 +1565,7 @@ type ProjectionListScreenDefinition = {
   paginated?: boolean; // Derived by buildAppSchema from the query handler's Zod schema (`cursor` or `offset` param present).
   filter?: ScreenFilter; // Server-side filter, fixed on the screen — see `ScreenFilter` doc above (entityList).
   facets?: ListFacetSpec[]; // User-toggleable facet dropdowns — see `ListFacetSpec` doc.
+  defaultFilters?: Readonly<Record<string, string[] | boolean>>; // Initial facet selection per facet `field`: option values or a boolean.
   namedFilters?: NamedListFilterRef[]; // Named work-queue rules the bound query understands: its Zod schema must have a `namedFilter` key (boot-checked) and is sent the selected id in every list and count query.
   namedFilterFacet?: NamedFilterFacetOptions; // Presentation of `namedFilters` in the toolbar; needs `namedFilters`.
   defaultNamedFilter?: string; // Id from `namedFilters` that is active while the URL names none, so the list opens filtered and its chip shows as selected.

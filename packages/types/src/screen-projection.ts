@@ -70,7 +70,7 @@ export type ListFacetSpec =
       readonly narrowPlacement?: "behind-filter";
       /** How the facet is drawn: a dropdown (default), a row of single-choice chips with an "All" chip, or a segment toggle at the right of the toolbar. */
       readonly display?: "select" | "chips" | "segment";
-      /** i18n key replacing the default "All" chip text (chips and segment display only); `false` draws no "All" chip, so without a choice `defaultFilters` (relatedList) or no filter applies. */
+      /** i18n key replacing the default "All" chip text (chips and segment display only); `false` draws no "All" chip, so without a choice `defaultFilters` (relatedList, projectionList, entityList) or no filter applies. */
       readonly allLabel?: string | false;
       /** relatedList only: field of the enclosing detail record holding a `{ [optionValue]: ListBadgeTone }` map; a tone from it wins over the option's own `tone`. */
       readonly optionTonesField?: string;
@@ -200,6 +200,8 @@ export type ProjectionListScreenDefinition = {
    *  "dateRange" facet instead needs its two `params` keys in that schema;
    *  it sends no `filters` entry. */
   readonly facets?: readonly ListFacetSpec[];
+  /** Initial facet selection per facet `field`: option values or a boolean. Same semantics as `EntityListScreenDefinition.defaultFilters`: applies only while the URL carries no value for that field, "no filter" is remembered in the URL, a reset returns to it, and it is not applied while a named filter is active. */
+  readonly defaultFilters?: Readonly<Record<string, readonly string[] | boolean>>;
   /** Named work-queue rules the bound query understands: its Zod schema must have a
    *  `namedFilter` key (boot-checked) and is sent the selected id in every list and count query. */
   readonly namedFilters?: readonly NamedListFilterRef[];

@@ -5,6 +5,7 @@ import { type ListUrlStateApi, useListUrlState } from "../hooks/use-list-url-sta
 import {
   buildFilterPayload,
   mergeReferenceFacetOptions,
+  normalizeDefaultFilters,
   resolveProjectionFacetSpecs,
 } from "./list-facets.ts";
 import { namedFilterSort } from "./named-filter-facet.ts";
@@ -45,7 +46,11 @@ function resolveActiveSort(
 export function useProjectionListQuery(input: ProjectionListQueryInput) {
   const { screen, featureName, effectiveTranslate, entity, searchable, sortable, paginated } =
     input;
-  const urlState = useListUrlState(screen.id);
+  const defaultFilters = useMemo(
+    () => normalizeDefaultFilters(screen.defaultFilters),
+    [screen.defaultFilters],
+  );
+  const urlState = useListUrlState(screen.id, defaultFilters);
   const activeNamedFilter =
     screen.namedFilters === undefined
       ? undefined
@@ -147,6 +152,7 @@ export function useProjectionListQuery(input: ProjectionListQueryInput) {
 
   return {
     listPayloadFor,
+    defaultFilters,
     urlState,
     activeSearch,
     activeSort,

@@ -213,3 +213,39 @@ describe("projectionList namedFilterFacet.placement", () => {
     ]);
   });
 });
+
+describe("projectionList defaultFilters", () => {
+  const { defaultNamedFilter: _default, namedFilters: _named, ...base } = screen;
+  const withDefault: ProjectionListScreenDefinition = {
+    ...base,
+    facets: [
+      {
+        field: "language",
+        type: "select",
+        display: "segment",
+        allLabel: false,
+        label: "Language",
+        options: [
+          { value: "de", label: "DE" },
+          { value: "en", label: "EN" },
+        ],
+      },
+    ],
+    defaultFilters: { language: ["de"] },
+  };
+  const filtersOf = (payload: unknown): unknown => (payload as { filters?: unknown }).filters;
+
+  test("opens with the default chosen and the filter in the query", async () => {
+    renderList(false, {}, withDefault);
+    const table = await capturedTable();
+    expect(table.filterValues?.["language"]).toEqual(["de"]);
+    await waitFor(() => expect(queryCalls.length).toBeGreaterThan(0));
+    expect(JSON.stringify(filtersOf(queryCalls[0]?.payload))).toContain('"de"');
+  });
+
+  test("a value in the URL wins over the default", async () => {
+    renderList(false, { "invoice-list.f.language": "en" }, withDefault);
+    const table = await capturedTable();
+    expect(table.filterValues?.["language"]).toEqual(["en"]);
+  });
+});
