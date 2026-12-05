@@ -132,6 +132,8 @@ export function withCellStyleColumns(
       dateOnlyAfterDays,
       tone,
       cardBadge,
+      cardTitle,
+      cardTime,
     } = spec;
     return {
       ...col,
@@ -145,6 +147,8 @@ export function withCellStyleColumns(
       ...(dateOnlyAfterDays !== undefined && { dateOnlyAfterDays }),
       ...(tone !== undefined && { tone }),
       ...(cardBadge !== undefined && { cardBadge }),
+      ...(cardTitle !== undefined && { cardTitle }),
+      ...(cardTime !== undefined && { cardTime }),
     };
   });
 }

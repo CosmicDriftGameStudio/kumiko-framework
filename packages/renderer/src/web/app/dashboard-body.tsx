@@ -59,6 +59,7 @@ import type {
   DashboardScreenPanel,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactNode } from "react";
+import { screenTitleKey } from "../../app/shell-breadcrumb.ts";
 import type { Translate } from "../../headless/index.ts";
 import {
   type DashboardBodyProps,
@@ -68,7 +69,6 @@ import {
   usePrimitives,
   useTranslation,
 } from "../../index.ts";
-import { screenTitleKey } from "../layout/shell-breadcrumb.ts";
 import { PageSection } from "../primitives/layout.tsx";
 import { useIsBelowSmViewport } from "../primitives/use-narrow-viewport.ts";
 import {

@@ -13,7 +13,8 @@ export function createTaskListScreen(taskTable: ListTableOptions): ScreenDefinit
     entity: "task",
     columns: [
       // Starts pinned left; width and minWidth are start values for resizing.
-      { field: "title", pinned: "left", width: 280, minWidth: 160 },
+      // cardTitle names the phone card's title instead of leaving it to the first column.
+      { field: "title", pinned: "left", width: 280, minWidth: 160, cardTitle: true },
       "status",
       // The phone card shows the priority as its outlined pill instead of the first select column.
       { field: "priority", cardBadge: true },
@@ -37,7 +38,8 @@ export function createTaskListScreen(taskTable: ListTableOptions): ScreenDefinit
         emptyPlaceholder: false,
       },
       // Recent edits show date and time, older ones the date only.
-      { field: "lastUpdate", dateOnlyAfterDays: 7, hideOnNarrow: true },
+      // cardTime tells native shells which column is the row's time; it stays a meta line on the card.
+      { field: "lastUpdate", dateOnlyAfterDays: 7, cardTime: true },
       // Muted with a lock icon: the effort is not for every viewer's eyes.
       { field: "estimateHours", concealed: true, hideOnNarrow: true },
       { field: "plannedMonth", hidden: true, hideOnNarrow: true },
@@ -79,6 +81,8 @@ export function createTaskListScreen(taskTable: ListTableOptions): ScreenDefinit
         label: "Delete",
         handler: "task-board:write:task:delete",
         style: "danger",
+        // Native shells place and colour the action by intent; "danger" alone would resolve to the same value.
+        intent: "destructive",
         // Done tasks are skipped by the bulk run and counted as skipped.
         visible: { field: "status", ne: "done" },
         // A blocked task stays visible but locked; the reason shows as tooltip and hint.
@@ -104,6 +108,7 @@ export function createTaskListScreen(taskTable: ListTableOptions): ScreenDefinit
         id: "set-status",
         label: "Set status",
         icon: "pencil",
+        intent: "neutral",
         screen: "task-set-status",
         idsField: "taskIds",
       },

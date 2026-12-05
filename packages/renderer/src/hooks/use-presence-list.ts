@@ -7,10 +7,10 @@ import {
   type PresenceListResult,
 } from "@cosmicdrift/kumiko-types/presence-types";
 import { useEffect, useState } from "react";
-import { usePageVisibility } from "../../context/page-visibility-context.tsx";
-import { useQuery } from "../../hooks/use-query.ts";
-import { useLiveEvents } from "../../sse/live-events.tsx";
+import { usePageVisibility } from "../context/page-visibility-context.tsx";
+import { useLiveEvents } from "../sse/live-events.tsx";
 import { isPermanentPresenceFailure, isPresenceSignalFor } from "./presence-signal.ts";
+import { useQuery } from "./use-query.ts";
 
 export type UsePresenceListOptions = {
   readonly entity: string;

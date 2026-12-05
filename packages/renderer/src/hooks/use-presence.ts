@@ -7,9 +7,9 @@ import {
   type PresenceHeartbeatResult,
 } from "@cosmicdrift/kumiko-types/presence-types";
 import { useEffect, useRef, useState } from "react";
-import { useDispatcher } from "../../context/dispatcher-context.tsx";
-import { usePageVisibility } from "../../context/page-visibility-context.tsx";
-import { useLiveEvents } from "../../sse/live-events.tsx";
+import { useDispatcher } from "../context/dispatcher-context.tsx";
+import { usePageVisibility } from "../context/page-visibility-context.tsx";
+import { useLiveEvents } from "../sse/live-events.tsx";
 import { isPermanentPresenceFailure, isPresenceSignalFor } from "./presence-signal.ts";
 
 export type UsePresenceOptions = {

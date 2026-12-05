@@ -105,6 +105,7 @@
         "packages/create-kumiko-app/**",
         "packages/guards/**",
         "packages/dev-server/src/schema-apply.ts",
+        "samples/native-shell/src/gap-log.ts",
         "**/scripts/**"
       ],
       "linter": {

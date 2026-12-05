@@ -6,10 +6,10 @@ import {
   type InAppInboxRow,
 } from "@cosmicdrift/kumiko-types/in-app-notification-types";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useDispatcher } from "../../context/dispatcher-context.tsx";
-import { useMutation } from "../../hooks/use-mutation.ts";
-import { useQuery } from "../../hooks/use-query.ts";
-import { useLiveEvents } from "../../sse/live-events.tsx";
+import { useDispatcher } from "../context/dispatcher-context.tsx";
+import { useLiveEvents } from "../sse/live-events.tsx";
+import { useMutation } from "./use-mutation.ts";
+import { useQuery } from "./use-query.ts";
 
 export const IN_APP_INBOX_PAGE_SIZE = 20;
 

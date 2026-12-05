@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import { type ReactNode, useState } from "react";
+import { reparentAppSchemaNavs } from "../../../app/filter-app-schema-navs.ts";
 import { type AppSchema, type FeatureSchema, type NavApi, NavProvider } from "../../../index.ts";
 import { render, screen } from "../../__tests__/test-utils.tsx";
-import { reparentAppSchemaNavs } from "../filter-app-schema-navs.ts";
 import { NavGroupTabs } from "../nav-group-tabs.tsx";
 
 const feature = {

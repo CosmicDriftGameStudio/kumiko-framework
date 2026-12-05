@@ -1,4 +1,4 @@
-import type { DispatcherError } from "../../headless/index.ts";
+import type { DispatcherError } from "../headless/index.ts";
 
 type PresenceSignal = { readonly entity: string; readonly id?: string };
 

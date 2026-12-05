@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import type { ListRowViewModel } from "../../../headless/index.ts";
-import { act, renderHook } from "../../__tests__/test-utils.tsx";
-import { useRowSelection } from "../data-table/use-row-selection.ts";
+import { act, renderHook } from "@testing-library/react";
+import type { ListRowViewModel } from "../../headless/index.ts";
+import { useRowSelection } from "../use-row-selection.ts";
 
 function rowsOf(...ids: string[]): readonly ListRowViewModel[] {
   return ids.map((id) => ({ id, values: {} }) as unknown as ListRowViewModel);

@@ -1,7 +1,7 @@
 import type { ScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import { resolveNavParentScreen } from "@cosmicdrift/kumiko-framework/ui-types";
-import type { NavNode } from "../../headless/index.ts";
-import { lastSegment } from "../../index.ts";
+import type { NavNode } from "../headless/index.ts";
+import { lastSegment } from "./qn.ts";
 
 export type BreadcrumbCrumb = {
   readonly label: string;

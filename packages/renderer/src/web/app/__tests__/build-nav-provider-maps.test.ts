@@ -1,8 +1,8 @@
 import { describe, expect, mock, test } from "bun:test";
 import type { TreeChildrenSubscribe } from "@cosmicdrift/kumiko-framework/engine";
+import { buildNavProviderMaps } from "../../../app/app-boot.ts";
 import type { QualifiedContentCollection } from "../../../index.ts";
 import type { ClientFeatureDefinition } from "../client-plugin.tsx";
-import { buildNavProviderMaps } from "../create-app.tsx";
 
 // Two ways a nav node gets its children: the app wires a navProvider by hand,
 // or a feature derives one per r.contentCollection() from the schema. This

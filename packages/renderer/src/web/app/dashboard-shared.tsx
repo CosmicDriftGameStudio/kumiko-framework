@@ -14,6 +14,7 @@ import {
 } from "react";
 import { resolveSafeLocale } from "../../headless/format/safe-locale.ts";
 import { currencyDecimals, type Translate } from "../../headless/index.ts";
+import { useRelativeTimeFormatter } from "../../hooks/relative-time.ts";
 import {
   dispatcherErrorText,
   type UseQueryResult,
@@ -27,7 +28,6 @@ import { cn } from "../lib/cn.ts";
 import { formatMoney } from "../primitives/money-input.tsx";
 import { Skeleton } from "../ui/skeleton.tsx";
 import { EmptyState, LoadingState } from "../widgets/states.tsx";
-import { useRelativeTimeFormatter } from "./relative-time.ts";
 
 const SKELETON_SEGMENT_WIDTHS = ["100%", "72%", "48%"] as const;
 

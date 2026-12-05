@@ -3,6 +3,7 @@
 
 import { type Folder, MoreHorizontal } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
+import { resolveParentScreenId } from "../../app/shell-breadcrumb.ts";
 import type { NavNode } from "../../headless/index.ts";
 import { resolveNavigation } from "../../headless/index.ts";
 import type { AppSchema, FeatureSchema } from "../../index.ts";
@@ -11,7 +12,6 @@ import { KumikoLink } from "../app/nav.tsx";
 import { NAV_ICONS } from "../icons.tsx";
 import { useSidebar } from "../ui/sidebar.tsx";
 import { buildNavRegistrySliceForApp, treeContainsScreen } from "./nav-tree.tsx";
-import { resolveParentScreenId } from "./shell-breadcrumb.ts";
 import { useDispatchTarget } from "./target-resolver-stub.tsx";
 
 const NAV_ICON_LOOKUP: Readonly<Record<string, typeof Folder | undefined>> = NAV_ICONS;

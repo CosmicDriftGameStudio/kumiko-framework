@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import type { AppSchema, FeatureSchema } from "../../../index.ts";
+import type { AppSchema, FeatureSchema } from "../../index.ts";
 import {
   filterAppSchemaNavsByAllowlist,
   reparentAppSchemaNavs,
 } from "../filter-app-schema-navs.ts";
-import { buildNavRegistrySliceForApp } from "../nav-tree.tsx";
+import { buildNavRegistrySliceForApp } from "../nav-registry-slice.ts";
 
 function feature(overrides: Partial<FeatureSchema> & { featureName: string }): FeatureSchema {
   return {

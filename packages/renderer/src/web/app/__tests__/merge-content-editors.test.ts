@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { mergeContentEditors } from "../../../app/app-boot.ts";
 import type { ContentEditorComponent } from "../../../index.ts";
 import type { ClientFeatureDefinition } from "../client-plugin.tsx";
-import { mergeContentEditors } from "../create-app.tsx";
 
 const editor = (): ContentEditorComponent => (() => null) as ContentEditorComponent;
 

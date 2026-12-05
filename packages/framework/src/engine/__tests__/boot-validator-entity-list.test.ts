@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import type { ListColumnSpec, ListRowAction, ToolbarAction } from "@cosmicdrift/kumiko-types/screen";
+import type {
+  ListColumnSpec,
+  ListRowAction,
+  ToolbarAction,
+} from "@cosmicdrift/kumiko-types/screen";
 import { validateBoot } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
 import { createEntity, createTextField } from "../factories.ts";

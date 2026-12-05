@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { DataTableViewOptions } from "../../../data-table-view-types.ts";
+import type { DataTableViewOptions } from "../data-table-view-types.ts";
 
 /** Visibility always applies; the order only in the table layout, since the card
  *  layout derives its title/status/meta roles from the column sequence. */

@@ -1,0 +1,15 @@
+{
+  "color": {
+    "light": {
+      "bg": "#f3f2ee",
+      "surface": "#ffffff",
+      "surfaceMuted": "#f6f5f1",
+      "fg": "#1a1c1e",
+      "fgMuted": "#5f6368",
+      "primary": "#1a1c1e",
+      "primaryFg": "#ffffff",
+      "lineStrong": "#cfccc3",
+      "lineSoft": "#eceae4"
+    }
+  }
+}

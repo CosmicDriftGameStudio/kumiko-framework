@@ -3,11 +3,11 @@ import type { InAppInboxRow } from "@cosmicdrift/kumiko-types/in-app-notificatio
 import { Bell } from "lucide-react";
 import { Popover as PopoverPrimitive } from "radix-ui";
 import { type ReactNode, type RefObject, useState } from "react";
+import { useRelativeTimeFormatter } from "../../hooks/relative-time.ts";
+import { useInAppInbox } from "../../hooks/use-in-app-inbox.ts";
 import { lastSegment, useLocale, useNav, useTranslation } from "../../index.ts";
-import { useRelativeTimeFormatter } from "../app/relative-time.ts";
 import { cn } from "../lib/cn.ts";
 import { headerOverflowMenuItemClass } from "./header-overflow-menu.ts";
-import { useInAppInbox } from "./use-in-app-inbox.ts";
 
 const MAX_BADGE_COUNT = 99;
 

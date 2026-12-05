@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { hasRowClickTarget } from "../app/app-boot.ts";
 import { type ActionNotice, ActionNoticeProvider } from "../app/client-actions.tsx";
 import { CustomScreensProvider } from "../app/custom-screens.tsx";
 import { type DashboardBodyProps, DashboardBodyProvider } from "../app/dashboard-body.tsx";
@@ -230,10 +231,7 @@ function ScreenEntry({
     return <ScreenMissingState screenQn={route.screenId} />;
   }
   const features = app.features;
-  const rowClickPossible =
-    screen.type === "entityList" &&
-    (hasDetailScreen(features, screen.entity) ||
-      findEditScreenForEntity(features, screen.entity) !== undefined);
+  const rowClickPossible = hasRowClickTarget(app, screen, undefined);
   const onRowClick = rowClickPossible
     ? (row: { readonly id: string }, entityName: string): void => {
         const host = {

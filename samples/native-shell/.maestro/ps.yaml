@@ -1,0 +1,40 @@
+appId: host.exp.Exponent
+---
+- tapOn:
+    id: login-email
+- inputText: ${EMAIL}
+- tapOn:
+    id: login-password
+- inputText: ${PASSWORD}
+- pressKey: Enter
+- extendedWaitUntil:
+    notVisible: Anmelden
+    timeout: 20000
+# The iOS "Save Password?" sheet belongs to another process and is invisible to the view hierarchy: tap "Not Now" by position.
+- tapOn:
+    point: 32%,63%
+- takeScreenshot: 01-menue
+- tapOn: Übersicht
+- takeScreenshot: 02-uebersicht
+- tapOn:
+    point: 9%,9%
+- tapOn: Komponente + Monitor
+- takeScreenshot: 03-komponente-monitor
+- tapOn:
+    point: 9%,9%
+- tapOn: Uptime-Monitore
+- takeScreenshot: 04-uptime-monitore
+- tapOn:
+    id: ".*-menu"
+- takeScreenshot: 05-monitore-zeilenmenue
+- tapOn:
+    point: 50%,30%
+- tapOn:
+    point: 9%,9%
+- tapOn: Offene Vorfälle
+- takeScreenshot: 06-offene-vorfaelle
+- tapOn:
+    id: ".*-menu"
+- takeScreenshot: 07-vorfall-zeilenmenue
+- tapOn: Beheben
+- takeScreenshot: 08-vorfall-beheben

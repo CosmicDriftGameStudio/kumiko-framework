@@ -1,11 +1,11 @@
 import type { ScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactNode } from "react";
+import { resolveParentScreenId, screenTitleKey } from "../../app/shell-breadcrumb.ts";
 import { lastSegment, useNav, useTranslation } from "../../index.ts";
 import { ActionOverflowMenu } from "../primitives/row-actions.tsx";
 import { useIsNarrowViewport } from "../primitives/use-narrow-viewport.ts";
 import { MobileTopBar } from "../widgets/mobile-top-bar.tsx";
 import { usePageHeaderSlot } from "./page-header-slot.tsx";
-import { resolveParentScreenId, screenTitleKey } from "./shell-breadcrumb.ts";
 import { useShellFocused, useShellFocusMode, useShellTopbarActions } from "./shell-focus.tsx";
 
 function wantsShellFocus(screen: ScreenDefinition): boolean {

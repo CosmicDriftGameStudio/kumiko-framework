@@ -1,0 +1,50 @@
+# Native shell
+
+A generic native shell: it signs in against a Kumiko server, fetches the schema from `GET /api/schema` and renders the app's screens with the native renderer (`KumikoNativeApp` from `@cosmicdrift/kumiko-renderer/native`). It contains no code of the app it shows. Where a native building block is missing it draws a labelled placeholder and reports it: the footer lists the placeholders of the open screen, and a line `KUMIKO_NATIVE_GAPS {"screen":"...","missing":[...]}` goes to the console for a run to collect.
+
+It is the draft of the later template for a Kumiko app's native client and the on-device check for the native layer. This folder is not a workspace member and has its own `node_modules` and `bun.lock`.
+
+`type: "custom"` screens have no native counterpart unless `customScreens` is passed to `KumikoNativeApp`; this shell registers none, so each shows a placeholder and is reported as `custom:<id>`.
+
+## 1. Start a server
+
+The device run uses the `publicstatus` app with its demo data, on port 4178 (`appConfig.ports.e2e`). Postgres, Redis and Meilisearch come from the framework's Docker compose stack.
+
+From the `publicstatus` folder, start the server the way its `playwright.config.ts` does, without an `.env` file:
+
+```bash
+PORT=4178 <env from playwright.config.ts> bun bin/server.ts
+```
+
+The environment is `SERVICE_ENV_DEFAULTS` from `@cosmicdrift/kumiko-testing/e2e`, `PLAYWRIGHT_DEMO_ENV`, the `E2E_KMS_ENV` values, `DEMO_ADMIN_EMAIL`, `DEMO_ADMIN_PASSWORD` and `AI_AGENT_DEV_MOCK=1`. On start the server seeds the admin and the demo data (`bin/seed-demo.ts`).
+
+## 2. Start the shell
+
+```bash
+cd samples/native-shell
+bun install
+cp app-tokens.example.json app-tokens.json
+EXPO_PUBLIC_KUMIKO_SERVER=http://127.0.0.1:4178 bunx expo start --port 8083
+```
+
+- `app-tokens.json` is not checked in. Replace its content with the app's design tokens (`color.light.*`, same shape as the example) to get the app's look.
+- A phone needs the Mac's LAN address instead of `127.0.0.1`, the Android emulator uses `10.0.2.2`.
+- The simulator opens the shell through Expo Go or a dev build. The Maestro flows target Expo Go (`appId: host.exp.Exponent`).
+
+## 3. Run the Maestro flows
+
+The login credentials are Maestro variables, never part of the flow files. Use the demo admin values of the server from step 1:
+
+```bash
+maestro test .maestro/ps.yaml \
+  -e EMAIL="$DEMO_ADMIN_EMAIL" -e PASSWORD="$DEMO_ADMIN_PASSWORD" \
+  --debug-output ~/maestro-debug/native-shell
+```
+
+`ps-rest.yaml` and `ps-wartung.yaml` run the same way. Always pass `--debug-output`: without it Maestro writes about 200 MB of logs per run into `~/.maestro/tests`.
+
+The iOS "Save Password?" sheet belongs to another process and is invisible to the view hierarchy, so the flows tap "Not Now" by position (`32%,63%`). Check that point on the device in use.
+
+## Tests
+
+`bun test src` covers the login reply handling.

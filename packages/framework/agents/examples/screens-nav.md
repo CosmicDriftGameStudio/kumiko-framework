@@ -14,6 +14,7 @@ Register screens and navigation.
 
 - `r.screen` + `r.nav` with cross-feature parents
 - How the admin shell discovers the tree
+- `home: true` on a nav entry with a `screen`: the screen a native shell opens first
 
 ## Source
 
@@ -114,8 +115,10 @@ describe("screens-nav showcase — nav tree", () => {
       screen: "bookshop:screen:book-list",
       order: 10,
     });
+    expect(books?.home).toBe(true);
     const audit = registry.getNav("bookshop-admin:nav:audit");
     expect(audit?.access).toEqual({ roles: ["Admin"] });
+    expect(audit?.home).toBeUndefined();
   });
 
   test("feature.navs (unregistered) keeps the short id side-by-side with the qualified registry-side", () => {
@@ -317,6 +320,8 @@ export function createBookshopFeature(): FeatureDefinition {
       icon: "list",
       parent: "bookshop:nav:main",
       screen: "bookshop:screen:book-list",
+      // Native shells open this screen first; the web keeps its own start screen.
+      home: true,
       order: 10,
     });
   });

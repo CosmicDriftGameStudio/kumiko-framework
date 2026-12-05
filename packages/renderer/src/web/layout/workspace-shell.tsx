@@ -31,6 +31,7 @@
 
 import { isUiAccessGranted } from "@cosmicdrift/kumiko-framework/ui-types";
 import { type ReactNode, useCallback, useLayoutEffect, useMemo } from "react";
+import { parseTargetFromSearchParams } from "../../app/target-url.ts";
 import { bySortKey } from "../../headless/nav/resolve.ts";
 import type { AppSchema, FeatureSchema, WorkspaceSchema } from "../../index.ts";
 import {
@@ -73,7 +74,6 @@ import {
 } from "./shell-style.tsx";
 import { usePersistedSidebarOpen } from "./sidebar-open-state.ts";
 import { SidebarPanelProvider, useSidebarPanelHost } from "./sidebar-panel.tsx";
-import { parseTargetFromSearchParams } from "./target-url.ts";
 import { WorkspaceNote } from "./workspace-note.tsx";
 import {
   isFooterWorkspace,

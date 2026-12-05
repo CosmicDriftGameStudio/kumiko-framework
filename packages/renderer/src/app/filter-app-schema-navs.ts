@@ -1,5 +1,6 @@
-import type { AppSchema, FeatureSchema } from "../../index.ts";
-import { qualifyNavId, qualifyScreenId } from "./nav-tree.tsx";
+import type { AppSchema, FeatureSchema } from "./feature-schema.ts";
+import { qualifyScreenId } from "./nav-registry-slice.ts";
+import { qualifyNavId } from "./qualify-nav-id.ts";
 
 export type NavReparentOverride = {
   readonly parent?: string;

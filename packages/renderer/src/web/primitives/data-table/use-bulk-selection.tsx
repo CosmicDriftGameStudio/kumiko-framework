@@ -7,6 +7,7 @@ import {
 } from "../../../data-table-bulk-types.ts";
 import type { ListRowViewModel, Translate } from "../../../headless/index.ts";
 import { useBulkRun } from "../../../hooks/use-bulk-run.ts";
+import { useRowSelection } from "../../../hooks/use-row-selection.ts";
 import { useOptionalTranslation } from "../../../i18n.tsx";
 import { cn } from "../../lib/cn.ts";
 import { Checkbox } from "../../ui/checkbox.tsx";
@@ -17,7 +18,6 @@ import { BulkSelectionBar } from "./bulk-selection-bar.tsx";
 import { COLUMN_ROLE_ATTRIBUTE } from "./column-role.ts";
 import { EXPAND_TOGGLE_CELL_CLASS } from "./table-chrome.tsx";
 import type { PinnedCellProps } from "./use-column-pins.ts";
-import { useRowSelection } from "./use-row-selection.ts";
 
 export type BulkSelection = {
   readonly active: boolean;

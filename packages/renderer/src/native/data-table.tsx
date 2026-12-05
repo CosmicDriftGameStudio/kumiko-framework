@@ -9,6 +9,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { resolveRowActions, resolveRowExpansion } from "../app/data-table-model.ts";
 import { defaultCellRender, isEmptyCellValue } from "../headless/cell-text.ts";
 import type { ListColumnViewModel, ListRowViewModel } from "../headless/index.ts";
 import { pagerRange } from "../headless/pager-range.ts";
@@ -81,19 +82,6 @@ function cellText(
   if (isEmptyCellValue(value)) return "";
   // Column renderers (format specs, components, links, badges, files, hints) fall back to the type default
   return defaultCellRender(value, col.type, col.optionLabels, locale, col.field);
-}
-
-// "menu" mode keeps the opener in the menu; the default drops the action a row click already runs.
-function menuActionsOf(
-  props: DataTableProps,
-  row: ListRowViewModel,
-): readonly DataTableRowAction[] {
-  return (props.rowActions ?? []).filter(
-    (action) =>
-      action.inMenu !== false &&
-      (action.isVisible === undefined || action.isVisible(row)) &&
-      !(action.rowClick === true && props.onRowClick !== undefined),
-  );
 }
 
 function RowMenu({
@@ -197,9 +185,14 @@ function Card({
   const t = useTranslation();
   const locale = useOptionalLocale();
   const rowTestId = props.getRowTestId?.(row) ?? `row-${row.id}`;
-  const actions = menuActionsOf(props, row);
-  const { onRowClick, onToggleRowExpanded, renderExpandedRow, expandedRowIds } = props;
-  const expandable = onToggleRowExpanded !== undefined && renderExpandedRow !== undefined;
+  const { menuActions, rowOpener } = resolveRowActions(props);
+  const actions = (menuActions ?? []).filter(
+    (action) => action.isVisible === undefined || action.isVisible(row),
+  );
+  const openRow = rowOpener(row);
+  const expansion = resolveRowExpansion(props);
+  const { expandedRowIds } = props;
+  const expandable = expansion !== undefined;
   const expanded = expandedRowIds?.has(row.id) === true;
   const firstColumn = props.columns[0];
   const title = firstColumn === undefined ? "" : cellText(row, firstColumn, locale);
@@ -220,17 +213,17 @@ function Card({
             accessibilityState={{ expanded }}
             testID={`${rowTestId}-toggle`}
             style={styles.iconButton}
-            onPress={() => onToggleRowExpanded(row.id)}
+            onPress={() => expansion?.onToggleRowExpanded(row.id)}
           >
             <Text style={styles.status}>{expanded ? "▾" : "▸"}</Text>
           </Pressable>
         )}
-        {onRowClick !== undefined ? (
+        {openRow !== undefined ? (
           <Pressable
             role="button"
             testID={`${rowTestId}-open`}
             style={styles.body}
-            onPress={() => onRowClick(row)}
+            onPress={openRow}
           >
             {body}
           </Pressable>
@@ -241,7 +234,7 @@ function Card({
       </View>
       {expandable && expanded && (
         <View testID={`${rowTestId}-expansion`} style={styles.expansion}>
-          {renderExpandedRow(row)}
+          {expansion.renderExpandedRow(row)}
         </View>
       )}
     </View>

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { formatRelativeTime } from "../../headless/format/relative-time.ts";
-import { useTranslation } from "../../i18n.tsx";
-import { serverNowMs } from "../../server-clock.ts";
+import { formatRelativeTime } from "../headless/format/relative-time.ts";
+import { useTranslation } from "../i18n.tsx";
+import { serverNowMs } from "../server-clock.ts";
 
 const SECONDS_PER_MINUTE = 60;
 

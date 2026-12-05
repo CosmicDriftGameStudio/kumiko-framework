@@ -15,8 +15,8 @@ import type { TargetRef } from "@cosmicdrift/kumiko-framework/engine";
 import { X } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
 import { useCallback, useMemo } from "react";
+import { clearTargetSearchParams, parseTargetFromSearchParams } from "../../app/target-url.ts";
 import { requestLeave, useNav, usePrimitives, useTranslation } from "../../index.ts";
-import { clearTargetSearchParams, parseTargetFromSearchParams } from "./target-url.ts";
 
 export type ResolverComponent = ComponentType<{
   readonly target: TargetRef;

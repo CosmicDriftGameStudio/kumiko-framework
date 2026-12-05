@@ -106,6 +106,8 @@ export function createBookshopFeature(): FeatureDefinition {
       icon: "list",
       parent: "bookshop:nav:main",
       screen: "bookshop:screen:book-list",
+      // Native shells open this screen first; the web keeps its own start screen.
+      home: true,
       order: 10,
     });
   });

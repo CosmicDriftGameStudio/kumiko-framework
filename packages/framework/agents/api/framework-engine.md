@@ -1143,6 +1143,8 @@ type ListColumnSpec =
     emphasis?: true; // Cell text in medium weight and foreground colour, like the title column of a board.
     tone?: "muted"; // `"muted"` draws every cell of the column in the muted text colour (e.g. a free-text message beside primary columns).
     cardBadge?: true; // The phone card shows this column as its badge: right of the title, as an outlined neutral pill (a `display: "badge"` column keeps its own pill).
+    cardTitle?: true; // Phone card: this column is the card title, instead of the first column that is no hint.
+    cardTime?: true; // Marks the column that holds the time of the row (native shells draw it as the card's time).
     dateOnlyAfterDays?: number; // Timestamp or relativeTime column: a value older than this many days shows the date only, without the time.
     hidden?: boolean; // Start state for the column picker: the column begins hidden and the user can show it.
     pinned?: ListColumnPin; // Start pin for the column: it sticks to this edge while the table scrolls horizontally.
@@ -1316,6 +1318,7 @@ type NavDefinition = {
   adminArea?: AdminNavArea;
   badge?: NavBadgeDefinition; // Count pill at the right of the row, e.g. open reports.
   display?: "heading"; // Only for a pure group (no `screen`, `target` or `provider`) at any level: draws it as a non-clickable section heading with no chevron, indented by its level, and its children are always visible once the parent is open.
+  home?: boolean; // Marks this entry (with a `screen`) as a start screen for native shells; the web ignores it.
   mergedScreens?: NavMergedScreen[]; // Screens that share this one row (set by `reparentAppSchemaNavs` through `mergeInto`, not authored by hand).
 };
 type NavIconKey = (typeof NAV_ICON_KEYS)[number];
@@ -1738,6 +1741,7 @@ type RoleAccessRule = {
 };
 type RowAction = (RowActionWriteHandler | RowActionNavigate | RowActionDrawer | RowActionClientAction) & {
   align?: "start"; // projectionDetail `footerActions` only: "start" sets the button apart on the left of the footer.
+  intent?: ActionIntent; // Kind of the action for native shells; the web ignores it.
 };
 type RowActionWriteHandler = {
   kind?: "writeHandler"; // Default for RowActions without an explicitly set `kind` — backwards-compatible form.
@@ -1927,6 +1931,7 @@ type TierResolverPlugin = { // Plugin shape for the tier-resolver extension.
 type ToggleReader = (featureName: string) => boolean | undefined;
 type ToolbarAction = ({ kind: "navigate"; id: string; label: string; screen: string; tab?: string; style?: "primary" | "secondary" | "danger"; } | { kind: "writeHandler"; id: string; label: string; handler: string; payload?: Record<string, unknown>; confirm?: string; typeToConfirm?: TypeToConfirmValue; confirmLabel?: string; confirmTitle?: string; style?: "primary" | "secondary" | "danger"; } | { kind: "drawer"; id: string; label: string; screen: string; style?: "primary" | "secondary" | "danger"; title?: string; subtitle?: string; headingFields?: string[]; width?: "wide" | "popup"; } | { kind: "exportCsv"; id: string; label: string; query: string; style?: "primary" | "secondary"; } | { kind: "download"; id: string; label: string; query: string; style?: "primary" | "secondary"; }) & {
   icon?: IconKey; // Icon of the button, in every list (entityList, projectionList, relatedList).
+  intent?: ActionIntent; // Kind of the action for native shells; the web ignores it.
   visibleWhen?: DashboardPanelVisibility; // Shown only while the query's `field` equals `eq` (live, empty payload).
   disabled?: true | DashboardPanelVisibility; // Shown but not clickable.
   disabledReason?: string; // i18n key of the sentence that says why the action is disabled; shown as tooltip while `disabled` holds.

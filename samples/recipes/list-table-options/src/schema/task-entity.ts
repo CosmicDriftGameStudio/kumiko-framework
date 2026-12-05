@@ -25,6 +25,13 @@ export const taskEntity = createEntity({
       default: "open",
       sortable: true,
       filterable: true,
+      // Native shells draw this symbol beside the status; the web shows the badge without it.
+      optionIcons: {
+        open: "circle",
+        inProgress: "loader",
+        blocked: "alert-triangle",
+        done: "check",
+      },
     }),
     priority: createSelectField({
       options: ["low", "medium", "high"] as const,

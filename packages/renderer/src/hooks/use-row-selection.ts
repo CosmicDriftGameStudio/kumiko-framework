@@ -1,6 +1,6 @@
 import { MAX_BULK_SELECTION } from "@cosmicdrift/kumiko-framework/ui-types";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ListRowViewModel } from "../../../headless/index.ts";
+import type { ListRowViewModel } from "../headless/index.ts";
 
 export type SelectAllState = "all" | "some" | "none";
 

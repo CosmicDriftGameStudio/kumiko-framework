@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import type { CustomScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
-import type { FeatureSchema } from "../../../index.ts";
+import type { FeatureSchema } from "../../index.ts";
 import {
   firstLandingScreenQnForProjectedSchema,
   firstOpenScreenQn,
   resolveRootScreenQn,
-} from "../create-app.tsx";
+} from "../app-boot.ts";
 
 function feature(
   overrides: Partial<FeatureSchema> & { readonly featureName: string },

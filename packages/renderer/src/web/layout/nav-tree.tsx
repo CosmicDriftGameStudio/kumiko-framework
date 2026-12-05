@@ -24,6 +24,8 @@ import {
 } from "react";
 import { buildNavRegistrySliceForApp } from "../../app/nav-registry-slice.ts";
 import { qualifyNavId } from "../../app/qualify-nav-id.ts";
+import { resolveParentScreenId } from "../../app/shell-breadcrumb.ts";
+import { parseTargetFromSearchParams } from "../../app/target-url.ts";
 import { rendererWarn } from "../../dev-console.ts";
 import type { NavNode } from "../../headless/index.ts";
 import { resolveNavigation } from "../../headless/index.ts";
@@ -52,10 +54,8 @@ import {
 import { EMPTY_BADGES, NavBadge, NavBadgesContext } from "./nav-badge.tsx";
 import { collapsedByDefaultNames, usePersistedNavCollapse } from "./nav-collapse-state.ts";
 import { NAV_ICON_LOOKUP, NavLeadingIcon } from "./nav-leading-icon.tsx";
-import { resolveParentScreenId } from "./shell-breadcrumb.ts";
 import { useShellNavStyle } from "./shell-style.tsx";
 import { useDispatchTarget } from "./target-resolver-stub.tsx";
-import { parseTargetFromSearchParams } from "./target-url.ts";
 
 export type NavTreeProps = {
   // Accepts both shapes: AppSchema (multi-feature) and FeatureSchema (legacy

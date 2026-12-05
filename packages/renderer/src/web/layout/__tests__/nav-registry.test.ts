@@ -11,11 +11,11 @@ import type {
   NavDefinition,
   ScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
-import { resolveNavigation } from "../../../headless/index.ts";
 import {
   filterAppSchemaNavsByAllowlist,
   reparentAppSchemaNavs,
-} from "../filter-app-schema-navs.ts";
+} from "../../../app/filter-app-schema-navs.ts";
+import { resolveNavigation } from "../../../headless/index.ts";
 import { buildNavRegistrySlice, buildNavRegistrySliceForApp } from "../nav-tree.tsx";
 
 function feature(navs: readonly NavDefinition[], featureName = "tasks"): FeatureSchema {

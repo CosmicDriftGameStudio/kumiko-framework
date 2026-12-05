@@ -6,9 +6,16 @@ import {
   useMemo,
   useState,
 } from "react";
+import {
+  isEmptyTable,
+  type RowExpansion,
+  resolveRowActions,
+  resolveRowExpansion,
+} from "../../../app/data-table-model.ts";
 import { useIsEmbeddedScreen } from "../../../context/embedded-screen-context.tsx";
 import { useScreenFocus } from "../../../context/screen-focus-context.tsx";
 import type { ListColumnViewModel, ListRowViewModel } from "../../../headless/index.ts";
+import { useViewColumns } from "../../../hooks/use-view-columns.ts";
 import { type DataTableProps, useOptionalLocale, useOptionalTranslation } from "../../../index.ts";
 import { useContainerSqueeze } from "../use-container-narrow.ts";
 import { useIsBelowSmViewport, useIsNarrowViewport } from "../use-narrow-viewport.ts";
@@ -20,12 +27,6 @@ import { type ColumnPins, useColumnPins } from "./use-column-pins.ts";
 import { useColumnSizing } from "./use-column-sizing.ts";
 import { useMeasuredColumnWidths } from "./use-measured-column-widths.ts";
 import { useRowKeyboardNavigation } from "./use-row-keyboard-navigation.ts";
-import { useViewColumns } from "./use-view-columns.ts";
-
-type RowExpansion = {
-  readonly renderExpandedRow: NonNullable<DataTableProps["renderExpandedRow"]>;
-  readonly onToggleRowExpanded: NonNullable<DataTableProps["onToggleRowExpanded"]>;
-};
 
 export type DataTableModel = Omit<DataTableProps, "columns"> & {
   readonly schemaColumns: readonly ListColumnViewModel[];
@@ -62,51 +63,6 @@ export type DataTableModel = Omit<DataTableProps, "columns"> & {
   readonly keyboardRow: ReturnType<typeof useRowKeyboardNavigation>;
   readonly columnOf: (field: string) => ListColumnViewModel | undefined;
 };
-
-function resolveRowActions({
-  rowActions,
-  onRowClick,
-  rowActionMode,
-  onCellChange,
-}: Pick<DataTableProps, "rowActions" | "onRowClick" | "rowActionMode" | "onCellChange">) {
-  // The row click already runs rowClick actions, so with a clickable row they
-  // must not reappear in the kebab (a list whose only action is the rowClick
-  // one gets no actions column at all). "menu" mode is the exception: every row
-  // shows the kebab, and the opener is one of its entries.
-  // `inMenu: false` is the explicit opt-out that holds in every mode, except with
-  // editable cells: there the kebab is the only keyboard route to the rowClick action.
-  const shownActions =
-    onCellChange !== undefined
-      ? rowActions
-      : rowActions?.filter((action) => action.inMenu !== false);
-  const menuActions =
-    shownActions !== undefined && onRowClick !== undefined && rowActionMode !== "menu"
-      ? shownActions.filter((action) => action.rowClick !== true || action.inMenu === true)
-      : shownActions;
-  // The table keeps every action in "inline" mode, and with editable cells the
-  // first cell is not a keyboard link (FirstCellLink is off), so the kebab is
-  // then the only keyboard route to the rowClick action.
-  const tableActions =
-    rowActionMode === "inline" || onCellChange !== undefined ? shownActions : menuActions;
-  const rowClickAction = rowActions?.find((action) => action.rowClick === true);
-  const rowClickIsHidden = (row: ListRowViewModel): boolean =>
-    rowClickAction?.isVisible !== undefined && !rowClickAction.isVisible(row);
-  const rowOpener = (row: ListRowViewModel): (() => void) | undefined =>
-    onRowClick !== undefined && !rowClickIsHidden(row) ? () => onRowClick(row) : undefined;
-  return { menuActions, tableActions, rowClickLabel: rowClickAction?.label, rowOpener };
-}
-
-function resolveRowExpansion({
-  renderExpandedRow,
-  onToggleRowExpanded,
-}: Pick<DataTableProps, "renderExpandedRow" | "onToggleRowExpanded">): RowExpansion | undefined {
-  if (renderExpandedRow === undefined || onToggleRowExpanded === undefined) return undefined;
-  return { renderExpandedRow, onToggleRowExpanded };
-}
-
-function isEmptyTable({ rows, serverGroups }: Pick<DataTableProps, "rows" | "serverGroups">) {
-  return rows.length === 0 && (serverGroups?.groups.length ?? 0) === 0;
-}
 
 export function useDataTableState(props: DataTableProps): DataTableModel {
   const { columns: allColumns, rows, view, scrollBody, serverGroups, bulk, getRowTestId } = props;
