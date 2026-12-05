@@ -205,6 +205,7 @@ export function composeProdFeatures(
 
   const bootCrypto = resolveBootCrypto(envSource, options.masterKey);
   validateComposedFeatures(features, {
+    ...(options.appOverrides && { configOverrides: options.appOverrides }),
     env: envSource,
     ...(bootCrypto.entityFieldCipher && { entityFieldCipher: bootCrypto.entityFieldCipher }),
     ...options.validateBootOptions,

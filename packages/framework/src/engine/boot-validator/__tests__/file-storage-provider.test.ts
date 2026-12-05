@@ -60,3 +60,29 @@ test("file-storage gate reads the injected env option, not process.env", async (
     );
   });
 });
+
+test("file-storage gate accepts a provider override of the config key, not the sentinel or empty", async () => {
+  await withEnv({ FILE_STORAGE_PROVIDER: undefined }, () => {
+    const features = [
+      defineFeature("a", (r) => {
+        r.entity(
+          createEntity({ name: "doc", table: "Docs", fields: { photo: { type: "image" } } }),
+        );
+      }),
+    ];
+    const fixtured = withBootValidatorFixture(features);
+    const key = "file-foundation:config:provider";
+    expect(() =>
+      validateBootRaw(fixtured, { env: {}, configOverrides: { [key]: "s3-env" } }),
+    ).not.toThrow();
+    expect(() => validateBootRaw(fixtured, { env: {}, configOverrides: { [key]: "" } })).toThrow(
+      /FILE_STORAGE_PROVIDER.*required/i,
+    );
+    expect(() =>
+      validateBootRaw(fixtured, { env: {}, configOverrides: { [key]: "configured" } }),
+    ).toThrow(/FILE_STORAGE_PROVIDER.*required/i);
+    expect(() => validateBootRaw(fixtured, { env: {}, configOverrides: {} })).toThrow(
+      /FILE_STORAGE_PROVIDER.*required/i,
+    );
+  });
+});

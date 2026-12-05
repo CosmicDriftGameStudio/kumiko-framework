@@ -500,7 +500,7 @@
 
 | Rule | Summary | Fix | Source |
 | --- | --- | --- | --- |
-| <a id="file-storage-provider-env-missing"></a>`file-storage/provider-env-missing` | An app with file or image fields sets the FILE_STORAGE_PROVIDER environment variable. | Set FILE_STORAGE_PROVIDER in the environment. | `packages/framework/src/engine/boot-validator/boot-environment-rules.ts` |
+| <a id="file-storage-provider-env-missing"></a>`file-storage/provider-env-missing` | An app with file or image fields sets the FILE_STORAGE_PROVIDER environment variable. | Set FILE_STORAGE_PROVIDER in the environment, or pass appOverrides { file-foundation:config:provider: <provider> } to runProdApp/runDevApp. | `packages/framework/src/engine/boot-validator/boot-environment-rules.ts` |
 
 ## files
 

@@ -2001,6 +2001,7 @@ type ValidateBootOptions = {
   navAllowlistExempt?: ReadonlySet<string>; // Nav QNs deliberately left out of the sidebar allowlist because their screen is reachable another way (e.g. as a sub-page of a generated settings hub).
   env?: Readonly<Record<string, string | undefined>>; // Env the encrypted-field master-key probe reads.
   entityFieldCipher?: EnvelopeCipher; // The cipher the runner injects after validation (built from the app's `masterKey` or the env keyring).
+  configOverrides?: Readonly<Record<string, string | number | boolean>>; // App-level config overrides (runProdApp/runDevApp `appOverrides`).
   requiredLocales?: string[]; // Locales every translation key must carry across all mounted features (locale packages count).
   requireFieldValueTranslations?: boolean; // Require translations for the values that entityList columns and entityEdit fields display: select/multiSelect option labels and the column headers and select options of embedded lists.
 };
