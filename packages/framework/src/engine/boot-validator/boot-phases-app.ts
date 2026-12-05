@@ -1,5 +1,9 @@
 import { validateEntityFieldEncryptionAvailable } from "../../db/entity-field-encryption.ts";
-import { FILE_STORAGE_PROVIDER_ENV } from "../extension-names.ts";
+import {
+  FILE_PROVIDER_CONFIG_KEY,
+  FILE_STORAGE_PROVIDER_BOOT_SENTINEL,
+  FILE_STORAGE_PROVIDER_ENV,
+} from "../extension-names.ts";
 import { createRegistry } from "../registry.ts";
 import type { Registry } from "../types/index.ts";
 import { validateProjectionAllowlist } from "../validate-projection-allowlist.ts";
@@ -147,9 +151,18 @@ export function runEnvironmentPhase(
     );
   }
   report.check("fileStorageProvider", undefined, () => {
-    if (flags.hasFileFields && !(options?.env ?? process.env)[FILE_STORAGE_PROVIDER_ENV]) {
+    const override = options?.configOverrides?.[FILE_PROVIDER_CONFIG_KEY];
+    const hasOverride =
+      typeof override === "string" &&
+      override !== "" &&
+      override !== FILE_STORAGE_PROVIDER_BOOT_SENTINEL;
+    if (
+      flags.hasFileFields &&
+      !hasOverride &&
+      !(options?.env ?? process.env)[FILE_STORAGE_PROVIDER_ENV]
+    ) {
       throw bootRuleError(BOOT_ENVIRONMENT_RULES.fileStorageProviderMissing, {
-        message: `${FILE_STORAGE_PROVIDER_ENV} environment variable is required (file/image fields in use)`,
+        message: `${FILE_STORAGE_PROVIDER_ENV} environment variable or a non-empty appOverrides["${FILE_PROVIDER_CONFIG_KEY}"] is required (file/image fields in use)`,
       });
     }
   });

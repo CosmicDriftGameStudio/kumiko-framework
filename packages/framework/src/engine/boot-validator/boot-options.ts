@@ -27,6 +27,10 @@ export type ValidateBootOptions = {
    *  `masterKey` or the env keyring). Satisfies the availability check for
    *  `encrypted: true` fields without an env KEK. */
   readonly entityFieldCipher?: EnvelopeCipher;
+  /** App-level config overrides (runProdApp/runDevApp `appOverrides`). A non-empty
+   *  override of the file-provider config key satisfies the file-storage gate like
+   *  the FILE_STORAGE_PROVIDER env variable does. */
+  readonly configOverrides?: Readonly<Record<string, string | number | boolean>>;
   /** Locales every translation key must carry across all mounted features
    *  (locale packages count). Without it a key can ship in one language and
    *  silently fall back at runtime for users of the others. */

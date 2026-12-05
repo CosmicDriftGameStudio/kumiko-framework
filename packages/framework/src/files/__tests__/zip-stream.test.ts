@@ -15,8 +15,9 @@ import { spawn } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { unzipSync } from "fflate";
 import { getTemporal } from "../../time/index.ts";
-import { createZipStream, type ZipEntry } from "../zip-stream.ts";
+import { assertZipOffset, createZipStream, type ZipEntry } from "../zip-stream.ts";
 
 async function* fromString(s: string): AsyncIterable<Uint8Array> {
   yield new TextEncoder().encode(s);
@@ -350,5 +351,128 @@ describe("createZipStream :: streaming property", () => {
     const totalSize = readU32LE(zip, 22); // uncompressed size
     const bodyBytes = zip.slice(bodyStart, bodyStart + totalSize);
     expect(new TextDecoder().decode(bodyBytes)).toBe("chunk1-chunk2");
+  });
+});
+
+describe("createZipStream :: streamed entries (bit 3 + data descriptor)", () => {
+  function streamOf(chunks: Uint8Array[]): ReadableStream<Uint8Array> {
+    return new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const chunk of chunks) controller.enqueue(chunk);
+        controller.close();
+      },
+    });
+  }
+
+  test("several streamed entries unzip with matching content, CRC and sizes", async () => {
+    const big = new Uint8Array(300_000).map((_, i) => (i * 7) % 251);
+    const opened: string[] = [];
+    const zip = await collect(
+      createZipStream(
+        fromEntries([
+          {
+            path: "a.bin",
+            open: async () => {
+              opened.push("a.bin");
+              return streamOf([big.subarray(0, 100_000), big.subarray(100_000)]);
+            },
+          },
+          {
+            path: "ü/b.txt",
+            open: async () => {
+              opened.push("ü/b.txt");
+              return streamOf([new TextEncoder().encode("hello")]);
+            },
+          },
+          { path: "buffered.txt", data: fromString("mixed in") },
+          { path: "empty.bin", open: async () => streamOf([]) },
+        ]),
+      ),
+    );
+
+    const unzipped = unzipSync(zip);
+    expect(Object.keys(unzipped).sort()).toEqual(["a.bin", "buffered.txt", "empty.bin", "ü/b.txt"]);
+    expect(unzipped["a.bin"]).toEqual(big);
+    expect(new TextDecoder().decode(unzipped["ü/b.txt"])).toBe("hello");
+    expect(unzipped["empty.bin"]?.byteLength).toBe(0);
+    expect(opened).toEqual(["a.bin", "ü/b.txt"]);
+
+    // Central directory carries CRC and size, bit 3 only on the streamed entries.
+    const eocd = zip.byteLength - 22;
+    const count = readU16LE(zip, eocd + 10);
+    let pos = readU32LE(zip, eocd + 16);
+    const seen = new Map<string, { crc: number; size: number; flags: number }>();
+    for (let i = 0; i < count; i++) {
+      const nameLength = readU16LE(zip, pos + 28);
+      const name = new TextDecoder().decode(zip.subarray(pos + 46, pos + 46 + nameLength));
+      seen.set(name, {
+        crc: readU32LE(zip, pos + 16),
+        size: readU32LE(zip, pos + 20),
+        flags: readU16LE(zip, pos + 8),
+      });
+      pos += 46 + nameLength;
+    }
+    expect(seen.get("a.bin")).toEqual({
+      crc: Bun.hash.crc32(big),
+      size: big.byteLength,
+      flags: 0x0808,
+    });
+    expect(seen.get("ü/b.txt")?.crc).toBe(Bun.hash.crc32(new TextEncoder().encode("hello")));
+    expect(seen.get("buffered.txt")?.flags).toBe(0x0800);
+  });
+
+  test("streamed entries are not buffered: chunks are emitted before the source ends", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const source = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        controller.enqueue(new Uint8Array([1, 2, 3]));
+        await gate;
+        controller.close();
+      },
+    });
+    const iterator = createZipStream(fromEntries([{ path: "x", open: async () => source }]))[
+      Symbol.asyncIterator
+    ]();
+    await iterator.next(); // local header
+    const first = await iterator.next();
+    expect(first.value).toEqual(new Uint8Array([1, 2, 3]));
+    release();
+    await iterator.return?.(undefined);
+  });
+
+  test("a source that throws mid-stream aborts the archive with that error", async () => {
+    const failing = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array([1]));
+        controller.error(new Error("source broke"));
+      },
+    });
+    await expect(
+      collect(createZipStream(fromEntries([{ path: "x", open: async () => failing }]))),
+    ).rejects.toThrow("source broke");
+    await expect(
+      collect(
+        createZipStream(
+          fromEntries([
+            {
+              path: "y",
+              open: async () => {
+                throw new Error("open broke");
+              },
+            },
+          ]),
+        ),
+      ),
+    ).rejects.toThrow("open broke");
+  });
+});
+
+describe("assertZipOffset :: 4 GB limit without ZIP64", () => {
+  test("accepts the largest uint32 offset, rejects the next one", () => {
+    expect(() => assertZipOffset("a.bin", 0xffffffff)).not.toThrow();
+    expect(() => assertZipOffset("a.bin", 0x100000000)).toThrow(/exceeds 4 GB.*a\.bin/);
   });
 });

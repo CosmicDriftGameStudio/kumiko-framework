@@ -211,6 +211,7 @@ export function validateDevBoot(
   // satisfy the encrypted-field gate exactly as it does in runProdApp.
   const bootCrypto = resolveBootCrypto(config.envSource, options.masterKey);
   validateComposedFeatures(config.features, {
+    ...(options.appOverrides && { configOverrides: options.appOverrides }),
     ...(bootCrypto.entityFieldCipher && { entityFieldCipher: bootCrypto.entityFieldCipher }),
     ...bootOptions,
   });

@@ -51,6 +51,8 @@ export type CreateFileRefInput = {
   readonly maxSize?: number;
   /** `false` keeps the bytes out of the offsite backup: the key lives under `nobackup/<tenant>/`, and tenant destroy still removes it. */
   readonly backup?: false;
+  /** Kebab-case segment after the tenant in the storage key, e.g. `export` gives `nobackup/<tenant>/export/…`; list `tenantKeyCategoryPrefix` to find these files. */
+  readonly keyCategory?: string;
 };
 
 function defaultUploadLimit(
@@ -94,6 +96,7 @@ function storeInputOf(input: Omit<CreateFileRefInput, "data">) {
     fieldName: input.attachTo?.fieldName,
     subField: input.attachTo?.subField,
     backup: input.backup,
+    keyCategory: input.keyCategory,
   };
 }
 
@@ -214,6 +217,7 @@ export async function uploadFileBytesBeforeTransaction(
       fieldName: input.attachTo?.fieldName,
       subField: input.attachTo?.subField,
       backup: input.backup,
+      keyCategory: input.keyCategory,
     },
   );
   if (outcome.kind === "rejected") return fileRejectedFailure(outcome.error);

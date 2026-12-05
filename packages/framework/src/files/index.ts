@@ -86,6 +86,7 @@ export {
   normalizeMimeType,
   sniffMimeType,
   tenantExportPrefix,
+  tenantKeyCategoryPrefix,
   tenantNoBackupPrefix,
   tenantStoragePrefixes,
   validateFile,
