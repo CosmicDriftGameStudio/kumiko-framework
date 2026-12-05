@@ -3,7 +3,11 @@
 
 import { createHash } from "node:crypto";
 import { type HandlerContext, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
-import { InternalError, UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
+import {
+  InternalError,
+  reraiseAsKumikoError,
+  UnprocessableError,
+} from "@cosmicdrift/kumiko-framework/errors";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import * as z from "zod";
 import {
@@ -20,6 +24,7 @@ import {
   SUBSCRIPTION_AGGREGATE_TYPE,
 } from "../events.ts";
 import type { ConsumerProtectionOptions, ProviderPrice } from "../types.ts";
+import { SubscriptionFoundationHandlers } from "../web/constants.ts";
 import {
   consentTextVersion,
   documentsAcknowledgementTextFor,
@@ -87,6 +92,8 @@ export type ConsentPriceDetails = {
   > | null;
   readonly orderItem?: OrderItem;
   readonly providerName?: string;
+  /** Set by requireChargeConsent: the contract already runs, so the confirmation mail follows the consent event itself. */
+  readonly isChargeOnRunningContract?: boolean;
 };
 
 export async function prepareConsent(
@@ -181,6 +188,7 @@ export async function recordConsent(
     locale: prepared.locale,
     actorUserId: String(ctx.user.id),
     ...(details.providerName !== undefined && { providerName: details.providerName }),
+    ...(details.isChargeOnRunningContract && { isChargeOnRunningContract: true }),
     ...(details.orderItem && {
       itemLabelKey: details.orderItem.labelKey,
       ...(details.orderItem.params && { itemLabelParams: details.orderItem.params }),
@@ -196,4 +204,33 @@ export async function recordConsent(
     blindAppendReason:
       "a recorded consent is the evidence of what the user accepted at submit time; later stream events do not change what was accepted",
   });
+}
+
+/** What an app says about a charge outside a checkout. Amount, currency and interval are not part
+ *  of it: the handler reads them from the provider's live price for `priceId`. */
+export type ChargeDetails = {
+  readonly tier: string | null;
+  readonly priceId: string;
+  readonly providerName: string;
+  readonly orderItem?: OrderItem;
+};
+
+const chargeConsentResultSchema = z.object({ consentId: z.string().min(1) });
+
+/** Consent for an extra charge on a running subscription that is not a checkout (e.g. raising a
+ *  Stripe quantity). Call it from the app's write handler BEFORE the provider call: it throws the
+ *  checkout's 422 errors (consent_required, consent_text_outdated, terms_unavailable) and records
+ *  the consent event in the handler's transaction, so a failing provider call rolls it back. The
+ *  confirmation mail follows on its own. Needs `consumerProtection` on billing-foundation. */
+export async function requireChargeConsent(
+  ctx: HandlerContext,
+  consent: ConsentPayload | undefined,
+  details: ChargeDetails,
+): Promise<{ readonly consentId: string }> {
+  const result = await ctx.dispatch.write(SubscriptionFoundationHandlers.recordChargeConsent, {
+    ...(consent !== undefined && { consent }),
+    ...details,
+  });
+  if (!result.isSuccess) throw reraiseAsKumikoError(result.error);
+  return chargeConsentResultSchema.parse(result.data);
 }

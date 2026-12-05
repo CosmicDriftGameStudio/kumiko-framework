@@ -42,9 +42,10 @@ export type CheckoutConsentDialogProps = {
   };
   /** Provider note under the price line when there is no provider choice. */
   readonly note?: string;
-  readonly onOrder: (
-    consent: CheckoutConsentPayload | undefined,
-  ) => Promise<WriteResult<{ url: string }>>;
+  /** A checkout answers `{ url }` and the page redirects, so the dialog stays busy after success.
+   *  A charge without redirect (`requireChargeConsent`) passes `onOrdered` to end that state. */
+  readonly onOrder: (consent: CheckoutConsentPayload | undefined) => Promise<WriteResult<unknown>>;
+  readonly onOrdered?: () => void;
   readonly onConsentTextOutdated: () => void;
 };
 
@@ -58,6 +59,7 @@ export function CheckoutConsentDialog({
   providerChoice,
   note,
   onOrder,
+  onOrdered,
   onConsentTextOutdated,
 }: CheckoutConsentDialogProps): ReactNode {
   const t = useTranslation();
@@ -76,7 +78,13 @@ export function CheckoutConsentDialog({
     setSubmitting(true);
     setErrorText(null);
     const result = await onOrder(consentFields.buildPayload(consentLocale));
-    if (result.isSuccess) return;
+    if (result.isSuccess) {
+      if (onOrdered !== undefined) {
+        setSubmitting(false);
+        onOrdered();
+      }
+      return;
+    }
     setSubmitting(false);
     setErrorText(t(result.error.i18nKey, result.error.i18nParams));
     if (result.error.code === CONSENT_TEXT_OUTDATED_CODE) {

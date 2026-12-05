@@ -208,6 +208,9 @@ export const checkoutConsentRecordedPayloadSchema = z.object({
   providerName: z.string().min(1).max(100).optional(),
   itemLabelKey: z.string().min(1).max(200).optional(),
   itemLabelParams: z.record(z.string(), z.union([z.string().max(100), z.number()])).optional(),
+  // Set for a charge on an already running contract (requireChargeConsent): no later
+  // subscription event carries this consentId, so the consent event itself triggers the mail.
+  isChargeOnRunningContract: z.boolean().optional(),
 });
 export type CheckoutConsentRecordedPayload = z.infer<typeof checkoutConsentRecordedPayloadSchema>;
 

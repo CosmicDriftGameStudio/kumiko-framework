@@ -43,6 +43,8 @@ export const SubscriptionFoundationHandlers = {
   /** System-only: sends the § 312f contract confirmation mail for a recorded
    *  checkout consent (consumerProtection only). */
   issueContractConfirmation: "billing-foundation:write:issue-contract-confirmation",
+  /** Called by `requireChargeConsent` from an app handler, never directly (consumerProtection only). */
+  recordChargeConsent: "billing-foundation:write:record-charge-consent",
   /** System-only: records a termination/withdrawal on the tenant's
    *  subscription stream and asks the provider to cancel (consumerProtection
    *  only). */

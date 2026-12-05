@@ -1,6 +1,7 @@
 import type { FeatureRegistrar } from "@cosmicdrift/kumiko-framework/engine";
 import { paymentAggregateId, subscriptionAggregateId } from "../aggregate-id.ts";
 import {
+  CHECKOUT_CONSENT_RECORDED_EVENT_QN,
   CHECKOUT_CONSENT_RECORDED_EVENT_SHORT,
   CONTRACT_CONFIRMATION_ISSUED_EVENT_SHORT,
   checkoutConsentRecordedPayloadSchema,
@@ -10,6 +11,7 @@ import {
   SUBSCRIPTION_CREATED_EVENT_QN,
   SUBSCRIPTION_UPDATED_EVENT_QN,
 } from "../events.ts";
+import { createRecordChargeConsentHandler } from "../handlers/record-charge-consent.write.ts";
 import type { ConsumerProtectionOptions, ResolvedBillingFoundationOptions } from "../types.ts";
 import { SubscriptionFoundationHandlers, SubscriptionStatuses } from "../web/constants.ts";
 import { createIssueContractConfirmationHandler } from "./issue-confirmation.ts";
@@ -56,6 +58,29 @@ export function registerConsumerProtection(
     piiFields: "none",
   });
   r.writeHandler(createIssueContractConfirmationHandler(options, consumerProtection));
+  r.writeHandler(createRecordChargeConsentHandler(consumerProtection));
+
+  // A charge on a running contract has no later event carrying its consentId; the consent
+  // event itself starts the mail.
+  r.job({
+    name: "confirm-on-charge-consent",
+    trigger: { on: CHECKOUT_CONSENT_RECORDED_EVENT_QN },
+    runIn: "worker",
+    handler: async (payload, ctx) => {
+      const consentId = payload["consentId"];
+      // skip: a checkout consent, confirmed once the checkout's own events arrive
+      if (payload["isChargeOnRunningContract"] !== true || typeof consentId !== "string") return;
+      const result = await ctx.dispatch.write(
+        SubscriptionFoundationHandlers.issueContractConfirmation,
+        { consentId, sourceAggregateId: subscriptionAggregateId(ctx.systemUser.tenantId) },
+      );
+      if (!result.isSuccess) {
+        throw new Error(
+          `billing-foundation:confirm-on-charge-consent: issue-contract-confirmation failed: ${JSON.stringify(result.error)}`,
+        );
+      }
+    },
+  });
 
   // The consent is recorded before the buyer pays; the mail goes out once a
   // later event for the same consentId shows the contract is live. The jobs

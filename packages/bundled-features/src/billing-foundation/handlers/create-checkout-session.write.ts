@@ -22,13 +22,13 @@
 // prefer start-plan-checkout/switch-plan over calling this handler with a
 // hand-picked priceId.
 
-import { defineWriteHandler, type HandlerContext } from "@cosmicdrift/kumiko-framework/engine";
-import { InternalError, UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
+import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import * as z from "zod";
 import {
   assertCheckoutAllowed,
   CHECKOUT_START_RATE_LIMIT,
+  lookupPrice,
   type OpenCheckoutInput,
   openCheckout,
   startProviderCheckout,
@@ -42,11 +42,7 @@ import {
 } from "../consumer-protection/consent-gate.ts";
 import { subscriptionItemsSchema } from "../events.ts";
 import { withOwnProviderCustomer } from "../one-off-customer.ts";
-import type {
-  ProviderPrice,
-  ResolvedBillingFoundationOptions,
-  SubscriptionProviderPlugin,
-} from "../types.ts";
+import type { ResolvedBillingFoundationOptions } from "../types.ts";
 
 const createCheckoutSessionSchema = z.object({
   /** Welcher Provider — entityName eines registrierten subscription-
@@ -147,37 +143,5 @@ export function createCheckoutSessionHandler(options: ResolvedBillingFoundationO
         data: { url: result.url, providerName: result.providerName },
       };
     },
-  });
-}
-
-// The price is part of the consent record, so it must be known before the
-// buyer is sent to the provider.
-async function lookupPrice(
-  ctx: HandlerContext,
-  plugin: SubscriptionProviderPlugin,
-  providerName: string,
-  priceId: string,
-): Promise<ProviderPrice> {
-  if (!plugin.retrievePrices) {
-    throw new InternalError({
-      message: `billing-foundation: provider "${providerName}" lacks retrievePrices, required by consumerProtection`,
-    });
-  }
-  let price: ProviderPrice | undefined;
-  try {
-    const prices = await plugin.retrievePrices(ctx, [priceId]);
-    price = prices.find((p) => p.priceId === priceId);
-  } catch (cause) {
-    throw priceUnavailable(priceId, cause);
-  }
-  if (!price) throw priceUnavailable(priceId);
-  return price;
-}
-
-function priceUnavailable(priceId: string, cause?: unknown): UnprocessableError {
-  return new UnprocessableError("price_unavailable", {
-    i18nKey: "billing-foundation.errors.priceUnavailable",
-    message: `billing-foundation: no live price resolved for priceId "${priceId}"`,
-    ...(cause instanceof Error && { cause }),
   });
 }
