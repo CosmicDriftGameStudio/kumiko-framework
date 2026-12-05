@@ -135,6 +135,17 @@ describe("dashboard chart kinds", () => {
     expect(screen.getByTestId("chart-marker-item").textContent).toContain("Deploy");
     expect(screen.getAllByTestId("chart-marker-pin")).toHaveLength(1);
   });
+
+  test("timeseries plotHeight replaces the sparkline height", async () => {
+    renderDashboard(chartScreen("timeseries", { plotHeight: 150 }), {
+      "demo:query:metric:chart": () =>
+        ok({ windowStartMs: day1, windowEndMs: day3, points: dayPoints([1, 3, 2]) }),
+    });
+    await waitFor(() => screen.getByTestId("dashboard-chart-main"));
+    const svg = screen.getByTestId("dashboard-chart-main").querySelector("svg[viewBox]");
+    expect(svg?.getAttribute("style")).toContain("height: 150px");
+    expect(svg?.getAttribute("class")).not.toContain("h-16");
+  });
 });
 
 describe("dashboard panel states", () => {
@@ -378,6 +389,22 @@ describe("dashboard timeRange, filter and scope", () => {
     await waitFor(() => screen.getByText("global-30d"));
     expect(window.location.search).toContain("range=30d");
     expect(within(group).getByText("demo:range-30d").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  test("placement header moves the range switch into the shell page header", async () => {
+    window.history.replaceState(null, "", "/ranged");
+    const timeRange = rangeScreen.timeRange;
+    if (timeRange === undefined) throw new Error("rangeScreen declares a time range");
+    renderDashboard(
+      { ...rangeScreen, timeRange: { ...timeRange, placement: "header" } },
+      kpiHandlers,
+      {
+        shell: true,
+      },
+    );
+    await waitFor(() => screen.getByText("scoped-7d"));
+    const group = screen.getByTestId("dashboard-time-range-range");
+    expect(group.closest("header")).not.toBeNull();
   });
 
   test("an unknown range in the URL falls back to the default", async () => {
