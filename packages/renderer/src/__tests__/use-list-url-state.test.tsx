@@ -15,7 +15,7 @@ function makeNav(initial: Record<string, string> = {}): NavApi & {
   readonly current: { params: Record<string, string> };
   readonly captures: Array<Record<string, string | null>>;
 } {
-  const params: Record<string, string> = { ...initial };
+  const current = { params: { ...initial } };
   const captures: Array<Record<string, string | null>> = [];
   const api: NavApi & {
     current: { params: Record<string, string> };
@@ -26,16 +26,19 @@ function makeNav(initial: Record<string, string> = {}): NavApi & {
     replace: mock(),
     hrefFor: () => "",
     get searchParams() {
-      return params;
+      return current.params;
     },
+    // A fresh object per update, like a real router, so memos keyed on the params see the change.
     setSearchParams: (updates) => {
       captures.push(updates);
+      const next = { ...current.params };
       for (const [k, v] of Object.entries(updates)) {
-        if (v === null) delete params[k];
-        else params[k] = v;
+        if (v === null) delete next[k];
+        else next[k] = v;
       }
+      current.params = next;
     },
-    current: { params },
+    current,
     captures,
   };
   return api;
@@ -247,5 +250,24 @@ describe("useListUrlState", () => {
       "orders.f.status": null,
       "orders.f.active": null,
     });
+  });
+
+  test("clearFilters returns a field with a default to that default, so the selection matches it again", () => {
+    const defaults = { status: ["open"] };
+    const nav = makeNav();
+    const { result, rerender } = renderHook(() => useListUrlState("orders", defaults), {
+      wrapper: wrapper(nav),
+    });
+    // The stub nav does not re-render on its own, so each URL change is followed by a rerender.
+    act(() => {
+      result.current.setFilter("status", ["closed"]);
+    });
+    rerender();
+    expect(result.current.filters).toEqual({ status: ["closed"] });
+    act(() => {
+      result.current.clearFilters();
+    });
+    rerender();
+    expect(result.current.filters).toEqual({ status: ["open"] });
   });
 });

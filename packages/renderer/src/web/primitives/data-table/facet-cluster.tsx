@@ -1,6 +1,7 @@
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
 import type { DataTableListNotice } from "../../../data-table-aggregate-types.ts";
+import { selectionDiffersFromDefaults } from "../../../hooks/use-list-url-state.ts";
 import { type DataTableProps, useOptionalTranslation } from "../../../index.ts";
 import { Button as UiButton } from "../../ui/button.tsx";
 import { DateRangeFacetFilter, FacetFilter } from "../facet-filter.tsx";
@@ -56,21 +57,6 @@ function FacetResetButton({ onReset }: { readonly onReset: () => void }): ReactN
   );
 }
 
-function sameSelection(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && a.every((value) => b.includes(value));
-}
-
-// A list that opens on its defaults is not "filtered" until the user moves away from them.
-function differsFromDefaults(
-  filterValues: Readonly<Record<string, readonly string[]>> | undefined,
-  defaults: Readonly<Record<string, readonly string[]>> | undefined,
-): boolean {
-  const fields = new Set([...Object.keys(filterValues ?? {}), ...Object.keys(defaults ?? {})]);
-  return [...fields].some(
-    (field) => !sameSelection(filterValues?.[field] ?? [], defaults?.[field] ?? []),
-  );
-}
-
 // Without an "All" chip the active chip is the only way back to "no filter", unless a default always keeps one chosen.
 function isDeselectable(
   facet: NonNullable<FacetClusterProps["filterFacets"]>[number],
@@ -103,7 +89,7 @@ export function buildFacetCluster({
   const hasRangeFacets =
     rangeFacets !== undefined && rangeFacets.length > 0 && onRangeChange !== undefined;
   const hasActiveFilters =
-    filterValues !== undefined && differsFromDefaults(filterValues, defaultFilterValues);
+    filterValues !== undefined && selectionDiffersFromDefaults(filterValues, defaultFilterValues);
   const showsResetAll = resetAll?.active === true;
   if (
     !hasFacets &&
