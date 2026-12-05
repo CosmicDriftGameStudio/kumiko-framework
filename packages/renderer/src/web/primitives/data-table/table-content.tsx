@@ -57,12 +57,16 @@ function showsCountFooter(m: DataTableModel): boolean {
 }
 
 // Inside the frame the note stays on the card, under the pager; a fill-height card would otherwise push
-// a note below it out of the viewport.
+// a note below it out of the viewport. A full-bleed fill-height table has no padded parent, so the note
+// takes the pager's inset.
+function footnoteClass(m: DataTableModel, framed: boolean): string | undefined {
+  if (framed) return "shrink-0 px-4 pt-2 pb-3";
+  return m.fillsHeight ? "shrink-0 bg-card pl-4 pr-2 pb-3 md:px-6" : undefined;
+}
+
 function renderFootnote(m: DataTableModel, framed: boolean): ReactNode {
   if (m.footnote === undefined) return undefined;
-  return (
-    <ListFootnote text={m.footnote} className={framed ? "shrink-0 px-4 pt-2 pb-3" : undefined} />
-  );
+  return <ListFootnote text={m.footnote} className={footnoteClass(m, framed)} />;
 }
 
 export function renderTableContent(m: DataTableModel): ReactNode {

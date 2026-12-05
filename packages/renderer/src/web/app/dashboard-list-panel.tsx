@@ -350,6 +350,7 @@ function toTableColumn(
     ...(isNumericColumn(normalized) && { numeric: true as const }),
     ...(normalized.showOnNarrowOnly === true && { narrowOnly: true as const }),
     ...(normalized.hideOnNarrow === true && { hiddenInCards: true as const }),
+    ...(normalized.ellipsis === true && { singleLine: true as const }),
     ...(hint !== undefined && { hint: hintViewModel(hint, panel.rowToneField, translate) }),
   };
 }

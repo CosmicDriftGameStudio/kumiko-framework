@@ -586,6 +586,39 @@ describe("dashboard list columns", () => {
     expect(placeholders).toHaveLength(1);
   });
 
+  test("an ellipsis column stays on one line, free text keeps wrapping", async () => {
+    renderDashboard(
+      {
+        id: "lists",
+        type: "dashboard",
+        panels: [
+          {
+            kind: "list",
+            id: "upcoming",
+            label: "demo:upcoming",
+            query: "demo:query:upcoming:list",
+            columns: [
+              { field: "text", label: "demo:col-what" },
+              { field: "atText", label: "demo:col-when", ellipsis: true },
+            ],
+          },
+        ],
+      },
+      {
+        "demo:query:upcoming:list": () =>
+          ok({
+            rows: [{ id: "u1", text: "Episode 5 on YouTube", atText: "Sun 06.12." }],
+            nextCursor: null,
+          }),
+      },
+    );
+    await waitFor(() => screen.getByText("Episode 5 on YouTube"));
+    expect(screen.getByText("Sun 06.12.").closest("td")?.className).toContain("whitespace-nowrap");
+    expect(screen.getByText("Episode 5 on YouTube").closest("td")?.className).not.toContain(
+      "whitespace-nowrap",
+    );
+  });
+
   test("button columns draw the cell link as a button and showHeader false drops the header row", async () => {
     renderDashboard(
       {
