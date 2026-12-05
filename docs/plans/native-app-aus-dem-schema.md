@@ -1,0 +1,291 @@
+---
+status: idea
+verified: 2026-12-05
+next: "Tracking-Issue mit der Checkliste aus Abschnitt 8.2 anlegen, dann F1, F2 und F3 starten. Aus Phase 0 offen: Android-Entwurf (vor F4)."
+---
+
+# Native App aus dem Schema
+
+Jede Kumiko-App soll ihre native App aus dem eigenen Code bauen können, ohne eine zweite App zu schreiben. Der Server liefert die Beschreibung der Masken als Schema, eine Hülle im Framework zeichnet daraus die App mit den Elementen des Systems. Dieser Plan hält fest, was dafür entschieden ist, was gemessen wurde und in welcher Reihenfolge gebaut wird.
+
+Gebaut ist davon nichts. Es gibt einen lokalen Spike (Worktree `native-spike` im Workspace-Root, Branch `spike/native-button`) mit drei Probe-Apps: `samples/native-probe` für einzelne Bausteine, `samples/native-shell` als generische Hülle und `samples/native-draft` als Gestaltungs-Entwurf. Der Spike wird nicht gemergt.
+
+Auslöser ist Veridom. Dessen eigenes Bedienkonzept für iPhone und iPad steht in `solon/docs/plans/native-app-bedienkonzept.md` und heißt hier „Veridom-Plan“. Die Liste der Renderer-Bausteine steht in `native-app-bausteine.md`.
+
+## 1. Festlegungen
+
+| Nr. | Thema | Festlegung | Stand |
+|---|---|---|---|
+| 1 | Framework ohne Expo | Der native Layer im Framework bindet nur React Native und React Navigation ein, kein Expo-Paket. Für jede Gerätefunktion (Tonaufnahme als Stream und als Datei, sicherer Speicher für das Anmelde-Token, Kamera, Datei wählen und teilen, Push, Symbole) legt das Framework eine kleine Schnittstelle fest, die Vorlage liefert die Umsetzung. Zuerst gibt es eine Expo-Vorlage, voll getestet. Der Weg ohne Expo ist dokumentiert, eine zweite getestete Umsetzung kommt erst bei Bedarf. Ein Guard verhindert Expo-Importe im nativen Layer. | entschieden 2026-12-05 |
+| 2 | Standard-Design für jede App | Jede Kumiko-App soll ihre native App aus dem eigenen Code bauen können. Das Aussehen des nativen Layers kommt deshalb aus den Theme-Werten der App, nicht aus handgebautem App-Code wie in der Probe-App. Dazu gehört eine Anleitung „Kumiko mobile version“ in der Framework-Doku. | Vorgabe 2026-12-05, Entwurf in Abschnitt 3, Form der Anleitung offen |
+| 3 | Gleichstand mit dem Web | Im Framework läuft jeder Standard-Baustein nativ oder steht ausdrücklich als „nur Web“ in einer Liste, die nur kleiner werden darf. Ein Guard prüft das gegen den gemeinsamen Vertrag `CorePrimitives`, Vertragstests laufen gegen beide Bindungen. Welche Masken eine App aufs Gerät bringt, entscheidet ihr Bedienkonzept (für Veridom dessen eigener Plan). | entschieden 2026-12-05 |
+| 4 | Gerätetests | Die Bildfolgen für die Abnahme entstehen auch für iPhone und iPad. Web und Gerät brauchen dafür dieselben Test-Kennungen. Die App startet nicht für jeden Ablauf neu, der Zustand wird über den Server zurückgesetzt. Gerätetests bleiben der Beleg für echtes Rendern. Das Werkzeug bleibt Maestro. | entschieden 2026-12-05 |
+| 5 | Keine zweite App | Jede deklarative Maske läuft nativ aus dem Schema des Servers, ohne App-Code: Listen, Formulare, Einstellungen und Dashboards. Eine handgebaute Maske bekommt nativ entweder eine eigene Umsetzung im App-Code mit dem nativen Renderer oder eine Platzhalter-Seite mit dem Knopf „Im Browser öffnen“. Ihr Menüeintrag trägt dann den Zusatz „Im Web“. Das Framework muss die Web-Bausteine der handgebauten Masken dafür nicht alle nativ anbieten. Es warnt bei jeder handgebauten Maske ohne native Umsetzung, damit das beim Bauen auffällt (Abschnitt 4.3). | entschieden 2026-12-05 |
+| 6 | Standard-Rahmen je Plattform | Eine App ohne eigenes Bedienkonzept bekommt auf iOS die Startseite aus Abschnitt 3.2: Status-Karte, Kennzahlen, offene Einträge, Menügruppen, Suche unten. Das entspricht Apples Einstellungen und Mail. Auf Android liegt die untere Navigationsleiste näher. | iOS entschieden 2026-12-05, Android nicht gezeichnet |
+| 7 | Bedien-Elemente über einen Vertrag | Die Regeln aus Abschnitt 3.1 legen die Bedeutung fest: alle Aktionen einer Zeile, die häufigsten Aktionen, Aktionsformular, Wechsel zwischen Listen, Datum, Suche. Jede Plattform bindet dafür ihr eigenes Element. Vertragstests laufen gegen jede Bindung, ein Guard meldet fehlende Einträge, wie bei Festlegung 3. Pakete für Systemelemente hängen an der Bindung der Plattform. Für den Kern gilt Festlegung 1 weiter. | entschieden 2026-12-05 |
+
+Dieselben Festlegungen stehen als Entscheidungen vom 2026-12-05 in `docs/reference/decisions.md`.
+
+## 2. Messpunkte vom 2026-12-05
+
+| Messpunkt | Ergebnis |
+|---|---|
+| Detox gegen Maestro | Detox 20.51 läuft auf React Native 0.88 ohne Patch, obwohl es offiziell nur 0.77 bis 0.84 abdeckt. Derselbe Ablauf mit 18 Bildern brauchte mit Detox 44 bis 46 Sekunden, mit Maestro 64 bis 93 Sekunden. Detox verlangt einen nativen Build je Code-Änderung (rund 100 Sekunden), bringt Jest als weitere Testwelt mit und braucht bei offenen Anfragen und Live-Mitschrift Hilfsgriffe von Hand. Entschieden am 2026-12-05: Es bleibt bei Maestro. Detox käme erst bei einer großen Suite auf einem festen Build in Frage. |
+| Fremde App in der generischen Hülle (publicstatus) | Die Hülle kennt keinen Begriff der App. Sie bekommt die Server-Adresse und die Token-Datei, meldet sich an, holt das Schema über `GET /api/schema` und baut Menü und Masken daraus. Gegen einen lokalen publicstatus-Server lief das im Simulator nach einem behobenen Fehler (Listentitel stand roh in einer `View`). Menü, vier Listen mit den richtigen Daten, Zeilenmenüs und Blättern sind echt. Die Zeilenaktion „Starten“ einer Wartung kam am Server an, die Wartung stand danach unter „Laufende Wartung“. |
+| Lücken je Maske in diesem Lauf | Acht Masken geöffnet. Es fehlten: Eingabefeld (`Input`) in 7, `Banner` in 4, die Formular-Bausteine `Form`, `Section`, `Grid`, `GridCell` und `Field` in 2, `Dialog` in 2, der Dashboard-Inhalt in 1. Listen sind damit bis auf Suche und Hinweisband benutzbar, Formulare und das Dashboard zeigen nur Platzhalter. Von den 36 Masken der App sind 29 Listen, Formulare und Einstellungen, 3 Dashboards und 4 handgebaut. |
+| Aussehen aus der Token-Datei | Hintergrund, Flächen, Text- und Hauptfarbe und Linien kommen an. Schriftarten, Radien, Statusfarben, Verläufe und der Dunkelmodus noch nicht. |
+
+## 3. Gestaltungs-Entwurf am Beispiel publicstatus (2026-12-05)
+
+Die generische Hülle aus Abschnitt 2 lief, sah aber aus wie eine eingepackte Webseite. Der Entwurf zeigt dieselbe App so, wie sie aussieht, wenn jedes Element des Schemas auf das passende iOS-Element fällt. Er ist die Vorlage für das Standard-Aussehen aus Festlegung 2. Für Veridom gilt weiter das eigene Bedienkonzept aus dem Veridom-Plan.
+
+Der Entwurf ist von Hand gebaut, mit festen Demodaten (`samples/native-draft` im Framework-Spike, nur lokal, eigener Debug-Build). Aus dem echten Schema entsteht davon noch nichts. Als Maßstab dienten Apples Einstellungen und Mail auf dem aktuellen System.
+
+### 3.1 Regeln: vom Schema zum iPhone
+
+| Aus dem Schema | Wird auf dem iPhone | Herkunft im Entwurf |
+|---|---|---|
+| Menügruppen und Kennzahlen | Startseite: Status-Karte in der Farbe des schlimmsten Zustands, Kennzahl-Kacheln, offene Einträge direkt als Zeilen, je Menügruppe eine Gruppe mit farbiger Symbol-Kachel und der Anzahl je Liste | nachgebaut |
+| Liste | Großer Titel, je Zeile eine Statuskachel mit eigenem Symbol je Zustandswert, Titel fett, Zeit rechts, übrige Spalten als graue Zeilen | Kopfzeile vom System, Zeile nachgebaut |
+| Zeilenaktionen | Drei Wege zu jeder Aktion: Tippen öffnet eine Detailseite aus Spalten und Aktionen, Wischen zeigt die häufigsten, Halten zeigt alle im Kontextmenü. Abschließende Aktionen sind grün, zerstörende rot und auf der Detailseite abgesetzt, alle anderen grau | Kontextmenü vom System, Wischen und Detailseite nachgebaut |
+| Aktion mit Bestätigung | Abfrage des Systems mit dem Bestätigungstext der Aktion | System |
+| Aktionsformular | Blatt mit „Abbrechen“ links und der Aktion rechts, Felder als gruppierte Zeilen, Auswahl, Datum, Schalter und Kennwort-Felder vom System | System |
+| Einstellungs-Formular | Gruppierte Zeilen, „Sichern“ wird erst nach einer Änderung aktiv | System und nachgebaute Gruppen |
+| Formulare zum Anlegen | Plus oben rechts: in einer Liste das Formular dieser Liste, auf der Startseite ein Menü mit allen | System |
+| Durchsuchbare Listen | Suchfeld des Systems am unteren Rand. Auf der Startseite sucht es in allen Listen und gruppiert die Treffer nach Liste | System |
+| Handgebaute Maske ohne native Umsetzung | Eintrag mit dem Zusatz „Im Web“, dahinter eine Seite mit „Im Browser öffnen“ | nachgebaut |
+| Ergebnis einer Aktion | Kurze Rückmeldung als Kapsel mit Haptik, die Seite zeigt sofort den neuen Zustand | nachgebaut |
+| Farb-Token | Akzentfarbe, Statusfarben und Dunkelmodus | Token-Datei der App |
+
+Wischen und Halten sind Abkürzungen. Jede Aktion muss zusätzlich sichtbar erreichbar sein, deshalb hat jede Liste mit Zeilenaktionen eine Detailseite. Ohne sie fanden die Prüfer „Vergessen“ bei Abonnenten und „Starten“ bei einer Wartung nicht.
+
+### 3.2 Rahmen
+
+Der Entwurf hat zwei Rahmen, die Masken dahinter sind dieselben.
+
+| Rahmen | Aufbau | Grenze |
+|---|---|---|
+| Startseite | Keine Tab-Leiste. Eine Startseite wie in Regel 1, Listen werden eingeschoben | Ein Tipp mehr bis in eine Liste, Gruppen weiter unten liegen unter dem Falz |
+| Tab-Leiste | Tab-Leiste des Systems mit höchstens vier Menügruppen und „Mehr“. Eine Gruppe mit mehreren Listen bekommt einen Segment-Schalter | Bei acht Menügruppen liegen fünf hinter „Mehr“. Das System legt die Suche mit Tab-Leiste nicht unten ab, sie steht dann unter dem Titel |
+
+Entschieden am 2026-12-05: iOS bekommt die Startseite (Festlegung 6). Für Android liegt die untere Navigationsleiste näher, also der zweite Rahmen.
+
+### 3.3 Prüfung
+
+Zwei Prüfer in der Rolle „Bereitschaft unterwegs“ (eine Technikerin, ein Mitgründer ohne technischen Hintergrund) und eine iOS-Fachprüferin haben die Bildfolgen bewertet, ohne Erklärung der App.
+
+| Prüfer | Erster Entwurf | Zweiter Durchgang | Dritter Durchgang |
+|---|---|---|---|
+| Bereitschaft, Technikerin | 3− bis 3 | 2 | 1− |
+| Bereitschaft, Mitgründer | 3− | 2 | 1− bis 2+ |
+| iOS-Fachprüferin | 2− bis 3+ | Startseite 2, Tab-Leiste 2− | nicht neu geprüft |
+
+Im zweiten Durchgang zogen beide Bereitschafts-Prüfer die Tab-Leiste vor, weil deren Übersicht die offenen Vorfälle direkt zeigte. Seit die Startseite das auch tut, ziehen beide die Startseite vor, der Mitgründer nur knapp. Die Fachprüferin hat im zweiten Durchgang etwa die Hälfte der Bilder geöffnet.
+
+Offen geblieben sind: Das Suchfeld liegt über der Liste (Systemverhalten, in Apples Einstellungen genauso). Wischen ist ohne Hinweis nicht zu entdecken, die Detailseite fängt das ab. Auf der Detailseite haben die Aktionen kein Gewicht, „Beheben“ sieht aus wie „Bearbeiten“. Zwei Texte von publicstatus verstanden die Prüfer nicht („Komponente + Monitor“, die Herkunft der Webhook-Adresse).
+
+### 3.4 Was der Entwurf für den Bau zeigt
+
+- Die Elemente des Systems brauchen native Module und damit einen eigenen Debug-Build. Expo Go reicht nicht.
+- Tab-Leiste, große Titel, Suchfeld, Plus-Menü und Blätter liefern React Navigation und `react-native-screens`. Kontextmenü, Segment-Schalter, Datumsauswahl, Unschärfe und Haptik kamen im Entwurf aus fünf weiteren Paketen. Sie hängen an der iOS-Bindung des Vertrags aus Festlegung 7, nicht am Kern.
+- Wisch-Aktionen und SF Symbols außerhalb der Kopfzeile gibt es in diesen Paketen nicht. Der Entwurf baut das Wischen nach und rendert die Symbole vorab als Bilder. Die Probe in Abschnitt 4.5 zeigt, dass beides aus fertigen Paketen kommt und kein eigenes natives Modul nötig ist.
+- Eine Stand-Zeile unter dem großen Titel und Knöpfe neben dem Suchfeld in der unteren Leiste bieten `react-native-screens` 4.30.1 und native-stack 7.21.1 nicht an.
+- Status-Karte, Kacheln, Gruppen und die Rückmelde-Kapsel sind eigene Bausteine des Standard-Aussehens. Sie kommen zur Liste in `native-app-bausteine.md` dazu.
+
+## 4. Umsetzung (Stand 2026-12-05)
+
+### 4.1 Reihenfolge
+
+Die Reihenfolge soll verhindern, dass Bausteine zweimal angefasst werden. Erst wird festgelegt, was viele Bausteine gleichzeitig trifft, dann kommt das Fundament, dann die Breite. Die Maestro-Abläufe des Entwurfs aus Abschnitt 3 sind das Soll: Ein Masken-Typ ist fertig, wenn dieselben Abläufe gegen den echten publicstatus-Server dieselben Bilder liefern.
+
+1. Festlegen, nichts bauen: Schema-Angaben gegen alle Apps messen (4.2), die Technik-Probe für Symbole und Wischen, der Android-Entwurf von Hand, der Ort der Warnung für handgebaute Masken.
+2. Fundament im Framework: Logik aus der Web-Bindung in den neutralen Teil ziehen, Vertrag der Bedien-Elemente mit Guard und Vertragstests (Festlegung 7), Farb- und Schrift-Token, Geräte-Schnittstellen (Festlegung 1), Anmeldung, Live-Kanal, Test-Gerüst.
+3. iOS nach Masken-Typ gegen publicstatus: erst Listen, dann Formulare, dann Startseite und Dashboard. Die KI-Abläufe von Veridom (Abschnitt 2 des Veridom-Plans) laufen im selben Vorhaben mit und nicht danach. Ihre Anforderungen an Tonaufnahme, Live-Kanal, Plan-Karte, Push und Erfassen ohne Netz gehen deshalb schon in Schritt 1 in die Vertragsliste ein.
+4. Gegenprobe vor dem Release: Veridom und eine weitere App durch die Hülle, alle Lücken sammeln, im Framework beheben, dann ein Release des Frameworks.
+5. Android-Bindung, iPad, Store.
+
+Der Spike wird nicht gemergt. Er liegt als lokaler Worktree des Frameworks unter `native-spike` im Workspace-Root und bleibt dort, solange er als Vorlage gebraucht wird.
+
+### 4.2 Was das Schema trägt und was fehlt
+
+Gemessen am Stand der Haupt-Checkouts, nur gelesen. Masken und Menüeinträge gehen unverändert in `GET /api/schema`, Felder der Entities über eine feste Liste.
+
+Vorhanden und nutzbar:
+
+- Für schmale Bildschirme im Web gibt es schon eine Karten-Darstellung der Liste mit einer Rolle je Spalte: Bild, Titel, Zustand, Zusatz (`cardColumnRoles`). Die native Zeile nutzt dieselbe Funktion, damit Web und Gerät gleich entscheiden.
+- Zeilenaktionen tragen Bestätigungstext, Symbol und die Kennzeichnung „zerstörend“ (`style: "danger"`).
+- Menüeinträge tragen Symbol, Gruppe und Reihenfolge.
+- Die Feldoptionen der Formulare sind vollständig: Auswahl, Verweis, Zeitpunkt, Kennwort, mehrzeilig, bedingte Sichtbarkeit.
+- Der Web-Pfad einer Maske ist `/[Workspace/]Kurz-ID[/Eintrag]` (`formatPath` im Renderer). „Im Browser öffnen“ braucht also keine neue Angabe.
+
+Fehlt und wird einmal festgelegt, bevor Bausteine entstehen:
+
+| Angabe | Stand | Vorschlag |
+|---|---|---|
+| Symbol je Zustandswert | nur die Farbe je Wert ist vorgesehen (`optionTones`) | ein Symbol je Wert daneben |
+| Zeit-Spalte der Liste | die Karten-Rollen kennen keine Zeit | Rolle „Zeit“ ergänzen |
+| Aktion „abschließend“ | nur „zerstörend“ ist ausgewiesen | Art der Aktion als eigenes Feld |
+| Anlegen über die Werkzeugleiste | nicht markiert, publicstatus nutzt die Kennung `create` | Rolle „anlegen“ als Vertrag |
+| Startseite der App | wählt heute der Client | im Schema benennen |
+| Anzahl je Liste im Menü | eigene Abfrage je Eintrag, nur bei mehr als null | aus der Liste ableiten |
+| Status-Karte „schlimmster Zustand“ | gibt es nicht, die Berechnung läge in einer Abfrage der App | eigener Dashboard-Baustein |
+| Suche über mehrere Listen | gibt es nicht | in der Hülle über die durchsuchbaren Listen |
+| Symbol einer Kennzahl-Kachel | ist eine Komponente und geht nicht ins Schema | Symbol-Name statt Komponente |
+| Farbtöne | drei Wortmengen für Auswahl, Listen-Marke und Kennzahl | eine Abbildung auf Gerätefarben |
+
+Drei Zahlen aus den Apps, per Muster gezählt und nur bei publicstatus gegen den bekannten Stand geprüft:
+
+- Sechs von sieben Apps deklarieren keine Farbe je Zustandswert, auch publicstatus nicht. Die farbigen Statuskacheln brauchen je App eine kleine Ergänzung.
+- publicstatus hat keine deklarierten Kennzahlen. Die Kacheln der Startseite brauchen dort erst Kennzahlen in der App.
+- Handgebaute Masken sind ungleich verteilt: phronexsis 19 von 40, money-horse 15 von 24, alle Apps zusammen 53. Bei solon sind etwa 160 von 244 Masken Aktionsformulare.
+
+### 4.3 Warnung für handgebaute Masken
+
+Der Server weiß beim Boot nicht, welche Masken eine App nativ umgesetzt hat. Das weiß nur die native App. Entschieden am 2026-12-05 sind deshalb zwei Stellen:
+
+- `bun run check` und damit die CI: Jede handgebaute Maske erklärt ausdrücklich „nur Web“ oder „nativ umgesetzt“, wie bei der Liste aus Festlegung 3. Fehlt die Erklärung, warnt der Check mit der Liste der Masken.
+- Start der nativen App im Entwicklungsmodus: Ist eine Maske als „nativ umgesetzt“ erklärt, aber keine Komponente registriert, meldet die App das sofort.
+
+### 4.4 Aufwand nach dem Entwurf
+
+Die Baustein-Liste zählt die meisten Elemente des Entwurfs schon. Es verschieben sich drei Gewichte gegenüber Abschnitt 5:
+
+| Verschiebung | Wirkung im Framework |
+|---|---|
+| Dialog, Blatt, Menüs, Datumsauswahl, Kopfzeile und Reiter kommen fertig aus Paketen, geschätzt waren sie nach der Größe der Web-Dateien | 3 bis 6 Tage weniger |
+| Neu für das Standard-Aussehen auf iOS: Startseite mit Status-Karte und Suche über alle Listen, Detailseite aus Spalten und Aktionen, Symbol je Zustandswert und Art der Aktion, Vertrag mit Guard und Vertragstests, Warnung für handgebaute Masken | 9 bis 16 Tage mehr |
+| Android als eigene Bindung statt „läuft ohne Änderung“ | 6 bis 12 Tage mehr, später |
+
+Unterm Strich für iOS netto 3 bis 10 Tage mehr im Framework. Die Spanne für Veridom selbst bleibt. Die Zahlen sind so weich wie die in Abschnitt 5: Der Entwurf ist von Hand gebaut und sagt nichts darüber, wie schwer das Erzeugen aus dem Schema wird.
+
+### 4.5 Technik-Probe: Symbole und Wischen aus Paketen
+
+Die Frage war, ob das Framework für Symbole und Wisch-Aktionen ein eigenes natives Modul braucht. Es braucht keins. Gemessen am 2026-12-05 im Entwurf auf dem iPhone-17-Simulator, ein Neubau der App dauerte 2:47 Minuten.
+
+- Symbole: `expo-symbols` zeigt die Symbole des Systems mit Name, Größe, Farbe und Strichstärke. Alle 36 Symbole des Entwurfs gibt es dort, die vorab gerenderten Bilder entfallen. Das Paket setzt den Namen des Symbols als Vorlese-Text. In einer Zeile muss das Symbol deshalb für die Bedienungshilfen ausgeblendet werden, sonst liest die Zeile den Symbolnamen vor und Tests finden den Titel nicht mehr. `expo-symbols` ist ein Expo-Paket. Das passt zu Festlegung 1: Symbole sind dort eine Geräte-Schnittstelle, die Expo-Vorlage liefert die Umsetzung.
+- Wischen: `react-native-gesture-handler` mit `react-native-reanimated` zeigt die Aktionen wie vorher und löst beim Durchwischen bis zum Rand die äußerste Aktion aus. Beide Pakete kommen nicht von Expo.
+- Drei Fallen für den Bau: Das Loslassen eines Wischens kam als Tippen bei der Zeile an und öffnete die Detailseite. Der Entwurf ignoriert Tippen kurz nach dem Öffnen, der Baustein im Framework sollte dafür die Druckfläche des Gesten-Pakets nehmen. Geschlossene Aktionen stehen im Baum der Bedienungshilfen und müssen dort verborgen sein, sonst trifft ein Test die Aktion einer anderen Zeile. Eine offene Zeile schließt sich, wenn eine zweite aufgeht oder man sie antippt.
+- Nicht belegt: die Haptik beim Durchwischen. Der Aufruf steht im Code, der Simulator zeigt ihn nicht.
+
+### 4.6 Vertragsliste der Bedien-Elemente
+
+Die Liste füllt Festlegung 7. Die iOS-Spalte ist im Entwurf erprobt. Die Android-Spalte ist geplant und nicht gebaut: Der Android-Build der Probe-App ist am 2026-12-05 an der Befehls-Freigabe für Gradle gescheitert, bevor ein Bild entstand.
+
+| Bedeutung | iOS | Android (geplant) |
+|---|---|---|
+| Rahmen der App | Startseite mit Suchfeld unten | Navigationsleiste unten |
+| Kopfzeile | großer Titel | obere App-Leiste |
+| Suche in einer Liste und über alle Listen | Suchfeld des Systems am unteren Rand | Lupe in der oberen Leiste, die zum Suchfeld aufklappt |
+| Anlegen | Plus oben rechts, auf der Startseite als Menü | schwebender Knopf unten rechts |
+| Alle Aktionen einer Zeile | Halten öffnet das Kontextmenü, Tippen die Detailseite | Drei-Punkte-Knopf mit Aufklappmenü, Halten, Detailseite |
+| Häufigste Aktionen einer Zeile | Wischen | Wischen, falls derselbe Baustein dort trägt |
+| Bestätigen | Abfrage des Systems | Dialog des Systems |
+| Aktionsformular | Blatt | Vollbild-Dialog |
+| Auswahl im Formular | Menü des Systems | Aufklappmenü oder Dialog |
+| Datum und Zeit | Datumsauswahl des Systems | Datums-Dialog des Systems |
+| Wechsel zwischen Listen | Segment-Schalter | Reiter |
+| Rückmeldung nach einer Aktion | Kapsel mit Haptik | Leiste am unteren Rand |
+| Symbol | SF Symbols | Material-Symbole |
+
+Zwei Folgen stehen schon ohne Android-Bilder fest:
+
+- Ein Symbol braucht je Plattform einen eigenen Namen. `expo-symbols` nimmt dafür einen Namen für iOS und einen für Android, auf Android kommen die Symbole als Schrift. Das Schema führt deshalb einen neutralen Schlüssel je Symbol, jede Bindung bringt ihre Tabelle mit. Die Strichstärke wirkt nur auf iOS.
+- Der Rahmen gehört zur Bindung, nicht zur App: Dieselbe Menüstruktur wird auf iOS zur Startseite und auf Android zur Navigationsleiste (Festlegung 6).
+
+Aus den KI-Abläufen von Veridom (Abschnitt 2 des Veridom-Plans) kommen keine weiteren Bedien-Elemente dazu. Sie brauchen Geräte-Schnittstellen nach Festlegung 1 (Tonaufnahme als Stream und als Datei, Kamera, sicherer Speicher, Push), den Live-Kanal und die Warteschlange für Erfassen ohne Netz (Abschnitt 6). Diese Teile gehören ins Fundament, damit die KI-Abläufe zusammen mit den Masken-Typen entstehen können.
+
+### 4.7 Testplan
+
+- Jede Bedeutung aus 4.6 bekommt einen Vertragstest, der gegen jede Bindung läuft. Ein Guard meldet eine Bedeutung ohne Bindung.
+- Die Logik, die aus der Web-Bindung in den neutralen Teil wandert, bekommt Unit-Tests: Rollen der Spalten, Abbildung der Farbtöne, Art der Aktion.
+- Die Maestro-Abläufe des Entwurfs sind das Soll je Masken-Typ. Sie laufen gegen einen echten publicstatus-Server mit Demodaten, die Bilder werden mit denen des Entwurfs verglichen.
+- Zwei Regeln für Bedienungshilfen sind Teil des Vertragstests der Zeile: Das Symbol ist ausgeblendet, geschlossene Wisch-Aktionen sind verborgen (4.5).
+- Am Gerät läuft ein Durchgang je Welle, nicht je Baustein. Danach bewerten die Rollen aus Abschnitt 3.3 die Bilder der Welle.
+- Android bekommt dieselben Abläufe, sobald seine Bindung steht.
+
+## 5. Aufwand
+
+Hochrechnung für den Betrieb mit Agents, ohne Store und Apple. Die Liste in `native-app-bausteine.md` zählt 62 Bausteine: 36 sind nativ nötig, damit eine normale Geschäfts-App auf dem Gerät läuft (12 klein, 16 mittel, 8 groß), 18 kommen später, 8 bleiben im Web. Daraus ergeben sich grob 23 bis 43 Arbeitstage für die 36 nötigen Bausteine und 9 bis 16 für die späteren. Dazu kommen 10 bis 19 Tage für Guards, Geräte-Schnittstellen, Bildfolgen auf iPhone und iPad und die Expo-Vorlage mit Anleitung. Abschnitt 4.4 nennt, was sich durch den Entwurf verschiebt.
+
+Die Zahlen sind weich: Die Größen sind aus den Datei-Köpfen geschätzt, die Tagessätze stützen sich auf die vier Bausteine des Spikes.
+
+## 6. Ort je Baustein
+
+| Baustein | Ort | Stand |
+|---|---|---|
+| Nativer Layer des Renderers (Bausteine, Listen, Akte, Navigation) | kumiko-framework, `packages/renderer/src/native` | Spike mit Knopf, Tabelle, Navigation und Schrittliste, nur lokal. 3 von 45 Einträgen des Vertrags, Liste in `native-app-bausteine.md` |
+| Schnittstellen für Gerätefunktionen, Guards gegen Expo-Importe und gegen Drift zum Web | kumiko-framework | fehlt |
+| Expo-Vorlage und Anleitung „Kumiko mobile version“ | kumiko-framework | fehlt |
+| Live-Kanal für Pläne und Listen auf dem Gerät | Framework (`EventSource` gibt es in React Native nicht) | fehlt, die Probe-App fragt im Sekundentakt nach |
+| Anmeldung per Token im Gerätespeicher, Face ID | Framework und Server, zusammen mit der Auth-Runde | Anmeldung mit E-Mail und Passwort und Token an jedem Aufruf belegt. Gerätespeicher und Face ID fehlen |
+| Push | Framework oder App, Kanal neben `channel-in-app` | fehlt |
+| Suche über alle Listen | Framework | laut Veridom-Plan nicht gebaut, aktueller Stand nicht geprüft |
+
+Die App-Hülle einer App mit eigenem Bedienkonzept, ihre KI-Abläufe und eine Warteschlange für Erfassen ohne Netz liegen in der App oder in `kumiko-enterprise`. Für Veridom steht das im Veridom-Plan.
+
+## 7. Offen
+
+- Die generische Hülle hat keinen Dialog. Zeilenaktionen laufen deshalb ohne Rückfrage, auch solche, die im Web eine Bestätigung verlangen. Vor jedem echten Einsatz muss der Dialog-Baustein nativ da sein.
+- In der Hülle fehlen außerdem: der Live-Kanal (Listen aktualisieren sich nicht von selbst), der Workspace-Umschalter, die Sprachwahl (fest Deutsch) und ein Scroll-Rahmen für Formulare. Formular-Masken zeigen als Titel ihre Kennung, Ja/Nein-Spalten den rohen Wert.
+- Eine handgebaute Maske mit ihrem Platzhalter ist im Lauf nicht gezeigt worden, weil bei publicstatus keine im Menü hängt.
+- In Safari muss man sich nach „Im Browser öffnen“ erneut anmelden. Viele Platzhalter-Seiten wären bei Apples App-Prüfung ein Risiko.
+- Android ist nicht gezeichnet und über Knopf, Tabelle und Navigation hinaus nicht gemessen. Entschieden ist nur der Weg: derselbe Vertrag, eigene Elemente (Festlegung 7). Welche Android-Elemente die Regeln aus Abschnitt 3.1 tragen und ob die untere Navigationsleiste der Rahmen wird, ist offen.
+- Das iPad ist nicht gemessen, auch nicht für die Bildfolgen.
+- Die Haptik beim Durchwischen ist nicht belegt.
+- Die Form der Anleitung „Kumiko mobile version“ ist offen.
+
+## 8. Fahrplan
+
+Der Fahrplan schneidet die Reihenfolge aus Abschnitt 4.1 in Arbeitspakete. Ein Paket ist ein Pull Request in einem Repo. Der Stand steht im Tracking-Issue des Frameworks als Checkliste, diese Tabelle zeigt denselben Schnitt. Die Pakete der Phasen 1 und 2 sind aus der Baustein-Liste geschnitten und noch nicht gegen den Code gegengeprüft.
+
+### 8.1 Woran der Fortschritt gemessen wird
+
+| Zähler | Quelle | Stand 2026-12-05 |
+|---|---|---|
+| Arbeitspakete erledigt | Checkliste im Tracking-Issue | Phase 0: 4 von 6, sonst 0 |
+| Bausteine nativ, von den 36 nötigen | Guard zum Gleichstand (Festlegung 3), zählt ab Paket F1 von selbst | 0 gemergt, im Spike 2 ganz und 2 teilweise |
+| Abläufe des Entwurfs grün gegen den echten publicstatus-Server | Maestro, 23 Abläufe | 0 von 23 |
+| Masken von publicstatus abgenommen | Bildfolgen und Rollenprüfung je Masken-Typ | 0 von 36 |
+
+### 8.2 Pakete in Reihenfolge
+
+| Paket | Inhalt | Hängt ab von | Beleg für „fertig“ | Größe | Stand |
+|---|---|---|---|---|---|
+| **Phase 0: Festlegen** | | | | | |
+| P1 | Schema gegen alle Apps gemessen | | Abschnitt 4.2 | | erledigt |
+| P2 | Technik-Probe Symbole und Wischen | | Abschnitt 4.5 | | erledigt |
+| P3 | Warnung für handgebaute Masken entschieden | | Abschnitt 4.3 | | erledigt |
+| P4 | Vertragsliste und Testplan | | Abschnitte 4.6 und 4.7 | | erledigt |
+| P5 | Android-Entwurf von Hand | Freigabe für `gradlew` | elf Bilder, Tabelle iOS gegen Android | S | offen, vor F4 nötig |
+| P6 | Dieser Plan im Framework-Repo | | gemergt | S | lokal, fährt mit F1 |
+| **Phase 1: Fundament** (10 bis 19 Tage) | | | | | |
+| F1 | Gerüst: nativer Layer sauber aus dem Spike (Knopf, Text, Navigation, Tabellen-Kern), generische Hülle als Sample, Maestro-Lauf gegen einen echten publicstatus-Server mit Demodaten, Guards gegen Expo- und Web-Importe und für den Gleichstand | | Maestro zeigt Menü und erste Liste aus dem Schema, die Zähler aus 8.1 laufen | M | offen |
+| F2 | Logik aus der Web-Bindung in den neutralen Teil: Tabellen-Zustand, Dashboard als neutraler Panel-Baum, Eingabe-Hilfen, Navigations-Hilfen, Boot-Verdrahtung, Live-Ereignisse (Baustein-Liste, Abschnitt 5) | | Web unverändert grün, Unit-Tests am neuen Ort | M | offen |
+| F3 | Schema-Ergänzungen aus Abschnitt 4.2 mit Boot-Regeln und Recipe, publicstatus erklärt Farben, Symbole und Kennzahlen | | Schema liefert die neuen Angaben, Web nutzt sie, wo es sie schon zeigt | M | offen |
+| F4 | Vertrag der Bedien-Elemente mit iOS-Bindung, Vertragstests und Guard | F1, P5 | jede Bedeutung aus 4.6 hat einen Test gegen die iOS-Bindung | M | offen |
+| F5 | Geräte-Schnittstellen und Expo-Vorlage: Gerätespeicher, Symbole, Haptik, Tonaufnahme, Kamera, Datei wählen und teilen, Push | F1 | Vorlage baut, Guard lehnt Expo im Kern ab | M | offen |
+| F6 | Hülle: Anmeldung per Token, Live-Kanal, Theme-Werte (Schrift, Radien, Statusfarben, Dunkelmodus), Sprache, Workspace-Umschalter, Rückmeldung | F1, F2 | Liste aktualisiert sich von selbst, Dunkelmodus und Sprache stimmen im Bild | M | offen |
+| **Phase 2: Masken-Typen auf iOS gegen publicstatus** (26 bis 53 Tage) | | | | | |
+| M1 | Listen: Zeile mit Statuskachel und Zeit, Suche, Wechsel zwischen Listen, Wischen, Kontextmenü, Detailseite, Bestätigung, Rückmeldung | F3, F4, F6 | Listen-Abläufe des Entwurfs grün, 13 Listen von publicstatus abgenommen | L | offen |
+| M2 | Formulare: Formular, Feld, Eingaben für Text, Zahl, Auswahl, Datum, Schalter, Kennwort, Blatt, Fehler am Feld, Schutz vor Datenverlust; danach Einstellungen und Schlüssel-Masken | F4, F6 | Formular-Abläufe grün, 16 Masken abgenommen | L | offen |
+| M3 | Startseite und Dashboard: Status-Karte, Kennzahlen, offene Einträge, Gruppen mit Anzahl, Suche über alle Listen, Plus-Menü | F2, F3, M1 | Startseiten-Abläufe grün, 3 Dashboards abgenommen | L | offen |
+| M4 | Handgebaute Masken: Anbindung eigener Komponenten, Platzhalter-Seite, Warnung in `kumiko check` und beim Start | F1 | Ablauf „Im Web“ grün, Check warnt mit Liste | S | offen |
+| M5 | Dateien, Bilder, Zeilen-Editor und die übrigen nötigen Bausteine | F5, M2 | Zähler „Bausteine nativ“ steht auf 36 von 36 | L | offen |
+| V | Veridom, parallel ab F4 bis F6: eigene Hülle, Sprechen mit Mitschrift, Plan und Freigabe, Assistent, Erfassen ohne Netz, Push (Veridom-Plan) | F4, F5, F6 | Bildfolgen und Rollenprüfung des Veridom-Plans | L | offen |
+| **Phase 3: Gegenprobe und Release** | | | | | |
+| G1 | Veridom und eine zweite App durch die Hülle, alle Lücken sammeln und im Framework beheben | M1 bis M5, V | Lückenliste leer | M | offen |
+| G2 | Ein Release des Frameworks, dann Enterprise, dann ein Push je App | G1 | Apps laufen gegen die veröffentlichte Version | S | offen |
+| **Phase 4: Später** | | | | | |
+| A1 | Android-Bindung an denselben Vertrag (6 bis 12 Tage) | G2 | dieselben Abläufe grün auf Android | L | offen |
+| A2 | iPad, Store, Anleitung „Kumiko mobile version“ | G2 | | L | offen |
+
+F1, F2 und F3 fassen getrennte Dateien an und können nebeneinander laufen. M1 bis M5 laufen nacheinander oder mit bis zu drei Agents auf getrennten Dateien, V läuft daneben.
+
+### 8.3 Wie ein Paket abläuft
+
+1. Spec aus diesem Plan, Schnitt in Wellen mit getrennten Dateien.
+2. Bau, dann einmal Typprüfung und betroffene Tests.
+3. Bei Masken: ein Durchgang am Gerät, Bilder gegen die des Entwurfs, Rollenprüfung, Abnahme-Seite.
+4. Ein Review über den ganzen Diff, ein Push, ein Pull Request.
+5. Merge auf `main` ohne Release. Die Apps laufen lokal gegen den unveröffentlichten Stand, veröffentlicht wird erst in G2.
+6. Haken im Tracking-Issue, Zähler aus 8.1 nachtragen.

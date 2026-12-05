@@ -721,3 +721,17 @@ Rejected: a workaround comment form matched against the kumiko-upgrade changelog
 ### 2026-12-03 No CORS for foreign frontends, same origin through a proxy
 
 **The framework keeps setting no CORS headers; a frontend built elsewhere (Lovable, v0, Next.js) reaches the API on the same origin through a reverse proxy, or from its own server with a bearer token.** Cookie sessions with a CSRF token and the origin guard assume one origin; allowing foreign origins would mean credentialed CORS and a second place to keep the allowlist in sync with `auth.allowedOrigins`. The platform docs (`guides/own-frontend`) show proxy examples for Caddy, nginx, Vite and Next.js. Rejected: a CORS allowlist option, because a misconfigured wildcard there would expose cookie sessions to any site.
+
+### 2026-12-05 Native apps are generated from the server schema
+
+**Every declarative screen runs natively from the server schema, without app code; an app does not write a second app.** Lists, forms, action forms, settings and dashboards are drawn by a generic native shell that reads `GET /api/schema`. A hand-built (`custom`) screen needs its own native implementation, or it gets a placeholder page with "open in browser" and its menu entry is marked as web-only. The framework warns about every hand-built screen without a native implementation: `kumiko check` requires each one to declare "web only" or "native", and the native app reports at start in development mode when a screen declared native has no component registered. The server cannot check this at boot, because only the native app knows which screens it implements.
+
+**The native layer of the renderer depends on React Native and React Navigation only, not on Expo.** Each device function (audio recording as stream and as file, secure storage for the session token, camera, file picker and share, push, symbols) is a small interface in the framework; a template supplies the implementation. The first template uses Expo and is fully tested, the way without Expo is documented. A guard rejects Expo imports in the native layer.
+
+**Controls are bound per platform through one contract.** The rules that turn schema elements into screens name a meaning ("all actions of a row", "create", "confirm", "action form", "switch between lists", "pick a date", "search", "feedback", "symbol"), never a concrete control. Each platform binds its own element: on iOS context menu, sheet, search field at the bottom and SF Symbols, on Android popup menu, full-screen dialog, search in the top bar and Material symbols. Contract tests run against every binding and a guard reports a meaning without a binding. Packages for system controls belong to the platform binding, not to the core.
+
+**The default shell follows the platform.** An app without its own navigation concept gets a home screen on iOS: status card, key figures, open items, menu groups and a search field at the bottom, as in Apple's Settings and Mail. On Android the same menu structure becomes a bottom navigation bar. The look comes from the app's theme tokens, not from app code.
+
+**Parity with the web is tracked, not assumed.** Every standard block of the renderer runs natively or is listed as web-only in a list that may only shrink; a guard checks this against the shared `CorePrimitives` contract and contract tests run against both bindings. Device tests stay on Maestro and remain the proof of real rendering.
+
+Plan, measurements and the order of implementation are in `docs/plans/native-app-aus-dem-schema.md`. Nothing of this is built yet.
