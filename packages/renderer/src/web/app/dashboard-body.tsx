@@ -327,7 +327,8 @@ export function WebDashboardBody({
   }
 
   const usesPageHeaderSlot = headerSlotAvailable;
-  const rangeInHeader = screen.timeRange?.placement === "header" && usesPageHeaderSlot;
+  // Below sm the compact header has no room for a segmented switch beside the actions.
+  const rangeInHeader = screen.timeRange?.placement === "header" && usesPageHeaderSlot && !belowSm;
   const model: DashboardHeaderModel = {
     screen,
     screenParams,

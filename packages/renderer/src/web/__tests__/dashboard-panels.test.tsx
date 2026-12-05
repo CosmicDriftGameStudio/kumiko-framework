@@ -18,7 +18,7 @@ import {
   renderDashboard,
   windowEndMs,
 } from "./_dashboard-test-helpers.tsx";
-import { act, fireEvent, screen, waitFor, within } from "./test-utils.tsx";
+import { act, fireEvent, screen, setViewportWidth, waitFor, within } from "./test-utils.tsx";
 
 afterEach(() => {
   window.history.replaceState(null, "", "/");
@@ -417,6 +417,25 @@ describe("dashboard timeRange, filter and scope", () => {
     );
     await waitFor(() => screen.getByText("scoped-7d"));
     expect(screen.getByTestId("dashboard-time-range-range").closest("header")).toBeNull();
+  });
+
+  test("placement header below sm keeps the range switch out of the compact page header", async () => {
+    window.history.replaceState(null, "", "/ranged");
+    const timeRange = rangeScreen.timeRange;
+    if (timeRange === undefined) throw new Error("rangeScreen declares a time range");
+    const originalWidth = window.innerWidth;
+    setViewportWidth(390);
+    try {
+      renderDashboard(
+        { ...rangeScreen, timeRange: { ...timeRange, placement: "header" } },
+        kpiHandlers,
+        { shell: true },
+      );
+      await waitFor(() => screen.getByText("scoped-7d"));
+      expect(screen.getByTestId("dashboard-time-range-range").closest("header")).toBeNull();
+    } finally {
+      setViewportWidth(originalWidth);
+    }
   });
 
   test("an unknown range in the URL falls back to the default", async () => {

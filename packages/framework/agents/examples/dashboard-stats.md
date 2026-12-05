@@ -57,7 +57,11 @@ query and the fields to read, the query does the counting.
   column two fifths. A `stat-group` with `framed: false` shows separate cards, and `subToneField`
   colors each sub line from the answer. `stacked-bars` takes `barValueLabels`, `highlightLast`,
   `hideYAxis`, `hideLegend`, `labelEveryBucket` and `lastBucketLabel: "date"`; `segment-bars` takes
-  `layout: "rows"`, `hideLegend` and `singleTone`.
+  `layout: "rows"`, `hideLegend` and `singleTone`. A `timeseries` chart takes `plotHeight` for a
+  taller main line, and `timeRange.placement: "header"` puts the range switch into the page header
+  (below `sm` it stays above the panels).
+- **Header toolbar actions (`ticket-list`)**: an explicit `toolbarActionsPlacement: "header"` puts
+  every toolbar action without confirm into the page header, not only primary ones.
 
 ## When to reach for it
 
@@ -257,7 +261,9 @@ describe("dashboard-stats recipe", () => {
   });
 
   test("the ticket list puts its plain toolbar action into the page header", () => {
-    expect(ticketFeature.screens["ticket-list"]).toMatchObject({ toolbarActionsPlacement: "header" });
+    expect(ticketFeature.screens["ticket-list"]).toMatchObject({
+      toolbarActionsPlacement: "header",
+    });
   });
 });
 ```

@@ -1220,6 +1220,14 @@ describe("record-detail-layout showcase — registration", () => {
     });
   });
 
+  test("the deadlines list keeps a long title on one line", () => {
+    const today = registry.getScreen("order-desk:screen:today");
+    if (today?.type !== "dashboard") throw new Error("expected dashboard");
+    expect(today.panels.find((p) => p.id === "deadlines")).toMatchObject({
+      columns: [{ field: "due" }, { field: "title", ellipsis: true }],
+    });
+  });
+
   test("the items tab drops its column header row", () => {
     const screen = registry.getScreen("order-desk:screen:order-detail");
     if (screen?.type !== "projectionDetail") throw new Error("expected projectionDetail");
@@ -3081,7 +3089,8 @@ export const todayScreen: ScreenDefinition = {
         screen: "orders",
       },
       query: "order-desk:query:order:deadlines",
-      columns: [{ field: "due", display: "datetime" }, { field: "title" }],
+      // A long title stays on one truncated line in the third-wide card.
+      columns: [{ field: "due", display: "datetime" }, { field: "title", ellipsis: true }],
     },
     {
       kind: "list",

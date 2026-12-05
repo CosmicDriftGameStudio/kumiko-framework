@@ -142,6 +142,14 @@ describe("record-detail-layout showcase — registration", () => {
     });
   });
 
+  test("the deadlines list keeps a long title on one line", () => {
+    const today = registry.getScreen("order-desk:screen:today");
+    if (today?.type !== "dashboard") throw new Error("expected dashboard");
+    expect(today.panels.find((p) => p.id === "deadlines")).toMatchObject({
+      columns: [{ field: "due" }, { field: "title", ellipsis: true }],
+    });
+  });
+
   test("the items tab drops its column header row", () => {
     const screen = registry.getScreen("order-desk:screen:order-detail");
     if (screen?.type !== "projectionDetail") throw new Error("expected projectionDetail");

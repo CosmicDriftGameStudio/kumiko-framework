@@ -677,7 +677,7 @@ export type DashboardTimeRangeDefinition = {
   /** `label` is an i18n key. */
   readonly options: readonly { readonly value: string; readonly label: string }[];
   readonly default: string;
-  /** "header": the switch sits in the shell's page header before the header actions instead of in its own row above the panels. Without a page header it stays in that row. */
+  /** "header": the switch sits in the shell's page header before the header actions instead of in its own row above the panels. Without a page header, and below `sm`, it stays in that row. */
   readonly placement?: "header";
 };
 

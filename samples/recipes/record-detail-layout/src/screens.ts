@@ -292,7 +292,11 @@ export const todayScreen: ScreenDefinition = {
         screen: "orders",
       },
       query: "order-desk:query:order:deadlines",
-      columns: [{ field: "due", display: "datetime" }, { field: "title" }],
+      // A long title stays on one truncated line in the third-wide card.
+      columns: [
+        { field: "due", display: "datetime" },
+        { field: "title", ellipsis: true },
+      ],
     },
     {
       kind: "list",
