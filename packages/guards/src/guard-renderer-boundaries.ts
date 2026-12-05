@@ -14,6 +14,10 @@
  * `headless` additionally may not import react, the renderer root or anything outside its own
  * folder (server/mail bundles import it); the shared layer may not import `live`.
  *
+ * `src/native/**` is the React Native layer with its own import rules: no `expo*`, `@expo/*`,
+ * `react-dom`, `lucide-react`, `radix-ui` and no `src/web` (also not as `import type`); it may
+ * import `live`. The symbol and JSX-tag rules apply to it like to the shared layer.
+ *
  * Deliberately simple: a regex scan over the source text. False positives
  * (e.g. "window" in a string literal) are possible but rare — the guard is a
  * maintenance alarm, not a semantic proof.
@@ -55,6 +59,16 @@ const HEADLESS_FORBIDDEN_IMPORTS = [
 const SHARED_FORBIDDEN_IMPORTS = [
   /from ["'](?:\.\.?\/)+live(?:\/.*)?["']/,
   /from ["']@cosmicdrift\/kumiko-renderer\/live(?:\/.*)?["']/,
+];
+
+// `native` runs in a bare React Native app: no Expo (the shell app owns it), no DOM libraries.
+// It may import `live` (the dispatcher is its network access); `src/web` is already covered by
+// FORBIDDEN_IMPORTS, type-only imports included.
+const NATIVE_FORBIDDEN_IMPORTS = [
+  /(?:from|import) ["']expo(?:-[\w-]+)?(?:\/.*)?["']/,
+  /(?:from|import) ["']@expo\/[^"']*["']/,
+  /(?:from|import) ["']lucide-react(?:\/.*)?["']/,
+  /(?:from|import) ["'](?:@radix-ui\/[\w-]+|radix-ui)(?:\/.*)?["']/,
 ];
 
 // dev-console.ts (console wrapper) and server-clock.ts (clock offset) are dependency-free,
@@ -132,7 +146,7 @@ function escapesHeadless(file: string, line: string): boolean {
 function isSharedLayer(file: string): boolean {
   return (
     file.includes(RENDERER_SRC) &&
-    ["headless", "live", "web"].every((dir) => rendererSrcSubdir(file, dir) === "")
+    ["headless", "live", "native", "web"].every((dir) => rendererSrcSubdir(file, dir) === "")
   );
 }
 
@@ -169,6 +183,7 @@ export function findViolations(file: string, root: string, importRulesOnly = fal
       ...FORBIDDEN_IMPORTS,
       ...(rendererSrcSubdir(file, "headless") !== "" ? HEADLESS_FORBIDDEN_IMPORTS : []),
       ...(isSharedLayer(file) ? SHARED_FORBIDDEN_IMPORTS : []),
+      ...(rendererSrcSubdir(file, "native") !== "" ? NATIVE_FORBIDDEN_IMPORTS : []),
     ];
     if (importPatterns.some((pattern) => pattern.test(line)) || escapesHeadless(file, line)) {
       violations.push({
@@ -219,7 +234,7 @@ function isImportRulesOnly(file: string): boolean {
 
 export const check: RepoCheck = {
   name: "Renderer-Boundaries Guard",
-  hint: "@cosmicdrift/kumiko-renderer must not use DOM/browser/platform APIs. Platform-specific code belongs in packages/renderer/src/web.",
+  hint: "@cosmicdrift/kumiko-renderer must not use DOM/browser/platform APIs. Browser code belongs in packages/renderer/src/web; src/native may not import Expo, DOM libraries or src/web.",
   run(roots) {
     const frameworkRoots = roots.filter((r) => r.kind === "framework");
     const scanDirs = frameworkRoots

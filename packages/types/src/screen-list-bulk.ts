@@ -3,12 +3,19 @@ import type { FieldCondition } from "./fields.ts";
 import type { IconKey } from "./nav-icon.ts";
 import type { TypeToConfirmValue } from "./screen-entity-list.ts";
 
-export const LIST_BULK_ACTION_KEYS = ["id", "rowAction", "confirm", "typeToConfirm"] as const;
+export const LIST_BULK_ACTION_KEYS = [
+  "id",
+  "rowAction",
+  "confirm",
+  "typeToConfirm",
+  "intent",
+] as const;
 
 export const LIST_BULK_FORM_ACTION_KEYS = [
   "id",
   "label",
   "icon",
+  "intent",
   "screen",
   "idsField",
   "visible",

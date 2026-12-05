@@ -1,5 +1,6 @@
 import { normalizeListColumn } from "../screen-helpers.ts";
 import type { ProjectionListScreenDefinition } from "../types/screen.ts";
+import { validateCardRoleColumns } from "./card-roles.ts";
 import { validateListBulkActions } from "./list-bulk-actions.ts";
 import { validateListRowGuidance } from "./list-row-guidance.ts";
 import { validateListTableOptions } from "./list-table-options.ts";
@@ -7,6 +8,7 @@ import { validateListToolbarOptions } from "./list-toolbar-options.ts";
 import {
   assertWriteHandlerRegistered,
   resolveRowActionNavigateTarget,
+  validateActionIntent,
   validateAtMostOneRowClick,
   validateDrawerTargetAction,
 } from "./screens-actions.ts";
@@ -103,6 +105,13 @@ export function validateProjectionListScreen(
   rejectEmptyColumns(featureName, screenId, "projectionList", screen.columns.length);
   for (const col of screen.columns) {
     validateListColumnRendering(ctx, screenId, "projectionList", normalizeListColumn(col));
+  }
+  validateCardRoleColumns(
+    `[Feature ${featureName}] Screen "${screenId}" (projectionList)`,
+    screen.columns,
+  );
+  for (const action of [...(screen.rowActions ?? []), ...(screen.toolbarActions ?? [])]) {
+    validateActionIntent(`[Feature ${featureName}] Screen "${screenId}" (projectionList)`, action);
   }
   validateListRowGuidance(featureName, screenId, "projectionList", screen);
   validateListTableOptions(

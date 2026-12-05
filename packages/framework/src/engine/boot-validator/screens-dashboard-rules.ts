@@ -311,6 +311,11 @@ export const DASHBOARD_RULES = {
     summary: "A stat panel and stat-group child has a non-empty valueField.",
     fix: "Set valueField to a field of the query result.",
   },
+  statIconKeyInvalid: {
+    id: "dashboard/stat-icon-key-invalid",
+    summary: "A stat panel and stat-group child iconKey is a registered icon key.",
+    fix: "Use a key of NAV_ICON_KEYS.",
+  },
   customPanelNoComponent: {
     id: "dashboard/custom-panel-no-component",
     summary: "A custom panel declares a react or native component.",

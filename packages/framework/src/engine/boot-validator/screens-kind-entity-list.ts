@@ -11,6 +11,7 @@ import type {
   ToolbarAction,
 } from "../types/screen.ts";
 import { bootRuleError } from "./boot-rule.ts";
+import { validateCardRoleColumns } from "./card-roles.ts";
 import { isSortableSqlDerivedField } from "./derived-sql-fields.ts";
 import { validateEntityListAggregateOptions } from "./entity-list-aggregate-options.ts";
 import { isSortableRowMetaColumn, LIST_ROW_META_COLUMN_NAMES } from "./entity-list-screens.ts";
@@ -32,6 +33,7 @@ import {
   assertWriteHandlerRegistered,
   resolveRowActionNavigateTarget,
   resolveScreenTargetQn,
+  validateActionIntent,
   validateAtMostOneRowClick,
   validateDrawerTargetAction,
 } from "./screens-actions.ts";
@@ -488,6 +490,10 @@ export function validateEntityListScreen(
     });
   }
   validateToolbarOptions(where, screen);
+  validateCardRoleColumns(where, screen.columns);
+  for (const action of [...(screen.rowActions ?? []), ...(screen.toolbarActions ?? [])]) {
+    validateActionIntent(where, action);
+  }
   validateTrashOption(ctx, where, screen, fields.entityDef);
   if (screen.filter !== undefined) {
     validateEntityListFilter(featureName, screenId, screen.filter, fields);

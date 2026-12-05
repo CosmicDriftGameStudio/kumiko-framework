@@ -1,0 +1,144 @@
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import userEvent from "@testing-library/user-event";
+import type { ComponentType } from "react";
+import type { DataTableProps } from "../../primitives.tsx";
+import {
+  fireEvent,
+  render,
+  screen,
+  setViewportWidth,
+  within,
+} from "../../web/__tests__/test-utils.tsx";
+import { defaultPrimitives } from "../../web/primitives/index.tsx";
+
+await import("../test-setup/react-native-web-alias.ts");
+const { NativeDataTable } = await import("../data-table.tsx");
+const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
+
+const PHONE_WIDTH = 390;
+
+function describeDataTableContract(name: string, DataTable: ComponentType<DataTableProps>): void {
+  describe(`DataTable contract: ${name}`, () => {
+    let originalWidth = 0;
+    beforeEach(() => {
+      originalWidth = window.innerWidth;
+      setViewportWidth(PHONE_WIDTH);
+    });
+    afterEach(() => setViewportWidth(originalWidth));
+
+    const base = { columns: LEASE_COLUMNS, rows: LEASE_ROWS, testId: "leases" } as const;
+
+    test("values of all rows are visible as text, money and date formatted", () => {
+      render(<DataTable {...base} />);
+      for (const row of LEASE_ROWS) {
+        expect(screen.getByText(String(row.values["tenant"]))).toBeTruthy();
+        expect(screen.getByText(String(row.values["property"]))).toBeTruthy();
+      }
+      expect(screen.getByText("€850.00")).toBeTruthy();
+      expect(screen.getByText("€1,290.00")).toBeTruthy();
+      expect(screen.getByText("03/01/2021")).toBeTruthy();
+      expect(screen.queryByText("2021-03-01")).toBeNull();
+      expect(screen.getAllByText("Laufend")).toHaveLength(4);
+      expect(screen.getByText("Gekündigt")).toBeTruthy();
+    });
+
+    test("clicking a row calls onRowClick with exactly that row", async () => {
+      const onRowClick = mock(() => {});
+      render(<DataTable {...base} onRowClick={onRowClick} />);
+      await userEvent.setup().click(screen.getByText("Jonas Weber"));
+      expect(onRowClick).toHaveBeenCalledTimes(1);
+      expect(onRowClick).toHaveBeenCalledWith(LEASE_ROWS[1]);
+    });
+
+    test("empty rows show the emptyState", () => {
+      render(<DataTable {...base} rows={[]} emptyState={<span>Keine Mietverträge</span>} />);
+      expect(screen.getByText("Keine Mietverträge")).toBeTruthy();
+      expect(screen.queryByText("Anna Becker")).toBeNull();
+    });
+
+    test("rows carry row-<id> as test id", () => {
+      render(<DataTable {...base} />);
+      for (const row of LEASE_ROWS) {
+        expect(screen.getByTestId(`row-${row.id}`)).toBeTruthy();
+      }
+    });
+
+    test("row action: menu opens, choosing the action triggers it with the row, not onRowClick", async () => {
+      const user = userEvent.setup();
+      const onRowClick = mock(() => {});
+      const onTrigger = mock(() => {});
+      render(
+        <DataTable
+          {...base}
+          onRowClick={onRowClick}
+          rowActions={[
+            { id: "terminate", label: "Kündigen", onTrigger },
+            { id: "print", label: "Drucken", onTrigger: mock(() => {}) },
+          ]}
+        />,
+      );
+      await user.click(
+        within(screen.getByTestId("row-l3")).getByRole("button", { name: "More actions" }),
+      );
+      await user.click(await screen.findByRole("menuitem", { name: "Kündigen" }));
+      expect(onTrigger).toHaveBeenCalledTimes(1);
+      expect(onTrigger).toHaveBeenCalledWith(LEASE_ROWS[2]);
+      expect(onRowClick).not.toHaveBeenCalled();
+    });
+
+    test("pager: next calls onPageChange(page + 1), next is disabled on the last page", async () => {
+      const user = userEvent.setup();
+      const onPageChange = mock(() => {});
+      const { rerender } = render(
+        <DataTable {...base} pager={{ page: 1, limit: 6, total: 14, onPageChange }} />,
+      );
+      await user.click(screen.getByRole("button", { name: "Next page" }));
+      expect(onPageChange).toHaveBeenCalledTimes(1);
+      expect(onPageChange).toHaveBeenCalledWith(2);
+
+      rerender(<DataTable {...base} pager={{ page: 3, limit: 6, total: 14, onPageChange }} />);
+      const next = screen.getByRole("button", { name: "Next page" });
+      expect(next.hasAttribute("disabled") || next.getAttribute("aria-disabled") === "true").toBe(
+        true,
+      );
+      fireEvent.click(next);
+      expect(onPageChange).toHaveBeenCalledTimes(1);
+    });
+
+    test("expanding: toggle calls onToggleRowExpanded(id), expandedRowIds shows renderExpandedRow", async () => {
+      const user = userEvent.setup();
+      const onToggleRowExpanded = mock(() => {});
+      const renderExpandedRow = (row: { readonly id: string }) => (
+        <span>{`Mietverlauf ${row.id}`}</span>
+      );
+      const { rerender } = render(
+        <DataTable
+          {...base}
+          expandedRowIds={new Set<string>()}
+          onToggleRowExpanded={onToggleRowExpanded}
+          renderExpandedRow={renderExpandedRow}
+        />,
+      );
+      expect(screen.queryByText("Mietverlauf l2")).toBeNull();
+      await user.click(
+        within(screen.getByTestId("row-l2")).getByRole("button", { name: /Expand/ }),
+      );
+      expect(onToggleRowExpanded).toHaveBeenCalledTimes(1);
+      expect(onToggleRowExpanded).toHaveBeenCalledWith("l2");
+
+      rerender(
+        <DataTable
+          {...base}
+          expandedRowIds={new Set(["l2"])}
+          onToggleRowExpanded={onToggleRowExpanded}
+          renderExpandedRow={renderExpandedRow}
+        />,
+      );
+      expect(screen.getByText("Mietverlauf l2")).toBeTruthy();
+      expect(screen.queryByText("Mietverlauf l1")).toBeNull();
+    });
+  });
+}
+
+describeDataTableContract("web", defaultPrimitives.DataTable);
+describeDataTableContract("native", NativeDataTable);

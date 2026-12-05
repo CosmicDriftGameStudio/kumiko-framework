@@ -91,6 +91,9 @@
       "path": "./packages/renderer"
     },
     {
+      "path": "./packages/renderer/tsconfig.native.json"
+    },
+    {
       "path": "./packages/server-runtime"
     },
     {

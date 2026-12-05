@@ -43,6 +43,11 @@ export const NAV_RULES = {
     summary: "A nav createAction screen is a registered screen qualified name.",
     fix: 'Use "<feature>:screen:<id>" pointing at an r.screen() declaration.',
   },
+  homeNeedsScreen: {
+    id: "nav/home-needs-screen",
+    summary: "A nav entry with home: true sets a screen, or the shell has nothing to open.",
+    fix: "Set screen on the entry, or remove home.",
+  },
   parentCycle: {
     id: "nav/parent-cycle",
     summary: "Nav entry parents form no cycle.",

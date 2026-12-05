@@ -1,4 +1,5 @@
 import { resolveActionIcon } from "@cosmicdrift/kumiko-types/action-icon";
+import { ACTION_INTENTS } from "@cosmicdrift/kumiko-types/action-intent";
 import type { IconKey } from "@cosmicdrift/kumiko-types/nav-icon";
 import { NAV_ICON_KEYS } from "@cosmicdrift/kumiko-types/nav-icon";
 import {
@@ -253,6 +254,17 @@ export function validateRowActionNavigateParams(
 // gap fail loudly at boot instead of silently at render.
 function isRegisteredIcon(icon: IconKey): boolean {
   return isOneOf(NAV_ICON_KEYS, icon);
+}
+
+// Same boundary reasoning as isRegisteredIcon: the type guards authored TS, this guards JS/JSON input.
+export function validateActionIntent(
+  where: string,
+  action: { readonly id: string; readonly intent?: unknown },
+): void {
+  if (action.intent === undefined || isOneOf(ACTION_INTENTS, action.intent)) return;
+  throw bootRuleError(SCREEN_ACTION_RULES.actionIntentInvalid, {
+    message: `${where} action "${action.id}" has intent "${String(action.intent)}" — expected one of ${ACTION_INTENTS.join(", ")}.`,
+  });
 }
 
 export function validateActionHasIcon(

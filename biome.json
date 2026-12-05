@@ -64,7 +64,24 @@
       "tailwindDirectives": true
     }
   },
+  "linter": {
+    "rules": {
+      "correctness": { "noReactNativeRawText": "off" }
+    }
+  },
   "overrides": [
+    {
+      "includes": [
+        "packages/renderer/src/native/**",
+        "!**/__tests__/**",
+        "!**/test-setup/**"
+      ],
+      "linter": {
+        "rules": {
+          "correctness": { "noReactNativeRawText": "error" }
+        }
+      }
+    },
     {
       "includes": ["app/**"],
       "linter": {

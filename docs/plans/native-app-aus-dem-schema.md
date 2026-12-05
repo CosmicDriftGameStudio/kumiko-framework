@@ -243,7 +243,7 @@ Der Fahrplan schneidet die Reihenfolge aus Abschnitt 4.1 in Arbeitspakete. Ein P
 | Zähler | Quelle | Stand 2026-12-05 |
 |---|---|---|
 | Arbeitspakete erledigt | Checkliste im Tracking-Issue | Phase 0: 4 von 6, sonst 0 |
-| Bausteine nativ, von den 36 nötigen | Guard zum Gleichstand (Festlegung 3), zählt ab Paket F1 von selbst | 0 gemergt, im Spike 2 ganz und 2 teilweise |
+| Bausteine nativ, von den 45 des Vertrags `CorePrimitives` | Guard zum Gleichstand (Festlegung 3), zählt ab Paket F1 von selbst. Der Rest steht in der Liste „nur Web“, die nur schrumpfen darf. 36 der 45 sind laut Baustein-Liste nativ nötig. | 0 gemergt |
 | Abläufe des Entwurfs grün gegen den echten publicstatus-Server | Maestro, 23 Abläufe | 0 von 23 |
 | Masken von publicstatus abgenommen | Bildfolgen und Rollenprüfung je Masken-Typ | 0 von 36 |
 
@@ -260,17 +260,17 @@ Der Fahrplan schneidet die Reihenfolge aus Abschnitt 4.1 in Arbeitspakete. Ein P
 | P6 | Dieser Plan im Framework-Repo | | gemergt | S | lokal, fährt mit F1 |
 | **Phase 1: Fundament** (10 bis 19 Tage) | | | | | |
 | F1 | Gerüst: nativer Layer sauber aus dem Spike (Knopf, Text, Navigation, Tabellen-Kern), generische Hülle als Sample, Maestro-Lauf gegen einen echten publicstatus-Server mit Demodaten, Guards gegen Expo- und Web-Importe und für den Gleichstand | | Maestro zeigt Menü und erste Liste aus dem Schema, die Zähler aus 8.1 laufen | M | offen |
-| F2 | Logik aus der Web-Bindung in den neutralen Teil: Tabellen-Zustand, Dashboard als neutraler Panel-Baum, Eingabe-Hilfen, Navigations-Hilfen, Boot-Verdrahtung, Live-Ereignisse (Baustein-Liste, Abschnitt 5) | | Web unverändert grün, Unit-Tests am neuen Ort | M | offen |
-| F3 | Schema-Ergänzungen aus Abschnitt 4.2 mit Boot-Regeln und Recipe, publicstatus erklärt Farben, Symbole und Kennzahlen | | Schema liefert die neuen Angaben, Web nutzt sie, wo es sie schon zeigt | M | offen |
+| F2 | Logik ohne Browser-API aus der Web-Bindung in den neutralen Teil: Zellen-Text, Seitenbereich, Menü-Aufbau, Masken-Suche, Schema-Prüfung, Eingabe-Hilfen (Zahl, Datum, Zeitzone, Optionsgruppen), Step-List-Auswahl, Zeilen-Auswahl, Spalten-Ansicht, Navigations-Hilfen | | Web unverändert grün, Unit-Tests am neuen Ort | M | offen |
+| F3 | Schema-Ergänzungen mit Boot-Regeln und Recipe: Symbol je Zustandswert (`optionIcons`), Titel- und Zeit-Spalte der Karte (`cardTitle`, `cardTime`), Art der Aktion (`intent`, deckt „anlegen“ mit), Startseite am Menüeintrag (`home`), Symbol-Schlüssel an der Kennzahl-Kachel (`iconKey`), eine Abbildung der Farbtöne | | Schema liefert die neuen Angaben, Web nutzt sie, wo es sie schon zeigt | M | offen |
 | F4 | Vertrag der Bedien-Elemente mit iOS-Bindung, Vertragstests und Guard | F1, P5 | jede Bedeutung aus 4.6 hat einen Test gegen die iOS-Bindung | M | offen |
 | F5 | Geräte-Schnittstellen und Expo-Vorlage: Gerätespeicher, Symbole, Haptik, Tonaufnahme, Kamera, Datei wählen und teilen, Push | F1 | Vorlage baut, Guard lehnt Expo im Kern ab | M | offen |
-| F6 | Hülle: Anmeldung per Token, Live-Kanal, Theme-Werte (Schrift, Radien, Statusfarben, Dunkelmodus), Sprache, Workspace-Umschalter, Rückmeldung | F1, F2 | Liste aktualisiert sich von selbst, Dunkelmodus und Sprache stimmen im Bild | M | offen |
+| F6 | Hülle: Anmeldung per Token, Boot-Verdrahtung und Live-Kanal ohne `EventSource` (aus F2 hierher verschoben, brauchen Entwurf), Theme-Werte (Schrift, Radien, Statusfarben, Dunkelmodus), Sprache, Workspace-Umschalter, Rückmeldung | F1, F2 | Liste aktualisiert sich von selbst, Dunkelmodus und Sprache stimmen im Bild | M | offen |
 | **Phase 2: Masken-Typen auf iOS gegen publicstatus** (26 bis 53 Tage) | | | | | |
 | M1 | Listen: Zeile mit Statuskachel und Zeit, Suche, Wechsel zwischen Listen, Wischen, Kontextmenü, Detailseite, Bestätigung, Rückmeldung | F3, F4, F6 | Listen-Abläufe des Entwurfs grün, 13 Listen von publicstatus abgenommen | L | offen |
 | M2 | Formulare: Formular, Feld, Eingaben für Text, Zahl, Auswahl, Datum, Schalter, Kennwort, Blatt, Fehler am Feld, Schutz vor Datenverlust; danach Einstellungen und Schlüssel-Masken | F4, F6 | Formular-Abläufe grün, 16 Masken abgenommen | L | offen |
-| M3 | Startseite und Dashboard: Status-Karte, Kennzahlen, offene Einträge, Gruppen mit Anzahl, Suche über alle Listen, Plus-Menü | F2, F3, M1 | Startseiten-Abläufe grün, 3 Dashboards abgenommen | L | offen |
+| M3 | Startseite und Dashboard: Dashboard als neutraler Panel-Baum (aus F2 hierher verschoben, die Web-Dateien zeichnen selbst und brauchen Entwurf), Status-Karte, Kennzahlen, offene Einträge, Gruppen mit Anzahl (die Hülle fragt die Anzahl je Liste selbst ab), Suche über alle Listen, Plus-Menü | F2, F3, M1 | Startseiten-Abläufe grün, 3 Dashboards abgenommen | L | offen |
 | M4 | Handgebaute Masken: Anbindung eigener Komponenten, Platzhalter-Seite, Warnung in `kumiko check` und beim Start | F1 | Ablauf „Im Web“ grün, Check warnt mit Liste | S | offen |
-| M5 | Dateien, Bilder, Zeilen-Editor und die übrigen nötigen Bausteine | F5, M2 | Zähler „Bausteine nativ“ steht auf 36 von 36 | L | offen |
+| M5 | Dateien, Bilder, Zeilen-Editor und die übrigen nötigen Bausteine | F5, M2 | jeder der 45 Bausteine läuft nativ oder steht begründet in der Liste „nur Web“ | L | offen |
 | V | Veridom, parallel ab F4 bis F6: eigene Hülle, Sprechen mit Mitschrift, Plan und Freigabe, Assistent, Erfassen ohne Netz, Push (Veridom-Plan) | F4, F5, F6 | Bildfolgen und Rollenprüfung des Veridom-Plans | L | offen |
 | **Phase 3: Gegenprobe und Release** | | | | | |
 | G1 | Veridom und eine zweite App durch die Hülle, alle Lücken sammeln und im Framework beheben | M1 bis M5, V | Lückenliste leer | M | offen |
@@ -279,7 +279,7 @@ Der Fahrplan schneidet die Reihenfolge aus Abschnitt 4.1 in Arbeitspakete. Ein P
 | A1 | Android-Bindung an denselben Vertrag (6 bis 12 Tage) | G2 | dieselben Abläufe grün auf Android | L | offen |
 | A2 | iPad, Store, Anleitung „Kumiko mobile version“ | G2 | | L | offen |
 
-F1, F2 und F3 fassen getrennte Dateien an und können nebeneinander laufen. M1 bis M5 laufen nacheinander oder mit bis zu drei Agents auf getrennten Dateien, V läuft daneben.
+F1 bis F3 sind am 2026-12-05 gegen den Code geprüft. Der native Layer braucht sechs Auszüge aus der Web-Bindung, die zu F2 gehören und vor ihm entstehen; sonst fassen die drei Pakete getrennte Dateien an und laufen in Wellen nebeneinander in einem Pull Request. M1 bis M5 laufen nacheinander oder mit bis zu drei Agents auf getrennten Dateien, V läuft daneben.
 
 ### 8.3 Wie ein Paket abläuft
 

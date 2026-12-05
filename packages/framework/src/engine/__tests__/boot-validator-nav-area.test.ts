@@ -200,3 +200,22 @@ describe("validateBoot — every screen must resolve its own nav area", () => {
     expect(() => validateBoot([feature])).not.toThrow();
   });
 });
+
+describe("validateBoot — nav home", () => {
+  test("nav/home-needs-screen: home without a screen throws", () => {
+    const feature = defineFeature("app", (r) => {
+      r.nav({ id: "start", label: "app.nav.start", home: true });
+    });
+    expect(() => validateBoot([feature])).toThrow(/sets home: true without a screen/);
+  });
+
+  test("home with a screen boots, several home entries are allowed", () => {
+    const feature = defineFeature("app", (r) => {
+      r.screen({ id: "a", type: "custom", renderer: { react: "A" } });
+      r.screen({ id: "b", type: "custom", renderer: { react: "B" } });
+      r.nav({ id: "a", label: "app.nav.a", screen: "app:screen:a", home: true });
+      r.nav({ id: "b", label: "app.nav.b", screen: "app:screen:b", home: true });
+    });
+    expect(() => validateBoot([feature])).not.toThrow();
+  });
+});

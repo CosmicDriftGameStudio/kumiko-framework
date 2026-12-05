@@ -782,6 +782,21 @@ describe("validateBoot — dashboard timeRange, scope and new panel fields", () 
     expect(() => validateBoot([feature])).toThrow(/valueFormat\.currency/);
   });
 
+  test("dashboard/stat-icon-key-invalid on a stat and a stat-group child", () => {
+    const iconKey = "no-such-icon" as never;
+    expect(() => validateBoot([dashboardFeature([{ ...STAT_PANEL, iconKey }])])).toThrow(
+      /iconKey "no-such-icon"/,
+    );
+    expect(() =>
+      validateBoot([
+        dashboardFeature([{ kind: "stat-group", id: "kpis", stats: [{ ...STAT_PANEL, iconKey }] }]),
+      ]),
+    ).toThrow(/iconKey "no-such-icon"/);
+    expect(() =>
+      validateBoot([dashboardFeature([{ ...STAT_PANEL, iconKey: "dashboard" }])]),
+    ).not.toThrow();
+  });
+
   test("rejects scrollable on every chart kind except stacked-area", () => {
     for (const chart of ["timeseries", "stacked-bars", "segment-bars"] as const) {
       const feature = dashboardFeature([

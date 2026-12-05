@@ -26,6 +26,16 @@ export const ENTITY_SELECT_IMAGE_RULES = {
     summary: "Every select optionTones value is a known tone.",
     fix: "Use one of the listed tones.",
   },
+  selectOptionIconInvalid: {
+    id: "select/option-icon-invalid",
+    summary: "Every select optionIcons value is a registered icon key.",
+    fix: "Use a key of NAV_ICON_KEYS.",
+  },
+  selectOptionIconNotAnOption: {
+    id: "select/option-icon-not-an-option",
+    summary: "Every select optionIcons key is one of the field's options.",
+    fix: "Key optionIcons by values listed in options.",
+  },
   selectOptionsQueryUnsupported: {
     id: "select/options-query-unsupported",
     summary: "An entity select or multiSelect field has static options, no optionsQuery.",

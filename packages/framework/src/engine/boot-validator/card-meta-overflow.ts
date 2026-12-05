@@ -72,6 +72,8 @@ function countOverflow(
       hideOnNarrow: col.hideOnNarrow,
       narrowInline: col.narrowInline,
       cardBadge: col.cardBadge,
+      cardTitle: col.cardTitle,
+      cardTime: col.cardTime,
       cardAbove: col.cardAbove,
       hint: col.hint,
       emphasis: col.emphasis,

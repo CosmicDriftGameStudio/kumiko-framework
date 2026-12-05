@@ -15,6 +15,7 @@ import { check as docStatus } from "./guard-doc-status";
 import { check as featureIntegrationTests } from "./guard-feature-integration-tests";
 import { check as guardsDocDrift } from "./guard-guards-doc-drift";
 import { check as integrationMocks } from "./guard-integration-mocks";
+import { check as nativeParity } from "./guard-native-parity";
 import { check as rawSql } from "./guard-raw-sql";
 import { check as rendererBoundaries } from "./guard-renderer-boundaries";
 import { check as schemaCliFeatures } from "./guard-schema-cli-features";
@@ -25,6 +26,7 @@ import { check as upgradeState } from "./guard-upgrade-state";
 export const REPO_CHECKS = [
   rawSql,
   rendererBoundaries,
+  nativeParity,
   secretLiterals,
   featureIntegrationTests,
   testStackDrift,

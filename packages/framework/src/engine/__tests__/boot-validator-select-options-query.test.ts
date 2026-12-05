@@ -567,3 +567,31 @@ describe("validateBoot — select optionTones", () => {
     );
   });
 });
+
+describe("validateBoot — select optionIcons", () => {
+  const withIcons = (optionIcons: Record<string, string>) =>
+    defineFeature("shop", (r) => {
+      r.entity({
+        name: "item",
+        fields: {
+          state: { type: "select", options: ["open", "closed"], optionIcons },
+        } as never,
+      });
+    });
+
+  test("registered icons on options boot", () => {
+    expect(() => validateBoot([withIcons({ open: "dashboard" })])).not.toThrow();
+  });
+
+  test("select/option-icon-invalid: an unknown icon key throws", () => {
+    expect(() => validateBoot([withIcons({ open: "no-such-icon" })])).toThrow(
+      /optionIcons\["open"\] is "no-such-icon"/,
+    );
+  });
+
+  test("select/option-icon-not-an-option: a key outside options throws", () => {
+    expect(() => validateBoot([withIcons({ ghost: "dashboard" })])).toThrow(
+      /optionIcons has the key "ghost"/,
+    );
+  });
+});

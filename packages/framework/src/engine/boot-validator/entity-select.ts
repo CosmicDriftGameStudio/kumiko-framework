@@ -1,7 +1,9 @@
-import type { MultiSelectFieldDef } from "@cosmicdrift/kumiko-types/fields";
+import type { FieldDefinition, MultiSelectFieldDef } from "@cosmicdrift/kumiko-types/fields";
 import { SELECT_OPTION_TONES } from "@cosmicdrift/kumiko-types/fields";
 import type { QueryHandlerDef } from "@cosmicdrift/kumiko-types/handlers";
+import { NAV_ICON_KEYS } from "@cosmicdrift/kumiko-types/nav-icon";
 import type { FieldConditionLeaf } from "@cosmicdrift/kumiko-types/screen";
+import { isOneOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { conditionLeaves } from "../screen-helpers.ts";
 import type { FeatureDefinition } from "../types/index.ts";
 import { bootRuleError } from "./boot-rule.ts";
@@ -74,11 +76,32 @@ function assertSelectOptionTones(
   }
 }
 
+function assertSelectOptionIcons(field: FieldDefinition, path: string, featureName: string): void {
+  if (field.type !== "select" || field.optionIcons === undefined) return;
+  for (const [optionValue, icon] of Object.entries(field.optionIcons)) {
+    if (!field.options.includes(optionValue)) {
+      throw bootRuleError(ENTITY_SELECT_IMAGE_RULES.selectOptionIconNotAnOption, {
+        message:
+          `[Feature ${featureName}] Entity select field "${path}" optionIcons has the key ` +
+          `"${optionValue}", which is not one of its options (${field.options.join(", ")}).`,
+      });
+    }
+    if (!isOneOf(NAV_ICON_KEYS, icon)) {
+      throw bootRuleError(ENTITY_SELECT_IMAGE_RULES.selectOptionIconInvalid, {
+        message:
+          `[Feature ${featureName}] Entity select field "${path}" optionIcons["${optionValue}"] is ` +
+          `"${String(icon)}" — expected a key of NAV_ICON_KEYS.`,
+      });
+    }
+  }
+}
+
 export function validateEntitySelectOptionsQuery(feature: FeatureDefinition): void {
   for (const [entityName, entity] of Object.entries(feature.entities ?? {})) {
     for (const [fieldName, field] of Object.entries(entity.fields)) {
       assertNoSelectOptionsQuery(field, `${entityName}.${fieldName}`, feature.name);
       assertSelectOptionTones(field, `${entityName}.${fieldName}`, feature.name);
+      assertSelectOptionIcons(field, `${entityName}.${fieldName}`, feature.name);
       assertRadioVariantIsRadio(
         field,
         `[Feature ${feature.name}] Entity select field "${entityName}.${fieldName}"`,
