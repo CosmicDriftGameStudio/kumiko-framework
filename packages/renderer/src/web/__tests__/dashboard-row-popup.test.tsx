@@ -46,21 +46,27 @@ const taskDetail: ProjectionDetailScreenDefinition = {
   layout: { sections: [{ id: "main", title: "Main", fields: ["title"] }] },
 };
 
-const dashboard = (presentation: "page" | "popup"): DashboardScreenDefinition => {
+const dashboard = (
+  presentation: "page" | "popup",
+  paramField = "target",
+): DashboardScreenDefinition => {
   const panel: DashboardListPanel = {
     kind: "list",
     id: "open",
     label: "Open tasks",
     query: "demo:query:task:list",
     columns: [{ field: "title" }],
-    rowLink: { screen: "task-detail", paramField: "target", presentation },
+    rowLink: { screen: "task-detail", paramField, presentation },
   };
   return { id: "home", type: "dashboard", panels: [panel] } satisfies DashboardScreenDefinition;
 };
 
-const ROWS = [{ id: "t0", title: "Task 0", target: { entityId: "e0" } }];
+const ROWS = [{ id: "t0", title: "Task 0", target: { entityId: "e0" }, taskId: "e0" }];
 
-function renderPopupDashboard(presentation: "page" | "popup"): {
+function renderPopupDashboard(
+  presentation: "page" | "popup",
+  paramField = "target",
+): {
   readonly queries: string[];
   readonly detailIds: unknown[];
 } {
@@ -77,7 +83,7 @@ function renderPopupDashboard(presentation: "page" | "popup"): {
       return ok({});
     },
   });
-  const home = dashboard(presentation);
+  const home = dashboard(presentation, paramField);
   const schema: FeatureSchema = {
     featureName: "demo",
     entities: {},
@@ -140,6 +146,15 @@ describe("dashboard list row popup", () => {
         listLoadsBefore,
       ),
     );
+  });
+
+  test("a plain string paramField value becomes the record id of the link", async () => {
+    setViewportWidth(1280);
+    renderPopupDashboard("page", "taskId");
+    await waitFor(() => screen.getByText("Task 0"));
+    const link = screen.getByRole("link", { name: "Open" });
+    expect(link.getAttribute("href")).toContain("task-detail");
+    expect(link.getAttribute("href")).toContain("e0");
   });
 
   test("without presentation popup the row click navigates and no popup opens", async () => {

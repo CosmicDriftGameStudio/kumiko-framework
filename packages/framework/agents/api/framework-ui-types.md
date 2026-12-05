@@ -219,6 +219,7 @@ type DashboardChartSpec = { // Chart look and data contract shared by the dashbo
   thresholds?: DashboardChartThreshold[]; // Only for chart "timeseries": dashed horizontal limit lines in the tone's theme color, each with an optional label at its left end; the y axis always reaches the highest one with some room above.
   yMax?: number; // Only for chart "timeseries": fixed top of the y axis, e.g. 100 for a percentage, so the axis reads 0 to 100 instead of following the data and thresholds.
   plotHeight?: number; // Only for chart "timeseries": plot height in px.
+  yAxisLabel?: string; // Only for chart "timeseries" and "stacked-bars": i18n key of a small caption above the y axis, e.g. what the numbers count.
 };
 type DashboardChartThreshold = { // Horizontal limit line across the plot; `label` is an i18n key shown at the left end of the line, `tone` defaults to "neutral".
   value: number;

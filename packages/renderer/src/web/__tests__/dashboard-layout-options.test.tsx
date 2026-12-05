@@ -88,6 +88,50 @@ describe("dashboard chart and list options", () => {
     expect(svg?.getAttribute("class")).not.toContain("h-16");
   });
 
+  const yLabels = (): string[] =>
+    Array.from(screen.getByTestId("dashboard-chart-main").querySelectorAll("[data-y-label]")).map(
+      (el) => el.textContent ?? "",
+    );
+
+  test("a timeseries chart draws a y axis with whole-number ticks for count data", async () => {
+    renderDashboard(chartScreen("timeseries"), {
+      "demo:query:metric:chart": () =>
+        ok({ windowStartMs: day1, windowEndMs: day3, points: dayPoints([0, 1, 1]) }),
+    });
+    await waitFor(() => screen.getByTestId("dashboard-chart-main"));
+    expect(yLabels()).toEqual(["0", "1"]);
+  });
+
+  test("a tall timeseries plot draws five round ticks", async () => {
+    renderDashboard(chartScreen("timeseries", { plotHeight: 150 }), {
+      "demo:query:metric:chart": () =>
+        ok({ windowStartMs: day1, windowEndMs: day3, points: dayPoints([0, 40, 80]) }),
+    });
+    await waitFor(() => screen.getByTestId("dashboard-chart-main"));
+    expect(yLabels()).toEqual(["0", "20", "40", "60", "80"]);
+  });
+
+  test("yAxisLabel captions the y axis of timeseries and stacked-bars", async () => {
+    const handler = {
+      "demo:query:metric:chart": () =>
+        ok({ windowStartMs: day1, windowEndMs: day3, points: dayPoints([0, 1, 1]) }),
+    };
+    renderDashboard(chartScreen("timeseries", { yAxisLabel: "Sign-ups" }), handler);
+    await waitFor(() => screen.getByTestId("dashboard-chart-main-y-label"));
+    expect(screen.getByTestId("dashboard-chart-main-y-label").textContent).toBe("Sign-ups");
+  });
+
+  test("stacked-bars with whole counts up to 1 labels the axis 0 and 1 only", async () => {
+    renderDashboard(chartScreen("stacked-bars", { yAxisLabel: "Sign-ups" }), {
+      "demo:query:metric:chart": () =>
+        ok({ windowStartMs: day1, windowEndMs: day3, points: dayPoints([0, 1, 1]) }),
+    });
+    await waitFor(() => screen.getByTestId("dashboard-chart-main-y-label"));
+    const chart = screen.getByTestId("dashboard-chart-main");
+    expect(chart.textContent).not.toContain("0.5");
+    expect(chart.textContent).not.toContain("0,5");
+  });
+
   test("an ellipsis column stays on one line, free text keeps wrapping", async () => {
     renderDashboard(
       {

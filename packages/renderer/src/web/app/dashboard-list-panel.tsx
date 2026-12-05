@@ -146,7 +146,12 @@ function rowLinkResolverOf(
     return (row) => link(undefined, row);
   }
   const { paramField, screen } = rowLink;
-  return (row) => resolveScreenLink(screen, paramField === undefined ? undefined : row[paramField]);
+  return (row) => {
+    const value = paramField === undefined ? undefined : row[paramField];
+    // A plain string is the record id; an object is the row's own link params (entityId plus search params).
+    if (typeof value !== "string") return resolveScreenLink(screen, value);
+    return resolveScreenLink(screen, value === "" ? undefined : { entityId: value });
+  };
 }
 
 // A declared FormatSpec formats the cell as in an entityList; the query sends raw ISO dates.
