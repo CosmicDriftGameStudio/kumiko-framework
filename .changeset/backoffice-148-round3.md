@@ -4,7 +4,7 @@
 "@cosmicdrift/kumiko-framework": patch
 ---
 
-A select facet takes `allLabel: false` (no "All" chip), image-only columns keep a screen-reader header, a projectionDetail header action can be `kind: "download"`, `namedFilterFacet.placement: "first"` draws named filters before the facets, a dashboard list panel takes `footnote`, and a projectionList takes `defaultFilters` like an entityList.
+A select facet takes `allLabel: false` (no "All" chip), image-only columns keep a screen-reader header, a projectionDetail header action can be `kind: "download"`, `namedFilterFacet.placement: "first"` draws named filters before the facets, a dashboard list panel takes `footnote`, and a projectionList takes `defaultFilters` like an entityList. The facet reset button shows only while the selection differs from `defaultFilters` (`DataTableProps.defaultFilterValues`), a relatedList reset returns to its `defaultFilters`, pressing the active chip of an `allLabel: false` facet without a default clears it, a projectionList footnote sits inside the card under the pager, and an image url that fails to load shows the same placeholder as a missing file. An explicit `toolbarActionsPlacement: "header"` puts every toolbar action without confirm into the page header with its own style; the default still promotes only primary ones.
 
 <!-- kumiko-changes
 feature: renderer

@@ -864,7 +864,7 @@ export type EntityListScreenDefinition = {
   readonly toolbarSort?: true;
   /** "pills": below `sm` the select facets render as rounded pill triggers with a stronger border; from `sm` up unchanged. */
   readonly narrowFacets?: ListNarrowFacets;
-  /** "toolbar": from `md` up the `toolbarActions` end the filter row, after the "Sorted by" select and the create button, instead of standing in the page header. Below `md` they stay in the header. Default "header". Needs `toolbarActions`. */
+  /** "toolbar": from `md` up the `toolbarActions` end the filter row, after the "Sorted by" select and the create button, instead of standing in the page header. Below `md` they stay in the header. Default "header": only `style: "primary"` actions without confirm stand in the page header. Set "header" explicitly and every action without confirm stands there, with its own style. Needs `toolbarActions`. */
   readonly toolbarActionsPlacement?: ListToolbarActionsPlacement;
   /** General help of the page: a button labelled "Explanations" (icon only below `sm`) in the shell header opens a drawer with the sections. */
   readonly pageHelp?: PageHelpSpec;

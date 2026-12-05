@@ -661,6 +661,7 @@ function relatedListSearchFilterProps({
   setSearch,
   filterFacets,
   filters,
+  defaultFilters,
   onFilterChange,
   onFilterReset,
 }: {
@@ -669,6 +670,7 @@ function relatedListSearchFilterProps({
   readonly setSearch: (value: string) => void;
   readonly filterFacets: readonly DataTableFacet[];
   readonly filters: Readonly<Record<string, readonly string[]>>;
+  readonly defaultFilters: Readonly<Record<string, readonly string[]>>;
   readonly onFilterChange: (field: string, values: readonly string[]) => void;
   readonly onFilterReset: () => void;
 }) {
@@ -681,6 +683,7 @@ function relatedListSearchFilterProps({
     ...(filterFacets.length > 0 && {
       filterFacets,
       filterValues: filters,
+      defaultFilterValues: defaultFilters,
       onFilterChange,
       onFilterReset,
     }),
@@ -909,8 +912,17 @@ export function RelatedListSection({
   // stable URL key to namespace against — the section's sort is local for the
   // same reason. With `table.rememberState` the state is seeded from and written back to
   // the list-state store instead, so it survives a reload.
-  const { search, filters, sort, setSearch, setFilters, setSort, listTable, groupField } =
-    useRelatedListState(section, nav.route?.screenId);
+  const {
+    search,
+    filters,
+    defaultFilters,
+    sort,
+    setSearch,
+    setFilters,
+    setSort,
+    listTable,
+    groupField,
+  } = useRelatedListState(section, nav.route?.screenId);
 
   const { facetSpecs, filterFacets, filterPayload, handleFacetOptions } = useRelatedListFacets(
     section,
@@ -942,7 +954,8 @@ export function RelatedListSection({
       setFilters((prev) => ({ ...prev, [field]: values })),
     [setFilters],
   );
-  const onFilterReset = useCallback(() => setFilters({}), [setFilters]);
+  // Back to the opening selection: with no "All" chip an empty one would leave nothing chosen.
+  const onFilterReset = useCallback(() => setFilters(defaultFilters), [setFilters, defaultFilters]);
 
   // Same execution path as projectionList's rowActions (kumiko-screen.tsx) —
   // a relatedList row has the identical "no guaranteed id field" shape a
@@ -1105,6 +1118,7 @@ export function RelatedListSection({
               setSearch,
               filterFacets,
               filters,
+              defaultFilters,
               onFilterChange,
               onFilterReset,
             })}

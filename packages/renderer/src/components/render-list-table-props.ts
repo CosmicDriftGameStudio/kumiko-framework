@@ -78,6 +78,7 @@ export function tableFilterProps(
   p: Pick2<
     | "filterFacets"
     | "filterValues"
+    | "defaultFilterValues"
     | "onFilterChange"
     | "onFilterReset"
     | "dateRangeFacets"
@@ -87,6 +88,7 @@ export function tableFilterProps(
   const {
     filterFacets,
     filterValues,
+    defaultFilterValues,
     onFilterChange,
     onFilterReset,
     dateRangeFacets,
@@ -95,6 +97,7 @@ export function tableFilterProps(
   return {
     ...(filterFacets !== undefined && { filterFacets }),
     ...(filterValues !== undefined && { filterValues }),
+    ...(defaultFilterValues !== undefined && { defaultFilterValues }),
     ...(onFilterChange !== undefined && { onFilterChange }),
     ...(onFilterReset !== undefined && { onFilterReset }),
     ...(dateRangeFacets !== undefined && { dateRangeFacets }),

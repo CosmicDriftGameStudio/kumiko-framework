@@ -114,8 +114,16 @@ describe("record-detail-layout showcase — registration", () => {
     const screen = registry.getScreen("order-desk:screen:order-detail");
     if (screen?.type !== "projectionDetail") throw new Error("expected projectionDetail");
     expect(screen.layout.sections.find((s) => s.id === "payments")).toMatchObject({
-      facets: [{ field: "status", allLabel: "order-desk.payments.all" }],
+      facets: [
+        { field: "status", allLabel: "order-desk.payments.all" },
+        { field: "method", allLabel: false },
+      ],
     });
+    // `method` has no `defaultFilters` entry, so its active chip can be pressed again to clear it.
+    expect(
+      (screen.layout.sections.find((s) => s.id === "payments") as { defaultFilters?: unknown })
+        .defaultFilters,
+    ).toBeUndefined();
   });
 
   test("orders-by-chip opens on a status segment without an All entry and lists the named filters first", () => {

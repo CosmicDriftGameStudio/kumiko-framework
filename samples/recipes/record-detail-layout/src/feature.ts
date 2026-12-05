@@ -183,13 +183,20 @@ export function createOrderDeskFeature(): FeatureDefinition {
       name: "order:payments",
       schema: filteredRowsSchema,
       handler: async (query) => {
-        const statuses = query.payload.filters?.find((f) => f.field === "status")?.value;
+        const chosen = (field: string) =>
+          query.payload.filters?.find((f) => f.field === field)?.value;
+        const statuses = chosen("status");
+        const methods = chosen("method");
         const rows = [
           { paidAt: "2026-08-21", amount: 93600, method: "card", status: "settled" },
           { paidAt: "2026-08-25", amount: 31200, method: "invoice", status: "pending" },
         ];
         return {
-          rows: statuses === undefined ? rows : rows.filter((r) => statuses.includes(r.status)),
+          rows: rows.filter(
+            (r) =>
+              (statuses === undefined || statuses.includes(r.status)) &&
+              (methods === undefined || methods.includes(r.method)),
+          ),
         };
       },
       access: accessRoles,

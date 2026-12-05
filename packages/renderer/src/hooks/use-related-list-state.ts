@@ -41,5 +41,5 @@ export function useRelatedListState(
     schemaColumns,
     local: { atDefault: local.atDefault, reset: local.reset },
   });
-  return { ...local, listTable, groupField };
+  return { ...local, defaultFilters, listTable, groupField };
 }

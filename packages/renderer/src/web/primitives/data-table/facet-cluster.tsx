@@ -11,6 +11,7 @@ type FacetClusterProps = Pick<
   DataTableProps,
   | "filterFacets"
   | "filterValues"
+  | "defaultFilterValues"
   | "onFilterChange"
   | "onFilterReset"
   | "dateRangeFacets"
@@ -55,10 +56,35 @@ function FacetResetButton({ onReset }: { readonly onReset: () => void }): ReactN
   );
 }
 
+function sameSelection(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((value) => b.includes(value));
+}
+
+// A list that opens on its defaults is not "filtered" until the user moves away from them.
+function differsFromDefaults(
+  filterValues: Readonly<Record<string, readonly string[]>> | undefined,
+  defaults: Readonly<Record<string, readonly string[]>> | undefined,
+): boolean {
+  const fields = new Set([...Object.keys(filterValues ?? {}), ...Object.keys(defaults ?? {})]);
+  return [...fields].some(
+    (field) => !sameSelection(filterValues?.[field] ?? [], defaults?.[field] ?? []),
+  );
+}
+
+// Without an "All" chip the active chip is the only way back to "no filter", unless a default always keeps one chosen.
+function isDeselectable(
+  facet: NonNullable<FacetClusterProps["filterFacets"]>[number],
+  defaults: FacetClusterProps["defaultFilterValues"],
+): boolean {
+  const hasAllChip = facet.chips?.some((chip) => chip.values.length === 0) === true;
+  return facet.chips !== undefined && !hasAllChip && (defaults?.[facet.field]?.length ?? 0) === 0;
+}
+
 /** The toolbar's filter controls; undefined when the list has none. */
 export function buildFacetCluster({
   filterFacets,
   filterValues,
+  defaultFilterValues,
   onFilterChange,
   onFilterReset,
   dateRangeFacets,
@@ -77,7 +103,7 @@ export function buildFacetCluster({
   const hasRangeFacets =
     rangeFacets !== undefined && rangeFacets.length > 0 && onRangeChange !== undefined;
   const hasActiveFilters =
-    filterValues !== undefined && Object.values(filterValues).some((v) => v.length > 0);
+    filterValues !== undefined && differsFromDefaults(filterValues, defaultFilterValues);
   const showsResetAll = resetAll?.active === true;
   if (
     !hasFacets &&
@@ -97,6 +123,7 @@ export function buildFacetCluster({
             facet={facet}
             selected={filterValues?.[facet.field] ?? []}
             onChange={onFilterChange}
+            deselectable={isDeselectable(facet, defaultFilterValues)}
             dense={dense}
             pill={pills}
           />

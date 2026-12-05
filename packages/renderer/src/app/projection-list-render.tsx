@@ -119,6 +119,7 @@ export function renderProjectionList(model: ProjectionListRenderModel): ReactNod
         dateRangeFacets,
         urlState,
         query.activeNamedFilter,
+        query.defaultFilters,
       )}
     />
   );

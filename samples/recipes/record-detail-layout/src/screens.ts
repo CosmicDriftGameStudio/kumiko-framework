@@ -510,6 +510,18 @@ export const orderDetailScreen: ScreenDefinition = {
               { value: "pending", label: "order-desk.payments.pending" },
             ],
           },
+          // `allLabel: false` and no `defaultFilters` entry: pressing the active chip clears the facet again.
+          {
+            field: "method",
+            type: "select",
+            display: "chips",
+            allLabel: false,
+            label: "order-desk.col.method",
+            options: [
+              { value: "card", label: "order-desk.payments.card" },
+              { value: "invoice", label: "order-desk.payments.invoice" },
+            ],
+          },
         ],
         rowTone: [
           // `fill` tints the row (4 % of the tone) and draws no stripe.

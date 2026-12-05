@@ -83,6 +83,8 @@ export const ORDER_DESK_I18N = {
   "order-desk.payments.all": { en: "Every payment" },
   "order-desk.payments.settled": { en: "Settled" },
   "order-desk.payments.pending": { en: "Pending" },
+  "order-desk.payments.card": { en: "Card" },
+  "order-desk.payments.invoice": { en: "Invoice" },
   "order-desk.status.processing": { en: "Processing" },
   "order-desk.status.shipped": { en: "Shipped" },
   "order-desk.status.closing": { en: "Closing" },

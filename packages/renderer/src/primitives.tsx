@@ -881,6 +881,10 @@ export type DataTableProps = {
   readonly filterFacets?: readonly DataTableFacet[];
   /** Currently selected values for each facet field, supplied by URL state. */
   readonly filterValues?: Readonly<Record<string, readonly string[]>>;
+  /** The selection each facet opens with (`defaultFilters`). The reset button shows only while
+   *  `filterValues` differs from it, and a chip facet without an "All" chip can be unselected
+   *  only for a field that has no default. */
+  readonly defaultFilterValues?: Readonly<Record<string, readonly string[]>>;
   /** Toggling a facet value: the caller updates URL state and refetches. */
   readonly onFilterChange?: (field: string, values: readonly string[]) => void;
   /** Clears all active facets. The renderer shows the reset button only when

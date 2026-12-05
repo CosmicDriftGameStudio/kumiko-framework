@@ -55,7 +55,9 @@ export function DefaultDataTable(props: DataTableProps): ReactNode {
       {hasToolbar && renderToolbar(model, facetCluster)}
       {!mergesDescription && model.fillsHeight && renderToolbarDescription(model, hasToolbar)}
       {props.bodyOverride ?? renderTableContent(model)}
-      {model.footnote !== undefined && <ListFootnote text={model.footnote} />}
+      {props.bodyOverride !== undefined && model.footnote !== undefined && (
+        <ListFootnote text={model.footnote} />
+      )}
     </div>
   );
 }

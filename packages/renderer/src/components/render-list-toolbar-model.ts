@@ -9,8 +9,13 @@ import type { ToolbarActionButton } from "./render-list-toolbar-action.tsx";
 
 // Icon-less actions are promoted too; on phones the call site falls back to a
 // "plus" icon, on desktop the label carries the action.
-function isHeaderPromotableToolbarAction(action: ToolbarActionButton): boolean {
-  return action.style === "primary" && !needsActionConfirm(action);
+// An explicit "header" placement takes every action without confirm, whatever its style;
+// the default only promotes primary ones.
+function isHeaderPromotableToolbarAction(
+  action: ToolbarActionButton,
+  placement: ListToolbarActionsPlacement | undefined,
+): boolean {
+  return (placement === "header" || action.style === "primary") && !needsActionConfirm(action);
 }
 
 type ToolbarModelInput = {
@@ -62,7 +67,9 @@ export function splitToolbarActions(input: ToolbarModelInput): ToolbarActionSpli
   // menu: the header has no room for labelled actions.
   const promotedToolbarActions =
     pageHeaderSlotAvailable && !actionsInToolbar
-      ? (toolbarActions?.filter(isHeaderPromotableToolbarAction) ?? [])
+      ? (toolbarActions?.filter((a) =>
+          isHeaderPromotableToolbarAction(a, toolbarActionsPlacement),
+        ) ?? [])
       : [];
   // Several icon-less actions would otherwise all show the same fallback "plus" icon.
   const promotedInOverflowMenu =

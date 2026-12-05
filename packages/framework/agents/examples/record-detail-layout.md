@@ -1192,8 +1192,16 @@ describe("record-detail-layout showcase — registration", () => {
     const screen = registry.getScreen("order-desk:screen:order-detail");
     if (screen?.type !== "projectionDetail") throw new Error("expected projectionDetail");
     expect(screen.layout.sections.find((s) => s.id === "payments")).toMatchObject({
-      facets: [{ field: "status", allLabel: "order-desk.payments.all" }],
+      facets: [
+        { field: "status", allLabel: "order-desk.payments.all" },
+        { field: "method", allLabel: false },
+      ],
     });
+    // `method` has no `defaultFilters` entry, so its active chip can be pressed again to clear it.
+    expect(
+      (screen.layout.sections.find((s) => s.id === "payments") as { defaultFilters?: unknown })
+        .defaultFilters,
+    ).toBeUndefined();
   });
 
   test("orders-by-chip opens on a status segment without an All entry and lists the named filters first", () => {
@@ -1930,13 +1938,20 @@ export function createOrderDeskFeature(): FeatureDefinition {
       name: "order:payments",
       schema: filteredRowsSchema,
       handler: async (query) => {
-        const statuses = query.payload.filters?.find((f) => f.field === "status")?.value;
+        const chosen = (field: string) =>
+          query.payload.filters?.find((f) => f.field === field)?.value;
+        const statuses = chosen("status");
+        const methods = chosen("method");
         const rows = [
           { paidAt: "2026-08-21", amount: 93600, method: "card", status: "settled" },
           { paidAt: "2026-08-25", amount: 31200, method: "invoice", status: "pending" },
         ];
         return {
-          rows: statuses === undefined ? rows : rows.filter((r) => statuses.includes(r.status)),
+          rows: rows.filter(
+            (r) =>
+              (statuses === undefined || statuses.includes(r.status)) &&
+              (methods === undefined || methods.includes(r.method)),
+          ),
         };
       },
       access: accessRoles,
@@ -2117,6 +2132,8 @@ export const ORDER_DESK_I18N = {
   "order-desk.payments.all": { en: "Every payment" },
   "order-desk.payments.settled": { en: "Settled" },
   "order-desk.payments.pending": { en: "Pending" },
+  "order-desk.payments.card": { en: "Card" },
+  "order-desk.payments.invoice": { en: "Invoice" },
   "order-desk.status.processing": { en: "Processing" },
   "order-desk.status.shipped": { en: "Shipped" },
   "order-desk.status.closing": { en: "Closing" },
@@ -3280,6 +3297,18 @@ export const orderDetailScreen: ScreenDefinition = {
             options: [
               { value: "settled", label: "order-desk.payments.settled" },
               { value: "pending", label: "order-desk.payments.pending" },
+            ],
+          },
+          // `allLabel: false` and no `defaultFilters` entry: pressing the active chip clears the facet again.
+          {
+            field: "method",
+            type: "select",
+            display: "chips",
+            allLabel: false,
+            label: "order-desk.col.method",
+            options: [
+              { value: "card", label: "order-desk.payments.card" },
+              { value: "invoice", label: "order-desk.payments.invoice" },
             ],
           },
         ],

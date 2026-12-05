@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { PhotoGridProps } from "../../index.ts";
 import { cn } from "../lib/cn.ts";
-import { FileThumbnail } from "./file-thumbnail.tsx";
+import { FileThumbnail, UrlThumbnail } from "./file-thumbnail.tsx";
 
 type PhotoTile = PhotoGridProps["tiles"][number];
 
@@ -15,13 +15,7 @@ function PhotoTileImage({ tile }: { readonly tile: PhotoTile }): ReactNode {
   return (
     <div className="relative">
       {tile.imageId === undefined && tile.imageUrl !== undefined ? (
-        <img
-          src={tile.imageUrl}
-          alt=""
-          loading="lazy"
-          referrerPolicy="no-referrer"
-          className={TILE_IMAGE_CLASS}
-        />
+        <UrlThumbnail url={tile.imageUrl} className={TILE_IMAGE_CLASS} />
       ) : (
         <FileThumbnail fileId={tile.imageId ?? ""} className={TILE_IMAGE_CLASS} />
       )}

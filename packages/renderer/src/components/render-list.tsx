@@ -93,6 +93,7 @@ export function RenderList(props: RenderListProps): ReactNode {
     toolbarActions,
     filterFacets,
     filterValues,
+    defaultFilterValues,
     onFilterChange,
     onFilterReset,
     dateRangeFacets,
@@ -257,6 +258,7 @@ export function RenderList(props: RenderListProps): ReactNode {
         {...tableFilterProps({
           filterFacets,
           filterValues,
+          defaultFilterValues,
           onFilterChange,
           onFilterReset,
           dateRangeFacets,

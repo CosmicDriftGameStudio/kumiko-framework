@@ -506,6 +506,7 @@ type DataTableProps = DataTableTableBlock & {
   toolbarEnd?: ReactNode; // Toolbar slot on the right, typically for a + New button, filters, or a view switch.
   filterFacets?: DataTableFacet[]; // Faceted filter dropdowns for select/boolean fields.
   filterValues?: Readonly<Record<string, string[]>>; // Currently selected values for each facet field, supplied by URL state.
+  defaultFilterValues?: Readonly<Record<string, string[]>>; // The selection each facet opens with (`defaultFilters`).
   onFilterChange?: (field: string, values: string[]) => void; // Toggling a facet value: the caller updates URL state and refetches.
   onFilterReset?: () => void; // Clears all active facets.
   dateRangeFacets?: DataTableDateRangeFacet[]; // Time-range filters beside the facet dropdowns.
@@ -1613,6 +1614,7 @@ type RenderListProps = DataTableTableBlockProps & {
   toolbarActions?: ToolbarActionButton[]; // Toolbar actions in the list header in resolved form.
   filterFacets?: DataTableFacet[]; // Faceted filter dropdowns.
   filterValues?: Readonly<Record<string, string[]>>; // Currently selected facet values by field (from URL state).
+  defaultFilterValues?: Readonly<Record<string, string[]>>; // Facet selection a fresh list opens with; forwarded to `DataTableProps.defaultFilterValues`.
   onFilterChange?: (field: string, values: string[]) => void; // Toggles a facet value (sets URL state and refetches).
   onFilterReset?: () => void; // Reset aller aktiven Facets.
   dateRangeFacets?: DataTableDateRangeFacet[]; // Time-range filters — forwarded to the DataTable.

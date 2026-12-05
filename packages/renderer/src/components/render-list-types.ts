@@ -105,6 +105,8 @@ export type RenderListProps = {
   readonly filterFacets?: readonly DataTableFacet[];
   /** Currently selected facet values by field (from URL state). */
   readonly filterValues?: Readonly<Record<string, readonly string[]>>;
+  /** Facet selection a fresh list opens with; forwarded to `DataTableProps.defaultFilterValues`. */
+  readonly defaultFilterValues?: Readonly<Record<string, readonly string[]>>;
   /** Toggles a facet value (sets URL state and refetches). */
   readonly onFilterChange?: (field: string, values: readonly string[]) => void;
   /** Reset aller aktiven Facets. */
