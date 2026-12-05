@@ -8,9 +8,9 @@ import { getTemporal } from "../time/index.ts";
 //     (PNG/JPG/PDF/MP4/...).
 //   - DEFLATE requires zlib and per-entry buffering, which defeats streaming.
 //
-// **Streaming:** The caller provides `AsyncIterable<ZipEntry>`, and each entry
-// has `data: AsyncIterable<Uint8Array>`. ZIP bytes are yielded chunk by chunk.
-// The storage provider's writeStream consumes them directly.
+// **Streaming:** The caller provides `AsyncIterable<ZipEntry>`. A `data` entry is collected in memory
+// (one at a time); an `open` entry is written while it is read, with a data descriptor (bit 3).
+// ZIP bytes are yielded chunk by chunk; the storage provider's writeStream consumes them directly.
 //
 // **ZIP standard:** APPNOTE.TXT v6.3.10 (April 2022). STORE method, no ZIP64
 // (maximum 4 GB per entry and 65535 entries). ZIP64 support is needed before
@@ -46,28 +46,50 @@ const UNIX_REGULAR_FILE_0644 = 0o100644 << 16; // 0x81a40000
 const ZIP_MAX_ENTRY_SIZE = 0xffffffff; // uint32 → 4 GB
 const ZIP_MAX_ENTRIES = 0xffff; // uint16 → 65535
 
-export interface ZipEntry {
+// General Purpose Flag Bit 3 (0x0008): CRC32 and sizes are not in the local header
+// but follow the data in a data descriptor, so a body can be written while it is read.
+const STREAMED_FLAGS = GENERAL_PURPOSE_FLAGS | 0x0008;
+const DATA_DESCRIPTOR_SIG = 0x08074b50;
+const DATA_DESCRIPTOR_BYTES = 16;
+
+type ZipEntryBase = {
   /** Path inside the ZIP, slash-separated and UTF-8 encoded (general-purpose flag bit 11). */
   readonly path: string;
-  /** Body as an AsyncIterable; it may be generated lazily to avoid upfront memory use. */
-  readonly data: AsyncIterable<Uint8Array>;
   /**
    * Optional modification time. Defaults to the current time and uses the ZIP
    * MS-DOS format with two-second precision. Set the generation timestamp on
    * every entry when consistent audit-trail timestamps are required.
    */
   readonly mtime?: InstanceType<ReturnType<typeof getTemporal>["Instant"]>;
-}
+};
+
+/** Body collected in memory (one entry at a time), CRC32 and sizes in the local header. */
+export type ZipBufferedEntry = ZipEntryBase & {
+  /** Body as an AsyncIterable; it may be generated lazily to avoid upfront memory use. */
+  readonly data: AsyncIterable<Uint8Array>;
+  readonly open?: never;
+};
+
+/** Body written while it is read: bit 3 plus data descriptor, nothing is buffered. */
+export type ZipStreamedEntry = ZipEntryBase & {
+  /**
+   * Called when the entry's turn comes (entries are opened one after another, never
+   * in parallel). A thrown error, or an error of the returned stream, aborts the whole archive.
+   */
+  readonly open: () => Promise<ReadableStream<Uint8Array> | Uint8Array>;
+  readonly data?: never;
+};
+
+export type ZipEntry = ZipBufferedEntry | ZipStreamedEntry;
 
 /**
  * Creates a ZIP stream as `AsyncIterable<Uint8Array>`. The caller, such as
  * `FileStorageProvider.writeStream`, consumes the output chunk by chunk.
  *
- * Each entry's body is collected in memory before its local file header is
- * emitted because non-seekable storage providers cannot use a streaming data
- * descriptor, and the header must contain the CRC32 and size. This limits
- * memory use to one entry body at a time; ZIP64 plus streaming descriptors
- * would be needed for larger single files.
+ * Entries with `data` are collected in memory (one at a time) so the local header
+ * carries CRC32 and size. Entries with `open` are streamed with a data descriptor
+ * (bit 3), which needs no seeking in the output and no buffering; use them for
+ * large bodies. Without ZIP64 each entry stays below 4 GB.
  */
 export async function* createZipStream(
   entries: AsyncIterable<ZipEntry>,
@@ -76,50 +98,55 @@ export async function* createZipStream(
   let offset = 0; // Tracks the local-header offset for each central-directory entry
 
   for await (const entry of entries) {
-    // Collect the body before writing the local file header: non-seekable storage
-    // providers cannot use a streaming data descriptor, and a two-pass read
-    // would be required otherwise.
-    const body = await collectBody(entry.data);
-
-    // STORE without ZIP64 uses uint32 sizes. Fail early instead of allowing integer
-    // wraparound to produce a corrupt ZIP with incorrect sizes.
-    if (body.byteLength > ZIP_MAX_ENTRY_SIZE) {
-      throw new Error(
-        `ZIP-Entry "${entry.path}" exceeds 4 GB limit (${body.byteLength} bytes). ` +
-          `STORE-mode without ZIP64-extension caps at uint32. ` +
-          `Add ZIP64-support before exporting >4 GB single-files.`,
-      );
-    }
     if (centralDirRecords.length >= ZIP_MAX_ENTRIES) {
       throw new Error(
         `ZIP archive exceeds ${ZIP_MAX_ENTRIES}-entry limit. ` +
           `Add ZIP64-support before exporting >${ZIP_MAX_ENTRIES} entries.`,
       );
     }
-
-    const crc = crc32(body);
-    const size = body.byteLength;
     const filenameBytes = new TextEncoder().encode(entry.path);
     const dosTime = toDosTime(entry.mtime ?? getTemporal().Now.instant());
+    const entryOffset = offset;
+    let crc: number;
+    let size: number;
+    let flags: number;
 
-    // Local File Header
-    const lfh = new Uint8Array(30 + filenameBytes.byteLength);
-    const lfhView = new DataView(lfh.buffer);
-    lfhView.setUint32(0, LOCAL_FILE_HEADER_SIG, true);
-    lfhView.setUint16(4, ZIP_VERSION_NEEDED, true);
-    lfhView.setUint16(6, GENERAL_PURPOSE_FLAGS, true);
-    lfhView.setUint16(8, ZIP_METHOD_STORE, true);
-    lfhView.setUint16(10, dosTime.time, true);
-    lfhView.setUint16(12, dosTime.date, true);
-    lfhView.setUint32(14, crc, true);
-    lfhView.setUint32(18, size, true); // compressed size = uncompressed (STORE)
-    lfhView.setUint32(22, size, true);
-    lfhView.setUint16(26, filenameBytes.byteLength, true);
-    lfhView.setUint16(28, 0, true); // extra field length
-    lfh.set(filenameBytes, 30);
-
-    yield lfh;
-    yield body;
+    if (entry.open !== undefined) {
+      flags = STREAMED_FLAGS;
+      const lfh = localHeader(filenameBytes, dosTime, flags, 0, 0);
+      yield lfh;
+      offset += lfh.byteLength;
+      let state = CRC32_INIT;
+      size = 0;
+      for await (const chunk of chunksOf(await entry.open())) {
+        size += chunk.byteLength;
+        assertEntrySize(entry.path, size);
+        state = crc32Update(state, chunk);
+        offset += chunk.byteLength;
+        yield chunk;
+      }
+      crc = crc32Final(state);
+      const descriptor = new Uint8Array(DATA_DESCRIPTOR_BYTES);
+      const descriptorView = new DataView(descriptor.buffer);
+      descriptorView.setUint32(0, DATA_DESCRIPTOR_SIG, true);
+      descriptorView.setUint32(4, crc, true);
+      descriptorView.setUint32(8, size, true);
+      descriptorView.setUint32(12, size, true);
+      yield descriptor;
+      offset += descriptor.byteLength;
+    } else {
+      flags = GENERAL_PURPOSE_FLAGS;
+      const body = await collectBody(entry.data);
+      size = body.byteLength;
+      // STORE without ZIP64 uses uint32 sizes. Fail early instead of allowing integer
+      // wraparound to produce a corrupt ZIP with incorrect sizes.
+      assertEntrySize(entry.path, size);
+      crc = crc32Final(crc32Update(CRC32_INIT, body));
+      const lfh = localHeader(filenameBytes, dosTime, flags, crc, size);
+      yield lfh;
+      yield body;
+      offset += lfh.byteLength + body.byteLength;
+    }
 
     // Keep central-directory entries until all file bodies have been emitted.
     const cdh = new Uint8Array(46 + filenameBytes.byteLength);
@@ -127,7 +154,7 @@ export async function* createZipStream(
     cdhView.setUint32(0, CENTRAL_DIR_HEADER_SIG, true);
     cdhView.setUint16(4, VERSION_MADE_BY, true);
     cdhView.setUint16(6, ZIP_VERSION_NEEDED, true);
-    cdhView.setUint16(8, GENERAL_PURPOSE_FLAGS, true);
+    cdhView.setUint16(8, flags, true);
     cdhView.setUint16(10, ZIP_METHOD_STORE, true);
     cdhView.setUint16(12, dosTime.time, true);
     cdhView.setUint16(14, dosTime.date, true);
@@ -140,11 +167,9 @@ export async function* createZipStream(
     cdhView.setUint16(34, 0, true); // disk number start
     cdhView.setUint16(36, 0, true); // internal file attrs
     cdhView.setUint32(38, UNIX_REGULAR_FILE_0644, true);
-    cdhView.setUint32(42, offset, true); // local-header-offset
+    cdhView.setUint32(42, entryOffset, true); // local-header-offset
     cdh.set(filenameBytes, 46);
     centralDirRecords.push(cdh);
-
-    offset += lfh.byteLength + body.byteLength;
   }
 
   // Central directory: all entries back to back.
@@ -167,6 +192,60 @@ export async function* createZipStream(
   eocdView.setUint32(16, centralDirStart, true);
   eocdView.setUint16(20, 0, true); // .zip comment length
   yield eocd;
+}
+
+function assertEntrySize(path: string, size: number): void {
+  if (size > ZIP_MAX_ENTRY_SIZE) {
+    throw new Error(
+      `ZIP-Entry "${path}" exceeds 4 GB limit (${size} bytes). ` +
+        `STORE-mode without ZIP64-extension caps at uint32. ` +
+        `Add ZIP64-support before exporting >4 GB single-files.`,
+    );
+  }
+}
+
+function localHeader(
+  filenameBytes: Uint8Array,
+  dosTime: { date: number; time: number },
+  flags: number,
+  crc: number,
+  size: number,
+): Uint8Array {
+  const lfh = new Uint8Array(30 + filenameBytes.byteLength);
+  const view = new DataView(lfh.buffer);
+  view.setUint32(0, LOCAL_FILE_HEADER_SIG, true);
+  view.setUint16(4, ZIP_VERSION_NEEDED, true);
+  view.setUint16(6, flags, true);
+  view.setUint16(8, ZIP_METHOD_STORE, true);
+  view.setUint16(10, dosTime.time, true);
+  view.setUint16(12, dosTime.date, true);
+  view.setUint32(14, crc, true);
+  view.setUint32(18, size, true); // compressed size = uncompressed (STORE)
+  view.setUint32(22, size, true);
+  view.setUint16(26, filenameBytes.byteLength, true);
+  view.setUint16(28, 0, true); // extra field length
+  lfh.set(filenameBytes, 30);
+  return lfh;
+}
+
+async function* chunksOf(
+  source: ReadableStream<Uint8Array> | Uint8Array,
+): AsyncGenerator<Uint8Array> {
+  if (source instanceof Uint8Array) {
+    yield source;
+    return;
+  }
+  const reader = source.getReader();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      yield value;
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
 }
 
 async function collectBody(source: AsyncIterable<Uint8Array>): Promise<Uint8Array> {
@@ -199,15 +278,21 @@ function buildCrcTable(): Uint32Array {
   return table;
 }
 
-function crc32(data: Uint8Array): number {
+const CRC32_INIT = 0xffffffff;
+
+function crc32Update(state: number, data: Uint8Array): number {
   if (!CRC32_TABLE) CRC32_TABLE = buildCrcTable();
-  let crc = 0xffffffff;
+  let crc = state;
   for (let i = 0; i < data.byteLength; i++) {
     const byte = data[i] ?? 0;
     const idx = (crc ^ byte) & 0xff;
     crc = ((CRC32_TABLE[idx] ?? 0) ^ (crc >>> 8)) >>> 0;
   }
-  return (crc ^ 0xffffffff) >>> 0;
+  return crc;
+}
+
+function crc32Final(state: number): number {
+  return (state ^ 0xffffffff) >>> 0;
 }
 
 // MS-DOS date and time encoding for ZIP headers.
