@@ -595,6 +595,7 @@ type EditRelatedListSection = EditSectionPresentation & {
   titleField?: string; // `display: "textBlocks"`: row field printed bold in the block header.
   metaField?: string; // `display: "textBlocks"`: row field printed muted beside the title ("Event name · 30 characters · 27").
   valueField?: string; // `display: "textBlocks"`: row field holding the block text, the text the copy button puts on the clipboard.
+  showHeader?: false; // `false` draws the table without its header row (a short read-only list whose columns explain themselves).
   footnote?: string; // i18n key of a muted note under the list.
   itemNoun?: string; // i18n key holding plural forms for the footer count ("1 Position", "3 Positionen").
   pageSize?: number;
@@ -1173,6 +1174,7 @@ type ListFacetSpec =
     label: string;
     narrowPlacement?: "behind-filter"; // Below `sm` the facet opens behind the filter icon next to the search field.
     display?: "select" | "chips" | "segment"; // How the facet is drawn: a dropdown (default), a row of single-choice chips with an "All" chip, or a segment toggle at the right of the toolbar.
+    allLabel?: string; // i18n key replacing the default "All" chip text (chips and segment display only).
     optionTonesField?: string; // relatedList only: field of the enclosing detail record holding a `{ [optionValue]: ListBadgeTone }` map; a tone from it wins over the option's own `tone`.
     options: { value: string; label: string; tone?: ListBadgeTone; }[];
   }

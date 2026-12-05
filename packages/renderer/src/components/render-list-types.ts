@@ -123,6 +123,10 @@ export type RenderListProps = {
   readonly scrollBody?: boolean;
   /** Forwarded to `DataTableProps.hideCountFooter` (relatedList: the tab label already says how many). */
   readonly hideCountFooter?: boolean;
+  /** Forwarded to `DataTableProps.showHeader` (relatedList `showHeader: false`). */
+  readonly showHeader?: false;
+  /** Forwarded to `DataTableProps.bodyOverride` (relatedList text blocks / photo grid). */
+  readonly bodyOverride?: ReactNode;
   /** Forwarded to `DataTableProps.plainPhoneCards` (relatedList: a history reads as a plain feed on the phone). */
   readonly plainPhoneCards?: boolean;
   /** Forwarded to `DataTableProps.screenPadding` — `true`: the table carries

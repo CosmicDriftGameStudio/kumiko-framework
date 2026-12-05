@@ -532,6 +532,7 @@ type DataTableProps = DataTableTableBlock & {
   chromeless?: boolean; // Drops the table's own rounded/border/card background — for a host that already provides the surrounding boundary (a tab panel) and would otherwise show a card nested inside that boundary.
   headerTone?: "muted"; // "muted": the header row gets the muted background (tabs-mode related list).
   showHeader?: false; // `false` draws the table without its header row (a short read-only list whose columns explain themselves).
+  bodyOverride?: ReactNode; // Drawn in place of the table, cards and pager while the toolbar (search, facets) stays.
   scrollBody?: boolean; // Fills the available height of its flex container and scrolls rows internally instead of growing with row count — for a host that would otherwise have a long table stretch the whole page, or a short table leave dead space below it (a tab panel).
   hideCountFooter?: boolean; // Drops the "n entries" footer of a `scrollBody` table (a pager stays).
   plainPhoneCards?: boolean; // Phone cards as a plain feed: no sort line, the above-title meta joined with commas, the last meta line in the text colour.
@@ -1620,6 +1621,8 @@ type RenderListProps = DataTableTableBlockProps & {
   headerTone?: "muted"; // Forwarded to `DataTableProps.headerTone`.
   scrollBody?: boolean; // Forwarded to `DataTableProps.scrollBody` — bounds the table height and scrolls rows internally instead of growing the page (relatedList in a tabs-mode section).
   hideCountFooter?: boolean; // Forwarded to `DataTableProps.hideCountFooter` (relatedList: the tab label already says how many).
+  showHeader?: false; // Forwarded to `DataTableProps.showHeader` (relatedList `showHeader: false`).
+  bodyOverride?: ReactNode; // Forwarded to `DataTableProps.bodyOverride` (relatedList text blocks / photo grid).
   plainPhoneCards?: boolean; // Forwarded to `DataTableProps.plainPhoneCards` (relatedList: a history reads as a plain feed on the phone).
   screenPadding?: boolean; // Forwarded to `DataTableProps.screenPadding` — `true`: the table carries the shared screen padding because it is the screen body (entityList/ projectionList).
   expandedRowIds?: ReadonlySet<string>; // Forwarded to `DataTableProps.expandedRowIds` / `onToggleRowExpanded` / `renderExpandedRow` (entityList `expandableRow`).

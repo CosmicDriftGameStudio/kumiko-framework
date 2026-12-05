@@ -639,6 +639,7 @@ export type EditRelatedListSectionViewModel = Pick<
   | "titleField"
   | "metaField"
   | "valueField"
+  | "showHeader"
 > & {
   /** Translated `EditRelatedListSection.footnote`. */
   readonly footnote?: string;

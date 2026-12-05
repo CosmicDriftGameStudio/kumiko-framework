@@ -1064,7 +1064,7 @@ export function RelatedListSection({
       <NoticeBanner notice={emptyStateActionError} testId="related-list-empty-state-action-error" />
       <NoticeBanner notice={cellEditError} testId="related-list-cell-edit-error" />
       <ListGroupPageBridges {...aggregates.groupPages} />
-      {tilesOrBlocks !== undefined ? (
+      {tilesOrBlocks !== undefined && filterFacets.length === 0 ? (
         tilesOrBlocks.node
       ) : (
         <PageHeaderSlotAvailableProvider value={false}>
@@ -1097,6 +1097,8 @@ export function RelatedListSection({
               emptyStateContent,
             })}
             {...listTable}
+            {...(section.showHeader === false && { showHeader: false as const })}
+            {...(tilesOrBlocks !== undefined && { bodyOverride: tilesOrBlocks.node })}
             screenPadding={false}
             {...relatedListLookProps({ rowTone, rowStruck, rowFill, aggregates, hideTitle })}
             {...chromelessProp(embedded, framedCard)}

@@ -109,6 +109,8 @@ export function tableLayoutProps(
     | "scrollBody"
     | "hideCountFooter"
     | "plainPhoneCards"
+    | "showHeader"
+    | "bodyOverride"
     | "screenPadding"
     | "expandedRowIds"
     | "onToggleRowExpanded"
@@ -120,6 +122,8 @@ export function tableLayoutProps(
     headerTone,
     scrollBody,
     plainPhoneCards,
+    showHeader,
+    bodyOverride,
     screenPadding,
     expandedRowIds,
     onToggleRowExpanded,
@@ -132,6 +136,8 @@ export function tableLayoutProps(
     ...(scrollBody !== undefined && { scrollBody }),
     ...(hideCountFooter && { hideCountFooter }),
     ...(plainPhoneCards !== undefined && { plainPhoneCards }),
+    ...(showHeader !== undefined && { showHeader }),
+    ...(bodyOverride !== undefined && { bodyOverride }),
     ...(screenPadding !== undefined && { screenPadding }),
     ...(expandedRowIds !== undefined && { expandedRowIds }),
     ...(onToggleRowExpanded !== undefined && { onToggleRowExpanded }),

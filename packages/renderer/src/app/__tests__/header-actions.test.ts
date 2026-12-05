@@ -4,6 +4,7 @@ import {
   compactHeaderPrimary,
   orderPlainHeaderActions,
   primaryHeaderAction,
+  splitHeaderActions,
 } from "../header-actions.ts";
 
 function action(id: string, extra: Partial<RenderEditAction> = {}): RenderEditAction {
@@ -31,6 +32,20 @@ describe("primaryHeaderAction", () => {
   test("without edit the first style:primary action wins, then the first action", () => {
     expect(primaryHeaderAction([archive, activate])?.id).toBe("activate");
     expect(primaryHeaderAction([archive, terminate])?.id).toBe("archive");
+  });
+});
+
+describe("splitHeaderActions", () => {
+  test("the primary leads and the inline actions follow when the primary is not inline", () => {
+    const split = splitHeaderActions([archive, edit, activate], undefined, ["archive"]);
+    expect(split.buttons.map((a) => a.id)).toEqual(["edit", "archive"]);
+    expect(split.menu.map((a) => a.id)).toEqual(["activate"]);
+  });
+
+  test("a primary listed as inline keeps its declared position", () => {
+    const split = splitHeaderActions([archive, edit, activate], undefined, ["archive", "edit"]);
+    expect(split.buttons.map((a) => a.id)).toEqual(["archive", "edit"]);
+    expect(split.menu.map((a) => a.id)).toEqual(["activate"]);
   });
 });
 

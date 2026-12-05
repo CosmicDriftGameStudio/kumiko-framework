@@ -281,7 +281,10 @@ export function resolveProjectionFacetSpecs(
           label: tr(facet.label),
           ...placement,
           ...(facet.display === "chips" || facet.display === "segment"
-            ? { display: facet.display, allLabel: translate("kumiko.list.filter.all") }
+            ? {
+                display: facet.display,
+                allLabel: tr(facet.allLabel ?? "kumiko.list.filter.all"),
+              }
             : {}),
           ...(facet.optionTonesField !== undefined && { optionTonesField: facet.optionTonesField }),
           options: facet.options.map((opt) => ({

@@ -943,6 +943,10 @@ export type DataTableProps = {
   readonly headerTone?: "muted";
   /** `false` draws the table without its header row (a short read-only list whose columns explain themselves). */
   readonly showHeader?: false;
+  /** Drawn in place of the table, cards and pager while the toolbar (search, facets) stays. For a
+   *  host that shows the rows as something other than a table (relatedList text blocks, photo
+   *  grid) but still wants the list's facets. A native DataTable must honour it too. */
+  readonly bodyOverride?: ReactNode;
   /** Fills the available height of its flex container and scrolls rows
    *  internally instead of growing with row count — for a host that would
    *  otherwise have a long table stretch the whole page, or a short table
