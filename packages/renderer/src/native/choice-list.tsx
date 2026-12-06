@@ -47,6 +47,13 @@ const choiceListStyles = createThemedStyles((colors) => {
     texts: { flex: 1, gap: 2 },
     label: { fontSize: MIN_FONT_SIZE, color: colors.foreground, ...font },
     description: { fontSize: 13, color: colors.mutedForeground, ...font },
+    circle: {
+      width: 22,
+      height: 22,
+      borderRadius: 11,
+      borderWidth: 1,
+      borderColor: colors.borderStrong,
+    },
     check: { fontSize: MIN_FONT_SIZE, color: colors.primary, ...font },
   });
 });
@@ -54,10 +61,12 @@ const choiceListStyles = createThemedStyles((colors) => {
 function ChoiceRow({
   option,
   selected,
+  multiple,
   onPick,
 }: {
   readonly option: ChoiceOption;
   readonly selected: boolean;
+  readonly multiple: boolean;
   readonly onPick: (option: ChoiceOption) => void;
 }): ReactNode {
   const styles = useThemedStyles(choiceListStyles);
@@ -78,6 +87,7 @@ function ChoiceRow({
         )}
       </View>
       {selected ? <Text style={styles.check}>✓</Text> : null}
+      {multiple && !selected ? <View testID="choice-unchecked" style={styles.circle} /> : null}
     </Pressable>
   );
 }
@@ -85,10 +95,12 @@ function ChoiceRow({
 export function ChoiceList({
   options,
   isSelected,
+  multiple = false,
   onPick,
 }: {
   readonly options: readonly ChoiceOption[];
   readonly isSelected: (option: ChoiceOption) => boolean;
+  readonly multiple?: boolean;
   readonly onPick: (option: ChoiceOption) => void;
 }): ReactNode {
   const styles = useThemedStyles(choiceListStyles);
@@ -106,6 +118,7 @@ export function ChoiceList({
               key={option.value}
               option={option}
               selected={isSelected(option)}
+              multiple={multiple}
               onPick={onPick}
             />
           ))}

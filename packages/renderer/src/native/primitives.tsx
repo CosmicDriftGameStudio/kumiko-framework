@@ -11,6 +11,7 @@ import { NativeInput } from "./input.tsx";
 import { NativeKeyValueList } from "./key-value-list.tsx";
 import { NativeLink } from "./link.tsx";
 import { NativeMetric } from "./metric.tsx";
+import { NativeModal } from "./modal.tsx";
 import { createPlaceholder } from "./placeholders.tsx";
 import { NativeProgress } from "./progress.tsx";
 import { NativeStatusBadge } from "./status-badge.tsx";
@@ -36,7 +37,7 @@ export function createNativePrimitives(): PrimitivesRegistry {
     Text: NativeText,
     Heading: NativeHeading,
     Dialog: NativeDialog,
-    Modal: createPlaceholder("Modal"),
+    Modal: NativeModal,
     Drawer: createPlaceholder("Drawer"),
     Lightbox: createPlaceholder("Lightbox"),
     ConfigSourceBadge: createPlaceholder("ConfigSourceBadge"),

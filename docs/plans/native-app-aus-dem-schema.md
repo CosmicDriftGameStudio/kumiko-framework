@@ -147,6 +147,8 @@ Der Server weiß beim Boot nicht, welche Masken eine App nativ umgesetzt hat. Da
 - `bun run check` und damit die CI: Jede handgebaute Maske erklärt ausdrücklich „nur Web“ oder „nativ umgesetzt“, wie bei der Liste aus Festlegung 3. Fehlt die Erklärung, warnt der Check mit der Liste der Masken.
 - Start der nativen App im Entwicklungsmodus: Ist eine Maske als „nativ umgesetzt“ erklärt, aber keine Komponente registriert, meldet die App das sofort.
 
+Für App-eigene Abschnitte innerhalb einer deklarativen Maske gilt seit 2026-12-06: Registriert die native App keine Komponente dafür, blendet die Hülle den Abschnitt samt Überschrift aus. Ein Hinweis „nur im Web“ steht dort nicht, weil er dem Nutzer nicht hilft und bei Apples App-Prüfung gegen die App zählt. Die Lücken-Anzeige im Entwicklungsmodus nennt den Abschnitt.
+
 ### 4.4 Aufwand nach dem Entwurf
 
 Die Baustein-Liste zählt die meisten Elemente des Entwurfs schon. Es verschieben sich drei Gewichte gegenüber Abschnitt 5:
@@ -214,7 +216,7 @@ Die Zahlen sind weich: Die Größen sind aus den Datei-Köpfen geschätzt, die T
 
 | Baustein | Ort | Stand |
 |---|---|---|
-| Nativer Layer des Renderers (Bausteine, Listen, Akte, Navigation) | kumiko-framework, `packages/renderer/src/native` | Knopf, Text, Überschrift, Tabelle und Navigation (#4483), dazu die Hülle mit Anmeldung, Theme, Sprache und Rückmeldung (F6) und die ersten Formular- und Anzeige-Bausteine. 18 von 45 Einträgen des Vertrags, Liste in `native-app-bausteine.md` |
+| Nativer Layer des Renderers (Bausteine, Listen, Akte, Navigation) | kumiko-framework, `packages/renderer/src/native` | Knopf, Text, Überschrift, Tabelle und Navigation (#4483), dazu die Hülle mit Anmeldung, Theme, Sprache und Rückmeldung (F6) die ersten Formular- und Anzeige-Bausteine sowie Dialog, Fenster, Auswahl und Verweis-Auswahl. 20 von 45 Einträgen des Vertrags, Liste in `native-app-bausteine.md` |
 | Schnittstellen für Gerätefunktionen, Guards gegen Expo-Importe und gegen Drift zum Web | kumiko-framework | fehlt |
 | Expo-Vorlage und Anleitung „Kumiko mobile version“ | kumiko-framework | fehlt |
 | Live-Kanal für Pläne und Listen auf dem Gerät | Framework (`EventSource` gibt es in React Native nicht) | gebaut (F6): ein neutraler Kern für Neuaufbau, Stillstand und Sitzungsende, im Web an `EventSource` gebunden, auf dem Gerät an `XMLHttpRequest` |
@@ -226,10 +228,12 @@ Die App-Hülle einer App mit eigenem Bedienkonzept, ihre KI-Abläufe und eine Wa
 
 ## 7. Offen
 
-- Die generische Hülle hat keinen Dialog-Baustein. Zeilenaktionen fragen über die Rückfrage des Systems nach. Aktionen, die im Web das Eintippen eines Wortes verlangen, bietet die Hülle deshalb nicht an.
-- Formulare zeigen unter dem Titel der Kopfzeile noch ihre eigene Überschrift. Listen lassen ihren Titel weg, wenn die Kopfzeile ihn schon zeigt.
-- Kein Ablauf mit Dialog oder Auswahl läuft bisher ohne Platzhalter durch. Bilder zur Abnahme gibt es erst, wenn ein ganzer Ablauf ohne Platzhalter steht und die Rollen-Prüfer ihn abgenommen haben.
-- Das Eingabefeld ist für Text, E-Mail, Kennwort, mehrzeiligen Text, Zahl und Schalter gebaut. Auswahl, Verweis, Datum, Zeit, Geldbetrag und Datei sind Platzhalter, bis der Vertrag der Bedien-Elemente (F4) steht. Symbole zeigt kein Baustein, bis die Symbol-Schnittstelle (F5) da ist.
+- Der Dialog ist gebunden: Eine reine Bestätigung wird zur Abfrage des Systems, ein Dialog mit Inhalt oder Wort-Eingabe zum Blatt. Am Gerät belegt sind das Blatt der Auswahl und das Aktionsformular als Blatt. Auch das Fenster (Modal) ist ein Blatt; „+ Neu“ in der Verweis-Auswahl legt darin einen Datensatz an. Die Wort-Eingabe deckt nur der Vertragstest ab. Die Zeilenaktionen der Liste fragen weiter über die Rückfrage des Systems nach und bieten Aktionen mit Wort-Eingabe nicht an.
+- Der Bereitschafts-Ablauf von publicstatus (Vorfall öffnen, Update posten, beheben, Historie) läuft seit 2026-12-06 im iPhone-Simulator ohne Platzhalter durch, hell und dunkel (`samples/native-shell/.maestro/ps-incident.yaml`). „Wartung planen“ braucht Datum und Zeit und läuft noch nicht. Bilder zur Abnahme gibt es erst, wenn die Rollen-Prüfer einen Ablauf abgenommen haben.
+- Das Aktionsformular öffnet als Blatt, behält aber seine Knöpfe am unteren Rand. Der Entwurf sieht „Abbrechen“ links und die Aktion rechts in der Kopfzeile vor. Das Blatt lässt sich nicht herunterwischen, solange das Formular nicht nach ungesicherten Eingaben fragen kann.
+- Die Auswahl im Formular öffnet ein Blatt mit der Liste statt des Menüs des Systems aus Abschnitt 4.6. Das Menü braucht ein Zusatzpaket und kommt mit F5.
+- Wer am iPhone ein Update zu einem Vorfall schreibt, sieht die bisherigen Updates nicht: Der Verlauf ist ein App-eigener Abschnitt von publicstatus und nativ ausgeblendet (Abschnitt 4.3).
+- Das Eingabefeld ist für Text, E-Mail, Kennwort, mehrzeiligen Text, Zahl, Schalter, Auswahl und Verweis gebaut. Datum, Zeit, Geldbetrag und Datei sind Platzhalter, bis die Geräte-Schnittstellen (F5) da sind. Symbole zeigt kein Baustein, bis die Symbol-Schnittstelle (F5) da ist.
 - Seit F6 offen: Die Sitzung überlebt keinen Neustart der App (Gerätespeicher kommt mit F5). Die Startseite ist das Menü, die Angabe `home` wertet erst M3 aus. „Abmelden“ steht am Ende des Menüs und liegt bei langen Menüs weit unten. Der Abschnitt zum Wechsel des Workspace ist nur im Unit-Test belegt, weil publicstatus einen einzigen Workspace hat. Die Fehlermeldung einer Aktion zeigt den Text des Servers unverändert, bei publicstatus etwa „unprocessable: invalid_transition“.
 - Eine handgebaute Maske mit ihrem Platzhalter ist im Lauf nicht gezeigt worden, weil bei publicstatus keine im Menü hängt.
 - In Safari muss man sich nach „Im Browser öffnen“ erneut anmelden. Viele Platzhalter-Seiten wären bei Apples App-Prüfung ein Risiko.
@@ -247,7 +251,7 @@ Der Fahrplan schneidet die Reihenfolge aus Abschnitt 4.1 in Arbeitspakete. Ein P
 | Zähler | Quelle | Stand 2026-12-06 |
 |---|---|---|
 | Arbeitspakete erledigt | Checkliste im Tracking-Issue | 9 von 22: P1 bis P4, P6, F1 bis F3 (#4483), F6 |
-| Bausteine nativ, von den 45 des Vertrags `CorePrimitives` | Guard zum Gleichstand (Festlegung 3), zählt ab Paket F1 von selbst. Der Rest steht in der Liste „nur Web“, die nur schrumpfen darf. 36 der 45 sind laut Baustein-Liste nativ nötig. | 18 von 45, 27 in der Liste „nur Web“. Seit 2026-12-06 dazu: Formular, Abschnitt, Feld, Raster, Rasterzelle, Karte, Eingabefeld, Hinweisband, Status-Kapsel, Leerzustand, Schlüssel-Wert-Liste, Fortschritt, Link, Kennzahl |
+| Bausteine nativ, von den 45 des Vertrags `CorePrimitives` | Guard zum Gleichstand (Festlegung 3), zählt ab Paket F1 von selbst. Der Rest steht in der Liste „nur Web“, die nur schrumpfen darf. 36 der 45 sind laut Baustein-Liste nativ nötig. | 20 von 45, 25 in der Liste „nur Web“. Seit 2026-12-06 dazu: Formular, Abschnitt, Feld, Raster, Rasterzelle, Karte, Eingabefeld, Hinweisband, Status-Kapsel, Leerzustand, Schlüssel-Wert-Liste, Fortschritt, Link, Kennzahl, Dialog, Fenster (Modal) |
 | Abläufe des Entwurfs grün gegen den echten publicstatus-Server | Maestro, 23 Abläufe | 0 von 23 |
 | Masken von publicstatus abgenommen | Bildfolgen und Rollenprüfung je Masken-Typ | 0 von 36 |
 
@@ -271,7 +275,7 @@ Der Fahrplan schneidet die Reihenfolge aus Abschnitt 4.1 in Arbeitspakete. Ein P
 | F6 | Hülle: Anmeldung per Token, Boot-Verdrahtung und Live-Kanal ohne `EventSource` (aus F2 hierher verschoben, brauchen Entwurf), Theme-Werte (Schrift, Radien, Statusfarben, Dunkelmodus), Sprache, Workspace-Umschalter, Rückmeldung | F1, F2 | Liste aktualisiert sich von selbst, Dunkelmodus und Sprache stimmen im Bild | M | erledigt |
 | **Phase 2: Masken-Typen auf iOS gegen publicstatus** (26 bis 53 Tage) | | | | | |
 | M1 | Listen: Zeile mit Statuskachel und Zeit, Suche, Wechsel zwischen Listen, Wischen, Kontextmenü, Detailseite, Bestätigung, Rückmeldung | F3, F4, F6 | Listen-Abläufe des Entwurfs grün, 13 Listen von publicstatus abgenommen | L | offen |
-| M2 | Formulare: Formular, Feld, Eingaben für Text, Zahl, Auswahl, Datum, Schalter, Kennwort, Blatt, Fehler am Feld, Schutz vor Datenverlust; danach Einstellungen und Schlüssel-Masken | F4, F6 | Formular-Abläufe grün, 16 Masken abgenommen | L | begonnen: Formular, Abschnitt, Feld, Raster, Karte und Eingaben für Text, Zahl, Kennwort, mehrzeiligen Text und Schalter laufen nativ. Auswahl, Datum und Blatt warten auf F4 |
+| M2 | Formulare: Formular, Feld, Eingaben für Text, Zahl, Auswahl, Datum, Schalter, Kennwort, Blatt, Fehler am Feld, Schutz vor Datenverlust; danach Einstellungen und Schlüssel-Masken | F4, F6 | Formular-Abläufe grün, 16 Masken abgenommen | L | begonnen: Formular, Abschnitt, Feld, Raster, Karte und Eingaben für Text, Zahl, Kennwort, mehrzeiligen Text und Schalter laufen nativ. Dialog, Auswahl, Verweis-Auswahl und das Aktionsformular als Blatt laufen auf iOS (aus F4 vorgezogen). Datum und Zeit warten auf F5 |
 | M3 | Startseite und Dashboard: Dashboard als neutraler Panel-Baum (aus F2 hierher verschoben, die Web-Dateien zeichnen selbst und brauchen Entwurf), Status-Karte, Kennzahlen, offene Einträge, Gruppen mit Anzahl (die Hülle fragt die Anzahl je Liste selbst ab), Suche über alle Listen, Plus-Menü | F2, F3, M1 | Startseiten-Abläufe grün, 3 Dashboards abgenommen | L | offen |
 | M4 | Handgebaute Masken: Anbindung eigener Komponenten, Platzhalter-Seite, Warnung in `kumiko check` und beim Start | F1 | Ablauf „Im Web“ grün, Check warnt mit Liste | S | offen |
 | M5 | Dateien, Bilder, Zeilen-Editor und die übrigen nötigen Bausteine | F5, M2 | jeder der 45 Bausteine läuft nativ oder steht begründet in der Liste „nur Web“ | L | begonnen: Hinweisband, Status-Kapsel, Leerzustand, Schlüssel-Wert-Liste, Fortschritt, Link und Kennzahl laufen nativ |

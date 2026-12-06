@@ -34,11 +34,33 @@ export function parseLocaleNumber(raw: string, locale: string): number {
   return negative ? -n : n;
 }
 
+const DEFAULT_GROUP_SEP = ",";
+const DEFAULT_DECIMAL_SEP = ".";
+const isDigit = (char: string): boolean => /\p{Nd}/u.test(char);
+
+// Reads the separators off a formatted 1234.5: the decimal sign sits before the last digit,
+// the group sign is the first non-digit before it.
+export function separatorsFromSample(sample: string): { groupSep: string; decimalSep: string } {
+  const chars = Array.from(sample);
+  let lastDigit = chars.length - 1;
+  while (lastDigit >= 0 && !isDigit(chars[lastDigit] ?? "")) lastDigit--;
+  const decimal = chars[lastDigit - 1];
+  if (decimal === undefined || isDigit(decimal)) {
+    return { groupSep: DEFAULT_GROUP_SEP, decimalSep: DEFAULT_DECIMAL_SEP };
+  }
+  const group = chars.slice(0, lastDigit - 1).find((char) => !isDigit(char));
+  return { groupSep: group ?? DEFAULT_GROUP_SEP, decimalSep: decimal };
+}
+
 export function localeSeparators(locale: string): { groupSep: string; decimalSep: string } {
-  const parts = new Intl.NumberFormat(resolveSafeLocale(locale)).formatToParts(1234.5);
+  const format = new Intl.NumberFormat(resolveSafeLocale(locale));
+  // Hermes on iOS has no formatToParts.
+  const formatToParts: unknown = format.formatToParts;
+  if (typeof formatToParts !== "function") return separatorsFromSample(format.format(1234.5));
+  const parts = format.formatToParts(1234.5);
   return {
-    groupSep: parts.find((p) => p.type === "group")?.value ?? ",",
-    decimalSep: parts.find((p) => p.type === "decimal")?.value ?? ".",
+    groupSep: parts.find((p) => p.type === "group")?.value ?? DEFAULT_GROUP_SEP,
+    decimalSep: parts.find((p) => p.type === "decimal")?.value ?? DEFAULT_DECIMAL_SEP,
   };
 }
 

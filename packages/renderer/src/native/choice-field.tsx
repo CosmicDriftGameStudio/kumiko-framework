@@ -67,7 +67,7 @@ export function ChoiceField({
       ]}
     >
       <Text style={[styles.text, showsPlaceholder ? styles.placeholder : undefined]}>{text}</Text>
-      <Text style={styles.chevron}>›</Text>
+      {blocked ? null : <Text style={styles.chevron}>›</Text>}
     </Pressable>
   );
 }

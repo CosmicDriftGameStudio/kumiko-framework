@@ -1,0 +1,28 @@
+appId: host.exp.Exponent
+---
+- runFlow: login.yaml
+- scrollUntilVisible:
+    element: Offene Vorfälle
+    timeout: 20000
+- tapOn: Offene Vorfälle
+- tapOn: Vorfall öffnen
+- extendedWaitUntil:
+    visible: Schweregrad
+    timeout: 10000
+- scrollUntilVisible:
+    element: Betroffene Komponenten
+    timeout: 10000
+- tapOn: "—"
+- waitForAnimationToEnd
+- tapOn: + Neu
+- waitForAnimationToEnd
+- takeScreenshot: 80-neu-aus-auswahl
+- tapOn:
+    text: Name
+    index: 1
+- inputText: Zahlungen
+- scroll
+- tapOn: Speichern
+- waitForAnimationToEnd
+- assertVisible: Zahlungen
+- takeScreenshot: 81-neue-komponente-im-formular

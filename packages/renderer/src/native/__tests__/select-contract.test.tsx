@@ -198,3 +198,25 @@ describe("Combobox native", () => {
     expect(onChange).toHaveBeenLastCalledWith(["3"]);
   });
 });
+
+describe("Choice sheet details", () => {
+  test("a disabled field shows no chevron, an enabled one does", () => {
+    const { rerender } = render(<SelectHarness initial="a" />);
+    expect(screen.getByRole("combobox", { name: "Status" }).textContent).toContain("›");
+    rerender(<SelectHarness initial="a" disabled />);
+    expect(screen.getByRole("combobox", { name: "Status" }).textContent).not.toContain("›");
+  });
+
+  test("multiple shows an empty circle on unselected rows only; single mode has none", async () => {
+    const user = userEvent.setup();
+    const many = render(<ComboHarness multiple />);
+    await user.click(screen.getByRole("combobox", { name: "Person" }));
+    expect(screen.getAllByTestId("choice-unchecked")).toHaveLength(3);
+    await user.click(screen.getByRole("option", { name: "Anna" }));
+    expect(screen.getAllByTestId("choice-unchecked")).toHaveLength(2);
+    many.unmount();
+    render(<SelectHarness />);
+    await user.click(screen.getByRole("combobox", { name: "Status" }));
+    expect(screen.queryByTestId("choice-unchecked")).toBeNull();
+  });
+});

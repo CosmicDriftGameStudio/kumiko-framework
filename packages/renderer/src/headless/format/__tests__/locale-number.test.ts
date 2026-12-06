@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { formatLocaleNumber, parseLocaleNumber } from "../locale-number.ts";
+import { formatLocaleNumber, parseLocaleNumber, separatorsFromSample } from "../locale-number.ts";
 
 describe("locale-number", () => {
   test("formats with the locale's grouping and decimal separators", () => {
@@ -23,5 +23,16 @@ describe("locale-number", () => {
   test("rejects a minus that is not leading and non-numeric input", () => {
     expect(Number.isNaN(parseLocaleNumber("1-23", "de-DE"))).toBe(true);
     expect(Number.isNaN(parseLocaleNumber("12a", "de-DE"))).toBe(true);
+  });
+});
+
+describe("separatorsFromSample", () => {
+  test.each([
+    ["1.234,5", { groupSep: ".", decimalSep: "," }],
+    ["1,234.5", { groupSep: ",", decimalSep: "." }],
+    ["1234,5", { groupSep: ",", decimalSep: "," }],
+    ["1 234,5", { groupSep: " ", decimalSep: "," }],
+  ])("reads %j", (sample, expected) => {
+    expect(separatorsFromSample(sample)).toEqual(expected);
   });
 });

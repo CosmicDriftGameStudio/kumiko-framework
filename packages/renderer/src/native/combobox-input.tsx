@@ -189,6 +189,7 @@ export function NativeComboboxInput(props: ComboboxProps): ReactNode {
         <ChoiceList
           options={shown}
           isSelected={(option) => selected.includes(option.value)}
+          multiple={multiple}
           onPick={pick}
         />
       </NativeSheet>

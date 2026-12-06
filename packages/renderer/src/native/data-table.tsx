@@ -94,7 +94,16 @@ const tableStyles = createThemedStyles((colors) => {
       borderTopLeftRadius: radii.xl,
       borderTopRightRadius: radii.xl,
     },
+    menuTitle: {
+      padding: 16,
+      paddingBottom: 8,
+      fontSize: 14,
+      fontWeight: "600",
+      color: colors.mutedForeground,
+      ...font,
+    },
     menuItem: { padding: 16 },
+    menuCancel: { padding: 16, marginTop: 8, borderTopWidth: 1, borderTopColor: colors.borderRow },
     menuItemText: { fontSize: 16, color: colors.foreground, ...font },
     danger: { color: colors.destructive },
   });
@@ -193,10 +202,12 @@ function TypeToConfirmGap(): ReactNode {
 }
 
 function RowMenu({
+  title,
   row,
   actions,
   testId,
 }: {
+  readonly title: string;
   readonly row: ListRowViewModel;
   readonly actions: readonly DataTableRowAction[];
   readonly testId: string;
@@ -225,6 +236,9 @@ function RowMenu({
       <Modal transparent visible={open} animationType="none" onRequestClose={() => setOpen(false)}>
         <Pressable style={styles.backdrop} onPress={() => setOpen(false)}>
           <View role="menu" style={styles.sheet}>
+            <Text role="heading" style={styles.menuTitle}>
+              {title}
+            </Text>
             {actions.map((action) => (
               <Pressable
                 key={action.id}
@@ -244,6 +258,14 @@ function RowMenu({
                 </Text>
               </Pressable>
             ))}
+            <Pressable
+              role="menuitem"
+              testID={`${testId}-cancel`}
+              style={styles.menuCancel}
+              onPress={() => setOpen(false)}
+            >
+              <Text style={styles.menuItemText}>{t("kumiko.actions.cancel")}</Text>
+            </Pressable>
           </View>
         </Pressable>
       </Modal>
@@ -348,7 +370,9 @@ function Card({
           <View style={styles.body}>{body}</View>
         )}
         {hasUnrunnableAction && <TypeToConfirmGap />}
-        {actions.length > 0 && <RowMenu row={row} actions={actions} testId={rowTestId} />}
+        {actions.length > 0 && (
+          <RowMenu title={title} row={row} actions={actions} testId={rowTestId} />
+        )}
       </View>
       {expandable && expanded && (
         <View testID={`${rowTestId}-expansion`} style={styles.expansion}>
