@@ -19,6 +19,9 @@ export function systemMenuActionsOf(
   }));
 }
 
+// Inside the menu's fill wrapper the row cannot flex itself, so it stretches across it.
+const fillWrapper = { flex: 0, alignSelf: "stretch" } as const;
+
 const keepHoldFromTapping = (): void => {};
 
 /** The tappable body of a row; with a system menu a long hold opens all actions instead of a tap. */
@@ -45,7 +48,7 @@ export function RowOpener({
     <Pressable
       role="button"
       testID={testID}
-      style={style}
+      style={holdsMenu ? [style, fillWrapper] : style}
       onPress={onPress}
       // A pressable with a long-press handler does not report the tap that ends a long hold.
       onLongPress={holdsMenu ? keepHoldFromTapping : undefined}
@@ -57,6 +60,7 @@ export function RowOpener({
   return (
     <Menu
       onLongPress
+      fill
       actions={systemMenuActionsOf(actions, row)}
       onPick={(id) => {
         const action = actions.find((candidate) => candidate.id === id);

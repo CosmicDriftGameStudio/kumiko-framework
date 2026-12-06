@@ -36,6 +36,8 @@ export type NativeSystemControls = {
     readonly actions: readonly SystemMenuAction[];
     readonly onPick: (id: string) => void;
     readonly onLongPress?: boolean;
+    /** The wrapper takes all the room left in its row, so a flexible child keeps its width. */
+    readonly fill?: boolean;
     readonly children: ReactNode;
   }>;
   /** Wraps a row: swiping it left reveals the actions. */

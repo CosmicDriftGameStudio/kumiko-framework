@@ -18,7 +18,14 @@ const SWIPE_ACTION_WIDTH = 96;
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   actions: { flexDirection: "row-reverse" },
-  action: { width: SWIPE_ACTION_WIDTH, alignItems: "center", justifyContent: "center", gap: 5 },
+  // At least 96 wide, else the text plus a margin on each side.
+  action: {
+    minWidth: 96,
+    paddingHorizontal: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 5,
+  },
   actionLabel: { color: "#FFFFFF", fontSize: 13, fontWeight: "600" },
 });
 
@@ -42,15 +49,18 @@ function IosMenu({
   actions,
   onPick,
   onLongPress,
+  fill,
   children,
 }: {
   readonly actions: readonly SystemMenuAction[];
   readonly onPick: (id: string) => void;
   readonly onLongPress?: boolean;
+  readonly fill?: boolean;
   readonly children: ReactNode;
 }): ReactNode {
   return (
     <MenuView
+      style={fill === true ? styles.fill : undefined}
       shouldOpenOnLongPress={onLongPress === true}
       actions={actions.map(menuActionOf)}
       onPressAction={({ nativeEvent }) => onPick(nativeEvent.event)}

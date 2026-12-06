@@ -29,6 +29,9 @@ const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.
 afterEach(cleanup);
 
 const noop = (): void => {};
+function Chrome({ title }: { readonly title: string }): ReactNode {
+  return <div data-testid="chrome">{title}</div>;
+}
 const action = (id: string, extra: Partial<DataTableRowAction> = {}): DataTableRowAction => ({
   id,
   label: id,
@@ -36,17 +39,23 @@ const action = (id: string, extra: Partial<DataTableRowAction> = {}): DataTableR
   ...extra,
 });
 
-const holds: { onLongPress: boolean | undefined; actions: SystemMenuAction[] }[] = [];
+const holds: {
+  onLongPress: boolean | undefined;
+  fill: boolean | undefined;
+  actions: SystemMenuAction[];
+}[] = [];
 function HoldMenu({
   actions,
   onLongPress,
+  fill,
   children,
 }: {
   readonly actions: readonly SystemMenuAction[];
   readonly onLongPress?: boolean;
+  readonly fill?: boolean;
   readonly children: ReactNode;
 }): ReactNode {
-  holds.push({ onLongPress, actions: [...actions] });
+  holds.push({ onLongPress, fill, actions: [...actions] });
   return children;
 }
 
@@ -91,6 +100,8 @@ describe("holding a row", () => {
     );
     const hold = holds[0];
     expect(hold?.onLongPress).toBe(true);
+    // The row's text column flexes, so the wrapper must take the row's full width.
+    expect(hold?.fill).toBe(true);
     expect(hold?.actions.map((a) => [a.id, a.symbol, a.destructive])).toEqual([
       ["edit", "pencil", false],
       ["delete", "trash", true],
@@ -231,5 +242,46 @@ describe("choice sheet", () => {
         canGoBack: false,
       }) ?? [];
     expect(cancel).toMatchObject({ type: "button", label: "Abbrechen" });
+  });
+});
+
+describe("sheet chrome", () => {
+  test("takes the sheet component from the context, else draws its own", async () => {
+    const { NativeSheet } = await import("../sheet.tsx");
+    const { SheetChromeContext } = await import("../sheet-chrome-context.ts");
+    render(
+      <SheetChromeContext value={Chrome}>
+        <NativeSheet visible title="Eins" onClose={noop}>
+          <span />
+        </NativeSheet>
+      </SheetChromeContext>,
+    );
+    screen.getByTestId("chrome");
+    cleanup();
+    render(
+      <NativeSheet visible title="Zwei" onClose={noop}>
+        <span />
+      </NativeSheet>,
+    );
+    expect(screen.queryByTestId("chrome")).toBeNull();
+    screen.getByRole("heading", { name: "Zwei" });
+  });
+});
+
+describe("start page order", () => {
+  test("keeps the schema order: runs of loose entries sit where the schema puts them", () => {
+    const nav = [
+      node("f:nav:a", "A", { screen: "f:screen:a" }),
+      node("f:nav:b", "B", { screen: "f:screen:b" }),
+      node("f:nav:g", "Gruppe", {}, [node("f:nav:c", "C", { screen: "f:screen:c" })]),
+      node("f:nav:d", "D", { screen: "f:screen:d" }),
+    ];
+    expect(
+      homeGroupsOf(nav, (label) => label, "").map((g) => [g.title, g.entries.map((e) => e.label)]),
+    ).toEqual([
+      [undefined, ["A", "B"]],
+      ["Gruppe", ["C"]],
+      [undefined, ["D"]],
+    ]);
   });
 });

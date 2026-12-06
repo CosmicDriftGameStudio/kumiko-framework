@@ -97,6 +97,7 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
                 {...(appTheme !== undefined && { appTheme })}
                 {...(customScreens !== undefined && { customScreens })}
                 translations={translations}
+                {...(props.appName !== undefined && { appName: props.appName })}
                 {...(locale !== undefined && { locale })}
                 {...(showGaps !== undefined && { showGaps })}
                 {...(onGapLine !== undefined && { onGapLine })}

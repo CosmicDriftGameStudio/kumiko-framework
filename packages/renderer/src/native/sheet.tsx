@@ -1,7 +1,6 @@
-import { lazy, type ReactNode, Suspense } from "react";
+import { type ReactNode, useContext } from "react";
 import {
   Modal,
-  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -13,6 +12,7 @@ import { useTranslation } from "../i18n.tsx";
 import { FIELD_FONT_SIZE, fieldBoxStyles } from "./field-box-styles.ts";
 import type { HeaderSearchSpec } from "./header-bridge.ts";
 import { fontFamilyStyle } from "./palette.ts";
+import { SheetChromeContext } from "./sheet-chrome-context.ts";
 import { SheetBackButton, SheetCloseButton } from "./sheet-header.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
@@ -72,18 +72,9 @@ export type SheetProps = {
 };
 
 /** A page sheet over the screen; the Modal stays in the React tree, so theme, locale and toast contexts reach its content. */
-// Loaded on demand: the system navigation pulls in native modules that only exist on the device.
-const SystemHeaderSheet = lazy(() =>
-  import("./system-sheet.tsx").then((module) => ({ default: module.SystemHeaderSheet })),
-);
-
 export function NativeSheet(props: SheetProps): ReactNode {
-  if (Platform.OS !== "ios") return <DrawnSheet {...props} />;
-  return (
-    <Suspense fallback={null}>
-      <SystemHeaderSheet {...props} />
-    </Suspense>
-  );
+  const Chrome = useContext(SheetChromeContext);
+  return Chrome === undefined ? <DrawnSheet {...props} /> : <Chrome {...props} />;
 }
 
 function DrawnSheet({

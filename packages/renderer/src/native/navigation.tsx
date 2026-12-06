@@ -254,6 +254,8 @@ export type NativeNavigationProps = {
   readonly titleFor: (route: NavRoute) => string;
   /** "sheet" opens the screen as a modal sheet over the one below; default "card". */
   readonly presentationFor?: (route: NavRoute) => NativePresentation;
+  /** Routes whose bar shows a large title from the start. */
+  readonly largeTitleFor?: (route: NavRoute) => boolean;
   /** Rendered below the stack inside the NavProvider, e.g. a tab bar that navigates. */
   readonly footer?: ReactNode;
 };
@@ -265,6 +267,7 @@ export function NativeNavigation({
   renderScreen,
   titleFor,
   presentationFor,
+  largeTitleFor,
   footer,
 }: NativeNavigationProps): ReactNode {
   const t = useTranslation();
@@ -311,14 +314,16 @@ export function NativeNavigation({
               <Stack.Screen
                 name="screen"
                 initialParams={paramsOf(initialRoute)}
-                options={({ route, navigation }) =>
-                  stackEntryOptions({
+                options={({ route, navigation }) => ({
+                  ...(largeTitleFor?.(routeOf(route.params)) === true &&
+                    largeTitleOptions(theme.background)),
+                  ...stackEntryOptions({
                     title: titleFor(routeOf(route.params)),
                     asSheet: presentationFor?.(routeOf(route.params)) === "sheet",
                     cancelLabel: t("kumiko.actions.cancel"),
                     onCancel: () => navigation.goBack(),
-                  })
-                }
+                  }),
+                })}
               >
                 {(props) => (
                   <StackEntry

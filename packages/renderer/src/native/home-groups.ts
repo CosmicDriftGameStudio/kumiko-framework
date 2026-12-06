@@ -35,7 +35,7 @@ function entriesOf(
   });
 }
 
-/** The menu as the start page shows it: entries without a group first, then one group per top-level heading. */
+/** The menu as the start page shows it, in schema order: a run of entries outside any group is one group without a heading. */
 export function homeGroupsOf(
   nodes: readonly NavNode[],
   translate: (label: string) => string,
@@ -44,18 +44,25 @@ export function homeGroupsOf(
   const wanted = query.trim().toLocaleLowerCase();
   const matches = (entry: HomeEntry): boolean =>
     wanted === "" || entry.label.toLocaleLowerCase().includes(wanted);
-  const loose = entriesOf(
-    nodes.filter((node) => node.screen !== undefined),
-    translate,
-    undefined,
-  );
-  const grouped = nodes
-    .filter((node) => node.screen === undefined && node.children.length > 0)
-    .map((node) => ({
-      title: translate(node.label),
-      entries: entriesOf(node.children, translate, node.icon),
-    }));
-  return [{ title: undefined, entries: loose }, ...grouped]
+  const groups: HomeGroup[] = [];
+  for (const node of nodes) {
+    if (node.screen === undefined) {
+      if (node.children.length === 0) continue;
+      groups.push({
+        title: translate(node.label),
+        entries: entriesOf(node.children, translate, node.icon),
+      });
+      continue;
+    }
+    const entries = entriesOf([node], translate, undefined);
+    const last = groups.at(-1);
+    if (last !== undefined && last.title === undefined) {
+      groups[groups.length - 1] = { title: undefined, entries: [...last.entries, ...entries] };
+    } else {
+      groups.push({ title: undefined, entries });
+    }
+  }
+  return groups
     .map((group) => ({ ...group, entries: group.entries.filter(matches) }))
     .filter((group) => group.entries.length > 0);
 }

@@ -1,13 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
-
-// The system-header sheet needs native navigation modules that do not exist in the DOM.
-function StandInSheet({ visible, children }: { visible: boolean; children: ReactNode }): ReactNode {
-  return visible ? children : null;
-}
-mock.module("../system-sheet.tsx", () => ({ SystemHeaderSheet: StandInSheet }));
 
 await import("../test-setup/react-native-web-alias.ts");
 const { Platform } = await import("react-native");
