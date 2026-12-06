@@ -1,0 +1,17 @@
+appId: host.exp.Exponent
+---
+- runFlow: login.yaml
+- takeScreenshot: 30-menue-dunkel
+- scrollUntilVisible:
+    element: Geplante Wartung
+    timeout: 20000
+- tapOn: Geplante Wartung
+- takeScreenshot: 31-liste-dunkel
+- tapOn:
+    id: ".*-menu"
+- tapOn: Starten
+- takeScreenshot: 32-rueckmeldung-dunkel
+# Confirm in the system alert; its button shares the label with the alert title, so it is tapped by position.
+- tapOn:
+    point: 68%,60%
+- takeScreenshot: 33-kapsel-dunkel

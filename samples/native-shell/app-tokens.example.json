@@ -10,6 +10,17 @@
       "primaryFg": "#ffffff",
       "lineStrong": "#cfccc3",
       "lineSoft": "#eceae4"
+    },
+    "dark": {
+      "bg": "#121211",
+      "surface": "#1a1a19",
+      "surfaceMuted": "#232321",
+      "fg": "#ecebe7",
+      "fgMuted": "#a3a19a",
+      "primary": "#ecebe7",
+      "primaryFg": "#1a1a19",
+      "lineStrong": "#484641",
+      "lineSoft": "#2a2926"
     }
   }
 }

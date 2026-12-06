@@ -1,0 +1,100 @@
+import type { ReactNode } from "react";
+import { Pressable, Text, View } from "react-native";
+import { hasRowClickTarget } from "../app/app-boot.ts";
+import type { AppSchema } from "../app/feature-schema.ts";
+import { type NavRoute, useNav } from "../app/nav.tsx";
+import { findEditScreenForEntity } from "../app/screen-lookup.ts";
+import {
+  ErrorBoundary,
+  hasDetailScreen,
+  KumikoScreen,
+  navigateWithReturnTo,
+  ScreenMissingState,
+  useTranslation,
+} from "../index.ts";
+import { GapCollectorProvider, useGapNames } from "./placeholders.tsx";
+import { routeKey, useGapBoard } from "./shell-shared.ts";
+import { shellStyles } from "./shell-styles.ts";
+import { useThemedStyles } from "./theme.tsx";
+
+export function GapFooter(): ReactNode {
+  const styles = useThemedStyles(shellStyles);
+  const t = useTranslation();
+  const board = useGapBoard();
+  const nav = useNav();
+  const key = routeKey(nav.route);
+  const names = useGapNames(board.collectorFor(key));
+  return (
+    <View style={styles.footer} testID="gaps-footer">
+      <Text style={styles.footerText}>
+        {names.length === 0
+          ? t("kumiko.native.gaps.none")
+          : t("kumiko.native.gaps.some", { count: names.length, names: names.join(", ") })}
+      </Text>
+    </View>
+  );
+}
+
+export function ScreenEntry({
+  app,
+  route,
+}: {
+  readonly app: AppSchema;
+  readonly route: NavRoute;
+}): ReactNode {
+  const styles = useThemedStyles(shellStyles);
+  const t = useTranslation();
+  const board = useGapBoard();
+  const nav = useNav();
+  const owner = app.features.find((feature) =>
+    feature.screens.some((screen) => screen.id === route.screenId),
+  );
+  const screen = owner?.screens.find((candidate) => candidate.id === route.screenId);
+  if (owner === undefined || screen === undefined) {
+    return <ScreenMissingState screenQn={route.screenId} />;
+  }
+  const features = app.features;
+  const rowClickPossible = hasRowClickTarget(app, screen, undefined);
+  const onRowClick = rowClickPossible
+    ? (row: { readonly id: string }, entityName: string): void => {
+        const host = {
+          screenId: route.screenId,
+          ...(route.entityId !== undefined && { entityId: route.entityId }),
+        };
+        if (hasDetailScreen(features, entityName)) {
+          navigateWithReturnTo(nav, { entity: entityName, id: row.id }, host);
+          return;
+        }
+        const editScreen = findEditScreenForEntity(features, entityName);
+        if (editScreen !== undefined) {
+          navigateWithReturnTo(nav, { screenId: editScreen.id, entityId: row.id }, host);
+        }
+      }
+    : undefined;
+  return (
+    <GapCollectorProvider collector={board.collectorFor(routeKey(route))}>
+      <View style={styles.fill}>
+        <ErrorBoundary
+          scope="screen"
+          fallback={({ error, reset }) => (
+            <View style={styles.center} testID="screen-crashed">
+              <Text style={styles.message}>
+                {t("kumiko.native.screenCrashed", { message: error.message })}
+              </Text>
+              <Pressable role="button" style={styles.retry} onPress={reset}>
+                <Text style={styles.retryLabel}>{t("kumiko.native.retry")}</Text>
+              </Pressable>
+            </View>
+          )}
+        >
+          <KumikoScreen
+            schema={owner}
+            qn={`${owner.featureName}:screen:${screen.id}`}
+            {...(route.entityId !== undefined && { entityId: route.entityId })}
+            {...(onRowClick !== undefined && { onRowClick })}
+          />
+        </ErrorBoundary>
+      </View>
+    </GapCollectorProvider>
+  );
+}

@@ -1,14 +1,15 @@
 ---
-status: idea
-verified: 2026-12-05
-next: "Tracking-Issue mit der Checkliste aus Abschnitt 8.2 anlegen, dann F1, F2 und F3 starten. Aus Phase 0 offen: Android-Entwurf (vor F4)."
+status: in-progress
+verified: 2026-12-06
+issue: kumiko-framework#4480
+next: "F5 (Geräte-Schnittstellen, Expo-Vorlage), danach M1 und M2. F4 wartet auf den Android-Entwurf (P5)."
 ---
 
 # Native App aus dem Schema
 
 Jede Kumiko-App soll ihre native App aus dem eigenen Code bauen können, ohne eine zweite App zu schreiben. Der Server liefert die Beschreibung der Masken als Schema, eine Hülle im Framework zeichnet daraus die App mit den Elementen des Systems. Dieser Plan hält fest, was dafür entschieden ist, was gemessen wurde und in welcher Reihenfolge gebaut wird.
 
-Gebaut ist davon nichts. Es gibt einen lokalen Spike (Worktree `native-spike` im Workspace-Root, Branch `spike/native-button`) mit drei Probe-Apps: `samples/native-probe` für einzelne Bausteine, `samples/native-shell` als generische Hülle und `samples/native-draft` als Gestaltungs-Entwurf. Der Spike wird nicht gemergt.
+Gebaut sind das Fundament (F1 bis F3) und die Hülle (F6), der Stand je Paket steht in Abschnitt 8.2. Daneben gibt es einen lokalen Spike (Worktree `native-spike` im Workspace-Root, Branch `spike/native-button`) mit drei Probe-Apps: `samples/native-probe` für einzelne Bausteine, `samples/native-shell` als generische Hülle und `samples/native-draft` als Gestaltungs-Entwurf. Der Spike wird nicht gemergt.
 
 Auslöser ist Veridom. Dessen eigenes Bedienkonzept für iPhone und iPad steht in `solon/docs/plans/native-app-bedienkonzept.md` und heißt hier „Veridom-Plan“. Die Liste der Renderer-Bausteine steht in `native-app-bausteine.md`.
 
@@ -242,7 +243,7 @@ Der Fahrplan schneidet die Reihenfolge aus Abschnitt 4.1 in Arbeitspakete. Ein P
 
 | Zähler | Quelle | Stand 2026-12-05 |
 |---|---|---|
-| Arbeitspakete erledigt | Checkliste im Tracking-Issue | Phase 0: 4 von 6. F1 bis F3 gebaut und lokal geprüft, Pull Request offen |
+| Arbeitspakete erledigt | Checkliste im Tracking-Issue | 8 von 22: P1 bis P4, P6, F1 bis F3 (#4483) |
 | Bausteine nativ, von den 45 des Vertrags `CorePrimitives` | Guard zum Gleichstand (Festlegung 3), zählt ab Paket F1 von selbst. Der Rest steht in der Liste „nur Web“, die nur schrumpfen darf. 36 der 45 sind laut Baustein-Liste nativ nötig. | 4 von 45 (Knopf, Tabelle, Text, Überschrift), 41 in der Liste „nur Web“ |
 | Abläufe des Entwurfs grün gegen den echten publicstatus-Server | Maestro, 23 Abläufe | 0 von 23 |
 | Masken von publicstatus abgenommen | Bildfolgen und Rollenprüfung je Masken-Typ | 0 von 36 |
@@ -257,11 +258,11 @@ Der Fahrplan schneidet die Reihenfolge aus Abschnitt 4.1 in Arbeitspakete. Ein P
 | P3 | Warnung für handgebaute Masken entschieden | | Abschnitt 4.3 | | erledigt |
 | P4 | Vertragsliste und Testplan | | Abschnitte 4.6 und 4.7 | | erledigt |
 | P5 | Android-Entwurf von Hand | Freigabe für `gradlew` | elf Bilder, Tabelle iOS gegen Android | S | offen, vor F4 nötig |
-| P6 | Dieser Plan im Framework-Repo | | gemergt | S | lokal, fährt mit F1 |
+| P6 | Dieser Plan im Framework-Repo | | gemergt | S | erledigt (#4483) |
 | **Phase 1: Fundament** (10 bis 19 Tage) | | | | | |
-| F1 | Gerüst: nativer Layer sauber aus dem Spike (Knopf, Text, Navigation, Tabellen-Kern), generische Hülle als Sample, Maestro-Lauf gegen einen echten publicstatus-Server mit Demodaten, Guards gegen Expo- und Web-Importe und für den Gleichstand | | Maestro zeigt Menü und erste Liste aus dem Schema, die Zähler aus 8.1 laufen | M | offen |
-| F2 | Logik ohne Browser-API aus der Web-Bindung in den neutralen Teil: Zellen-Text, Seitenbereich, Menü-Aufbau, Masken-Suche, Schema-Prüfung, Eingabe-Hilfen (Zahl, Datum, Zeitzone, Optionsgruppen), Step-List-Auswahl, Zeilen-Auswahl, Spalten-Ansicht, Navigations-Hilfen | | Web unverändert grün, Unit-Tests am neuen Ort | M | offen |
-| F3 | Schema-Ergänzungen mit Boot-Regeln und Recipe: Symbol je Zustandswert (`optionIcons`), Titel- und Zeit-Spalte der Karte (`cardTitle`, `cardTime`), Art der Aktion (`intent`, deckt „anlegen“ mit), Startseite am Menüeintrag (`home`), Symbol-Schlüssel an der Kennzahl-Kachel (`iconKey`), eine Abbildung der Farbtöne | | Schema liefert die neuen Angaben, Web nutzt sie, wo es sie schon zeigt | M | offen |
+| F1 | Gerüst: nativer Layer sauber aus dem Spike (Knopf, Text, Navigation, Tabellen-Kern), generische Hülle als Sample, Maestro-Lauf gegen einen echten publicstatus-Server mit Demodaten, Guards gegen Expo- und Web-Importe und für den Gleichstand | | Maestro zeigt Menü und erste Liste aus dem Schema, die Zähler aus 8.1 laufen | M | erledigt (#4483) |
+| F2 | Logik ohne Browser-API aus der Web-Bindung in den neutralen Teil: Zellen-Text, Seitenbereich, Menü-Aufbau, Masken-Suche, Schema-Prüfung, Eingabe-Hilfen (Zahl, Datum, Zeitzone, Optionsgruppen), Step-List-Auswahl, Zeilen-Auswahl, Spalten-Ansicht, Navigations-Hilfen | | Web unverändert grün, Unit-Tests am neuen Ort | M | erledigt (#4483) |
+| F3 | Schema-Ergänzungen mit Boot-Regeln und Recipe: Symbol je Zustandswert (`optionIcons`), Titel- und Zeit-Spalte der Karte (`cardTitle`, `cardTime`), Art der Aktion (`intent`, deckt „anlegen“ mit), Startseite am Menüeintrag (`home`), Symbol-Schlüssel an der Kennzahl-Kachel (`iconKey`), eine Abbildung der Farbtöne | | Schema liefert die neuen Angaben, Web nutzt sie, wo es sie schon zeigt | M | erledigt (#4483) |
 | F4 | Vertrag der Bedien-Elemente mit iOS-Bindung, Vertragstests und Guard | F1, P5 | jede Bedeutung aus 4.6 hat einen Test gegen die iOS-Bindung | M | offen |
 | F5 | Geräte-Schnittstellen und Expo-Vorlage: Gerätespeicher, Symbole, Haptik, Tonaufnahme, Kamera, Datei wählen und teilen, Push | F1 | Vorlage baut, Guard lehnt Expo im Kern ab. Der Unterpfad `./native` ist veröffentlicht und `check:dist` prüft ihn in einem Verbraucher, der mit Metro bündelt | M | offen |
 | F6 | Hülle: Anmeldung per Token, Boot-Verdrahtung und Live-Kanal ohne `EventSource` (aus F2 hierher verschoben, brauchen Entwurf), Theme-Werte (Schrift, Radien, Statusfarben, Dunkelmodus), Sprache, Workspace-Umschalter, Rückmeldung | F1, F2 | Liste aktualisiert sich von selbst, Dunkelmodus und Sprache stimmen im Bild | M | offen |

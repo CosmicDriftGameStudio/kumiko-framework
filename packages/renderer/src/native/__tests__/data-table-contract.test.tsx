@@ -14,6 +14,7 @@ import { defaultPrimitives } from "../../web/primitives/index.tsx";
 await import("../test-setup/react-native-web-alias.ts");
 const reactNative = await import("react-native");
 const { NativeDataTable } = await import("../data-table.tsx");
+const { NativeToastHost } = await import("../toast.tsx");
 const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
 
 const PHONE_WIDTH = 390;
@@ -214,6 +215,19 @@ describe("DataTable native: confirm before a row action", () => {
     await chooseAction("Drucken");
     expect(alertSpy).not.toHaveBeenCalled();
     expect(onTrigger).toHaveBeenCalledTimes(1);
+  });
+
+  test("a failing action shows the failure as a toast", async () => {
+    const onTrigger = mock(() => Promise.reject(new Error("Server sagt nein")));
+    render(
+      <NativeToastHost>
+        <NativeDataTable {...base} rowActions={[{ id: "print", label: "Drucken", onTrigger }]} />
+      </NativeToastHost>,
+    );
+    await chooseAction("Drucken");
+    const toast = await screen.findByTestId("toast");
+    expect(toast.textContent).toContain("Action failed");
+    expect(toast.textContent).toContain("Server sagt nein");
   });
 
   test("an action with typeToConfirm is not offered in the menu", async () => {

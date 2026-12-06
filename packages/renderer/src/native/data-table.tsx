@@ -17,11 +17,15 @@ import type { ListColumnViewModel, ListRowViewModel } from "../headless/index.ts
 import { pagerRange } from "../headless/pager-range.ts";
 import { useOptionalLocale, useTranslation } from "../i18n.tsx";
 import type { DataTableProps, DataTableRowAction } from "../primitives.tsx";
+import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { useReportGap } from "./placeholders.tsx";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
+import { useNativeToast } from "./toast.tsx";
 
-const tableStyles = createThemedStyles((colors) =>
-  StyleSheet.create({
+const tableStyles = createThemedStyles((colors) => {
+  const radii = radiusScale(colors.radius);
+  const font = fontFamilyStyle(colors.fontFamily);
+  return StyleSheet.create({
     list: { backgroundColor: colors.background },
     toolbar: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12 },
     item: { marginHorizontal: 12, marginBottom: 8 },
@@ -29,19 +33,24 @@ const tableStyles = createThemedStyles((colors) =>
       flexDirection: "row",
       alignItems: "center",
       backgroundColor: colors.card,
-      borderRadius: 8,
+      borderRadius: radii.lg,
       borderWidth: 1,
       borderColor: colors.borderRow,
       minHeight: 72,
     },
     body: { flex: 1, paddingVertical: 12, paddingLeft: 16, gap: 2 },
     titleLine: { flexDirection: "row", justifyContent: "space-between", gap: 8 },
-    title: { fontSize: 15, fontWeight: "600", color: colors.foreground, flexShrink: 1 },
-    status: { fontSize: 12, color: colors.mutedForeground },
+    title: { fontSize: 15, fontWeight: "600", color: colors.foreground, flexShrink: 1, ...font },
+    status: { fontSize: 12, color: colors.mutedForeground, ...font },
     metaLine: { flexDirection: "row", flexWrap: "wrap", columnGap: 12 },
-    meta: { fontSize: 12.5, color: colors.mutedForeground },
+    meta: { fontSize: 12.5, color: colors.mutedForeground, ...font },
     iconButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
-    expansion: { backgroundColor: colors.secondary, padding: 12, borderRadius: 8, marginTop: 4 },
+    expansion: {
+      backgroundColor: colors.secondary,
+      padding: 12,
+      borderRadius: radii.lg,
+      marginTop: 4,
+    },
     empty: { alignItems: "center", padding: 32 },
     footer: {
       flexDirection: "row",
@@ -55,7 +64,7 @@ const tableStyles = createThemedStyles((colors) =>
       height: 44,
       alignItems: "center",
       justifyContent: "center",
-      borderRadius: 6,
+      borderRadius: radii.md,
       borderWidth: 1,
       borderColor: colors.borderStrong,
       backgroundColor: colors.card,
@@ -65,14 +74,14 @@ const tableStyles = createThemedStyles((colors) =>
     sheet: {
       backgroundColor: colors.card,
       padding: 8,
-      borderTopLeftRadius: 12,
-      borderTopRightRadius: 12,
+      borderTopLeftRadius: radii.xl,
+      borderTopRightRadius: radii.xl,
     },
     menuItem: { padding: 16 },
-    menuItemText: { fontSize: 16, color: colors.foreground },
+    menuItemText: { fontSize: 16, color: colors.foreground, ...font },
     danger: { color: colors.destructive },
-  }),
-);
+  });
+});
 
 type Translate = ReturnType<typeof useTranslation>;
 
@@ -96,9 +105,29 @@ function isRunnableNatively(action: DataTableRowAction): boolean {
   return action.typeToConfirm === undefined;
 }
 
-function triggerWithConfirm(action: DataTableRowAction, row: ListRowViewModel, t: Translate): void {
+type ReportFailure = (error: unknown) => void;
+
+// A swallowed write error looks like "nothing happened", so a failed action is reported.
+function runAction(
+  action: DataTableRowAction,
+  row: ListRowViewModel,
+  reportFailure: ReportFailure,
+): void {
+  try {
+    void Promise.resolve(action.onTrigger(row)).catch(reportFailure);
+  } catch (error) {
+    reportFailure(error);
+  }
+}
+
+function triggerWithConfirm(
+  action: DataTableRowAction,
+  row: ListRowViewModel,
+  t: Translate,
+  reportFailure: ReportFailure,
+): void {
   if (!needsActionConfirm(action)) {
-    void action.onTrigger(row);
+    runAction(action, row, reportFailure);
     return;
   }
   Alert.alert(
@@ -109,9 +138,7 @@ function triggerWithConfirm(action: DataTableRowAction, row: ListRowViewModel, t
       {
         text: action.confirmLabel ?? action.label,
         style: action.style === "danger" ? "destructive" : "default",
-        onPress: () => {
-          void action.onTrigger(row);
-        },
+        onPress: () => runAction(action, row, reportFailure),
       },
     ],
   );
@@ -134,6 +161,13 @@ function RowMenu({
   const styles = useThemedStyles(tableStyles);
   const t = useTranslation();
   const [open, setOpen] = useState(false);
+  const toast = useNativeToast();
+  const reportFailure = (error: unknown): void =>
+    toast({
+      intent: "error",
+      title: t("kumiko.rowAction.failed"),
+      description: error instanceof Error ? error.message : String(error),
+    });
   return (
     <>
       <Pressable
@@ -159,7 +193,7 @@ function RowMenu({
                 style={styles.menuItem}
                 onPress={() => {
                   setOpen(false);
-                  triggerWithConfirm(action, row, t);
+                  triggerWithConfirm(action, row, t, reportFailure);
                 }}
               >
                 <Text style={[styles.menuItemText, action.style === "danger" && styles.danger]}>

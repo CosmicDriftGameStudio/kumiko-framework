@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, type TextStyle } from "react-native";
 import type { ButtonProps } from "../primitives.tsx";
+import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 type Variant = NonNullable<ButtonProps["variant"]>;
@@ -12,14 +13,14 @@ const buttonStyles = createThemedStyles((colors) => {
       justifyContent: "center",
       flexDirection: "row",
       gap: 8,
-      borderRadius: 6,
+      borderRadius: radiusScale(colors.radius).md,
     },
     md: { height: 36, paddingHorizontal: 16 },
     sm: { height: 32, paddingHorizontal: 12 },
     icon: { height: 36, width: 36 },
     full: { alignSelf: "stretch", width: "100%" },
     dim: { opacity: 0.5 },
-    label: { fontSize: 14, fontWeight: "500" },
+    label: { fontSize: 14, fontWeight: "500", ...fontFamilyStyle(colors.fontFamily) },
     underline: { textDecorationLine: "underline" },
     primary: { backgroundColor: colors.primary },
     secondary: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.borderStrong },
