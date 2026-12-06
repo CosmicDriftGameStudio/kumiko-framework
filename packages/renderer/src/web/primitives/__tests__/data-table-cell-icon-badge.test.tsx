@@ -118,6 +118,27 @@ describe("DataTable cell icon, badge detail and image URL", () => {
     expect(screen.getByTestId("cell-r2-cover").querySelector("img[src^='javascript']")).toBeNull();
   });
 
+  test("an image column draws a same-origin file link as a thumbnail", () => {
+    render(
+      <DataTable
+        columns={[
+          {
+            field: "cover",
+            label: "Cover",
+            type: "text",
+            sortable: false,
+            renderer: { format: "image" },
+            fileDisplay: { kind: "image" },
+          },
+        ]}
+        rows={[{ id: "r1", values: { cover: "/api/files/link/abc" } }]}
+        testId="t"
+      />,
+    );
+    const img = screen.getByTestId("cell-r1-cover").querySelector("img");
+    expect(img?.getAttribute("src")).toBe("/api/files/link/abc");
+  });
+
   test("a column with only an image renderer keeps its header text for screen readers only", () => {
     render(
       <DataTable
