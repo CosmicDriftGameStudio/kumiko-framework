@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, type TextStyle } from "
 import type { ButtonProps } from "../primitives.tsx";
 import { FormSubmitContext } from "./form-submit-context.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
-import { HeaderButtonContext, SheetHeaderContext } from "./sheet-header-context.ts";
+import { SheetHeaderContext } from "./sheet-header-context.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 type Variant = NonNullable<ButtonProps["variant"]>;
@@ -22,9 +22,7 @@ const buttonStyles = createThemedStyles((colors) => {
     icon: { height: 36, width: 36 },
     full: { alignSelf: "stretch", width: "100%" },
     dim: { opacity: 0.5 },
-    headerText: { height: 44, paddingHorizontal: 8 },
     label: { fontSize: 14, fontWeight: "500", ...fontFamilyStyle(colors.fontFamily) },
-    headerLabel: { fontSize: 17, fontWeight: "600" },
     underline: { textDecorationLine: "underline" },
     primary: { backgroundColor: colors.primary },
     secondary: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.borderStrong },
@@ -76,29 +74,14 @@ function hitSlopFor(
 }
 
 export const FORM_CANCEL_TEST_ID = "render-edit-cancel";
-
-type HeaderColors = {
-  readonly primary: string;
-  readonly mutedForeground: string;
-  readonly destructive: string;
-};
-
-// The header draws no surface of its own: a button there is bare text, dimmed while blocked.
-function headerLabelColor(variant: Variant, blocked: boolean, colors: HeaderColors): string {
-  if (blocked) return colors.mutedForeground;
-  return variant === "danger" || variant === "danger-ghost" ? colors.destructive : colors.primary;
-}
-
 // A sheet has its own cancel in the header, so the form's cancel would be a second one.
 export function NativeButton(props: ButtonProps): ReactNode {
   const inSheet = useContext(SheetHeaderContext) !== undefined;
-  const inHeader = useContext(HeaderButtonContext);
   if (inSheet && props.testId === FORM_CANCEL_TEST_ID) return null;
-  return <PlainButton {...props} capsule={inHeader} />;
+  return <PlainButton {...props} />;
 }
 
 function PlainButton({
-  capsule,
   onClick,
   type,
   disabled,
@@ -111,7 +94,7 @@ function PlainButton({
   width = "auto",
   children,
   testId,
-}: ButtonProps & { readonly capsule: boolean }): ReactNode {
+}: ButtonProps): ReactNode {
   const { styles, variantStyle, labelColor } = useThemedStyles(buttonStyles);
   const colors = useNativeTheme();
   const submitForm = useContext(FormSubmitContext);
@@ -123,8 +106,7 @@ function PlainButton({
   };
   const labelStyle: TextStyle = {
     ...styles.label,
-    ...(capsule ? styles.headerLabel : {}),
-    color: labelColorOf({ capsule, blocked, pressed, variant, labelColor, colors }),
+    color: pressed === true ? colors.primary : labelColor[variant],
     ...(variant === "link" ? styles.underline : {}),
   };
   // No native icon set yet: icons are not rendered.
@@ -146,33 +128,15 @@ function PlainButton({
       hitSlop={hitSlopFor(variant, size)}
       style={[
         styles.base,
-        capsule ? styles.headerText : [sized, variantStyle[variant]],
+        sized,
+        variantStyle[variant],
         pressed === true ? styles.pressedTint : undefined,
         width === "full" ? styles.full : undefined,
-        blocked && !capsule ? styles.dim : undefined,
+        blocked ? styles.dim : undefined,
       ]}
     >
       {loading === true ? <ActivityIndicator size="small" color={labelColor[variant]} /> : null}
       {content}
     </Pressable>
   );
-}
-
-function labelColorOf({
-  capsule,
-  blocked,
-  pressed,
-  variant,
-  labelColor,
-  colors,
-}: {
-  readonly capsule: boolean;
-  readonly blocked: boolean;
-  readonly pressed: boolean | undefined;
-  readonly variant: Variant;
-  readonly labelColor: Readonly<Record<Variant, string>>;
-  readonly colors: HeaderColors;
-}): string {
-  if (capsule) return headerLabelColor(variant, blocked, colors);
-  return pressed === true ? colors.primary : labelColor[variant];
 }

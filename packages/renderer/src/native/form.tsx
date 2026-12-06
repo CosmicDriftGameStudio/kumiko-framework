@@ -11,6 +11,7 @@ import { ReportGap } from "./placeholders.tsx";
 import { ScreenTitleContext } from "./screen-title-context.ts";
 import { useScrollToFirstError } from "./scroll-to-first-error.ts";
 import { SheetHeaderContext } from "./sheet-header-context.ts";
+import { sheetMainActionOf } from "./sheet-main-action.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 const SCREEN_PADDING = 16;
@@ -188,11 +189,10 @@ export function NativeForm({
   const { scrollRef, registry } = useScrollToFirstError(focusFirstErrorKey);
   const pinned = stickyActions === true;
   const sheetHeader = useContext(SheetHeaderContext);
-  const actionsInHeader = sheetHeader !== undefined && isRenderedNode(actions);
-  // The header sits outside this tree, so it needs the submit context itself.
+  const mainAction = sheetHeader === undefined ? undefined : sheetMainActionOf(actions, onSubmit);
+  const actionsInHeader = mainAction !== undefined;
   useEffect(() => {
-    if (sheetHeader === undefined || !actionsInHeader) return;
-    sheetHeader.set(<FormSubmitContext value={onSubmit}>{actions}</FormSubmitContext>);
+    if (mainAction !== undefined) sheetHeader?.set(mainAction);
   });
   useEffect(() => {
     if (sheetHeader === undefined || !actionsInHeader) return;

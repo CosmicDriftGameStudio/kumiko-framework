@@ -4,8 +4,14 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { resolveRowActions, resolveRowExpansion } from "../app/data-table-model.ts";
 import type { ListColumnViewModel, ListRowViewModel } from "../headless/index.ts";
 import { useOptionalLocale, useTranslation } from "../i18n.tsx";
-import type { DataTableProps } from "../primitives.tsx";
-import { cellText, isBareBoolean, statusToneOf, timeText } from "./data-table-text.ts";
+import type { DataTableProps, DataTableRowAction } from "../primitives.tsx";
+import {
+  cellText,
+  isBareBoolean,
+  rowStatusTone,
+  statusToneOf,
+  timeText,
+} from "./data-table-text.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { useReportGap } from "./placeholders.tsx";
 import { offeredActions } from "./row-actions.ts";
@@ -198,7 +204,7 @@ function RowContent({
   const time = roles.time === undefined ? "" : timeText(row, roles.time, locale, t, Date.now());
   return (
     <>
-      <StatusTile tone={statusToneOf(row, roles.status)} />
+      <StatusTile tone={rowStatusTone(props.columns, row, roles.status, props.rowTone)} />
       <RowText columns={props.columns} row={row} locale={locale} />
       <View style={styles.trailing}>
         {time === "" ? null : <Text style={styles.time}>{time}</Text>}
@@ -209,21 +215,41 @@ function RowContent({
 }
 
 // Undefined outside a navigation: the row keeps its menu there.
+// The row's own opener is no menu entry, so on the detail page it becomes the first action.
+function openerActionOf(
+  props: DataTableProps,
+  menuActions: readonly DataTableRowAction[],
+  opener: () => void,
+  label: string,
+): readonly DataTableRowAction[] {
+  const rowClickAction = props.rowActions?.find((action) => action.rowClick === true);
+  if (rowClickAction !== undefined)
+    return menuActions.includes(rowClickAction) ? [] : [rowClickAction];
+  return [{ id: "open", label, onTrigger: opener }];
+}
+
 function useDetailPageOpener(
   props: DataTableProps,
   row: ListRowViewModel,
   title: string,
+  opener: (() => void) | undefined,
 ): (() => void) | undefined {
   const t = useTranslation();
   const locale = useOptionalLocale();
   const openDetail = useContext(RowDetailContext);
+  const menuActions = resolveRowActions(props).menuActions ?? [];
   if (openDetail === undefined) return undefined;
   return () =>
     openDetail({
       title,
       row,
       entries: detailEntriesOf(props, row, locale, t),
-      actions: resolveRowActions(props).menuActions ?? [],
+      actions: [
+        ...(opener === undefined
+          ? []
+          : openerActionOf(props, menuActions, opener, t("kumiko.dashboard.list.open-row"))),
+        ...menuActions,
+      ],
     });
 }
 
@@ -244,9 +270,10 @@ export function ListRow({
   const titleColumn = roles.title ?? props.columns[0];
   const title = titleColumn === undefined ? "" : cellText(row, titleColumn, locale, t);
   const opener = rowOpener(row);
-  const openDetailPage = useDetailPageOpener(props, row, title);
-  const detailOpener = opener === undefined && actions.length > 0 ? openDetailPage : undefined;
-  const open = opener ?? detailOpener;
+  const openDetailPage = useDetailPageOpener(props, row, title, opener);
+  // Actions behind a row are reached on its detail page; the menu is only for lists outside a navigation.
+  const detailOpener = actions.length > 0 ? openDetailPage : undefined;
+  const open = detailOpener ?? opener;
   const expansion = resolveRowExpansion(props);
   const expanded = props.expandedRowIds?.has(row.id) === true;
   const content = <RowContent props={props} row={row} locale={locale} opens={open !== undefined} />;

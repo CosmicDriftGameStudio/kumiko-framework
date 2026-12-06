@@ -8,6 +8,10 @@ import { cleanup, render, screen, within } from "../../web/__tests__/test-utils.
 await import("../test-setup/react-native-web-alias.ts");
 const { NativeDataTable } = await import("../data-table.tsx");
 const { NativeButton } = await import("../button.tsx");
+const { NativeDialog } = await import("../dialog.tsx");
+const { NativeBanner } = await import("../banner.tsx");
+const { NativeInput } = await import("../input.tsx");
+const { ToolbarActionView } = await import("../../components/render-list-toolbar-action.tsx");
 const { RowDetailView } = await import("../row-detail.tsx");
 const { RowDetailContext } = await import("../row-detail-store.ts");
 const { ScreenHeaderContext } = await import("../screen-header.ts");
@@ -86,7 +90,9 @@ describe("a row with actions and no opener", () => {
 });
 
 describe("a row with its own opener", () => {
-  test("keeps the menu and opens through the opener, not the detail page", async () => {
+  const print = { id: "print", label: "Drucken", onTrigger: mock(() => {}) };
+
+  test("with actions it opens the detail page, has no menu, and offers the opener as its first action", async () => {
     const openDetail = mock((_detail: RowDetail) => {});
     const onRowClick = mock(() => {});
     render(
@@ -95,14 +101,41 @@ describe("a row with its own opener", () => {
           columns={LEASE_COLUMNS}
           rows={LEASE_ROWS}
           onRowClick={onRowClick}
-          rowActions={[{ id: "print", label: "Drucken", onTrigger: mock(() => {}) }]}
+          rowActions={[print]}
         />
       </RowDetailContext>,
     );
-    screen.getAllByRole("button", { name: "More actions" });
+    expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
+    await userEvent.setup().click(screen.getByTestId("row-l2-open"));
+    expect(onRowClick).not.toHaveBeenCalled();
+    const detail = openedDetail(openDetail);
+    expect(detail.actions.map((action) => action.id)).toEqual(["open", "print"]);
+    detail.actions[0]?.onTrigger(detail.row);
+    expect(onRowClick).toHaveBeenCalledWith(LEASE_ROWS[1]);
+  });
+
+  test("a row-click action is the opener itself and is not offered twice", async () => {
+    const openDetail = mock((_detail: RowDetail) => {});
+    const open = { id: "view", label: "Ansehen", rowClick: true, onTrigger: mock(() => {}) };
+    render(
+      <RowDetailContext value={openDetail}>
+        <NativeDataTable
+          columns={LEASE_COLUMNS}
+          rows={LEASE_ROWS}
+          onRowClick={() => {}}
+          rowActions={[open, print]}
+        />
+      </RowDetailContext>,
+    );
+    await userEvent.setup().click(screen.getByTestId("row-l1-open"));
+    expect(openedDetail(openDetail).actions.map((action) => action.id)).toEqual(["view", "print"]);
+  });
+
+  test("without actions, tapping calls the opener", async () => {
+    const onRowClick = mock(() => {});
+    render(<NativeDataTable columns={LEASE_COLUMNS} rows={LEASE_ROWS} onRowClick={onRowClick} />);
     await userEvent.setup().click(screen.getByTestId("row-l2-open"));
     expect(onRowClick).toHaveBeenCalledWith(LEASE_ROWS[1]);
-    expect(openDetail).not.toHaveBeenCalled();
   });
 });
 
@@ -161,45 +194,99 @@ describe("the pager", () => {
 });
 
 describe("a list that is the screen", () => {
-  function inScreen(node: ReactNode, header: ContextType<typeof ScreenHeaderContext>) {
-    return (
-      <ScreenTitleContext value="Vorfälle">
-        <ScreenHeaderContext value={header}>{node}</ScreenHeaderContext>
-      </ScreenTitleContext>
-    );
-  }
+  type Spec = Parameters<NonNullable<ContextType<typeof ScreenHeaderContext>>["setSpec"]>[0];
 
-  test("puts the create action into the header as a plus and pins the search", async () => {
-    const onClick = mock(() => {});
-    let headerNode: ReactNode = null;
+  function renderInScreen(list: ReactNode): {
+    readonly specs: Spec[];
+    readonly enableLargeTitle: ReturnType<typeof mock>;
+  } {
+    const specs: Spec[] = [];
     const enableLargeTitle = mock(() => {});
     render(
-      inScreen(
-        <NativeDataTable
-          columns={LEASE_COLUMNS}
-          rows={LEASE_ROWS}
-          toolbarTitle="Vorfälle"
-          toolbarStart={<span>Suchfeld</span>}
-          toolbarEnd={
-            <NativeButton testId="render-list-create" onClick={onClick}>
-              Vorfall öffnen
-            </NativeButton>
-          }
-        />,
-        {
-          setActions: (node) => {
-            headerNode = node;
-          },
-          enableLargeTitle,
-          bottomInset: 0,
-        },
-      ),
+      <ScreenTitleContext value="Vorfälle">
+        <ScreenHeaderContext value={{ setSpec: (spec) => void specs.push(spec), enableLargeTitle }}>
+          {list}
+        </ScreenHeaderContext>
+      </ScreenTitleContext>,
+    );
+    return { specs, enableLargeTitle };
+  }
+
+  const createAction = {
+    id: "create",
+    label: "Vorfall öffnen",
+    style: "primary" as const,
+    onTrigger: mock(() => {}),
+  };
+  const toolbarEnd = (
+    <ToolbarActionView
+      action={createAction}
+      Button={NativeButton}
+      Dialog={NativeDialog}
+      Banner={NativeBanner}
+    />
+  );
+
+  test("the create action becomes a plus button in the header and is not drawn in the list", () => {
+    const { specs, enableLargeTitle } = renderInScreen(
+      <NativeDataTable
+        columns={LEASE_COLUMNS}
+        rows={LEASE_ROWS}
+        toolbarTitle="Vorfälle"
+        toolbarEnd={toolbarEnd}
+      />,
     );
     expect(enableLargeTitle).toHaveBeenCalled();
     expect(screen.queryByText("Vorfall öffnen")).toBeNull();
-    within(screen.getByTestId("list-search")).getByText("Suchfeld");
-    render(<div>{headerNode}</div>);
-    await userEvent.setup().click(screen.getByRole("button", { name: "Vorfall öffnen" }));
-    expect(onClick).toHaveBeenCalledTimes(1);
+    const button = specs.at(-1)?.buttons?.[0];
+    expect(button).toMatchObject({ label: "Vorfall öffnen", symbol: "plus" });
+    button?.onPress();
+    expect(createAction.onTrigger).toHaveBeenCalledTimes(1);
+  });
+
+  test("the search input hands its hint and handler to the header and leaves the list", () => {
+    const onChange = mock((_text: string) => {});
+    const { specs } = renderInScreen(
+      <NativeDataTable
+        columns={LEASE_COLUMNS}
+        rows={LEASE_ROWS}
+        toolbarTitle="Vorfälle"
+        toolbarStart={
+          <NativeInput
+            kind="text"
+            id="s"
+            name="s"
+            value=""
+            onChange={onChange}
+            placeholder="Suchen"
+          />
+        }
+      />,
+    );
+    expect(screen.queryByRole("textbox")).toBeNull();
+    const search = specs.at(-1)?.search;
+    expect(search?.placeholder).toBe("Suchen");
+    search?.onChangeText("api");
+    expect(onChange).toHaveBeenCalledWith("api");
+  });
+
+  test("outside a navigation the search stays a normal input in the list", () => {
+    render(
+      <NativeDataTable
+        columns={LEASE_COLUMNS}
+        rows={LEASE_ROWS}
+        toolbarStart={
+          <NativeInput
+            kind="text"
+            id="s"
+            name="s"
+            value=""
+            onChange={() => {}}
+            placeholder="Suchen"
+          />
+        }
+      />,
+    );
+    screen.getByRole("textbox");
   });
 });

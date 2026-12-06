@@ -1,21 +1,51 @@
-import { isValidElement, type ReactNode, useEffect, useState } from "react";
-import { Keyboard, Platform, Pressable, StyleSheet, Text, View } from "react-native";
-import type { ButtonProps } from "../primitives.tsx";
+import { resolveActionIntent } from "@cosmicdrift/kumiko-types/action-intent";
+import { type ComponentProps, isValidElement, type ReactNode } from "react";
+import { needsActionConfirm } from "../components/render-edit-action-button.tsx";
+import { ToolbarActionView } from "../components/render-list-toolbar-action.tsx";
+import type { ButtonProps, InputProps } from "../primitives.tsx";
+import type { HeaderButtonSpec, HeaderSearchSpec } from "./header-bridge.ts";
 import { flattenChildren } from "./layout-helpers.tsx";
-import { fontFamilyStyle } from "./palette.ts";
-import { SearchCapsuleContext } from "./search-capsule.tsx";
-import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 // The neutral list names its create button by this test id; there is no other marker on it.
 const LIST_CREATE_TEST_ID = "render-list-create";
 
-type CreateAction = {
-  readonly label: string | undefined;
-  readonly onPress: (() => void | Promise<void>) | undefined;
+export type CreateAction = {
+  readonly label: string;
+  readonly run: () => void | Promise<void>;
   readonly disabled: boolean;
 };
 
-/** Takes the create button out of the toolbar's end slot; what is left stays in the list. */
+type ToolbarActionProps = ComponentProps<typeof ToolbarActionView>;
+
+// A confirm dialog, its busy state and its error banner live in ToolbarActionView, so such an action stays in the list.
+function isLiftableCreate({ action }: ToolbarActionProps): boolean {
+  return (
+    (resolveActionIntent(action) === "create" || action.icon === "plus") &&
+    !needsActionConfirm(action) &&
+    action.typeToConfirm === undefined
+  );
+}
+
+function createActionOf(node: ReactNode): CreateAction | undefined {
+  if (isValidElement<ToolbarActionProps>(node) && node.type === ToolbarActionView) {
+    if (!isLiftableCreate(node.props)) return undefined;
+    const { action } = node.props;
+    return { label: action.label, run: action.onTrigger, disabled: action.disabled === true };
+  }
+  if (isValidElement<ButtonProps>(node) && node.props.testId === LIST_CREATE_TEST_ID) {
+    const { ariaLabel, children, onClick, disabled, loading } = node.props;
+    const label = ariaLabel ?? (typeof children === "string" ? children : undefined);
+    if (onClick === undefined || label === undefined) return undefined;
+    return {
+      label,
+      run: onClick,
+      disabled: disabled === true || loading === true,
+    };
+  }
+  return undefined;
+}
+
+/** Takes the create action out of the toolbar's end slot; what is left stays in the list. */
 export function splitCreateAction(toolbarEnd: ReactNode): {
   readonly create: CreateAction | undefined;
   readonly rest: readonly ReactNode[];
@@ -23,101 +53,37 @@ export function splitCreateAction(toolbarEnd: ReactNode): {
   let create: CreateAction | undefined;
   const rest: ReactNode[] = [];
   for (const node of flattenChildren(toolbarEnd)) {
-    if (
-      create === undefined &&
-      isValidElement<ButtonProps>(node) &&
-      node.props.testId === LIST_CREATE_TEST_ID
-    ) {
-      const { ariaLabel, children, onClick, disabled, loading } = node.props;
-      create = {
-        label: ariaLabel ?? (typeof children === "string" ? children : undefined),
-        onPress: onClick,
-        disabled: disabled === true || loading === true,
-      };
-    } else {
-      rest.push(node);
-    }
+    const lifted = create === undefined ? createActionOf(node) : undefined;
+    if (lifted === undefined) rest.push(node);
+    else create = lifted;
   }
   return { create, rest };
 }
 
-const headerStyles = createThemedStyles((colors) =>
-  StyleSheet.create({
-    plus: { minWidth: 44, height: 44, alignItems: "center", justifyContent: "center" },
-    plusGlyph: {
-      fontSize: 30,
-      lineHeight: 34,
-      color: colors.primary,
-      ...fontFamilyStyle(colors.fontFamily),
+/** The header button of a create action; its label is the action's own. */
+export function createButtonSpec(
+  create: CreateAction,
+  reportFailure: (error: unknown) => void,
+): HeaderButtonSpec {
+  return {
+    key: "create",
+    label: create.label,
+    symbol: "plus",
+    disabled: create.disabled,
+    onPress: () => {
+      try {
+        void Promise.resolve(create.run()).catch(reportFailure);
+      } catch (error) {
+        reportFailure(error);
+      }
     },
-    dim: { opacity: 0.4 },
-    searchBar: {
-      paddingHorizontal: 16,
-      paddingTop: 8,
-      backgroundColor: colors.background,
-    },
-  }),
-);
-
-/** The "+" of a list in the navigation header. */
-export function ListCreateButton({ action }: { readonly action: CreateAction }): ReactNode {
-  const styles = useThemedStyles(headerStyles);
-  return (
-    <Pressable
-      role="button"
-      testID={LIST_CREATE_TEST_ID}
-      accessibilityLabel={action.label}
-      accessibilityState={{ disabled: action.disabled }}
-      disabled={action.disabled}
-      style={[styles.plus, action.disabled && styles.dim]}
-      onPress={() => void action.onPress?.()}
-    >
-      <Text style={styles.plusGlyph}>+</Text>
-    </Pressable>
-  );
+  };
 }
 
-function useKeyboardHeight(): number {
-  const [height, setHeight] = useState(0);
-  useEffect(() => {
-    const ios = Platform.OS === "ios";
-    const show = Keyboard.addListener(ios ? "keyboardWillShow" : "keyboardDidShow", (event) =>
-      setHeight(event.endCoordinates.height),
-    );
-    const hide = Keyboard.addListener(ios ? "keyboardWillHide" : "keyboardDidHide", () =>
-      setHeight(0),
-    );
-    return () => {
-      show.remove();
-      hide.remove();
-    };
-  }, []);
-  return height;
-}
-
-// The screen ends at the bottom edge, so the keyboard height lifts the bar exactly, with no header offset to know.
-// ponytail: the system search field, once the search arrives as a value instead of a finished element
-export function PinnedSearch({
-  bottomInset,
-  children,
-}: {
-  readonly bottomInset: number;
-  readonly children: ReactNode;
-}): ReactNode {
-  const styles = useThemedStyles(headerStyles);
-  const keyboardHeight = useKeyboardHeight();
-  return (
-    <View
-      testID="list-search"
-      style={[
-        styles.searchBar,
-        {
-          paddingBottom: keyboardHeight > 0 ? 8 : Math.max(bottomInset, 8),
-          marginBottom: keyboardHeight,
-        },
-      ]}
-    >
-      <SearchCapsuleContext value>{children}</SearchCapsuleContext>
-    </View>
-  );
+/** The value, change handler and hint of the list's search input, to hand to the system search field. */
+export function searchSpecOf(toolbarStart: ReactNode): HeaderSearchSpec | undefined {
+  if (!isValidElement<InputProps>(toolbarStart)) return undefined;
+  const input = toolbarStart.props;
+  if (input.kind !== "text") return undefined;
+  return { placeholder: input.placeholder, onChangeText: input.onChange };
 }

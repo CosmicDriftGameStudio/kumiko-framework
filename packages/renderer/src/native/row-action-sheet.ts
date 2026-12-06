@@ -1,3 +1,5 @@
+import { createContext } from "react";
+import * as ReactNative from "react-native";
 import type { ListRowViewModel } from "../headless/index.ts";
 import type { DataTableRowAction } from "../primitives.tsx";
 
@@ -6,13 +8,15 @@ export type ActionSheetOptions = {
   readonly title: string;
   readonly options: string[];
   readonly cancelButtonIndex: number;
-  readonly destructiveButtonIndex: number[];
-  readonly disabledButtonIndices: number[];
+  readonly destructiveButtonIndex?: number[];
+  readonly disabledButtonIndices?: number[];
 };
 
+/** `from` is the view iOS 26 unfolds the sheet from. */
 export type ActionSheetPresenter = (
   options: ActionSheetOptions,
   onSelect: (index: number) => void,
+  from?: ReactNative.HostInstance | null,
 ) => void;
 
 /** The options of the system action sheet: one per action, "Cancel" last. */
@@ -39,4 +43,29 @@ export function actionAtSheetIndex(
   index: number,
 ): DataTableRowAction | undefined {
   return actions[index];
+}
+
+// Read at press time: a test environment has no ActionSheetIOS, and only iOS ever presses into it.
+const systemActionSheet: ActionSheetPresenter = (options, onSelect, from) => {
+  const anchor = from === undefined || from === null ? undefined : ReactNative.findNodeHandle(from);
+  ReactNative.ActionSheetIOS.showActionSheetWithOptions(
+    { ...options, ...(anchor !== null && anchor !== undefined && { anchor }) },
+    onSelect,
+  );
+};
+
+/** The system action sheet; a test swaps in its own. */
+export const ActionSheetPresenterContext = createContext<ActionSheetPresenter>(systemActionSheet);
+
+/** The options of a plain list of choices with "Cancel" last. */
+export function choiceSheetOptions(
+  title: string,
+  labels: readonly string[],
+  cancelLabel: string,
+): ActionSheetOptions {
+  return {
+    title,
+    options: [...labels, cancelLabel],
+    cancelButtonIndex: labels.length,
+  };
 }

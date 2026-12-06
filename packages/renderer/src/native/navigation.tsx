@@ -12,9 +12,8 @@ import {
   createNativeStackNavigator,
   type NativeStackScreenProps,
 } from "@react-navigation/native-stack";
-import { type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
-import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import type { FeatureSchema } from "../app/feature-schema.ts";
 import {
   formatPath,
@@ -26,6 +25,8 @@ import {
   type NavTarget,
   resolveTarget,
 } from "../app/nav.tsx";
+import { useTranslation } from "../i18n.tsx";
+import { sheetStoreOf, useHeaderBridge } from "./header-bridge.ts";
 import {
   type BufferedNavigation,
   createNavigationBuffer,
@@ -43,8 +44,8 @@ import {
   type RowDetailStore,
 } from "./row-detail-store.ts";
 import { largeTitleOptions, ScreenHeaderContext } from "./screen-header.ts";
-import { SheetHeaderRight, stackEntryOptions } from "./sheet-header.tsx";
-import { createSheetHeaderStore, SheetHeaderContext } from "./sheet-header-context.ts";
+import { stackEntryOptions } from "./sheet-header.tsx";
+import { SheetHeaderContext } from "./sheet-header-context.ts";
 import { useNativeTheme } from "./theme.tsx";
 
 type ScreenParams = {
@@ -191,8 +192,6 @@ function StackEntry({
 }: EntryProps): ReactNode {
   const params = route.params;
   const background = useNativeTheme().background;
-  // Without a SafeAreaProvider the inset is 0 instead of a throw.
-  const bottomInset = useContext(SafeAreaInsetsContext)?.bottom ?? 0;
   const isSheet = presentationFor?.(routeOf(params)) === "sheet";
   const nav = useMemo(
     () =>
@@ -209,25 +208,16 @@ function StackEntry({
       }),
     [features, params, navigation, route.key, isSheet],
   );
-  const [headerStore] = useState(createSheetHeaderStore);
-  useEffect(() => {
-    navigation.setOptions({ headerRight: () => <SheetHeaderRight store={headerStore} /> });
-  }, [navigation, headerStore]);
-  const header = useMemo(
-    () => ({
-      setActions: headerStore.set,
-      enableLargeTitle: () => navigation.setOptions(largeTitleOptions(background)),
-      bottomInset,
-    }),
-    [headerStore, navigation, background, bottomInset],
-  );
+  const largeTitle = useCallback(() => largeTitleOptions(background), [background]);
+  const header = useHeaderBridge(navigation, largeTitle);
+  const sheetStore = useMemo(() => sheetStoreOf(header), [header]);
   const openRowDetail = useCallback(
     (detail: RowDetail) => navigation.navigate("rowDetail", { detailKey: rowDetails.put(detail) }),
     [navigation, rowDetails],
   );
   return (
     <NavOverrideProvider value={nav}>
-      <SheetHeaderContext value={isSheet ? headerStore : undefined}>
+      <SheetHeaderContext value={isSheet ? sheetStore : undefined}>
         <ScreenHeaderContext value={isSheet ? undefined : header}>
           <RowDetailContext value={openRowDetail}>{renderScreen(routeOf(params))}</RowDetailContext>
         </ScreenHeaderContext>
@@ -256,6 +246,7 @@ export function NativeNavigation({
   presentationFor,
   footer,
 }: NativeNavigationProps): ReactNode {
+  const t = useTranslation();
   const containerRef = useNavigationContainerRef<NativeStackParams>();
   const [topParams, setTopParams] = useState<ScreenParams>(() => paramsOf(initialRoute));
 
@@ -317,6 +308,7 @@ export function NativeNavigation({
                   stackEntryOptions({
                     title: titleFor(routeOf(route.params)),
                     asSheet: presentationFor?.(routeOf(route.params)) === "sheet",
+                    cancelLabel: t("kumiko.actions.cancel"),
                     onCancel: () => navigation.goBack(),
                   })
                 }

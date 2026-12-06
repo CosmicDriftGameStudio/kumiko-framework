@@ -1,5 +1,5 @@
-import { type ReactNode, useContext } from "react";
-import { Pressable, StyleSheet, Text } from "react-native";
+import { type ReactNode, type RefObject, useContext, useRef } from "react";
+import { type HostInstance, Pressable, StyleSheet, Text } from "react-native";
 import { FIELD_FONT_SIZE, fieldBoxStyles } from "./field-box-styles.ts";
 import { type FieldChrome, FieldLabelContext } from "./field-context.ts";
 import { FieldRowLabel, fieldRowStyles, useFieldChrome } from "./field-row.tsx";
@@ -37,14 +37,20 @@ export type ChoiceFieldProps = {
   readonly disabled?: boolean | undefined;
   readonly hasError?: boolean | undefined;
   readonly open: boolean;
-  readonly onPress: () => void;
+  /** Gets the tapped row, for a sheet that unfolds from it. */
+  readonly onPress: (row: HostInstance | null) => void;
 };
+
+type RowRef = { readonly rowRef: RefObject<HostInstance | null> };
 
 /** The tappable row that opens the option sheet: name left, chosen value right, then a chevron. */
 export function ChoiceField(props: ChoiceFieldProps): ReactNode {
   const chrome = useFieldChrome();
-  if (chrome?.shape === "choice") return <ChoiceFieldRow chrome={chrome} {...props} />;
-  return <ChoiceFieldBox {...props} />;
+  const rowRef = useRef<HostInstance>(null);
+  if (chrome?.shape === "choice") {
+    return <ChoiceFieldRow chrome={chrome} rowRef={rowRef} {...props} />;
+  }
+  return <ChoiceFieldBox rowRef={rowRef} {...props} />;
 }
 
 function ChoiceFieldRow({
@@ -56,7 +62,8 @@ function ChoiceFieldRow({
   disabled,
   open,
   onPress,
-}: ChoiceFieldProps & { readonly chrome: FieldChrome }): ReactNode {
+  rowRef,
+}: ChoiceFieldProps & RowRef & { readonly chrome: FieldChrome }): ReactNode {
   const styles = useThemedStyles(choiceFieldStyles);
   const rowStyles = useThemedStyles(fieldRowStyles);
   const blocked = disabled === true;
@@ -70,7 +77,8 @@ function ChoiceFieldRow({
       accessibilityValue={{ text }}
       accessibilityState={{ disabled: blocked, expanded: open }}
       disabled={blocked}
-      onPress={onPress}
+      ref={rowRef}
+      onPress={() => onPress(rowRef.current)}
       style={rowStyles.row}
     >
       {lockedValue ? (
@@ -99,7 +107,8 @@ function ChoiceFieldBox({
   hasError,
   open,
   onPress,
-}: ChoiceFieldProps): ReactNode {
+  rowRef,
+}: ChoiceFieldProps & RowRef): ReactNode {
   const styles = useThemedStyles(choiceFieldStyles);
   const box = useThemedStyles(fieldBoxStyles);
   const fieldLabel = useContext(FieldLabelContext);
@@ -113,7 +122,8 @@ function ChoiceFieldBox({
       accessibilityValue={{ text }}
       accessibilityState={{ disabled: blocked, expanded: open }}
       disabled={blocked}
-      onPress={onPress}
+      ref={rowRef}
+      onPress={() => onPress(rowRef.current)}
       style={[
         box.box,
         styles.row,

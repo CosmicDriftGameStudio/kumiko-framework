@@ -1,9 +1,10 @@
+import type { SelectOptionTone } from "@cosmicdrift/kumiko-framework/ui-types";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { defaultCellRender, isEmptyCellValue } from "../headless/cell-text.ts";
 import { applyFormatSpec } from "../headless/format/index.ts";
 import type { ListColumnViewModel, ListRowViewModel } from "../headless/index.ts";
 import type { useTranslation } from "../i18n.tsx";
-import { statusToneForOption } from "../status-tone.ts";
+import { statusToneForOption, statusToneForOptionTone } from "../status-tone.ts";
 import { type NativeToneName, toneNameOf } from "./tone-colors.ts";
 
 export type Translate = ReturnType<typeof useTranslation>;
@@ -74,4 +75,22 @@ export function statusToneOf(
   }
   const value = row.values[col.field];
   return typeof value === "string" ? statusToneForOption(value, col.optionTones) : undefined;
+}
+
+/** The tile tone of a row: the first status or badge column that has a tone, else the row's own tone. */
+export function rowStatusTone(
+  columns: readonly ListColumnViewModel[],
+  row: ListRowViewModel,
+  status: ListColumnViewModel | undefined,
+  rowTone: ((row: ListRowViewModel) => SelectOptionTone | undefined) | undefined,
+): NativeToneName | undefined {
+  const toneColumns = columns.filter(
+    (col) => col !== status && (col.type === "select" || col.badgeToneField !== undefined),
+  );
+  for (const col of [status, ...toneColumns]) {
+    const tone = statusToneOf(row, col);
+    if (tone !== undefined) return tone;
+  }
+  const declared = rowTone?.(row);
+  return declared === undefined ? undefined : statusToneForOptionTone(declared);
 }

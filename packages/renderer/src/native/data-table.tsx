@@ -2,11 +2,12 @@ import { type ReactNode, useContext, useEffect } from "react";
 import { ActivityIndicator, FlatList, StyleSheet, Text, View } from "react-native";
 import { useOptionalLocale, useTranslation } from "../i18n.tsx";
 import type { DataTableProps } from "../primitives.tsx";
-import { ListCreateButton, PinnedSearch, splitCreateAction } from "./list-header.tsx";
+import { createButtonSpec, searchSpecOf, splitCreateAction } from "./list-header.tsx";
 import { needsPager, PagerFooter } from "./list-pager.tsx";
 import { ListRow } from "./list-row.tsx";
 import { fontFamilyStyle } from "./palette.ts";
-import { ScreenHeaderContext, type ScreenHeaderControl } from "./screen-header.ts";
+import { useReportRowFailure } from "./row-actions.ts";
+import { ScreenHeaderContext } from "./screen-header.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
@@ -78,10 +79,10 @@ function ListFooter({ props }: { readonly props: DataTableProps }): ReactNode {
 
 // Only the list that is the screen itself takes over the navigation header; a list inside a form keeps its toolbar.
 function useScreenListHeader(props: DataTableProps): {
-  readonly screenHeader: ScreenHeaderControl | undefined;
   readonly toolbarTitle: DataTableProps["toolbarTitle"];
   readonly end: ReactNode;
   readonly hasToolbar: boolean;
+  readonly startInList: ReactNode;
 } {
   const headerTitle = useContext(ScreenTitleContext);
   const header = useContext(ScreenHeaderContext);
@@ -96,22 +97,25 @@ function useScreenListHeader(props: DataTableProps): {
       : splitCreateAction(toolbarEnd);
   const hasEnd = rest.some((node) => node !== undefined && node !== null && node !== false);
   useEffect(() => screenHeader?.enableLargeTitle(), [screenHeader]);
-  // Runs every render like the form's header action: the store, not the navigator, re-renders.
+  const reportFailure = useReportRowFailure();
+  const search = screenHeader === undefined ? undefined : searchSpecOf(toolbarStart);
+  // Runs every render like the form's header action: the bridge only touches the navigator when the look changes.
   useEffect(() => {
-    screenHeader?.setActions(create === undefined ? null : <ListCreateButton action={create} />);
+    screenHeader?.setSpec({
+      buttons: create === undefined ? [] : [createButtonSpec(create, reportFailure)],
+      ...(search !== undefined && { search }),
+    });
   });
   useEffect(() => {
     if (screenHeader === undefined) return;
-    return () => screenHeader.setActions(null);
+    return () => screenHeader.setSpec({});
   }, [screenHeader]);
   return {
-    screenHeader,
     toolbarTitle,
     end: screenHeader === undefined ? toolbarEnd : rest,
     hasToolbar:
-      toolbarTitle !== undefined ||
-      (screenHeader === undefined && toolbarStart !== undefined) ||
-      hasEnd,
+      toolbarTitle !== undefined || (search === undefined && toolbarStart !== undefined) || hasEnd,
+    startInList: search === undefined ? toolbarStart : undefined,
   };
 }
 
@@ -120,8 +124,8 @@ function useScreenListHeader(props: DataTableProps): {
 export function NativeDataTable(props: DataTableProps): ReactNode {
   const styles = useThemedStyles(tableStyles);
   const t = useTranslation();
-  const { rows, onReachEnd, loadingMore, hasMore, toolbarStart } = props;
-  const { screenHeader, toolbarTitle, end, hasToolbar } = useScreenListHeader(props);
+  const { rows, onReachEnd, loadingMore, hasMore } = props;
+  const { toolbarTitle, end, startInList, hasToolbar } = useScreenListHeader(props);
   const reachesEnd = onReachEnd !== undefined && hasMore !== false && loadingMore !== true;
   return (
     <View style={styles.root}>
@@ -135,11 +139,7 @@ export function NativeDataTable(props: DataTableProps): ReactNode {
         renderItem={({ item }) => <ListRow props={props} row={item} />}
         ListHeaderComponent={
           hasToolbar ? (
-            <ListToolbar
-              title={toolbarTitle}
-              start={screenHeader === undefined ? toolbarStart : undefined}
-              end={end}
-            />
+            <ListToolbar title={toolbarTitle} start={startInList} end={end} />
           ) : undefined
         }
         ListEmptyComponent={
@@ -152,9 +152,6 @@ export function NativeDataTable(props: DataTableProps): ReactNode {
         ListFooterComponent={<ListFooter props={props} />}
         onEndReached={reachesEnd ? onReachEnd : undefined}
       />
-      {screenHeader !== undefined && toolbarStart !== undefined ? (
-        <PinnedSearch bottomInset={screenHeader.bottomInset}>{toolbarStart}</PinnedSearch>
-      ) : null}
     </View>
   );
 }

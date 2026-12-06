@@ -1,12 +1,11 @@
-import { type ReactNode, useState } from "react";
-import * as ReactNative from "react-native";
+import { type ReactNode, useContext, useState } from "react";
 import { Modal, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import type { ListRowViewModel } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { DataTableRowAction } from "../primitives.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import {
-  type ActionSheetPresenter,
+  ActionSheetPresenterContext,
   actionAtSheetIndex,
   actionSheetOptions,
 } from "./row-action-sheet.ts";
@@ -46,28 +45,24 @@ export function RowMenu({
   row,
   actions,
   testId,
-  presentSheet,
 }: {
   readonly title: string;
   readonly row: ListRowViewModel;
   readonly actions: readonly DataTableRowAction[];
   readonly testId: string;
-  /** Replaces the system action sheet; tests only. */
-  readonly presentSheet?: ActionSheetPresenter;
 }): ReactNode {
   const styles = useThemedStyles(menuStyles);
   const t = useTranslation();
   const [open, setOpen] = useState(false);
   const reportFailure = useReportRowFailure();
+  const presentSheet = useContext(ActionSheetPresenterContext);
   // iOS shows the system action sheet; the drawn menu stays for every other platform.
   const openMenu = (): void => {
     if (Platform.OS !== "ios") {
       setOpen(true);
       return;
     }
-    const present =
-      presentSheet ?? ((o, cb) => ReactNative.ActionSheetIOS.showActionSheetWithOptions(o, cb));
-    present(actionSheetOptions(title, actions, row, t("kumiko.actions.cancel")), (index) => {
+    presentSheet(actionSheetOptions(title, actions, row, t("kumiko.actions.cancel")), (index) => {
       const action = actionAtSheetIndex(actions, index);
       if (action !== undefined) triggerWithConfirm(action, row, t, reportFailure);
     });

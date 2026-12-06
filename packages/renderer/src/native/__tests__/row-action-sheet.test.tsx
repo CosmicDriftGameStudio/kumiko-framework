@@ -5,7 +5,10 @@ import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 await import("../test-setup/react-native-web-alias.ts");
 const { Platform } = await import("react-native");
 const { RowMenu } = await import("../row-menu.tsx");
-const { actionSheetOptions } = await import("../row-action-sheet.ts");
+const { ActionSheetPresenterContext, actionSheetOptions, choiceSheetOptions } = await import(
+  "../row-action-sheet.ts"
+);
+const { NativeSelectInput } = await import("../select-input.tsx");
 const { LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
 
 const row = LEASE_ROWS[0];
@@ -46,13 +49,9 @@ describe("RowMenu on iOS", () => {
   test("the chosen entry runs its action, cancel runs nothing", async () => {
     const presentSheet = mock((_options: unknown, _onSelect: (index: number) => void) => {});
     render(
-      <RowMenu
-        title="Anna Becker"
-        row={row}
-        actions={[print]}
-        testId="row-l1"
-        presentSheet={presentSheet}
-      />,
+      <ActionSheetPresenterContext value={presentSheet}>
+        <RowMenu title="Anna Becker" row={row} actions={[print]} testId="row-l1" />
+      </ActionSheetPresenterContext>,
     );
     await userEvent.setup().click(screen.getByTestId("row-l1-menu"));
     expect(screen.queryByRole("menu")).toBeNull();
@@ -62,5 +61,65 @@ describe("RowMenu on iOS", () => {
     expect(print.onTrigger).not.toHaveBeenCalled();
     onSelect(0);
     expect(print.onTrigger).toHaveBeenCalledWith(row);
+  });
+});
+
+describe("choiceSheetOptions", () => {
+  test("the choices, then cancel last", () => {
+    const options = choiceSheetOptions("Schweregrad", ["Gering", "Hoch"], "Abbrechen");
+    expect(options).toMatchObject({
+      title: "Schweregrad",
+      options: ["Gering", "Hoch", "Abbrechen"],
+      cancelButtonIndex: 2,
+    });
+  });
+});
+
+describe("a single select on iOS", () => {
+  const originalOs = Platform.OS;
+  beforeEach(() => {
+    Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
+  });
+  afterEach(() => {
+    Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
+  });
+
+  function pick(optionCount: number) {
+    const presentSheet = mock((_options: unknown, _onSelect: (index: number) => void) => {});
+    const onChange = mock((_value: string) => {});
+    const options = Array.from({ length: optionCount }, (_, index) => ({
+      value: `v${index}`,
+      label: `Option ${index}`,
+    }));
+    render(
+      <ActionSheetPresenterContext value={presentSheet}>
+        <NativeSelectInput
+          kind="select"
+          id="severity"
+          name="severity"
+          options={options}
+          value=""
+          onChange={onChange}
+        />
+      </ActionSheetPresenterContext>,
+    );
+    return { presentSheet, onChange };
+  }
+
+  test("up to eight options use the system sheet and choosing one sets the value", async () => {
+    const { presentSheet, onChange } = pick(3);
+    await userEvent.setup().click(screen.getByRole("combobox"));
+    const onSelect = presentSheet.mock.calls[0]?.[1];
+    if (onSelect === undefined) throw new Error("the sheet was not shown");
+    onSelect(3);
+    expect(onChange).not.toHaveBeenCalled();
+    onSelect(1);
+    expect(onChange).toHaveBeenCalledWith("v1");
+  });
+
+  test("more than eight options keep the list sheet", async () => {
+    const { presentSheet } = pick(9);
+    await userEvent.setup().click(screen.getByRole("combobox"));
+    expect(presentSheet).not.toHaveBeenCalled();
   });
 });

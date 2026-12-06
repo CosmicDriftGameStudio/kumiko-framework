@@ -1,28 +1,22 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { act } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { useSyncExternalStore } from "react";
+import type { ContextType } from "react";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
 const { NativeForm } = await import("../form.tsx");
 const { NativeButton } = await import("../button.tsx");
-const { SheetHeaderRight } = await import("../sheet-header.tsx");
-const { SheetHeaderContext, createSheetHeaderStore } = await import("../sheet-header-context.ts");
+const { SheetHeaderContext } = await import("../sheet-header-context.ts");
 
 afterEach(cleanup);
 
-function Header({ store }: { readonly store: ReturnType<typeof createSheetHeaderStore> }) {
-  useSyncExternalStore(store.subscribe, store.getSnapshot);
-  return <SheetHeaderRight store={store} />;
-}
+type MainAction = Parameters<NonNullable<ContextType<typeof SheetHeaderContext>>["set"]>[0];
 
-function formWith(onSubmit: () => void) {
+function formWith(onSubmit: () => void, disabled = false) {
   return (
     <NativeForm
       onSubmit={onSubmit}
       actions={
-        <NativeButton type="submit" testId="save">
+        <NativeButton type="submit" testId="save" disabled={disabled}>
           Öffnen
         </NativeButton>
       }
@@ -37,36 +31,62 @@ function formWith(onSubmit: () => void) {
   );
 }
 
+function recordingStore() {
+  const calls: MainAction[] = [];
+  return { calls, store: { set: (action: MainAction) => void calls.push(action) } };
+}
+
 describe("a form inside a sheet entry", () => {
-  test("the main action moves into the header, still submits, and the form cancel is not drawn", async () => {
-    const store = createSheetHeaderStore();
+  test("the main action goes to the header store with label, lock and handler, and is not drawn", () => {
+    const { calls, store } = recordingStore();
     const onSubmit = mock(() => {});
-    render(
-      <>
-        <Header store={store} />
-        <SheetHeaderContext value={store}>{formWith(onSubmit)}</SheetHeaderContext>
-      </>,
-    );
-    expect(screen.getAllByRole("button", { name: "Öffnen" })).toHaveLength(1);
-    expect(screen.queryByTestId("render-edit-cancel")).toBeNull();
-    expect(screen.queryByTestId("form-footer")).toBeNull();
-    await act(async () => {
-      await userEvent.setup().click(screen.getByTestId("save"));
-    });
+    render(<SheetHeaderContext value={store}>{formWith(onSubmit, true)}</SheetHeaderContext>);
+    const action = calls.at(-1);
+    expect(action).toMatchObject({ label: "Öffnen", disabled: true, loading: false });
+    expect(screen.queryByTestId("save")).toBeNull();
+    action?.onPress();
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
+  test("the form cancel and the empty footer are not drawn", () => {
+    const { store } = recordingStore();
+    render(<SheetHeaderContext value={store}>{formWith(() => {})}</SheetHeaderContext>);
+    expect(screen.queryByTestId("render-edit-cancel")).toBeNull();
+    expect(screen.queryByTestId("form-footer")).toBeNull();
+  });
+
   test("leaving the form empties the header", () => {
-    const store = createSheetHeaderStore();
+    const { calls, store } = recordingStore();
     const view = render(
-      <>
-        <Header store={store} />
-        <SheetHeaderContext value={store}>{formWith(() => {})}</SheetHeaderContext>
-      </>,
+      <SheetHeaderContext value={store}>{formWith(() => {})}</SheetHeaderContext>,
     );
-    expect(screen.queryByTestId("save")).not.toBeNull();
-    view.rerender(<Header store={store} />);
-    expect(screen.queryByTestId("save")).toBeNull();
+    view.unmount();
+    expect(calls.at(-1)).toBeNull();
+  });
+
+  test("actions that are not one submit button stay in the footer", () => {
+    const { calls, store } = recordingStore();
+    render(
+      <SheetHeaderContext value={store}>
+        <NativeForm
+          onSubmit={() => {}}
+          actions={
+            <>
+              <NativeButton type="submit" testId="save">
+                Öffnen
+              </NativeButton>
+              <NativeButton type="button" testId="more">
+                Mehr
+              </NativeButton>
+            </>
+          }
+        >
+          <span>Inhalt</span>
+        </NativeForm>
+      </SheetHeaderContext>,
+    );
+    expect(calls).toHaveLength(0);
+    screen.getByTestId("save");
   });
 });
 

@@ -1,10 +1,9 @@
 import type { NativeStackNavigationOptions } from "@react-navigation/native-stack";
-import { type ReactNode, useSyncExternalStore } from "react";
+import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import { FIELD_MIN_HEIGHT } from "./field-box-styles.ts";
 import { fontFamilyStyle } from "./palette.ts";
-import { HeaderButtonContext, type SheetHeaderStore } from "./sheet-header-context.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 const capsuleStyles = createThemedStyles((colors) => {
@@ -52,13 +51,6 @@ function HeaderCapsule({
   );
 }
 
-export function SheetCancelButton({ onPress }: { readonly onPress: () => void }): ReactNode {
-  const t = useTranslation();
-  return (
-    <HeaderCapsule testID="sheet-cancel" label={t("kumiko.actions.cancel")} onPress={onPress} />
-  );
-}
-
 /** The round arrow of a sheet that was opened from another one. */
 export function SheetBackButton({ onPress }: { readonly onPress: () => void }): ReactNode {
   const t = useTranslation();
@@ -83,15 +75,11 @@ export function SheetCloseButton({
   return <HeaderCapsule label={label} onPress={onPress} />;
 }
 
-export function SheetHeaderRight({ store }: { readonly store: SheetHeaderStore }): ReactNode {
-  const node = useSyncExternalStore(store.subscribe, store.getSnapshot);
-  return <HeaderButtonContext value>{node}</HeaderButtonContext>;
-}
-
-// A sheet has no back arrow and no swipe, so without its own cancel there is no way out.
+/** The header of a sheet: the system's own cancel on the left, nothing on a sheet that was opened from another one. */
 export function stackEntryOptions(args: {
   readonly title: string;
   readonly asSheet: boolean;
+  readonly cancelLabel: string;
   readonly onCancel: () => void;
 }): NativeStackNavigationOptions {
   return {
@@ -102,7 +90,10 @@ export function stackEntryOptions(args: {
       presentation: "modal" as const,
       // ponytail: swipe-to-dismiss off until the form can ask about unsaved input
       gestureEnabled: false,
-      headerLeft: () => <SheetCancelButton onPress={args.onCancel} />,
+      // A sheet has no back arrow and no swipe, so without its own cancel there is no way out.
+      unstable_headerLeftItems: () => [
+        { type: "button" as const, label: args.cancelLabel, onPress: args.onCancel },
+      ],
     }),
   };
 }

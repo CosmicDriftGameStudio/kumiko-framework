@@ -1,16 +1,22 @@
 import { type ReactNode, useContext, useState } from "react";
+import { Platform } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import type { InputProps } from "../primitives.tsx";
 import { ChoiceField } from "./choice-field.tsx";
 import { ChoiceList, toChoiceOptions } from "./choice-list.tsx";
 import { FieldLabelContext } from "./field-context.ts";
+import { ActionSheetPresenterContext, choiceSheetOptions } from "./row-action-sheet.ts";
 import { NativeSheet } from "./sheet.tsx";
+
+// Beyond this the system sheet gets long to scan and the list sheet takes over.
+const SYSTEM_SHEET_MAX_OPTIONS = 8;
 
 type SelectProps = Extract<InputProps, { kind: "select" }>;
 
 export function NativeSelectInput(props: SelectProps): ReactNode {
   const t = useTranslation();
   const fieldLabel = useContext(FieldLabelContext);
+  const presentSheet = useContext(ActionSheetPresenterContext);
   const [open, setOpen] = useState(false);
   const options = toChoiceOptions(props.options);
   const current = options.find((option) => option.value === props.value);
@@ -23,7 +29,22 @@ export function NativeSelectInput(props: SelectProps): ReactNode {
         disabled={props.disabled}
         hasError={props.hasError}
         open={open}
-        onPress={() => setOpen(true)}
+        onPress={(row) => {
+          // ponytail: the system menu with a check mark, once the iPhone binding has its own package
+          if (Platform.OS !== "ios" || options.length > SYSTEM_SHEET_MAX_OPTIONS) {
+            setOpen(true);
+            return;
+          }
+          const labels = options.map((option) => option.label);
+          presentSheet(
+            choiceSheetOptions(fieldLabel ?? "", labels, t("kumiko.actions.cancel")),
+            (index) => {
+              const picked = options[index];
+              if (picked !== undefined) props.onChange(picked.value);
+            },
+            row,
+          );
+        }}
       />
       {/* ponytail: the picker is a second sheet, not a page pushed inside the same sheet; rebuild once sheets get their own stack */}
       <NativeSheet
