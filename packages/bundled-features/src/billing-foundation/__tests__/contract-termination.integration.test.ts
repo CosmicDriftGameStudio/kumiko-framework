@@ -19,36 +19,16 @@ import {
   resetTestTables,
   seedRowViaEventStore,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  testRunQueueNamePrefix,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import type { setupTestStack, TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
-import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { notificationPreferenceEntity } from "../../delivery/tables.ts";
-import { createRendererFoundationFeature } from "../../renderer-foundation/feature.ts";
-import { createRendererMailHtmlFeature } from "../../renderer-mail-html/index.ts";
-import { createTemplateResolverApi } from "../../template-resolver/api.ts";
-import { createTemplateResolverFeature } from "../../template-resolver/feature.ts";
+import { createInMemoryTransport } from "../../channel-email/index.ts";
 import { seedNotificationTemplates } from "../../template-resolver/seeding.ts";
-import { templateResourceEntity, templateResourcesTable } from "../../template-resolver/table.ts";
+import { templateResourcesTable } from "../../template-resolver/table.ts";
 import { TEXT_BLOCK_KIND } from "../../template-resolver/web/constants.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { UserHandlers } from "../../user/index.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { subscriptionAggregateId, terminationUnmatchedAggregateId } from "../aggregate-id.ts";
 import { createContractTerminationRoutes } from "../consumer-protection/termination-pages.ts";
 import {
@@ -56,7 +36,6 @@ import {
   CONTRACT_TERMINATION_REQUESTED_EVENT_QN,
   CONTRACT_TERMINATION_UNMATCHED_EVENT_QN,
 } from "../events.ts";
-import { createBillingFoundationFeature } from "../feature.ts";
 import type {
   BillingPlanCatalog,
   ConsumerProtectionOptions,
@@ -72,6 +51,7 @@ import {
 import { createSubscriptionWebhookRoute } from "../webhook-handler.ts";
 import { ledgerWriteAs, openSubscriptionCheckout } from "./ledgered-subscription.ts";
 import { normalizedReceipt, REVOKE_LINK_PARAGRAPH } from "./termination-receipt.ts";
+import { createTerminationTestStack } from "./termination-stack.ts";
 
 const PROVIDER = "mock-termination-provider";
 const TERMS_SLUG = "billing-terms";
@@ -150,55 +130,24 @@ async function createTerminationStack(
   anonymousAccess: StackAnonymousAccess,
   stackOptions: TerminationStackOptions = {},
 ): Promise<TestStack> {
-  const terminationStack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
-      createTemplateResolverFeature(),
-      createRendererFoundationFeature(),
-      createRendererMailHtmlFeature(),
-      createDeliveryFeature(),
-      createChannelEmailFeature({
-        transport: emailTransport,
-        resolveEmail: async () => "unused@test.local",
+  return createTerminationTestStack({
+    emailTransport,
+    consumerProtection: {
+      ...consumerProtection,
+      ...(stackOptions.terminationScope !== undefined && {
+        terminationScope: stackOptions.terminationScope,
       }),
-      createBillingFoundationFeature({
-        baseUrl: "https://app.example.com",
-        catalog: stackOptions.catalog ?? catalog,
-        now: () => Temporal.Now.instant().add({ hours: clockOffsetDays * 24 }),
-        consumerProtection: {
-          ...consumerProtection,
-          ...(stackOptions.terminationScope !== undefined && {
-            terminationScope: stackOptions.terminationScope,
-          }),
-        },
-      }),
-      mockProviderFeature,
-      ...(stackOptions.extraFeatures ?? []),
-    ],
-    extraContext: (deps) => ({
-      ...createDeliveryTestContext(deps),
-      templateResolver: createTemplateResolverApi(deps.db, deps.registry),
-    }),
-    extraRoutes: [
+    },
+    catalog: stackOptions.catalog ?? catalog,
+    now: () => Temporal.Now.instant().add({ hours: clockOffsetDays * 24 }),
+    extraFeatures: [mockProviderFeature, ...(stackOptions.extraFeatures ?? [])],
+    routes: [
       createSubscriptionWebhookRoute(),
       ...(stackOptions.terminationRoutes ?? createContractTerminationRoutes()),
     ],
     anonymousAccess,
-    jobs: {
-      consumerLane: "worker",
-      queueNamePrefix: testRunQueueNamePrefix("contract-termination"),
-    },
+    queueNameSuffix: "contract-termination",
   });
-  await unsafeCreateEntityTable(terminationStack.db, userEntity);
-  await unsafeCreateEntityTable(terminationStack.db, tenantEntity);
-  await unsafeCreateEntityTable(terminationStack.db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(terminationStack.db, templateResourceEntity);
-  await unsafeCreateEntityTable(terminationStack.db, notificationPreferenceEntity);
-  return terminationStack;
 }
 
 beforeAll(async () => {
