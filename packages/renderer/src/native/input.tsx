@@ -1,4 +1,4 @@
-import { type ComponentType, type ReactNode, useContext, useMemo, useState } from "react";
+import { type ComponentType, type ReactNode, useContext, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Platform,
@@ -113,6 +113,7 @@ type FrameProps = {
   readonly prefix?: string | undefined;
   readonly suffix?: string | undefined;
   readonly trailing?: ReactNode;
+  readonly onLabelPress?: (() => void) | undefined;
   readonly children: ReactNode;
 };
 
@@ -124,6 +125,7 @@ function Frame({
   prefix,
   suffix,
   trailing,
+  onLabelPress,
   children,
 }: FrameProps): ReactNode {
   const styles = useThemedStyles(inputStyles);
@@ -135,7 +137,7 @@ function Frame({
         {chrome.shape === "area" ? (
           children
         ) : (
-          <FieldRow chrome={chrome}>
+          <FieldRow chrome={chrome} onLabelPress={onLabelPress}>
             {prefix === undefined ? null : <Text style={styles.addon}>{prefix}</Text>}
             {children}
             {suffix === undefined ? null : <Text style={styles.addon}>{suffix}</Text>}
@@ -252,6 +254,7 @@ function EditableTextField(props: TextFieldProps): ReactNode {
   const fieldLabel = useContext(FieldLabelContext);
   const submitForm = useContext(FormSubmitContext);
   const editable = props.disabled !== true && props.readOnly !== true;
+  const input = useRef<TextInput>(null);
   const multiline = props.multiline === true;
   const minHeight = multiline
     ? Math.max(MIN_TAP_SIZE, (props.rows ?? DEFAULT_TEXTAREA_ROWS) * TEXTAREA_LINE_HEIGHT + 20)
@@ -268,8 +271,10 @@ function EditableTextField(props: TextFieldProps): ReactNode {
         trailing={
           props.endAction === undefined ? undefined : <EndActionButton action={props.endAction} />
         }
+        onLabelPress={() => input.current?.focus()}
       >
         <TextInput
+          ref={input}
           nativeID={props.id}
           testID={props.testId}
           value={props.value}

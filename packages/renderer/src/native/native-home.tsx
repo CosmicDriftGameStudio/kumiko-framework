@@ -222,7 +222,7 @@ export function HomeList({
         {workspaceChoice === undefined ? null : <WorkspaceSection {...workspaceChoice} />}
         {groups.map((group) => (
           <EntryGroup
-            key={group.title ?? HOME_SCREEN_ID}
+            key={group.title ?? group.entries[0]?.qualifiedName}
             group={group}
             onOpen={(screenQn) => nav.navigate({ screenId: lastSegment(screenQn) })}
           />

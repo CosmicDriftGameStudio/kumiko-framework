@@ -11,22 +11,26 @@ appId: rocks.kumiko.nativeshell
     notVisible: Anmelden
     timeout: 20000
 # iOS offers to save the password around the time the menu appears. The sheet belongs to another
-# process and hides the app from the view hierarchy, so its presence shows as the menu title
+# process and hides the app from the view hierarchy, so its presence shows as the menu list
 # vanishing; "Not Now" is tapped by position.
 - extendedWaitUntil:
-    visible: Menü
+    visible:
+      id: nav-list
     timeout: 10000
     optional: true
 - extendedWaitUntil:
-    notVisible: Menü
+    notVisible:
+      id: nav-list
     timeout: 6000
     optional: true
 - runFlow:
     when:
-      notVisible: Menü
+      notVisible:
+        id: nav-list
     commands:
       - tapOn:
           point: 32%,63%
 - extendedWaitUntil:
-    visible: Menü
+    visible:
+      id: nav-list
     timeout: 10000

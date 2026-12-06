@@ -99,7 +99,7 @@ function ChoiceFieldRow({
       {blocked ? null : (
         <ControlSymbol
           name={opensMenu === true ? "chevron-up-down" : "chevron-right"}
-          size={FIELD_FONT_SIZE}
+          size={FIELD_FONT_SIZE - 3}
         />
       )}
     </Pressable>
@@ -140,7 +140,7 @@ function ChoiceFieldBox({
       ]}
     >
       <Text style={[styles.text, showsPlaceholder ? styles.placeholder : undefined]}>{text}</Text>
-      {blocked ? null : <ControlSymbol name="chevron-right" size={FIELD_FONT_SIZE} />}
+      {blocked ? null : <ControlSymbol name="chevron-right" size={FIELD_FONT_SIZE - 3} />}
     </Pressable>
   );
 }

@@ -41,10 +41,20 @@ export function useFieldChrome(): FieldChrome | undefined {
   return useContext(FieldChromeContext);
 }
 
-export function FieldRowLabel({ chrome }: { readonly chrome: FieldChrome }): ReactNode {
+export function FieldRowLabel({
+  chrome,
+  onPress,
+}: {
+  readonly chrome: FieldChrome;
+  readonly onPress?: (() => void) | undefined;
+}): ReactNode {
   const styles = useThemedStyles(fieldRowStyles);
   return (
-    <Text nativeID={chrome.labelId} style={[styles.label, chrome.hasError && styles.labelError]}>
+    <Text
+      nativeID={chrome.labelId}
+      onPress={onPress}
+      style={[styles.label, chrome.hasError && styles.labelError]}
+    >
       {chrome.label}
     </Text>
   );
@@ -53,15 +63,18 @@ export function FieldRowLabel({ chrome }: { readonly chrome: FieldChrome }): Rea
 /** Name on the left, the control on the right. */
 export function FieldRow({
   chrome,
+  onLabelPress,
   children,
 }: {
   readonly chrome: FieldChrome;
+  /** A tap on the name acts on the control, like a system form row. */
+  readonly onLabelPress?: (() => void) | undefined;
   readonly children: ReactNode;
 }): ReactNode {
   const styles = useThemedStyles(fieldRowStyles);
   return (
     <View style={styles.row}>
-      <FieldRowLabel chrome={chrome} />
+      <FieldRowLabel chrome={chrome} onPress={onLabelPress} />
       <View style={styles.value}>{children}</View>
     </View>
   );

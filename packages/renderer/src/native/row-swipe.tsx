@@ -49,7 +49,6 @@ export function RowSwipe({
             : action === first
               ? theme.primary
               : theme.mutedForeground,
-        ...(action.icon !== undefined && { symbol: action.icon }),
         run: () => triggerWithConfirm(action, row, t, reportFailure),
       }))}
     >

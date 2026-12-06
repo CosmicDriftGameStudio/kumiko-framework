@@ -170,11 +170,10 @@ function RowDetailScreen({
 }): ReactNode {
   const detail = rowDetails.get(route.params.detailKey);
   const title = detail?.title;
-  const background = useNativeTheme().background;
   // Like a list screen: the large title is switched on after the screen is up, which is when the system shows it.
   useEffect(() => {
-    if (title !== undefined) navigation.setOptions({ title, ...largeTitleOptions(background) });
-  }, [navigation, title, background]);
+    if (title !== undefined) navigation.setOptions({ title, ...largeTitleOptions() });
+  }, [navigation, title]);
   if (detail === undefined) return null;
   // An action that navigated has left this page on its own; only one that stayed puts it back.
   return (
@@ -200,7 +199,6 @@ function StackEntry({
   cancelLabel,
 }: EntryProps): ReactNode {
   const params = route.params;
-  const background = useNativeTheme().background;
   const isSheet = presentationFor?.(routeOf(params)) === "sheet";
   const nav = useMemo(
     () =>
@@ -217,8 +215,7 @@ function StackEntry({
       }),
     [features, params, navigation, route.key, isSheet],
   );
-  const largeTitle = useCallback(() => largeTitleOptions(background), [background]);
-  const header = useHeaderBridge(navigation, largeTitle);
+  const header = useHeaderBridge(navigation, largeTitleOptions);
   const sheetStore = useMemo(() => {
     const store = sheetStoreOf(header);
     let shownMain: string | undefined;
@@ -315,8 +312,7 @@ export function NativeNavigation({
                 name="screen"
                 initialParams={paramsOf(initialRoute)}
                 options={({ route, navigation }) => ({
-                  ...(largeTitleFor?.(routeOf(route.params)) === true &&
-                    largeTitleOptions(theme.background)),
+                  ...(largeTitleFor?.(routeOf(route.params)) === true && largeTitleOptions()),
                   ...stackEntryOptions({
                     title: titleFor(routeOf(route.params)),
                     asSheet: presentationFor?.(routeOf(route.params)) === "sheet",

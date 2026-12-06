@@ -10,13 +10,7 @@ export type ScreenHeaderControl = {
 
 export const ScreenHeaderContext = createContext<ScreenHeaderControl | undefined>(undefined);
 
-/** A large title on the page background, without the hairline under the bar. */
-export function largeTitleOptions(background: string): NativeStackNavigationOptions {
-  return {
-    headerLargeTitle: true,
-    headerShadowVisible: false,
-    headerLargeTitleShadowVisible: false,
-    headerStyle: { backgroundColor: background },
-    headerLargeStyle: { backgroundColor: background },
-  };
+/** The system's large title in the navigation bar. */
+export function largeTitleOptions(): NativeStackNavigationOptions {
+  return { headerLargeTitleEnabled: true };
 }
