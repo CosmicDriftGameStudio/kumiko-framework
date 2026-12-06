@@ -9,7 +9,7 @@ import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 await import("../test-setup/react-native-web-alias.ts");
 const { NativeInput } = await import("../input.tsx");
 const { NativeField } = await import("../field.tsx");
-const { finishModalCloseAnimation } = await import("../test-setup/modal-animation.ts");
+const { finishModalCloseAnimation } = await import("./modal-animation.ts");
 const { SheetChromeContext } = await import("../sheet-chrome-context.ts");
 
 function NativeSheetStandIn({

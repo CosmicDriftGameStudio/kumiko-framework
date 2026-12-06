@@ -150,6 +150,22 @@ function CreateRow({
   );
 }
 
+// ponytail: under the system sheet the create window never shows. Each sheet is its own small
+// stack, and the system raises no second one while the picker page is up or leaving (closing
+// first, keeping it open, a sheet of its own and an unanimated close all failed on a device).
+// Offer it again once the sheets of a screen share one stack.
+function useCreateOffer(onCreate: (() => void) | undefined): {
+  readonly create: (() => void) | undefined;
+  readonly gap: ReactNode;
+} {
+  const underSystemSheet = useContext(SheetChromeContext) !== undefined;
+  if (!underSystemSheet) return { create: onCreate, gap: null };
+  return {
+    create: undefined,
+    gap: onCreate === undefined ? null : <ReportGap name="Input combobox onCreate" />,
+  };
+}
+
 export function NativeComboboxInput(props: ComboboxProps): ReactNode {
   const t = useTranslation();
   const fieldLabel = useContext(FieldLabelContext);
@@ -178,12 +194,7 @@ export function NativeComboboxInput(props: ComboboxProps): ReactNode {
     props.onChange(option.value);
     close();
   };
-  // ponytail: under the system sheet the create window never shows. Each sheet is its own small
-  // navigator, and the system raises no second one while the picker page is up or leaving (closing
-  // first, keeping it open, a sheet of its own and an unanimated close all failed on a device).
-  // Offer it again once the sheets of a screen share one stack.
-  const createHidden = useContext(SheetChromeContext) !== undefined;
-  const create = createHidden ? undefined : props.onCreate;
+  const { create, gap } = useCreateOffer(props.onCreate);
   // A remote list shorter than the lookup limit is complete, so searching it would find nothing new.
   const mayHaveMore = isRemote && options.length >= REFERENCE_COMBOBOX_LIMIT;
   const showsSearch = showsSearchField({
@@ -198,7 +209,7 @@ export function NativeComboboxInput(props: ComboboxProps): ReactNode {
   const systemSearch = Platform.OS === "ios";
   return (
     <>
-      {createHidden && props.onCreate !== undefined && <ReportGap name="Input combobox onCreate" />}
+      {gap}
       <ChoiceField
         id={props.id}
         text={text}

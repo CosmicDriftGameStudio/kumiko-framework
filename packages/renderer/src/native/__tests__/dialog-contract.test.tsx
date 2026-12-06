@@ -8,7 +8,7 @@ await import("../test-setup/react-native-web-alias.ts");
 const { Alert } = await import("react-native");
 const { NativeDialog } = await import("../dialog.tsx");
 const { NativeToastHost } = await import("../toast.tsx");
-const { finishModalCloseAnimation } = await import("../test-setup/modal-animation.ts");
+const { finishModalCloseAnimation } = await import("./modal-animation.ts");
 
 afterEach(cleanup);
 

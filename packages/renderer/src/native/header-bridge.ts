@@ -27,7 +27,7 @@ export type HeaderSpec = {
   readonly search?: HeaderSearchSpec;
 };
 
-/** What changes how the header looks; handlers are not part of it, so a new closure per render does not touch the navigator. */
+/** What changes how the header looks; handlers are not part of it, so a new closure per render leaves the header alone. */
 export function headerSignature(spec: HeaderSpec): string {
   return JSON.stringify([
     (spec.buttons ?? []).map(({ key, label, symbol, emphasis, disabled }) => [

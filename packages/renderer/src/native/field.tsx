@@ -308,20 +308,55 @@ function useGroupMembership({
   return { position: cell.position, run: cell.run, errorTexts };
 }
 
+function FieldBody(props: {
+  readonly field: FieldProps;
+  readonly drawnByInput: boolean;
+  readonly labelElement: ReactNode;
+}): ReactNode {
+  const { field, labelElement } = props;
+  if (props.drawnByInput) return field.children;
+  if (field.layout === "inline") {
+    return <InlineBody labelElement={labelElement}>{field.children}</InlineBody>;
+  }
+  return (
+    <StackedBody
+      labelElement={labelElement}
+      fieldAppendix={field.fieldAppendix}
+      appendixPlacement={field.appendixPlacement}
+    >
+      {field.children}
+    </StackedBody>
+  );
+}
+
+function NotesBelow(props: {
+  readonly field: FieldProps;
+  readonly hasError: boolean;
+  readonly membership: ReturnType<typeof useGroupMembership>;
+}): ReactNode {
+  const styles = useThemedStyles(fieldStyles);
+  const { field, membership } = props;
+  if (membership.position === "last") return <GroupNotes run={membership.run} />;
+  if (membership.position !== "alone") return null;
+  return (
+    <>
+      {isRenderedNode(field.description) && asText(field.description, styles.description)}
+      {props.hasError && (
+        <FieldErrors id={field.id} testId={field.testId} texts={membership.errorTexts} />
+      )}
+    </>
+  );
+}
+
 export function NativeField(props: FieldProps): ReactNode {
-  const { id, label, required, issues, description, children, layout = "stacked", testId } = props;
+  const { id, label, required, issues, description, testId } = props;
   const styles = useThemedStyles(fieldStyles);
   const hasError = issues !== undefined && issues.length > 0;
   const shape = shapeOf(props);
   const chrome = chromeOf(shape, { id, label, required, hasError });
   const groupRef = useErrorRegistration(id, hasError);
-  const { position, run, errorTexts } = useGroupMembership({
-    id,
-    testId,
-    shape,
-    description,
-    issues,
-  });
+  const membership = useGroupMembership({ id, testId, shape, description, issues });
+  const { position } = membership;
   // A multi-line input has no name row, so the group is named directly.
   const namedByLabel = props.hideLabel !== true && shape !== "area";
   const labelProps = namedByLabel
@@ -341,22 +376,6 @@ export function NativeField(props: FieldProps): ReactNode {
       />
     );
 
-  let body: ReactNode;
-  if (shape !== undefined) {
-    body = children;
-  } else if (layout === "inline") {
-    body = <InlineBody labelElement={labelElement}>{children}</InlineBody>;
-  } else {
-    body = (
-      <StackedBody
-        labelElement={labelElement}
-        fieldAppendix={props.fieldAppendix}
-        appendixPlacement={props.appendixPlacement}
-      >
-        {children}
-      </StackedBody>
-    );
-  }
   const positionStyle = POSITION_STYLE[position];
   return (
     <FieldLabelContext value={label}>
@@ -365,7 +384,7 @@ export function NativeField(props: FieldProps): ReactNode {
           <View
             style={[
               styles.group,
-              layout === "row" && props.accent === true && styles.accent,
+              props.layout === "row" && props.accent === true && styles.accent,
               hasError && styles.groupError,
               positionStyle !== undefined && styles[positionStyle],
             ]}
@@ -373,15 +392,13 @@ export function NativeField(props: FieldProps): ReactNode {
             {(position === "middle" || position === "last") && (
               <HairlineRule inset={ROW_TEXT_INSET} />
             )}
-            {body}
+            <FieldBody
+              field={props}
+              drawnByInput={shape !== undefined}
+              labelElement={labelElement}
+            />
           </View>
-          {position === "alone" &&
-            isRenderedNode(description) &&
-            asText(description, styles.description)}
-          {position === "alone" && hasError && (
-            <FieldErrors id={id} testId={testId} texts={errorTexts} />
-          )}
-          {position === "last" && <GroupNotes run={run} />}
+          <NotesBelow field={props} hasError={hasError} membership={membership} />
         </View>
       </FieldChromeContext>
     </FieldLabelContext>
