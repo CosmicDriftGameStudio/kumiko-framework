@@ -9,8 +9,11 @@ import { describe, expect, test } from "bun:test";
 import { fireEvent } from "@testing-library/react";
 import { useState } from "react";
 import * as z from "zod";
+import {
+  inputValueToTimestamp,
+  timestampToInputValue,
+} from "../../headless/format/timestamp-value.ts";
 import { defaultPrimitives } from "../primitives/index.tsx";
-import { inputValueToTimestamp, timestampToInputValue } from "../primitives/timestamp-input.tsx";
 import { render } from "./test-utils.tsx";
 
 const utcSchema = z.iso.datetime();

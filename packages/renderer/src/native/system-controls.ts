@@ -1,4 +1,5 @@
 import type { NavIconKey } from "@cosmicdrift/kumiko-types/nav-icon";
+import type { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { type ComponentType, createContext, type ReactNode, useContext } from "react";
 
 /** Neutral symbol keys: the menu icon vocabulary plus the one the core draws itself; the binding maps them to its glyphs. */
@@ -54,6 +55,17 @@ export type NativeSystemControls = {
     readonly name: string;
     readonly size: number;
     readonly color: string;
+  }>;
+  /** An inline system date or time button, in the device zone; mode "date" ignores the time of the value. */
+  readonly DateTimePicker?: ComponentType<{
+    readonly value: Temporal.PlainDateTime;
+    readonly mode: "date" | "time";
+    readonly minimumDate?: Temporal.PlainDateTime;
+    readonly maximumDate?: Temporal.PlainDateTime;
+    readonly locale?: string;
+    readonly disabled?: boolean;
+    readonly accessibilityLabel: string;
+    readonly onChange: (next: Temporal.PlainDateTime) => void;
   }>;
   readonly haptic?: (kind: SystemHapticKind) => void;
   /** Wraps the whole app, e.g. for a gesture root. */

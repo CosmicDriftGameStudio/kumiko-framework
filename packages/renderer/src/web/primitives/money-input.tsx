@@ -9,6 +9,7 @@
 
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { parseLocaleNumber } from "../../headless/format/locale-number.ts";
+import { majorToMinor, minorToMajor } from "../../headless/format/money.ts";
 import { resolveSafeLocale } from "../../headless/format/safe-locale.ts";
 import {
   currencyDecimals,
@@ -59,7 +60,6 @@ export function MoneyInput({
   ariaLabel,
 }: MoneyInputProps): ReactNode {
   const decimals = currencyDecimals(currency);
-  const factor = 10 ** decimals;
   const resolvedLocale = resolveSafeLocale(locale);
   const [focused, setFocused] = useState(false);
   // Keeps edits raw while focused; otherwise each keystroke would round-trip through
@@ -67,12 +67,12 @@ export function MoneyInput({
   const [draft, setDraft] = useState<string>("");
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const major = value === "" ? null : value / factor;
+  const major = value === "" ? null : minorToMajor(value, currency);
   const { symbol, symbolPosition, formatNumber } = useMemo(
     () => moneyFormatParts(currency, resolvedLocale),
     [currency, resolvedLocale],
   );
-  const formatted = value === "" ? "" : formatNumber(value / factor);
+  const formatted = value === "" ? "" : formatNumber(minorToMajor(value, currency));
 
   const toEditable = (m: number | null): string =>
     m === null
@@ -112,7 +112,7 @@ export function MoneyInput({
     }
     const parsed = parseLocaleNumber(draft, resolvedLocale);
     if (Number.isNaN(parsed)) return;
-    onChange(Math.round(parsed * factor));
+    onChange(majorToMinor(parsed, currency));
   };
 
   const shownText = focused ? draft : formatted;

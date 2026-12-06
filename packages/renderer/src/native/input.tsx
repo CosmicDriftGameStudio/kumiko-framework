@@ -23,10 +23,18 @@ import { resolveSafeLocale } from "../headless/format/safe-locale.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { InputFillAction, InputProps } from "../primitives.tsx";
 import { NativeComboboxInput } from "./combobox-input.tsx";
-import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT, fieldBoxStyles } from "./field-box-styles.ts";
+import {
+  NativeDateInput,
+  NativeLocatedTimestampInput,
+  NativeTimestampInput,
+  NativeTzInput,
+} from "./date-time-input.tsx";
+import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT } from "./field-box-styles.ts";
 import { FieldLabelContext } from "./field-context.ts";
+import { Frame } from "./field-frame.tsx";
 import { FieldRow, LockedFieldRow, useFieldChrome, useInputPlaceholder } from "./field-row.tsx";
 import { FormSubmitContext } from "./form-submit-context.ts";
+import { NativeMoneyField } from "./money-input.tsx";
 import {
   draftMatchesValue,
   isBlankDraft,
@@ -45,8 +53,6 @@ const DEFAULT_TEXTAREA_ROWS = 4;
 
 const inputStyles = createThemedStyles((colors) =>
   StyleSheet.create({
-    row: { flexDirection: "row", alignItems: "center", paddingHorizontal: 12, gap: 8 },
-    rowTop: { alignItems: "flex-start" },
     field: {
       flex: 1,
       minHeight: MIN_TAP_SIZE,
@@ -58,11 +64,6 @@ const inputStyles = createThemedStyles((colors) =>
     fieldTop: { textAlignVertical: "top" },
     fieldLine: { textAlign: "right", minHeight: 24, paddingVertical: 0 },
     fieldArea: { paddingHorizontal: 16, paddingVertical: 14, textAlignVertical: "top" },
-    addon: {
-      fontSize: MIN_FONT_SIZE,
-      color: colors.mutedForeground,
-      ...fontFamilyStyle(colors.fontFamily),
-    },
     action: {
       minHeight: MIN_TAP_SIZE,
       minWidth: MIN_TAP_SIZE,
@@ -111,67 +112,6 @@ const IDENTITY_AUTO_COMPLETES: ReadonlySet<string | undefined> = new Set(["usern
 function contentHintProps(autoComplete: string | undefined): Partial<TextInputProps> {
   if (autoComplete === undefined) return {};
   return CONTENT_HINTS[autoComplete] ?? {};
-}
-
-type FrameProps = {
-  readonly hasError?: boolean | undefined;
-  readonly disabled?: boolean | undefined;
-  readonly readOnly?: boolean | undefined;
-  readonly multiline?: boolean;
-  readonly prefix?: string | undefined;
-  readonly suffix?: string | undefined;
-  readonly trailing?: ReactNode;
-  readonly onLabelPress?: (() => void) | undefined;
-  readonly children: ReactNode;
-};
-
-function Frame({
-  hasError,
-  disabled,
-  readOnly,
-  multiline,
-  prefix,
-  suffix,
-  trailing,
-  onLabelPress,
-  children,
-}: FrameProps): ReactNode {
-  const styles = useThemedStyles(inputStyles);
-  const box = useThemedStyles(fieldBoxStyles);
-  const chrome = useFieldChrome();
-  if (chrome?.shape === "line" || chrome?.shape === "area") {
-    return (
-      <View style={disabled === true ? box.boxDim : undefined}>
-        {chrome.shape === "area" ? (
-          children
-        ) : (
-          <FieldRow chrome={chrome} onLabelPress={onLabelPress}>
-            {prefix === undefined ? null : <Text style={styles.addon}>{prefix}</Text>}
-            {children}
-            {suffix === undefined ? null : <Text style={styles.addon}>{suffix}</Text>}
-            {trailing}
-          </FieldRow>
-        )}
-      </View>
-    );
-  }
-  return (
-    <View
-      style={[
-        box.box,
-        styles.row,
-        multiline === true ? styles.rowTop : undefined,
-        readOnly === true ? box.boxReadOnly : undefined,
-        hasError === true ? box.boxError : undefined,
-        disabled === true ? box.boxDim : undefined,
-      ]}
-    >
-      {prefix === undefined ? null : <Text style={styles.addon}>{prefix}</Text>}
-      {children}
-      {suffix === undefined ? null : <Text style={styles.addon}>{suffix}</Text>}
-      {trailing}
-    </View>
-  );
 }
 
 function FillButton({ fill }: { readonly fill: InputFillAction }): ReactNode {
@@ -473,11 +413,6 @@ const unbuiltKindPlaceholders = {
   file: createPlaceholder<object>("Input file"),
   image: createPlaceholder<object>("Input image"),
   "files-dropzone": createPlaceholder<object>("Input files-dropzone"),
-  date: createPlaceholder<object>("Input date"),
-  money: createPlaceholder<object>("Input money"),
-  timestamp: createPlaceholder<object>("Input timestamp"),
-  locatedTimestamp: createPlaceholder<object>("Input locatedTimestamp"),
-  tz: createPlaceholder<object>("Input tz"),
 } satisfies Record<string, ComponentType<object>>;
 
 type TextKindProps = Extract<InputProps, { kind: "text" }>;
@@ -586,6 +521,31 @@ function NumberKindInput(props: NumberFieldProps): ReactNode {
   );
 }
 
+type TypedKind = "text" | "email" | "password" | "textarea" | "number" | "code" | "boolean";
+
+function ValueKindInput(props: Exclude<InputProps, { kind: TypedKind }>): ReactNode {
+  switch (props.kind) {
+    case "select":
+      return <NativeSelectInput {...props} />;
+    case "combobox":
+      return <NativeComboboxInput {...props} />;
+    case "date":
+      return <NativeDateInput {...props} />;
+    case "timestamp":
+      return <NativeTimestampInput {...props} />;
+    case "locatedTimestamp":
+      return <NativeLocatedTimestampInput {...props} />;
+    case "tz":
+      return <NativeTzInput {...props} />;
+    case "money":
+      return <NativeMoneyField {...props} />;
+    default: {
+      const Placeholder = unbuiltKindPlaceholders[props.kind];
+      return <Placeholder />;
+    }
+  }
+}
+
 export function NativeInput(props: InputProps): ReactNode {
   switch (props.kind) {
     case "text":
@@ -602,13 +562,7 @@ export function NativeInput(props: InputProps): ReactNode {
       return <NativeCodeField {...props} />;
     case "boolean":
       return <NativeSwitchField {...props} />;
-    case "select":
-      return <NativeSelectInput {...props} />;
-    case "combobox":
-      return <NativeComboboxInput {...props} />;
-    default: {
-      const Placeholder = unbuiltKindPlaceholders[props.kind];
-      return <Placeholder />;
-    }
+    default:
+      return <ValueKindInput {...props} />;
   }
 }

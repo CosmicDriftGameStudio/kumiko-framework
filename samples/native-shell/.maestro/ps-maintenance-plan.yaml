@@ -1,0 +1,54 @@
+appId: rocks.kumiko.nativeshell
+---
+- runFlow: login.yaml
+- scrollUntilVisible:
+    element: Geplante Wartung
+    timeout: 20000
+- tapOn: Geplante Wartung
+- tapOn: Wartung planen
+- extendedWaitUntil:
+    visible: Titel
+    timeout: 10000
+- evalScript: ${output.maintenanceTitle = 'Datenbank-Update ' + Date.now()}
+- tapOn: Titel
+- inputText: ${output.maintenanceTitle}
+- tapOn: Beschreibung
+- inputText: Kurze Pause beim Speichern.
+- hideKeyboard
+- scrollUntilVisible:
+    element: Geplantes Ende
+    timeout: 10000
+- takeScreenshot: 90-wartung-zeiten-leer
+# The filled title still carries the placeholder for Maestro, so each empty time row is match 1. Tapping it puts in the next full hour.
+- tapOn:
+    text: Pflichtfeld
+    index: 1
+- waitForAnimationToEnd
+- tapOn:
+    text: Pflichtfeld
+    index: 1
+- waitForAnimationToEnd
+- takeScreenshot: 91-wartung-zeiten-gesetzt
+# The end equals the start; a few minutes on the minute wheel put it after the start at any hour of the day.
+- tapOn:
+    text: "\\d\\d:00"
+    index: 1
+- waitForAnimationToEnd
+- takeScreenshot: 92-ende-uhrzeit-offen
+- swipe:
+    start: 70%, 48%
+    end: 70%, 41%
+- waitForAnimationToEnd
+# The open popover hides the form from Maestro; a tap on empty space closes it.
+- tapOn:
+    point: 50%, 88%
+- waitForAnimationToEnd
+- takeScreenshot: 93-ende-verstellt
+- tapOn: Wartung planen
+- extendedWaitUntil:
+    notVisible: Abbrechen
+    timeout: 10000
+- extendedWaitUntil:
+    visible: ".*${output.maintenanceTitle}.*"
+    timeout: 10000
+- takeScreenshot: 94-wartung-in-liste
