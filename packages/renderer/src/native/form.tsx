@@ -1,4 +1,4 @@
-import { isValidElement, type ReactNode, useContext, useEffect } from "react";
+import { isValidElement, type ReactNode, useContext, useEffect, useMemo } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import type { FormProps, SectionProps } from "../primitives.tsx";
@@ -8,6 +8,7 @@ import { FormSubmitContext } from "./form-submit-context.ts";
 import { asText, flattenChildren, isRenderedNode, useIsWideLayout } from "./layout-helpers.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { ReportGap } from "./placeholders.tsx";
+import { isSameName, ShownNamesContext } from "./redundant-titles.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
 import { useScrollToFirstError } from "./scroll-to-first-error.ts";
 import { SheetHeaderContext } from "./sheet-header-context.ts";
@@ -122,7 +123,10 @@ function FormHeader({
   const styles = useThemedStyles(formStyles);
   const screenTitle = useContext(ScreenTitleContext);
   // The navigation header already names the screen.
-  const shownTitle = typeof title === "string" && title === screenTitle ? undefined : title;
+  const shownTitle =
+    typeof title === "string" && screenTitle !== undefined && isSameName(title, screenTitle)
+      ? undefined
+      : title;
   const hasHeader =
     isRenderedNode(shownTitle) || isRenderedNode(subtitle) || isRenderedNode(titleAction);
   if (!hasHeader) return null;
@@ -191,6 +195,12 @@ export function NativeForm({
   const sheetHeader = useContext(SheetHeaderContext);
   const mainAction = sheetHeader === undefined ? undefined : sheetMainActionOf(actions, onSubmit);
   const actionsInHeader = mainAction !== undefined;
+  const screenName = useContext(ScreenTitleContext);
+  const mainLabel = mainAction?.label;
+  const shownNames = useMemo(
+    () => [screenName, mainLabel].filter((name): name is string => name !== undefined),
+    [screenName, mainLabel],
+  );
   useEffect(() => {
     if (mainAction !== undefined) sheetHeader?.set(mainAction);
   });
@@ -211,25 +221,27 @@ export function NativeForm({
   return (
     <FormSubmitContext value={onSubmit}>
       <ErrorFieldRegistryContext value={registry}>
-        <View testID={testId} style={styles.root}>
-          <FormGaps sectionNav={sectionNav} sideRail={sideRail} sidebar={sidebar} />
-          <ScrollView
-            ref={scrollRef}
-            style={styles.scroll}
-            contentContainerStyle={styles.content}
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="on-drag"
-            automaticallyAdjustKeyboardInsets
-          >
-            {headerRegion}
-            <FormHeader title={title} subtitle={subtitle} titleAction={titleAction} />
-            {topBanner}
-            <FormSummary summary={summary} />
-            {children}
-            {!pinned && footer}
-          </ScrollView>
-          {pinned && footer}
-        </View>
+        <ShownNamesContext value={shownNames}>
+          <View testID={testId} style={styles.root}>
+            <FormGaps sectionNav={sectionNav} sideRail={sideRail} sidebar={sidebar} />
+            <ScrollView
+              ref={scrollRef}
+              style={styles.scroll}
+              contentContainerStyle={styles.content}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
+              automaticallyAdjustKeyboardInsets
+            >
+              {headerRegion}
+              <FormHeader title={title} subtitle={subtitle} titleAction={titleAction} />
+              {topBanner}
+              <FormSummary summary={summary} />
+              {children}
+              {!pinned && footer}
+            </ScrollView>
+            {pinned && footer}
+          </View>
+        </ShownNamesContext>
       </ErrorFieldRegistryContext>
     </FormSubmitContext>
   );
@@ -324,7 +336,10 @@ export function NativeSection({
 }: SectionProps): ReactNode {
   const styles = useThemedStyles(sectionStyles);
   const wide = useIsWideLayout();
-  const showTitle = title !== undefined && (titleOnNarrow !== false || wide);
+  const shownNames = useContext(ShownNamesContext);
+  const repeatsShownName =
+    title !== undefined && shownNames.some((name) => isSameName(name, title));
+  const showTitle = title !== undefined && !repeatsShownName && (titleOnNarrow !== false || wide);
   const hasTitleRow = showTitle || isRenderedNode(subtitle) || isRenderedNode(actions);
   const hintNode = <SectionHint hint={hint} wide={wide} />;
   return (

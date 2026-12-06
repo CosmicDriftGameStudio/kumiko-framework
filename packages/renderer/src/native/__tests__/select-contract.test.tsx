@@ -2,6 +2,7 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import { waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
+import { REFERENCE_COMBOBOX_LIMIT } from "../../hooks/reference-limits.ts";
 import type { InputProps } from "../../primitives.tsx";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 
@@ -111,13 +112,14 @@ const PEOPLE = [
   { value: "3", label: "Anton" },
 ];
 
-const EIGHT_PEOPLE = [
+const NINE_PEOPLE = [
   ...PEOPLE,
   { value: "4", label: "Carla" },
   { value: "5", label: "Dora" },
   { value: "6", label: "Emil" },
   { value: "7", label: "Fritz" },
   { value: "8", label: "Greta" },
+  { value: "9", label: "Ida" },
 ];
 
 function ComboHarness(props: Partial<ComboProps>) {
@@ -155,7 +157,7 @@ function ComboHarness(props: Partial<ComboProps>) {
 describe("Combobox native", () => {
   test("local search filters by label, ignoring case", async () => {
     const user = userEvent.setup();
-    render(<ComboHarness searchPlaceholder="Suchen" options={EIGHT_PEOPLE} />);
+    render(<ComboHarness searchPlaceholder="Suchen" options={NINE_PEOPLE} />);
     await user.click(screen.getByRole("combobox", { name: "Person" }));
     await user.type(screen.getByPlaceholderText("Suchen"), "AN");
     expect(screen.queryByRole("option", { name: "Bernd" })).toBeNull();
@@ -166,7 +168,19 @@ describe("Combobox native", () => {
   test("remote search does not filter and reports the typed text", async () => {
     const user = userEvent.setup();
     const onSearchChange = mock((_q: string) => {});
-    render(<ComboHarness searchPlaceholder="Suchen" onSearchChange={onSearchChange} />);
+    render(
+      <ComboHarness
+        searchPlaceholder="Suchen"
+        onSearchChange={onSearchChange}
+        options={[
+          ...PEOPLE,
+          ...Array.from({ length: REFERENCE_COMBOBOX_LIMIT }, (_, i) => ({
+            value: `x${i}`,
+            label: `Extra ${i}`,
+          })),
+        ]}
+      />,
+    );
     await user.click(screen.getByRole("combobox", { name: "Person" }));
     await user.type(screen.getByPlaceholderText("Suchen"), "zz");
     screen.getByRole("option", { name: "Bernd" });
@@ -237,18 +251,27 @@ describe("Choice sheet details", () => {
     expect(screen.getByRole("combobox", { name: "Status" }).textContent).toContain("None");
   });
 
-  test("the search field appears from eight options, or when the search runs on the server", async () => {
+  test("the search field appears above eight options, or while more may load from the server", async () => {
     const user = userEvent.setup();
-    const few = render(<ComboHarness searchPlaceholder="Suchen" />);
-    await user.click(screen.getByRole("combobox", { name: "Person" }));
-    expect(screen.queryByPlaceholderText("Suchen")).toBeNull();
-    few.unmount();
-    const remote = render(<ComboHarness searchPlaceholder="Suchen" onSearchChange={() => {}} />);
-    await user.click(screen.getByRole("combobox", { name: "Person" }));
-    screen.getByPlaceholderText("Suchen");
-    remote.unmount();
-    render(<ComboHarness searchPlaceholder="Suchen" options={EIGHT_PEOPLE} />);
-    await user.click(screen.getByRole("combobox", { name: "Person" }));
-    screen.getByPlaceholderText("Suchen");
+    const opensWithSearch = async (props: Partial<ComboProps>): Promise<boolean> => {
+      const view = render(<ComboHarness searchPlaceholder="Suchen" {...props} />);
+      await user.click(screen.getByRole("combobox", { name: "Person" }));
+      const shown = screen.queryByPlaceholderText("Suchen") !== null;
+      view.unmount();
+      return shown;
+    };
+    const many = (count: number): ComboProps["options"] =>
+      Array.from({ length: count }, (_, index) => ({
+        value: `v${index}`,
+        label: `Person ${index}`,
+      }));
+    expect(await opensWithSearch({})).toBe(false);
+    expect(await opensWithSearch({ options: NINE_PEOPLE.slice(0, 8) })).toBe(false);
+    expect(await opensWithSearch({ options: many(9) })).toBe(true);
+    // A server list shorter than the lookup limit is complete.
+    expect(await opensWithSearch({ onSearchChange: () => {} })).toBe(false);
+    expect(
+      await opensWithSearch({ onSearchChange: () => {}, options: many(REFERENCE_COMBOBOX_LIMIT) }),
+    ).toBe(true);
   });
 });

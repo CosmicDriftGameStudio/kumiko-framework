@@ -128,7 +128,7 @@ describe("system controls", () => {
         />,
       ),
     );
-    expect(swipes[0]?.map((action) => [action.id, action.color])).toEqual([
+    expect(swipes[0]?.map((action) => [action.id, action.fill])).toEqual([
       ["print", COLORS.primary],
       ["delete", COLORS.destructive],
     ]);

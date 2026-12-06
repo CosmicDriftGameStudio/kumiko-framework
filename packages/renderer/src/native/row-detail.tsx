@@ -6,6 +6,7 @@ import { RuledRows } from "./layout-helpers.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { offeredActions, triggerWithConfirm, useReportRowFailure } from "./row-actions.ts";
 import type { RowDetail, RowDetailEntry } from "./row-detail-store.ts";
+import { useSystemControls } from "./system-controls.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { toneFill } from "./tone-colors.ts";
 
@@ -46,6 +47,7 @@ const detailStyles = createThemedStyles((colors) => {
       ...font,
     },
     dot: { width: 8, height: 8, borderRadius: 4 },
+    actionRow: { justifyContent: "flex-start", gap: 12 },
     action: { fontSize: 17, color: colors.primary, ...font },
     actionDanger: { color: colors.destructive },
     dim: { opacity: 0.4 },
@@ -79,6 +81,8 @@ function ActionGroup({
 }): ReactNode {
   const styles = useThemedStyles(detailStyles);
   const t = useTranslation();
+  const theme = useNativeTheme();
+  const { Symbol: SymbolControl } = useSystemControls();
   const reportFailure = useReportRowFailure();
   if (actions.length === 0) return null;
   return (
@@ -86,6 +90,7 @@ function ActionGroup({
       <RuledRows>
         {actions.map((action) => {
           const disabled = action.isDisabled?.(detail.row) === true;
+          const textColor = action.style === "danger" ? theme.destructive : theme.primary;
           return (
             <Pressable
               key={action.id}
@@ -94,9 +99,12 @@ function ActionGroup({
               accessibilityState={{ disabled }}
               disabled={disabled}
               testID={`row-detail-action-${action.id}`}
-              style={[styles.row, disabled && styles.dim]}
+              style={[styles.row, styles.actionRow, disabled && styles.dim]}
               onPress={() => triggerWithConfirm(action, detail.row, t, reportFailure, onDone)}
             >
+              {SymbolControl === undefined || action.icon === undefined ? null : (
+                <SymbolControl name={action.icon} size={20} color={textColor} />
+              )}
               <Text style={[styles.action, action.style === "danger" && styles.actionDanger]}>
                 {action.label}
               </Text>

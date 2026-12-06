@@ -2,8 +2,9 @@ import type { ReactNode } from "react";
 import type { ListRowViewModel } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { DataTableRowAction } from "../primitives.tsx";
+import type { NativeTheme } from "./palette.ts";
 import { triggerWithConfirm, useReportRowFailure } from "./row-actions.ts";
-import { useSystemControls } from "./system-controls.ts";
+import { type SystemSwipeAction, useSystemControls } from "./system-controls.ts";
 import { useNativeTheme } from "./theme.tsx";
 
 /**
@@ -19,6 +20,18 @@ export function pickSwipeActions(
   const rest = all.filter((action) => action !== first);
   const second = rest.find((action) => action.style === "danger") ?? rest[0];
   return second === undefined ? [first] : [first, second];
+}
+
+function swipeLookOf(
+  action: DataTableRowAction,
+  isPrimary: boolean,
+  theme: NativeTheme,
+): Pick<SystemSwipeAction, "fill" | "text" | "border"> {
+  if (action.style === "danger") {
+    return { fill: theme.destructive, text: theme.destructiveForeground };
+  }
+  if (isPrimary) return { fill: theme.primary, text: theme.primaryForeground };
+  return { fill: theme.secondary, text: theme.foreground, border: theme.borderStrong };
 }
 
 /** Lets the row be swiped open when the binding brings a swipe row; otherwise the row is left as it is. */
@@ -37,18 +50,15 @@ export function RowSwipe({
   const reportFailure = useReportRowFailure();
   const picked = pickSwipeActions(actions);
   if (SwipeRow === undefined || picked.length === 0) return children;
-  const [first] = picked;
+  // The first picked sits at the edge, so it is the right-most capsule.
+  const primary = picked.find((action) => action.style !== "danger");
   return (
     <SwipeRow
       actions={picked.map((action) => ({
         id: action.id,
         label: action.label,
-        color:
-          action.style === "danger"
-            ? theme.destructive
-            : action === first
-              ? theme.primary
-              : theme.mutedForeground,
+        ...swipeLookOf(action, action === primary, theme),
+        restFill: theme.secondary,
         run: () => triggerWithConfirm(action, row, t, reportFailure),
       }))}
     >

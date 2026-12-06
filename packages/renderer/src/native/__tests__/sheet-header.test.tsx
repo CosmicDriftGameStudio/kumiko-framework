@@ -30,6 +30,14 @@ describe("sheetTitleOf", () => {
     expect(sheetTitleOf("Beheben", "Abbrechen", "Beheben")).toBe("");
   });
 
+  test("keeps a title that just fits beside both capsules", () => {
+    expect(sheetTitleOf("Vorfall beheben", "Abbrechen", "Beheben")).toBe("Vorfall beheben");
+  });
+
+  test("drops a title that repeats the main action apart from case", () => {
+    expect(sheetTitleOf(" beheben ", "Abbrechen", "Beheben")).toBe("");
+  });
+
   test("drops a title when cancel, title and main action together exceed the bar", () => {
     expect(sheetTitleOf("Neuer Vorfall", "Abbrechen", "Vorfall öffnen")).toBe("");
   });

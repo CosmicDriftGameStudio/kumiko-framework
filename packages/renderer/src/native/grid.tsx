@@ -1,6 +1,7 @@
 import { createContext, type ReactNode, useContext } from "react";
 import { StyleSheet, View } from "react-native";
 import type { GridCellProps, GridProps } from "../primitives.tsx";
+import { FieldGroupStack } from "./field-group.tsx";
 import {
   asText,
   flattenChildren,
@@ -17,6 +18,7 @@ type GridLayout = { readonly columns: number; readonly flow: boolean };
 const GridLayoutContext = createContext<GridLayout | undefined>(undefined);
 
 const COLUMN_GUTTER = 12;
+const STACK_GAP = 12;
 const FLOW_COLUMNS = 2;
 const FACTS_PHONE_COLUMNS_MAX = 2;
 const LEGEND_TERM_WIDTH = 160;
@@ -24,7 +26,6 @@ const LEGEND_TERM_WIDTH = 160;
 const gridStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
   return StyleSheet.create({
-    stack: { gap: 12 },
     card: {
       backgroundColor: colors.card,
       borderRadius: radiusScale(colors.radius).xl,
@@ -132,7 +133,7 @@ export function NativeGrid({
   } else {
     const count = columnCount({ columns, flow, facts, wide });
     if (count <= 1) {
-      body = <View style={styles.stack}>{children}</View>;
+      body = <FieldGroupStack gap={STACK_GAP}>{children}</FieldGroupStack>;
     } else {
       body = (
         <GridLayoutContext value={{ columns: count, flow }}>

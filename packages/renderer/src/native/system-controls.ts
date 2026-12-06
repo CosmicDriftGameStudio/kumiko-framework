@@ -18,8 +18,12 @@ export type SystemMenuAction = {
 export type SystemSwipeAction = {
   readonly id: string;
   readonly label: string;
-  /** Resolved by the core from the theme: primary, neutral grey or the danger color. */
-  readonly color: string;
+  /** Capsule colors resolved by the core from the theme: filled primary, filled danger or a neutral outlined capsule. */
+  readonly fill: string;
+  readonly text: string;
+  readonly border?: string;
+  /** The color of the visible rest of the row while it is swiped open. */
+  readonly restFill: string;
   readonly symbol?: string;
   readonly run: () => void;
 };

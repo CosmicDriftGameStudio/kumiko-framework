@@ -50,9 +50,10 @@ const ruleStyles = createThemedStyles((colors) =>
   }),
 );
 
-export function HairlineRule(): ReactNode {
+/** `inset` starts the line at the text instead of the card edge. */
+export function HairlineRule({ inset = 0 }: { readonly inset?: number } = {}): ReactNode {
   const styles = useThemedStyles(ruleStyles);
-  return <View accessible={false} style={styles.line} />;
+  return <View accessible={false} style={[styles.line, inset > 0 && { marginLeft: inset }]} />;
 }
 
 /** Children as full-width rows with a hairline between each. */

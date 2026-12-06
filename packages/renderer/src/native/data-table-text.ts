@@ -46,6 +46,20 @@ export function cellText(
   return defaultCellRender(value, col.type, col.optionLabels, locale, col.field);
 }
 
+function timestampMsOf(row: ListRowViewModel, col: ListColumnViewModel): number {
+  const value = row.values[col.field];
+  return col.type === "timestamp" && typeof value === "string" ? Date.parse(value) : Number.NaN;
+}
+
+function isSameLocalDay(atMs: number, nowMs: number, locale: string | undefined): boolean {
+  const shortDate = new Intl.DateTimeFormat(locale, { dateStyle: "short" });
+  return shortDate.format(atMs) === shortDate.format(nowMs);
+}
+
+function clockTime(atMs: number, locale: string | undefined): string {
+  return new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(atMs);
+}
+
 /** Today's timestamp shows its clock time, any other one a short date; non-timestamps keep the cell text. */
 export function timeText(
   row: ListRowViewModel,
@@ -54,13 +68,26 @@ export function timeText(
   t: Translate,
   nowMs: number,
 ): string {
-  const value = row.values[col.field];
-  const atMs = typeof value === "string" ? Date.parse(value) : Number.NaN;
-  if (col.type !== "timestamp" || Number.isNaN(atMs)) return cellText(row, col, locale, t);
-  const shortDate = new Intl.DateTimeFormat(locale, { dateStyle: "short" });
-  return shortDate.format(atMs) === shortDate.format(nowMs)
-    ? new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(atMs)
-    : shortDate.format(atMs);
+  const atMs = timestampMsOf(row, col);
+  if (Number.isNaN(atMs)) return cellText(row, col, locale, t);
+  return isSameLocalDay(atMs, nowMs, locale)
+    ? clockTime(atMs, locale)
+    : new Intl.DateTimeFormat(locale, { dateStyle: "short" }).format(atMs);
+}
+
+/** A timestamp from today reads "Today, 10:58"; anything else keeps the cell text. */
+export function detailText(
+  row: ListRowViewModel,
+  col: ListColumnViewModel,
+  locale: string | undefined,
+  t: Translate,
+  nowMs: number,
+): string {
+  const atMs = timestampMsOf(row, col);
+  if (Number.isNaN(atMs) || !isSameLocalDay(atMs, nowMs, locale)) {
+    return cellText(row, col, locale, t);
+  }
+  return `${t("kumiko.timeline.today")}, ${clockTime(atMs, locale)}`;
 }
 
 /** The tone of the status value of a row: the tone column's word, else the option tone or value heuristic. */

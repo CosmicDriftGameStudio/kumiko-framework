@@ -1,32 +1,40 @@
 import { type MenuAction, MenuView } from "@react-native-menu/menu";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import ReanimatedSwipeable from "react-native-gesture-handler/ReanimatedSwipeable";
 import HapticFeedback from "react-native-haptic-feedback";
-import {
-  type NativeSystemControls,
-  type SystemHapticKind,
-  type SystemMenuAction,
-  type SystemSwipeAction,
-  useSystemControls,
+import type {
+  NativeSystemControls,
+  SystemHapticKind,
+  SystemMenuAction,
+  SystemSwipeAction,
 } from "../native/system-controls.ts";
 import { sfSymbolFor } from "./symbols.ts";
 
 const SWIPE_ACTION_WIDTH = 96;
+const SWIPE_EDGE_GAP = 16;
+const SWIPE_CAPSULE_GAP = 8;
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  actions: { flexDirection: "row-reverse" },
-  // At least 96 wide, else the text plus a margin on each side.
-  action: {
-    minWidth: 96,
+  actions: {
+    flexDirection: "row-reverse",
+    alignItems: "center",
+    paddingHorizontal: SWIPE_EDGE_GAP,
+    gap: SWIPE_CAPSULE_GAP,
+  },
+  // One capsule per action, like the system draws a swiped row.
+  capsule: {
+    height: 40,
+    minWidth: 64,
+    borderRadius: 20,
     paddingHorizontal: 16,
     alignItems: "center",
     justifyContent: "center",
-    gap: 5,
   },
-  actionLabel: { color: "#FFFFFF", fontSize: 13, fontWeight: "600" },
+  capsuleLabel: { fontSize: 13, fontWeight: "500" },
+  restOfRow: { borderTopRightRadius: 20, borderBottomRightRadius: 20, overflow: "hidden" },
 });
 
 const HAPTIC_TYPE: Readonly<Record<SystemHapticKind, "notificationSuccess" | "impactMedium">> = {
@@ -77,12 +85,21 @@ function IosSwipeRow({
   readonly actions: readonly SystemSwipeAction[];
   readonly children: ReactNode;
 }): ReactNode {
-  const { Symbol: SymbolControl } = useSystemControls();
+  const [swiped, setSwiped] = useState(false);
+  const restFill = actions[0]?.restFill;
   // ponytail: no full-swipe shortcut; add it when a list needs one-gesture primary actions
   return (
     <ReanimatedSwipeable
       friction={1}
       rightThreshold={SWIPE_ACTION_WIDTH / 2}
+      onSwipeableOpenStartDrag={() => setSwiped(true)}
+      onSwipeableWillOpen={() => setSwiped(true)}
+      onSwipeableWillClose={() => setSwiped(false)}
+      childrenContainerStyle={
+        swiped && restFill !== undefined
+          ? [styles.restOfRow, { backgroundColor: restFill }]
+          : undefined
+      }
       renderRightActions={() => (
         <View style={styles.actions}>
           {actions.map((action) => (
@@ -91,12 +108,16 @@ function IosSwipeRow({
               role="button"
               accessibilityLabel={action.label}
               onPress={action.run}
-              style={[styles.action, { backgroundColor: action.color }]}
+              style={[
+                styles.capsule,
+                { backgroundColor: action.fill },
+                action.border !== undefined && {
+                  borderWidth: StyleSheet.hairlineWidth,
+                  borderColor: action.border,
+                },
+              ]}
             >
-              {action.symbol === undefined || SymbolControl === undefined ? null : (
-                <SymbolControl name={action.symbol} size={22} color="#FFFFFF" />
-              )}
-              <Text numberOfLines={1} style={styles.actionLabel}>
+              <Text numberOfLines={1} style={[styles.capsuleLabel, { color: action.text }]}>
                 {action.label}
               </Text>
             </Pressable>

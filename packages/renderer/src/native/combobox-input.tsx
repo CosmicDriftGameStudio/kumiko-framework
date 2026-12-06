@@ -1,6 +1,9 @@
 import { type ReactNode, useContext, useEffect, useState } from "react";
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from "react-native";
-import { REFERENCE_SEARCH_DEBOUNCE_MS } from "../hooks/reference-limits.ts";
+import {
+  REFERENCE_COMBOBOX_LIMIT,
+  REFERENCE_SEARCH_DEBOUNCE_MS,
+} from "../hooks/reference-limits.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { InputProps } from "../primitives.tsx";
 import { ChoiceField } from "./choice-field.tsx";
@@ -17,7 +20,7 @@ import { NativeSheet, SheetTextInput } from "./sheet.tsx";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
-const SEARCH_MIN_OPTIONS = 8;
+const SEARCH_MAX_PLAIN_OPTIONS = 8;
 
 /** A search field only helps with many options, while a search is running, or when more pages load behind it. */
 export function showsSearchField(args: {
@@ -25,7 +28,7 @@ export function showsSearchField(args: {
   readonly query: string;
   readonly loadsMore: boolean;
 }): boolean {
-  return args.loadsMore || args.query !== "" || args.optionCount >= SEARCH_MIN_OPTIONS;
+  return args.loadsMore || args.query !== "" || args.optionCount > SEARCH_MAX_PLAIN_OPTIONS;
 }
 
 type ComboboxProps = Extract<InputProps, { kind: "combobox" }>;
@@ -174,7 +177,13 @@ export function NativeComboboxInput(props: ComboboxProps): ReactNode {
     close();
   };
   const create = props.onCreate;
-  const showsSearch = showsSearchField({ optionCount: options.length, query, loadsMore: isRemote });
+  // A remote list shorter than the lookup limit is complete, so searching it would find nothing new.
+  const mayHaveMore = isRemote && options.length >= REFERENCE_COMBOBOX_LIMIT;
+  const showsSearch = showsSearchField({
+    optionCount: options.length,
+    query,
+    loadsMore: mayHaveMore,
+  });
   const searchHint = searchHintOf(
     props.searchPlaceholder ?? t("kumiko.combobox.search-placeholder"),
   );

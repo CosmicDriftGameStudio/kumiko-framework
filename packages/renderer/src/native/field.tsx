@@ -4,6 +4,7 @@ import {
   type RefObject,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
 } from "react";
 import { type HostInstance, StyleSheet, Text, View } from "react-native";
@@ -18,8 +19,9 @@ import {
   FieldLabelContext,
   type FieldShape,
 } from "./field-context.ts";
+import { FieldGroupCellContext, type GroupEntry, type GroupPosition } from "./field-group.tsx";
 import { NativeInput } from "./input.tsx";
-import { asText, flattenChildren, isRenderedNode } from "./layout-helpers.tsx";
+import { asText, flattenChildren, HairlineRule, isRenderedNode } from "./layout-helpers.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { toneColors } from "./tone-colors.ts";
@@ -36,6 +38,13 @@ const fieldStyles = createThemedStyles((colors) => {
       overflow: "hidden",
     },
     groupError: { borderColor: colors.destructive },
+    groupFirst: { borderBottomWidth: 0, borderBottomLeftRadius: 0, borderBottomRightRadius: 0 },
+    groupMiddle: {
+      borderTopWidth: 0,
+      borderBottomWidth: 0,
+      borderRadius: 0,
+    },
+    groupLast: { borderTopWidth: 0, borderTopLeftRadius: 0, borderTopRightRadius: 0 },
     accent: { borderLeftWidth: 2, borderLeftColor: colors.primary },
     stacked: { paddingHorizontal: 16, paddingVertical: 10, gap: 6 },
     inlineRow: { flexDirection: "row", alignItems: "center", gap: 12 },
@@ -99,12 +108,11 @@ function shapeOf({
 function FieldErrors({
   id,
   testId,
-  issues,
+  texts,
 }: Pick<FieldProps, "id" | "testId"> & {
-  readonly issues: NonNullable<FieldProps["issues"]>;
+  readonly texts: readonly string[];
 }): ReactNode {
   const styles = useThemedStyles(fieldStyles);
-  const t = useTranslation();
   return (
     <View
       nativeID={`${id}-error`}
@@ -112,14 +120,56 @@ function FieldErrors({
       role="alert"
       style={styles.errors}
     >
-      {issues.map((issue) => (
-        <Text key={`${issue.path}:${issue.code}`} style={styles.error}>
-          {fieldIssueText(t, issue)}
+      {texts.map((text) => (
+        <Text key={text} style={styles.error}>
+          {text}
         </Text>
       ))}
     </View>
   );
 }
+
+/** Under a group of rows: every row's errors first, then every row's hint, each as its own paragraph. */
+function GroupNotes({ run }: { readonly run: readonly GroupEntry[] }): ReactNode {
+  const styles = useThemedStyles(fieldStyles);
+  return (
+    <>
+      {run
+        .filter((entry) => entry.errors.length > 0)
+        .map((entry) => (
+          <FieldErrors key={entry.id} id={entry.id} testId={entry.testId} texts={entry.errors} />
+        ))}
+      {run.map((entry) =>
+        entry.hint === undefined ? null : (
+          <Text key={entry.id} style={styles.description}>
+            {entry.hint}
+          </Text>
+        ),
+      )}
+    </>
+  );
+}
+
+// Where the text of a row starts, so a rule between rows lines up with it.
+const ROW_TEXT_INSET = 16;
+const ERROR_SEPARATOR = "\u0000";
+
+const ROW_SHAPES: readonly (FieldShape | undefined)[] = ["line", "choice", "switch"];
+
+// A hint that is not plain text cannot move under the group, so that field keeps its own card.
+function plainHintOf(description: FieldProps["description"]): string | undefined | null {
+  if (!isRenderedNode(description)) return undefined;
+  return typeof description === "string" ? description : null;
+}
+
+const POSITION_STYLE: Readonly<
+  Record<GroupPosition, "groupFirst" | "groupMiddle" | "groupLast" | undefined>
+> = {
+  alone: undefined,
+  first: "groupFirst",
+  middle: "groupMiddle",
+  last: "groupLast",
+};
 
 function FieldStatusPill({
   status,
@@ -224,6 +274,40 @@ function chromeOf(
   return { shape, label, labelId: `${id}-label`, required: required === true, hasError };
 }
 
+function useGroupMembership({
+  id,
+  testId,
+  shape,
+  description,
+  issues,
+}: Pick<FieldProps, "id" | "testId" | "description" | "issues"> & {
+  readonly shape: FieldShape | undefined;
+}): {
+  readonly position: GroupPosition;
+  readonly run: readonly GroupEntry[];
+  readonly errorTexts: readonly string[];
+} {
+  const cell = useContext(FieldGroupCellContext);
+  const t = useTranslation();
+  const hint = plainHintOf(description);
+  const errorTexts = (issues ?? []).map((issue) => fieldIssueText(t, issue));
+  const errorsKey = errorTexts.join(ERROR_SEPARATOR);
+  const joins = cell !== undefined && ROW_SHAPES.includes(shape) && hint !== null;
+  const report = cell?.report;
+  const forget = cell?.forget;
+  const cellIndex = cell?.cellIndex;
+  useLayoutEffect(() => {
+    if (!joins || report === undefined || forget === undefined || cellIndex === undefined) {
+      return undefined;
+    }
+    const errors = errorsKey === "" ? [] : errorsKey.split(ERROR_SEPARATOR);
+    report({ id, testId, cellIndex, errors, hint });
+    return () => forget(id);
+  }, [joins, report, forget, cellIndex, id, testId, errorsKey, hint]);
+  if (!joins) return { position: "alone", run: [], errorTexts };
+  return { position: cell.position, run: cell.run, errorTexts };
+}
+
 export function NativeField(props: FieldProps): ReactNode {
   const { id, label, required, issues, description, children, layout = "stacked", testId } = props;
   const styles = useThemedStyles(fieldStyles);
@@ -231,6 +315,13 @@ export function NativeField(props: FieldProps): ReactNode {
   const shape = shapeOf(props);
   const chrome = chromeOf(shape, { id, label, required, hasError });
   const groupRef = useErrorRegistration(id, hasError);
+  const { position, run, errorTexts } = useGroupMembership({
+    id,
+    testId,
+    shape,
+    description,
+    issues,
+  });
   // A multi-line input has no name row, so the group is named directly.
   const namedByLabel = props.hideLabel !== true && shape !== "area";
   const labelProps = namedByLabel
@@ -266,7 +357,7 @@ export function NativeField(props: FieldProps): ReactNode {
       </StackedBody>
     );
   }
-  // ponytail: neighbouring fields without a hint are not joined into one group
+  const positionStyle = POSITION_STYLE[position];
   return (
     <FieldLabelContext value={label}>
       <FieldChromeContext value={chrome}>
@@ -276,12 +367,21 @@ export function NativeField(props: FieldProps): ReactNode {
               styles.group,
               layout === "row" && props.accent === true && styles.accent,
               hasError && styles.groupError,
+              positionStyle !== undefined && styles[positionStyle],
             ]}
           >
+            {(position === "middle" || position === "last") && (
+              <HairlineRule inset={ROW_TEXT_INSET} />
+            )}
             {body}
           </View>
-          {isRenderedNode(description) && asText(description, styles.description)}
-          {hasError && <FieldErrors id={id} testId={testId} issues={issues} />}
+          {position === "alone" &&
+            isRenderedNode(description) &&
+            asText(description, styles.description)}
+          {position === "alone" && hasError && (
+            <FieldErrors id={id} testId={testId} texts={errorTexts} />
+          )}
+          {position === "last" && <GroupNotes run={run} />}
         </View>
       </FieldChromeContext>
     </FieldLabelContext>

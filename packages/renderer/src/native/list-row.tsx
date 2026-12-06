@@ -7,6 +7,7 @@ import { useOptionalLocale, useTranslation } from "../i18n.tsx";
 import type { DataTableProps, DataTableRowAction } from "../primitives.tsx";
 import {
   cellText,
+  detailText,
   isBareBoolean,
   rowStatusTone,
   statusToneOf,
@@ -150,11 +151,12 @@ function TypeToConfirmGap(): ReactNode {
   return null;
 }
 
-function detailEntriesOf(
+export function detailEntriesOf(
   props: DataTableProps,
   row: ListRowViewModel,
   locale: string | undefined,
   t: ReturnType<typeof useTranslation>,
+  nowMs: number,
 ): readonly RowDetailEntry[] {
   const titleField = (cardColumnRoles(props.columns).title ?? props.columns[0])?.field;
   // The title is the page's large title, so it gets no line of its own.
@@ -163,7 +165,7 @@ function detailEntriesOf(
     .map((col) => ({
       field: col.field,
       label: col.label,
-      value: cellText(row, col, locale, t) || "–",
+      value: detailText(row, col, locale, t, nowMs) || "–",
       tone:
         col.type === "select" || col.badgeToneField !== undefined
           ? statusToneOf(row, col)
@@ -258,7 +260,7 @@ function useDetailPageOpener(
     openDetail({
       title,
       row,
-      entries: detailEntriesOf(props, row, locale, t),
+      entries: detailEntriesOf(props, row, locale, t, Date.now()),
       actions: [
         ...(opener === undefined
           ? []

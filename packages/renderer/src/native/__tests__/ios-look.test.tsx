@@ -218,7 +218,8 @@ describe("choice sheet", () => {
     const show = (optionCount: number, query = "", loadsMore = false): boolean =>
       showsSearchField({ optionCount, query, loadsMore });
     expect(show(3)).toBe(false);
-    expect(show(8)).toBe(true);
+    expect(show(8)).toBe(false);
+    expect(show(9)).toBe(true);
     expect(show(2, "ab")).toBe(true);
     expect(show(2, "", true)).toBe(true);
   });

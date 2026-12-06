@@ -61,14 +61,14 @@ describe("NativeToast", () => {
     expect(screen.getByTestId("toast").getAttribute("role")).toBe("status");
   });
 
-  test("the intent colors come from the theme", () => {
+  test("the capsule takes the text colour of the page as its fill", () => {
     render(
       <NativeThemeProvider theme={DARK_COLORS}>
         <NativeToast intent="warning" title="Careful" />
       </NativeThemeProvider>,
     );
     const style = screen.getByTestId("toast").style;
-    expect(style.backgroundColor).toBe("rgba(58, 42, 16, 1.00)");
+    expect(style.backgroundColor).toBe("rgba(236, 235, 231, 1.00)");
   });
 });
 
