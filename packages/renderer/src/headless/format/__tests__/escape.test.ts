@@ -18,6 +18,7 @@ describe("isHttpOrSameOriginUrl", () => {
   test.each([
     "//evil.test/x",
     "/\\evil.test",
+    "/\\/evil.com",
     "javascript:alert(1)",
     "data:image/png;base64,AAAA",
     "api/relative",

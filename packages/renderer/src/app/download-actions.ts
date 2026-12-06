@@ -11,18 +11,13 @@ import { exportCsvPayloadOf } from "./export-csv-toolbar-action.ts";
 import type { UrlDownloader } from "./text-file-saver-context.tsx";
 import { dispatcherErrorText, WriteFailedError } from "./write-failed-error.ts";
 
-// The url comes from a query result: only http(s) and same-origin paths may be navigated to.
-export function isDownloadUrl(url: string): boolean {
-  return isHttpOrSameOriginUrl(url);
-}
-
 function downloadFileOf(
   data: unknown,
   translate: Translate,
 ): { readonly fileName: string; readonly url: string } {
   const fileName = propertyOf(data, "fileName");
   const url = propertyOf(data, "url");
-  if (typeof fileName !== "string" || typeof url !== "string" || !isDownloadUrl(url)) {
+  if (typeof fileName !== "string" || typeof url !== "string" || !isHttpOrSameOriginUrl(url)) {
     rendererWarn(
       "download query must return { fileName: string; url: string } with an http(s) url",
     );
