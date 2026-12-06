@@ -9,10 +9,12 @@ import {
   type RowAction,
   type ScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { INVITATION_GLOBAL_ROLE_OPTIONS } from "./invitation-table.ts";
 import { memberRoleOptions } from "./member-role-options.ts";
 import {
   DEFAULT_INVITE_ROLE_OPTIONS,
   INVITE_CREATE_SCREEN_ID,
+  INVITE_PLATFORM_ADMIN_SCREEN_ID,
   MEMBER_ROLES_CELL_COMPONENT,
   MEMBER_ROLES_EDIT_SCREEN_ID,
   MEMBER_STATUS_CELL_COMPONENT,
@@ -168,6 +170,14 @@ export function createMembersScreen(options?: {
           screen: INVITE_CREATE_SCREEN_ID,
           style: "primary",
         },
+        // The target screen is SystemAdmin-gated, so the schema projection drops this button for everyone else.
+        {
+          kind: "drawer",
+          id: "invite-platform-admin",
+          label: i18nKey("tenant.members.invite.platformAdmin.title"),
+          screen: INVITE_PLATFORM_ADMIN_SCREEN_ID,
+          style: "secondary",
+        },
       ],
     }),
     access: { roles: access.admin },
@@ -206,6 +216,27 @@ export function createInviteCreateScreen(assignableAppRoles: AssignableAppRoles 
 }
 
 export const inviteCreateScreen = createInviteCreateScreen();
+
+// SystemAdmin-only drawer: the same invite-create handler, plus the global role the invitee receives on accepting.
+export function createInvitePlatformAdminScreen(
+  assignableAppRoles: AssignableAppRoles = new Map(),
+) {
+  const inviteScreen = createInviteCreateScreen(assignableAppRoles);
+  return {
+    id: INVITE_PLATFORM_ADMIN_SCREEN_ID,
+    type: "actionForm",
+    handler: AuthHandlers.inviteCreate,
+    fields: {
+      ...inviteScreen.fields,
+      globalRoles: { type: "multiSelect", options: INVITATION_GLOBAL_ROLE_OPTIONS, required: true },
+    },
+    layout: {
+      sections: [{ fields: ["email", "role", "globalRoles"] }],
+    },
+    submitLabel: i18nKey("tenant.members.invite.platformAdmin.submit"),
+    access: { roles: access.systemAdmin },
+  } satisfies ScreenDefinition;
+}
 
 export function createMemberRolesEditScreen(assignableAppRoles: AssignableAppRoles = new Map()) {
   return {

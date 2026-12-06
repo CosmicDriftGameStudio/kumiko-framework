@@ -177,6 +177,23 @@ describe("tenant members screen + handler access alignment", () => {
     }
   });
 
+  test("platform-admin invite drawer is SystemAdmin-only and sends globalRoles to invite-create", () => {
+    const tenant = createTenantFeature({ inviteScreen: true });
+    const membersScreenDef = tenant.screens[MEMBERS_SCREEN_ID];
+    if (membersScreenDef?.type !== "projectionList") {
+      throw new Error("expected members screen to be projectionList");
+    }
+    const toolbarAction = membersScreenDef.toolbarActions?.find(
+      (a) => a.id === "invite-platform-admin",
+    );
+    if (toolbarAction?.kind !== "drawer") throw new Error("expected a drawer toolbar action");
+    const screen = tenant.screens[toolbarAction.screen];
+    if (screen?.type !== "actionForm") throw new Error("expected actionForm");
+    expect(screen.handler).toBe(AuthHandlers.inviteCreate);
+    expect(Object.keys(screen.fields)).toEqual(["email", "role", "globalRoles"]);
+    expect(screen.access).toEqual({ roles: ["SystemAdmin"] });
+  });
+
   test("members UI handlers share access.admin (screen ⊆ handler)", () => {
     const tenant = createTenantFeature();
     const adminRoles = [...access.admin];

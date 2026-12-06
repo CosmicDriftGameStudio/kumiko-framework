@@ -500,22 +500,42 @@ describe("global roles can only come from the system-only invite", () => {
     expect(emailTransport.sent).toHaveLength(0);
   });
 
-  test("invite-create ignores a smuggled globalRoles field — the invitee gets no global role", async () => {
+  test("invite-create with globalRoles from a TenantAdmin is rejected with 403 and persists nothing", async () => {
     await seedTenant(stack.db, { id: tenantAId, key: `acme-${tenantAId.slice(0, 8)}`, name: "A" });
-    await stack.http.raw(
-      "POST",
-      "/api/write",
-      {
-        type: AuthHandlers.inviteCreate,
-        payload: { email: MALLORY_EMAIL, role: "User", globalRoles: ["SystemAdmin"] },
-      },
-      { Authorization: `Bearer ${await stack.jwt.sign(tenantAdminOfA())}` },
+    const err = await stack.http.writeErr(
+      AuthHandlers.inviteCreate,
+      { email: MALLORY_EMAIL, role: "User", globalRoles: ["SystemAdmin"] },
+      tenantAdminOfA(),
+    );
+    expect(err.httpStatus).toBe(403);
+    expect(await selectMany(stack.db, tenantInvitationsTable, { email: MALLORY_EMAIL })).toEqual(
+      [],
+    );
+    expect(emailTransport.sent).toHaveLength(0);
+  });
+
+  test("invite-create from a SystemAdmin with globalRoles: the invitee gets SystemAdmin on accepting", async () => {
+    await seedTenant(stack.db, { id: tenantAId, key: `acme-${tenantAId.slice(0, 8)}`, name: "A" });
+    await stack.http.writeOk(
+      AuthHandlers.inviteCreate,
+      { email: MALLORY_EMAIL, role: "User", globalRoles: ["SystemAdmin"] },
+      { id: crypto.randomUUID(), tenantId: tenantAId, roles: ["SystemAdmin", "TenantAdmin"] },
     );
     const [invitation] = await selectMany(stack.db, tenantInvitationsTable, {
       email: MALLORY_EMAIL,
     });
-    expect(invitation).toBeDefined();
-    expect(parseRoles(invitation?.["globalRoles"])).toEqual([]);
+    expect(parseRoles(invitation?.["globalRoles"])).toEqual(["SystemAdmin"]);
+    await acceptAsNewUser(MALLORY_EMAIL, "mallory-new-pw-1234");
+    expect(await globalRolesOf(MALLORY_EMAIL)).toEqual(["SystemAdmin"]);
+  });
+
+  test("invite-create without globalRoles from a SystemAdmin grants no global role", async () => {
+    await seedTenant(stack.db, { id: tenantAId, key: `acme-${tenantAId.slice(0, 8)}`, name: "A" });
+    await stack.http.writeOk(
+      AuthHandlers.inviteCreate,
+      { email: MALLORY_EMAIL, role: "User" },
+      { id: crypto.randomUUID(), tenantId: tenantAId, roles: ["SystemAdmin", "TenantAdmin"] },
+    );
     await acceptAsNewUser(MALLORY_EMAIL, "mallory-new-pw-1234");
     expect(await globalRolesOf(MALLORY_EMAIL)).toEqual([]);
   });

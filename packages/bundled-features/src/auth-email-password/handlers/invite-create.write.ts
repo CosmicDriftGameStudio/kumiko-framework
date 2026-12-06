@@ -28,6 +28,7 @@ import {
   type WriteResult,
 } from "@cosmicdrift/kumiko-framework/engine";
 import {
+  AccessDeniedError,
   InternalError,
   type WriteFailure,
   writeFailure,
@@ -62,9 +63,15 @@ import { dispatchMagicLinkMail } from "../magic-link-mail.ts";
 import { AuthMailNotificationTypes } from "../mail-notifications.ts";
 import { AUTH_INVITE_DEFAULT_TTL_MINUTES } from "../web/constants.ts";
 
+const GlobalRolesSchema = z
+  .array(z.enum(GLOBAL_ROLE_OPTIONS))
+  .max(GLOBAL_ROLE_OPTIONS.length)
+  .default([]);
+
 const InviteCreateSchema = z.object({
   email: z.email(),
   role: z.string().min(1).max(50),
+  globalRoles: GlobalRolesSchema,
 });
 
 export type InviteCreateData = {
@@ -145,6 +152,19 @@ function checkAssignableInviteRole(
     return writeFailure(unassignableMembershipRoleError(role));
   }
   return undefined;
+}
+
+function isSystemAdminCaller(inviterRoles: readonly string[]): boolean {
+  return access.systemAdmin.some((role) => inviterRoles.includes(role));
+}
+
+function globalRolesRequireSystemAdmin(): WriteFailure {
+  return writeFailure(
+    new AccessDeniedError({
+      message: "only a SystemAdmin may invite with global roles",
+      details: { reason: "global_roles_require_system_admin" },
+    }),
+  );
 }
 
 // 0 = the invitee has no membership in the tenant yet (or no account at all).
@@ -304,10 +324,17 @@ export function createInviteCreateHandler(opts: InviteCreateOptions) {
         ctx,
       );
       if (roleRejection) return roleRejection;
+      if (event.payload.globalRoles.length > 0 && !isSystemAdminCaller(event.user.roles)) {
+        return globalRolesRequireSystemAdmin();
+      }
       return issueInvitation(
         opts,
         ttlSeconds,
-        { email: event.payload.email, role: event.payload.role, globalRoles: [] },
+        {
+          email: event.payload.email,
+          role: event.payload.role,
+          globalRoles: event.payload.globalRoles,
+        },
         event.user,
         ctx,
       );
@@ -318,15 +345,15 @@ export function createInviteCreateHandler(opts: InviteCreateOptions) {
 const SystemInviteCreateSchema = z.object({
   email: z.email(),
   role: z.string().min(1).max(50),
-  globalRoles: z.array(z.enum(GLOBAL_ROLE_OPTIONS)).max(GLOBAL_ROLE_OPTIONS.length).default([]),
+  globalRoles: GlobalRolesSchema,
   // Preferred over the request locale: provisioning callers know the invitee's language.
   locale: z.string().max(35).refine(isValidLocaleTag, "invalid locale tag").optional(),
 });
 
-// System-only sibling of invite-create: the only path that can put global
-// roles (SystemAdmin) on an invitation. No session mint path yields the
-// "system" role (users.roles only accepts GLOBAL_ROLE_OPTIONS), so only
-// in-process callers dispatching as createSystemUser (runBootstrap) get here.
+// System-only sibling of invite-create for provisioning: no session mint path
+// yields the "system" role (users.roles only accepts GLOBAL_ROLE_OPTIONS), so
+// only in-process callers dispatching as createSystemUser (runBootstrap) get
+// here. invite-create carries global roles too, but only for a SystemAdmin.
 export function createSystemInviteCreateHandler(opts: InviteCreateOptions) {
   assertAppDefinedAdditionalRoles(opts);
   const ttlSeconds = (opts.tokenTtlMinutes ?? AUTH_INVITE_DEFAULT_TTL_MINUTES) * 60;
