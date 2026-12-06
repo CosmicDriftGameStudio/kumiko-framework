@@ -47,12 +47,13 @@ export function createSheetStack(apply: (ids: readonly string[]) => void): Sheet
     hide: (id) => {
       const index = open.indexOf(id);
       if (index === -1) return;
-      for (const closed of open.slice(index)) {
-        // Never reached the navigation: nothing slides out, so nobody releases it.
-        if (!applied.includes(closed)) entries.delete(closed);
-      }
-      open = open.slice(0, index);
+      // Sheets above this one that are already up close with it; ones opened in this tick stay.
+      const closedWith = open.slice(index + 1).filter((above) => applied.includes(above));
+      // Never reached the navigation: nothing slides out, so nobody releases it.
+      if (!applied.includes(id)) entries.delete(id);
+      open = open.filter((other) => other !== id && !closedWith.includes(other));
       scheduleFlush();
+      for (const above of closedWith) entries.get(above)?.onClose();
     },
     update: (id, entry) => {
       if (!entries.has(id)) return;

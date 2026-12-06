@@ -126,18 +126,29 @@ function sharedStack(children: ReactNode): ReactElement {
   );
 }
 
-function Flow(): ReactNode {
+function Flow({ windowFirst = false }: { readonly windowFirst?: boolean }): ReactNode {
   const [step, setStep] = useState<"picker" | "window">("picker");
-  return (
+  const picker = (
+    <SystemHeaderSheet visible={step === "picker"} title="Picker" onClose={noop}>
+      <button type="button" onClick={() => setStep("window")}>
+        New
+      </button>
+    </SystemHeaderSheet>
+  );
+  const window = (
+    <SystemHeaderSheet visible={step === "window"} title="Window" onClose={noop}>
+      <span data-testid="window" />
+    </SystemHeaderSheet>
+  );
+  return windowFirst ? (
     <>
-      <SystemHeaderSheet visible={step === "picker"} title="Picker" onClose={noop}>
-        <button type="button" onClick={() => setStep("window")}>
-          New
-        </button>
-      </SystemHeaderSheet>
-      <SystemHeaderSheet visible={step === "window"} title="Window" onClose={noop}>
-        <span data-testid="window" />
-      </SystemHeaderSheet>
+      {window}
+      {picker}
+    </>
+  ) : (
+    <>
+      {picker}
+      {window}
     </>
   );
 }
@@ -220,6 +231,19 @@ describe("SystemHeaderSheet", () => {
     render(sharedStack(<Flow />));
     await settle();
     expect(fake.dispatches.map(routeNames)).toEqual([["anchor", "sheet"]]);
+    await userEvent.setup().click(screen.getByRole("button", { name: "New" }));
+    await settle();
+    expect(fake.dispatches.map(routeNames)).toEqual([
+      ["anchor", "sheet"],
+      ["anchor", "sheet"],
+    ]);
+    expect(screen.queryByRole("button", { name: "New" })).toBeNull();
+    screen.getByTestId("window");
+  });
+
+  test("the order of the sheets in the tree does not change the step", async () => {
+    render(sharedStack(<Flow windowFirst />));
+    await settle();
     await userEvent.setup().click(screen.getByRole("button", { name: "New" }));
     await settle();
     expect(fake.dispatches.map(routeNames)).toEqual([

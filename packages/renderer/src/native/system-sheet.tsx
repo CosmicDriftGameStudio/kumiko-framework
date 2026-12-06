@@ -145,30 +145,33 @@ type SheetStackValue = {
 
 const SheetStackContext = createContext<SheetStackValue | undefined>(undefined);
 
+function useSheetStackValue(): SheetStackValue {
+  const value = useContext(SheetStackContext);
+  if (value === undefined) throw new Error("A sheet route renders outside its stack host");
+  return value;
+}
+
 function SheetRoute({
   route,
   navigation,
 }: NativeStackScreenProps<SheetRoutes, "sheet">): ReactNode {
-  const value = useContext(SheetStackContext);
+  const { stack, optionsOf } = useSheetStackValue();
   const id = route.params.sheetId;
-  const stack = value?.stack;
   const subscribe = useCallback(
-    (listener: () => void) => stack?.subscribe(id, listener) ?? (() => {}),
+    (listener: () => void) => stack.subscribe(id, listener),
     [stack, id],
   );
-  const entry = useSyncExternalStore(subscribe, () => stack?.get(id));
-  const optionsOf = value?.optionsOf;
+  const entry = useSyncExternalStore(subscribe, () => stack.get(id));
   const title = entry?.title;
   const dismiss = entry?.dismiss;
   const onClose = entry?.onClose;
   const insideSheet = entry?.insideSheet;
   // The first look comes from the screen options; this keeps the bar current afterwards.
   useEffect(() => {
-    if (optionsOf === undefined || title === undefined || onClose === undefined) return;
-    if (insideSheet === undefined) return;
+    if (title === undefined || onClose === undefined || insideSheet === undefined) return;
     navigation.setOptions(optionsOf({ title, dismiss, onClose, insideSheet }));
   }, [navigation, optionsOf, title, dismiss, onClose, insideSheet]);
-  useEffect(() => () => stack?.release(id), [stack, id]);
+  useEffect(() => () => stack.release(id), [stack, id]);
   if (entry === undefined) return null;
   return (
     <SheetBody
@@ -265,7 +268,7 @@ function resetToSheets(ids: readonly string[]): ReturnType<typeof CommonActions.
   });
 }
 
-/** All iPhone sheets of a screen share one native stack, so a sheet opened from another one rises over it instead of beside it. */
+/** All iPhone sheets of a screen share one native stack, so a sheet opened from another one rises over it instead of beside it. A sheet's content renders in the tree of the host: contexts between the host and the caller do not reach it. */
 export function SheetStackHost({ children }: { readonly children: ReactNode }): ReactNode {
   const chrome = useContext(SheetChromeContext);
   if (chrome === undefined) return children;

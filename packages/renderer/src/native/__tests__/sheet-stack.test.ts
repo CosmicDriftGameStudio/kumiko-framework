@@ -22,15 +22,48 @@ describe("createSheetStack", () => {
     expect(applied).toEqual([["a", "b"]]);
   });
 
-  test("hiding a sheet takes the ones above it along", async () => {
+  test("hiding a sheet takes the ones above it along and tells their callers", async () => {
     const { stack, applied } = setup();
-    stack.show("a", entryOf("A"));
-    stack.show("b", entryOf("B"));
-    stack.show("c", entryOf("C"));
+    const closeA = mock(() => {});
+    const closeB = mock(() => {});
+    const closeC = mock(() => {});
+    stack.show("a", entryOf("A", closeA));
+    stack.show("b", entryOf("B", closeB));
+    stack.show("c", entryOf("C", closeC));
     await settle();
     stack.hide("b");
     await settle();
     expect(applied.at(-1)).toEqual(["a"]);
+    expect(closeA).not.toHaveBeenCalled();
+    expect(closeB).not.toHaveBeenCalled();
+    expect(closeC).toHaveBeenCalledTimes(1);
+    expect(stack.get("c")?.title).toBe("C");
+  });
+
+  test("a sheet opened in the same tick stays above when the one below is hidden", async () => {
+    const { stack, applied } = setup();
+    const closeB = mock(() => {});
+    stack.show("a", entryOf("A"));
+    await settle();
+    stack.show("b", entryOf("B", closeB));
+    stack.hide("a");
+    await settle();
+    expect(applied).toEqual([["a"], ["b"]]);
+    expect(closeB).not.toHaveBeenCalled();
+  });
+
+  test("hiding the lower of two sheets closes the upper one with it", async () => {
+    const { stack, applied } = setup();
+    const closeA = mock(() => {});
+    const closeB = mock(() => {});
+    stack.show("a", entryOf("A", closeA));
+    stack.show("b", entryOf("B", closeB));
+    await settle();
+    stack.hide("a");
+    await settle();
+    expect(applied.at(-1)).toEqual([]);
+    expect(closeB).toHaveBeenCalledTimes(1);
+    expect(closeA).not.toHaveBeenCalled();
   });
 
   test("closing one sheet and opening another in one tick is a single step without the first", async () => {
