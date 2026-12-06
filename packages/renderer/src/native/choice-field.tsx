@@ -1,11 +1,11 @@
 import { type ReactNode, useContext } from "react";
 import { Pressable, StyleSheet, Text } from "react-native";
+import { FIELD_FONT_SIZE, fieldBoxStyles } from "./field-box-styles.ts";
 import { FieldLabelContext } from "./field-context.ts";
-import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { fontFamilyStyle } from "./palette.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
-const MIN_TAP_SIZE = 44;
-const MIN_FONT_SIZE = 16;
+const MIN_FONT_SIZE = FIELD_FONT_SIZE;
 
 const choiceFieldStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
@@ -13,17 +13,10 @@ const choiceFieldStyles = createThemedStyles((colors) => {
     row: {
       flexDirection: "row",
       alignItems: "center",
-      minHeight: MIN_TAP_SIZE,
-      borderWidth: 1,
-      borderColor: colors.borderStrong,
-      borderRadius: radiusScale(colors.radius).md,
-      backgroundColor: colors.card,
       paddingHorizontal: 12,
       paddingVertical: 10,
       gap: 8,
     },
-    rowError: { borderColor: colors.destructive },
-    rowDim: { opacity: 0.5 },
     text: { flex: 1, fontSize: MIN_FONT_SIZE, color: colors.foreground, ...font },
     placeholder: { color: colors.mutedForeground },
     chevron: { fontSize: MIN_FONT_SIZE, color: colors.mutedForeground, ...font },
@@ -53,6 +46,7 @@ export function ChoiceField({
   onPress,
 }: ChoiceFieldProps): ReactNode {
   const styles = useThemedStyles(choiceFieldStyles);
+  const box = useThemedStyles(fieldBoxStyles);
   const fieldLabel = useContext(FieldLabelContext);
   const blocked = disabled === true;
   return (
@@ -66,9 +60,10 @@ export function ChoiceField({
       disabled={blocked}
       onPress={onPress}
       style={[
+        box.box,
         styles.row,
-        hasError === true ? styles.rowError : undefined,
-        blocked ? styles.rowDim : undefined,
+        hasError === true ? box.boxError : undefined,
+        blocked ? box.boxDim : undefined,
       ]}
     >
       <Text style={[styles.text, showsPlaceholder ? styles.placeholder : undefined]}>{text}</Text>

@@ -36,6 +36,12 @@ function screenTitle(
   return title === key ? screenId : title;
 }
 
+function isActionFormScreen(app: AppSchema, screenId: string): boolean {
+  return app.features.some((feature) =>
+    feature.screens.some((screen) => screen.id === screenId && screen.type === "actionForm"),
+  );
+}
+
 // One declared workspace is no choice: the nav stays unfiltered, as before workspaces existed here.
 function declaresWorkspaceChoice(app: AppSchema): boolean {
   return (app.workspaces?.length ?? 0) > 1;
@@ -90,6 +96,7 @@ export function NativeShell({
           ? t("kumiko.native.menu")
           : screenTitle(route.screenId, labels, t)
       }
+      presentationFor={(route) => (isActionFormScreen(app, route.screenId) ? "sheet" : "card")}
       renderScreen={(route) =>
         route.screenId === HOME_SCREEN_ID ? (
           <HomeList nodes={nodes} workspaceChoice={choice} onSignOut={onSignOut} />

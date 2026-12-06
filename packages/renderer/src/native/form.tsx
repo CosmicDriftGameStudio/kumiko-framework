@@ -9,6 +9,7 @@ import { GroupedRowsContext } from "./grid.tsx";
 import { asText, isRenderedNode, useIsWideLayout } from "./layout-helpers.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { ReportGap } from "./placeholders.tsx";
+import { ScreenTitleContext } from "./screen-title-context.ts";
 import { useScrollToFirstError } from "./scroll-to-first-error.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { toneColors } from "./tone-colors.ts";
@@ -107,14 +108,18 @@ function FormHeader({
   titleAction,
 }: Pick<FormProps, "title" | "subtitle" | "titleAction">): ReactNode {
   const styles = useThemedStyles(formStyles);
-  const hasHeader = isRenderedNode(title) || isRenderedNode(subtitle);
+  const screenTitle = useContext(ScreenTitleContext);
+  // The navigation header already names the screen.
+  const shownTitle = typeof title === "string" && title === screenTitle ? undefined : title;
+  const hasHeader =
+    isRenderedNode(shownTitle) || isRenderedNode(subtitle) || isRenderedNode(titleAction);
   if (!hasHeader) return null;
   return (
     <View style={styles.header}>
       <View style={styles.titleRow}>
-        {isRenderedNode(title) && (
+        {isRenderedNode(shownTitle) && (
           <View role="heading" style={styles.titleWrap}>
-            {asText(title, styles.title)}
+            {asText(shownTitle, styles.title)}
           </View>
         )}
         {titleAction}

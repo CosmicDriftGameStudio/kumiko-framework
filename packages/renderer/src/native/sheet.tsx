@@ -10,11 +10,12 @@ import {
   View,
 } from "react-native";
 import { useTranslation } from "../i18n.tsx";
-import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT, fieldBoxStyles } from "./field-box-styles.ts";
+import { fontFamilyStyle } from "./palette.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
-const MIN_TAP_SIZE = 44;
-const MIN_FONT_SIZE = 16;
+const MIN_TAP_SIZE = FIELD_MIN_HEIGHT;
+const MIN_FONT_SIZE = FIELD_FONT_SIZE;
 
 const sheetStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
@@ -55,11 +56,6 @@ const sheetStyles = createThemedStyles((colors) => {
       borderTopColor: colors.borderStrong,
     },
     textField: {
-      minHeight: MIN_TAP_SIZE,
-      borderWidth: 1,
-      borderColor: colors.borderStrong,
-      borderRadius: radiusScale(colors.radius).md,
-      backgroundColor: colors.card,
       paddingHorizontal: 12,
       paddingVertical: 10,
       fontSize: MIN_FONT_SIZE,
@@ -76,6 +72,8 @@ export type SheetProps = {
   readonly children: ReactNode;
   readonly footer?: ReactNode;
   readonly testID?: string | undefined;
+  /** Defaults to the translated "Close". */
+  readonly closeLabel?: string | undefined;
 };
 
 /** A page sheet over the screen; the Modal stays in the React tree, so theme, locale and toast contexts reach its content. */
@@ -86,6 +84,7 @@ export function NativeSheet({
   children,
   footer,
   testID,
+  closeLabel,
 }: SheetProps): ReactNode {
   const styles = useThemedStyles(sheetStyles);
   const t = useTranslation();
@@ -103,13 +102,15 @@ export function NativeSheet({
             {title}
           </Text>
           <Pressable role="button" onPress={onClose} style={styles.close}>
-            <Text style={styles.closeLabel}>{t("kumiko.dialog.close")}</Text>
+            <Text style={styles.closeLabel}>{closeLabel ?? t("kumiko.dialog.close")}</Text>
           </Pressable>
         </View>
         <ScrollView
           style={styles.scroll}
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          automaticallyAdjustKeyboardInsets
         >
           {children}
         </ScrollView>
@@ -120,6 +121,7 @@ export function NativeSheet({
 }
 
 export function SheetTextInput(props: TextInputProps): ReactNode {
+  const box = useThemedStyles(fieldBoxStyles);
   const styles = useThemedStyles(sheetStyles);
   const colors = useNativeTheme();
   return (
@@ -130,7 +132,7 @@ export function SheetTextInput(props: TextInputProps): ReactNode {
       autoCapitalize="none"
       autoCorrect={false}
       {...props}
-      style={styles.textField}
+      style={[box.box, styles.textField]}
     />
   );
 }

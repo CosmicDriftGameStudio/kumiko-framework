@@ -821,6 +821,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.actions.delete-confirm": "¿Seguro que quieres eliminar?",
   "kumiko.actions.edit": "Editar",
   "kumiko.actions.finish": "Finalizar",
+  "kumiko.actions.done": "Listo",
   "kumiko.actions.next": "Siguiente",
   "kumiko.actions.reload": "Recargar",
   "kumiko.actions.retry": "Reintentar",

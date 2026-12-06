@@ -26,6 +26,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.actions.next": "Next",
     "kumiko.actions.back": "Back",
     "kumiko.actions.finish": "Finish",
+    "kumiko.actions.done": "Done",
 
     "kumiko.boolean.no": "No",
     "kumiko.boolean.yes": "Yes",

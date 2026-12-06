@@ -2,8 +2,8 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import type { DialogProps } from "../primitives.tsx";
+import { NativeBanner } from "./banner.tsx";
 import { NativeButton } from "./button.tsx";
-import { useConfirmFailureToast } from "./dialog-confirm.ts";
 import { fontFamilyStyle } from "./palette.ts";
 import { NativeSheet, SheetTextInput } from "./sheet.tsx";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
@@ -54,28 +54,34 @@ function useTypeToConfirm(open: boolean, expected: string | undefined) {
 }
 
 // The ref blocks a second tap before the loading state has rendered.
+// A failure shows inside the sheet: a toast would sit under the modal.
 function useConfirmRun({
+  open,
   onConfirm,
   onOpenChange,
-}: Pick<DialogProps, "onConfirm" | "onOpenChange">) {
+}: Pick<DialogProps, "open" | "onConfirm" | "onOpenChange">) {
   const [loading, setLoading] = useState(false);
+  const [failure, setFailure] = useState<string | undefined>(undefined);
   const running = useRef(false);
-  const reportFailure = useConfirmFailureToast();
+  useEffect(() => {
+    if (!open) setFailure(undefined);
+  }, [open]);
   const run = async (): Promise<void> => {
     if (running.current) return;
     running.current = true;
     setLoading(true);
+    setFailure(undefined);
     try {
       await onConfirm();
       onOpenChange(false);
     } catch (error) {
-      reportFailure(error);
+      setFailure(error instanceof Error ? error.message : String(error));
     } finally {
       running.current = false;
       setLoading(false);
     }
   };
-  return { loading, run };
+  return { loading, failure, run };
 }
 
 export function SheetDialog({
@@ -95,7 +101,7 @@ export function SheetDialog({
   const styles = useThemedStyles(dialogSheetStyles);
   const t = useTranslation();
   const { typed, setTyped, confirmLocked } = useTypeToConfirm(open, typeToConfirm);
-  const { loading, run } = useConfirmRun({ onConfirm, onOpenChange });
+  const { loading, failure, run } = useConfirmRun({ open, onConfirm, onOpenChange });
   const close = (): void => {
     if (!loading) onOpenChange(false);
   };
@@ -124,6 +130,11 @@ export function SheetDialog({
   );
   return (
     <NativeSheet visible={open} title={title} onClose={close} footer={footer} testID={testId}>
+      {failure === undefined ? null : (
+        <NativeBanner variant="error" title={t("kumiko.rowAction.failed")}>
+          {failure}
+        </NativeBanner>
+      )}
       {description === undefined ? null : <Text style={styles.description}>{description}</Text>}
       {children}
       {typeToConfirm === undefined ? null : (

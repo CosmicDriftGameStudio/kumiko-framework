@@ -128,3 +128,17 @@ export function useExtensionSectionComponent(name?: string): ExtensionSectionCom
   if (map === undefined) return undefined;
   return map[name];
 }
+
+/** Shown for a section whose name no map entry resolves; the web shell provides none, native provides a notice. */
+export const ExtensionSectionFallbackContext = createContext<ExtensionSectionComponent | undefined>(
+  undefined,
+);
+
+/** The registered component, else the shell's fallback (native shows none for app-owned sections). */
+export function useExtensionSectionOrFallback(
+  name?: string,
+): ExtensionSectionComponent | undefined {
+  const registered = useExtensionSectionComponent(name);
+  const fallback = useContext(ExtensionSectionFallbackContext);
+  return registered ?? fallback;
+}

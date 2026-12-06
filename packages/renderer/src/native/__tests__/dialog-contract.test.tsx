@@ -148,7 +148,7 @@ describe("Dialog native: dialog with content is a sheet", () => {
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
-  test("a failing confirm keeps the sheet and its input and shows a toast", async () => {
+  test("a failing confirm keeps the sheet and its input and shows the error inside the sheet", async () => {
     const user = userEvent.setup();
     const onOpenChange = mock((_open: boolean) => {});
     const onConfirm = mock(() => Promise.reject(new Error("Nein")));
@@ -160,8 +160,8 @@ describe("Dialog native: dialog with content is a sheet", () => {
       ),
     );
     await user.click(screen.getByRole("button", { name: "Confirm" }));
-    const toast = await screen.findByTestId("toast");
-    expect(toast.textContent).toContain("Nein");
+    await screen.findByText("Nein");
+    screen.getByText("Action failed");
     expect(onOpenChange).not.toHaveBeenCalled();
     expect((screen.getByLabelText("Titel") as HTMLInputElement).value).toBe("Eingabe");
   });

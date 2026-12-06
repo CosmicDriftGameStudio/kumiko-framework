@@ -1,0 +1,118 @@
+appId: host.exp.Exponent
+---
+- runFlow: login.yaml
+- scrollUntilVisible:
+    element: Offene Vorfälle
+    timeout: 20000
+- tapOn: Offene Vorfälle
+- extendedWaitUntil:
+    visible: Vorfall öffnen
+    timeout: 10000
+- takeScreenshot: 60-offene-vorfaelle
+- tapOn: Vorfall öffnen
+- extendedWaitUntil:
+    visible: Schweregrad
+    timeout: 10000
+- takeScreenshot: 61-neuer-vorfall-leer
+# Cancel closes the sheet and lands on the list again.
+- tapOn: Abbrechen
+- extendedWaitUntil:
+    notVisible: Schweregrad
+    timeout: 5000
+- tapOn: Vorfall öffnen
+- extendedWaitUntil:
+    visible: Schweregrad
+    timeout: 10000
+- evalScript: ${output.incidentTitle = 'Datenbank langsam ' + Date.now()}
+- tapOn:
+    text: Titel
+    index: 1
+- inputText: ${output.incidentTitle}
+- tapOn:
+    text: Beschreibung
+    index: 1
+- inputText: Wir untersuchen erhöhte Antwortzeiten.
+- scroll
+- tapOn: Geringfügig
+- waitForAnimationToEnd
+- takeScreenshot: 62-schweregrad-auswahl
+- tapOn: Erheblich
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: Betroffene Komponenten
+    timeout: 10000
+- tapOn: "—"
+- waitForAnimationToEnd
+- tapOn: API
+- takeScreenshot: 63-komponenten-auswahl
+- tapOn: Fertig
+- waitForAnimationToEnd
+- takeScreenshot: 64-neuer-vorfall-ausgefuellt
+- tapOn: Vorfall öffnen
+- extendedWaitUntil:
+    visible: ".*${output.incidentTitle}.*"
+    timeout: 15000
+- takeScreenshot: 65-vorfall-in-liste
+- tapOn:
+    id: ".*-menu"
+    index: 0
+- takeScreenshot: 66-zeilenmenue
+- tapOn: Update posten
+# The row action has to carry the incident into the form.
+- extendedWaitUntil:
+    visible: ".*${output.incidentTitle}.*"
+    timeout: 10000
+- takeScreenshot: 67-update-posten-leer
+- tapOn:
+    text: Beschreibung
+    index: 1
+- inputText: Ein fehlender Index war der Grund.
+- scroll
+- tapOn: "—"
+- waitForAnimationToEnd
+- takeScreenshot: 68-neuer-status-auswahl
+- tapOn: Unter Beobachtung
+- waitForAnimationToEnd
+- takeScreenshot: 69-update-ausgefuellt
+- tapOn:
+    text: Update posten
+    index: 1
+- extendedWaitUntil:
+    visible: ".*Unter Beobachtung.*"
+    timeout: 15000
+- takeScreenshot: 70-liste-nach-update
+- tapOn:
+    id: ".*-menu"
+    index: 0
+- tapOn: Beheben
+- extendedWaitUntil:
+    visible: ".*${output.incidentTitle}.*"
+    timeout: 10000
+- tapOn:
+    text: Beschreibung
+    index: 1
+- inputText: Index ergänzt, Antwortzeiten wieder normal.
+- scroll
+- takeScreenshot: 71-beheben-ausgefuellt
+# The section heading carries the same text as the button.
+- tapOn:
+    text: Vorfall beheben
+    index: 1
+# Like on the web, the form returns to the list it was opened from; the resolved incident is gone there.
+- extendedWaitUntil:
+    visible: Vorfall öffnen
+    timeout: 15000
+- extendedWaitUntil:
+    notVisible: ".*${output.incidentTitle}.*"
+    timeout: 10000
+- takeScreenshot: 72-offene-liste-nach-beheben
+- tapOn:
+    point: 9%,9%
+- scrollUntilVisible:
+    element: Vorfall-Historie
+    timeout: 20000
+- tapOn: Vorfall-Historie
+- extendedWaitUntil:
+    visible: ".*${output.incidentTitle}.*"
+    timeout: 15000
+- takeScreenshot: 73-historie

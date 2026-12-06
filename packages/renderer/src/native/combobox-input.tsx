@@ -3,7 +3,6 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-nati
 import { REFERENCE_SEARCH_DEBOUNCE_MS } from "../hooks/reference-limits.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { InputProps } from "../primitives.tsx";
-import { NativeButton } from "./button.tsx";
 import { ChoiceField } from "./choice-field.tsx";
 import { ChoiceList, type ChoiceOption, toChoiceOptions } from "./choice-list.tsx";
 import { FieldLabelContext } from "./field-context.ts";
@@ -103,30 +102,18 @@ function ListNote({
   );
 }
 
-function SheetFooter({
+function CreateRow({
   onCreate,
-  createLabel,
-  onDone,
+  label,
 }: {
-  readonly onCreate: (() => void) | undefined;
-  readonly createLabel: string;
-  readonly onDone: (() => void) | undefined;
+  readonly onCreate: () => void;
+  readonly label: string;
 }): ReactNode {
   const styles = useThemedStyles(comboboxStyles);
-  const t = useTranslation();
   return (
-    <>
-      {onCreate === undefined ? null : (
-        <Pressable role="button" onPress={onCreate} style={styles.create}>
-          <Text style={styles.createLabel}>{`+ ${createLabel}`}</Text>
-        </Pressable>
-      )}
-      {onDone === undefined ? null : (
-        <NativeButton variant="primary" onClick={onDone}>
-          {t("kumiko.dialog.close")}
-        </NativeButton>
-      )}
-    </>
+    <Pressable role="button" onPress={onCreate} style={styles.create}>
+      <Text style={styles.createLabel}>{`+ ${label}`}</Text>
+    </Pressable>
   );
 }
 
@@ -175,19 +162,15 @@ export function NativeComboboxInput(props: ComboboxProps): ReactNode {
         visible={open}
         title={fieldLabel ?? ""}
         onClose={close}
+        closeLabel={multiple ? t("kumiko.actions.done") : undefined}
         footer={
-          create === undefined && !multiple ? undefined : (
-            <SheetFooter
-              onCreate={
-                create === undefined
-                  ? undefined
-                  : () => {
-                      close();
-                      create();
-                    }
-              }
-              createLabel={props.createLabel ?? t("kumiko.actions.create")}
-              onDone={multiple ? close : undefined}
+          create === undefined ? undefined : (
+            <CreateRow
+              label={props.createLabel ?? t("kumiko.actions.create")}
+              onCreate={() => {
+                close();
+                create();
+              }}
             />
           )
         }

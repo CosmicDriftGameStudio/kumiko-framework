@@ -2,6 +2,7 @@ import {
   CommonActions,
   DarkTheme,
   DefaultTheme,
+  type NavigationAction,
   NavigationContainer,
   type NavigationState,
   StackActions,
@@ -24,9 +25,16 @@ import {
   type NavTarget,
   resolveTarget,
 } from "../app/nav.tsx";
+import {
+  type BufferedNavigation,
+  createNavigationBuffer,
+  mergeSearchParams,
+  type NavigationBuffer,
+  type PlanRoute,
+  planNavigation,
+  type SearchParams,
+} from "./navigation-plan.ts";
 import { useNativeTheme } from "./theme.tsx";
-
-type SearchParams = Readonly<Record<string, string>>;
 
 type ScreenParams = {
   readonly workspaceId?: string;
@@ -36,6 +44,8 @@ type ScreenParams = {
 };
 
 type NativeStackParams = { screen: ScreenParams };
+
+export type NativePresentation = "card" | "sheet";
 
 // Stable default so consumers comparing searchParams by reference do not re-render.
 const NO_SEARCH_PARAMS: SearchParams = {};
@@ -65,8 +75,7 @@ function paramsOf(route: NavRoute, searchParams?: SearchParams): ScreenParams {
 }
 
 type NavApiActions = {
-  readonly push: (params: ScreenParams) => void;
-  readonly replace: (params: ScreenParams) => void;
+  readonly buffer: NavigationBuffer<ScreenParams>;
   readonly setParams: (params: Partial<ScreenParams>) => void;
 };
 
@@ -80,38 +89,89 @@ function buildNavApi(
     paramsOf(resolveTarget(features, target), options?.searchParams);
   return {
     route: routeOf(current),
-    navigate: (target, options) => actions.push(toParams(target, options)),
-    replace: (target, options) => actions.replace(toParams(target, options)),
+    navigate: (target, options) => actions.buffer.queue("push", toParams(target, options)),
+    replace: (target, options) => actions.buffer.queue("replace", toParams(target, options)),
     hrefFor: (target) => formatPath(resolveTarget(features, target)),
     searchParams,
     setSearchParams: (updates) => {
-      const merged: Record<string, string> = { ...searchParams };
-      for (const [key, value] of Object.entries(updates)) {
-        if (value === null) delete merged[key];
-        else merged[key] = value;
-      }
-      actions.setParams({ searchParams: merged });
+      if (actions.buffer.mergeSearchParams(updates)) return;
+      actions.setParams({ searchParams: mergeSearchParams(searchParams, updates) });
     },
   };
+}
+
+type Dispatcher = { readonly dispatch: (action: NavigationAction) => void };
+
+type StackPosition = { readonly routes: readonly PlanRoute[]; readonly currentKey: string };
+
+function planRoutesOf(state: NavigationState): readonly PlanRoute[] {
+  return state.routes.flatMap((route) =>
+    isScreenParams(route.params) ? [{ key: route.key, target: route.params }] : [],
+  );
+}
+
+function runNavigation(
+  dispatcher: Dispatcher,
+  position: StackPosition | undefined,
+  { kind, target }: BufferedNavigation<ScreenParams>,
+  currentIsSheet: boolean,
+): void {
+  if (kind === "replace") {
+    dispatcher.dispatch(StackActions.replace("screen", target));
+    return;
+  }
+  const plan =
+    position === undefined
+      ? ({ kind: "push" } as const)
+      : planNavigation(position.routes, position.currentKey, target, currentIsSheet);
+  if (plan.kind === "pop") {
+    if (target.searchParams !== undefined) {
+      dispatcher.dispatch({
+        ...CommonActions.setParams({ searchParams: target.searchParams }),
+        source: plan.targetKey,
+      });
+    }
+    dispatcher.dispatch(StackActions.pop(plan.count));
+    return;
+  }
+  dispatcher.dispatch(
+    plan.kind === "replace"
+      ? StackActions.replace("screen", target)
+      : StackActions.push("screen", target),
+  );
 }
 
 type EntryProps = NativeStackScreenProps<NativeStackParams, "screen"> & {
   readonly features: readonly FeatureSchema[];
   readonly renderScreen: (route: NavRoute) => ReactNode;
+  readonly presentationFor: ((route: NavRoute) => NativePresentation) | undefined;
 };
 
 // One stack entry: its NavApi reads this entry's own params, so a list that stays
 // mounted below a detail keeps its route and page.
-function StackEntry({ route, navigation, features, renderScreen }: EntryProps): ReactNode {
+function StackEntry({
+  route,
+  navigation,
+  features,
+  renderScreen,
+  presentationFor,
+}: EntryProps): ReactNode {
   const params = route.params;
+  const isSheet = presentationFor?.(routeOf(params)) === "sheet";
   const nav = useMemo(
     () =>
       buildNavApi(features, params, {
-        push: (next) => navigation.push("screen", next),
-        replace: (next) => navigation.replace("screen", next),
+        buffer: createNavigationBuffer<ScreenParams>((buffered) =>
+          runNavigation(
+            navigation,
+            { routes: planRoutesOf(navigation.getState()), currentKey: route.key },
+            buffered,
+            isSheet,
+          ),
+        ),
         setParams: (next) => navigation.setParams(next),
       }),
-    [features, params, navigation],
+    [features, params, navigation, route.key, isSheet],
   );
   return <NavOverrideProvider value={nav}>{renderScreen(routeOf(params))}</NavOverrideProvider>;
 }
@@ -121,6 +181,8 @@ export type NativeNavigationProps = {
   readonly features: readonly FeatureSchema[];
   readonly renderScreen: (route: NavRoute) => ReactNode;
   readonly titleFor: (route: NavRoute) => string;
+  /** "sheet" opens the screen as a modal sheet over the one below; default "card". */
+  readonly presentationFor?: (route: NavRoute) => NativePresentation;
   /** Rendered below the stack inside the NavProvider, e.g. a tab bar that navigates. */
   readonly footer?: ReactNode;
 };
@@ -131,6 +193,7 @@ export function NativeNavigation({
   features,
   renderScreen,
   titleFor,
+  presentationFor,
   footer,
 }: NativeNavigationProps): ReactNode {
   const containerRef = useNavigationContainerRef<NativeStackParams>();
@@ -145,17 +208,22 @@ export function NativeNavigation({
   const outerNav = useMemo(
     () =>
       buildNavApi(features, topParams, {
-        push: (next) => {
-          if (containerRef.isReady()) containerRef.dispatch(StackActions.push("screen", next));
-        },
-        replace: (next) => {
-          if (containerRef.isReady()) containerRef.dispatch(StackActions.replace("screen", next));
-        },
+        buffer: createNavigationBuffer<ScreenParams>((buffered) => {
+          const state = containerRef.isReady() ? containerRef.getRootState() : undefined;
+          if (state === undefined) return;
+          const currentKey = state.routes[state.index]?.key;
+          runNavigation(
+            containerRef,
+            currentKey === undefined ? undefined : { routes: planRoutesOf(state), currentKey },
+            buffered,
+            presentationFor?.(routeOf(topParams)) === "sheet",
+          );
+        }),
         setParams: (next) => {
           if (containerRef.isReady()) containerRef.dispatch(CommonActions.setParams(next));
         },
       }),
-    [features, topParams, containerRef],
+    [features, topParams, containerRef, presentationFor],
   );
 
   const theme = useNativeTheme();
@@ -184,14 +252,27 @@ export function NativeNavigation({
               <Stack.Screen
                 name="screen"
                 initialParams={paramsOf(initialRoute)}
-                options={({ route }) => ({
-                  title: titleFor(routeOf(route.params)),
-                  // Back is an arrow only, so the title stays centred whatever the previous title is.
-                  headerBackButtonDisplayMode: "minimal",
-                })}
+                options={({ route }) => {
+                  const asSheet = presentationFor?.(routeOf(route.params)) === "sheet";
+                  return {
+                    title: titleFor(routeOf(route.params)),
+                    // Back is an arrow only, so the title stays centred whatever the previous title is.
+                    headerBackButtonDisplayMode: "minimal",
+                    ...(asSheet && {
+                      presentation: "modal" as const,
+                      // ponytail: swipe-to-dismiss off until the form can ask about unsaved input
+                      gestureEnabled: false,
+                    }),
+                  };
+                }}
               >
                 {(props) => (
-                  <StackEntry {...props} features={features} renderScreen={renderScreen} />
+                  <StackEntry
+                    {...props}
+                    features={features}
+                    renderScreen={renderScreen}
+                    presentationFor={presentationFor}
+                  />
                 )}
               </Stack.Screen>
             </Stack.Navigator>

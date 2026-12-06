@@ -191,6 +191,8 @@ describe("Combobox native", () => {
     await user.click(screen.getByRole("option", { name: "Anton" }));
     await user.click(screen.getByRole("option", { name: /Anna/ }));
     expect(onChange).toHaveBeenLastCalledWith(["1", "3"]);
+    screen.getByRole("button", { name: "Done" });
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
     screen.getByRole("option", { name: "Bernd" });
     await user.click(screen.getByRole("option", { name: /Anna/ }));
     expect(onChange).toHaveBeenLastCalledWith(["3"]);

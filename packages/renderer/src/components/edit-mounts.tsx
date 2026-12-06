@@ -1,6 +1,10 @@
 import type { PlatformComponent } from "@cosmicdrift/kumiko-framework/ui-types";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
-import { extensionSectionName, useExtensionSectionComponent } from "../app/extension-sections.tsx";
+import {
+  extensionSectionName,
+  useExtensionSectionComponent,
+  useExtensionSectionOrFallback,
+} from "../app/extension-sections.tsx";
 import { rendererWarn } from "../dev-console.ts";
 import type { EditExtensionSectionViewModel, EditSectionViewModel } from "../headless/index.ts";
 import { type StickyPrimaryActionMarker, usePrimitives } from "../primitives.tsx";
@@ -47,7 +51,7 @@ export function ExtensionSectionMount({
   const { Banner, FillContainer, Section, Text } = usePrimitives();
   const [empty, setEmpty] = useState(false);
   const name = extensionSectionName(section.component);
-  const Component = useExtensionSectionComponent(name);
+  const Component = useExtensionSectionOrFallback(name);
   const reportStepComplete = useCallback(
     (complete: boolean) => {
       if (stepKey !== undefined) onReportStepComplete?.(stepKey, complete);

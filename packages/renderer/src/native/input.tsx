@@ -15,6 +15,7 @@ import { resolveSafeLocale } from "../headless/format/safe-locale.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { InputFillAction, InputProps } from "../primitives.tsx";
 import { NativeComboboxInput } from "./combobox-input.tsx";
+import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT, fieldBoxStyles } from "./field-box-styles.ts";
 import { FieldLabelContext } from "./field-context.ts";
 import { FormSubmitContext } from "./form-submit-context.ts";
 import {
@@ -23,33 +24,20 @@ import {
   type NumberDraftRules,
   parseNumberDraft,
 } from "./number-draft.ts";
-import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { fontFamilyStyle } from "./palette.ts";
 import { createPlaceholder, ReportGap } from "./placeholders.tsx";
 import { NativeSelectInput } from "./select-input.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
-const MIN_TAP_SIZE = 44;
-const MIN_FONT_SIZE = 16;
+const MIN_TAP_SIZE = FIELD_MIN_HEIGHT;
+const MIN_FONT_SIZE = FIELD_FONT_SIZE;
 const TEXTAREA_LINE_HEIGHT = 22;
 const DEFAULT_TEXTAREA_ROWS = 4;
 
 const inputStyles = createThemedStyles((colors) =>
   StyleSheet.create({
-    row: {
-      flexDirection: "row",
-      alignItems: "center",
-      minHeight: MIN_TAP_SIZE,
-      borderWidth: 1,
-      borderColor: colors.borderStrong,
-      borderRadius: radiusScale(colors.radius).md,
-      backgroundColor: colors.card,
-      paddingHorizontal: 12,
-      gap: 8,
-    },
+    row: { flexDirection: "row", alignItems: "center", paddingHorizontal: 12, gap: 8 },
     rowTop: { alignItems: "flex-start" },
-    rowError: { borderColor: colors.destructive },
-    rowReadOnly: { backgroundColor: colors.secondary },
-    rowDim: { opacity: 0.5 },
     field: {
       flex: 1,
       minHeight: MIN_TAP_SIZE,
@@ -136,14 +124,16 @@ function Frame({
   children,
 }: FrameProps): ReactNode {
   const styles = useThemedStyles(inputStyles);
+  const box = useThemedStyles(fieldBoxStyles);
   return (
     <View
       style={[
+        box.box,
         styles.row,
         multiline === true ? styles.rowTop : undefined,
-        readOnly === true ? styles.rowReadOnly : undefined,
-        hasError === true ? styles.rowError : undefined,
-        disabled === true ? styles.rowDim : undefined,
+        readOnly === true ? box.boxReadOnly : undefined,
+        hasError === true ? box.boxError : undefined,
+        disabled === true ? box.boxDim : undefined,
       ]}
     >
       {prefix === undefined ? null : <Text style={styles.addon}>{prefix}</Text>}
