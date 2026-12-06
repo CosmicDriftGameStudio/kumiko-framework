@@ -7,6 +7,7 @@ export const TENANT_I18N: Readonly<Record<string, LocalizedString>> = {
   "screen:tenant-edit.title": { en: "Edit tenant" },
   "screen:members.title": { en: "Team" },
   "screen:invite-create.title": { en: "New invitation" },
+  "screen:invite-platform-admin.title": { en: "Invite platform admin" },
   "screen:member-roles-edit.title": { en: "Edit roles" },
   "tenant.nav.members": { en: "Team" },
   "tenant.errors.cannotSignOutSelf": {
@@ -63,6 +64,12 @@ export const TENANT_I18N: Readonly<Record<string, LocalizedString>> = {
   },
   "tenant.members.invite.title": { en: "New invitation" },
   "tenant.members.invite.submit": { en: "Send invitation" },
+  "tenant.members.invite.platformAdmin.title": { en: "Invite platform admin" },
+  "tenant.members.invite.platformAdmin.submit": { en: "Invite platform admin" },
+  "tenant:entity:__action-form__:field:globalRoles": { en: "Platform role" },
+  "tenant:entity:__action-form__:field:globalRoles:option:SystemAdmin": {
+    en: "Platform admin (SystemAdmin)",
+  },
   "tenant.members.roles.edit.submit": { en: "Save roles" },
   "tenant:entity:__action-form__:field:email": { en: "Email" },
   "tenant:entity:__action-form__:field:role": { en: "Role" },

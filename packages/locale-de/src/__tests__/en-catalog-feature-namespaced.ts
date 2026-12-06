@@ -152,6 +152,7 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
   "screen:export-job-detail.title": "Export job",
   "screen:export-job-list.title": "GDPR exports",
   "screen:invite-create.title": "New invitation",
+  "screen:invite-platform-admin.title": "Invite platform admin",
   "screen:job-run-detail.title": "Job run",
   "screen:job-runs.title": "Job runs",
   "screen:job-trigger.title": "Trigger job",
@@ -215,6 +216,9 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
   "screen:tenant-system.title": "Company details of all tenants",
   "tenant:entity:__action-form__:field:email": "Email",
   "tenant:entity:__action-form__:field:role": "Role",
+  "tenant:entity:__action-form__:field:globalRoles": "Platform role",
+  "tenant:entity:__action-form__:field:globalRoles:option:SystemAdmin":
+    "Platform admin (SystemAdmin)",
   "tenant:entity:__action-form__:field:role:option:Member": "Member",
   "tenant:entity:__action-form__:field:role:option:Admin": "Admin",
   "tenant:entity:__action-form__:field:role:option:Editor": "Editor",

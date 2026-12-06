@@ -33,6 +33,8 @@ import {
 // kumiko-lint-ignore cross-feature-import global-role options are owned by the user feature
 import { GLOBAL_ROLE_OPTIONS } from "../user/web/constants.ts";
 
+export const INVITATION_GLOBAL_ROLE_OPTIONS = GLOBAL_ROLE_OPTIONS;
+
 // The status constant object prevents handler code from using magic strings.
 // If a value is renamed (for example, "cancelled" → "revoked"), every caller
 // fails at once instead of having stale values scattered across five locations.

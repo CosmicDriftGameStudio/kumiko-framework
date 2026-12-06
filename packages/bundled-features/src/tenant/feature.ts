@@ -43,6 +43,7 @@ import { tenantMembershipEntity } from "./membership-table.ts";
 import { tenantEntity } from "./schema/tenant.ts";
 import {
   createInviteCreateScreen,
+  createInvitePlatformAdminScreen,
   createMemberRolesEditScreen,
   createMembersScreen,
   tenantEditScreen,
@@ -230,6 +231,7 @@ export function createTenantFeature(options?: TenantFeatureOptions): FeatureDefi
     r.screen(createMemberRolesEditScreen(options?.assignableAppRoles));
     if (options?.inviteScreen) {
       r.screen(createInviteCreateScreen(options.assignableAppRoles));
+      r.screen(createInvitePlatformAdminScreen(options.assignableAppRoles));
     }
     r.nav({
       id: "members",

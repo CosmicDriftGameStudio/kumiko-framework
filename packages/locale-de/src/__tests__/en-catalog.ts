@@ -1074,6 +1074,8 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "tenant.members.filter.status.option.active": "Active",
   "tenant.members.filter.status.option.pending": "Pending",
   "tenant.members.invite.submit": "Send invitation",
+  "tenant.members.invite.platformAdmin.submit": "Invite platform admin",
+  "tenant.members.invite.platformAdmin.title": "Invite platform admin",
   "tenant.members.invite.title": "New invitation",
   "tenant.members.roles.edit.submit": "Save roles",
   "tenant.nav.members": "Team",
