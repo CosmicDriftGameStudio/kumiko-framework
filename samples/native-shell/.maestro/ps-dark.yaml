@@ -4,6 +4,9 @@ appId: host.exp.Exponent
 - runFlow: login.yaml
 - takeScreenshot: 30-menue-dunkel
 - tapOn: Komponente + Monitor
+- extendedWaitUntil:
+    visible: Hinzufügen
+    timeout: 10000
 - takeScreenshot: 31-formular-dunkel
 - tapOn:
     point: 9%,9%
@@ -11,4 +14,7 @@ appId: host.exp.Exponent
     element: Geplante Wartung
     timeout: 20000
 - tapOn: Geplante Wartung
+- extendedWaitUntil:
+    visible: Wartung planen
+    timeout: 10000
 - takeScreenshot: 32-liste-dunkel

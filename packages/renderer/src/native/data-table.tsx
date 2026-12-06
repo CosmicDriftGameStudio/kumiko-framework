@@ -27,7 +27,21 @@ const tableStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
   return StyleSheet.create({
     list: { backgroundColor: colors.background },
-    toolbar: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12 },
+    toolbar: { padding: 12, gap: 8 },
+    toolbarHead: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 12,
+    },
+    toolbarEnd: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      alignItems: "center",
+      justifyContent: "flex-end",
+      gap: 8,
+    },
     item: { marginHorizontal: 12, marginBottom: 8 },
     card: {
       flexDirection: "row",
@@ -393,13 +407,16 @@ export function NativeDataTable(props: DataTableProps): ReactNode {
       ListHeaderComponent={
         hasToolbar ? (
           <View style={styles.toolbar}>
-            {typeof toolbarTitle === "string" ? (
-              <Text style={styles.title}>{toolbarTitle}</Text>
-            ) : (
-              toolbarTitle
-            )}
-            {toolbarStart}
-            {toolbarEnd}
+            <View style={styles.toolbarHead}>
+              {typeof toolbarTitle === "string" ? (
+                <Text style={styles.title}>{toolbarTitle}</Text>
+              ) : (
+                toolbarTitle
+              )}
+              <View style={styles.toolbarEnd}>{toolbarEnd}</View>
+            </View>
+            {/* Its own full-width line: a search field inside a row would collapse to its padding. */}
+            {toolbarStart === undefined ? null : <View>{toolbarStart}</View>}
           </View>
         ) : undefined
       }
