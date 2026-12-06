@@ -93,6 +93,7 @@ export function readsNavigateParamsAsFormPrefill(
 
 export type NavigateSourceScreenType =
   | "dashboard"
+  | "timeline"
   | "entityList"
   | "projectionList"
   | "projectionDetail"
@@ -270,7 +271,13 @@ export function validateActionIntent(
 export function validateActionHasIcon(
   featureName: string,
   screenId: string,
-  screenType: "projectionDetail" | "entityEdit" | "entityList" | "projectionList" | "dashboard",
+  screenType:
+    | "projectionDetail"
+    | "entityEdit"
+    | "entityList"
+    | "projectionList"
+    | "dashboard"
+    | "timeline",
   context: string,
   action: { readonly id: string; readonly icon?: IconKey | false },
 ): void {

@@ -5,6 +5,7 @@
 
 import type { TimelineLane, TimelineView } from "@cosmicdrift/kumiko-types/screen";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
+import type { ErrorNotice } from "../../app/error-reference.tsx";
 import { navigateWithReturnTo, useReturnHost } from "../../app/return-to.tsx";
 import type { TimelineEntry } from "../../app/timeline-entries.ts";
 import {
@@ -13,9 +14,22 @@ import {
   shiftTimelineWindow,
   timelineWindow,
 } from "../../app/timeline-range.ts";
-import { type TimelineBodyProps, useLocale, useNav, useTranslation } from "../../index.ts";
+import { isRecord } from "../../headless/is-record.ts";
+import {
+  HeaderActionsBar,
+  type TimelineBodyProps,
+  useLocale,
+  useNav,
+  usePrimitives,
+  useQuery,
+  useRecordActions,
+  useTranslation,
+} from "../../index.ts";
 import { serverNowMs } from "../../server-clock.ts";
 import { PageSection } from "../primitives/layout.tsx";
+import { renderActionErrorBanner } from "./dashboard-header.tsx";
+import type { ScreenParams } from "./dashboard-shared.tsx";
+import { StatGroupPanelBody } from "./dashboard-stat-group-panel.tsx";
 import {
   TimelineFilterPicker,
   TimelineLaneChips,
@@ -25,6 +39,8 @@ import { TimelineAxis } from "./timeline-grid.tsx";
 import { TimelineLaneRow } from "./timeline-lane.tsx";
 
 const DEFAULT_VIEW: TimelineView = "quarter";
+const NO_ROW: Readonly<Record<string, unknown>> = {};
+const NO_RECORD_ID = "";
 
 export function WebTimelineBody({ screen, translate }: TimelineBodyProps): ReactNode {
   const t = useTranslation();
@@ -61,11 +77,81 @@ export function WebTimelineBody({ screen, translate }: TimelineBodyProps): React
     () => (filter === undefined || filterValue === "" ? {} : { [filter.payloadKey]: filterValue }),
     [filter, filterValue],
   );
+  const screenParams = useMemo<ScreenParams>(
+    () => ({
+      filterParams,
+      rangeParams: { from: range.from, to: range.to },
+      recordParams: {},
+    }),
+    [filterParams, range.from, range.to],
+  );
+  const windowPayload = useMemo(
+    () => ({ ...filterParams, from: range.from, to: range.to }),
+    [filterParams, range.from, range.to],
+  );
+  const primitives = usePrimitives();
+  const [actionError, setActionError] = useState<ErrorNotice | null>(null);
+  const actionsQuery = screen.actionsRecordQuery;
+  const actionsRow = useQuery<unknown>(actionsQuery ?? "", windowPayload, {
+    enabled: actionsQuery !== undefined && screen.actions !== undefined,
+    live: true,
+  });
+  // An error leaves the row empty and the buttons usable; only the wait for the row locks them.
+  const actionsRowLoading =
+    actionsQuery !== undefined && actionsRow.loading && actionsRow.data === null;
+  const builtActions = useRecordActions({
+    actions: screen.actions,
+    record: isRecord(actionsRow.data) ? actionsRow.data : NO_ROW,
+    recordId: NO_RECORD_ID,
+    translate: effectiveTranslate,
+    onWriteSuccess: actionsRow.refetch,
+  });
+  // Only a plain navigate reads nothing from the row; every other action may, so it waits for it.
+  const usableWhileLoading = useMemo(
+    () =>
+      new Set(
+        (screen.actions ?? [])
+          .filter(
+            (action) =>
+              action.kind === "navigate" &&
+              action.params === undefined &&
+              action.entityId === undefined &&
+              action.visible === undefined &&
+              action.disabled === undefined &&
+              typeof action.label === "string",
+          )
+          .map((action) => action.id),
+      ),
+    [screen.actions],
+  );
+  const headerActions = useMemo(
+    () =>
+      actionsRowLoading
+        ? builtActions?.map((action) =>
+            usableWhileLoading.has(action.id) ? action : { ...action, disabled: true as const },
+          )
+        : builtActions,
+    [builtActions, actionsRowLoading, usableWhileLoading],
+  );
   const laneLabel = (lane: TimelineLane): string => effectiveTranslate(lane.label);
   const visibleLanes = screen.lanes.filter((lane) => !hiddenLaneIds.has(lane.id));
 
   return (
     <PageSection className="flex flex-col gap-4">
+      {headerActions !== undefined && headerActions.length > 0 && (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <HeaderActionsBar
+            actions={headerActions}
+            Button={primitives.Button}
+            Dialog={primitives.Dialog}
+            ActionOverflowMenu={primitives.ActionOverflowMenu}
+            onError={setActionError}
+            reasonBelow
+            overflowTestId={`timeline-${screen.id}-actions-overflow`}
+          />
+        </div>
+      )}
+      {renderActionErrorBanner(primitives, actionError)}
       <TimelineNavigation
         range={range}
         t={t}
@@ -77,6 +163,16 @@ export function WebTimelineBody({ screen, translate }: TimelineBodyProps): React
           )
         }
       />
+      {screen.panels?.map((panel) => (
+        <StatGroupPanelBody
+          key={panel.id}
+          panel={panel}
+          label={panel.label === undefined ? undefined : effectiveTranslate(panel.label)}
+          screenId={screen.id}
+          screenParams={screenParams}
+          translate={effectiveTranslate}
+        />
+      ))}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <TimelineLaneChips
           lanes={screen.lanes}

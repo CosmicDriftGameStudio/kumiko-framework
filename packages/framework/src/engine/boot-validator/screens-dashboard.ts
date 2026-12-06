@@ -29,6 +29,7 @@ import type {
   DashboardTextPanel,
   DashboardTimeRangeDefinition,
   DashboardValueFormat,
+  RowAction,
   ScreenDefinition,
 } from "../types/screen.ts";
 import { bootRuleError } from "./boot-rule.ts";
@@ -182,23 +183,45 @@ export function validateDashboardActions(
   allWriteHandlerQns: ReadonlySet<string>,
   lookups: DashboardActionNavLookups,
 ): void {
-  const { allScreenQns, navTargetShortIds, screensByShortId, detailForScreens } = lookups;
   validateDashboardHeaderActionIds(featureName, screenId, screen);
   validateDashboardHeaderNavigation(featureName, screenId, screen, lookups);
-  // Header actions run on the bound record like projectionDetail's, minus
-  // what needs a drawer host or a record screen to leave.
-  for (const action of screen.actions ?? []) {
-    const where = `[Feature ${featureName}] Screen "${screenId}" (dashboard) action "${action.id}"`;
-    validateActionHasIcon(featureName, screenId, "dashboard", "action", action);
+  validateHeaderRowActions({
+    featureName,
+    screenId,
+    screenKind: "dashboard",
+    detailFor: screen.detailFor,
+    actions: screen.actions,
+    allWriteHandlerQns,
+    lookups,
+  });
+}
+
+// Header actions run on a bound record (dashboard) or an empty row (timeline) like
+// projectionDetail's, minus what needs a drawer host or a record screen to leave.
+export function validateHeaderRowActions(args: {
+  readonly featureName: string;
+  readonly screenId: string;
+  readonly screenKind: "dashboard" | "timeline";
+  readonly detailFor: string | undefined;
+  readonly actions: readonly RowAction[] | undefined;
+  readonly allWriteHandlerQns: ReadonlySet<string>;
+  readonly lookups: DashboardActionNavLookups;
+}): void {
+  const { featureName, screenId, screenKind, detailFor, actions, allWriteHandlerQns, lookups } =
+    args;
+  const { allScreenQns, navTargetShortIds, screensByShortId, detailForScreens } = lookups;
+  for (const action of actions ?? []) {
+    const where = `[Feature ${featureName}] Screen "${screenId}" (${screenKind}) action "${action.id}"`;
+    validateActionHasIcon(featureName, screenId, screenKind, "action", action);
     if (isRowClickAction(action)) {
       throw bootRuleError(DASHBOARD_RULES.actionRowClick, {
-        message: `${where} sets rowClick: true — a dashboard has no row to click. Remove rowClick.`,
+        message: `${where} sets rowClick: true — a ${screenKind} has no row to click. Remove rowClick.`,
       });
     }
     if (action.kind === "drawer") {
       throw bootRuleError(DASHBOARD_RULES.actionDrawer, {
         message:
-          `${where} is a drawer action — a dashboard has no drawer host. Use a navigate, ` +
+          `${where} is a drawer action — a ${screenKind} has no drawer host. Use a navigate, ` +
           `writeHandler or clientAction action.`,
       });
     }
@@ -206,7 +229,7 @@ export function validateDashboardActions(
       const target = resolveRowActionNavigateTarget(
         featureName,
         screenId,
-        "dashboard",
+        screenKind,
         "action",
         action,
         allScreenQns,
@@ -214,27 +237,20 @@ export function validateDashboardActions(
         screensByShortId,
         detailForScreens,
       );
-      validateRowActionNavigateParams(
-        featureName,
-        screenId,
-        "dashboard",
-        screen.detailFor,
-        action,
-        target,
-      );
+      validateRowActionNavigateParams(featureName, screenId, screenKind, detailFor, action, target);
     } else if (action.kind === "clientAction") {
-      validateClientActionName(featureName, screenId, "dashboard", "action", action);
+      validateClientActionName(featureName, screenId, screenKind, "action", action);
     } else {
       if (action.redirect !== undefined) {
         throw bootRuleError(DASHBOARD_RULES.actionRedirect, {
           message:
-            `${where} sets redirect — a dashboard action stays on the dashboard and refetches ` +
+            `${where} sets redirect — a ${screenKind} action stays on the ${screenKind} and refetches ` +
             `after success. Remove redirect.`,
         });
       }
       assertWriteHandlerRegistered(
         featureName,
-        `Screen "${screenId}" (dashboard) action "${action.id}"`,
+        `Screen "${screenId}" (${screenKind}) action "${action.id}"`,
         action.handler,
         allWriteHandlerQns,
       );
@@ -577,7 +593,7 @@ function validateDashboardPanelSpan(
   }
 }
 
-function validateDashboardStatGroupPanel(
+export function validateDashboardStatGroupPanel(
   featureName: string,
   screenId: string,
   panel: DashboardStatGroupPanel,

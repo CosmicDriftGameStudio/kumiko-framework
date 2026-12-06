@@ -1416,10 +1416,12 @@
 
 | Rule | Summary | Fix | Source |
 | --- | --- | --- | --- |
+| <a id="timeline-actions-record-query-without-actions"></a>`timeline/actions-record-query-without-actions` | A timeline `actionsRecordQuery` needs `actions`, which read its answer. | Declare actions or remove actionsRecordQuery. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |
 | <a id="timeline-filter-options-empty"></a>`timeline/filter-options-empty` | A timeline filter declares at least one option and a payloadKey. | Add options and a payloadKey, or drop the filter. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |
 | <a id="timeline-filter-payload-key-reserved"></a>`timeline/filter-payload-key-reserved` | A timeline filter payloadKey is not `from` or `to`, which carry the visible window. | Pick another payloadKey for the filter. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |
 | <a id="timeline-lane-id-duplicate"></a>`timeline/lane-id-duplicate` | Lane ids of a timeline screen are unique and non-empty. | Give every lane its own id. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |
 | <a id="timeline-lanes-empty"></a>`timeline/lanes-empty` | A timeline screen declares at least one lane. | Declare at least one lane with an id, a label and a query. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |
+| <a id="timeline-panel-id-duplicate"></a>`timeline/panel-id-duplicate` | Panel ids (including stat-group children) of a timeline screen are unique. | Give each panel and stat its own id. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |
 
 ## transfer
 

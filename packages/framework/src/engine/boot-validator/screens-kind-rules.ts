@@ -186,6 +186,16 @@ export const SCREEN_KIND_RULES = {
     summary: "A timeline filter payloadKey is not `from` or `to`, which carry the visible window.",
     fix: "Pick another payloadKey for the filter.",
   },
+  timelinePanelIdDuplicate: {
+    id: "timeline/panel-id-duplicate",
+    summary: "Panel ids (including stat-group children) of a timeline screen are unique.",
+    fix: "Give each panel and stat its own id.",
+  },
+  timelineActionsRecordQueryWithoutActions: {
+    id: "timeline/actions-record-query-without-actions",
+    summary: "A timeline `actionsRecordQuery` needs `actions`, which read its answer.",
+    fix: "Declare actions or remove actionsRecordQuery.",
+  },
   timelineFilterOptionsEmpty: {
     id: "timeline/filter-options-empty",
     summary: "A timeline filter declares at least one option and a payloadKey.",
