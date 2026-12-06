@@ -83,6 +83,24 @@ export function isHttpUrl(value: unknown): value is string {
   }
 }
 
+const SAME_ORIGIN_PROBE = "https://same-origin.invalid";
+
+// Browsers read a backslash as a slash, so a path is resolved against a probe
+// origin instead of prefix-checked: "//evil.test" and "/\evil.test" leave it.
+function isSameOriginPath(value: string): boolean {
+  if (!value.startsWith("/")) return false;
+  try {
+    return new URL(value, SAME_ORIGIN_PROBE).origin === SAME_ORIGIN_PROBE;
+  } catch {
+    return false;
+  }
+}
+
+/** True for an absolute http(s) URL or a same-origin path such as a signed file link. */
+export function isHttpOrSameOriginUrl(value: unknown): value is string {
+  return isHttpUrl(value) || (typeof value === "string" && isSameOriginPath(value));
+}
+
 export function isSafeHref(href: string): boolean {
   const trimmed = stripControlChars(decodeHtmlEntities(href)).toLowerCase();
   if (!/^[a-z][a-z0-9+.-]*:/.test(trimmed)) return true;

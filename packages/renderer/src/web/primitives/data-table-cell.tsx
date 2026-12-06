@@ -12,7 +12,7 @@ import {
   isEmptyCellValue,
   NUMERIC_COLUMN_TYPES,
 } from "../../headless/cell-text.ts";
-import { isHttpUrl } from "../../headless/format/escape.ts";
+import { isHttpOrSameOriginUrl } from "../../headless/format/escape.ts";
 import type {
   CellLink,
   CellLinkItem,
@@ -859,7 +859,7 @@ function DataTableCellBody({
     });
     return <ReferenceFileCell fileId={referenceFileId} label={label} />;
   }
-  if (fileDisplay?.kind === "image" && isHttpUrl(value)) {
+  if (fileDisplay?.kind === "image" && isHttpOrSameOriginUrl(value)) {
     return <UrlThumbnail url={value} className="size-8" />;
   }
   if (fileDisplay !== undefined) {

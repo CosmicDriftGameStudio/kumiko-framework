@@ -1,5 +1,35 @@
 import { describe, expect, test } from "bun:test";
-import { escapeHtml, escapeHtmlAttr, escapeXml, isSafeHref } from "../escape.ts";
+import {
+  escapeHtml,
+  escapeHtmlAttr,
+  escapeXml,
+  isHttpOrSameOriginUrl,
+  isSafeHref,
+} from "../escape.ts";
+
+describe("isHttpOrSameOriginUrl", () => {
+  test.each(["http://cdn.example.com/a.png", "https://cdn.example.com/a.png", "/api/files/link/x"])(
+    "accepts %s",
+    (value) => {
+      expect(isHttpOrSameOriginUrl(value)).toBe(true);
+    },
+  );
+
+  test.each([
+    "//evil.test/x",
+    "/\\evil.test",
+    "javascript:alert(1)",
+    "data:image/png;base64,AAAA",
+    "api/relative",
+    "",
+  ])("rejects %s", (value) => {
+    expect(isHttpOrSameOriginUrl(value)).toBe(false);
+  });
+
+  test("rejects a non-string", () => {
+    expect(isHttpOrSameOriginUrl(undefined)).toBe(false);
+  });
+});
 
 describe("escapeHtml", () => {
   test('escapes & < > "', () => {

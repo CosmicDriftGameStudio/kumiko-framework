@@ -2,7 +2,7 @@ import type { EditRelatedListSection } from "@cosmicdrift/kumiko-framework/ui-ty
 import type { ReactNode } from "react";
 import type { ErrorNotice } from "../app/error-reference.tsx";
 import { fileIdsOf } from "../file-ids-of.ts";
-import { isHttpUrl } from "../headless/format/escape.ts";
+import { isHttpOrSameOriginUrl } from "../headless/format/escape.ts";
 import type { ListRowViewModel } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";
 import { type DataTableRowAction, usePrimitives } from "../primitives.tsx";
@@ -13,9 +13,9 @@ function viewModelOf(row: Readonly<Record<string, unknown>>): ListRowViewModel {
   return { id: String(row["id"] ?? ""), values: row };
 }
 
-// Row data is untrusted: only an http(s) URL reaches the image element.
-function httpUrlOf(value: unknown): string | undefined {
-  return isHttpUrl(value) ? value : undefined;
+// Row data is untrusted: only an http(s) URL or same-origin path reaches the image element.
+function imageUrlOf(value: unknown): string | undefined {
+  return isHttpOrSameOriginUrl(value) ? value : undefined;
 }
 
 function textOf(
@@ -70,7 +70,7 @@ export function RelatedPhotoGrid({
           textOf(row, captionField) ?? t("kumiko.photo-grid.fallback-caption", { n: index + 1 });
         const badge = textOf(row, badgeField);
         const imageId = imageField === undefined ? undefined : fileIdsOf(row[imageField])[0];
-        const imageUrl = imageUrlField === undefined ? undefined : httpUrlOf(row[imageUrlField]);
+        const imageUrl = imageUrlField === undefined ? undefined : imageUrlOf(row[imageUrlField]);
         const title = textOf(row, photoGrid.titleField);
         const meta = textOf(row, photoGrid.metaField);
         const text = textOf(row, photoGrid.textField);
