@@ -42,7 +42,7 @@ maestro test .maestro/ps.yaml \
   --debug-output ~/maestro-debug/native-shell
 ```
 
-`ps-rest.yaml` and `ps-wartung.yaml` run the same way. Always pass `--debug-output`: without it Maestro writes about 200 MB of logs per run into `~/.maestro/tests`.
+`ps-rest.yaml` and `ps-wartung.yaml` run the same way. `ps-live.yaml` opens an incident through the API and waits for the list to show it on its own, `ps-toast.yaml` lets a second session win a race so the device's action fails with a toast, and `ps-dark.yaml` takes the same screens with the simulator in dark appearance. Always pass `--debug-output`: without it Maestro writes about 200 MB of logs per run into `~/.maestro/tests`.
 
 The iOS "Save Password?" sheet belongs to another process and is invisible to the view hierarchy, so the flows tap "Not Now" by position (`32%,63%`). Check that point on the device in use.
 

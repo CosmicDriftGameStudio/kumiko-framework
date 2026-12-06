@@ -1,5 +1,6 @@
 appId: host.exp.Exponent
 ---
+# Run with the simulator in dark appearance: xcrun simctl ui <udid> appearance dark
 - runFlow: login.yaml
 - takeScreenshot: 30-menue-dunkel
 - scrollUntilVisible:
@@ -10,8 +11,4 @@ appId: host.exp.Exponent
 - tapOn:
     id: ".*-menu"
 - tapOn: Starten
-- takeScreenshot: 32-rueckmeldung-dunkel
-# Confirm in the system alert; its button shares the label with the alert title, so it is tapped by position.
-- tapOn:
-    point: 68%,60%
-- takeScreenshot: 33-kapsel-dunkel
+- takeScreenshot: 32-rueckfrage-dunkel

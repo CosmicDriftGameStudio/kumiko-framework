@@ -2564,6 +2564,14 @@ type DebouncedWriteResult = { // What a write must answer with; a dispatcher wri
 type ListSort = DataTableSort;
 ```
 
+## packages/renderer/src/live/live-event-channel.ts
+
+```ts
+type LiveEventTimers = {
+  set: (callback: () => void, delayMs: number) => () => void; // Schedules the callback and returns a function that cancels it.
+};
+```
+
 ## packages/renderer/src/metric-types.ts
 
 ```ts
@@ -3089,14 +3097,6 @@ type ToastApi = {
 interface CSSProperties {
   [customProperty: `--${string}`]: string | number | undefined;
 }
-```
-
-## packages/renderer/src/web/sse/live-events.ts
-
-```ts
-type LiveEventTimers = {
-  set: (callback: () => void, delayMs: number) => () => void; // Schedules the callback and returns a function that cancels it.
-};
 ```
 
 ## packages/renderer/src/web/ui/sidebar.tsx

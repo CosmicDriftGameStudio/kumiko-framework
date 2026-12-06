@@ -119,7 +119,7 @@ Vorhanden und nutzbar:
 - Die Feldoptionen der Formulare sind vollständig: Auswahl, Verweis, Zeitpunkt, Kennwort, mehrzeilig, bedingte Sichtbarkeit.
 - Der Web-Pfad einer Maske ist `/[Workspace/]Kurz-ID[/Eintrag]` (`formatPath` im Renderer). „Im Browser öffnen“ braucht also keine neue Angabe.
 
-Fehlt und wird einmal festgelegt, bevor Bausteine entstehen:
+Fehlt und wird einmal festgelegt, bevor Bausteine entstehen. Stand 2026-12-06: Mit F3 (#4483) trägt das Schema das Symbol je Zustandswert, die Zeit-Spalte, die Art der Aktion samt „anlegen“, die Startseite, den Symbol-Namen der Kennzahl-Kachel und eine Abbildung der Farbtöne. Offen sind die Anzahl je Liste im Menü, die Status-Karte und die Suche über mehrere Listen.
 
 | Angabe | Stand | Vorschlag |
 |---|---|---|
@@ -214,11 +214,11 @@ Die Zahlen sind weich: Die Größen sind aus den Datei-Köpfen geschätzt, die T
 
 | Baustein | Ort | Stand |
 |---|---|---|
-| Nativer Layer des Renderers (Bausteine, Listen, Akte, Navigation) | kumiko-framework, `packages/renderer/src/native` | Spike mit Knopf, Tabelle, Navigation und Schrittliste, nur lokal. 3 von 45 Einträgen des Vertrags, Liste in `native-app-bausteine.md` |
+| Nativer Layer des Renderers (Bausteine, Listen, Akte, Navigation) | kumiko-framework, `packages/renderer/src/native` | Knopf, Text, Überschrift, Tabelle und Navigation (#4483), dazu die Hülle mit Anmeldung, Theme, Sprache und Rückmeldung (F6). 4 von 45 Einträgen des Vertrags, Liste in `native-app-bausteine.md` |
 | Schnittstellen für Gerätefunktionen, Guards gegen Expo-Importe und gegen Drift zum Web | kumiko-framework | fehlt |
 | Expo-Vorlage und Anleitung „Kumiko mobile version“ | kumiko-framework | fehlt |
-| Live-Kanal für Pläne und Listen auf dem Gerät | Framework (`EventSource` gibt es in React Native nicht) | fehlt, die Probe-App fragt im Sekundentakt nach |
-| Anmeldung per Token im Gerätespeicher, Face ID | Framework und Server, zusammen mit der Auth-Runde | Anmeldung mit E-Mail und Passwort und Token an jedem Aufruf belegt. Gerätespeicher und Face ID fehlen |
+| Live-Kanal für Pläne und Listen auf dem Gerät | Framework (`EventSource` gibt es in React Native nicht) | gebaut (F6): ein neutraler Kern für Neuaufbau, Stillstand und Sitzungsende, im Web an `EventSource` gebunden, auf dem Gerät an `XMLHttpRequest` |
+| Anmeldung per Token im Gerätespeicher, Face ID | Framework und Server, zusammen mit der Auth-Runde | Die Hülle meldet mit E-Mail und Passwort an, hält das Token im Speicher der App und widerruft die Sitzung beim Abmelden am Server (F6). Gerätespeicher und Face ID fehlen (F5), der zweite Faktor wird nur gemeldet (M2) |
 | Push | Framework oder App, Kanal neben `channel-in-app` | fehlt |
 | Suche über alle Listen | Framework | laut Veridom-Plan nicht gebaut, aktueller Stand nicht geprüft |
 
@@ -226,8 +226,9 @@ Die App-Hülle einer App mit eigenem Bedienkonzept, ihre KI-Abläufe und eine Wa
 
 ## 7. Offen
 
-- Die generische Hülle hat keinen Dialog. Zeilenaktionen laufen deshalb ohne Rückfrage, auch solche, die im Web eine Bestätigung verlangen. Vor jedem echten Einsatz muss der Dialog-Baustein nativ da sein.
-- In der Hülle fehlen außerdem: der Live-Kanal (Listen aktualisieren sich nicht von selbst), der Workspace-Umschalter, die Sprachwahl (fest Deutsch) und ein Scroll-Rahmen für Formulare. Formular-Masken zeigen als Titel ihre Kennung, Ja/Nein-Spalten den rohen Wert.
+- Die generische Hülle hat keinen Dialog-Baustein. Zeilenaktionen fragen über die Rückfrage des Systems nach. Aktionen, die im Web das Eintippen eines Wortes verlangen, bietet die Hülle deshalb nicht an.
+- In der Hülle fehlt ein Scroll-Rahmen für Formulare. Formular-Masken zeigen als Titel ihre Kennung, Ja/Nein-Spalten den rohen Wert.
+- Seit F6 offen: Die Sitzung überlebt keinen Neustart der App (Gerätespeicher kommt mit F5). Die Startseite ist das Menü, die Angabe `home` wertet erst M3 aus. „Abmelden“ steht am Ende des Menüs und liegt bei langen Menüs weit unten. Der Abschnitt zum Wechsel des Workspace ist nur im Unit-Test belegt, weil publicstatus einen einzigen Workspace hat. Die Fehlermeldung einer Aktion zeigt den Text des Servers unverändert, bei publicstatus etwa „unprocessable: invalid_transition“.
 - Eine handgebaute Maske mit ihrem Platzhalter ist im Lauf nicht gezeigt worden, weil bei publicstatus keine im Menü hängt.
 - In Safari muss man sich nach „Im Browser öffnen“ erneut anmelden. Viele Platzhalter-Seiten wären bei Apples App-Prüfung ein Risiko.
 - Android ist nicht gezeichnet und über Knopf, Tabelle und Navigation hinaus nicht gemessen. Entschieden ist nur der Weg: derselbe Vertrag, eigene Elemente (Festlegung 7). Welche Android-Elemente die Regeln aus Abschnitt 3.1 tragen und ob die untere Navigationsleiste der Rahmen wird, ist offen.
@@ -241,9 +242,9 @@ Der Fahrplan schneidet die Reihenfolge aus Abschnitt 4.1 in Arbeitspakete. Ein P
 
 ### 8.1 Woran der Fortschritt gemessen wird
 
-| Zähler | Quelle | Stand 2026-12-05 |
+| Zähler | Quelle | Stand 2026-12-06 |
 |---|---|---|
-| Arbeitspakete erledigt | Checkliste im Tracking-Issue | 8 von 22: P1 bis P4, P6, F1 bis F3 (#4483) |
+| Arbeitspakete erledigt | Checkliste im Tracking-Issue | 9 von 22: P1 bis P4, P6, F1 bis F3 (#4483), F6 |
 | Bausteine nativ, von den 45 des Vertrags `CorePrimitives` | Guard zum Gleichstand (Festlegung 3), zählt ab Paket F1 von selbst. Der Rest steht in der Liste „nur Web“, die nur schrumpfen darf. 36 der 45 sind laut Baustein-Liste nativ nötig. | 4 von 45 (Knopf, Tabelle, Text, Überschrift), 41 in der Liste „nur Web“ |
 | Abläufe des Entwurfs grün gegen den echten publicstatus-Server | Maestro, 23 Abläufe | 0 von 23 |
 | Masken von publicstatus abgenommen | Bildfolgen und Rollenprüfung je Masken-Typ | 0 von 36 |
@@ -265,7 +266,7 @@ Der Fahrplan schneidet die Reihenfolge aus Abschnitt 4.1 in Arbeitspakete. Ein P
 | F3 | Schema-Ergänzungen mit Boot-Regeln und Recipe: Symbol je Zustandswert (`optionIcons`), Titel- und Zeit-Spalte der Karte (`cardTitle`, `cardTime`), Art der Aktion (`intent`, deckt „anlegen“ mit), Startseite am Menüeintrag (`home`), Symbol-Schlüssel an der Kennzahl-Kachel (`iconKey`), eine Abbildung der Farbtöne | | Schema liefert die neuen Angaben, Web nutzt sie, wo es sie schon zeigt | M | erledigt (#4483) |
 | F4 | Vertrag der Bedien-Elemente mit iOS-Bindung, Vertragstests und Guard | F1, P5 | jede Bedeutung aus 4.6 hat einen Test gegen die iOS-Bindung | M | offen |
 | F5 | Geräte-Schnittstellen und Expo-Vorlage: Gerätespeicher, Symbole, Haptik, Tonaufnahme, Kamera, Datei wählen und teilen, Push | F1 | Vorlage baut, Guard lehnt Expo im Kern ab. Der Unterpfad `./native` ist veröffentlicht und `check:dist` prüft ihn in einem Verbraucher, der mit Metro bündelt | M | offen |
-| F6 | Hülle: Anmeldung per Token, Boot-Verdrahtung und Live-Kanal ohne `EventSource` (aus F2 hierher verschoben, brauchen Entwurf), Theme-Werte (Schrift, Radien, Statusfarben, Dunkelmodus), Sprache, Workspace-Umschalter, Rückmeldung | F1, F2 | Liste aktualisiert sich von selbst, Dunkelmodus und Sprache stimmen im Bild | M | offen |
+| F6 | Hülle: Anmeldung per Token, Boot-Verdrahtung und Live-Kanal ohne `EventSource` (aus F2 hierher verschoben, brauchen Entwurf), Theme-Werte (Schrift, Radien, Statusfarben, Dunkelmodus), Sprache, Workspace-Umschalter, Rückmeldung | F1, F2 | Liste aktualisiert sich von selbst, Dunkelmodus und Sprache stimmen im Bild | M | erledigt |
 | **Phase 2: Masken-Typen auf iOS gegen publicstatus** (26 bis 53 Tage) | | | | | |
 | M1 | Listen: Zeile mit Statuskachel und Zeit, Suche, Wechsel zwischen Listen, Wischen, Kontextmenü, Detailseite, Bestätigung, Rückmeldung | F3, F4, F6 | Listen-Abläufe des Entwurfs grün, 13 Listen von publicstatus abgenommen | L | offen |
 | M2 | Formulare: Formular, Feld, Eingaben für Text, Zahl, Auswahl, Datum, Schalter, Kennwort, Blatt, Fehler am Feld, Schutz vor Datenverlust; danach Einstellungen und Schlüssel-Masken | F4, F6 | Formular-Abläufe grün, 16 Masken abgenommen | L | offen |
