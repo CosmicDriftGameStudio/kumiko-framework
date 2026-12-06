@@ -227,7 +227,8 @@ Die App-Hülle einer App mit eigenem Bedienkonzept, ihre KI-Abläufe und eine Wa
 ## 7. Offen
 
 - Die generische Hülle hat keinen Dialog-Baustein. Zeilenaktionen fragen über die Rückfrage des Systems nach. Aktionen, die im Web das Eintippen eines Wortes verlangen, bietet die Hülle deshalb nicht an.
-- Ja/Nein-Spalten zeigen in Listen den rohen Wert. Formulare zeigen ihren Titel zweimal, in der Kopfzeile und als Überschrift.
+- Formulare zeigen unter dem Titel der Kopfzeile noch ihre eigene Überschrift. Listen lassen ihren Titel weg, wenn die Kopfzeile ihn schon zeigt.
+- Kein Ablauf mit Dialog oder Auswahl läuft bisher ohne Platzhalter durch. Bilder zur Abnahme gibt es erst, wenn ein ganzer Ablauf ohne Platzhalter steht und die Rollen-Prüfer ihn abgenommen haben.
 - Das Eingabefeld ist für Text, E-Mail, Kennwort, mehrzeiligen Text, Zahl und Schalter gebaut. Auswahl, Verweis, Datum, Zeit, Geldbetrag und Datei sind Platzhalter, bis der Vertrag der Bedien-Elemente (F4) steht. Symbole zeigt kein Baustein, bis die Symbol-Schnittstelle (F5) da ist.
 - Seit F6 offen: Die Sitzung überlebt keinen Neustart der App (Gerätespeicher kommt mit F5). Die Startseite ist das Menü, die Angabe `home` wertet erst M3 aus. „Abmelden“ steht am Ende des Menüs und liegt bei langen Menüs weit unten. Der Abschnitt zum Wechsel des Workspace ist nur im Unit-Test belegt, weil publicstatus einen einzigen Workspace hat. Die Fehlermeldung einer Aktion zeigt den Text des Servers unverändert, bei publicstatus etwa „unprocessable: invalid_transition“.
 - Eine handgebaute Maske mit ihrem Platzhalter ist im Lauf nicht gezeigt worden, weil bei publicstatus keine im Menü hängt.
