@@ -1,5 +1,63 @@
 [
   {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "cancelSubscriptionForTenant ends a tenant's provider subscription without the termination flow"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "desiredQuantities option sets and reconciles quantity positions"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Over-limit tier is applied and shown as a warning"
+  },
+  {
+    "version": "0.428.0",
+    "type": "breaking",
+    "title": "Subscriptions carry several positions with settable quantities",
+    "detail": "read_subscriptions gains an items column (run the consumer drizzle migration). subscription-stripe takes quantityPriceIds, setSubscriptionQuantities(ctx, { quantities }) adds, changes or removes positions with create_prorations, create-checkout-session accepts lineItems and automaticTax, and switch-plan swaps only the plan position; Mollie and Paddle stay single-position.",
+    "migration": "Generate and apply a drizzle migration in the consumer app (items jsonb with an empty-array default); old rows read as no positions until the next webhook or sync.",
+    "affects": ["read_subscriptions", "SubscriptionView", "subscription-stripe"]
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "requireChargeConsent for charges outside a checkout"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Consent checkbox names the compensation owed on withdrawal"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Formal German address for consumer-protection texts"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Shared termination test stack"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Termination form: contract field, end-of-period wording, contract end in the receipt, page-step attribute"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Termination page opens with the withdrawal preselected"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Withdrawal declarations carry no termination kind"
+  },
+  {
     "version": "0.427.0",
     "type": "improvement",
     "title": "Plan-fit checks reuse one translator per registry"

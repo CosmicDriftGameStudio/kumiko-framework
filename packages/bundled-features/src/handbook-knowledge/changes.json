@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Guides screen with search, areas and a reading view, plus a \"help for this page\" panel"
+  },
+  {
     "version": "0.416.0",
     "type": "improvement",
     "title": "Handbook pages for the AI assistant, with a process axis in the handbuch CLI"

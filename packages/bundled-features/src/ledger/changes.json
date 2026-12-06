@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "ledger and folders data are exported, erased and destroyed with the account"
+  },
+  {
     "version": "0.425.0",
     "type": "breaking",
     "title": "Ledger reports filter the period in SQL and require ISO dates",

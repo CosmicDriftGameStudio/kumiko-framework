@@ -1,5 +1,110 @@
 [
   {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "sortOptions check sees through catch on the sort schema"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "createFileRefFromStream for files too big to buffer"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "The defineEvent pattern comment shows piiFields as required"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Excel export of a projectionList matches the web list"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Boot accepts a file provider set through appOverrides"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "keyCategory marks an app's own files in the storage key"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "kumiko-upgrade writes the CHANGELOG section for a canary-to-release bump and keeps its manual statuses current"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "The affects scan double-checks what git does not find"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "additionalRateLimits supports scope \"ip\" and works on query handlers"
+  },
+  {
+    "version": "0.428.0",
+    "type": "breaking",
+    "title": "Boot rejects typeToConfirm, confirm, banner and layout options that had no effect",
+    "detail": "New boot errors for configurations that were silently ineffective. An actionForm `typeToConfirm.inputField` equal to `field`, naming a field the layout does not show or a non-text field is `action-form-preview/type-to-confirm-input-field-same` or `.../type-to-confirm-input-field-not-typeable`; a `bannerAction` without `bannerField` is `action-form-preview/banner-action-without-field`; whitespace-only strings count as blank. `confirmTitle` or `typeToConfirm` on a banner or steps action without `confirm` is rejected like on other actions, `typeToConfirm.field` of relatedList and projectionList row actions must exist in the query row, `stepList.subtitleField` must exist in the outputSchema, and a section `tabBadge` needs `layout.mode: \"tabs\"`. A bulk `ids` field piped through a transform before its `.max()` no longer counts as bounded. `entity-edit/cards-option-unsupported` is now `screen-kind/cards-option-unsupported` and also rejects `layout.sectionStyle` and section `width` on configEdit and actionForm.",
+    "migration": "Boot names the screen and option. Remove the option, or fix it: point `typeToConfirm.inputField` at another visible text field, add `confirm` to the action, add `bannerField`, correct the field name, add `mode: \"tabs\"` to the layout, or bound the ids array before any transform.",
+    "affects": [
+      "typeToConfirm",
+      "bannerAction",
+      "confirmTitle",
+      "subtitleField",
+      "tabBadge",
+      "sectionStyle"
+    ]
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "PII owner re-key handles jsonb fields"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Optional hints optionIcons, cardTitle, cardTime, intent, home and iconKey"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "New timeline screen type with lanes, gaps and month/quarter/year views"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "A request abort during parallel reads no longer raises an unhandled rejection"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Write-result masking keeps binary values intact"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "A failing auth-claims or principal lookup no longer poisons the handler transaction"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "KEK rewrap reports concurrent runs and failures without leaking secrets"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Search lists no longer refetch before the search index holds the write"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "createZipStream can stream large entries"
+  },
+  {
     "version": "0.427.0",
     "type": "improvement",
     "title": "Boot rejects preview card options that have no effect"

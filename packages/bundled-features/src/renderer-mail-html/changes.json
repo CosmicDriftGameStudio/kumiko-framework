@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Links in mail bodies carry the layout's link color inline"
+  },
+  {
     "version": "0.425.0",
     "type": "fix",
     "title": "Platform mails carry the app brand through platformBrand"

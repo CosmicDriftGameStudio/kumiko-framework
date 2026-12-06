@@ -1,5 +1,275 @@
 [
   {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "actionForm with a submitThrough handoff is submittable without edits"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "actionForm load reads its record id from load.idParam in the prefill and URL params"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Action-form preview hidden under the success box"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Optional icon on the action-form preview banner"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Multiline option on action-form preview list columns"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Action form toasts its success message on redirect"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Status badge on screen panels, success toast on row actions, secondary secretMint button"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Banner with an icon gets a colored bar for ok and error, and stays one row beside its text"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Banner aligns its icon and actions to the first text line"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "relatedList facets over text blocks and photo grid, showHeader, facet allLabel"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "download header action, header placements for toolbar actions and the time range, timeseries plotHeight, list footnotes, facet allLabel false"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Detail page layout options for sections, related lists and steps"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Nav badges, heading groups, merged nav rows and dashboard options for backoffice screens"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Bulk actions that apply to no selected row are hidden"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "timeseries y axis, whole-number ticks and yAxisLabel on dashboard charts"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Dashboard list panels take a dynamic title through labelParams"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "dashboard list rowLink paramField passes the record id"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Drawer header keeps clear of its corner buttons"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Empty paged lists drop the \"0 of 0\" pager"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "entityList can open with a default named filter"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "facet reset link ignores mandatory-choice facets"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "fillAction on date fields and an optional visible condition"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Locked header buttons keep the header line, reasons show once under it; empty lists drop the 0-count line"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "ActionFormPreview submitStyleField lets the preview query set the submit button look"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Same-origin image URLs in photo grids and image columns"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Letterhead preview lines no longer run together, format errors show on tabbing to the info icon"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "WorkspaceDefinition.note can be hidden per role"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "NavDefinition.collapsedByDefault starts a collapsible group closed"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "List columns with icon, badge detail line, info and violet tones, image URLs"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "A row write reloads the list query shown at completion"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "download row action for lists"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "configEdit tells why Save is locked, checks formats after leaving a field, shows a live preview"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Icons inbox, wrench and target, createVariant on entityList, WorkspaceDefinition.note"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "The preview banner link of an action form opens in a new tab"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "facet chips over text blocks sit inside a framed card"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Disabled actions show their reason everywhere; banners, drawer values and tiles use the full layout"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "A disabled page-header action shows its reason as a tooltip, not as a line under the button"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native binding (preview) under @cosmicdrift/kumiko-renderer/native"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native shell (preview): dialog, select, reference picker, action forms as sheets"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native shell (preview): iPhone system controls, sheets with header bar, row detail page"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native shell (preview): sign-in, app theme, device language, live updates, toast"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Cell text, input helpers, row selection and navigation helpers live in the shared layer"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Custom panels can reload the lists on their screen"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Card sections, previews, carried input, overflow menu and tab focus behave as declared"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Visible disabled reasons on header actions, check icon on chips"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Web renderer surface polish for tables, drawers, previews, chips and menus"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Collapsible nav groups, multi-line and checked config keys, document list toolbar actions"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Sidebar navigation fades only where content is hidden"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "timeline screen: header row, rolling quarter, chips, pin labels, lane icons"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Stat panels and header actions on timeline screens"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "New timeline screen type with lanes, gaps and month/quarter/year views"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Timeseries charts get an x axis with time labels and an optional range switch"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Type-to-confirm text quotes the value in typographic quotation marks"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Queries with a search term refetch on the index-commit signal"
+  },
+  {
     "version": "0.427.0",
     "type": "improvement",
     "title": "Action form preview options and byField texts"
