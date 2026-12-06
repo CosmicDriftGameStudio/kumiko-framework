@@ -16,19 +16,18 @@ const VIEW_LABEL_KEYS: Readonly<Record<TimelineView, string>> = {
   year: "kumiko.timeline.view.year",
 };
 
-function windowLabel(range: TimelineWindow, locale: string, t: Translate): string {
-  const start = utcPlainDate(range.startMs);
-  if (range.view === "quarter") {
-    return t("kumiko.timeline.quarter-label", {
-      quarter: Math.floor((start.month - 1) / 3) + 1,
-      year: start.year,
-    });
-  }
-  const options: Intl.DateTimeFormatOptions =
-    range.view === "month" ? { month: "long", year: "numeric" } : { year: "numeric" };
-  return new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" }).format(range.startMs);
+const CHIP_CLASS = "rounded-full";
+
+// Quarter and year name their window on the axis and the year arrows; only the month needs its name up here.
+function monthLabel(range: TimelineWindow, locale: string): string {
+  return new Intl.DateTimeFormat(locale, {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(range.startMs);
 }
 
+/** Arrows, "today", the month's name and view switch as siblings; the caller supplies the row. */
 export function TimelineNavigation({
   range,
   t,
@@ -44,40 +43,64 @@ export function TimelineNavigation({
 }): ReactNode {
   const { Button, Text } = usePrimitives();
   const locale = useLocale().locale();
+  const year = utcPlainDate(range.startMs).year;
+  const yearView = range.view === "year";
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <Button
-        variant="secondary"
-        size="icon"
-        icon="chevron-left"
-        ariaLabel={t("kumiko.timeline.previous")}
-        onClick={() => onStep(-1)}
-      />
+    <>
+      {yearView ? (
+        <Button
+          variant="secondary"
+          icon="chevron-left"
+          ariaLabel={`${t("kumiko.timeline.previous")} ${year - 1}`}
+          onClick={() => onStep(-1)}
+        >
+          {String(year - 1)}
+        </Button>
+      ) : (
+        <Button
+          variant="secondary"
+          size="icon"
+          icon="chevron-left"
+          ariaLabel={t("kumiko.timeline.previous")}
+          onClick={() => onStep(-1)}
+        />
+      )}
       <Button variant="secondary" onClick={onToday}>
         {t("kumiko.timeline.today")}
       </Button>
-      <Button
-        variant="secondary"
-        size="icon"
-        icon="chevron-right"
-        ariaLabel={t("kumiko.timeline.next")}
-        onClick={() => onStep(1)}
-      />
-      <span className="px-2 text-sm font-medium">
-        <Text>{windowLabel(range, locale, t)}</Text>
-      </span>
-      <div className="ml-auto">
-        <ModeSwitch
-          value={range.view}
-          options={TIMELINE_VIEWS.map((view) => ({
-            value: view,
-            label: t(VIEW_LABEL_KEYS[view]),
-          }))}
-          onChange={onViewChange}
-          ariaLabel={t("kumiko.timeline.view")}
+      {yearView ? (
+        <Button
+          variant="secondary"
+          iconEnd="chevron-right"
+          ariaLabel={`${t("kumiko.timeline.next")} ${year + 1}`}
+          onClick={() => onStep(1)}
+        >
+          {String(year + 1)}
+        </Button>
+      ) : (
+        <Button
+          variant="secondary"
+          size="icon"
+          icon="chevron-right"
+          ariaLabel={t("kumiko.timeline.next")}
+          onClick={() => onStep(1)}
         />
-      </div>
-    </div>
+      )}
+      {range.view === "month" && (
+        <span className="min-w-0 truncate px-1 text-sm font-medium">
+          <Text>{monthLabel(range, locale)}</Text>
+        </span>
+      )}
+      <ModeSwitch
+        value={range.view}
+        options={TIMELINE_VIEWS.map((view) => ({
+          value: view,
+          label: t(VIEW_LABEL_KEYS[view]),
+        }))}
+        onChange={onViewChange}
+        ariaLabel={t("kumiko.timeline.view")}
+      />
+    </>
   );
 }
 
@@ -87,28 +110,44 @@ export function TimelineLaneChips({
   laneLabel,
   t,
   onToggle,
+  onShowOnly,
+  onShowAll,
 }: {
   readonly lanes: readonly TimelineLane[];
   readonly hiddenLaneIds: ReadonlySet<string>;
   readonly laneLabel: (lane: TimelineLane) => string;
   readonly t: Translate;
   readonly onToggle: (laneId: string) => void;
+  /** First pick while every lane shows: narrows the plan to that lane. */
+  readonly onShowOnly: (laneId: string) => void;
+  readonly onShowAll: () => void;
 }): ReactNode {
   const { Button } = usePrimitives();
+  const allVisible = lanes.every((lane) => !hiddenLaneIds.has(lane.id));
   return (
     <fieldset
       aria-label={t("kumiko.timeline.lanes")}
       className="m-0 flex min-w-0 flex-wrap items-center gap-1.5 border-0 p-0"
     >
+      <Button
+        size="sm"
+        className={CHIP_CLASS}
+        variant={allVisible ? "primary" : "secondary"}
+        pressed={allVisible}
+        onClick={onShowAll}
+      >
+        {t("kumiko.timeline.allLanes")}
+      </Button>
       {lanes.map((lane) => {
-        const visible = !hiddenLaneIds.has(lane.id);
+        const picked = !allVisible && !hiddenLaneIds.has(lane.id);
         return (
           <Button
             key={lane.id}
             size="sm"
-            variant={visible ? "secondary" : "ghost"}
-            pressed={visible}
-            onClick={() => onToggle(lane.id)}
+            className={CHIP_CLASS}
+            variant={picked ? "primary" : "secondary"}
+            pressed={picked}
+            onClick={() => (allVisible ? onShowOnly(lane.id) : onToggle(lane.id))}
           >
             {laneLabel(lane)}
           </Button>
@@ -118,38 +157,40 @@ export function TimelineLaneChips({
   );
 }
 
-export function TimelineFilterPicker({
-  screenId,
+export function TimelineFilterChips({
   filter,
   value,
   t,
   onChange,
 }: {
-  readonly screenId: string;
   readonly filter: NonNullable<TimelineScreenDefinition["filter"]>;
   readonly value: string;
   readonly t: Translate;
   readonly onChange: (value: string) => void;
 }): ReactNode {
-  const { Field, Input } = usePrimitives();
-  const allLabel = t("kumiko.timeline.filter.all");
-  const id = `timeline-filter-${screenId}`;
+  const { Button, Text } = usePrimitives();
+  const options = [
+    { value: "", label: t(filter.allLabel ?? "kumiko.timeline.filter.all") },
+    ...filter.options.map((option) => ({ value: option.value, label: t(option.label) })),
+  ];
   return (
-    <div className="max-w-xs">
-      <Field id={id} label={t(filter.label)}>
-        <Input
-          kind="combobox"
-          id={id}
-          name={filter.payloadKey}
-          options={[
-            { value: "", label: allLabel },
-            ...filter.options.map((option) => ({ value: option.value, label: t(option.label) })),
-          ]}
-          value={value}
-          onChange={onChange}
-          placeholder={allLabel}
-        />
-      </Field>
-    </div>
+    <fieldset
+      aria-label={t(filter.label)}
+      className="m-0 flex min-w-0 flex-wrap items-center gap-1.5 border-0 p-0"
+    >
+      <Text variant="muted">{t(filter.label)}</Text>
+      {options.map((option) => (
+        <Button
+          key={option.value}
+          size="sm"
+          className={CHIP_CLASS}
+          variant={value === option.value ? "primary" : "secondary"}
+          pressed={value === option.value}
+          onClick={() => onChange(option.value)}
+        >
+          {option.label}
+        </Button>
+      ))}
+    </fieldset>
   );
 }

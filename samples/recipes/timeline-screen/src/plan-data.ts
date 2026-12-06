@@ -12,6 +12,10 @@ export type PlanRow = {
   readonly title: string;
   readonly subtitle?: string;
   readonly kind: TimelineEntryKind;
+  /** Opens this screen on click, with `entityId` (default `id`) and `params` as search parameters. */
+  readonly screen?: string;
+  readonly entityId?: string;
+  readonly params?: Readonly<Record<string, string>>;
   readonly tone?: "ok" | "warn" | "bad" | "accent" | "neutral";
 };
 
@@ -28,6 +32,9 @@ const PLAN: readonly PlanSource[] = [
     title: "Season 1",
     subtitle: "8 episodes",
     kind: "bar",
+    screen: "season-detail",
+    entityId: "1",
+    params: { tab: "episodes" },
     tone: "accent",
   },
   {

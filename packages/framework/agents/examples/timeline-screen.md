@@ -126,6 +126,13 @@ describe("timeline-screen recipe", () => {
     expect(rows.find((row) => row.id === "s1-gap")?.kind).toBe("gap");
   });
 
+  test("an entry opens a registered screen with its own entity id and search params", () => {
+    const rows = planRowsForLane("seasons", { from: "2027-01-01", to: "2027-03-31" });
+    const season = rows.find((row) => row.id === "s1");
+    expect(season).toMatchObject({ entityId: "1", params: { tab: "episodes" } });
+    expect(Object.keys(broadcastFeature.screens)).toContain(season?.screen ?? "");
+  });
+
   test("the market filter keeps entries of that market and entries for all markets", () => {
     const range = { from: "2027-02-01", to: "2027-03-31" };
     const german = planRowsForLane("events", { ...range, market: "de" }).map((row) => row.id);
@@ -188,6 +195,31 @@ export const broadcastFeature = defineFeature("broadcast", (r) => {
     },
   });
 
+  r.queryHandler(
+    defineQueryHandler({
+      name: "season:detail",
+      schema: z.object({ id: z.string() }),
+      handler: async (query) => ({ id: query.payload.id, title: `Season ${query.payload.id}` }),
+      access: { roles: ["Admin", "User"] },
+    }),
+  );
+
+  r.screen({
+    id: "season-detail",
+    // Reached from the schedule entries only.
+    dormant: true,
+    type: "projectionDetail",
+    query: "broadcast:query:season:detail",
+    layout: {
+      mode: "tabs",
+      sections: [
+        { id: "overview", title: "Overview", fields: ["title"] },
+        { id: "episodes", title: "Episodes", fields: ["title"] },
+      ],
+    },
+    access: { roles: ["Admin", "User"] },
+  });
+
   r.screen({
     id: "schedule",
     type: "timeline",
@@ -227,6 +259,10 @@ export type PlanRow = {
   readonly title: string;
   readonly subtitle?: string;
   readonly kind: TimelineEntryKind;
+  /** Opens this screen on click, with `entityId` (default `id`) and `params` as search parameters. */
+  readonly screen?: string;
+  readonly entityId?: string;
+  readonly params?: Readonly<Record<string, string>>;
   readonly tone?: "ok" | "warn" | "bad" | "accent" | "neutral";
 };
 
@@ -243,6 +279,9 @@ const PLAN: readonly PlanSource[] = [
     title: "Season 1",
     subtitle: "8 episodes",
     kind: "bar",
+    screen: "season-detail",
+    entityId: "1",
+    params: { tab: "episodes" },
     tone: "accent",
   },
   {

@@ -3,13 +3,15 @@ import { type ReactNode, useMemo } from "react";
 import { layoutLane, parseLaneAnswer, type TimelineEntry } from "../../app/timeline-entries.ts";
 import type { TimelineWindow } from "../../app/timeline-range.ts";
 import { usePrimitives, useQuery, useTranslation } from "../../index.ts";
+import { Icon } from "../icons.tsx";
 import { cn } from "../lib/cn.ts";
 import { ErrorState, LoadingState } from "../widgets/states.tsx";
 import { TimelineEntryMark } from "./timeline-entry.tsx";
 import { LANE_LABEL_CLASS, TimelineGrid } from "./timeline-grid.tsx";
+import { useEntryLabelMeasure, useTrackSize } from "./timeline-measure.ts";
 
-// Matches the `h-11` of a row.
-const ROW_HEIGHT_REM = 2.75;
+// Matches the `h-[3.25rem]` of a row.
+const ROW_HEIGHT_REM = 3.25;
 
 function LaneTrack({
   entries,
@@ -22,22 +24,31 @@ function LaneTrack({
   readonly todayMs: number;
   readonly onOpen: (entry: TimelineEntry) => void;
 }): ReactNode {
-  const rows = useMemo(() => layoutLane(entries, range), [entries, range]);
+  const { ref, width, fontFamily } = useTrackSize();
+  const measure = useEntryLabelMeasure(fontFamily, width);
+  const rows = useMemo(() => layoutLane(entries, range, measure), [entries, range, measure]);
   const rowCount = Math.max(rows.length, 1);
   return (
     <div
-      className="relative overflow-hidden rounded-md bg-muted/30"
+      ref={ref}
+      className="relative overflow-hidden"
       style={{ height: `${rowCount * ROW_HEIGHT_REM}rem` }}
     >
       <TimelineGrid range={range} todayMs={todayMs} />
       {rows.map((row, rowIndex) => (
         <div
           key={row[0]?.entry.id ?? rowIndex}
-          className="absolute inset-x-0 h-11"
+          className="absolute inset-x-0 h-[3.25rem]"
           style={{ top: `${rowIndex * ROW_HEIGHT_REM}rem` }}
         >
           {row.map(({ entry }) => (
-            <TimelineEntryMark key={entry.id} entry={entry} range={range} onOpen={onOpen} />
+            <TimelineEntryMark
+              key={entry.id}
+              entry={entry}
+              range={range}
+              measure={measure}
+              onOpen={onOpen}
+            />
           ))}
         </div>
       ))}
@@ -88,8 +99,16 @@ export function TimelineLaneRow({
   }
 
   return (
-    <section aria-label={label} className="flex items-start gap-3">
-      <h3 className={cn(LANE_LABEL_CLASS, "pt-2.5 text-sm font-medium")}>{label}</h3>
+    <section aria-label={label} className="flex border-t border-border">
+      <h3
+        className={cn(
+          LANE_LABEL_CLASS,
+          "m-0 flex items-center gap-2 border-r border-border bg-muted/40 px-2.5 py-2 text-xs font-semibold",
+        )}
+      >
+        {lane.icon !== undefined && <Icon name={lane.icon} className="size-4 shrink-0" />}
+        <span className="min-w-0 break-words">{label}</span>
+      </h3>
       <div className="min-w-0 flex-1">{body}</div>
     </section>
   );

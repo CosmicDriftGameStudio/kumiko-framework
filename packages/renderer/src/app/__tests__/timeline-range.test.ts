@@ -5,6 +5,8 @@ import {
   placeInWindow,
   shiftTimelineWindow,
   timelineWindow,
+  utcPlainDate,
+  viewSwitchAnchorMs,
 } from "../timeline-range.ts";
 
 const MID_FEB_2027 = Date.UTC(2027, 1, 14);
@@ -17,11 +19,22 @@ describe("timelineWindow", () => {
     expect(range.columns).toHaveLength(28);
   });
 
-  test("quarter starts at the quarter's first month and has three month columns", () => {
-    const range = timelineWindow("quarter", Date.UTC(2027, 4, 20));
-    expect(range.from).toBe("2027-04-01");
-    expect(range.to).toBe("2027-06-30");
-    expect(range.columns).toHaveLength(3);
+  test("quarter rolls: it starts on the Monday before the anchor's week and spans 17 week columns", () => {
+    // Thursday 2026-12-03: its week starts Monday 2026-11-30, the window one week earlier.
+    const range = timelineWindow("quarter", Date.UTC(2026, 11, 3));
+    expect(range.from).toBe("2026-11-23");
+    expect(range.to).toBe("2027-03-21");
+    expect(range.columns).toHaveLength(17);
+    expect((range.endMs - range.startMs) / DAY_MS).toBe(17 * 7);
+    for (const column of range.columns) {
+      expect(utcPlainDate(column.startMs).dayOfWeek).toBe(1);
+    }
+    const total = range.columns.reduce((sum, column) => sum + column.widthPercent, 0);
+    expect(total).toBeCloseTo(100, 6);
+  });
+
+  test("a Monday anchor still starts one week earlier", () => {
+    expect(timelineWindow("quarter", Date.UTC(2026, 11, 7)).from).toBe("2026-11-30");
   });
 
   test("year has twelve month columns whose widths fill the window exactly", () => {
@@ -34,14 +47,22 @@ describe("timelineWindow", () => {
     expect(range.columns[0]?.leftPercent).toBe(0);
   });
 
-  test("shifting moves by the view's length across year boundaries and back", () => {
-    const quarter = timelineWindow("quarter", Date.UTC(2027, 10, 5));
+  test("the quarter steps by 13 weeks, so consecutive windows overlap by four weeks, and back", () => {
+    const quarter = timelineWindow("quarter", Date.UTC(2026, 11, 3));
     const next = shiftTimelineWindow(quarter, 1);
-    expect(next.from).toBe("2028-01-01");
+    expect(next.from).toBe("2027-02-22");
+    expect((next.startMs - quarter.startMs) / DAY_MS).toBe(13 * 7);
+    expect(next.columns).toHaveLength(17);
     expect(shiftTimelineWindow(next, -1).from).toBe(quarter.from);
+  });
+
+  test("month and year shift by a calendar month and a calendar year", () => {
     expect(shiftTimelineWindow(timelineWindow("month", Date.UTC(2027, 0, 31)), 1).from).toBe(
       "2027-02-01",
     );
+    const year = timelineWindow("year", Date.UTC(2026, 5, 1));
+    expect(shiftTimelineWindow(year, 1).from).toBe("2027-01-01");
+    expect(shiftTimelineWindow(year, -1).to).toBe("2025-12-31");
   });
 });
 
@@ -70,5 +91,35 @@ describe("calendarDayStartMs", () => {
     const lateEveningUtc = Date.UTC(2027, 0, 31, 23, 30);
     expect(calendarDayStartMs(lateEveningUtc, "UTC")).toBe(Date.UTC(2027, 0, 31));
     expect(calendarDayStartMs(lateEveningUtc, "Europe/Berlin")).toBe(Date.UTC(2027, 1, 1));
+  });
+});
+
+describe("viewSwitchAnchorMs", () => {
+  const today = Date.UTC(2026, 11, 6);
+  const quarter = timelineWindow("quarter", today);
+
+  test("a quarter from 2026-11-23 to 2027-03-21 switches to the year of its middle, although today is inside", () => {
+    expect(quarter.from).toBe("2026-11-23");
+    expect(quarter.to).toBe("2027-03-21");
+    expect(timelineWindow("year", viewSwitchAnchorMs(quarter, "year", today)).from).toBe(
+      "2027-01-01",
+    );
+  });
+
+  test("zooming in keeps today when the window holds it", () => {
+    const year = timelineWindow("year", today);
+    expect(timelineWindow("quarter", viewSwitchAnchorMs(year, "quarter", today)).from).toBe(
+      quarter.from,
+    );
+    expect(timelineWindow("month", viewSwitchAnchorMs(quarter, "month", today)).from).toBe(
+      "2026-12-01",
+    );
+  });
+
+  test("zooming in on a window without today follows the middle", () => {
+    const farYear = timelineWindow("year", Date.UTC(2030, 5, 1));
+    expect(timelineWindow("quarter", viewSwitchAnchorMs(farYear, "quarter", today)).from).toBe(
+      "2030-06-24",
+    );
   });
 });
