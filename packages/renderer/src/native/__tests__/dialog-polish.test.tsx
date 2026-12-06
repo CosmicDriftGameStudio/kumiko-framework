@@ -37,7 +37,14 @@ function StandInSwipeRow({
 }): ReactNode {
   seen.push(actions);
   seenFill.push(fill);
-  return children;
+  return (
+    <>
+      {actions.map((action) => (
+        <span key={action.id}>{action.icon}</span>
+      ))}
+      {children}
+    </>
+  );
 }
 
 function StandInSymbol({
@@ -69,24 +76,41 @@ describe("swipe capsules", () => {
     return seen[0] ?? [];
   };
 
-  test("a destructive action is red, the right-most other one primary, any further one neutral and outlined", () => {
+  test("an action with an icon carries its symbol in the capsule's text color", () => {
+    seen.length = 0;
+    render(
+      <SystemControlsContext value={{ SwipeRow: StandInSwipeRow, Symbol: StandInSymbol }}>
+        <RowSwipe
+          row={row}
+          actions={[{ id: "fix", label: "Beheben", icon: "check", onTrigger: noop }]}
+        >
+          <span />
+        </RowSwipe>
+      </SystemControlsContext>,
+    );
+    expect(screen.getByTestId("symbol-check").getAttribute("data-color")).toBe(
+      COLORS.primaryForeground,
+    );
+  });
+
+  test("a destructive action is red, the right-most other one primary, any further one neutral grey", () => {
     const danger = swipeOf([
       { id: "a", label: "A", onTrigger: noop },
       { id: "d", label: "D", style: "danger", onTrigger: noop },
     ]);
-    expect(danger.map((action) => [action.id, action.fill, action.text, action.border])).toEqual([
-      ["a", COLORS.primary, COLORS.primaryForeground, undefined],
-      ["d", COLORS.destructive, COLORS.destructiveForeground, undefined],
+    expect(danger.map((action) => [action.id, action.fill, action.text])).toEqual([
+      ["a", COLORS.primary, COLORS.primaryForeground],
+      ["d", COLORS.destructive, COLORS.destructiveForeground],
     ]);
     const plain = swipeOf([
       { id: "a", label: "A", onTrigger: noop },
       { id: "b", label: "B", onTrigger: noop },
     ]);
-    expect(plain.map((action) => [action.id, action.fill, action.text, action.border])).toEqual([
-      ["a", COLORS.primary, COLORS.primaryForeground, undefined],
-      ["b", COLORS.secondary, COLORS.foreground, COLORS.borderStrong],
+    expect(plain.map((action) => [action.id, action.fill, action.text])).toEqual([
+      ["a", COLORS.primary, COLORS.primaryForeground],
+      ["b", COLORS.mutedForeground, COLORS.background],
     ]);
-    expect(seenFill[0]).toEqual({ rest: COLORS.background, swiped: COLORS.secondary });
+    expect(seenFill[0]).toEqual({ rest: COLORS.background, swiped: COLORS.borderStrong });
   });
 });
 

@@ -26,10 +26,11 @@ const styles = StyleSheet.create({
   },
   // One capsule per action, like the system draws a swiped row.
   capsule: {
-    height: 40,
-    minWidth: 64,
-    borderRadius: 20,
-    paddingHorizontal: 16,
+    flexDirection: "row",
+    height: 36,
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    gap: 5,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -108,15 +109,9 @@ function IosSwipeRow({
               role="button"
               accessibilityLabel={action.label}
               onPress={action.run}
-              style={[
-                styles.capsule,
-                { backgroundColor: action.fill },
-                action.border !== undefined && {
-                  borderWidth: StyleSheet.hairlineWidth,
-                  borderColor: action.border,
-                },
-              ]}
+              style={[styles.capsule, { backgroundColor: action.fill }]}
             >
+              {action.icon}
               <Text numberOfLines={1} style={[styles.capsuleLabel, { color: action.text }]}>
                 {action.label}
               </Text>

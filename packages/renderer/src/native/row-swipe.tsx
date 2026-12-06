@@ -7,6 +7,8 @@ import { triggerWithConfirm, useReportRowFailure } from "./row-actions.ts";
 import { type SystemSwipeAction, useSystemControls } from "./system-controls.ts";
 import { useNativeTheme } from "./theme.tsx";
 
+const SWIPE_SYMBOL_SIZE = 14;
+
 /**
  * At most two actions fit a swipe: the primary one (else the first) and the destructive one (else the
  * next). The rest stays in the hold menu and on the detail page. The first picked sits next to the edge.
@@ -26,12 +28,12 @@ function swipeLookOf(
   action: DataTableRowAction,
   isPrimary: boolean,
   theme: NativeTheme,
-): Pick<SystemSwipeAction, "fill" | "text" | "border"> {
+): Pick<SystemSwipeAction, "fill" | "text"> {
   if (action.style === "danger") {
     return { fill: theme.destructive, text: theme.destructiveForeground };
   }
   if (isPrimary) return { fill: theme.primary, text: theme.primaryForeground };
-  return { fill: theme.secondary, text: theme.foreground, border: theme.borderStrong };
+  return { fill: theme.mutedForeground, text: theme.background };
 }
 
 /** Lets the row be swiped open when the binding brings a swipe row; otherwise the row is left as it is. */
@@ -44,7 +46,7 @@ export function RowSwipe({
   readonly actions: readonly DataTableRowAction[];
   readonly children: ReactNode;
 }): ReactNode {
-  const { SwipeRow } = useSystemControls();
+  const { SwipeRow, Symbol: SymbolControl } = useSystemControls();
   const t = useTranslation();
   const theme = useNativeTheme();
   const reportFailure = useReportRowFailure();
@@ -54,13 +56,20 @@ export function RowSwipe({
   const primary = picked.find((action) => action.style !== "danger");
   return (
     <SwipeRow
-      fill={{ rest: theme.background, swiped: theme.secondary }}
-      actions={picked.map((action) => ({
-        id: action.id,
-        label: action.label,
-        ...swipeLookOf(action, action === primary, theme),
-        run: () => triggerWithConfirm(action, row, t, reportFailure),
-      }))}
+      fill={{ rest: theme.background, swiped: theme.borderStrong }}
+      actions={picked.map((action) => {
+        const look = swipeLookOf(action, action === primary, theme);
+        return {
+          id: action.id,
+          label: action.label,
+          ...look,
+          ...(SymbolControl !== undefined &&
+            action.icon !== undefined && {
+              icon: <SymbolControl name={action.icon} size={SWIPE_SYMBOL_SIZE} color={look.text} />,
+            }),
+          run: () => triggerWithConfirm(action, row, t, reportFailure),
+        };
+      })}
     >
       {children}
     </SwipeRow>

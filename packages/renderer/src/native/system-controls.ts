@@ -18,11 +18,11 @@ export type SystemMenuAction = {
 export type SystemSwipeAction = {
   readonly id: string;
   readonly label: string;
-  /** Capsule colors resolved by the core from the theme: filled primary, filled danger or a neutral outlined capsule. */
+  /** Capsule colors resolved by the core from the theme: primary, danger or neutral grey. */
   readonly fill: string;
   readonly text: string;
-  readonly border?: string;
-  readonly symbol?: string;
+  /** The action's symbol, already drawn in the text color; stands before the label. */
+  readonly icon?: ReactNode;
   readonly run: () => void;
 };
 
