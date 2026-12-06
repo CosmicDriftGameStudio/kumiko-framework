@@ -132,16 +132,19 @@ async function readForm(c: Context): Promise<{ step: string; values: FormValues 
     const value = body[key];
     return typeof value === "string" ? value : "";
   };
+  const declarationType = text("declarationType");
+  // A withdrawal has no termination kind and no reason: whatever the fields carry is dropped.
+  const isWithdrawal = declarationType === "withdrawal";
   return {
     step: text("step"),
     values: {
-      declarationType: text("declarationType"),
-      terminationKind: text("terminationKind"),
+      declarationType,
+      terminationKind: isWithdrawal ? EMPTY_FORM.terminationKind : text("terminationKind"),
       name: text("name").trim(),
       email: text("email").trim(),
       customerReference: text("customerReference").trim(),
       contractReference: text("contractReference").trim(),
-      reason: text("reason").trim(),
+      reason: isWithdrawal ? EMPTY_TEXT : text("reason").trim(),
     },
   };
 }
@@ -247,6 +250,11 @@ export function terminationPagePath(
     : `${path}?${TERMINATION_TYPE_QUERY_PARAM}=${options.declarationType}`;
 }
 
+// Switching the radio needs no JavaScript: the kind, the earliest-date sentence and the reason
+// are hidden while "withdrawal" is checked, and the server drops them for a withdrawal anyway.
+const WITHDRAWAL_HIDES_TERMINATION_FIELDS_CSS =
+  'form:has(input[name="declarationType"][value="withdrawal"]:checked) .termination-only{display:none}';
+
 function formPage(
   ctx: PageContext,
   values: FormValues,
@@ -259,7 +267,8 @@ function formPage(
   const isWithdrawal = values.declarationType === "withdrawal";
   const title = isWithdrawal ? page.withdrawalTitle : page.title;
   const lead = isWithdrawal ? page.withdrawalLead : page.lead;
-  const body = `<h1>${escapeHtml(title)}</h1>
+  const body = `<style>${WITHDRAWAL_HIDES_TERMINATION_FIELDS_CSS}</style>
+<h1>${escapeHtml(title)}</h1>
 <p>${escapeHtml(lead)}</p>
 ${errorsHtml(messages, page)}
 <form method="post" action="${escapeHtmlAttr(path)}" data-kumiko-form="contract-termination">
@@ -270,7 +279,7 @@ ${errorsHtml(messages, page)}
     texts.declarationTypeLabel,
     values.declarationType,
   )}</fieldset>
-<fieldset data-kumiko-field-group="terminationKind"><legend>${escapeHtml(page.kindHeading)}</legend>${radioGroup(
+<fieldset data-kumiko-field-group="terminationKind" class="termination-only"><legend>${escapeHtml(page.kindHeading)}</legend>${radioGroup(
     "terminationKind",
     CONTRACT_TERMINATION_KINDS,
     texts.terminationKindLabel,
@@ -280,7 +289,7 @@ ${textField("name", page.nameLabel, values.name, { required: true, maxlength: 20
 ${textField("email", page.emailLabel, values.email, { type: "email", required: true, maxlength: 254 })}
 ${textField("customerReference", page.customerReferenceLabel, values.customerReference, { maxlength: 200 })}
 ${textField("contractReference", page.contractReferenceLabel, values.contractReference, { maxlength: 200, hint: page.contractReferenceHint })}
-<p data-kumiko-field-group="reason"><label>${escapeHtml(page.reasonLabel)} (${escapeHtml(page.reasonHint)})<br><textarea name="reason" rows="5" maxlength="2000">${escapeHtml(values.reason)}</textarea></label></p>
+<p data-kumiko-field-group="reason" class="termination-only"><label>${escapeHtml(page.reasonLabel)} (${escapeHtml(page.reasonHint)})<br><textarea name="reason" rows="5" maxlength="2000">${escapeHtml(values.reason)}</textarea></label></p>
 <p><button type="submit" data-kumiko-button="review">${escapeHtml(page.reviewButton)}</button></p>
 </form>`;
   return htmlResponse(ctx, "form", title, body, status);
@@ -311,7 +320,7 @@ function reviewPage(ctx: PageContext, values: FormValues): Response {
 <p>${escapeHtml(page.reviewLead)}</p>
 <table data-kumiko-review-table>
 ${row(texts.declarationType, texts.declarationTypeLabel[declarationType])}
-${row(texts.terminationKind, texts.terminationKindLabel[terminationKind])}
+${declarationType === "withdrawal" ? "" : row(texts.terminationKind, texts.terminationKindLabel[terminationKind])}
 ${row(texts.name, values.name)}
 ${row(texts.email, values.email)}
 ${row(texts.customerReference, values.customerReference)}
