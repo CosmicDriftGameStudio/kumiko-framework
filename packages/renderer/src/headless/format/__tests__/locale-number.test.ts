@@ -15,6 +15,11 @@ describe("locale-number", () => {
     expect(formatLocaleNumber(0.1234567, "en-US", { grouping: false })).toBe("0.1234567");
   });
 
+  test("a locale that groups only from five digits on still reads its own grouped output", () => {
+    expect(parseLocaleNumber(formatLocaleNumber(12345.5, "es-ES", { grouping: true }), "es-ES")).toBe(12345.5);
+    expect(parseLocaleNumber("1234,5", "es-ES")).toBe(1234.5);
+  });
+
   test("parses grouped and decimal input of the locale", () => {
     expect(parseLocaleNumber("1.234,5", "de-DE")).toBe(1234.5);
     expect(parseLocaleNumber("-1,5", "de-DE")).toBe(-1.5);
@@ -30,7 +35,8 @@ describe("separatorsFromSample", () => {
   test.each([
     ["1.234,5", { groupSep: ".", decimalSep: "," }],
     ["1,234.5", { groupSep: ",", decimalSep: "." }],
-    ["1234,5", { groupSep: ",", decimalSep: "," }],
+    ["1.234.567,5", { groupSep: ".", decimalSep: "," }],
+    ["1234,5", { groupSep: ".", decimalSep: "," }],
     ["1 234,5", { groupSep: " ", decimalSep: "," }],
   ])("reads %j", (sample, expected) => {
     expect(separatorsFromSample(sample)).toEqual(expected);

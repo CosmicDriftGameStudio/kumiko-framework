@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from "react-native";
 import type { ToastIntent, ToastProps } from "../headless/contracts/index.ts";
 import { fontFamilyStyle } from "./palette.ts";
 import { useSystemControls } from "./system-controls.ts";
@@ -121,6 +121,10 @@ export function NativeToastHost({
       nextId.current += 1;
       setShown({ id: nextId.current, toast });
       if (toast.intent === "success") haptic?.("success");
+      // aria-live reaches the screen reader on Android only; iOS needs the announcement.
+      AccessibilityInfo.announceForAccessibility(
+        toast.description === undefined ? toast.title : `${toast.title}. ${toast.description}`,
+      );
     },
     [haptic],
   );

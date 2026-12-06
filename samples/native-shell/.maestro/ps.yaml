@@ -12,17 +12,29 @@ appId: rocks.kumiko.nativeshell
     point: 9%,9%
 - tapOn: Uptime-Monitore
 - takeScreenshot: 04-uptime-monitore
+# A tap on a row opens its detail page with the row's values and actions.
 - tapOn:
-    id: ".*-menu"
-- takeScreenshot: 05-monitore-zeilenmenue
-- tapOn:
-    point: 50%,30%
+    id: ".*-open"
+    index: 0
+- waitForAnimationToEnd
+- takeScreenshot: 05-monitor-detail
 - tapOn:
     point: 9%,9%
+- waitForAnimationToEnd
+- tapOn:
+    point: 9%,9%
+- scrollUntilVisible:
+    element: Offene Vorfälle
+    timeout: 20000
 - tapOn: Offene Vorfälle
 - takeScreenshot: 06-offene-vorfaelle
 - tapOn:
-    id: ".*-menu"
-- takeScreenshot: 07-vorfall-zeilenmenue
+    id: ".*-open"
+    index: 0
+- waitForAnimationToEnd
+- takeScreenshot: 07-vorfall-detail
 - tapOn: Beheben
+- extendedWaitUntil:
+    visible: Abbrechen
+    timeout: 10000
 - takeScreenshot: 08-vorfall-beheben

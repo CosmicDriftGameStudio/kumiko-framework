@@ -7,10 +7,23 @@ import {
   createNativeStackNavigator,
   type NativeStackNavigationOptions,
 } from "@react-navigation/native-stack";
-import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useTranslation } from "../i18n.tsx";
-import { type HeaderSearchSpec, useHeaderBridge } from "./header-bridge.ts";
+import {
+  type HeaderButtonSpec,
+  type HeaderSearchSpec,
+  sheetStoreOf,
+  useHeaderBridge,
+} from "./header-bridge.ts";
 import { navigationThemeOf } from "./navigation-theme.ts";
 import type { SheetProps } from "./sheet.tsx";
 import { sheetLeftItemOptions } from "./sheet-header.tsx";
@@ -35,6 +48,8 @@ const systemSheetStyles = createThemedStyles((colors) =>
   }),
 );
 
+const noExtraOptions = (): NativeStackNavigationOptions => ({});
+
 function SheetBody({
   navigation,
   search,
@@ -49,10 +64,31 @@ function SheetBody({
   readonly testID: string | undefined;
 }): ReactNode {
   const styles = useThemedStyles(systemSheetStyles);
-  const header = useHeaderBridge(navigation, () => ({}));
+  const { setSpec } = useHeaderBridge(navigation, noExtraOptions);
+  const mainButtons = useRef<readonly HeaderButtonSpec[]>([]);
+  const latestSearch = useRef(search);
+  latestSearch.current = search;
+  const showHeader = useCallback((): void => {
+    const shownSearch = latestSearch.current;
+    setSpec({
+      buttons: mainButtons.current,
+      ...(shownSearch !== undefined && { search: shownSearch }),
+    });
+  }, [setSpec]);
+  // A form in this sheet puts its main action into this sheet's bar, not into the bar of the sheet below.
+  const ownHeader = useMemo(
+    () =>
+      sheetStoreOf({
+        setSpec: (spec) => {
+          mainButtons.current = spec.buttons ?? [];
+          showHeader();
+        },
+      }),
+    [showHeader],
+  );
   // Runs every render: the bridge only touches the navigator when the look changes.
   useEffect(() => {
-    header.setSpec(search === undefined ? {} : { search });
+    showHeader();
   });
   return (
     <View style={styles.root} testID={testID}>
@@ -64,18 +100,23 @@ function SheetBody({
         keyboardDismissMode="on-drag"
         automaticallyAdjustKeyboardInsets
       >
-        {children}
+        <SheetHeaderContext value={ownHeader}>{children}</SheetHeaderContext>
       </ScrollView>
       {footer === undefined ? null : <View style={styles.footer}>{footer}</View>}
     </View>
   );
 }
 
-/** Opened from inside a sheet, the next page takes that sheet's place like a pushed page; elsewhere it rises as a sheet of its own. */
+/**
+ * A picker opened from inside a sheet ("back") takes that sheet's place like a pushed page. Anything
+ * else is a task of its own and rises as a sheet, also above such a page: the system does not show
+ * a second page of this kind while one is up.
+ */
 export function sheetPresentationOf(
   insideSheet: boolean,
+  dismiss: "close" | "back",
 ): Pick<NativeStackNavigationOptions, "presentation" | "animation"> {
-  return insideSheet
+  return insideSheet && dismiss === "back"
     ? { presentation: "containedModal", animation: "slide_from_right" }
     : { presentation: "modal" };
 }
@@ -105,7 +146,7 @@ function SheetNavigator({
   const backLabel = t("kumiko.actions.back");
   const options = useMemo<NativeStackNavigationOptions>(
     () => ({
-      ...sheetPresentationOf(insideSheet),
+      ...sheetPresentationOf(insideSheet, dismiss),
       title,
       headerBackVisible: false,
       headerStyle: { backgroundColor: theme.background },

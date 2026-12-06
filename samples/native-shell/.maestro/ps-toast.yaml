@@ -15,8 +15,8 @@ appId: rocks.kumiko.nativeshell
 - extendedWaitUntil:
     visible: ".*${output.maintenanceTitle}.*"
     timeout: 15000
-- tapOn:
-    id: ".*-menu"
+- tapOn: ".*${output.maintenanceTitle}.*"
+- waitForAnimationToEnd
 - tapOn: Starten
 # The second session starts the maintenance while the confirmation is open, so the device's own start has to fail.
 - runScript:

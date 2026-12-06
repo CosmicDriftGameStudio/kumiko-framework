@@ -80,9 +80,10 @@ afterEach(() => {
 const noop = (): void => {};
 
 describe("sheetPresentationOf", () => {
-  test("a page opened from inside a sheet takes the sheet's place instead of stacking a second sheet", () => {
-    expect(sheetPresentationOf(true).presentation).toBe("containedModal");
-    expect(sheetPresentationOf(false).presentation).toBe("modal");
+  test("a picker opened from inside a sheet takes the sheet's place, a task of its own rises as a sheet", () => {
+    expect(sheetPresentationOf(true, "back").presentation).toBe("containedModal");
+    expect(sheetPresentationOf(true, "close").presentation).toBe("modal");
+    expect(sheetPresentationOf(false, "back").presentation).toBe("modal");
   });
 });
 

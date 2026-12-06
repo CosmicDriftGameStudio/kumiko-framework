@@ -36,7 +36,6 @@ export function planNavigation(
   return currentIsSheet && currentIndex >= 0 ? { kind: "replace" } : { kind: "push" };
 }
 
-/** `null` removes a key. */
 /** Stack entries from the current one down to the target, counting those a plan does not see. */
 export function entriesDownTo(
   keys: readonly string[],
@@ -48,6 +47,7 @@ export function entriesDownTo(
   return current === -1 || target === -1 ? undefined : current - target;
 }
 
+/** `null` removes a key. */
 export function mergeSearchParams(
   base: SearchParams,
   updates: Readonly<Record<string, string | null>>,

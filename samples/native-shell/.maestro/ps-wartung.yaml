@@ -7,14 +7,9 @@ appId: rocks.kumiko.nativeshell
 - tapOn: Geplante Wartung
 - takeScreenshot: 12-geplante-wartung
 - tapOn:
-    id: ".*-menu"
-- takeScreenshot: 13-wartung-zeilenmenue
+    id: ".*-open"
+    index: 0
+- waitForAnimationToEnd
+- takeScreenshot: 13-wartung-detail
 - tapOn: Starten
 - takeScreenshot: 14-nach-starten
-- tapOn:
-    point: 9%,9%
-- scrollUntilVisible:
-    element: Laufende Wartung
-    timeout: 8000
-- tapOn: Laufende Wartung
-- takeScreenshot: 15-laufende-wartung-danach

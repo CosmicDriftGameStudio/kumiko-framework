@@ -14,6 +14,7 @@ import type { HeaderSearchSpec } from "./header-bridge.ts";
 import { fontFamilyStyle } from "./palette.ts";
 import { SheetChromeContext } from "./sheet-chrome-context.ts";
 import { SheetBackButton, SheetCloseButton } from "./sheet-header.tsx";
+import { SheetHeaderContext } from "./sheet-header-context.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 const sheetStyles = createThemedStyles((colors) => {
@@ -117,7 +118,8 @@ function DrawnSheet({
           keyboardDismissMode="on-drag"
           automaticallyAdjustKeyboardInsets
         >
-          {children}
+          {/* A form in here keeps its own buttons: the header it would reach belongs to the sheet below. */}
+          <SheetHeaderContext value={undefined}>{children}</SheetHeaderContext>
         </ScrollView>
         {footer === undefined ? null : <View style={styles.footer}>{footer}</View>}
       </View>

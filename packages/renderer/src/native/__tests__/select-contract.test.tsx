@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { REFERENCE_COMBOBOX_LIMIT } from "../../hooks/reference-limits.ts";
 import type { InputProps } from "../../primitives.tsx";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
@@ -10,6 +10,17 @@ await import("../test-setup/react-native-web-alias.ts");
 const { NativeInput } = await import("../input.tsx");
 const { NativeField } = await import("../field.tsx");
 const { finishModalCloseAnimation } = await import("../test-setup/modal-animation.ts");
+const { SheetChromeContext } = await import("../sheet-chrome-context.ts");
+
+function NativeSheetStandIn({
+  visible,
+  children,
+}: {
+  readonly visible: boolean;
+  readonly children: ReactNode;
+}): ReactNode {
+  return visible ? children : null;
+}
 
 afterEach(cleanup);
 
@@ -204,6 +215,18 @@ describe("Combobox native", () => {
     await finishModalCloseAnimation();
     expect(screen.queryByRole("option")).toBeNull();
     expect(screen.getByRole("combobox", { name: "Person" }).textContent).not.toContain("Anna");
+  });
+
+  test("under the system sheet the create row is left out", async () => {
+    const user = userEvent.setup();
+    render(
+      <SheetChromeContext value={NativeSheetStandIn}>
+        <ComboHarness onCreate={() => {}} createLabel="Neue Person" />
+      </SheetChromeContext>,
+    );
+    await user.click(screen.getByRole("combobox", { name: "Person" }));
+    screen.getByRole("option", { name: "Anna" });
+    expect(screen.queryByRole("button", { name: "Neue Person" })).toBeNull();
   });
 
   test("multiple toggles in options order, stays open and shows the labels joined", async () => {

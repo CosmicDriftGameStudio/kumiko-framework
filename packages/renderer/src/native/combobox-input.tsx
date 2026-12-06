@@ -16,7 +16,9 @@ import {
 import { FieldLabelContext } from "./field-context.ts";
 import { searchHintOf } from "./header-bridge.ts";
 import { fontFamilyStyle } from "./palette.ts";
+import { ReportGap } from "./placeholders.tsx";
 import { NativeSheet, SheetTextInput } from "./sheet.tsx";
+import { SheetChromeContext } from "./sheet-chrome-context.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
@@ -176,7 +178,12 @@ export function NativeComboboxInput(props: ComboboxProps): ReactNode {
     props.onChange(option.value);
     close();
   };
-  const create = props.onCreate;
+  // ponytail: under the system sheet the create window never shows. Each sheet is its own small
+  // navigator, and the system raises no second one while the picker page is up or leaving (closing
+  // first, keeping it open, a sheet of its own and an unanimated close all failed on a device).
+  // Offer it again once the sheets of a screen share one stack.
+  const createHidden = useContext(SheetChromeContext) !== undefined;
+  const create = createHidden ? undefined : props.onCreate;
   // A remote list shorter than the lookup limit is complete, so searching it would find nothing new.
   const mayHaveMore = isRemote && options.length >= REFERENCE_COMBOBOX_LIMIT;
   const showsSearch = showsSearchField({
@@ -191,6 +198,7 @@ export function NativeComboboxInput(props: ComboboxProps): ReactNode {
   const systemSearch = Platform.OS === "ios";
   return (
     <>
+      {createHidden && props.onCreate !== undefined && <ReportGap name="Input combobox onCreate" />}
       <ChoiceField
         id={props.id}
         text={text}
@@ -200,7 +208,6 @@ export function NativeComboboxInput(props: ComboboxProps): ReactNode {
         open={open}
         onPress={() => setOpen(true)}
       />
-      {/* ponytail: the picker is a second sheet, not a page pushed inside the same sheet; rebuild once sheets get their own stack */}
       <NativeSheet
         visible={open}
         title={fieldLabel ?? ""}
