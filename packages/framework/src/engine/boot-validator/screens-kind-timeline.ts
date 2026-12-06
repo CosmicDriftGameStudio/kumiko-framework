@@ -1,5 +1,6 @@
 import type { TimelineScreenDefinition } from "../types/screen.ts";
 import { bootRuleError } from "./boot-rule.ts";
+import { validateDashboardStatGroupPanel, validateHeaderRowActions } from "./screens-dashboard.ts";
 import { SCREEN_KIND_RULES } from "./screens-kind-rules.ts";
 import { rejectMissingQuery, type ScreenValidationContext } from "./screens-kind-shared.ts";
 
@@ -48,4 +49,40 @@ export function validateTimelineScreen(
     rejectMissingQuery(featureName, screenId, "timeline", lane.query);
   }
   if (screen.filter !== undefined) validateTimelineFilter(featureName, screenId, screen.filter);
+  if (screen.actionsRecordQuery !== undefined && (screen.actions ?? []).length === 0) {
+    throw bootRuleError(SCREEN_KIND_RULES.timelineActionsRecordQueryWithoutActions, {
+      message: `[Feature ${featureName}] Screen "${screenId}" (timeline) sets actionsRecordQuery without actions — only actions read its answer. Declare actions or remove actionsRecordQuery.`,
+    });
+  }
+  validateTimelinePanels(ctx, screenId, screen);
+  validateHeaderRowActions({
+    featureName,
+    screenId,
+    screenKind: "timeline",
+    detailFor: screen.detailFor,
+    actions: screen.actions,
+    allWriteHandlerQns: ctx.allWriteHandlerQns,
+    lookups: ctx,
+  });
+}
+
+function validateTimelinePanels(
+  ctx: ScreenValidationContext,
+  screenId: string,
+  screen: TimelineScreenDefinition,
+): void {
+  const featureName = ctx.feature.name;
+  const panelIds = new Set<string>();
+  const addPanelId = (id: string, context: string): void => {
+    if (panelIds.has(id)) {
+      throw bootRuleError(SCREEN_KIND_RULES.timelinePanelIdDuplicate, {
+        message: `[Feature ${featureName}] Screen "${screenId}" (timeline) has duplicate panel id "${id}" (${context}). Give each panel a unique id.`,
+      });
+    }
+    panelIds.add(id);
+  };
+  for (const panel of screen.panels ?? []) {
+    addPanelId(panel.id, panel.kind);
+    validateDashboardStatGroupPanel(featureName, screenId, panel, addPanelId, ctx.featureMap);
+  }
 }

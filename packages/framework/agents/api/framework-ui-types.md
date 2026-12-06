@@ -1027,6 +1027,9 @@ type TimelineScreenDefinition = {
   lanes: TimelineLane[];
   defaultView?: TimelineView; // Default: "quarter".
   filter?: TimelineFilter;
+  panels?: DashboardStatGroupPanel[]; // Stat groups in a row above the lanes, under the navigation; their queries get the lanes' payload of the shown window: from, to and the filter value.
+  actions?: RowAction[]; // Buttons at the right of the screen header (writeHandler, navigate, clientAction; no drawer, no rowClick); they run on an empty row unless `actionsRecordQuery` answers one.
+  actionsRecordQuery?: string; // Qualified query name; gets the lanes' payload (from, to and the filter value) and its answer is the row `actions` read their payload, params and gates from.
   slots?: ScreenSlots;
   access?: AccessRule;
 };

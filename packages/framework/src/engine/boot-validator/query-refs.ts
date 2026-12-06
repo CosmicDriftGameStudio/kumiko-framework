@@ -1,6 +1,7 @@
 import type { FieldDefinition } from "@cosmicdrift/kumiko-types/fields";
 import type { QueryHandlerDef } from "@cosmicdrift/kumiko-types/handlers";
 import type {
+  DashboardPanelDefinition,
   DashboardScreenDefinition,
   EditLayout,
   ListRowAction,
@@ -165,7 +166,7 @@ function checkDashboardQueryRefs(
     checkActionGateQueryRefs(queryHandlers, action, where);
   }
   checkDashboardHeaderNavigationQueryRefs(queryHandlers, featureName, screenId, screen);
-  checkDashboardPanelQueryRefs(queryHandlers, featureName, screenId, screen);
+  checkDashboardPanelQueryRefs(queryHandlers, featureName, screenId, screen.panels, "dashboard");
   if (screen.filter?.optionsQuery !== undefined) {
     checkQueryRef(
       queryHandlers,
@@ -205,15 +206,16 @@ function checkDashboardPanelQueryRefs(
   queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
   featureName: string,
   screenId: string,
-  screen: DashboardScreenDefinition,
+  panels: readonly DashboardPanelDefinition[],
+  screenType: "dashboard" | "timeline",
 ): void {
-  for (const panel of screen.panels) {
+  for (const panel of panels) {
     if (panel.visibleWhen !== undefined) {
       checkVisibleWhenQueryRef(
         queryHandlers,
         panel.visibleWhen.query,
         () =>
-          `[Feature ${featureName}] Screen "${screenId}" (dashboard) ${panel.kind === "screen" ? "screen-panel" : "panel"} "${panel.id}" visibleWhen`,
+          `[Feature ${featureName}] Screen "${screenId}" (${screenType}) ${panel.kind === "screen" ? "screen-panel" : "panel"} "${panel.id}" visibleWhen`,
       );
     }
     if (panel.kind === "screen" || panel.kind === "custom") continue;
@@ -223,7 +225,7 @@ function checkDashboardPanelQueryRefs(
           queryHandlers,
           stat.query,
           () =>
-            `[Feature ${featureName}] Screen "${screenId}" (dashboard) stat-group "${panel.id}" child "${stat.id}"`,
+            `[Feature ${featureName}] Screen "${screenId}" (${screenType}) stat-group "${panel.id}" child "${stat.id}"`,
         );
       }
       continue;
@@ -233,7 +235,7 @@ function checkDashboardPanelQueryRefs(
     checkQueryRef(
       queryHandlers,
       panel.query,
-      () => `[Feature ${featureName}] Screen "${screenId}" (dashboard) panel "${panel.id}"`,
+      () => `[Feature ${featureName}] Screen "${screenId}" (${screenType}) panel "${panel.id}"`,
     );
   }
 }
@@ -502,6 +504,20 @@ function checkScreenQueryRefs(
         queryHandlers,
         lane.query,
         () => `[Feature ${featureName}] Screen "${screenId}" (timeline) lane "${lane.id}"`,
+      );
+    }
+    checkDashboardPanelQueryRefs(
+      queryHandlers,
+      featureName,
+      screenId,
+      screen.panels ?? [],
+      "timeline",
+    );
+    if (screen.actionsRecordQuery !== undefined) {
+      checkQueryRef(
+        queryHandlers,
+        screen.actionsRecordQuery,
+        () => `[Feature ${featureName}] Screen "${screenId}" (timeline) actionsRecordQuery`,
       );
     }
   }
