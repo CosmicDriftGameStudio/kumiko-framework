@@ -2,85 +2,34 @@
 // preselected through `?type=`. Real HTTP against the mounted page routes.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  testRunQueueNamePrefix,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { notificationPreferenceEntity } from "../../delivery/tables.ts";
-import { createRendererFoundationFeature } from "../../renderer-foundation/feature.ts";
-import { createRendererMailHtmlFeature } from "../../renderer-mail-html/index.ts";
-import { createTemplateResolverApi } from "../../template-resolver/api.ts";
-import { createTemplateResolverFeature } from "../../template-resolver/feature.ts";
-import { templateResourceEntity } from "../../template-resolver/table.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
+import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { createInMemoryTransport } from "../../channel-email/index.ts";
 import {
   createContractTerminationRoutes,
   terminationPagePath,
 } from "../consumer-protection/termination-pages.ts";
-import { createBillingFoundationFeature } from "../feature.ts";
+import { createTerminationTestStack } from "./termination-stack.ts";
 
 let stack: TestStack;
 let ipCounter = 0;
 
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
-      createTemplateResolverFeature(),
-      createRendererFoundationFeature(),
-      createRendererMailHtmlFeature(),
-      createDeliveryFeature(),
-      createChannelEmailFeature({
-        transport: createInMemoryTransport(),
-        resolveEmail: async () => "unused@test.local",
-      }),
-      createBillingFoundationFeature({
-        baseUrl: "https://app.example.com",
-        consumerProtection: {
-          termsTextBlock: "billing-terms",
-          vatNote: { de: "Preise inkl. USt.", en: "Prices include VAT." },
-          operatorEmail: "billing@example.com",
-          legalLinks: {
-            terms: "/legal/terms",
-            withdrawal: "/legal/withdrawal",
-            privacy: "https://example.com/privacy",
-          },
-        },
-      }),
-    ],
-    extraContext: (deps) => ({
-      ...createDeliveryTestContext(deps),
-      templateResolver: createTemplateResolverApi(deps.db, deps.registry),
-    }),
-    extraRoutes: createContractTerminationRoutes(),
-    anonymousAccess: { defaultTenantId: "00000000-0000-4000-8000-000000008100" },
-    jobs: {
-      consumerLane: "worker",
-      queueNamePrefix: testRunQueueNamePrefix("termination-preselect"),
+  stack = await createTerminationTestStack({
+    emailTransport: createInMemoryTransport(),
+    consumerProtection: {
+      termsTextBlock: "billing-terms",
+      vatNote: { de: "Preise inkl. USt.", en: "Prices include VAT." },
+      operatorEmail: "billing@example.com",
+      legalLinks: {
+        terms: "/legal/terms",
+        withdrawal: "/legal/withdrawal",
+        privacy: "https://example.com/privacy",
+      },
     },
+    routes: createContractTerminationRoutes(),
+    anonymousAccess: { defaultTenantId: "00000000-0000-4000-8000-000000008100" },
+    queueNameSuffix: "termination-preselect",
   });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
-  await unsafeCreateEntityTable(stack.db, notificationPreferenceEntity);
 });
 
 afterAll(async () => {
