@@ -1,4 +1,12 @@
-import { type ComponentType, type ReactNode, useContext, useMemo, useRef, useState } from "react";
+import {
+  type ComponentRef,
+  type ComponentType,
+  type ReactNode,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   ActivityIndicator,
   Platform,
@@ -254,7 +262,7 @@ function EditableTextField(props: TextFieldProps): ReactNode {
   const fieldLabel = useContext(FieldLabelContext);
   const submitForm = useContext(FormSubmitContext);
   const editable = props.disabled !== true && props.readOnly !== true;
-  const input = useRef<TextInput>(null);
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
   const multiline = props.multiline === true;
   const minHeight = multiline
     ? Math.max(MIN_TAP_SIZE, (props.rows ?? DEFAULT_TEXTAREA_ROWS) * TEXTAREA_LINE_HEIGHT + 20)

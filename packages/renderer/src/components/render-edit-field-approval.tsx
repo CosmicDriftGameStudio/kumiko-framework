@@ -12,12 +12,12 @@ import type {
 } from "../headless/index.ts";
 import { InsideDrawerProvider } from "../inside-drawer.ts";
 import { PageHeaderSlotAvailableProvider } from "../page-header-slot.ts";
-import { NestedRenderEdit } from "./render-edit-nested.ts";
 import {
   FIELD_APPROVAL_REJECT_CHANGE,
   FIELD_APPROVAL_REQUEST_CHANGE,
   type PendingApprovalRequest,
 } from "./render-edit-logic.ts";
+import { NestedRenderEdit } from "./render-edit-nested.ts";
 import type { RenderEditModel } from "./render-edit-render-model.ts";
 import { displayTextOf } from "./render-field-control.tsx";
 
