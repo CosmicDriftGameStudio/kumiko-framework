@@ -14,9 +14,6 @@ import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT, fieldBoxStyles } from "./field-box-s
 import { fontFamilyStyle } from "./palette.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
-const MIN_TAP_SIZE = FIELD_MIN_HEIGHT;
-const MIN_FONT_SIZE = FIELD_FONT_SIZE;
-
 const sheetStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
   return StyleSheet.create({
@@ -39,13 +36,13 @@ const sheetStyles = createThemedStyles((colors) => {
       ...fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily),
     },
     close: {
-      minHeight: MIN_TAP_SIZE,
-      minWidth: MIN_TAP_SIZE,
+      minHeight: FIELD_MIN_HEIGHT,
+      minWidth: FIELD_MIN_HEIGHT,
       paddingHorizontal: 16,
       alignItems: "center",
       justifyContent: "center",
     },
-    closeLabel: { fontSize: MIN_FONT_SIZE, fontWeight: "500", color: colors.primary, ...font },
+    closeLabel: { fontSize: FIELD_FONT_SIZE, fontWeight: "500", color: colors.primary, ...font },
     scroll: { flex: 1 },
     content: { padding: 16, gap: 12 },
     footer: {
@@ -58,7 +55,7 @@ const sheetStyles = createThemedStyles((colors) => {
     textField: {
       paddingHorizontal: 12,
       paddingVertical: 10,
-      fontSize: MIN_FONT_SIZE,
+      fontSize: FIELD_FONT_SIZE,
       color: colors.foreground,
       ...font,
     },

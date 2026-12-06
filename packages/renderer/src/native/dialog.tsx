@@ -2,8 +2,9 @@ import { type ReactNode, useEffect, useRef } from "react";
 import { Alert, type AlertButton } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import type { DialogProps } from "../primitives.tsx";
-import { useConfirmFailureToast } from "./dialog-confirm.ts";
 import { SheetDialog } from "./dialog-sheet.tsx";
+import { isRenderedNode } from "./layout-helpers.tsx";
+import { useNativeToast } from "./toast.tsx";
 
 function SystemAlertDialog({
   open,
@@ -17,14 +18,18 @@ function SystemAlertDialog({
   onConfirm,
 }: DialogProps): ReactNode {
   const t = useTranslation();
-  const reportFailure = useConfirmFailureToast();
+  const toast = useNativeToast();
 
   // The system prompt is already gone after a tap, so the dialog closes on failure too.
   const confirm = async (): Promise<void> => {
     try {
       await onConfirm();
     } catch (error) {
-      reportFailure(error);
+      toast({
+        intent: "error",
+        title: t("kumiko.rowAction.failed"),
+        description: error instanceof Error ? error.message : String(error),
+      });
     } finally {
       onOpenChange(false);
     }
@@ -71,7 +76,7 @@ function SystemAlertDialog({
 }
 
 export function NativeDialog(props: DialogProps): ReactNode {
-  if (props.children !== undefined || props.typeToConfirm !== undefined) {
+  if (isRenderedNode(props.children) || props.typeToConfirm !== undefined) {
     return <SheetDialog {...props} />;
   }
   return <SystemAlertDialog {...props} />;

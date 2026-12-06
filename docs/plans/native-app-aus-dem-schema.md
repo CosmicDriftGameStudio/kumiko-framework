@@ -147,7 +147,7 @@ Der Server weiß beim Boot nicht, welche Masken eine App nativ umgesetzt hat. Da
 - `bun run check` und damit die CI: Jede handgebaute Maske erklärt ausdrücklich „nur Web“ oder „nativ umgesetzt“, wie bei der Liste aus Festlegung 3. Fehlt die Erklärung, warnt der Check mit der Liste der Masken.
 - Start der nativen App im Entwicklungsmodus: Ist eine Maske als „nativ umgesetzt“ erklärt, aber keine Komponente registriert, meldet die App das sofort.
 
-Für App-eigene Abschnitte innerhalb einer deklarativen Maske gilt seit 2026-12-06: Registriert die native App keine Komponente dafür, blendet die Hülle den Abschnitt samt Überschrift aus. Ein Hinweis „nur im Web“ steht dort nicht, weil er dem Nutzer nicht hilft und bei Apples App-Prüfung gegen die App zählt. Die Lücken-Anzeige im Entwicklungsmodus nennt den Abschnitt.
+Für App-eigene Abschnitte innerhalb einer deklarativen Maske gilt seit 2026-12-06: Registriert die native App keine Komponente dafür, blendet die Hülle den Abschnitt samt Überschrift aus. Ein Hinweis „nur im Web“ steht dort nicht, weil er dem Nutzer nicht hilft und bei Apples App-Prüfung gegen die App zählt. Die Lücken-Anzeige im Entwicklungsmodus nennt den Abschnitt. Die Regel greift bisher nur für Abschnitte im Formular. App-eigene Teile in der Fußzeile eines Formulars, im Kopf einer Liste und im Dashboard haben sie noch nicht.
 
 ### 4.4 Aufwand nach dem Entwurf
 

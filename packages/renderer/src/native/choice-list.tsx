@@ -1,11 +1,9 @@
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { groupOptions } from "../headless/option-groups.ts";
+import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT } from "./field-box-styles.ts";
 import { fontFamilyStyle } from "./palette.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
-
-const MIN_TAP_SIZE = 44;
-const MIN_FONT_SIZE = 16;
 
 export type ChoiceOption = {
   readonly value: string;
@@ -37,7 +35,7 @@ const choiceListStyles = createThemedStyles((colors) => {
     row: {
       flexDirection: "row",
       alignItems: "center",
-      minHeight: MIN_TAP_SIZE,
+      minHeight: FIELD_MIN_HEIGHT,
       gap: 8,
       paddingVertical: 8,
       borderBottomWidth: StyleSheet.hairlineWidth,
@@ -45,7 +43,7 @@ const choiceListStyles = createThemedStyles((colors) => {
     },
     rowDim: { opacity: 0.5 },
     texts: { flex: 1, gap: 2 },
-    label: { fontSize: MIN_FONT_SIZE, color: colors.foreground, ...font },
+    label: { fontSize: FIELD_FONT_SIZE, color: colors.foreground, ...font },
     description: { fontSize: 13, color: colors.mutedForeground, ...font },
     circle: {
       width: 22,
@@ -54,7 +52,7 @@ const choiceListStyles = createThemedStyles((colors) => {
       borderWidth: 1,
       borderColor: colors.borderStrong,
     },
-    check: { fontSize: MIN_FONT_SIZE, color: colors.primary, ...font },
+    check: { fontSize: FIELD_FONT_SIZE, color: colors.primary, ...font },
   });
 });
 

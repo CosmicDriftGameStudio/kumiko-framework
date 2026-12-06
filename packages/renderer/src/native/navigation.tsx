@@ -34,6 +34,7 @@ import {
   planNavigation,
   type SearchParams,
 } from "./navigation-plan.ts";
+import { stackEntryOptions } from "./sheet-header.tsx";
 import { useNativeTheme } from "./theme.tsx";
 
 type ScreenParams = {
@@ -252,19 +253,13 @@ export function NativeNavigation({
               <Stack.Screen
                 name="screen"
                 initialParams={paramsOf(initialRoute)}
-                options={({ route }) => {
-                  const asSheet = presentationFor?.(routeOf(route.params)) === "sheet";
-                  return {
+                options={({ route, navigation }) =>
+                  stackEntryOptions({
                     title: titleFor(routeOf(route.params)),
-                    // Back is an arrow only, so the title stays centred whatever the previous title is.
-                    headerBackButtonDisplayMode: "minimal",
-                    ...(asSheet && {
-                      presentation: "modal" as const,
-                      // ponytail: swipe-to-dismiss off until the form can ask about unsaved input
-                      gestureEnabled: false,
-                    }),
-                  };
-                }}
+                    asSheet: presentationFor?.(routeOf(route.params)) === "sheet",
+                    onCancel: () => navigation.goBack(),
+                  })
+                }
               >
                 {(props) => (
                   <StackEntry

@@ -199,3 +199,17 @@ describe("Dialog native: dialog with content is a sheet", () => {
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
   });
 });
+
+describe("Dialog native: conditional content", () => {
+  for (const empty of [null, false]) {
+    test(`children=${String(empty)} still asks the system, no sheet`, () => {
+      render(
+        <NativeDialog open onOpenChange={() => {}} title="Löschen?" onConfirm={() => {}}>
+          {empty}
+        </NativeDialog>,
+      );
+      expect(alertSpy).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText("Löschen?")).toBeNull();
+    });
+  }
+});

@@ -5,8 +5,6 @@ import { FieldLabelContext } from "./field-context.ts";
 import { fontFamilyStyle } from "./palette.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
-const MIN_FONT_SIZE = FIELD_FONT_SIZE;
-
 const choiceFieldStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
   return StyleSheet.create({
@@ -17,9 +15,9 @@ const choiceFieldStyles = createThemedStyles((colors) => {
       paddingVertical: 10,
       gap: 8,
     },
-    text: { flex: 1, fontSize: MIN_FONT_SIZE, color: colors.foreground, ...font },
+    text: { flex: 1, fontSize: FIELD_FONT_SIZE, color: colors.foreground, ...font },
     placeholder: { color: colors.mutedForeground },
-    chevron: { fontSize: MIN_FONT_SIZE, color: colors.mutedForeground, ...font },
+    chevron: { fontSize: FIELD_FONT_SIZE, color: colors.mutedForeground, ...font },
   });
 });
 
