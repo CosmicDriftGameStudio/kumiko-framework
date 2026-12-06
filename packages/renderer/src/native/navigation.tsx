@@ -1,7 +1,5 @@
 import {
   CommonActions,
-  DarkTheme,
-  DefaultTheme,
   type NavigationAction,
   NavigationContainer,
   type NavigationState,
@@ -12,7 +10,7 @@ import {
   createNativeStackNavigator,
   type NativeStackScreenProps,
 } from "@react-navigation/native-stack";
-import { type ReactNode, useCallback, useLayoutEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import type { FeatureSchema } from "../app/feature-schema.ts";
 import {
@@ -36,6 +34,7 @@ import {
   planNavigation,
   type SearchParams,
 } from "./navigation-plan.ts";
+import { navigationThemeOf } from "./navigation-theme.ts";
 import { RowDetailView } from "./row-detail.tsx";
 import {
   createRowDetailStore,
@@ -171,9 +170,11 @@ function RowDetailScreen({
 }): ReactNode {
   const detail = rowDetails.get(route.params.detailKey);
   const title = detail?.title;
-  useLayoutEffect(() => {
-    if (title !== undefined) navigation.setOptions({ title });
-  }, [navigation, title]);
+  const background = useNativeTheme().background;
+  // Like a list screen: the large title is switched on after the screen is up, which is when the system shows it.
+  useEffect(() => {
+    if (title !== undefined) navigation.setOptions({ title, ...largeTitleOptions(background) });
+  }, [navigation, title, background]);
   if (detail === undefined) return null;
   // An action that navigated has left this page on its own; only one that stayed puts it back.
   return (
@@ -299,21 +300,7 @@ export function NativeNavigation({
 
   const theme = useNativeTheme();
   const [rowDetails] = useState(createRowDetailStore);
-  // Without it the header keeps the light system look in dark mode.
-  const navigationTheme = useMemo(() => {
-    const base = theme.dark ? DarkTheme : DefaultTheme;
-    return {
-      ...base,
-      colors: {
-        ...base.colors,
-        primary: theme.primary,
-        background: theme.background,
-        card: theme.card,
-        text: theme.foreground,
-        border: theme.borderStrong,
-      },
-    };
-  }, [theme]);
+  const navigationTheme = useMemo(() => navigationThemeOf(theme), [theme]);
 
   return (
     <NavigationContainer ref={containerRef} onStateChange={onStateChange} theme={navigationTheme}>
@@ -350,7 +337,6 @@ export function NativeNavigation({
                 options={({ route }) => ({
                   title: rowDetails.get(route.params.detailKey)?.title ?? "",
                   headerBackButtonDisplayMode: "minimal",
-                  ...largeTitleOptions(theme.background),
                 })}
               >
                 {(props) => <RowDetailScreen {...props} rowDetails={rowDetails} />}

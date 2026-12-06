@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { extensionSectionName, useExtensionSectionComponent } from "../app/extension-sections.tsx";
 import type { FormValues } from "../headless/index.ts";
 import { renderEditLayout } from "./render-edit-layout.tsx";
+import { registerRenderEdit } from "./render-edit-nested.ts";
 import { deriveFooterFlags, deriveLayoutFlags } from "./render-edit-layout-flags.ts";
 import {
   type RenderEditEngine,
@@ -101,3 +102,5 @@ export function RenderEdit<TValues extends FormValues, TCtx = unknown>(
     <FieldIdScopeProvider value={fieldIdScope}>{renderEditLayout(model)}</FieldIdScopeProvider>
   );
 }
+
+registerRenderEdit(RenderEdit);

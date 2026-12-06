@@ -8,13 +8,9 @@
       "bundleIdentifier": "rocks.kumiko.nativeshell",
       "infoPlist": {
         "CFBundleDevelopmentRegion": "de",
-        "CFBundleLocalizations": [
-          "de"
-        ]
+        "CFBundleLocalizations": ["de"]
       }
     },
-    "plugins": [
-      "expo-status-bar"
-    ]
+    "plugins": ["expo-status-bar"]
   }
 }

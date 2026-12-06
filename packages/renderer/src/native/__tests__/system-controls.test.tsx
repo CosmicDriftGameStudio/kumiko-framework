@@ -4,7 +4,6 @@ import userEvent from "@testing-library/user-event";
 import type { ReactElement, ReactNode } from "react";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 import type {
-  NativeSymbolName,
   NativeSystemControls,
   SystemMenuAction,
   SystemSwipeAction,
@@ -16,6 +15,7 @@ const { NativeField } = await import("../field.tsx");
 const { NativeInput } = await import("../input.tsx");
 const { NativeToastHost, useNativeToast } = await import("../toast.tsx");
 const { SystemControlsContext } = await import("../system-controls.ts");
+const { COLORS } = await import("../palette.ts");
 const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
 
 afterEach(cleanup);
@@ -52,7 +52,7 @@ function StandInSwipeRow({
   return children;
 }
 
-function StandInSymbol({ name }: { readonly name: NativeSymbolName }): ReactNode {
+function StandInSymbol({ name }: { readonly name: string }): ReactNode {
   return <span data-testid="symbol">{name}</span>;
 }
 
@@ -128,9 +128,9 @@ describe("system controls", () => {
         />,
       ),
     );
-    expect(swipes[0]?.map((action) => [action.id, action.destructive])).toEqual([
-      ["print", false],
-      ["delete", true],
+    expect(swipes[0]?.map((action) => [action.id, action.color])).toEqual([
+      ["print", COLORS.primary],
+      ["delete", COLORS.destructive],
     ]);
   });
 
@@ -142,7 +142,7 @@ describe("system controls", () => {
     expect(plain.container.textContent).toContain("›");
     plain.unmount();
     render(withControls({ Symbol: StandInSymbol }, table));
-    expect(screen.getByTestId("symbol").textContent).toBe("chevron.right");
+    expect(screen.getByTestId("symbol").textContent).toBe("chevron-right");
   });
 
   test("a success toast gives the haptic feedback, an error does not", () => {

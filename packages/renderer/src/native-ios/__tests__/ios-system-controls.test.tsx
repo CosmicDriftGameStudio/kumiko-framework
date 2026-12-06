@@ -32,7 +32,9 @@ mock.module("react-native-gesture-handler", () => ({ GestureHandlerRootView: Pas
 mock.module("react-native-gesture-handler/ReanimatedSwipeable", () => ({ default: PassThrough }));
 
 await import("../../native/test-setup/react-native-web-alias.ts");
-const { iosSystemControls, IOS_SYMBOL_NAMES } = await import("../ios-system-controls.tsx");
+const { iosSystemControls } = await import("../ios-system-controls.tsx");
+const { sfSymbolFor } = await import("../symbols.ts");
+const { NAV_ICON_KEYS } = await import("@cosmicdrift/kumiko-types/nav-icon");
 
 afterEach(cleanup);
 
@@ -70,8 +72,12 @@ describe("iosSystemControls", () => {
     ]);
   });
 
-  test("lists every symbol the core asks for, and brings no symbol itself", () => {
-    expect(IOS_SYMBOL_NAMES).toEqual(["chevron.right", "chevron.up.chevron.down", "checkmark"]);
+  test("the table translates a neutral key, knows every menu icon and draws nothing for the unknown", () => {
+    expect(sfSymbolFor("bell")).toBe("bell");
+    expect(sfSymbolFor("chevron-up-down")).toBe("chevron.up.chevron.down");
+    expect(NAV_ICON_KEYS.filter((key) => sfSymbolFor(key) === undefined)).toEqual([]);
+    expect(sfSymbolFor("no-such-icon")).toBeUndefined();
+    expect(sfSymbolFor("constructor")).toBeUndefined();
     expect(iosSystemControls.Symbol).toBeUndefined();
   });
 });

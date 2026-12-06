@@ -3,7 +3,7 @@ import { type ComponentProps, isValidElement, type ReactNode } from "react";
 import { needsActionConfirm } from "../components/render-edit-action-button.tsx";
 import { ToolbarActionView } from "../components/render-list-toolbar-action.tsx";
 import type { ButtonProps, InputProps } from "../primitives.tsx";
-import type { HeaderButtonSpec, HeaderSearchSpec } from "./header-bridge.ts";
+import { type HeaderButtonSpec, type HeaderSearchSpec, searchHintOf } from "./header-bridge.ts";
 import { flattenChildren } from "./layout-helpers.tsx";
 
 // The neutral list names its create button by this test id; there is no other marker on it.
@@ -85,6 +85,8 @@ export function searchSpecOf(toolbarStart: ReactNode): HeaderSearchSpec | undefi
   if (!isValidElement<InputProps>(toolbarStart)) return undefined;
   const input = toolbarStart.props;
   if (input.kind !== "text") return undefined;
-  // The system field shows its own magnifier; a trailing ellipsis in the text only repeats "search".
-  return { placeholder: input.placeholder?.replace(/[.…]+$/, ""), onChangeText: input.onChange };
+  return {
+    placeholder: input.placeholder === undefined ? undefined : searchHintOf(input.placeholder),
+    onChangeText: input.onChange,
+  };
 }

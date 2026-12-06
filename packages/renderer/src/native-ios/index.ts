@@ -1,1 +1,2 @@
-export { IOS_SYMBOL_NAMES, iosSystemControls } from "./ios-system-controls.tsx";
+export { iosSystemControls } from "./ios-system-controls.tsx";
+export { sfSymbolFor } from "./symbols.ts";

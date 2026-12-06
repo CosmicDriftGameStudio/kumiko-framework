@@ -112,3 +112,23 @@ export function sheetTitleOf(
   if (title === mainLabel) return "";
   return cancelLabel.length + title.length + mainLabel.length > SHEET_BAR_MAX_CHARS ? "" : title;
 }
+
+/** The system's own left button: an arrow for a sheet opened from another one, "Cancel" otherwise. */
+export function sheetLeftItemOptions(args: {
+  readonly dismiss: "close" | "back";
+  readonly cancelLabel: string;
+  readonly backLabel: string;
+  readonly onClose: () => void;
+}): NativeStackNavigationOptions {
+  const item =
+    args.dismiss === "back"
+      ? {
+          type: "button" as const,
+          label: args.backLabel,
+          accessibilityLabel: args.backLabel,
+          icon: { type: "sfSymbol" as const, name: "chevron.left" as const },
+          onPress: args.onClose,
+        }
+      : { type: "button" as const, label: args.cancelLabel, onPress: args.onClose };
+  return { unstable_headerLeftItems: () => [item] };
+}

@@ -1,24 +1,24 @@
 import type { ReactNode } from "react";
 import { StyleSheet, Text } from "react-native";
-import type { NativeSymbolName } from "./system-controls.ts";
 import { useSystemControls } from "./system-controls.ts";
 import { useNativeTheme } from "./theme.tsx";
 
-const FALLBACK_GLYPH: Readonly<Record<NativeSymbolName, string>> = {
-  "chevron.right": "›",
-  "chevron.up.chevron.down": "⌃",
-  checkmark: "✓",
+const FALLBACK_GLYPH: Readonly<Record<string, string>> = {
+  "chevron-right": "›",
+  "chevron-up-down": "⌃",
+  check: "✓",
+  plus: "+",
 };
 
 const styles = StyleSheet.create({ glyph: { textAlign: "center" } });
 
-/** The system symbol when the binding brings one, else a text glyph of the same meaning. */
+/** The system symbol when the binding brings one, else a text glyph of the same meaning; an unknown key draws nothing. */
 export function ControlSymbol({
   name,
   size,
   color,
 }: {
-  readonly name: NativeSymbolName;
+  readonly name: string;
   readonly size: number;
   readonly color?: string;
 }): ReactNode {
@@ -26,7 +26,7 @@ export function ControlSymbol({
   const theme = useNativeTheme();
   const tint = color ?? theme.mutedForeground;
   if (SymbolControl !== undefined) return <SymbolControl name={name} size={size} color={tint} />;
-  return (
-    <Text style={[styles.glyph, { fontSize: size, color: tint }]}>{FALLBACK_GLYPH[name]}</Text>
-  );
+  const glyph = FALLBACK_GLYPH[name];
+  if (glyph === undefined) return null;
+  return <Text style={[styles.glyph, { fontSize: size, color: tint }]}>{glyph}</Text>;
 }

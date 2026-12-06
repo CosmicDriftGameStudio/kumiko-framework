@@ -1,5 +1,5 @@
 import { type ReactNode, useContext, useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { REFERENCE_SEARCH_DEBOUNCE_MS } from "../hooks/reference-limits.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { InputProps } from "../primitives.tsx";
@@ -11,11 +11,22 @@ import {
   toChoiceOptions,
 } from "./choice-list.tsx";
 import { FieldLabelContext } from "./field-context.ts";
+import { searchHintOf } from "./header-bridge.ts";
 import { fontFamilyStyle } from "./palette.ts";
 import { NativeSheet, SheetTextInput } from "./sheet.tsx";
+import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 const SEARCH_MIN_OPTIONS = 8;
+
+/** A search field only helps with many options, while a search is running, or when more pages load behind it. */
+export function showsSearchField(args: {
+  readonly optionCount: number;
+  readonly query: string;
+  readonly loadsMore: boolean;
+}): boolean {
+  return args.loadsMore || args.query !== "" || args.optionCount >= SEARCH_MIN_OPTIONS;
+}
 
 type ComboboxProps = Extract<InputProps, { kind: "combobox" }>;
 
@@ -24,6 +35,7 @@ const comboboxStyles = createThemedStyles((colors) => {
   return StyleSheet.create({
     note: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 8 },
     noteText: { fontSize: 15, color: colors.mutedForeground, ...font },
+    createRow: { flexDirection: "row", alignItems: "center", gap: 8 },
     createLabel: { fontSize: 16, fontWeight: "500", color: colors.primary, ...font },
   });
 });
@@ -117,10 +129,17 @@ function CreateRow({
 }): ReactNode {
   const styles = useThemedStyles(comboboxStyles);
   const list = useThemedStyles(choiceListStyles);
+  const theme = useNativeTheme();
   return (
     <View style={list.group}>
-      <Pressable role="button" onPress={onCreate} style={list.row}>
-        <Text style={styles.createLabel}>{`+ ${label}`}</Text>
+      <Pressable
+        role="button"
+        accessibilityLabel={label}
+        onPress={onCreate}
+        style={[list.row, styles.createRow]}
+      >
+        <ControlSymbol name="plus" size={18} color={theme.primary} />
+        <Text style={styles.createLabel}>{label}</Text>
       </Pressable>
     </View>
   );
@@ -155,7 +174,12 @@ export function NativeComboboxInput(props: ComboboxProps): ReactNode {
     close();
   };
   const create = props.onCreate;
-  const showsSearch = isRemote || options.length >= SEARCH_MIN_OPTIONS;
+  const showsSearch = showsSearchField({ optionCount: options.length, query, loadsMore: isRemote });
+  const searchHint = searchHintOf(
+    props.searchPlaceholder ?? t("kumiko.combobox.search-placeholder"),
+  );
+  // The iPhone sheet has the system search field in its bar; the drawn one keeps a field in the content.
+  const systemSearch = Platform.OS === "ios";
   return (
     <>
       <ChoiceField
@@ -168,8 +192,18 @@ export function NativeComboboxInput(props: ComboboxProps): ReactNode {
         onPress={() => setOpen(true)}
       />
       {/* ponytail: the picker is a second sheet, not a page pushed inside the same sheet; rebuild once sheets get their own stack */}
-      <NativeSheet visible={open} title={fieldLabel ?? ""} onClose={close} dismiss="back">
-        {showsSearch && (
+      <NativeSheet
+        visible={open}
+        title={fieldLabel ?? ""}
+        onClose={close}
+        dismiss="back"
+        search={
+          showsSearch && systemSearch
+            ? { placeholder: searchHint, onChangeText: setQuery }
+            : undefined
+        }
+      >
+        {showsSearch && !systemSearch && (
           <SheetTextInput
             value={query}
             onChangeText={setQuery}

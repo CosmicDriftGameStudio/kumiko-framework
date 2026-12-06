@@ -1,6 +1,7 @@
-import type { ReactNode } from "react";
+import { lazy, type ReactNode, Suspense } from "react";
 import {
   Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -10,6 +11,7 @@ import {
 } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import { FIELD_FONT_SIZE, fieldBoxStyles } from "./field-box-styles.ts";
+import type { HeaderSearchSpec } from "./header-bridge.ts";
 import { fontFamilyStyle } from "./palette.ts";
 import { SheetBackButton, SheetCloseButton } from "./sheet-header.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
@@ -57,6 +59,8 @@ const sheetStyles = createThemedStyles((colors) => {
 });
 
 export type SheetProps = {
+  /** The system search field in the bar; iPhone only, the drawn sheet leaves its search to the content. */
+  readonly search?: HeaderSearchSpec | undefined;
   readonly visible: boolean;
   readonly title: string;
   readonly onClose: () => void;
@@ -68,7 +72,21 @@ export type SheetProps = {
 };
 
 /** A page sheet over the screen; the Modal stays in the React tree, so theme, locale and toast contexts reach its content. */
-export function NativeSheet({
+// Loaded on demand: the system navigation pulls in native modules that only exist on the device.
+const SystemHeaderSheet = lazy(() =>
+  import("./system-sheet.tsx").then((module) => ({ default: module.SystemHeaderSheet })),
+);
+
+export function NativeSheet(props: SheetProps): ReactNode {
+  if (Platform.OS !== "ios") return <DrawnSheet {...props} />;
+  return (
+    <Suspense fallback={null}>
+      <SystemHeaderSheet {...props} />
+    </Suspense>
+  );
+}
+
+function DrawnSheet({
   visible,
   title,
   onClose,

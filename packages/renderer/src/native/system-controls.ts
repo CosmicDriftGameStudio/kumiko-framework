@@ -1,7 +1,8 @@
+import type { NavIconKey } from "@cosmicdrift/kumiko-types/nav-icon";
 import { type ComponentType, createContext, type ReactNode, useContext } from "react";
 
-/** SF Symbol names the core asks for; the binding draws them. */
-export type NativeSymbolName = "chevron.right" | "chevron.up.chevron.down" | "checkmark";
+/** Neutral symbol keys: the menu icon vocabulary plus the one the core draws itself; the binding maps them to its glyphs. */
+export type NativeSymbolName = NavIconKey | "chevron-up-down";
 
 export type SystemMenuAction = {
   readonly id: string;
@@ -10,12 +11,16 @@ export type SystemMenuAction = {
   /** Shown with a check mark. */
   readonly checked?: boolean;
   readonly disabled?: boolean;
+  /** Neutral symbol key. */
+  readonly symbol?: string;
 };
 
 export type SystemSwipeAction = {
   readonly id: string;
   readonly label: string;
-  readonly destructive: boolean;
+  /** Resolved by the core from the theme: primary, neutral grey or the danger color. */
+  readonly color: string;
+  readonly symbol?: string;
   readonly run: () => void;
 };
 
@@ -39,7 +44,8 @@ export type NativeSystemControls = {
     readonly children: ReactNode;
   }>;
   readonly Symbol?: ComponentType<{
-    readonly name: NativeSymbolName;
+    /** A neutral key; one the binding does not know draws nothing. */
+    readonly name: string;
     readonly size: number;
     readonly color: string;
   }>;

@@ -22,8 +22,10 @@ export function NativeSelectInput(props: SelectProps): ReactNode {
   const [open, setOpen] = useState(false);
   const options = toChoiceOptions(props.options);
   const current = options.find((option) => option.value === props.value);
+  const opensMenu = Menu !== undefined && options.length <= SYSTEM_SHEET_MAX_OPTIONS;
   const field = (
     <ChoiceField
+      opensMenu={opensMenu}
       id={props.id}
       text={current?.label ?? t("kumiko.field.none")}
       showsPlaceholder={current === undefined}
@@ -31,7 +33,6 @@ export function NativeSelectInput(props: SelectProps): ReactNode {
       hasError={props.hasError}
       open={open}
       onPress={(row) => {
-        // ponytail: the system menu with a check mark, once the iPhone binding has its own package
         if (Platform.OS !== "ios" || options.length > SYSTEM_SHEET_MAX_OPTIONS) {
           setOpen(true);
           return;
@@ -50,7 +51,7 @@ export function NativeSelectInput(props: SelectProps): ReactNode {
   );
   return (
     <>
-      {Menu !== undefined && options.length <= SYSTEM_SHEET_MAX_OPTIONS ? (
+      {Menu !== undefined && opensMenu ? (
         <Menu
           actions={options.map((option) => ({
             id: option.value,

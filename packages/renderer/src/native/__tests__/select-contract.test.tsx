@@ -185,7 +185,7 @@ describe("Combobox native", () => {
     const onCreate = mock(() => {});
     render(<ComboHarness onCreate={onCreate} createLabel="Neue Person" />);
     await user.click(screen.getByRole("combobox", { name: "Person" }));
-    await user.click(screen.getByRole("button", { name: "+ Neue Person" }));
+    await user.click(screen.getByRole("button", { name: "Neue Person" }));
     expect(onCreate).toHaveBeenCalledTimes(1);
     await finishModalCloseAnimation();
     expect(screen.queryByRole("option")).toBeNull();

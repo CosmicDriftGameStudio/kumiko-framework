@@ -4,28 +4,21 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import ReanimatedSwipeable from "react-native-gesture-handler/ReanimatedSwipeable";
 import HapticFeedback from "react-native-haptic-feedback";
-import type {
-  NativeSymbolName,
-  NativeSystemControls,
-  SystemHapticKind,
-  SystemMenuAction,
-  SystemSwipeAction,
+import {
+  type NativeSystemControls,
+  type SystemHapticKind,
+  type SystemMenuAction,
+  type SystemSwipeAction,
+  useSystemControls,
 } from "../native/system-controls.ts";
-
-/** The SF Symbols the core asks for; an app's `Symbol` entry draws exactly these. */
-export const IOS_SYMBOL_NAMES: readonly NativeSymbolName[] = [
-  "chevron.right",
-  "chevron.up.chevron.down",
-  "checkmark",
-];
+import { sfSymbolFor } from "./symbols.ts";
 
 const SWIPE_ACTION_WIDTH = 96;
-const DESTRUCTIVE_COLOR = "#D92D20";
-const NEUTRAL_COLOR = "#6B7280";
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  action: { width: SWIPE_ACTION_WIDTH, alignItems: "center", justifyContent: "center" },
+  actions: { flexDirection: "row-reverse" },
+  action: { width: SWIPE_ACTION_WIDTH, alignItems: "center", justifyContent: "center", gap: 5 },
   actionLabel: { color: "#FFFFFF", fontSize: 13, fontWeight: "600" },
 });
 
@@ -35,7 +28,9 @@ const HAPTIC_TYPE: Readonly<Record<SystemHapticKind, "notificationSuccess" | "im
 };
 
 function menuActionOf(action: SystemMenuAction): MenuAction {
+  const image = action.symbol === undefined ? undefined : sfSymbolFor(action.symbol);
   return {
+    ...(image !== undefined && { image }),
     id: action.id,
     title: action.title,
     state: action.checked === true ? "on" : "off",
@@ -72,24 +67,25 @@ function IosSwipeRow({
   readonly actions: readonly SystemSwipeAction[];
   readonly children: ReactNode;
 }): ReactNode {
+  const { Symbol: SymbolControl } = useSystemControls();
   // ponytail: no full-swipe shortcut; add it when a list needs one-gesture primary actions
   return (
     <ReanimatedSwipeable
       friction={1}
       rightThreshold={SWIPE_ACTION_WIDTH / 2}
       renderRightActions={() => (
-        <View style={{ flexDirection: "row" }}>
+        <View style={styles.actions}>
           {actions.map((action) => (
             <Pressable
               key={action.id}
               role="button"
               accessibilityLabel={action.label}
               onPress={action.run}
-              style={[
-                styles.action,
-                { backgroundColor: action.destructive ? DESTRUCTIVE_COLOR : NEUTRAL_COLOR },
-              ]}
+              style={[styles.action, { backgroundColor: action.color }]}
             >
+              {action.symbol === undefined || SymbolControl === undefined ? null : (
+                <SymbolControl name={action.symbol} size={22} color="#FFFFFF" />
+              )}
               <Text numberOfLines={1} style={styles.actionLabel}>
                 {action.label}
               </Text>

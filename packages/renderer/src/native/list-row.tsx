@@ -17,10 +17,13 @@ import { useReportGap } from "./placeholders.tsx";
 import { offeredActions } from "./row-actions.ts";
 import { RowDetailContext, type RowDetailEntry } from "./row-detail-store.ts";
 import { RowMenu } from "./row-menu.tsx";
+import { RowOpener } from "./row-opener.tsx";
 import { RowSwipe } from "./row-swipe.tsx";
+import { ScreenIconContext } from "./screen-icon-context.ts";
+import { useSystemControls } from "./system-controls.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
-import { toneColors } from "./tone-colors.ts";
+import { toneFill } from "./tone-colors.ts";
 
 const TILE_SIZE = 44;
 const ROW_INSET = 16;
@@ -88,11 +91,16 @@ function MetaLine({
 function StatusTile({ tone }: { readonly tone: ReturnType<typeof statusToneOf> }): ReactNode {
   const styles = useThemedStyles(rowStyles);
   const theme = useNativeTheme();
-  // ponytail: a symbol per state value once native icons exist; a dot stands in
-  const fill = tone === undefined ? theme.mutedForeground : toneColors(theme, tone).text;
+  const { Symbol: SymbolControl } = useSystemControls();
+  const icon = useContext(ScreenIconContext);
+  const fill = toneFill(theme, tone ?? "muted");
   return (
     <View style={[styles.tile, { backgroundColor: fill }]}>
-      <View style={styles.tileDot} />
+      {icon !== undefined && SymbolControl !== undefined ? (
+        <ControlSymbol name={icon} size={22} color="#ffffff" />
+      ) : (
+        <View style={styles.tileDot} />
+      )}
     </View>
   );
 }
@@ -213,7 +221,7 @@ function RowContent({
       <RowText columns={props.columns} row={row} locale={locale} />
       <View style={styles.trailing}>
         {time === "" ? null : <Text style={styles.time}>{time}</Text>}
-        {opens ? <ControlSymbol name="chevron.right" size={20} /> : null}
+        {opens ? <ControlSymbol name="chevron-right" size={20} /> : null}
       </View>
     </>
   );
@@ -298,14 +306,15 @@ export function ListRow({
             />
           )}
           {open !== undefined ? (
-            <Pressable
-              role="button"
+            <RowOpener
               testID={`${rowTestId}-open`}
               style={styles.opener}
               onPress={open}
+              row={row}
+              actions={detailOpener === undefined ? [] : actions}
             >
               {content}
-            </Pressable>
+            </RowOpener>
           ) : (
             <View style={styles.opener}>{content}</View>
           )}

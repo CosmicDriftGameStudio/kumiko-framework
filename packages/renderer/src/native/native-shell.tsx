@@ -12,7 +12,9 @@ import { lastSegment, useTranslation } from "../index.ts";
 import { HomeList, type WorkspaceChoice } from "./native-home.tsx";
 import { GapFooter, ScreenEntry } from "./native-screen-entry.tsx";
 import type { NativeAppUser } from "./native-session.ts";
+import { collectScreenIcons } from "./nav-icons.ts";
 import { NativeNavigation } from "./navigation.tsx";
+import { ScreenIconContext } from "./screen-icon-context.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
 import { HOME_SCREEN_ID } from "./shell-shared.ts";
 
@@ -73,11 +75,14 @@ export function NativeShell({
   app,
   user,
   showGaps,
+  appName,
   onSignOut,
 }: {
   readonly app: AppSchema;
   readonly user: NativeAppUser;
   readonly showGaps: boolean;
+  /** The large title of the start page. */
+  readonly appName?: string | undefined;
   readonly onSignOut: () => void;
 }): ReactNode {
   const t = useTranslation();
@@ -87,13 +92,14 @@ export function NativeShell({
     collectScreenLabels(nodes, byScreen);
     return byScreen;
   }, [nodes]);
+  const icons = useMemo(() => collectScreenIcons(nodes), [nodes]);
   return (
     <NativeNavigation
       initialRoute={{ screenId: HOME_SCREEN_ID }}
       features={app.features}
       titleFor={(route) =>
         route.screenId === HOME_SCREEN_ID
-          ? t("kumiko.native.menu")
+          ? (appName ?? t("kumiko.native.menu"))
           : screenTitle(route.screenId, labels, t)
       }
       presentationFor={(route) => (isActionFormScreen(app, route.screenId) ? "sheet" : "card")}
@@ -102,7 +108,9 @@ export function NativeShell({
           <HomeList nodes={nodes} workspaceChoice={choice} onSignOut={onSignOut} />
         ) : (
           <ScreenTitleContext value={screenTitle(route.screenId, labels, t)}>
-            <ScreenEntry app={app} route={route} />
+            <ScreenIconContext value={icons.get(route.screenId)}>
+              <ScreenEntry app={app} route={route} />
+            </ScreenIconContext>
           </ScreenTitleContext>
         )
       }

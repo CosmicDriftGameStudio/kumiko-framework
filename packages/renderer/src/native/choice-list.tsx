@@ -88,7 +88,7 @@ function ChoiceRow({
         )}
       </View>
       {selected ? (
-        <ControlSymbol name="checkmark" size={FIELD_FONT_SIZE + 4} color={theme.primary} />
+        <ControlSymbol name="check" size={FIELD_FONT_SIZE + 4} color={theme.primary} />
       ) : null}
     </Pressable>
   );

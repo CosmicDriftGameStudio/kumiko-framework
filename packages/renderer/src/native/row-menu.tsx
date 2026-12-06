@@ -10,6 +10,7 @@ import {
   actionSheetOptions,
 } from "./row-action-sheet.ts";
 import { triggerWithConfirm, useReportRowFailure } from "./row-actions.ts";
+import { systemMenuActionsOf } from "./row-opener.tsx";
 import { useSystemControls } from "./system-controls.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
@@ -83,12 +84,7 @@ export function RowMenu({
   if (Menu !== undefined) {
     return (
       <Menu
-        actions={actions.map((action) => ({
-          id: action.id,
-          title: action.label,
-          destructive: action.style === "danger",
-          disabled: action.isDisabled?.(row) === true,
-        }))}
+        actions={systemMenuActionsOf(actions, row)}
         onPick={(id) => {
           const action = actions.find((candidate) => candidate.id === id);
           if (action !== undefined) triggerWithConfirm(action, row, t, reportFailure);

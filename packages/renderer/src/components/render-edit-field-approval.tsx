@@ -12,7 +12,7 @@ import type {
 } from "../headless/index.ts";
 import { InsideDrawerProvider } from "../inside-drawer.ts";
 import { PageHeaderSlotAvailableProvider } from "../page-header-slot.ts";
-import { RenderEdit } from "./render-edit.tsx";
+import { NestedRenderEdit } from "./render-edit-nested.ts";
 import {
   FIELD_APPROVAL_REJECT_CHANGE,
   FIELD_APPROVAL_REQUEST_CHANGE,
@@ -308,7 +308,7 @@ function FieldApprovalDrawer<TValues extends FormValues, TCtx>({
       >
         <PageHeaderSlotAvailableProvider value={false}>
           <InsideDrawerProvider value={true}>
-            <RenderEdit
+            <NestedRenderEdit
               screen={drawerScreen}
               entity={props.entity}
               featureName={props.featureName}

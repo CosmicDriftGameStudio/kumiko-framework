@@ -37,6 +37,8 @@ export type ChoiceFieldProps = {
   readonly disabled?: boolean | undefined;
   readonly hasError?: boolean | undefined;
   readonly open: boolean;
+  /** The row opens a system menu in place, not a sheet: it shows the up/down symbol. */
+  readonly opensMenu?: boolean | undefined;
   /** Gets the tapped row, for a sheet that unfolds from it. */
   readonly onPress: (row: HostInstance | null) => void;
 };
@@ -61,6 +63,7 @@ function ChoiceFieldRow({
   showsPlaceholder,
   disabled,
   open,
+  opensMenu,
   onPress,
   rowRef,
 }: ChoiceFieldProps & RowRef & { readonly chrome: FieldChrome }): ReactNode {
@@ -93,7 +96,12 @@ function ChoiceFieldRow({
           </Text>
         </>
       )}
-      {blocked ? null : <ControlSymbol name="chevron.right" size={FIELD_FONT_SIZE} />}
+      {blocked ? null : (
+        <ControlSymbol
+          name={opensMenu === true ? "chevron-up-down" : "chevron-right"}
+          size={FIELD_FONT_SIZE}
+        />
+      )}
     </Pressable>
   );
 }
@@ -132,7 +140,7 @@ function ChoiceFieldBox({
       ]}
     >
       <Text style={[styles.text, showsPlaceholder ? styles.placeholder : undefined]}>{text}</Text>
-      {blocked ? null : <ControlSymbol name="chevron.right" size={FIELD_FONT_SIZE} />}
+      {blocked ? null : <ControlSymbol name="chevron-right" size={FIELD_FONT_SIZE} />}
     </Pressable>
   );
 }

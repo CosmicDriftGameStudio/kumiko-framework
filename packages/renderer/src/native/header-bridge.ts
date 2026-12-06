@@ -134,3 +134,6 @@ export function sheetStoreOf(control: Pick<ScreenHeaderControl, "setSpec">): She
       }),
   };
 }
+
+/** The system search field draws its own magnifier; a trailing ellipsis in the hint only repeats it. */
+export const searchHintOf = (text: string): string => text.replace(/[.…]+$/, "");

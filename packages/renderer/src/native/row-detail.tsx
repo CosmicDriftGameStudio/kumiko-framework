@@ -7,7 +7,7 @@ import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { offeredActions, triggerWithConfirm, useReportRowFailure } from "./row-actions.ts";
 import type { RowDetail, RowDetailEntry } from "./row-detail-store.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
-import { toneColors } from "./tone-colors.ts";
+import { toneFill } from "./tone-colors.ts";
 
 const detailStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
@@ -60,7 +60,7 @@ function EntryRow({ entry }: { readonly entry: RowDetailEntry }): ReactNode {
       <Text style={styles.label}>{entry.label}</Text>
       <View style={styles.value}>
         {entry.tone === undefined ? null : (
-          <View style={[styles.dot, { backgroundColor: toneColors(theme, entry.tone).text }]} />
+          <View style={[styles.dot, { backgroundColor: toneFill(theme, entry.tone) }]} />
         )}
         <Text style={styles.valueText}>{entry.value}</Text>
       </View>

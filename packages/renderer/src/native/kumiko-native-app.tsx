@@ -65,6 +65,8 @@ export type KumikoNativeAppProps = {
   readonly locale?: string;
   /** Language packs the app brings, e.g. `localeDeClient().translations`; they count for the language choice. */
   readonly translations?: readonly TranslationsByLocale[];
+  /** Shown as the large title of the start page. */
+  readonly appName?: string;
   /** Footer with the placeholders met on the open screen. Default true. */
   readonly showGaps?: boolean;
   /** Receives the machine-readable `KUMIKO_NATIVE_GAPS {...}` line whenever a screen reports gaps. */
@@ -251,6 +253,7 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
                                   app={schema.app}
                                   user={user}
                                   showGaps={showGaps}
+                                  {...(props.appName !== undefined && { appName: props.appName })}
                                   onSignOut={signOut}
                                 />
                               ) : (
