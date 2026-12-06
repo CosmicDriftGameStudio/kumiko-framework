@@ -53,3 +53,11 @@ export function formatMoney(
     ...(options.notation && { notation: options.notation }),
   }).format(amountMinor / 10 ** decimals);
 }
+
+export function minorToMajor(amountMinor: number, currency: string): number {
+  return amountMinor / 10 ** currencyDecimals(currency);
+}
+
+export function majorToMinor(amountMajor: number, currency: string): number {
+  return Math.round(amountMajor * 10 ** currencyDecimals(currency));
+}

@@ -47,6 +47,15 @@ function createScreenTextResolver(
   };
 }
 
+/** The name a create/edit form shows as its heading, or undefined when the screen has no title text. */
+export function screenTitleOf(
+  translate: Translate,
+  screenId: string,
+  formMode: "create" | "view" | "edit",
+): string | undefined {
+  return createScreenTextResolver(translate, screenId, formMode)("title");
+}
+
 // In tabs mode (hideSectionTitles) screen.description is dropped — the head
 // card carries it — but an explicit subtitle i18n override has no other
 // source there, so it stays unless it merely resolves to the description.
@@ -110,7 +119,8 @@ function deriveFormTitleTexts<TValues extends FormValues, TCtx>(
       ? resolveRecordTitle(props.initial[screen.recordTitleField])
       : undefined;
   const resolveScreenText = createScreenTextResolver(translate, props.i18nScreenId, formMode);
-  const plainFormTitle = resolveScreenText("title") ?? props.i18nScreenId;
+  const plainFormTitle =
+    screenTitleOf(translate, props.i18nScreenId, formMode) ?? props.i18nScreenId;
   const formTitle = resolveTitleTemplate(
     screen.titleTemplate,
     form.snapshot.values,

@@ -15,11 +15,23 @@ const { SheetChromeContext } = await import("../sheet-chrome-context.ts");
 function NativeSheetStandIn({
   visible,
   children,
+  addAction,
 }: {
   readonly visible: boolean;
   readonly children: ReactNode;
+  readonly addAction?: { readonly label: string; readonly onPress: () => void } | undefined;
 }): ReactNode {
-  return visible ? children : null;
+  if (!visible) return null;
+  return (
+    <>
+      <header>
+        {addAction === undefined ? null : (
+          <button type="button" aria-label={addAction.label} onClick={addAction.onPress} />
+        )}
+      </header>
+      {children}
+    </>
+  );
 }
 
 afterEach(cleanup);
@@ -217,16 +229,20 @@ describe("Combobox native", () => {
     expect(screen.getByRole("combobox", { name: "Person" }).textContent).not.toContain("Anna");
   });
 
-  test("under the system sheet the create row is left out", async () => {
+  test("under the system sheet the create button sits in the bar, not in the content", async () => {
     const user = userEvent.setup();
+    const onCreate = mock(() => {});
     render(
       <SheetChromeContext value={NativeSheetStandIn}>
-        <ComboHarness onCreate={() => {}} createLabel="Neue Person" />
+        <ComboHarness onCreate={onCreate} createLabel="Neue Person" />
       </SheetChromeContext>,
     );
     await user.click(screen.getByRole("combobox", { name: "Person" }));
-    screen.getByRole("option", { name: "Anna" });
-    expect(screen.queryByRole("button", { name: "Neue Person" })).toBeNull();
+    const button = screen.getByRole("button", { name: "Neue Person" });
+    expect(button.closest("header")).not.toBeNull();
+    expect(screen.queryByText("Neue Person")).toBeNull();
+    await user.click(button);
+    expect(onCreate).toHaveBeenCalledTimes(1);
   });
 
   test("multiple toggles in options order, stays open and shows the labels joined", async () => {

@@ -1,0 +1,41 @@
+appId: rocks.kumiko.nativeshell
+---
+- runScript:
+    file: remove-components.js
+    env:
+      SERVER: ${SERVER}
+      EMAIL: ${EMAIL}
+      PASSWORD: ${PASSWORD}
+      NAME: Zahlungen
+- runFlow: login.yaml
+- scrollUntilVisible:
+    element: Offene Vorfälle
+    timeout: 20000
+- tapOn: Offene Vorfälle
+- tapOn: Vorfall öffnen
+- extendedWaitUntil:
+    visible: Schweregrad
+    timeout: 10000
+- scrollUntilVisible:
+    element: Betroffene Komponenten
+    timeout: 10000
+- tapOn: Betroffene Komponenten
+- waitForAnimationToEnd
+- takeScreenshot: 79-auswahl
+# On iPhone the create action is the plus in the picker's bar, labelled "Neu".
+- tapOn: Neu
+- waitForAnimationToEnd
+- takeScreenshot: 80-neu-aus-auswahl
+- tapOn:
+    text: Name
+    index: 1
+- inputText: Zahlungen
+- scroll
+- tapOn: Speichern
+# The name field of a window that failed to save also reads "Zahlungen", so the window must be gone first.
+- extendedWaitUntil:
+    notVisible: Speichern
+    timeout: 10000
+- assertVisible: Neuer Vorfall
+- assertVisible: Zahlungen
+- takeScreenshot: 81-neue-komponente-im-formular

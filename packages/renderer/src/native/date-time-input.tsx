@@ -1,0 +1,347 @@
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import { type ReactNode, useContext, useState } from "react";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { TZ_OPTIONS } from "../headless/format/tz-options.ts";
+import { useTranslation } from "../i18n.tsx";
+import type { InputProps } from "../primitives.tsx";
+import { NativeComboboxInput } from "./combobox-input.tsx";
+import {
+  formatTypedDateTime,
+  isoDateOf,
+  localDateFromIso,
+  localDateFromTimestamp,
+  nextFullHour,
+  parseTypedDateTime,
+  startOfDay,
+  timestampOfDate,
+  withDateOf,
+  withTimeOf,
+} from "./date-time-value.ts";
+import { fieldLocaleOf } from "./device-locale.ts";
+import { FIELD_FONT_SIZE, fieldBoxStyles } from "./field-box-styles.ts";
+import { type FieldChrome, FieldChromeContext, FieldLabelContext } from "./field-context.ts";
+import { FieldRow, useFieldChrome, useInputPlaceholder } from "./field-row.tsx";
+import { fontFamilyStyle } from "./palette.ts";
+import { useSystemControls } from "./system-controls.ts";
+import { ControlSymbol } from "./system-symbol.tsx";
+import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
+
+const dateTimeStyles = createThemedStyles((colors) => {
+  const font = fontFamilyStyle(colors.fontFamily);
+  return StyleSheet.create({
+    box: { flexDirection: "row", alignItems: "center", paddingHorizontal: 12, minHeight: 44 },
+    pickers: { flexDirection: "row", alignItems: "center", gap: 8 },
+    start: { minHeight: 44, justifyContent: "center" },
+    clear: { minHeight: 44, minWidth: 32, alignItems: "center", justifyContent: "center" },
+    startText: { fontSize: FIELD_FONT_SIZE, color: colors.mutedForeground, ...font },
+    typed: {
+      flex: 1,
+      minHeight: 24,
+      textAlign: "right",
+      fontSize: FIELD_FONT_SIZE,
+      color: colors.foreground,
+      ...font,
+    },
+    typedInvalid: { color: colors.destructive },
+  });
+});
+
+type PlainDateTime = Temporal.PlainDateTime;
+
+type DateTimeFieldProps = {
+  readonly id: string;
+  readonly value: PlainDateTime | undefined;
+  readonly withTime: boolean;
+  readonly locale: string;
+  readonly minimumDate: PlainDateTime | undefined;
+  readonly maximumDate: PlainDateTime | undefined;
+  readonly disabled: boolean | undefined;
+  readonly required: boolean | undefined;
+  readonly hasError: boolean | undefined;
+  readonly onPick: (next: PlainDateTime) => void;
+  readonly onClear: () => void;
+};
+
+function startValueOf(withTime: boolean): PlainDateTime {
+  const now = Temporal.Now.plainDateTimeISO();
+  return withTime ? nextFullHour(now) : startOfDay(now);
+}
+
+function StartButton({
+  withTime,
+  disabled,
+  onPick,
+}: Pick<DateTimeFieldProps, "withTime" | "disabled" | "onPick">): ReactNode {
+  const styles = useThemedStyles(dateTimeStyles);
+  const t = useTranslation();
+  const text = useInputPlaceholder(undefined) ?? t("kumiko.field.none");
+  return (
+    <Pressable
+      role="button"
+      accessibilityLabel={text}
+      disabled={disabled === true}
+      accessibilityState={{ disabled: disabled === true }}
+      onPress={() => onPick(startValueOf(withTime))}
+      style={styles.start}
+    >
+      <Text style={styles.startText}>{text}</Text>
+    </Pressable>
+  );
+}
+
+function ClearButton({ onClear }: { readonly onClear: () => void }): ReactNode {
+  const styles = useThemedStyles(dateTimeStyles);
+  const t = useTranslation();
+  return (
+    <Pressable
+      role="button"
+      accessibilityLabel={t("kumiko.field.file-upload.remove")}
+      onPress={onClear}
+      style={styles.clear}
+    >
+      <ControlSymbol name="x" size={FIELD_FONT_SIZE - 3} />
+    </Pressable>
+  );
+}
+
+function PickerPair({
+  value,
+  withTime,
+  locale,
+  minimumDate,
+  maximumDate,
+  disabled,
+  required,
+  onPick,
+  onClear,
+}: DateTimeFieldProps & { readonly value: PlainDateTime }): ReactNode {
+  const styles = useThemedStyles(dateTimeStyles);
+  const t = useTranslation();
+  const label = useContext(FieldLabelContext) ?? "";
+  const { DateTimePicker } = useSystemControls();
+  if (DateTimePicker === undefined) return null;
+  const shared = { value, locale, ...(disabled !== undefined && { disabled }) };
+  return (
+    <View style={styles.pickers}>
+      <DateTimePicker
+        {...shared}
+        mode="date"
+        accessibilityLabel={label}
+        {...(minimumDate !== undefined && { minimumDate })}
+        {...(maximumDate !== undefined && { maximumDate })}
+        onChange={(next) => onPick(withDateOf(value, next))}
+      />
+      {withTime ? (
+        <DateTimePicker
+          {...shared}
+          mode="time"
+          accessibilityLabel={`${label} ${t("kumiko.field.time")}`.trim()}
+          onChange={(next) => onPick(withTimeOf(value, next))}
+        />
+      ) : null}
+      {disabled === true || required === true ? null : <ClearButton onClear={onClear} />}
+    </View>
+  );
+}
+
+// Without a system picker the person types `date` or `date hh:mm`; nothing is emitted until it reads as one.
+function TypedDateTime({
+  id,
+  value,
+  withTime,
+  locale,
+  disabled,
+  hasError,
+  onPick,
+  onClear,
+}: DateTimeFieldProps): ReactNode {
+  const styles = useThemedStyles(dateTimeStyles);
+  const colors = useNativeTheme();
+  const label = useContext(FieldLabelContext);
+  const placeholder = useInputPlaceholder(undefined);
+  const [draft, setDraft] = useState<string | undefined>(undefined);
+  const resting = value === undefined ? "" : formatTypedDateTime(value, locale, withTime);
+  const unreadable =
+    draft !== undefined &&
+    draft.trim() !== "" &&
+    parseTypedDateTime(draft, locale, withTime) === undefined;
+  const changeText = (raw: string): void => {
+    setDraft(raw);
+    const parsed = parseTypedDateTime(raw, locale, withTime);
+    if (raw.trim() === "") onClear();
+    else if (parsed !== undefined) onPick(parsed);
+  };
+  return (
+    <TextInput
+      nativeID={id}
+      value={draft ?? resting}
+      onChangeText={changeText}
+      onBlur={() => setDraft(unreadable ? draft : undefined)}
+      editable={disabled !== true}
+      aria-invalid={unreadable || hasError === true ? true : undefined}
+      aria-disabled={disabled}
+      accessibilityLabel={label}
+      placeholder={placeholder}
+      placeholderTextColor={colors.mutedForeground}
+      autoComplete="off"
+      selectionColor={colors.primary}
+      keyboardAppearance={colors.dark ? "dark" : "light"}
+      style={[styles.typed, unreadable || hasError === true ? styles.typedInvalid : undefined]}
+    />
+  );
+}
+
+function DateTimeControls(props: DateTimeFieldProps): ReactNode {
+  const { DateTimePicker } = useSystemControls();
+  if (DateTimePicker === undefined) return <TypedDateTime {...props} />;
+  if (props.value === undefined) {
+    return (
+      <StartButton withTime={props.withTime} disabled={props.disabled} onPick={props.onPick} />
+    );
+  }
+  return <PickerPair {...props} value={props.value} />;
+}
+
+function DateTimeField(props: DateTimeFieldProps): ReactNode {
+  const chrome = useFieldChrome();
+  const styles = useThemedStyles(dateTimeStyles);
+  const box = useThemedStyles(fieldBoxStyles);
+  const controls = <DateTimeControls {...props} />;
+  if (chrome?.shape === "line") return <FieldRow chrome={chrome}>{controls}</FieldRow>;
+  return (
+    <View
+      style={[
+        box.box,
+        styles.box,
+        props.hasError === true ? box.boxError : undefined,
+        props.disabled === true ? box.boxDim : undefined,
+      ]}
+    >
+      {controls}
+    </View>
+  );
+}
+
+function boundOf(
+  iso: string | undefined,
+  parse: (iso: string) => PlainDateTime | undefined,
+): PlainDateTime | undefined {
+  return iso === undefined ? undefined : parse(iso);
+}
+
+type DateProps = Extract<InputProps, { kind: "date" }>;
+
+export function NativeDateInput(props: DateProps): ReactNode {
+  return (
+    <DateTimeField
+      id={props.id}
+      value={localDateFromIso(props.value)}
+      withTime={false}
+      locale={fieldLocaleOf(props.locale)}
+      minimumDate={boundOf(props.min, localDateFromIso)}
+      maximumDate={boundOf(props.max, localDateFromIso)}
+      disabled={props.disabled}
+      required={props.required}
+      hasError={props.hasError}
+      onPick={(next) => props.onChange(isoDateOf(next))}
+      onClear={() => props.onChange(undefined)}
+    />
+  );
+}
+
+type TimestampProps = Extract<InputProps, { kind: "timestamp" }>;
+
+export function NativeTimestampInput(props: TimestampProps): ReactNode {
+  const wallClock = props.wallClock === true;
+  return (
+    <DateTimeField
+      id={props.id}
+      value={localDateFromTimestamp(props.value)}
+      withTime
+      locale={fieldLocaleOf(props.locale)}
+      minimumDate={boundOf(props.min, localDateFromTimestamp)}
+      maximumDate={boundOf(props.max, localDateFromTimestamp)}
+      disabled={props.disabled}
+      required={props.required}
+      hasError={props.hasError}
+      onPick={(next) => props.onChange(timestampOfDate(next, wallClock))}
+      onClear={() => props.onChange(undefined)}
+    />
+  );
+}
+
+type TzProps = Extract<InputProps, { kind: "tz" }>;
+
+export function NativeTzInput(props: TzProps): ReactNode {
+  const t = useTranslation();
+  return (
+    <NativeComboboxInput
+      kind="combobox"
+      id={props.id}
+      name={props.name}
+      options={TZ_OPTIONS}
+      value={props.value}
+      onChange={(next) => props.onChange(next === "" ? undefined : next)}
+      placeholder={t("kumiko.field.timezone")}
+      disabled={props.disabled}
+      required={props.required}
+      hasError={props.hasError}
+    />
+  );
+}
+
+type LocatedProps = Extract<InputProps, { kind: "locatedTimestamp" }>;
+
+// The zone is its own row under the time, named by the zone, not by the field.
+function ZoneRow(props: TzProps): ReactNode {
+  const chrome = useFieldChrome();
+  const t = useTranslation();
+  if (chrome === undefined) return <NativeTzInput {...props} />;
+  const zoneChrome: FieldChrome = {
+    ...chrome,
+    shape: "choice",
+    label: t("kumiko.field.timezone"),
+    labelId: `${props.id}-label`,
+  };
+  return (
+    <FieldChromeContext.Provider value={zoneChrome}>
+      <NativeTzInput {...props} />
+    </FieldChromeContext.Provider>
+  );
+}
+
+export function NativeLocatedTimestampInput(props: LocatedProps): ReactNode {
+  const at = props.value === "" ? "" : props.value.at;
+  const tz = props.value === "" ? "" : props.value.tz;
+  // Like the web field: once either half is set the pair is emitted, validation asks for the rest.
+  const emit = (nextAt: string, nextTz: string): void => {
+    props.onChange(nextAt === "" && nextTz === "" ? undefined : { at: nextAt, tz: nextTz });
+  };
+  return (
+    <>
+      <DateTimeField
+        id={props.id}
+        value={localDateFromTimestamp(at)}
+        withTime
+        locale={fieldLocaleOf(props.locale)}
+        minimumDate={boundOf(props.min, localDateFromTimestamp)}
+        maximumDate={boundOf(props.max, localDateFromTimestamp)}
+        disabled={props.disabled}
+        required={props.required}
+        hasError={props.hasError}
+        onPick={(next) => emit(timestampOfDate(next, true) ?? "", tz)}
+        onClear={() => emit("", tz)}
+      />
+      <ZoneRow
+        kind="tz"
+        id={`${props.id}-tz`}
+        name={`${props.name}-tz`}
+        value={tz}
+        onChange={(next) => emit(at, next ?? "")}
+        disabled={props.disabled}
+        required={props.required}
+        hasError={props.hasError}
+      />
+    </>
+  );
+}

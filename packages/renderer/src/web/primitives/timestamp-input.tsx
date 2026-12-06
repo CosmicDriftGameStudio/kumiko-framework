@@ -11,45 +11,13 @@
 // tested separately.
 
 import { type ReactNode, useState } from "react";
+import {
+  inputValueToTimestamp,
+  timestampToInputValue,
+} from "../../headless/format/timestamp-value.ts";
 import { useTranslation } from "../../index.ts";
 import { cn } from "../lib/cn.ts";
 import { DateField } from "./date-field.tsx";
-
-const LOCAL_MINUTES = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
-const HAS_OFFSET = /(?:Z|[+-]\d{2}:\d{2})$/;
-
-function pad(n: number): string {
-  return String(n).padStart(2, "0");
-}
-
-/** Form state → datetime-local format (`yyyy-MM-ddTHH:mm`).
- *  UTC instants (with `Z`/offset) are converted to the local wall clock;
- *  offset-free values are only truncated to minutes. */
-export function timestampToInputValue(value: string): string {
-  if (value === "") return "";
-  if (HAS_OFFSET.test(value)) {
-    const d = new Date(value);
-    if (Number.isNaN(d.getTime())) return "";
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  }
-  const m = LOCAL_MINUTES.exec(value);
-  return m !== null ? m[0] : "";
-}
-
-/** datetime-local value → wire format. wallClock=true passes the wall clock
- *  through unchanged; otherwise the local time is emitted as a UTC instant
- *  with a `Z` suffix. */
-export function inputValueToTimestamp(raw: string, wallClock: boolean): string | undefined {
-  if (raw === "") return undefined;
-  if (wallClock) return raw;
-  // An offset-free datetime string is parsed by Date as LOCAL time
-  // (ES2020+), matching the semantics provided by datetime-local.
-  const d = new Date(raw);
-  if (Number.isNaN(d.getTime())) return undefined;
-  // Seconds are mandatory: write schemas validate offset-bearing timestamps
-  // with z.iso.datetime(), which requires `HH:mm:ssZ`.
-  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}Z`;
-}
 
 export type TimestampInputProps = {
   readonly id: string;

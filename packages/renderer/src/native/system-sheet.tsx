@@ -1,20 +1,27 @@
 import {
+  CommonActions,
   NavigationContainer,
   NavigationIndependentTree,
+  type NavigationState,
+  type PartialState,
   useNavigationContainerRef,
 } from "@react-navigation/native";
 import {
   createNativeStackNavigator,
   type NativeStackNavigationOptions,
+  type NativeStackScreenProps,
 } from "@react-navigation/native-stack";
 import {
+  createContext,
   type ReactNode,
   useCallback,
   useContext,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useTranslation } from "../i18n.tsx";
@@ -26,15 +33,19 @@ import {
 } from "./header-bridge.ts";
 import { navigationThemeOf } from "./navigation-theme.ts";
 import type { SheetProps } from "./sheet.tsx";
+import { SheetChromeContext } from "./sheet-chrome-context.ts";
 import { sheetLeftItemOptions } from "./sheet-header.tsx";
 import { SheetHeaderContext } from "./sheet-header-context.ts";
+import { createSheetStack, type SheetEntry, type SheetStack } from "./sheet-stack.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
-const Stack = createNativeStackNavigator<{ anchor: undefined; sheet: undefined }>();
+type SheetRoutes = { anchor: undefined; sheet: { sheetId: string } };
+
+const Stack = createNativeStackNavigator<SheetRoutes>();
 
 const systemSheetStyles = createThemedStyles((colors) =>
   StyleSheet.create({
-    // The navigator takes no room: only its modal screen shows, over everything.
+    // The stack takes no room: only its modal screen shows, over everything.
     anchorHost: { position: "absolute", width: 0, height: 0 },
     root: { flex: 1, backgroundColor: colors.background },
     content: { padding: 16, gap: 12 },
@@ -53,12 +64,14 @@ const noExtraOptions = (): NativeStackNavigationOptions => ({});
 function SheetBody({
   navigation,
   search,
+  addAction,
   children,
   footer,
   testID,
 }: {
   readonly navigation: Parameters<typeof useHeaderBridge>[0];
   readonly search: HeaderSearchSpec | undefined;
+  readonly addAction: SheetProps["addAction"];
   readonly children: ReactNode;
   readonly footer: ReactNode;
   readonly testID: string | undefined;
@@ -68,10 +81,17 @@ function SheetBody({
   const mainButtons = useRef<readonly HeaderButtonSpec[]>([]);
   const latestSearch = useRef(search);
   latestSearch.current = search;
+  const latestAdd = useRef(addAction);
+  latestAdd.current = addAction;
   const showHeader = useCallback((): void => {
     const shownSearch = latestSearch.current;
+    const add = latestAdd.current;
+    const addButtons: readonly HeaderButtonSpec[] =
+      add === undefined
+        ? []
+        : [{ key: "add", label: add.label, symbol: "plus", onPress: add.onPress }];
     setSpec({
-      buttons: mainButtons.current,
+      buttons: [...mainButtons.current, ...addButtons],
       ...(shownSearch !== undefined && { search: shownSearch }),
     });
   }, [setSpec]);
@@ -125,84 +145,167 @@ function AnchorScreen(): ReactNode {
   return null;
 }
 
-function SheetNavigator({
-  onUnmount,
-  ...props
-}: SheetProps & { readonly onUnmount: () => void }): ReactNode {
-  const { visible, title, onClose, children, footer, testID, dismiss = "close", search } = props;
-  const t = useTranslation();
-  const theme = useNativeTheme();
-  const navigationTheme = useMemo(() => navigationThemeOf(theme), [theme]);
-  const navRef = useNavigationContainerRef<{ anchor: undefined; sheet: undefined }>();
-  const [ready, setReady] = useState(false);
-  const visibleRef = useRef(visible);
-  visibleRef.current = visible;
-  const unmountRef = useRef(onUnmount);
-  unmountRef.current = onUnmount;
-  // Set from asking the sheet to close until its animation is over, so the unmount waits for it.
-  const closingRef = useRef(false);
-  const insideSheet = useContext(SheetHeaderContext) !== undefined;
-  const cancelLabel = t("kumiko.actions.cancel");
-  const backLabel = t("kumiko.actions.back");
-  const options = useMemo<NativeStackNavigationOptions>(
-    () => ({
-      ...sheetPresentationOf(insideSheet, dismiss),
-      title,
-      headerBackVisible: false,
-      headerStyle: { backgroundColor: theme.background },
-      ...sheetLeftItemOptions({ dismiss, cancelLabel, backLabel, onClose }),
-    }),
-    [title, theme.background, dismiss, cancelLabel, backLabel, onClose, insideSheet],
+type SheetLook = Pick<SheetEntry, "title" | "dismiss" | "onClose" | "insideSheet">;
+
+type SheetStackValue = {
+  readonly stack: SheetStack;
+  readonly optionsOf: (look: SheetLook | undefined) => NativeStackNavigationOptions;
+};
+
+const SheetStackContext = createContext<SheetStackValue | undefined>(undefined);
+
+function useSheetStackValue(): SheetStackValue {
+  const value = useContext(SheetStackContext);
+  if (value === undefined) throw new Error("A sheet route renders outside its stack host");
+  return value;
+}
+
+function SheetRoute({
+  route,
+  navigation,
+}: NativeStackScreenProps<SheetRoutes, "sheet">): ReactNode {
+  const { stack, optionsOf } = useSheetStackValue();
+  const id = route.params.sheetId;
+  const subscribe = useCallback(
+    (listener: () => void) => stack.subscribe(id, listener),
+    [stack, id],
   );
+  const entry = useSyncExternalStore(subscribe, () => stack.get(id));
+  const title = entry?.title;
+  const dismiss = entry?.dismiss;
+  const onClose = entry?.onClose;
+  const insideSheet = entry?.insideSheet;
+  // The first look comes from the screen options; this keeps the bar current afterwards.
   useEffect(() => {
-    if (!ready) return;
-    const onSheet = navRef.getCurrentRoute()?.name === "sheet";
-    if (visible && !onSheet) navRef.navigate("sheet");
-    if (!visible && onSheet) {
-      closingRef.current = true;
-      navRef.goBack();
-    }
-    if (!visible && !onSheet && !closingRef.current) unmountRef.current();
-  }, [visible, ready, navRef]);
+    if (title === undefined || onClose === undefined || insideSheet === undefined) return;
+    navigation.setOptions(optionsOf({ title, dismiss, onClose, insideSheet }));
+  }, [navigation, optionsOf, title, dismiss, onClose, insideSheet]);
+  useEffect(() => () => stack.release(id), [stack, id]);
+  if (entry === undefined) return null;
   return (
-    <NavigationIndependentTree>
-      <NavigationContainer ref={navRef} theme={navigationTheme} onReady={() => setReady(true)}>
-        <Stack.Navigator screenOptions={{ headerShown: false }}>
-          <Stack.Screen name="anchor" component={AnchorScreen} />
-          <Stack.Screen
-            name="sheet"
-            options={{ ...options, headerShown: true }}
-            listeners={{
-              transitionEnd: (event) => {
-                if (!event.data.closing) return;
-                closingRef.current = false;
-                // Closed while the caller still shows it: the user pulled the sheet down.
-                if (visibleRef.current) onClose();
-                else unmountRef.current();
-              },
-            }}
-          >
-            {({ navigation }) => (
-              <SheetBody navigation={navigation} search={search} footer={footer} testID={testID}>
-                {children}
-              </SheetBody>
-            )}
-          </Stack.Screen>
-        </Stack.Navigator>
-      </NavigationContainer>
-    </NavigationIndependentTree>
+    <SheetBody
+      navigation={navigation}
+      search={entry.search}
+      addAction={entry.addAction}
+      footer={entry.footer}
+      testID={entry.testID}
+    >
+      {entry.children}
+    </SheetBody>
   );
 }
 
-/** iPhone sheet: a modal screen of its own small navigator, so the bar, its buttons and its search field are the system's and the content stays in the caller's React tree. */
-export function SystemHeaderSheet(props: SheetProps): ReactNode {
-  const styles = useThemedStyles(systemSheetStyles);
-  const [mounted, setMounted] = useState(props.visible);
-  if (props.visible && !mounted) setMounted(true);
-  if (!mounted) return null;
-  return (
-    <View style={styles.anchorHost} pointerEvents="box-none">
-      <SheetNavigator {...props} onUnmount={() => setMounted(false)} />
-    </View>
+function sheetIdsOf(state: NavigationState | PartialState<NavigationState>): readonly string[] {
+  return state.routes.flatMap((route) =>
+    route.name === "sheet" && route.key !== undefined ? [route.key] : [],
   );
+}
+
+function ActiveSheetStackHost({ children }: { readonly children: ReactNode }): ReactNode {
+  const styles = useThemedStyles(systemSheetStyles);
+  const t = useTranslation();
+  const theme = useNativeTheme();
+  const navigationTheme = useMemo(() => navigationThemeOf(theme), [theme]);
+  const navRef = useNavigationContainerRef<SheetRoutes>();
+  const ready = useRef(false);
+  const waiting = useRef<readonly string[] | undefined>(undefined);
+  const [stack] = useState(() =>
+    createSheetStack((ids) => {
+      if (ready.current) navRef.dispatch(resetToSheets(ids));
+      else waiting.current = ids;
+    }),
+  );
+  const cancelLabel = t("kumiko.actions.cancel");
+  const backLabel = t("kumiko.actions.back");
+  const background = theme.background;
+  const optionsOf = useCallback(
+    (look: SheetLook | undefined): NativeStackNavigationOptions => {
+      if (look === undefined) return {};
+      const { title, onClose, insideSheet, dismiss = "close" } = look;
+      return {
+        ...sheetPresentationOf(insideSheet, dismiss),
+        title,
+        headerShown: true,
+        headerBackVisible: false,
+        headerStyle: { backgroundColor: background },
+        ...sheetLeftItemOptions({ dismiss, cancelLabel, backLabel, onClose }),
+      };
+    },
+    [background, cancelLabel, backLabel],
+  );
+  const value = useMemo(() => ({ stack, optionsOf }), [stack, optionsOf]);
+  return (
+    <SheetStackContext value={value}>
+      {children}
+      <View style={styles.anchorHost} pointerEvents="box-none">
+        <NavigationIndependentTree>
+          <NavigationContainer
+            ref={navRef}
+            theme={navigationTheme}
+            onReady={() => {
+              ready.current = true;
+              if (waiting.current !== undefined) navRef.dispatch(resetToSheets(waiting.current));
+              waiting.current = undefined;
+            }}
+            onStateChange={() => {
+              const state = navRef.getRootState();
+              if (ready.current && state !== undefined) {
+                stack.routesRemovedOutside(sheetIdsOf(state));
+              }
+            }}
+          >
+            <Stack.Navigator screenOptions={{ headerShown: false }}>
+              <Stack.Screen name="anchor" component={AnchorScreen} />
+              <Stack.Screen
+                name="sheet"
+                component={SheetRoute}
+                options={({ route }) => optionsOf(stack.get(route.params.sheetId))}
+              />
+            </Stack.Navigator>
+          </NavigationContainer>
+        </NavigationIndependentTree>
+      </View>
+    </SheetStackContext>
+  );
+}
+
+function resetToSheets(ids: readonly string[]): ReturnType<typeof CommonActions.reset> {
+  return CommonActions.reset({
+    routes: [
+      { name: "anchor" },
+      ...ids.map((id) => ({ name: "sheet", key: id, params: { sheetId: id } })),
+    ],
+  });
+}
+
+/** All iPhone sheets of a screen share one native stack, so a sheet opened from another one rises over it instead of beside it. A sheet's content renders in the tree of the host: contexts between the host and the caller do not reach it. */
+export function SheetStackHost({ children }: { readonly children: ReactNode }): ReactNode {
+  const chrome = useContext(SheetChromeContext);
+  if (chrome === undefined) return children;
+  return <ActiveSheetStackHost>{children}</ActiveSheetStackHost>;
+}
+
+function StackedSheet({ stack, ...props }: SheetProps & { readonly stack: SheetStack }): ReactNode {
+  const id = useId();
+  const insideSheet = useContext(SheetHeaderContext) !== undefined;
+  const entry: SheetEntry = { ...props, insideSheet };
+  const latest = useRef(entry);
+  latest.current = entry;
+  const { visible } = props;
+  useEffect(() => {
+    if (visible) stack.show(id, latest.current);
+    else stack.hide(id);
+  }, [visible, stack, id]);
+  // Keeps remote search hits and the like current; the host root never reads the entries.
+  useEffect(() => {
+    if (visible) stack.update(id, latest.current);
+  });
+  useEffect(() => () => stack.hide(id), [stack, id]);
+  return null;
+}
+
+/** iPhone sheet: a modal screen in the shared stack of its screen, so the bar, its buttons and its search field are the system's; the content renders in the tree of that host. */
+export function SystemHeaderSheet(props: SheetProps): ReactNode {
+  const { stack } = useSheetStackValue();
+  return <StackedSheet stack={stack} {...props} />;
 }

@@ -1,3 +1,4 @@
+import { resolveSafeLocale } from "../headless/format/safe-locale.ts";
 import type { TranslationsByLocale } from "../i18n.tsx";
 
 export const NATIVE_FALLBACK_LOCALE = "en";
@@ -42,4 +43,9 @@ export function resolveNativeLocale(options: {
     pickSupportedLocale(options.deviceTag, localesOfBundles(options.bundles)) ??
     NATIVE_FALLBACK_LOCALE
   );
+}
+
+/** The locale a field formats and parses in: the one given, else the device's; always valid for Intl. */
+export function fieldLocaleOf(explicit: string | undefined): string {
+  return resolveSafeLocale(explicit ?? deviceLocaleTag());
 }

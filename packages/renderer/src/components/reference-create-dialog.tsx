@@ -14,6 +14,7 @@ import type { SubmitResult } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";
 import { usePrimitives } from "../primitives.tsx";
 import { NestedRenderEdit } from "./render-edit-nested.ts";
+import { screenTitleOf } from "./render-edit-titles.ts";
 
 // Hosts a target entity's create-form inside a bare Modal so a reference
 // field can create a missing record without leaving the current form
@@ -91,7 +92,7 @@ export function ReferenceCreateDialog({
     <Modal
       open={open}
       onOpenChange={(next) => !next && onClose()}
-      title={t("kumiko.actions.create")}
+      title={screenTitleOf(t, screen.id, "create") ?? t("kumiko.actions.create")}
     >
       {currencyLoading ? (
         <Banner padded variant="loading" testId="reference-create-dialog-loading">

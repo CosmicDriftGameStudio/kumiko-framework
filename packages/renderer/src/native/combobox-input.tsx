@@ -16,8 +16,7 @@ import {
 import { FieldLabelContext } from "./field-context.ts";
 import { searchHintOf } from "./header-bridge.ts";
 import { fontFamilyStyle } from "./palette.ts";
-import { ReportGap } from "./placeholders.tsx";
-import { NativeSheet, SheetTextInput } from "./sheet.tsx";
+import { NativeSheet, type SheetProps, SheetTextInput } from "./sheet.tsx";
 import { SheetChromeContext } from "./sheet-chrome-context.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
@@ -150,20 +149,23 @@ function CreateRow({
   );
 }
 
-// ponytail: under the system sheet the create window never shows. Each sheet is its own small
-// stack, and the system raises no second one while the picker page is up or leaving (closing
-// first, keeping it open, a sheet of its own and an unanimated close all failed on a device).
-// Offer it again once the sheets of a screen share one stack.
-function useCreateOffer(onCreate: (() => void) | undefined): {
-  readonly create: (() => void) | undefined;
-  readonly gap: ReactNode;
-} {
-  const underSystemSheet = useContext(SheetChromeContext) !== undefined;
-  if (!underSystemSheet) return { create: onCreate, gap: null };
-  return {
-    create: undefined,
-    gap: onCreate === undefined ? null : <ReportGap name="Input combobox onCreate" />,
+// The system sheet offers creating as a plus in its bar; the drawn sheet keeps a row under the list.
+function useCreateOffer(
+  props: ComboboxProps,
+  close: () => void,
+): { readonly addAction: SheetProps["addAction"]; readonly createRow: ReactNode } {
+  const t = useTranslation();
+  const inSystemSheet = useContext(SheetChromeContext) !== undefined;
+  const { onCreate } = props;
+  if (onCreate === undefined) return { addAction: undefined, createRow: null };
+  const label = props.createLabel ?? t("kumiko.actions.create");
+  const createAndClose = (): void => {
+    close();
+    onCreate();
   };
+  return inSystemSheet
+    ? { addAction: { label, onPress: createAndClose }, createRow: null }
+    : { addAction: undefined, createRow: <CreateRow label={label} onCreate={createAndClose} /> };
 }
 
 export function NativeComboboxInput(props: ComboboxProps): ReactNode {
@@ -186,6 +188,7 @@ export function NativeComboboxInput(props: ComboboxProps): ReactNode {
     setOpen(false);
     setQuery("");
   };
+  const { addAction, createRow } = useCreateOffer(props, close);
   const pick = (option: ChoiceOption): void => {
     if (props.multiple === true) {
       props.onChange(toggledValues(options, props.value, option.value));
@@ -194,7 +197,6 @@ export function NativeComboboxInput(props: ComboboxProps): ReactNode {
     props.onChange(option.value);
     close();
   };
-  const { create, gap } = useCreateOffer(props.onCreate);
   // A remote list shorter than the lookup limit is complete, so searching it would find nothing new.
   const mayHaveMore = isRemote && options.length >= REFERENCE_COMBOBOX_LIMIT;
   const showsSearch = showsSearchField({
@@ -209,7 +211,6 @@ export function NativeComboboxInput(props: ComboboxProps): ReactNode {
   const systemSearch = Platform.OS === "ios";
   return (
     <>
-      {gap}
       <ChoiceField
         id={props.id}
         text={text}
@@ -224,6 +225,7 @@ export function NativeComboboxInput(props: ComboboxProps): ReactNode {
         title={fieldLabel ?? ""}
         onClose={close}
         dismiss="back"
+        addAction={addAction}
         search={
           showsSearch && systemSearch
             ? { placeholder: searchHint, onChangeText: setQuery }
@@ -248,15 +250,7 @@ export function NativeComboboxInput(props: ComboboxProps): ReactNode {
           isSelected={(option) => selected.includes(option.value)}
           onPick={pick}
         />
-        {create === undefined ? null : (
-          <CreateRow
-            label={props.createLabel ?? t("kumiko.actions.create")}
-            onCreate={() => {
-              close();
-              create();
-            }}
-          />
-        )}
+        {createRow}
       </NativeSheet>
     </>
   );

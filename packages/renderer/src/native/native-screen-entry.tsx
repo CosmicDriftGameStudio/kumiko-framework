@@ -12,27 +12,11 @@ import {
   ScreenMissingState,
   useTranslation,
 } from "../index.ts";
-import { GapCollectorProvider, useGapNames } from "./placeholders.tsx";
+import { GapCollectorProvider } from "./placeholders.tsx";
 import { routeKey, useGapBoard } from "./shell-shared.ts";
 import { shellStyles } from "./shell-styles.ts";
+import { SheetStackHost } from "./system-sheet.tsx";
 import { useThemedStyles } from "./theme.tsx";
-
-export function GapFooter(): ReactNode {
-  const styles = useThemedStyles(shellStyles);
-  const t = useTranslation();
-  const board = useGapBoard();
-  const nav = useNav();
-  const key = routeKey(nav.route);
-  const names = useGapNames(board.collectorFor(key));
-  if (names.length === 0) return null;
-  return (
-    <View style={styles.footer} testID="gaps-footer">
-      <Text style={styles.footerText}>
-        {t("kumiko.native.gaps.some", { count: names.length, names: names.join(", ") })}
-      </Text>
-    </View>
-  );
-}
 
 export function ScreenEntry({
   app,
@@ -86,12 +70,14 @@ export function ScreenEntry({
             </View>
           )}
         >
-          <KumikoScreen
-            schema={owner}
-            qn={`${owner.featureName}:screen:${screen.id}`}
-            {...(route.entityId !== undefined && { entityId: route.entityId })}
-            {...(onRowClick !== undefined && { onRowClick })}
-          />
+          <SheetStackHost>
+            <KumikoScreen
+              schema={owner}
+              qn={`${owner.featureName}:screen:${screen.id}`}
+              {...(route.entityId !== undefined && { entityId: route.entityId })}
+              {...(onRowClick !== undefined && { onRowClick })}
+            />
+          </SheetStackHost>
         </ErrorBoundary>
       </View>
     </GapCollectorProvider>

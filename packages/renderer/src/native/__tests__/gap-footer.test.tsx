@@ -3,7 +3,7 @@ import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
 const { NavProvider } = await import("../../app/nav.tsx");
-const { GapFooter } = await import("../native-screen-entry.tsx");
+const { GapFooter } = await import("../gap-footer.tsx");
 const { GapBoardContext } = await import("../shell-shared.ts");
 const { createGapBoard } = await import("../gaps.ts");
 

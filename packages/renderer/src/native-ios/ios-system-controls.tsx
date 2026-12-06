@@ -1,5 +1,7 @@
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import DateTimePicker from "@react-native-community/datetimepicker";
 import { type MenuAction, MenuView } from "@react-native-menu/menu";
-import { type ReactNode, useState } from "react";
+import { type ComponentProps, type ReactNode, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import ReanimatedSwipeable from "react-native-gesture-handler/ReanimatedSwipeable";
@@ -11,6 +13,10 @@ import type {
   SystemSwipeAction,
 } from "../native/system-controls.ts";
 import { sfSymbolFor } from "./symbols.ts";
+
+type DateTimePickerControlProps = ComponentProps<
+  NonNullable<NativeSystemControls["DateTimePicker"]>
+>;
 
 const SWIPE_ACTION_WIDTH = 96;
 const SWIPE_EDGE_GAP = 16;
@@ -129,6 +135,46 @@ function IosSwipeRow({
   );
 }
 
+// The system picker speaks JS Date; only local parts cross over, so the day never shifts with the UTC offset.
+function toSystemDate(value: Temporal.PlainDateTime): Date {
+  return new Date(value.year, value.month - 1, value.day, value.hour, value.minute);
+}
+
+function fromSystemDate(date: Date): Temporal.PlainDateTime {
+  return Temporal.PlainDateTime.from({
+    year: date.getFullYear(),
+    month: date.getMonth() + 1,
+    day: date.getDate(),
+    hour: date.getHours(),
+    minute: date.getMinutes(),
+  });
+}
+
+function IosDateTimePicker({
+  value,
+  mode,
+  minimumDate,
+  maximumDate,
+  locale,
+  disabled,
+  accessibilityLabel,
+  onChange,
+}: DateTimePickerControlProps): ReactNode {
+  return (
+    <DateTimePicker
+      value={toSystemDate(value)}
+      mode={mode}
+      display="compact"
+      onValueChange={(_event, next) => onChange(fromSystemDate(next))}
+      accessibilityLabel={accessibilityLabel}
+      {...(minimumDate !== undefined && { minimumDate: toSystemDate(minimumDate) })}
+      {...(maximumDate !== undefined && { maximumDate: toSystemDate(maximumDate) })}
+      {...(locale !== undefined && { locale })}
+      {...(disabled !== undefined && { disabled })}
+    />
+  );
+}
+
 function IosRoot({ children }: { readonly children: ReactNode }): ReactNode {
   return <GestureHandlerRootView style={styles.fill}>{children}</GestureHandlerRootView>;
 }
@@ -138,5 +184,6 @@ export const iosSystemControls: NativeSystemControls = {
   Menu: IosMenu,
   SwipeRow: IosSwipeRow,
   haptic: (kind) => HapticFeedback.trigger(HAPTIC_TYPE[kind]),
+  DateTimePicker: IosDateTimePicker,
   Root: IosRoot,
 };

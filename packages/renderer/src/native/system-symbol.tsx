@@ -7,6 +7,7 @@ const FALLBACK_GLYPH: Readonly<Record<string, string>> = {
   "chevron-right": "›",
   "chevron-up-down": "⌃",
   check: "✓",
+  x: "✕",
   plus: "+",
 };
 
