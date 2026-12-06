@@ -22,8 +22,6 @@ export type SystemSwipeAction = {
   readonly fill: string;
   readonly text: string;
   readonly border?: string;
-  /** The color of the visible rest of the row while it is swiped open. */
-  readonly restFill: string;
   readonly symbol?: string;
   readonly run: () => void;
 };
@@ -47,6 +45,8 @@ export type NativeSystemControls = {
   /** Wraps a row: swiping it left reveals the actions. */
   readonly SwipeRow?: ComponentType<{
     readonly actions: readonly SystemSwipeAction[];
+    /** The row's background at rest and while swiped open. The control draws it; the row itself is see-through. */
+    readonly fill: { readonly rest: string; readonly swiped: string };
     readonly children: ReactNode;
   }>;
   readonly Symbol?: ComponentType<{

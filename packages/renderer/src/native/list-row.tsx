@@ -33,7 +33,7 @@ const TEXT_GAP = 12;
 const rowStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
   return StyleSheet.create({
-    row: { flexDirection: "row", alignItems: "center", backgroundColor: colors.background },
+    row: { flexDirection: "row", alignItems: "center" },
     opener: { flex: 1, flexDirection: "row", alignItems: "center", paddingVertical: 10 },
     tile: {
       width: TILE_SIZE,

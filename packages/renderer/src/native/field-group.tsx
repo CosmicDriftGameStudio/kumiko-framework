@@ -42,7 +42,7 @@ function positionOf(hasBefore: boolean, hasAfter: boolean): GroupPosition {
   return hasBefore ? "last" : "alone";
 }
 
-/** Stacks the cells like a plain column; one-line fields in neighbouring cells pull together into one card. */
+/** Stacks the cells like a plain column; one-line fields in neighbouring cells pull together into one card, up to the first one with a hint. */
 export function FieldGroupStack({
   children,
   gap,
@@ -62,13 +62,17 @@ export function FieldGroupStack({
     );
   }, []);
   const byCell = new Map(Object.values(entries).map((entry) => [entry.cellIndex, entry]));
+  // A hint belongs to its own row, so that row ends the card: the note under a card never mixes two rows.
+  const joinsNext = (index: number): boolean =>
+    byCell.has(index + 1) && byCell.get(index)?.hint === undefined && byCell.has(index);
   const runAround = (index: number): readonly GroupEntry[] => {
     let start = index;
-    while (byCell.has(start - 1)) start -= 1;
+    while (joinsNext(start - 1)) start -= 1;
     const run: GroupEntry[] = [];
-    for (let at = start; byCell.has(at); at += 1) {
+    for (let at = start; ; at += 1) {
       const entry = byCell.get(at);
       if (entry !== undefined) run.push(entry);
+      if (!joinsNext(at)) break;
     }
     return run;
   };
@@ -76,9 +80,7 @@ export function FieldGroupStack({
     <View style={{ gap }}>
       {flattenChildren(children).map((child, index) => {
         const isMember = byCell.has(index);
-        const position = isMember
-          ? positionOf(byCell.has(index - 1), byCell.has(index + 1))
-          : "alone";
+        const position = isMember ? positionOf(joinsNext(index - 1), joinsNext(index)) : "alone";
         const cell: FieldGroupCell = {
           cellIndex: index,
           position,

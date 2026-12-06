@@ -54,11 +54,11 @@ export function RowSwipe({
   const primary = picked.find((action) => action.style !== "danger");
   return (
     <SwipeRow
+      fill={{ rest: theme.background, swiped: theme.secondary }}
       actions={picked.map((action) => ({
         id: action.id,
         label: action.label,
         ...swipeLookOf(action, action === primary, theme),
-        restFill: theme.secondary,
         run: () => triggerWithConfirm(action, row, t, reportFailure),
       }))}
     >

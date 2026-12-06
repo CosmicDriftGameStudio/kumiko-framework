@@ -80,13 +80,14 @@ function IosMenu({
 
 function IosSwipeRow({
   actions,
+  fill,
   children,
 }: {
   readonly actions: readonly SystemSwipeAction[];
+  readonly fill: { readonly rest: string; readonly swiped: string };
   readonly children: ReactNode;
 }): ReactNode {
   const [swiped, setSwiped] = useState(false);
-  const restFill = actions[0]?.restFill;
   // ponytail: no full-swipe shortcut; add it when a list needs one-gesture primary actions
   return (
     <ReanimatedSwipeable
@@ -95,11 +96,10 @@ function IosSwipeRow({
       onSwipeableOpenStartDrag={() => setSwiped(true)}
       onSwipeableWillOpen={() => setSwiped(true)}
       onSwipeableWillClose={() => setSwiped(false)}
-      childrenContainerStyle={
-        swiped && restFill !== undefined
-          ? [styles.restOfRow, { backgroundColor: restFill }]
-          : undefined
-      }
+      childrenContainerStyle={[
+        swiped && styles.restOfRow,
+        { backgroundColor: swiped ? fill.swiped : fill.rest },
+      ]}
       renderRightActions={() => (
         <View style={styles.actions}>
           {actions.map((action) => (

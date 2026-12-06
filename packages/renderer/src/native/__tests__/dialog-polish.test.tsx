@@ -25,14 +25,18 @@ const noop = (): void => {};
 const translate = ((key: string) => key) as Parameters<typeof detailText>[3];
 
 const seen: (readonly SystemSwipeAction[])[] = [];
+const seenFill: { rest: string; swiped: string }[] = [];
 function StandInSwipeRow({
   actions,
+  fill,
   children,
 }: {
   readonly actions: readonly SystemSwipeAction[];
+  readonly fill: { readonly rest: string; readonly swiped: string };
   readonly children: ReactNode;
 }): ReactNode {
   seen.push(actions);
+  seenFill.push(fill);
   return children;
 }
 
@@ -54,6 +58,7 @@ describe("swipe capsules", () => {
     actions: Parameters<typeof RowSwipe>[0]["actions"],
   ): readonly SystemSwipeAction[] => {
     seen.length = 0;
+    seenFill.length = 0;
     render(
       <SystemControlsContext value={{ SwipeRow: StandInSwipeRow }}>
         <RowSwipe row={row} actions={actions}>
@@ -81,7 +86,7 @@ describe("swipe capsules", () => {
       ["a", COLORS.primary, COLORS.primaryForeground, undefined],
       ["b", COLORS.secondary, COLORS.foreground, COLORS.borderStrong],
     ]);
-    expect(plain[0]?.restFill).toBe(COLORS.secondary);
+    expect(seenFill[0]).toEqual({ rest: COLORS.background, swiped: COLORS.secondary });
   });
 });
 
@@ -183,19 +188,29 @@ describe("one-line fields in neighbouring cells", () => {
   const before = (a: Element, b: Element): boolean =>
     (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 
-  test("their hints and errors stand under the whole group, errors first", () => {
+  test("errors and the last row's hint stand under the whole group, errors first", () => {
     render(
       <NativeGrid columns={1}>
-        {line("a", "Eins", { description: "Hinweis eins" })}
-        {line("b", "Zwei", { description: "Hinweis zwei", issues: [issue] })}
+        {line("a", "Eins", { issues: [issue] })}
+        {line("b", "Zwei", { description: "Hinweis zwei" })}
       </NativeGrid>,
     );
     const second = screen.getByRole("textbox", { name: "Zwei" });
     const errors = screen.getByRole("alert");
     expect(before(second, errors)).toBe(true);
-    expect(before(errors, screen.getByText("Hinweis eins"))).toBe(true);
-    expect(before(screen.getByText("Hinweis eins"), screen.getByText("Hinweis zwei"))).toBe(true);
-    expect(screen.getByTestId("field-b-errors")).toBe(errors);
+    expect(before(errors, screen.getByText("Hinweis zwei"))).toBe(true);
+  });
+
+  test("a row with a hint ends its group, so the hint stays right under that row", () => {
+    render(
+      <NativeGrid columns={1}>
+        {line("a", "Eins", { description: "Hinweis eins" })}
+        {line("b", "Zwei", { description: "Hinweis zwei" })}
+      </NativeGrid>,
+    );
+    expect(
+      before(screen.getByText("Hinweis eins"), screen.getByRole("textbox", { name: "Zwei" })),
+    ).toBe(true);
   });
 
   test("a multi-line field splits the group, so the first hint stays right under the first row", () => {
