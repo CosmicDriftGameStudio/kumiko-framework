@@ -195,11 +195,13 @@ function LocaleNumberHarness({
   initial,
   onChange,
   fillWith,
+  integer,
 }: {
   readonly locale: string;
   readonly initial: number | "";
   readonly onChange: (next: number | undefined) => void;
   readonly fillWith?: number;
+  readonly integer?: boolean;
 }): ReactNode {
   const [value, setValue] = useState<number | "">(initial);
   return (
@@ -210,6 +212,7 @@ function LocaleNumberHarness({
         name="amount"
         value={value}
         locale={locale}
+        integer={integer}
         testId="amount"
         onChange={(next) => {
           setValue(next ?? "");
@@ -250,13 +253,39 @@ describe("NativeInput number", () => {
 
   test("an unreadable draft stays visible after leaving the field and reports no value", async () => {
     const onChange = mock((_next: number | undefined) => {});
-    render(<LocaleNumberHarness locale="en" initial="" onChange={onChange} />);
+    renderInLocale(<LocaleNumberHarness locale="en" initial="" onChange={onChange} />);
     const box = screen.getByTestId("amount") as HTMLInputElement;
     await userEvent.type(box, "abc");
     await userEvent.tab();
     expect(box.value).toBe("abc");
     expect(onChange).toHaveBeenLastCalledWith(undefined);
     for (const call of onChange.mock.calls) expect(Number.isNaN(call[0])).toBe(false);
+    screen.getByRole("alert");
+  });
+
+  test("a draft that could be a grouped thousand is rejected instead of read as a decimal", async () => {
+    const onChange = mock((_next: number | undefined) => {});
+    renderInLocale(<LocaleNumberHarness locale="de" initial="" onChange={onChange} />);
+    const box = screen.getByTestId("amount") as HTMLInputElement;
+    await userEvent.type(box, "1.234");
+    await userEvent.tab();
+    expect(onChange).toHaveBeenLastCalledWith(undefined);
+    expect(box.value).toBe("1.234");
+    screen.getByRole("alert");
+  });
+
+  test("the same digits with the other separator are a decimal", async () => {
+    const onChange = mock((_next: number | undefined) => {});
+    render(<LocaleNumberHarness locale="de" initial="" onChange={onChange} />);
+    await userEvent.type(screen.getByTestId("amount"), "1,234");
+    expect(onChange).toHaveBeenLastCalledWith(1.234);
+  });
+
+  test("more digits than a number can hold are rejected", async () => {
+    const onChange = mock((_next: number | undefined) => {});
+    render(<LocaleNumberHarness locale="en" initial="" integer onChange={onChange} />);
+    await userEvent.type(screen.getByTestId("amount"), "12345678901234567890");
+    expect(onChange).toHaveBeenLastCalledWith(undefined);
   });
 
   test("a value the host sets while the field has focus replaces the draft", async () => {
@@ -316,6 +345,19 @@ describe("NativeInput in a form", () => {
     expect(onSubmit).not.toHaveBeenCalled();
     fireEvent.keyDown(single, { key: "Enter" });
     expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  test("return does not submit while a number draft is unreadable", async () => {
+    const onSubmit = mock(() => {});
+    renderInLocale(
+      <NativeForm onSubmit={onSubmit}>
+        <LocaleNumberHarness locale="en" initial="" onChange={() => {}} />
+      </NativeForm>,
+    );
+    const box = screen.getByTestId("amount");
+    await userEvent.type(box, "abc");
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 
   test("the input is found by the label of its field", () => {

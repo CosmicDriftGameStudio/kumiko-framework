@@ -1,4 +1,4 @@
-import { type ComponentType, type ReactNode, useContext, useState } from "react";
+import { type ComponentType, type ReactNode, useContext, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Platform,
@@ -10,12 +10,18 @@ import {
   type TextInputProps,
   View,
 } from "react-native";
-import { formatLocaleNumber } from "../headless/format/locale-number.ts";
+import { formatLocaleNumber, localeSeparators } from "../headless/format/locale-number.ts";
 import { resolveSafeLocale } from "../headless/format/safe-locale.ts";
+import { useTranslation } from "../i18n.tsx";
 import type { InputFillAction, InputProps } from "../primitives.tsx";
 import { FieldLabelContext } from "./field-context.ts";
 import { FormSubmitContext } from "./form-submit-context.ts";
-import { draftMatchesValue, isBlankDraft, parseNumberDraft } from "./number-draft.ts";
+import {
+  draftMatchesValue,
+  isBlankDraft,
+  type NumberDraftRules,
+  parseNumberDraft,
+} from "./number-draft.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { createPlaceholder, ReportGap } from "./placeholders.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
@@ -78,6 +84,7 @@ const inputStyles = createThemedStyles((colors) =>
     },
     switchBox: { minHeight: MIN_TAP_SIZE, alignItems: "flex-start", justifyContent: "center" },
     stack: { gap: 4 },
+    draftError: { fontSize: 13, color: colors.destructive },
   }),
 );
 
@@ -269,7 +276,9 @@ const NUMBER_KEYBOARD = Platform.OS === "ios" ? "numbers-and-punctuation" : "num
 
 type NumberDraft = {
   readonly shownText: string;
+  /** What is typed is no number: nothing is submitted from the keyboard until it is. */
   readonly unreadable: boolean;
+  readonly showsError: boolean;
   readonly onChangeText: (raw: string) => void;
   readonly onFocus: () => void;
   readonly onBlur: () => void;
@@ -280,25 +289,28 @@ function useNumberDraft(props: NumberFieldProps): NumberDraft {
   const resolvedLocale = resolveSafeLocale(locale);
   const [focused, setFocused] = useState(false);
   const [draft, setDraft] = useState<string | undefined>(undefined);
+  const rules = useMemo<NumberDraftRules>(
+    () => ({ integer, groupSeparator: localeSeparators(resolvedLocale).groupSep }),
+    [integer, resolvedLocale],
+  );
 
   const format = (useGrouping: boolean): string =>
     value === "" ? "" : formatLocaleNumber(value, resolvedLocale, { grouping: useGrouping });
 
   // A draft the host has overwritten since (a fill button) no longer counts.
   const liveDraft =
-    draft !== undefined && draftMatchesValue(draft, value, integer) ? draft : undefined;
+    draft !== undefined && draftMatchesValue(draft, value, rules) ? draft : undefined;
   const unreadableDraft =
-    !focused && liveDraft !== undefined && !isBlankDraft(liveDraft) && value === ""
-      ? liveDraft
-      : undefined;
-  const shownText = focused ? (liveDraft ?? format(false)) : (unreadableDraft ?? format(grouping));
+    liveDraft !== undefined && !isBlankDraft(liveDraft) && value === "" ? liveDraft : undefined;
+  const restingText = unreadableDraft ?? format(grouping);
 
   return {
-    shownText,
+    shownText: focused ? (liveDraft ?? format(false)) : restingText,
     unreadable: unreadableDraft !== undefined,
+    showsError: unreadableDraft !== undefined && !focused,
     onChangeText: (raw) => {
       setDraft(raw);
-      onChange(isBlankDraft(raw) ? undefined : parseNumberDraft(raw, integer));
+      onChange(isBlankDraft(raw) ? undefined : parseNumberDraft(raw, rules));
     },
     onFocus: () => {
       setDraft(liveDraft ?? format(false));
@@ -308,17 +320,29 @@ function useNumberDraft(props: NumberFieldProps): NumberDraft {
   };
 }
 
+// Its own component: the translation is only needed once a draft is unreadable.
+function UnreadableDraftNote(): ReactNode {
+  const styles = useThemedStyles(inputStyles);
+  const t = useTranslation();
+  return (
+    <Text role="alert" style={styles.draftError}>
+      {t("kumiko.validation.invalid")}
+    </Text>
+  );
+}
+
 function NativeNumberField(props: NumberFieldProps): ReactNode {
   const draft = useNumberDraft(props);
   const styles = useThemedStyles(inputStyles);
   const colors = useNativeTheme();
   const fieldLabel = useContext(FieldLabelContext);
   const submitForm = useContext(FormSubmitContext);
+  const submitsOnReturn = submitForm !== undefined && !draft.unreadable;
   const trailingText = [props.unit, props.suffix].filter((part) => part !== undefined).join(" ");
   return (
     <View style={styles.stack}>
       <Frame
-        hasError={props.hasError === true || draft.unreadable}
+        hasError={props.hasError === true || draft.showsError}
         disabled={props.disabled}
         prefix={props.prefix}
         suffix={trailingText === "" ? undefined : trailingText}
@@ -330,7 +354,7 @@ function NativeNumberField(props: NumberFieldProps): ReactNode {
           onChangeText={draft.onChangeText}
           onFocus={draft.onFocus}
           onBlur={draft.onBlur}
-          onSubmitEditing={submitForm === undefined ? undefined : () => submitForm()}
+          onSubmitEditing={submitsOnReturn ? () => submitForm() : undefined}
           editable={props.disabled !== true}
           aria-disabled={props.disabled}
           accessibilityLabel={fieldLabel}
@@ -344,6 +368,7 @@ function NativeNumberField(props: NumberFieldProps): ReactNode {
           style={[styles.field, { fontVariant: ["tabular-nums"] }]}
         />
       </Frame>
+      {draft.showsError ? <UnreadableDraftNote /> : null}
       {props.fill === undefined ? null : <FillButton fill={props.fill} />}
     </View>
   );

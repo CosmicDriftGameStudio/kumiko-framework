@@ -34,7 +34,7 @@ export function parseLocaleNumber(raw: string, locale: string): number {
   return negative ? -n : n;
 }
 
-function localeSeparators(locale: string): { groupSep: string; decimalSep: string } {
+export function localeSeparators(locale: string): { groupSep: string; decimalSep: string } {
   const parts = new Intl.NumberFormat(resolveSafeLocale(locale)).formatToParts(1234.5);
   return {
     groupSep: parts.find((p) => p.type === "group")?.value ?? ",",
