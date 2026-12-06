@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import userEvent from "@testing-library/user-event";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
@@ -74,5 +75,28 @@ describe("NativeField as a grouped row", () => {
     );
     const row = screen.getByRole("combobox", { name: "Vorfall" });
     expect(row.textContent).toBe("Vorfall: Sluggish API");
+  });
+
+  test("a multi-select reference beside its create dialog is a row, and its name opens the picker", async () => {
+    render(
+      <NativeField id="components" label="Betroffene Komponenten">
+        <>
+          <NativeInput
+            kind="combobox"
+            id="components"
+            name="components"
+            multiple
+            options={[{ value: "1", label: "Router" }]}
+            value={[]}
+            onChange={noop}
+          />
+          <></>
+        </>
+      </NativeField>,
+    );
+    const row = screen.getByRole("combobox", { name: "Betroffene Komponenten" });
+    expect(row.textContent).toContain("None");
+    await userEvent.setup().click(screen.getByText("Betroffene Komponenten"));
+    await screen.findByText("Router");
   });
 });

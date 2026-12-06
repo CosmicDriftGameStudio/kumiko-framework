@@ -2,7 +2,7 @@ import type { NativeStackNavigationOptions } from "@react-navigation/native-stac
 import { type ReactNode, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text } from "react-native";
 import { useTranslation } from "../i18n.tsx";
-import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT } from "./field-box-styles.ts";
+import { FIELD_MIN_HEIGHT } from "./field-box-styles.ts";
 import { fontFamilyStyle } from "./palette.ts";
 import { HeaderButtonContext, type SheetHeaderStore } from "./sheet-header-context.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
@@ -13,15 +13,12 @@ const capsuleStyles = createThemedStyles((colors) => {
     capsule: {
       minHeight: FIELD_MIN_HEIGHT,
       minWidth: FIELD_MIN_HEIGHT,
-      paddingHorizontal: 16,
-      borderRadius: FIELD_MIN_HEIGHT / 2,
+      paddingHorizontal: 8,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: colors.card,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.borderStrong,
     },
-    label: { fontSize: FIELD_FONT_SIZE, color: colors.foreground, ...font },
+    // iOS 26 already draws a glass capsule around each header item.
+    label: { fontSize: 17, color: colors.foreground, ...font },
     back: { fontSize: 30, lineHeight: 34, color: colors.foreground, ...font },
   });
 });

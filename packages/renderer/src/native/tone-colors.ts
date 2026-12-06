@@ -55,3 +55,13 @@ export function toneColors(
   const fields = TONE_FIELDS[tone];
   return { text: theme[fields.text], surface: theme[fields.surface] };
 }
+
+function isNativeToneName(word: string): word is NativeToneName {
+  return Object.hasOwn(TONE_FIELDS, word);
+}
+
+/** A list tone word ("neutral" included) as a native tone; unknown words give undefined. */
+export function toneNameOf(word: string): NativeToneName | undefined {
+  if (word === "neutral") return "muted";
+  return isNativeToneName(word) ? word : undefined;
+}

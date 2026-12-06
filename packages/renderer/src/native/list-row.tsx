@@ -1,0 +1,290 @@
+import { cardColumnRoles, cardMetaLines } from "@cosmicdrift/kumiko-framework/ui-types";
+import { type ReactNode, useContext } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { resolveRowActions, resolveRowExpansion } from "../app/data-table-model.ts";
+import type { ListColumnViewModel, ListRowViewModel } from "../headless/index.ts";
+import { useOptionalLocale, useTranslation } from "../i18n.tsx";
+import type { DataTableProps } from "../primitives.tsx";
+import { cellText, isBareBoolean, statusToneOf, timeText } from "./data-table-text.ts";
+import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { useReportGap } from "./placeholders.tsx";
+import { offeredActions } from "./row-actions.ts";
+import { RowDetailContext, type RowDetailEntry } from "./row-detail-store.ts";
+import { RowMenu } from "./row-menu.tsx";
+import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
+import { toneColors } from "./tone-colors.ts";
+
+const TILE_SIZE = 44;
+const ROW_INSET = 16;
+const TEXT_GAP = 12;
+
+const rowStyles = createThemedStyles((colors) => {
+  const font = fontFamilyStyle(colors.fontFamily);
+  return StyleSheet.create({
+    row: { flexDirection: "row", alignItems: "center", backgroundColor: colors.background },
+    opener: { flex: 1, flexDirection: "row", alignItems: "center", paddingVertical: 10 },
+    tile: {
+      width: TILE_SIZE,
+      height: TILE_SIZE,
+      marginLeft: ROW_INSET,
+      borderRadius: radiusScale(colors.radius).xl + 4,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    tileDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: "#ffffff" },
+    body: { flex: 1, paddingLeft: TEXT_GAP, gap: 2 },
+    title: { fontSize: 17, fontWeight: "600", color: colors.foreground, ...font },
+    meta: { fontSize: 14, color: colors.mutedForeground, ...font },
+    trailing: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 8 },
+    time: { fontSize: 14, color: colors.mutedForeground, ...font },
+    chevron: { fontSize: 20, color: colors.mutedForeground, ...font },
+    toggle: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+    toggleText: { fontSize: 12, color: colors.mutedForeground, ...font },
+    rule: {
+      position: "absolute",
+      bottom: 0,
+      left: ROW_INSET + TILE_SIZE + TEXT_GAP,
+      right: 0,
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.borderStrong,
+    },
+    expansion: {
+      backgroundColor: colors.secondary,
+      padding: 12,
+      marginHorizontal: ROW_INSET,
+      borderRadius: radiusScale(colors.radius).lg,
+      marginBottom: 8,
+    },
+  });
+});
+
+function MetaLine({
+  parts,
+}: {
+  readonly parts: readonly { key: string; text: string }[];
+}): ReactNode {
+  const styles = useThemedStyles(rowStyles);
+  const shown = parts.filter((part) => part.text !== "");
+  if (shown.length === 0) return null;
+  return (
+    <Text numberOfLines={1} style={styles.meta}>
+      {shown.map((part, index) => (
+        <Text key={part.key}>
+          {index > 0 ? " · " : ""}
+          <Text>{part.text}</Text>
+        </Text>
+      ))}
+    </Text>
+  );
+}
+
+function StatusTile({ tone }: { readonly tone: ReturnType<typeof statusToneOf> }): ReactNode {
+  const styles = useThemedStyles(rowStyles);
+  const theme = useNativeTheme();
+  // ponytail: a symbol per state value once native icons exist; a dot stands in
+  const fill = tone === undefined ? theme.mutedForeground : toneColors(theme, tone).text;
+  return (
+    <View style={[styles.tile, { backgroundColor: fill }]}>
+      <View style={styles.tileDot} />
+    </View>
+  );
+}
+
+function RowText({
+  columns,
+  row,
+  locale,
+}: {
+  readonly columns: readonly ListColumnViewModel[];
+  readonly row: ListRowViewModel;
+  readonly locale: string | undefined;
+}): ReactNode {
+  const styles = useThemedStyles(rowStyles);
+  const t = useTranslation();
+  const roles = cardColumnRoles(columns);
+  const text = (col: ListColumnViewModel | undefined): string =>
+    col === undefined ? "" : cellText(row, col, locale, t);
+  const metaPart = (col: ListColumnViewModel): { key: string; text: string } => ({
+    key: col.field,
+    text:
+      col.cardLabel === true && !isBareBoolean(row, col) && text(col) !== ""
+        ? `${col.label}: ${text(col)}`
+        : text(col),
+  });
+  const [firstLine = [], ...moreLines] = cardMetaLines(
+    roles.meta.filter((col) => col !== roles.time),
+  );
+  // The card's lead sentence and leading image are not drawn
+  const statusPart =
+    roles.status === undefined ? [] : [{ key: roles.status.field, text: text(roles.status) }];
+  return (
+    <View style={styles.body}>
+      <Text numberOfLines={1} style={styles.title}>
+        {text(roles.title)}
+      </Text>
+      <MetaLine parts={[...statusPart, ...firstLine.map(metaPart)]} />
+      {moreLines.map((line) => (
+        <MetaLine key={line.map((col) => col.field).join("|")} parts={line.map(metaPart)} />
+      ))}
+    </View>
+  );
+}
+
+function TypeToConfirmGap(): ReactNode {
+  useReportGap("RowAction typeToConfirm");
+  return null;
+}
+
+function detailEntriesOf(
+  props: DataTableProps,
+  row: ListRowViewModel,
+  locale: string | undefined,
+  t: ReturnType<typeof useTranslation>,
+): readonly RowDetailEntry[] {
+  return props.columns.map((col) => ({
+    field: col.field,
+    label: col.label,
+    value: cellText(row, col, locale, t) || "–",
+    tone:
+      col.type === "select" || col.badgeToneField !== undefined
+        ? statusToneOf(row, col)
+        : undefined,
+  }));
+}
+
+function ExpansionToggle({
+  title,
+  expanded,
+  testId,
+  onToggle,
+}: {
+  readonly title: string;
+  readonly expanded: boolean;
+  readonly testId: string;
+  readonly onToggle: () => void;
+}): ReactNode {
+  const styles = useThemedStyles(rowStyles);
+  const t = useTranslation();
+  return (
+    <Pressable
+      role="button"
+      accessibilityLabel={t(expanded ? "kumiko.list.row.collapse" : "kumiko.list.row.expand", {
+        title,
+      })}
+      accessibilityState={{ expanded }}
+      testID={testId}
+      style={styles.toggle}
+      onPress={onToggle}
+    >
+      <Text style={styles.toggleText}>{expanded ? "▾" : "▸"}</Text>
+    </Pressable>
+  );
+}
+
+function RowContent({
+  props,
+  row,
+  locale,
+  opens,
+}: {
+  readonly props: DataTableProps;
+  readonly row: ListRowViewModel;
+  readonly locale: string | undefined;
+  readonly opens: boolean;
+}): ReactNode {
+  const styles = useThemedStyles(rowStyles);
+  const t = useTranslation();
+  const roles = cardColumnRoles(props.columns);
+  const time = roles.time === undefined ? "" : timeText(row, roles.time, locale, t, Date.now());
+  return (
+    <>
+      <StatusTile tone={statusToneOf(row, roles.status)} />
+      <RowText columns={props.columns} row={row} locale={locale} />
+      <View style={styles.trailing}>
+        {time === "" ? null : <Text style={styles.time}>{time}</Text>}
+        {opens ? <Text style={styles.chevron}>›</Text> : null}
+      </View>
+    </>
+  );
+}
+
+// Undefined outside a navigation: the row keeps its menu there.
+function useDetailPageOpener(
+  props: DataTableProps,
+  row: ListRowViewModel,
+  title: string,
+): (() => void) | undefined {
+  const t = useTranslation();
+  const locale = useOptionalLocale();
+  const openDetail = useContext(RowDetailContext);
+  if (openDetail === undefined) return undefined;
+  return () =>
+    openDetail({
+      title,
+      row,
+      entries: detailEntriesOf(props, row, locale, t),
+      actions: resolveRowActions(props).menuActions ?? [],
+    });
+}
+
+export function ListRow({
+  props,
+  row,
+}: {
+  readonly props: DataTableProps;
+  readonly row: ListRowViewModel;
+}): ReactNode {
+  const styles = useThemedStyles(rowStyles);
+  const t = useTranslation();
+  const locale = useOptionalLocale();
+  const rowTestId = props.getRowTestId?.(row) ?? `row-${row.id}`;
+  const { menuActions, rowOpener } = resolveRowActions(props);
+  const { runnable: actions, hasUnrunnable } = offeredActions(menuActions, row);
+  const roles = cardColumnRoles(props.columns);
+  const titleColumn = roles.title ?? props.columns[0];
+  const title = titleColumn === undefined ? "" : cellText(row, titleColumn, locale, t);
+  const opener = rowOpener(row);
+  const openDetailPage = useDetailPageOpener(props, row, title);
+  const detailOpener = opener === undefined && actions.length > 0 ? openDetailPage : undefined;
+  const open = opener ?? detailOpener;
+  const expansion = resolveRowExpansion(props);
+  const expanded = props.expandedRowIds?.has(row.id) === true;
+  const content = <RowContent props={props} row={row} locale={locale} opens={open !== undefined} />;
+  // The menu and toggle sit beside the opener, not inside it, so their taps never reach onRowClick.
+  return (
+    <View>
+      <View testID={rowTestId} style={styles.row}>
+        {expansion !== undefined && (
+          <ExpansionToggle
+            title={title}
+            expanded={expanded}
+            testId={`${rowTestId}-toggle`}
+            onToggle={() => expansion.onToggleRowExpanded(row.id)}
+          />
+        )}
+        {open !== undefined ? (
+          <Pressable
+            role="button"
+            testID={`${rowTestId}-open`}
+            style={styles.opener}
+            onPress={open}
+          >
+            {content}
+          </Pressable>
+        ) : (
+          <View style={styles.opener}>{content}</View>
+        )}
+        {hasUnrunnable && <TypeToConfirmGap />}
+        {detailOpener === undefined && actions.length > 0 && (
+          <RowMenu title={title} row={row} actions={actions} testId={rowTestId} />
+        )}
+        <View pointerEvents="none" style={styles.rule} />
+      </View>
+      {expansion !== undefined && expanded && (
+        <View testID={`${rowTestId}-expansion`} style={styles.expansion}>
+          {expansion.renderExpandedRow(row)}
+        </View>
+      )}
+    </View>
+  );
+}

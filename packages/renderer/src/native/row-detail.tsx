@@ -1,0 +1,147 @@
+import type { ReactNode } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useTranslation } from "../i18n.tsx";
+import type { DataTableRowAction } from "../primitives.tsx";
+import { RuledRows } from "./layout-helpers.tsx";
+import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { offeredActions, triggerWithConfirm, useReportRowFailure } from "./row-actions.ts";
+import type { RowDetail, RowDetailEntry } from "./row-detail-store.ts";
+import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
+import { toneColors } from "./tone-colors.ts";
+
+const detailStyles = createThemedStyles((colors) => {
+  const font = fontFamilyStyle(colors.fontFamily);
+  return StyleSheet.create({
+    root: { flex: 1, backgroundColor: colors.background },
+    content: { paddingBottom: 32 },
+    group: {
+      marginHorizontal: 16,
+      marginTop: 20,
+      backgroundColor: colors.card,
+      borderRadius: radiusScale(colors.radius).xl + 6,
+      overflow: "hidden",
+    },
+    row: {
+      minHeight: 44,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 16,
+      paddingHorizontal: 16,
+      paddingVertical: 10,
+    },
+    label: { fontSize: 17, color: colors.foreground, ...font },
+    value: {
+      flex: 1,
+      flexDirection: "row",
+      justifyContent: "flex-end",
+      alignItems: "center",
+      gap: 8,
+    },
+    valueText: {
+      flexShrink: 1,
+      textAlign: "right",
+      fontSize: 17,
+      color: colors.mutedForeground,
+      ...font,
+    },
+    dot: { width: 8, height: 8, borderRadius: 4 },
+    action: { fontSize: 17, color: colors.primary, ...font },
+    actionDanger: { color: colors.destructive },
+    dim: { opacity: 0.4 },
+  });
+});
+
+function EntryRow({ entry }: { readonly entry: RowDetailEntry }): ReactNode {
+  const styles = useThemedStyles(detailStyles);
+  const theme = useNativeTheme();
+  return (
+    <View testID={`row-detail-entry-${entry.field}`} style={styles.row}>
+      <Text style={styles.label}>{entry.label}</Text>
+      <View style={styles.value}>
+        {entry.tone === undefined ? null : (
+          <View style={[styles.dot, { backgroundColor: toneColors(theme, entry.tone).text }]} />
+        )}
+        <Text style={styles.valueText}>{entry.value}</Text>
+      </View>
+    </View>
+  );
+}
+
+function ActionGroup({
+  actions,
+  detail,
+  onDone,
+}: {
+  readonly actions: readonly DataTableRowAction[];
+  readonly detail: RowDetail;
+  readonly onDone: () => void;
+}): ReactNode {
+  const styles = useThemedStyles(detailStyles);
+  const t = useTranslation();
+  const reportFailure = useReportRowFailure();
+  if (actions.length === 0) return null;
+  return (
+    <View style={styles.group}>
+      <RuledRows>
+        {actions.map((action) => {
+          const disabled = action.isDisabled?.(detail.row) === true;
+          return (
+            <Pressable
+              key={action.id}
+              role="button"
+              accessibilityLabel={action.label}
+              accessibilityState={{ disabled }}
+              disabled={disabled}
+              testID={`row-detail-action-${action.id}`}
+              style={[styles.row, disabled && styles.dim]}
+              onPress={() => triggerWithConfirm(action, detail.row, t, reportFailure, onDone)}
+            >
+              <Text style={[styles.action, action.style === "danger" && styles.actionDanger]}>
+                {action.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </RuledRows>
+    </View>
+  );
+}
+
+/** The page behind a tapped row: one line per column, then its actions, destructive ones set apart. */
+export function RowDetailView({
+  detail,
+  onActionDone,
+}: {
+  readonly detail: RowDetail;
+  readonly onActionDone: () => void;
+}): ReactNode {
+  const styles = useThemedStyles(detailStyles);
+  const { runnable } = offeredActions(detail.actions, detail.row);
+  return (
+    <ScrollView
+      testID="row-detail"
+      style={styles.root}
+      contentContainerStyle={styles.content}
+      contentInsetAdjustmentBehavior="automatic"
+    >
+      <View style={styles.group}>
+        <RuledRows>
+          {detail.entries.map((entry) => (
+            <EntryRow key={entry.field} entry={entry} />
+          ))}
+        </RuledRows>
+      </View>
+      <ActionGroup
+        actions={runnable.filter((action) => action.style !== "danger")}
+        detail={detail}
+        onDone={onActionDone}
+      />
+      <ActionGroup
+        actions={runnable.filter((action) => action.style === "danger")}
+        detail={detail}
+        onDone={onActionDone}
+      />
+    </ScrollView>
+  );
+}

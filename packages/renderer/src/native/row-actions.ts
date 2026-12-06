@@ -1,0 +1,81 @@
+import { Alert } from "react-native";
+import { needsActionConfirm } from "../components/render-edit-action-button.tsx";
+import type { ListRowViewModel } from "../headless/index.ts";
+import { useTranslation } from "../i18n.tsx";
+import type { DataTableRowAction } from "../primitives.tsx";
+import type { Translate } from "./data-table-text.ts";
+import { useNativeToast } from "./toast.tsx";
+
+function textOf(text: string | ((row: ListRowViewModel) => string), row: ListRowViewModel): string {
+  return typeof text === "function" ? text(row) : text;
+}
+
+// typeToConfirm needs a text field in the dialog, which Alert cannot offer: such actions never run natively.
+function isRunnableNatively(action: DataTableRowAction): boolean {
+  return action.typeToConfirm === undefined;
+}
+
+/** The actions a row offers here: visible for the row and runnable natively. */
+export function offeredActions(
+  actions: readonly DataTableRowAction[] | undefined,
+  row: ListRowViewModel,
+): { readonly runnable: readonly DataTableRowAction[]; readonly hasUnrunnable: boolean } {
+  const visible = (actions ?? []).filter(
+    (action) => action.isVisible === undefined || action.isVisible(row),
+  );
+  const runnable = visible.filter(isRunnableNatively);
+  return { runnable, hasUnrunnable: visible.length > runnable.length };
+}
+
+type ReportFailure = (error: unknown) => void;
+
+// A swallowed write error looks like "nothing happened", so a failed action is reported.
+function runAction(
+  action: DataTableRowAction,
+  row: ListRowViewModel,
+  reportFailure: ReportFailure,
+  onDone: (() => void) | undefined,
+): void {
+  const done = (): void => onDone?.();
+  try {
+    void Promise.resolve(action.onTrigger(row)).then(done, reportFailure);
+  } catch (error) {
+    reportFailure(error);
+  }
+}
+
+export function triggerWithConfirm(
+  action: DataTableRowAction,
+  row: ListRowViewModel,
+  t: Translate,
+  reportFailure: ReportFailure,
+  onDone?: () => void,
+): void {
+  if (!needsActionConfirm(action)) {
+    runAction(action, row, reportFailure, onDone);
+    return;
+  }
+  Alert.alert(
+    action.confirmTitle !== undefined ? textOf(action.confirmTitle, row) : action.label,
+    action.confirm !== undefined ? textOf(action.confirm, row) : undefined,
+    [
+      { text: t("kumiko.dialog.cancel"), style: "cancel" },
+      {
+        text: action.confirmLabel ?? action.label,
+        style: action.style === "danger" ? "destructive" : "default",
+        onPress: () => runAction(action, row, reportFailure, onDone),
+      },
+    ],
+  );
+}
+
+export function useReportRowFailure(): ReportFailure {
+  const t = useTranslation();
+  const toast = useNativeToast();
+  return (error) =>
+    toast({
+      intent: "error",
+      title: t("kumiko.rowAction.failed"),
+      description: error instanceof Error ? error.message : String(error),
+    });
+}

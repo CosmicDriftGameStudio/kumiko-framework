@@ -27,6 +27,7 @@ import {
 } from "./number-draft.ts";
 import { fontFamilyStyle } from "./palette.ts";
 import { createPlaceholder, ReportGap } from "./placeholders.tsx";
+import { SearchGlyph, useSearchCapsuleStyle } from "./search-capsule.tsx";
 import { NativeSelectInput } from "./select-input.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
@@ -129,6 +130,7 @@ function Frame({
   const styles = useThemedStyles(inputStyles);
   const box = useThemedStyles(fieldBoxStyles);
   const chrome = useFieldChrome();
+  const capsule = useSearchCapsuleStyle();
   if (chrome?.shape === "line" || chrome?.shape === "area") {
     return (
       <View style={disabled === true ? box.boxDim : undefined}>
@@ -154,8 +156,10 @@ function Frame({
         readOnly === true ? box.boxReadOnly : undefined,
         hasError === true ? box.boxError : undefined,
         disabled === true ? box.boxDim : undefined,
+        capsule,
       ]}
     >
+      {capsule === undefined ? null : <SearchGlyph />}
       {prefix === undefined ? null : <Text style={styles.addon}>{prefix}</Text>}
       {children}
       {suffix === undefined ? null : <Text style={styles.addon}>{suffix}</Text>}

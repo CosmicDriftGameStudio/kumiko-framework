@@ -49,6 +49,7 @@ describe("a form inside a sheet entry", () => {
     );
     expect(screen.getAllByRole("button", { name: "Öffnen" })).toHaveLength(1);
     expect(screen.queryByTestId("render-edit-cancel")).toBeNull();
+    expect(screen.queryByTestId("form-footer")).toBeNull();
     await act(async () => {
       await userEvent.setup().click(screen.getByTestId("save"));
     });
@@ -74,5 +75,6 @@ describe("a form outside a sheet entry", () => {
     render(formWith(() => {}));
     screen.getByTestId("save");
     screen.getByTestId("render-edit-cancel");
+    screen.getByTestId("form-footer");
   });
 });

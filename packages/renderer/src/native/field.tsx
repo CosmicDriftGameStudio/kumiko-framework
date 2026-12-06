@@ -18,7 +18,7 @@ import {
   type FieldShape,
 } from "./field-context.ts";
 import { NativeInput } from "./input.tsx";
-import { asText, isRenderedNode } from "./layout-helpers.tsx";
+import { asText, flattenChildren, isRenderedNode } from "./layout-helpers.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { toneColors } from "./tone-colors.ts";
@@ -85,10 +85,12 @@ function shapeOf({
     changed === true ||
     hideLabel === true;
   if (hasExtras) return undefined;
-  if (!isValidElement<{ readonly kind?: unknown }>(children) || children.type !== NativeInput) {
-    return undefined;
-  }
-  const { kind } = children.props;
+  // A reference input comes with its create dialog in a fragment beside it.
+  const control = flattenChildren(children).find(
+    (node) => isValidElement(node) && node.type === NativeInput,
+  );
+  if (!isValidElement<{ readonly kind?: unknown }>(control)) return undefined;
+  const { kind } = control.props;
   return typeof kind === "string" ? SHAPE_BY_KIND[kind] : undefined;
 }
 

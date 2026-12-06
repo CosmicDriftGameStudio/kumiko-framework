@@ -12,8 +12,9 @@ import {
   createNativeStackNavigator,
   type NativeStackScreenProps,
 } from "@react-navigation/native-stack";
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
+import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import type { FeatureSchema } from "../app/feature-schema.ts";
 import {
   formatPath,
@@ -34,6 +35,14 @@ import {
   planNavigation,
   type SearchParams,
 } from "./navigation-plan.ts";
+import { RowDetailView } from "./row-detail.tsx";
+import {
+  createRowDetailStore,
+  type RowDetail,
+  RowDetailContext,
+  type RowDetailStore,
+} from "./row-detail-store.ts";
+import { largeTitleOptions, ScreenHeaderContext } from "./screen-header.ts";
 import { SheetHeaderRight, stackEntryOptions } from "./sheet-header.tsx";
 import { createSheetHeaderStore, SheetHeaderContext } from "./sheet-header-context.ts";
 import { useNativeTheme } from "./theme.tsx";
@@ -45,7 +54,7 @@ type ScreenParams = {
   readonly searchParams?: SearchParams;
 };
 
-type NativeStackParams = { screen: ScreenParams };
+type NativeStackParams = { screen: ScreenParams; rowDetail: { readonly detailKey: string } };
 
 export type NativePresentation = "card" | "sheet";
 
@@ -147,7 +156,28 @@ type EntryProps = NativeStackScreenProps<NativeStackParams, "screen"> & {
   readonly features: readonly FeatureSchema[];
   readonly renderScreen: (route: NavRoute) => ReactNode;
   readonly presentationFor: ((route: NavRoute) => NativePresentation) | undefined;
+  readonly rowDetails: RowDetailStore;
 };
+
+function RowDetailScreen({
+  route,
+  navigation,
+  rowDetails,
+}: NativeStackScreenProps<NativeStackParams, "rowDetail"> & {
+  readonly rowDetails: RowDetailStore;
+}): ReactNode {
+  const detail = rowDetails.get(route.params.detailKey);
+  if (detail === undefined) return null;
+  // An action that navigated has left this page on its own; only one that stayed puts it back.
+  return (
+    <RowDetailView
+      detail={detail}
+      onActionDone={() => {
+        if (navigation.isFocused()) navigation.goBack();
+      }}
+    />
+  );
+}
 
 // One stack entry: its NavApi reads this entry's own params, so a list that stays
 // mounted below a detail keeps its route and page.
@@ -157,8 +187,12 @@ function StackEntry({
   features,
   renderScreen,
   presentationFor,
+  rowDetails,
 }: EntryProps): ReactNode {
   const params = route.params;
+  const background = useNativeTheme().background;
+  // Without a SafeAreaProvider the inset is 0 instead of a throw.
+  const bottomInset = useContext(SafeAreaInsetsContext)?.bottom ?? 0;
   const isSheet = presentationFor?.(routeOf(params)) === "sheet";
   const nav = useMemo(
     () =>
@@ -177,13 +211,26 @@ function StackEntry({
   );
   const [headerStore] = useState(createSheetHeaderStore);
   useEffect(() => {
-    if (!isSheet) return;
     navigation.setOptions({ headerRight: () => <SheetHeaderRight store={headerStore} /> });
-  }, [isSheet, navigation, headerStore]);
+  }, [navigation, headerStore]);
+  const header = useMemo(
+    () => ({
+      setActions: headerStore.set,
+      enableLargeTitle: () => navigation.setOptions(largeTitleOptions(background)),
+      bottomInset,
+    }),
+    [headerStore, navigation, background, bottomInset],
+  );
+  const openRowDetail = useCallback(
+    (detail: RowDetail) => navigation.navigate("rowDetail", { detailKey: rowDetails.put(detail) }),
+    [navigation, rowDetails],
+  );
   return (
     <NavOverrideProvider value={nav}>
       <SheetHeaderContext value={isSheet ? headerStore : undefined}>
-        {renderScreen(routeOf(params))}
+        <ScreenHeaderContext value={isSheet ? undefined : header}>
+          <RowDetailContext value={openRowDetail}>{renderScreen(routeOf(params))}</RowDetailContext>
+        </ScreenHeaderContext>
       </SheetHeaderContext>
     </NavOverrideProvider>
   );
@@ -240,6 +287,7 @@ export function NativeNavigation({
   );
 
   const theme = useNativeTheme();
+  const [rowDetails] = useState(createRowDetailStore);
   // Without it the header keeps the light system look in dark mode.
   const navigationTheme = useMemo(() => {
     const base = theme.dark ? DarkTheme : DefaultTheme;
@@ -279,8 +327,19 @@ export function NativeNavigation({
                     features={features}
                     renderScreen={renderScreen}
                     presentationFor={presentationFor}
+                    rowDetails={rowDetails}
                   />
                 )}
+              </Stack.Screen>
+              <Stack.Screen
+                name="rowDetail"
+                options={({ route }) => ({
+                  title: rowDetails.get(route.params.detailKey)?.title ?? "",
+                  headerBackButtonDisplayMode: "minimal",
+                  ...largeTitleOptions(theme.background),
+                })}
+              >
+                {(props) => <RowDetailScreen {...props} rowDetails={rowDetails} />}
               </Stack.Screen>
             </Stack.Navigator>
           </View>

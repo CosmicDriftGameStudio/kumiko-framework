@@ -22,9 +22,9 @@ const buttonStyles = createThemedStyles((colors) => {
     icon: { height: 36, width: 36 },
     full: { alignSelf: "stretch", width: "100%" },
     dim: { opacity: 0.5 },
-    capsule: { height: 44, paddingHorizontal: 18, borderRadius: 22 },
-    capsuleDisabled: { backgroundColor: colors.borderStrong, borderColor: colors.borderStrong },
+    headerText: { height: 44, paddingHorizontal: 8 },
     label: { fontSize: 14, fontWeight: "500", ...fontFamilyStyle(colors.fontFamily) },
+    headerLabel: { fontSize: 17, fontWeight: "600" },
     underline: { textDecorationLine: "underline" },
     primary: { backgroundColor: colors.primary },
     secondary: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.borderStrong },
@@ -75,7 +75,19 @@ function hitSlopFor(
   return { top: reach, bottom: reach };
 }
 
-const FORM_CANCEL_TEST_ID = "render-edit-cancel";
+export const FORM_CANCEL_TEST_ID = "render-edit-cancel";
+
+type HeaderColors = {
+  readonly primary: string;
+  readonly mutedForeground: string;
+  readonly destructive: string;
+};
+
+// The header draws no surface of its own: a button there is bare text, dimmed while blocked.
+function headerLabelColor(variant: Variant, blocked: boolean, colors: HeaderColors): string {
+  if (blocked) return colors.mutedForeground;
+  return variant === "danger" || variant === "danger-ghost" ? colors.destructive : colors.primary;
+}
 
 // A sheet has its own cancel in the header, so the form's cancel would be a second one.
 export function NativeButton(props: ButtonProps): ReactNode {
@@ -111,6 +123,7 @@ function PlainButton({
   };
   const labelStyle: TextStyle = {
     ...styles.label,
+    ...(capsule ? styles.headerLabel : {}),
     color: labelColorOf({ capsule, blocked, pressed, variant, labelColor, colors }),
     ...(variant === "link" ? styles.underline : {}),
   };
@@ -133,26 +146,16 @@ function PlainButton({
       hitSlop={hitSlopFor(variant, size)}
       style={[
         styles.base,
-        sized,
-        variantStyle[variant],
+        capsule ? styles.headerText : [sized, variantStyle[variant]],
         pressed === true ? styles.pressedTint : undefined,
         width === "full" ? styles.full : undefined,
-        ...stateStyles(styles, capsule, blocked),
+        blocked && !capsule ? styles.dim : undefined,
       ]}
     >
       {loading === true ? <ActivityIndicator size="small" color={labelColor[variant]} /> : null}
       {content}
     </Pressable>
   );
-}
-
-function stateStyles(
-  styles: { readonly capsule: object; readonly capsuleDisabled: object; readonly dim: object },
-  capsule: boolean,
-  blocked: boolean,
-): readonly object[] {
-  if (capsule) return blocked ? [styles.capsule, styles.capsuleDisabled] : [styles.capsule];
-  return blocked ? [styles.dim] : [];
 }
 
 function labelColorOf({
@@ -168,8 +171,8 @@ function labelColorOf({
   readonly pressed: boolean | undefined;
   readonly variant: Variant;
   readonly labelColor: Readonly<Record<Variant, string>>;
-  readonly colors: { readonly primary: string; readonly mutedForeground: string };
+  readonly colors: HeaderColors;
 }): string {
-  if (capsule && blocked) return colors.mutedForeground;
+  if (capsule) return headerLabelColor(variant, blocked, colors);
   return pressed === true ? colors.primary : labelColor[variant];
 }

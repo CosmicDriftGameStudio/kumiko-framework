@@ -1,0 +1,77 @@
+import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
+import { defaultCellRender, isEmptyCellValue } from "../headless/cell-text.ts";
+import { applyFormatSpec } from "../headless/format/index.ts";
+import type { ListColumnViewModel, ListRowViewModel } from "../headless/index.ts";
+import type { useTranslation } from "../i18n.tsx";
+import { statusToneForOption } from "../status-tone.ts";
+import { type NativeToneName, toneNameOf } from "./tone-colors.ts";
+
+export type Translate = ReturnType<typeof useTranslation>;
+
+// Projection lists type every column "text", so the boolean value itself decides. Same labels as web's boolean format spec.
+function booleanCellText(value: boolean, col: ListColumnViewModel, t: Translate): string {
+  const renderer = col.renderer;
+  if (propertyOf(renderer, "format") === "boolean") {
+    return applyFormatSpec(
+      {
+        format: "boolean",
+        trueLabel: propertyOf(renderer, "trueLabel"),
+        falseLabel: propertyOf(renderer, "falseLabel"),
+      },
+      value,
+      t,
+    );
+  }
+  // A row has no column header, so a bare yes or no would not say what it answers.
+  return `${col.label}: ${t(value ? "kumiko.boolean.yes" : "kumiko.boolean.no")}`;
+}
+
+export function isBareBoolean(row: ListRowViewModel, col: ListColumnViewModel): boolean {
+  return (
+    typeof row.values[col.field] === "boolean" && propertyOf(col.renderer, "format") !== "boolean"
+  );
+}
+
+export function cellText(
+  row: ListRowViewModel,
+  col: ListColumnViewModel,
+  locale: string | undefined,
+  t: Translate,
+): string {
+  const value = row.values[col.field];
+  if (typeof value === "boolean") return booleanCellText(value, col, t);
+  if (isEmptyCellValue(value)) return "";
+  // Column renderers (format specs, components, links, badges, files, hints) fall back to the type default
+  return defaultCellRender(value, col.type, col.optionLabels, locale, col.field);
+}
+
+/** Today's timestamp shows its clock time, any other one a short date; non-timestamps keep the cell text. */
+export function timeText(
+  row: ListRowViewModel,
+  col: ListColumnViewModel,
+  locale: string | undefined,
+  t: Translate,
+  nowMs: number,
+): string {
+  const value = row.values[col.field];
+  const atMs = typeof value === "string" ? Date.parse(value) : Number.NaN;
+  if (col.type !== "timestamp" || Number.isNaN(atMs)) return cellText(row, col, locale, t);
+  const shortDate = new Intl.DateTimeFormat(locale, { dateStyle: "short" });
+  return shortDate.format(atMs) === shortDate.format(nowMs)
+    ? new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(atMs)
+    : shortDate.format(atMs);
+}
+
+/** The tone of the status value of a row: the tone column's word, else the option tone or value heuristic. */
+export function statusToneOf(
+  row: ListRowViewModel,
+  col: ListColumnViewModel | undefined,
+): NativeToneName | undefined {
+  if (col === undefined) return undefined;
+  if (col.badgeToneField !== undefined) {
+    const word = row.values[col.badgeToneField];
+    return typeof word === "string" ? toneNameOf(word) : undefined;
+  }
+  const value = row.values[col.field];
+  return typeof value === "string" ? statusToneForOption(value, col.optionTones) : undefined;
+}

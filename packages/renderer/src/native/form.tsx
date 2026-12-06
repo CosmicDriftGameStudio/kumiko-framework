@@ -1,10 +1,11 @@
-import { type ReactNode, useContext, useEffect } from "react";
+import { isValidElement, type ReactNode, useContext, useEffect } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import type { FormProps, SectionProps } from "../primitives.tsx";
+import { FORM_CANCEL_TEST_ID } from "./button.tsx";
 import { ErrorFieldRegistryContext } from "./field-context.ts";
 import { FormSubmitContext } from "./form-submit-context.ts";
-import { asText, isRenderedNode, useIsWideLayout } from "./layout-helpers.tsx";
+import { asText, flattenChildren, isRenderedNode, useIsWideLayout } from "./layout-helpers.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { ReportGap } from "./placeholders.tsx";
 import { ScreenTitleContext } from "./screen-title-context.ts";
@@ -88,7 +89,7 @@ function FormFooter({
     isRenderedNode(actions) || isRenderedNode(secondaryActions) || unsavedCount !== undefined;
   if (!hasContent) return null;
   return (
-    <View style={pinned ? styles.footerPinned : styles.footer}>
+    <View testID="form-footer" style={pinned ? styles.footerPinned : styles.footer}>
       {unsavedCount !== undefined && <UnsavedStatus count={unsavedCount} />}
       <View style={styles.footerRow}>
         <View style={styles.secondaryRow}>
@@ -98,6 +99,18 @@ function FormFooter({
       </View>
     </View>
   );
+}
+
+// A sheet draws no form cancel (its header has one); a footer holding only that would stay empty.
+function withoutFormCancel(node: ReactNode): ReactNode {
+  const kept = flattenChildren(node).filter(
+    (child) =>
+      !(
+        isValidElement<{ readonly testId?: string }>(child) &&
+        child.props.testId === FORM_CANCEL_TEST_ID
+      ),
+  );
+  return kept.length === 0 ? undefined : kept;
 }
 
 function FormHeader({
@@ -188,7 +201,9 @@ export function NativeForm({
   const footer = (
     <FormFooter
       actions={actionsInHeader ? undefined : actions}
-      secondaryActions={secondaryActions}
+      secondaryActions={
+        sheetHeader === undefined ? secondaryActions : withoutFormCancel(secondaryActions)
+      }
       unsavedCount={unsavedCount}
       pinned={pinned}
     />
