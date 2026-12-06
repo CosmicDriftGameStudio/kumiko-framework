@@ -21,6 +21,7 @@ appId: host.exp.Exponent
     element: Abmelden
     timeout: 30000
     speed: 80
+- takeScreenshot: 21b-menue-ende-abmelden
 - tapOn: Abmelden
 - extendedWaitUntil:
     visible: Anmelden
