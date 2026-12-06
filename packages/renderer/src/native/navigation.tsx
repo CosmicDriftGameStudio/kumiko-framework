@@ -28,6 +28,7 @@ import { sheetStoreOf, useHeaderBridge } from "./header-bridge.ts";
 import {
   type BufferedNavigation,
   createNavigationBuffer,
+  entriesDownTo,
   mergeSearchParams,
   type NavigationBuffer,
   type PlanRoute,
@@ -113,7 +114,15 @@ function buildNavApi(
 
 type Dispatcher = { readonly dispatch: (action: NavigationAction) => void };
 
-type StackPosition = { readonly routes: readonly PlanRoute[]; readonly currentKey: string };
+type StackPosition = {
+  readonly routes: readonly PlanRoute[];
+  readonly keys: readonly string[];
+  readonly currentKey: string;
+};
+
+function positionOf(state: NavigationState, currentKey: string): StackPosition {
+  return { routes: planRoutesOf(state), keys: state.routes.map((route) => route.key), currentKey };
+}
 
 function planRoutesOf(state: NavigationState): readonly PlanRoute[] {
   return state.routes.flatMap((route) =>
@@ -142,7 +151,13 @@ function runNavigation(
         source: plan.targetKey,
       });
     }
-    dispatcher.dispatch(StackActions.pop(plan.count));
+    // A row's detail page lies between a list and the sheet opened from it. The plan does not
+    // see it; left standing, it would show the row as it was before the action.
+    const count =
+      position === undefined
+        ? undefined
+        : entriesDownTo(position.keys, position.currentKey, plan.targetKey);
+    dispatcher.dispatch(StackActions.pop(count ?? plan.count));
     return;
   }
   dispatcher.dispatch(
@@ -206,7 +221,7 @@ function StackEntry({
         buffer: createNavigationBuffer<ScreenParams>((buffered) =>
           runNavigation(
             navigation,
-            { routes: planRoutesOf(navigation.getState()), currentKey: route.key },
+            positionOf(navigation.getState(), route.key),
             buffered,
             isSheet,
           ),
@@ -286,7 +301,7 @@ export function NativeNavigation({
           const currentKey = state.routes[state.index]?.key;
           runNavigation(
             containerRef,
-            currentKey === undefined ? undefined : { routes: planRoutesOf(state), currentKey },
+            currentKey === undefined ? undefined : positionOf(state, currentKey),
             buffered,
             presentationFor?.(routeOf(topParams)) === "sheet",
           );

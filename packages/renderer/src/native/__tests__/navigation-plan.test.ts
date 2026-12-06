@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   createNavigationBuffer,
+  entriesDownTo,
   mergeSearchParams,
   type PlanRoute,
   planNavigation,
@@ -9,6 +10,17 @@ import {
 const menu: PlanRoute = { key: "k-menu", target: { screenId: "home" } };
 const list: PlanRoute = { key: "k-list", target: { screenId: "incidents" } };
 const form: PlanRoute = { key: "k-form", target: { screenId: "incident-new" } };
+
+describe("entriesDownTo", () => {
+  test("counts every stack entry between the current one and the target, also one a plan skips", () => {
+    expect(entriesDownTo(["k-menu", "k-list", "k-detail", "k-form"], "k-form", "k-list")).toBe(2);
+    expect(entriesDownTo(["k-menu", "k-list", "k-form"], "k-form", "k-list")).toBe(1);
+  });
+
+  test("an unknown entry leaves the count to the plan", () => {
+    expect(entriesDownTo(["k-menu", "k-list"], "k-gone", "k-list")).toBeUndefined();
+  });
+});
 
 describe("planNavigation", () => {
   test("a target below the current entry is popped to, counting the entries in between", () => {

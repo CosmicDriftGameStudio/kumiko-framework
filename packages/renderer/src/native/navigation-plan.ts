@@ -37,6 +37,17 @@ export function planNavigation(
 }
 
 /** `null` removes a key. */
+/** Stack entries from the current one down to the target, counting those a plan does not see. */
+export function entriesDownTo(
+  keys: readonly string[],
+  currentKey: string,
+  targetKey: string,
+): number | undefined {
+  const current = keys.indexOf(currentKey);
+  const target = keys.indexOf(targetKey);
+  return current === -1 || target === -1 ? undefined : current - target;
+}
+
 export function mergeSearchParams(
   base: SearchParams,
   updates: Readonly<Record<string, string | null>>,
