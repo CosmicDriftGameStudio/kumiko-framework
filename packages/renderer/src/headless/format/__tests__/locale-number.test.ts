@@ -16,7 +16,9 @@ describe("locale-number", () => {
   });
 
   test("a locale that groups only from five digits on still reads its own grouped output", () => {
-    expect(parseLocaleNumber(formatLocaleNumber(12345.5, "es-ES", { grouping: true }), "es-ES")).toBe(12345.5);
+    expect(
+      parseLocaleNumber(formatLocaleNumber(12345.5, "es-ES", { grouping: true }), "es-ES"),
+    ).toBe(12345.5);
     expect(parseLocaleNumber("1234,5", "es-ES")).toBe(1234.5);
   });
 
