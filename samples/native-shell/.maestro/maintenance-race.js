@@ -6,7 +6,7 @@ function post(path, body, token) {
   if (!response.ok) throw new Error(path + " failed: " + response.status);
   return json(response.body);
 }
-if (STEP === "schedule") {
+function scheduleMaintenance() {
   output.token = post("/api/auth/login", { email: EMAIL, password: PASSWORD }).token;
   // Unique per run, so a row left over from an earlier run cannot satisfy the check.
   output.maintenanceTitle = "Toast-Probe " + Date.now();
@@ -22,13 +22,16 @@ if (STEP === "schedule") {
         scheduledEnd: new Date(start + 3600000).toISOString(),
       },
     },
-    output.token
+    output.token,
   );
   output.maintenanceId = scheduled.data.id;
-} else {
+}
+function startMaintenance() {
   post(
     "/api/write",
     { type: "publicstatus:write:maintenance:start", payload: { id: output.maintenanceId } },
-    output.token
+    output.token,
   );
 }
+if (STEP === "schedule") scheduleMaintenance();
+else startMaintenance();
