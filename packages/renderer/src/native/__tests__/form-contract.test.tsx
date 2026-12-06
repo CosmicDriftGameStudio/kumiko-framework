@@ -7,7 +7,8 @@ import { fireEvent, render, screen } from "../../web/__tests__/test-utils.tsx";
 import { defaultPrimitives } from "../../web/primitives/index.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
-const { NativeField, NativeForm, NativeSection } = await import("../form.tsx");
+const { NativeField } = await import("../field.tsx");
+const { NativeForm, NativeSection } = await import("../form.tsx");
 const { NativeButton } = await import("../button.tsx");
 const { NativeText } = await import("../text.tsx");
 

@@ -846,6 +846,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.combobox.empty": "Sin resultados.",
   "kumiko.combobox.loading": "Cargando…",
   "kumiko.combobox.placeholder": "—",
+  "kumiko.field.none": "Ninguno",
+  "kumiko.field.required-placeholder": "Obligatorio",
   "kumiko.combobox.search-placeholder": "Buscar…",
   "kumiko.config.cascade.activeMarker": "en uso",
   "kumiko.config.cascade.hideLevels": "Ocultar niveles",

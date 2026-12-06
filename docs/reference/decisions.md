@@ -751,3 +751,11 @@ Plan, measurements and the order of implementation are in `docs/plans/native-app
 **Until device storage exists, the session lives in memory.** The shell asks for sign-in again after a restart; the keychain comes with the device interfaces (F5 of `docs/plans/native-app-aus-dem-schema.md`).
 
 Color values the native binding can use are hex, `rgb()` and `hsl()`. React Native throws on anything else (`oklch()`, `var()`), so such a value keeps the default palette for that color; the apps that set an app theme today (solon, show-pony) use hex only.
+
+### 2026-12-06 Native screens are measured against the system, and sections without a native component stay hidden
+
+**A native screen is compared with a system app, not only with our own draft.** For every system element (swipe on a row, menu, sheet, picker, form rows) the same case is recorded from a system app in the simulator and put next to the draft and the build. Where the draft differs from the system, the system wins. The swipe on a list row was built twice because the draft drew row-high blocks while iOS 26 shows capsules next to a grey rounded row.
+
+**The system elements come from a binding, the core stays free of them.** `@cosmicdrift/kumiko-renderer/native-ios` fills `NativeSystemControls` (menu, swipe row, haptics, gesture root); the app passes the symbol component. Without a binding the core draws a sheet and text glyphs, so the contract tests run without native modules.
+
+**An app-owned section without a native component is not shown.** The shell hides the section with its heading and reports it as a gap in development only. A note "web only" does not help the user and counts against the app in Apple's review.

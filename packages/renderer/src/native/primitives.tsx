@@ -3,13 +3,16 @@ import { NativeBanner } from "./banner.tsx";
 import { NativeButton } from "./button.tsx";
 import { NativeCard } from "./card.tsx";
 import { NativeDataTable } from "./data-table.tsx";
+import { NativeDialog } from "./dialog.tsx";
 import { NativeEmptyState } from "./empty-state.tsx";
-import { NativeField, NativeForm, NativeSection } from "./form.tsx";
+import { NativeField } from "./field.tsx";
+import { NativeForm, NativeSection } from "./form.tsx";
 import { NativeGrid, NativeGridCell } from "./grid.tsx";
 import { NativeInput } from "./input.tsx";
 import { NativeKeyValueList } from "./key-value-list.tsx";
 import { NativeLink } from "./link.tsx";
 import { NativeMetric } from "./metric.tsx";
+import { NativeModal } from "./modal.tsx";
 import { createPlaceholder } from "./placeholders.tsx";
 import { NativeProgress } from "./progress.tsx";
 import { NativeStatusBadge } from "./status-badge.tsx";
@@ -34,8 +37,8 @@ export function createNativePrimitives(): PrimitivesRegistry {
     GridCell: NativeGridCell,
     Text: NativeText,
     Heading: NativeHeading,
-    Dialog: createPlaceholder("Dialog"),
-    Modal: createPlaceholder("Modal"),
+    Dialog: NativeDialog,
+    Modal: NativeModal,
     Drawer: createPlaceholder("Drawer"),
     Lightbox: createPlaceholder("Lightbox"),
     ConfigSourceBadge: createPlaceholder("ConfigSourceBadge"),

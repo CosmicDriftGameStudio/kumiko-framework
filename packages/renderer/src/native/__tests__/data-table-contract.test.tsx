@@ -193,6 +193,22 @@ describe("DataTable native: confirm before a row action", () => {
     expect(onTrigger).toHaveBeenCalledWith(LEASE_ROWS[2]);
   });
 
+  test("the row menu names the row it belongs to", async () => {
+    const user = userEvent.setup();
+    render(
+      <NativeDataTable
+        {...base}
+        rowActions={[{ id: "print", label: "Drucken", onTrigger: mock(() => {}) }]}
+      />,
+    );
+    await user.click(
+      within(screen.getByTestId("row-l3")).getByRole("button", { name: "More actions" }),
+    );
+    screen.getByRole("heading", { name: "Familie Yilmaz" });
+    await user.click(screen.getByRole("menuitem", { name: "Cancel" }));
+    expect(screen.queryByRole("heading", { name: "Familie Yilmaz" })).toBeNull();
+  });
+
   test("cancelling the confirmation does not run the action", async () => {
     const onTrigger = mock(() => {});
     render(

@@ -55,3 +55,50 @@ export function toneColors(
   const fields = TONE_FIELDS[tone];
   return { text: theme[fields.text], surface: theme[fields.surface] };
 }
+
+function isNativeToneName(word: string): word is NativeToneName {
+  return Object.hasOwn(TONE_FIELDS, word);
+}
+
+/** A list tone word ("neutral" included) as a native tone; unknown words give undefined. */
+export function toneNameOf(word: string): NativeToneName | undefined {
+  if (word === "neutral") return "muted";
+  return isNativeToneName(word) ? word : undefined;
+}
+
+type FillGroup = "ok" | "warn" | "bad" | "active" | "neutral" | "brand";
+
+const FILL_GROUP: Readonly<Record<NativeToneName, FillGroup>> = {
+  ok: "ok",
+  success: "ok",
+  warn: "warn",
+  warning: "warn",
+  bad: "bad",
+  error: "bad",
+  negative: "bad",
+  critical: "bad",
+  danger: "bad",
+  muted: "neutral",
+  loading: "neutral",
+  hint: "neutral",
+  info: "active",
+  violet: "active",
+  accent: "brand",
+  primary: "brand",
+  assist: "brand",
+  positive: "brand",
+  default: "brand",
+};
+
+// Strong fills for tiles and dots, where the soft surface and text colors are too pale.
+const FILLS = {
+  light: { ok: "#22B35E", warn: "#F2B53A", bad: "#D92D20", active: "#7C8DB5", neutral: "#6B7280" },
+  dark: { ok: "#3DD47F", warn: "#E5A50A", bad: "#F97066", active: "#A9B6D6", neutral: "#7B8392" },
+} as const;
+
+/** The strong fill color of a tone; brand tones take the theme's primary. */
+export function toneFill(theme: NativeTheme, tone: NativeToneName): string {
+  const group = FILL_GROUP[tone];
+  if (group === "brand") return theme.primary;
+  return FILLS[theme.dark ? "dark" : "light"][group];
+}

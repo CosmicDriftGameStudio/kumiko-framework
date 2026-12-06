@@ -1,13 +1,19 @@
-appId: host.exp.Exponent
+appId: rocks.kumiko.nativeshell
 ---
 - runFlow: login.yaml
+- scrollUntilVisible:
+    element: Vorfall-Historie
+    timeout: 20000
 - tapOn: Vorfall-Historie
 - takeScreenshot: 09-vorfall-historie
 - tapOn:
-    id: ".*-menu"
-- takeScreenshot: 10-historie-zeilenmenue
+    id: ".*-open"
+    index: 0
+- waitForAnimationToEnd
+- takeScreenshot: 10-historie-detail
 - tapOn:
-    point: 50%,30%
+    point: 9%,9%
+- waitForAnimationToEnd
 - tapOn:
     point: 9%,9%
 - scrollUntilVisible:

@@ -1,0 +1,114 @@
+appId: rocks.kumiko.nativeshell
+---
+- runFlow: login.yaml
+- scrollUntilVisible:
+    element: Offene Vorfälle
+    timeout: 20000
+- tapOn: Offene Vorfälle
+- extendedWaitUntil:
+    visible: ".*Sluggish API responses.*"
+    timeout: 15000
+- takeScreenshot: 60-offene-vorfaelle
+# Holding a row opens the system menu with the row's actions; a tap outside closes it.
+- longPressOn: ".*Sluggish API responses.*"
+- waitForAnimationToEnd
+- assertVisible: Update posten
+- takeScreenshot: 61-zeile-halten
+- tapOn:
+    point: 50%,92%
+- waitForAnimationToEnd
+- swipe:
+    start: 85%,23%
+    end: 25%,23%
+    duration: 600
+- waitForAnimationToEnd
+- assertVisible: Beheben
+- takeScreenshot: 62-zeile-wischen
+# A tap on a capsule runs the action and closes the row again. The capsules stay in the view
+# hierarchy behind the row, so the closed row is a picture to look at, not an assertion.
+- tapOn: Update posten
+- extendedWaitUntil:
+    visible: Abbrechen
+    timeout: 10000
+- tapOn: Abbrechen
+- waitForAnimationToEnd
+- takeScreenshot: 62b-zeile-wieder-zu
+- tapOn: Vorfall öffnen
+- extendedWaitUntil:
+    visible: Schweregrad
+    timeout: 10000
+- takeScreenshot: 63-neuer-vorfall-leer
+# Cancel closes the sheet and lands on the list again.
+- tapOn: Abbrechen
+- extendedWaitUntil:
+    notVisible: Schweregrad
+    timeout: 5000
+- tapOn: Vorfall öffnen
+- extendedWaitUntil:
+    visible: Schweregrad
+    timeout: 10000
+- tapOn: Schweregrad
+- waitForAnimationToEnd
+- takeScreenshot: 64-schweregrad-menue
+- tapOn: Erheblich
+- waitForAnimationToEnd
+- evalScript: ${output.incidentTitle = 'Login langsam ' + Date.now()}
+- tapOn: Titel
+- inputText: ${output.incidentTitle}
+- tapOn: Beschreibung
+- inputText: Anmeldung dauert bis zu 20 Sekunden.
+# The picker is a page inside the same sheet, not a second sheet on top.
+- tapOn: Betroffene Komponenten
+- waitForAnimationToEnd
+- tapOn: Web App
+- tapOn: API
+- takeScreenshot: 65-komponenten
+- tapOn: Zurück
+- waitForAnimationToEnd
+- takeScreenshot: 66-neuer-vorfall-ausgefuellt
+- tapOn: Öffnen
+- extendedWaitUntil:
+    visible:
+      id: toast
+    timeout: 6000
+- takeScreenshot: 67-liste-nach-anlegen
+- tapOn: ".*${output.incidentTitle}.*"
+- waitForAnimationToEnd
+- takeScreenshot: 68-detail
+- tapOn:
+    id: "row-detail-action-.*"
+    index: 0
+# The row action has to carry the incident into the form.
+- extendedWaitUntil:
+    visible: ".*${output.incidentTitle}.*"
+    timeout: 10000
+- takeScreenshot: 69-update-posten
+- tapOn: Abbrechen
+- waitForAnimationToEnd
+- tapOn:
+    id: "row-detail-action-.*"
+    index: 1
+- waitForAnimationToEnd
+- tapOn: Beschreibung
+- inputText: Cache geleert, Anmeldung wieder schnell.
+- takeScreenshot: 70-beheben-ausgefuellt
+- tapOn: Beheben
+- extendedWaitUntil:
+    visible:
+      id: toast
+    timeout: 6000
+# Like on the web, the form returns to the list it was opened from; the resolved incident is gone there.
+- extendedWaitUntil:
+    notVisible: ".*${output.incidentTitle}.*"
+    timeout: 10000
+- takeScreenshot: 71-offene-liste-nach-beheben
+- tapOn:
+    point: 9%,9%
+- scrollUntilVisible:
+    element: Vorfall-Historie
+    timeout: 20000
+- tapOn: Vorfall-Historie
+- extendedWaitUntil:
+    visible: ".*${output.incidentTitle}.*"
+    timeout: 15000
+- takeScreenshot: 72-historie

@@ -56,6 +56,8 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.combobox.empty": "No matches.",
   "kumiko.combobox.loading": "Loading…",
   "kumiko.combobox.placeholder": "—",
+  "kumiko.field.none": "None",
+  "kumiko.field.required-placeholder": "Required",
   "kumiko.combobox.search-placeholder": "Search…",
   "kumiko.config.cascade.activeMarker": "in use",
   "kumiko.config.cascade.hideLevels": "Hide levels",

@@ -24,12 +24,11 @@ export function GapFooter(): ReactNode {
   const nav = useNav();
   const key = routeKey(nav.route);
   const names = useGapNames(board.collectorFor(key));
+  if (names.length === 0) return null;
   return (
     <View style={styles.footer} testID="gaps-footer">
       <Text style={styles.footerText}>
-        {names.length === 0
-          ? t("kumiko.native.gaps.none")
-          : t("kumiko.native.gaps.some", { count: names.length, names: names.join(", ") })}
+        {t("kumiko.native.gaps.some", { count: names.length, names: names.join(", ") })}
       </Text>
     </View>
   );

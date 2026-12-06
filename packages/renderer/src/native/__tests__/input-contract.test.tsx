@@ -8,7 +8,8 @@ import { defaultPrimitives } from "../../web/primitives/index.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
 const { NativeInput } = await import("../input.tsx");
-const { NativeField, NativeForm } = await import("../form.tsx");
+const { NativeField } = await import("../field.tsx");
+const { NativeForm } = await import("../form.tsx");
 const { createGapCollector } = await import("../gaps.ts");
 const { GapCollectorProvider } = await import("../placeholders.tsx");
 
@@ -157,18 +158,11 @@ describe("NativeInput placeholders", () => {
     const collector = createGapCollector();
     render(
       <GapCollectorProvider collector={collector}>
-        <NativeInput
-          kind="select"
-          id="s"
-          name="s"
-          value="a"
-          options={["a", "b"]}
-          onChange={() => {}}
-        />
+        <NativeInput kind="range" id="s" name="s" value={1} min={0} max={5} onChange={() => {}} />
       </GapCollectorProvider>,
     );
-    screen.getByText("Noch nicht nativ: Input select");
-    expect(collector.names()).toEqual(["Input select"]);
+    screen.getByText("Noch nicht nativ: Input range");
+    expect(collector.names()).toEqual(["Input range"]);
   });
 
   test("an unmappable prop on a built kind reports a gap while the control still renders", () => {

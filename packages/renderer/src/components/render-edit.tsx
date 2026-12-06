@@ -4,6 +4,7 @@ import { extensionSectionName, useExtensionSectionComponent } from "../app/exten
 import type { FormValues } from "../headless/index.ts";
 import { renderEditLayout } from "./render-edit-layout.tsx";
 import { deriveFooterFlags, deriveLayoutFlags } from "./render-edit-layout-flags.ts";
+import { registerRenderEdit } from "./render-edit-nested.ts";
 import {
   type RenderEditEngine,
   type RenderEditEngineBase,
@@ -101,3 +102,5 @@ export function RenderEdit<TValues extends FormValues, TCtx = unknown>(
     <FieldIdScopeProvider value={fieldIdScope}>{renderEditLayout(model)}</FieldIdScopeProvider>
   );
 }
+
+registerRenderEdit(RenderEdit);

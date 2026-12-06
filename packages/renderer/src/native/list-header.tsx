@@ -1,0 +1,92 @@
+import { resolveActionIntent } from "@cosmicdrift/kumiko-types/action-intent";
+import { type ComponentProps, isValidElement, type ReactNode } from "react";
+import { needsActionConfirm } from "../components/render-edit-action-button.tsx";
+import { ToolbarActionView } from "../components/render-list-toolbar-action.tsx";
+import type { ButtonProps, InputProps } from "../primitives.tsx";
+import { type HeaderButtonSpec, type HeaderSearchSpec, searchHintOf } from "./header-bridge.ts";
+import { flattenChildren } from "./layout-helpers.tsx";
+
+// The neutral list names its create button by this test id; there is no other marker on it.
+const LIST_CREATE_TEST_ID = "render-list-create";
+
+export type CreateAction = {
+  readonly label: string;
+  readonly run: () => void | Promise<void>;
+  readonly disabled: boolean;
+};
+
+type ToolbarActionProps = ComponentProps<typeof ToolbarActionView>;
+
+// A confirm dialog, its busy state and its error banner live in ToolbarActionView, so such an action stays in the list.
+function isLiftableCreate({ action }: ToolbarActionProps): boolean {
+  return (
+    (resolveActionIntent(action) === "create" || action.icon === "plus") &&
+    !needsActionConfirm(action) &&
+    action.typeToConfirm === undefined
+  );
+}
+
+function createActionOf(node: ReactNode): CreateAction | undefined {
+  if (isValidElement<ToolbarActionProps>(node) && node.type === ToolbarActionView) {
+    if (!isLiftableCreate(node.props)) return undefined;
+    const { action } = node.props;
+    return { label: action.label, run: action.onTrigger, disabled: action.disabled === true };
+  }
+  if (isValidElement<ButtonProps>(node) && node.props.testId === LIST_CREATE_TEST_ID) {
+    const { ariaLabel, children, onClick, disabled, loading } = node.props;
+    const label = ariaLabel ?? (typeof children === "string" ? children : undefined);
+    if (onClick === undefined || label === undefined) return undefined;
+    return {
+      label,
+      run: onClick,
+      disabled: disabled === true || loading === true,
+    };
+  }
+  return undefined;
+}
+
+/** Takes the create action out of the toolbar's end slot; what is left stays in the list. */
+export function splitCreateAction(toolbarEnd: ReactNode): {
+  readonly create: CreateAction | undefined;
+  readonly rest: readonly ReactNode[];
+} {
+  let create: CreateAction | undefined;
+  const rest: ReactNode[] = [];
+  for (const node of flattenChildren(toolbarEnd)) {
+    const lifted = create === undefined ? createActionOf(node) : undefined;
+    if (lifted === undefined) rest.push(node);
+    else create = lifted;
+  }
+  return { create, rest };
+}
+
+/** The header button of a create action; its label is the action's own. */
+export function createButtonSpec(
+  create: CreateAction,
+  reportFailure: (error: unknown) => void,
+): HeaderButtonSpec {
+  return {
+    key: "create",
+    label: create.label,
+    symbol: "plus",
+    disabled: create.disabled,
+    onPress: () => {
+      try {
+        void Promise.resolve(create.run()).catch(reportFailure);
+      } catch (error) {
+        reportFailure(error);
+      }
+    },
+  };
+}
+
+/** The value, change handler and hint of the list's search input, to hand to the system search field. */
+export function searchSpecOf(toolbarStart: ReactNode): HeaderSearchSpec | undefined {
+  if (!isValidElement<InputProps>(toolbarStart)) return undefined;
+  const input = toolbarStart.props;
+  if (input.kind !== "text") return undefined;
+  return {
+    placeholder: input.placeholder === undefined ? undefined : searchHintOf(input.placeholder),
+    onChangeText: input.onChange,
+  };
+}

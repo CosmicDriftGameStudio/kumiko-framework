@@ -13,7 +13,7 @@ import { toKebab } from "../app/qn.ts";
 import type { SubmitResult } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";
 import { usePrimitives } from "../primitives.tsx";
-import { RenderEdit } from "./render-edit.tsx";
+import { NestedRenderEdit } from "./render-edit-nested.ts";
 
 // Hosts a target entity's create-form inside a bare Modal so a reference
 // field can create a missing record without leaving the current form
@@ -98,7 +98,7 @@ export function ReferenceCreateDialog({
           {t("kumiko.widget.loading")}
         </Banner>
       ) : (
-        <RenderEdit
+        <NestedRenderEdit
           screen={screen}
           entity={entity}
           featureName={featureName}

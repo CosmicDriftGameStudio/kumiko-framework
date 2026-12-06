@@ -1,0 +1,83 @@
+import { type ReactNode, useEffect, useRef } from "react";
+import { Alert, type AlertButton } from "react-native";
+import { useTranslation } from "../i18n.tsx";
+import type { DialogProps } from "../primitives.tsx";
+import { SheetDialog } from "./dialog-sheet.tsx";
+import { isRenderedNode } from "./layout-helpers.tsx";
+import { useNativeToast } from "./toast.tsx";
+
+function SystemAlertDialog({
+  open,
+  onOpenChange,
+  title,
+  description,
+  confirmLabel,
+  cancelLabel,
+  hideCancel = false,
+  variant = "default",
+  onConfirm,
+}: DialogProps): ReactNode {
+  const t = useTranslation();
+  const toast = useNativeToast();
+
+  // The system prompt is already gone after a tap, so the dialog closes on failure too.
+  const confirm = async (): Promise<void> => {
+    try {
+      await onConfirm();
+    } catch (error) {
+      toast({
+        intent: "error",
+        title: t("kumiko.rowAction.failed"),
+        description: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      onOpenChange(false);
+    }
+  };
+  const present = (): void => {
+    const cancelButtons: AlertButton[] = hideCancel
+      ? []
+      : [
+          {
+            text: cancelLabel ?? t("kumiko.dialog.cancel"),
+            style: "cancel",
+            onPress: () => onOpenChange(false),
+          },
+        ];
+    const buttons: AlertButton[] = [
+      ...cancelButtons,
+      {
+        text: confirmLabel ?? t("kumiko.dialog.confirm"),
+        style: variant === "danger" ? "destructive" : "default",
+        onPress: () => void confirm(),
+      },
+    ];
+    Alert.alert(title, description, buttons, {
+      cancelable: !hideCancel,
+      onDismiss: () => onOpenChange(false),
+    });
+  };
+
+  const latestPresent = useRef(present);
+  useEffect(() => {
+    latestPresent.current = present;
+  });
+  const presented = useRef(false);
+  useEffect(() => {
+    if (!open) {
+      presented.current = false;
+      return;
+    }
+    if (presented.current) return;
+    presented.current = true;
+    latestPresent.current();
+  }, [open]);
+  return null;
+}
+
+export function NativeDialog(props: DialogProps): ReactNode {
+  if (isRenderedNode(props.children) || props.typeToConfirm !== undefined) {
+    return <SheetDialog {...props} />;
+  }
+  return <SystemAlertDialog {...props} />;
+}

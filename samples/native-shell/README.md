@@ -31,7 +31,7 @@ EXPO_PUBLIC_KUMIKO_SERVER=http://127.0.0.1:4178 bunx expo start --port 8083
 - `EXPO_PUBLIC_KUMIKO_APP_NAME` is the name shown above the sign-in title; without it `expo.name` from `app.json` applies.
 - `EXPO_PUBLIC_KUMIKO_LOCALE` (for example `de`) fixes the language, otherwise the device language applies; the Maestro flows expect German.
 - A phone needs the Mac's LAN address instead of `127.0.0.1`, the Android emulator uses `10.0.2.2`.
-- The simulator opens the shell through Expo Go or a dev build. The Maestro flows target Expo Go (`appId: host.exp.Exponent`).
+- The shell needs its own build: Expo Go does not contain the native modules of the iPhone binding (system menu, swipe, haptics, symbols). `bunx expo run:ios` builds and installs the app `rocks.kumiko.nativeshell` once; the generated `ios/` folder is not checked in. After that `bunx expo start` is enough until a native dependency changes. The Maestro flows target that app.
 
 ## 3. Run the Maestro flows
 
@@ -43,7 +43,7 @@ maestro test .maestro/ps.yaml \
   --debug-output ~/maestro-debug/native-shell
 ```
 
-`ps-rest.yaml` and `ps-wartung.yaml` run the same way. `ps-live.yaml` opens an incident through the API and waits for the list to show it on its own, `ps-toast.yaml` lets a second session win a race so the device's action fails with a toast, and `ps-dark.yaml` takes the same screens with the simulator in dark appearance. Always pass `--debug-output`: without it Maestro writes about 200 MB of logs per run into `~/.maestro/tests`.
+`ps-rest.yaml` and `ps-wartung.yaml` run the same way. `ps-incident.yaml` walks the on-call flow: hold and swipe a row, open an incident in a sheet, pick components on a page inside that sheet, post an update, resolve, find the incident in the history. It waits for the success toast, so it needs a publicstatus whose incident forms set `successMessage`. `ps-live.yaml` opens an incident through the API and waits for the list to show it on its own, `ps-toast.yaml` lets a second session win a race so the device's action fails with a toast, and `ps-dark.yaml` takes the same screens with the simulator in dark appearance. Always pass `--debug-output`: without it Maestro writes about 200 MB of logs per run into `~/.maestro/tests`.
 
 The iOS "Save Password?" sheet belongs to another process and is invisible to the view hierarchy, so the flows tap "Not Now" by position (`32%,63%`). Check that point on the device in use.
 

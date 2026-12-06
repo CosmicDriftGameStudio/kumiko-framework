@@ -260,6 +260,8 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.combobox.empty": "No matches.",
     "kumiko.combobox.loading": "Loading…",
     "kumiko.combobox.placeholder": "—",
+    "kumiko.field.none": "None",
+    "kumiko.field.required-placeholder": "Required",
 
     "kumiko.dashboard.chart.forecast": "Forecast",
     "kumiko.dashboard.chart.markers": "Events",

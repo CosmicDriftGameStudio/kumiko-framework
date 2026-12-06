@@ -1,0 +1,331 @@
+import { afterEach, describe, expect, mock, test } from "bun:test";
+import { act } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ContextType, ReactNode } from "react";
+import type { DataTableProps } from "../../primitives.tsx";
+import { cleanup, render, screen, within } from "../../web/__tests__/test-utils.tsx";
+
+await import("../test-setup/react-native-web-alias.ts");
+const { NativeDataTable } = await import("../data-table.tsx");
+const { NativeButton } = await import("../button.tsx");
+const { NativeDialog } = await import("../dialog.tsx");
+const { NativeBanner } = await import("../banner.tsx");
+const { NativeInput } = await import("../input.tsx");
+const { ToolbarActionView } = await import("../../components/render-list-toolbar-action.tsx");
+const { RowDetailView } = await import("../row-detail.tsx");
+const { RowDetailContext } = await import("../row-detail-store.ts");
+const { ScreenHeaderContext } = await import("../screen-header.ts");
+const { ScreenTitleContext } = await import("../screen-title-context.ts");
+const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
+
+afterEach(cleanup);
+
+type RowDetail = Parameters<NonNullable<ContextType<typeof RowDetailContext>>>[0];
+
+function openedDetail(openDetail: ReturnType<typeof mock>): RowDetail {
+  const detail: RowDetail | undefined = openDetail.mock.calls[0]?.[0];
+  if (detail === undefined) throw new Error("no detail was opened");
+  return detail;
+}
+
+describe("a row with actions and no opener", () => {
+  test("tapping it opens the detail page with columns and actions, and has no menu", async () => {
+    const openDetail = mock((_detail: RowDetail) => {});
+    const onTrigger = mock(() => {});
+    render(
+      <RowDetailContext value={openDetail}>
+        <NativeDataTable
+          columns={LEASE_COLUMNS}
+          rows={LEASE_ROWS}
+          rowActions={[{ id: "print", label: "Drucken", onTrigger }]}
+        />
+      </RowDetailContext>,
+    );
+    expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
+    await userEvent.setup().click(screen.getByTestId("row-l3-open"));
+    expect(openDetail).toHaveBeenCalledTimes(1);
+
+    const onActionDone = mock(() => {});
+    render(<RowDetailView detail={openedDetail(openDetail)} onActionDone={onActionDone} />);
+    screen.getByTestId("row-detail");
+    expect(openedDetail(openDetail).title).toBe("Familie Yilmaz");
+    // The title is the page's large title, not a line of its own.
+    expect(screen.queryByTestId("row-detail-entry-tenant")).toBeNull();
+    within(screen.getByTestId("row-detail-entry-property")).getByText("Gartenweg 4, Haus");
+    within(screen.getByTestId("row-detail-entry-status")).getByText("Gekündigt");
+    await act(async () => {
+      await userEvent.setup().click(screen.getByTestId("row-detail-action-print"));
+    });
+    expect(onTrigger).toHaveBeenCalledWith(LEASE_ROWS[2]);
+    expect(onActionDone).toHaveBeenCalledTimes(1);
+  });
+
+  test("a danger action in the detail page asks first and sits in its own group", async () => {
+    const onTrigger = mock(() => {});
+    const openDetail = mock((_detail: RowDetail) => {});
+    render(
+      <RowDetailContext value={openDetail}>
+        <NativeDataTable
+          columns={LEASE_COLUMNS}
+          rows={LEASE_ROWS}
+          rowActions={[{ id: "delete", label: "Löschen", style: "danger", onTrigger }]}
+        />
+      </RowDetailContext>,
+    );
+    await userEvent.setup().click(screen.getByTestId("row-l1-open"));
+    cleanup();
+    render(<RowDetailView detail={openedDetail(openDetail)} onActionDone={() => {}} />);
+    await userEvent.setup().click(screen.getByTestId("row-detail-action-delete"));
+    expect(onTrigger).not.toHaveBeenCalled();
+  });
+
+  test("without a navigation to push into, the row keeps its menu", () => {
+    render(
+      <NativeDataTable
+        columns={LEASE_COLUMNS}
+        rows={LEASE_ROWS}
+        rowActions={[{ id: "print", label: "Drucken", onTrigger: mock(() => {}) }]}
+      />,
+    );
+    screen.getAllByRole("button", { name: "More actions" });
+  });
+});
+
+describe("a row with its own opener", () => {
+  const print = { id: "print", label: "Drucken", onTrigger: mock(() => {}) };
+
+  test("with actions it opens the detail page, has no menu, and offers the opener as its first action", async () => {
+    const openDetail = mock((_detail: RowDetail) => {});
+    const onRowClick = mock(() => {});
+    render(
+      <RowDetailContext value={openDetail}>
+        <NativeDataTable
+          columns={LEASE_COLUMNS}
+          rows={LEASE_ROWS}
+          onRowClick={onRowClick}
+          rowActions={[print]}
+        />
+      </RowDetailContext>,
+    );
+    expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
+    await userEvent.setup().click(screen.getByTestId("row-l2-open"));
+    expect(onRowClick).not.toHaveBeenCalled();
+    const detail = openedDetail(openDetail);
+    expect(detail.actions.map((action) => action.id)).toEqual(["open", "print"]);
+    detail.actions[0]?.onTrigger(detail.row);
+    expect(onRowClick).toHaveBeenCalledWith(LEASE_ROWS[1]);
+  });
+
+  test("the synthetic opener is dropped when an edit action leads to the same screen", async () => {
+    const openDetail = mock((_detail: RowDetail) => {});
+    render(
+      <RowDetailContext value={openDetail}>
+        <NativeDataTable
+          columns={LEASE_COLUMNS}
+          rows={LEASE_ROWS}
+          onRowClick={() => {}}
+          rowActions={[{ id: "edit", label: "Bearbeiten", onTrigger: () => {} }]}
+        />
+      </RowDetailContext>,
+    );
+    await userEvent.setup().click(screen.getByTestId("row-l2-open"));
+    expect(openedDetail(openDetail).actions.map((action) => action.id)).toEqual(["edit"]);
+  });
+
+  test("a row-click action is the opener itself and is not offered twice", async () => {
+    const openDetail = mock((_detail: RowDetail) => {});
+    const open = { id: "view", label: "Ansehen", rowClick: true, onTrigger: mock(() => {}) };
+    render(
+      <RowDetailContext value={openDetail}>
+        <NativeDataTable
+          columns={LEASE_COLUMNS}
+          rows={LEASE_ROWS}
+          onRowClick={() => {}}
+          rowActions={[open, print]}
+        />
+      </RowDetailContext>,
+    );
+    await userEvent.setup().click(screen.getByTestId("row-l1-open"));
+    expect(openedDetail(openDetail).actions.map((action) => action.id)).toEqual(["view", "print"]);
+  });
+
+  test("without actions, tapping calls the opener", async () => {
+    const onRowClick = mock(() => {});
+    render(<NativeDataTable columns={LEASE_COLUMNS} rows={LEASE_ROWS} onRowClick={onRowClick} />);
+    await userEvent.setup().click(screen.getByTestId("row-l2-open"));
+    expect(onRowClick).toHaveBeenCalledWith(LEASE_ROWS[1]);
+  });
+});
+
+describe("the time of a row", () => {
+  const columns: DataTableProps["columns"] = [
+    { field: "title", label: "Titel", type: "text", sortable: false },
+    { field: "at", label: "Zeit", type: "timestamp", sortable: false, cardTime: true },
+  ];
+
+  test("today shows the clock time once, an older day a short date", () => {
+    const nowMs = Date.now();
+    const earlierToday = new Date(nowMs).toISOString();
+    const clock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(
+      nowMs,
+    );
+    const oldMs = Date.parse("2020-01-05T10:00:00Z");
+    const oldDay = new Intl.DateTimeFormat(undefined, { dateStyle: "short" }).format(oldMs);
+    render(
+      <NativeDataTable
+        columns={columns}
+        rows={[
+          { id: "a", values: { id: "a", title: "Heute", at: earlierToday } },
+          { id: "b", values: { id: "b", title: "Alt", at: "2020-01-05T10:00:00Z" } },
+        ]}
+      />,
+    );
+    expect(screen.getAllByText(clock)).toHaveLength(1);
+    expect(screen.getAllByText(oldDay)).toHaveLength(1);
+  });
+});
+
+describe("the pager", () => {
+  const rows = LEASE_ROWS.slice(0, 2);
+
+  test("is not drawn when every entry fits on one page", () => {
+    render(
+      <NativeDataTable
+        columns={LEASE_COLUMNS}
+        rows={rows}
+        pager={{ page: 1, limit: 10, total: 2, onPageChange: () => {} }}
+      />,
+    );
+    expect(screen.queryByTestId("pager-next")).toBeNull();
+  });
+
+  test("is drawn when there is more than one page", () => {
+    render(
+      <NativeDataTable
+        columns={LEASE_COLUMNS}
+        rows={rows}
+        pager={{ page: 1, limit: 2, total: 5, onPageChange: () => {} }}
+      />,
+    );
+    screen.getByTestId("pager-next");
+  });
+});
+
+describe("a list that is the screen", () => {
+  type Spec = Parameters<NonNullable<ContextType<typeof ScreenHeaderContext>>["setSpec"]>[0];
+
+  function renderInScreen(list: ReactNode): {
+    readonly specs: Spec[];
+    readonly enableLargeTitle: ReturnType<typeof mock>;
+  } {
+    const specs: Spec[] = [];
+    const enableLargeTitle = mock(() => {});
+    render(
+      <ScreenTitleContext value="Vorfälle">
+        <ScreenHeaderContext value={{ setSpec: (spec) => void specs.push(spec), enableLargeTitle }}>
+          {list}
+        </ScreenHeaderContext>
+      </ScreenTitleContext>,
+    );
+    return { specs, enableLargeTitle };
+  }
+
+  const createAction = {
+    id: "create",
+    label: "Vorfall öffnen",
+    style: "primary" as const,
+    onTrigger: mock(() => {}),
+  };
+  const toolbarEnd = (
+    <ToolbarActionView
+      action={createAction}
+      Button={NativeButton}
+      Dialog={NativeDialog}
+      Banner={NativeBanner}
+    />
+  );
+
+  test("the create action becomes a plus button in the header and is not drawn in the list", () => {
+    const { specs, enableLargeTitle } = renderInScreen(
+      <NativeDataTable
+        columns={LEASE_COLUMNS}
+        rows={LEASE_ROWS}
+        toolbarTitle="Vorfälle"
+        toolbarEnd={toolbarEnd}
+      />,
+    );
+    expect(enableLargeTitle).toHaveBeenCalled();
+    expect(screen.queryByText("Vorfall öffnen")).toBeNull();
+    const button = specs.at(-1)?.buttons?.[0];
+    expect(button).toMatchObject({ label: "Vorfall öffnen", symbol: "plus" });
+    button?.onPress();
+    expect(createAction.onTrigger).toHaveBeenCalledTimes(1);
+  });
+
+  test("the search input hands its hint and handler to the header and leaves the list", () => {
+    const onChange = mock((_text: string) => {});
+    const { specs } = renderInScreen(
+      <NativeDataTable
+        columns={LEASE_COLUMNS}
+        rows={LEASE_ROWS}
+        toolbarTitle="Vorfälle"
+        toolbarStart={
+          <NativeInput
+            kind="text"
+            id="s"
+            name="s"
+            value=""
+            onChange={onChange}
+            placeholder="Suchen"
+          />
+        }
+      />,
+    );
+    expect(screen.queryByRole("textbox")).toBeNull();
+    const search = specs.at(-1)?.search;
+    expect(search?.placeholder).toBe("Suchen");
+    search?.onChangeText("api");
+    expect(onChange).toHaveBeenCalledWith("api");
+  });
+
+  test("a trailing ellipsis is cut from the system search hint", () => {
+    const { specs } = renderInScreen(
+      <NativeDataTable
+        columns={LEASE_COLUMNS}
+        rows={LEASE_ROWS}
+        toolbarTitle="Vorfälle"
+        toolbarStart={
+          <NativeInput
+            kind="text"
+            id="s"
+            name="s"
+            value=""
+            onChange={() => {}}
+            placeholder="Suchen…"
+          />
+        }
+      />,
+    );
+    expect(specs.at(-1)?.search?.placeholder).toBe("Suchen");
+  });
+
+  test("outside a navigation the search stays a normal input in the list", () => {
+    render(
+      <NativeDataTable
+        columns={LEASE_COLUMNS}
+        rows={LEASE_ROWS}
+        toolbarStart={
+          <NativeInput
+            kind="text"
+            id="s"
+            name="s"
+            value=""
+            onChange={() => {}}
+            placeholder="Suchen"
+          />
+        }
+      />,
+    );
+    screen.getByRole("textbox");
+  });
+});

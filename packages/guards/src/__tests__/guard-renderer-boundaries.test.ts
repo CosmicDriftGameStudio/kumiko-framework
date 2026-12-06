@@ -326,6 +326,24 @@ describe("check.run — subtree import rules", () => {
     ).toEqual(["packages/renderer/src/native/dom.ts", "packages/renderer/src/native/tag.tsx"]);
   });
 
+  test("native-ios follows the native import rules; native may not import it", async () => {
+    expect(
+      await violationsFor({
+        "native-ios/a.ts": 'import { x } from "expo-symbols";\n',
+        "native-ios/b.ts": 'import type { X } from "../web/index.ts";\n',
+        "native-ios/ok.ts":
+          'import { View } from "react-native";\nimport type { C } from "../native/system-controls.ts";\n',
+        "native/c.ts": 'import { x } from "../native-ios/index.ts";\n',
+        "native/d.ts": 'import { x } from "@cosmicdrift/kumiko-renderer/native-ios";\n',
+      }),
+    ).toEqual([
+      "packages/renderer/src/native-ios/a.ts",
+      "packages/renderer/src/native-ios/b.ts",
+      "packages/renderer/src/native/c.ts",
+      "packages/renderer/src/native/d.ts",
+    ]);
+  });
+
   test("Expo imports outside native are not this rule's business", async () => {
     expect(await violationsFor({ "app/x.ts": 'import { x } from "expo-constants";\n' })).toEqual(
       [],

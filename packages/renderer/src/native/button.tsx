@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, type TextStyle } from "
 import type { ButtonProps } from "../primitives.tsx";
 import { FormSubmitContext } from "./form-submit-context.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { SheetHeaderContext } from "./sheet-header-context.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 type Variant = NonNullable<ButtonProps["variant"]>;
@@ -72,7 +73,15 @@ function hitSlopFor(
   return { top: reach, bottom: reach };
 }
 
-export function NativeButton({
+export const FORM_CANCEL_TEST_ID = "render-edit-cancel";
+// A sheet has its own cancel in the header, so the form's cancel would be a second one.
+export function NativeButton(props: ButtonProps): ReactNode {
+  const inSheet = useContext(SheetHeaderContext) !== undefined;
+  if (inSheet && props.testId === FORM_CANCEL_TEST_ID) return null;
+  return <PlainButton {...props} />;
+}
+
+function PlainButton({
   onClick,
   type,
   disabled,

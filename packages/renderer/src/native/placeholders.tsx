@@ -10,6 +10,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { StyleSheet, Text, View } from "react-native";
+import type { ExtensionSectionProps } from "../app/extension-sections.tsx";
 import type { GapCollector } from "./gaps.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
@@ -138,4 +139,13 @@ export function createCustomScreenPlaceholder(screenId: string): ComponentType {
   const placeholder = (): ReactNode => createElement(CustomScreenPlaceholderFrame, { screenId });
   placeholder.displayName = `NativeCustomScreenPlaceholder(${screenId})`;
   return placeholder;
+}
+
+/** An app-owned extension section exists on the web only: it reports the gap and hides its whole frame. */
+export function WebOnlySection({ reportEmpty }: ExtensionSectionProps): ReactNode {
+  useReportGap("Extension section");
+  useEffect(() => {
+    reportEmpty?.(true);
+  }, [reportEmpty]);
+  return null;
 }

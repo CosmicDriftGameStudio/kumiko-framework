@@ -12,6 +12,7 @@ import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import type { AppTheme } from "../app/app-theme.ts";
 import { CustomScreensProvider } from "../app/custom-screens.tsx";
 import { type DashboardBodyProps, DashboardBodyProvider } from "../app/dashboard-body.tsx";
+import { ExtensionSectionFallbackContext } from "../app/extension-sections.tsx";
 import type { FeatureSchema } from "../app/feature-schema.ts";
 import { DispatcherProvider } from "../context/dispatcher-context.tsx";
 import { UserRolesProvider } from "../context/user-roles-context.tsx";
@@ -36,7 +37,11 @@ import { createNativeLiveEvents } from "./live-events.ts";
 import { NativeActionNotifier } from "./native-action-notifier.tsx";
 import type { NativeAppUser } from "./native-session.ts";
 import { NativeShell } from "./native-shell.tsx";
-import { createCustomScreenPlaceholder, createPlaceholder } from "./placeholders.tsx";
+import {
+  createCustomScreenPlaceholder,
+  createPlaceholder,
+  WebOnlySection,
+} from "./placeholders.tsx";
 import { createNativePrimitives } from "./primitives.tsx";
 import { createBearerFetch, fetchNativeAppSchema } from "./server-access.ts";
 import { GapBoardContext } from "./shell-shared.ts";
@@ -60,6 +65,8 @@ export type KumikoNativeAppProps = {
   readonly locale?: string;
   /** Language packs the app brings, e.g. `localeDeClient().translations`; they count for the language choice. */
   readonly translations?: readonly TranslationsByLocale[];
+  /** Shown as the large title of the start page. */
+  readonly appName?: string;
   /** Footer with the placeholders met on the open screen. Default true. */
   readonly showGaps?: boolean;
   /** Receives the machine-readable `KUMIKO_NATIVE_GAPS {...}` line whenever a screen reports gaps. */
@@ -238,20 +245,23 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
                   <DispatcherProvider dispatcher={dispatcher}>
                     <LiveEventsProvider value={liveEvents}>
                       <DashboardBodyProvider value={DashboardBodyPlaceholder}>
-                        <CustomScreensProvider value={customScreenComponents}>
-                          <NativeActionNotifier>
-                            {schema.kind === "loaded" ? (
-                              <NativeShell
-                                app={schema.app}
-                                user={user}
-                                showGaps={showGaps}
-                                onSignOut={signOut}
-                              />
-                            ) : (
-                              <SchemaStatus state={schema} onRetry={reload} onSignOut={signOut} />
-                            )}
-                          </NativeActionNotifier>
-                        </CustomScreensProvider>
+                        <ExtensionSectionFallbackContext value={WebOnlySection}>
+                          <CustomScreensProvider value={customScreenComponents}>
+                            <NativeActionNotifier>
+                              {schema.kind === "loaded" ? (
+                                <NativeShell
+                                  app={schema.app}
+                                  user={user}
+                                  showGaps={showGaps}
+                                  {...(props.appName !== undefined && { appName: props.appName })}
+                                  onSignOut={signOut}
+                                />
+                              ) : (
+                                <SchemaStatus state={schema} onRetry={reload} onSignOut={signOut} />
+                              )}
+                            </NativeActionNotifier>
+                          </CustomScreensProvider>
+                        </ExtensionSectionFallbackContext>
                       </DashboardBodyProvider>
                     </LiveEventsProvider>
                   </DispatcherProvider>
