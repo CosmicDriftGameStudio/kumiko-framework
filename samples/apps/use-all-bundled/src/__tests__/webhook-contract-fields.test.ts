@@ -23,8 +23,6 @@ const RELEASABLE_FIELDS: Readonly<Record<string, string>> = {
   "tenant/tenant-membership": "id userId roles",
   "tenant/tenant-invitation": "id role globalRoles status membershipVersion expiresAt",
   "secrets/tenant-secret": "id key kekVersion",
-  "ad-reward/ad-reward-claim":
-    "id userId placement status source startedAt resolvedAt transactionId rejectionReason",
   "auth-mfa/user-mfa": "id userId enabledAt lastUsedAt",
   "auth-mfa/user-mfa-email": "id userId enabledAt lastUsedAt",
   "auth-passkey/user-passkey":
