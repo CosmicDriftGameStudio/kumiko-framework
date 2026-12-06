@@ -6,8 +6,6 @@ One entry per feature a package ships: purpose, import of its factory, required 
 
 - `account-security`: Self-service account dashboard: MFA enrollment, recovery codes and the user's own sessions, composed from the auth-mfa and sessions screens.
   `import { createAccountSecurityFeature } from "@cosmicdrift/kumiko-bundled-features/account-security"`; requires `sessions`, `auth-mfa`
-- `ad-reward`: Rewarded video ads whose reward is released only after AdMob's server-side verification (SSV).
-  `import { createAdRewardFeature } from "@cosmicdrift/kumiko-bundled-features/ad-reward"`
 - `admin-shell`: Registers tenant-admin and platform-admin workspaces that collect every nav with adminArea "tenant" / "platform" of the mounted features (members, audit, jobs, event consumers, export jobs, feature toggles, caps, document templates, users, optional tier-admin/caps) and the two overview dashboards (the tenant one can be dropped with `includeTenantOverview: false`), built from the metrics list (`metrics` option, default DEFAULT_METRICS).
   `import { createAdminShellFeature } from "@cosmicdrift/kumiko-bundled-features/admin-shell"`; requires `user`, `tenant`, `audit`, `jobs`, `metrics`, `metrics-system`, `tier-engine`, `cap-overview`
 - `agent-tools`: Builds a tool catalog and an agent manifest from the mounted registry so an LLM agent can call handlers and understand the app's shape.

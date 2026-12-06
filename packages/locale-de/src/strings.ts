@@ -2776,7 +2776,6 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "audit.log.event.subject-forgotten": "Person vergessen (Daten gelöscht)",
   "audit.log.event.forget-denied": "Löschanfrage abgelehnt",
   "audit.log.event.pat-revoked": "Zugriffstoken widerrufen",
-  "audit.log.event.ad-reward-granted": "Werbebelohnung gewährt",
   "audit.log.event.mail-account-connected": "Postfach verbunden",
   "audit.log.event.mail-account-updated": "Postfach aktualisiert",
   "audit.log.event.mail-account-disconnected": "Postfach getrennt",
