@@ -14,7 +14,7 @@ import { HOME_SCREEN_ID, useGapBoard } from "./shell-shared.ts";
 import { shellStyles } from "./shell-styles.ts";
 import { useSystemControls } from "./system-controls.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
-import { createThemedStyles, useThemedStyles } from "./theme.tsx";
+import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 const TILE_SIZE = 32;
 
@@ -81,6 +81,7 @@ function Row({
 }): ReactNode {
   const styles = useThemedStyles(homeStyles);
   const { Symbol: SymbolControl } = useSystemControls();
+  const theme = useNativeTheme();
   return (
     <Pressable
       role="button"
@@ -91,7 +92,7 @@ function Row({
     >
       {icon === undefined || SymbolControl === undefined ? null : (
         <View style={styles.tile}>
-          <ControlSymbol name={icon} size={18} color="#ffffff" />
+          <ControlSymbol name={icon} size={18} color={theme.primaryForeground} />
         </View>
       )}
       <Text style={[styles.label, selected === true && styles.labelSelected]}>{label}</Text>
