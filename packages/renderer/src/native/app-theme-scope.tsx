@@ -1,4 +1,5 @@
 import { type ReactNode, useMemo } from "react";
+import { StatusBar } from "react-native";
 import type { AppTheme } from "../app/app-theme.ts";
 import { nativeThemeFromAppTheme } from "./app-theme.ts";
 import { NativeThemeProvider, useNativeColorScheme } from "./theme.tsx";
@@ -13,5 +14,10 @@ export function NativeAppThemeScope({
 }): ReactNode {
   const scheme = useNativeColorScheme(appTheme?.defaultColorScheme);
   const theme = useMemo(() => nativeThemeFromAppTheme(appTheme, scheme), [appTheme, scheme]);
-  return <NativeThemeProvider theme={theme}>{children}</NativeThemeProvider>;
+  return (
+    <NativeThemeProvider theme={theme}>
+      <StatusBar barStyle={theme.dark ? "light-content" : "dark-content"} />
+      {children}
+    </NativeThemeProvider>
+  );
 }

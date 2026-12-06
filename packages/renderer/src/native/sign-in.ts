@@ -1,6 +1,5 @@
-import { LOCALE_HEADER_NAME } from "../live/index.ts";
+import { type FetchLike, LOCALE_HEADER_NAME } from "../live/index.ts";
 import type { NativeSession } from "./native-session.ts";
-import type { NativeFetch } from "./server-access.ts";
 
 export type SignInOutcome =
   | { readonly kind: "signed-in"; readonly session: NativeSession }
@@ -67,7 +66,7 @@ export async function signIn(options: {
   readonly email: string;
   readonly password: string;
   readonly locale?: string;
-  readonly send?: NativeFetch;
+  readonly send?: FetchLike;
 }): Promise<SignInOutcome> {
   try {
     const send = options.send ?? globalThis.fetch;

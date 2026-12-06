@@ -49,6 +49,7 @@ describe("nativeThemeFromAppTheme", () => {
   test("the radius reads px and rem, anything else keeps the default", () => {
     expect(nativeThemeFromAppTheme({ radius: "12px" }, "light").radius).toBe(12);
     expect(nativeThemeFromAppTheme({ radius: "0.75rem" }, "light").radius).toBe(12);
+    expect(nativeThemeFromAppTheme({ radius: "0" }, "light").radius).toBe(0);
     expect(nativeThemeFromAppTheme({ radius: "calc(1vw)" }, "light").radius).toBe(DEFAULT_RADIUS);
     expect(nativeThemeFromAppTheme({}, "light").radius).toBe(DEFAULT_RADIUS);
   });

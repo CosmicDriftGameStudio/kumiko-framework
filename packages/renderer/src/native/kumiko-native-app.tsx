@@ -1,6 +1,7 @@
 import {
   type ComponentType,
   type ReactNode,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -27,7 +28,7 @@ import {
   translationsByLocaleFromKeys,
   withSessionEndedDetection,
 } from "../index.ts";
-import { createLiveDispatcher } from "../live/index.ts";
+import { createLiveDispatcher, type FetchLike } from "../live/index.ts";
 import { NativeAppThemeScope } from "./app-theme-scope.tsx";
 import { deviceLocaleTag, resolveNativeLocale } from "./device-locale.ts";
 import { createGapBoard, formatGapLine, type GapBoard } from "./gaps.ts";
@@ -37,7 +38,7 @@ import type { NativeAppUser } from "./native-session.ts";
 import { NativeShell } from "./native-shell.tsx";
 import { createCustomScreenPlaceholder, createPlaceholder } from "./placeholders.tsx";
 import { createNativePrimitives } from "./primitives.tsx";
-import { createBearerFetch, fetchNativeAppSchema, type NativeFetch } from "./server-access.ts";
+import { createBearerFetch, fetchNativeAppSchema } from "./server-access.ts";
 import { GapBoardContext } from "./shell-shared.ts";
 import { type SchemaState, SchemaStatus } from "./shell-status.tsx";
 import { revokeServerSession } from "./sign-out.ts";
@@ -97,7 +98,7 @@ function schemaTranslationsOf(features: readonly FeatureSchema[]): TranslationsB
 
 function useSchemaState(
   serverUrl: string,
-  fetchWithToken: NativeFetch,
+  fetchWithToken: FetchLike,
   onSessionEnded: () => void,
 ): { readonly schema: SchemaState; readonly reload: () => void } {
   const [schema, setSchema] = useState<SchemaState>({ kind: "loading" });
@@ -158,9 +159,14 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
   // The locale depends on the loaded schema, the requests that load it on the locale: a ref breaks the loop.
   const localeRef = useRef<string | undefined>(undefined);
 
+  // An inline getToken would otherwise rebuild the fetch and the live stream on every render.
+  const getTokenRef = useRef(getToken);
+  getTokenRef.current = getToken;
+  const readToken = useCallback(() => getTokenRef.current(), []);
+
   const fetchWithToken = useMemo(
-    () => createBearerFetch(getToken, undefined, () => localeRef.current),
-    [getToken],
+    () => createBearerFetch(readToken, undefined, () => localeRef.current),
+    [readToken],
   );
   const { schema, reload } = useSchemaState(serverUrl, fetchWithToken, props.onSessionEnded);
   const dispatcher = useMemo(
@@ -175,10 +181,10 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
     () =>
       createNativeLiveEvents({
         serverUrl,
-        getToken,
+        getToken: readToken,
         onSessionEnded: () => onSessionEndedRef.current(),
       }),
-    [serverUrl, getToken],
+    [serverUrl, readToken],
   );
   const primitives = useMemo(createNativePrimitives, []);
 
@@ -242,7 +248,7 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
                                 onSignOut={signOut}
                               />
                             ) : (
-                              <SchemaStatus state={schema} onRetry={reload} />
+                              <SchemaStatus state={schema} onRetry={reload} onSignOut={signOut} />
                             )}
                           </NativeActionNotifier>
                         </CustomScreensProvider>

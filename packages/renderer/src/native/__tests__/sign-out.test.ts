@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { createBearerFetch, type NativeFetch } from "../server-access.ts";
+import type { FetchLike } from "../../live/index.ts";
+import { createBearerFetch } from "../server-access.ts";
 import { revokeServerSession } from "../sign-out.ts";
 
 describe("revokeServerSession", () => {
   test("posts /api/auth/logout with the bearer token", async () => {
     const seen: { url: string; init: RequestInit | undefined }[] = [];
-    const base: NativeFetch = async (url, init) => {
+    const base: FetchLike = async (url, init) => {
       seen.push({ url, init });
       return {} as Response;
     };
@@ -21,7 +22,7 @@ describe("revokeServerSession", () => {
   });
 
   test("a failing call resolves instead of throwing", async () => {
-    const offline: NativeFetch = async () => {
+    const offline: FetchLike = async () => {
       throw new Error("offline");
     };
     await expect(
@@ -30,7 +31,7 @@ describe("revokeServerSession", () => {
   });
 
   test("an error status resolves instead of throwing", async () => {
-    const rejected: NativeFetch = async () => ({ status: 401, ok: false }) as Response;
+    const rejected: FetchLike = async () => ({ status: 401, ok: false }) as Response;
     await expect(
       revokeServerSession({ serverUrl: "http://srv", fetchWithToken: rejected }),
     ).resolves.toBeUndefined();

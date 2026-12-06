@@ -70,7 +70,7 @@ function colorForScheme(
 }
 
 function radiusInPoints(radius: string | undefined): number {
-  const match = radius === undefined ? null : /^(\d+(?:\.\d+)?)(px|rem)$/.exec(radius.trim());
+  const match = radius === undefined ? null : /^(\d+(?:\.\d+)?)(px|rem)?$/.exec(radius.trim());
   if (match === null) return DEFAULT_RADIUS;
   const amount = Number(match[1]);
   return match[2] === "rem" ? amount * PX_PER_REM : amount;

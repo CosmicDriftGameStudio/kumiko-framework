@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import type { NativeFetch } from "../server-access.ts";
+import type { FetchLike } from "../../live/index.ts";
 import { interpretSignInReply, signIn, signInMessageKey } from "../sign-in.ts";
 
 type Call = { readonly url: string; readonly init: RequestInit | undefined };
 
-function recordingFetch(status: number, body: unknown): { send: NativeFetch; calls: Call[] } {
+function recordingFetch(status: number, body: unknown): { send: FetchLike; calls: Call[] } {
   const calls: Call[] = [];
-  const send: NativeFetch = async (url, init) => {
+  const send: FetchLike = async (url, init) => {
     calls.push({ url, init });
     return { status, json: async () => body } as unknown as Response;
   };
@@ -81,7 +81,7 @@ describe("signIn", () => {
   });
 
   test("a network error is unexpected, not a throw", async () => {
-    const send: NativeFetch = async () => {
+    const send: FetchLike = async () => {
       throw new Error("offline");
     };
     expect(await signIn({ serverUrl: "http://srv", email: "a", password: "b", send })).toEqual({

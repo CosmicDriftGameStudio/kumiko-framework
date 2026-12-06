@@ -220,4 +220,21 @@ describe("createLiveEventChannel", () => {
     off();
     expect(received).toHaveLength(0);
   });
+
+  test("a transport that throws on connect does not block the next subscribe", () => {
+    let connects = 0;
+    const subscribe = createLiveEventChannel({
+      transport: () => {
+        connects += 1;
+        if (connects === 1) throw new Error("bad url");
+        return { close: () => {} };
+      },
+      timers: fakeTimers(),
+      stallTimers: fakeTimers(),
+      random: () => 0,
+    });
+    expect(() => subscribe("invoice", () => {})).toThrow("bad url");
+    subscribe("invoice", () => {});
+    expect(connects).toBe(2);
+  });
 });

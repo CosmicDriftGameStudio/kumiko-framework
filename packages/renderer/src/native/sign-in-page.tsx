@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocale, useTranslation } from "../index.ts";
@@ -38,7 +38,13 @@ export function SignInPage({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
 
+  // A ref, because the keyboard's return key can fire twice before `busy` re-renders.
+  const submitting = useRef(false);
+  const incomplete = email.trim() === "" || password === "";
+
   const submit = async (): Promise<void> => {
+    if (submitting.current || incomplete) return;
+    submitting.current = true;
     setBusy(true);
     setError(undefined);
     const outcome = await signIn({ serverUrl, email, password, locale });
@@ -47,6 +53,7 @@ export function SignInPage({
       return;
     }
     setError(t(signInMessageKey(outcome)));
+    submitting.current = false;
     setBusy(false);
   };
 
@@ -120,7 +127,7 @@ export function SignInPage({
       <NativeButton
         testId="login-submit"
         loading={busy}
-        disabled={email.trim() === "" || password === ""}
+        disabled={incomplete}
         width="full"
         onClick={() => void submit()}
       >

@@ -749,3 +749,5 @@ Plan, measurements and the order of implementation are in `docs/plans/native-app
 **The live channel has one neutral core and one transport per platform.** Reconnect, stall detection and the end of the session are decided in `createLiveEventChannel`; the web binds `EventSource`, the native binding reads the same `/api/sse` stream through `XMLHttpRequest`, because React Native has no `EventSource` and a dependency for it was not needed. The server stays unchanged.
 
 **Until device storage exists, the session lives in memory.** The shell asks for sign-in again after a restart; the keychain comes with the device interfaces (F5 of `docs/plans/native-app-aus-dem-schema.md`).
+
+Color values the native binding can use are hex, `rgb()` and `hsl()`. React Native throws on anything else (`oklch()`, `var()`), so such a value keeps the default palette for that color; the apps that set an app theme today (solon, show-pony) use hex only.

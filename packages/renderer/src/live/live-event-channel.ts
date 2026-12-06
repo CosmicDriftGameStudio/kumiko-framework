@@ -179,7 +179,7 @@ export function createLiveEventChannel(options: LiveEventChannelOptions): LiveEv
       sessionEndedSignalled = true;
       onSessionEnded?.();
     };
-    const stream = transport({
+    const handlers: LiveStreamHandlers = {
       // Armed on open, not before: a scale-from-zero cold start can hold the handshake longer
       // than the stall timeout, and aborting it would restart the cold start on every retry.
       onOpen: () => {
@@ -217,7 +217,15 @@ export function createLiveEventChannel(options: LiveEventChannelOptions): LiveEv
         }
         scheduleReconnect();
       },
-    });
+    };
+    let stream: LiveStream | undefined;
+    try {
+      stream = transport(handlers);
+    } catch (error) {
+      // A throwing transport must not leave a dead connection that blocks every later subscribe.
+      active = undefined;
+      throw error;
+    }
     if (stream === undefined) {
       active = undefined;
       return;

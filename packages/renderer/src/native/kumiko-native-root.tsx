@@ -38,6 +38,12 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
   tokenRef.current = session?.token;
   const getToken = useCallback(() => tokenRef.current, []);
   const endSession = useCallback(() => setSession(undefined), []);
+  // Counts sign-ins for the remount key, so the token itself never shows up in React's tooling.
+  const signInCount = useRef(0);
+  const startSession = useCallback((next: NativeSession) => {
+    signInCount.current += 1;
+    setSession(next);
+  }, []);
   const resolver = useMemo(
     () =>
       createStaticLocaleResolver({
@@ -56,12 +62,12 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
       <NativeAppThemeScope appTheme={appTheme}>
         {session === undefined ? (
           <LocaleProvider resolver={resolver} fallbackBundles={signInBundles}>
-            <SignInPage serverUrl={serverUrl} onSignedIn={setSession} />
+            <SignInPage serverUrl={serverUrl} onSignedIn={startSession} />
           </LocaleProvider>
         ) : (
           <KumikoNativeApp
-            // A new token means a new user: remount so nothing of the previous session lingers.
-            key={session.token}
+            // A new sign-in means a new user: remount so nothing of the previous session lingers.
+            key={signInCount.current}
             serverUrl={serverUrl}
             getToken={getToken}
             user={session.user}

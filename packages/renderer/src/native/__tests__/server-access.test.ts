@@ -1,7 +1,8 @@
 import { describe, expect, mock, test } from "bun:test";
-import { createBearerFetch, fetchNativeAppSchema, type NativeFetch } from "../server-access.ts";
+import type { FetchLike } from "../../live/index.ts";
+import { createBearerFetch, fetchNativeAppSchema } from "../server-access.ts";
 
-function replying(status: number, body: unknown): NativeFetch {
+function replying(status: number, body: unknown): FetchLike {
   return async () =>
     ({
       status,

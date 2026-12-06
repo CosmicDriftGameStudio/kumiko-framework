@@ -8,15 +8,13 @@ export type NativeSchemaFetchResult =
   | { readonly kind: "unauthorized" }
   | { readonly kind: "failed" };
 
-export type NativeFetch = FetchLike;
-
 /** Sends the bearer token and the active locale (`X-Locale`) on every call. `credentials: "omit"` because the login answer sets cookies and the
  *  server refuses a cookie together with a bearer token. */
 export function createBearerFetch(
   getToken: () => string | undefined,
-  baseFetch?: NativeFetch,
+  baseFetch?: FetchLike,
   getLocale?: () => string | undefined,
-): NativeFetch {
+): FetchLike {
   return (input, init) => {
     const headers = new Headers(init?.headers);
     const token = getToken();
@@ -31,7 +29,7 @@ export function createBearerFetch(
 /** Never throws: every failure mode resolves to a result kind. */
 export async function fetchNativeAppSchema(options: {
   readonly serverUrl: string;
-  readonly fetchWithToken: NativeFetch;
+  readonly fetchWithToken: FetchLike;
   readonly signal?: AbortSignal;
 }): Promise<NativeSchemaFetchResult> {
   let response: Response;

@@ -12,7 +12,7 @@ import {
   type NativeStackScreenProps,
 } from "@react-navigation/native-stack";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
-import { StatusBar, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import type { FeatureSchema } from "../app/feature-schema.ts";
 import {
   formatPath,
@@ -159,7 +159,7 @@ export function NativeNavigation({
   );
 
   const theme = useNativeTheme();
-  // Without it the header and the status bar keep the light system look in dark mode.
+  // Without it the header keeps the light system look in dark mode.
   const navigationTheme = useMemo(() => {
     const base = theme.dark ? DarkTheme : DefaultTheme;
     return {
@@ -177,7 +177,6 @@ export function NativeNavigation({
 
   return (
     <NavigationContainer ref={containerRef} onStateChange={onStateChange} theme={navigationTheme}>
-      <StatusBar barStyle={theme.dark ? "light-content" : "dark-content"} />
       <NavProvider value={outerNav}>
         <View style={layoutStyles.fill}>
           <View style={layoutStyles.fill}>
