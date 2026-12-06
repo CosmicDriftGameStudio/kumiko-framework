@@ -440,6 +440,22 @@ describe("public pages", () => {
     expect(terminationPagePath("en", { paths: { en: "/x/cancel" } })).toBe("/x/cancel");
   });
 
+  test("a rejected withdrawal declaration keeps the withdrawal heading", async () => {
+    const res = await postForm(
+      "/legal/kuendigen",
+      {
+        declarationType: "withdrawal",
+        terminationKind: "ordinary",
+        name: "",
+        email: "page@example.com",
+        step: "review",
+      },
+      nextClientIp(),
+    );
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain("<h1>Vertrag widerrufen</h1>");
+  });
+
   async function postForm(path: string, fields: Record<string, string>, clientIp: string) {
     return stack.app.request(
       path,

@@ -225,7 +225,7 @@ function textField(
 }
 
 /** Query parameter that preselects the declaration type of the form. */
-export const TERMINATION_TYPE_QUERY_PARAM = "type";
+const TERMINATION_TYPE_QUERY_PARAM = "type";
 
 function preselectedDeclarationType(raw: string | undefined): FormValues["declarationType"] {
   return isOneOf(CONTRACT_TERMINATION_DECLARATION_TYPES, raw) ? raw : EMPTY_FORM.declarationType;
@@ -252,13 +252,13 @@ function formPage(
   values: FormValues,
   messages: readonly string[],
   status: 200 | 400,
-  { isWithdrawalLanding = false }: { readonly isWithdrawalLanding?: boolean } = {},
 ): Response {
   const { locale, path } = ctx;
   const texts = terminationTexts(locale, ctx.addressForm);
   const { page } = texts;
-  const title = isWithdrawalLanding ? page.withdrawalTitle : page.title;
-  const lead = isWithdrawalLanding ? page.withdrawalLead : page.lead;
+  const isWithdrawal = values.declarationType === "withdrawal";
+  const title = isWithdrawal ? page.withdrawalTitle : page.title;
+  const lead = isWithdrawal ? page.withdrawalLead : page.lead;
   const body = `<h1>${escapeHtml(title)}</h1>
 <p>${escapeHtml(lead)}</p>
 ${errorsHtml(messages, page)}
@@ -563,9 +563,7 @@ function routesFor(ctx: PageContext): AnonymousExtraRoute[] {
       entry: "anonymous",
       handler: (c) => {
         const type = preselectedDeclarationType(c.req.query(TERMINATION_TYPE_QUERY_PARAM));
-        return formPage(ctx, { ...EMPTY_FORM, declarationType: type }, [], 200, {
-          isWithdrawalLanding: type === "withdrawal",
-        });
+        return formPage(ctx, { ...EMPTY_FORM, declarationType: type }, [], 200);
       },
     },
     // GET also serves HEAD; POST gets no alias (a redirect would drop the body).
