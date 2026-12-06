@@ -46,6 +46,25 @@ describe("nativeThemeFromAppTheme", () => {
     expect(theme.statusBad).toBe("rgb(10, 20, 30)");
   });
 
+  test("functional colors pass with three or four numeric components, anything else falls back", () => {
+    const colors = (primary: string): AppTheme => ({ colors: { primary } });
+    for (const accepted of [
+      "hsl(210 40% 50% / 0.5)",
+      "rgba(10,20,30,0.4)",
+      "hsl(210deg, 40%, 50%)",
+    ]) {
+      expect(nativeThemeFromAppTheme(colors(accepted), "light").primary).toBe(accepted);
+    }
+    for (const rejected of [
+      "rgb(10, 20)",
+      "rgb(red, 20, 30)",
+      "rgb(1 2 3 4 5)",
+      "rgb(calc(1), 2, 3)",
+    ]) {
+      expect(nativeThemeFromAppTheme(colors(rejected), "light").primary).toBe(COLORS.primary);
+    }
+  });
+
   test("the radius reads px and rem, anything else keeps the default", () => {
     expect(nativeThemeFromAppTheme({ radius: "12px" }, "light").radius).toBe(12);
     expect(nativeThemeFromAppTheme({ radius: "0.75rem" }, "light").radius).toBe(12);

@@ -37,8 +37,8 @@ const FRAMEWORK_COLOR_BY_FIELD: Record<NativeColorField, FrameworkColorName> = {
 
 const PX_PER_REM = 16;
 const HEX_COLOR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
-const FUNCTIONAL_COLOR =
-  /^(?:rgb|rgba|hsl|hsla)\(\s*[\d.%]+(?:\s*[, ]\s*[\d.%deg]+){2}(?:\s*[,/]\s*[\d.%]+)?\s*\)$/i;
+const FUNCTIONAL_COLOR = /^(?:rgb|rgba|hsl|hsla)\(([^()]*)\)$/i;
+const COLOR_COMPONENT = /^[\d.]+(?:%|deg)?$/;
 const GENERIC_FAMILIES: ReadonlySet<string> = new Set([
   "serif",
   "sans-serif",
@@ -56,8 +56,19 @@ const GENERIC_FAMILIES: ReadonlySet<string> = new Set([
 ]);
 
 // React Native throws on color strings it cannot parse (oklch, var(), named CSS colors it lacks).
+function isFunctionalColor(value: string): boolean {
+  const components =
+    FUNCTIONAL_COLOR.exec(value)?.[1]
+      ?.split(/[\s,/]+/)
+      .filter(Boolean) ?? [];
+  return (
+    (components.length === 3 || components.length === 4) &&
+    components.every((component) => COLOR_COMPONENT.test(component))
+  );
+}
+
 function isNativeColor(value: string): boolean {
-  return HEX_COLOR.test(value) || FUNCTIONAL_COLOR.test(value);
+  return HEX_COLOR.test(value) || isFunctionalColor(value);
 }
 
 function colorForScheme(
