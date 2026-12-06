@@ -16,7 +16,8 @@ import {
 import { FieldLabelContext } from "./field-context.ts";
 import { searchHintOf } from "./header-bridge.ts";
 import { fontFamilyStyle } from "./palette.ts";
-import { NativeSheet, SheetTextInput } from "./sheet.tsx";
+import { NativeSheet, type SheetProps, SheetTextInput } from "./sheet.tsx";
+import { SheetChromeContext } from "./sheet-chrome-context.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
@@ -148,10 +149,28 @@ function CreateRow({
   );
 }
 
+// The system sheet offers creating as a plus in its bar; the drawn sheet keeps a row under the list.
+function useCreateOffer(
+  props: ComboboxProps,
+  close: () => void,
+): { readonly addAction: SheetProps["addAction"]; readonly createRow: ReactNode } {
+  const t = useTranslation();
+  const inSystemSheet = useContext(SheetChromeContext) !== undefined;
+  const { onCreate } = props;
+  if (onCreate === undefined) return { addAction: undefined, createRow: null };
+  const label = props.createLabel ?? t("kumiko.actions.create");
+  const createAndClose = (): void => {
+    close();
+    onCreate();
+  };
+  return inSystemSheet
+    ? { addAction: { label, onPress: createAndClose }, createRow: null }
+    : { addAction: undefined, createRow: <CreateRow label={label} onCreate={createAndClose} /> };
+}
+
 export function NativeComboboxInput(props: ComboboxProps): ReactNode {
   const t = useTranslation();
   const fieldLabel = useContext(FieldLabelContext);
-  const { onCreate } = props;
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const isRemote = props.onSearchChange !== undefined;
@@ -169,6 +188,7 @@ export function NativeComboboxInput(props: ComboboxProps): ReactNode {
     setOpen(false);
     setQuery("");
   };
+  const { addAction, createRow } = useCreateOffer(props, close);
   const pick = (option: ChoiceOption): void => {
     if (props.multiple === true) {
       props.onChange(toggledValues(options, props.value, option.value));
@@ -205,6 +225,7 @@ export function NativeComboboxInput(props: ComboboxProps): ReactNode {
         title={fieldLabel ?? ""}
         onClose={close}
         dismiss="back"
+        addAction={addAction}
         search={
           showsSearch && systemSearch
             ? { placeholder: searchHint, onChangeText: setQuery }
@@ -229,15 +250,7 @@ export function NativeComboboxInput(props: ComboboxProps): ReactNode {
           isSelected={(option) => selected.includes(option.value)}
           onPick={pick}
         />
-        {onCreate === undefined ? null : (
-          <CreateRow
-            label={props.createLabel ?? t("kumiko.actions.create")}
-            onCreate={() => {
-              close();
-              onCreate();
-            }}
-          />
-        )}
+        {createRow}
       </NativeSheet>
     </>
   );

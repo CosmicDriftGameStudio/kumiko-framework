@@ -68,6 +68,8 @@ export type SheetProps = {
   readonly children: ReactNode;
   readonly footer?: ReactNode;
   readonly testID?: string | undefined;
+  /** A "+" in the bar of the system sheet; the drawn sheet leaves it to its content. */
+  readonly addAction?: { readonly label: string; readonly onPress: () => void } | undefined;
   /** "back" shows the round arrow on the left, for a sheet opened from another one. */
   readonly dismiss?: "close" | "back";
 };

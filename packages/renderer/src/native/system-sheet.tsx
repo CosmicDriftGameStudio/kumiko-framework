@@ -64,12 +64,14 @@ const noExtraOptions = (): NativeStackNavigationOptions => ({});
 function SheetBody({
   navigation,
   search,
+  addAction,
   children,
   footer,
   testID,
 }: {
   readonly navigation: Parameters<typeof useHeaderBridge>[0];
   readonly search: HeaderSearchSpec | undefined;
+  readonly addAction: SheetProps["addAction"];
   readonly children: ReactNode;
   readonly footer: ReactNode;
   readonly testID: string | undefined;
@@ -79,10 +81,17 @@ function SheetBody({
   const mainButtons = useRef<readonly HeaderButtonSpec[]>([]);
   const latestSearch = useRef(search);
   latestSearch.current = search;
+  const latestAdd = useRef(addAction);
+  latestAdd.current = addAction;
   const showHeader = useCallback((): void => {
     const shownSearch = latestSearch.current;
+    const add = latestAdd.current;
+    const addButtons: readonly HeaderButtonSpec[] =
+      add === undefined
+        ? []
+        : [{ key: "add", label: add.label, symbol: "plus", onPress: add.onPress }];
     setSpec({
-      buttons: mainButtons.current,
+      buttons: mainButtons.current.length > 0 ? mainButtons.current : addButtons,
       ...(shownSearch !== undefined && { search: shownSearch }),
     });
   }, [setSpec]);
@@ -177,6 +186,7 @@ function SheetRoute({
     <SheetBody
       navigation={navigation}
       search={entry.search}
+      addAction={entry.addAction}
       footer={entry.footer}
       testID={entry.testID}
     >
