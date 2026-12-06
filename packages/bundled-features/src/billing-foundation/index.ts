@@ -27,6 +27,7 @@ export {
 export {
   type ContractTerminationRoutesOptions,
   createContractTerminationRoutes,
+  terminationPagePath,
 } from "./consumer-protection/termination-pages.ts";
 export { paymentEntity, subscriptionEntity } from "./entities.ts";
 export {

@@ -224,6 +224,29 @@ function textField(
   }></label></p>`;
 }
 
+/** Query parameter that preselects the declaration type of the form. */
+const TERMINATION_TYPE_QUERY_PARAM = "type";
+
+function preselectedDeclarationType(raw: string | undefined): FormValues["declarationType"] {
+  return isOneOf(CONTRACT_TERMINATION_DECLARATION_TYPES, raw) ? raw : EMPTY_FORM.declarationType;
+}
+
+/** Path of the public termination page, optionally preselecting the declaration type, e.g. for
+ *  the § 356a withdrawal button: `terminationPagePath("de", { declarationType: "withdrawal" })`
+ *  gives `/legal/kuendigen?type=withdrawal`. `paths` must match the routes' `paths` option. */
+export function terminationPagePath(
+  locale: ConsentLocale,
+  options: {
+    readonly declarationType?: (typeof CONTRACT_TERMINATION_DECLARATION_TYPES)[number];
+    readonly paths?: Partial<Readonly<Record<ConsentLocale, string>>>;
+  } = {},
+): string {
+  const path = options.paths?.[locale] ?? DEFAULT_PATHS[locale];
+  return options.declarationType === undefined
+    ? path
+    : `${path}?${TERMINATION_TYPE_QUERY_PARAM}=${options.declarationType}`;
+}
+
 function formPage(
   ctx: PageContext,
   values: FormValues,
@@ -233,8 +256,11 @@ function formPage(
   const { locale, path } = ctx;
   const texts = terminationTexts(locale, ctx.addressForm);
   const { page } = texts;
-  const body = `<h1>${escapeHtml(page.title)}</h1>
-<p>${escapeHtml(page.lead)}</p>
+  const isWithdrawal = values.declarationType === "withdrawal";
+  const title = isWithdrawal ? page.withdrawalTitle : page.title;
+  const lead = isWithdrawal ? page.withdrawalLead : page.lead;
+  const body = `<h1>${escapeHtml(title)}</h1>
+<p>${escapeHtml(lead)}</p>
 ${errorsHtml(messages, page)}
 <form method="post" action="${escapeHtmlAttr(path)}" data-kumiko-form="contract-termination">
 <input type="hidden" name="step" value="review">
@@ -257,7 +283,7 @@ ${textField("contractReference", page.contractReferenceLabel, values.contractRef
 <p data-kumiko-field-group="reason"><label>${escapeHtml(page.reasonLabel)} (${escapeHtml(page.reasonHint)})<br><textarea name="reason" rows="5" maxlength="2000">${escapeHtml(values.reason)}</textarea></label></p>
 <p><button type="submit" data-kumiko-button="review">${escapeHtml(page.reviewButton)}</button></p>
 </form>`;
-  return htmlResponse(ctx, "form", page.title, body, status);
+  return htmlResponse(ctx, "form", title, body, status);
 }
 
 function hiddenInputs(values: FormValues): string {
@@ -535,7 +561,10 @@ function routesFor(ctx: PageContext): AnonymousExtraRoute[] {
       method: "GET",
       path,
       entry: "anonymous",
-      handler: () => formPage(ctx, EMPTY_FORM, [], 200),
+      handler: (c) => {
+        const type = preselectedDeclarationType(c.req.query(TERMINATION_TYPE_QUERY_PARAM));
+        return formPage(ctx, { ...EMPTY_FORM, declarationType: type }, [], 200);
+      },
     },
     // GET also serves HEAD; POST gets no alias (a redirect would drop the body).
     ...(slashVariant === null

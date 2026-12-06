@@ -40,6 +40,9 @@ export type TerminationTexts = {
 export type PageTexts = {
   readonly title: string;
   readonly lead: string;
+  /** Heading and lead when the page is opened with `?type=withdrawal`. */
+  readonly withdrawalTitle: string;
+  readonly withdrawalLead: string;
   readonly declarationTypeHeading: string;
   readonly kindHeading: string;
   /** Lower-case fragment, rendered in parentheses after the reason label. */
@@ -176,6 +179,9 @@ export const TERMINATION_TEXTS: Readonly<Record<ConsentLocale, TerminationTexts>
     page: {
       title: "Vertrag kündigen oder widerrufen",
       lead: "Mit diesem Formular erklärst du die Kündigung oder den Widerruf deines Vertrags. Du brauchst dafür kein Kundenkonto.",
+      withdrawalTitle: "Vertrag widerrufen",
+      withdrawalLead:
+        "Mit diesem Formular widerrufst du deinen Vertrag. Du brauchst dafür kein Kundenkonto.",
       declarationTypeHeading: "Was möchtest du erklären?",
       kindHeading: "Art der Kündigung",
       reasonHint: "nur bei außerordentlicher Kündigung nötig",
@@ -294,6 +300,9 @@ export const TERMINATION_TEXTS: Readonly<Record<ConsentLocale, TerminationTexts>
     page: {
       title: "Terminate or withdraw from your contract",
       lead: "Use this form to terminate your contract or withdraw from it. You do not need a customer account.",
+      withdrawalTitle: "Withdraw from your contract",
+      withdrawalLead:
+        "Use this form to withdraw from your contract. You do not need a customer account.",
       declarationTypeHeading: "What do you want to declare?",
       kindHeading: "Kind of termination",
       reasonHint: "only needed for an extraordinary termination",
@@ -362,6 +371,8 @@ const FORMAL_GERMAN_TERMINATION_TEXTS: TerminationTexts = {
   page: {
     ...TERMINATION_TEXTS.de.page,
     lead: "Mit diesem Formular erklären Sie die Kündigung oder den Widerruf Ihres Vertrags. Sie brauchen dafür kein Kundenkonto.",
+    withdrawalLead:
+      "Mit diesem Formular widerrufen Sie Ihren Vertrag. Sie brauchen dafür kein Kundenkonto.",
     declarationTypeHeading: "Was möchten Sie erklären?",
     earliestDate:
       "Bei ordentlicher Kündigung endet der Vertrag mit Ablauf des laufenden Abrechnungszeitraums. Das genaue Datum bestätigen wir Ihnen per E-Mail.",
