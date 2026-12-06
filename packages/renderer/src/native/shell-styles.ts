@@ -13,7 +13,14 @@ export const shellStyles = createThemedStyles((colors) =>
       backgroundColor: colors.primary,
     },
     retryLabel: { color: colors.primaryForeground, fontSize: 14, fontWeight: "500" },
-    group: { fontSize: 12, fontWeight: "600", color: colors.mutedForeground, paddingTop: 16 },
+    group: {
+      fontSize: 12,
+      fontWeight: "600",
+      color: colors.mutedForeground,
+      paddingHorizontal: 16,
+      paddingTop: 20,
+      paddingBottom: 6,
+    },
     navRow: {
       paddingVertical: 14,
       paddingHorizontal: 16,

@@ -21,7 +21,7 @@ const styles = StyleSheet.create({
   error: { fontSize: 14, lineHeight: 20 },
 });
 
-// There is no native Input primitive yet, so the sign-in uses the platform text input directly.
+// NativeInput has no return-key submit (onSubmitEditing), so the sign-in uses the platform text input directly.
 export function SignInPage({
   serverUrl,
   onSignedIn,

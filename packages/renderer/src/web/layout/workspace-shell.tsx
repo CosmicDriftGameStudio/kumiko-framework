@@ -35,6 +35,7 @@ import { parseTargetFromSearchParams } from "../../app/target-url.ts";
 import {
   allowedNavQnsFor,
   filterByAccess,
+  isFooterWorkspace,
   resolveActiveWorkspaceId,
   resolveDefaultId,
 } from "../../app/workspace-access.ts";
@@ -81,11 +82,7 @@ import {
 import { usePersistedSidebarOpen } from "./sidebar-open-state.ts";
 import { SidebarPanelProvider, useSidebarPanelHost } from "./sidebar-panel.tsx";
 import { WorkspaceNote } from "./workspace-note.tsx";
-import {
-  isFooterWorkspace,
-  WorkspaceBackHeader,
-  WorkspaceFooterLinks,
-} from "./workspace-sidebar-links.tsx";
+import { WorkspaceBackHeader, WorkspaceFooterLinks } from "./workspace-sidebar-links.tsx";
 import { WorkspaceSwitcher } from "./workspace-switcher.tsx";
 
 export type WorkspaceShellUser = {

@@ -28,8 +28,6 @@ import {
 } from "../primitives/dropdown-menu.tsx";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar.tsx";
 
-export { workspaceLabel };
-
 export type WorkspaceSwitcherProps = {
   readonly workspaces: readonly WorkspaceSchema[];
   readonly activeId: string;

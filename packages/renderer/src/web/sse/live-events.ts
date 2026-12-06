@@ -12,14 +12,6 @@ import {
 // /api/sse and wires one addEventListener per entity (the server names each frame after
 // aggregateType; see sse-route.ts). Connection lifecycle lives in live/live-event-channel.ts.
 
-export {
-  RECONNECT_BASE_DELAY_MS,
-  RECONNECT_MAX_DELAY_MS,
-  reconnectDelayMs,
-  SSE_STALL_TIMEOUT_MS,
-} from "../../live/live-event-channel.ts";
-export type { LiveEventTimers };
-
 export type CreateEventSourceLiveEventsOptions = {
   /** URL of the SSE endpoint. Defaults to /api/sse, where
    * createSseRoute mounts it on the Kumiko server. Override this when

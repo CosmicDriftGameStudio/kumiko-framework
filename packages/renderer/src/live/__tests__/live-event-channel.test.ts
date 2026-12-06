@@ -6,6 +6,7 @@ import {
   type LiveStreamHandlers,
   type LiveStreamTransport,
   RECONNECT_BASE_DELAY_MS,
+  RECONNECT_MAX_DELAY_MS,
   reconnectDelayMs,
   SSE_STALL_TIMEOUT_MS,
 } from "../live-event-channel.ts";
@@ -158,6 +159,13 @@ describe("createLiveEventChannel", () => {
     streams[2]?.handlers.onOpen();
     streams[2]?.handlers.onClosed({ sessionEnded: false });
     expect(timers.scheduled[2]?.delayMs).toBe(RECONNECT_BASE_DELAY_MS / 2);
+  });
+
+  test("the delay grows to the cap and jitter stays within the exponential window", () => {
+    expect(reconnectDelayMs(0, 0)).toBe(500);
+    expect(reconnectDelayMs(0, 0.999)).toBeLessThanOrEqual(1000);
+    expect(reconnectDelayMs(30, 0)).toBe(RECONNECT_MAX_DELAY_MS / 2);
+    expect(reconnectDelayMs(30, 0.999)).toBeLessThanOrEqual(RECONNECT_MAX_DELAY_MS);
   });
 
   test("the online signal ends the backoff wait", () => {
