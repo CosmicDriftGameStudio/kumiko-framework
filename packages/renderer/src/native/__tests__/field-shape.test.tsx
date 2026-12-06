@@ -23,6 +23,16 @@ describe("NativeField as a grouped row", () => {
     expect(screen.queryByText("*")).toBeNull();
   });
 
+  test("a tap on the name puts the cursor into the line", async () => {
+    render(
+      <NativeField id="title" label="Titel">
+        <NativeInput kind="text" id="title" name="title" value="" onChange={noop} />
+      </NativeField>,
+    );
+    await userEvent.click(screen.getByText("Titel"));
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Titel" }));
+  });
+
   test("an optional empty line shows no placeholder", () => {
     render(
       <NativeField id="note" label="Notiz">
