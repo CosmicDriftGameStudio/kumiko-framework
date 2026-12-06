@@ -1,0 +1,12 @@
+[
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Manage passkeys in account-security"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Passkey sign-in with auth-passkey"
+  }
+]

@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "An unreachable request counter is logged"
+  },
+  {
     "version": "0.427.0",
     "type": "improvement",
     "title": "`letter-provider-letterxpress`: LetterXpress as a provider for `letter-foundation`"

@@ -1,5 +1,201 @@
 # @cosmicdrift/kumiko-locale-es
 
+## 0.428.0
+
+### Patch Changes
+
+- 146cfa7: List screens can export their current filtered selection as CSV through the new `exportCsv` toolbar action, and the audit log uses it.
+  
+  <!-- kumiko-changes
+  feature: audit
+  type: improvement
+  title: CSV export for the audit log and a reusable exportCsv toolbar action
+  detail: ToolbarAction gains kind "exportCsv" (query returns { fileName, csv }, called with the list's filter input without paging or sorting; shown on web only, boot rejects an unknown query). audit:query:export reuses the list's filters and tenant scope, writes time, event, object, object id and actor without payload, refuses more than 10 000 rows, and the tenant audit log shows "Export as CSV".
+  -->
+- 2679df6: auth-email-password gets an optional sign-in by 6-digit code that arrives by mail, chosen with the new `loginMethods` option.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Sign in with a code sent by mail
+  detail: Pass loginMethods ["password", "code"] to register request-login-code and login-with-code; the code runs through the same status, membership and MFA gates as the password login, and request-login-code answers every address alike. The default stays ["password"]. The login screen shows "Email me a sign-in code" as a secondary button; a mail link carries the requestId in the query and the code in the fragment; it pre-fills the code only when the browser started that request and waits for the Sign in button, so opening a link never signs in by itself and a foreign link cannot sign the visitor in to another account. There is no hard lockout: an account with 10 wrong codes in 24 hours gets one guess per requestId instead of 5, and a correct code resets that. Code requests are limited to 3 per 15 minutes per address and IP and 10 per hour per address; an IP that signed in to the account in the last 30 days skips the hourly limit, so strangers cannot lock the owner out. login-options reports the offered methods. Needs the delivery feature and, for the HTTP routes, matching auth-route wiring.
+  -->
+- 2679df6: Auth mails show the link as text under every button, carry a short reason in the footer, and the two-step verification setup and turn-off codes have their own subject and text.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Mail button with link text, footer reason per auth mail, own two-step setup and turn-off mails
+  detail: mailButton accepts fallbackText and adds a paragraph with the address under the button, so recipients whose mail client hides the button can still open the link. NotificationTemplateMeta.footerNote (rendered by renderer-mail-html above the card links) is set for the password reset, initial password, unlock, verification, activation, invite, sign-in code, two-step and passkey mails. auth-mfa registers mfa-email-setup-code and mfa-email-disable-code with their own subjects; sign-in keeps mfa-email-code. The activation mail gets a heading. Texts are in en, de, es, fr and it.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer-mail-html
+  type: improvement
+  title: Links in mail bodies carry the layout's link color inline
+  detail: Every link in a mail body that is not a button now gets an inline style with the layout's link color (the button color, by default #1f5468), because mail clients do not reliably inherit link colors from CSS. Tests that match mail HTML with a bare `<a href="...">` pattern need to allow the style attribute.
+  -->
+- 2679df6: New auth-passkey feature: register passkeys and sign in with them, with browser helpers.
+  
+  <!-- kumiko-changes
+  feature: auth-passkey
+  type: improvement
+  title: Passkey sign-in with auth-passkey
+  detail: createAuthPasskeyFeature({ rpId, rpName, origins }) stores WebAuthn credentials per user, registers and verifies them with required user verification, and signs in through POST /api/auth/passkey/login-options and /login-verify, which are mounted when the feature is. A passkey login counts as two factors and skips the MFA step. Removing a passkey signs out all other sessions and access tokens. Adding one needs a confirmed address and a fresh confirmation (the current password, plus the 2FA code when the user has one; an account with neither confirms with a code mailed to its address), keeps the other sessions signed in and mails the owner "A new passkey was added". The feature requires the delivery feature; pass mfaVerifier (composeAuthStack wires it from auth-mfa) so enrolled users are asked for their code. The ./auth-passkey/web subpath offers registerPasskey, signInWithPasskey and isPasskeySupported on the native browser API.
+  -->
+- 2679df6: auth-email-password runs without passwords when `loginMethods` has no `"password"`, and the login screen offers a passkey button and autofill.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Passwordless apps and passkey button on the login screen
+  detail: With loginMethods ["code"] signup-confirm and invite-signup-complete create the account without a password (a password in the request is ignored), invite-accept-with-login takes requestId and code from request-login-code instead of a password, and login, change-password, request-password-reset, reset-password, request-initial-password and the account-unlock handlers are not registered. Combining passwordReset, accountLockout or accountUnlock with loginMethods without "password" fails at boot (auth-email-password/passwordless-with-password-option). The activation mail asks to confirm the account instead of promising a password. An existing account with a password signs in by code as before; its hash stays untouched. login-options reports passkey next to loginMethods; the login screen shows "Sign in with a passkey" and, where the browser supports it, passkey autofill on the address field. The routes for signup-confirm, invite-accept-with-login and invite-signup-complete must accept a request without password.
+  -->
+- 2679df6: The second login step is called "two-step verification" in every user-facing text.
+  
+  <!-- kumiko-changes
+  feature: auth-mfa
+  type: improvement
+  title: One plain name for the second login step
+  detail: Account panel, setup, verify, disable dialogs, success and error messages now say "Two-step verification" (de "Bestätigung in zwei Schritten", es "Verificación en dos pasos", fr "Vérification en deux étapes", it "Verifica in due passaggi") instead of "two-factor authentication". End-to-end tests that select these screens by heading or button text need the new wording.
+  -->
+- a5bfa04: billing-foundation applies a provider tier change even when usage exceeds the plan, and flags it.
+  
+  <!-- kumiko-changes
+  feature: billing-foundation
+  type: fix
+  title: Over-limit tier is applied and shown as a warning
+  detail: A tier the provider already applied stays in effect when the stock exceeds its cap; the process-event handler logs a warning and billing:query:plans returns currentTier.overLimitReasons, derived live from the stock (no stored status). The billing plans panel shows a warning banner.
+  -->
+- 05eb61c: handbook-knowledge gets a guides screen for people: search over the task pages, areas, guides that fit the last page, and a reading view per guide with "Start with AI". `HandbookHelpAction` is a header button that opens the guides for the page on screen in a side panel. helpdesk lists a signed-in user's own requests with status and the latest answer (`helpdesk:screen:my-requests`), and a report takes the page it came from. The renderer exports `useActiveScreenId`, `useLastWorkScreenId` and `useWorkspaceIdForScreen`. `renderSafeMarkdown` takes optional `gfm` and `rewriteHref`.
+  
+  <!-- kumiko-changes
+  feature: handbook-knowledge
+  type: improvement
+  title: Guides screen with search, areas and a reading view, plus a "help for this page" panel
+  detail: The screen is mounted with handbookKnowledgeClient() and navved by the app; exampleSearches, reportScreen and readerAccess (who may read the guides; defaults to access, which gates the AI tools) are new options. Screen pages in the handbook set the order of their guides with `prozesse` in the frontmatter (the catalog carries it as `processes`, guide ids like `prozess-mahnung`). Search ranks by the number of matching words; guides without a nav screen are placed by their feature. HandbookHelpAction goes into the shell's topbarActions. The AI tools list-pages and read-page are unchanged. renderSafeMarkdown accepts gfm and rewriteHref.
+  -->
+  
+  <!-- kumiko-changes
+  feature: helpdesk
+  type: improvement
+  title: "My requests" for signed-in users and the page a report came from
+  detail: The query helpdesk:query:my-requests reads only the caller's own requests and returns the latest answer text without author or delivery data. The report form prefills `page` from the link (`?page=`) and shows it read-only. No new column, no migration.
+  -->
+- acd7b23: The admin reset, the tenant policy and the reset mail of auth-mfa use the same term as the rest of the feature: "two-step verification".
+  
+  <!-- kumiko-changes
+  feature: auth-mfa
+  type: fix
+  title: Admin reset, tenant policy and reset mail say "two-step verification"
+  detail: The admin reset screen, its messages, the tenant policy and the reset mail used "two-factor authentication" or "second factor" while the rest of the feature says "two-step verification". They now use that term in every language. The nav entry and the screen title of the tenant policy now carry the same name. The English account button ("Manage two-step verification") and the code field of the access token form follow. Screen titles, the nav entry and the account button change their text: an e2e test that selects by heading or button text needs the new wording.
+  -->
+- 546aeb0: Settings screens and lists, round two: more icons, a clearer save lock, per-field reset icon, a live letterhead preview, a secondary create button and a workspace note.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: configEdit tells why Save is locked, checks formats after leaving a field, shows a live preview
+  detail: A locked Save shows "1 field to check" or "N fields to check", counting every invalid changed field including ones not left yet. Format and bounds errors appear once the field is left and then follow the typing. The per-field reset link became a small undo icon button with aria-label and title. ConfigMask.preview (ConfigEditScreenDefinition.preview) draws a card beside the form from the live, unsaved values (below it on narrow screens); lines without values drop out. RenderEdit takes sidebarContent for this. The company details screen uses it as a letterhead preview. German reset text is now "Auf Vorgabe zurücksetzen".
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Icons inbox, wrench and target, createVariant on entityList, WorkspaceDefinition.note
+  detail: NavIconKey gains inbox, wrench and target (receipt already existed). entityList takes createVariant "primary" | "secondary" for the header create button, so another header action can be the main button. WorkspaceDefinition.note { label, roles } shows a muted hint below the nav for users with one of the roles.
+  -->
+- 2a69592: The native binding gets its dialog and its select and reference inputs, action forms open as sheets, and a row action carries its values into the form it opens.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Native shell (preview): dialog, select, reference picker, action forms as sheets
+  detail: The Dialog and Modal primitives are bound natively. A Modal is a sheet. A plain confirmation becomes the system alert, a dialog with content or typeToConfirm becomes a sheet that shows a failed confirm inline. Input kind select and combobox open a sheet with the options; the combobox searches locally or through onSearchChange, supports multiple selection. onCreate is offered where the core draws the sheet; under the iPhone system sheet the create row is hidden and reported as a gap, because the system does not raise the create window next to the picker. Screens of type actionForm open as a modal sheet. Navigation fixes on native: values a row action maps into its target (params.map) reach the opened form, and a redirect to a screen that is already in the stack returns to it instead of stacking it again. The row menu of a list names its row and has a cancel entry. An extension section whose component the native app does not register is hidden and reported as a gap in development. localeSeparators no longer needs Intl.NumberFormat.formatToParts, which Hermes on iOS does not ship; the native number input crashed on a device without it. It now reads the separators from a seven-digit sample: locales that group only from five digits on (es, pl, pt-PT) got the same sign for group and decimal, so a number input there could not read a grouped value such as 12.345,5; this also fixes the web. New translation keys kumiko.field.none and kumiko.field.required-placeholder. Apart from the number fix, web apps render as before.
+  -->
+- 808de2c: The native shell signs in, follows the app theme and the device language, and updates lists through a live channel that works without EventSource. Forms and the first display primitives render natively.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Native shell (preview): sign-in, app theme, device language, live updates, toast
+  detail: KumikoNativeRoot takes a server URL and renders sign-in and the app from the schema; the session lives in memory and signing out revokes it on the server. The shell reads the same AppTheme as the web (colors with light and dark values, radius, fonts, defaultColorScheme) and follows the system appearance, including the navigation bar. The language is the device language reduced to the languages the app passes translations for, with English as fallback, and is sent as X-Locale. The reconnect, stall and session-end logic of the live channel moved into a neutral core (createLiveEventChannel); the web binds it to EventSource as before, the native binding reads the same stream through XMLHttpRequest. Outcomes of actions and failed row actions show as a toast. Eighteen of the 45 CorePrimitives are bound now: Form, Section, Field, Grid, GridCell, Card, Input (text, email, password, textarea, number, boolean), Banner, StatusBadge, EmptyState, KeyValueList, Progress, Link and Metric joined Button, DataTable, Text and Heading. `KumikoNativeRoot` takes an optional `appName` that the sign-in page shows above its title. Input kinds that need a system picker (select, combobox, date, time, money, file) and all icons still render a placeholder. The texts are new keys under kumiko.native.* in the default bundle and in the de, es, fr and it packages. The native subpath is still workspace-only; a second factor is reported but not yet handled.
+  -->
+- 515cadd: A top-level nav group can opt in to `collapsible: true` and is then drawn as a row with icon and chevron that opens and closes, instead of a static heading. A config key mask takes `multiline: true` (type "text" only) for a multi-line input. A config key and a text field take `format` (`email`, `url`, `website`, `iban`, `bic`, `vatId`; the field formats `website`, `bic` and `vatId` are new): the value is checked on write and, in generated settings forms, while typing, with a message at the field. The company details settings have three sections, multi-line address and management, and checked email, website, VAT ID, IBAN and BIC. The documents feature takes `listToolbarActions` to put header buttons (for example a primary "Upload document") on the document list. Switching workspace now lands on the first screen of the first nav group (children in nav-tree order) instead of skipping groups; `qualifyNavId` leaves an already qualified nav id unchanged and `firstNavScreenId` is exported from the web entry. A workspace with `placement: "sidebar-footer"` (for example settings) leaves the workspace dropdown and shows as an icon entry at the bottom of the sidebar; inside it the sidebar shows its title and a "Back to work" link to the default workspace. A configEdit form keeps Save disabled while a field shows a validation error, confirms a save with a "Saved" notice, and offers "Reset to default" only where the field holds a value of its own. `WorkspaceShell` takes `navIcons="top-level"`: with `navStyle="plain"` the nav icons then show on top-level entries and groups (children stay without). The bank section of the company details is ordered bank name, IBAN, BIC.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Collapsible nav groups, multi-line and checked config keys, document list toolbar actions
+  detail: NavDefinition accepts collapsible (true) on a top-level group; ConfigMask accepts multiline (true); ConfigKeyDefinition and TextFieldDef accept format (website, bic and vatId are new TextFieldDef formats), validated by set.write and by the generated settings form with a per-format message. Tenant company details gain three sections and format checks. WorkspaceDefinition accepts placement: "sidebar-footer". documents accepts listToolbarActions for the list screen header.
+  -->
+- a5bfa04: template-resolver: codeManagedTextBlocks option; the text-block editor turns writing off for code-managed system blocks.
+  
+  <!-- kumiko-changes
+  feature: template-resolver
+  type: improvement
+  title: App-seeded text blocks can be locked against editing
+  detail: createTemplateResolverFeature({ codeManagedTextBlocks: [slug] }) makes every text-block write path on the system tenant refuse those slugs with text_block_code_managed, even for a SystemAdmin: set, collection-set, toggle-status (archive and publish) and discard-draft. A user-owned collection is not affected, its entries are the user's own. by-slug and the collection item query report codeManaged, and the text-block editor says that the text is maintained centrally and shows no save bar for such a block.
+  -->
+- 146cfa7: tenant:write:remove-member is open to the admin roles of a tenant for members of their own tenant. This holds for every app that mounts `tenant`, without an opt-in. The removal now ends the member's sessions and revokes their access tokens for the tenant first and stops when either fails.
+  
+  <!-- kumiko-changes
+  feature: tenant
+  type: improvement
+  title: Tenant admins can remove members of their own tenant
+  detail: tenant:write:remove-member now also accepts TenantAdmin and Admin. They act on the tenant of their session (a different tenantId is refused with 403), cannot remove themselves, and cannot remove a member who holds a role above their own, whether a global role of the account or a role in the tenant (the same rule as the second-factor reset). The last TenantAdmin stays protected, the audit trail names the acting admin. SystemAdmin keeps the cross-tenant path and still passes tenantId. Behaviour changes for existing apps: the handler is exposed to the assistant with risk "high", so an admin's assistant can now propose a removal too. A member holding a platform role without an assignable rank (DataProtectionOfficer) can only be removed by a SystemAdmin. The member's sessions and personal access tokens for the tenant are revoked before the membership row goes; if one of the two fails, the removal fails and the membership stays, also on the SystemAdmin path (before, the session revocation ran on the side and a failure did not stop the removal).
+  -->
+- 146cfa7: The member list has an "End sessions" row action (`tenant:write:sign-out-member`) that ends all sessions of a member in the session tenant without removing them; personal API tokens stay valid.
+  
+  <!-- kumiko-changes
+  feature: tenant
+  type: improvement
+  title: Tenant admins sign a member out everywhere
+  detail: tenant:write:sign-out-member ends all sessions of a member in the caller's session tenant only (also for SystemAdmins, there is no cross-tenant path); the member stays and signs in again, personal access tokens stay valid. Fails with 422 sessions_not_mounted when the sessions feature is not mounted. Same rank rules as remove-member (not oneself, not a member above the admin's rank; SystemAdmins skip only the rank check), without the last-admin check. The default members list shows it as a row action on active members for every app that mounts tenant; the handler is exposed to the assistant with risk "high".
+  -->
+- d25cb87: The type-to-confirm dialog puts the value to type in typographic quotation marks of each language.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Type-to-confirm text quotes the value in typographic quotation marks
+  detail: kumiko.dialog.typeToConfirm now reads Zum Bestätigen „{value}“ eingeben in German and Type “{value}” to confirm in English, with the usual quotation marks in Spanish, French and Italian.
+  -->
+- Updated dependencies [146cfa7]
+- Updated dependencies [2679df6]
+- Updated dependencies [4dc4a80]
+- Updated dependencies [4dc4a80]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [cc6d025]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [d5ebfd9]
+- Updated dependencies [97b4ac9]
+- Updated dependencies [cc6d025]
+- Updated dependencies [4d88fe6]
+- Updated dependencies [146cfa7]
+- Updated dependencies [d48ec23]
+- Updated dependencies [d48ec23]
+- Updated dependencies [146cfa7]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [05eb61c]
+- Updated dependencies [11f2112]
+- Updated dependencies [e311684]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [cc6d025]
+- Updated dependencies [546aeb0]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [ecc3ad4]
+- Updated dependencies [f6850e3]
+- Updated dependencies [515cadd]
+- Updated dependencies [055e7a4]
+- Updated dependencies [493e7ca]
+- Updated dependencies [eceeb1b]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [d48ec23]
+  - @cosmicdrift/kumiko-framework@0.428.0
+
 ## 0.427.0
 
 ### Patch Changes

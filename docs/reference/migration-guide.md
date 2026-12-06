@@ -2,13 +2,47 @@
 title: Migration Guide
 description: Breaking changes and migration hints for Kumiko upgrades
 status: reference
-verified: 2026-12-01
+verified: 2026-12-06
 ---
 
 # Migration Guide
 
 This document lists breaking changes across all bundled features.
 Use `kumiko upgrade` to check what's new since your current version.
+
+## 0.428.0
+
+### @cosmicdrift/kumiko-dev-server
+
+**The server bundle build fails for a runtime dependency without a version pin (since 0.427.0)**
+
+A runtime dependency no source pins used to get the range "*"; since 0.427.0 the build stops and names every package without a pin, which that release listed only as a fix. The pin sources are the installed @cosmicdrift/kumiko-framework and @cosmicdrift/kumiko-bundled-features and the app's package.json. sharp and @node-rs/argon2 are always runtime externals and only bundled-features pins them, so an app without @cosmicdrift/kumiko-bundled-features fails even when it imports neither. A package named in `kumiko.extraRuntimeExternals` that the app lists only transitively or in devDependencies fails the same way.
+
+**Migration:** Declare every package the build names in `dependencies` of the app's package.json, including each package of `kumiko.extraRuntimeExternals`, and add sharp and @node-rs/argon2 if the app does not depend on @cosmicdrift/kumiko-bundled-features.
+
+### auth-mfa
+
+**auth-mfa needs the read_user_mfa_email table in every app**
+
+createAuthMfaFeature registers the user-mfa-email entity for every factor set, and the status query, the challenge check and the enable guards read read_user_mfa_email, so MFA status and login fail until the table exists. auth-passkey, new in the same release, adds read_user_passkey for apps that mount it.
+
+**Migration:** Run `bunx kumiko-schema generate` in the app, review the generated migration (it creates read_user_mfa_email, plus read_user_passkey if auth-passkey is mounted) and apply it before deploying; `bunx kumiko-schema validate` reports the drift until then.
+
+### billing-foundation
+
+**Subscriptions carry several positions with settable quantities**
+
+read_subscriptions gains an items column (run the consumer drizzle migration). subscription-stripe takes quantityPriceIds, setSubscriptionQuantities(ctx, { quantities }) adds, changes or removes positions with create_prorations, create-checkout-session accepts lineItems and automaticTax, and switch-plan swaps only the plan position; Mollie and Paddle stay single-position.
+
+**Migration:** Generate and apply a drizzle migration in the consumer app (items jsonb with an empty-array default); old rows read as no positions until the next webhook or sync.
+
+### framework-core
+
+**Boot rejects typeToConfirm, confirm, banner and layout options that had no effect**
+
+New boot errors for configurations that were silently ineffective. An actionForm `typeToConfirm.inputField` equal to `field`, naming a field the layout does not show or a non-text field is `action-form-preview/type-to-confirm-input-field-same` or `.../type-to-confirm-input-field-not-typeable`; a `bannerAction` without `bannerField` is `action-form-preview/banner-action-without-field`; whitespace-only strings count as blank. `confirmTitle` or `typeToConfirm` on a banner or steps action without `confirm` is rejected like on other actions, `typeToConfirm.field` of relatedList and projectionList row actions must exist in the query row, `stepList.subtitleField` must exist in the outputSchema, and a section `tabBadge` needs `layout.mode: "tabs"`. A bulk `ids` field piped through a transform before its `.max()` no longer counts as bounded. `entity-edit/cards-option-unsupported` is now `screen-kind/cards-option-unsupported` and also rejects `layout.sectionStyle` and section `width` on configEdit and actionForm.
+
+**Migration:** Boot names the screen and option. Remove the option, or fix it: point `typeToConfirm.inputField` at another visible text field, add `confirm` to the action, add `bannerField`, correct the field name, add `mode: "tabs"` to the layout, or bound the ids array before any transform.
 
 ## 0.427.0
 

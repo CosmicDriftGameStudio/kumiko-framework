@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Creating an access token uses the shared re-authentication step"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "revoke-for-user is reachable only through the dispatcher"
+  },
+  {
     "version": "0.425.0",
     "type": "improvement",
     "title": "PAT role resolution reads membership and user in parallel"
