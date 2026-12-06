@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocale, useTranslation } from "../index.ts";
 import { NativeButton } from "./button.tsx";
 import type { NativeSession } from "./native-session.ts";
+import { fontFamilyStyle } from "./palette.ts";
 import { signIn, signInMessageKey } from "./sign-in.ts";
 import { useNativeTheme } from "./theme.tsx";
 
@@ -21,12 +22,14 @@ const styles = StyleSheet.create({
   error: { fontSize: 14, lineHeight: 20 },
 });
 
-// NativeInput has no return-key submit (onSubmitEditing), so the sign-in uses the platform text input directly.
+// The sign-in sits outside a NativeForm, so it uses the platform text input directly.
 export function SignInPage({
   serverUrl,
+  appName,
   onSignedIn,
 }: {
   readonly serverUrl: string;
+  readonly appName?: string | undefined;
   readonly onSignedIn: (session: NativeSession) => void;
 }): ReactNode {
   const colors = useNativeTheme();
@@ -77,6 +80,18 @@ export function SignInPage({
         },
       ]}
     >
+      {appName === undefined ? null : (
+        <Text
+          style={[
+            styles.title,
+            { color: colors.foreground },
+            fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily),
+          ]}
+          accessibilityRole="header"
+        >
+          {appName}
+        </Text>
+      )}
       <Text style={[styles.title, { color: colors.foreground }]} accessibilityRole="header">
         {t("kumiko.native.signIn.title")}
       </Text>

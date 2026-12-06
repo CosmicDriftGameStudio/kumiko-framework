@@ -13,6 +13,7 @@ import { HomeList, type WorkspaceChoice } from "./native-home.tsx";
 import { GapFooter, ScreenEntry } from "./native-screen-entry.tsx";
 import type { NativeAppUser } from "./native-session.ts";
 import { NativeNavigation } from "./navigation.tsx";
+import { ScreenTitleContext } from "./screen-title-context.ts";
 import { HOME_SCREEN_ID } from "./shell-shared.ts";
 
 function collectScreenLabels(nodes: readonly NavNode[], into: Map<string, string>): void {
@@ -93,7 +94,9 @@ export function NativeShell({
         route.screenId === HOME_SCREEN_ID ? (
           <HomeList nodes={nodes} workspaceChoice={choice} onSignOut={onSignOut} />
         ) : (
-          <ScreenEntry app={app} route={route} />
+          <ScreenTitleContext value={screenTitle(route.screenId, labels, t)}>
+            <ScreenEntry app={app} route={route} />
+          </ScreenTitleContext>
         )
       }
       footer={showGaps ? <GapFooter /> : undefined}

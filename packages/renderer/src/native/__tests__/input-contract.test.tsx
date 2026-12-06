@@ -1,12 +1,14 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ComponentType, type ReactNode, useState } from "react";
 import type { InputProps } from "../../primitives.tsx";
+import { render as renderInLocale } from "../../web/__tests__/test-utils.tsx";
 import { defaultPrimitives } from "../../web/primitives/index.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
 const { NativeInput } = await import("../input.tsx");
+const { NativeField, NativeForm } = await import("../form.tsx");
 const { createGapCollector } = await import("../gaps.ts");
 const { GapCollectorProvider } = await import("../placeholders.tsx");
 
@@ -185,5 +187,143 @@ describe("NativeInput placeholders", () => {
     );
     screen.getByRole("textbox");
     expect(collector.names()).toEqual(["Input textarea onSubmitShortcut"]);
+  });
+});
+
+function LocaleNumberHarness({
+  locale,
+  initial,
+  onChange,
+  fillWith,
+}: {
+  readonly locale: string;
+  readonly initial: number | "";
+  readonly onChange: (next: number | undefined) => void;
+  readonly fillWith?: number;
+}): ReactNode {
+  const [value, setValue] = useState<number | "">(initial);
+  return (
+    <>
+      <NativeInput
+        kind="number"
+        id="amount"
+        name="amount"
+        value={value}
+        locale={locale}
+        testId="amount"
+        onChange={(next) => {
+          setValue(next ?? "");
+          onChange(next);
+        }}
+      />
+      {fillWith === undefined ? null : (
+        <button type="button" onClick={() => setValue(fillWith)}>
+          fill
+        </button>
+      )}
+    </>
+  );
+}
+
+describe("NativeInput number", () => {
+  test.each(["en", "de"])(
+    "comma and dot both read as the decimal separator in %s",
+    async (locale) => {
+      for (const typed of ["12,5", "12.5"]) {
+        const onChange = mock((_next: number | undefined) => {});
+        const { unmount } = render(
+          <LocaleNumberHarness locale={locale} initial="" onChange={onChange} />,
+        );
+        await userEvent.type(screen.getByTestId("amount"), typed);
+        expect(onChange).toHaveBeenLastCalledWith(12.5);
+        unmount();
+      }
+    },
+  );
+
+  test("a negative number can be typed", async () => {
+    const onChange = mock((_next: number | undefined) => {});
+    render(<LocaleNumberHarness locale="en" initial="" onChange={onChange} />);
+    await userEvent.type(screen.getByTestId("amount"), "-3");
+    expect(onChange).toHaveBeenLastCalledWith(-3);
+  });
+
+  test("an unreadable draft stays visible after leaving the field and reports no value", async () => {
+    const onChange = mock((_next: number | undefined) => {});
+    render(<LocaleNumberHarness locale="en" initial="" onChange={onChange} />);
+    const box = screen.getByTestId("amount") as HTMLInputElement;
+    await userEvent.type(box, "abc");
+    await userEvent.tab();
+    expect(box.value).toBe("abc");
+    expect(onChange).toHaveBeenLastCalledWith(undefined);
+    for (const call of onChange.mock.calls) expect(Number.isNaN(call[0])).toBe(false);
+  });
+
+  test("a value the host sets while the field has focus replaces the draft", async () => {
+    render(<LocaleNumberHarness locale="en" initial="" onChange={() => {}} fillWith={7} />);
+    const box = screen.getByTestId("amount") as HTMLInputElement;
+    await userEvent.type(box, "12");
+    fireEvent.click(screen.getByText("fill"));
+    expect(box.value).toBe("7");
+  });
+});
+
+function CodeHarness({ onComplete }: { readonly onComplete: (code: string) => void }): ReactNode {
+  const [value, setValue] = useState("");
+  return (
+    <>
+      <NativeInput
+        kind="code"
+        id="code"
+        name="code"
+        length={6}
+        value={value}
+        testId="code"
+        onChange={setValue}
+        onComplete={onComplete}
+      />
+      <button type="button" onClick={() => setValue("")}>
+        clear
+      </button>
+    </>
+  );
+}
+
+describe("NativeInput code", () => {
+  test("a code pasted again after the host cleared the value completes again", () => {
+    const onComplete = mock((_code: string) => {});
+    render(<CodeHarness onComplete={onComplete} />);
+    const box = screen.getByTestId("code");
+    fireEvent.change(box, { target: { value: "123456" } });
+    fireEvent.click(screen.getByText("clear"));
+    fireEvent.change(box, { target: { value: "123456" } });
+    expect(onComplete).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("NativeInput in a form", () => {
+  test("return on a single-line input submits the form once, on a multiline one it does not", () => {
+    const onSubmit = mock(() => {});
+    renderInLocale(
+      <NativeForm onSubmit={onSubmit}>
+        <NativeInput kind="text" id="t" name="t" value="" onChange={() => {}} />
+        <NativeInput kind="textarea" id="a" name="a" value="" onChange={() => {}} />
+      </NativeForm>,
+    );
+    const [single, multi] = screen.getAllByRole("textbox");
+    if (single === undefined || multi === undefined) throw new Error("expected two inputs");
+    fireEvent.keyDown(multi, { key: "Enter" });
+    expect(onSubmit).not.toHaveBeenCalled();
+    fireEvent.keyDown(single, { key: "Enter" });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  test("the input is found by the label of its field", () => {
+    renderInLocale(
+      <NativeField id="name" label="Full name">
+        <NativeInput kind="text" id="name-input" name="name" value="" onChange={() => {}} />
+      </NativeField>,
+    );
+    screen.getByLabelText("Full name", { selector: "input" });
   });
 });

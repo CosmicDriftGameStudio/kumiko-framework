@@ -28,6 +28,7 @@ EXPO_PUBLIC_KUMIKO_SERVER=http://127.0.0.1:4178 bunx expo start --port 8083
 ```
 
 - `app-tokens.json` is not checked in. Replace its content with the app's design tokens (`color.light.*`, same shape as the example) to get the app's look.
+- `EXPO_PUBLIC_KUMIKO_APP_NAME` is the name shown above the sign-in title; without it `expo.name` from `app.json` applies.
 - `EXPO_PUBLIC_KUMIKO_LOCALE` (for example `de`) fixes the language, otherwise the device language applies; the Maestro flows expect German.
 - A phone needs the Mac's LAN address instead of `127.0.0.1`, the Android emulator uses `10.0.2.2`.
 - The simulator opens the shell through Expo Go or a dev build. The Maestro flows target Expo Go (`appId: host.exp.Exponent`).

@@ -1,13 +1,15 @@
-import type { ReactNode } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { type ReactNode, type RefObject, useContext, useEffect, useRef } from "react";
+import { type HostInstance, ScrollView, StyleSheet, Text, View } from "react-native";
 import { fieldIssueText } from "../field-issue-text.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { FieldProps, FormProps, SectionProps } from "../primitives.tsx";
+import { ErrorFieldRegistryContext, FieldLabelContext } from "./field-context.ts";
 import { FormSubmitContext } from "./form-submit-context.ts";
 import { GroupedRowsContext } from "./grid.tsx";
 import { asText, isRenderedNode, useIsWideLayout } from "./layout-helpers.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { ReportGap } from "./placeholders.tsx";
+import { useScrollToFirstError } from "./scroll-to-first-error.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { toneColors } from "./tone-colors.ts";
 
@@ -164,8 +166,10 @@ export function NativeForm({
   sectionNav,
   sideRail,
   sidebar,
+  focusFirstErrorKey,
 }: FormProps): ReactNode {
   const styles = useThemedStyles(formStyles);
+  const { scrollRef, registry } = useScrollToFirstError(focusFirstErrorKey);
   const pinned = stickyActions === true;
   const footer = (
     <FormFooter
@@ -177,24 +181,27 @@ export function NativeForm({
   );
   return (
     <FormSubmitContext value={onSubmit}>
-      <View testID={testId} style={styles.root}>
-        <FormGaps sectionNav={sectionNav} sideRail={sideRail} sidebar={sidebar} />
-        <ScrollView
-          style={styles.scroll}
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
-          automaticallyAdjustKeyboardInsets
-        >
-          {headerRegion}
-          <FormHeader title={title} subtitle={subtitle} titleAction={titleAction} />
-          {topBanner}
-          <FormSummary summary={summary} />
-          {children}
-          {!pinned && footer}
-        </ScrollView>
-        {pinned && footer}
-      </View>
+      <ErrorFieldRegistryContext value={registry}>
+        <View testID={testId} style={styles.root}>
+          <FormGaps sectionNav={sectionNav} sideRail={sideRail} sidebar={sidebar} />
+          <ScrollView
+            ref={scrollRef}
+            style={styles.scroll}
+            contentContainerStyle={styles.content}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            automaticallyAdjustKeyboardInsets
+          >
+            {headerRegion}
+            <FormHeader title={title} subtitle={subtitle} titleAction={titleAction} />
+            {topBanner}
+            <FormSummary summary={summary} />
+            {children}
+            {!pinned && footer}
+          </ScrollView>
+          {pinned && footer}
+        </View>
+      </ErrorFieldRegistryContext>
     </FormSubmitContext>
   );
 }
@@ -461,33 +468,56 @@ export function NativeField({
       : ({ "aria-labelledby": labelId } as const);
   const appendixAbove = appendixPlacement === "above-control" ? fieldAppendix : null;
   const appendixBelow = appendixPlacement === "below-control" ? fieldAppendix : null;
+  const groupRef = useErrorRegistration(id, hasError);
 
   if (layout === "inline") {
     return (
-      <View testID={testId} role="group" {...labelProps} style={[styles.row, styles.inlineRow]}>
-        <View style={styles.inlineText}>
-          {labelElement}
-          {descriptionElement}
-          {errorsElement}
+      <FieldLabelContext value={label}>
+        <View
+          ref={groupRef}
+          testID={testId}
+          role="group"
+          {...labelProps}
+          style={[styles.row, styles.inlineRow]}
+        >
+          <View style={styles.inlineText}>
+            {labelElement}
+            {descriptionElement}
+            {errorsElement}
+          </View>
+          {children}
         </View>
-        {children}
-      </View>
+      </FieldLabelContext>
     );
   }
 
   return (
-    <View
-      testID={testId}
-      role="group"
-      {...labelProps}
-      style={[styles.row, layout === "row" && accent === true && styles.accent]}
-    >
-      {labelElement}
-      {descriptionElement}
-      {appendixAbove}
-      {children}
-      {appendixBelow}
-      {errorsElement}
-    </View>
+    <FieldLabelContext value={label}>
+      <View
+        ref={groupRef}
+        testID={testId}
+        role="group"
+        {...labelProps}
+        style={[styles.row, layout === "row" && accent === true && styles.accent]}
+      >
+        {labelElement}
+        {descriptionElement}
+        {appendixAbove}
+        {children}
+        {appendixBelow}
+        {errorsElement}
+      </View>
+    </FieldLabelContext>
   );
+}
+
+function useErrorRegistration(id: string, hasError: boolean): RefObject<HostInstance | null> {
+  const ref = useRef<HostInstance | null>(null);
+  const registry = useContext(ErrorFieldRegistryContext);
+  useEffect(() => {
+    if (!hasError || registry === undefined) return;
+    registry.add(id, ref);
+    return () => registry.remove(id);
+  }, [id, hasError, registry]);
+  return ref;
 }

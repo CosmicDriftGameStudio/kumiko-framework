@@ -22,6 +22,8 @@ export type KumikoNativeRootProps = {
   readonly locale?: string;
   /** Language packs the app brings, e.g. `localeDeClient().translations`; they count for the language choice. */
   readonly translations?: readonly TranslationsByLocale[];
+  /** Shown above the sign-in title. */
+  readonly appName?: string;
   readonly showGaps?: boolean;
   readonly onGapLine?: (line: string) => void;
 };
@@ -62,7 +64,7 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
       <NativeAppThemeScope appTheme={appTheme}>
         {session === undefined ? (
           <LocaleProvider resolver={resolver} fallbackBundles={signInBundles}>
-            <SignInPage serverUrl={serverUrl} onSignedIn={startSession} />
+            <SignInPage serverUrl={serverUrl} appName={props.appName} onSignedIn={startSession} />
           </LocaleProvider>
         ) : (
           <KumikoNativeApp

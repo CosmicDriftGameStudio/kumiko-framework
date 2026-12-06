@@ -1,6 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
+import { waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ComponentType } from "react";
+import { type ComponentType, type ReactNode, useState } from "react";
 import type { FieldProps, FormProps, SectionProps, TextProps } from "../../primitives.tsx";
 import { fireEvent, render, screen } from "../../web/__tests__/test-utils.tsx";
 import { defaultPrimitives } from "../../web/primitives/index.tsx";
@@ -280,5 +281,47 @@ describe("Field native accessibility", () => {
     );
     screen.getByRole("group", { name: "Name" });
     expect(screen.queryByText("Name")).toBeNull();
+  });
+});
+
+function FormWithKey({ withError }: { readonly withError: boolean }): ReactNode {
+  const [key, setKey] = useState(0);
+  return (
+    <NativeForm onSubmit={() => {}} focusFirstErrorKey={key}>
+      <NativeField id="a" label="A">
+        <NativeText>Control A</NativeText>
+      </NativeField>
+      <NativeField id="b" label="B" issues={withError ? [NAME_ISSUE] : undefined}>
+        <NativeText>Control B</NativeText>
+      </NativeField>
+      <button type="button" onClick={() => setKey(key + 1)}>
+        bump
+      </button>
+    </NativeForm>
+  );
+}
+
+describe("Form native scroll to the first field with an error", () => {
+  function spyOnScroll(): ReturnType<typeof mock> {
+    const scroll = mock(() => {});
+    Object.defineProperty(HTMLElement.prototype, "scroll", { value: scroll, configurable: true });
+    return scroll;
+  }
+
+  test("raising the key scrolls once when a field has an error", async () => {
+    const scroll = spyOnScroll();
+    render(<FormWithKey withError />);
+    expect(scroll).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("bump"));
+    await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
+  });
+
+  test("raising the key does nothing when no field has an error", async () => {
+    const scroll = spyOnScroll();
+    render(<FormWithKey withError={false} />);
+    fireEvent.click(screen.getByText("bump"));
+    // One macrotask: any measuring the form had started would have settled by now.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(scroll).not.toHaveBeenCalled();
   });
 });

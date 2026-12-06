@@ -5,7 +5,7 @@ import { localeItClient } from "@cosmicdrift/kumiko-locale-it/web";
 import { KumikoNativeRoot } from "@cosmicdrift/kumiko-renderer/native";
 import type { ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { APP_THEME, LOCALE, SERVER_URL } from "./src/config.ts";
+import { APP_NAME, APP_THEME, LOCALE, SERVER_URL } from "./src/config.ts";
 import { logGapLine } from "./src/gap-log.ts";
 
 const styles = StyleSheet.create({
@@ -30,6 +30,7 @@ export function App(): ReactNode {
   return (
     <KumikoNativeRoot
       serverUrl={SERVER_URL}
+      appName={APP_NAME}
       appTheme={APP_THEME}
       translations={TRANSLATIONS}
       onGapLine={logGapLine}

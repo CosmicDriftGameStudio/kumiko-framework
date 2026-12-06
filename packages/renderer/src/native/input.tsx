@@ -1,6 +1,7 @@
-import { type ComponentType, type ReactNode, useRef, useState } from "react";
+import { type ComponentType, type ReactNode, useContext, useState } from "react";
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   StyleSheet,
   Switch,
@@ -9,9 +10,12 @@ import {
   type TextInputProps,
   View,
 } from "react-native";
-import { formatLocaleNumber, parseLocaleNumber } from "../headless/format/locale-number.ts";
+import { formatLocaleNumber } from "../headless/format/locale-number.ts";
 import { resolveSafeLocale } from "../headless/format/safe-locale.ts";
 import type { InputFillAction, InputProps } from "../primitives.tsx";
+import { FieldLabelContext } from "./field-context.ts";
+import { FormSubmitContext } from "./form-submit-context.ts";
+import { draftMatchesValue, isBlankDraft, parseNumberDraft } from "./number-draft.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { createPlaceholder, ReportGap } from "./placeholders.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
@@ -93,6 +97,8 @@ const CONTENT_HINTS: Readonly<Record<string, ContentHint>> = {
   tel: { autoComplete: "tel", textContentType: "telephoneNumber" },
   off: { autoComplete: "off" },
 };
+
+const IDENTITY_AUTO_COMPLETES: ReadonlySet<string | undefined> = new Set(["username", "email"]);
 
 function contentHintProps(autoComplete: string | undefined): Partial<TextInputProps> {
   if (autoComplete === undefined) return {};
@@ -196,11 +202,14 @@ type TextFieldProps = {
   readonly secure?: boolean;
   readonly keyboardType?: TextInputProps["keyboardType"];
   readonly autoCapitalize?: TextInputProps["autoCapitalize"];
+  readonly submitOnReturn?: boolean;
 };
 
 function NativeTextField(props: TextFieldProps): ReactNode {
   const styles = useThemedStyles(inputStyles);
   const colors = useNativeTheme();
+  const fieldLabel = useContext(FieldLabelContext);
+  const submitForm = useContext(FormSubmitContext);
   const editable = props.disabled !== true && props.readOnly !== true;
   const multiline = props.multiline === true;
   const minHeight = multiline
@@ -226,6 +235,12 @@ function NativeTextField(props: TextFieldProps): ReactNode {
           onChangeText={props.onChange}
           editable={editable}
           aria-disabled={props.disabled}
+          accessibilityLabel={fieldLabel}
+          onSubmitEditing={
+            props.submitOnReturn === true && submitForm !== undefined
+              ? () => submitForm()
+              : undefined
+          }
           autoFocus={props.autoFocus}
           placeholder={props.placeholder}
           placeholderTextColor={colors.mutedForeground}
@@ -249,36 +264,61 @@ function NativeTextField(props: TextFieldProps): ReactNode {
 
 type NumberFieldProps = Extract<InputProps, { kind: "number" }>;
 
-function NativeNumberField(props: NumberFieldProps): ReactNode {
+// The minus sign is only on the punctuation keyboard on iOS.
+const NUMBER_KEYBOARD = Platform.OS === "ios" ? "numbers-and-punctuation" : "numeric";
+
+type NumberDraft = {
+  readonly shownText: string;
+  readonly unreadable: boolean;
+  readonly onChangeText: (raw: string) => void;
+  readonly onFocus: () => void;
+  readonly onBlur: () => void;
+};
+
+function useNumberDraft(props: NumberFieldProps): NumberDraft {
   const { locale, grouping = true, integer = false, value, onChange } = props;
   const resolvedLocale = resolveSafeLocale(locale);
   const [focused, setFocused] = useState(false);
-  const [draft, setDraft] = useState("");
-  const styles = useThemedStyles(inputStyles);
-  const colors = useNativeTheme();
+  const [draft, setDraft] = useState<string | undefined>(undefined);
 
   const format = (useGrouping: boolean): string =>
     value === "" ? "" : formatLocaleNumber(value, resolvedLocale, { grouping: useGrouping });
 
-  const handleChange = (raw: string): void => {
-    setDraft(raw);
-    if (raw.trim() === "") {
-      onChange(undefined);
-      return;
-    }
-    const parsed = parseLocaleNumber(raw, resolvedLocale);
-    if (Number.isNaN(parsed) || (integer && !Number.isInteger(parsed))) {
-      onChange(undefined);
-      return;
-    }
-    onChange(parsed);
-  };
+  // A draft the host has overwritten since (a fill button) no longer counts.
+  const liveDraft =
+    draft !== undefined && draftMatchesValue(draft, value, integer) ? draft : undefined;
+  const unreadableDraft =
+    !focused && liveDraft !== undefined && !isBlankDraft(liveDraft) && value === ""
+      ? liveDraft
+      : undefined;
+  const shownText = focused ? (liveDraft ?? format(false)) : (unreadableDraft ?? format(grouping));
 
+  return {
+    shownText,
+    unreadable: unreadableDraft !== undefined,
+    onChangeText: (raw) => {
+      setDraft(raw);
+      onChange(isBlankDraft(raw) ? undefined : parseNumberDraft(raw, integer));
+    },
+    onFocus: () => {
+      setDraft(liveDraft ?? format(false));
+      setFocused(true);
+    },
+    onBlur: () => setFocused(false),
+  };
+}
+
+function NativeNumberField(props: NumberFieldProps): ReactNode {
+  const draft = useNumberDraft(props);
+  const styles = useThemedStyles(inputStyles);
+  const colors = useNativeTheme();
+  const fieldLabel = useContext(FieldLabelContext);
+  const submitForm = useContext(FormSubmitContext);
   const trailingText = [props.unit, props.suffix].filter((part) => part !== undefined).join(" ");
   return (
     <View style={styles.stack}>
       <Frame
-        hasError={props.hasError}
+        hasError={props.hasError === true || draft.unreadable}
         disabled={props.disabled}
         prefix={props.prefix}
         suffix={trailingText === "" ? undefined : trailingText}
@@ -286,18 +326,17 @@ function NativeNumberField(props: NumberFieldProps): ReactNode {
         <TextInput
           nativeID={props.id}
           testID={props.testId}
-          value={focused ? draft : format(grouping)}
-          onChangeText={handleChange}
-          onFocus={() => {
-            setDraft(format(false));
-            setFocused(true);
-          }}
-          onBlur={() => setFocused(false)}
+          value={draft.shownText}
+          onChangeText={draft.onChangeText}
+          onFocus={draft.onFocus}
+          onBlur={draft.onBlur}
+          onSubmitEditing={submitForm === undefined ? undefined : () => submitForm()}
           editable={props.disabled !== true}
           aria-disabled={props.disabled}
+          accessibilityLabel={fieldLabel}
           placeholder={props.placeholder}
           placeholderTextColor={colors.mutedForeground}
-          keyboardType={integer ? "number-pad" : "decimal-pad"}
+          keyboardType={NUMBER_KEYBOARD}
           selectTextOnFocus
           autoComplete="off"
           selectionColor={colors.primary}
@@ -314,13 +353,10 @@ type CodeFieldProps = Extract<InputProps, { kind: "code" }>;
 
 function NativeCodeField(props: CodeFieldProps): ReactNode {
   const { length, value, onChange, onComplete } = props;
-  const wasComplete = useRef(false);
   const handleChange = (raw: string): void => {
     const digits = raw.replace(/\D/g, "").slice(0, length);
     onChange(digits);
-    const complete = digits.length === length;
-    if (complete && !wasComplete.current) onComplete?.(digits);
-    wasComplete.current = complete;
+    if (digits.length === length && value.length !== length) onComplete?.(digits);
   };
   return (
     <NativeTextField
@@ -341,10 +377,12 @@ function NativeCodeField(props: CodeFieldProps): ReactNode {
 function NativeSwitchField(props: Extract<InputProps, { kind: "boolean" }>): ReactNode {
   const styles = useThemedStyles(inputStyles);
   const colors = useNativeTheme();
+  const fieldLabel = useContext(FieldLabelContext);
   return (
     <View style={styles.switchBox}>
       <Switch
         nativeID={props.id}
+        accessibilityLabel={fieldLabel}
         value={props.value}
         onValueChange={props.onChange}
         disabled={props.disabled}
@@ -389,6 +427,8 @@ function TextKindInput(props: TextKindProps): ReactNode {
         testId={props.testId}
         autoFocus={props.autoFocus}
         autoComplete={props.autoComplete}
+        autoCapitalize={IDENTITY_AUTO_COMPLETES.has(props.autoComplete) ? "none" : undefined}
+        submitOnReturn
         prefix={props.prefix}
         suffix={props.suffix}
         fill={props.fill}
@@ -412,6 +452,7 @@ function EmailKindInput(props: Extract<InputProps, { kind: "email" }>): ReactNod
       autoComplete={props.autoComplete ?? "email"}
       keyboardType="email-address"
       autoCapitalize="none"
+      submitOnReturn
     />
   );
 }
@@ -435,6 +476,7 @@ function PasswordKindInput(props: Extract<InputProps, { kind: "password" }>): Re
         autoComplete={props.autoComplete ?? "current-password"}
         secure
         autoCapitalize="none"
+        submitOnReturn
       />
     </>
   );
