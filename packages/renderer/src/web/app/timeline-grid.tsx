@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { containsDay, type TimelineWindow } from "../../app/timeline-range.ts";
-import { useLocale } from "../../index.ts";
+import { containsDay, type TimelineWindow, utcPlainDate } from "../../app/timeline-range.ts";
+import { useLocale, useTranslation } from "../../index.ts";
 import { cn } from "../lib/cn.ts";
 
 /** Lane label column; the axis header uses the same width so columns line up with the tracks. */
@@ -35,25 +35,48 @@ export function TimelineGrid({
   );
 }
 
-function columnLabel(range: TimelineWindow, startMs: number, locale: string): string {
-  const options: Intl.DateTimeFormatOptions =
-    range.view === "month" ? { day: "numeric" } : { month: "short" };
-  return new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" }).format(startMs);
+export const COLUMN_LABEL_FORMAT: Readonly<
+  Record<TimelineWindow["view"], Intl.DateTimeFormatOptions>
+> = {
+  month: { day: "numeric" },
+  quarter: { day: "2-digit", month: "2-digit" },
+  year: { month: "short" },
+};
+
+export function formatUtc(ms: number, locale: string, options: Intl.DateTimeFormatOptions): string {
+  return new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" }).format(ms);
 }
 
 export function TimelineAxis({ range }: { readonly range: TimelineWindow }): ReactNode {
   const locale = useLocale().locale();
+  const t = useTranslation();
+  const cornerLabel =
+    range.view === "quarter"
+      ? t("kumiko.timeline.axis.week")
+      : range.view === "year"
+        ? String(utcPlainDate(range.startMs).year)
+        : formatUtc(range.startMs, locale, { month: "long" });
   return (
-    <div className="flex items-end gap-3">
-      <div className={LANE_LABEL_CLASS} />
-      <div className="relative h-6 min-w-0 flex-1">
-        {range.columns.map((column) => (
+    <div className="flex">
+      <div
+        className={cn(
+          LANE_LABEL_CLASS,
+          "flex items-center border-r border-border bg-muted/40 px-2.5 py-1.5 text-xs font-semibold",
+        )}
+      >
+        {cornerLabel}
+      </div>
+      <div className="relative h-7 min-w-0 flex-1">
+        {range.columns.map((column, index) => (
           <div
             key={column.startMs}
-            className="absolute inset-y-0 truncate text-center text-xs text-muted-foreground"
+            className={cn(
+              "absolute inset-y-0 truncate px-1 py-1.5 text-[11px] text-muted-foreground",
+              index > 0 && "border-l border-border",
+            )}
             style={{ left: `${column.leftPercent}%`, width: `${column.widthPercent}%` }}
           >
-            {columnLabel(range, column.startMs, locale)}
+            {formatUtc(column.startMs, locale, COLUMN_LABEL_FORMAT[range.view])}
           </div>
         ))}
       </div>

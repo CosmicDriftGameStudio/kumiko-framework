@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import type { TimelineScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
@@ -15,8 +15,17 @@ import {
 import { useBrowserNavApi } from "../app/nav.tsx";
 import { WebTimelineBody } from "../app/timeline-body.tsx";
 import { ToastActionNotifier } from "../app/toast-action-notifier.tsx";
+import { PageHeaderSlotProvider } from "../layout/page-header-slot.tsx";
+import { ShellHeader } from "../layout/shell-header.tsx";
 import { ToastProvider } from "../primitives/toast.tsx";
-import { createMockDispatcher, render, screen, waitFor } from "./test-utils.tsx";
+import {
+  createMockDispatcher,
+  render,
+  renderWithSidebar,
+  screen,
+  waitFor,
+  within,
+} from "./test-utils.tsx";
 
 const FEATURE = "plan";
 const YEAR = new Date().getFullYear();
@@ -41,8 +50,12 @@ type Row = {
   start: string;
   end?: string;
   title: string;
+  subtitle?: string;
   kind: "bar" | "gap" | "flag";
   screen?: string;
+  entityId?: string;
+  params?: Record<string, string>;
+  clientAction?: { action: string; payload?: Record<string, unknown> };
 };
 
 function renderTimeline(
@@ -53,6 +66,8 @@ function renderTimeline(
     readonly failingQueries?: readonly string[];
     readonly pendingQueries?: readonly string[];
     readonly clientActions?: Readonly<Record<string, ClientActionHandler>>;
+    /** Renders below the app shell page-header slot like the real app. */
+    readonly shell?: boolean;
   } = {},
 ): {
   readonly payloads: Record<string, unknown>[];
@@ -76,14 +91,25 @@ function renderTimeline(
     },
   });
   const schema: FeatureSchema = { featureName: FEATURE, entities: {}, screens: [screenDefinition] };
-  render(
+  const kumikoScreen = (
+    <KumikoScreen schema={schema} qn={`${FEATURE}:screen:${screenDefinition.id}`} />
+  );
+  const mount = options.shell === true ? renderWithSidebar : render;
+  mount(
     <BrowserNav>
       <ToastProvider>
         <ToastActionNotifier>
           <ClientActionsProvider value={options.clientActions ?? {}}>
             <DispatcherProvider dispatcher={dispatcher}>
               <TimelineBodyProvider value={WebTimelineBody}>
-                <KumikoScreen schema={schema} qn={`${FEATURE}:screen:${screenDefinition.id}`} />
+                {options.shell === true ? (
+                  <PageHeaderSlotProvider>
+                    <ShellHeader schema={{ features: [schema] }} />
+                    {kumikoScreen}
+                  </PageHeaderSlotProvider>
+                ) : (
+                  kumikoScreen
+                )}
               </TimelineBodyProvider>
             </DispatcherProvider>
           </ClientActionsProvider>
@@ -142,6 +168,73 @@ describe("timeline screen", () => {
     expect(decodeURIComponent(window.location.search + window.location.pathname)).toContain("ev-7");
   });
 
+  test("a bar opens its screen with its own entityId and params, not the composite row id", async () => {
+    renderTimeline({
+      "plan:query:events": [
+        {
+          id: "staffel:ev-9",
+          start: `${YEAR}-06-01`,
+          end: `${YEAR}-06-20`,
+          title: "Finale",
+          kind: "bar",
+          screen: "event-detail",
+          entityId: "ev-9",
+          params: { tab: "episodes" },
+        },
+      ],
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Finale" }));
+    const location = decodeURIComponent(window.location.pathname + window.location.search);
+    expect(location).toContain("event-detail");
+    expect(location).toContain("ev-9");
+    expect(location).not.toContain("staffel:");
+    expect(new URLSearchParams(window.location.search).get("tab")).toBe("episodes");
+  });
+
+  test("a gap with a clientAction runs it with its payload and shows no toast", async () => {
+    const handler = mock(async (_payload: Readonly<Record<string, unknown>>) => ({
+      ok: true as const,
+    }));
+    renderTimeline(
+      {
+        "plan:query:events": [
+          {
+            id: "gap-1",
+            start: `${YEAR}-06-01`,
+            end: `${YEAR}-06-20`,
+            title: "Free slot",
+            kind: "gap",
+            screen: "event-detail",
+            clientAction: { action: "plan:suggest", payload: { day: "x" } },
+          },
+        ],
+      },
+      definition,
+      { clientActions: { "plan:suggest": handler } },
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Free slot" }));
+    await waitFor(() => expect(handler).toHaveBeenCalledTimes(1));
+    expect(handler.mock.calls[0]?.[0]).toEqual({ day: "x" });
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(window.location.search).not.toContain("event-detail");
+  });
+
+  test("a gap without a target is not a button", async () => {
+    renderTimeline({
+      "plan:query:events": [
+        {
+          id: "gap-2",
+          start: `${YEAR}-06-01`,
+          end: `${YEAR}-06-20`,
+          title: "Idle",
+          kind: "gap",
+        },
+      ],
+    });
+    await screen.findByTitle("Idle");
+    expect(screen.queryByRole("button", { name: "Idle" })).toBeNull();
+  });
+
   test("picking a filter option adds its payload key to the lane query and 'all' removes it", async () => {
     const { payloads } = renderTimeline(
       {},
@@ -154,19 +247,37 @@ describe("timeline screen", () => {
         },
       },
     );
-    const trigger = await screen.findByTestId("combobox-timeline-filter-schedule");
+    const germany = await screen.findByRole("button", { name: "Germany" });
     await waitFor(() => expect(payloads.length).toBeGreaterThanOrEqual(2));
     expect(payloads.every((payload) => !("market" in payload))).toBe(true);
+    expect(screen.getByRole("button", { name: "All" }).getAttribute("aria-pressed")).toBe("true");
 
-    await userEvent.click(trigger);
-    await userEvent.click(await screen.findByTestId("combobox-timeline-filter-schedule-option-de"));
+    await userEvent.click(germany);
     await waitFor(() => expect(payloads.at(-1)).toMatchObject({ market: "de" }));
+    expect(germany.getAttribute("aria-pressed")).toBe("true");
 
     const callsBeforeAll = payloads.length;
-    await userEvent.click(trigger);
-    await userEvent.click(await screen.findByTestId("combobox-timeline-filter-schedule-option-"));
+    await userEvent.click(screen.getByRole("button", { name: "All" }));
     await waitFor(() => expect(payloads.length).toBeGreaterThan(callsBeforeAll));
     expect("market" in (payloads.at(-1) ?? {})).toBe(false);
+  });
+
+  test("a filter with allLabel names its clearing chip with that label", async () => {
+    renderTimeline(
+      {},
+      {
+        ...definition,
+        filter: {
+          payloadKey: "market",
+          label: "Market",
+          allLabel: "All markets",
+          options: [{ value: "de", label: "Germany" }],
+        },
+      },
+    );
+    const allMarkets = await screen.findByRole("button", { name: "All markets" });
+    expect(allMarkets.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByRole("button", { name: "All" })).toBeNull();
   });
 
   test("a lane answer that breaks the contract shows the invalid banner", async () => {
@@ -221,8 +332,7 @@ describe("timeline screen", () => {
       to: `${YEAR}-12-31`,
     });
 
-    await userEvent.click(await screen.findByTestId("combobox-timeline-filter-schedule"));
-    await userEvent.click(await screen.findByTestId("combobox-timeline-filter-schedule-option-de"));
+    await userEvent.click(await screen.findByRole("button", { name: "Germany" }));
     await waitFor(() =>
       expect(payloadsByQuery.get("plan:query:gaps")).toMatchObject({ market: "de" }),
     );
@@ -319,9 +429,353 @@ describe("timeline screen", () => {
     renderTimeline({});
     await screen.findByRole("region", { name: "Events" });
     await userEvent.click(screen.getByRole("button", { name: "Events" }));
-    expect(screen.queryByRole("region", { name: "Events" })).toBeNull();
-    screen.getByRole("region", { name: "Seasons" });
+    expect(screen.queryByRole("region", { name: "Seasons" })).toBeNull();
+    screen.getByRole("region", { name: "Events" });
+    await userEvent.click(screen.getByRole("button", { name: "Seasons" }));
+    await screen.findByRole("region", { name: "Seasons" });
+    // Every lane shows again, which is the "All lanes" state: the next pick narrows once more.
+    expect(screen.getByRole("button", { name: "All lanes" }).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
     await userEvent.click(screen.getByRole("button", { name: "Events" }));
-    await screen.findByRole("region", { name: "Events" });
+    expect(screen.queryByRole("region", { name: "Seasons" })).toBeNull();
+  });
+
+  test("'All lanes' is the only pressed chip while every lane shows; picking a lane narrows to it and 'All lanes' resets", async () => {
+    renderTimeline({});
+    const all = await screen.findByRole("button", { name: "All lanes" });
+    const events = screen.getByRole("button", { name: "Events" });
+    const seasons = screen.getByRole("button", { name: "Seasons" });
+    expect(all.getAttribute("aria-pressed")).toBe("true");
+    expect(events.getAttribute("aria-pressed")).toBe("false");
+    expect(seasons.getAttribute("aria-pressed")).toBe("false");
+
+    await userEvent.click(events);
+    expect(all.getAttribute("aria-pressed")).toBe("false");
+    expect(events.getAttribute("aria-pressed")).toBe("true");
+    expect(seasons.getAttribute("aria-pressed")).toBe("false");
+
+    await userEvent.click(all);
+    await screen.findByRole("region", { name: "Seasons" });
+    expect(all.getAttribute("aria-pressed")).toBe("true");
+    expect(events.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  test("the shell header carries the navigation, the view switch and every action in one place", async () => {
+    renderTimeline(
+      {},
+      {
+        ...definition,
+        actions: [
+          { kind: "clientAction", id: "one", label: "One", action: "plan:one" },
+          { kind: "clientAction", id: "two", label: "Two", action: "plan:two" },
+          { kind: "clientAction", id: "three", label: "Three", action: "plan:three" },
+        ],
+      },
+      { shell: true },
+    );
+    const header = await screen.findByRole("banner");
+    for (const name of [
+      `Previous ${YEAR - 1}`,
+      "Today",
+      `Next ${YEAR + 1}`,
+      "One",
+      "Two",
+      "Three",
+    ]) {
+      await within(header).findByRole("button", { name });
+    }
+    within(header).getByRole("group", { name: "View" });
+    expect(within(header).queryByRole("button", { name: "More" })).toBeNull();
+    const body = screen.getByRole("region", { name: "Events" }).parentElement;
+    expect(body === null ? null : within(body).queryByRole("button", { name: "Today" })).toBeNull();
+  });
+
+  test("the quarter is a rolling window: 17 weeks from the Monday before this week, stepped by 13 weeks", async () => {
+    const { payloads } = renderTimeline({}, { ...definition, defaultView: "quarter" });
+    await waitFor(() => expect(payloads.length).toBeGreaterThanOrEqual(2));
+    const first = payloads[0] as { from: string; to: string };
+    const fromMs = Date.parse(`${first.from}T00:00:00Z`);
+    expect(new Date(fromMs).getUTCDay()).toBe(1);
+    expect((Date.parse(`${first.to}T00:00:00Z`) - fromMs) / 86_400_000).toBe(17 * 7 - 1);
+    await screen.findByText("Week");
+
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() => {
+      const last = payloads.at(-1) as { from: string };
+      expect((Date.parse(`${last.from}T00:00:00Z`) - fromMs) / 86_400_000).toBe(13 * 7);
+    });
+  });
+
+  test("the year view's arrows name the neighbouring years", async () => {
+    renderTimeline({});
+    const previous = await screen.findByRole("button", { name: `Previous ${YEAR - 1}` });
+    expect(previous.textContent).toBe(String(YEAR - 1));
+    expect(screen.getByRole("button", { name: `Next ${YEAR + 1}` }).textContent).toBe(
+      String(YEAR + 1),
+    );
+  });
+
+  test("two thin bars close together do not share a row, because each reserves room for its label", async () => {
+    renderTimeline({
+      "plan:query:events": [
+        { id: "a", start: `${YEAR}-06-01`, end: `${YEAR}-06-03`, title: "First", kind: "bar" },
+        { id: "b", start: `${YEAR}-06-10`, end: `${YEAR}-06-12`, title: "Second", kind: "bar" },
+        { id: "c", start: `${YEAR}-09-01`, end: `${YEAR}-09-03`, title: "Third", kind: "bar" },
+      ],
+    });
+    const first = await screen.findByTitle("First");
+    expect(first.parentElement).not.toBe(screen.getByTitle("Second").parentElement);
+    expect(first.parentElement).toBe(screen.getByTitle("Third").parentElement);
+  });
+
+  test("a bar too narrow for its title shows the label beside it, a wide one carries it", async () => {
+    renderTimeline({
+      "plan:query:events": [
+        { id: "thin", start: `${YEAR}-06-01`, end: `${YEAR}-06-03`, title: "Thin", kind: "bar" },
+        { id: "wide", start: `${YEAR}-02-01`, end: `${YEAR}-04-30`, title: "Wide", kind: "bar" },
+        { id: "edge", start: `${YEAR}-12-28`, end: `${YEAR}-12-30`, title: "Edge", kind: "bar" },
+      ],
+    });
+    const thin = await screen.findByTitle("Thin");
+    expect(thin.getAttribute("data-label")).toBe("right");
+    expect(within(thin).getByText("Thin").textContent).toBe("Thin");
+    expect(screen.getByTitle("Wide").getAttribute("data-label")).toBe("inside");
+    expect(screen.getByTitle("Edge").getAttribute("data-label")).toBe("left");
+  });
+
+  test("a flag shows its label with the subtitle and flips left at the right edge", async () => {
+    renderTimeline({
+      "plan:query:events": [
+        { id: "a", start: `${YEAR}-03-10`, title: "Easter", subtitle: "Sun", kind: "flag" },
+        { id: "b", start: `${YEAR}-12-30`, title: "Eve", kind: "flag" },
+      ],
+    });
+    const easter = await screen.findByTitle("Easter — Sun");
+    expect(easter.textContent).toBe("EasterSun");
+    expect(easter.getAttribute("data-label")).toBe("right");
+    expect(screen.getByTitle("Eve").getAttribute("data-label")).toBe("left");
+  });
+
+  test("a lane with an icon shows it before its name", async () => {
+    renderTimeline(
+      {},
+      {
+        ...definition,
+        lanes: [
+          { id: "seasons", label: "Seasons", query: "plan:query:seasons", icon: "film" },
+          { id: "events", label: "Events", query: "plan:query:events" },
+        ],
+      },
+    );
+    const withIcon = await screen.findByRole("region", { name: "Seasons" });
+    expect(withIcon.querySelector("h3 svg")).not.toBeNull();
+    expect(screen.getByRole("region", { name: "Events" }).querySelector("h3 svg")).toBeNull();
+  });
+
+  test("panels stand below the lanes", async () => {
+    renderTimeline(
+      {},
+      {
+        ...definition,
+        panels: [
+          {
+            kind: "stat-group",
+            id: "kpis",
+            stats: [
+              {
+                kind: "stat",
+                id: "gaps",
+                label: "Gaps",
+                query: "plan:query:gaps",
+                valueField: "count",
+              },
+            ],
+          },
+        ],
+      },
+      { answers: { "plan:query:gaps": { count: "42" } } },
+    );
+    const value = await screen.findByText("42");
+    const lanes = screen.getByRole("region", { name: "Events" });
+    expect(lanes.compareDocumentPosition(value) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+describe("timeline screen: lane views, action icon, measured labels", () => {
+  test("a lane limited to the quarter view and its chip are absent in the year view", async () => {
+    renderTimeline(
+      {},
+      {
+        ...definition,
+        lanes: [
+          { id: "seasons", label: "Seasons", query: "plan:query:seasons" },
+          { id: "store", label: "Store", query: "plan:query:store", views: ["quarter", "month"] },
+        ],
+      },
+    );
+    await screen.findByRole("region", { name: "Seasons" });
+    expect(screen.queryByRole("region", { name: "Store" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Store" })).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Quarter" }));
+    await screen.findByRole("region", { name: "Store" });
+    screen.getByRole("button", { name: "Store" });
+  });
+
+  test("lanes stay visible when the view switch leaves only hidden ones", async () => {
+    renderTimeline(
+      {},
+      {
+        ...definition,
+        lanes: [
+          { id: "seasons", label: "Seasons", query: "plan:query:seasons" },
+          { id: "store", label: "Store", query: "plan:query:store", views: ["quarter", "month"] },
+        ],
+      },
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Quarter" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Store" }));
+    await userEvent.click(screen.getByRole("button", { name: "Year" }));
+    await screen.findByRole("region", { name: "Seasons" });
+    expect(screen.queryByRole("region", { name: "Store" })).toBeNull();
+  });
+
+  test("a header action shows its icon", async () => {
+    renderTimeline(
+      {},
+      {
+        ...definition,
+        actions: [
+          {
+            kind: "clientAction",
+            id: "suggest",
+            label: "Suggest",
+            action: "plan:suggest",
+            icon: "sparkles",
+          },
+        ],
+      },
+      { shell: true },
+    );
+    const button = await screen.findByRole("button", { name: "Suggest" });
+    expect(button.querySelector("svg")).not.toBeNull();
+  });
+
+  describe("with a laid-out track", () => {
+    const TRACK_PX = 1000;
+    const CHAR_PX = 6;
+    const originalObserver = globalThis.ResizeObserver;
+    const originalGetContext = HTMLCanvasElement.prototype.getContext;
+
+    beforeEach(() => {
+      globalThis.ResizeObserver = class {
+        constructor(private readonly callback: ResizeObserverCallback) {}
+        observe(target: Element): void {
+          const entry = { target, contentRect: { width: TRACK_PX } } as ResizeObserverEntry;
+          this.callback([entry], this as unknown as ResizeObserver);
+        }
+        unobserve(): void {}
+        disconnect(): void {}
+      };
+      HTMLCanvasElement.prototype.getContext = (() => ({
+        font: "",
+        measureText: (text: string) => ({ width: text.length * CHAR_PX }),
+      })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+    });
+
+    afterEach(() => {
+      globalThis.ResizeObserver = originalObserver;
+      HTMLCanvasElement.prototype.getContext = originalGetContext;
+    });
+
+    test("pins whose measured labels fit between them share a row, where the fixed share would stack them", async () => {
+      renderTimeline({
+        "plan:query:events": [
+          { id: "a", start: `${YEAR}-03-01`, title: "Pin", kind: "flag" },
+          { id: "b", start: `${YEAR}-04-03`, title: "Pin B", kind: "flag" },
+        ],
+      });
+      const first = await screen.findByTitle("Pin");
+      expect(first.parentElement).toBe(screen.getByTitle("Pin B").parentElement);
+    });
+
+    test("a bar carries its title only when the measured title fits, else the label stands beside it", async () => {
+      const longTitle = "Weihnachten, Neujahr und der ganze Rest";
+      renderTimeline({
+        "plan:query:events": [
+          { id: "n", start: `${YEAR}-03-01`, end: `${YEAR}-04-30`, title: longTitle, kind: "bar" },
+          { id: "s", start: `${YEAR}-07-01`, end: `${YEAR}-08-30`, title: "Short", kind: "bar" },
+        ],
+      });
+      const narrow = await screen.findByTitle(longTitle);
+      expect(narrow.getAttribute("data-label")).toBe("right");
+      expect(narrow.textContent).toContain(longTitle);
+      expect(screen.getByTitle("Short").getAttribute("data-label")).toBe("inside");
+    });
+  });
+});
+
+describe("timeline screen: header priorities", () => {
+  test("the header names only the month; quarter and year leave the room to the title", async () => {
+    renderTimeline({}, { ...definition, defaultView: "quarter" }, { shell: true });
+    const header = await screen.findByRole("banner");
+    const group = within(header).getByRole("group", { name: "View" });
+    expect(group.previousElementSibling?.tagName).toBe("BUTTON");
+
+    await userEvent.click(within(group).getByRole("button", { name: "Month" }));
+    await waitFor(() => expect(group.previousElementSibling?.tagName).toBe("SPAN"));
+    expect(group.previousElementSibling?.textContent).toMatch(/\d{4}$/);
+  });
+
+  describe("with a laid-out track", () => {
+    const originalObserver = globalThis.ResizeObserver;
+    const originalGetContext = HTMLCanvasElement.prototype.getContext;
+    beforeEach(() => {
+      globalThis.ResizeObserver = class {
+        constructor(private readonly callback: ResizeObserverCallback) {}
+        observe(target: Element): void {
+          const entry = { target, contentRect: { width: 1000 } } as ResizeObserverEntry;
+          this.callback([entry], this as unknown as ResizeObserver);
+        }
+        unobserve(): void {}
+        disconnect(): void {}
+      };
+      HTMLCanvasElement.prototype.getContext = (() => ({
+        font: "",
+        measureText: (text: string) => ({ width: text.length * 6 }),
+      })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+    });
+    afterEach(() => {
+      globalThis.ResizeObserver = originalObserver;
+      HTMLCanvasElement.prototype.getContext = originalGetContext;
+    });
+
+    test("a bar whose title fits but whose subtitle does not puts the label beside it", async () => {
+      renderTimeline({
+        "plan:query:events": [
+          {
+            id: "yt",
+            start: `${YEAR}-03-01`,
+            end: `${YEAR}-03-20`,
+            title: "YT",
+            subtitle: "F5 bis F8 und mehr",
+            kind: "bar",
+          },
+          {
+            id: "ok",
+            start: `${YEAR}-07-01`,
+            end: `${YEAR}-08-30`,
+            title: "OK",
+            subtitle: "F1",
+            kind: "bar",
+          },
+        ],
+      });
+      expect((await screen.findByTitle("YT — F5 bis F8 und mehr")).getAttribute("data-label")).toBe(
+        "right",
+      );
+      expect(screen.getByTitle("OK — F1").getAttribute("data-label")).toBe("inside");
+    });
   });
 });

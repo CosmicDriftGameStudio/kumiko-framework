@@ -130,6 +130,14 @@ describe("stepList titleField", () => {
 });
 
 describe("projectionDetail composite tab", () => {
+  test("an unknown ?tab opens the first tab", async () => {
+    renderRequest("open", "no-such-tab");
+    await screen.findByText("Oak table");
+    expect(screen.getByRole("tab", { name: "Overview" }).getAttribute("aria-selected")).toBe(
+      "true",
+    );
+  });
+
   test("the first tab shows fields, related list and numbered steps together", async () => {
     renderRequest("open");
     await waitFor(() => screen.getByText("A red chair"));

@@ -26,10 +26,13 @@ export function HeaderActionsBar({
   menuActionIds,
   PageHeader,
   reasonBelow = false,
+  hideIcon = true,
   overflowTestId = "kumiko-screen-projection-detail-actions-overflow",
 }: {
   /** A locked button stacks its reason under itself. Off in the shell header, where the caller shows the reasons once under the header. */
   readonly reasonBelow?: boolean;
+  /** Text buttons drop their icon by default (record headers); a screen header with room keeps it. */
+  readonly hideIcon?: boolean;
   /** `primaryAction` of the screen: wins over the edit/primary-style precedence. */
   readonly preferredPrimaryId?: string;
   /** `inlineActions` of the screen: stay buttons next to the primary instead of the menu. */
@@ -95,7 +98,7 @@ export function HeaderActionsBar({
           action={action}
           Button={Button}
           Dialog={Dialog}
-          hideIcon
+          hideIcon={hideIcon}
           reasonBelow={reasonBelow}
           onError={onError}
         />

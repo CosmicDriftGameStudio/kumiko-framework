@@ -29,6 +29,13 @@ describe("timeline-screen recipe", () => {
     expect(rows.find((row) => row.id === "s1-gap")?.kind).toBe("gap");
   });
 
+  test("an entry opens a registered screen with its own entity id and search params", () => {
+    const rows = planRowsForLane("seasons", { from: "2027-01-01", to: "2027-03-31" });
+    const season = rows.find((row) => row.id === "s1");
+    expect(season).toMatchObject({ entityId: "1", params: { tab: "episodes" } });
+    expect(Object.keys(broadcastFeature.screens)).toContain(season?.screen ?? "");
+  });
+
   test("the market filter keeps entries of that market and entries for all markets", () => {
     const range = { from: "2027-02-01", to: "2027-03-31" };
     const german = planRowsForLane("events", { ...range, market: "de" }).map((row) => row.id);

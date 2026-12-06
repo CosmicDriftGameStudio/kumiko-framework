@@ -3,11 +3,12 @@ import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 
 export const DAY_MS = 86_400_000;
 
-const MONTHS_PER_VIEW: Readonly<Record<TimelineView, number>> = {
-  month: 1,
-  quarter: 3,
-  year: 12,
-};
+const DAYS_PER_WEEK = 7;
+/** The rolling quarter starts one week before the week of "today" and reaches 15 weeks ahead. */
+const QUARTER_WEEKS = 17;
+const QUARTER_STEP_WEEKS = 13;
+
+const MONTHS_PER_CALENDAR_VIEW = { month: 1, year: 12 } as const;
 
 export type TimelineColumn = {
   readonly startMs: number;
@@ -26,7 +27,7 @@ export type TimelineWindow = {
   readonly from: string;
   /** Last day (inclusive) as ISO date. */
   readonly to: string;
-  /** Days in the month view, months otherwise. */
+  /** Days in the month view, weeks in the quarter view, months in the year view. */
   readonly columns: readonly TimelineColumn[];
 };
 
@@ -65,56 +66,78 @@ function monthStartMs(year: number, monthIndex: number): number {
   );
 }
 
-function windowStartMs(view: TimelineView, anchorMs: number): number {
-  const { year, month } = utcPlainDate(anchorMs);
-  if (view === "year") return monthStartMs(year, 0);
-  if (view === "quarter") return monthStartMs(year, Math.floor((month - 1) / 3) * 3);
-  return monthStartMs(year, month - 1);
+function mondayOf(date: Temporal.PlainDate): Temporal.PlainDate {
+  return date.subtract({ days: date.dayOfWeek - 1 });
 }
 
-function buildColumns(view: TimelineView, startMs: number, endMs: number): TimelineColumn[] {
+function buildWindow(
+  view: TimelineView,
+  startMs: number,
+  endMs: number,
+  boundaries: readonly number[],
+): TimelineWindow {
   const span = endMs - startMs;
-  const boundaries: number[] = [];
-  if (view === "month") {
-    for (let day = startMs; day < endMs; day += DAY_MS) boundaries.push(day);
-  } else {
-    const start = utcPlainDate(startMs);
-    for (let month = 0; month < MONTHS_PER_VIEW[view]; month += 1) {
-      boundaries.push(monthStartMs(start.year, start.month - 1 + month));
-    }
-  }
-  return boundaries.map((boundary, index) => {
-    const next = boundaries[index + 1] ?? endMs;
-    return {
-      startMs: boundary,
-      leftPercent: ((boundary - startMs) / span) * 100,
-      widthPercent: ((next - boundary) / span) * 100,
-    };
-  });
-}
-
-export function timelineWindow(view: TimelineView, anchorMs: number): TimelineWindow {
-  const startMs = windowStartMs(view, anchorMs);
-  const start = utcPlainDate(startMs);
-  const endMs = monthStartMs(start.year, start.month - 1 + MONTHS_PER_VIEW[view]);
   return {
     view,
     startMs,
     endMs,
     from: isoDate(startMs),
     to: isoDate(endMs - DAY_MS),
-    columns: buildColumns(view, startMs, endMs),
+    columns: boundaries.map((boundary, index) => {
+      const next = boundaries[index + 1] ?? endMs;
+      return {
+        startMs: boundary,
+        leftPercent: ((boundary - startMs) / span) * 100,
+        widthPercent: ((next - boundary) / span) * 100,
+      };
+    }),
   };
 }
 
-/** The window one step before (-1) or after (+1) `range`, same view. */
+function quarterWindowFrom(startMs: number): TimelineWindow {
+  const weekMs = DAYS_PER_WEEK * DAY_MS;
+  const boundaries = Array.from({ length: QUARTER_WEEKS }, (_, week) => startMs + week * weekMs);
+  return buildWindow("quarter", startMs, startMs + QUARTER_WEEKS * weekMs, boundaries);
+}
+
+function calendarWindowFrom(view: "month" | "year", startMs: number): TimelineWindow {
+  const start = utcPlainDate(startMs);
+  const endMs = monthStartMs(start.year, start.month - 1 + MONTHS_PER_CALENDAR_VIEW[view]);
+  const boundaries: number[] = [];
+  if (view === "month") {
+    for (let day = startMs; day < endMs; day += DAY_MS) boundaries.push(day);
+  } else {
+    for (let month = 0; month < MONTHS_PER_CALENDAR_VIEW.year; month += 1) {
+      boundaries.push(monthStartMs(start.year, month));
+    }
+  }
+  return buildWindow(view, startMs, endMs, boundaries);
+}
+
+/** Month and year are calendar windows around `anchorMs`; the quarter rolls: it starts on the Monday before the anchor's week. */
+export function timelineWindow(view: TimelineView, anchorMs: number): TimelineWindow {
+  const anchor = utcPlainDate(anchorMs);
+  if (view === "quarter") {
+    return quarterWindowFrom(utcMidnightMs(mondayOf(anchor).subtract({ days: DAYS_PER_WEEK })));
+  }
+  const monthIndex = view === "year" ? 0 : anchor.month - 1;
+  return calendarWindowFrom(view, monthStartMs(anchor.year, monthIndex));
+}
+
+/** The window one step before (-1) or after (+1) `range`: a month, 13 weeks or a year. */
 export function shiftTimelineWindow(range: TimelineWindow, direction: -1 | 1): TimelineWindow {
+  if (range.view === "quarter") {
+    const stepMs = QUARTER_STEP_WEEKS * DAYS_PER_WEEK * DAY_MS;
+    return quarterWindowFrom(range.startMs + direction * stepMs);
+  }
   const start = utcPlainDate(range.startMs);
-  const shifted = monthStartMs(
-    start.year,
-    start.month - 1 + direction * MONTHS_PER_VIEW[range.view],
-  );
-  return timelineWindow(range.view, shifted);
+  const months = direction * MONTHS_PER_CALENDAR_VIEW[range.view];
+  return calendarWindowFrom(range.view, monthStartMs(start.year, start.month - 1 + months));
+}
+
+/** The calendar day in the middle of the window: the anchor that keeps a view switch on what the user looked at. */
+export function windowMiddleMs(range: TimelineWindow): number {
+  return range.startMs + Math.floor((range.endMs - range.startMs) / 2 / DAY_MS) * DAY_MS;
 }
 
 export function containsDay(range: TimelineWindow, dayMs: number): boolean {
@@ -140,4 +163,16 @@ export function placeInWindow(
     continuesBefore: startMs < range.startMs,
     continuesAfter: endMs > range.endMs,
   };
+}
+
+const VIEW_LENGTH_RANK: Readonly<Record<TimelineView, number>> = { month: 0, quarter: 1, year: 2 };
+
+/** Day a view switch lands on: zooming in stays on today when the current window holds it, zooming out follows the window's middle (a quarter reaching into next year switches to next year). */
+export function viewSwitchAnchorMs(
+  current: TimelineWindow,
+  target: TimelineView,
+  todayMs: number,
+): number {
+  const zoomsIn = VIEW_LENGTH_RANK[target] < VIEW_LENGTH_RANK[current.view];
+  return zoomsIn && containsDay(current, todayMs) ? todayMs : windowMiddleMs(current);
 }

@@ -1,11 +1,16 @@
 import { SELECT_OPTION_TONES, type SelectOptionTone } from "@cosmicdrift/kumiko-types/fields";
-import { TIMELINE_ENTRY_KINDS, type TimelineEntryKind } from "@cosmicdrift/kumiko-types/screen";
+import {
+  TIMELINE_ENTRY_KINDS,
+  type TimelineEntryKind,
+  type TimelineLane,
+  type TimelineView,
+} from "@cosmicdrift/kumiko-types/screen";
 import * as z from "zod";
-import { DAY_MS, overlapsWindow, type TimelineWindow } from "./timeline-range.ts";
+import { DAY_MS, overlapsWindow, placeInWindow, type TimelineWindow } from "./timeline-range.ts";
 
 const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
-export const FLAG_SPAN_SHARE = 0.1;
+const FLAG_SPAN_SHARE = 0.1;
 const MIN_BAR_SPAN_SHARE = 0.02;
 
 export type TimelineEntry = {
@@ -17,8 +22,24 @@ export type TimelineEntry = {
   readonly subtitle: string | undefined;
   readonly kind: TimelineEntryKind;
   readonly tone: SelectOptionTone | undefined;
+  /** Screen opened on click; its id is `entityId`. Loses against `clientAction` when both are set. */
   readonly screen: string | undefined;
+  /** Target id for `screen`; the row `id` when absent (the row id may be composite to stay unique in the lane). */
+  readonly entityId: string | undefined;
+  /** Search parameters of the `screen` target. */
+  readonly params: Readonly<Record<string, string>> | undefined;
+  /** Registered client action run on click, without a success toast. Wins over `screen`. */
+  readonly clientAction: TimelineEntryClientAction | undefined;
 };
+
+export type TimelineEntryClientAction = {
+  readonly action: string;
+  readonly payload?: Readonly<Record<string, unknown>> | undefined;
+};
+
+export function entryHasTarget(entry: TimelineEntry): boolean {
+  return entry.clientAction !== undefined || entry.screen !== undefined;
+}
 
 // Offset-less date-times are rejected: Date.parse would read them in the browser's time zone.
 const instantText = z.union([z.iso.date(), z.iso.datetime({ offset: true })]);
@@ -33,6 +54,14 @@ const entryRowSchema = z
     kind: z.enum(TIMELINE_ENTRY_KINDS),
     tone: z.enum(SELECT_OPTION_TONES).optional(),
     screen: z.string().min(1).optional(),
+    entityId: z.string().min(1).optional(),
+    params: z.record(z.string(), z.string()).optional(),
+    clientAction: z
+      .object({
+        action: z.string().min(1),
+        payload: z.record(z.string(), z.unknown()).optional(),
+      })
+      .optional(),
   })
   .transform(
     (row): TimelineEntry => ({
@@ -47,6 +76,9 @@ const entryRowSchema = z
       kind: row.kind,
       tone: row.tone,
       screen: row.screen,
+      entityId: row.entityId,
+      params: row.params,
+      clientAction: row.clientAction,
     }),
   )
   .refine((entry) => entry.endMs === undefined || entry.endMs > entry.startMs);
@@ -81,11 +113,66 @@ export function stackLaneRows<T extends Span>(items: readonly T[]): T[][] {
   return rows;
 }
 
-// Flags and thin bars claim room for their label/hit area, not just their time span.
-function occupiedEndMs(entry: TimelineEntry, range: TimelineWindow): number {
+/** Where an entry's text goes: on the bar, or beside it (pin style) when the bar is too narrow to carry it. */
+export type EntryLabelSide = "inside" | "right" | "left";
+
+/** Measured text widths of an entry as a percentage of the track width. */
+export type EntryLabelWidths = {
+  /** Room the title needs on a bar, padding included. */
+  readonly titlePercent: number;
+  /** Room title and subtitle need beside the mark, gap included. */
+  readonly labelPercent: number;
+};
+
+/** Measures an entry's label against the rendered track; absent while there is no layout (server render, tests). */
+export type EntryLabelMeasure = (entry: TimelineEntry) => EntryLabelWidths;
+
+/** Without a measurement a bar narrower than this share of the track (percent) is taken to be too small for its title. */
+const FALLBACK_NARROW_BAR_PERCENT = 7;
+
+/** Room an outside label claims: measured, else a fixed share of the range */
+export function entryLabelPercent(
+  entry: TimelineEntry,
+  measure: EntryLabelMeasure | undefined,
+): number {
+  return measure === undefined ? FLAG_SPAN_SHARE * 100 : measure(entry).labelPercent;
+}
+
+/** A label beside its mark flips to the left when it would run past the right edge of the track. */
+export function entryLabelSide(
+  entry: TimelineEntry,
+  range: TimelineWindow,
+  measure?: EntryLabelMeasure,
+): EntryLabelSide {
+  const kind = entryDisplayKind(entry);
+  const placement = placeInWindow(range, entry.startMs, entry.endMs ?? entry.startMs);
+  const titleFits =
+    placement.widthPercent >=
+    (measure === undefined ? FALLBACK_NARROW_BAR_PERCENT : measure(entry).titlePercent);
+  if (kind !== "flag" && titleFits) return "inside";
+  const markEndPercent =
+    kind === "flag" ? placement.leftPercent : placement.leftPercent + placement.widthPercent;
+  return markEndPercent + entryLabelPercent(entry, measure) <= 100 ? "right" : "left";
+}
+
+// Flags and bars with an outside label claim room for the label, thin bars for their hit area.
+function occupiedSpan(
+  entry: TimelineEntry,
+  range: TimelineWindow,
+  measure: EntryLabelMeasure | undefined,
+): { readonly startMs: number; readonly endMs: number } {
   const windowSpan = range.endMs - range.startMs;
-  if (entryDisplayKind(entry) === "flag") return entry.startMs + windowSpan * FLAG_SPAN_SHARE;
-  return Math.max(entry.endMs ?? entry.startMs, entry.startMs + windowSpan * MIN_BAR_SPAN_SHARE);
+  const labelMs = (windowSpan * entryLabelPercent(entry, measure)) / 100;
+  const side = entryLabelSide(entry, range, measure);
+  // A measured label beside a thin bar starts right after the drawn bar, so only the bar itself counts.
+  const minBarMs = measure !== undefined && side !== "inside" ? 0 : windowSpan * MIN_BAR_SPAN_SHARE;
+  const markEndMs =
+    entryDisplayKind(entry) === "flag"
+      ? entry.startMs + (measure === undefined ? windowSpan * MIN_BAR_SPAN_SHARE : 0)
+      : Math.max(entry.endMs ?? entry.startMs, entry.startMs + minBarMs);
+  if (side === "inside") return { startMs: entry.startMs, endMs: markEndMs };
+  if (side === "left") return { startMs: entry.startMs - labelMs, endMs: markEndMs };
+  return { startMs: entry.startMs, endMs: markEndMs + labelMs };
 }
 
 export type OccupiedEntry = {
@@ -98,15 +185,18 @@ export type OccupiedEntry = {
 export function layoutLane(
   entries: readonly TimelineEntry[],
   range: TimelineWindow,
+  measure?: EntryLabelMeasure,
 ): OccupiedEntry[][] {
   const visible = entries
-    .map(
-      (entry): OccupiedEntry => ({
-        entry,
-        startMs: entry.startMs,
-        endMs: occupiedEndMs(entry, range),
-      }),
-    )
-    .filter((item) => overlapsWindow(range, item.startMs, item.entry.endMs ?? item.startMs + 1));
+    .filter((entry) => overlapsWindow(range, entry.startMs, entry.endMs ?? entry.startMs + 1))
+    .map((entry): OccupiedEntry => ({ entry, ...occupiedSpan(entry, range, measure) }));
   return stackLaneRows(visible);
+}
+
+/** The lanes that show in `view`; a lane without `views` shows in all. */
+export function lanesForView(
+  lanes: readonly TimelineLane[],
+  view: TimelineView,
+): readonly TimelineLane[] {
+  return lanes.filter((lane) => lane.views === undefined || lane.views.includes(view));
 }

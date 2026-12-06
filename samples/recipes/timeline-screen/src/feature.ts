@@ -42,6 +42,31 @@ export const broadcastFeature = defineFeature("broadcast", (r) => {
     },
   });
 
+  r.queryHandler(
+    defineQueryHandler({
+      name: "season:detail",
+      schema: z.object({ id: z.string() }),
+      handler: async (query) => ({ id: query.payload.id, title: `Season ${query.payload.id}` }),
+      access: { roles: ["Admin", "User"] },
+    }),
+  );
+
+  r.screen({
+    id: "season-detail",
+    // Reached from the schedule entries only.
+    dormant: true,
+    type: "projectionDetail",
+    query: "broadcast:query:season:detail",
+    layout: {
+      mode: "tabs",
+      sections: [
+        { id: "overview", title: "Overview", fields: ["title"] },
+        { id: "episodes", title: "Episodes", fields: ["title"] },
+      ],
+    },
+    access: { roles: ["Admin", "User"] },
+  });
+
   r.screen({
     id: "schedule",
     type: "timeline",
