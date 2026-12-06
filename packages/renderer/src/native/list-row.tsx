@@ -17,6 +17,8 @@ import { useReportGap } from "./placeholders.tsx";
 import { offeredActions } from "./row-actions.ts";
 import { RowDetailContext, type RowDetailEntry } from "./row-detail-store.ts";
 import { RowMenu } from "./row-menu.tsx";
+import { RowSwipe } from "./row-swipe.tsx";
+import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { toneColors } from "./tone-colors.ts";
 
@@ -43,7 +45,6 @@ const rowStyles = createThemedStyles((colors) => {
     meta: { fontSize: 14, color: colors.mutedForeground, ...font },
     trailing: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 8 },
     time: { fontSize: 14, color: colors.mutedForeground, ...font },
-    chevron: { fontSize: 20, color: colors.mutedForeground, ...font },
     toggle: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
     toggleText: { fontSize: 12, color: colors.mutedForeground, ...font },
     rule: {
@@ -147,15 +148,19 @@ function detailEntriesOf(
   locale: string | undefined,
   t: ReturnType<typeof useTranslation>,
 ): readonly RowDetailEntry[] {
-  return props.columns.map((col) => ({
-    field: col.field,
-    label: col.label,
-    value: cellText(row, col, locale, t) || "–",
-    tone:
-      col.type === "select" || col.badgeToneField !== undefined
-        ? statusToneOf(row, col)
-        : undefined,
-  }));
+  const titleField = (cardColumnRoles(props.columns).title ?? props.columns[0])?.field;
+  // The title is the page's large title, so it gets no line of its own.
+  return props.columns
+    .filter((col) => col.field !== titleField)
+    .map((col) => ({
+      field: col.field,
+      label: col.label,
+      value: cellText(row, col, locale, t) || "–",
+      tone:
+        col.type === "select" || col.badgeToneField !== undefined
+          ? statusToneOf(row, col)
+          : undefined,
+    }));
 }
 
 function ExpansionToggle({
@@ -208,7 +213,7 @@ function RowContent({
       <RowText columns={props.columns} row={row} locale={locale} />
       <View style={styles.trailing}>
         {time === "" ? null : <Text style={styles.time}>{time}</Text>}
-        {opens ? <Text style={styles.chevron}>›</Text> : null}
+        {opens ? <ControlSymbol name="chevron.right" size={20} /> : null}
       </View>
     </>
   );
@@ -225,6 +230,8 @@ function openerActionOf(
   const rowClickAction = props.rowActions?.find((action) => action.rowClick === true);
   if (rowClickAction !== undefined)
     return menuActions.includes(rowClickAction) ? [] : [rowClickAction];
+  // ponytail: the app-wide row click opens the entity's edit screen, so an "edit" action is the same target; compare real targets once actions expose them
+  if (menuActions.some((action) => action.id === "edit")) return [];
   return [{ id: "open", label, onTrigger: opener }];
 }
 
@@ -280,33 +287,35 @@ export function ListRow({
   // The menu and toggle sit beside the opener, not inside it, so their taps never reach onRowClick.
   return (
     <View>
-      <View testID={rowTestId} style={styles.row}>
-        {expansion !== undefined && (
-          <ExpansionToggle
-            title={title}
-            expanded={expanded}
-            testId={`${rowTestId}-toggle`}
-            onToggle={() => expansion.onToggleRowExpanded(row.id)}
-          />
-        )}
-        {open !== undefined ? (
-          <Pressable
-            role="button"
-            testID={`${rowTestId}-open`}
-            style={styles.opener}
-            onPress={open}
-          >
-            {content}
-          </Pressable>
-        ) : (
-          <View style={styles.opener}>{content}</View>
-        )}
-        {hasUnrunnable && <TypeToConfirmGap />}
-        {detailOpener === undefined && actions.length > 0 && (
-          <RowMenu title={title} row={row} actions={actions} testId={rowTestId} />
-        )}
-        <View pointerEvents="none" style={styles.rule} />
-      </View>
+      <RowSwipe row={row} actions={actions}>
+        <View testID={rowTestId} style={styles.row}>
+          {expansion !== undefined && (
+            <ExpansionToggle
+              title={title}
+              expanded={expanded}
+              testId={`${rowTestId}-toggle`}
+              onToggle={() => expansion.onToggleRowExpanded(row.id)}
+            />
+          )}
+          {open !== undefined ? (
+            <Pressable
+              role="button"
+              testID={`${rowTestId}-open`}
+              style={styles.opener}
+              onPress={open}
+            >
+              {content}
+            </Pressable>
+          ) : (
+            <View style={styles.opener}>{content}</View>
+          )}
+          {hasUnrunnable && <TypeToConfirmGap />}
+          {detailOpener === undefined && actions.length > 0 && (
+            <RowMenu title={title} row={row} actions={actions} testId={rowTestId} />
+          )}
+          <View pointerEvents="none" style={styles.rule} />
+        </View>
+      </RowSwipe>
       {expansion !== undefined && expanded && (
         <View testID={`${rowTestId}-expansion`} style={styles.expansion}>
           {expansion.renderExpandedRow(row)}

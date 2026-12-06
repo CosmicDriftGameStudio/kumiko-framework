@@ -15,7 +15,7 @@ config.resolver.nodeModulesPaths = [
 // The workspace root carries a newer react than react-native accepts. Resolving these from the shell's own
 // node_modules keeps a single copy, even for imports made from files under packages/.
 const pinnedToShell =
-  /^(react|react-native|react-native-screens|react-native-safe-area-context|@react-navigation\/[^/]+)(\/.*)?$/;
+  /^(react|react-native|react-native-[a-z-]+|@react-native-[a-z-]+\/[^/]+|@react-navigation\/[^/]+|expo-symbols)(\/.*)?$/;
 const shellOrigin = path.join(projectRoot, "index.ts");
 
 config.resolver.resolveRequest = (context, moduleName, platform) => {

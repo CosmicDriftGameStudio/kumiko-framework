@@ -4,6 +4,7 @@ import { FIELD_FONT_SIZE, fieldBoxStyles } from "./field-box-styles.ts";
 import { type FieldChrome, FieldLabelContext } from "./field-context.ts";
 import { FieldRowLabel, fieldRowStyles, useFieldChrome } from "./field-row.tsx";
 import { fontFamilyStyle } from "./palette.ts";
+import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 const choiceFieldStyles = createThemedStyles((colors) => {
@@ -18,7 +19,6 @@ const choiceFieldStyles = createThemedStyles((colors) => {
     },
     text: { flex: 1, fontSize: FIELD_FONT_SIZE, color: colors.foreground, ...font },
     placeholder: { color: colors.mutedForeground },
-    chevron: { fontSize: FIELD_FONT_SIZE, color: colors.mutedForeground, ...font },
     value: {
       flex: 1,
       textAlign: "right",
@@ -93,7 +93,7 @@ function ChoiceFieldRow({
           </Text>
         </>
       )}
-      {blocked ? null : <Text style={styles.chevron}>›</Text>}
+      {blocked ? null : <ControlSymbol name="chevron.right" size={FIELD_FONT_SIZE} />}
     </Pressable>
   );
 }
@@ -132,7 +132,7 @@ function ChoiceFieldBox({
       ]}
     >
       <Text style={[styles.text, showsPlaceholder ? styles.placeholder : undefined]}>{text}</Text>
-      {blocked ? null : <Text style={styles.chevron}>›</Text>}
+      {blocked ? null : <ControlSymbol name="chevron.right" size={FIELD_FONT_SIZE} />}
     </Pressable>
   );
 }

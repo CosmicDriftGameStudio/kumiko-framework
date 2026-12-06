@@ -11,6 +11,7 @@ import {
 import { Pressable, StyleSheet, Text, type TextStyle, View, type ViewStyle } from "react-native";
 import type { ToastIntent, ToastProps } from "../headless/contracts/index.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { useSystemControls } from "./system-controls.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 import { toneColors } from "./tone-colors.ts";
 
@@ -110,12 +111,17 @@ export function NativeToastHost({
   readonly durationMs?: number;
   readonly schedule?: ToastScheduler;
 }): ReactNode {
+  const { haptic } = useSystemControls();
   const [shown, setShown] = useState<Shown | undefined>(undefined);
   const nextId = useRef(0);
-  const notify = useCallback<Notify>((toast) => {
-    nextId.current += 1;
-    setShown({ id: nextId.current, toast });
-  }, []);
+  const notify = useCallback<Notify>(
+    (toast) => {
+      nextId.current += 1;
+      setShown({ id: nextId.current, toast });
+      if (toast.intent === "success") haptic?.("success");
+    },
+    [haptic],
+  );
   const dismiss = useCallback(() => setShown(undefined), []);
   const shownId = shown?.id;
   useEffect(() => {

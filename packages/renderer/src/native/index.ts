@@ -17,6 +17,13 @@ export type { NativeTheme } from "./palette.ts";
 export { COLORS, DARK_COLORS } from "./palette.ts";
 export { createCustomScreenPlaceholder, createPlaceholder } from "./placeholders.tsx";
 export { createNativePrimitives } from "./primitives.tsx";
+export type {
+  NativeSymbolName,
+  NativeSystemControls,
+  SystemHapticKind,
+  SystemMenuAction,
+  SystemSwipeAction,
+} from "./system-controls.ts";
 export { NativeHeading, NativeText } from "./text.tsx";
 export { NativeThemeProvider, useNativeColorScheme, useNativeTheme } from "./theme.tsx";
 export { NativeToast, NativeToastHost, type NativeToastRequest, useNativeToast } from "./toast.tsx";

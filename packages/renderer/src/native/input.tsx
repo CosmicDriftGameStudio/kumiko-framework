@@ -17,7 +17,7 @@ import type { InputFillAction, InputProps } from "../primitives.tsx";
 import { NativeComboboxInput } from "./combobox-input.tsx";
 import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT, fieldBoxStyles } from "./field-box-styles.ts";
 import { FieldLabelContext } from "./field-context.ts";
-import { FieldRow, useFieldChrome, useInputPlaceholder } from "./field-row.tsx";
+import { FieldRow, LockedFieldRow, useFieldChrome, useInputPlaceholder } from "./field-row.tsx";
 import { FormSubmitContext } from "./form-submit-context.ts";
 import {
   draftMatchesValue,
@@ -237,6 +237,15 @@ function useShapedInput(explicitPlaceholder: string | undefined): {
 }
 
 function NativeTextField(props: TextFieldProps): ReactNode {
+  const chrome = useFieldChrome();
+  const locked = props.disabled === true || props.readOnly === true;
+  if (chrome?.shape === "line" && locked && props.value !== "") {
+    return <LockedFieldRow chrome={chrome} text={props.value} />;
+  }
+  return <EditableTextField {...props} />;
+}
+
+function EditableTextField(props: TextFieldProps): ReactNode {
   const styles = useThemedStyles(inputStyles);
   const { placeholder, shapeStyle } = useShapedInput(props.placeholder);
   const colors = useNativeTheme();

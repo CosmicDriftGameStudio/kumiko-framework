@@ -3,7 +3,8 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { groupOptions } from "../headless/option-groups.ts";
 import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT } from "./field-box-styles.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
-import { createThemedStyles, useThemedStyles } from "./theme.tsx";
+import { ControlSymbol } from "./system-symbol.tsx";
+import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 export type ChoiceOption = {
   readonly value: string;
@@ -54,7 +55,6 @@ export const choiceListStyles = createThemedStyles((colors) => {
     texts: { flex: 1, gap: 2 },
     label: { fontSize: FIELD_FONT_SIZE, color: colors.foreground, ...font },
     description: { fontSize: 13, color: colors.mutedForeground, ...font },
-    check: { fontSize: FIELD_FONT_SIZE + 4, color: colors.primary, ...font },
   });
 });
 
@@ -70,6 +70,7 @@ function ChoiceRow({
   readonly onPick: (option: ChoiceOption) => void;
 }): ReactNode {
   const styles = useThemedStyles(choiceListStyles);
+  const theme = useNativeTheme();
   const blocked = option.disabled === true;
   return (
     <Pressable
@@ -86,7 +87,9 @@ function ChoiceRow({
           <Text style={styles.description}>{option.description}</Text>
         )}
       </View>
-      {selected ? <Text style={styles.check}>✓</Text> : null}
+      {selected ? (
+        <ControlSymbol name="checkmark" size={FIELD_FONT_SIZE + 4} color={theme.primary} />
+      ) : null}
     </Pressable>
   );
 }

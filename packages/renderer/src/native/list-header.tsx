@@ -85,5 +85,6 @@ export function searchSpecOf(toolbarStart: ReactNode): HeaderSearchSpec | undefi
   if (!isValidElement<InputProps>(toolbarStart)) return undefined;
   const input = toolbarStart.props;
   if (input.kind !== "text") return undefined;
-  return { placeholder: input.placeholder, onChangeText: input.onChange };
+  // The system field shows its own magnifier; a trailing ellipsis in the text only repeats "search".
+  return { placeholder: input.placeholder?.replace(/[.…]+$/, ""), onChangeText: input.onChange };
 }

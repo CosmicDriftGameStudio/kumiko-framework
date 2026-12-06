@@ -18,6 +18,10 @@
  * `react-dom`, `lucide-react`, `radix-ui` and no `src/web` (also not as `import type`); it may
  * import `live`. The symbol and JSX-tag rules apply to it like to the shared layer.
  *
+ * `src/native-ios/**` is the iPhone binding of the native layer's system controls: it follows the
+ * same import rules as `src/native`. `src/native` itself may not import it, so the core stays
+ * complete without the binding.
+ *
  * Deliberately simple: a regex scan over the source text. False positives
  * (e.g. "window" in a string literal) are possible but rare — the guard is a
  * maintenance alarm, not a semantic proof.
@@ -69,6 +73,12 @@ const NATIVE_FORBIDDEN_IMPORTS = [
   /(?:from|import) ["']@expo\/[^"']*["']/,
   /(?:from|import) ["']lucide-react(?:\/.*)?["']/,
   /(?:from|import) ["'](?:@radix-ui\/[\w-]+|radix-ui)(?:\/.*)?["']/,
+];
+
+// The core draws a fallback for every system control, so it must not depend on the binding.
+const NATIVE_CORE_FORBIDDEN_IMPORTS = [
+  /from ["'](?:\.\.?\/)+native-ios(?:\/.*)?["']/,
+  /from ["']@cosmicdrift\/kumiko-renderer\/native-ios["']/,
 ];
 
 // dev-console.ts (console wrapper) and server-clock.ts (clock offset) are dependency-free,
@@ -143,10 +153,16 @@ function escapesHeadless(file: string, line: string): boolean {
   return !isInside(headlessDir, path.resolve(path.dirname(file), specifier));
 }
 
+function isNativeLayer(file: string): boolean {
+  return rendererSrcSubdir(file, "native") !== "" || rendererSrcSubdir(file, "native-ios") !== "";
+}
+
 function isSharedLayer(file: string): boolean {
   return (
     file.includes(RENDERER_SRC) &&
-    ["headless", "live", "native", "web"].every((dir) => rendererSrcSubdir(file, dir) === "")
+    ["headless", "live", "native", "native-ios", "web"].every(
+      (dir) => rendererSrcSubdir(file, dir) === "",
+    )
   );
 }
 
@@ -173,7 +189,8 @@ function importPatternsFor(file: string): readonly RegExp[] {
     ...FORBIDDEN_IMPORTS,
     ...(rendererSrcSubdir(file, "headless") !== "" ? HEADLESS_FORBIDDEN_IMPORTS : []),
     ...(isSharedLayer(file) ? SHARED_FORBIDDEN_IMPORTS : []),
-    ...(rendererSrcSubdir(file, "native") !== "" ? NATIVE_FORBIDDEN_IMPORTS : []),
+    ...(isNativeLayer(file) ? NATIVE_FORBIDDEN_IMPORTS : []),
+    ...(rendererSrcSubdir(file, "native") !== "" ? NATIVE_CORE_FORBIDDEN_IMPORTS : []),
   ];
 }
 

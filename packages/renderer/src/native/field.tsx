@@ -7,6 +7,7 @@ import {
   useRef,
 } from "react";
 import { type HostInstance, StyleSheet, Text, View } from "react-native";
+import { ReferenceInput } from "../components/render-field-reference.tsx";
 import { fieldIssueText } from "../field-issue-text.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { FieldProps } from "../primitives.tsx";
@@ -85,11 +86,12 @@ function shapeOf({
     changed === true ||
     hideLabel === true;
   if (hasExtras) return undefined;
-  // A reference input comes with its create dialog in a fragment beside it.
+  // A reference input is a combobox behind its own component, with its create dialog beside it.
   const control = flattenChildren(children).find(
-    (node) => isValidElement(node) && node.type === NativeInput,
+    (node) => isValidElement(node) && (node.type === NativeInput || node.type === ReferenceInput),
   );
   if (!isValidElement<{ readonly kind?: unknown }>(control)) return undefined;
+  if (control.type === ReferenceInput) return "choice";
   const { kind } = control.props;
   return typeof kind === "string" ? SHAPE_BY_KIND[kind] : undefined;
 }

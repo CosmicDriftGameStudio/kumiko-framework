@@ -97,3 +97,18 @@ export function stackEntryOptions(args: {
     }),
   };
 }
+
+// ponytail: the system header ellipsizes a title that has to share the bar; ~30 characters is what fits
+// beside two capsules on a phone. Measure the real widths once the bar can be asked.
+const SHEET_BAR_MAX_CHARS = 30;
+
+/** The title shown in a sheet's bar: dropped when it repeats the main action or would not fit beside both capsules. */
+export function sheetTitleOf(
+  title: string,
+  cancelLabel: string,
+  mainLabel: string | undefined,
+): string {
+  if (mainLabel === undefined) return title;
+  if (title === mainLabel) return "";
+  return cancelLabel.length + title.length + mainLabel.length > SHEET_BAR_MAX_CHARS ? "" : title;
+}

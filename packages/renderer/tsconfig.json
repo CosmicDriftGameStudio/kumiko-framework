@@ -9,5 +9,5 @@
   },
   "references": [{ "path": "../framework" }, { "path": "../locale-de" }],
   "include": ["./src/**/*"],
-  "exclude": ["./src/native/**"]
+  "exclude": ["./src/native/**", "./src/native-ios/**"]
 }

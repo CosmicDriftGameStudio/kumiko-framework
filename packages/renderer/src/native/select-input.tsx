@@ -7,6 +7,7 @@ import { ChoiceList, toChoiceOptions } from "./choice-list.tsx";
 import { FieldLabelContext } from "./field-context.ts";
 import { ActionSheetPresenterContext, choiceSheetOptions } from "./row-action-sheet.ts";
 import { NativeSheet } from "./sheet.tsx";
+import { useSystemControls } from "./system-controls.ts";
 
 // Beyond this the system sheet gets long to scan and the list sheet takes over.
 const SYSTEM_SHEET_MAX_OPTIONS = 8;
@@ -17,35 +18,53 @@ export function NativeSelectInput(props: SelectProps): ReactNode {
   const t = useTranslation();
   const fieldLabel = useContext(FieldLabelContext);
   const presentSheet = useContext(ActionSheetPresenterContext);
+  const { Menu } = useSystemControls();
   const [open, setOpen] = useState(false);
   const options = toChoiceOptions(props.options);
   const current = options.find((option) => option.value === props.value);
+  const field = (
+    <ChoiceField
+      id={props.id}
+      text={current?.label ?? t("kumiko.field.none")}
+      showsPlaceholder={current === undefined}
+      disabled={props.disabled}
+      hasError={props.hasError}
+      open={open}
+      onPress={(row) => {
+        // ponytail: the system menu with a check mark, once the iPhone binding has its own package
+        if (Platform.OS !== "ios" || options.length > SYSTEM_SHEET_MAX_OPTIONS) {
+          setOpen(true);
+          return;
+        }
+        const labels = options.map((option) => option.label);
+        presentSheet(
+          choiceSheetOptions(fieldLabel ?? "", labels, t("kumiko.actions.cancel")),
+          (index) => {
+            const picked = options[index];
+            if (picked !== undefined) props.onChange(picked.value);
+          },
+          row,
+        );
+      }}
+    />
+  );
   return (
     <>
-      <ChoiceField
-        id={props.id}
-        text={current?.label ?? t("kumiko.field.none")}
-        showsPlaceholder={current === undefined}
-        disabled={props.disabled}
-        hasError={props.hasError}
-        open={open}
-        onPress={(row) => {
-          // ponytail: the system menu with a check mark, once the iPhone binding has its own package
-          if (Platform.OS !== "ios" || options.length > SYSTEM_SHEET_MAX_OPTIONS) {
-            setOpen(true);
-            return;
-          }
-          const labels = options.map((option) => option.label);
-          presentSheet(
-            choiceSheetOptions(fieldLabel ?? "", labels, t("kumiko.actions.cancel")),
-            (index) => {
-              const picked = options[index];
-              if (picked !== undefined) props.onChange(picked.value);
-            },
-            row,
-          );
-        }}
-      />
+      {Menu !== undefined && options.length <= SYSTEM_SHEET_MAX_OPTIONS ? (
+        <Menu
+          actions={options.map((option) => ({
+            id: option.value,
+            title: option.label,
+            checked: option.value === props.value,
+            disabled: option.disabled === true,
+          }))}
+          onPick={props.onChange}
+        >
+          {field}
+        </Menu>
+      ) : (
+        field
+      )}
       {/* ponytail: the picker is a second sheet, not a page pushed inside the same sheet; rebuild once sheets get their own stack */}
       <NativeSheet
         visible={open}

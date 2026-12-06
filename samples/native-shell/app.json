@@ -5,8 +5,16 @@
     "version": "0.0.0",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "bundleIdentifier": "rocks.kumiko.nativeshell"
+      "bundleIdentifier": "rocks.kumiko.nativeshell",
+      "infoPlist": {
+        "CFBundleDevelopmentRegion": "de",
+        "CFBundleLocalizations": [
+          "de"
+        ]
+      }
     },
-    "plugins": ["expo-status-bar"]
+    "plugins": [
+      "expo-status-bar"
+    ]
   }
 }

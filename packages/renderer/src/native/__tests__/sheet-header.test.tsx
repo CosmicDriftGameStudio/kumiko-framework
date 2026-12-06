@@ -1,7 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 
 await import("../test-setup/react-native-web-alias.ts");
-const { stackEntryOptions } = await import("../sheet-header.tsx");
+const { sheetTitleOf, stackEntryOptions } = await import("../sheet-header.tsx");
 
 const base = { title: "T", cancelLabel: "Abbrechen", onCancel: () => {} };
 
@@ -17,5 +17,20 @@ describe("stackEntryOptions", () => {
     cancel.onPress();
     expect(onCancel).toHaveBeenCalledTimes(1);
     expect(stackEntryOptions({ ...base, asSheet: false }).unstable_headerLeftItems).toBeUndefined();
+  });
+});
+
+describe("sheetTitleOf", () => {
+  test("keeps a title that fits beside both capsules", () => {
+    expect(sheetTitleOf("Update", "Abbrechen", "Posten")).toBe("Update");
+    expect(sheetTitleOf("Update", "Abbrechen", undefined)).toBe("Update");
+  });
+
+  test("drops a title that repeats the main action", () => {
+    expect(sheetTitleOf("Beheben", "Abbrechen", "Beheben")).toBe("");
+  });
+
+  test("drops a title when cancel, title and main action together exceed the bar", () => {
+    expect(sheetTitleOf("Neuer Vorfall", "Abbrechen", "Vorfall öffnen")).toBe("");
   });
 });

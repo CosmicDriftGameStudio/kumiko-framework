@@ -49,7 +49,9 @@ describe("a row with actions and no opener", () => {
     render(<RowDetailView detail={openedDetail(openDetail)} onActionDone={onActionDone} />);
     screen.getByTestId("row-detail");
     expect(openedDetail(openDetail).title).toBe("Familie Yilmaz");
-    within(screen.getByTestId("row-detail-entry-tenant")).getByText("Familie Yilmaz");
+    // The title is the page's large title, not a line of its own.
+    expect(screen.queryByTestId("row-detail-entry-tenant")).toBeNull();
+    within(screen.getByTestId("row-detail-entry-property")).getByText("Gartenweg 4, Haus");
     within(screen.getByTestId("row-detail-entry-status")).getByText("Gekündigt");
     await act(async () => {
       await userEvent.setup().click(screen.getByTestId("row-detail-action-print"));
@@ -112,6 +114,22 @@ describe("a row with its own opener", () => {
     expect(detail.actions.map((action) => action.id)).toEqual(["open", "print"]);
     detail.actions[0]?.onTrigger(detail.row);
     expect(onRowClick).toHaveBeenCalledWith(LEASE_ROWS[1]);
+  });
+
+  test("the synthetic opener is dropped when an edit action leads to the same screen", async () => {
+    const openDetail = mock((_detail: RowDetail) => {});
+    render(
+      <RowDetailContext value={openDetail}>
+        <NativeDataTable
+          columns={LEASE_COLUMNS}
+          rows={LEASE_ROWS}
+          onRowClick={() => {}}
+          rowActions={[{ id: "edit", label: "Bearbeiten", onTrigger: () => {} }]}
+        />
+      </RowDetailContext>,
+    );
+    await userEvent.setup().click(screen.getByTestId("row-l2-open"));
+    expect(openedDetail(openDetail).actions.map((action) => action.id)).toEqual(["edit"]);
   });
 
   test("a row-click action is the opener itself and is not offered twice", async () => {
@@ -268,6 +286,27 @@ describe("a list that is the screen", () => {
     expect(search?.placeholder).toBe("Suchen");
     search?.onChangeText("api");
     expect(onChange).toHaveBeenCalledWith("api");
+  });
+
+  test("a trailing ellipsis is cut from the system search hint", () => {
+    const { specs } = renderInScreen(
+      <NativeDataTable
+        columns={LEASE_COLUMNS}
+        rows={LEASE_ROWS}
+        toolbarTitle="Vorfälle"
+        toolbarStart={
+          <NativeInput
+            kind="text"
+            id="s"
+            name="s"
+            value=""
+            onChange={() => {}}
+            placeholder="Suchen…"
+          />
+        }
+      />,
+    );
+    expect(specs.at(-1)?.search?.placeholder).toBe("Suchen");
   });
 
   test("outside a navigation the search stays a normal input in the list", () => {

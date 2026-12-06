@@ -12,7 +12,7 @@ import {
   createNativeStackNavigator,
   type NativeStackScreenProps,
 } from "@react-navigation/native-stack";
-import { type ReactNode, useCallback, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useLayoutEffect, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import type { FeatureSchema } from "../app/feature-schema.ts";
 import {
@@ -44,8 +44,8 @@ import {
   type RowDetailStore,
 } from "./row-detail-store.ts";
 import { largeTitleOptions, ScreenHeaderContext } from "./screen-header.ts";
-import { stackEntryOptions } from "./sheet-header.tsx";
-import { SheetHeaderContext } from "./sheet-header-context.ts";
+import { sheetTitleOf, stackEntryOptions } from "./sheet-header.tsx";
+import { SheetHeaderContext, type SheetMainAction } from "./sheet-header-context.ts";
 import { useNativeTheme } from "./theme.tsx";
 
 type ScreenParams = {
@@ -158,6 +158,8 @@ type EntryProps = NativeStackScreenProps<NativeStackParams, "screen"> & {
   readonly renderScreen: (route: NavRoute) => ReactNode;
   readonly presentationFor: ((route: NavRoute) => NativePresentation) | undefined;
   readonly rowDetails: RowDetailStore;
+  readonly title: string;
+  readonly cancelLabel: string;
 };
 
 function RowDetailScreen({
@@ -168,6 +170,10 @@ function RowDetailScreen({
   readonly rowDetails: RowDetailStore;
 }): ReactNode {
   const detail = rowDetails.get(route.params.detailKey);
+  const title = detail?.title;
+  useLayoutEffect(() => {
+    if (title !== undefined) navigation.setOptions({ title });
+  }, [navigation, title]);
   if (detail === undefined) return null;
   // An action that navigated has left this page on its own; only one that stayed puts it back.
   return (
@@ -189,6 +195,8 @@ function StackEntry({
   renderScreen,
   presentationFor,
   rowDetails,
+  title,
+  cancelLabel,
 }: EntryProps): ReactNode {
   const params = route.params;
   const background = useNativeTheme().background;
@@ -210,7 +218,19 @@ function StackEntry({
   );
   const largeTitle = useCallback(() => largeTitleOptions(background), [background]);
   const header = useHeaderBridge(navigation, largeTitle);
-  const sheetStore = useMemo(() => sheetStoreOf(header), [header]);
+  const sheetStore = useMemo(() => {
+    const store = sheetStoreOf(header);
+    let shownMain: string | undefined;
+    return {
+      set: (action: SheetMainAction | null) => {
+        store.set(action);
+        const mainLabel = action?.label;
+        if (mainLabel === shownMain) return;
+        shownMain = mainLabel;
+        navigation.setOptions({ title: sheetTitleOf(title, cancelLabel, mainLabel) });
+      },
+    };
+  }, [header, navigation, title, cancelLabel]);
   const openRowDetail = useCallback(
     (detail: RowDetail) => navigation.navigate("rowDetail", { detailKey: rowDetails.put(detail) }),
     [navigation, rowDetails],
@@ -320,6 +340,8 @@ export function NativeNavigation({
                     renderScreen={renderScreen}
                     presentationFor={presentationFor}
                     rowDetails={rowDetails}
+                    title={titleFor(routeOf(props.route.params))}
+                    cancelLabel={t("kumiko.actions.cancel")}
                   />
                 )}
               </Stack.Screen>

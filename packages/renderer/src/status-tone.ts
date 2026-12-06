@@ -34,6 +34,8 @@ const STATUS_TONE_BY_VALUE: Readonly<Record<string, StatusTone>> = {
   rejected: "bad",
   blocked: "bad",
   critical: "bad",
+  major: "bad",
+  minor: "warn",
 };
 
 const STATUS_TONE_BY_OPTION_TONE: Readonly<Record<SelectOptionTone, StatusBadgeOptionTone>> = {

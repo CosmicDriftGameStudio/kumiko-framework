@@ -10,6 +10,7 @@ import {
   actionSheetOptions,
 } from "./row-action-sheet.ts";
 import { triggerWithConfirm, useReportRowFailure } from "./row-actions.ts";
+import { useSystemControls } from "./system-controls.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 const menuStyles = createThemedStyles((colors) => {
@@ -56,6 +57,7 @@ export function RowMenu({
   const [open, setOpen] = useState(false);
   const reportFailure = useReportRowFailure();
   const presentSheet = useContext(ActionSheetPresenterContext);
+  const { Menu } = useSystemControls();
   // iOS shows the system action sheet; the drawn menu stays for every other platform.
   const openMenu = (): void => {
     if (Platform.OS !== "ios") {
@@ -67,17 +69,38 @@ export function RowMenu({
       if (action !== undefined) triggerWithConfirm(action, row, t, reportFailure);
     });
   };
+  const dots = (
+    <Pressable
+      role="button"
+      accessibilityLabel={t("kumiko.list.row-actions.more")}
+      testID={`${testId}-menu`}
+      style={styles.iconButton}
+      onPress={Menu === undefined ? openMenu : undefined}
+    >
+      <Text style={styles.dots}>•••</Text>
+    </Pressable>
+  );
+  if (Menu !== undefined) {
+    return (
+      <Menu
+        actions={actions.map((action) => ({
+          id: action.id,
+          title: action.label,
+          destructive: action.style === "danger",
+          disabled: action.isDisabled?.(row) === true,
+        }))}
+        onPick={(id) => {
+          const action = actions.find((candidate) => candidate.id === id);
+          if (action !== undefined) triggerWithConfirm(action, row, t, reportFailure);
+        }}
+      >
+        {dots}
+      </Menu>
+    );
+  }
   return (
     <>
-      <Pressable
-        role="button"
-        accessibilityLabel={t("kumiko.list.row-actions.more")}
-        testID={`${testId}-menu`}
-        style={styles.iconButton}
-        onPress={openMenu}
-      >
-        <Text style={styles.dots}>•••</Text>
-      </Pressable>
+      {dots}
       <Modal transparent visible={open} animationType="none" onRequestClose={() => setOpen(false)}>
         <Pressable style={styles.backdrop} onPress={() => setOpen(false)}>
           <View role="menu" style={styles.sheet}>

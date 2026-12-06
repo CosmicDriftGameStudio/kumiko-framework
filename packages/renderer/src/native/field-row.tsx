@@ -25,6 +25,7 @@ export const fieldRowStyles = createThemedStyles((colors) => {
       ...font,
     },
     labelError: { color: colors.destructive },
+    locked: { flex: 1, fontSize: FIELD_FONT_SIZE, color: colors.mutedForeground, ...font },
     value: {
       flex: 1,
       flexDirection: "row",
@@ -75,4 +76,20 @@ export function useInputPlaceholder(explicit: string | undefined): string | unde
     return explicit ?? t?.("kumiko.field.required-placeholder");
   }
   return explicit;
+}
+
+/** A locked line reads as one sentence, "Name: value"; the required star is for fields to fill in. */
+export function LockedFieldRow({
+  chrome,
+  text,
+}: {
+  readonly chrome: FieldChrome;
+  readonly text: string;
+}): ReactNode {
+  const styles = useThemedStyles(fieldRowStyles);
+  return (
+    <View style={styles.row}>
+      <Text nativeID={chrome.labelId} style={styles.locked}>{`${chrome.label}: ${text}`}</Text>
+    </View>
+  );
 }
