@@ -1,0 +1,29 @@
+appId: host.exp.Exponent
+---
+- runFlow: login.yaml
+- tapOn: Offene Vorfälle
+- takeScreenshot: 20-vorfaelle-vorher
+# The incident is opened over the API by a second session; the open list has to show it on its own.
+- runScript:
+    file: open-incident.js
+    env:
+      SERVER: ${SERVER}
+      EMAIL: ${EMAIL}
+      PASSWORD: ${PASSWORD}
+# The card reads as one accessibility label, so the title is matched inside it.
+- extendedWaitUntil:
+    visible: ".*${output.incidentTitle}.*"
+    timeout: 15000
+- takeScreenshot: 21-vorfall-von-selbst
+- tapOn:
+    point: 9%,9%
+- scrollUntilVisible:
+    element: Abmelden
+    timeout: 30000
+    speed: 80
+- takeScreenshot: 21b-menue-ende-abmelden
+- tapOn: Abmelden
+- extendedWaitUntil:
+    visible: Anmelden
+    timeout: 10000
+- takeScreenshot: 22-abgemeldet

@@ -18,19 +18,6 @@ describe("createNativePrimitives", () => {
     const required = Object.keys(defaultPrimitives).filter((name) => name !== "Chart");
     expect(required.filter((name) => !native.includes(name))).toEqual([]);
   });
-
-  test("only Button, DataTable, Text and Heading are real, every other entry is a placeholder", () => {
-    const registry = createNativePrimitives();
-    const placeholders = Object.entries(registry)
-      .filter(([, component]) => String(component.displayName).startsWith("NativePlaceholder("))
-      .map(([name]) => name);
-    expect(Object.keys(registry).filter((name) => !placeholders.includes(name))).toEqual([
-      "Button",
-      "DataTable",
-      "Text",
-      "Heading",
-    ]);
-  });
 });
 
 describe("placeholders", () => {

@@ -3,7 +3,7 @@
     "name": "Kumiko Native Shell",
     "slug": "kumiko-native-shell",
     "version": "0.0.0",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "ios": {
       "bundleIdentifier": "rocks.kumiko.nativeshell"
     },

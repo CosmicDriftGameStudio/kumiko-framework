@@ -16,6 +16,7 @@
 
 import { ChevronsUpDown } from "lucide-react";
 import type { ReactNode } from "react";
+import { workspaceLabel } from "../../app/workspace-access.ts";
 import type { WorkspaceSchema } from "../../index.ts";
 import { useTranslation } from "../../index.ts";
 import {
@@ -26,11 +27,6 @@ import {
   DropdownMenuTrigger,
 } from "../primitives/dropdown-menu.tsx";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar.tsx";
-
-export function workspaceLabel(t: (key: string) => string, workspace: WorkspaceSchema): string {
-  const { label } = workspace.definition;
-  return label.includes(".") ? t(label) : label;
-}
 
 export type WorkspaceSwitcherProps = {
   readonly workspaces: readonly WorkspaceSchema[];

@@ -739,3 +739,15 @@ Plan, measurements and the order of implementation are in `docs/plans/native-app
 ### 2026-12-05 The native binding is a workspace-only subpath until its dist build is isolated
 
 `@cosmicdrift/kumiko-renderer/native` is listed in the package's `kumiko.workspaceOnlyExports`: it resolves inside the workspace, `tsconfig.build.json` excludes `src/native`, and the published package neither contains it nor declares React Native as a peer. Two things stand in the way of publishing it. React Native's ambient types redefine `setTimeout` and `setInterval` to return a number, and the dist build compiles one program per package with its dependencies as source, so server code of the framework stops type-checking and declarations of the web layer could change. And check:dist imports every published subpath under Node and Bun, where React Native does not load even when installed, so `kumiko.optionalPeerExports` does not fit. The subpath is published with the Expo template (package F5 of `docs/plans/native-app-aus-dem-schema.md`), together with a check:dist consumer that bundles with Metro.
+
+### 2026-12-06 The native shell reuses the app's theme, translations and live stream
+
+**The native shell reads the same `AppTheme` as the web.** The type lives in the neutral part of the renderer; the native binding maps it onto its own flat theme and follows the system appearance unless `defaultColorScheme` fixes one. An app does not declare a second set of colors for its native app.
+
+**The language follows the device, there is no switcher in the app.** The device language is reduced to the languages the app passes translations for, with English as fallback, and goes to the server as `X-Locale`. A switcher inside the app would be a second place next to the system setting, which iOS offers per app.
+
+**The live channel has one neutral core and one transport per platform.** Reconnect, stall detection and the end of the session are decided in `createLiveEventChannel`; the web binds `EventSource`, the native binding reads the same `/api/sse` stream through `XMLHttpRequest`, because React Native has no `EventSource` and a dependency for it was not needed. The server stays unchanged.
+
+**Until device storage exists, the session lives in memory.** The shell asks for sign-in again after a restart; the keychain comes with the device interfaces (F5 of `docs/plans/native-app-aus-dem-schema.md`).
+
+Color values the native binding can use are hex, `rgb()` and `hsl()`. React Native throws on anything else (`oklch()`, `var()`), so such a value keeps the default palette for that color; the apps that set an app theme today (solon, show-pony) use hex only.

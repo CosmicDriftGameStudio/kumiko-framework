@@ -1,0 +1,105 @@
+import { type ReactNode, useMemo, useState } from "react";
+import type { AppSchema } from "../app/feature-schema.ts";
+import { buildNavRegistrySliceForApp } from "../app/nav-registry-slice.ts";
+import { screenTitleKey } from "../app/shell-breadcrumb.ts";
+import {
+  allowedNavQnsFor,
+  filterByAccess,
+  resolveActiveWorkspaceId,
+} from "../app/workspace-access.ts";
+import { type NavNode, resolveNavigation } from "../headless/index.ts";
+import { lastSegment, useTranslation } from "../index.ts";
+import { HomeList, type WorkspaceChoice } from "./native-home.tsx";
+import { GapFooter, ScreenEntry } from "./native-screen-entry.tsx";
+import type { NativeAppUser } from "./native-session.ts";
+import { NativeNavigation } from "./navigation.tsx";
+import { ScreenTitleContext } from "./screen-title-context.ts";
+import { HOME_SCREEN_ID } from "./shell-shared.ts";
+
+function collectScreenLabels(nodes: readonly NavNode[], into: Map<string, string>): void {
+  for (const node of nodes) {
+    if (node.screen !== undefined) into.set(lastSegment(node.screen), node.label);
+    collectScreenLabels(node.children, into);
+  }
+}
+
+// A screen outside the menu (an action form opened from a row) has no nav label; its own title key names it.
+function screenTitle(
+  screenId: string,
+  labels: ReadonlyMap<string, string>,
+  t: (key: string) => string,
+): string {
+  const label = labels.get(screenId);
+  if (label !== undefined) return t(label);
+  const key = screenTitleKey(screenId);
+  const title = t(key);
+  return title === key ? screenId : title;
+}
+
+// One declared workspace is no choice: the nav stays unfiltered, as before workspaces existed here.
+function declaresWorkspaceChoice(app: AppSchema): boolean {
+  return (app.workspaces?.length ?? 0) > 1;
+}
+
+function useWorkspaceNavigation(
+  app: AppSchema,
+  user: NativeAppUser,
+): { readonly nodes: readonly NavNode[]; readonly choice: WorkspaceChoice | undefined } {
+  const visible = useMemo(() => filterByAccess(app.workspaces ?? [], user.roles), [app, user]);
+  const [chosenId, setChosenId] = useState<string | undefined>(undefined);
+  const activeId = resolveActiveWorkspaceId(visible, chosenId, undefined);
+  const nodes = useMemo(() => {
+    const active = visible.find((workspace) => workspace.definition.id === activeId);
+    return resolveNavigation({
+      source: buildNavRegistrySliceForApp(
+        app,
+        declaresWorkspaceChoice(app) ? allowedNavQnsFor(app, active) : undefined,
+      ),
+      user,
+    });
+  }, [app, user, visible, activeId]);
+  const choice =
+    visible.length > 1 ? { workspaces: visible, activeId, onSelect: setChosenId } : undefined;
+  return { nodes, choice };
+}
+
+export function NativeShell({
+  app,
+  user,
+  showGaps,
+  onSignOut,
+}: {
+  readonly app: AppSchema;
+  readonly user: NativeAppUser;
+  readonly showGaps: boolean;
+  readonly onSignOut: () => void;
+}): ReactNode {
+  const t = useTranslation();
+  const { nodes, choice } = useWorkspaceNavigation(app, user);
+  const labels = useMemo(() => {
+    const byScreen = new Map<string, string>();
+    collectScreenLabels(nodes, byScreen);
+    return byScreen;
+  }, [nodes]);
+  return (
+    <NativeNavigation
+      initialRoute={{ screenId: HOME_SCREEN_ID }}
+      features={app.features}
+      titleFor={(route) =>
+        route.screenId === HOME_SCREEN_ID
+          ? t("kumiko.native.menu")
+          : screenTitle(route.screenId, labels, t)
+      }
+      renderScreen={(route) =>
+        route.screenId === HOME_SCREEN_ID ? (
+          <HomeList nodes={nodes} workspaceChoice={choice} onSignOut={onSignOut} />
+        ) : (
+          <ScreenTitleContext value={screenTitle(route.screenId, labels, t)}>
+            <ScreenEntry app={app} route={route} />
+          </ScreenTitleContext>
+        )
+      }
+      footer={showGaps ? <GapFooter /> : undefined}
+    />
+  );
+}

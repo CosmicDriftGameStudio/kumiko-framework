@@ -1,7 +1,18 @@
 import type { PrimitivesRegistry } from "../primitives.tsx";
+import { NativeBanner } from "./banner.tsx";
 import { NativeButton } from "./button.tsx";
+import { NativeCard } from "./card.tsx";
 import { NativeDataTable } from "./data-table.tsx";
+import { NativeEmptyState } from "./empty-state.tsx";
+import { NativeField, NativeForm, NativeSection } from "./form.tsx";
+import { NativeGrid, NativeGridCell } from "./grid.tsx";
+import { NativeInput } from "./input.tsx";
+import { NativeKeyValueList } from "./key-value-list.tsx";
+import { NativeLink } from "./link.tsx";
+import { NativeMetric } from "./metric.tsx";
 import { createPlaceholder } from "./placeholders.tsx";
+import { NativeProgress } from "./progress.tsx";
+import { NativeStatusBadge } from "./status-badge.tsx";
 import { NativeHeading, NativeText } from "./text.tsx";
 
 // StepList stays a placeholder until its selection logic lives in a neutral module.
@@ -12,15 +23,15 @@ export function createNativePrimitives(): PrimitivesRegistry {
     Button: NativeButton,
     DataTable: NativeDataTable,
     StepList: createPlaceholder("StepList"),
-    Banner: createPlaceholder("Banner"),
-    Field: createPlaceholder("Field"),
-    Input: createPlaceholder("Input"),
+    Banner: NativeBanner,
+    Field: NativeField,
+    Input: NativeInput,
     EmbeddedListInput: createPlaceholder("EmbeddedListInput"),
-    Form: createPlaceholder("Form"),
-    Section: createPlaceholder("Section"),
-    Card: createPlaceholder("Card"),
-    Grid: createPlaceholder("Grid"),
-    GridCell: createPlaceholder("GridCell"),
+    Form: NativeForm,
+    Section: NativeSection,
+    Card: NativeCard,
+    Grid: NativeGrid,
+    GridCell: NativeGridCell,
     Text: NativeText,
     Heading: NativeHeading,
     Dialog: createPlaceholder("Dialog"),
@@ -29,16 +40,16 @@ export function createNativePrimitives(): PrimitivesRegistry {
     Lightbox: createPlaceholder("Lightbox"),
     ConfigSourceBadge: createPlaceholder("ConfigSourceBadge"),
     ConfigCascadeView: createPlaceholder("ConfigCascadeView"),
-    Link: createPlaceholder("Link"),
-    Progress: createPlaceholder("Progress"),
+    Link: NativeLink,
+    Progress: NativeProgress,
     StepBar: createPlaceholder("StepBar"),
     WizardStepGroup: createPlaceholder("WizardStepGroup"),
     Tabs: createPlaceholder("Tabs"),
-    StatusBadge: createPlaceholder("StatusBadge"),
-    Metric: createPlaceholder("Metric"),
+    StatusBadge: NativeStatusBadge,
+    Metric: NativeMetric,
     JsonView: createPlaceholder("JsonView"),
     FileValueList: createPlaceholder("FileValueList"),
-    KeyValueList: createPlaceholder("KeyValueList"),
+    KeyValueList: NativeKeyValueList,
     FillContainer: createPlaceholder("FillContainer"),
     PageHeader: createPlaceholder("PageHeader"),
     MetricBand: createPlaceholder("MetricBand"),
@@ -52,6 +63,6 @@ export function createNativePrimitives(): PrimitivesRegistry {
     CopyButton: createPlaceholder("CopyButton"),
     ShareButton: createPlaceholder("ShareButton"),
     PromoPanel: createPlaceholder("PromoPanel"),
-    EmptyState: createPlaceholder("EmptyState"),
+    EmptyState: NativeEmptyState,
   };
 }

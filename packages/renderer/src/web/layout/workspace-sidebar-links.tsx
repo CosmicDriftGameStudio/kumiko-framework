@@ -3,17 +3,13 @@
 
 import { ArrowLeft, type Folder } from "lucide-react";
 import type { ReactNode } from "react";
+import { workspaceLabel } from "../../app/workspace-access.ts";
 import type { WorkspaceSchema } from "../../index.ts";
 import { useTranslation } from "../../index.ts";
 import { NAV_ICONS } from "../icons.tsx";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar.tsx";
-import { workspaceLabel } from "./workspace-switcher.tsx";
 
 const ICON_LOOKUP: Readonly<Record<string, typeof Folder | undefined>> = NAV_ICONS;
-
-export function isFooterWorkspace(workspace: WorkspaceSchema): boolean {
-  return workspace.definition.placement === "sidebar-footer";
-}
 
 export function WorkspaceFooterLinks({
   workspaces,

@@ -1,5 +1,15 @@
 import { createContext, type ReactNode, useContext, useMemo } from "react";
+import { useColorScheme } from "react-native";
+import type { DefaultColorScheme } from "../app/app-theme.ts";
+import type { NativeColorScheme } from "./app-theme.ts";
 import { COLORS, type NativeTheme } from "./palette.ts";
+
+/** "auto" or no preference follows the device; "light" and "dark" force. */
+export function useNativeColorScheme(preference?: DefaultColorScheme): NativeColorScheme {
+  const device = useColorScheme();
+  if (preference === "light" || preference === "dark") return preference;
+  return device === "dark" ? "dark" : "light";
+}
 
 const ThemeContext = createContext<NativeTheme>(COLORS);
 

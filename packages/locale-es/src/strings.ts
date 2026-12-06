@@ -1152,6 +1152,32 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.nav.expand": "Expandir",
   "kumiko.nav.language": "Idioma",
   "kumiko.nav.search": "Buscar en la navegación…",
+  "kumiko.native.menu": "Menú",
+  "kumiko.native.gaps.none": "No hay huecos en esta pantalla.",
+  "kumiko.native.gaps.some": "Aún no es nativo ({count}): {names}",
+  "kumiko.native.screenCrashed": "La pantalla se ha bloqueado: {message}",
+  "kumiko.native.retry": "Reintentar",
+  "kumiko.native.reload": "Recargar",
+  "kumiko.native.loading": "Cargando la aplicación …",
+  "kumiko.native.unauthorized": "Esta cuenta no puede abrir la aplicación.",
+  "kumiko.native.loadFailed":
+    "No se pudo cargar la aplicación. Comprueba que el servidor esté en marcha.",
+  "kumiko.native.signOut": "Cerrar sesión",
+  "kumiko.native.workspaces": "Espacios de trabajo",
+  "kumiko.native.signIn.title": "Iniciar sesión",
+  "kumiko.native.signIn.email": "Correo electrónico",
+  "kumiko.native.signIn.password": "Contraseña",
+  "kumiko.native.signIn.submit": "Iniciar sesión",
+  "kumiko.native.signIn.wrongCredentials":
+    "El correo electrónico o la contraseña no son correctos.",
+  "kumiko.native.signIn.noMembership": "Esta cuenta no tiene acceso a esta aplicación.",
+  "kumiko.native.signIn.accountLocked": "La cuenta está bloqueada. Inténtalo de nuevo más tarde.",
+  "kumiko.native.signIn.rateLimited":
+    "Demasiados intentos. Espera un momento y vuelve a intentarlo.",
+  "kumiko.native.signIn.mfaRequired":
+    "Esta cuenta necesita un segundo factor (MFA). La shell aún no puede solicitarlo.",
+  "kumiko.native.signIn.unexpected":
+    "No se pudo iniciar sesión. Comprueba que el servidor esté en marcha.",
   "kumiko.notifications.label": "Notificaciones",
   "kumiko.notifications.labelUnread": "Notificaciones, {count} sin leer",
   "kumiko.notifications.title": "Notificaciones",

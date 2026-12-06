@@ -1,10 +1,10 @@
 # Native shell
 
-A generic native shell: it signs in against a Kumiko server, fetches the schema from `GET /api/schema` and renders the app's screens with the native renderer (`KumikoNativeApp` from `@cosmicdrift/kumiko-renderer/native`). It contains no code of the app it shows. Where a native building block is missing it draws a labelled placeholder and reports it: the footer lists the placeholders of the open screen, and a line `KUMIKO_NATIVE_GAPS {"screen":"...","missing":[...]}` goes to the console for a run to collect.
+A generic native shell: it signs in against a Kumiko server, fetches the schema from `GET /api/schema` and renders the app's screens with the native renderer (`KumikoNativeRoot` from `@cosmicdrift/kumiko-renderer/native`, which also holds the sign-in). It contains no code of the app it shows. Where a native building block is missing it draws a labelled placeholder and reports it: the footer lists the placeholders of the open screen, and a line `KUMIKO_NATIVE_GAPS {"screen":"...","missing":[...]}` goes to the console for a run to collect.
 
 It is the draft of the later template for a Kumiko app's native client and the on-device check for the native layer. This folder is not a workspace member and has its own `node_modules` and `bun.lock`.
 
-`type: "custom"` screens have no native counterpart unless `customScreens` is passed to `KumikoNativeApp`; this shell registers none, so each shows a placeholder and is reported as `custom:<id>`.
+`type: "custom"` screens have no native counterpart unless `customScreens` is passed to `KumikoNativeRoot`; this shell registers none, so each shows a placeholder and is reported as `custom:<id>`.
 
 ## 1. Start a server
 
@@ -28,6 +28,8 @@ EXPO_PUBLIC_KUMIKO_SERVER=http://127.0.0.1:4178 bunx expo start --port 8083
 ```
 
 - `app-tokens.json` is not checked in. Replace its content with the app's design tokens (`color.light.*`, same shape as the example) to get the app's look.
+- `EXPO_PUBLIC_KUMIKO_APP_NAME` is the name shown above the sign-in title; without it `expo.name` from `app.json` applies.
+- `EXPO_PUBLIC_KUMIKO_LOCALE` (for example `de`) fixes the language, otherwise the device language applies; the Maestro flows expect German.
 - A phone needs the Mac's LAN address instead of `127.0.0.1`, the Android emulator uses `10.0.2.2`.
 - The simulator opens the shell through Expo Go or a dev build. The Maestro flows target Expo Go (`appId: host.exp.Exponent`).
 
@@ -41,10 +43,10 @@ maestro test .maestro/ps.yaml \
   --debug-output ~/maestro-debug/native-shell
 ```
 
-`ps-rest.yaml` and `ps-wartung.yaml` run the same way. Always pass `--debug-output`: without it Maestro writes about 200 MB of logs per run into `~/.maestro/tests`.
+`ps-rest.yaml` and `ps-wartung.yaml` run the same way. `ps-live.yaml` opens an incident through the API and waits for the list to show it on its own, `ps-toast.yaml` lets a second session win a race so the device's action fails with a toast, and `ps-dark.yaml` takes the same screens with the simulator in dark appearance. Always pass `--debug-output`: without it Maestro writes about 200 MB of logs per run into `~/.maestro/tests`.
 
 The iOS "Save Password?" sheet belongs to another process and is invisible to the view hierarchy, so the flows tap "Not Now" by position (`32%,63%`). Check that point on the device in use.
 
 ## Tests
 
-`bun test src` covers the login reply handling.
+Sign-in, sign-out, language choice and workspace rules are tested in the renderer (`packages/renderer/src/native/__tests__`); `bun test src` covers the sample's own code.

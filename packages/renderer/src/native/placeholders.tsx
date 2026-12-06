@@ -11,6 +11,7 @@ import {
 } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import type { GapCollector } from "./gaps.ts";
+import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 const GapCollectorContext = createContext<GapCollector | undefined>(undefined);
@@ -32,6 +33,12 @@ export function useReportGap(name: string): void {
   }, [collector, name]);
 }
 
+/** Renders nothing; reports a prop the native binding cannot show, only while it is mounted. */
+export function ReportGap({ name }: { readonly name: string }): ReactNode {
+  useReportGap(name);
+  return null;
+}
+
 export function useGapNames(collector: GapCollector): readonly string[] {
   return useSyncExternalStore(collector.subscribe, collector.names);
 }
@@ -42,14 +49,18 @@ const placeholderStyles = createThemedStyles((colors) =>
       borderWidth: 1,
       borderStyle: "dashed",
       borderColor: colors.borderStrong,
-      borderRadius: 6,
+      borderRadius: radiusScale(colors.radius).md,
       marginVertical: 4,
       marginHorizontal: 12,
       padding: 6,
       gap: 4,
     },
-    label: { fontSize: 11, color: colors.mutedForeground },
-    text: { fontSize: 14, color: colors.foreground },
+    label: {
+      fontSize: 11,
+      color: colors.mutedForeground,
+      ...fontFamilyStyle(colors.fontFamily),
+    },
+    text: { fontSize: 14, color: colors.foreground, ...fontFamilyStyle(colors.fontFamily) },
   }),
 );
 
@@ -101,8 +112,13 @@ export function createPlaceholder<TProps>(name: string): ComponentType<TProps> {
 const customPlaceholderStyles = createThemedStyles((colors) =>
   StyleSheet.create({
     box: { padding: 24, gap: 6 },
-    title: { fontSize: 16, fontWeight: "600", color: colors.foreground },
-    id: { fontSize: 12, color: colors.mutedForeground },
+    title: {
+      fontSize: 16,
+      fontWeight: "600",
+      color: colors.foreground,
+      ...fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily),
+    },
+    id: { fontSize: 12, color: colors.mutedForeground, ...fontFamilyStyle(colors.fontFamily) },
   }),
 );
 

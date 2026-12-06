@@ -1,0 +1,20 @@
+appId: host.exp.Exponent
+---
+# Run with the simulator in dark appearance: xcrun simctl ui <udid> appearance dark
+- runFlow: login.yaml
+- takeScreenshot: 30-menue-dunkel
+- tapOn: Komponente + Monitor
+- extendedWaitUntil:
+    visible: Hinzufügen
+    timeout: 10000
+- takeScreenshot: 31-formular-dunkel
+- tapOn:
+    point: 9%,9%
+- scrollUntilVisible:
+    element: Geplante Wartung
+    timeout: 20000
+- tapOn: Geplante Wartung
+- extendedWaitUntil:
+    visible: Wartung planen
+    timeout: 10000
+- takeScreenshot: 32-liste-dunkel

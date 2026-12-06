@@ -15,6 +15,14 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "errors.validation.hidden_row_removed":
     "Eine Zeile enthält Inhalte, die Sie nicht sehen dürfen, und kann daher nicht entfernt werden.",
   "kumiko.screen.forbidden": "Sie haben keinen Zugriff auf diese Seite.",
+  "kumiko.native.loadFailed":
+    "Die App konnte nicht geladen werden. Prüfen Sie, ob der Server läuft.",
+  "kumiko.native.signIn.accountLocked":
+    "Das Konto ist gesperrt. Versuchen Sie es später noch einmal.",
+  "kumiko.native.signIn.rateLimited":
+    "Zu viele Versuche. Warten Sie kurz und versuchen Sie es noch einmal.",
+  "kumiko.native.signIn.unexpected":
+    "Die Anmeldung hat nicht geklappt. Prüfen Sie, ob der Server läuft.",
   "letter-foundation.errors.documentRejected":
     "Das Dokument kann nicht als Brief verschickt werden. Prüfen Sie Seitenformat (A4, Hochformat) und Dateigröße.",
   "letter-foundation.errors.providerBusy":

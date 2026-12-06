@@ -1,0 +1,91 @@
+import { describe, expect, test } from "bun:test";
+import type { FetchLike } from "../../live/index.ts";
+import { interpretSignInReply, signIn, signInMessageKey } from "../sign-in.ts";
+
+type Call = { readonly url: string; readonly init: RequestInit | undefined };
+
+function recordingFetch(status: number, body: unknown): { send: FetchLike; calls: Call[] } {
+  const calls: Call[] = [];
+  const send: FetchLike = async (url, init) => {
+    calls.push({ url, init });
+    return { status, json: async () => body } as unknown as Response;
+  };
+  return { send, calls };
+}
+
+describe("interpretSignInReply", () => {
+  test("a successful reply carries token and user roles", () => {
+    expect(
+      interpretSignInReply(200, {
+        isSuccess: true,
+        token: "t-1",
+        user: { id: "u-1", tenantId: "x", roles: ["Admin", "TenantAdmin"] },
+      }),
+    ).toEqual({
+      kind: "signed-in",
+      session: { token: "t-1", user: { id: "u-1", roles: ["Admin", "TenantAdmin"] } },
+    });
+  });
+
+  test("401 is wrong credentials", () => {
+    expect(interpretSignInReply(401, null)).toEqual({ kind: "wrong-credentials" });
+  });
+
+  test("a reply without roles is unexpected", () => {
+    expect(interpretSignInReply(200, { isSuccess: true, token: "t", user: { id: "u" } })).toEqual({
+      kind: "unexpected",
+    });
+  });
+
+  test("MFA is reported, not treated as a sign-in", () => {
+    expect(interpretSignInReply(200, { isSuccess: true, mfaRequired: true })).toEqual({
+      kind: "mfa-required",
+    });
+  });
+
+  test("every failure has its own message key", () => {
+    const keys = [
+      { kind: "wrong-credentials" },
+      { kind: "no-membership" },
+      { kind: "account-locked" },
+      { kind: "rate-limited" },
+      { kind: "mfa-required" },
+      { kind: "unexpected" },
+    ] as const;
+    expect(new Set(keys.map(signInMessageKey)).size).toBe(keys.length);
+  });
+});
+
+describe("signIn", () => {
+  test("posts the trimmed email without cookies and with the locale", async () => {
+    const { send, calls } = recordingFetch(200, {
+      isSuccess: true,
+      token: "t",
+      user: { id: "u", roles: [] },
+    });
+    const outcome = await signIn({
+      serverUrl: "http://srv",
+      email: "  a@b.de ",
+      password: "pw",
+      locale: "de",
+      send,
+    });
+
+    expect(outcome.kind).toBe("signed-in");
+    const call = calls[0];
+    expect(call?.url).toBe("http://srv/api/auth/login");
+    expect(call?.init?.method).toBe("POST");
+    expect(call?.init?.credentials).toBe("omit");
+    expect(new Headers(call?.init?.headers).get("x-locale")).toBe("de");
+    expect(JSON.parse(String(call?.init?.body))).toEqual({ email: "a@b.de", password: "pw" });
+  });
+
+  test("a network error is unexpected, not a throw", async () => {
+    const send: FetchLike = async () => {
+      throw new Error("offline");
+    };
+    expect(await signIn({ serverUrl: "http://srv", email: "a", password: "b", send })).toEqual({
+      kind: "unexpected",
+    });
+  });
+});

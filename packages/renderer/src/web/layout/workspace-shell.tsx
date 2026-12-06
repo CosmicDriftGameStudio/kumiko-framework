@@ -32,6 +32,13 @@
 import { isUiAccessGranted } from "@cosmicdrift/kumiko-framework/ui-types";
 import { type ReactNode, useCallback, useLayoutEffect, useMemo } from "react";
 import { parseTargetFromSearchParams } from "../../app/target-url.ts";
+import {
+  allowedNavQnsFor,
+  filterByAccess,
+  isFooterWorkspace,
+  resolveActiveWorkspaceId,
+  resolveDefaultId,
+} from "../../app/workspace-access.ts";
 import { bySortKey } from "../../headless/nav/resolve.ts";
 import type { AppSchema, FeatureSchema, WorkspaceSchema } from "../../index.ts";
 import {
@@ -75,11 +82,7 @@ import {
 import { usePersistedSidebarOpen } from "./sidebar-open-state.ts";
 import { SidebarPanelProvider, useSidebarPanelHost } from "./sidebar-panel.tsx";
 import { WorkspaceNote } from "./workspace-note.tsx";
-import {
-  isFooterWorkspace,
-  WorkspaceBackHeader,
-  WorkspaceFooterLinks,
-} from "./workspace-sidebar-links.tsx";
+import { WorkspaceBackHeader, WorkspaceFooterLinks } from "./workspace-sidebar-links.tsx";
 import { WorkspaceSwitcher } from "./workspace-switcher.tsx";
 
 export type WorkspaceShellUser = {
@@ -163,15 +166,10 @@ export function WorkspaceShell({
   // healing useEffect. If the URL points at a workspace the user can no
   // longer access (e.g. after a tenant-switch), the chain falls through
   // to the resolveDefaultId fallback.
-  const activeId = useMemo(() => {
-    if (
-      routeWorkspaceId !== undefined &&
-      visible.some((ws) => ws.definition.id === routeWorkspaceId)
-    ) {
-      return routeWorkspaceId;
-    }
-    return resolveDefaultId(visible, initialWorkspaceId);
-  }, [routeWorkspaceId, visible, initialWorkspaceId]);
+  const activeId = useMemo(
+    () => resolveActiveWorkspaceId(visible, routeWorkspaceId, initialWorkspaceId),
+    [routeWorkspaceId, visible, initialWorkspaceId],
+  );
 
   const handleSelect = useCallback(
     (id: string) => {
@@ -246,12 +244,10 @@ export function WorkspaceShell({
   //     shouldn't see, e.g. admin entries to a driver after a role change.
   //   * Schema doesn't declare workspaces at all → undefined (no filter).
   //     Apps that haven't opted into workspaces yet get every nav as before.
-  const allowedNavQns = useMemo(() => {
-    const hasWorkspaceMode = app.workspaces !== undefined && app.workspaces.length > 0;
-    if (!hasWorkspaceMode) return undefined;
-    if (activeWorkspace === undefined) return new Set<string>();
-    return new Set(activeWorkspace.navMembers);
-  }, [app.workspaces, activeWorkspace]);
+  const allowedNavQns = useMemo(
+    () => allowedNavQnsFor(app, activeWorkspace),
+    [app, activeWorkspace],
+  );
 
   const { switcher, footerLinks, hasFooterLinks } = useWorkspaceSidebarSlots({
     visible,
@@ -469,21 +465,7 @@ function useWorkspaceSidebarSlots({
 
 // --- helpers (exported for tests) ---
 
-export function filterByAccess(
-  workspaces: readonly WorkspaceSchema[],
-  userRoles: readonly string[] | undefined,
-): readonly WorkspaceSchema[] {
-  return [...workspaces]
-    .filter((ws) => isUiAccessGranted(ws.definition.access, userRoles))
-    .sort(byOrderThenInsertion);
-}
-
-function byOrderThenInsertion(a: WorkspaceSchema, b: WorkspaceSchema): number {
-  // Missing `order` sorts last; ties keep insertion order via stable sort.
-  const ao = a.definition.order ?? Number.POSITIVE_INFINITY;
-  const bo = b.definition.order ?? Number.POSITIVE_INFINITY;
-  return ao - bo;
-}
+export { filterByAccess, resolveDefaultId };
 
 /** Who may see an entry: `roles` are checked against `nav.access`, and with `allowedNavQns`
  *  only listed entries count, exactly as NavTree filters. */
@@ -555,22 +537,6 @@ export function firstNavScreenId(
     if (found !== "") return found;
   }
   return "";
-}
-
-export function resolveDefaultId(
-  visible: readonly WorkspaceSchema[],
-  preferredShortId: string | undefined,
-): string | undefined {
-  // 1. Caller-pinned preference (URL or test prop) wins if it's accessible.
-  if (preferredShortId !== undefined) {
-    const match = visible.find((ws) => ws.definition.id === preferredShortId);
-    if (match !== undefined) return match.definition.id;
-  }
-  // 2. Engine-declared default if accessible.
-  const defaulted = visible.find((ws) => ws.definition.default === true);
-  if (defaulted !== undefined) return defaulted.definition.id;
-  // 3. First workspace the user can see; footer workspaces are only entered on purpose.
-  return (visible.find((ws) => !isFooterWorkspace(ws)) ?? visible[0])?.definition.id;
 }
 
 // Prefers the active workspace so a screen listed in several keeps the user where they are.

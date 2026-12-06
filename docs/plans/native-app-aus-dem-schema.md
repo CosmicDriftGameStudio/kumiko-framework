@@ -1,14 +1,15 @@
 ---
-status: idea
-verified: 2026-12-05
-next: "Tracking-Issue mit der Checkliste aus Abschnitt 8.2 anlegen, dann F1, F2 und F3 starten. Aus Phase 0 offen: Android-Entwurf (vor F4)."
+status: in-progress
+verified: 2026-12-06
+issue: kumiko-framework#4480
+next: "F5 (Geräte-Schnittstellen, Expo-Vorlage), danach M1 und M2. F4 wartet auf den Android-Entwurf (P5)."
 ---
 
 # Native App aus dem Schema
 
 Jede Kumiko-App soll ihre native App aus dem eigenen Code bauen können, ohne eine zweite App zu schreiben. Der Server liefert die Beschreibung der Masken als Schema, eine Hülle im Framework zeichnet daraus die App mit den Elementen des Systems. Dieser Plan hält fest, was dafür entschieden ist, was gemessen wurde und in welcher Reihenfolge gebaut wird.
 
-Gebaut ist davon nichts. Es gibt einen lokalen Spike (Worktree `native-spike` im Workspace-Root, Branch `spike/native-button`) mit drei Probe-Apps: `samples/native-probe` für einzelne Bausteine, `samples/native-shell` als generische Hülle und `samples/native-draft` als Gestaltungs-Entwurf. Der Spike wird nicht gemergt.
+Gebaut sind das Fundament (F1 bis F3) und die Hülle (F6), der Stand je Paket steht in Abschnitt 8.2. Daneben gibt es einen lokalen Spike (Worktree `native-spike` im Workspace-Root, Branch `spike/native-button`) mit drei Probe-Apps: `samples/native-probe` für einzelne Bausteine, `samples/native-shell` als generische Hülle und `samples/native-draft` als Gestaltungs-Entwurf. Der Spike wird nicht gemergt.
 
 Auslöser ist Veridom. Dessen eigenes Bedienkonzept für iPhone und iPad steht in `solon/docs/plans/native-app-bedienkonzept.md` und heißt hier „Veridom-Plan“. Die Liste der Renderer-Bausteine steht in `native-app-bausteine.md`.
 
@@ -118,7 +119,7 @@ Vorhanden und nutzbar:
 - Die Feldoptionen der Formulare sind vollständig: Auswahl, Verweis, Zeitpunkt, Kennwort, mehrzeilig, bedingte Sichtbarkeit.
 - Der Web-Pfad einer Maske ist `/[Workspace/]Kurz-ID[/Eintrag]` (`formatPath` im Renderer). „Im Browser öffnen“ braucht also keine neue Angabe.
 
-Fehlt und wird einmal festgelegt, bevor Bausteine entstehen:
+Fehlt und wird einmal festgelegt, bevor Bausteine entstehen. Stand 2026-12-06: Mit F3 (#4483) trägt das Schema das Symbol je Zustandswert, die Zeit-Spalte, die Art der Aktion samt „anlegen“, die Startseite, den Symbol-Namen der Kennzahl-Kachel und eine Abbildung der Farbtöne. Offen sind die Anzahl je Liste im Menü, die Status-Karte und die Suche über mehrere Listen.
 
 | Angabe | Stand | Vorschlag |
 |---|---|---|
@@ -213,11 +214,11 @@ Die Zahlen sind weich: Die Größen sind aus den Datei-Köpfen geschätzt, die T
 
 | Baustein | Ort | Stand |
 |---|---|---|
-| Nativer Layer des Renderers (Bausteine, Listen, Akte, Navigation) | kumiko-framework, `packages/renderer/src/native` | Spike mit Knopf, Tabelle, Navigation und Schrittliste, nur lokal. 3 von 45 Einträgen des Vertrags, Liste in `native-app-bausteine.md` |
+| Nativer Layer des Renderers (Bausteine, Listen, Akte, Navigation) | kumiko-framework, `packages/renderer/src/native` | Knopf, Text, Überschrift, Tabelle und Navigation (#4483), dazu die Hülle mit Anmeldung, Theme, Sprache und Rückmeldung (F6) und die ersten Formular- und Anzeige-Bausteine. 18 von 45 Einträgen des Vertrags, Liste in `native-app-bausteine.md` |
 | Schnittstellen für Gerätefunktionen, Guards gegen Expo-Importe und gegen Drift zum Web | kumiko-framework | fehlt |
 | Expo-Vorlage und Anleitung „Kumiko mobile version“ | kumiko-framework | fehlt |
-| Live-Kanal für Pläne und Listen auf dem Gerät | Framework (`EventSource` gibt es in React Native nicht) | fehlt, die Probe-App fragt im Sekundentakt nach |
-| Anmeldung per Token im Gerätespeicher, Face ID | Framework und Server, zusammen mit der Auth-Runde | Anmeldung mit E-Mail und Passwort und Token an jedem Aufruf belegt. Gerätespeicher und Face ID fehlen |
+| Live-Kanal für Pläne und Listen auf dem Gerät | Framework (`EventSource` gibt es in React Native nicht) | gebaut (F6): ein neutraler Kern für Neuaufbau, Stillstand und Sitzungsende, im Web an `EventSource` gebunden, auf dem Gerät an `XMLHttpRequest` |
+| Anmeldung per Token im Gerätespeicher, Face ID | Framework und Server, zusammen mit der Auth-Runde | Die Hülle meldet mit E-Mail und Passwort an, hält das Token im Speicher der App und widerruft die Sitzung beim Abmelden am Server (F6). Gerätespeicher und Face ID fehlen (F5), der zweite Faktor wird nur gemeldet (M2) |
 | Push | Framework oder App, Kanal neben `channel-in-app` | fehlt |
 | Suche über alle Listen | Framework | laut Veridom-Plan nicht gebaut, aktueller Stand nicht geprüft |
 
@@ -225,8 +226,11 @@ Die App-Hülle einer App mit eigenem Bedienkonzept, ihre KI-Abläufe und eine Wa
 
 ## 7. Offen
 
-- Die generische Hülle hat keinen Dialog. Zeilenaktionen laufen deshalb ohne Rückfrage, auch solche, die im Web eine Bestätigung verlangen. Vor jedem echten Einsatz muss der Dialog-Baustein nativ da sein.
-- In der Hülle fehlen außerdem: der Live-Kanal (Listen aktualisieren sich nicht von selbst), der Workspace-Umschalter, die Sprachwahl (fest Deutsch) und ein Scroll-Rahmen für Formulare. Formular-Masken zeigen als Titel ihre Kennung, Ja/Nein-Spalten den rohen Wert.
+- Die generische Hülle hat keinen Dialog-Baustein. Zeilenaktionen fragen über die Rückfrage des Systems nach. Aktionen, die im Web das Eintippen eines Wortes verlangen, bietet die Hülle deshalb nicht an.
+- Formulare zeigen unter dem Titel der Kopfzeile noch ihre eigene Überschrift. Listen lassen ihren Titel weg, wenn die Kopfzeile ihn schon zeigt.
+- Kein Ablauf mit Dialog oder Auswahl läuft bisher ohne Platzhalter durch. Bilder zur Abnahme gibt es erst, wenn ein ganzer Ablauf ohne Platzhalter steht und die Rollen-Prüfer ihn abgenommen haben.
+- Das Eingabefeld ist für Text, E-Mail, Kennwort, mehrzeiligen Text, Zahl und Schalter gebaut. Auswahl, Verweis, Datum, Zeit, Geldbetrag und Datei sind Platzhalter, bis der Vertrag der Bedien-Elemente (F4) steht. Symbole zeigt kein Baustein, bis die Symbol-Schnittstelle (F5) da ist.
+- Seit F6 offen: Die Sitzung überlebt keinen Neustart der App (Gerätespeicher kommt mit F5). Die Startseite ist das Menü, die Angabe `home` wertet erst M3 aus. „Abmelden“ steht am Ende des Menüs und liegt bei langen Menüs weit unten. Der Abschnitt zum Wechsel des Workspace ist nur im Unit-Test belegt, weil publicstatus einen einzigen Workspace hat. Die Fehlermeldung einer Aktion zeigt den Text des Servers unverändert, bei publicstatus etwa „unprocessable: invalid_transition“.
 - Eine handgebaute Maske mit ihrem Platzhalter ist im Lauf nicht gezeigt worden, weil bei publicstatus keine im Menü hängt.
 - In Safari muss man sich nach „Im Browser öffnen“ erneut anmelden. Viele Platzhalter-Seiten wären bei Apples App-Prüfung ein Risiko.
 - Android ist nicht gezeichnet und über Knopf, Tabelle und Navigation hinaus nicht gemessen. Entschieden ist nur der Weg: derselbe Vertrag, eigene Elemente (Festlegung 7). Welche Android-Elemente die Regeln aus Abschnitt 3.1 tragen und ob die untere Navigationsleiste der Rahmen wird, ist offen.
@@ -240,10 +244,10 @@ Der Fahrplan schneidet die Reihenfolge aus Abschnitt 4.1 in Arbeitspakete. Ein P
 
 ### 8.1 Woran der Fortschritt gemessen wird
 
-| Zähler | Quelle | Stand 2026-12-05 |
+| Zähler | Quelle | Stand 2026-12-06 |
 |---|---|---|
-| Arbeitspakete erledigt | Checkliste im Tracking-Issue | Phase 0: 4 von 6. F1 bis F3 gebaut und lokal geprüft, Pull Request offen |
-| Bausteine nativ, von den 45 des Vertrags `CorePrimitives` | Guard zum Gleichstand (Festlegung 3), zählt ab Paket F1 von selbst. Der Rest steht in der Liste „nur Web“, die nur schrumpfen darf. 36 der 45 sind laut Baustein-Liste nativ nötig. | 4 von 45 (Knopf, Tabelle, Text, Überschrift), 41 in der Liste „nur Web“ |
+| Arbeitspakete erledigt | Checkliste im Tracking-Issue | 9 von 22: P1 bis P4, P6, F1 bis F3 (#4483), F6 |
+| Bausteine nativ, von den 45 des Vertrags `CorePrimitives` | Guard zum Gleichstand (Festlegung 3), zählt ab Paket F1 von selbst. Der Rest steht in der Liste „nur Web“, die nur schrumpfen darf. 36 der 45 sind laut Baustein-Liste nativ nötig. | 18 von 45, 27 in der Liste „nur Web“. Seit 2026-12-06 dazu: Formular, Abschnitt, Feld, Raster, Rasterzelle, Karte, Eingabefeld, Hinweisband, Status-Kapsel, Leerzustand, Schlüssel-Wert-Liste, Fortschritt, Link, Kennzahl |
 | Abläufe des Entwurfs grün gegen den echten publicstatus-Server | Maestro, 23 Abläufe | 0 von 23 |
 | Masken von publicstatus abgenommen | Bildfolgen und Rollenprüfung je Masken-Typ | 0 von 36 |
 
@@ -257,20 +261,20 @@ Der Fahrplan schneidet die Reihenfolge aus Abschnitt 4.1 in Arbeitspakete. Ein P
 | P3 | Warnung für handgebaute Masken entschieden | | Abschnitt 4.3 | | erledigt |
 | P4 | Vertragsliste und Testplan | | Abschnitte 4.6 und 4.7 | | erledigt |
 | P5 | Android-Entwurf von Hand | Freigabe für `gradlew` | elf Bilder, Tabelle iOS gegen Android | S | offen, vor F4 nötig |
-| P6 | Dieser Plan im Framework-Repo | | gemergt | S | lokal, fährt mit F1 |
+| P6 | Dieser Plan im Framework-Repo | | gemergt | S | erledigt (#4483) |
 | **Phase 1: Fundament** (10 bis 19 Tage) | | | | | |
-| F1 | Gerüst: nativer Layer sauber aus dem Spike (Knopf, Text, Navigation, Tabellen-Kern), generische Hülle als Sample, Maestro-Lauf gegen einen echten publicstatus-Server mit Demodaten, Guards gegen Expo- und Web-Importe und für den Gleichstand | | Maestro zeigt Menü und erste Liste aus dem Schema, die Zähler aus 8.1 laufen | M | offen |
-| F2 | Logik ohne Browser-API aus der Web-Bindung in den neutralen Teil: Zellen-Text, Seitenbereich, Menü-Aufbau, Masken-Suche, Schema-Prüfung, Eingabe-Hilfen (Zahl, Datum, Zeitzone, Optionsgruppen), Step-List-Auswahl, Zeilen-Auswahl, Spalten-Ansicht, Navigations-Hilfen | | Web unverändert grün, Unit-Tests am neuen Ort | M | offen |
-| F3 | Schema-Ergänzungen mit Boot-Regeln und Recipe: Symbol je Zustandswert (`optionIcons`), Titel- und Zeit-Spalte der Karte (`cardTitle`, `cardTime`), Art der Aktion (`intent`, deckt „anlegen“ mit), Startseite am Menüeintrag (`home`), Symbol-Schlüssel an der Kennzahl-Kachel (`iconKey`), eine Abbildung der Farbtöne | | Schema liefert die neuen Angaben, Web nutzt sie, wo es sie schon zeigt | M | offen |
+| F1 | Gerüst: nativer Layer sauber aus dem Spike (Knopf, Text, Navigation, Tabellen-Kern), generische Hülle als Sample, Maestro-Lauf gegen einen echten publicstatus-Server mit Demodaten, Guards gegen Expo- und Web-Importe und für den Gleichstand | | Maestro zeigt Menü und erste Liste aus dem Schema, die Zähler aus 8.1 laufen | M | erledigt (#4483) |
+| F2 | Logik ohne Browser-API aus der Web-Bindung in den neutralen Teil: Zellen-Text, Seitenbereich, Menü-Aufbau, Masken-Suche, Schema-Prüfung, Eingabe-Hilfen (Zahl, Datum, Zeitzone, Optionsgruppen), Step-List-Auswahl, Zeilen-Auswahl, Spalten-Ansicht, Navigations-Hilfen | | Web unverändert grün, Unit-Tests am neuen Ort | M | erledigt (#4483) |
+| F3 | Schema-Ergänzungen mit Boot-Regeln und Recipe: Symbol je Zustandswert (`optionIcons`), Titel- und Zeit-Spalte der Karte (`cardTitle`, `cardTime`), Art der Aktion (`intent`, deckt „anlegen“ mit), Startseite am Menüeintrag (`home`), Symbol-Schlüssel an der Kennzahl-Kachel (`iconKey`), eine Abbildung der Farbtöne | | Schema liefert die neuen Angaben, Web nutzt sie, wo es sie schon zeigt | M | erledigt (#4483) |
 | F4 | Vertrag der Bedien-Elemente mit iOS-Bindung, Vertragstests und Guard | F1, P5 | jede Bedeutung aus 4.6 hat einen Test gegen die iOS-Bindung | M | offen |
 | F5 | Geräte-Schnittstellen und Expo-Vorlage: Gerätespeicher, Symbole, Haptik, Tonaufnahme, Kamera, Datei wählen und teilen, Push | F1 | Vorlage baut, Guard lehnt Expo im Kern ab. Der Unterpfad `./native` ist veröffentlicht und `check:dist` prüft ihn in einem Verbraucher, der mit Metro bündelt | M | offen |
-| F6 | Hülle: Anmeldung per Token, Boot-Verdrahtung und Live-Kanal ohne `EventSource` (aus F2 hierher verschoben, brauchen Entwurf), Theme-Werte (Schrift, Radien, Statusfarben, Dunkelmodus), Sprache, Workspace-Umschalter, Rückmeldung | F1, F2 | Liste aktualisiert sich von selbst, Dunkelmodus und Sprache stimmen im Bild | M | offen |
+| F6 | Hülle: Anmeldung per Token, Boot-Verdrahtung und Live-Kanal ohne `EventSource` (aus F2 hierher verschoben, brauchen Entwurf), Theme-Werte (Schrift, Radien, Statusfarben, Dunkelmodus), Sprache, Workspace-Umschalter, Rückmeldung | F1, F2 | Liste aktualisiert sich von selbst, Dunkelmodus und Sprache stimmen im Bild | M | erledigt |
 | **Phase 2: Masken-Typen auf iOS gegen publicstatus** (26 bis 53 Tage) | | | | | |
 | M1 | Listen: Zeile mit Statuskachel und Zeit, Suche, Wechsel zwischen Listen, Wischen, Kontextmenü, Detailseite, Bestätigung, Rückmeldung | F3, F4, F6 | Listen-Abläufe des Entwurfs grün, 13 Listen von publicstatus abgenommen | L | offen |
-| M2 | Formulare: Formular, Feld, Eingaben für Text, Zahl, Auswahl, Datum, Schalter, Kennwort, Blatt, Fehler am Feld, Schutz vor Datenverlust; danach Einstellungen und Schlüssel-Masken | F4, F6 | Formular-Abläufe grün, 16 Masken abgenommen | L | offen |
+| M2 | Formulare: Formular, Feld, Eingaben für Text, Zahl, Auswahl, Datum, Schalter, Kennwort, Blatt, Fehler am Feld, Schutz vor Datenverlust; danach Einstellungen und Schlüssel-Masken | F4, F6 | Formular-Abläufe grün, 16 Masken abgenommen | L | begonnen: Formular, Abschnitt, Feld, Raster, Karte und Eingaben für Text, Zahl, Kennwort, mehrzeiligen Text und Schalter laufen nativ. Auswahl, Datum und Blatt warten auf F4 |
 | M3 | Startseite und Dashboard: Dashboard als neutraler Panel-Baum (aus F2 hierher verschoben, die Web-Dateien zeichnen selbst und brauchen Entwurf), Status-Karte, Kennzahlen, offene Einträge, Gruppen mit Anzahl (die Hülle fragt die Anzahl je Liste selbst ab), Suche über alle Listen, Plus-Menü | F2, F3, M1 | Startseiten-Abläufe grün, 3 Dashboards abgenommen | L | offen |
 | M4 | Handgebaute Masken: Anbindung eigener Komponenten, Platzhalter-Seite, Warnung in `kumiko check` und beim Start | F1 | Ablauf „Im Web“ grün, Check warnt mit Liste | S | offen |
-| M5 | Dateien, Bilder, Zeilen-Editor und die übrigen nötigen Bausteine | F5, M2 | jeder der 45 Bausteine läuft nativ oder steht begründet in der Liste „nur Web“ | L | offen |
+| M5 | Dateien, Bilder, Zeilen-Editor und die übrigen nötigen Bausteine | F5, M2 | jeder der 45 Bausteine läuft nativ oder steht begründet in der Liste „nur Web“ | L | begonnen: Hinweisband, Status-Kapsel, Leerzustand, Schlüssel-Wert-Liste, Fortschritt, Link und Kennzahl laufen nativ |
 | V | Veridom, parallel ab F4 bis F6: eigene Hülle, Sprechen mit Mitschrift, Plan und Freigabe, Assistent, Erfassen ohne Netz, Push (Veridom-Plan) | F4, F5, F6 | Bildfolgen und Rollenprüfung des Veridom-Plans | L | offen |
 | **Phase 3: Gegenprobe und Release** | | | | | |
 | G1 | Veridom und eine zweite App durch die Hülle, alle Lücken sammeln und im Framework beheben | M1 bis M5, V | Lückenliste leer | M | offen |

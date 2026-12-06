@@ -1,4 +1,4 @@
-export type DefaultColorScheme = "auto" | "light" | "dark";
+export type { DefaultColorScheme } from "../app/app-theme.ts";
 
 // Written by createThemePlugin, read by the browser tokens hook. A separate
 // module keeps tailwindcss/plugin out of the client bundle.

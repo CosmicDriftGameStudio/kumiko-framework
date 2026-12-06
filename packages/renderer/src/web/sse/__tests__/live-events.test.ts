@@ -1,12 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { LIVE_RESYNC_EVENT_TYPE, type LiveEvent } from "../../../index.ts";
-import {
-  createEventSourceLiveEvents,
-  type LiveEventTimers,
-  RECONNECT_MAX_DELAY_MS,
-  reconnectDelayMs,
-  SSE_STALL_TIMEOUT_MS,
-} from "../live-events.ts";
+import { type LiveEventTimers, SSE_STALL_TIMEOUT_MS } from "../../../live/live-event-channel.ts";
+import { createEventSourceLiveEvents } from "../live-events.ts";
 
 // happy-dom doesn't provide EventSource, and this module only needs
 // `typeof window !== "undefined"` to unlock — no real DOM required. Stub
@@ -321,13 +316,6 @@ describe("createEventSourceLiveEvents — reconnect", () => {
     FakeEventSource.instances.at(-1)?.fail(FakeEventSource.CLOSED);
     await nextTick();
     expect(scheduled.map((t) => t.delayMs)).toEqual([500, 1000, 500]);
-  });
-
-  test("the delay grows to the cap and jitter stays within the exponential window", () => {
-    expect(reconnectDelayMs(0, 0)).toBe(500);
-    expect(reconnectDelayMs(0, 0.999)).toBeLessThanOrEqual(1000);
-    expect(reconnectDelayMs(30, 0)).toBe(RECONNECT_MAX_DELAY_MS / 2);
-    expect(reconnectDelayMs(30, 0.999)).toBeLessThanOrEqual(RECONNECT_MAX_DELAY_MS);
   });
 
   test("a CLOSED stream reconnects without a probe when no session-end consumer exists", async () => {

@@ -112,6 +112,9 @@
     "packages/renderer/src/live/dispatcher-live.ts": {
       "TData": 2
     },
+    "packages/renderer/src/live/live-event-channel.ts": {
+      "LiveEvent[\"data\"]": 1
+    },
     "packages/renderer/src/live/sse-stream.ts": {
       "TChunk": 1
     },
@@ -124,9 +127,6 @@
     "packages/renderer/src/web/primitives/form.tsx": {
       "{ readonly children?: ReactNode }": 1,
       "{ readonly type?: string } & StickyPrimaryActionMarker": 1
-    },
-    "packages/renderer/src/web/sse/live-events.ts": {
-      "LiveEvent[\"data\"]": 1
     },
     "packages/renderer/src/web/widgets/query-table.tsx": {
       "readonly Readonly<Record<string, unknown>>[]": 1,

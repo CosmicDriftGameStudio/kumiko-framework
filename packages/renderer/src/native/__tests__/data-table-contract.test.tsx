@@ -14,6 +14,8 @@ import { defaultPrimitives } from "../../web/primitives/index.tsx";
 await import("../test-setup/react-native-web-alias.ts");
 const reactNative = await import("react-native");
 const { NativeDataTable } = await import("../data-table.tsx");
+const { NativeToastHost } = await import("../toast.tsx");
+const { ScreenTitleContext } = await import("../screen-title-context.ts");
 const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
 
 const PHONE_WIDTH = 390;
@@ -216,6 +218,19 @@ describe("DataTable native: confirm before a row action", () => {
     expect(onTrigger).toHaveBeenCalledTimes(1);
   });
 
+  test("a failing action shows the failure as a toast", async () => {
+    const onTrigger = mock(() => Promise.reject(new Error("Server sagt nein")));
+    render(
+      <NativeToastHost>
+        <NativeDataTable {...base} rowActions={[{ id: "print", label: "Drucken", onTrigger }]} />
+      </NativeToastHost>,
+    );
+    await chooseAction("Drucken");
+    const toast = await screen.findByTestId("toast");
+    expect(toast.textContent).toContain("Action failed");
+    expect(toast.textContent).toContain("Server sagt nein");
+  });
+
   test("an action with typeToConfirm is not offered in the menu", async () => {
     const user = userEvent.setup();
     render(
@@ -232,5 +247,44 @@ describe("DataTable native: confirm before a row action", () => {
     );
     await screen.findByRole("menuitem", { name: "Drucken" });
     expect(screen.queryByRole("menuitem", { name: "Endgültig" })).toBeNull();
+  });
+});
+
+describe("NativeDataTable header title and boolean cells", () => {
+  const rows = LEASE_ROWS;
+  const columns = LEASE_COLUMNS;
+
+  test("a toolbar title equal to the header title is left out, another one stays", () => {
+    const { rerender } = render(
+      <ScreenTitleContext value="Mietverträge">
+        <NativeDataTable columns={columns} rows={rows} toolbarTitle="Mietverträge" />
+      </ScreenTitleContext>,
+    );
+    expect(screen.queryByText("Mietverträge")).toBeNull();
+    rerender(
+      <ScreenTitleContext value="Mietverträge">
+        <NativeDataTable columns={columns} rows={rows} toolbarTitle="Alte Verträge" />
+      </ScreenTitleContext>,
+    );
+    screen.getByText("Alte Verträge");
+  });
+
+  test("without a header title the toolbar title stays", () => {
+    render(<NativeDataTable columns={columns} rows={rows} toolbarTitle="Mietverträge" />);
+    screen.getByText("Mietverträge");
+  });
+
+  test("a boolean value in a text-typed column shows its column label with Yes or No, not true", () => {
+    render(
+      <NativeDataTable
+        columns={[
+          { field: "tenant", label: "Mieter", type: "text", sortable: false },
+          { field: "active", label: "Aktiv", type: "text", sortable: false },
+        ]}
+        rows={[{ id: "m1", values: { id: "m1", tenant: "Anna Becker", active: true } }]}
+      />,
+    );
+    expect(screen.queryByText("true")).toBeNull();
+    screen.getByText("Aktiv: Yes");
   });
 });

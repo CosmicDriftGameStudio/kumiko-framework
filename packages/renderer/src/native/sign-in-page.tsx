@@ -1,11 +1,12 @@
-import { NativeButton, useNativeTheme } from "@cosmicdrift/kumiko-renderer/native";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { signIn } from "./login.ts";
-import { loginMessage } from "./login-logic.ts";
-
-const SUBMIT_LABEL = "Anmelden";
+import { useLocale, useTranslation } from "../index.ts";
+import { NativeButton } from "./button.tsx";
+import type { NativeSession } from "./native-session.ts";
+import { fontFamilyStyle } from "./palette.ts";
+import { signIn, signInMessageKey } from "./sign-in.ts";
+import { useNativeTheme } from "./theme.tsx";
 
 const styles = StyleSheet.create({
   page: { flex: 1, paddingHorizontal: 24, gap: 14 },
@@ -14,7 +15,6 @@ const styles = StyleSheet.create({
   label: { fontSize: 13, fontWeight: "600" },
   input: {
     borderWidth: 1,
-    borderRadius: 6,
     paddingHorizontal: 12,
     paddingVertical: 12,
     fontSize: 16,
@@ -22,28 +22,52 @@ const styles = StyleSheet.create({
   error: { fontSize: 14, lineHeight: 20 },
 });
 
-// There is no native Input primitive yet, so the sign-in uses the platform text input directly.
-export function LoginPage({ serverUrl }: { readonly serverUrl: string }): ReactNode {
+// The sign-in sits outside a NativeForm, so it uses the platform text input directly.
+export function SignInPage({
+  serverUrl,
+  appName,
+  onSignedIn,
+}: {
+  readonly serverUrl: string;
+  readonly appName?: string | undefined;
+  readonly onSignedIn: (session: NativeSession) => void;
+}): ReactNode {
   const colors = useNativeTheme();
+  const t = useTranslation();
+  const locale = useLocale().locale();
   const insets = useSafeAreaInsets();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
 
+  // A ref, because the keyboard's return key can fire twice before `busy` re-renders.
+  const submitting = useRef(false);
+  const incomplete = email.trim() === "" || password === "";
+
   const submit = async (): Promise<void> => {
+    if (submitting.current || incomplete) return;
+    submitting.current = true;
     setBusy(true);
     setError(undefined);
-    const outcome = await signIn(serverUrl, email, password);
-    if (outcome.kind !== "signed-in") {
-      setError(loginMessage(outcome));
-      setBusy(false);
+    const outcome = await signIn({ serverUrl, email, password, locale });
+    if (outcome.kind === "signed-in") {
+      onSignedIn(outcome.session);
+      return;
     }
+    setError(t(signInMessageKey(outcome)));
+    submitting.current = false;
+    setBusy(false);
   };
 
   const inputStyle = [
     styles.input,
-    { borderColor: colors.borderStrong, backgroundColor: colors.card, color: colors.foreground },
+    {
+      borderRadius: colors.radius,
+      borderColor: colors.borderStrong,
+      backgroundColor: colors.card,
+      color: colors.foreground,
+    },
   ];
   return (
     <View
@@ -56,14 +80,28 @@ export function LoginPage({ serverUrl }: { readonly serverUrl: string }): ReactN
         },
       ]}
     >
+      {appName === undefined ? null : (
+        <Text
+          style={[
+            styles.title,
+            { color: colors.foreground },
+            fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily),
+          ]}
+          accessibilityRole="header"
+        >
+          {appName}
+        </Text>
+      )}
       <Text style={[styles.title, { color: colors.foreground }]} accessibilityRole="header">
-        {SUBMIT_LABEL}
+        {t("kumiko.native.signIn.title")}
       </Text>
       <View style={styles.field}>
-        <Text style={[styles.label, { color: colors.mutedForeground }]}>E-Mail</Text>
+        <Text style={[styles.label, { color: colors.mutedForeground }]}>
+          {t("kumiko.native.signIn.email")}
+        </Text>
         <TextInput
           testID="login-email"
-          accessibilityLabel="E-Mail"
+          accessibilityLabel={t("kumiko.native.signIn.email")}
           style={inputStyle}
           value={email}
           onChangeText={setEmail}
@@ -75,10 +113,12 @@ export function LoginPage({ serverUrl }: { readonly serverUrl: string }): ReactN
         />
       </View>
       <View style={styles.field}>
-        <Text style={[styles.label, { color: colors.mutedForeground }]}>Passwort</Text>
+        <Text style={[styles.label, { color: colors.mutedForeground }]}>
+          {t("kumiko.native.signIn.password")}
+        </Text>
         <TextInput
           testID="login-password"
-          accessibilityLabel="Passwort"
+          accessibilityLabel={t("kumiko.native.signIn.password")}
           style={inputStyle}
           value={password}
           onChangeText={setPassword}
@@ -102,11 +142,11 @@ export function LoginPage({ serverUrl }: { readonly serverUrl: string }): ReactN
       <NativeButton
         testId="login-submit"
         loading={busy}
-        disabled={email.trim() === "" || password === ""}
+        disabled={incomplete}
         width="full"
         onClick={() => void submit()}
       >
-        {SUBMIT_LABEL}
+        {t("kumiko.native.signIn.submit")}
       </NativeButton>
     </View>
   );

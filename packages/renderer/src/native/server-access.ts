@@ -1,6 +1,6 @@
 import { APP_SCHEMA_API_PATH, isAppSchemaPayload } from "../app/app-schema-payload.ts";
 import { type AppSchema, toAppSchema } from "../app/feature-schema.ts";
-import type { FetchLike } from "../live/index.ts";
+import { type FetchLike, LOCALE_HEADER_NAME } from "../live/index.ts";
 
 export type NativeSchemaFetchResult =
   | { readonly kind: "loaded"; readonly app: AppSchema }
@@ -8,18 +8,19 @@ export type NativeSchemaFetchResult =
   | { readonly kind: "unauthorized" }
   | { readonly kind: "failed" };
 
-export type NativeFetch = FetchLike;
-
-/** Sends the bearer token on every call. `credentials: "omit"` because the login answer sets cookies and the
+/** Sends the bearer token and the active locale (`X-Locale`) on every call. `credentials: "omit"` because the login answer sets cookies and the
  *  server refuses a cookie together with a bearer token. */
 export function createBearerFetch(
   getToken: () => string | undefined,
-  baseFetch?: NativeFetch,
-): NativeFetch {
+  baseFetch?: FetchLike,
+  getLocale?: () => string | undefined,
+): FetchLike {
   return (input, init) => {
     const headers = new Headers(init?.headers);
     const token = getToken();
     if (token !== undefined) headers.set("Authorization", `Bearer ${token}`);
+    const locale = getLocale?.();
+    if (locale !== undefined) headers.set(LOCALE_HEADER_NAME, locale);
     const send = baseFetch ?? globalThis.fetch;
     return send(input, { ...init, headers, credentials: "omit" });
   };
@@ -28,7 +29,7 @@ export function createBearerFetch(
 /** Never throws: every failure mode resolves to a result kind. */
 export async function fetchNativeAppSchema(options: {
   readonly serverUrl: string;
-  readonly fetchWithToken: NativeFetch;
+  readonly fetchWithToken: FetchLike;
   readonly signal?: AbortSignal;
 }): Promise<NativeSchemaFetchResult> {
   let response: Response;

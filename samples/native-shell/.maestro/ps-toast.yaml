@@ -1,0 +1,34 @@
+appId: host.exp.Exponent
+---
+- runFlow: login.yaml
+- scrollUntilVisible:
+    element: Geplante Wartung
+    timeout: 20000
+- tapOn: Geplante Wartung
+- runScript:
+    file: maintenance-race.js
+    env:
+      STEP: schedule
+      SERVER: ${SERVER}
+      EMAIL: ${EMAIL}
+      PASSWORD: ${PASSWORD}
+- extendedWaitUntil:
+    visible: ".*${output.maintenanceTitle}.*"
+    timeout: 15000
+- tapOn:
+    id: ".*-menu"
+- tapOn: Starten
+# The second session starts the maintenance while the confirmation is open, so the device's own start has to fail.
+- runScript:
+    file: maintenance-race.js
+    env:
+      STEP: start
+      SERVER: ${SERVER}
+# The alert's button shares its label with the alert title, so it is tapped by position.
+- tapOn:
+    point: 68%,60%
+- extendedWaitUntil:
+    visible:
+      id: toast
+    timeout: 10000
+- takeScreenshot: 40-fehlermeldung

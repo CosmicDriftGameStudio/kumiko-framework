@@ -1,7 +1,8 @@
 import { describe, expect, mock, test } from "bun:test";
-import { createBearerFetch, fetchNativeAppSchema, type NativeFetch } from "../server-access.ts";
+import type { FetchLike } from "../../live/index.ts";
+import { createBearerFetch, fetchNativeAppSchema } from "../server-access.ts";
 
-function replying(status: number, body: unknown): NativeFetch {
+function replying(status: number, body: unknown): FetchLike {
   return async () =>
     ({
       status,
@@ -86,5 +87,32 @@ describe("createBearerFetch", () => {
     const base = mock(async (_input: string, _init?: RequestInit) => ({}) as Response);
     await createBearerFetch(() => undefined, base)("http://srv/x");
     expect(new Headers(base.mock.calls[0]?.[1]?.headers).has("authorization")).toBe(false);
+  });
+
+  test("carries the active locale in X-Locale and follows a change", async () => {
+    let locale: string | undefined = "de";
+    const base = mock(async (_input: string, _init?: RequestInit) => ({}) as Response);
+    const send = createBearerFetch(
+      () => "t-1",
+      base,
+      () => locale,
+    );
+
+    await send("http://srv/api/query");
+    locale = "en";
+    await send("http://srv/api/query");
+
+    expect(new Headers(base.mock.calls[0]?.[1]?.headers).get("x-locale")).toBe("de");
+    expect(new Headers(base.mock.calls[1]?.[1]?.headers).get("x-locale")).toBe("en");
+  });
+
+  test("sends no X-Locale before a locale is known", async () => {
+    const base = mock(async (_input: string, _init?: RequestInit) => ({}) as Response);
+    await createBearerFetch(
+      () => "t-1",
+      base,
+      () => undefined,
+    )("http://srv/x");
+    expect(new Headers(base.mock.calls[0]?.[1]?.headers).has("x-locale")).toBe(false);
   });
 });

@@ -1,31 +1,35 @@
 import type { ReactNode } from "react";
 import { StyleSheet, Text } from "react-native";
 import type { HeadingProps, TextProps } from "../primitives.tsx";
+import { fontFamilyStyle } from "./palette.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
-const textStyles = createThemedStyles((colors) =>
-  StyleSheet.create({
-    body: { fontSize: 14, color: colors.foreground },
-    small: { fontSize: 12, color: colors.mutedForeground },
-    muted: { fontSize: 14, color: colors.mutedForeground },
+const textStyles = createThemedStyles((colors) => {
+  const font = fontFamilyStyle(colors.fontFamily);
+  const headingFont = fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily);
+  return StyleSheet.create({
+    body: { fontSize: 14, color: colors.foreground, ...font },
+    small: { fontSize: 12, color: colors.mutedForeground, ...font },
+    muted: { fontSize: 14, color: colors.mutedForeground, ...font },
     code: {
       fontFamily: "monospace",
       fontSize: 13,
       color: colors.foreground,
       backgroundColor: colors.secondary,
     },
-    requiredMark: { fontSize: 14, color: colors.destructive },
-    page: { fontSize: 22, fontWeight: "600", color: colors.foreground },
+    requiredMark: { fontSize: 14, color: colors.destructive, ...font },
+    page: { fontSize: 22, fontWeight: "600", color: colors.foreground, ...headingFont },
     section: {
       fontSize: 12,
       fontWeight: "600",
       letterSpacing: 0.6,
       textTransform: "uppercase",
       color: colors.mutedForeground,
+      ...headingFont,
     },
-    group: { fontSize: 16, fontWeight: "600", color: colors.foreground },
-  }),
-);
+    group: { fontSize: 16, fontWeight: "600", color: colors.foreground, ...headingFont },
+  });
+});
 
 const HEADING_LEVEL = { page: 1, section: 2, group: 2 } as const;
 

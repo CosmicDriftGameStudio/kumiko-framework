@@ -1,6 +1,8 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useContext } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, type TextStyle } from "react-native";
 import type { ButtonProps } from "../primitives.tsx";
+import { FormSubmitContext } from "./form-submit-context.ts";
+import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 type Variant = NonNullable<ButtonProps["variant"]>;
@@ -12,14 +14,14 @@ const buttonStyles = createThemedStyles((colors) => {
       justifyContent: "center",
       flexDirection: "row",
       gap: 8,
-      borderRadius: 6,
+      borderRadius: radiusScale(colors.radius).md,
     },
     md: { height: 36, paddingHorizontal: 16 },
     sm: { height: 32, paddingHorizontal: 12 },
     icon: { height: 36, width: 36 },
     full: { alignSelf: "stretch", width: "100%" },
     dim: { opacity: 0.5 },
-    label: { fontSize: 14, fontWeight: "500" },
+    label: { fontSize: 14, fontWeight: "500", ...fontFamilyStyle(colors.fontFamily) },
     underline: { textDecorationLine: "underline" },
     primary: { backgroundColor: colors.primary },
     secondary: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.borderStrong },
@@ -55,8 +57,24 @@ const buttonStyles = createThemedStyles((colors) => {
   return { styles, variantStyle, labelColor };
 });
 
+const MIN_TAP_HEIGHT = 44;
+const VISIBLE_HEIGHT = { md: 36, sm: 32, icon: 36 } as const;
+// Link and plain buttons are as high as their text line.
+const TEXT_LINE_HEIGHT = 20;
+
+function hitSlopFor(
+  variant: Variant,
+  size: keyof typeof VISIBLE_HEIGHT,
+): { top: number; bottom: number } {
+  const height =
+    variant === "link" || variant === "plain" ? TEXT_LINE_HEIGHT : VISIBLE_HEIGHT[size];
+  const reach = Math.ceil((MIN_TAP_HEIGHT - height) / 2);
+  return { top: reach, bottom: reach };
+}
+
 export function NativeButton({
   onClick,
+  type,
   disabled,
   loading,
   variant = "primary",
@@ -70,7 +88,13 @@ export function NativeButton({
 }: ButtonProps): ReactNode {
   const { styles, variantStyle, labelColor } = useThemedStyles(buttonStyles);
   const colors = useNativeTheme();
+  const submitForm = useContext(FormSubmitContext);
   const blocked = disabled === true || loading === true;
+  const press = (): void | Promise<void> => {
+    const result = onClick?.();
+    if (type === "submit") submitForm?.();
+    return result;
+  };
   const labelStyle: TextStyle = {
     ...styles.label,
     color: pressed === true ? colors.primary : labelColor[variant],
@@ -87,11 +111,12 @@ export function NativeButton({
   return (
     <Pressable
       role="button"
-      onPress={onClick}
+      onPress={press}
       disabled={blocked}
       accessibilityLabel={ariaLabel}
       accessibilityState={{ disabled: blocked, busy: loading === true, expanded, checked: pressed }}
       testID={testId}
+      hitSlop={hitSlopFor(variant, size)}
       style={[
         styles.base,
         sized,
