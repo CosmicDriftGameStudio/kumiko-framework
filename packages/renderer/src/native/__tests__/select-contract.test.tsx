@@ -1,0 +1,198 @@
+import { afterEach, describe, expect, mock, test } from "bun:test";
+import { waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import type { InputProps } from "../../primitives.tsx";
+import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
+
+await import("../test-setup/react-native-web-alias.ts");
+const { NativeInput } = await import("../input.tsx");
+const { NativeField } = await import("../form.tsx");
+const { finishModalCloseAnimation } = await import("../test-setup/modal-animation.ts");
+
+afterEach(cleanup);
+
+type SelectProps = Extract<InputProps, { kind: "select" }>;
+
+const OPTIONS: SelectProps["options"] = [
+  { value: "a", label: "Alpha" },
+  { value: "b", label: "Beta", description: "zweite" },
+  { value: "c", label: "Gamma", disabled: true },
+];
+
+function SelectHarness(props: Partial<SelectProps> & { readonly initial?: string }) {
+  const [value, setValue] = useState(props.initial ?? "");
+  const { initial: _initial, ...rest } = props;
+  return (
+    <NativeField id="status" label="Status">
+      <NativeInput
+        kind="select"
+        id="status"
+        name="status"
+        options={OPTIONS}
+        {...rest}
+        value={value}
+        onChange={(next) => {
+          setValue(next);
+          props.onChange?.(next);
+        }}
+      />
+    </NativeField>
+  );
+}
+
+describe("Select native", () => {
+  test("shows the label of the value and is found by its field label", () => {
+    render(<SelectHarness initial="a" />);
+    const field = screen.getByRole("combobox", { name: "Status" });
+    expect(field.textContent).toContain("Alpha");
+  });
+
+  test("tapping opens the list; choosing reports the value and closes", async () => {
+    const user = userEvent.setup();
+    const onChange = mock((_next: string) => {});
+    render(<SelectHarness onChange={onChange} />);
+    expect(screen.queryByRole("option", { name: /Beta/ })).toBeNull();
+    await user.click(screen.getByRole("combobox", { name: "Status" }));
+    await user.click(screen.getByRole("option", { name: /Beta/ }));
+    expect(onChange).toHaveBeenCalledWith("b");
+    await finishModalCloseAnimation();
+    expect(screen.queryByRole("option")).toBeNull();
+    expect(screen.getByRole("combobox", { name: "Status" }).textContent).toContain("Beta");
+  });
+
+  test("the selected option is marked; a disabled option cannot be chosen", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const onChange = mock((_next: string) => {});
+    render(<SelectHarness initial="a" onChange={onChange} />);
+    await user.click(screen.getByRole("combobox", { name: "Status" }));
+    expect(screen.getByRole("option", { name: /Alpha/ }).getAttribute("aria-selected")).toBe(
+      "true",
+    );
+    await user.click(screen.getByRole("option", { name: /Gamma/ }));
+    expect(onChange).not.toHaveBeenCalled();
+    screen.getByText("zweite");
+  });
+
+  test("groups follow the contract order: ungrouped first, groups by first occurrence", async () => {
+    const user = userEvent.setup();
+    render(
+      <SelectHarness
+        options={[
+          { value: "1", label: "Eins", group: "Zeta" },
+          { value: "2", label: "Zwei" },
+          { value: "3", label: "Drei", group: "Alpha" },
+          { value: "4", label: "Vier", group: "Zeta" },
+        ]}
+      />,
+    );
+    await user.click(screen.getByRole("combobox", { name: "Status" }));
+    const order = screen
+      .getAllByText(/^(Eins|Zwei|Drei|Vier|Zeta|Alpha)$/)
+      .map((node) => node.textContent);
+    expect(order).toEqual(["Zwei", "Zeta", "Eins", "Vier", "Alpha", "Drei"]);
+  });
+
+  test("plain string options work and a disabled field opens nothing", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const { rerender } = render(<SelectHarness options={["x", "y"]} initial="y" />);
+    expect(screen.getByRole("combobox", { name: "Status" }).textContent).toContain("y");
+    rerender(<SelectHarness options={["x", "y"]} initial="y" disabled />);
+    await user.click(screen.getByRole("combobox", { name: "Status" }));
+    expect(screen.queryByRole("option")).toBeNull();
+  });
+});
+
+type ComboProps = Extract<InputProps, { kind: "combobox" }>;
+
+const PEOPLE = [
+  { value: "1", label: "Anna" },
+  { value: "2", label: "Bernd" },
+  { value: "3", label: "Anton" },
+];
+
+function ComboHarness(props: Partial<ComboProps>) {
+  const [single, setSingle] = useState("");
+  const [many, setMany] = useState<readonly string[]>([]);
+  const shared = { id: "person", name: "person", options: PEOPLE };
+  return (
+    <NativeField id="person" label="Person">
+      {props.multiple === true ? (
+        <NativeInput
+          kind="combobox"
+          {...shared}
+          {...props}
+          multiple
+          value={many}
+          onChange={(next) => {
+            setMany(next);
+            if (props.multiple === true) props.onChange?.(next);
+          }}
+        />
+      ) : (
+        <NativeInput
+          kind="combobox"
+          {...shared}
+          {...props}
+          multiple={false}
+          value={single}
+          onChange={setSingle}
+        />
+      )}
+    </NativeField>
+  );
+}
+
+describe("Combobox native", () => {
+  test("local search filters by label, ignoring case", async () => {
+    const user = userEvent.setup();
+    render(<ComboHarness searchPlaceholder="Suchen" />);
+    await user.click(screen.getByRole("combobox", { name: "Person" }));
+    await user.type(screen.getByPlaceholderText("Suchen"), "AN");
+    expect(screen.queryByRole("option", { name: "Bernd" })).toBeNull();
+    screen.getByRole("option", { name: "Anna" });
+    screen.getByRole("option", { name: "Anton" });
+  });
+
+  test("remote search does not filter and reports the typed text", async () => {
+    const user = userEvent.setup();
+    const onSearchChange = mock((_q: string) => {});
+    render(<ComboHarness searchPlaceholder="Suchen" onSearchChange={onSearchChange} />);
+    await user.click(screen.getByRole("combobox", { name: "Person" }));
+    await user.type(screen.getByPlaceholderText("Suchen"), "zz");
+    screen.getByRole("option", { name: "Bernd" });
+    await waitFor(() => expect(onSearchChange).toHaveBeenLastCalledWith("zz"));
+  });
+
+  test("an empty list shows the empty text", async () => {
+    const user = userEvent.setup();
+    render(<ComboHarness options={[]} emptyText="Niemand da" />);
+    await user.click(screen.getByRole("combobox", { name: "Person" }));
+    screen.getByText("Niemand da");
+  });
+
+  test("the create row calls onCreate, closes and selects nothing", async () => {
+    const user = userEvent.setup();
+    const onCreate = mock(() => {});
+    render(<ComboHarness onCreate={onCreate} createLabel="Neue Person" />);
+    await user.click(screen.getByRole("combobox", { name: "Person" }));
+    await user.click(screen.getByRole("button", { name: "+ Neue Person" }));
+    expect(onCreate).toHaveBeenCalledTimes(1);
+    await finishModalCloseAnimation();
+    expect(screen.queryByRole("option")).toBeNull();
+    expect(screen.getByRole("combobox", { name: "Person" }).textContent).not.toContain("Anna");
+  });
+
+  test("multiple toggles in options order, stays open and shows the labels joined", async () => {
+    const user = userEvent.setup();
+    const onChange = mock((_next: readonly string[]) => {});
+    render(<ComboHarness multiple onChange={onChange} />);
+    await user.click(screen.getByRole("combobox", { name: "Person" }));
+    await user.click(screen.getByRole("option", { name: "Anton" }));
+    await user.click(screen.getByRole("option", { name: /Anna/ }));
+    expect(onChange).toHaveBeenLastCalledWith(["1", "3"]);
+    screen.getByRole("option", { name: "Bernd" });
+    await user.click(screen.getByRole("option", { name: /Anna/ }));
+    expect(onChange).toHaveBeenLastCalledWith(["3"]);
+  });
+});

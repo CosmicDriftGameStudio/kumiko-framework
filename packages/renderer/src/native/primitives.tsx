@@ -3,6 +3,7 @@ import { NativeBanner } from "./banner.tsx";
 import { NativeButton } from "./button.tsx";
 import { NativeCard } from "./card.tsx";
 import { NativeDataTable } from "./data-table.tsx";
+import { NativeDialog } from "./dialog.tsx";
 import { NativeEmptyState } from "./empty-state.tsx";
 import { NativeField, NativeForm, NativeSection } from "./form.tsx";
 import { NativeGrid, NativeGridCell } from "./grid.tsx";
@@ -34,7 +35,7 @@ export function createNativePrimitives(): PrimitivesRegistry {
     GridCell: NativeGridCell,
     Text: NativeText,
     Heading: NativeHeading,
-    Dialog: createPlaceholder("Dialog"),
+    Dialog: NativeDialog,
     Modal: createPlaceholder("Modal"),
     Drawer: createPlaceholder("Drawer"),
     Lightbox: createPlaceholder("Lightbox"),

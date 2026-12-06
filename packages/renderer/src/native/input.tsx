@@ -14,6 +14,7 @@ import { formatLocaleNumber, localeSeparators } from "../headless/format/locale-
 import { resolveSafeLocale } from "../headless/format/safe-locale.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { InputFillAction, InputProps } from "../primitives.tsx";
+import { NativeComboboxInput } from "./combobox-input.tsx";
 import { FieldLabelContext } from "./field-context.ts";
 import { FormSubmitContext } from "./form-submit-context.ts";
 import {
@@ -24,6 +25,7 @@ import {
 } from "./number-draft.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { createPlaceholder, ReportGap } from "./placeholders.tsx";
+import { NativeSelectInput } from "./select-input.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 const MIN_TAP_SIZE = 44;
@@ -425,8 +427,6 @@ const unbuiltKindPlaceholders = {
   image: createPlaceholder<object>("Input image"),
   "files-dropzone": createPlaceholder<object>("Input files-dropzone"),
   date: createPlaceholder<object>("Input date"),
-  select: createPlaceholder<object>("Input select"),
-  combobox: createPlaceholder<object>("Input combobox"),
   money: createPlaceholder<object>("Input money"),
   timestamp: createPlaceholder<object>("Input timestamp"),
   locatedTimestamp: createPlaceholder<object>("Input locatedTimestamp"),
@@ -555,6 +555,10 @@ export function NativeInput(props: InputProps): ReactNode {
       return <NativeCodeField {...props} />;
     case "boolean":
       return <NativeSwitchField {...props} />;
+    case "select":
+      return <NativeSelectInput {...props} />;
+    case "combobox":
+      return <NativeComboboxInput {...props} />;
     default: {
       const Placeholder = unbuiltKindPlaceholders[props.kind];
       return <Placeholder />;
