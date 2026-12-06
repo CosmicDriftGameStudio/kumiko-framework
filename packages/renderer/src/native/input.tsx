@@ -17,6 +17,7 @@ import type { InputFillAction, InputProps } from "../primitives.tsx";
 import { NativeComboboxInput } from "./combobox-input.tsx";
 import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT, fieldBoxStyles } from "./field-box-styles.ts";
 import { FieldLabelContext } from "./field-context.ts";
+import { FieldRow, useFieldChrome, useInputPlaceholder } from "./field-row.tsx";
 import { FormSubmitContext } from "./form-submit-context.ts";
 import {
   draftMatchesValue,
@@ -47,6 +48,8 @@ const inputStyles = createThemedStyles((colors) =>
       ...fontFamilyStyle(colors.fontFamily),
     },
     fieldTop: { textAlignVertical: "top" },
+    fieldLine: { textAlign: "right", minHeight: 24, paddingVertical: 0 },
+    fieldArea: { paddingHorizontal: 16, paddingVertical: 14, textAlignVertical: "top" },
     addon: {
       fontSize: MIN_FONT_SIZE,
       color: colors.mutedForeground,
@@ -125,6 +128,23 @@ function Frame({
 }: FrameProps): ReactNode {
   const styles = useThemedStyles(inputStyles);
   const box = useThemedStyles(fieldBoxStyles);
+  const chrome = useFieldChrome();
+  if (chrome?.shape === "line" || chrome?.shape === "area") {
+    return (
+      <View style={disabled === true ? box.boxDim : undefined}>
+        {chrome.shape === "area" ? (
+          children
+        ) : (
+          <FieldRow chrome={chrome}>
+            {prefix === undefined ? null : <Text style={styles.addon}>{prefix}</Text>}
+            {children}
+            {suffix === undefined ? null : <Text style={styles.addon}>{suffix}</Text>}
+            {trailing}
+          </FieldRow>
+        )}
+      </View>
+    );
+  }
   return (
     <View
       style={[
@@ -204,8 +224,21 @@ type TextFieldProps = {
   readonly submitOnReturn?: boolean;
 };
 
+function useShapedInput(explicitPlaceholder: string | undefined): {
+  readonly placeholder: string | undefined;
+  readonly shapeStyle: object | undefined;
+} {
+  const styles = useThemedStyles(inputStyles);
+  const chrome = useFieldChrome();
+  const placeholder = useInputPlaceholder(explicitPlaceholder);
+  if (chrome?.shape === "line") return { placeholder, shapeStyle: styles.fieldLine };
+  if (chrome?.shape === "area") return { placeholder, shapeStyle: styles.fieldArea };
+  return { placeholder, shapeStyle: undefined };
+}
+
 function NativeTextField(props: TextFieldProps): ReactNode {
   const styles = useThemedStyles(inputStyles);
+  const { placeholder, shapeStyle } = useShapedInput(props.placeholder);
   const colors = useNativeTheme();
   const fieldLabel = useContext(FieldLabelContext);
   const submitForm = useContext(FormSubmitContext);
@@ -241,7 +274,7 @@ function NativeTextField(props: TextFieldProps): ReactNode {
               : undefined
           }
           autoFocus={props.autoFocus}
-          placeholder={props.placeholder}
+          placeholder={placeholder}
           placeholderTextColor={colors.mutedForeground}
           secureTextEntry={props.secure}
           keyboardType={props.keyboardType}
@@ -253,7 +286,7 @@ function NativeTextField(props: TextFieldProps): ReactNode {
           selectionColor={colors.primary}
           keyboardAppearance={colors.dark ? "dark" : "light"}
           {...contentHintProps(props.autoComplete)}
-          style={[styles.field, multiline ? styles.fieldTop : undefined, { minHeight }]}
+          style={[styles.field, multiline ? styles.fieldTop : undefined, shapeStyle, { minHeight }]}
         />
       </Frame>
       {props.fill === undefined ? null : <FillButton fill={props.fill} />}
@@ -326,6 +359,7 @@ function UnreadableDraftNote(): ReactNode {
 function NativeNumberField(props: NumberFieldProps): ReactNode {
   const draft = useNumberDraft(props);
   const styles = useThemedStyles(inputStyles);
+  const { placeholder, shapeStyle } = useShapedInput(props.placeholder);
   const colors = useNativeTheme();
   const fieldLabel = useContext(FieldLabelContext);
   const submitForm = useContext(FormSubmitContext);
@@ -350,14 +384,14 @@ function NativeNumberField(props: NumberFieldProps): ReactNode {
           editable={props.disabled !== true}
           aria-disabled={props.disabled}
           accessibilityLabel={fieldLabel}
-          placeholder={props.placeholder}
+          placeholder={placeholder}
           placeholderTextColor={colors.mutedForeground}
           keyboardType={NUMBER_KEYBOARD}
           selectTextOnFocus
           autoComplete="off"
           selectionColor={colors.primary}
           keyboardAppearance={colors.dark ? "dark" : "light"}
-          style={[styles.field, { fontVariant: ["tabular-nums"] }]}
+          style={[styles.field, shapeStyle, { fontVariant: ["tabular-nums"] }]}
         />
       </Frame>
       {draft.showsError ? <UnreadableDraftNote /> : null}
@@ -395,19 +429,20 @@ function NativeSwitchField(props: Extract<InputProps, { kind: "boolean" }>): Rea
   const styles = useThemedStyles(inputStyles);
   const colors = useNativeTheme();
   const fieldLabel = useContext(FieldLabelContext);
-  return (
-    <View style={styles.switchBox}>
-      <Switch
-        nativeID={props.id}
-        accessibilityLabel={fieldLabel}
-        value={props.value}
-        onValueChange={props.onChange}
-        disabled={props.disabled}
-        trackColor={{ false: colors.borderStrong, true: colors.primary }}
-        thumbColor={colors.primaryForeground}
-      />
-    </View>
+  const chrome = useFieldChrome();
+  const control = (
+    <Switch
+      nativeID={props.id}
+      accessibilityLabel={fieldLabel}
+      value={props.value}
+      onValueChange={props.onChange}
+      disabled={props.disabled}
+      trackColor={{ false: colors.borderStrong, true: colors.primary }}
+      thumbColor={colors.primaryForeground}
+    />
   );
+  if (chrome?.shape === "switch") return <FieldRow chrome={chrome}>{control}</FieldRow>;
+  return <View style={styles.switchBox}>{control}</View>;
 }
 
 const unbuiltKindPlaceholders = {

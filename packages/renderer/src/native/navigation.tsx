@@ -12,7 +12,7 @@ import {
   createNativeStackNavigator,
   type NativeStackScreenProps,
 } from "@react-navigation/native-stack";
-import { type ReactNode, useCallback, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import type { FeatureSchema } from "../app/feature-schema.ts";
 import {
@@ -34,7 +34,8 @@ import {
   planNavigation,
   type SearchParams,
 } from "./navigation-plan.ts";
-import { stackEntryOptions } from "./sheet-header.tsx";
+import { SheetHeaderRight, stackEntryOptions } from "./sheet-header.tsx";
+import { createSheetHeaderStore, SheetHeaderContext } from "./sheet-header-context.ts";
 import { useNativeTheme } from "./theme.tsx";
 
 type ScreenParams = {
@@ -174,7 +175,18 @@ function StackEntry({
       }),
     [features, params, navigation, route.key, isSheet],
   );
-  return <NavOverrideProvider value={nav}>{renderScreen(routeOf(params))}</NavOverrideProvider>;
+  const [headerStore] = useState(createSheetHeaderStore);
+  useEffect(() => {
+    if (!isSheet) return;
+    navigation.setOptions({ headerRight: () => <SheetHeaderRight store={headerStore} /> });
+  }, [isSheet, navigation, headerStore]);
+  return (
+    <NavOverrideProvider value={nav}>
+      <SheetHeaderContext value={isSheet ? headerStore : undefined}>
+        {renderScreen(routeOf(params))}
+      </SheetHeaderContext>
+    </NavOverrideProvider>
+  );
 }
 
 export type NativeNavigationProps = {

@@ -18,14 +18,20 @@ export function NativeSelectInput(props: SelectProps): ReactNode {
     <>
       <ChoiceField
         id={props.id}
-        text={current?.label ?? t("kumiko.combobox.placeholder")}
+        text={current?.label ?? t("kumiko.field.none")}
         showsPlaceholder={current === undefined}
         disabled={props.disabled}
         hasError={props.hasError}
         open={open}
         onPress={() => setOpen(true)}
       />
-      <NativeSheet visible={open} title={fieldLabel ?? ""} onClose={() => setOpen(false)}>
+      {/* ponytail: the picker is a second sheet, not a page pushed inside the same sheet; rebuild once sheets get their own stack */}
+      <NativeSheet
+        visible={open}
+        title={fieldLabel ?? ""}
+        onClose={() => setOpen(false)}
+        dismiss="back"
+      >
         <ChoiceList
           options={options}
           isSelected={(option) => option.value === props.value}

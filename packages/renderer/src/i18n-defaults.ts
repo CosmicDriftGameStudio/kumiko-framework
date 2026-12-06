@@ -26,7 +26,6 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.actions.next": "Next",
     "kumiko.actions.back": "Back",
     "kumiko.actions.finish": "Finish",
-    "kumiko.actions.done": "Done",
 
     "kumiko.boolean.no": "No",
     "kumiko.boolean.yes": "Yes",
@@ -261,6 +260,8 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.combobox.empty": "No matches.",
     "kumiko.combobox.loading": "Loading…",
     "kumiko.combobox.placeholder": "—",
+    "kumiko.field.none": "None",
+    "kumiko.field.required-placeholder": "Required",
 
     "kumiko.dashboard.chart.forecast": "Forecast",
     "kumiko.dashboard.chart.markers": "Events",

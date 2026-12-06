@@ -8,7 +8,8 @@ import { defaultPrimitives } from "../../web/primitives/index.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
 const { NativeInput } = await import("../input.tsx");
-const { NativeField, NativeForm } = await import("../form.tsx");
+const { NativeField } = await import("../field.tsx");
+const { NativeForm } = await import("../form.tsx");
 const { createGapCollector } = await import("../gaps.ts");
 const { GapCollectorProvider } = await import("../placeholders.tsx");
 

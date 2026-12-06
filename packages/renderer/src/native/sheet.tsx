@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import {
   Modal,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -10,8 +9,9 @@ import {
   View,
 } from "react-native";
 import { useTranslation } from "../i18n.tsx";
-import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT, fieldBoxStyles } from "./field-box-styles.ts";
+import { FIELD_FONT_SIZE, fieldBoxStyles } from "./field-box-styles.ts";
 import { fontFamilyStyle } from "./palette.ts";
+import { SheetBackButton, SheetCloseButton } from "./sheet-header.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 const sheetStyles = createThemedStyles((colors) => {
@@ -21,28 +21,22 @@ const sheetStyles = createThemedStyles((colors) => {
     header: {
       flexDirection: "row",
       alignItems: "center",
-      justifyContent: "space-between",
-      gap: 12,
-      paddingLeft: 16,
+      gap: 8,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: colors.borderStrong,
     },
+    side: { flex: 1, flexDirection: "row" },
+    sideEnd: { justifyContent: "flex-end" },
     title: {
-      flex: 1,
-      paddingVertical: 12,
+      flex: 2,
+      textAlign: "center",
       fontSize: 17,
       fontWeight: "600",
       color: colors.foreground,
       ...fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily),
     },
-    close: {
-      minHeight: FIELD_MIN_HEIGHT,
-      minWidth: FIELD_MIN_HEIGHT,
-      paddingHorizontal: 16,
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    closeLabel: { fontSize: FIELD_FONT_SIZE, fontWeight: "500", color: colors.primary, ...font },
     scroll: { flex: 1 },
     content: { padding: 16, gap: 12 },
     footer: {
@@ -69,8 +63,8 @@ export type SheetProps = {
   readonly children: ReactNode;
   readonly footer?: ReactNode;
   readonly testID?: string | undefined;
-  /** Defaults to the translated "Close". */
-  readonly closeLabel?: string | undefined;
+  /** "back" shows the round arrow on the left, for a sheet opened from another one. */
+  readonly dismiss?: "close" | "back";
 };
 
 /** A page sheet over the screen; the Modal stays in the React tree, so theme, locale and toast contexts reach its content. */
@@ -81,7 +75,7 @@ export function NativeSheet({
   children,
   footer,
   testID,
-  closeLabel,
+  dismiss = "close",
 }: SheetProps): ReactNode {
   const styles = useThemedStyles(sheetStyles);
   const t = useTranslation();
@@ -95,12 +89,17 @@ export function NativeSheet({
     >
       <View style={styles.root} testID={testID}>
         <View style={styles.header}>
+          <View style={styles.side}>
+            {dismiss === "back" && <SheetBackButton onPress={onClose} />}
+          </View>
           <Text role="heading" style={styles.title}>
             {title}
           </Text>
-          <Pressable role="button" onPress={onClose} style={styles.close}>
-            <Text style={styles.closeLabel}>{closeLabel ?? t("kumiko.dialog.close")}</Text>
-          </Pressable>
+          <View style={[styles.side, styles.sideEnd]}>
+            {dismiss === "close" && (
+              <SheetCloseButton label={t("kumiko.dialog.close")} onPress={onClose} />
+            )}
+          </View>
         </View>
         <ScrollView
           style={styles.scroll}

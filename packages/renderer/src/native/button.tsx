@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, type TextStyle } from "
 import type { ButtonProps } from "../primitives.tsx";
 import { FormSubmitContext } from "./form-submit-context.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { HeaderButtonContext, SheetHeaderContext } from "./sheet-header-context.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 type Variant = NonNullable<ButtonProps["variant"]>;
@@ -21,6 +22,8 @@ const buttonStyles = createThemedStyles((colors) => {
     icon: { height: 36, width: 36 },
     full: { alignSelf: "stretch", width: "100%" },
     dim: { opacity: 0.5 },
+    capsule: { height: 44, paddingHorizontal: 18, borderRadius: 22 },
+    capsuleDisabled: { backgroundColor: colors.borderStrong, borderColor: colors.borderStrong },
     label: { fontSize: 14, fontWeight: "500", ...fontFamilyStyle(colors.fontFamily) },
     underline: { textDecorationLine: "underline" },
     primary: { backgroundColor: colors.primary },
@@ -72,7 +75,18 @@ function hitSlopFor(
   return { top: reach, bottom: reach };
 }
 
-export function NativeButton({
+const FORM_CANCEL_TEST_ID = "render-edit-cancel";
+
+// A sheet has its own cancel in the header, so the form's cancel would be a second one.
+export function NativeButton(props: ButtonProps): ReactNode {
+  const inSheet = useContext(SheetHeaderContext) !== undefined;
+  const inHeader = useContext(HeaderButtonContext);
+  if (inSheet && props.testId === FORM_CANCEL_TEST_ID) return null;
+  return <PlainButton {...props} capsule={inHeader} />;
+}
+
+function PlainButton({
+  capsule,
   onClick,
   type,
   disabled,
@@ -85,7 +99,7 @@ export function NativeButton({
   width = "auto",
   children,
   testId,
-}: ButtonProps): ReactNode {
+}: ButtonProps & { readonly capsule: boolean }): ReactNode {
   const { styles, variantStyle, labelColor } = useThemedStyles(buttonStyles);
   const colors = useNativeTheme();
   const submitForm = useContext(FormSubmitContext);
@@ -97,7 +111,7 @@ export function NativeButton({
   };
   const labelStyle: TextStyle = {
     ...styles.label,
-    color: pressed === true ? colors.primary : labelColor[variant],
+    color: labelColorOf({ capsule, blocked, pressed, variant, labelColor, colors }),
     ...(variant === "link" ? styles.underline : {}),
   };
   // No native icon set yet: icons are not rendered.
@@ -123,11 +137,39 @@ export function NativeButton({
         variantStyle[variant],
         pressed === true ? styles.pressedTint : undefined,
         width === "full" ? styles.full : undefined,
-        blocked ? styles.dim : undefined,
+        ...stateStyles(styles, capsule, blocked),
       ]}
     >
       {loading === true ? <ActivityIndicator size="small" color={labelColor[variant]} /> : null}
       {content}
     </Pressable>
   );
+}
+
+function stateStyles(
+  styles: { readonly capsule: object; readonly capsuleDisabled: object; readonly dim: object },
+  capsule: boolean,
+  blocked: boolean,
+): readonly object[] {
+  if (capsule) return blocked ? [styles.capsule, styles.capsuleDisabled] : [styles.capsule];
+  return blocked ? [styles.dim] : [];
+}
+
+function labelColorOf({
+  capsule,
+  blocked,
+  pressed,
+  variant,
+  labelColor,
+  colors,
+}: {
+  readonly capsule: boolean;
+  readonly blocked: boolean;
+  readonly pressed: boolean | undefined;
+  readonly variant: Variant;
+  readonly labelColor: Readonly<Record<Variant, string>>;
+  readonly colors: { readonly primary: string; readonly mutedForeground: string };
+}): string {
+  if (capsule && blocked) return colors.mutedForeground;
+  return pressed === true ? colors.primary : labelColor[variant];
 }

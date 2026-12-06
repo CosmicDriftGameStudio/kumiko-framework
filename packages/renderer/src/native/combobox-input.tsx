@@ -4,11 +4,18 @@ import { REFERENCE_SEARCH_DEBOUNCE_MS } from "../hooks/reference-limits.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { InputProps } from "../primitives.tsx";
 import { ChoiceField } from "./choice-field.tsx";
-import { ChoiceList, type ChoiceOption, toChoiceOptions } from "./choice-list.tsx";
+import {
+  ChoiceList,
+  type ChoiceOption,
+  choiceListStyles,
+  toChoiceOptions,
+} from "./choice-list.tsx";
 import { FieldLabelContext } from "./field-context.ts";
 import { fontFamilyStyle } from "./palette.ts";
 import { NativeSheet, SheetTextInput } from "./sheet.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
+
+const SEARCH_MIN_OPTIONS = 8;
 
 type ComboboxProps = Extract<InputProps, { kind: "combobox" }>;
 
@@ -17,7 +24,6 @@ const comboboxStyles = createThemedStyles((colors) => {
   return StyleSheet.create({
     note: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 8 },
     noteText: { fontSize: 15, color: colors.mutedForeground, ...font },
-    create: { minHeight: 44, justifyContent: "center" },
     createLabel: { fontSize: 16, fontWeight: "500", color: colors.primary, ...font },
   });
 });
@@ -110,10 +116,13 @@ function CreateRow({
   readonly label: string;
 }): ReactNode {
   const styles = useThemedStyles(comboboxStyles);
+  const list = useThemedStyles(choiceListStyles);
   return (
-    <Pressable role="button" onPress={onCreate} style={styles.create}>
-      <Text style={styles.createLabel}>{`+ ${label}`}</Text>
-    </Pressable>
+    <View style={list.group}>
+      <Pressable role="button" onPress={onCreate} style={list.row}>
+        <Text style={styles.createLabel}>{`+ ${label}`}</Text>
+      </Pressable>
+    </View>
   );
 }
 
@@ -122,7 +131,6 @@ export function NativeComboboxInput(props: ComboboxProps): ReactNode {
   const fieldLabel = useContext(FieldLabelContext);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const multiple = props.multiple === true;
   const isRemote = props.onSearchChange !== undefined;
   useDebouncedSearch(query, props.onSearchChange);
   const options = toChoiceOptions(props.options);
@@ -131,7 +139,7 @@ export function NativeComboboxInput(props: ComboboxProps): ReactNode {
   const { text, showsPlaceholder } = fieldText(
     props,
     options,
-    props.placeholder ?? t("kumiko.combobox.placeholder"),
+    props.placeholder ?? t("kumiko.field.none"),
   );
 
   const close = (): void => {
@@ -147,6 +155,7 @@ export function NativeComboboxInput(props: ComboboxProps): ReactNode {
     close();
   };
   const create = props.onCreate;
+  const showsSearch = isRemote || options.length >= SEARCH_MIN_OPTIONS;
   return (
     <>
       <ChoiceField
@@ -158,29 +167,16 @@ export function NativeComboboxInput(props: ComboboxProps): ReactNode {
         open={open}
         onPress={() => setOpen(true)}
       />
-      <NativeSheet
-        visible={open}
-        title={fieldLabel ?? ""}
-        onClose={close}
-        closeLabel={multiple ? t("kumiko.actions.done") : undefined}
-        footer={
-          create === undefined ? undefined : (
-            <CreateRow
-              label={props.createLabel ?? t("kumiko.actions.create")}
-              onCreate={() => {
-                close();
-                create();
-              }}
-            />
-          )
-        }
-      >
-        <SheetTextInput
-          value={query}
-          onChangeText={setQuery}
-          placeholder={props.searchPlaceholder ?? t("kumiko.combobox.search-placeholder")}
-          accessibilityLabel={props.searchPlaceholder ?? t("kumiko.combobox.search-placeholder")}
-        />
+      {/* ponytail: the picker is a second sheet, not a page pushed inside the same sheet; rebuild once sheets get their own stack */}
+      <NativeSheet visible={open} title={fieldLabel ?? ""} onClose={close} dismiss="back">
+        {showsSearch && (
+          <SheetTextInput
+            value={query}
+            onChangeText={setQuery}
+            placeholder={props.searchPlaceholder ?? t("kumiko.combobox.search-placeholder")}
+            accessibilityLabel={props.searchPlaceholder ?? t("kumiko.combobox.search-placeholder")}
+          />
+        )}
         <ListNote
           loading={props.loading === true}
           empty={shown.length === 0}
@@ -189,9 +185,17 @@ export function NativeComboboxInput(props: ComboboxProps): ReactNode {
         <ChoiceList
           options={shown}
           isSelected={(option) => selected.includes(option.value)}
-          multiple={multiple}
           onPick={pick}
         />
+        {create === undefined ? null : (
+          <CreateRow
+            label={props.createLabel ?? t("kumiko.actions.create")}
+            onCreate={() => {
+              close();
+              create();
+            }}
+          />
+        )}
       </NativeSheet>
     </>
   );

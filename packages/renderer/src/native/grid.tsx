@@ -8,12 +8,9 @@ import {
   RuledRows,
   useIsWideLayout,
 } from "./layout-helpers.tsx";
-import { fontFamilyStyle } from "./palette.ts";
+import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { ReportGap } from "./placeholders.tsx";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
-
-/** Set by a Section: stacked rows inside it are separated by hairlines. */
-export const GroupedRowsContext = createContext(false);
 
 type GridLayout = { readonly columns: number; readonly flow: boolean };
 
@@ -28,6 +25,11 @@ const gridStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
   return StyleSheet.create({
     stack: { gap: 12 },
+    card: {
+      backgroundColor: colors.card,
+      borderRadius: radiusScale(colors.radius).xl,
+      overflow: "hidden",
+    },
     autoRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: 12 },
     autoRowTight: { gap: 6 },
     columns: {
@@ -103,7 +105,6 @@ export function NativeGrid({
 }: GridProps): ReactNode {
   const styles = useThemedStyles(gridStyles);
   const wide = useIsWideLayout();
-  const insideGroup = useContext(GroupedRowsContext);
   const groupProps =
     ariaLabelledBy === undefined
       ? {}
@@ -114,22 +115,24 @@ export function NativeGrid({
   let body: ReactNode;
   if (legend) {
     body = (
-      <LegendRows ruled={ruled} wide={wide}>
-        {children}
-      </LegendRows>
+      <View style={styles.card}>
+        <LegendRows ruled={ruled} wide={wide}>
+          {children}
+        </LegendRows>
+      </View>
     );
   } else if (list) {
-    body = <RuledRows>{children}</RuledRows>;
+    body = (
+      <View style={styles.card}>
+        <RuledRows>{children}</RuledRows>
+      </View>
+    );
   } else if (columns === "auto") {
     body = <View style={[styles.autoRow, tight && styles.autoRowTight]}>{children}</View>;
   } else {
     const count = columnCount({ columns, flow, facts, wide });
     if (count <= 1) {
-      body = insideGroup ? (
-        <RuledRows>{children}</RuledRows>
-      ) : (
-        <View style={styles.stack}>{children}</View>
-      );
+      body = <View style={styles.stack}>{children}</View>;
     } else {
       body = (
         <GridLayoutContext value={{ columns: count, flow }}>

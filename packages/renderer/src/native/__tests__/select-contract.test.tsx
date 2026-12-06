@@ -7,7 +7,7 @@ import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
 const { NativeInput } = await import("../input.tsx");
-const { NativeField } = await import("../form.tsx");
+const { NativeField } = await import("../field.tsx");
 const { finishModalCloseAnimation } = await import("../test-setup/modal-animation.ts");
 
 afterEach(cleanup);
@@ -111,6 +111,15 @@ const PEOPLE = [
   { value: "3", label: "Anton" },
 ];
 
+const EIGHT_PEOPLE = [
+  ...PEOPLE,
+  { value: "4", label: "Carla" },
+  { value: "5", label: "Dora" },
+  { value: "6", label: "Emil" },
+  { value: "7", label: "Fritz" },
+  { value: "8", label: "Greta" },
+];
+
 function ComboHarness(props: Partial<ComboProps>) {
   const [single, setSingle] = useState("");
   const [many, setMany] = useState<readonly string[]>([]);
@@ -146,7 +155,7 @@ function ComboHarness(props: Partial<ComboProps>) {
 describe("Combobox native", () => {
   test("local search filters by label, ignoring case", async () => {
     const user = userEvent.setup();
-    render(<ComboHarness searchPlaceholder="Suchen" />);
+    render(<ComboHarness searchPlaceholder="Suchen" options={EIGHT_PEOPLE} />);
     await user.click(screen.getByRole("combobox", { name: "Person" }));
     await user.type(screen.getByPlaceholderText("Suchen"), "AN");
     expect(screen.queryByRole("option", { name: "Bernd" })).toBeNull();
@@ -191,11 +200,17 @@ describe("Combobox native", () => {
     await user.click(screen.getByRole("option", { name: "Anton" }));
     await user.click(screen.getByRole("option", { name: /Anna/ }));
     expect(onChange).toHaveBeenLastCalledWith(["1", "3"]);
-    screen.getByRole("button", { name: "Done" });
+    screen.getByRole("button", { name: "Back" });
     expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
     screen.getByRole("option", { name: "Bernd" });
     await user.click(screen.getByRole("option", { name: /Anna/ }));
     expect(onChange).toHaveBeenLastCalledWith(["3"]);
+    await user.click(screen.getByRole("option", { name: /Anna/ }));
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await finishModalCloseAnimation();
+    expect(screen.queryByRole("option")).toBeNull();
+    expect(screen.getByRole("combobox", { name: "Person" }).textContent).toContain("Anna, Anton");
   });
 });
 
@@ -207,16 +222,33 @@ describe("Choice sheet details", () => {
     expect(screen.getByRole("combobox", { name: "Status" }).textContent).not.toContain("›");
   });
 
-  test("multiple shows an empty circle on unselected rows only; single mode has none", async () => {
+  test("only chosen rows carry a check, no empty circles", async () => {
     const user = userEvent.setup();
-    const many = render(<ComboHarness multiple />);
+    render(<ComboHarness multiple />);
     await user.click(screen.getByRole("combobox", { name: "Person" }));
-    expect(screen.getAllByTestId("choice-unchecked")).toHaveLength(3);
+    expect(screen.queryAllByText("✓")).toHaveLength(0);
     await user.click(screen.getByRole("option", { name: "Anna" }));
-    expect(screen.getAllByTestId("choice-unchecked")).toHaveLength(2);
-    many.unmount();
-    render(<SelectHarness />);
-    await user.click(screen.getByRole("combobox", { name: "Status" }));
+    expect(screen.getAllByText("✓")).toHaveLength(1);
     expect(screen.queryByTestId("choice-unchecked")).toBeNull();
+  });
+
+  test("an empty choice shows a word, not a dash", () => {
+    render(<SelectHarness />);
+    expect(screen.getByRole("combobox", { name: "Status" }).textContent).toContain("None");
+  });
+
+  test("the search field appears from eight options, or when the search runs on the server", async () => {
+    const user = userEvent.setup();
+    const few = render(<ComboHarness searchPlaceholder="Suchen" />);
+    await user.click(screen.getByRole("combobox", { name: "Person" }));
+    expect(screen.queryByPlaceholderText("Suchen")).toBeNull();
+    few.unmount();
+    const remote = render(<ComboHarness searchPlaceholder="Suchen" onSearchChange={() => {}} />);
+    await user.click(screen.getByRole("combobox", { name: "Person" }));
+    screen.getByPlaceholderText("Suchen");
+    remote.unmount();
+    render(<ComboHarness searchPlaceholder="Suchen" options={EIGHT_PEOPLE} />);
+    await user.click(screen.getByRole("combobox", { name: "Person" }));
+    screen.getByPlaceholderText("Suchen");
   });
 });

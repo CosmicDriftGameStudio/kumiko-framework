@@ -8,7 +8,8 @@ await import("../test-setup/react-native-web-alias.ts");
 const { createGapCollector } = await import("../gaps.ts");
 const { GapCollectorProvider, WebOnlySection } = await import("../placeholders.tsx");
 const { createNativePrimitives } = await import("../primitives.tsx");
-const { NativeForm, NativeField } = await import("../form.tsx");
+const { NativeField } = await import("../field.tsx");
+const { NativeForm } = await import("../form.tsx");
 
 afterEach(cleanup);
 

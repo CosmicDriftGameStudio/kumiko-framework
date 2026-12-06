@@ -1,7 +1,8 @@
 import { type ReactNode, useContext } from "react";
 import { Pressable, StyleSheet, Text } from "react-native";
 import { FIELD_FONT_SIZE, fieldBoxStyles } from "./field-box-styles.ts";
-import { FieldLabelContext } from "./field-context.ts";
+import { type FieldChrome, FieldLabelContext } from "./field-context.ts";
+import { FieldRowLabel, fieldRowStyles, useFieldChrome } from "./field-row.tsx";
 import { fontFamilyStyle } from "./palette.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
@@ -18,6 +19,13 @@ const choiceFieldStyles = createThemedStyles((colors) => {
     text: { flex: 1, fontSize: FIELD_FONT_SIZE, color: colors.foreground, ...font },
     placeholder: { color: colors.mutedForeground },
     chevron: { fontSize: FIELD_FONT_SIZE, color: colors.mutedForeground, ...font },
+    value: {
+      flex: 1,
+      textAlign: "right",
+      fontSize: FIELD_FONT_SIZE,
+      color: colors.mutedForeground,
+      ...font,
+    },
   });
 });
 
@@ -32,8 +40,57 @@ export type ChoiceFieldProps = {
   readonly onPress: () => void;
 };
 
-/** The tappable row that looks like a text input and opens the option sheet. */
-export function ChoiceField({
+/** The tappable row that opens the option sheet: name left, chosen value right, then a chevron. */
+export function ChoiceField(props: ChoiceFieldProps): ReactNode {
+  const chrome = useFieldChrome();
+  if (chrome?.shape === "choice") return <ChoiceFieldRow chrome={chrome} {...props} />;
+  return <ChoiceFieldBox {...props} />;
+}
+
+function ChoiceFieldRow({
+  chrome,
+  id,
+  testId,
+  text,
+  showsPlaceholder,
+  disabled,
+  open,
+  onPress,
+}: ChoiceFieldProps & { readonly chrome: FieldChrome }): ReactNode {
+  const styles = useThemedStyles(choiceFieldStyles);
+  const rowStyles = useThemedStyles(fieldRowStyles);
+  const blocked = disabled === true;
+  const lockedValue = blocked && !showsPlaceholder;
+  return (
+    <Pressable
+      role="combobox"
+      nativeID={id}
+      testID={testId}
+      accessibilityLabel={chrome.label}
+      accessibilityValue={{ text }}
+      accessibilityState={{ disabled: blocked, expanded: open }}
+      disabled={blocked}
+      onPress={onPress}
+      style={rowStyles.row}
+    >
+      {lockedValue ? (
+        <Text nativeID={chrome.labelId} style={[styles.text, styles.placeholder]}>
+          {`${chrome.label}: ${text}`}
+        </Text>
+      ) : (
+        <>
+          <FieldRowLabel chrome={chrome} />
+          <Text numberOfLines={1} style={styles.value}>
+            {text}
+          </Text>
+        </>
+      )}
+      {blocked ? null : <Text style={styles.chevron}>›</Text>}
+    </Pressable>
+  );
+}
+
+function ChoiceFieldBox({
   id,
   testId,
   text,

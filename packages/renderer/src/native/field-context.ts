@@ -11,3 +11,16 @@ export type ErrorFieldRegistry = {
 
 /** Set by NativeForm: fields with an error register so the form can scroll to the first one. */
 export const ErrorFieldRegistryContext = createContext<ErrorFieldRegistry | undefined>(undefined);
+
+export type FieldShape = "line" | "area" | "choice" | "switch";
+
+export type FieldChrome = {
+  readonly shape: FieldShape;
+  readonly label: string;
+  readonly labelId: string;
+  readonly required: boolean;
+  readonly hasError: boolean;
+};
+
+/** Set by NativeField when the control draws its own row (name left, value right); absent means a stacked field. */
+export const FieldChromeContext = createContext<FieldChrome | undefined>(undefined);
