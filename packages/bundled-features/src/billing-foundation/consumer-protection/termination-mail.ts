@@ -85,7 +85,10 @@ function declarationLines(
   const texts = TERMINATION_TEXTS[locale];
   const lines = [
     `${texts.declarationType}: ${texts.declarationTypeLabel[declaration.declarationType]}`,
-    `${texts.terminationKind}: ${texts.terminationKindLabel[declaration.terminationKind]}`,
+    // A withdrawal has no termination kind; "ordinary" is only the stored placeholder.
+    ...(declaration.declarationType === "withdrawal"
+      ? []
+      : [`${texts.terminationKind}: ${texts.terminationKindLabel[declaration.terminationKind]}`]),
     ...(declaration.name !== undefined ? [`${texts.name}: ${declaration.name}`] : []),
     ...(declaration.email !== undefined ? [`${texts.email}: ${declaration.email}`] : []),
     ...(declaration.customerReference

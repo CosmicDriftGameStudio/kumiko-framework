@@ -4,18 +4,21 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createInMemoryTransport } from "../../channel-email/index.ts";
+import { seedNotificationTemplates } from "../../template-resolver/seeding.ts";
 import {
   createContractTerminationRoutes,
   terminationPagePath,
 } from "../consumer-protection/termination-pages.ts";
+import { terminationTexts } from "../consumer-protection/termination-texts.ts";
 import { createTerminationTestStack } from "./termination-stack.ts";
 
+const emailTransport = createInMemoryTransport();
 let stack: TestStack;
 let ipCounter = 0;
 
 beforeAll(async () => {
   stack = await createTerminationTestStack({
-    emailTransport: createInMemoryTransport(),
+    emailTransport,
     consumerProtection: {
       termsTextBlock: "billing-terms",
       vatNote: { de: "Preise inkl. USt.", en: "Prices include VAT." },
@@ -30,6 +33,7 @@ beforeAll(async () => {
     anonymousAccess: { defaultTenantId: "00000000-0000-4000-8000-000000008100" },
     queueNameSuffix: "termination-preselect",
   });
+  await seedNotificationTemplates(stack.db, stack.registry);
 });
 
 afterAll(async () => {
@@ -85,5 +89,63 @@ describe("termination page preselection", () => {
     );
     expect(res.status).toBe(400);
     expect(await res.text()).toContain("<h1>Vertrag widerrufen</h1>");
+  });
+
+  describe("a withdrawal carries no termination kind", () => {
+    const texts = terminationTexts("de", "informal");
+    const withdrawalFields = {
+      declarationType: "withdrawal",
+      terminationKind: "extraordinary",
+      name: "Wanda Widerruf",
+      email: "withdrawal-page@example.com",
+      reason: "reason-needle-9921",
+    };
+
+    async function post(fields: Record<string, string>): Promise<Response> {
+      return stack.app.request(
+        "/legal/kuendigen",
+        {
+          method: "POST",
+          headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams(fields).toString(),
+        },
+        nextClientIp(),
+      );
+    }
+
+    test("the form hides kind, earliest-date sentence and reason while withdrawal is checked", async () => {
+      const res = await stack.app.request("/legal/kuendigen?type=withdrawal", {}, nextClientIp());
+      const html = await res.text();
+      expect(html).toContain(
+        'form:has(input[name="declarationType"][value="withdrawal"]:checked) .termination-only{display:none}',
+      );
+      expect(html).toContain('data-kumiko-field-group="terminationKind" class="termination-only"');
+      expect(html).toContain('data-kumiko-field-group="reason" class="termination-only"');
+    });
+
+    test("the review page shows neither kind nor reason and hands on neutral values", async () => {
+      const res = await post({ ...withdrawalFields, step: "review" });
+      expect(res.status).toBe(200);
+      const html = await res.text();
+      expect(html).not.toContain(texts.terminationKind);
+      expect(html).not.toContain(texts.terminationKindLabel.ordinary);
+      expect(html).not.toContain(texts.terminationKindLabel.extraordinary);
+      expect(html).not.toContain("reason-needle-9921");
+      expect(html).toContain('<input type="hidden" name="terminationKind" value="ordinary">');
+    });
+
+    test("the receipt mail names no termination kind", async () => {
+      const res = await post({ ...withdrawalFields, step: "confirm" });
+      expect(res.status).toBe(200);
+      await stack.drainJobs();
+      const mail = emailTransport.sent.find((m) => m.to === withdrawalFields.email);
+      expect(mail).toBeDefined();
+      const html = mail?.html ?? "";
+      expect(html).toContain(texts.declarationTypeLabel.withdrawal);
+      expect(html).not.toContain(texts.terminationKind);
+      expect(html).not.toContain(texts.terminationKindLabel.ordinary);
+      expect(html).not.toContain(texts.terminationKindLabel.extraordinary);
+      expect(html).not.toContain("reason-needle-9921");
+    });
   });
 });
