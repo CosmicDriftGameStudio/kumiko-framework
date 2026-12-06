@@ -10,8 +10,9 @@ import {
 } from "../app/workspace-access.ts";
 import { type NavNode, resolveNavigation } from "../headless/index.ts";
 import { lastSegment, useTranslation } from "../index.ts";
+import { GapFooter } from "./gap-footer.tsx";
 import { HomeList, type WorkspaceChoice } from "./native-home.tsx";
-import { GapFooter, ScreenEntry } from "./native-screen-entry.tsx";
+import { ScreenEntry } from "./native-screen-entry.tsx";
 import type { NativeAppUser } from "./native-session.ts";
 import { collectScreenIcons } from "./nav-icons.ts";
 import { NativeNavigation } from "./navigation.tsx";

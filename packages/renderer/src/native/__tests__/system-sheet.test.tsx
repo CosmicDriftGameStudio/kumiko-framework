@@ -1,23 +1,41 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { type ReactElement, type ReactNode, useSyncExternalStore } from "react";
+import {
+  type ComponentType,
+  type ReactElement,
+  type ReactNode,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 
-// A stand-in navigator: the real one needs native modules. It records which screen is shown.
+// A stand-in navigator: the real one needs native modules. It keeps the routes it was reset to.
+type FakeRoute = { readonly key: string; readonly name: string; readonly params?: unknown };
+type ResetState = { readonly routes: readonly { name: string; key?: string; params?: unknown }[] };
 const fake = {
-  route: "anchor",
+  routes: [] as readonly FakeRoute[],
+  dispatches: [] as (readonly FakeRoute[])[],
   listeners: new Set<() => void>(),
-  closing: undefined as undefined | ((event: { data: { closing: boolean } }) => void),
-  set(route: string): void {
-    fake.route = route;
+  onStateChange: undefined as undefined | (() => void),
+  setRoutes(routes: readonly FakeRoute[]): void {
+    fake.routes = routes;
     for (const listener of fake.listeners) listener();
+    fake.onStateChange?.();
+  },
+  clear(): void {
+    fake.routes = [];
+    fake.dispatches = [];
+    fake.onStateChange = undefined;
   },
 };
 const fakeRef = {
-  getCurrentRoute: () => ({ name: fake.route }),
-  navigate: (name: string) => fake.set(name),
-  goBack: () => fake.set("anchor"),
+  dispatch: (state: ResetState) => {
+    const routes = state.routes.map((route) => ({ ...route, key: route.key ?? route.name }));
+    fake.dispatches.push(routes);
+    fake.setRoutes(routes);
+  },
+  getRootState: () => ({ routes: fake.routes }),
 };
 
 function Passthrough({ children }: { readonly children: ReactNode }): ReactNode {
@@ -26,38 +44,51 @@ function Passthrough({ children }: { readonly children: ReactNode }): ReactNode 
 function FakeContainer({
   children,
   onReady,
+  onStateChange,
 }: {
   readonly children: ReactNode;
   readonly onReady: () => void;
+  readonly onStateChange: () => void;
 }): ReactNode {
+  fake.onStateChange = onStateChange;
   return (
     <div ref={() => onReady()} data-testid="container">
       {children}
     </div>
   );
 }
+type RouteProps = {
+  readonly route: FakeRoute & { readonly params: { readonly sheetId: string } };
+  readonly navigation: { setOptions: () => void };
+};
 function FakeScreen({
   name,
-  children,
-  listeners,
+  component: Component,
 }: {
   readonly name: string;
-  readonly children?: (props: { navigation: { setOptions: () => void } }) => ReactNode;
-  readonly listeners?: { transitionEnd: (event: { data: { closing: boolean } }) => void };
+  readonly component: ComponentType<RouteProps>;
 }): ReactNode {
-  const route = useSyncExternalStore(
+  const routes = useSyncExternalStore(
     (listener) => {
       fake.listeners.add(listener);
       return () => fake.listeners.delete(listener);
     },
-    () => fake.route,
+    () => fake.routes,
   );
   if (name !== "sheet") return null;
-  fake.closing = listeners?.transitionEnd;
-  return route === "sheet" ? children?.({ navigation: { setOptions: () => {} } }) : null;
+  return routes
+    .filter((route) => route.name === "sheet")
+    .map((route) => (
+      <Component
+        key={route.key}
+        route={{ ...route, params: { sheetId: route.key } }}
+        navigation={{ setOptions: () => {} }}
+      />
+    ));
 }
 const FAKE_THEME = { dark: false, colors: {}, fonts: {} };
 mock.module("@react-navigation/native", () => ({
+  CommonActions: { reset: (state: ResetState) => state },
   DarkTheme: FAKE_THEME,
   DefaultTheme: FAKE_THEME,
   NavigationContainer: FakeContainer,
@@ -69,15 +100,61 @@ mock.module("@react-navigation/native-stack", () => ({
 }));
 
 await import("../test-setup/react-native-web-alias.ts");
-const { SystemHeaderSheet, sheetPresentationOf } = await import("../system-sheet.tsx");
+const { SheetStackHost, SystemHeaderSheet, sheetPresentationOf } = await import(
+  "../system-sheet.tsx"
+);
+const { SheetChromeContext } = await import("../sheet-chrome-context.ts");
 const { ChoiceList } = await import("../choice-list.tsx");
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
-  fake.set("anchor");
+  // Unmounting hides the sheets; their step reaches the navigation one tick later.
+  await Promise.resolve();
+  fake.clear();
 });
 
 const noop = (): void => {};
+const settle = (): Promise<void> => act(async () => {});
+const routeNames = (routes: readonly FakeRoute[]): readonly string[] =>
+  routes.map((route) => route.name);
+
+function sharedStack(children: ReactNode): ReactElement {
+  return (
+    <SheetChromeContext value={SystemHeaderSheet}>
+      <SheetStackHost>{children}</SheetStackHost>
+    </SheetChromeContext>
+  );
+}
+
+function Flow(): ReactNode {
+  const [step, setStep] = useState<"picker" | "window">("picker");
+  return (
+    <>
+      <SystemHeaderSheet visible={step === "picker"} title="Picker" onClose={noop}>
+        <button type="button" onClick={() => setStep("window")}>
+          New
+        </button>
+      </SystemHeaderSheet>
+      <SystemHeaderSheet visible={step === "window"} title="Window" onClose={noop}>
+        <span data-testid="window" />
+      </SystemHeaderSheet>
+    </>
+  );
+}
+
+function Outer(): ReactNode {
+  const [inner, setInner] = useState(false);
+  return (
+    <SystemHeaderSheet visible title="Window" onClose={noop}>
+      <button type="button" onClick={() => setInner(true)}>
+        Pick
+      </button>
+      <SystemHeaderSheet visible={inner} title="Picker" onClose={noop} dismiss="back">
+        <span data-testid="picker" />
+      </SystemHeaderSheet>
+    </SystemHeaderSheet>
+  );
+}
 
 describe("sheetPresentationOf", () => {
   test("a picker opened from inside a sheet takes the sheet's place, a task of its own rises as a sheet", () => {
@@ -88,22 +165,25 @@ describe("sheetPresentationOf", () => {
 });
 
 describe("SystemHeaderSheet", () => {
-  test("renders nothing while closed and shows its content once visible", () => {
+  test("shows nothing while closed and its content once visible", async () => {
     const closed = render(
       <SystemHeaderSheet visible={false} title="T" onClose={noop}>
         <span data-testid="content" />
       </SystemHeaderSheet>,
     );
-    expect(screen.queryByTestId("container")).toBeNull();
+    await settle();
+    expect(screen.queryByTestId("content")).toBeNull();
+    expect(fake.dispatches).toHaveLength(0);
     closed.rerender(
       <SystemHeaderSheet visible title="T" onClose={noop}>
         <span data-testid="content" />
       </SystemHeaderSheet>,
     );
+    await settle();
     screen.getByTestId("content");
   });
 
-  test("a pull-down by the user reports onClose; closing by the caller does not", () => {
+  test("a pull-down by the user reports onClose; closing by the caller does not", async () => {
     const onClose = mock(() => {});
     const sheet = (visible: boolean): ReactElement => (
       <SystemHeaderSheet visible={visible} title="T" onClose={onClose}>
@@ -111,14 +191,13 @@ describe("SystemHeaderSheet", () => {
       </SystemHeaderSheet>
     );
     const view = render(sheet(true));
-    fake.set("anchor");
-    act(() => fake.closing?.({ data: { closing: true } }));
+    await settle();
+    act(() => fake.setRoutes([{ key: "anchor", name: "anchor" }]));
     expect(onClose).toHaveBeenCalledTimes(1);
-    fake.set("sheet");
     view.rerender(sheet(false));
-    act(() => fake.closing?.({ data: { closing: true } }));
+    await settle();
     expect(onClose).toHaveBeenCalledTimes(1);
-    expect(screen.queryByTestId("container")).toBeNull();
+    expect(screen.queryByTestId("content")).toBeNull();
   });
 
   test("a row in the sheet takes a tap", async () => {
@@ -132,7 +211,49 @@ describe("SystemHeaderSheet", () => {
         />
       </SystemHeaderSheet>,
     );
+    await settle();
     await userEvent.setup().click(screen.getByRole("option", { name: "Anna" }));
     expect(onPick).toHaveBeenCalledWith("a");
+  });
+
+  test("closing the picker and opening a window from one handler is one step", async () => {
+    render(sharedStack(<Flow />));
+    await settle();
+    expect(fake.dispatches.map(routeNames)).toEqual([["anchor", "sheet"]]);
+    await userEvent.setup().click(screen.getByRole("button", { name: "New" }));
+    await settle();
+    expect(fake.dispatches.map(routeNames)).toEqual([
+      ["anchor", "sheet"],
+      ["anchor", "sheet"],
+    ]);
+    expect(screen.queryByRole("button", { name: "New" })).toBeNull();
+    screen.getByTestId("window");
+  });
+
+  test("a sheet opened inside another one rises over it in the same stack", async () => {
+    render(sharedStack(<Outer />));
+    await settle();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Pick" }));
+    await settle();
+    expect(fake.dispatches.map(routeNames)).toEqual([
+      ["anchor", "sheet"],
+      ["anchor", "sheet", "sheet"],
+    ]);
+    screen.getByTestId("picker");
+  });
+
+  test("rendering the caller again changes nothing in the navigation", async () => {
+    const sheet = (title: string): ReactElement =>
+      sharedStack(
+        <SystemHeaderSheet visible title={title} onClose={noop}>
+          <span data-testid="content">{title}</span>
+        </SystemHeaderSheet>,
+      );
+    const view = render(sheet("One"));
+    await settle();
+    view.rerender(sheet("Two"));
+    await settle();
+    expect(fake.dispatches).toHaveLength(1);
+    expect(screen.getByTestId("content").textContent).toBe("Two");
   });
 });

@@ -16,9 +16,7 @@ import {
 import { FieldLabelContext } from "./field-context.ts";
 import { searchHintOf } from "./header-bridge.ts";
 import { fontFamilyStyle } from "./palette.ts";
-import { ReportGap } from "./placeholders.tsx";
 import { NativeSheet, SheetTextInput } from "./sheet.tsx";
-import { SheetChromeContext } from "./sheet-chrome-context.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
@@ -150,25 +148,10 @@ function CreateRow({
   );
 }
 
-// ponytail: under the system sheet the create window never shows. Each sheet is its own small
-// stack, and the system raises no second one while the picker page is up or leaving (closing
-// first, keeping it open, a sheet of its own and an unanimated close all failed on a device).
-// Offer it again once the sheets of a screen share one stack.
-function useCreateOffer(onCreate: (() => void) | undefined): {
-  readonly create: (() => void) | undefined;
-  readonly gap: ReactNode;
-} {
-  const underSystemSheet = useContext(SheetChromeContext) !== undefined;
-  if (!underSystemSheet) return { create: onCreate, gap: null };
-  return {
-    create: undefined,
-    gap: onCreate === undefined ? null : <ReportGap name="Input combobox onCreate" />,
-  };
-}
-
 export function NativeComboboxInput(props: ComboboxProps): ReactNode {
   const t = useTranslation();
   const fieldLabel = useContext(FieldLabelContext);
+  const { onCreate } = props;
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const isRemote = props.onSearchChange !== undefined;
@@ -194,7 +177,6 @@ export function NativeComboboxInput(props: ComboboxProps): ReactNode {
     props.onChange(option.value);
     close();
   };
-  const { create, gap } = useCreateOffer(props.onCreate);
   // A remote list shorter than the lookup limit is complete, so searching it would find nothing new.
   const mayHaveMore = isRemote && options.length >= REFERENCE_COMBOBOX_LIMIT;
   const showsSearch = showsSearchField({
@@ -209,7 +191,6 @@ export function NativeComboboxInput(props: ComboboxProps): ReactNode {
   const systemSearch = Platform.OS === "ios";
   return (
     <>
-      {gap}
       <ChoiceField
         id={props.id}
         text={text}
@@ -248,12 +229,12 @@ export function NativeComboboxInput(props: ComboboxProps): ReactNode {
           isSelected={(option) => selected.includes(option.value)}
           onPick={pick}
         />
-        {create === undefined ? null : (
+        {onCreate === undefined ? null : (
           <CreateRow
             label={props.createLabel ?? t("kumiko.actions.create")}
             onCreate={() => {
               close();
-              create();
+              onCreate();
             }}
           />
         )}
