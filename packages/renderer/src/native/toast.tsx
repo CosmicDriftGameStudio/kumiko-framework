@@ -10,8 +10,9 @@ import {
 } from "react";
 import { Pressable, StyleSheet, Text, type TextStyle, View, type ViewStyle } from "react-native";
 import type { ToastIntent, ToastProps } from "../headless/contracts/index.ts";
-import { fontFamilyStyle, type NativeColorField, radiusScale } from "./palette.ts";
+import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
+import { toneColors } from "./tone-colors.ts";
 
 export type NativeToastRequest = {
   readonly intent: ToastIntent;
@@ -34,15 +35,6 @@ const timeoutScheduler: ToastScheduler = (run, delayMs) => {
   return () => clearTimeout(handle);
 };
 
-type IntentColors = { readonly text: NativeColorField; readonly surface: NativeColorField };
-
-const INTENT_COLORS: Record<ToastIntent, IntentColors> = {
-  info: { text: "statusActive", surface: "statusActiveSurface" },
-  success: { text: "statusOk", surface: "statusOkSurface" },
-  warning: { text: "statusWarn", surface: "statusWarnSurface" },
-  error: { text: "statusBad", surface: "statusBadSurface" },
-};
-
 const toastStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
   const capsule: ViewStyle = {
@@ -54,10 +46,10 @@ const toastStyles = createThemedStyles((colors) => {
     maxWidth: "100%",
   };
   const byIntent = (intent: ToastIntent): { capsule: ViewStyle; text: TextStyle } => {
-    const { text, surface } = INTENT_COLORS[intent];
+    const { text, surface } = toneColors(colors, intent);
     return {
-      capsule: { ...capsule, backgroundColor: colors[surface], borderColor: colors[text] },
-      text: { color: colors[text] },
+      capsule: { ...capsule, backgroundColor: surface, borderColor: text },
+      text: { color: text },
     };
   };
   return {

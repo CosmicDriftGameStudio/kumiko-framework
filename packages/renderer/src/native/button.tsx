@@ -1,6 +1,7 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useContext } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, type TextStyle } from "react-native";
 import type { ButtonProps } from "../primitives.tsx";
+import { FormSubmitContext } from "./form-submit-context.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
@@ -58,6 +59,7 @@ const buttonStyles = createThemedStyles((colors) => {
 
 export function NativeButton({
   onClick,
+  type,
   disabled,
   loading,
   variant = "primary",
@@ -71,7 +73,13 @@ export function NativeButton({
 }: ButtonProps): ReactNode {
   const { styles, variantStyle, labelColor } = useThemedStyles(buttonStyles);
   const colors = useNativeTheme();
+  const submitForm = useContext(FormSubmitContext);
   const blocked = disabled === true || loading === true;
+  const press = (): void | Promise<void> => {
+    const result = onClick?.();
+    if (type === "submit") submitForm?.();
+    return result;
+  };
   const labelStyle: TextStyle = {
     ...styles.label,
     color: pressed === true ? colors.primary : labelColor[variant],
@@ -88,7 +96,7 @@ export function NativeButton({
   return (
     <Pressable
       role="button"
-      onPress={onClick}
+      onPress={press}
       disabled={blocked}
       accessibilityLabel={ariaLabel}
       accessibilityState={{ disabled: blocked, busy: loading === true, expanded, checked: pressed }}

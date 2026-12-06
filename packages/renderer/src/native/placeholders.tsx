@@ -33,6 +33,12 @@ export function useReportGap(name: string): void {
   }, [collector, name]);
 }
 
+/** Renders nothing; reports a prop the native binding cannot show, only while it is mounted. */
+export function ReportGap({ name }: { readonly name: string }): ReactNode {
+  useReportGap(name);
+  return null;
+}
+
 export function useGapNames(collector: GapCollector): readonly string[] {
   return useSyncExternalStore(collector.subscribe, collector.names);
 }

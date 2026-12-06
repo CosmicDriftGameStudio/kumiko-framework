@@ -1,6 +1,7 @@
 import { type ReactNode, useMemo, useState } from "react";
 import type { AppSchema } from "../app/feature-schema.ts";
 import { buildNavRegistrySliceForApp } from "../app/nav-registry-slice.ts";
+import { screenTitleKey } from "../app/shell-breadcrumb.ts";
 import {
   allowedNavQnsFor,
   filterByAccess,
@@ -19,6 +20,19 @@ function collectScreenLabels(nodes: readonly NavNode[], into: Map<string, string
     if (node.screen !== undefined) into.set(lastSegment(node.screen), node.label);
     collectScreenLabels(node.children, into);
   }
+}
+
+// A screen outside the menu (an action form opened from a row) has no nav label; its own title key names it.
+function screenTitle(
+  screenId: string,
+  labels: ReadonlyMap<string, string>,
+  t: (key: string) => string,
+): string {
+  const label = labels.get(screenId);
+  if (label !== undefined) return t(label);
+  const key = screenTitleKey(screenId);
+  const title = t(key);
+  return title === key ? screenId : title;
 }
 
 // One declared workspace is no choice: the nav stays unfiltered, as before workspaces existed here.
@@ -73,7 +87,7 @@ export function NativeShell({
       titleFor={(route) =>
         route.screenId === HOME_SCREEN_ID
           ? t("kumiko.native.menu")
-          : t(labels.get(route.screenId) ?? route.screenId)
+          : screenTitle(route.screenId, labels, t)
       }
       renderScreen={(route) =>
         route.screenId === HOME_SCREEN_ID ? (

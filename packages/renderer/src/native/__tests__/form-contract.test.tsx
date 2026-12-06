@@ -1,0 +1,284 @@
+import { describe, expect, mock, test } from "bun:test";
+import userEvent from "@testing-library/user-event";
+import type { ComponentType } from "react";
+import type { FieldProps, FormProps, SectionProps, TextProps } from "../../primitives.tsx";
+import { fireEvent, render, screen } from "../../web/__tests__/test-utils.tsx";
+import { defaultPrimitives } from "../../web/primitives/index.tsx";
+
+await import("../test-setup/react-native-web-alias.ts");
+const { NativeField, NativeForm, NativeSection } = await import("../form.tsx");
+const { NativeButton } = await import("../button.tsx");
+const { NativeText } = await import("../text.tsx");
+
+type Binding = {
+  readonly Form: ComponentType<FormProps>;
+  readonly Section: ComponentType<SectionProps>;
+  readonly Field: ComponentType<FieldProps>;
+  readonly Button: typeof defaultPrimitives.Button;
+  readonly Text: ComponentType<TextProps>;
+};
+
+const NAME_ISSUE = { path: "name", code: "required", i18nKey: "test.name.required" } as const;
+
+function describeFormContract(name: string, { Form, Section, Field, Button, Text }: Binding): void {
+  describe(`Form contract: ${name}`, () => {
+    test("title, subtitle, children and the testId are shown", () => {
+      render(
+        <Form onSubmit={() => {}} title="New tenant" subtitle="Billing details" testId="form">
+          <Text>Body content</Text>
+        </Form>,
+      );
+      screen.getByText("New tenant");
+      screen.getByText("Billing details");
+      screen.getByText("Body content");
+      screen.getByTestId("form");
+    });
+
+    test("a submit button in actions calls onSubmit once", async () => {
+      const onSubmit = mock(() => {});
+      render(
+        <Form onSubmit={onSubmit} actions={<Button type="submit">Save</Button>}>
+          <Text>Body</Text>
+        </Form>,
+      );
+      await userEvent.setup().click(screen.getByRole("button", { name: "Save" }));
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+    });
+
+    test("a submit button in children calls onSubmit once", async () => {
+      const onSubmit = mock(() => {});
+      render(
+        <Form onSubmit={onSubmit}>
+          <Button type="submit">Save</Button>
+        </Form>,
+      );
+      await userEvent.setup().click(screen.getByRole("button", { name: "Save" }));
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+    });
+
+    test("a disabled submit button does not submit", () => {
+      const onSubmit = mock(() => {});
+      render(
+        <Form
+          onSubmit={onSubmit}
+          actions={
+            <Button type="submit" disabled>
+              Save
+            </Button>
+          }
+        >
+          <Text>Body</Text>
+        </Form>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(onSubmit).not.toHaveBeenCalled();
+    });
+
+    test("a plain button in actions does not submit", async () => {
+      const onSubmit = mock(() => {});
+      const onClick = mock(() => {});
+      render(
+        <Form onSubmit={onSubmit} actions={<Button onClick={onClick}>Cancel</Button>}>
+          <Text>Body</Text>
+        </Form>,
+      );
+      await userEvent.setup().click(screen.getByRole("button", { name: "Cancel" }));
+      expect(onClick).toHaveBeenCalledTimes(1);
+      expect(onSubmit).not.toHaveBeenCalled();
+    });
+
+    test("secondary actions, top banner and header region are shown", () => {
+      render(
+        <Form
+          onSubmit={() => {}}
+          secondaryActions={<Button>Delete</Button>}
+          topBanner={<Text>Could not save</Text>}
+          headerRegion={<Text>Header region</Text>}
+        >
+          <Text>Body</Text>
+        </Form>,
+      );
+      screen.getByRole("button", { name: "Delete" });
+      screen.getByText("Could not save");
+      screen.getByText("Header region");
+    });
+  });
+
+  describe(`Section contract: ${name}`, () => {
+    test("title, subtitle and children are shown; the title is a heading", () => {
+      render(
+        <Section title="Billing" subtitle="Where invoices go" testId="billing">
+          <Text>Child content</Text>
+        </Section>,
+      );
+      screen.getByText("Billing");
+      screen.getByText("Where invoices go");
+      screen.getByText("Child content");
+      screen.getByTestId("billing");
+      screen.getByRole("heading", { name: "Billing" });
+    });
+
+    test("actions render next to the title", () => {
+      render(
+        <Section title="Billing" actions={<Button>Edit</Button>}>
+          <Text>Child content</Text>
+        </Section>,
+      );
+      screen.getByRole("button", { name: "Edit" });
+    });
+
+    test("without a title only the children render", () => {
+      render(
+        <Section testId="bare">
+          <Text>Child content</Text>
+        </Section>,
+      );
+      screen.getByText("Child content");
+      expect(screen.queryByRole("heading")).toBeNull();
+    });
+
+    test("hint text is shown with its testId", () => {
+      render(
+        <Section title="Billing" hint={{ text: "Visible to admins", testId: "billing-hint" }}>
+          <Text>Child content</Text>
+        </Section>,
+      );
+      expect(screen.getByTestId("billing-hint").textContent).toContain("Visible to admins");
+    });
+  });
+
+  describe(`Field contract: ${name}`, () => {
+    test("label, description and children are shown", () => {
+      render(
+        <Field id="name" label="Name" description="As on the invoice" testId="name-field">
+          <Text>Control</Text>
+        </Field>,
+      );
+      screen.getByText("Name");
+      screen.getByText("As on the invoice");
+      screen.getByText("Control");
+      screen.getByTestId("name-field");
+    });
+
+    test("required adds a marker, an optional field has none", () => {
+      const { rerender } = render(
+        <Field id="name" label="Name" required>
+          <Text>Control</Text>
+        </Field>,
+      );
+      screen.getByText("*");
+      rerender(
+        <Field id="name" label="Name">
+          <Text>Control</Text>
+        </Field>,
+      );
+      expect(screen.queryByText("*")).toBeNull();
+    });
+
+    test("issues are announced as an alert with their text", () => {
+      render(
+        <Field id="name" label="Name" issues={[NAME_ISSUE]} testId="name-field">
+          <Text>Control</Text>
+        </Field>,
+      );
+      const alert = screen.getByRole("alert");
+      expect(alert.textContent).toContain("test.name.required");
+      screen.getByTestId("name-field-errors");
+    });
+
+    test("without issues there is no alert", () => {
+      render(
+        <Field id="name" label="Name">
+          <Text>Control</Text>
+        </Field>,
+      );
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    test("label appendix, status and the changed marker are shown", () => {
+      render(
+        <Field
+          id="name"
+          label="Name"
+          labelAppendix={<Text>Appendix</Text>}
+          status={{ tone: "ok", label: "Saved", testId: "name-status" }}
+          changed
+          testId="name-field"
+        >
+          <Text>Control</Text>
+        </Field>,
+      );
+      screen.getByText("Appendix");
+      screen.getByText("Saved");
+      screen.getByTestId("name-status");
+      screen.getByTestId("name-field-changed");
+    });
+
+    test("field appendix is shown in both placements", () => {
+      const { rerender } = render(
+        <Field id="name" label="Name" fieldAppendix={<Text>Appendix</Text>}>
+          <Text>Control</Text>
+        </Field>,
+      );
+      screen.getByText("Appendix");
+      rerender(
+        <Field
+          id="name"
+          label="Name"
+          fieldAppendix={<Text>Appendix</Text>}
+          appendixPlacement="below-control"
+        >
+          <Text>Control</Text>
+        </Field>,
+      );
+      screen.getByText("Appendix");
+    });
+  });
+}
+
+describeFormContract("web", {
+  Form: defaultPrimitives.Form,
+  Section: defaultPrimitives.Section,
+  Field: defaultPrimitives.Field,
+  Button: defaultPrimitives.Button,
+  Text: defaultPrimitives.Text,
+});
+describeFormContract("native", {
+  Form: NativeForm,
+  Section: NativeSection,
+  Field: NativeField,
+  Button: NativeButton,
+  Text: NativeText,
+});
+
+describe("Section native accessibility", () => {
+  test("the section is a group named by its title", () => {
+    render(
+      <NativeSection title="Billing">
+        <NativeText>Child content</NativeText>
+      </NativeSection>,
+    );
+    screen.getByRole("group", { name: "Billing" });
+  });
+});
+
+describe("Field native accessibility", () => {
+  test("the control group is named by the label", () => {
+    render(
+      <NativeField id="name" label="Name">
+        <NativeText>Control</NativeText>
+      </NativeField>,
+    );
+    screen.getByRole("group", { name: "Name" });
+  });
+
+  test("a hidden label stays the accessible name without being shown", () => {
+    render(
+      <NativeField id="name" label="Name" hideLabel>
+        <NativeText>Control</NativeText>
+      </NativeField>,
+    );
+    screen.getByRole("group", { name: "Name" });
+    expect(screen.queryByText("Name")).toBeNull();
+  });
+});
