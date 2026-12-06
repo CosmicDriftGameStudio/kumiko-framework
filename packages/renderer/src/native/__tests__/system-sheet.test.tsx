@@ -69,7 +69,7 @@ mock.module("@react-navigation/native-stack", () => ({
 }));
 
 await import("../test-setup/react-native-web-alias.ts");
-const { SystemHeaderSheet } = await import("../system-sheet.tsx");
+const { SystemHeaderSheet, sheetPresentationOf } = await import("../system-sheet.tsx");
 const { ChoiceList } = await import("../choice-list.tsx");
 
 afterEach(() => {
@@ -78,6 +78,13 @@ afterEach(() => {
 });
 
 const noop = (): void => {};
+
+describe("sheetPresentationOf", () => {
+  test("a page opened from inside a sheet takes the sheet's place instead of stacking a second sheet", () => {
+    expect(sheetPresentationOf(true).presentation).toBe("containedModal");
+    expect(sheetPresentationOf(false).presentation).toBe("modal");
+  });
+});
 
 describe("SystemHeaderSheet", () => {
   test("renders nothing while closed and shows its content once visible", () => {

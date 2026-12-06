@@ -7,13 +7,14 @@ import {
   createNativeStackNavigator,
   type NativeStackNavigationOptions,
 } from "@react-navigation/native-stack";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import { type HeaderSearchSpec, useHeaderBridge } from "./header-bridge.ts";
 import { navigationThemeOf } from "./navigation-theme.ts";
 import type { SheetProps } from "./sheet.tsx";
 import { sheetLeftItemOptions } from "./sheet-header.tsx";
+import { SheetHeaderContext } from "./sheet-header-context.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 const Stack = createNativeStackNavigator<{ anchor: undefined; sheet: undefined }>();
@@ -70,6 +71,15 @@ function SheetBody({
   );
 }
 
+/** Opened from inside a sheet, the next page takes that sheet's place like a pushed page; elsewhere it rises as a sheet of its own. */
+export function sheetPresentationOf(
+  insideSheet: boolean,
+): Pick<NativeStackNavigationOptions, "presentation" | "animation"> {
+  return insideSheet
+    ? { presentation: "containedModal", animation: "slide_from_right" }
+    : { presentation: "modal" };
+}
+
 function AnchorScreen(): ReactNode {
   return null;
 }
@@ -90,17 +100,18 @@ function SheetNavigator({
   unmountRef.current = onUnmount;
   // Set from asking the sheet to close until its animation is over, so the unmount waits for it.
   const closingRef = useRef(false);
+  const insideSheet = useContext(SheetHeaderContext) !== undefined;
   const cancelLabel = t("kumiko.actions.cancel");
   const backLabel = t("kumiko.actions.back");
   const options = useMemo<NativeStackNavigationOptions>(
     () => ({
-      presentation: "modal",
+      ...sheetPresentationOf(insideSheet),
       title,
       headerBackVisible: false,
       headerStyle: { backgroundColor: theme.background },
       ...sheetLeftItemOptions({ dismiss, cancelLabel, backLabel, onClose }),
     }),
-    [title, theme.background, dismiss, cancelLabel, backLabel, onClose],
+    [title, theme.background, dismiss, cancelLabel, backLabel, onClose, insideSheet],
   );
   useEffect(() => {
     if (!ready) return;
