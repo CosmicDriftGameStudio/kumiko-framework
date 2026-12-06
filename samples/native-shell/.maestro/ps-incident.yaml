@@ -24,11 +24,15 @@ appId: rocks.kumiko.nativeshell
 - waitForAnimationToEnd
 - assertVisible: Beheben
 - takeScreenshot: 62-zeile-wischen
-- swipe:
-    start: 25%,23%
-    end: 85%,23%
-    duration: 600
+# A tap on a capsule runs the action and closes the row again. The capsules stay in the view
+# hierarchy behind the row, so the closed row is a picture to look at, not an assertion.
+- tapOn: Update posten
+- extendedWaitUntil:
+    visible: Abbrechen
+    timeout: 10000
+- tapOn: Abbrechen
 - waitForAnimationToEnd
+- takeScreenshot: 62b-zeile-wieder-zu
 - tapOn: Vorfall öffnen
 - extendedWaitUntil:
     visible: Schweregrad

@@ -37,14 +37,6 @@ export function actionSheetOptions(
   };
 }
 
-/** The chosen action; the cancel entry, last, chooses none. */
-export function actionAtSheetIndex(
-  actions: readonly DataTableRowAction[],
-  index: number,
-): DataTableRowAction | undefined {
-  return actions[index];
-}
-
 // Read at press time: a test environment has no ActionSheetIOS, and only iOS ever presses into it.
 const systemActionSheet: ActionSheetPresenter = (options, onSelect, from) => {
   const anchor = from === undefined || from === null ? undefined : ReactNative.findNodeHandle(from);

@@ -4,11 +4,7 @@ import type { ListRowViewModel } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { DataTableRowAction } from "../primitives.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
-import {
-  ActionSheetPresenterContext,
-  actionAtSheetIndex,
-  actionSheetOptions,
-} from "./row-action-sheet.ts";
+import { ActionSheetPresenterContext, actionSheetOptions } from "./row-action-sheet.ts";
 import { triggerWithConfirm, useReportRowFailure } from "./row-actions.ts";
 import { systemMenuActionsOf } from "./row-opener.tsx";
 import { useSystemControls } from "./system-controls.ts";
@@ -66,7 +62,8 @@ export function RowMenu({
       return;
     }
     presentSheet(actionSheetOptions(title, actions, row, t("kumiko.actions.cancel")), (index) => {
-      const action = actionAtSheetIndex(actions, index);
+      // The cancel entry comes last and has no action.
+      const action = actions[index];
       if (action !== undefined) triggerWithConfirm(action, row, t, reportFailure);
     });
   };

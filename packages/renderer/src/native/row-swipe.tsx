@@ -50,7 +50,8 @@ export function RowSwipe({
   const t = useTranslation();
   const theme = useNativeTheme();
   const reportFailure = useReportRowFailure();
-  const picked = pickSwipeActions(actions);
+  // A swipe offers only what can run now: a capsule cannot look disabled.
+  const picked = pickSwipeActions(actions.filter((action) => action.isDisabled?.(row) !== true));
   if (SwipeRow === undefined || picked.length === 0) return children;
   // The first picked sits at the edge, so it is the right-most capsule.
   const primary = picked.find((action) => action.style !== "danger");

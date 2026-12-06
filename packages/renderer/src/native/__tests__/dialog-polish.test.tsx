@@ -76,6 +76,14 @@ describe("swipe capsules", () => {
     return seen[0] ?? [];
   };
 
+  test("an action that is disabled for the row is not offered", () => {
+    const offered = swipeOf([
+      { id: "a", label: "A", onTrigger: noop },
+      { id: "closed", label: "Schließen", isDisabled: () => true, onTrigger: noop },
+    ]);
+    expect(offered.map((action) => action.id)).toEqual(["a"]);
+  });
+
   test("an action with an icon carries its symbol in the capsule's text color", () => {
     seen.length = 0;
     render(

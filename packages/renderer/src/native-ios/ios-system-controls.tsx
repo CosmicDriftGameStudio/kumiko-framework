@@ -101,14 +101,18 @@ function IosSwipeRow({
         swiped && styles.restOfRow,
         { backgroundColor: swiped ? fill.swiped : fill.rest },
       ]}
-      renderRightActions={() => (
+      renderRightActions={(_progress, _translation, swipeable) => (
         <View style={styles.actions}>
           {actions.map((action) => (
             <Pressable
               key={action.id}
               role="button"
               accessibilityLabel={action.label}
-              onPress={action.run}
+              // The system closes the row on a tap; left open it would stay grey behind a sheet or alert.
+              onPress={() => {
+                swipeable.close();
+                action.run();
+              }}
               style={[styles.capsule, { backgroundColor: action.fill }]}
             >
               {action.icon}
