@@ -43,6 +43,7 @@ export const AUDIT_EVENT_STANCES: Readonly<Record<string, AuditEventStance>> = {
   "crypto-shredding:event:subject-forgotten": label("subject-forgotten"),
   "crypto-shredding:event:forget-denied": label("forget-denied"),
   "personal-access-tokens:event:pat-revoked": label("pat-revoked"),
+  "ad-reward:event:granted": label("ad-reward-granted"),
   "inbound-mail-foundation:event:mail-account-connected": label("mail-account-connected"),
   "inbound-mail-foundation:event:mail-account-updated": label("mail-account-updated"),
   "inbound-mail-foundation:event:mail-account-disconnected": label("mail-account-disconnected"),

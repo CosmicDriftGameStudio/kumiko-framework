@@ -201,6 +201,7 @@ type SignatureExtraRouteVerifyRequest = {
   headers: Readonly<Record<string, string>>; // Lowercase header names — Hono/undici normalize incoming headers to lowercase, verify() must not have to re-normalize per provider.
   params: Readonly<Record<string, string>>;
   query: Readonly<Record<string, string>>;
+  rawUrl: string; // Full request URL with the query string byte for byte as sent.
 };
 type SystemDispatchArgs = {
   handlerQn: string;

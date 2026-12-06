@@ -1208,6 +1208,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "audit.log.event.subject-forgotten": "Person forgotten (data erased)",
   "audit.log.event.forget-denied": "Erasure request denied",
   "audit.log.event.pat-revoked": "Access token revoked",
+  "audit.log.event.ad-reward-granted": "Ad reward granted",
   "audit.log.event.mail-account-connected": "Mail account connected",
   "audit.log.event.mail-account-updated": "Mail account updated",
   "audit.log.event.mail-account-disconnected": "Mail account disconnected",

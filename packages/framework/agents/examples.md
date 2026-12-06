@@ -5,6 +5,7 @@
 | Example | Description | File |
 | --- | --- | --- |
 | `access-control` | Default-deny access rules, openToAll vs. role-based handlers, and auto-indices for foreign keys. | `examples/access-control.md` |
+| `ad-reward` | Rewarded video ads: an app declares placements, AdMob's signed callback confirms the claim, and the app credits coins in reaction to ad-reward:event:granted; subscribers skip the video. | `examples/ad-reward.md` |
 | `anonymous-access` | Public endpoints (anonymous role) for shop / CMS-style apps. Tenant resolution via header, cookie, or default. | `examples/anonymous-access.md` |
 | `anonymous-access-multitenant` | Subdomain-based tenant resolution for anonymous-access — SaaS shop / CMS pattern with per-tenant public surface. | `examples/anonymous-access-multitenant.md` |
 | `apex-landing` | Apex landing page composed from other features — hero copy from template-resolver, prices and caps from tier-engine — rendered to one static HTML string. | `examples/apex-landing.md` |

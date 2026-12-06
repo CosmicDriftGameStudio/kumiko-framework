@@ -2,6 +2,9 @@
 
 exports[`use-all-bundled agent exposure every bundled handler keeps its recorded expose and risk 1`] = `
 [
+  "ad-reward:query:claim expose=false risk=low",
+  "ad-reward:write:confirm-claim expose=false risk=mid",
+  "ad-reward:write:start-claim expose=false risk=mid",
   "audit:query:access-log expose=true risk=low",
   "audit:query:details expose=true risk=low",
   "audit:query:details-all-tenants expose=true risk=low",

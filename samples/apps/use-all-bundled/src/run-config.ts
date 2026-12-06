@@ -15,6 +15,7 @@
 // boot-validation — no real transport/provider call happens.
 
 import { createAccountSecurityFeature } from "@cosmicdrift/kumiko-bundled-features/account-security";
+import { createAdRewardFeature } from "@cosmicdrift/kumiko-bundled-features/ad-reward";
 import { createAdminShellFeature } from "@cosmicdrift/kumiko-bundled-features/admin-shell";
 import { createAgentToolsFeature } from "@cosmicdrift/kumiko-bundled-features/agent-tools";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
@@ -483,6 +484,11 @@ export const APP_FEATURES = [
   // presence: no host entity in this sample opts in, so it only mounts the handlers.
   createPresenceFeature(),
   createFormDraftFeature(),
+  // ad-reward: one demo placement; the SSV callback route is an app extraRoute, not mounted here.
+  createAdRewardFeature({
+    placements: { "demo-reward": { limit: { max: 3, per: "day" }, cooldownSeconds: 60 } },
+    adUnitIds: ["ca-app-pub-0000000000000000/0000000000"],
+  }),
   createFoldersFeature({ parents: BUNDLED_JOIN_HOSTS }),
   // documents: filed files visible through the records they link to; folder stands in for a host.
   createDocumentsFeature({
