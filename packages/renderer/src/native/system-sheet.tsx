@@ -91,7 +91,7 @@ function SheetBody({
         ? []
         : [{ key: "add", label: add.label, symbol: "plus", onPress: add.onPress }];
     setSpec({
-      buttons: mainButtons.current.length > 0 ? mainButtons.current : addButtons,
+      buttons: [...mainButtons.current, ...addButtons],
       ...(shownSearch !== undefined && { search: shownSearch }),
     });
   }, [setSpec]);
@@ -306,15 +306,6 @@ function StackedSheet({ stack, ...props }: SheetProps & { readonly stack: SheetS
 
 /** iPhone sheet: a modal screen in the shared stack of its screen, so the bar, its buttons and its search field are the system's; the content renders in the tree of that host. */
 export function SystemHeaderSheet(props: SheetProps): ReactNode {
-  const value = useContext(SheetStackContext);
-  const [opened, setOpened] = useState(props.visible);
-  if (props.visible && !opened) setOpened(true);
-  if (value !== undefined) return <StackedSheet stack={value.stack} {...props} />;
-  // Without a host of its screen the sheet brings its own, but only once it is first shown.
-  if (!opened) return null;
-  return (
-    <ActiveSheetStackHost>
-      <SystemHeaderSheet {...props} />
-    </ActiveSheetStackHost>
-  );
+  const { stack } = useSheetStackValue();
+  return <StackedSheet stack={stack} {...props} />;
 }

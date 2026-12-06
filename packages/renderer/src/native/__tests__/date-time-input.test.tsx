@@ -65,6 +65,7 @@ function DateHarness(props: {
   readonly min?: string;
   readonly max?: string;
   readonly disabled?: boolean;
+  readonly required?: boolean;
   readonly locale?: string;
 }): ReactNode {
   const [value, setValue] = useState(props.initial);
@@ -78,6 +79,7 @@ function DateHarness(props: {
         {...(props.min !== undefined && { min: props.min })}
         {...(props.max !== undefined && { max: props.max })}
         {...(props.disabled !== undefined && { disabled: props.disabled })}
+        {...(props.required !== undefined && { required: props.required })}
         {...(props.locale !== undefined && { locale: props.locale })}
         onChange={(next) => {
           setValue(next ?? "");
@@ -195,6 +197,30 @@ describe("date input with a system picker", () => {
     expect(screen.getByTestId("picker-date").getAttribute("data-value")).toBe(
       "2026-06-08T00:00:00",
     );
+  });
+
+  test("an optional value can be cleared and then started again", async () => {
+    const user = userEvent.setup();
+    const onChange = mock<Emit<string | undefined>>(() => {});
+    render(
+      <WithPicker>
+        <DateHarness initial="2026-06-08" onChange={onChange} />
+      </WithPicker>,
+    );
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+    expect(onChange).toHaveBeenCalledWith(undefined);
+    expect(screen.queryByTestId("picker-date")).toBeNull();
+    screen.getByRole("button", { name: "None" });
+  });
+
+  test("a required value has no clear button", () => {
+    render(
+      <WithPicker>
+        <DateHarness initial="2026-06-08" required onChange={() => {}} />
+      </WithPicker>,
+    );
+    screen.getByTestId("picker-date");
+    expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
   });
 
   test("a disabled empty field cannot be started", async () => {

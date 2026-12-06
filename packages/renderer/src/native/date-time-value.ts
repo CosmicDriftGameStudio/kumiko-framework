@@ -1,4 +1,4 @@
-import type { Temporal as TemporalNamespace } from "@cosmicdrift/kumiko-types/temporal";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { formatDateForInput, parseIso, parseTypedDate } from "../headless/format/date-parse.ts";
 import {
   inputValueToTimestamp,
@@ -6,7 +6,7 @@ import {
   timestampToInputValue,
 } from "../headless/format/timestamp-value.ts";
 
-type PlainDateTime = TemporalNamespace.PlainDateTime;
+type PlainDateTime = Temporal.PlainDateTime;
 
 const TYPED_TIME_SUFFIX = /^(.*\S)\s+(\d{1,2}):(\d{2})$/;
 const LAST_HOUR = 23;
@@ -25,14 +25,11 @@ export function localDateFromIso(iso: string): PlainDateTime | undefined {
 export function localDateFromTimestamp(value: string): PlainDateTime | undefined {
   const local = timestampToInputValue(value);
   if (local === "") return undefined;
-  return parseTypedDateTimeIso(local);
-}
-
-function parseTypedDateTimeIso(local: string): PlainDateTime | undefined {
-  const date = parseIso(local.slice(0, 10));
-  const time = /^(\d{2}):(\d{2})$/.exec(local.slice(11));
-  if (date === undefined || time === null) return undefined;
-  return date.toPlainDateTime().with({ hour: Number(time[1]), minute: Number(time[2]) });
+  try {
+    return Temporal.PlainDateTime.from(local);
+  } catch {
+    return undefined;
+  }
 }
 
 export function timestampOfDate(value: PlainDateTime, wallClock: boolean): string | undefined {

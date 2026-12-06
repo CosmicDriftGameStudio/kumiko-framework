@@ -1,10 +1,12 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   type ComponentType,
   type ReactElement,
   type ReactNode,
+  useContext,
+  useEffect,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -13,9 +15,16 @@ import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 // A stand-in navigator: the real one needs native modules. It keeps the routes it was reset to.
 type FakeRoute = { readonly key: string; readonly name: string; readonly params?: unknown };
 type ResetState = { readonly routes: readonly { name: string; key?: string; params?: unknown }[] };
+type HeaderOptions = {
+  readonly unstable_headerRightItems?: () => readonly { readonly label: string }[];
+};
 const fake = {
   routes: [] as readonly FakeRoute[],
   dispatches: [] as (readonly FakeRoute[])[],
+  headerOptions: [] as readonly HeaderOptions[],
+  recordOptions(options: HeaderOptions): void {
+    fake.headerOptions = [...fake.headerOptions, options];
+  },
   listeners: new Set<() => void>(),
   onStateChange: undefined as undefined | (() => void),
   setRoutes(routes: readonly FakeRoute[]): void {
@@ -26,6 +35,7 @@ const fake = {
   clear(): void {
     fake.routes = [];
     fake.dispatches = [];
+    fake.headerOptions = [];
     fake.onStateChange = undefined;
   },
 };
@@ -59,7 +69,7 @@ function FakeContainer({
 }
 type RouteProps = {
   readonly route: FakeRoute & { readonly params: { readonly sheetId: string } };
-  readonly navigation: { setOptions: () => void };
+  readonly navigation: { setOptions: (options: HeaderOptions) => void };
 };
 function FakeScreen({
   name,
@@ -82,7 +92,9 @@ function FakeScreen({
       <Component
         key={route.key}
         route={{ ...route, params: { sheetId: route.key } }}
-        navigation={{ setOptions: () => {} }}
+        navigation={{
+          setOptions: (options) => fake.recordOptions(options),
+        }}
       />
     ));
 }
@@ -105,6 +117,7 @@ const { SheetStackHost, SystemHeaderSheet, sheetPresentationOf } = await import(
 );
 const { SheetChromeContext } = await import("../sheet-chrome-context.ts");
 const { ChoiceList } = await import("../choice-list.tsx");
+const { SheetHeaderContext } = await import("../sheet-header-context.ts");
 
 afterEach(async () => {
   cleanup();
@@ -177,30 +190,29 @@ describe("sheetPresentationOf", () => {
 
 describe("SystemHeaderSheet", () => {
   test("shows nothing while closed and its content once visible", async () => {
-    const closed = render(
-      <SystemHeaderSheet visible={false} title="T" onClose={noop}>
-        <span data-testid="content" />
-      </SystemHeaderSheet>,
-    );
+    const closedSheet = (visible: boolean): ReactElement =>
+      sharedStack(
+        <SystemHeaderSheet visible={visible} title="T" onClose={noop}>
+          <span data-testid="content" />
+        </SystemHeaderSheet>,
+      );
+    const closed = render(closedSheet(false));
     await settle();
     expect(screen.queryByTestId("content")).toBeNull();
     expect(fake.dispatches).toHaveLength(0);
-    closed.rerender(
-      <SystemHeaderSheet visible title="T" onClose={noop}>
-        <span data-testid="content" />
-      </SystemHeaderSheet>,
-    );
+    closed.rerender(closedSheet(true));
     await settle();
     screen.getByTestId("content");
   });
 
   test("a pull-down by the user reports onClose; closing by the caller does not", async () => {
     const onClose = mock(() => {});
-    const sheet = (visible: boolean): ReactElement => (
-      <SystemHeaderSheet visible={visible} title="T" onClose={onClose}>
-        <span data-testid="content" />
-      </SystemHeaderSheet>
-    );
+    const sheet = (visible: boolean): ReactElement =>
+      sharedStack(
+        <SystemHeaderSheet visible={visible} title="T" onClose={onClose}>
+          <span data-testid="content" />
+        </SystemHeaderSheet>,
+      );
     const view = render(sheet(true));
     await settle();
     act(() => fake.setRoutes([{ key: "anchor", name: "anchor" }]));
@@ -214,13 +226,15 @@ describe("SystemHeaderSheet", () => {
   test("a row in the sheet takes a tap", async () => {
     const onPick = mock((_value: string) => {});
     render(
-      <SystemHeaderSheet visible title="Person" onClose={noop}>
-        <ChoiceList
-          options={[{ value: "a", label: "Anna" }]}
-          isSelected={() => false}
-          onPick={(o) => onPick(o.value)}
-        />
-      </SystemHeaderSheet>,
+      sharedStack(
+        <SystemHeaderSheet visible title="Person" onClose={noop}>
+          <ChoiceList
+            options={[{ value: "a", label: "Anna" }]}
+            isSelected={() => false}
+            onPick={(o) => onPick(o.value)}
+          />
+        </SystemHeaderSheet>,
+      ),
     );
     await settle();
     await userEvent.setup().click(screen.getByRole("option", { name: "Anna" }));
@@ -279,5 +293,55 @@ describe("SystemHeaderSheet", () => {
     await settle();
     expect(fake.dispatches).toHaveLength(1);
     expect(screen.getByTestId("content").textContent).toBe("Two");
+  });
+});
+
+function OwnMainButton(): ReactNode {
+  const header = useContext(SheetHeaderContext);
+  useEffect(() => {
+    header?.set({ label: "Save", disabled: false, loading: false, onPress: noop });
+  }, [header]);
+  return null;
+}
+
+function shownHeaderLabels(): readonly string[] {
+  // setOptions merges, so the newest options that carry the right items are the bar.
+  const latest = fake.headerOptions.findLast(
+    (options) => options.unstable_headerRightItems !== undefined,
+  );
+  return (latest?.unstable_headerRightItems?.() ?? []).map((item) => item.label);
+}
+
+describe("SystemHeaderSheet header buttons", () => {
+  test("the sheet's own buttons and the plus of addAction are both in the bar", async () => {
+    render(
+      sharedStack(
+        <SystemHeaderSheet
+          visible
+          title="Person"
+          onClose={noop}
+          addAction={{ label: "New", onPress: noop }}
+        >
+          <OwnMainButton />
+        </SystemHeaderSheet>,
+      ),
+    );
+    await settle();
+    expect(shownHeaderLabels()).toEqual(["Save", "New"]);
+  });
+
+  test("a sheet outside a stack host fails loudly instead of building its own", () => {
+    const quiet = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(() =>
+        render(
+          <SystemHeaderSheet visible title="T" onClose={noop}>
+            <span />
+          </SystemHeaderSheet>,
+        ),
+      ).toThrow("outside its stack host");
+    } finally {
+      quiet.mockRestore();
+    }
   });
 });

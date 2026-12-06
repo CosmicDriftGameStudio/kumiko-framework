@@ -23,6 +23,7 @@ import { type FieldChrome, FieldChromeContext, FieldLabelContext } from "./field
 import { FieldRow, useFieldChrome, useInputPlaceholder } from "./field-row.tsx";
 import { fontFamilyStyle } from "./palette.ts";
 import { useSystemControls } from "./system-controls.ts";
+import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 const dateTimeStyles = createThemedStyles((colors) => {
@@ -31,6 +32,7 @@ const dateTimeStyles = createThemedStyles((colors) => {
     box: { flexDirection: "row", alignItems: "center", paddingHorizontal: 12, minHeight: 44 },
     pickers: { flexDirection: "row", alignItems: "center", gap: 8 },
     start: { minHeight: 44, justifyContent: "center" },
+    clear: { minHeight: 44, minWidth: 32, alignItems: "center", justifyContent: "center" },
     startText: { fontSize: FIELD_FONT_SIZE, color: colors.mutedForeground, ...font },
     typed: {
       flex: 1,
@@ -54,6 +56,7 @@ type DateTimeFieldProps = {
   readonly minimumDate: PlainDateTime | undefined;
   readonly maximumDate: PlainDateTime | undefined;
   readonly disabled: boolean | undefined;
+  readonly required: boolean | undefined;
   readonly hasError: boolean | undefined;
   readonly onPick: (next: PlainDateTime) => void;
   readonly onClear: () => void;
@@ -86,6 +89,21 @@ function StartButton({
   );
 }
 
+function ClearButton({ onClear }: { readonly onClear: () => void }): ReactNode {
+  const styles = useThemedStyles(dateTimeStyles);
+  const t = useTranslation();
+  return (
+    <Pressable
+      role="button"
+      accessibilityLabel={t("kumiko.field.file-upload.remove")}
+      onPress={onClear}
+      style={styles.clear}
+    >
+      <ControlSymbol name="x" size={FIELD_FONT_SIZE - 3} />
+    </Pressable>
+  );
+}
+
 function PickerPair({
   value,
   withTime,
@@ -93,7 +111,9 @@ function PickerPair({
   minimumDate,
   maximumDate,
   disabled,
+  required,
   onPick,
+  onClear,
 }: DateTimeFieldProps & { readonly value: PlainDateTime }): ReactNode {
   const styles = useThemedStyles(dateTimeStyles);
   const t = useTranslation();
@@ -119,6 +139,7 @@ function PickerPair({
           onChange={(next) => onPick(withTimeOf(value, next))}
         />
       ) : null}
+      {disabled === true || required === true ? null : <ClearButton onClear={onClear} />}
     </View>
   );
 }
@@ -220,6 +241,7 @@ export function NativeDateInput(props: DateProps): ReactNode {
       minimumDate={boundOf(props.min, localDateFromIso)}
       maximumDate={boundOf(props.max, localDateFromIso)}
       disabled={props.disabled}
+      required={props.required}
       hasError={props.hasError}
       onPick={(next) => props.onChange(isoDateOf(next))}
       onClear={() => props.onChange(undefined)}
@@ -240,6 +262,7 @@ export function NativeTimestampInput(props: TimestampProps): ReactNode {
       minimumDate={boundOf(props.min, localDateFromTimestamp)}
       maximumDate={boundOf(props.max, localDateFromTimestamp)}
       disabled={props.disabled}
+      required={props.required}
       hasError={props.hasError}
       onPick={(next) => props.onChange(timestampOfDate(next, wallClock))}
       onClear={() => props.onChange(undefined)}
@@ -261,6 +284,7 @@ export function NativeTzInput(props: TzProps): ReactNode {
       onChange={(next) => props.onChange(next === "" ? undefined : next)}
       placeholder={t("kumiko.field.timezone")}
       disabled={props.disabled}
+      required={props.required}
       hasError={props.hasError}
     />
   );
@@ -303,6 +327,7 @@ export function NativeLocatedTimestampInput(props: LocatedProps): ReactNode {
         minimumDate={boundOf(props.min, localDateFromTimestamp)}
         maximumDate={boundOf(props.max, localDateFromTimestamp)}
         disabled={props.disabled}
+        required={props.required}
         hasError={props.hasError}
         onPick={(next) => emit(timestampOfDate(next, true) ?? "", tz)}
         onClear={() => emit("", tz)}
@@ -314,6 +339,7 @@ export function NativeLocatedTimestampInput(props: LocatedProps): ReactNode {
         value={tz}
         onChange={(next) => emit(at, next ?? "")}
         disabled={props.disabled}
+        required={props.required}
         hasError={props.hasError}
       />
     </>
