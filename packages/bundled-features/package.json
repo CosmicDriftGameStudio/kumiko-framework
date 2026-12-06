@@ -59,6 +59,8 @@
     "./notes-history": "./src/notes-history/index.ts",
     "./notes-history/web": "./src/notes-history/web/index.ts",
     "./form-draft": "./src/form-draft/index.ts",
+    "./ad-reward": "./src/ad-reward/index.ts",
+    "./ad-reward/testing": "./src/ad-reward/testing.ts",
     "./ledger": "./src/ledger/index.ts",
     "./ledger/web": "./src/ledger/web/index.ts",
     "./billing-foundation": "./src/billing-foundation/index.ts",
@@ -388,6 +390,14 @@
       "./form-draft": {
         "types": "./dist/form-draft/index.d.ts",
         "default": "./dist/form-draft/index.js"
+      },
+      "./ad-reward": {
+        "types": "./dist/ad-reward/index.d.ts",
+        "default": "./dist/ad-reward/index.js"
+      },
+      "./ad-reward/testing": {
+        "types": "./dist/ad-reward/testing.d.ts",
+        "default": "./dist/ad-reward/testing.js"
       },
       "./ledger": {
         "types": "./dist/ledger/index.d.ts",

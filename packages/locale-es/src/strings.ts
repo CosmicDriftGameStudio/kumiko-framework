@@ -2747,6 +2747,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "audit.log.event.subject-forgotten": "Persona olvidada (datos borrados)",
   "audit.log.event.forget-denied": "Solicitud de supresión denegada",
   "audit.log.event.pat-revoked": "Token de acceso revocado",
+  "audit.log.event.ad-reward-granted": "Recompensa por anuncio concedida",
   "audit.log.event.mail-account-connected": "Cuenta de correo conectada",
   "audit.log.event.mail-account-updated": "Cuenta de correo actualizada",
   "audit.log.event.mail-account-disconnected": "Cuenta de correo desconectada",

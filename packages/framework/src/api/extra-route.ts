@@ -86,6 +86,9 @@ export type SignatureExtraRouteVerifyRequest = {
   readonly headers: Readonly<Record<string, string>>;
   readonly params: Readonly<Record<string, string>>;
   readonly query: Readonly<Record<string, string>>;
+  /** Full request URL with the query string byte for byte as sent. Providers such as AdMob SSV
+   *  sign the raw query; `query` above is already decoded and loses order and encoding. */
+  readonly rawUrl: string;
 };
 
 export type SignatureExtraRouteVerifyDeps = {

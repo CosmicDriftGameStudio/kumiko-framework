@@ -691,12 +691,24 @@ describe("extraRoutes: entry:signature", () => {
     handler: async (c, verified) => c.json({ provider: verified.provider }),
   };
 
+  const rawUrlRoute: SignatureExtraRoute<{ rawUrl: string }> = {
+    method: "GET",
+    path: "/webhooks/raw-url",
+    entry: "signature",
+    verify: async (req) => ({ rawUrl: req.rawUrl }),
+    handler: async (c, verified) => c.json({ rawUrl: verified.rawUrl }),
+  };
+
   let stack: TestStack;
 
   beforeAll(async () => {
     stack = await setupTestStack({
       features: [probeFeature],
-      extraRoutes: [signatureRoute(webhookRoute), signatureRoute(webhookParamRoute)],
+      extraRoutes: [
+        signatureRoute(webhookRoute),
+        signatureRoute(webhookParamRoute),
+        signatureRoute(rawUrlRoute),
+      ],
     });
   });
 
@@ -725,6 +737,14 @@ describe("extraRoutes: entry:signature", () => {
     expect(res.status).toBe(401);
     const body = (await res.json()) as { error: { code: string } };
     expect(body.error.code).toBe("extra_route_signature_invalid");
+  });
+
+  test("verify() receives the request URL with the query exactly as sent", async () => {
+    const query = "z=1&a=%3A%20b&custom_data=t%3Ac&signature=abc&key_id=1";
+    const res = await stack.app.request(`/webhooks/raw-url?${query}`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { rawUrl: string };
+    expect(new URL(body.rawUrl).search).toBe(`?${query}`);
   });
 
   test("an infrastructure error thrown by verify() is not leaked in the 401 body", async () => {

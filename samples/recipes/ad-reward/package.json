@@ -1,0 +1,12 @@
+{
+  "name": "@cosmicdrift/kumiko-sample-ad-reward",
+  "description": "Rewarded video ads: an app declares placements, AdMob's signed callback confirms the claim, and the app credits coins in reaction to ad-reward:event:granted; subscribers skip the video.",
+  "private": true,
+  "dependencies": {
+    "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+    "@cosmicdrift/kumiko-framework": "workspace:*"
+  },
+  "devDependencies": {
+    "@cosmicdrift/kumiko-testing": "workspace:*"
+  }
+}

@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { type FeatureDefinition, qn, toKebab } from "@cosmicdrift/kumiko-framework/engine";
+import { createAdRewardFeature } from "../../ad-reward/index.ts";
 import { createBillingFoundationFeature } from "../../billing-foundation/index.ts";
 import { createFieldApprovalFeature } from "../../field-approval/index.ts";
 import { createFoldersFeature } from "../../folders/index.ts";
@@ -47,6 +48,7 @@ const FACTORIES_NEEDING_OPTIONS: ReadonlySet<string> = new Set([
   "notes-history/createNotesHistoryFeature",
   "tags/createTagsFeature",
   "folders/createFoldersFeature",
+  "ad-reward/createAdRewardFeature",
 ]);
 
 async function zeroArgBundledFeatures(): Promise<{
@@ -91,6 +93,10 @@ const featuresWithOptions: readonly FeatureDefinition[] = [
   createNotesHistoryFeature({ parents: ["note"] }),
   createTagsFeature({ parents: ["note"] }),
   createFoldersFeature({ parents: ["note"] }),
+  createAdRewardFeature({
+    placements: { reward: { limit: { max: 1, per: "day" }, cooldownSeconds: 0 } },
+    adUnitIds: ["ca-app-pub-0000000000000000/0000000000"],
+  }),
 ];
 
 const eventTypes: readonly string[] = [

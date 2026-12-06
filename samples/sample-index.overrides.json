@@ -5,6 +5,12 @@
     "sampleBlurb": "The auth-mfa recipe mounts the composed screen next to auth-mfa and sessions and boot-validates it with a sidebar entry.",
     "screenshot": "/screenshots/features/my-sessions.png"
   },
+  "ad-reward": {
+    "primarySample": "recipes-ad-reward",
+    "whenToUse": "Your app pays out for rewarded AdMob videos and must not credit anything a client merely claims to have watched — limits and cooldowns per placement, the reward only after Google's signed callback.",
+    "sampleBlurb": "Declares two placements, confirms claims through a signed SSV callback, credits coins in reaction to the granted event and lets subscribers skip the video.",
+    "screenshot": null
+  },
   "auth-email-password": {
     "primarySample": "recipes-apex-surface-auth",
     "whenToUse": "Users sign in with email and password — login, signup, verification, and password reset on your apex surface or behind AuthGate in the admin app.",

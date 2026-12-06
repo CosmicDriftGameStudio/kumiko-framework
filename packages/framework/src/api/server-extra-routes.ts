@@ -406,7 +406,12 @@ function buildExtraRouteHonoHandler(
         let verified: unknown;
         try {
           const verifyDeps = { registry: shared.registry, secrets: shared.secrets };
-          const request = { headers, params: c.req.param(), query: c.req.query() };
+          const request = {
+            headers,
+            params: c.req.param(),
+            query: c.req.query(),
+            rawUrl: c.req.url,
+          };
           verified =
             route.binaryBody !== undefined
               ? await route.verify(request, verifyDeps)
