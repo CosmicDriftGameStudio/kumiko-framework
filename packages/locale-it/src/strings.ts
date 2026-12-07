@@ -1041,6 +1041,10 @@ export const localeItBundle: Readonly<Record<string, string>> = {
     "Una richiesta di modifica per questo campo è in attesa di approvazione",
   "kumiko.form.changed": "modificato",
   "kumiko.form.discard": "Scarta",
+  "kumiko.form.discard.title": "Ignorare le modifiche?",
+  "kumiko.form.discard.keepEditing": "Continua a modificare",
+  "kumiko.form.discard.confirm": "Ignora modifiche",
+  "kumiko.field.audio-recorder.start-failed": "Impossibile avviare la registrazione.",
   "kumiko.form.draft.resume-multiple":
     "Sono state trovate più bozze aperte per questo modulo. Quale vuoi riprendere?",
   "kumiko.form.draft.resume-single":

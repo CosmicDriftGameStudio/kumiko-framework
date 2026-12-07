@@ -1056,6 +1056,10 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Une demande de modification de ce champ est en attente d'approbation",
   "kumiko.form.changed": "modifié",
   "kumiko.form.discard": "Abandonner",
+  "kumiko.form.discard.title": "Ignorer les modifications ?",
+  "kumiko.form.discard.keepEditing": "Continuer à modifier",
+  "kumiko.form.discard.confirm": "Ignorer les modifications",
+  "kumiko.field.audio-recorder.start-failed": "Impossible de démarrer l'enregistrement.",
   "kumiko.form.draft.resume-multiple":
     "Plusieurs brouillons ouverts ont été trouvés pour ce formulaire. Lequel voulez-vous reprendre ?",
   "kumiko.form.draft.resume-single":
