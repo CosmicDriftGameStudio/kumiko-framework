@@ -187,6 +187,7 @@ after commit through the dispatcher, outside the request's transaction.
 | **PublicStatus** | Multi-tenant status pages with uptime monitoring, chat alerts, custom domains and white-label branding | [Live](https://publicstatus.eu) |
 | **Offlot** | Campaign workflow for used-car dealers: VIN reading, channel-specific copy, scheduling, public vehicle pages and leads | [Live](https://offlot.app) |
 | **CashColt** | Multi-tenant credit planner with property folders, building savings and rental cashflow | [Live](https://cashcolt.kumiko.rocks) |
+| **Timeline Murder** | Detective game with an Expo app and Kumiko as the server: AI content pipeline in nine languages, server-checked accusations, push, backoffice with a release schedule | [Live](https://timelinemurder.de) · [Showcase](https://kumiko.rocks/showcases/timeline-murder/) |
 
 ## Samples
 
@@ -205,7 +206,9 @@ Kumiko is pre-1.0 and under active development. APIs may change between minor ve
 
 A minor version already means a breaking change. The beta starts in January 2027: from then on, `latest` moves with a release train every two weeks and `next` carries a canary build of every merge to `main`. 1.0 is targeted for June 2027 ([plan](docs/plans/release-channels-beta-1.0.md)). Every breaking change ships with a migration note in its package changelog, indexed in [CHANGELOG.md](./CHANGELOG.md). In an app, `bunx kumiko-upgrade` lists what changed since your installed version and `--apply` runs the codemods.
 
-Used in production at [publicstatus.eu](https://publicstatus.eu), [offlot.app](https://offlot.app) and [cashcolt.kumiko.rocks](https://cashcolt.kumiko.rocks).
+Used in production at [publicstatus.eu](https://publicstatus.eu), [offlot.app](https://offlot.app), [cashcolt.kumiko.rocks](https://cashcolt.kumiko.rocks) and [timelinemurder.de](https://timelinemurder.de).
+
+In progress: a native iOS app built from the same schema as the web UI, without a second app to write. The goal is that every declared screen renders with the iPhone's own controls; sign-in, forms, sheets, dialogs and record pages already do on `main`. A hand-built screen gets a native version or an "Open in browser" page. Not published yet, Android follows later ([plan](docs/plans/native-app-aus-dem-schema.md), [tracking](https://github.com/CosmicDriftGameStudio/kumiko-framework/issues/4480)).
 
 ## Join in
 
