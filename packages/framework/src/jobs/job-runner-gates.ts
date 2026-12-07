@@ -235,6 +235,7 @@ export async function deferOverTenantLimit(
 
 export type SequentialSlot =
   | { readonly kind: "run"; readonly lockToken: string | null }
+  | { readonly kind: "deferred" }
   | { readonly kind: "requeued" };
 
 async function requeueBehindSequentialLock(
@@ -261,14 +262,17 @@ async function requeueBehindSequentialLock(
 }
 
 // Sequential gate: try to claim the per-name lock. If another worker
-// (or this worker on a different bullJob) holds it, re-enqueue with a
-// small delay and exit *successfully* — using throw would burn the
-// job's retry budget and pollute failure metrics, but a re-enqueue
-// looks like an ordinary handoff to BullMQ.
+// (or this worker on a different bullJob) holds it, a queue run is moved
+// to delayed in place (caller throws DelayedError): no attempt is spent
+// and no new job is created. Re-enqueueing a fresh job per 200 ms try
+// left one completed handoff job (kept 24 h) per try, which filled Redis
+// when a lock was held for hours. Only a run without a queue token
+// (inline boot gate) falls back to the re-enqueue path.
 export async function claimSequentialSlot(
   scope: JobRunnerScope,
   jobDef: JobDefinition,
   bullJob: JobInvocation,
+  token: string | undefined,
 ): Promise<SequentialSlot> {
   const { sequentialLock } = scope;
   if (jobDef.concurrency !== "sequential" || !sequentialLock) {
@@ -277,6 +281,10 @@ export async function claimSequentialSlot(
   const ttlSec = jobDef.timeout ? Math.ceil(jobDef.timeout / 1000) + 5 : SEQUENTIAL_DEFAULT_TTL_SEC;
   const lockToken = await sequentialLock.acquire(bullJob.name, { ttlSeconds: ttlSec });
   if (lockToken) return { kind: "run", lockToken };
+  if (isQueuedRun(bullJob, token)) {
+    await bullJob.moveToDelayed(Date.now() + SEQUENTIAL_RETRY_DELAY_MS, token);
+    return { kind: "deferred" };
+  }
   await requeueBehindSequentialLock(scope, jobDef, bullJob);
   return { kind: "requeued" };
 }

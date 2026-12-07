@@ -177,7 +177,7 @@ describe("JobContext.attempt / finalAttempt through the runner's other entry poi
       await waitFor(
         async () => {
           const delayed = await rawQueue.getDelayed();
-          return delayed.some((j) => j.name === jobName && j.data?._priorAttempts === 1);
+          return delayed.some((j) => j.name === jobName && j.attemptsStarted >= 2);
         },
         { delays: [200, 400, 800, 1600] },
       );

@@ -646,17 +646,16 @@ describe("concurrency: sequential", () => {
 
       await runnerA.dispatch("test:job:sequential-job", { n: 100 });
 
-      // A's handler returns successfully on a lock loss (re-enqueue, not a
-      // throw) — BullMQ records the dropped attempt as completed even
-      // though the job body never ran. Filtered by name+payload so unrelated
-      // boot/cron jobs on the same worker queue don't false-positive this.
+      // A's job is moved to delayed on every lock loss, so it has been picked
+      // up more than once while its body never ran. Filtered by name+payload so
+      // unrelated boot/cron jobs on the same worker queue don't false-positive this.
       await waitFor(
         async () => {
-          const completed = await queueA.getCompleted();
-          const lostAttempts = completed.filter(
+          const delayed = await queueA.getDelayed();
+          const blocked = delayed.filter(
             (job) => job.name === "test:job:sequential-job" && job.data.n === 100,
           );
-          expect(lostAttempts.length).toBeGreaterThanOrEqual(1);
+          expect(blocked[0]?.attemptsStarted ?? 0).toBeGreaterThanOrEqual(2);
         },
         { delays: [400, 800, 1500, 3000] },
       );

@@ -317,12 +317,82 @@ describe("job retries on every enqueue path", () => {
         const byJob = new Map<string, number>();
         for (const s of starts)
           byJob.set(s.jobId, Math.max(byJob.get(s.jobId) ?? 0, s.attempt ?? 0));
-        const retriedJobId = [...byJob.entries()].find(
-          ([jobId, attempt]) => attempt >= 2 && jobId !== firstJobId && jobId !== secondJobId,
-        );
-        expect(retriedJobId).toBeDefined();
+        expect(byJob.get(secondJobId)).toBeGreaterThanOrEqual(2);
+        expect(byJob.size).toBe(2);
+        expect(byJob.has(firstJobId)).toBe(true);
       });
     } finally {
+      await rawQueue.close();
+      await runner.stop();
+      await purgeWorkerKeys(queueNamePrefix);
+    }
+  });
+
+  test("sequential lock wait: the waiting job is delayed in place, no extra job per retry", async () => {
+    const starts: string[] = [];
+    let releaseGate: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      releaseGate = resolve;
+    });
+    let callCount = 0;
+    const feature = defineFeature("seqwait", (r) => {
+      r.job({
+        name: "slow",
+        trigger: { manual: true },
+        concurrency: "sequential",
+        handler: async () => {
+          callCount += 1;
+          if (callCount === 1) await gate;
+        },
+      });
+    });
+    const queueNamePrefix = uniquePrefix("seqwait");
+    const runner = createJobRunner({
+      registry: createRegistry([feature]),
+      context: {} satisfies AppContext,
+      redisUrl,
+      consumerLane: "worker",
+      queueNamePrefix,
+      onJobStart: (_name, jobId) => {
+        starts.push(jobId);
+      },
+    });
+    const rawQueue = new Queue(`${queueNamePrefix}-worker`, {
+      connection: { host: testRedis.redis.options.host, port: testRedis.redis.options.port },
+    });
+    rawQueue.on("error", () => {});
+
+    try {
+      await runner.start();
+      const firstJobId = await runner.dispatch("seqwait:job:slow");
+      await waitFor(() => {
+        expect(callCount).toBe(1);
+      });
+      const secondJobId = await runner.dispatch("seqwait:job:slow");
+
+      // Several 200 ms lock retries pass while the first run holds the lock.
+      await waitFor(
+        async () => {
+          const delayed = await rawQueue.getDelayed();
+          const waiting = delayed.find((j) => j.id === secondJobId);
+          expect(waiting?.attemptsStarted ?? 0).toBeGreaterThanOrEqual(3);
+        },
+        { delays: [200, 400, 800, 1600] },
+      );
+
+      releaseGate?.();
+      await waitFor(
+        async () => {
+          expect((await rawQueue.getJobCounts("completed"))["completed"]).toBe(2);
+        },
+        { delays: [200, 400, 800, 1600] },
+      );
+
+      expect(starts).toEqual([firstJobId, secondJobId]);
+      const counts = await rawQueue.getJobCounts("completed", "waiting", "delayed", "active");
+      expect(counts).toMatchObject({ completed: 2, waiting: 0, delayed: 0, active: 0 });
+    } finally {
+      releaseGate?.();
       await rawQueue.close();
       await runner.stop();
       await purgeWorkerKeys(queueNamePrefix);
