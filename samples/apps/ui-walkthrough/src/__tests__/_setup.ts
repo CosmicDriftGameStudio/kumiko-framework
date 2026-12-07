@@ -1,5 +1,8 @@
 import { setupAppTestStack } from "@cosmicdrift/kumiko-dev-server/testing";
-import { createFilesFeature, createInMemoryFileProvider } from "@cosmicdrift/kumiko-framework/files";
+import {
+  createFilesFeature,
+  createInMemoryFileProvider,
+} from "@cosmicdrift/kumiko-framework/files";
 import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { taskFeature } from "../features/tasks";
 
