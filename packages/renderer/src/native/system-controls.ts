@@ -7,7 +7,8 @@ export type NativeSymbolName =
   | NavIconKey
   | "chevron-up-down"
   | "plus-circle-fill"
-  | "x-circle-fill";
+  | "x-circle-fill"
+  | "waveform";
 
 export type SystemMenuAction = {
   readonly id: string;

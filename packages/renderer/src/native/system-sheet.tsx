@@ -39,6 +39,9 @@ import { SheetHeaderContext } from "./sheet-header-context.ts";
 import { createSheetStack, type SheetEntry, type SheetStack } from "./sheet-stack.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
+/** Share of the screen height a compact sheet takes. */
+export const COMPACT_SHEET_DETENT = 0.5;
+
 type SheetRoutes = { anchor: undefined; sheet: { sheetId: string } };
 
 const systemSheetStyles = createThemedStyles((colors) =>
@@ -133,9 +136,20 @@ function SheetBody({
 export function sheetPresentationOf(
   insideSheet: boolean,
   dismiss: "close" | "back",
-): Pick<NativeStackNavigationOptions, "presentation" | "animation"> {
-  return insideSheet && dismiss === "back"
-    ? { presentation: "containedModal", animation: "slide_from_right" }
+  compact = false,
+): Pick<
+  NativeStackNavigationOptions,
+  "presentation" | "animation" | "sheetAllowedDetents" | "sheetGrabberVisible"
+> {
+  if (insideSheet && dismiss === "back") {
+    return { presentation: "containedModal", animation: "slide_from_right" };
+  }
+  return compact
+    ? {
+        presentation: "formSheet",
+        sheetAllowedDetents: [COMPACT_SHEET_DETENT],
+        sheetGrabberVisible: true,
+      }
     : { presentation: "modal" };
 }
 
@@ -143,7 +157,7 @@ function AnchorScreen(): ReactNode {
   return null;
 }
 
-type SheetLook = Pick<SheetEntry, "title" | "dismiss" | "onClose" | "insideSheet">;
+type SheetLook = Pick<SheetEntry, "title" | "dismiss" | "onClose" | "insideSheet" | "compact">;
 
 type SheetStackValue = {
   readonly stack: SheetStack;
@@ -173,11 +187,12 @@ function SheetRoute({
   const dismiss = entry?.dismiss;
   const onClose = entry?.onClose;
   const insideSheet = entry?.insideSheet;
+  const compact = entry?.compact;
   // The first look comes from the screen options; this keeps the bar current afterwards.
   useEffect(() => {
     if (title === undefined || onClose === undefined || insideSheet === undefined) return;
-    navigation.setOptions(optionsOf({ title, dismiss, onClose, insideSheet }));
-  }, [navigation, optionsOf, title, dismiss, onClose, insideSheet]);
+    navigation.setOptions(optionsOf({ title, dismiss, onClose, insideSheet, compact }));
+  }, [navigation, optionsOf, title, dismiss, onClose, insideSheet, compact]);
   useEffect(() => () => stack.release(id), [stack, id]);
   if (entry === undefined) return null;
   return (
@@ -222,9 +237,9 @@ function ActiveSheetStackHost({ children }: { readonly children: ReactNode }): R
   const optionsOf = useCallback(
     (look: SheetLook | undefined): NativeStackNavigationOptions => {
       if (look === undefined) return {};
-      const { title, onClose, insideSheet, dismiss = "close" } = look;
+      const { title, onClose, insideSheet, compact = false, dismiss = "close" } = look;
       return {
-        ...sheetPresentationOf(insideSheet, dismiss),
+        ...sheetPresentationOf(insideSheet, dismiss, compact),
         title,
         headerShown: true,
         headerBackVisible: false,

@@ -100,7 +100,7 @@ describe("audio file field", () => {
     screen.getByText("Choose file");
   });
 
-  test("recording and pressing Done uploads the recorded file", async () => {
+  test("the second tap on the record button stops, uploads the recorded file and shows it with the audio symbol", async () => {
     const user = userEvent.setup();
     const server = fakeServer();
     const recording = fakeRecording();
@@ -116,11 +116,12 @@ describe("audio file field", () => {
     );
     await user.click(screen.getByTestId("f-record"));
     expect(startAudioRecording).not.toHaveBeenCalled();
-    await user.click(await screen.findByTestId("audio-recorder-button"));
-    await waitFor(() => expect(startAudioRecording).toHaveBeenCalledTimes(1));
-    const done = await screen.findByTestId("audio-recorder-done");
-    await waitFor(() => expect(done.getAttribute("aria-disabled")).not.toBe("true"));
-    await user.click(done);
+    const button = await screen.findByTestId("audio-recorder-button");
+    await user.click(button);
+    await waitFor(() => expect(button.getAttribute("aria-label")).toBe("Stop recording"));
+    expect(screen.queryByTestId("audio-recorder-done")).toBeNull();
+    expect(screen.queryByText("Done")).toBeNull();
+    await user.click(button);
     await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
     expect(recording.stop).toHaveBeenCalledTimes(1);
     expect(recording.cancel).not.toHaveBeenCalled();
@@ -130,6 +131,8 @@ describe("audio file field", () => {
     expect(uploaded.name.endsWith(".m4a")).toBe(true);
     expect(uploaded.name).not.toMatch(/[:/]/);
     expect(uploaded.uri).toBe(RECORDED.uri);
+    await screen.findByText("∿");
+    expect(screen.queryByText("▤")).toBeNull();
     await finishModalCloseAnimation();
     expect(screen.queryByTestId("audio-recorder")).toBeNull();
   });

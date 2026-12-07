@@ -100,6 +100,7 @@ describe("native file server upload", () => {
     const body = xhr.body;
     if (!(body instanceof FormData)) throw new Error("expected a FormData body");
     expect(body.has("file")).toBe(true);
+    expect(body.get("fileName")).toBe(FILE.name);
     expect(body.get("entityType")).toBe("order");
     expect(body.get("entityId")).toBe("o1");
     expect(body.get("fieldName")).toBe("photo");

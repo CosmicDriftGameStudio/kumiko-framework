@@ -1,9 +1,8 @@
-import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import { fontFamilyStyle } from "./palette.ts";
 import { NativeSheet } from "./sheet.tsx";
-import { SheetHeaderContext } from "./sheet-header-context.ts";
 import type { NativeAudioRecording } from "./system-controls.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
@@ -51,15 +50,6 @@ const recorderStyles = createThemedStyles((colors) => {
       backgroundColor: colors.destructive,
     },
     denied: { color: colors.destructive, textAlign: "center", ...font },
-    doneButton: {
-      minHeight: 44,
-      paddingHorizontal: 24,
-      borderRadius: 22,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: colors.primary,
-    },
-    doneText: { fontSize: 17, color: colors.primaryForeground, ...font },
   });
 });
 
@@ -85,32 +75,16 @@ function RecorderBody({
   levels,
   denied,
   onToggle,
-  onDone,
 }: {
   readonly phase: Phase;
   readonly elapsedMs: number;
   readonly levels: readonly MeterBar[];
   readonly denied: boolean;
   readonly onToggle: () => void;
-  readonly onDone: () => void;
 }): ReactNode {
   const styles = useThemedStyles(recorderStyles);
   const t = useTranslation();
-  const header = useContext(SheetHeaderContext);
-  const doneLabel = t("kumiko.actions.done");
   const recording = phase === "recording";
-  const latestDone = useRef(onDone);
-  latestDone.current = onDone;
-  // The system sheet shows "Done" in its bar; the drawn sheet has no bar slot, so it is drawn below.
-  useEffect(() => {
-    header?.set({
-      label: doneLabel,
-      disabled: !recording,
-      loading: false,
-      onPress: () => latestDone.current(),
-    });
-    return () => header?.set(null);
-  }, [header, doneLabel, recording]);
   return (
     <View style={styles.body}>
       <Text style={styles.time} testID="audio-recorder-time">
@@ -144,24 +118,13 @@ function RecorderBody({
       >
         <View style={recording ? styles.square : styles.dot} />
       </Pressable>
-      {header === undefined ? (
-        <Pressable
-          role="button"
-          testID="audio-recorder-done"
-          disabled={!recording}
-          onPress={onDone}
-          style={[styles.doneButton, !recording && { opacity: 0.4 }]}
-        >
-          <Text style={styles.doneText}>{doneLabel}</Text>
-        </Pressable>
-      ) : null}
     </View>
   );
 }
 
 /**
- * The recorder sheet: the round record button starts, the same button as a square stops. "Done" hands
- * the running recording to `onDone` (which stops and uploads it), closing the sheet any other way cancels.
+ * The recorder sheet: the round record button starts, the same button as a square stops and hands the
+ * recording to `onDone` (which stops and uploads it); closing the sheet cancels.
  */
 export function AudioRecorderSheet({
   visible,
@@ -265,6 +228,7 @@ export function AudioRecorderSheet({
       title={t("kumiko.field.audio-recorder.title")}
       onClose={cancel}
       testID="audio-recorder"
+      compact
     >
       <RecorderBody
         phase={phase}
@@ -275,7 +239,6 @@ export function AudioRecorderSheet({
           if (phase === "recording") finish();
           else if (phase === "idle") void start();
         }}
-        onDone={finish}
       />
     </NativeSheet>
   );

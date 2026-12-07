@@ -5,6 +5,7 @@ import type {
 } from "@cosmicdrift/kumiko-renderer/native";
 import {
   AudioModule,
+  type RecordingOptions,
   RecordingPresets,
   requestRecordingPermissionsAsync,
   setAudioModeAsync,
@@ -16,6 +17,7 @@ import * as ImagePicker from "expo-image-picker";
 import * as Notifications from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
 import * as Sharing from "expo-sharing";
+import { Platform } from "react-native";
 
 const ANY_FILE = "*/*";
 const IMAGE_QUALITY = 0.8;
@@ -117,14 +119,27 @@ const openFile: NonNullable<NativeSystemControls["openFile"]> = async (file) => 
 const METER_FLOOR_DB = -60;
 const RECORDING_MIME = "audio/mp4";
 
+// The recorder constructor takes flattened options (what useAudioRecorder builds internally). A preset
+// passed as is leaves the iOS codec unset and the recording falls back to uncompressed LPCM.
+function platformRecordingOptions(preset: RecordingOptions): Partial<RecordingOptions> {
+  const { extension, sampleRate, numberOfChannels, bitRate } = preset;
+  return {
+    extension,
+    sampleRate,
+    numberOfChannels,
+    bitRate,
+    isMeteringEnabled: true,
+    ...(Platform.OS === "ios" ? preset.ios : preset.android),
+  };
+}
+
 async function startAudioRecording(): Promise<NativeAudioRecording | undefined> {
   const permission = await requestRecordingPermissionsAsync();
   if (!permission.granted) return undefined;
   await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
-  const recorder = new AudioModule.AudioRecorder({
-    ...RecordingPresets.HIGH_QUALITY,
-    isMeteringEnabled: true,
-  });
+  const recorder = new AudioModule.AudioRecorder(
+    platformRecordingOptions(RecordingPresets.HIGH_QUALITY),
+  );
   await recorder.prepareToRecordAsync();
   recorder.record();
   const finish = async (): Promise<string | null> => {

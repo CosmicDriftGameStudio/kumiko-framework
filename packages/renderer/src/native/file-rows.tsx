@@ -15,6 +15,12 @@ const THUMB_RADIUS = 6;
 const SYMBOL_SIZE = 22;
 const ROW_GAP = 12;
 
+const AUDIO_FILE_NAME = /\.(m4a|mp3|wav|aac)$/i;
+
+function isAudioFileName(name: string): boolean {
+  return AUDIO_FILE_NAME.test(name);
+}
+
 /** Where the text of a row starts: after the leading symbol box and the gap. */
 export const ROW_TEXT_INSET = THUMB_SIZE + ROW_GAP;
 
@@ -126,10 +132,14 @@ export function FileRow({
           <FileThumb fileId={fileId} variant={imageVariant} />
         ) : (
           <View style={styles.symbolBox}>
-            <ControlSymbol name="file" size={SYMBOL_SIZE} color={colors.mutedForeground} />
+            <ControlSymbol
+              name={isAudioFileName(name) ? "waveform" : "file"}
+              size={SYMBOL_SIZE}
+              color={colors.mutedForeground}
+            />
           </View>
         )}
-        <Text numberOfLines={1} ellipsizeMode="middle" style={styles.name}>
+        <Text numberOfLines={2} ellipsizeMode="middle" style={styles.name}>
           {name}
         </Text>
         {showChevron && open !== undefined ? (

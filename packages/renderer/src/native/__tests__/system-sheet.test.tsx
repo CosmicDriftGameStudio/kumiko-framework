@@ -186,6 +186,16 @@ describe("sheetPresentationOf", () => {
     expect(sheetPresentationOf(true, "close").presentation).toBe("modal");
     expect(sheetPresentationOf(false, "back").presentation).toBe("modal");
   });
+
+  test("a compact sheet is a half-height form sheet with a grabber, a pushed picker stays a page", () => {
+    expect(sheetPresentationOf(false, "close", true)).toEqual({
+      presentation: "formSheet",
+      sheetAllowedDetents: [0.5],
+      sheetGrabberVisible: true,
+    });
+    expect(sheetPresentationOf(true, "back", true).presentation).toBe("containedModal");
+    expect(sheetPresentationOf(false, "close").sheetAllowedDetents).toBeUndefined();
+  });
 });
 
 describe("SystemHeaderSheet", () => {

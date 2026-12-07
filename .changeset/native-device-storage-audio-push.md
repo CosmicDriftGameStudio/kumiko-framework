@@ -14,6 +14,13 @@ detail: `NativeSystemControls` gains the optional entries `secureStorage`, `star
 -->
 
 <!-- kumiko-changes
+feature: files
+type: fix
+title: Upload file name from a plain form field
+detail: `POST /api/files` reads an optional text field `fileName` and stores it instead of the multipart filename, which React Native percent-encodes ("Sprachnotiz%2007.12.m4a"). The native file server sends it with every upload; without the field the multipart name is used as before.
+-->
+
+<!-- kumiko-changes
 feature: channel-push
 type: improvement
 title: Push devices per session

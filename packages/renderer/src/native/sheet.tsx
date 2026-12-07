@@ -72,6 +72,8 @@ export type SheetProps = {
   readonly addAction?: { readonly label: string; readonly onPress: () => void } | undefined;
   /** "back" shows the round arrow on the left, for a sheet opened from another one. */
   readonly dismiss?: "close" | "back";
+  /** The iPhone system sheet rises to half the height with a grabber; the drawn sheet ignores it. */
+  readonly compact?: boolean;
 };
 
 /** A page sheet over the screen; the Modal stays in the React tree, so theme, locale and toast contexts reach its content. */

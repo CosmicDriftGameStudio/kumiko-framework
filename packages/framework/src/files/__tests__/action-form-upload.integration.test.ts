@@ -173,6 +173,35 @@ describe("upload with actionForm", () => {
     expect(row).toMatchObject({ entityType: FORM, fieldName: "docs", entityId: null });
   });
 
+  test("the plain fileName field wins over the multipart filename a React Native client percent-encodes", async () => {
+    const named = (fields: UploadFields) =>
+      post(
+        tenantUser,
+        { actionForm: FORM, fieldName: "docs", ...fields },
+        {
+          name: "Bericht%2007.12.pdf",
+          type: "application/pdf",
+          bytes: PDF_BYTES,
+        },
+      );
+    const storedName = async (res: Response): Promise<unknown> => {
+      expect(res.status).toBe(201);
+      const { id } = (await res.json()) as { id: string };
+      const token = await stack.jwt.sign(tenantUser);
+      const meta = await stack.app.request(`/api/files/${id}/meta`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      expect(meta.status).toBe(200);
+      return ((await meta.json()) as { fileName: string }).fileName;
+    };
+
+    expect(await storedName(await named({ fileName: "Bericht 07.12.pdf" }))).toBe(
+      "Bericht 07.12.pdf",
+    );
+    expect(await storedName(await named({ fileName: "" }))).toBe("Bericht%2007.12.pdf");
+    expect(await storedName(await named({}))).toBe("Bericht%2007.12.pdf");
+  });
+
   test("rejects a file above the field's maxSize with 400", async () => {
     const big = new Uint8Array(2048);
     big.set(PDF_BYTES);
