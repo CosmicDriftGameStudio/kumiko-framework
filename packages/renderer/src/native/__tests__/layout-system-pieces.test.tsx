@@ -2,10 +2,9 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import type { ComponentProps, ReactElement, ReactNode } from "react";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import { cleanup, render, screen, waitFor } from "../../web/__tests__/test-utils.tsx";
+import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 
-mock.module("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, left: 0, right: 0, bottom: 20 }),
-}));
+mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 20 });
 
 await import("../test-setup/react-native-web-alias.ts");
 const { NativeTabs } = await import("../tabs.tsx");

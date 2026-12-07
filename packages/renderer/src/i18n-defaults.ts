@@ -26,6 +26,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.actions.next": "Next",
     "kumiko.actions.back": "Back",
     "kumiko.actions.finish": "Finish",
+    "kumiko.actions.done": "Done",
 
     "kumiko.boolean.no": "No",
     "kumiko.boolean.yes": "Yes",
@@ -87,6 +88,13 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.field.file-upload.add-photo": "Add photo",
     "kumiko.field.file-upload.take-photo": "Take photo",
     "kumiko.field.file-upload.choose-photo": "Choose photo",
+    "kumiko.field.file-upload.record-audio": "Record audio",
+    "kumiko.field.file-upload.choose-file": "Choose file",
+    "kumiko.field.audio-recorder.title": "Recording",
+    "kumiko.field.audio-recorder.start": "Start recording",
+    "kumiko.field.audio-recorder.stop": "Stop recording",
+    "kumiko.field.audio-recorder.microphone-denied":
+      "Microphone access is off. Allow it in the device settings.",
     "kumiko.field.embedded-list.add-row": "Add row",
     "kumiko.field.embedded-list.remove-row": "Remove row",
     "kumiko.field.embedded-list.duplicate-row": "Duplicate row",

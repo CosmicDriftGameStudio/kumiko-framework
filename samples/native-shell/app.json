@@ -17,10 +17,16 @@
         "expo-image-picker",
         {
           "cameraPermission": "Die App nutzt die Kamera, um Fotos aufzunehmen, die Sie hochladen.",
-          "photosPermission": "Die App greift auf Ihre Fotos zu, damit Sie ein Bild zum Hochladen auswählen können.",
-          "microphonePermission": false
+          "photosPermission": "Die App greift auf Ihre Fotos zu, damit Sie ein Bild zum Hochladen auswählen können."
         }
-      ]
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Die App nutzt das Mikrofon, um Sprachnotizen aufzunehmen, die Sie hochladen."
+        }
+      ],
+      "expo-notifications"
     ]
   }
 }

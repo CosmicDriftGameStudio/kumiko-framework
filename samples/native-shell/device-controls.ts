@@ -1,8 +1,20 @@
-import type { DeviceFile, NativeSystemControls } from "@cosmicdrift/kumiko-renderer/native";
+import type {
+  DeviceFile,
+  NativeAudioRecording,
+  NativeSystemControls,
+} from "@cosmicdrift/kumiko-renderer/native";
+import {
+  AudioModule,
+  RecordingPresets,
+  requestRecordingPermissionsAsync,
+  setAudioModeAsync,
+} from "expo-audio";
 import * as Clipboard from "expo-clipboard";
 import * as DocumentPicker from "expo-document-picker";
 import { File, Paths } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
+import * as Notifications from "expo-notifications";
+import * as SecureStore from "expo-secure-store";
 import * as Sharing from "expo-sharing";
 
 const ANY_FILE = "*/*";
@@ -16,6 +28,10 @@ const MIME_BY_EXTENSION: Readonly<Record<string, string>> = {
   gif: "image/gif",
   webp: "image/webp",
   heic: "image/heic",
+  m4a: "audio/mp4",
+  mp3: "audio/mpeg",
+  wav: "audio/wav",
+  aac: "audio/aac",
   txt: "text/plain",
   csv: "text/csv",
   json: "application/json",
@@ -98,6 +114,110 @@ const openFile: NonNullable<NativeSystemControls["openFile"]> = async (file) => 
   });
 };
 
+const METER_FLOOR_DB = -60;
+const RECORDING_MIME = "audio/mp4";
+
+async function startAudioRecording(): Promise<NativeAudioRecording | undefined> {
+  const permission = await requestRecordingPermissionsAsync();
+  if (!permission.granted) return undefined;
+  await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+  const recorder = new AudioModule.AudioRecorder({
+    ...RecordingPresets.HIGH_QUALITY,
+    isMeteringEnabled: true,
+  });
+  await recorder.prepareToRecordAsync();
+  recorder.record();
+  const finish = async (): Promise<string | null> => {
+    await recorder.stop();
+    await setAudioModeAsync({ allowsRecording: false });
+    const { uri } = recorder;
+    // The native recorder holds the microphone session until it is released; the uri stays valid.
+    recorder.release();
+    return uri;
+  };
+  return {
+    level: () => {
+      const metering = recorder.getStatus().metering;
+      if (metering === undefined) return 0;
+      return Math.min(1, Math.max(0, (metering - METER_FLOOR_DB) / -METER_FLOOR_DB));
+    },
+    stop: async () => {
+      const uri = await finish();
+      if (uri === null) throw new Error("The recording left no file");
+      return { uri, name: `aufnahme-${Date.now()}.m4a`, mimeType: RECORDING_MIME };
+    },
+    cancel: async () => {
+      const uri = await finish();
+      if (uri !== null) new File(uri).delete();
+    },
+  };
+}
+
+const secureStorage: NonNullable<NativeSystemControls["secureStorage"]> = {
+  getItem: async (key) => (await SecureStore.getItemAsync(key)) ?? undefined,
+  setItem: (key, value) =>
+    SecureStore.setItemAsync(key, value, {
+      keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+    }),
+  removeItem: (key) => SecureStore.deleteItemAsync(key),
+};
+
+// Without a handler the system shows no banner while the app is in the foreground.
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowBanner: true,
+    shouldShowList: true,
+    shouldPlaySound: false,
+    shouldSetBadge: false,
+  }),
+});
+
+// A tap is reported by the live listener and again by getLastNotificationResponseAsync; each notification opens once.
+const openedIdentifiers = new Set<string>();
+
+// Server-sent `data` arrives empty when the push went out as a plain APNs payload; the fields then sit at the top of it.
+function isPushTrigger(
+  trigger: Notifications.NotificationTrigger | null,
+): trigger is Notifications.PushNotificationTrigger {
+  return trigger !== null && "type" in trigger && trigger.type === "push";
+}
+
+function dataOf(response: Notifications.NotificationResponse): Readonly<Record<string, unknown>> {
+  const { content, trigger } = response.notification.request;
+  const data: Readonly<Record<string, unknown>> = content.data ?? {};
+  if (Object.keys(data).length > 0) return data;
+  if (!isPushTrigger(trigger) || trigger.payload === undefined) return {};
+  const { screen, id } = trigger.payload;
+  return { ...(screen !== undefined && { screen }), ...(id !== undefined && { id }) };
+}
+
+const push: NonNullable<NativeSystemControls["push"]> = {
+  requestPermission: async () => {
+    const current = await Notifications.getPermissionsAsync();
+    if (current.granted) return true;
+    if (!current.canAskAgain) return false;
+    return (await Notifications.requestPermissionsAsync()).granted;
+  },
+  getDeviceToken: async () => {
+    const token = await Notifications.getDevicePushTokenAsync();
+    if (token.type !== "ios" && token.type !== "android") return undefined;
+    return { platform: token.type, token: String(token.data) };
+  },
+  subscribeOpened: (listener) => {
+    const open = (response: Notifications.NotificationResponse): void => {
+      const identifier = response.notification.request.identifier;
+      if (openedIdentifiers.has(identifier)) return;
+      openedIdentifiers.add(identifier);
+      listener(dataOf(response));
+    };
+    const subscription = Notifications.addNotificationResponseReceivedListener(open);
+    void Notifications.getLastNotificationResponseAsync().then((response) => {
+      if (response !== null) open(response);
+    });
+    return () => subscription.remove();
+  },
+};
+
 export const deviceControls: NativeSystemControls = {
   copyText: async (text) => {
     await Clipboard.setStringAsync(text);
@@ -105,4 +225,7 @@ export const deviceControls: NativeSystemControls = {
   pickDocuments,
   pickImage,
   openFile,
+  startAudioRecording,
+  secureStorage,
+  push,
 };

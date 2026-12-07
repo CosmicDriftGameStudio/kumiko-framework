@@ -11,6 +11,7 @@ import {
   uploadErrorKey,
 } from "../upload-error-key.ts";
 import { assertPickedFileAllowed, spacedSize } from "../upload-limits.ts";
+import { AudioRecorderSheet } from "./audio-recorder-sheet.tsx";
 import { FieldErrors } from "./field-errors.tsx";
 import { AddRow, FileRow, ROW_TEXT_INSET } from "./file-rows.tsx";
 import { useNativeFileServer } from "./file-server.ts";
@@ -27,6 +28,7 @@ type UploadTargetProps = Pick<
 type Controls = ReturnType<typeof useSystemControls>;
 type PickDocuments = NonNullable<Controls["pickDocuments"]>;
 type PickImage = NonNullable<Controls["pickImage"]>;
+type StartAudioRecording = NonNullable<Controls["startAudioRecording"]>;
 type PhotoSource = "camera" | "library";
 
 function targetOf(props: UploadTargetProps): FileRefTarget {
@@ -148,8 +150,124 @@ function FilePickRow({
   return <FieldRows rows={rows} error={uploader.error} testId={testId} />;
 }
 
+const AUDIO_EXTENSIONS: readonly string[] = ["m4a", "mp3", "wav", "aac"];
+
+function acceptsAudio(accept: readonly string[] | undefined): boolean {
+  return (
+    accept?.some((entry) => {
+      const lower = entry.toLowerCase();
+      return lower.startsWith("audio/") || AUDIO_EXTENSIONS.includes(lower.replace(/^\./, ""));
+    }) === true
+  );
+}
+
+type AudioSource = "record" | "file";
+
+function AudioPickRow({
+  props,
+  pickDocuments,
+  startAudioRecording,
+}: {
+  readonly props: FileKindProps;
+  readonly pickDocuments: PickDocuments;
+  readonly startAudioRecording: StartAudioRecording;
+}): ReactNode {
+  const t = useTranslation();
+  const { Menu } = useSystemControls();
+  const fileServer = useNativeFileServer();
+  const uploader = useUploader({ maxSize: props.maxSize });
+  const [ownName, setOwnName] = useState<{ readonly id: string; readonly name: string }>();
+  const [recorderOpen, setRecorderOpen] = useState(false);
+  const { value } = props;
+  const testId = props.testId ?? props.id;
+  const sources: readonly AudioSource[] = ["record", "file"];
+  const labelOf = (source: AudioSource): string =>
+    t(
+      source === "record"
+        ? "kumiko.field.file-upload.record-audio"
+        : "kumiko.field.file-upload.choose-file",
+    );
+  const store = async (file: DeviceFile): Promise<void> => {
+    if (fileServer === undefined) return;
+    assertPickedFileAllowed(file, { accept: props.accept, maxSize: props.maxSize });
+    const id = await fileServer.upload(file, targetOf(props));
+    setOwnName({ id, name: file.name });
+    props.onChange(id);
+  };
+  const pickFile = (): Promise<void> =>
+    uploader.upload(async () => {
+      const [file] = await pickDocuments({
+        ...(props.accept !== undefined && { accept: props.accept }),
+        multiple: false,
+      });
+      if (file !== undefined) await store(file);
+    });
+  const pick = (source: AudioSource): void => {
+    if (source === "record") setRecorderOpen(true);
+    else void pickFile();
+  };
+  const actions: readonly SystemMenuAction[] = sources.map((source) => ({
+    id: source,
+    title: labelOf(source),
+  }));
+  let rows: ReactNode[];
+  if (value !== null) {
+    rows = [
+      <FileRow
+        key={value}
+        fileId={value}
+        knownName={ownName?.id === value ? ownName.name : undefined}
+        testId={`${testId}-file`}
+        onRemove={() => props.onChange(null)}
+      />,
+    ];
+  } else if (Menu === undefined) {
+    rows = sources.map((source) => (
+      <AddRow
+        key={source}
+        testId={`${testId}-${source}`}
+        label={labelOf(source)}
+        busy={uploader.busy}
+        onPress={() => pick(source)}
+      />
+    ));
+  } else {
+    rows = [
+      <Menu
+        key="menu"
+        fill
+        actions={actions}
+        onPick={(id) => {
+          const source = sources.find((candidate) => candidate === id);
+          if (source !== undefined) pick(source);
+        }}
+      >
+        <AddRow
+          testId={`${testId}-add`}
+          label={props.pickLabel ?? t("kumiko.field.file-list.add")}
+          busy={uploader.busy}
+        />
+      </Menu>,
+    ];
+  }
+  return (
+    <>
+      <FieldRows rows={rows} error={uploader.error} testId={testId} />
+      <AudioRecorderSheet
+        visible={recorderOpen}
+        startRecording={startAudioRecording}
+        onClose={() => setRecorderOpen(false)}
+        onDone={(recording) => {
+          setRecorderOpen(false);
+          void uploader.upload(async () => store(await recording.stop()));
+        }}
+      />
+    </>
+  );
+}
+
 function FileKindInput(props: FileKindProps): ReactNode {
-  const { pickDocuments } = useSystemControls();
+  const { pickDocuments, startAudioRecording } = useSystemControls();
   if (props.disabled === true || pickDocuments === undefined) {
     return props.value === null ? null : (
       <FieldRows
@@ -162,6 +280,15 @@ function FileKindInput(props: FileKindProps): ReactNode {
         ]}
         error={null}
         testId={props.testId ?? props.id}
+      />
+    );
+  }
+  if (startAudioRecording !== undefined && acceptsAudio(props.accept)) {
+    return (
+      <AudioPickRow
+        props={props}
+        pickDocuments={pickDocuments}
+        startAudioRecording={startAudioRecording}
       />
     );
   }

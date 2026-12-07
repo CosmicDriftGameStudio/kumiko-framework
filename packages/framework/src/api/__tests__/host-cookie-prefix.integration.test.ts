@@ -354,3 +354,39 @@ describe("__Host- session cookies (integration)", () => {
     });
   });
 });
+
+describe("GET /api/auth/session (integration)", () => {
+  async function bearerToken(stack: TestStack): Promise<{ token: string; user: unknown }> {
+    const body = (await (await login(stack)).json()) as { token: string; user: unknown };
+    return body;
+  }
+
+  test("a valid token gets the user exactly as login answered it", async () => {
+    await withStack(BASE_AUTH_CONFIG, async (stack) => {
+      const { token, user } = await bearerToken(stack);
+      const res = await stack.app.request("/api/auth/session", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { isSuccess: boolean; user: unknown };
+      expect(body.isSuccess).toBe(true);
+      expect(body.user).toEqual(user);
+    });
+  });
+
+  test("without a token the answer is 401", async () => {
+    await withStack(BASE_AUTH_CONFIG, async (stack) => {
+      const res = await stack.app.request("/api/auth/session");
+      expect(res.status).toBe(401);
+    });
+  });
+
+  test("a token that was not signed by the server is refused", async () => {
+    await withStack(BASE_AUTH_CONFIG, async (stack) => {
+      const res = await stack.app.request("/api/auth/session", {
+        headers: { Authorization: "Bearer not.a.token" },
+      });
+      expect(res.status).toBe(401);
+    });
+  });
+});

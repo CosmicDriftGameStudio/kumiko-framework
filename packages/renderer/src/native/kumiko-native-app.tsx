@@ -44,6 +44,7 @@ import {
   WebOnlySection,
 } from "./placeholders.tsx";
 import { createNativePrimitives } from "./primitives.tsx";
+import { NativePushRegistration } from "./push.tsx";
 import { createBearerFetch, fetchNativeAppSchema } from "./server-access.ts";
 import { GapBoardContext } from "./shell-shared.ts";
 import { type SchemaState, SchemaStatus } from "./shell-status.tsx";
@@ -256,6 +257,7 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
                 <UserRolesProvider roles={user.roles}>
                   <AppFeaturesProvider features={features}>
                     <DispatcherProvider dispatcher={dispatcher}>
+                      <NativePushRegistration />
                       <LiveEventsProvider value={liveEvents}>
                         <DashboardBodyProvider value={DashboardBodyPlaceholder}>
                           <ExtensionSectionFallbackContext value={WebOnlySection}>

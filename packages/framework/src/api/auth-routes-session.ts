@@ -77,6 +77,16 @@ export function registerSessionRoutes(ctx: AuthRouteContext): void {
     return c.json({ isSuccess: true });
   });
 
+  // GET /auth/session — who the token belongs to, in the shape login answers with. Native apps keep
+  // only the token and ask here at start; the roles are the ones the token carries, as in login.
+  api.get(Routes.authSession, (c) => {
+    const user = getUser(c);
+    return c.json({
+      isSuccess: true,
+      user: { id: user.id, tenantId: user.tenantId, roles: user.roles },
+    });
+  });
+
   // GET /auth/tenants — list tenants the current user belongs to
   api.get(Routes.authTenants, async (c) => {
     const user = getUser(c);

@@ -14,6 +14,7 @@ const UNAMBIGUOUS_SNIFFED_TYPES: ReadonlySet<string> = new Set([
   "image/avif",
   "image/heic",
   "image/heif",
+  "audio/mp4",
   "application/pdf",
 ]);
 
@@ -108,6 +109,7 @@ const EXTENSION_FALLBACK: Readonly<Record<string, string>> = {
   jpeg: "image/jpeg",
   gif: "image/gif",
   webp: "image/webp",
+  m4a: "audio/mp4",
   zip: "application/zip",
   json: "application/json",
   csv: "text/csv",

@@ -66,6 +66,22 @@ describe("sessions feature — login → check → revoke → rejected", () => {
     expect(afterBody.error?.details?.reason).toBe("revoked");
   });
 
+  test("GET /auth/session answers for a live token and 401s after logout", async () => {
+    const { userId } = await h.seedUser("whoami@example.com", "pw-long-enough");
+    const { token } = await h.login("whoami@example.com", "pw-long-enough");
+    const bearer = { Authorization: `Bearer ${token}` };
+
+    const live = await stack.http.raw("GET", "/api/auth/session", undefined, bearer);
+    expect(live.status).toBe(200);
+    const body = (await live.json()) as { user: { id: string } };
+    expect(body.user.id).toBe(userId);
+
+    expect((await h.authedPost("/api/auth/logout", token)).status).toBe(200);
+
+    const after = await stack.http.raw("GET", "/api/auth/session", undefined, bearer);
+    expect(after.status).toBe(401);
+  });
+
   test("POST /auth/logout flips the DB row and invalidates the JWT", async () => {
     await h.seedUser("logout@example.com", "pw-long-enough");
     const { token, sid } = await h.login("logout@example.com", "pw-long-enough");

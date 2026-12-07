@@ -27,6 +27,7 @@ export const tasksTranslations: TranslationsByLocale = {
     "tasks:entity:task:field:priority": "Priorität",
     "tasks:entity:task:field:isUrgent": "Dringend",
     "tasks:entity:task:field:notes": "Notizen",
+    "tasks:entity:task:field:sprachnotiz": "Sprachnotiz",
   },
   en: {
     "tasks.shell.tagline": "Design reference",
@@ -51,5 +52,6 @@ export const tasksTranslations: TranslationsByLocale = {
     "tasks:entity:task:field:priority": "Priority",
     "tasks:entity:task:field:isUrgent": "Urgent",
     "tasks:entity:task:field:notes": "Notes",
+    "tasks:entity:task:field:sprachnotiz": "Voice note",
   },
 };

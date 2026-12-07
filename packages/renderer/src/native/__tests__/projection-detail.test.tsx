@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import type { ProjectionDetailScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactElement, ReactNode } from "react";
 import type { Dispatcher } from "../../headless/index.ts";
@@ -20,10 +20,9 @@ import {
   waitFor,
 } from "../../web/__tests__/test-utils.tsx";
 import type { HeaderSpec } from "../header-bridge.ts";
+import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 
-mock.module("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, left: 0, right: 0, bottom: 20 }),
-}));
+mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 20 });
 
 await import("../test-setup/react-native-web-alias.ts");
 const { createNativePrimitives } = await import("../primitives.tsx");

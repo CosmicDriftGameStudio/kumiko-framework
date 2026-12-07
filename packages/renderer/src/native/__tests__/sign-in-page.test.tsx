@@ -1,11 +1,10 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { render, screen } from "../../web/__tests__/test-utils.tsx";
+import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 
 await import("../test-setup/react-native-web-alias.ts");
 // The real module needs the native bridge; the page only reads the insets.
-mock.module("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, left: 0, right: 0, bottom: 0 }),
-}));
+mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
 const { SignInPage } = await import("../sign-in-page.tsx");
 
 function renderSignIn(appName: string | undefined): void {

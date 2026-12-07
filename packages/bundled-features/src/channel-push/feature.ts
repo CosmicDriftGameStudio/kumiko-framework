@@ -1,20 +1,33 @@
 import { DELIVERY_CHANNEL_EXTENSION } from "@cosmicdrift/kumiko-bundled-features/delivery";
-import { defineFeature, type FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  defineFeature,
+  EXT_USER_DATA,
+  type FeatureDefinition,
+} from "@cosmicdrift/kumiko-framework/engine";
+import { SESSION_REVOKED_EVENT_QN } from "../sessions/index.ts";
+import { pushDeviceEntity } from "./entity.ts";
+import { registerDeviceWrite } from "./handlers/register-device.write.ts";
+import { removeSessionDevicesWrite } from "./handlers/remove-session-devices.write.ts";
 import { createPushChannel, type PushChannelOptions } from "./push-channel.ts";
+import { removeRevokedSessionDevicesJob } from "./revoke-cleanup.job.ts";
+import { pushDeviceDeleteHook, pushDeviceExportHook } from "./user-data-hooks.ts";
 
 export function createChannelPushFeature(options: PushChannelOptions): FeatureDefinition {
   const channel = createPushChannel(options);
+  const storesDevices = options.resolveToken === undefined;
 
   return defineFeature("channel-push", (r) => {
+    // The revoke cleanup finds the devices of a revoked session across tenants.
+    if (storesDevices) r.systemScope();
     r.describe(
-      "Delivers push notifications through a `PushTransport` (bring your own FCM/APNs adapter or use `createInMemoryPushTransport()` for tests) registered as the `push` channel in the delivery system. Requires `delivery`; supply a `PushChannelOptions` with a transport and a resolver that maps a user ID to their device token.",
+      'Delivers push notifications through a `PushTransport` (bring your own FCM/APNs adapter or use `createInMemoryPushTransport()` for tests) registered as the `push` channel in the delivery system. Without `resolveToken` the channel keeps one push device per session in the event-sourced `push-device` entity (`read_push_devices`, token encrypted under the user\'s key, part of the user\'s export and erasure): the signed-in app registers its OS token through `channel-push:write:register-device` (`{ platform: "ios" | "android", token }`, user and session taken from the caller, refused without a session), a repeat from the same session replaces the token, registering a token another session already holds (a device handed to a different user) removes the older entry, and a notification fans out to every device of the user in the tenant whose session is still live, neither revoked nor expired (`sent` when at least one transport call went through, `send_failed` when all failed, `no_address` when the user has no device). When `sessions` announces a revoked session (logout, sign out everywhere) a job removes its devices. Requires `delivery` and, in this mode, `sessions`. With `resolveToken` (userId to one token you store yourself) nothing is stored and the channel behaves as a plain token sender.',
     );
     r.uiHints({
       displayLabel: "Push Channel",
       category: "notifications",
       recommended: false,
     });
-    r.requires({ features: ["delivery"] });
+    r.requires({ features: storesDevices ? ["delivery", "sessions"] : ["delivery"] });
 
     r.translations({ keys: { "delivery.channel.push": { en: "Push" } } });
     r.applyExtension({
@@ -23,6 +36,27 @@ export function createChannelPushFeature(options: PushChannelOptions): FeatureDe
       mode: channel.mode,
       resolve: channel.resolve,
       send: channel.send,
+    });
+
+    if (!storesDevices) return;
+
+    r.entity(pushDeviceEntity);
+    r.applyExtension({
+      name: EXT_USER_DATA,
+      entity: "push-device",
+      export: pushDeviceExportHook,
+      delete: pushDeviceDeleteHook,
+    });
+    r.writeHandler(registerDeviceWrite);
+    r.writeHandler(removeSessionDevicesWrite);
+    r.job({
+      name: "remove-revoked-session-devices",
+      trigger: { on: SESSION_REVOKED_EVENT_QN },
+      runIn: "worker",
+      concurrency: "sequential",
+      retries: 3,
+      backoff: "exponential",
+      handler: removeRevokedSessionDevicesJob,
     });
   });
 }

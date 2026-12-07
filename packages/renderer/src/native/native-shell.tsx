@@ -16,6 +16,7 @@ import { ScreenEntry } from "./native-screen-entry.tsx";
 import type { NativeAppUser } from "./native-session.ts";
 import { collectScreenIcons } from "./nav-icons.ts";
 import { NativeNavigation } from "./navigation.tsx";
+import { NativePushOpener } from "./push.tsx";
 import { ScreenIconContext } from "./screen-icon-context.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
 import { SheetChromeContext } from "./sheet-chrome-context.ts";
@@ -128,7 +129,12 @@ export function NativeShell({
               sectionId={sectionId}
             />
           )}
-          footer={showGaps ? <GapFooter /> : undefined}
+          footer={
+            <>
+              <NativePushOpener features={app.features} />
+              {showGaps ? <GapFooter /> : null}
+            </>
+          }
         />
       </SheetStackHost>
     </SheetChromeContext>

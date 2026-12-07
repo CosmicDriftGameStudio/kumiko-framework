@@ -23,6 +23,7 @@ export const Routes = {
   authMfaPreauthEnableStart: "/auth/mfa/preauth-enable-start",
   authMfaPreauthConfirm: "/auth/mfa/preauth-confirm",
   authLogout: "/auth/logout",
+  authSession: "/auth/session",
   authTenants: "/auth/tenants",
   authSwitchTenant: "/auth/switch-tenant",
   authRequestPasswordReset: "/auth/request-password-reset",
@@ -112,6 +113,7 @@ export const NON_PUBLIC_API_PATHS: ReadonlySet<string> = new Set([
   // to keep the completeness check total.
   `/api${Routes.auth}`,
   `/api${Routes.authLogout}`,
+  `/api${Routes.authSession}`,
   `/api${Routes.authTenants}`,
   `/api${Routes.authSwitchTenant}`,
   // invite-accept requires a JWT (Branch 1, see PUBLIC_API_PATHS above).
