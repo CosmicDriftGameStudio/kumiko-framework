@@ -161,14 +161,15 @@ describe("SecretReveal native", () => {
     expect(screen.queryByText("hunter2")).toBeNull();
   });
 
-  test("a copyable value reports the missing clipboard instead of dropping the copy", () => {
+  test("a copyable value without a clipboard binding draws no copy control and reports no gap", () => {
     const collector = createGapCollector();
     render(
       <GapCollectorProvider collector={collector}>
         <NativeSecretReveal values={SECRETS} copyLabel="Copy" copiedLabel="Copied" />
       </GapCollectorProvider>,
     );
-    expect(collector.names()).toEqual(["SecretReveal copy"]);
+    expect(collector.names()).toEqual([]);
+    expect(screen.queryByRole("button", { name: /^Copy/ })).toBeNull();
   });
 });
 

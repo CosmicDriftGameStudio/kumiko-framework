@@ -2158,6 +2158,24 @@ type EmbeddedListTotal = { // One entry of an embedded-list totals row (e.g. an 
 };
 ```
 
+## packages/renderer/src/file-upload.ts
+
+```ts
+type DeviceFilePart = { // What React Native's FormData accepts in place of a Blob: a file on the device by its uri.
+  uri: string;
+  name: string;
+  type: string;
+};
+type FileUploadFormDataInput = {
+  file: Blob | DeviceFilePart;
+  entityType?: string | undefined;
+  entityId?: string | undefined;
+  fieldName?: string | undefined;
+  subField?: string | undefined; // File sub-field of the embedded `fieldName`.
+  actionForm?: string | undefined; // Screen QN of an actionForm: the upload is pending for that form's field, not for an entity.
+};
+```
+
 ## packages/renderer/src/headless/contracts/locale.ts
 
 ```ts
@@ -3041,19 +3059,6 @@ type SidebarPanelProps = {
 type NavVisibility = { // Who may see an entry: `roles` are checked against `nav.access`, and with `allowedNavQns` only listed entries count, exactly as NavTree filters.
   roles?: string[] | undefined;
   allowedNavQns?: ReadonlySet<string> | undefined;
-};
-```
-
-## packages/renderer/src/web/lib/file-upload-form-data.ts
-
-```ts
-type FileUploadFormDataInput = {
-  file: Blob;
-  entityType?: string | undefined;
-  entityId?: string | undefined;
-  fieldName?: string | undefined;
-  subField?: string | undefined; // File sub-field of the embedded `fieldName`.
-  actionForm?: string | undefined; // Screen QN of an actionForm: the upload is pending for that form's field, not for an entity.
 };
 ```
 

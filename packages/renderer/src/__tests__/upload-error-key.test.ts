@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { FileCountLimitError, uploadErrorKey } from "../upload-error-key.ts";
-import { FileUploadFailedError } from "../upload-file-ref.ts";
+import { FileUploadFailedError } from "../file-upload.ts";
+import {
+  FileCountLimitError,
+  FileTooLargeError,
+  FileTypeRejectedError,
+  uploadErrorKey,
+} from "../upload-error-key.ts";
 
 const fromServer = (message: string) => new FileUploadFailedError(message, true);
 
@@ -26,6 +31,19 @@ describe("uploadErrorKey", () => {
     expect(uploadErrorKey(new TypeError("Failed to fetch"))).toBe("kumiko.widget.upload.error");
     expect(uploadErrorKey(new FileUploadFailedError("upload failed (500)", false))).toBe(
       "kumiko.widget.upload.error",
+    );
+  });
+
+  test("a bare 413 or 415 answer maps to its key, a picked file over limit or of wrong type too", () => {
+    expect(uploadErrorKey(new FileUploadFailedError("upload failed (413)", false, 413))).toBe(
+      "kumiko.widget.upload.too-large",
+    );
+    expect(uploadErrorKey(new FileUploadFailedError("upload failed (415)", false, 415))).toBe(
+      "kumiko.widget.upload.invalid-type",
+    );
+    expect(uploadErrorKey(new FileTooLargeError("a.pdf"))).toBe("kumiko.widget.upload.too-large");
+    expect(uploadErrorKey(new FileTypeRejectedError("a.png"))).toBe(
+      "kumiko.widget.upload.rejected-type",
     );
   });
 

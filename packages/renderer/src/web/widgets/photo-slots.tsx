@@ -1,10 +1,10 @@
 import { Camera, Check, Loader2 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "../../index.ts";
+import { matchesAccept } from "../../upload-limits.ts";
 import { toAcceptAttr } from "../lib/accept-attr.ts";
 import { cn } from "../lib/cn.ts";
 import { resizeImageBeforeUpload } from "../lib/resize-image.ts";
-import { matchesAccept } from "./upload-zone.tsx";
 
 export type PhotoSlotSpec = {
   readonly id: string;

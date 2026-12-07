@@ -3,7 +3,11 @@ import type { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { type ComponentType, createContext, type ReactNode, useContext } from "react";
 
 /** Neutral symbol keys: the menu icon vocabulary plus the one the core draws itself; the binding maps them to its glyphs. */
-export type NativeSymbolName = NavIconKey | "chevron-up-down";
+export type NativeSymbolName =
+  | NavIconKey
+  | "chevron-up-down"
+  | "plus-circle-fill"
+  | "x-circle-fill";
 
 export type SystemMenuAction = {
   readonly id: string;
@@ -28,6 +32,21 @@ export type SystemSwipeAction = {
 };
 
 export type SystemHapticKind = "success" | "impact";
+
+/** A file on the device, as the system picker hands it over. */
+export type DeviceFile = {
+  readonly uri: string;
+  readonly name: string;
+  readonly mimeType?: string;
+  readonly size?: number;
+};
+
+export type DeviceFileToOpen = {
+  readonly url: string;
+  readonly headers: Record<string, string>;
+  readonly name: string;
+  readonly mimeType?: string;
+};
 
 /**
  * Platform pieces a binding package supplies. Every entry is optional; the core draws its own
@@ -75,6 +94,18 @@ export type NativeSystemControls = {
     readonly accessibilityLabel?: string;
   }>;
   readonly haptic?: (kind: SystemHapticKind) => void;
+  readonly copyText?: (text: string) => Promise<void>;
+  /** An empty list means the user cancelled. */
+  readonly pickDocuments?: (options: {
+    readonly accept?: readonly string[];
+    readonly multiple: boolean;
+  }) => Promise<readonly DeviceFile[]>;
+  /** Undefined means the user cancelled. */
+  readonly pickImage?: (options: {
+    readonly source: "camera" | "library";
+  }) => Promise<DeviceFile | undefined>;
+  /** Downloads with the headers and shows or shares the file through the system. */
+  readonly openFile?: (file: DeviceFileToOpen) => Promise<void>;
   /** Wraps the whole app, e.g. for a gesture root. */
   readonly Root?: ComponentType<{ readonly children: ReactNode }>;
 };

@@ -1,12 +1,4 @@
-import {
-  type ComponentRef,
-  type ComponentType,
-  type ReactNode,
-  useContext,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type ComponentRef, type ReactNode, useContext, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Platform,
@@ -33,6 +25,7 @@ import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT } from "./field-box-styles.ts";
 import { FieldLabelContext } from "./field-context.ts";
 import { Frame } from "./field-frame.tsx";
 import { FieldRow, LockedFieldRow, useFieldChrome, useInputPlaceholder } from "./field-row.tsx";
+import { NativeFileKindInput } from "./file-input.tsx";
 import { FormSubmitContext } from "./form-submit-context.ts";
 import { NativeMoneyField } from "./money-input.tsx";
 import { NativeMonthInput, NativeRangeInput } from "./month-range-input.tsx";
@@ -43,7 +36,7 @@ import {
   parseNumberDraft,
 } from "./number-draft.ts";
 import { fontFamilyStyle } from "./palette.ts";
-import { createPlaceholder, ReportGap } from "./placeholders.tsx";
+import { ReportGap } from "./placeholders.tsx";
 import { NativeSelectInput } from "./select-input.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
@@ -408,12 +401,6 @@ function NativeSwitchField(props: Extract<InputProps, { kind: "boolean" }>): Rea
   return <View style={styles.switchBox}>{control}</View>;
 }
 
-const unbuiltKindPlaceholders = {
-  file: createPlaceholder<object>("Input file"),
-  image: createPlaceholder<object>("Input image"),
-  "files-dropzone": createPlaceholder<object>("Input files-dropzone"),
-} satisfies Record<string, ComponentType<object>>;
-
 type TextKindProps = Extract<InputProps, { kind: "text" }>;
 
 function TextKindInput(props: TextKindProps): ReactNode {
@@ -542,10 +529,8 @@ function ValueKindInput(props: Exclude<InputProps, { kind: TypedKind }>): ReactN
       return <NativeMonthInput {...props} />;
     case "range":
       return <NativeRangeInput {...props} />;
-    default: {
-      const Placeholder = unbuiltKindPlaceholders[props.kind];
-      return <Placeholder />;
-    }
+    default:
+      return <NativeFileKindInput {...props} />;
   }
 }
 

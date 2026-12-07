@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import type { KeyValueListProps } from "../primitives-value-display-types.ts";
+import { CopyIconButton } from "./copy-share.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
-import { ReportGap } from "./placeholders.tsx";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 const keyValueStyles = createThemedStyles((colors) => {
@@ -43,14 +43,11 @@ export function NativeKeyValueList({ rows, valueAlign }: KeyValueListProps): Rea
   const start = valueAlign === "start";
   return (
     <View style={styles.group}>
-      {rows.some((row) => row.copyable !== undefined) ? (
-        <ReportGap name="KeyValueList copyable" />
-      ) : null}
       {rows.map((row, index) => (
         <View
           key={row.key}
           testID={`key-value-${row.key}`}
-          accessible
+          accessible={row.copyable === undefined}
           accessibilityLabel={`${row.label}: ${row.value}`}
           style={[styles.row, index === 0 ? undefined : styles.separated]}
         >
@@ -72,6 +69,14 @@ export function NativeKeyValueList({ rows, valueAlign }: KeyValueListProps): Rea
           >
             {row.value}
           </Text>
+          {row.copyable === undefined ? null : (
+            <CopyIconButton
+              text={row.value}
+              label={`${row.copyable.label}: ${row.label}`}
+              copiedLabel={`${row.copyable.copiedLabel}: ${row.label}`}
+              testId={`key-value-${row.key}-copy`}
+            />
+          )}
         </View>
       ))}
     </View>

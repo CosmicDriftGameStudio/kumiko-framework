@@ -19,6 +19,7 @@ import {
   FieldLabelContext,
   type FieldShape,
 } from "./field-context.ts";
+import { FieldErrors } from "./field-errors.tsx";
 import { FieldGroupCellContext, type GroupEntry, type GroupPosition } from "./field-group.tsx";
 import { NativeInput } from "./input.tsx";
 import { asText, flattenChildren, HairlineRule, isRenderedNode } from "./layout-helpers.tsx";
@@ -55,8 +56,6 @@ const fieldStyles = createThemedStyles((colors) => {
     required: { fontSize: 13, color: colors.destructive, ...font },
     changed: { fontSize: 12, color: colors.statusActive, ...font },
     description: { fontSize: 13, color: colors.mutedForeground, paddingHorizontal: 16, ...font },
-    error: { fontSize: 13, color: colors.destructive, ...font },
-    errors: { gap: 2, paddingHorizontal: 16 },
     statusPill: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, marginLeft: "auto" },
     statusText: { fontSize: 12, fontWeight: "500", ...font },
   });
@@ -110,30 +109,6 @@ function shapeOf({
   if (control.type === ReferenceInput) return "choice";
   const { kind } = control.props;
   return typeof kind === "string" ? SHAPE_BY_KIND[kind] : undefined;
-}
-
-function FieldErrors({
-  id,
-  testId,
-  texts,
-}: Pick<FieldProps, "id" | "testId"> & {
-  readonly texts: readonly string[];
-}): ReactNode {
-  const styles = useThemedStyles(fieldStyles);
-  return (
-    <View
-      nativeID={`${id}-error`}
-      testID={testId !== undefined ? `${testId}-errors` : undefined}
-      role="alert"
-      style={styles.errors}
-    >
-      {texts.map((text) => (
-        <Text key={text} style={styles.error}>
-          {text}
-        </Text>
-      ))}
-    </View>
-  );
 }
 
 /** Under a group of rows: every row's errors first, then every row's hint, each as its own paragraph. */

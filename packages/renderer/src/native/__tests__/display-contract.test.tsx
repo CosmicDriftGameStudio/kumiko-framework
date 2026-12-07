@@ -266,13 +266,17 @@ describe("gaps of the native display primitives", () => {
     expect(reported(<NativeBanner icon="check">x</NativeBanner>)).toEqual(["Banner icon"]);
     expect(reported(<NativeMetric label="a" value="1" icon="check" />)).toEqual(["Metric icon"]);
     expect(reported(<NativeEmptyState icon="not-found" title="t" />)).toEqual(["EmptyState icon"]);
+  });
+
+  test("a copyable row without a clipboard binding draws no copy control and reports no gap", () => {
     expect(
       reported(
         <NativeKeyValueList
           rows={[{ key: "k", label: "l", value: "v", copyable: { label: "c", copiedLabel: "d" } }]}
         />,
       ),
-    ).toEqual(["KeyValueList copyable"]);
+    ).toEqual([]);
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   test("props that are drawn report nothing", () => {
