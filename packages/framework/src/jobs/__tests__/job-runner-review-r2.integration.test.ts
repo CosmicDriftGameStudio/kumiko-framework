@@ -298,17 +298,21 @@ describe("sequential lock conflict on a retry attempt", () => {
         return heldToken !== null;
       });
 
-      let reenqueuedAttempts: number | undefined;
+      // The retry is delayed in place: same job, attempt already spent stays spent.
+      let delayedAttemptsMade: number | undefined;
+      let delayedAttemptsBudget: number | undefined;
       await waitFor(
         async () => {
           const delayed = await rawQueue.getDelayed();
-          const carried = delayed.find((j) => j.name === jobName && j.data?._priorAttempts === 1);
-          reenqueuedAttempts = carried?.opts.attempts;
-          return carried !== undefined;
+          const collided = delayed.find((j) => j.name === jobName && j.attemptsStarted >= 2);
+          delayedAttemptsMade = collided?.attemptsMade;
+          delayedAttemptsBudget = collided?.opts.attempts;
+          return collided !== undefined;
         },
         { delays: [200, 400, 800, 1600] },
       );
-      expect(reenqueuedAttempts).toBe(1);
+      expect(delayedAttemptsMade).toBe(1);
+      expect(delayedAttemptsBudget).toBe(2);
 
       if (heldToken) await lock.release(jobName, heldToken);
       await waitFor(() => finalFlags.length >= 2);

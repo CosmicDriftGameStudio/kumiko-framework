@@ -342,7 +342,10 @@ export function createJobRunner(options: JobRunnerOptions): JobRunner {
     if ((await deferOverTenantLimit(scope, jobDef, bullJob, token)) === "deferred") {
       throw new DelayedError();
     }
-    const slot = await claimSequentialSlot(scope, jobDef, bullJob);
+    const slot = await claimSequentialSlot(scope, jobDef, bullJob, token);
+    if (slot.kind === "deferred") {
+      throw new DelayedError();
+    }
     if (slot.kind === "requeued") {
       // skip: lock taken, work re-enqueued with delay, current invocation done
       return;
