@@ -1,0 +1,99 @@
+import { isValidElement, type ReactNode, useContext, useEffect, useMemo } from "react";
+import { Platform } from "react-native";
+import type { FormProps } from "../primitives.tsx";
+import { FORM_CANCEL_TEST_ID, FORM_DISCARD_TEST_ID } from "./button.tsx";
+import { type FormActionRow, formActionRowsOf } from "./form-action-rows.tsx";
+import { sheetStoreOf } from "./header-bridge.ts";
+import { flattenChildren } from "./layout-helpers.tsx";
+import { ScreenHeaderContext } from "./screen-header.ts";
+import {
+  SheetHeaderContext,
+  type SheetHeaderStore,
+  type SheetMainAction,
+} from "./sheet-header-context.ts";
+import { splitSheetMainAction } from "./sheet-main-action.ts";
+
+function withoutTestId(nodes: readonly ReactNode[], testId: string): readonly ReactNode[] {
+  return nodes.filter(
+    (child) =>
+      !(isValidElement<{ readonly testId?: string }>(child) && child.props.testId === testId),
+  );
+}
+
+// A sheet draws no form cancel (its header has one); a footer holding only that would stay empty.
+function withoutFormCancel(node: ReactNode): ReactNode {
+  const kept = withoutTestId(flattenChildren(node), FORM_CANCEL_TEST_ID);
+  return kept.length === 0 ? undefined : kept;
+}
+
+function footerActionsOf(
+  actions: ReactNode,
+  mainInBar: boolean,
+  rows: readonly FormActionRow[] | undefined,
+  rest: readonly ReactNode[],
+): ReactNode {
+  if (!mainInBar) return actions;
+  return rows === undefined && rest.length > 0 ? rest : undefined;
+}
+
+export type FormBarPlacement = {
+  /** The main action when it sits in the bar of the sheet or page. */
+  readonly mainAction: SheetMainAction | undefined;
+  /** True on a pushed page, where Back is the cancel and asks before it drops edits. */
+  readonly onPage: boolean;
+  /** Side actions drawn as rows at the end of the form instead of in the footer; undefined: footer. */
+  readonly sideActionRows: readonly FormActionRow[] | undefined;
+  readonly footerActions: ReactNode;
+  readonly footerSecondaryActions: ReactNode;
+  readonly footerUnsavedCount: number | undefined;
+};
+
+/** Where a form puts its actions: the bar of its sheet or page, rows at its end, or its footer. */
+export function useFormBarPlacement({
+  actions,
+  secondaryActions,
+  unsavedCount,
+  onSubmit,
+}: Pick<
+  FormProps,
+  "actions" | "secondaryActions" | "unsavedCount" | "onSubmit"
+>): FormBarPlacement {
+  const sheetHeader = useContext(SheetHeaderContext);
+  const screenHeader = useContext(ScreenHeaderContext);
+  // A sheet and a pushed page both carry the main action in their bar; the page's back is its cancel.
+  const bar: SheetHeaderStore | undefined = useMemo(
+    () => sheetHeader ?? (screenHeader === undefined ? undefined : sheetStoreOf(screenHeader)),
+    [sheetHeader, screenHeader],
+  );
+  const split = bar === undefined ? undefined : splitSheetMainAction(actions, onSubmit);
+  const mainAction = split?.main;
+  const mainInBar = mainAction !== undefined;
+  const onPage = sheetHeader === undefined && screenHeader !== undefined;
+  // On a page, Back asks before it drops edits, which is what "Discard" does; a sheet has no such guard.
+  const backAsks = Platform.OS === "ios" && sheetHeader === undefined;
+  const rest = backAsks
+    ? withoutTestId(split?.rest ?? [], FORM_DISCARD_TEST_ID)
+    : (split?.rest ?? []);
+  const remainingSecondary =
+    bar === undefined ? secondaryActions : withoutFormCancel(secondaryActions);
+  const sideActionRows =
+    Platform.OS === "ios" && mainInBar
+      ? formActionRowsOf([...rest, ...flattenChildren(remainingSecondary)])
+      : undefined;
+  useEffect(() => {
+    if (mainAction !== undefined) bar?.set(mainAction);
+  });
+  useEffect(() => {
+    if (bar === undefined || !mainInBar) return;
+    return () => bar.set(null);
+  }, [mainInBar, bar]);
+  const rowsInstead = sideActionRows !== undefined;
+  return {
+    mainAction,
+    onPage,
+    sideActionRows,
+    footerActions: footerActionsOf(actions, mainInBar, sideActionRows, rest),
+    footerSecondaryActions: rowsInstead ? undefined : remainingSecondary,
+    footerUnsavedCount: rowsInstead ? undefined : unsavedCount,
+  };
+}

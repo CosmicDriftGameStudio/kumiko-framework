@@ -996,7 +996,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.field.file-upload.choose-photo": "Foto auswählen",
   "kumiko.field.file-upload.record-audio": "Aufnehmen",
   "kumiko.field.file-upload.choose-file": "Datei auswählen",
-  "kumiko.field.audio-recorder.title": "Aufnahme",
+  "kumiko.field.audio-recorder.title": "Neue Aufnahme",
   "kumiko.field.audio-recorder.file-name": "Sprachnotiz",
   "kumiko.field.audio-recorder.start": "Aufnahme starten",
   "kumiko.field.audio-recorder.stop": "Aufnahme beenden",
@@ -1055,6 +1055,9 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.form.error.version-conflict":
     "Der Eintrag hat sich inzwischen geändert. Bitte neu laden und erneut versuchen.",
   "kumiko.form.extension.save-failed": "Ein Zusatzfeld konnte nicht gespeichert werden.",
+  "kumiko.form.discard.title": "Änderungen verwerfen?",
+  "kumiko.form.discard.keepEditing": "Weiter bearbeiten",
+  "kumiko.form.discard.confirm": "Änderungen verwerfen",
   "kumiko.form.noUnsavedChanges": "Keine ungespeicherten Änderungen",
   "kumiko.form.saved": "Gespeichert",
   "kumiko.form.on-this-page": "Auf dieser Seite",

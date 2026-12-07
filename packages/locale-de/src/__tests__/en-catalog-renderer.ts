@@ -201,7 +201,7 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.field.file-upload.choose-photo": "Choose photo",
   "kumiko.field.file-upload.record-audio": "Record audio",
   "kumiko.field.file-upload.choose-file": "Choose file",
-  "kumiko.field.audio-recorder.title": "Recording",
+  "kumiko.field.audio-recorder.title": "New Recording",
   "kumiko.field.audio-recorder.file-name": "Recording",
   "kumiko.field.audio-recorder.start": "Start recording",
   "kumiko.field.audio-recorder.stop": "Stop recording",
@@ -252,6 +252,9 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.form.error.version-conflict":
     "Record was modified in the meantime. Reload and try again.",
   "kumiko.form.extension.save-failed": "A custom field could not be saved.",
+  "kumiko.form.discard.title": "Discard changes?",
+  "kumiko.form.discard.keepEditing": "Keep Editing",
+  "kumiko.form.discard.confirm": "Discard Changes",
   "kumiko.form.noUnsavedChanges": "No unsaved changes",
   "kumiko.form.saved": "Saved",
   "kumiko.form.on-this-page": "On this page",

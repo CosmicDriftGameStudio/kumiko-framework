@@ -20,6 +20,7 @@ export const tasksTranslations: TranslationsByLocale = {
 
     "screen:task-list.title": "Aufgaben",
     "screen:task-edit.title": "Aufgabe",
+    "tasks.section.basics": "Grunddaten",
 
     "tasks:entity:task:field:title": "Titel",
     "tasks:entity:task:field:status": "Status",
@@ -45,6 +46,7 @@ export const tasksTranslations: TranslationsByLocale = {
 
     "screen:task-list.title": "Tasks",
     "screen:task-edit.title": "Task",
+    "tasks.section.basics": "Task basics",
 
     "tasks:entity:task:field:title": "Title",
     "tasks:entity:task:field:status": "Status",

@@ -243,6 +243,8 @@ function ActiveSheetStackHost({ children }: { readonly children: ReactNode }): R
         title,
         headerShown: true,
         headerBackVisible: false,
+        // No rule under the bar: it shares the sheet's background, like the system sheets.
+        headerShadowVisible: false,
         headerStyle: { backgroundColor: background },
         ...sheetLeftItemOptions({ dismiss, cancelLabel, backLabel, onClose }),
       };

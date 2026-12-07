@@ -1,19 +1,19 @@
-import { isValidElement, type ReactNode, useContext, useEffect, useMemo } from "react";
+import { type ReactNode, useContext, useMemo } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { AllRequiredHintHiddenContext } from "../components/all-required-hint.tsx";
 import { useTranslation } from "../i18n.tsx";
 import type { FormProps, SectionProps } from "../primitives.tsx";
-import { FORM_CANCEL_TEST_ID } from "./button.tsx";
 import { ErrorFieldRegistryContext } from "./field-context.ts";
+import { FormActionRows } from "./form-action-rows.tsx";
+import { useFormBarPlacement } from "./form-bar-placement.ts";
+import { FormLeaveGuard } from "./form-leave-guard.tsx";
 import { FormSubmitContext } from "./form-submit-context.ts";
-import { asText, flattenChildren, isRenderedNode, useIsWideLayout } from "./layout-helpers.tsx";
+import { asText, isRenderedNode, useIsWideLayout } from "./layout-helpers.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { ReportGap } from "./placeholders.tsx";
 import { isSameName, ShownNamesContext } from "./redundant-titles.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
 import { useScrollToFirstError } from "./scroll-to-first-error.ts";
-import { SheetHeaderContext } from "./sheet-header-context.ts";
-import { sheetMainActionOf } from "./sheet-main-action.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 const SCREEN_PADDING = 16;
@@ -116,18 +116,6 @@ function FormFooter({
   );
 }
 
-// A sheet draws no form cancel (its header has one); a footer holding only that would stay empty.
-function withoutFormCancel(node: ReactNode): ReactNode {
-  const kept = flattenChildren(node).filter(
-    (child) =>
-      !(
-        isValidElement<{ readonly testId?: string }>(child) &&
-        child.props.testId === FORM_CANCEL_TEST_ID
-      ),
-  );
-  return kept.length === 0 ? undefined : kept;
-}
-
 function FormHeader({
   title,
   subtitle,
@@ -209,29 +197,19 @@ export function NativeForm({
   const styles = useThemedStyles(formStyles);
   const { scrollRef, registry } = useScrollToFirstError(focusFirstErrorKey);
   const pinned = stickyActions === true;
-  const sheetHeader = useContext(SheetHeaderContext);
-  const mainAction = sheetHeader === undefined ? undefined : sheetMainActionOf(actions, onSubmit);
-  const actionsInHeader = mainAction !== undefined;
+  const placement = useFormBarPlacement({ actions, secondaryActions, unsavedCount, onSubmit });
+  const { mainAction, sideActionRows } = placement;
   const screenName = useContext(ScreenTitleContext);
   const mainLabel = mainAction?.label;
   const shownNames = useMemo(
     () => [screenName, mainLabel].filter((name): name is string => name !== undefined),
     [screenName, mainLabel],
   );
-  useEffect(() => {
-    if (mainAction !== undefined) sheetHeader?.set(mainAction);
-  });
-  useEffect(() => {
-    if (sheetHeader === undefined || !actionsInHeader) return;
-    return () => sheetHeader.set(null);
-  }, [actionsInHeader, sheetHeader]);
   const footer = (
     <FormFooter
-      actions={actionsInHeader ? undefined : actions}
-      secondaryActions={
-        sheetHeader === undefined ? secondaryActions : withoutFormCancel(secondaryActions)
-      }
-      unsavedCount={unsavedCount}
+      actions={placement.footerActions}
+      secondaryActions={placement.footerSecondaryActions}
+      unsavedCount={placement.footerUnsavedCount}
       pinned={pinned}
     />
   );
@@ -240,6 +218,9 @@ export function NativeForm({
       <ErrorFieldRegistryContext value={registry}>
         <ShownNamesContext value={shownNames}>
           <View testID={testId} style={styles.root}>
+            {placement.onPage && (
+              <FormLeaveGuard dirty={(unsavedCount ?? 0) > 0 && mainAction?.loading !== true} />
+            )}
             <FormGaps sectionNav={sectionNav} sideRail={sideRail} sidebar={sidebar} />
             <ScrollView
               ref={scrollRef}
@@ -254,6 +235,7 @@ export function NativeForm({
               {topBanner}
               <FormSummary summary={summary} />
               <AllRequiredHintHiddenContext value>{children}</AllRequiredHintHiddenContext>
+              {sideActionRows !== undefined && <FormActionRows rows={sideActionRows} />}
               {!pinned && footer}
             </ScrollView>
             {pinned && footer}

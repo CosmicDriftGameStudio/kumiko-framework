@@ -324,6 +324,23 @@ describe("timestamp input with a system picker", () => {
 });
 
 describe("located timestamp input", () => {
+  test("a changed field shows the changed marker once, not again on the zone row", () => {
+    render(
+      <WithPicker>
+        <NativeField id="meet" label="Meeting" testId="meet" changed>
+          <NativeInput
+            kind="locatedTimestamp"
+            id="meet"
+            name="meet"
+            value={{ at: "2026-06-08T10:00", tz: "Europe/Berlin" }}
+            onChange={() => {}}
+          />
+        </NativeField>
+      </WithPicker>,
+    );
+    expect(screen.getAllByTestId("meet-changed")).toHaveLength(1);
+  });
+
   test("emits the wall clock and the zone as one pair", async () => {
     const user = userEvent.setup();
     const onChange = mock<Emit<{ readonly at: string; readonly tz: string } | undefined>>(() => {});

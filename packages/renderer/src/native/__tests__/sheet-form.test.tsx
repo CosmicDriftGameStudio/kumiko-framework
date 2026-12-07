@@ -64,7 +64,7 @@ describe("a form inside a sheet entry", () => {
     expect(calls.at(-1)).toBeNull();
   });
 
-  test("actions that are not one submit button stay in the footer", () => {
+  test("actions with several submit buttons stay in the footer", () => {
     const { calls, store } = recordingStore();
     render(
       <SheetHeaderContext value={store}>
@@ -75,7 +75,7 @@ describe("a form inside a sheet entry", () => {
               <NativeButton type="submit" testId="save">
                 Öffnen
               </NativeButton>
-              <NativeButton type="button" testId="more">
+              <NativeButton type="submit" testId="more">
                 Mehr
               </NativeButton>
             </>

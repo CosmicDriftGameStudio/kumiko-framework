@@ -17,6 +17,7 @@ type FakeRoute = { readonly key: string; readonly name: string; readonly params?
 type ResetState = { readonly routes: readonly { name: string; key?: string; params?: unknown }[] };
 type HeaderOptions = {
   readonly unstable_headerRightItems?: () => readonly { readonly label: string }[];
+  readonly headerShadowVisible?: boolean;
 };
 const fake = {
   routes: [] as readonly FakeRoute[],
@@ -199,6 +200,18 @@ describe("sheetPresentationOf", () => {
 });
 
 describe("SystemHeaderSheet", () => {
+  test("the bar of a sheet draws no rule under itself", async () => {
+    render(
+      sharedStack(
+        <SystemHeaderSheet visible title="T" onClose={noop}>
+          <span />
+        </SystemHeaderSheet>,
+      ),
+    );
+    await settle();
+    expect(fake.headerOptions.some((options) => options.headerShadowVisible === false)).toBe(true);
+  });
+
   test("shows nothing while closed and its content once visible", async () => {
     const closedSheet = (visible: boolean): ReactElement =>
       sharedStack(

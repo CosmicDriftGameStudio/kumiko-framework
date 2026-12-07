@@ -26,3 +26,10 @@ type: improvement
 title: Push devices per session
 detail: `channel-push` stores one push device per session (`register-device`) and removes it when the session is revoked. Without `resolveToken` the push channel sends to every device of the user; with `resolveToken` it behaves as before.
 -->
+
+<!-- kumiko-changes
+feature: renderer
+type: improvement
+title: Native forms follow the iOS system apps
+detail: On a pushed iOS form page the submit action moves into the navigation bar as a check mark, delete and other side actions become rows at the end of the form, and the footer with cancel disappears. Back or a swipe with unsaved changes asks through the system action sheet before discarding. A changed text field keeps its row shape, the bar shows the record's title instead of the "New …" menu label when an id is present, the bar has no hairline, and the sign-in page groups e-mail and password in one card.
+-->

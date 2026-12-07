@@ -1,24 +1,37 @@
 import { type ReactNode, useRef, useState } from "react";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocale, useTranslation } from "../index.ts";
-import { NativeButton } from "./button.tsx";
+import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT } from "./field-box-styles.ts";
+import { HairlineRule } from "./layout-helpers.tsx";
 import type { NativeSession } from "./native-session.ts";
-import { fontFamilyStyle } from "./palette.ts";
+import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { signIn, signInMessageKey } from "./sign-in.ts";
 import { useNativeTheme } from "./theme.tsx";
 
+const ROW_INSET = 16;
+const SUBMIT_HEIGHT = 50;
+
 const styles = StyleSheet.create({
   page: { flex: 1, paddingHorizontal: 24, gap: 14 },
-  title: { fontSize: 24, fontWeight: "700" },
-  field: { gap: 4 },
-  label: { fontSize: 13, fontWeight: "600" },
+  title: { fontSize: 28, fontWeight: "700" },
+  card: { overflow: "hidden" },
   input: {
-    borderWidth: 1,
-    paddingHorizontal: 12,
+    minHeight: FIELD_MIN_HEIGHT,
+    paddingHorizontal: ROW_INSET,
     paddingVertical: 12,
-    fontSize: 16,
+    fontSize: FIELD_FONT_SIZE,
   },
+  // A capsule like the system's prominent buttons: the radius is half the height.
+  submit: {
+    height: SUBMIT_HEIGHT,
+    borderRadius: SUBMIT_HEIGHT / 2,
+    alignItems: "center",
+    justifyContent: "center",
+    alignSelf: "stretch",
+  },
+  submitDim: { opacity: 0.5 },
+  submitLabel: { fontSize: 17, fontWeight: "600" },
   error: { fontSize: 14, lineHeight: 20 },
   notice: { fontSize: 14, lineHeight: 20 },
 });
@@ -64,15 +77,12 @@ export function SignInPage({
     setBusy(false);
   };
 
-  const inputStyle = [
-    styles.input,
-    {
-      borderRadius: colors.radius,
-      borderColor: colors.borderStrong,
-      backgroundColor: colors.card,
-      color: colors.foreground,
-    },
+  // The same card as the grouped rows of the native forms.
+  const card = [
+    styles.card,
+    { backgroundColor: colors.card, borderRadius: radiusScale(colors.radius).xl + 6 },
   ];
+  const inputStyle = [styles.input, { color: colors.foreground }];
   return (
     <View
       style={[
@@ -84,20 +94,15 @@ export function SignInPage({
         },
       ]}
     >
-      {appName === undefined ? null : (
-        <Text
-          style={[
-            styles.title,
-            { color: colors.foreground },
-            fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily),
-          ]}
-          accessibilityRole="header"
-        >
-          {appName}
-        </Text>
-      )}
-      <Text style={[styles.title, { color: colors.foreground }]} accessibilityRole="header">
-        {t("kumiko.native.signIn.title")}
+      <Text
+        style={[
+          styles.title,
+          { color: colors.foreground },
+          fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily),
+        ]}
+        accessibilityRole="header"
+      >
+        {appName ?? t("kumiko.native.signIn.title")}
       </Text>
       {sessionExpired ? (
         <Text
@@ -107,13 +112,21 @@ export function SignInPage({
           {t("kumiko.native.session-expired")}
         </Text>
       ) : null}
-      <View style={styles.field}>
-        <Text style={[styles.label, { color: colors.mutedForeground }]}>
-          {t("kumiko.native.signIn.email")}
+      {error === undefined ? null : (
+        <Text
+          style={[styles.error, { color: colors.destructive }]}
+          testID="login-error"
+          accessibilityRole="alert"
+        >
+          {error}
         </Text>
+      )}
+      <View style={card}>
         <TextInput
           testID="login-email"
           accessibilityLabel={t("kumiko.native.signIn.email")}
+          placeholder={t("kumiko.native.signIn.email")}
+          placeholderTextColor={colors.mutedForeground}
           style={inputStyle}
           value={email}
           onChangeText={setEmail}
@@ -123,14 +136,12 @@ export function SignInPage({
           textContentType="username"
           autoComplete="email"
         />
-      </View>
-      <View style={styles.field}>
-        <Text style={[styles.label, { color: colors.mutedForeground }]}>
-          {t("kumiko.native.signIn.password")}
-        </Text>
+        <HairlineRule inset={ROW_INSET} />
         <TextInput
           testID="login-password"
           accessibilityLabel={t("kumiko.native.signIn.password")}
+          placeholder={t("kumiko.native.signIn.password")}
+          placeholderTextColor={colors.mutedForeground}
           style={inputStyle}
           value={password}
           onChangeText={setPassword}
@@ -142,24 +153,26 @@ export function SignInPage({
           onSubmitEditing={() => void submit()}
         />
       </View>
-      {error === undefined ? null : (
-        <Text
-          style={[styles.error, { color: colors.destructive }]}
-          testID="login-error"
-          accessibilityRole="alert"
-        >
-          {error}
-        </Text>
-      )}
-      <NativeButton
-        testId="login-submit"
-        loading={busy}
-        disabled={incomplete}
-        width="full"
-        onClick={() => void submit()}
+      <Pressable
+        role="button"
+        testID="login-submit"
+        disabled={incomplete || busy}
+        accessibilityState={{ disabled: incomplete || busy, busy }}
+        onPress={() => void submit()}
+        style={[
+          styles.submit,
+          { backgroundColor: colors.primary },
+          (incomplete || busy) && styles.submitDim,
+        ]}
       >
-        {t("kumiko.native.signIn.submit")}
-      </NativeButton>
+        {busy ? (
+          <ActivityIndicator size="small" color={colors.primaryForeground} />
+        ) : (
+          <Text style={[styles.submitLabel, { color: colors.primaryForeground }]}>
+            {t("kumiko.native.signIn.submit")}
+          </Text>
+        )}
+      </Pressable>
     </View>
   );
 }

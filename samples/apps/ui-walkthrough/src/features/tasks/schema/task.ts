@@ -62,7 +62,7 @@ export const editScreen: EntityEditScreenDefinition = {
   layout: {
     sections: [
       {
-        title: "Task basics",
+        title: "tasks.section.basics",
         columns: 2,
         fields: [
           { field: "title", span: 2 },

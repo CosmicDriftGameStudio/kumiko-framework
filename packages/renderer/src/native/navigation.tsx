@@ -24,6 +24,7 @@ import {
   resolveTarget,
 } from "../app/nav.tsx";
 import { useTranslation } from "../i18n.tsx";
+import { runAsAppInitiatedLeave } from "./app-initiated-leave.ts";
 import {
   type DetailSectionTarget,
   InsetListContext,
@@ -143,6 +144,15 @@ function planRoutesOf(state: NavigationState): readonly PlanRoute[] {
 }
 
 function runNavigation(
+  dispatcher: Dispatcher,
+  position: StackPosition | undefined,
+  buffered: BufferedNavigation<ScreenParams>,
+  currentIsSheet: boolean,
+): void {
+  runAsAppInitiatedLeave(() => dispatchNavigation(dispatcher, position, buffered, currentIsSheet));
+}
+
+function dispatchNavigation(
   dispatcher: Dispatcher,
   position: StackPosition | undefined,
   { kind, target }: BufferedNavigation<ScreenParams>,
@@ -378,13 +388,22 @@ export function NativeNavigation({
   const theme = useNativeTheme();
   const [rowDetails] = useState(createRowDetailStore);
   const navigationTheme = useMemo(() => navigationThemeOf(theme), [theme]);
+  // No rule under the bar: it shares the page's background, like the system apps.
+  const pageLook = useMemo(
+    () => ({
+      headerShadowVisible: false,
+      headerStyle: { backgroundColor: theme.background },
+      contentStyle: { backgroundColor: theme.background },
+    }),
+    [theme.background],
+  );
 
   return (
     <NavigationContainer ref={containerRef} onStateChange={onStateChange} theme={navigationTheme}>
       <NavProvider value={outerNav}>
         <View style={layoutStyles.fill}>
           <View style={layoutStyles.fill}>
-            <Stack.Navigator>
+            <Stack.Navigator screenOptions={pageLook}>
               <Stack.Screen
                 name="screen"
                 initialParams={paramsOf(initialRoute)}

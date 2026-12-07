@@ -7,9 +7,15 @@ import type { NativeAudioRecording } from "./system-controls.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 const TICK_MS = 80;
-const METER_BARS = 32;
-const METER_MAX_HEIGHT = 56;
+// Fills the width of an iPhone sheet like the Voice Memos waveform.
+const METER_BARS = 56;
+const METER_MAX_HEIGHT = 72;
+// A silent bar is a dot on the centre line, as in the voice memos.
 const METER_MIN_HEIGHT = 3;
+const BAR_WIDTH = 3;
+const BAR_GAP = 3;
+const METER_WIDTH = METER_BARS * (BAR_WIDTH + BAR_GAP) - BAR_GAP;
+const PLAYHEAD_WIDTH = 2;
 const BUTTON_SIZE = 72;
 const RING_WIDTH = 4;
 const INNER_SIZE = BUTTON_SIZE - 2 * (RING_WIDTH + 4);
@@ -20,20 +26,42 @@ const recorderStyles = createThemedStyles((colors) => {
   return StyleSheet.create({
     body: { alignItems: "center", gap: 28, paddingVertical: 24 },
     time: {
-      fontSize: 56,
-      fontWeight: "200",
+      fontSize: 32,
+      fontWeight: "400",
       fontVariant: ["tabular-nums"],
       color: colors.foreground,
       ...font,
     },
-    meter: { flexDirection: "row", alignItems: "center", gap: 3, height: METER_MAX_HEIGHT },
-    bar: { width: 3, borderRadius: 2, backgroundColor: colors.mutedForeground },
+    meter: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: BAR_GAP,
+      width: METER_WIDTH,
+      height: METER_MAX_HEIGHT,
+    },
+    centreLine: {
+      position: "absolute",
+      left: 0,
+      right: 0,
+      top: METER_MAX_HEIGHT / 2,
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.borderStrong,
+    },
+    bar: { width: BAR_WIDTH, borderRadius: BAR_WIDTH / 2, backgroundColor: colors.destructive },
+    playhead: {
+      position: "absolute",
+      right: 0,
+      top: 0,
+      bottom: 0,
+      width: PLAYHEAD_WIDTH,
+      backgroundColor: colors.destructive,
+    },
     ring: {
       width: BUTTON_SIZE,
       height: BUTTON_SIZE,
       borderRadius: BUTTON_SIZE / 2,
       borderWidth: RING_WIDTH,
-      borderColor: colors.foreground,
+      borderColor: colors.borderStrong,
       alignItems: "center",
       justifyContent: "center",
     },
@@ -87,10 +115,8 @@ function RecorderBody({
   const recording = phase === "recording";
   return (
     <View style={styles.body}>
-      <Text style={styles.time} testID="audio-recorder-time">
-        {formatElapsed(elapsedMs)}
-      </Text>
       <View style={styles.meter} testID="audio-recorder-meter">
+        <View style={styles.centreLine} />
         {levels.map(({ id, level }) => (
           <View
             key={id}
@@ -100,7 +126,11 @@ function RecorderBody({
             ]}
           />
         ))}
+        <View style={styles.playhead} />
       </View>
+      <Text style={styles.time} testID="audio-recorder-time">
+        {formatElapsed(elapsedMs)}
+      </Text>
       {denied ? (
         <Text style={styles.denied} testID="audio-recorder-denied">
           {t("kumiko.field.audio-recorder.microphone-denied")}

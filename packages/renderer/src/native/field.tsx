@@ -82,23 +82,22 @@ const SHAPE_BY_KIND: Readonly<Record<string, FieldShape>> = {
 
 type ShapeInputs = Pick<
   FieldProps,
-  "children" | "labelAppendix" | "fieldAppendix" | "status" | "changed" | "hideLabel"
+  "children" | "labelAppendix" | "fieldAppendix" | "status" | "hideLabel"
 >;
 
 // Only a bare Input without label extras draws its own row; everything else stays stacked.
+// The "changed" marker is no extra: the row shows it beside the name, so editing a line never changes its form.
 function shapeOf({
   children,
   labelAppendix,
   fieldAppendix,
   status,
-  changed,
   hideLabel,
 }: ShapeInputs): FieldShape | undefined {
   const hasExtras =
     isRenderedNode(labelAppendix) ||
     isRenderedNode(fieldAppendix) ||
     status !== undefined ||
-    changed === true ||
     hideLabel === true;
   if (hasExtras) return undefined;
   // A reference input is a combobox behind its own component, with its create dialog beside it.
@@ -248,12 +247,23 @@ function chromeOf(
     label,
     required,
     hasError,
-  }: Pick<FieldProps, "id" | "label" | "required"> & {
+    changed,
+    testId,
+  }: Pick<FieldProps, "id" | "label" | "required" | "changed" | "testId"> & {
     readonly hasError: boolean;
   },
 ): FieldChrome | undefined {
   if (shape === undefined) return undefined;
-  return { shape, label, labelId: `${id}-label`, required: required === true, hasError };
+  return {
+    shape,
+    label,
+    labelId: `${id}-label`,
+    required: required === true,
+    hasError,
+    ...(changed === true && {
+      changed: { testId: testId !== undefined ? `${testId}-changed` : undefined },
+    }),
+  };
 }
 
 function useGroupMembership({
@@ -335,7 +345,14 @@ export function NativeField(props: FieldProps): ReactNode {
   const styles = useThemedStyles(fieldStyles);
   const hasError = issues !== undefined && issues.length > 0;
   const shape = shapeOf(props);
-  const chrome = chromeOf(shape, { id, label, required, hasError });
+  const chrome = chromeOf(shape, {
+    id,
+    label,
+    required,
+    hasError,
+    changed: props.changed,
+    testId,
+  });
   const groupRef = useErrorRegistration(id, hasError);
   const membership = useGroupMembership({ id, testId, shape, description, issues });
   const { position } = membership;

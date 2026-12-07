@@ -11,6 +11,15 @@ function renderSignIn(appName: string | undefined): void {
   render(<SignInPage serverUrl="http://localhost" appName={appName} onSignedIn={() => {}} />);
 }
 
+describe("SignInPage fields", () => {
+  test("email and password are rows of one card named by their placeholder", () => {
+    renderSignIn(undefined);
+    expect(screen.getByTestId("login-email").getAttribute("placeholder")).toBe("Email");
+    expect(screen.getByTestId("login-password").getAttribute("placeholder")).toBe("Password");
+    expect(screen.queryByText("Email")).toBeNull();
+  });
+});
+
 describe("SignInPage app name", () => {
   test("the app name stands above the sign-in title", () => {
     renderSignIn("Status Desk");

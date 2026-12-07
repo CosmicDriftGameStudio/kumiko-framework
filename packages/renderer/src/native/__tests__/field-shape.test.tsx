@@ -23,6 +23,17 @@ describe("NativeField as a grouped row", () => {
     expect(screen.queryByText("*")).toBeNull();
   });
 
+  test("a changed line stays a row and carries the changed marker beside its name", () => {
+    render(
+      <NativeField id="title" label="Titel" testId="f-title" changed>
+        <NativeInput kind="text" id="title" name="title" value="x" onChange={noop} />
+      </NativeField>,
+    );
+    screen.getByRole("textbox", { name: "Titel" });
+    expect(screen.getByTestId("f-title-changed").textContent).toContain("changed");
+    expect(screen.getAllByText("Titel")).toHaveLength(1);
+  });
+
   test("a tap on the name puts the cursor into the line", async () => {
     render(
       <NativeField id="title" label="Titel">
