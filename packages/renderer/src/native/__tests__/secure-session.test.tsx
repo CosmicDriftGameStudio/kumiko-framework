@@ -17,6 +17,7 @@ type Controls = import("../system-controls.ts").NativeSystemControls;
 
 const SERVER = "https://srv.test";
 const STORAGE_KEY = "kumiko.session.https___srv.test";
+const EXPIRED_NOTICE = "Your session has expired. Please sign in again.";
 const SESSION_USER = { id: "u-1", roles: ["Admin"] };
 
 let fetchSpy: { readonly mockRestore: () => void } | undefined;
@@ -119,6 +120,7 @@ describe("secure session storage", () => {
     const storage = memoryStorage({ [STORAGE_KEY]: "stored-token" });
     render(<KumikoNativeRoot serverUrl={SERVER} systemControls={storage.controls} />);
     await screen.findByTestId("login-email");
+    screen.getByText(EXPIRED_NOTICE);
     expect(storage.entries.size).toBe(0);
   });
 
@@ -127,6 +129,7 @@ describe("secure session storage", () => {
     const storage = memoryStorage({ [STORAGE_KEY]: "stored-token" });
     render(<KumikoNativeRoot serverUrl={SERVER} systemControls={storage.controls} />);
     await screen.findByTestId("login-email");
+    expect(screen.queryByText(EXPIRED_NOTICE)).toBeNull();
     expect(storage.entries.get(STORAGE_KEY)).toBe("stored-token");
   });
 
@@ -143,6 +146,7 @@ describe("secure session storage", () => {
     const storage = memoryStorage({ [STORAGE_KEY]: "stored-token" });
     render(<KumikoNativeRoot serverUrl={SERVER} systemControls={storage.controls} />);
     await screen.findByTestId("login-email");
+    screen.getByText(EXPIRED_NOTICE);
     expect(storage.entries.size).toBe(0);
   });
 
@@ -153,6 +157,7 @@ describe("secure session storage", () => {
     const user = userEvent.setup();
     await user.click(await screen.findByTestId("status-sign-out"));
     await screen.findByTestId("login-email");
+    expect(screen.queryByText(EXPIRED_NOTICE)).toBeNull();
     expect(storage.entries.size).toBe(0);
   });
 

@@ -988,6 +988,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.field.file-upload.record-audio": "Grabar audio",
   "kumiko.field.file-upload.choose-file": "Elegir archivo",
   "kumiko.field.audio-recorder.title": "Grabación",
+  "kumiko.field.audio-recorder.file-name": "Nota de voz",
   "kumiko.field.audio-recorder.start": "Iniciar grabación",
   "kumiko.field.audio-recorder.stop": "Detener grabación",
   "kumiko.field.audio-recorder.microphone-denied":
@@ -1184,6 +1185,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.native.signOut": "Cerrar sesión",
   "kumiko.native.workspaces": "Espacios de trabajo",
   "kumiko.native.signIn.title": "Iniciar sesión",
+  "kumiko.native.session-expired": "Tu sesión ha caducado. Vuelve a iniciar sesión.",
   "kumiko.native.signIn.email": "Correo electrónico",
   "kumiko.native.signIn.password": "Contraseña",
   "kumiko.native.signIn.submit": "Iniciar sesión",

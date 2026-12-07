@@ -22,7 +22,7 @@ const RECORDED: DeviceFile = {
   mimeType: "audio/mp4",
 };
 
-function fakeServer(): FileServer {
+function fakeServer(): FileServer & { readonly upload: ReturnType<typeof mock> } {
   return {
     upload: mock(async (file: DeviceFile) => `id-${file.name}`),
     fileUrl: (fileId) => `https://srv.test/api/files/${fileId}`,
@@ -73,6 +73,17 @@ function Harness({
   );
 }
 
+function deferred<T>(): {
+  readonly promise: Promise<T>;
+  readonly resolve: (value: T) => void;
+} {
+  let resolve: (value: T) => void = () => {};
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 const pickDocuments = async (): Promise<readonly DeviceFile[]> => [];
 
 describe("audio file field", () => {
@@ -110,10 +121,15 @@ describe("audio file field", () => {
     const done = await screen.findByTestId("audio-recorder-done");
     await waitFor(() => expect(done.getAttribute("aria-disabled")).not.toBe("true"));
     await user.click(done);
-    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith("id-aufnahme-1.m4a"));
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
     expect(recording.stop).toHaveBeenCalledTimes(1);
     expect(recording.cancel).not.toHaveBeenCalled();
     expect(server.upload).toHaveBeenCalledTimes(1);
+    const uploaded = server.upload.mock.calls[0]?.[0] as DeviceFile;
+    expect(uploaded.name.startsWith("Recording ")).toBe(true);
+    expect(uploaded.name.endsWith(".m4a")).toBe(true);
+    expect(uploaded.name).not.toMatch(/[:/]/);
+    expect(uploaded.uri).toBe(RECORDED.uri);
     await finishModalCloseAnimation();
     expect(screen.queryByTestId("audio-recorder")).toBeNull();
   });
@@ -145,6 +161,52 @@ describe("audio file field", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  test("a second tap while the microphone is still starting starts no second recording", async () => {
+    // The button is disabled while starting; the second tap is forced through to prove nothing starts.
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const pending = deferred<Recording>();
+    const startAudioRecording = mock(() => pending.promise);
+    render(
+      <Harness
+        controls={{ pickDocuments, startAudioRecording }}
+        server={fakeServer()}
+        accept={["m4a"]}
+        onChange={() => {}}
+      />,
+    );
+    await user.click(screen.getByTestId("f-record"));
+    const button = await screen.findByTestId("audio-recorder-button");
+    await user.click(button);
+    await waitFor(() => expect(startAudioRecording).toHaveBeenCalledTimes(1));
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    await user.click(button);
+    expect(startAudioRecording).toHaveBeenCalledTimes(1);
+    pending.resolve(fakeRecording());
+    await waitFor(() => expect(button.getAttribute("aria-label")).toBe("Stop recording"));
+    expect(startAudioRecording).toHaveBeenCalledTimes(1);
+  });
+
+  test("closing the sheet while the microphone is starting cancels the recording that resolves afterwards", async () => {
+    const user = userEvent.setup();
+    const pending = deferred<Recording>();
+    const recording = fakeRecording();
+    render(
+      <Harness
+        controls={{ pickDocuments, startAudioRecording: () => pending.promise }}
+        server={fakeServer()}
+        accept={["m4a"]}
+        onChange={() => {}}
+      />,
+    );
+    await user.click(screen.getByTestId("f-record"));
+    await user.click(await screen.findByTestId("audio-recorder-button"));
+    await user.click(screen.getByRole("button", { name: /close/i }));
+    expect(recording.cancel).not.toHaveBeenCalled();
+    pending.resolve(recording);
+    await waitFor(() => expect(recording.cancel).toHaveBeenCalledTimes(1));
+    expect(recording.stop).not.toHaveBeenCalled();
+  });
+
   test("a denied microphone says so in the sheet and records nothing", async () => {
     const user = userEvent.setup();
     const server = fakeServer();
@@ -168,6 +230,19 @@ describe("audio file field", () => {
         controls={{ pickDocuments }}
         server={fakeServer()}
         accept={["m4a"]}
+        onChange={() => {}}
+      />,
+    );
+    expect(screen.queryByText("Record audio")).toBeNull();
+    screen.getByTestId("f-add");
+  });
+
+  test("a field that accepts only mp3 offers no recording, since the recording is m4a", () => {
+    render(
+      <Harness
+        controls={{ pickDocuments, startAudioRecording: async () => fakeRecording() }}
+        server={fakeServer()}
+        accept={["mp3"]}
         onChange={() => {}}
       />,
     );

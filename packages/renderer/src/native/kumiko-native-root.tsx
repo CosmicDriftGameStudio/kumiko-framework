@@ -19,7 +19,7 @@ import {
 } from "../index.ts";
 import { NativeAppThemeScope } from "./app-theme-scope.tsx";
 import { deviceLocaleTag, resolveNativeLocale } from "./device-locale.ts";
-import { KumikoNativeApp } from "./kumiko-native-app.tsx";
+import { KumikoNativeApp, type SessionEndReason } from "./kumiko-native-app.tsx";
 import type { NativeSession } from "./native-session.ts";
 import { SignInPage } from "./sign-in-page.tsx";
 import { clearStoredToken, restoreStoredSession, saveStoredToken } from "./stored-session.ts";
@@ -65,15 +65,21 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
   const getToken = useCallback(() => tokenRef.current, []);
   const { secureStorage } = controls;
   const [restoring, setRestoring] = useState(secureStorage !== undefined);
-  const endSession = useCallback(() => {
-    setSession(undefined);
-    if (secureStorage !== undefined) void clearStoredToken(secureStorage, serverUrl);
-  }, [secureStorage, serverUrl]);
+  const [sessionExpired, setSessionExpired] = useState(false);
+  const endSession = useCallback(
+    (reason: SessionEndReason) => {
+      setSessionExpired(reason === "expired");
+      setSession(undefined);
+      if (secureStorage !== undefined) void clearStoredToken(secureStorage, serverUrl);
+    },
+    [secureStorage, serverUrl],
+  );
   // Counts sign-ins for the remount key, so the token itself never shows up in React's tooling.
   const signInCount = useRef(0);
   const startSession = useCallback(
     (next: NativeSession) => {
       signInCount.current += 1;
+      setSessionExpired(false);
       setSession(next);
       if (secureStorage !== undefined) void saveStoredToken(secureStorage, serverUrl, next.token);
     },
@@ -84,9 +90,11 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
     let cancelled = false;
     void restoreStoredSession(secureStorage, serverUrl).then((restored) => {
       if (cancelled) return;
-      if (restored !== undefined) {
+      if (restored.kind === "restored") {
         signInCount.current += 1;
-        setSession(restored);
+        setSession(restored.session);
+      } else {
+        setSessionExpired(restored.kind === "expired");
       }
       setRestoring(false);
     });
@@ -119,6 +127,7 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
                 <SignInPage
                   serverUrl={serverUrl}
                   appName={props.appName}
+                  sessionExpired={sessionExpired}
                   onSignedIn={startSession}
                 />
               </LocaleProvider>

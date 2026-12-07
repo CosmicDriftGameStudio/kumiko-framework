@@ -1,8 +1,9 @@
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { type ReactNode, useState } from "react";
 import { View } from "react-native";
 import { useTrackFormUpload } from "../components/form-pending-uploads.tsx";
 import type { FileRefTarget } from "../file-upload.ts";
-import { useTranslation } from "../i18n.tsx";
+import { useLocale, useTranslation } from "../i18n.tsx";
 import type { InputProps } from "../primitives.tsx";
 import {
   FileCountLimitError,
@@ -12,6 +13,7 @@ import {
 } from "../upload-error-key.ts";
 import { assertPickedFileAllowed, spacedSize } from "../upload-limits.ts";
 import { AudioRecorderSheet } from "./audio-recorder-sheet.tsx";
+import { formatTypedDateTime } from "./date-time-value.ts";
 import { FieldErrors } from "./field-errors.tsx";
 import { AddRow, FileRow, ROW_TEXT_INSET } from "./file-rows.tsx";
 import { useNativeFileServer } from "./file-server.ts";
@@ -150,15 +152,19 @@ function FilePickRow({
   return <FieldRows rows={rows} error={uploader.error} testId={testId} />;
 }
 
-const AUDIO_EXTENSIONS: readonly string[] = ["m4a", "mp3", "wav", "aac"];
+// The recording is always m4a (audio/mp4), so recording is offered only where that is accepted.
+const RECORDING_ACCEPT_ENTRIES: readonly string[] = ["m4a", ".m4a", "audio/mp4", "audio/*"];
 
 function acceptsAudio(accept: readonly string[] | undefined): boolean {
-  return (
-    accept?.some((entry) => {
-      const lower = entry.toLowerCase();
-      return lower.startsWith("audio/") || AUDIO_EXTENSIONS.includes(lower.replace(/^\./, ""));
-    }) === true
-  );
+  return accept?.some((entry) => RECORDING_ACCEPT_ENTRIES.includes(entry.toLowerCase())) === true;
+}
+
+// Date and time in the locale's order; ":" and "/" are not safe in file names.
+function recordingFileName(prefix: string, locale: string): string {
+  const stamp = formatTypedDateTime(Temporal.Now.plainDateTimeISO(), locale, true)
+    .replaceAll(":", ".")
+    .replaceAll("/", "-");
+  return `${prefix} ${stamp}.m4a`;
 }
 
 type AudioSource = "record" | "file";
@@ -173,6 +179,7 @@ function AudioPickRow({
   readonly startAudioRecording: StartAudioRecording;
 }): ReactNode {
   const t = useTranslation();
+  const locale = useLocale().locale();
   const { Menu } = useSystemControls();
   const fileServer = useNativeFileServer();
   const uploader = useUploader({ maxSize: props.maxSize });
@@ -259,7 +266,13 @@ function AudioPickRow({
         onClose={() => setRecorderOpen(false)}
         onDone={(recording) => {
           setRecorderOpen(false);
-          void uploader.upload(async () => store(await recording.stop()));
+          void uploader.upload(async () => {
+            const recorded = await recording.stop();
+            await store({
+              ...recorded,
+              name: recordingFileName(t("kumiko.field.audio-recorder.file-name"), locale),
+            });
+          });
         }}
       />
     </>

@@ -34,6 +34,7 @@ import {
   deliveryAttemptsTable,
   notificationPreferencesTable,
 } from "../../delivery/index.ts";
+import { createJobsFeature } from "../../jobs/feature.ts";
 import { makeSessionHelpers } from "../../sessions/__tests__/test-helpers.ts";
 import { createSessionsFeature } from "../../sessions/feature.ts";
 import { userSessionEntity, userSessionTable } from "../../sessions/schema/user-session.ts";
@@ -106,6 +107,7 @@ beforeAll(async () => {
       createAuthEmailPasswordFeature(),
       createAuthFoundationFeature(),
       createSessionsFeature(),
+      createJobsFeature(),
       createDeliveryFeature(),
       createChannelPushFeature({ transport }),
       probeFeature,
@@ -194,6 +196,7 @@ describe("channel-push devices", () => {
     expect(logout.status).toBe(200);
     await waitFor(async () => {
       await stack.eventDispatcher?.runOnce();
+      await stack.drainJobs();
       const rows = await selectMany<{ sessionId: string }>(stack.db, pushDeviceTable, {});
       expect(rows.map((row) => row.sessionId)).toEqual([tablet.sid]);
     });
@@ -305,6 +308,27 @@ describe("channel-push devices", () => {
       channel: "push",
     });
     expect(attempts.map((attempt) => attempt.error)).toContain("no_address");
+  });
+
+  test("the dead-session sweep removes the device of an expired session and keeps a live one", async () => {
+    await h.seedUser("sweep@example.com", PASSWORD);
+    const expired = await h.login("sweep@example.com", PASSWORD);
+    const live = await h.login("sweep@example.com", PASSWORD);
+    await registerDevice(expired.token, "ios", "token-expired");
+    await registerDevice(live.token, "android", "token-live");
+    await updateMany(
+      stack.db,
+      userSessionTable,
+      { expiresAt: Temporal.Now.instant().subtract({ hours: 1 }) },
+      { id: expired.sid },
+    );
+
+    if (!stack.jobRunner) throw new Error("setupTestStack({ jobs }) did not wire a jobRunner");
+    await stack.jobRunner.dispatch("channel-push:job:remove-dead-session-devices", {});
+    await stack.drainJobs();
+
+    const rows = await selectMany<{ sessionId: string }>(stack.db, pushDeviceTable, {});
+    expect(rows.map((row) => row.sessionId)).toEqual([live.sid]);
   });
 
   test("a user without a device ends in no_address and nothing is sent", async () => {

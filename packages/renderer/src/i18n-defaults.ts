@@ -91,6 +91,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.field.file-upload.record-audio": "Record audio",
     "kumiko.field.file-upload.choose-file": "Choose file",
     "kumiko.field.audio-recorder.title": "Recording",
+    "kumiko.field.audio-recorder.file-name": "Recording",
     "kumiko.field.audio-recorder.start": "Start recording",
     "kumiko.field.audio-recorder.stop": "Stop recording",
     "kumiko.field.audio-recorder.microphone-denied":
@@ -433,6 +434,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.native.signOut": "Sign out",
     "kumiko.native.workspaces": "Workspaces",
     "kumiko.native.signIn.title": "Sign in",
+    "kumiko.native.session-expired": "Your session has expired. Please sign in again.",
     "kumiko.native.signIn.email": "Email",
     "kumiko.native.signIn.password": "Password",
     "kumiko.native.signIn.submit": "Sign in",

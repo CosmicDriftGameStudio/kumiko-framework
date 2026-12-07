@@ -1,6 +1,6 @@
 {
   "source": "samples/apps/use-all-bundled/scripts/gen-sample-index.ts + sample-index.overrides.json",
-  "featureCount": 57,
+  "featureCount": 58,
   "features": {
     "account-security": {
       "samples": [
@@ -52,13 +52,14 @@
     },
     "auth-foundation": {
       "samples": [
+        "apps-ui-walkthrough",
         "recipes-apex-surface-auth",
         "recipes-auth-foundation-providers",
         "recipes-security-baseline",
         "recipes-user-profile"
       ],
       "hasVisualOutput": true,
-      "readmeSummary": "Four public routes: — /login, /signup, /forgot-password, /delete-account (+ confirm) using bundled auth screens. - **createPublicSurface** — stacks clientFeatures providers and i18n only, **not** their gates (an AuthGate would lock the public surface). - **AuthShellProvider** — auth card inside marketing chrome instead of fullscreen (optional; default fullscreen still works). - **composeApexAccountApp()** — server feature list for all four flows. - **Anonymous deletion** — email-verified magic-link flow when the user cannot log in (GDPR Art. 17 lockout case). - **anonymousAccess** — lets unauthenticated /api/write hit anonymous handlers on the apex host tenant."
+      "readmeSummary": "Full-stack demo of the Kumiko renderer: `DefaultAppShell` + `LanguageSwitcher` + `ThemeToggle` + `emailPasswordClient` + `TenantSwitcher` + tasks CRUD. Boots via `runDevApp` from `@cosmicdrift/kumiko-dev-server` in auth mode (login screen before access) with two dev tenants so the TenantSwitcher is visible."
     },
     "auth-mfa": {
       "samples": [
@@ -125,6 +126,13 @@
       "whenToUse": "Email is a delivery channel for ctx.notify — mount channel-email on delivery with per-channel templates and a mail transport (SMTP or in-memory in tests).",
       "sampleBlurb": "Wires channel-email on delivery with per-channel templates; the E2E test asserts rendered HTML in the in-memory transport.",
       "screenshot": null
+    },
+    "channel-push": {
+      "samples": [
+        "apps-ui-walkthrough"
+      ],
+      "hasVisualOutput": true,
+      "readmeSummary": "Full-stack demo of the Kumiko renderer: `DefaultAppShell` + `LanguageSwitcher` + `ThemeToggle` + `emailPasswordClient` + `TenantSwitcher` + tasks CRUD. Boots via `runDevApp` from `@cosmicdrift/kumiko-dev-server` in auth mode (login screen before access) with two dev tenants so the TenantSwitcher is visible."
     },
     "compliance-profiles": {
       "samples": [
@@ -311,7 +319,8 @@
     },
     "jobs": {
       "samples": [
-        "apps-admin-console"
+        "apps-admin-console",
+        "apps-ui-walkthrough"
       ],
       "hasVisualOutput": true,
       "readmeSummary": "Sample app for the bundled admin shell: one Kumiko instance with a tenant-admin and a platform workspace, both built from owner-feature screens, and role gating that decides which workspace a signed-in user sees.",
@@ -475,11 +484,12 @@
     },
     "sessions": {
       "samples": [
+        "apps-ui-walkthrough",
         "recipes-apex-surface-auth",
         "recipes-session-revocation",
         "recipes-user-profile"
       ],
-      "hasVisualOutput": false,
+      "hasVisualOutput": true,
       "readmeSummary": "**I want JWTs to be revocable server-side — logout, password change, or admin force-logout should invalidate outstanding tokens before they expire.**",
       "primarySample": "recipes-session-revocation",
       "whenToUse": "Logins must be revocable server-side — logout, password change, or admin force-logout should invalidate outstanding JWTs before they expire.",

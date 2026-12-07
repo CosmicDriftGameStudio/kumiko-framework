@@ -24,6 +24,7 @@ import {
   createDeliveryTestContext,
   notificationPreferencesTable,
 } from "@cosmicdrift/kumiko-bundled-features/delivery";
+import { createJobsFeature } from "@cosmicdrift/kumiko-bundled-features/jobs";
 import {
   createSessionCallbacks,
   createSessionsFeature,
@@ -68,6 +69,7 @@ beforeAll(async () => {
       createAuthEmailPasswordFeature(),
       createAuthFoundationFeature(),
       createSessionsFeature(),
+      createJobsFeature(),
       createDeliveryFeature(),
       createChannelPushFeature({ transport: pushTransport }),
       supportFeature,

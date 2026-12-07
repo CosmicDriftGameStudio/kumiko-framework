@@ -21,6 +21,9 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Das Konto ist gesperrt. Versuchen Sie es später noch einmal.",
   "kumiko.native.signIn.rateLimited":
     "Zu viele Versuche. Warten Sie kurz und versuchen Sie es noch einmal.",
+  "kumiko.native.session-expired": "Ihre Sitzung ist abgelaufen. Bitte melden Sie sich erneut an.",
+  "kumiko.field.audio-recorder.microphone-denied":
+    "Der Mikrofonzugriff ist ausgeschaltet. Erlauben Sie ihn in den Geräteeinstellungen.",
   "kumiko.native.signIn.unexpected":
     "Die Anmeldung hat nicht geklappt. Prüfen Sie, ob der Server läuft.",
   "letter-foundation.errors.documentRejected":

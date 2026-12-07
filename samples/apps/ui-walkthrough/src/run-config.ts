@@ -17,10 +17,11 @@ import {
 } from "@cosmicdrift/kumiko-bundled-features/channel-push";
 import { createComplianceProfilesFeature } from "@cosmicdrift/kumiko-bundled-features/compliance-profiles";
 import { createDeliveryFeature } from "@cosmicdrift/kumiko-bundled-features/delivery";
-import { createSessionsFeature } from "@cosmicdrift/kumiko-bundled-features/sessions";
+import { createJobsFeature } from "@cosmicdrift/kumiko-bundled-features/jobs";
 import { createRendererFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-foundation";
 import { createRendererMailHtmlFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-mail-html";
 import { createRendererPuppeteerClientFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-puppeteer-client";
+import { createSessionsFeature } from "@cosmicdrift/kumiko-bundled-features/sessions";
 import {
   createTemplateResolverFeature,
   type TenantEditableTemplate,
@@ -111,6 +112,8 @@ export const APP_FEATURES = [
   // The native app's push devices belong to a session, so the login token has to carry a sid.
   createAuthFoundationFeature(),
   createSessionsFeature(),
+  // Without the jobs feature no job runner starts and a signed-out session keeps its push device.
+  createJobsFeature(),
   createDeliveryFeature(),
   // In-memory transport: the test mail of the mail editor is rendered and
   // "sent" for real, nothing leaves the process. Every user resolves to the

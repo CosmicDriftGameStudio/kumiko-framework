@@ -394,6 +394,7 @@ import {
   createDeliveryTestContext,
   notificationPreferencesTable,
 } from "@cosmicdrift/kumiko-bundled-features/delivery";
+import { createJobsFeature } from "@cosmicdrift/kumiko-bundled-features/jobs";
 import {
   createSessionCallbacks,
   createSessionsFeature,
@@ -438,6 +439,7 @@ beforeAll(async () => {
       createAuthEmailPasswordFeature(),
       createAuthFoundationFeature(),
       createSessionsFeature(),
+      createJobsFeature(),
       createDeliveryFeature(),
       createChannelPushFeature({ transport: pushTransport }),
       supportFeature,
@@ -526,9 +528,9 @@ describe("channel-push device mode", () => {
     expect(pushTransport.sent[0]?.body).toContain("Printer on fire");
 
     const second = await login("device@example.com");
-    expect((await stack.http.raw("POST", "/api/auth/logout", undefined, bearer(token))).status).toBe(
-      200,
-    );
+    expect(
+      (await stack.http.raw("POST", "/api/auth/logout", undefined, bearer(token))).status,
+    ).toBe(200);
     pushTransport.sent.length = 0;
     const afterLogout = await stack.http.raw(
       "POST",

@@ -73,7 +73,7 @@ export function formatElapsed(ms: number): string {
   return `${pad(minutes, 2)}:${pad(seconds, 2)},${pad(hundredths, 2)}`;
 }
 
-type Phase = "idle" | "recording";
+type Phase = "idle" | "starting" | "recording";
 type MeterBar = { readonly id: number; readonly level: number };
 
 const silentBars = (): readonly MeterBar[] =>
@@ -139,7 +139,8 @@ function RecorderBody({
           recording ? "kumiko.field.audio-recorder.stop" : "kumiko.field.audio-recorder.start",
         )}
         onPress={onToggle}
-        style={styles.ring}
+        disabled={phase === "starting"}
+        style={[styles.ring, phase === "starting" && { opacity: 0.4 }]}
       >
         <View style={recording ? styles.square : styles.dot} />
       </Pressable>
@@ -181,6 +182,8 @@ export function AudioRecorderSheet({
   const recordingRef = useRef<NativeAudioRecording | undefined>(undefined);
   const startedAt = useRef(0);
   const nextBarId = useRef(METER_BARS);
+  // Bumped whenever the sheet closes, so a start that resolves later can tell it was abandoned.
+  const sheetEpoch = useRef(0);
 
   const reset = (): void => {
     recordingRef.current = undefined;
@@ -208,14 +211,32 @@ export function AudioRecorderSheet({
   // The parent hides the sheet by other means too (e.g. unmount): never leave the microphone open.
   useEffect(
     () => () => {
+      sheetEpoch.current += 1;
       void recordingRef.current?.cancel().catch(() => {});
     },
     [],
   );
+  useEffect(() => {
+    if (!visible) sheetEpoch.current += 1;
+  }, [visible]);
 
   const start = async (): Promise<void> => {
-    const recording = await startRecording();
+    const openingEpoch = sheetEpoch.current;
+    setPhase("starting");
+    let recording: NativeAudioRecording | undefined;
+    try {
+      recording = await startRecording();
+    } catch (cause) {
+      if (sheetEpoch.current === openingEpoch) setPhase("idle");
+      throw cause;
+    }
+    // Closed or unmounted while the microphone was starting: nobody would ever stop this recording.
+    if (sheetEpoch.current !== openingEpoch) {
+      void recording?.cancel().catch(() => {});
+      return;
+    }
     if (recording === undefined) {
+      setPhase("idle");
       setDenied(true);
       return;
     }
@@ -232,6 +253,7 @@ export function AudioRecorderSheet({
   };
   const cancel = (): void => {
     const recording = recordingRef.current;
+    sheetEpoch.current += 1;
     reset();
     void recording?.cancel().catch(() => {});
     onClose();
@@ -249,7 +271,10 @@ export function AudioRecorderSheet({
         elapsedMs={elapsedMs}
         levels={levels}
         denied={denied}
-        onToggle={() => (phase === "recording" ? finish() : void start())}
+        onToggle={() => {
+          if (phase === "recording") finish();
+          else if (phase === "idle") void start();
+        }}
         onDone={finish}
       />
     </NativeSheet>

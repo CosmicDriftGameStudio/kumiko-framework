@@ -20,16 +20,20 @@ const styles = StyleSheet.create({
     fontSize: 16,
   },
   error: { fontSize: 14, lineHeight: 20 },
+  notice: { fontSize: 14, lineHeight: 20 },
 });
 
 // The sign-in sits outside a NativeForm, so it uses the platform text input directly.
 export function SignInPage({
   serverUrl,
   appName,
+  sessionExpired = false,
   onSignedIn,
 }: {
   readonly serverUrl: string;
   readonly appName?: string | undefined;
+  /** The last session ended because the server refused its token, not because the user left. */
+  readonly sessionExpired?: boolean;
   readonly onSignedIn: (session: NativeSession) => void;
 }): ReactNode {
   const colors = useNativeTheme();
@@ -95,6 +99,14 @@ export function SignInPage({
       <Text style={[styles.title, { color: colors.foreground }]} accessibilityRole="header">
         {t("kumiko.native.signIn.title")}
       </Text>
+      {sessionExpired ? (
+        <Text
+          style={[styles.notice, { color: colors.mutedForeground }]}
+          testID="login-session-expired"
+        >
+          {t("kumiko.native.session-expired")}
+        </Text>
+      ) : null}
       <View style={styles.field}>
         <Text style={[styles.label, { color: colors.mutedForeground }]}>
           {t("kumiko.native.signIn.email")}
