@@ -390,7 +390,7 @@ function detailPageHelpOf(
 }
 
 // null: a record is on screen (possibly with a refetch error); otherwise the banner that replaces the body.
-function renderDetailUnavailableState(input: {
+export function renderDetailUnavailableState(input: {
   readonly primitives: ReturnType<typeof usePrimitives>;
   readonly screen: ProjectionDetailScreenWithTarget;
   readonly effectiveEntityId: string | undefined;
@@ -409,7 +409,7 @@ function renderDetailUnavailableState(input: {
   return null;
 }
 
-function visibleMetricsOf(
+export function visibleMetricsOf(
   screen: ProjectionDetailScreenWithTarget,
   record: Readonly<Record<string, unknown>>,
   activeTabId: string | undefined,

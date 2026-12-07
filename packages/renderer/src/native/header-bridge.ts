@@ -10,7 +10,7 @@ import type { SheetHeaderStore } from "./sheet-header-context.ts";
 export type HeaderButtonSpec = {
   readonly key: string;
   readonly label: string;
-  readonly symbol?: "plus";
+  readonly symbol?: "plus" | "checkmark" | "info.circle";
   readonly emphasis?: "prominent";
   readonly disabled?: boolean;
   readonly onPress: () => void;
@@ -91,26 +91,48 @@ export function useHeaderBridge(
   extras: () => NativeStackNavigationOptions,
 ): ScreenHeaderControl {
   const latestSpec = useRef<HeaderSpec>({});
+  const extraButtons = useRef<readonly HeaderButtonSpec[]>([]);
+  const shownSpec = useRef<HeaderSpec>({});
   const shownSignature = useRef<string>(headerSignature({}));
   const pressLatest = useCallback((key: string): void => {
-    latestSpec.current.buttons?.find((button) => button.key === key)?.onPress();
+    shownSpec.current.buttons?.find((button) => button.key === key)?.onPress();
   }, []);
   const searchLatest = useCallback((text: string): void => {
     latestSpec.current.search?.onChangeText(text);
   }, []);
+  const show = useCallback((): void => {
+    const spec: HeaderSpec = {
+      ...latestSpec.current,
+      buttons: [...(latestSpec.current.buttons ?? []), ...extraButtons.current],
+    };
+    shownSpec.current = spec;
+    const signature = headerSignature(spec);
+    if (signature === shownSignature.current) return;
+    shownSignature.current = signature;
+    navigation.setOptions(headerOptionsOf(spec, { pressLatest, searchLatest }));
+  }, [navigation, pressLatest, searchLatest]);
   const setSpec = useCallback(
     (spec: HeaderSpec): void => {
       latestSpec.current = spec;
-      const signature = headerSignature(spec);
-      if (signature === shownSignature.current) return;
-      shownSignature.current = signature;
-      navigation.setOptions(headerOptionsOf(spec, { pressLatest, searchLatest }));
+      show();
     },
-    [navigation, pressLatest, searchLatest],
+    [show],
+  );
+  const setExtraButtons = useCallback(
+    (buttons: readonly HeaderButtonSpec[]): void => {
+      extraButtons.current = buttons;
+      show();
+    },
+    [show],
   );
   return useMemo(
-    () => ({ setSpec, enableLargeTitle: () => navigation.setOptions(extras()) }),
-    [setSpec, navigation, extras],
+    () => ({
+      setSpec,
+      setExtraButtons,
+      enableLargeTitle: () => navigation.setOptions(extras()),
+      setTitle: (title: string) => navigation.setOptions({ title }),
+    }),
+    [setSpec, setExtraButtons, navigation, extras],
   );
 }
 
@@ -126,6 +148,7 @@ export function sheetStoreOf(control: Pick<ScreenHeaderControl, "setSpec">): She
                 {
                   key: "main",
                   label: action.label,
+                  symbol: "checkmark",
                   emphasis: "prominent",
                   disabled: action.disabled || action.loading,
                   onPress: action.onPress,

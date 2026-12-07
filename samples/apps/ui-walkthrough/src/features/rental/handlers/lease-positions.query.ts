@@ -28,7 +28,7 @@ export const leasePositionsQuery = defineQueryHandler({
           betragWert: position.betrag,
           gueltigVonIso: position.gueltigVon.toString(),
           gueltigVon: formatGermanDate(position.gueltigVon),
-          gueltigBis: position.gueltigBis ? formatGermanDate(position.gueltigBis) : "–",
+          gueltigBis: position.gueltigBis ? formatGermanDate(position.gueltigBis) : "",
         };
       }),
     };

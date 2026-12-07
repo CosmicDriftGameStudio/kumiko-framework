@@ -4,6 +4,7 @@
 
 import { Plus } from "lucide-react";
 import type { ClipboardEvent, KeyboardEvent, ReactNode } from "react";
+import { readOnlyCellText } from "../../embedded-list-format.ts";
 import { formatLocaleNumber } from "../../headless/format/locale-number.ts";
 import type { FieldIssue } from "../../headless/index.ts";
 import type { EmbeddedListColumn, EmbeddedListInputProps } from "../../index.ts";
@@ -13,7 +14,6 @@ import {
   IssueMessages,
   isDerivedCell,
   RowActions,
-  readOnlyCellText,
   renderCellControl,
 } from "./embedded-list-cell.tsx";
 

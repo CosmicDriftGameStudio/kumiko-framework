@@ -30,11 +30,11 @@ import {
   useRef,
   useState,
 } from "react";
+import { formatTotalValue } from "../../embedded-list-format.ts";
 import type {
   EmbeddedListCellType,
   EmbeddedListColumn,
   EmbeddedListInputProps,
-  EmbeddedListTotal,
 } from "../../index.ts";
 import { useLocale, useTranslation } from "../../index.ts";
 import { cn } from "../lib/cn.ts";
@@ -48,7 +48,6 @@ import {
   RowActions,
   renderCellControl,
 } from "./embedded-list-cell.tsx";
-import { formatMoney } from "./money-input.tsx";
 import { useIsNarrowViewport } from "./use-narrow-viewport.ts";
 
 // `input[type=hidden]` excluded — ComboboxInput renders one as a plain
@@ -128,17 +127,6 @@ export function computeScrollAffordance(
     canScrollLeft: scrollLeft > 1,
     canScrollRight: scrollLeft + clientWidth < scrollWidth - 1,
   };
-}
-
-function formatTotalValue(
-  total: EmbeddedListTotal,
-  columns: readonly EmbeddedListColumn[],
-  currency: string,
-  locale: string,
-): string {
-  const isMoney = total.money ?? columns.find((c) => c.field === total.field)?.type === "money";
-  if (isMoney) return formatMoney(total.value, currency, { locale });
-  return total.value.toLocaleString(locale);
 }
 
 // Tab/newline-delimited clipboard text → 2D string grid. Not a regex

@@ -75,8 +75,6 @@ function holdsFile(field: EditFieldViewModel): boolean {
   return isFormatSpec(renderer) && renderer.format === "file" && fileIdsOf(field.value).length > 0;
 }
 
-export const AllFieldsRequiredProvider = HideRequiredMarkerContext.Provider;
-
 // `fieldIcons={false}` on a form drops every prefix icon, derived ones included.
 const FieldIconsHiddenContext = createContext(false);
 export const FieldIconsHiddenProvider = FieldIconsHiddenContext.Provider;

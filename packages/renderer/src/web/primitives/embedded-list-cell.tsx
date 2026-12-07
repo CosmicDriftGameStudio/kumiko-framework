@@ -1,9 +1,8 @@
 import { ArrowDown, ArrowUp, Copy, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
+import { readOnlyCellText } from "../../embedded-list-format.ts";
 import { fieldIssueText } from "../../field-issue-text.ts";
-import { fileIdsOf } from "../../file-ids-of.ts";
-import { formatLocaleNumber } from "../../headless/format/locale-number.ts";
-import { applyFormatSpec, type FieldIssue } from "../../headless/index.ts";
+import type { FieldIssue } from "../../headless/index.ts";
 import type {
   EmbeddedListCellType,
   EmbeddedListColumn,
@@ -18,7 +17,7 @@ import { ComboboxInput } from "./combobox.tsx";
 import { selectPill } from "./data-table-cell.tsx";
 import { DateInput } from "./date-input.tsx";
 import { EmbeddedFileCell } from "./embedded-file-cell.tsx";
-import { formatMoney, MoneyInput } from "./money-input.tsx";
+import { MoneyInput } from "./money-input.tsx";
 import { NumberInput } from "./number-input.tsx";
 import { SegmentedControl } from "./segmented-select.tsx";
 import { TimestampInput } from "./timestamp-input.tsx";
@@ -75,44 +74,6 @@ export function IssueMessages({
       ))}
     </div>
   );
-}
-
-export function readOnlyCellText(
-  column: EmbeddedListColumn,
-  value: unknown,
-  currency: string,
-  locale: string,
-): string {
-  if (value === null || value === undefined || value === "") return "";
-  switch (column.type) {
-    case "boolean":
-      return value === true ? "✓" : "";
-    case "date":
-    case "timestamp":
-      return applyFormatSpec({ format: column.type, locale }, value);
-    case "number":
-    case "decimal":
-      return typeof value === "number"
-        ? formatLocaleNumber(value, locale, { grouping: true })
-        : String(value);
-    case "money":
-      return typeof value === "number" ? formatMoney(value, currency, { locale }) : String(value);
-    case "select":
-      return typeof value === "string" ? (column.optionLabels?.[value] ?? value) : String(value);
-    case "reference":
-      return typeof value === "string"
-        ? (column.referenceOptions?.find((o) => o.value === value)?.label ?? value)
-        : String(value);
-    case "text":
-      return String(value);
-    case "images":
-    case "files":
-      return String(fileIdsOf(value).length);
-    default: {
-      const exhaustiveCheck: never = column.type;
-      return exhaustiveCheck;
-    }
-  }
 }
 
 export function isDerivedCell(

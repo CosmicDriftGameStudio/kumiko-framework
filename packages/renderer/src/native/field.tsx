@@ -72,6 +72,8 @@ const SHAPE_BY_KIND: Readonly<Record<string, FieldShape>> = {
   timestamp: "line",
   locatedTimestamp: "line",
   tz: "choice",
+  month: "choice",
+  range: "line",
   code: "line",
   textarea: "area",
   select: "choice",

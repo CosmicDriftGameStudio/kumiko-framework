@@ -35,6 +35,7 @@ import { Frame } from "./field-frame.tsx";
 import { FieldRow, LockedFieldRow, useFieldChrome, useInputPlaceholder } from "./field-row.tsx";
 import { FormSubmitContext } from "./form-submit-context.ts";
 import { NativeMoneyField } from "./money-input.tsx";
+import { NativeMonthInput, NativeRangeInput } from "./month-range-input.tsx";
 import {
   draftMatchesValue,
   isBlankDraft,
@@ -408,8 +409,6 @@ function NativeSwitchField(props: Extract<InputProps, { kind: "boolean" }>): Rea
 }
 
 const unbuiltKindPlaceholders = {
-  month: createPlaceholder<object>("Input month"),
-  range: createPlaceholder<object>("Input range"),
   file: createPlaceholder<object>("Input file"),
   image: createPlaceholder<object>("Input image"),
   "files-dropzone": createPlaceholder<object>("Input files-dropzone"),
@@ -539,6 +538,10 @@ function ValueKindInput(props: Exclude<InputProps, { kind: TypedKind }>): ReactN
       return <NativeTzInput {...props} />;
     case "money":
       return <NativeMoneyField {...props} />;
+    case "month":
+      return <NativeMonthInput {...props} />;
+    case "range":
+      return <NativeRangeInput {...props} />;
     default: {
       const Placeholder = unbuiltKindPlaceholders[props.kind];
       return <Placeholder />;

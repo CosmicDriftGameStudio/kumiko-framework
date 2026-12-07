@@ -308,7 +308,7 @@ export const leaseDetailScreen: ProjectionDetailScreenDefinition = {
     {
       kind: "writeHandler",
       id: "terminate",
-      icon: "x",
+      icon: "calendar",
       label: "rental.action.terminate",
       handler: RENTAL_WRITES.leaseTerminate,
       payload: { pick: ["id"] },

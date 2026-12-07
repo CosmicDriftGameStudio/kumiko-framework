@@ -1,10 +1,12 @@
-import type { NativeStackNavigationOptions } from "@react-navigation/native-stack";
+import type {
+  NativeStackHeaderItem,
+  NativeStackNavigationOptions,
+} from "@react-navigation/native-stack";
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import { FIELD_MIN_HEIGHT } from "./field-box-styles.ts";
 import { fontFamilyStyle } from "./palette.ts";
-import { isSameName } from "./redundant-titles.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 const capsuleStyles = createThemedStyles((colors) => {
@@ -76,6 +78,16 @@ export function SheetCloseButton({
   return <HeaderCapsule label={label} onPress={onPress} />;
 }
 
+function closeItemOf(cancelLabel: string, onPress: () => void): NativeStackHeaderItem {
+  return {
+    type: "button",
+    label: cancelLabel,
+    accessibilityLabel: cancelLabel,
+    icon: { type: "sfSymbol", name: "xmark" },
+    onPress,
+  };
+}
+
 /** The header of a sheet: the system's own cancel on the left, nothing on a sheet that was opened from another one. */
 export function stackEntryOptions(args: {
   readonly title: string;
@@ -92,29 +104,12 @@ export function stackEntryOptions(args: {
       // ponytail: swipe-to-dismiss off until the form can ask about unsaved input
       gestureEnabled: false,
       // A sheet has no back arrow and no swipe, so without its own cancel there is no way out.
-      unstable_headerLeftItems: () => [
-        { type: "button" as const, label: args.cancelLabel, onPress: args.onCancel },
-      ],
+      unstable_headerLeftItems: () => [closeItemOf(args.cancelLabel, args.onCancel)],
     }),
   };
 }
 
-// ponytail: the system header ellipsizes a title that has to share the bar; ~32 characters is what fits
-// beside two capsules on a phone. Measure the real widths once the bar can be asked.
-const SHEET_BAR_MAX_CHARS = 32;
-
-/** The title shown in a sheet's bar: dropped when it repeats the main action or would not fit beside both capsules. */
-export function sheetTitleOf(
-  title: string,
-  cancelLabel: string,
-  mainLabel: string | undefined,
-): string {
-  if (mainLabel === undefined) return title;
-  if (isSameName(title, mainLabel)) return "";
-  return cancelLabel.length + title.length + mainLabel.length > SHEET_BAR_MAX_CHARS ? "" : title;
-}
-
-/** The system's own left button: an arrow for a sheet opened from another one, "Cancel" otherwise. */
+/** The system's own left button: an arrow for a sheet opened from another one, a cross otherwise. */
 export function sheetLeftItemOptions(args: {
   readonly dismiss: "close" | "back";
   readonly cancelLabel: string;
@@ -130,6 +125,6 @@ export function sheetLeftItemOptions(args: {
           icon: { type: "sfSymbol" as const, name: "chevron.left" as const },
           onPress: args.onClose,
         }
-      : { type: "button" as const, label: args.cancelLabel, onPress: args.onClose };
+      : closeItemOf(args.cancelLabel, args.onClose);
   return { unstable_headerLeftItems: () => [item] };
 }

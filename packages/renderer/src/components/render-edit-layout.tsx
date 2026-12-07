@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { ExtensionFormRegistryProvider } from "../app/extension-form-submit.tsx";
 import type { FormValues } from "../headless/index.ts";
+import { RequiredMarkerScope } from "./all-required-hint.tsx";
 import { FormUploadTrackerProvider } from "./form-pending-uploads.tsx";
 import {
   renderActionErrorBanner,
@@ -24,7 +25,7 @@ import {
 import type { RenderEditModel } from "./render-edit-render-model.ts";
 import { renderEditSections } from "./render-edit-section-kinds.tsx";
 import { deriveWizardRail } from "./render-edit-wizard-rail.ts";
-import { AllFieldsRequiredProvider, FieldIconsHiddenProvider } from "./render-field.tsx";
+import { FieldIconsHiddenProvider } from "./render-field.tsx";
 
 function renderPageHeader<TValues extends FormValues, TCtx>(
   { engine: { state }, layout, titles }: RenderEditModel<TValues, TCtx>,
@@ -198,10 +199,9 @@ export function renderEditLayout<TValues extends FormValues, TCtx>(
           {...buildFormChromeProps(model, header)}
         >
           <FieldIconsHiddenProvider value={props.fieldIcons === false}>
-            <AllFieldsRequiredProvider
-              value={
-                sections.showsAllRequiredHint || props.screen.layout.hideRequiredMarker === true
-              }
+            <RequiredMarkerScope
+              hintShown={sections.showsAllRequiredHint}
+              markerHidden={props.screen.layout.hideRequiredMarker === true}
             >
               {showsIntroBox(model) && renderIntroBox(model)}
               {props.leadContent}
@@ -222,7 +222,7 @@ export function renderEditLayout<TValues extends FormValues, TCtx>(
               {renderExtensionErrorBanner(model)}
               {renderActionErrorBanner(model)}
               {renderDeleteDialog(model)}
-            </AllFieldsRequiredProvider>
+            </RequiredMarkerScope>
           </FieldIconsHiddenProvider>
         </Form>
       </FormUploadTrackerProvider>

@@ -63,6 +63,30 @@ mock.module("@react-native-community/datetimepicker", () => ({ default: MockDate
 function PassThrough({ children }: { readonly children: ReactNode }): ReactNode {
   return children;
 }
+function MockSegmentedControl(props: {
+  readonly values: readonly string[];
+  readonly selectedIndex: number;
+  readonly accessibilityLabel?: string;
+  readonly onChange: (event: { nativeEvent: { selectedSegmentIndex: number } }) => void;
+}): ReactNode {
+  return (
+    <div
+      data-testid="segments"
+      data-values={JSON.stringify(props.values)}
+      data-selected={props.selectedIndex}
+      data-label={props.accessibilityLabel}
+    >
+      <button
+        type="button"
+        data-testid="segment-1"
+        onClick={() => props.onChange({ nativeEvent: { selectedSegmentIndex: 1 } })}
+      />
+    </div>
+  );
+}
+mock.module("@react-native-segmented-control/segmented-control", () => ({
+  default: MockSegmentedControl,
+}));
 mock.module("react-native-gesture-handler", () => ({ GestureHandlerRootView: PassThrough }));
 mock.module("react-native-gesture-handler/ReanimatedSwipeable", () => ({ default: PassThrough }));
 
@@ -114,6 +138,28 @@ describe("iosSystemControls", () => {
     expect(sfSymbolFor("no-such-icon")).toBeUndefined();
     expect(sfSymbolFor("constructor")).toBeUndefined();
     expect(iosSystemControls.Symbol).toBeUndefined();
+  });
+});
+
+describe("iosSystemControls SegmentedControl", () => {
+  test("shows the values with the selection and reports the picked index", () => {
+    const { SegmentedControl } = iosSystemControls;
+    if (SegmentedControl === undefined) throw new Error("no segmented control");
+    const onChange = mock((_index: number) => {});
+    render(
+      <SegmentedControl
+        values={["Alpha", "Beta"]}
+        selectedIndex={0}
+        onChange={onChange}
+        accessibilityLabel="Tabs"
+      />,
+    );
+    const segments = screen.getByTestId("segments");
+    expect(segments.getAttribute("data-values")).toBe('["Alpha","Beta"]');
+    expect(segments.getAttribute("data-selected")).toBe("0");
+    expect(segments.getAttribute("data-label")).toBe("Tabs");
+    screen.getByTestId("segment-1").click();
+    expect(onChange).toHaveBeenCalledWith(1);
   });
 });
 

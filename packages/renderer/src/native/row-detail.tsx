@@ -10,7 +10,7 @@ import { useSystemControls } from "./system-controls.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { toneFill } from "./tone-colors.ts";
 
-const detailStyles = createThemedStyles((colors) => {
+export const detailStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
   return StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.background },
@@ -70,7 +70,7 @@ function EntryRow({ entry }: { readonly entry: RowDetailEntry }): ReactNode {
   );
 }
 
-function ActionGroup({
+export function ActionGroup({
   actions,
   detail,
   onDone,

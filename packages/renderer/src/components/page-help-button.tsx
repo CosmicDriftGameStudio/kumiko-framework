@@ -68,7 +68,7 @@ function StatusLegend({
   );
 }
 
-function PageHelpBody({ sections, translate }: PageHelpButtonProps): ReactNode {
+export function PageHelpBody({ sections, translate }: PageHelpButtonProps): ReactNode {
   const { Section, Text, FillContainer } = usePrimitives();
   // Two tabs may share entity and field, two text sections a title: a repeat gets a counter.
   const seen = new Map<string, number>();

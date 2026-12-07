@@ -1,35 +1,51 @@
 import type { PrimitivesRegistry } from "../primitives.tsx";
+import { NativeActionOverflowMenu } from "./action-overflow-menu.tsx";
 import { NativeBanner } from "./banner.tsx";
 import { NativeButton } from "./button.tsx";
 import { NativeCard } from "./card.tsx";
+import { NativeConfigCascadeView, NativeConfigSourceBadge } from "./config-display.tsx";
 import { NativeDataTable } from "./data-table.tsx";
 import { NativeDialog } from "./dialog.tsx";
+import { NativeDrawer } from "./drawer.tsx";
+import { NativeEmbeddedListInput } from "./embedded-list-input.tsx";
 import { NativeEmptyState } from "./empty-state.tsx";
 import { NativeField } from "./field.tsx";
 import { NativeForm, NativeSection } from "./form.tsx";
 import { NativeGrid, NativeGridCell } from "./grid.tsx";
 import { NativeInput } from "./input.tsx";
+import { NativeJsonView } from "./json-view.tsx";
 import { NativeKeyValueList } from "./key-value-list.tsx";
+import { NativeFillContainer, NativeStickyActionBar } from "./layout-containers.tsx";
 import { NativeLink } from "./link.tsx";
 import { NativeMetric } from "./metric.tsx";
+import { NativeMetricBand } from "./metric-band.tsx";
 import { NativeModal } from "./modal.tsx";
+import { NativePageHeader } from "./page-header.tsx";
 import { createPlaceholder } from "./placeholders.tsx";
 import { NativeProgress } from "./progress.tsx";
+import { NativeRecordBreadcrumb, NativeRecordSummary } from "./record-guidance.tsx";
+import { NativePromoPanel, NativeSecretReveal } from "./share-panels.tsx";
 import { NativeStatusBadge } from "./status-badge.tsx";
+import {
+  NativeRecordSteps,
+  NativeStepBar,
+  NativeStepList,
+  NativeWizardStepGroup,
+} from "./step-guidance.tsx";
+import { NativeTabs } from "./tabs.tsx";
 import { NativeHeading, NativeText } from "./text.tsx";
 
-// StepList stays a placeholder until its selection logic lives in a neutral module.
 // `Chart` is optional in the contract: without it chart sections simply do not render.
 // Every other entry without a native implementation is a visible placeholder that reports itself.
 export function createNativePrimitives(): PrimitivesRegistry {
   return {
     Button: NativeButton,
     DataTable: NativeDataTable,
-    StepList: createPlaceholder("StepList"),
+    StepList: NativeStepList,
     Banner: NativeBanner,
     Field: NativeField,
     Input: NativeInput,
-    EmbeddedListInput: createPlaceholder("EmbeddedListInput"),
+    EmbeddedListInput: NativeEmbeddedListInput,
     Form: NativeForm,
     Section: NativeSection,
     Card: NativeCard,
@@ -39,33 +55,33 @@ export function createNativePrimitives(): PrimitivesRegistry {
     Heading: NativeHeading,
     Dialog: NativeDialog,
     Modal: NativeModal,
-    Drawer: createPlaceholder("Drawer"),
+    Drawer: NativeDrawer,
     Lightbox: createPlaceholder("Lightbox"),
-    ConfigSourceBadge: createPlaceholder("ConfigSourceBadge"),
-    ConfigCascadeView: createPlaceholder("ConfigCascadeView"),
+    ConfigSourceBadge: NativeConfigSourceBadge,
+    ConfigCascadeView: NativeConfigCascadeView,
     Link: NativeLink,
     Progress: NativeProgress,
-    StepBar: createPlaceholder("StepBar"),
-    WizardStepGroup: createPlaceholder("WizardStepGroup"),
-    Tabs: createPlaceholder("Tabs"),
+    StepBar: NativeStepBar,
+    WizardStepGroup: NativeWizardStepGroup,
+    Tabs: NativeTabs,
     StatusBadge: NativeStatusBadge,
     Metric: NativeMetric,
-    JsonView: createPlaceholder("JsonView"),
+    JsonView: NativeJsonView,
     FileValueList: createPlaceholder("FileValueList"),
     KeyValueList: NativeKeyValueList,
-    FillContainer: createPlaceholder("FillContainer"),
-    PageHeader: createPlaceholder("PageHeader"),
-    MetricBand: createPlaceholder("MetricBand"),
-    RecordBreadcrumb: createPlaceholder("RecordBreadcrumb"),
-    RecordSummary: createPlaceholder("RecordSummary"),
+    FillContainer: NativeFillContainer,
+    PageHeader: NativePageHeader,
+    MetricBand: NativeMetricBand,
+    RecordBreadcrumb: NativeRecordBreadcrumb,
+    RecordSummary: NativeRecordSummary,
     PhotoGrid: createPlaceholder("PhotoGrid"),
-    RecordSteps: createPlaceholder("RecordSteps"),
-    ActionOverflowMenu: createPlaceholder("ActionOverflowMenu"),
-    SecretReveal: createPlaceholder("SecretReveal"),
-    StickyActionBar: createPlaceholder("StickyActionBar"),
+    RecordSteps: NativeRecordSteps,
+    ActionOverflowMenu: NativeActionOverflowMenu,
+    SecretReveal: NativeSecretReveal,
+    StickyActionBar: NativeStickyActionBar,
     CopyButton: createPlaceholder("CopyButton"),
     ShareButton: createPlaceholder("ShareButton"),
-    PromoPanel: createPlaceholder("PromoPanel"),
+    PromoPanel: NativePromoPanel,
     EmptyState: NativeEmptyState,
   };
 }

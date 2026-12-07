@@ -2,10 +2,11 @@ import { type ReactNode, useContext, useEffect } from "react";
 import { ActivityIndicator, FlatList, StyleSheet, Text, View } from "react-native";
 import { useOptionalLocale, useTranslation } from "../i18n.tsx";
 import type { DataTableProps } from "../primitives.tsx";
+import { InsetListContext } from "./detail-section-context.ts";
 import { createButtonSpec, searchSpecOf, splitCreateAction } from "./list-header.tsx";
 import { needsPager, PagerFooter } from "./list-pager.tsx";
 import { ListRow } from "./list-row.tsx";
-import { fontFamilyStyle } from "./palette.ts";
+import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { useReportRowFailure } from "./row-actions.ts";
 import { ScreenHeaderContext } from "./screen-header.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
@@ -14,8 +15,15 @@ import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 const tableStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
   return StyleSheet.create({
-    root: { flex: 1, backgroundColor: colors.background },
     list: { flex: 1, backgroundColor: colors.background },
+    inset: {
+      marginHorizontal: 16,
+      marginTop: 20,
+      marginBottom: 32,
+      backgroundColor: colors.card,
+      borderRadius: radiusScale(colors.radius).xl + 6,
+      overflow: "hidden",
+    },
     toolbar: { padding: 12, gap: 8 },
     toolbarHead: {
       flexDirection: "row",
@@ -125,33 +133,34 @@ export function NativeDataTable(props: DataTableProps): ReactNode {
   const styles = useThemedStyles(tableStyles);
   const t = useTranslation();
   const { rows, onReachEnd, loadingMore, hasMore } = props;
+  const inset = useContext(InsetListContext);
   const { toolbarTitle, end, startInList, hasToolbar } = useScreenListHeader(props);
   const reachesEnd = onReachEnd !== undefined && hasMore !== false && loadingMore !== true;
+  // The list is the only native child of the screen: the large title collapses only when the scroll view is the first view.
   return (
-    <View style={styles.root}>
-      <FlatList
-        testID={props.testId}
-        style={styles.list}
-        data={rows}
-        contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
-        keyExtractor={(row) => row.id}
-        renderItem={({ item }) => <ListRow props={props} row={item} />}
-        ListHeaderComponent={
-          hasToolbar ? (
-            <ListToolbar title={toolbarTitle} start={startInList} end={end} />
-          ) : undefined
-        }
-        ListEmptyComponent={
-          <View style={styles.empty}>
-            {props.emptyState ?? (
-              <Text style={styles.toolbarTitle}>{t("kumiko.list.no-entries")}</Text>
-            )}
-          </View>
-        }
-        ListFooterComponent={<ListFooter props={props} />}
-        onEndReached={reachesEnd ? onReachEnd : undefined}
-      />
-    </View>
+    <FlatList
+      testID={props.testId}
+      style={styles.list}
+      data={rows}
+      contentInsetAdjustmentBehavior="automatic"
+      contentContainerStyle={inset ? styles.inset : undefined}
+      keyboardShouldPersistTaps="handled"
+      keyExtractor={(row) => row.id}
+      renderItem={({ item, index }) => (
+        <ListRow props={props} row={item} last={index === rows.length - 1} />
+      )}
+      ListHeaderComponent={
+        hasToolbar ? <ListToolbar title={toolbarTitle} start={startInList} end={end} /> : undefined
+      }
+      ListEmptyComponent={
+        <View style={styles.empty}>
+          {props.emptyState ?? (
+            <Text style={styles.toolbarTitle}>{t("kumiko.list.no-entries")}</Text>
+          )}
+        </View>
+      }
+      ListFooterComponent={<ListFooter props={props} />}
+      onEndReached={reachesEnd ? onReachEnd : undefined}
+    />
   );
 }

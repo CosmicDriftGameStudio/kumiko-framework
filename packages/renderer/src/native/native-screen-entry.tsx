@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { hasRowClickTarget } from "../app/app-boot.ts";
 import type { AppSchema } from "../app/feature-schema.ts";
+import { ScreenGates } from "../app/kumiko-screen.tsx";
 import { type NavRoute, useNav } from "../app/nav.tsx";
 import { findEditScreenForEntity } from "../app/screen-lookup.ts";
 import {
@@ -13,6 +14,7 @@ import {
   useTranslation,
 } from "../index.ts";
 import { GapCollectorProvider } from "./placeholders.tsx";
+import { NativeProjectionDetail } from "./projection-detail.tsx";
 import { routeKey, useGapBoard } from "./shell-shared.ts";
 import { shellStyles } from "./shell-styles.ts";
 import { SheetStackHost } from "./system-sheet.tsx";
@@ -21,9 +23,12 @@ import { useThemedStyles } from "./theme.tsx";
 export function ScreenEntry({
   app,
   route,
+  sectionId,
 }: {
   readonly app: AppSchema;
   readonly route: NavRoute;
+  /** Set: the page of one related list of the record, not the record itself. */
+  readonly sectionId?: string;
 }): ReactNode {
   const styles = useThemedStyles(shellStyles);
   const t = useTranslation();
@@ -56,30 +61,45 @@ export function ScreenEntry({
     : undefined;
   return (
     <GapCollectorProvider collector={board.collectorFor(routeKey(route))}>
-      <View style={styles.fill}>
-        <ErrorBoundary
-          scope="screen"
-          fallback={({ error, reset }) => (
-            <View style={styles.center} testID="screen-crashed">
-              <Text style={styles.message}>
-                {t("kumiko.native.screenCrashed", { message: error.message })}
-              </Text>
-              <Pressable role="button" style={styles.retry} onPress={reset}>
-                <Text style={styles.retryLabel}>{t("kumiko.native.retry")}</Text>
-              </Pressable>
-            </View>
-          )}
-        >
-          <SheetStackHost>
+      <ErrorBoundary
+        scope="screen"
+        fallback={({ error, reset }) => (
+          <View style={styles.center} testID="screen-crashed">
+            <Text style={styles.message}>
+              {t("kumiko.native.screenCrashed", { message: error.message })}
+            </Text>
+            <Pressable role="button" style={styles.retry} onPress={reset}>
+              <Text style={styles.retryLabel}>{t("kumiko.native.retry")}</Text>
+            </Pressable>
+          </View>
+        )}
+      >
+        <SheetStackHost>
+          {screen.type === "projectionDetail" ? (
+            <ScreenGates
+              schema={owner}
+              screen={screen}
+              qn={`${owner.featureName}:screen:${screen.id}`}
+              entityId={route.entityId}
+            >
+              <NativeProjectionDetail
+                key={route.entityId}
+                schema={owner}
+                screen={screen}
+                entityId={route.entityId}
+                sectionId={sectionId}
+              />
+            </ScreenGates>
+          ) : (
             <KumikoScreen
               schema={owner}
               qn={`${owner.featureName}:screen:${screen.id}`}
               {...(route.entityId !== undefined && { entityId: route.entityId })}
               {...(onRowClick !== undefined && { onRowClick })}
             />
-          </SheetStackHost>
-        </ErrorBoundary>
-      </View>
+          )}
+        </SheetStackHost>
+      </ErrorBoundary>
     </GapCollectorProvider>
   );
 }

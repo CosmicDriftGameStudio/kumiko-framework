@@ -44,7 +44,9 @@ appId: rocks.kumiko.nativeshell
     point: 50%, 88%
 - waitForAnimationToEnd
 - takeScreenshot: 93-ende-verstellt
-- tapOn: Wartung planen
+# The sheet title carries the same words as the ✓ button, so the button is tapped by its place in the bar.
+- tapOn:
+    point: 90%, 11%
 - extendedWaitUntil:
     notVisible: Abbrechen
     timeout: 10000
