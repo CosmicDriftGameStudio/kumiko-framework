@@ -98,8 +98,8 @@ describe("a form on a pushed page on iOS", () => {
 });
 
 describe("a form on a pushed page off iOS", () => {
-  test("delete and the unsaved line stay in the footer", () => {
-    renderOnPage(
+  test("save, delete, cancel and the unsaved line stay in the footer and the bar gets nothing", () => {
+    const { specs } = renderOnPage(
       pageForm(
         () => {},
         () => {},
@@ -107,15 +107,23 @@ describe("a form on a pushed page off iOS", () => {
       ),
     );
     const footer = screen.getByTestId("form-footer");
+    expect(footer.contains(screen.getByTestId("save"))).toBe(true);
     expect(footer.contains(screen.getByTestId("delete"))).toBe(true);
+    expect(footer.contains(screen.getByTestId("render-edit-cancel"))).toBe(true);
     expect(screen.queryByTestId("form-action-rows")).toBeNull();
-    expect(screen.queryByTestId("render-edit-cancel")).toBeNull();
+    expect(specs).toEqual([]);
   });
 });
 
-const { NavigationContainer, StackRouter, useNavigation, useNavigationBuilder } = await import(
-  "@react-navigation/native"
-);
+const {
+  NavigationContainer,
+  StackRouter,
+  createNavigationContainerRef,
+  useNavigation,
+  useNavigationBuilder,
+} = await import("@react-navigation/native");
+const { runNavigation } = await import("../navigation-run.ts");
+const { NativeSheet } = await import("../sheet.tsx");
 const { createNavigatorFactory } = await import("@react-navigation/native");
 const { Alert } = await import("react-native");
 const { act } = await import("react");
@@ -149,11 +157,16 @@ function FormScreen({ unsavedCount }: { readonly unsavedCount: number }) {
     </ScreenHeaderContext>
   );
 }
+const containerRef = createNavigationContainerRef();
 function FormInStack({ unsavedCount }: { readonly unsavedCount: number }) {
   return (
-    <NavigationContainer initialState={{ routes: [{ name: "home" }, { name: "form" }], index: 1 }}>
+    <NavigationContainer
+      ref={containerRef}
+      initialState={{ routes: [{ name: "home" }, { name: "form" }], index: 1 }}
+    >
       <Stack.Navigator>
         <Stack.Screen name="home" component={Home} />
+        <Stack.Screen name="screen" component={Home} />
         <Stack.Screen name="form">{() => <FormScreen unsavedCount={unsavedCount} />}</Stack.Screen>
       </Stack.Navigator>
     </NavigationContainer>
@@ -203,11 +216,89 @@ describe("a form that is a screen of a navigator", () => {
     expect(screen.queryByText("Inhalt")).toBeNull();
   });
 
+  test("a navigation from outside the screens, like a tapped notification, still asks", () => {
+    render(<FormInStack unsavedCount={2} />);
+    act(() =>
+      runNavigation(
+        containerRef,
+        undefined,
+        { kind: "replace", target: { screenId: "x" } },
+        false,
+        false,
+      ),
+    );
+    expect(alert).toHaveBeenCalledTimes(1);
+    screen.getByText("Inhalt");
+  });
+
+  test("the same navigation from a screen's own NavApi lets the leave through", () => {
+    render(<FormInStack unsavedCount={2} />);
+    act(() =>
+      runNavigation(
+        containerRef,
+        undefined,
+        { kind: "replace", target: { screenId: "x" } },
+        false,
+        true,
+      ),
+    );
+    expect(alert).not.toHaveBeenCalled();
+    expect(screen.queryByText("Inhalt")).toBeNull();
+  });
+
   test("going back without changes does not ask", () => {
     render(<FormInStack unsavedCount={0} />);
     act(() => goBack());
     expect(alert).not.toHaveBeenCalled();
     expect(screen.queryByText("Inhalt")).toBeNull();
+  });
+});
+
+function formNamed(label: string, saveId: string) {
+  return (
+    <NativeForm
+      onSubmit={() => {}}
+      unsavedCount={1}
+      actions={
+        <NativeButton type="submit" testId={saveId}>
+          {label}
+        </NativeButton>
+      }
+    >
+      <span>{label}</span>
+    </NativeForm>
+  );
+}
+
+function PageWithSheet({
+  header,
+  open,
+}: {
+  readonly header: NonNullable<ContextType<typeof ScreenHeaderContext>>;
+  readonly open: boolean;
+}) {
+  return (
+    <ScreenHeaderContext value={header}>
+      {formNamed("Seite sichern", "page-save")}
+      <NativeSheet visible={open} title="Neu" onClose={() => {}}>
+        {formNamed("Blatt sichern", "sheet-save")}
+      </NativeSheet>
+    </ScreenHeaderContext>
+  );
+}
+
+describe("a form in a drawn sheet over a pushed page", () => {
+  test("the sheet's form keeps its own save and the page's bar keeps its check after the sheet closes", () => {
+    const originalOs = Platform.OS;
+    Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
+    const specs: Spec[] = [];
+    const header = { setSpec: (spec: Spec) => void specs.push(spec), enableLargeTitle: () => {} };
+    const view = render(<PageWithSheet header={header} open />);
+    screen.getByTestId("sheet-save");
+    expect(specs.at(-1)?.buttons).toMatchObject([{ key: "main", label: "Seite sichern" }]);
+    view.rerender(<PageWithSheet header={header} open={false} />);
+    expect(specs.at(-1)?.buttons).toMatchObject([{ key: "main", label: "Seite sichern" }]);
+    Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
   });
 });
 

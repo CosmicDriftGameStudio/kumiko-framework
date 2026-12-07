@@ -163,14 +163,17 @@ export type FileRoutesOptions = {
   readonly canWriteRecord?: RecordWriteCheck;
 };
 
-// 401 (not 403) lets the client tell a missing sign-in from a missing permission. Only a visitor
-// whose stale session cookie was downgraded gets the session-ended code; a visitor who never
-// signed in must not be sent to the "session ended" banner.
-function uploadTextField(body: Readonly<Record<string, unknown>>, name: string): string | undefined {
+function uploadTextField(
+  body: Readonly<Record<string, unknown>>,
+  name: string,
+): string | undefined {
   const value = body[name];
   return typeof value === "string" ? value : undefined;
 }
 
+// 401 (not 403) lets the client tell a missing sign-in from a missing permission. Only a visitor
+// whose stale session cookie was downgraded gets the session-ended code; a visitor who never
+// signed in must not be sent to the "session ended" banner.
 function unauthenticatedUploadResponse(c: Context): Response {
   const code = getStaleCredentialCode(c) === undefined ? "sign_in_required" : "unauthenticated";
   return c.json({ error: "unauthenticated: sign in to upload files", code }, 401);

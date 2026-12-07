@@ -61,8 +61,13 @@ export function useFormBarPlacement({
   const sheetHeader = useContext(SheetHeaderContext);
   const screenHeader = useContext(ScreenHeaderContext);
   // A sheet and a pushed page both carry the main action in their bar; the page's back is its cancel.
+  // The page's bar items are drawn on iOS only, so elsewhere its form keeps its footer.
   const bar: SheetHeaderStore | undefined = useMemo(
-    () => sheetHeader ?? (screenHeader === undefined ? undefined : sheetStoreOf(screenHeader)),
+    () =>
+      sheetHeader ??
+      (screenHeader === undefined || Platform.OS !== "ios"
+        ? undefined
+        : sheetStoreOf(screenHeader)),
     [sheetHeader, screenHeader],
   );
   const split = bar === undefined ? undefined : splitSheetMainAction(actions, onSubmit);

@@ -96,6 +96,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.field.audio-recorder.stop": "Stop recording",
     "kumiko.field.audio-recorder.microphone-denied":
       "Microphone access is off. Allow it in the device settings.",
+    "kumiko.field.audio-recorder.start-failed": "The recording could not be started.",
     "kumiko.field.embedded-list.add-row": "Add row",
     "kumiko.field.embedded-list.remove-row": "Remove row",
     "kumiko.field.embedded-list.duplicate-row": "Duplicate row",

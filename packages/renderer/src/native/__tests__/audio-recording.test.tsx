@@ -227,6 +227,28 @@ describe("audio file field", () => {
     expect(server.upload).not.toHaveBeenCalled();
   });
 
+  test("a recorder that fails to start shows a message in the sheet and is not rethrown", async () => {
+    const user = userEvent.setup();
+    const server = fakeServer();
+    render(
+      <Harness
+        controls={{
+          pickDocuments,
+          startAudioRecording: async () => {
+            throw new Error("audio session busy");
+          },
+        }}
+        server={server}
+        accept={["m4a"]}
+        onChange={() => {}}
+      />,
+    );
+    await user.click(screen.getByTestId("f-record"));
+    await user.click(await screen.findByTestId("audio-recorder-button"));
+    await screen.findByTestId("audio-recorder-failed");
+    expect(server.upload).not.toHaveBeenCalled();
+  });
+
   test("without a recording binding only the file picker is offered", () => {
     render(
       <Harness

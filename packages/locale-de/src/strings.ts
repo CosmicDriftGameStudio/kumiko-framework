@@ -1002,6 +1002,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.field.audio-recorder.stop": "Aufnahme beenden",
   "kumiko.field.audio-recorder.microphone-denied":
     "Der Mikrofonzugriff ist ausgeschaltet. Erlaube ihn in den Geräteeinstellungen.",
+  "kumiko.field.audio-recorder.start-failed": "Die Aufnahme konnte nicht gestartet werden.",
   "kumiko.field.fillAction.failed": "Vorschlag konnte nicht geladen werden.",
   "kumiko.field.aiAssist.prompt": "Sag der KI, was sie ändern soll",
   "kumiko.field.aiAssist.failed": "Die KI konnte den Text nicht umschreiben.",

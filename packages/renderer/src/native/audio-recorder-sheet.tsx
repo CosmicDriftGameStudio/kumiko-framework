@@ -92,6 +92,7 @@ export function formatElapsed(ms: number): string {
 }
 
 type Phase = "idle" | "starting" | "recording";
+type RecorderProblem = "denied" | "failed";
 type MeterBar = { readonly id: number; readonly level: number };
 
 const silentBars = (): readonly MeterBar[] =>
@@ -101,13 +102,13 @@ function RecorderBody({
   phase,
   elapsedMs,
   levels,
-  denied,
+  problem,
   onToggle,
 }: {
   readonly phase: Phase;
   readonly elapsedMs: number;
   readonly levels: readonly MeterBar[];
-  readonly denied: boolean;
+  readonly problem: RecorderProblem | undefined;
   readonly onToggle: () => void;
 }): ReactNode {
   const styles = useThemedStyles(recorderStyles);
@@ -131,11 +132,15 @@ function RecorderBody({
       <Text style={styles.time} testID="audio-recorder-time">
         {formatElapsed(elapsedMs)}
       </Text>
-      {denied ? (
-        <Text style={styles.denied} testID="audio-recorder-denied">
-          {t("kumiko.field.audio-recorder.microphone-denied")}
+      {problem === undefined ? null : (
+        <Text style={styles.denied} testID={`audio-recorder-${problem}`}>
+          {t(
+            problem === "denied"
+              ? "kumiko.field.audio-recorder.microphone-denied"
+              : "kumiko.field.audio-recorder.start-failed",
+          )}
         </Text>
-      ) : null}
+      )}
       <Pressable
         role="button"
         testID="audio-recorder-button"
@@ -171,7 +176,7 @@ export function AudioRecorderSheet({
   const [phase, setPhase] = useState<Phase>("idle");
   const [elapsedMs, setElapsedMs] = useState(0);
   const [levels, setLevels] = useState<readonly MeterBar[]>(silentBars);
-  const [denied, setDenied] = useState(false);
+  const [problem, setProblem] = useState<RecorderProblem | undefined>(undefined);
   const recordingRef = useRef<NativeAudioRecording | undefined>(undefined);
   const startedAt = useRef(0);
   const nextBarId = useRef(METER_BARS);
@@ -183,7 +188,7 @@ export function AudioRecorderSheet({
     setPhase("idle");
     setElapsedMs(0);
     setLevels(silentBars());
-    setDenied(false);
+    setProblem(undefined);
   };
 
   useEffect(() => {
@@ -219,9 +224,12 @@ export function AudioRecorderSheet({
     let recording: NativeAudioRecording | undefined;
     try {
       recording = await startRecording();
-    } catch (cause) {
-      if (sheetEpoch.current === openingEpoch) setPhase("idle");
-      throw cause;
+    } catch {
+      if (sheetEpoch.current === openingEpoch) {
+        setPhase("idle");
+        setProblem("failed");
+      }
+      return;
     }
     // Closed or unmounted while the microphone was starting: nobody would ever stop this recording.
     if (sheetEpoch.current !== openingEpoch) {
@@ -230,12 +238,12 @@ export function AudioRecorderSheet({
     }
     if (recording === undefined) {
       setPhase("idle");
-      setDenied(true);
+      setProblem("denied");
       return;
     }
     recordingRef.current = recording;
     startedAt.current = Date.now();
-    setDenied(false);
+    setProblem(undefined);
     setPhase("recording");
   };
   const finish = (): void => {
@@ -264,7 +272,7 @@ export function AudioRecorderSheet({
         phase={phase}
         elapsedMs={elapsedMs}
         levels={levels}
-        denied={denied}
+        problem={problem}
         onToggle={() => {
           if (phase === "recording") finish();
           else if (phase === "idle") void start();

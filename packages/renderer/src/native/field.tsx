@@ -55,6 +55,7 @@ const fieldStyles = createThemedStyles((colors) => {
     labelError: { color: colors.destructive },
     required: { fontSize: 13, color: colors.destructive, ...font },
     changed: { fontSize: 12, color: colors.statusActive, ...font },
+    areaChanged: { paddingHorizontal: 16, paddingTop: 10 },
     description: { fontSize: 13, color: colors.mutedForeground, paddingHorizontal: 16, ...font },
     statusPill: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, marginLeft: "auto" },
     statusText: { fontSize: 12, fontWeight: "500", ...font },
@@ -300,13 +301,35 @@ function useGroupMembership({
   return { position: cell.position, run: cell.run, errorTexts };
 }
 
+function ChangedMarker({ testId }: { readonly testId: string | undefined }): ReactNode {
+  const styles = useThemedStyles(fieldStyles);
+  const t = useTranslation();
+  return (
+    <Text
+      testID={testId !== undefined ? `${testId}-changed` : undefined}
+      style={[styles.changed, styles.areaChanged]}
+    >
+      {t("kumiko.form.changed")}
+    </Text>
+  );
+}
+
 function FieldBody(props: {
   readonly field: FieldProps;
   readonly drawnByInput: boolean;
+  readonly areaChanged: boolean;
   readonly labelElement: ReactNode;
 }): ReactNode {
   const { field, labelElement } = props;
-  if (props.drawnByInput) return field.children;
+  if (props.drawnByInput) {
+    // A multi-line input has no name row to carry the marker, so it sits above the input.
+    return (
+      <>
+        {props.areaChanged && <ChangedMarker testId={field.testId} />}
+        {field.children}
+      </>
+    );
+  }
   if (field.layout === "inline") {
     return <InlineBody labelElement={labelElement}>{field.children}</InlineBody>;
   }
@@ -394,6 +417,7 @@ export function NativeField(props: FieldProps): ReactNode {
             <FieldBody
               field={props}
               drawnByInput={shape !== undefined}
+              areaChanged={shape === "area" && props.changed === true}
               labelElement={labelElement}
             />
           </View>
