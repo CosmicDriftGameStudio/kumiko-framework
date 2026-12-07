@@ -1,0 +1,197 @@
+import { type ReactNode, useState } from "react";
+import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { useTranslation } from "../i18n.tsx";
+import { FIELD_FONT_SIZE } from "./field-box-styles.ts";
+import { useNativeFileMeta, useNativeFileServer } from "./file-server.ts";
+import { fontFamilyStyle } from "./palette.ts";
+import { useSystemControls } from "./system-controls.ts";
+import { ControlSymbol } from "./system-symbol.tsx";
+import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
+import { toneFill } from "./tone-colors.ts";
+
+const MIN_TAP_SIZE = 44;
+const THUMB_SIZE = 36;
+const THUMB_RADIUS = 6;
+const SYMBOL_SIZE = 22;
+const ROW_GAP = 12;
+
+/** Where the text of a row starts: after the leading symbol box and the gap. */
+export const ROW_TEXT_INSET = THUMB_SIZE + ROW_GAP;
+
+const fileRowStyles = createThemedStyles((colors) => {
+  const font = fontFamilyStyle(colors.fontFamily);
+  return StyleSheet.create({
+    row: { flexDirection: "row", alignItems: "center", minHeight: MIN_TAP_SIZE },
+    opener: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: ROW_GAP,
+      minHeight: MIN_TAP_SIZE,
+    },
+    thumb: {
+      width: THUMB_SIZE,
+      height: THUMB_SIZE,
+      borderRadius: THUMB_RADIUS,
+      backgroundColor: colors.secondary,
+    },
+    symbolBox: { width: THUMB_SIZE, alignItems: "center", justifyContent: "center" },
+    name: { flex: 1, fontSize: FIELD_FONT_SIZE, color: colors.foreground, ...font },
+    remove: {
+      width: MIN_TAP_SIZE,
+      height: MIN_TAP_SIZE,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+  });
+});
+
+function FileThumb({
+  fileId,
+  variant,
+}: {
+  readonly fileId: string;
+  readonly variant: string | undefined;
+}): ReactNode {
+  const styles = useThemedStyles(fileRowStyles);
+  const fileServer = useNativeFileServer();
+  const [variantFailed, setVariantFailed] = useState(false);
+  // A declared variant can 404 when the upload carried no field; the original always serves.
+  const shownVariant = variantFailed ? undefined : variant;
+  const uri = fileServer?.fileUrl(fileId, shownVariant);
+  if (fileServer === undefined || uri === undefined) return <View style={styles.thumb} />;
+  return (
+    <Image
+      key={`${fileId}:${shownVariant ?? ""}`}
+      source={{
+        uri,
+        headers: fileServer.headers(),
+      }}
+      resizeMode="cover"
+      style={styles.thumb}
+      onError={() => setVariantFailed(true)}
+    />
+  );
+}
+
+/** One stored file as a form row: symbol or thumbnail, name, then the remove control or a chevron. */
+export function FileRow({
+  fileId,
+  knownName,
+  testId,
+  isImage = false,
+  imageVariant,
+  onRemove,
+  showChevron = false,
+}: {
+  readonly fileId: string;
+  readonly knownName?: string | undefined;
+  readonly testId?: string | undefined;
+  readonly isImage?: boolean;
+  readonly imageVariant?: string | undefined;
+  readonly onRemove?: (() => void) | undefined;
+  readonly showChevron?: boolean;
+}): ReactNode {
+  const t = useTranslation();
+  const styles = useThemedStyles(fileRowStyles);
+  const colors = useNativeTheme();
+  const fileServer = useNativeFileServer();
+  const { openFile } = useSystemControls();
+  const meta = useNativeFileMeta(fileId);
+  const name = knownName ?? meta?.fileName ?? t("kumiko.field.file-upload.attached");
+  const url = fileServer?.fileUrl(fileId);
+  const open =
+    openFile === undefined || fileServer === undefined || url === undefined
+      ? undefined
+      : () => {
+          void openFile({
+            url,
+            headers: fileServer.headers(),
+            name,
+            ...(meta?.mimeType !== undefined && { mimeType: meta.mimeType }),
+          }).catch(() => {});
+        };
+  return (
+    <View testID={testId} style={styles.row}>
+      <Pressable
+        role={open === undefined ? undefined : "button"}
+        disabled={open === undefined}
+        onPress={open}
+        accessibilityLabel={
+          open === undefined ? undefined : `${t("kumiko.field.file-list.download")}: ${name}`
+        }
+        style={styles.opener}
+      >
+        {isImage ? (
+          <FileThumb fileId={fileId} variant={imageVariant} />
+        ) : (
+          <View style={styles.symbolBox}>
+            <ControlSymbol name="file" size={SYMBOL_SIZE} color={colors.mutedForeground} />
+          </View>
+        )}
+        <Text numberOfLines={1} ellipsizeMode="middle" style={styles.name}>
+          {name}
+        </Text>
+        {showChevron && open !== undefined ? (
+          <ControlSymbol name="chevron-right" size={16} color={colors.mutedForeground} />
+        ) : null}
+      </Pressable>
+      {onRemove === undefined ? null : (
+        <Pressable
+          role="button"
+          testID={testId === undefined ? undefined : `${testId}-remove`}
+          accessibilityLabel={t("kumiko.field.file-upload.remove")}
+          onPress={onRemove}
+          style={styles.remove}
+        >
+          <ControlSymbol name="x-circle-fill" size={SYMBOL_SIZE} color={colors.borderStrong} />
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+/** The last row of a file field: a green plus and the label, no frame; a spinner replaces the plus while uploading. */
+export function AddRow({
+  label,
+  busy,
+  onPress,
+  testId,
+}: {
+  readonly label: string;
+  readonly busy: boolean;
+  /** Absent when a system menu wraps the row and takes the tap. */
+  readonly onPress?: (() => void) | undefined;
+  readonly testId?: string | undefined;
+}): ReactNode {
+  const styles = useThemedStyles(fileRowStyles);
+  const colors = useNativeTheme();
+  return (
+    <Pressable
+      role="button"
+      testID={testId}
+      accessibilityLabel={label}
+      accessibilityState={{ busy }}
+      disabled={busy}
+      onPress={onPress}
+      style={styles.opener}
+    >
+      <View style={styles.symbolBox}>
+        {busy ? (
+          <ActivityIndicator
+            size="small"
+            color={colors.mutedForeground}
+            testID={testId === undefined ? undefined : `${testId}-uploading`}
+          />
+        ) : (
+          <ControlSymbol
+            name="plus-circle-fill"
+            size={SYMBOL_SIZE}
+            color={toneFill(colors, "ok")}
+          />
+        )}
+      </View>
+      <Text style={styles.name}>{label}</Text>
+    </Pressable>
+  );
+}

@@ -8,7 +8,7 @@
     "packages/feature-ast:legit-bridge": 1,
     "packages/framework:legit-boundary": 230,
     "packages/framework:legit-bridge": 19,
-    "packages/renderer:legit-boundary": 18,
+    "packages/renderer:legit-boundary": 19,
     "packages/renderer:legit-bridge": 5,
     "packages/server-runtime:legit-bridge": 3,
     "packages/testing:legit-boundary": 11,

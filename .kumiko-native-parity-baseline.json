@@ -2,10 +2,6 @@
   "format": 1,
   "perFile": {
     "Chart": 1,
-    "CopyButton": 1,
-    "FileValueList": 1,
-    "Lightbox": 1,
-    "PhotoGrid": 1,
-    "ShareButton": 1
+    "Lightbox": 1
   }
 }

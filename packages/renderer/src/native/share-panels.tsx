@@ -8,8 +8,8 @@ import type {
   SecretRevealValue,
 } from "../primitives-share-types.ts";
 import { NativeButton } from "./button.tsx";
+import { CopyIconButton } from "./copy-share.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
-import { ReportGap } from "./placeholders.tsx";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 const MASK = "••••••••";
@@ -25,7 +25,8 @@ const sharePanelStyles = createThemedStyles((colors) => {
     toggle: { minHeight: 44, justifyContent: "center" },
     toggleLabel: { fontSize: 15, color: colors.primary, ...font },
     secretLabel: { fontSize: 13, color: colors.mutedForeground, ...font },
-    secretValue: { fontFamily: "monospace", fontSize: 15, color: colors.foreground },
+    secretValueRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+    secretValue: { flex: 1, fontFamily: "monospace", fontSize: 15, color: colors.foreground },
     promo: {
       gap: 8,
       padding: 16,
@@ -51,9 +52,13 @@ const sharePanelStyles = createThemedStyles((colors) => {
 function SecretValueRow({
   entry,
   ruled,
+  copyLabel,
+  copiedLabel,
 }: {
   readonly entry: SecretRevealValue;
   readonly ruled: boolean;
+  readonly copyLabel: string;
+  readonly copiedLabel: string;
 }): ReactNode {
   const styles = useThemedStyles(sharePanelStyles);
   const t = useTranslation();
@@ -77,20 +82,39 @@ function SecretValueRow({
           <Text style={styles.toggleLabel}>{toggleLabel}</Text>
         </Pressable>
       </View>
-      <Text selectable={shown} style={styles.secretValue}>
-        {text}
-      </Text>
+      <View style={styles.secretValueRow}>
+        <Text selectable={shown} style={styles.secretValue}>
+          {text}
+        </Text>
+        {entry.copyable ? (
+          <CopyIconButton
+            text={entry.value}
+            label={`${copyLabel}: ${entry.label}`}
+            copiedLabel={`${copiedLabel}: ${entry.label}`}
+          />
+        ) : null}
+      </View>
     </View>
   );
 }
 
-export function NativeSecretReveal({ values, testId }: SecretRevealProps): ReactNode {
+export function NativeSecretReveal({
+  values,
+  copyLabel,
+  copiedLabel,
+  testId,
+}: SecretRevealProps): ReactNode {
   const styles = useThemedStyles(sharePanelStyles);
   return (
     <View testID={testId} style={styles.group}>
-      {values.some((entry) => entry.copyable) ? <ReportGap name="SecretReveal copy" /> : null}
       {values.map((entry, index) => (
-        <SecretValueRow key={entry.label} entry={entry} ruled={index > 0} />
+        <SecretValueRow
+          key={entry.label}
+          entry={entry}
+          ruled={index > 0}
+          copyLabel={copyLabel}
+          copiedLabel={copiedLabel}
+        />
       ))}
     </View>
   );

@@ -32,6 +32,7 @@ import {
 import { createLiveDispatcher, type FetchLike } from "../live/index.ts";
 import { NativeAppThemeScope } from "./app-theme-scope.tsx";
 import { deviceLocaleTag, resolveNativeLocale } from "./device-locale.ts";
+import { createNativeFileServer, NativeFileServerContext } from "./file-server.ts";
 import { createGapBoard, formatGapLine, type GapBoard } from "./gaps.ts";
 import { createNativeLiveEvents } from "./live-events.ts";
 import { NativeActionNotifier } from "./native-action-notifier.tsx";
@@ -193,6 +194,17 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
       }),
     [serverUrl, readToken],
   );
+  const fileServer = useMemo(
+    () =>
+      createNativeFileServer({
+        serverUrl,
+        fetchWithToken,
+        getToken: readToken,
+        getLocale: () => localeRef.current,
+        onSessionEnded: () => sessionSignal.notify(),
+      }),
+    [serverUrl, fetchWithToken, readToken, sessionSignal],
+  );
   const primitives = useMemo(createNativePrimitives, []);
 
   useEffect(() => sessionSignal.subscribe(() => onSessionEndedRef.current()), [sessionSignal]);
@@ -240,33 +252,39 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
         <LocaleProvider resolver={resolver} fallbackBundles={fallbackBundles}>
           <NativeToastHost bottomInset={bottomInset}>
             <PrimitivesProvider value={primitives}>
-              <UserRolesProvider roles={user.roles}>
-                <AppFeaturesProvider features={features}>
-                  <DispatcherProvider dispatcher={dispatcher}>
-                    <LiveEventsProvider value={liveEvents}>
-                      <DashboardBodyProvider value={DashboardBodyPlaceholder}>
-                        <ExtensionSectionFallbackContext value={WebOnlySection}>
-                          <CustomScreensProvider value={customScreenComponents}>
-                            <NativeActionNotifier>
-                              {schema.kind === "loaded" ? (
-                                <NativeShell
-                                  app={schema.app}
-                                  user={user}
-                                  showGaps={showGaps}
-                                  {...(props.appName !== undefined && { appName: props.appName })}
-                                  onSignOut={signOut}
-                                />
-                              ) : (
-                                <SchemaStatus state={schema} onRetry={reload} onSignOut={signOut} />
-                              )}
-                            </NativeActionNotifier>
-                          </CustomScreensProvider>
-                        </ExtensionSectionFallbackContext>
-                      </DashboardBodyProvider>
-                    </LiveEventsProvider>
-                  </DispatcherProvider>
-                </AppFeaturesProvider>
-              </UserRolesProvider>
+              <NativeFileServerContext value={fileServer}>
+                <UserRolesProvider roles={user.roles}>
+                  <AppFeaturesProvider features={features}>
+                    <DispatcherProvider dispatcher={dispatcher}>
+                      <LiveEventsProvider value={liveEvents}>
+                        <DashboardBodyProvider value={DashboardBodyPlaceholder}>
+                          <ExtensionSectionFallbackContext value={WebOnlySection}>
+                            <CustomScreensProvider value={customScreenComponents}>
+                              <NativeActionNotifier>
+                                {schema.kind === "loaded" ? (
+                                  <NativeShell
+                                    app={schema.app}
+                                    user={user}
+                                    showGaps={showGaps}
+                                    {...(props.appName !== undefined && { appName: props.appName })}
+                                    onSignOut={signOut}
+                                  />
+                                ) : (
+                                  <SchemaStatus
+                                    state={schema}
+                                    onRetry={reload}
+                                    onSignOut={signOut}
+                                  />
+                                )}
+                              </NativeActionNotifier>
+                            </CustomScreensProvider>
+                          </ExtensionSectionFallbackContext>
+                        </DashboardBodyProvider>
+                      </LiveEventsProvider>
+                    </DispatcherProvider>
+                  </AppFeaturesProvider>
+                </UserRolesProvider>
+              </NativeFileServerContext>
             </PrimitivesProvider>
           </NativeToastHost>
         </LocaleProvider>

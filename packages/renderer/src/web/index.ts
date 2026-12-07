@@ -9,6 +9,7 @@ export {
   reparentAppSchemaNavs,
 } from "../app/filter-app-schema-navs.ts";
 export { parseTargetFromSearchParams } from "../app/target-url.ts";
+export { buildFileUploadFormData } from "../file-upload.ts";
 export type { FormatMoneyOptions } from "../headless/index.ts";
 // --- Shared re-exports (Components, Hooks, Types, Contexts) ---
 export type {
@@ -212,7 +213,6 @@ export {
   fileNameFromContentDisposition,
   saveBlobAsFile,
 } from "./lib/file-ref-download.ts";
-export { buildFileUploadFormData } from "./lib/file-upload-form-data.ts";
 export { type FileRefTarget, FileUploadFailedError, uploadFileRef } from "./lib/upload-file-ref.ts";
 export type {
   PresenceAvatarsProps,

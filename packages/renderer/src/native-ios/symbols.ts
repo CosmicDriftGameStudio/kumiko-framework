@@ -100,6 +100,8 @@ const SF_SYMBOL_BY_KEY = {
   store: "storefront",
   play: "play.fill",
   circle: "circle",
+  "plus-circle-fill": "plus.circle.fill",
+  "x-circle-fill": "xmark.circle.fill",
 } as const satisfies Readonly<Record<NativeSymbolName, SFSymbol>>;
 
 const TABLE: ReadonlyMap<string, SFSymbol> = new Map(Object.entries(SF_SYMBOL_BY_KEY));

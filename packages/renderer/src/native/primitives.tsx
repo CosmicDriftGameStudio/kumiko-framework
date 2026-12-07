@@ -4,12 +4,14 @@ import { NativeBanner } from "./banner.tsx";
 import { NativeButton } from "./button.tsx";
 import { NativeCard } from "./card.tsx";
 import { NativeConfigCascadeView, NativeConfigSourceBadge } from "./config-display.tsx";
+import { NativeCopyButton, NativeShareButton } from "./copy-share.tsx";
 import { NativeDataTable } from "./data-table.tsx";
 import { NativeDialog } from "./dialog.tsx";
 import { NativeDrawer } from "./drawer.tsx";
 import { NativeEmbeddedListInput } from "./embedded-list-input.tsx";
 import { NativeEmptyState } from "./empty-state.tsx";
 import { NativeField } from "./field.tsx";
+import { NativeFileValueList, NativePhotoGrid } from "./file-display.tsx";
 import { NativeForm, NativeSection } from "./form.tsx";
 import { NativeGrid, NativeGridCell } from "./grid.tsx";
 import { NativeInput } from "./input.tsx";
@@ -67,20 +69,20 @@ export function createNativePrimitives(): PrimitivesRegistry {
     StatusBadge: NativeStatusBadge,
     Metric: NativeMetric,
     JsonView: NativeJsonView,
-    FileValueList: createPlaceholder("FileValueList"),
+    FileValueList: NativeFileValueList,
     KeyValueList: NativeKeyValueList,
     FillContainer: NativeFillContainer,
     PageHeader: NativePageHeader,
     MetricBand: NativeMetricBand,
     RecordBreadcrumb: NativeRecordBreadcrumb,
     RecordSummary: NativeRecordSummary,
-    PhotoGrid: createPlaceholder("PhotoGrid"),
+    PhotoGrid: NativePhotoGrid,
     RecordSteps: NativeRecordSteps,
     ActionOverflowMenu: NativeActionOverflowMenu,
     SecretReveal: NativeSecretReveal,
     StickyActionBar: NativeStickyActionBar,
-    CopyButton: createPlaceholder("CopyButton"),
-    ShareButton: createPlaceholder("ShareButton"),
+    CopyButton: NativeCopyButton,
+    ShareButton: NativeShareButton,
     PromoPanel: NativePromoPanel,
     EmptyState: NativeEmptyState,
   };

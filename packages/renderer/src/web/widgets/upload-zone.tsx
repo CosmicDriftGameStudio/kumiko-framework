@@ -2,6 +2,7 @@ import { CheckCircle2, FileUp, Loader2, TriangleAlert, Upload, X } from "lucide-
 import { type DragEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { TrackFormUpload } from "../../components/form-pending-uploads.tsx";
 import { useTranslation } from "../../index.ts";
+import { matchesAccept } from "../../upload-limits.ts";
 import { toAcceptAttr } from "../lib/accept-attr.ts";
 import { cn } from "../lib/cn.ts";
 import { resizeImageBeforeUpload } from "../lib/resize-image.ts";
@@ -61,22 +62,6 @@ export type UploadZoneProps = {
    *  Default: the value itself. */
   readonly labelForValue?: (value: string) => ReactNode;
 };
-
-// `accept` on the native <input> only filters the file-picker dialog — a
-// drag&drop drop is never routed through it, so any file type lands in
-// `onUpload` regardless of what `accept` promises. Same matching rules as
-// the native attribute: MIME type (with an optional "type/*" wildcard) or
-// file extension.
-export function matchesAccept(file: File, accept?: readonly string[]): boolean {
-  if (accept === undefined || accept.length === 0) return true;
-  const name = file.name.toLowerCase();
-  const type = file.type.toLowerCase();
-  return accept.some((raw) => {
-    const a = raw.toLowerCase();
-    if (a.includes("/")) return a.endsWith("/*") ? type.startsWith(a.slice(0, -1)) : type === a;
-    return name.endsWith(a.startsWith(".") ? a : `.${a}`);
-  });
-}
 
 function partitionByAccept(
   files: readonly File[],

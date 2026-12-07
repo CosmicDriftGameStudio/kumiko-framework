@@ -2,25 +2,18 @@ import { isUuid } from "@cosmicdrift/kumiko-types/identifiers";
 import { DownloadIcon, ImageIcon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { fileIdsOf } from "../../file-ids-of.ts";
+import { fileOriginalPath, fileVariantPath } from "../../file-urls.ts";
 import type { ListColumnFileDisplay } from "../../headless/index.ts";
 import { useTranslation } from "../../i18n.tsx";
 import { cn } from "../lib/cn.ts";
 
-// Stored values are untrusted: only UUIDs reach a request, and path segments are
-// encoded so an id like "../x" or "a?b" cannot redirect the request.
-export function fileOriginalUrl(fileId: string): string {
-  return `/api/files/${encodeURIComponent(fileId)}`;
-}
-
-export function fileVariantUrl(fileId: string, variant: string): string {
-  return `${fileOriginalUrl(fileId)}/variant/${encodeURIComponent(variant)}`;
-}
+export { fileOriginalPath as fileOriginalUrl, fileVariantPath as fileVariantUrl };
 
 function thumbnailSources(fileId: string, variant: string | undefined): readonly string[] {
   if (!isUuid(fileId)) return [];
   return variant === undefined
-    ? [fileOriginalUrl(fileId)]
-    : [fileVariantUrl(fileId, variant), fileOriginalUrl(fileId)];
+    ? [fileOriginalPath(fileId)]
+    : [fileVariantPath(fileId, variant), fileOriginalPath(fileId)];
 }
 
 // A declared variant can 404 when the upload carried no entityType/fieldName
@@ -260,7 +253,7 @@ export function FileDownloadLink({
     : undefined;
   return (
     <a
-      href={fileOriginalUrl(fileId)}
+      href={fileOriginalPath(fileId)}
       target="_blank"
       rel="noreferrer"
       className={cn(

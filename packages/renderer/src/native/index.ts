@@ -18,6 +18,8 @@ export { COLORS, DARK_COLORS } from "./palette.ts";
 export { createCustomScreenPlaceholder, createPlaceholder } from "./placeholders.tsx";
 export { createNativePrimitives } from "./primitives.tsx";
 export type {
+  DeviceFile,
+  DeviceFileToOpen,
   NativeSymbolName,
   NativeSystemControls,
   SystemHapticKind,

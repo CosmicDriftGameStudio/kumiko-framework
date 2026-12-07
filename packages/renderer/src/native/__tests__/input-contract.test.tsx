@@ -154,15 +154,21 @@ describeInputContract("web", defaultPrimitives.Input);
 describeInputContract("native", NativeInput);
 
 describe("NativeInput placeholders", () => {
-  test("a kind without a native control reports itself as a gap by name", () => {
+  test("a pick-only file input reports itself as a gap, as the picked files cannot be read natively", () => {
     const collector = createGapCollector();
     render(
       <GapCollectorProvider collector={collector}>
-        <NativeInput kind="file" id="f" name="f" value={null} onChange={() => {}} />
+        <NativeInput
+          kind="file"
+          id="f"
+          name="f"
+          value={null}
+          onChange={() => {}}
+          onFilesPicked={() => {}}
+        />
       </GapCollectorProvider>,
     );
-    screen.getByText("Noch nicht nativ: Input file");
-    expect(collector.names()).toEqual(["Input file"]);
+    expect(collector.names()).toEqual(["Input file onFilesPicked"]);
   });
 
   test("an unmappable prop on a built kind reports a gap while the control still renders", () => {

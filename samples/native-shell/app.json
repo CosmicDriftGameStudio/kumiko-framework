@@ -11,6 +11,16 @@
         "CFBundleLocalizations": ["de"]
       }
     },
-    "plugins": ["expo-status-bar"]
+    "plugins": [
+      "expo-status-bar",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Die App nutzt die Kamera, um Fotos aufzunehmen, die Sie hochladen.",
+          "photosPermission": "Die App greift auf Ihre Fotos zu, damit Sie ein Bild zum Hochladen auswählen können.",
+          "microphonePermission": false
+        }
+      ]
+    ]
   }
 }
