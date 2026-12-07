@@ -1,5 +1,6 @@
 import { isValidElement, type ReactNode, useContext, useEffect, useMemo } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { AllRequiredHintHiddenContext } from "../components/all-required-hint.tsx";
 import { useTranslation } from "../i18n.tsx";
 import type { FormProps, SectionProps } from "../primitives.tsx";
 import { FORM_CANCEL_TEST_ID } from "./button.tsx";
@@ -16,6 +17,7 @@ import { sheetMainActionOf } from "./sheet-main-action.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 const SCREEN_PADDING = 16;
+const GROUP_TEXT_INSET = 16;
 
 const formStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
@@ -25,7 +27,7 @@ const formStyles = createThemedStyles((colors) => {
     root: { flex: 1, backgroundColor: colors.background },
     scroll: { flex: 1 },
     content: { padding: SCREEN_PADDING, paddingBottom: 32, gap: 8 },
-    header: { gap: 4, paddingBottom: 8 },
+    header: { gap: 4 },
     titleRow: {
       flexDirection: "row",
       alignItems: "center",
@@ -34,14 +36,25 @@ const formStyles = createThemedStyles((colors) => {
     },
     titleWrap: { flexShrink: 1 },
     title: { fontSize: 22, fontWeight: "600", color: colors.foreground, ...headingFont },
-    subtitle: { fontSize: 14, color: colors.mutedForeground, ...font },
+    // Like a group footer: small grey text lined up with the text inside the rows below.
+    subtitle: {
+      fontSize: 13,
+      color: colors.mutedForeground,
+      paddingHorizontal: GROUP_TEXT_INSET,
+      ...font,
+    },
+    // One row of an inset group, drawn like the field groups.
     summary: {
       backgroundColor: colors.card,
-      borderRadius: radii.lg,
-      padding: 12,
+      borderRadius: radii.xl + 6,
+      borderWidth: 1,
+      borderColor: colors.borderRow,
+      paddingHorizontal: GROUP_TEXT_INSET,
+      paddingVertical: 10,
       gap: 2,
     },
-    summaryTitle: { fontSize: 15, fontWeight: "600", color: colors.foreground, ...font },
+    summaryTitle: { fontSize: 16, color: colors.foreground, ...font },
+    summarySubtitle: { fontSize: 13, color: colors.mutedForeground, ...font },
     footer: { gap: 8, paddingTop: 16 },
     footerPinned: {
       gap: 8,
@@ -132,14 +145,16 @@ function FormHeader({
   if (!hasHeader) return null;
   return (
     <View style={styles.header}>
-      <View style={styles.titleRow}>
-        {isRenderedNode(shownTitle) && (
-          <View role="heading" style={styles.titleWrap}>
-            {asText(shownTitle, styles.title)}
-          </View>
-        )}
-        {titleAction}
-      </View>
+      {(isRenderedNode(shownTitle) || isRenderedNode(titleAction)) && (
+        <View style={styles.titleRow}>
+          {isRenderedNode(shownTitle) && (
+            <View role="heading" style={styles.titleWrap}>
+              {asText(shownTitle, styles.title)}
+            </View>
+          )}
+          {titleAction}
+        </View>
+      )}
       {isRenderedNode(subtitle) && asText(subtitle, styles.subtitle)}
     </View>
   );
@@ -151,7 +166,9 @@ function FormSummary({ summary }: Pick<FormProps, "summary">): ReactNode {
   return (
     <View style={styles.summary}>
       <Text style={styles.summaryTitle}>{summary.title}</Text>
-      {summary.subtitle !== undefined && <Text style={styles.subtitle}>{summary.subtitle}</Text>}
+      {summary.subtitle !== undefined && (
+        <Text style={styles.summarySubtitle}>{summary.subtitle}</Text>
+      )}
     </View>
   );
 }
@@ -236,7 +253,7 @@ export function NativeForm({
               <FormHeader title={title} subtitle={subtitle} titleAction={titleAction} />
               {topBanner}
               <FormSummary summary={summary} />
-              {children}
+              <AllRequiredHintHiddenContext value>{children}</AllRequiredHintHiddenContext>
               {!pinned && footer}
             </ScrollView>
             {pinned && footer}
@@ -253,6 +270,7 @@ const sectionStyles = createThemedStyles((colors) => {
   const radii = radiusScale(colors.radius);
   return StyleSheet.create({
     section: { marginTop: 16, gap: 6 },
+    sectionUntitled: { marginTop: 0 },
     titleRow: {
       flexDirection: "row",
       alignItems: "center",
@@ -343,7 +361,13 @@ export function NativeSection({
   const hasTitleRow = showTitle || isRenderedNode(subtitle) || isRenderedNode(actions);
   const hintNode = <SectionHint hint={hint} wide={wide} />;
   return (
-    <View nativeID={id} testID={testId} role="group" aria-label={title} style={styles.section}>
+    <View
+      nativeID={id}
+      testID={testId}
+      role="group"
+      aria-label={title}
+      style={[styles.section, hasTitleRow ? undefined : styles.sectionUntitled]}
+    >
       {icon !== undefined && showTitle && <ReportGap name="Section icon" />}
       {hasTitleRow && (
         <SectionTitleRow

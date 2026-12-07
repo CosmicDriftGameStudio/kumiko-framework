@@ -2,7 +2,11 @@ import { cardColumnRoles, cardMetaLines } from "@cosmicdrift/kumiko-framework/ui
 import { type ReactNode, useContext } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { resolveRowActions, resolveRowExpansion } from "../app/data-table-model.ts";
-import type { ListColumnViewModel, ListRowViewModel } from "../headless/index.ts";
+import {
+  EMPTY_VALUE_PLACEHOLDER,
+  type ListColumnViewModel,
+  type ListRowViewModel,
+} from "../headless/index.ts";
 import { useOptionalLocale, useTranslation } from "../i18n.tsx";
 import type { DataTableProps, DataTableRowAction } from "../primitives.tsx";
 import {
@@ -45,6 +49,7 @@ const rowStyles = createThemedStyles((colors) => {
     },
     tileDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: "#ffffff" },
     body: { flex: 1, paddingLeft: TEXT_GAP, gap: 2 },
+    bodyBare: { paddingLeft: ROW_INSET },
     title: { fontSize: 17, fontWeight: "600", color: colors.foreground, ...font },
     meta: { fontSize: 14, color: colors.mutedForeground, ...font },
     trailing: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 8 },
@@ -59,6 +64,7 @@ const rowStyles = createThemedStyles((colors) => {
       height: StyleSheet.hairlineWidth,
       backgroundColor: colors.borderStrong,
     },
+    ruleBare: { left: ROW_INSET },
     expansion: {
       backgroundColor: colors.secondary,
       padding: 12,
@@ -89,6 +95,17 @@ function MetaLine({
   );
 }
 
+// A row with neither a status tone nor a screen icon has nothing to put in a tile, so it draws none.
+function useRowTile(
+  props: DataTableProps,
+  row: ListRowViewModel,
+): { readonly tone: ReturnType<typeof statusToneOf>; readonly drawn: boolean } {
+  const icon = useContext(ScreenIconContext);
+  const roles = cardColumnRoles(props.columns);
+  const tone = rowStatusTone(props.columns, row, roles.status, props.rowTone);
+  return { tone, drawn: tone !== undefined || icon !== undefined };
+}
+
 function StatusTile({ tone }: { readonly tone: ReturnType<typeof statusToneOf> }): ReactNode {
   const styles = useThemedStyles(rowStyles);
   const theme = useNativeTheme();
@@ -110,10 +127,12 @@ function RowText({
   columns,
   row,
   locale,
+  hasTile,
 }: {
   readonly columns: readonly ListColumnViewModel[];
   readonly row: ListRowViewModel;
   readonly locale: string | undefined;
+  readonly hasTile: boolean;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
   const t = useTranslation();
@@ -134,7 +153,7 @@ function RowText({
   const statusPart =
     roles.status === undefined ? [] : [{ key: roles.status.field, text: text(roles.status) }];
   return (
-    <View style={styles.body}>
+    <View style={[styles.body, hasTile ? undefined : styles.bodyBare]}>
       <Text numberOfLines={1} style={styles.title}>
         {text(roles.title)}
       </Text>
@@ -165,7 +184,7 @@ export function detailEntriesOf(
     .map((col) => ({
       field: col.field,
       label: col.label,
-      value: detailText(row, col, locale, t, nowMs) || "–",
+      value: detailText(row, col, locale, t, nowMs) || EMPTY_VALUE_PLACEHOLDER,
       tone:
         col.type === "select" || col.badgeToneField !== undefined
           ? statusToneOf(row, col)
@@ -207,11 +226,13 @@ function RowContent({
   row,
   locale,
   opens,
+  tile,
 }: {
   readonly props: DataTableProps;
   readonly row: ListRowViewModel;
   readonly locale: string | undefined;
   readonly opens: boolean;
+  readonly tile: ReturnType<typeof useRowTile>;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
   const t = useTranslation();
@@ -219,8 +240,8 @@ function RowContent({
   const time = roles.time === undefined ? "" : timeText(row, roles.time, locale, t, Date.now());
   return (
     <>
-      <StatusTile tone={rowStatusTone(props.columns, row, roles.status, props.rowTone)} />
-      <RowText columns={props.columns} row={row} locale={locale} />
+      {tile.drawn ? <StatusTile tone={tile.tone} /> : null}
+      <RowText columns={props.columns} row={row} locale={locale} hasTile={tile.drawn} />
       <View style={styles.trailing}>
         {time === "" ? null : <Text style={styles.time}>{time}</Text>}
         {opens ? <ControlSymbol name="chevron-right" size={20} /> : null}
@@ -270,17 +291,9 @@ function useDetailPageOpener(
     });
 }
 
-export function ListRow({
-  props,
-  row,
-}: {
-  readonly props: DataTableProps;
-  readonly row: ListRowViewModel;
-}): ReactNode {
-  const styles = useThemedStyles(rowStyles);
+function useListRowParts(props: DataTableProps, row: ListRowViewModel) {
   const t = useTranslation();
   const locale = useOptionalLocale();
-  const rowTestId = props.getRowTestId?.(row) ?? `row-${row.id}`;
   const { menuActions, rowOpener } = resolveRowActions(props);
   const { runnable: actions, hasUnrunnable } = offeredActions(menuActions, row);
   const roles = cardColumnRoles(props.columns);
@@ -290,10 +303,35 @@ export function ListRow({
   const openDetailPage = useDetailPageOpener(props, row, title, opener);
   // Actions behind a row are reached on its detail page; the menu is only for lists outside a navigation.
   const detailOpener = actions.length > 0 ? openDetailPage : undefined;
-  const open = detailOpener ?? opener;
+  return {
+    locale,
+    actions,
+    hasUnrunnable,
+    title,
+    detailOpener,
+    open: detailOpener ?? opener,
+  };
+}
+
+export function ListRow({
+  props,
+  row,
+  last = false,
+}: {
+  readonly props: DataTableProps;
+  readonly row: ListRowViewModel;
+  /** iOS lists draw no separator under their last row. */
+  readonly last?: boolean;
+}): ReactNode {
+  const styles = useThemedStyles(rowStyles);
+  const rowTestId = props.getRowTestId?.(row) ?? `row-${row.id}`;
+  const { locale, actions, hasUnrunnable, title, detailOpener, open } = useListRowParts(props, row);
   const expansion = resolveRowExpansion(props);
   const expanded = props.expandedRowIds?.has(row.id) === true;
-  const content = <RowContent props={props} row={row} locale={locale} opens={open !== undefined} />;
+  const tile = useRowTile(props, row);
+  const content = (
+    <RowContent props={props} row={row} locale={locale} opens={open !== undefined} tile={tile} />
+  );
   // The menu and toggle sit beside the opener, not inside it, so their taps never reach onRowClick.
   return (
     <View>
@@ -324,7 +362,12 @@ export function ListRow({
           {detailOpener === undefined && actions.length > 0 && (
             <RowMenu title={title} row={row} actions={actions} testId={rowTestId} />
           )}
-          <View pointerEvents="none" style={styles.rule} />
+          {last ? null : (
+            <View
+              pointerEvents="none"
+              style={[styles.rule, tile.drawn ? undefined : styles.ruleBare]}
+            />
+          )}
         </View>
       </RowSwipe>
       {expansion !== undefined && expanded && (

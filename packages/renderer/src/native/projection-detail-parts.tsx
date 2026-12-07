@@ -1,0 +1,339 @@
+import { isFormatSpec } from "@cosmicdrift/kumiko-framework/ui-types";
+import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
+import type { ReactNode } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import type { FeatureSchema } from "../app/feature-schema.ts";
+import type { NavApi } from "../app/nav.tsx";
+import { metricLabel } from "../app/projection-detail-header.tsx";
+import {
+  formatOrRaw,
+  headerSecondaryStatusTone,
+  headerStatusTone,
+  resolveHeaderSecondaryStatusText,
+  resolveHeaderStatusText,
+} from "../app/projection-detail-header-model.ts";
+import { buildSubtitleParts } from "../app/projection-detail-navigation.ts";
+import type { ProjectionDetailScreenWithTarget } from "../app/projection-detail-states.tsx";
+import type { ReturnHost } from "../app/return-to.tsx";
+import { resolveRecordTitle } from "../components/render-edit-helpers.tsx";
+import { readOnlyDisplayText } from "../components/render-field-read-only.tsx";
+import {
+  applyFormatSpec,
+  type EditFieldViewModel,
+  EMPTY_VALUE_PLACEHOLDER,
+  isEmptyCellValue,
+  type Translate,
+} from "../headless/index.ts";
+import type { SectionProps } from "../primitives.tsx";
+import { RuledRows } from "./layout-helpers.tsx";
+import { fontFamilyStyle } from "./palette.ts";
+import { detailStyles } from "./row-detail.tsx";
+import { NativeStatusBadge } from "./status-badge.tsx";
+import { createThemedStyles, useThemedStyles } from "./theme.tsx";
+
+const partStyles = createThemedStyles((colors) => {
+  const font = fontFamilyStyle(colors.fontFamily);
+  return StyleSheet.create({
+    header: { marginHorizontal: 20, marginTop: 4, gap: 8 },
+    badges: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    subtitle: { fontSize: 15, color: colors.mutedForeground, ...font },
+    groupTitle: {
+      marginHorizontal: 32,
+      marginTop: 20,
+      marginBottom: -12,
+      fontSize: 13,
+      textTransform: "uppercase",
+      color: colors.mutedForeground,
+      ...font,
+    },
+    stacked: { alignItems: "flex-start", flexDirection: "column", gap: 4 },
+    stackedValue: { fontSize: 17, color: colors.foreground, ...font },
+    sectionCount: { fontSize: 17, color: colors.mutedForeground, ...font },
+    chevron: { fontSize: 20, color: colors.mutedForeground, ...font },
+    fillSection: { flex: 1 },
+    sectionRowEnd: { flexDirection: "row", alignItems: "center", gap: 8 },
+  });
+});
+
+type Record_ = Readonly<Record<string, unknown>>;
+
+/** What a subtitle part with a link target needs to decide whether it may offer it. */
+export type SubtitleContext = {
+  readonly nav: NavApi;
+  readonly features: readonly FeatureSchema[];
+  readonly roles: readonly string[] | undefined;
+  readonly host: ReturnHost | undefined;
+};
+
+const MULTI_LINE_THRESHOLD = 40;
+
+/** The text of a read-only field, formatted like the shared detail formats it. */
+export function fieldValueText(
+  field: EditFieldViewModel,
+  locale: string,
+  translate: Translate,
+): string {
+  const renderer = field.renderer;
+  if (
+    renderer !== undefined &&
+    isFormatSpec(renderer) &&
+    renderer.format !== "json" &&
+    renderer.format !== "file"
+  ) {
+    if (isEmptyCellValue(field.value) && renderer.format !== "priority") {
+      return EMPTY_VALUE_PLACEHOLDER;
+    }
+    const ownLocale = propertyOf(renderer, "locale");
+    const text = applyFormatSpec(
+      { ...renderer, locale: typeof ownLocale === "string" ? ownLocale : locale },
+      field.value,
+      translate,
+    );
+    return text === "" ? EMPTY_VALUE_PLACEHOLDER : text;
+  }
+  return readOnlyDisplayText(field, locale, translate);
+}
+
+export function recordTitleOf(
+  screen: ProjectionDetailScreenWithTarget,
+  record: Record_,
+): string | undefined {
+  if (screen.header !== undefined) return resolveRecordTitle(record[screen.header.title]);
+  return screen.recordTitleField === undefined
+    ? undefined
+    : resolveRecordTitle(record[screen.recordTitleField]);
+}
+
+function subtitleOf(
+  input: {
+    readonly screen: ProjectionDetailScreenWithTarget;
+    readonly record: Record_;
+    readonly translate: Translate;
+    readonly locale: string;
+  },
+  context: SubtitleContext,
+): string | undefined {
+  const { screen, record, translate, locale } = input;
+  const subtitle = screen.header?.subtitle;
+  if (subtitle === undefined) return undefined;
+  if (typeof subtitle === "string") {
+    const text = String(record[subtitle] ?? "");
+    return text === "" ? undefined : text;
+  }
+  const parts = buildSubtitleParts(
+    subtitle,
+    record,
+    context.nav,
+    context.features,
+    context.roles,
+    context.host,
+    translate,
+    locale,
+  );
+  if (parts.length === 0) return undefined;
+  return parts
+    .map((part) => (part.prefix === undefined ? part.text : `${part.prefix} ${part.text}`))
+    .join(" · ");
+}
+
+/** Status badges and the record's subtitle under the large title. */
+export function DetailHeaderBlock(props: {
+  readonly screen: ProjectionDetailScreenWithTarget;
+  readonly record: Record_;
+  readonly translate: Translate;
+  readonly locale: string;
+  readonly subtitleContext: SubtitleContext;
+}): ReactNode {
+  const styles = useThemedStyles(partStyles);
+  const { screen, record, translate } = props;
+  const header = screen.header;
+  const statusText = resolveHeaderStatusText(screen, record, translate);
+  const secondaryText = resolveHeaderSecondaryStatusText(screen, record, translate);
+  const subtitle = subtitleOf(props, props.subtitleContext);
+  const hasStatus = header?.status !== undefined && statusText !== "";
+  const hasSecondary = header?.secondaryStatus !== undefined && secondaryText !== "";
+  if (!hasStatus && !hasSecondary && subtitle === undefined) return null;
+  return (
+    <View style={styles.header} testID="projection-detail-header">
+      {hasStatus || hasSecondary ? (
+        <View style={styles.badges}>
+          {header !== undefined && hasStatus ? (
+            <NativeStatusBadge
+              value={statusText}
+              tone={headerStatusTone(header, record)}
+              testId="projection-detail-status"
+            />
+          ) : null}
+          {header !== undefined && hasSecondary ? (
+            <NativeStatusBadge
+              value={secondaryText}
+              tone={headerSecondaryStatusTone(header, record)}
+              testId="projection-detail-secondary-status"
+            />
+          ) : null}
+        </View>
+      ) : null}
+      {subtitle === undefined ? null : (
+        <Text style={styles.subtitle} testID="projection-detail-subtitle">
+          {subtitle}
+        </Text>
+      )}
+    </View>
+  );
+}
+
+/** A Section that claims the page height, so the list inside it has a height to scroll in. */
+export function FillSection({ children, actions }: SectionProps): ReactNode {
+  const styles = useThemedStyles(partStyles);
+  // Without actions it adds no view, so the list stays the first native child of the page and its large title collapses.
+  if (actions === undefined) return <>{children}</>;
+  return (
+    <View style={styles.fillSection}>
+      <View style={styles.sectionRowEnd}>{actions}</View>
+      <View style={styles.fillSection}>{children}</View>
+    </View>
+  );
+}
+
+function GroupTitle({ title }: { readonly title: string | undefined }): ReactNode {
+  const styles = useThemedStyles(partStyles);
+  if (title === undefined || title === "") return null;
+  return <Text style={styles.groupTitle}>{title}</Text>;
+}
+
+export function ValueRow({
+  label,
+  value,
+  testId,
+}: {
+  readonly label: string;
+  readonly value: string;
+  readonly testId: string;
+}): ReactNode {
+  const base = useThemedStyles(detailStyles);
+  const styles = useThemedStyles(partStyles);
+  // A long or multi-line value gets the full width under its label, like a note in Contacts.
+  const stacked = value.includes("\n") || value.length > MULTI_LINE_THRESHOLD;
+  if (stacked) {
+    return (
+      <View testID={testId} style={[base.row, styles.stacked]}>
+        <Text style={base.label}>{label}</Text>
+        <Text style={styles.stackedValue}>{value}</Text>
+      </View>
+    );
+  }
+  return (
+    <View testID={testId} style={base.row}>
+      <Text style={base.label}>{label}</Text>
+      <View style={base.value}>
+        <Text style={base.valueText}>{value}</Text>
+      </View>
+    </View>
+  );
+}
+
+type Metrics = NonNullable<ProjectionDetailScreenWithTarget["metrics"]>;
+
+export function MetricsGroup({
+  metrics,
+  record,
+  translate,
+  locale,
+}: {
+  readonly metrics: Metrics;
+  readonly record: Record_;
+  readonly translate: Translate;
+  readonly locale: string;
+}): ReactNode {
+  const base = useThemedStyles(detailStyles);
+  const shown = metrics.filter((metric) => metric.hideOnNarrow !== true);
+  if (shown.length === 0) return null;
+  return (
+    <View style={base.group} testID="projection-detail-metrics">
+      <RuledRows>
+        {shown.map((metric) => (
+          <ValueRow
+            key={metric.field}
+            testId={`projection-detail-metric-${metric.field}`}
+            label={metricLabel(metric, record, translate)}
+            value={
+              formatOrRaw(metric.format, record[metric.field], translate, locale) ||
+              EMPTY_VALUE_PLACEHOLDER
+            }
+          />
+        ))}
+      </RuledRows>
+    </View>
+  );
+}
+
+export function FieldGroup({
+  title,
+  fields,
+  locale,
+  translate,
+}: {
+  readonly title: string | undefined;
+  readonly fields: readonly EditFieldViewModel[];
+  readonly locale: string;
+  readonly translate: Translate;
+}): ReactNode {
+  const base = useThemedStyles(detailStyles);
+  const visible = fields.filter((field) => field.visible);
+  if (visible.length === 0) return null;
+  return (
+    <>
+      <GroupTitle title={title} />
+      <View style={base.group}>
+        <RuledRows>
+          {visible.map((field) => (
+            <ValueRow
+              key={field.field}
+              testId={`projection-detail-field-${field.field}`}
+              label={field.label}
+              value={fieldValueText(field, locale, translate)}
+            />
+          ))}
+        </RuledRows>
+      </View>
+    </>
+  );
+}
+
+export type SectionRowModel = {
+  readonly key: string;
+  readonly title: string;
+  readonly count: number | undefined;
+  readonly onPress: () => void;
+};
+
+/** One inset group, one row per related list: title, its count and a chevron. */
+export function SectionRows({ rows }: { readonly rows: readonly SectionRowModel[] }): ReactNode {
+  const base = useThemedStyles(detailStyles);
+  const styles = useThemedStyles(partStyles);
+  if (rows.length === 0) return null;
+  return (
+    <View style={base.group}>
+      <RuledRows>
+        {rows.map((row) => (
+          <Pressable
+            key={row.key}
+            role="button"
+            accessibilityLabel={row.title}
+            testID={`projection-detail-section-${row.key}`}
+            style={base.row}
+            onPress={row.onPress}
+          >
+            <Text style={base.label}>{row.title}</Text>
+            <View style={styles.sectionRowEnd}>
+              {row.count === undefined ? null : (
+                <Text style={styles.sectionCount}>{row.count}</Text>
+              )}
+              <Text style={styles.chevron}>›</Text>
+            </View>
+          </Pressable>
+        ))}
+      </RuledRows>
+    </View>
+  );
+}

@@ -1,30 +1,11 @@
 {
   "format": 1,
   "perFile": {
-    "ActionOverflowMenu": 1,
     "Chart": 1,
-    "ConfigCascadeView": 1,
-    "ConfigSourceBadge": 1,
     "CopyButton": 1,
-    "Drawer": 1,
-    "EmbeddedListInput": 1,
     "FileValueList": 1,
-    "FillContainer": 1,
-    "JsonView": 1,
     "Lightbox": 1,
-    "MetricBand": 1,
-    "PageHeader": 1,
     "PhotoGrid": 1,
-    "PromoPanel": 1,
-    "RecordBreadcrumb": 1,
-    "RecordSteps": 1,
-    "RecordSummary": 1,
-    "SecretReveal": 1,
-    "ShareButton": 1,
-    "StepBar": 1,
-    "StepList": 1,
-    "StickyActionBar": 1,
-    "Tabs": 1,
-    "WizardStepGroup": 1
+    "ShareButton": 1
   }
 }

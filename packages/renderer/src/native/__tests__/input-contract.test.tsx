@@ -158,11 +158,11 @@ describe("NativeInput placeholders", () => {
     const collector = createGapCollector();
     render(
       <GapCollectorProvider collector={collector}>
-        <NativeInput kind="range" id="s" name="s" value={1} min={0} max={5} onChange={() => {}} />
+        <NativeInput kind="file" id="f" name="f" value={null} onChange={() => {}} />
       </GapCollectorProvider>,
     );
-    screen.getByText("Noch nicht nativ: Input range");
-    expect(collector.names()).toEqual(["Input range"]);
+    screen.getByText("Noch nicht nativ: Input file");
+    expect(collector.names()).toEqual(["Input file"]);
   });
 
   test("an unmappable prop on a built kind reports a gap while the control still renders", () => {

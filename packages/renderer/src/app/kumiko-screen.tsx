@@ -73,8 +73,6 @@ export function KumikoScreen({
   onRowClick,
   onCopyLink,
 }: KumikoScreenProps): ReactNode {
-  const userRoles = useUserRoles();
-  const outerHost = useReturnHost();
   const screen = useMemo(
     () =>
       schema.screens.find(
@@ -82,31 +80,49 @@ export function KumikoScreen({
       ),
     [schema.featureName, schema.screens, qn],
   );
-  // Computed before the early returns below — hooks must run unconditionally.
-  const ownHost = useMemo(
-    (): ReturnHost => ({
-      screenId: screen !== undefined ? lastSegment(screen.id) : "",
-      ...(entityId !== undefined && { entityId }),
-    }),
-    [screen, entityId],
-  );
 
   if (!screen) {
     return <ScreenMissingState screenQn={qn} />;
   }
 
+  return (
+    <ScreenGates schema={schema} screen={screen} qn={qn} translate={translate} entityId={entityId}>
+      {renderScreenBody({ schema, screen, translate, entityId, onRowClick, onCopyLink })}
+    </ScreenGates>
+  );
+}
+
+// Access, visibleWhen/fallback, stand-in chain and return host around a screen
+// body. Shared with the native shell, which renders some bodies without KumikoScreen.
+export function ScreenGates({
+  schema,
+  screen,
+  qn,
+  translate,
+  entityId,
+  children,
+}: {
+  readonly schema: FeatureSchema;
+  readonly screen: ScreenDefinition;
+  readonly qn: string;
+  readonly translate?: Translate;
+  readonly entityId?: string;
+  readonly children: ReactNode;
+}): ReactNode {
+  const userRoles = useUserRoles();
+  const outerHost = useReturnHost();
+  const ownHost = useMemo(
+    (): ReturnHost => ({
+      screenId: lastSegment(screen.id),
+      ...(entityId !== undefined && { entityId }),
+    }),
+    [screen.id, entityId],
+  );
+
   if (!screenAccessAllows(screen.access, userRoles)) {
     return <ScreenAccessDeniedBanner screenQn={qn} testId="kumiko-screen-access-denied" />;
   }
 
-  const screenBody = renderScreenBody({
-    schema,
-    screen,
-    translate,
-    entityId,
-    onRowClick,
-    onCopyLink,
-  });
   // Gate every entry (incl. direct URL): the body element is only mounted once the condition holds.
   const body =
     screen.visibleWhen !== undefined ? (
@@ -125,10 +141,10 @@ export function KumikoScreen({
           />
         )}
       >
-        <StandInChainBoundary>{screenBody}</StandInChainBoundary>
+        <StandInChainBoundary>{children}</StandInChainBoundary>
       </ScreenVisibilityGate>
     ) : (
-      <StandInChainBoundary>{screenBody}</StandInChainBoundary>
+      <StandInChainBoundary>{children}</StandInChainBoundary>
     );
   // An embedded screen (e.g. a dashboard panel) keeps its parent's host and
   // must not portal its page header into the shell that hosts the outer screen.

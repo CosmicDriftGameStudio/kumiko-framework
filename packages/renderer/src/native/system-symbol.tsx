@@ -4,11 +4,13 @@ import { useSystemControls } from "./system-controls.ts";
 import { useNativeTheme } from "./theme.tsx";
 
 const FALLBACK_GLYPH: Readonly<Record<string, string>> = {
+  "chevron-left": "‹",
   "chevron-right": "›",
   "chevron-up-down": "⌃",
   check: "✓",
   x: "✕",
   plus: "+",
+  "more-horizontal": "…",
 };
 
 const styles = StyleSheet.create({ glyph: { textAlign: "center" } });

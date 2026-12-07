@@ -121,6 +121,13 @@ export function NativeShell({
               </ScreenTitleContext>
             )
           }
+          renderDetailSection={({ screenId, entityId, sectionId }) => (
+            <ScreenEntry
+              app={app}
+              route={{ screenId, ...(entityId !== undefined && { entityId }) }}
+              sectionId={sectionId}
+            />
+          )}
           footer={showGaps ? <GapFooter /> : undefined}
         />
       </SheetStackHost>

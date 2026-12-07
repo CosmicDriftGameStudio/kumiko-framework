@@ -300,7 +300,7 @@ function metricSubline(
 
 type MetricSpec = NonNullable<DetailHeaderModel["screen"]["metrics"]>[number];
 
-function metricLabel(
+export function metricLabel(
   metric: MetricSpec,
   record: Readonly<Record<string, unknown>>,
   translate: DetailHeaderModel["effectiveTranslate"],

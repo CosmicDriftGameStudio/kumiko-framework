@@ -31,9 +31,16 @@ const dateTimeStyles = createThemedStyles((colors) => {
   return StyleSheet.create({
     box: { flexDirection: "row", alignItems: "center", paddingHorizontal: 12, minHeight: 44 },
     pickers: { flexDirection: "row", alignItems: "center", gap: 8 },
-    start: { minHeight: 44, justifyContent: "center" },
+    // Like the system's compact date control: a grey pill with the text in the foreground colour.
+    start: {
+      paddingHorizontal: 11,
+      paddingVertical: 6,
+      borderRadius: 8,
+      backgroundColor: colors.borderRow,
+      justifyContent: "center",
+    },
     clear: { minHeight: 44, minWidth: 32, alignItems: "center", justifyContent: "center" },
-    startText: { fontSize: FIELD_FONT_SIZE, color: colors.mutedForeground, ...font },
+    startText: { fontSize: FIELD_FONT_SIZE, color: colors.foreground, ...font },
     typed: {
       flex: 1,
       minHeight: 24,
@@ -74,7 +81,8 @@ function StartButton({
 }: Pick<DateTimeFieldProps, "withTime" | "disabled" | "onPick">): ReactNode {
   const styles = useThemedStyles(dateTimeStyles);
   const t = useTranslation();
-  const text = useInputPlaceholder(undefined) ?? t("kumiko.field.none");
+  // A required field names itself through the placeholder ("Pflichtfeld"); others invite a choice.
+  const text = useInputPlaceholder(undefined) ?? t("kumiko.field.choose");
   return (
     <Pressable
       role="button"

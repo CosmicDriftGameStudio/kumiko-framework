@@ -24,6 +24,11 @@ import {
   resolveTarget,
 } from "../app/nav.tsx";
 import { useTranslation } from "../i18n.tsx";
+import {
+  type DetailSectionTarget,
+  InsetListContext,
+  OpenDetailSectionContext,
+} from "./detail-section-context.ts";
 import { sheetStoreOf, useHeaderBridge } from "./header-bridge.ts";
 import {
   type BufferedNavigation,
@@ -44,8 +49,9 @@ import {
   type RowDetailStore,
 } from "./row-detail-store.ts";
 import { largeTitleOptions, ScreenHeaderContext } from "./screen-header.ts";
-import { sheetTitleOf, stackEntryOptions } from "./sheet-header.tsx";
-import { SheetHeaderContext, type SheetMainAction } from "./sheet-header-context.ts";
+import { ScreenTitleContext } from "./screen-title-context.ts";
+import { stackEntryOptions } from "./sheet-header.tsx";
+import { SheetHeaderContext } from "./sheet-header-context.ts";
 import { useNativeTheme } from "./theme.tsx";
 
 type ScreenParams = {
@@ -55,7 +61,11 @@ type ScreenParams = {
   readonly searchParams?: SearchParams;
 };
 
-type NativeStackParams = { screen: ScreenParams; rowDetail: { readonly detailKey: string } };
+type NativeStackParams = {
+  screen: ScreenParams;
+  rowDetail: { readonly detailKey: string };
+  detailSection: DetailSectionTarget;
+};
 
 export type NativePresentation = "card" | "sheet";
 
@@ -65,12 +75,14 @@ const NO_SEARCH_PARAMS: SearchParams = {};
 const Stack = createNativeStackNavigator<NativeStackParams>();
 const layoutStyles = StyleSheet.create({ fill: { flex: 1 } });
 
+// A detail section carries a screenId too but is a page of its record, not a screen the plan may return to.
 function isScreenParams(value: unknown): value is ScreenParams {
   return (
     typeof value === "object" &&
     value !== null &&
     "screenId" in value &&
-    typeof value.screenId === "string"
+    typeof value.screenId === "string" &&
+    !("sectionId" in value)
   );
 }
 
@@ -172,8 +184,6 @@ type EntryProps = NativeStackScreenProps<NativeStackParams, "screen"> & {
   readonly renderScreen: (route: NavRoute) => ReactNode;
   readonly presentationFor: ((route: NavRoute) => NativePresentation) | undefined;
   readonly rowDetails: RowDetailStore;
-  readonly title: string;
-  readonly cancelLabel: string;
 };
 
 function RowDetailScreen({
@@ -201,6 +211,75 @@ function RowDetailScreen({
   );
 }
 
+type EntryNavigation = Dispatcher & {
+  readonly getState: () => NavigationState;
+  readonly setParams: (params: Partial<ScreenParams>) => void;
+};
+
+function useEntryNav(
+  features: readonly FeatureSchema[],
+  params: ScreenParams,
+  navigation: EntryNavigation,
+  routeKey: string,
+  isSheet: boolean,
+): NavApi {
+  return useMemo(
+    () =>
+      buildNavApi(features, params, {
+        buffer: createNavigationBuffer<ScreenParams>((buffered) =>
+          runNavigation(navigation, positionOf(navigation.getState(), routeKey), buffered, isSheet),
+        ),
+        setParams: (next) => navigation.setParams(next),
+      }),
+    [features, params, navigation, routeKey, isSheet],
+  );
+}
+
+function DetailSectionScreen({
+  route,
+  navigation,
+  features,
+  renderDetailSection,
+  rowDetails,
+}: NativeStackScreenProps<NativeStackParams, "detailSection"> & {
+  readonly features: readonly FeatureSchema[];
+  readonly rowDetails: RowDetailStore;
+  readonly renderDetailSection: ((target: DetailSectionTarget) => ReactNode) | undefined;
+}): ReactNode {
+  const target = route.params;
+  const { screenId, entityId } = target;
+  const params = useMemo(
+    (): ScreenParams => ({ screenId, ...(entityId !== undefined && { entityId }) }),
+    [screenId, entityId],
+  );
+  // The page has no params of its own to change; the record's page below keeps them.
+  const entryNavigation = useMemo(
+    (): EntryNavigation => ({
+      dispatch: (action) => navigation.dispatch(action),
+      getState: () => navigation.getState(),
+      setParams: () => undefined,
+    }),
+    [navigation],
+  );
+  const nav = useEntryNav(features, params, entryNavigation, route.key, false);
+  const header = useHeaderBridge(navigation, largeTitleOptions);
+  const openRowDetail = useCallback(
+    (detail: RowDetail) => navigation.navigate("rowDetail", { detailKey: rowDetails.put(detail) }),
+    [navigation, rowDetails],
+  );
+  return (
+    <NavOverrideProvider value={nav}>
+      <ScreenHeaderContext value={header}>
+        <RowDetailContext value={openRowDetail}>
+          <ScreenTitleContext value={target.title}>
+            <InsetListContext value>{renderDetailSection?.(target)}</InsetListContext>
+          </ScreenTitleContext>
+        </RowDetailContext>
+      </ScreenHeaderContext>
+    </NavOverrideProvider>
+  );
+}
+
 // One stack entry: its NavApi reads this entry's own params, so a list that stays
 // mounted below a detail keeps its route and page.
 function StackEntry({
@@ -210,49 +289,29 @@ function StackEntry({
   renderScreen,
   presentationFor,
   rowDetails,
-  title,
-  cancelLabel,
 }: EntryProps): ReactNode {
   const params = route.params;
   const isSheet = presentationFor?.(routeOf(params)) === "sheet";
-  const nav = useMemo(
-    () =>
-      buildNavApi(features, params, {
-        buffer: createNavigationBuffer<ScreenParams>((buffered) =>
-          runNavigation(
-            navigation,
-            positionOf(navigation.getState(), route.key),
-            buffered,
-            isSheet,
-          ),
-        ),
-        setParams: (next) => navigation.setParams(next),
-      }),
-    [features, params, navigation, route.key, isSheet],
-  );
+  const nav = useEntryNav(features, params, navigation, route.key, isSheet);
   const header = useHeaderBridge(navigation, largeTitleOptions);
-  const sheetStore = useMemo(() => {
-    const store = sheetStoreOf(header);
-    let shownMain: string | undefined;
-    return {
-      set: (action: SheetMainAction | null) => {
-        store.set(action);
-        const mainLabel = action?.label;
-        if (mainLabel === shownMain) return;
-        shownMain = mainLabel;
-        navigation.setOptions({ title: sheetTitleOf(title, cancelLabel, mainLabel) });
-      },
-    };
-  }, [header, navigation, title, cancelLabel]);
+  const sheetStore = useMemo(() => sheetStoreOf(header), [header]);
   const openRowDetail = useCallback(
     (detail: RowDetail) => navigation.navigate("rowDetail", { detailKey: rowDetails.put(detail) }),
     [navigation, rowDetails],
+  );
+  const openDetailSection = useCallback(
+    (target: DetailSectionTarget) => navigation.navigate("detailSection", target),
+    [navigation],
   );
   return (
     <NavOverrideProvider value={nav}>
       <SheetHeaderContext value={isSheet ? sheetStore : undefined}>
         <ScreenHeaderContext value={isSheet ? undefined : header}>
-          <RowDetailContext value={openRowDetail}>{renderScreen(routeOf(params))}</RowDetailContext>
+          <RowDetailContext value={openRowDetail}>
+            <OpenDetailSectionContext value={openDetailSection}>
+              {renderScreen(routeOf(params))}
+            </OpenDetailSectionContext>
+          </RowDetailContext>
         </ScreenHeaderContext>
       </SheetHeaderContext>
     </NavOverrideProvider>
@@ -263,6 +322,8 @@ export type NativeNavigationProps = {
   readonly initialRoute: NavRoute;
   readonly features: readonly FeatureSchema[];
   readonly renderScreen: (route: NavRoute) => ReactNode;
+  /** The page behind a row of a record's detail, which lists one related section. */
+  readonly renderDetailSection?: (target: DetailSectionTarget) => ReactNode;
   readonly titleFor: (route: NavRoute) => string;
   /** "sheet" opens the screen as a modal sheet over the one below; default "card". */
   readonly presentationFor?: (route: NavRoute) => NativePresentation;
@@ -277,6 +338,7 @@ export function NativeNavigation({
   initialRoute,
   features,
   renderScreen,
+  renderDetailSection,
   titleFor,
   presentationFor,
   largeTitleFor,
@@ -343,8 +405,6 @@ export function NativeNavigation({
                     renderScreen={renderScreen}
                     presentationFor={presentationFor}
                     rowDetails={rowDetails}
-                    title={titleFor(routeOf(props.route.params))}
-                    cancelLabel={t("kumiko.actions.cancel")}
                   />
                 )}
               </Stack.Screen>
@@ -356,6 +416,22 @@ export function NativeNavigation({
                 })}
               >
                 {(props) => <RowDetailScreen {...props} rowDetails={rowDetails} />}
+              </Stack.Screen>
+              <Stack.Screen
+                name="detailSection"
+                options={({ route }) => ({
+                  title: route.params.title,
+                  headerBackButtonDisplayMode: "minimal",
+                })}
+              >
+                {(props) => (
+                  <DetailSectionScreen
+                    {...props}
+                    features={features}
+                    renderDetailSection={renderDetailSection}
+                    rowDetails={rowDetails}
+                  />
+                )}
               </Stack.Screen>
             </Stack.Navigator>
           </View>

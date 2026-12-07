@@ -67,6 +67,13 @@ export type NativeSystemControls = {
     readonly accessibilityLabel: string;
     readonly onChange: (next: Temporal.PlainDateTime) => void;
   }>;
+  /** The system segmented control; the core draws its own segments when the binding has none. */
+  readonly SegmentedControl?: ComponentType<{
+    readonly values: readonly string[];
+    readonly selectedIndex: number;
+    readonly onChange: (index: number) => void;
+    readonly accessibilityLabel?: string;
+  }>;
   readonly haptic?: (kind: SystemHapticKind) => void;
   /** Wraps the whole app, e.g. for a gesture root. */
   readonly Root?: ComponentType<{ readonly children: ReactNode }>;

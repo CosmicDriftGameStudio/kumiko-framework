@@ -261,6 +261,11 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.combobox.loading": "Loading…",
     "kumiko.combobox.placeholder": "—",
     "kumiko.field.none": "None",
+    "kumiko.field.choose": "Choose",
+    "kumiko.field.month.previousYear": "Previous year",
+    "kumiko.field.month.nextYear": "Next year",
+    "kumiko.field.range.increase": "Increase",
+    "kumiko.field.range.decrease": "Decrease",
     "kumiko.field.required-placeholder": "Required",
 
     "kumiko.dashboard.chart.forecast": "Forecast",
@@ -542,6 +547,8 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.secretMint.confirm": "I have copied it",
     "kumiko.secretMint.copy": "Copy",
     "kumiko.secretMint.copied": "Copied",
+    "kumiko.secretMint.show": "Show",
+    "kumiko.secretMint.hide": "Hide",
     "kumiko.secretMint.done": "Done.",
 
     "kumiko.validation.required": "Required.",

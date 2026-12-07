@@ -1,17 +1,8 @@
 import type { ConfigScope, ConfigValueSource } from "@cosmicdrift/kumiko-framework/engine";
 import type { ReactNode } from "react";
+import { badgeSourceFor, CONFIG_SOURCE_LABEL_KEY } from "../../headless/config-cascade-levels.ts";
 import { useTranslation } from "../../index.ts";
 import { cn } from "../lib/cn.ts";
-
-const SOURCE_LABEL_KEY: Record<ConfigValueSource, string> = {
-  "user-row": "kumiko.config.source.user",
-  "tenant-row": "kumiko.config.source.tenant",
-  "system-row": "kumiko.config.source.system",
-  "app-override": "kumiko.config.source.appOverride",
-  computed: "kumiko.config.source.computed",
-  default: "kumiko.config.source.default",
-  missing: "kumiko.config.source.missing",
-};
 
 // Two states only: set on a scope row (accent) vs. inherited/default (neutral);
 // a missing value is the one status colour.
@@ -26,22 +17,6 @@ function badgeToneClass(source: ConfigValueSource): string {
   return ROW_SOURCES.has(source) ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground";
 }
 
-const SOURCE_ORDER: readonly ConfigValueSource[] = [
-  "user-row",
-  "tenant-row",
-  "system-row",
-  "app-override",
-  "computed",
-  "default",
-  "missing",
-];
-
-function scopeToSource(scope: ConfigScope): ConfigValueSource {
-  if (scope === "user") return "user-row";
-  if (scope === "tenant") return "tenant-row";
-  return "system-row";
-}
-
 export function ConfigSourceBadge({
   source,
   screenScope,
@@ -50,17 +25,7 @@ export function ConfigSourceBadge({
   readonly screenScope?: ConfigScope;
 }): ReactNode {
   const t = useTranslation();
-  // Uses the same collapsing rule as toDisplayLevels (config-cascade.tsx):
-  // for non-operator screens, operator sources above the screen scope appear
-  // as a neutral "Vorgabe" badge so the badge does not reveal the system source
-  // intentionally hidden by the cascade view.
-  let effective = source;
-  if (screenScope !== undefined && screenScope !== "system") {
-    const scopeIdx = SOURCE_ORDER.indexOf(scopeToSource(screenScope));
-    if (SOURCE_ORDER.indexOf(source) > scopeIdx && source !== "missing") {
-      effective = "default";
-    }
-  }
+  const effective = badgeSourceFor(source, screenScope);
 
   return (
     <span
@@ -70,7 +35,7 @@ export function ConfigSourceBadge({
         badgeToneClass(effective),
       )}
     >
-      {t(SOURCE_LABEL_KEY[effective])}
+      {t(CONFIG_SOURCE_LABEL_KEY[effective])}
     </span>
   );
 }

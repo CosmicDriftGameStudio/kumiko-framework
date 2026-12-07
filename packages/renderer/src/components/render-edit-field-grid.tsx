@@ -264,7 +264,8 @@ export function renderFieldGrid<TValues extends FormValues, TCtx>(
     >
       {fields.map((field: EditFieldViewModel) => {
         const extraRow = rowAfterField?.(field.field, { dirty });
-        if (extraRow === undefined) return renderCell(field);
+        // A hidden field's cell renders nothing, but a grid that wraps each child (native rows) would still draw an empty slot.
+        if (extraRow === undefined) return field.visible ? renderCell(field) : null;
         return (
           <Fragment key={field.field}>
             {renderCell(field)}

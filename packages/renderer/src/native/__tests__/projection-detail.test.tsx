@@ -1,0 +1,288 @@
+import { afterEach, describe, expect, mock, test } from "bun:test";
+import type { ProjectionDetailScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
+import type { ReactElement, ReactNode } from "react";
+import type { Dispatcher } from "../../headless/index.ts";
+import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
+import {
+  AppFeaturesProvider,
+  DispatcherProvider,
+  type FeatureSchema,
+  type NavApi,
+  NavProvider,
+  PrimitivesProvider,
+} from "../../index.ts";
+import {
+  cleanup,
+  createMockDispatcher,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "../../web/__tests__/test-utils.tsx";
+import type { HeaderSpec } from "../header-bridge.ts";
+
+mock.module("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, left: 0, right: 0, bottom: 20 }),
+}));
+
+await import("../test-setup/react-native-web-alias.ts");
+const { createNativePrimitives } = await import("../primitives.tsx");
+const { NativeProjectionDetail } = await import("../projection-detail.tsx");
+const { ScreenHeaderContext } = await import("../screen-header.ts");
+const { RowDetailContext } = await import("../row-detail-store.ts");
+const { OpenDetailSectionContext } = await import("../detail-section-context.ts");
+
+afterEach(cleanup);
+
+const detailScreen: ProjectionDetailScreenDefinition = {
+  id: "contact-detail",
+  type: "projectionDetail",
+  query: "contacts:query:contact:detail",
+  idParam: "id",
+  header: { title: "name", status: "status", subtitle: "company" },
+  metrics: [{ field: "total", label: "Total" }],
+  actions: [
+    { kind: "navigate", id: "open-account", label: "Open account", screen: "account-detail" },
+    { kind: "navigate", id: "edit", label: "Edit contract", screen: "account-detail" },
+  ],
+  layout: {
+    sections: [
+      { title: "Contact", fields: ["email"] },
+      {
+        id: "positions",
+        kind: "relatedList",
+        title: "Positions",
+        query: "contacts:query:position:list",
+        columns: ["name"],
+        countField: "positionCount",
+        rowActions: [
+          { kind: "navigate", id: "open-position", label: "Open", screen: "account-detail" },
+        ],
+        toolbarActions: [
+          { kind: "navigate", id: "add-position", label: "Add position", screen: "account-detail" },
+        ],
+      },
+    ],
+  },
+  fieldLabels: { email: "Email" },
+};
+
+const accountScreen: ProjectionDetailScreenDefinition = {
+  id: "account-detail",
+  type: "projectionDetail",
+  query: "contacts:query:account:detail",
+  idParam: "id",
+  layout: { sections: [{ title: "Account", fields: ["name"] }] },
+};
+
+const schema: FeatureSchema = {
+  featureName: "contacts",
+  entities: {},
+  screens: [detailScreen, accountScreen],
+};
+
+const dispatcher: Dispatcher = createMockDispatcher({
+  query: async (qn: string) => {
+    if (qn === "contacts:query:position:list") {
+      return {
+        isSuccess: true,
+        data: { rows: [{ id: "p-1", name: "Grundmiete" }], nextCursor: null, total: 4 },
+      };
+    }
+    return {
+      isSuccess: true,
+      data: {
+        id: "c-1",
+        name: "Ada Lovelace",
+        status: "active",
+        company: "Analytical Engines",
+        email: "ada@example.com",
+        total: 12,
+        positionCount: 7,
+      },
+    };
+  },
+});
+
+type Calls = {
+  titles: string[];
+  navigations: unknown[];
+  sections: unknown[];
+  specs: HeaderSpec[];
+  rowDetails: unknown[];
+};
+
+function inNativeDetail(calls: Calls, node: ReactNode, withHeader = true): ReactElement {
+  const nav: NavApi = {
+    route: undefined,
+    navigate: (target) => {
+      calls.navigations.push(target);
+    },
+    replace: () => {},
+    hrefFor: () => "",
+    searchParams: {},
+    setSearchParams: () => {},
+  };
+  return (
+    <LocaleProvider resolver={createStaticLocaleResolver()}>
+      <AppFeaturesProvider features={[schema]}>
+        <NavProvider value={nav}>
+          <DispatcherProvider dispatcher={dispatcher}>
+            <ScreenHeaderContext
+              value={
+                withHeader
+                  ? {
+                      setSpec: (spec) => calls.specs.push(spec),
+                      enableLargeTitle: () => {},
+                      setTitle: (title) => calls.titles.push(title),
+                    }
+                  : undefined
+              }
+            >
+              <OpenDetailSectionContext value={(target) => calls.sections.push(target)}>
+                <RowDetailContext value={(detail) => calls.rowDetails.push(detail)}>
+                  {node}
+                </RowDetailContext>
+              </OpenDetailSectionContext>
+            </ScreenHeaderContext>
+          </DispatcherProvider>
+        </NavProvider>
+      </AppFeaturesProvider>
+    </LocaleProvider>
+  );
+}
+
+describe("NativeProjectionDetail", () => {
+  test("shows the record as grouped rows under a large navigation title", async () => {
+    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
+    render(
+      inNativeDetail(
+        calls,
+        <NativeProjectionDetail schema={schema} screen={detailScreen} entityId="c-1" />,
+      ),
+    );
+
+    // The scroll view is there before the record is, so the system can tie the large title to it.
+    screen.getByTestId("projection-detail");
+    await waitFor(() => screen.getByTestId("projection-detail-status"));
+    expect(calls.titles).toContain("Ada Lovelace");
+    expect(screen.getByTestId("projection-detail-status").textContent).toBe("active");
+    expect(screen.getByTestId("projection-detail-subtitle").textContent).toBe("Analytical Engines");
+    expect(screen.getByTestId("projection-detail-metric-total").textContent).toContain("12");
+    expect(screen.getByTestId("projection-detail-field-email").textContent).toContain(
+      "ada@example.com",
+    );
+    expect(screen.getByTestId("projection-detail-field-email").textContent).toContain("Email");
+  });
+
+  test("a related list is one row with its count; tapping it opens the section page", async () => {
+    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
+    render(
+      inNativeDetail(
+        calls,
+        <NativeProjectionDetail schema={schema} screen={detailScreen} entityId="c-1" />,
+      ),
+    );
+
+    const row = await waitFor(() => screen.getByTestId("projection-detail-section-1"));
+    await waitFor(() => expect(row.textContent).toContain("7"));
+    expect(row.textContent).toContain("Positions");
+    fireEvent.click(row);
+
+    expect(calls.sections).toEqual([
+      { screenId: "contact-detail", entityId: "c-1", sectionId: "1", title: "Positions" },
+    ]);
+  });
+
+  test("a header action is a row and runs when pressed", async () => {
+    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
+    render(
+      inNativeDetail(
+        calls,
+        <NativeProjectionDetail schema={schema} screen={detailScreen} entityId="c-1" />,
+      ),
+    );
+
+    const action = await waitFor(() => screen.getByTestId("row-detail-action-open-account"));
+    expect(action.textContent).toContain("Open account");
+    fireEvent.click(action);
+
+    await waitFor(() => expect(calls.navigations.length).toBe(1));
+  });
+
+  test("Edit sits in the navigation bar and is no longer a row", async () => {
+    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
+    render(
+      inNativeDetail(
+        calls,
+        <NativeProjectionDetail schema={schema} screen={detailScreen} entityId="c-1" />,
+      ),
+    );
+
+    await waitFor(() => screen.getByTestId("projection-detail-status"));
+    const button = calls.specs.at(-1)?.buttons?.[0];
+    expect(button?.key).toBe("edit");
+    expect(button?.label).toBeTruthy();
+    expect(screen.queryByTestId("row-detail-action-edit")).toBeNull();
+    expect(screen.getByTestId("row-detail-action-open-account").textContent).toContain(
+      "Open account",
+    );
+    button?.onPress();
+    await waitFor(() => expect(calls.navigations.length).toBe(1));
+  });
+
+  test("the related list page lists its rows", async () => {
+    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
+    render(
+      <PrimitivesProvider value={createNativePrimitives()}>
+        {inNativeDetail(
+          calls,
+          <NativeProjectionDetail
+            schema={schema}
+            screen={detailScreen}
+            entityId="c-1"
+            sectionId="1"
+          />,
+        )}
+      </PrimitivesProvider>,
+    );
+
+    await waitFor(() => screen.getByText("Grundmiete"));
+    // The create action moves into the navigation bar as the list's own screens do.
+    await waitFor(() =>
+      expect(calls.specs.at(-1)?.buttons?.[0]).toMatchObject({ key: "create", symbol: "plus" }),
+    );
+    fireEvent.click(screen.getByText("Grundmiete"));
+    await waitFor(() => expect(calls.rowDetails.length).toBe(1));
+  });
+
+  test("header actions come after the related list rows", async () => {
+    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
+    render(
+      inNativeDetail(
+        calls,
+        <NativeProjectionDetail schema={schema} screen={detailScreen} entityId="c-1" />,
+      ),
+    );
+
+    const action = await waitFor(() => screen.getByTestId("row-detail-action-open-account"));
+    const sectionRow = screen.getByTestId("projection-detail-section-1");
+    expect(
+      sectionRow.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  test("without a navigation header (a sheet) Edit stays a row", async () => {
+    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
+    render(
+      inNativeDetail(
+        calls,
+        <NativeProjectionDetail schema={schema} screen={detailScreen} entityId="c-1" />,
+        false,
+      ),
+    );
+
+    fireEvent.click(await waitFor(() => screen.getByTestId("row-detail-action-edit")));
+    await waitFor(() => expect(calls.navigations.length).toBe(1));
+  });
+});

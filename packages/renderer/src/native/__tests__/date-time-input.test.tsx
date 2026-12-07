@@ -192,7 +192,7 @@ describe("date input with a system picker", () => {
       </WithPicker>,
     );
     expect(screen.queryByTestId("picker-date")).toBeNull();
-    await user.click(screen.getByRole("button", { name: "None" }));
+    await user.click(screen.getByRole("button", { name: "Choose" }));
     expect(onChange).toHaveBeenCalledWith("2026-06-08");
     expect(screen.getByTestId("picker-date").getAttribute("data-value")).toBe(
       "2026-06-08T00:00:00",
@@ -210,7 +210,7 @@ describe("date input with a system picker", () => {
     await user.click(screen.getByRole("button", { name: "Remove" }));
     expect(onChange).toHaveBeenCalledWith(undefined);
     expect(screen.queryByTestId("picker-date")).toBeNull();
-    screen.getByRole("button", { name: "None" });
+    screen.getByRole("button", { name: "Choose" });
   });
 
   test("a required value has no clear button", () => {
@@ -231,7 +231,7 @@ describe("date input with a system picker", () => {
         <DateHarness initial="" disabled onChange={onChange} />
       </WithPicker>,
     );
-    await user.click(screen.getByRole("button", { name: "None" }));
+    await user.click(screen.getByRole("button", { name: "Choose" }));
     expect(onChange).not.toHaveBeenCalled();
   });
 
@@ -292,7 +292,7 @@ describe("timestamp input with a system picker", () => {
         <TimestampHarness initial="" onChange={utc} />
       </WithPicker>,
     );
-    await user.click(screen.getByRole("button", { name: "None" }));
+    await user.click(screen.getByRole("button", { name: "Choose" }));
     expect(new Date(lastEmit(utc) ?? "").getTime()).toBe(new Date(2026, 5, 8, 15, 0).getTime());
     cleanup();
     const wall = mock<Emit<string | undefined>>(() => {});
@@ -301,7 +301,7 @@ describe("timestamp input with a system picker", () => {
         <TimestampHarness initial="" wallClock onChange={wall} />
       </WithPicker>,
     );
-    await user.click(screen.getByRole("button", { name: "None" }));
+    await user.click(screen.getByRole("button", { name: "Choose" }));
     expect(wall).toHaveBeenCalledWith("2026-06-08T15:00");
   });
 

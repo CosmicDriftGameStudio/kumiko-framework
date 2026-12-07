@@ -1,6 +1,7 @@
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { type MenuAction, MenuView } from "@react-native-menu/menu";
+import SegmentedControl from "@react-native-segmented-control/segmented-control";
 import { type ComponentProps, type ReactNode, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -17,6 +18,8 @@ import { sfSymbolFor } from "./symbols.ts";
 type DateTimePickerControlProps = ComponentProps<
   NonNullable<NativeSystemControls["DateTimePicker"]>
 >;
+
+type SegmentedControlProps = ComponentProps<NonNullable<NativeSystemControls["SegmentedControl"]>>;
 
 const SWIPE_ACTION_WIDTH = 96;
 const SWIPE_EDGE_GAP = 16;
@@ -175,6 +178,22 @@ function IosDateTimePicker({
   );
 }
 
+function IosSegmentedControl({
+  values,
+  selectedIndex,
+  onChange,
+  accessibilityLabel,
+}: SegmentedControlProps): ReactNode {
+  return (
+    <SegmentedControl
+      values={[...values]}
+      selectedIndex={selectedIndex}
+      onChange={({ nativeEvent }) => onChange(nativeEvent.selectedSegmentIndex)}
+      {...(accessibilityLabel !== undefined && { accessibilityLabel })}
+    />
+  );
+}
+
 function IosRoot({ children }: { readonly children: ReactNode }): ReactNode {
   return <GestureHandlerRootView style={styles.fill}>{children}</GestureHandlerRootView>;
 }
@@ -185,5 +204,6 @@ export const iosSystemControls: NativeSystemControls = {
   SwipeRow: IosSwipeRow,
   haptic: (kind) => HapticFeedback.trigger(HAPTIC_TYPE[kind]),
   DateTimePicker: IosDateTimePicker,
+  SegmentedControl: IosSegmentedControl,
   Root: IosRoot,
 };

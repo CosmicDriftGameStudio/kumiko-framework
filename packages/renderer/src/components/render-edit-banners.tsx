@@ -3,6 +3,7 @@ import { ErrorReference } from "../app/error-reference.tsx";
 import { unprocessableReasonText } from "../app/write-failed-error.ts";
 import { formatWhen } from "../format-when.ts";
 import type { DispatcherError, FormValues } from "../headless/index.ts";
+import { AllRequiredHint } from "./all-required-hint.tsx";
 import { tabIdAt } from "./render-edit-helpers.tsx";
 import { isDispatcherRejection } from "./render-edit-logic.ts";
 import type { RenderEditModel } from "./render-edit-render-model.ts";
@@ -11,12 +12,7 @@ import type { RenderEditState } from "./use-render-edit-state.ts";
 export function renderAllRequiredHint<TValues extends FormValues, TCtx>({
   engine: { state },
 }: RenderEditModel<TValues, TCtx>): ReactNode {
-  const { Text } = state.primitives;
-  return (
-    <Text variant="muted" testId="render-edit-all-required-hint">
-      {state.translate("kumiko.form.all-required")}
-    </Text>
-  );
+  return <AllRequiredHint>{state.translate("kumiko.form.all-required")}</AllRequiredHint>;
 }
 
 export function renderDraftPicker<TValues extends FormValues, TCtx>({

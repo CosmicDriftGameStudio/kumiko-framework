@@ -41,8 +41,6 @@ import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx
 
 type SheetRoutes = { anchor: undefined; sheet: { sheetId: string } };
 
-const Stack = createNativeStackNavigator<SheetRoutes>();
-
 const systemSheetStyles = createThemedStyles((colors) =>
   StyleSheet.create({
     // The stack takes no room: only its modal screen shows, over everything.
@@ -207,6 +205,9 @@ function ActiveSheetStackHost({ children }: { readonly children: ReactNode }): R
   const theme = useNativeTheme();
   const navigationTheme = useMemo(() => navigationThemeOf(theme), [theme]);
   const navRef = useNavigationContainerRef<SheetRoutes>();
+  // Created at mount, not at import: a navigator built at import keeps the navigation it saw
+  // then, while the container resolves at render, and the two must come from the same module.
+  const [Stack] = useState(() => createNativeStackNavigator<SheetRoutes>());
   const ready = useRef(false);
   const waiting = useRef<readonly string[] | undefined>(undefined);
   const [stack] = useState(() =>

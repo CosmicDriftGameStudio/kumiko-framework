@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useContext } from "react";
 import type { ListRowViewModel } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { DataTableRowAction } from "../primitives.tsx";
+import { InsetListContext } from "./detail-section-context.ts";
 import type { NativeTheme } from "./palette.ts";
 import { triggerWithConfirm, useReportRowFailure } from "./row-actions.ts";
 import { type SystemSwipeAction, useSystemControls } from "./system-controls.ts";
@@ -49,6 +50,7 @@ export function RowSwipe({
   const { SwipeRow, Symbol: SymbolControl } = useSystemControls();
   const t = useTranslation();
   const theme = useNativeTheme();
+  const restFill = useContext(InsetListContext) ? theme.card : theme.background;
   const reportFailure = useReportRowFailure();
   // A swipe offers only what can run now: a capsule cannot look disabled.
   const picked = pickSwipeActions(actions.filter((action) => action.isDisabled?.(row) !== true));
@@ -57,7 +59,7 @@ export function RowSwipe({
   const primary = picked.find((action) => action.style !== "danger");
   return (
     <SwipeRow
-      fill={{ rest: theme.background, swiped: theme.borderStrong }}
+      fill={{ rest: restFill, swiped: theme.borderStrong }}
       actions={picked.map((action) => {
         const look = swipeLookOf(action, action === primary, theme);
         return {

@@ -1,36 +1,6 @@
 import type { ReactNode } from "react";
+import { safeStringify } from "../../headless/format/safe-json.ts";
 import type { JsonViewProps } from "../../index.ts";
-
-// Recursive pre-pass (not JSX) that turns `value` into a JSON.stringify-safe
-// plain structure: BigInt → string, and a real ancestor-path cycle check
-// (not a global "seen" set — a value referenced twice via two different,
-// non-circular paths must still render twice, not collapse to "[Circular]").
-function toSafeJson(value: unknown, ancestors: readonly unknown[] = []): unknown {
-  if (typeof value === "bigint") return `${value.toString()}n`;
-  if (typeof value !== "object" || value === null) return value;
-  if (ancestors.includes(value)) return "[Circular]";
-  const nextAncestors = [...ancestors, value];
-  if (Array.isArray(value)) return value.map((item) => toSafeJson(item, nextAncestors));
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(value)) out[k] = toSafeJson(v, nextAncestors);
-  return out;
-}
-
-// A broken audit/log payload must not take the whole screen down with it —
-// double try/catch so even a throwing getter on the input falls back to a
-// plain string instead of propagating.
-function safeStringify(value: unknown, indent: number): string {
-  try {
-    const json = JSON.stringify(toSafeJson(value), null, indent);
-    return json ?? String(value);
-  } catch {
-    try {
-      return String(value);
-    } catch {
-      return "[unserializable value]";
-    }
-  }
-}
 
 type TokenKind = "key" | "string" | "number" | "boolean" | "null";
 
