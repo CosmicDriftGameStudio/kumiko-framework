@@ -29,17 +29,47 @@
 
 </details>
 
-## See it in action
+## What's new
 
-[Show Pony](https://show-pony.kumiko.rocks) is a multi-tenant RSVP app built entirely on Kumiko.
-Tutorial: [docs.kumiko.rocks/en/show-pony](https://docs.kumiko.rocks/en/show-pony/) · Source: [show-pony](https://github.com/CosmicDriftGameStudio/show-pony)
+### Native iPhone app from the same schema (preview)
 
-| Public invite (no account) | Host dashboard (schema-driven) | Platform ops (multi-tenant) |
-|:---:|:---:|:---:|
-| ![Public RSVP page](docs/readme/show-pony-public-rsvp.png) | ![Host events list](docs/readme/show-pony-host-events.png) | ![Platform overview](docs/readme/show-pony-platform.png) |
+You write no second app for the iPhone. An empty app shell fetches the schema from the server and renders every declared screen with the iPhone's own controls. The same shell already runs two apps, publicstatus and Veridom. Web on the left, iPhone on the right, both from one schema (German UI):
 
-These are the same screenshots [docs.kumiko.rocks](https://docs.kumiko.rocks/en/show-pony/) uses, taken by the Playwright matrix in show-pony.
-After UI changes, run `cd show-pony && bun run screenshots`, copy the result to `kumiko-platform/apps/docs/public/screenshots/show-pony/`, then run `bun run sync:readme-screenshots` in this repo.
+| Web | iPhone |
+|:---:|:---:|
+| <img src="docs/readme/native-publicstatus-web.jpg" width="640" alt="publicstatus: new incident form on the web"> | <img src="docs/readme/native-publicstatus-iphone.jpg" width="200" alt="The same form in the iPhone app"> |
+| <img src="docs/readme/native-veridom-web.jpg" width="640" alt="Veridom: lease contract on the web"> | <img src="docs/readme/native-veridom-iphone.jpg" width="200" alt="The same detail page in the iPhone app"> |
+
+Forms, sheets, dialogs, record pages and dark mode run on `main`. A hand-built screen gets a native version or an "Open in browser" page. Not published yet, Android follows later ([plan](docs/plans/native-app-aus-dem-schema.md), [tracking](https://github.com/CosmicDriftGameStudio/kumiko-framework/issues/4480)).
+
+### AI assistant (Kumiko Enterprise)
+
+The assistant proposes a plan, a person reviews each step, and nothing runs before approval. Each step shows a traffic light, the assistant keeps working in the background with one member's rights, rebuilds document templates from a PDF and lists every AI call with its cache share. Example: the Veridom inbox turns a tenant's mail into a case, a tradesperson order and a reply.
+
+![Veridom inbox: an incoming mail, the AI's plan with one light per step](docs/readme/ai-assistant-veridom-inbox.jpg)
+
+### Timeline Murder: an AI pipeline on Kumiko
+
+[Timeline Murder](https://timelinemurder.de) is a detective game with an Expo app and Kumiko as the server. Its cases come out of an AI pipeline: every text step writes three variants, checks them against rules and lets three judges pick one. Cases and app exist in nine languages. The back office plans seasons and events on a schedule that flags gaps, built with the new `timeline` screen type.
+
+| Pipeline | App |
+|:---:|:---:|
+| <img src="docs/readme/timeline-murder-pipeline.svg" width="520" alt="Pipeline from schedule to published case: three variants, rule check, three judges, puzzle generator, media, review"> | <img src="docs/readme/timeline-murder-app-case.jpg" width="260" alt="A 1924 case in the app"> |
+
+![Back-office schedule (German UI): seasons, events and gaps by quarter](docs/readme/timeline-murder-schedule.jpg)
+
+### Try what's next
+
+Every merge to `main` ships as a pre-release on the `next` channel: Help Center, the `timeline` screen type, sign-in with a mail code, mail as a second factor and passkeys. Bump all Kumiko packages together:
+
+```bash
+bun add \
+  @cosmicdrift/kumiko-framework@next \
+  @cosmicdrift/kumiko-bundled-features@next \
+  @cosmicdrift/kumiko-renderer@next
+```
+
+More on [kumiko.rocks/updates](https://kumiko.rocks/updates/).
 
 ## What it does
 
@@ -179,6 +209,18 @@ The event log is the audit trail: every write appends to `kumiko_events`
 inside the handler transaction. Search indexing and realtime updates run
 after commit through the dispatcher, outside the request's transaction.
 
+## Tutorial app: Show Pony
+
+[Show Pony](https://show-pony.kumiko.rocks) is a multi-tenant RSVP app built entirely on Kumiko.
+Tutorial: [docs.kumiko.rocks/en/show-pony](https://docs.kumiko.rocks/en/show-pony/) · Source: [show-pony](https://github.com/CosmicDriftGameStudio/show-pony)
+
+| Public invite (no account) | Host dashboard (schema-driven) | Platform ops (multi-tenant) |
+|:---:|:---:|:---:|
+| ![Public RSVP page](docs/readme/show-pony-public-rsvp.png) | ![Host events list](docs/readme/show-pony-host-events.png) | ![Platform overview](docs/readme/show-pony-platform.png) |
+
+These are the same screenshots [docs.kumiko.rocks](https://docs.kumiko.rocks/en/show-pony/) uses, taken by the Playwright matrix in show-pony.
+After UI changes, run `cd show-pony && bun run screenshots`, copy the result to `kumiko-platform/apps/docs/public/screenshots/show-pony/`, then run `bun run sync:readme-screenshots` in this repo.
+
 ## Live apps
 
 | App | What it shows | Links |
@@ -208,7 +250,7 @@ A minor version already means a breaking change. The beta starts in January 2027
 
 Used in production at [publicstatus.eu](https://publicstatus.eu), [offlot.app](https://offlot.app), [cashcolt.kumiko.rocks](https://cashcolt.kumiko.rocks) and [timelinemurder.de](https://timelinemurder.de).
 
-In progress: a native iOS app built from the same schema as the web UI, without a second app to write. The goal is that every declared screen renders with the iPhone's own controls; sign-in, forms, sheets, dialogs and record pages already do on `main`. A hand-built screen gets a native version or an "Open in browser" page. Not published yet, Android follows later ([plan](docs/plans/native-app-aus-dem-schema.md), [tracking](https://github.com/CosmicDriftGameStudio/kumiko-framework/issues/4480)).
+In progress: a native iPhone app from the same schema as the web UI (see [What's new](#whats-new)).
 
 ## Join in
 
