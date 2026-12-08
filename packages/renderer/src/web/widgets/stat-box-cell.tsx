@@ -15,6 +15,8 @@ type StatBoxCellProps = {
   readonly label: string;
   /** Replaces `label` in the one-line phone variant. */
   readonly narrowLabel?: string;
+  /** `narrowLabel` already states the number (a `{count}` plural form), so the value is left out. */
+  readonly narrowLabelHasCount?: boolean;
   readonly value: string;
   readonly sub?: string;
   readonly subTone?: StatTone;
@@ -31,6 +33,7 @@ type StatBoxCellProps = {
 export function StatBoxCell({
   label,
   narrowLabel,
+  narrowLabelHasCount = false,
   value,
   sub,
   subTone,
@@ -46,7 +49,9 @@ export function StatBoxCell({
     <StatLinkFrame link={link} testId={testId}>
       {belowSm ? (
         <span data-testid={testId} className="whitespace-nowrap text-sm">
-          <span className="font-semibold tabular-nums text-foreground">{value}</span>{" "}
+          {narrowLabelHasCount ? null : (
+            <span className="font-semibold tabular-nums text-foreground">{value} </span>
+          )}
           <span className="text-foreground">{narrowLabel ?? label}</span>
         </span>
       ) : (

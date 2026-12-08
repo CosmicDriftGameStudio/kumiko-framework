@@ -31,7 +31,8 @@ function isFiniteCount(value: unknown): value is number {
 function pluralFormText(forms: PluralForms, locale: string, count: unknown): string {
   if (!isFiniteCount(count)) return forms.other;
   const rules = pluralRulesFor(locale);
-  if (rules === null) return forms.other;
+  // Hermes on iOS ships Intl without PluralRules; "exactly 1 is one" covers en/de/es/it, French 0 falls back to `other`.
+  if (rules === null) return count === 1 && forms.one !== undefined ? forms.one : forms.other;
   const category = rules.select(count);
   return forms[category] ?? forms.other;
 }

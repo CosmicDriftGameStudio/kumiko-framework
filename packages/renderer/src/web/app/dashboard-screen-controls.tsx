@@ -1,5 +1,6 @@
 import type { DashboardScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactNode } from "react";
+import { timeRangeParams } from "../../app/dashboard-time-range.ts";
 import type { Translate } from "../../headless/index.ts";
 import { useLocale, useNav, usePrimitives, useQuery, useTranslation } from "../../index.ts";
 import { ModeSwitch } from "../widgets/mode-switch.tsx";
@@ -66,11 +67,9 @@ export function useTimeRange(
   const timeRange = screen.timeRange;
   if (timeRange === undefined) return { params: {}, control: null };
   const fromUrl = nav.searchParams[timeRange.id];
-  const value = timeRange.options.find((o) => o.value === fromUrl)?.value ?? timeRange.default;
+  const { value, params } = timeRangeParams(timeRange, fromUrl, resolver.timeZone());
   return {
-    // Metric buckets are cut server-side; without the user's zone they default
-    // to UTC while the axis labels are formatted in the user's zone.
-    params: { [timeRange.id]: value, timeZone: resolver.timeZone() },
+    params,
     control: (
       <ModeSwitch
         value={value}

@@ -1,0 +1,223 @@
+import type {
+  DashboardPanelDefinition,
+  DashboardStatPanel,
+} from "@cosmicdrift/kumiko-framework/ui-types";
+import { type ReactNode, useContext, useEffect } from "react";
+import { ScrollView, type StyleProp, StyleSheet, Text, View, type ViewStyle } from "react-native";
+import type { DashboardBodyProps } from "../app/dashboard-body.tsx";
+import { dashboardDescription } from "../app/dashboard-description.ts";
+import { panelsInNarrowOrder } from "../app/dashboard-narrow-order.ts";
+import type { ScreenParams } from "../app/dashboard-panel-payload.ts";
+import { resolveRefreshIntervalMs } from "../app/dashboard-refresh.ts";
+import type { Translate } from "../headless/index.ts";
+import { lastSegment, useTranslation } from "../index.ts";
+import { type DashboardBlock, dashboardBlocksOf } from "./dashboard-blocks.ts";
+import { FeedPanel, GroupHeading, ListPanel } from "./dashboard-panel-rows.tsx";
+import {
+  DashboardRefreshProvider,
+  useNativeScreenParams,
+  VisibleWhenGate,
+} from "./dashboard-queries.tsx";
+import { StatBoardProvider } from "./dashboard-stat-board.tsx";
+import { StatTileGrid } from "./dashboard-stat-tiles.tsx";
+import { HomeStatusCard } from "./dashboard-status-card.tsx";
+import { TextPanel } from "./dashboard-text-panel.tsx";
+import { HomeDashboardContext } from "./home-screen-context.ts";
+import { useIsWideLayout } from "./layout-helpers.tsx";
+import { fontFamilyStyle } from "./palette.ts";
+import { ReportGap } from "./placeholders.tsx";
+import { ScreenHeaderContext } from "./screen-header.ts";
+import { shellStyles } from "./shell-styles.ts";
+import { createThemedStyles, useThemedStyles } from "./theme.tsx";
+
+export type NativeDashboardBodyProps = DashboardBodyProps & {
+  /** The start page: sums the stat tiles up in a status card on top. */
+  readonly asHome?: boolean;
+  /** Drawn inside a parent scroll view (the start page) instead of scrolling itself. */
+  readonly embedded?: boolean;
+};
+
+const bodyStyles = createThemedStyles((colors) =>
+  StyleSheet.create({
+    footnote: {
+      paddingHorizontal: 32,
+      paddingBottom: 8,
+      fontSize: 13,
+      color: colors.mutedForeground,
+      ...fontFamilyStyle(colors.fontFamily),
+    },
+    bottom: { height: 32 },
+  }),
+);
+
+// Panels without a native drawing say so in the dev footer instead of vanishing.
+const UNDRAWN_PANEL_GAP: Readonly<Partial<Record<DashboardPanelDefinition["kind"], string>>> = {
+  chart: "dashboard-chart",
+  "progress-list": "dashboard-progress-list",
+  custom: "dashboard-custom",
+  screen: "dashboard-screen",
+};
+
+function PanelView({
+  panel,
+  screenParams,
+  translate,
+  narrow,
+}: {
+  readonly panel: DashboardPanelDefinition;
+  readonly screenParams: ScreenParams;
+  readonly translate: Translate;
+  readonly narrow: boolean;
+}): ReactNode {
+  switch (panel.kind) {
+    case "list":
+      return <ListPanel panel={panel} screenParams={screenParams} translate={translate} />;
+    case "feed":
+      return <FeedPanel panel={panel} screenParams={screenParams} translate={translate} />;
+    case "text":
+      return (
+        <TextPanel
+          panel={panel}
+          label={panel.label === undefined ? undefined : translate(panel.label)}
+          narrow={narrow}
+          translate={translate}
+        />
+      );
+    case "stat":
+    case "stat-group":
+      return null;
+    case "chart":
+    case "progress-list":
+    case "custom":
+    case "screen":
+      return <ReportGap name={UNDRAWN_PANEL_GAP[panel.kind] ?? panel.kind} />;
+  }
+}
+
+function BlockView({
+  block,
+  withStatus,
+  statusStats,
+  screenParams,
+  translate,
+  narrow,
+}: {
+  readonly block: DashboardBlock;
+  readonly withStatus: boolean;
+  readonly statusStats: readonly DashboardStatPanel[];
+  readonly screenParams: ScreenParams;
+  readonly translate: Translate;
+  readonly narrow: boolean;
+}): ReactNode {
+  if (block.kind === "panel") {
+    return (
+      <VisibleWhenGate panel={block.panel} screenParams={screenParams}>
+        <PanelView
+          panel={block.panel}
+          screenParams={screenParams}
+          translate={translate}
+          narrow={narrow}
+        />
+      </VisibleWhenGate>
+    );
+  }
+  const grid = (
+    <View testID={`dashboard-panel-${block.id}`}>
+      {block.label === undefined ? null : <GroupHeading title={translate(block.label)} />}
+      {withStatus ? <HomeStatusCard stats={statusStats} /> : null}
+      <StatTileGrid
+        stats={block.stats}
+        columns={block.columns}
+        screenParams={screenParams}
+        translate={translate}
+      />
+    </View>
+  );
+  return block.gate === undefined ? (
+    grid
+  ) : (
+    <VisibleWhenGate panel={block.gate} screenParams={screenParams}>
+      {grid}
+    </VisibleWhenGate>
+  );
+}
+
+function Scroller({
+  embedded,
+  testID,
+  style,
+  children,
+}: {
+  readonly embedded: boolean;
+  readonly testID: string;
+  readonly style: StyleProp<ViewStyle>;
+  readonly children: ReactNode;
+}): ReactNode {
+  return embedded ? (
+    <View testID={testID}>{children}</View>
+  ) : (
+    <ScrollView testID={testID} style={style} contentInsetAdjustmentBehavior="automatic">
+      {children}
+    </ScrollView>
+  );
+}
+
+export function NativeDashboardBody({
+  screen,
+  translate,
+  asHome,
+  embedded = false,
+}: NativeDashboardBodyProps): ReactNode {
+  const t = useTranslation();
+  const homeDashboardId = useContext(HomeDashboardContext);
+  const isHome =
+    asHome ?? (homeDashboardId !== undefined && homeDashboardId === lastSegment(screen.id));
+  const tr = translate ?? t;
+  const styles = useThemedStyles(bodyStyles);
+  const shell = useThemedStyles(shellStyles);
+  const header = useContext(ScreenHeaderContext);
+  useEffect(() => header?.enableLargeTitle(), [header]);
+  const { screenParams, recordMissing } = useNativeScreenParams(screen);
+  const wide = useIsWideLayout();
+  const panels = panelsInNarrowOrder(screen.panels, !wide).filter(
+    (panel) => wide || panel.hideOnNarrow !== true,
+  );
+  const blocks = dashboardBlocksOf(panels);
+  const statusBlocks = blocks.filter((block) => block.kind === "stats");
+  const firstStatsBlock = statusBlocks[0];
+  // Only the leading group speaks for the app's state; later groups (e.g. operations figures)
+  // must not turn the start page red while the product itself is fine.
+  const statusStats = firstStatsBlock?.stats ?? [];
+  const description = dashboardDescription(screen, tr);
+  const gaps = [
+    screen.filter === undefined ? undefined : "dashboard-filter",
+    screen.headerActions === undefined ? undefined : "dashboard-header-actions",
+    screen.record?.query === undefined ? undefined : "dashboard-record",
+  ].filter((name) => name !== undefined);
+  return (
+    <DashboardRefreshProvider intervalMs={resolveRefreshIntervalMs(screen.refresh, null)}>
+      <StatBoardProvider>
+        <Scroller embedded={embedded} testID={`dashboard-${screen.id}`} style={shell.fill}>
+          {description === undefined ? null : <Text style={styles.footnote}>{description}</Text>}
+          {gaps.map((name) => (
+            <ReportGap key={name} name={name} />
+          ))}
+          {recordMissing
+            ? null
+            : blocks.map((block) => (
+                <BlockView
+                  key={block.kind === "stats" ? block.id : block.panel.id}
+                  block={block}
+                  withStatus={isHome && block === firstStatsBlock}
+                  statusStats={statusStats}
+                  screenParams={screenParams}
+                  translate={tr}
+                  narrow={!wide}
+                />
+              ))}
+          <View style={styles.bottom} />
+        </Scroller>
+      </StatBoardProvider>
+    </DashboardRefreshProvider>
+  );
+}

@@ -59,6 +59,8 @@ import type {
   DashboardScreenPanel,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactNode } from "react";
+import { dashboardDescription } from "../../app/dashboard-description.ts";
+import { panelsInNarrowOrder } from "../../app/dashboard-narrow-order.ts";
 import { screenTitleKey } from "../../app/shell-breadcrumb.ts";
 import type { Translate } from "../../headless/index.ts";
 import {
@@ -74,7 +76,6 @@ import { useIsBelowSmViewport } from "../primitives/use-narrow-viewport.ts";
 import {
   buildScopeBadge,
   type DashboardHeaderModel,
-  dashboardDescription,
   recordTitleText,
   renderActionErrorBanner,
   renderDescriptionAndNotice,
@@ -89,7 +90,6 @@ import { DashboardHeaderCsvActions } from "./dashboard-header-csv.tsx";
 import { DashboardHeaderNavigation } from "./dashboard-header-navigation.tsx";
 import { ListPanelBody } from "./dashboard-list-panel.tsx";
 import { HiddenOnNarrow } from "./dashboard-narrow-gate.tsx";
-import { panelsInNarrowOrder } from "./dashboard-narrow-order.ts";
 import { DashboardPanelGrid } from "./dashboard-panel-columns.tsx";
 import {
   ChartPanelBody,

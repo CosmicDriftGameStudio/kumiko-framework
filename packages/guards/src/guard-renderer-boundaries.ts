@@ -119,6 +119,12 @@ const FORBIDDEN_JSX_TAG = /(^|\s|>|\()<([a-z][a-zA-Z0-9-]*)(?=[\s/>]|$)/g;
 // the shared layer expresses the same look as a typed primitive prop.
 const ARBITRARY_SELECTOR_VARIANT = /\[&/;
 
+// Array methods the phone's Hermes engine lacks (ES2023): the code runs there without a
+// polyfill, so a call is a runtime TypeError that tsc (lib ES2023+) and the web build do not show.
+// Array#with is left out on purpose: Temporal's .with({...}) in native/date-time-value.ts is indistinguishable by regex.
+const HERMES_MISSING_ARRAY_METHODS =
+  /\.(?:toSorted|toReversed|toSpliced|findLast|findLastIndex)\s*\(/;
+
 // Subtrees of packages/renderer/src that carry only the import rules.
 const IMPORT_RULES_ONLY_DIRS = ["headless", "flow-diagram", "live"] as const;
 
@@ -207,6 +213,11 @@ function lineRuleNames(line: string): string[] {
   }
   for (const jsxMatch of line.matchAll(FORBIDDEN_JSX_TAG)) {
     rules.push(`forbidden-jsx-tag (<${jsxMatch[2]}>)`);
+  }
+  if (HERMES_MISSING_ARRAY_METHODS.test(line)) {
+    rules.push(
+      "hermes-missing-array-method (ES2023 array method; use a spread copy with sort/reverse/splice, or find on a reversed copy)",
+    );
   }
   if (ARBITRARY_SELECTOR_VARIANT.test(line)) {
     rules.push(

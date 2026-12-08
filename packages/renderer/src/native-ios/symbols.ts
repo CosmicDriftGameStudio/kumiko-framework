@@ -103,6 +103,7 @@ const SF_SYMBOL_BY_KEY = {
   "plus-circle-fill": "plus.circle.fill",
   "x-circle-fill": "xmark.circle.fill",
   waveform: "waveform",
+  "sidebar-left": "sidebar.left",
   globe: "globe",
 } as const satisfies Readonly<Record<NativeSymbolName, SFSymbol>>;
 

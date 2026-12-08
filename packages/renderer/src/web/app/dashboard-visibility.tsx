@@ -11,47 +11,17 @@ import {
   useMemo,
   useState,
 } from "react";
+import type { ScreenParams } from "../../app/dashboard-panel-payload.ts";
+import { panelVisibilityGate, type VisibilityGate } from "../../app/dashboard-visibility-gate.ts";
 import { evalVisibleWhen, type UseQueryResult } from "../../index.ts";
 import { cn } from "../lib/cn.ts";
-import { PanelError, type ScreenParams, useDashboardQuery } from "./dashboard-shared.tsx";
+import { PanelError, useDashboardQuery } from "./dashboard-shared.tsx";
 
 type VisibilityQueryResult = UseQueryResult<Readonly<Record<string, unknown>>>;
 
 export type VisibilityQueryResults = ReadonlyMap<string, VisibilityQueryResult>;
 
 export const VisibilityQueryContext = createContext<VisibilityQueryResults>(new Map());
-
-export type VisibilityGate = {
-  readonly key: string;
-  readonly query: string;
-  readonly payload: Readonly<Record<string, unknown>>;
-};
-
-export const NO_GATE_PAYLOAD: Readonly<Record<string, unknown>> = {};
-
-export function visibilityGate(
-  query: string,
-  payload: Readonly<Record<string, unknown>>,
-): VisibilityGate {
-  return { key: `${query}|${JSON.stringify(payload)}`, query, payload };
-}
-
-// Embedded screens carry no screen filter; in-grid panels pass the filter
-// (unless ignoreScreenFilter, never for a stat-group) and the time range.
-function panelVisibilityGate(
-  panel: DashboardPanelDefinition,
-  screenParams: ScreenParams,
-): VisibilityGate | undefined {
-  if (panel.visibleWhen === undefined) return undefined;
-  if (panel.kind === "screen") return visibilityGate(panel.visibleWhen.query, NO_GATE_PAYLOAD);
-  const dropsFilter =
-    panel.kind !== "stat-group" && panel.kind !== "custom" && panel.ignoreScreenFilter === true;
-  return visibilityGate(panel.visibleWhen.query, {
-    ...(dropsFilter ? {} : screenParams.filterParams),
-    ...screenParams.rangeParams,
-    ...screenParams.recordParams,
-  });
-}
 
 // One live query per distinct gate (query + payload), shared by every panel
 // that gates on it — N panels on the same status query would otherwise each

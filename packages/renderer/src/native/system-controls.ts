@@ -1,6 +1,7 @@
 import type { NavIconKey } from "@cosmicdrift/kumiko-types/nav-icon";
 import type { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { type ComponentType, createContext, type ReactNode, useContext } from "react";
+import type { SFSymbol } from "sf-symbols-typescript";
 
 /** Neutral symbol keys: the menu icon vocabulary plus the one the core draws itself; the binding maps them to its glyphs. */
 export type NativeSymbolName =
@@ -9,7 +10,8 @@ export type NativeSymbolName =
   | "chevron-up-down"
   | "plus-circle-fill"
   | "x-circle-fill"
-  | "waveform";
+  | "waveform"
+  | "sidebar-left";
 
 export type SystemMenuAction = {
   readonly id: string;
@@ -18,6 +20,10 @@ export type SystemMenuAction = {
   /** Shown with a check mark. */
   readonly checked?: boolean;
   readonly disabled?: boolean;
+  /** Shown beneath the title. */
+  readonly subtitle?: string;
+  /** Entries of one section stand together under this title. */
+  readonly section?: string;
   /** Neutral symbol key. */
   readonly symbol?: string;
 };
@@ -109,6 +115,15 @@ export type NativeSystemControls = {
     readonly size: number;
     readonly color: string;
   }>;
+  /** The SF Symbol of a neutral key, for the native header's menu items, which take names instead of drawn glyphs. */
+  readonly sfSymbolFor?: (key: string) => SFSymbol | undefined;
+  /** Two columns the system lays out: a sidebar with its own header and a detail beside it. The core draws its own columns without it. */
+  readonly Split?: ComponentType<{
+    readonly sidebar: ReactNode;
+    readonly detail: ReactNode;
+  }>;
+  /** Wraps each screen of the detail column next to a `Split`, keeping it clear of a sidebar that floats over it. */
+  readonly SplitInset?: ComponentType<{ readonly children: ReactNode }>;
   /** An inline system date or time button, in the device zone; mode "date" ignores the time of the value. */
   readonly DateTimePicker?: ComponentType<{
     readonly value: Temporal.PlainDateTime;

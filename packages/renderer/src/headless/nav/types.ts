@@ -35,6 +35,8 @@ export type NavNode = {
   // Starts closed (with `collapsible`) until the user or the active screen decides otherwise.
   readonly collapsedByDefault?: true;
   readonly badge?: NavBadgeDefinition;
+  // The native shell opens this entry first when its screen is a dashboard.
+  readonly home?: boolean;
   // A pure group drawn as a static, non-clickable heading at any level.
   readonly display?: "heading";
   readonly mergedScreens?: readonly NavMergedScreen[];

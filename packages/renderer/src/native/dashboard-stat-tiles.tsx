@@ -1,0 +1,254 @@
+import type { DashboardStatPanel } from "@cosmicdrift/kumiko-framework/ui-types";
+import { type ReactNode, useEffect } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { countedLabelOf } from "../app/counted-label.ts";
+import { dashboardNavigationParts } from "../app/dashboard-navigation-target.ts";
+import type { ScreenParams } from "../app/dashboard-panel-payload.ts";
+import { panelPayload } from "../app/dashboard-panel-payload.ts";
+import { statToneOf } from "../app/dashboard-stat-tone.ts";
+import { resolveDashboardText } from "../app/dashboard-text.ts";
+import { type NavApi, useNav } from "../app/nav.tsx";
+import { namedFilterNavigateAllows, navigateTargetAllows } from "../app/screen-access.ts";
+import type { Translate } from "../headless/index.ts";
+import { useAppFeatures, useUserRoles } from "../index.ts";
+import { useNativeDashboardFormats } from "./dashboard-format.ts";
+import { useDashboardQuery, VisibleWhenGate } from "./dashboard-queries.tsx";
+import { useStatBoard } from "./dashboard-stat-board.tsx";
+import { useIsWideLayout } from "./layout-helpers.tsx";
+import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { ControlSymbol } from "./system-symbol.tsx";
+import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
+import { type NativeToneName, toneFill } from "./tone-colors.ts";
+
+export const SYMBOL_ON_FILL = "#ffffff";
+const TILE_GAP = 12;
+const MAX_WIDE_COLUMNS = 4;
+const PHONE_COLUMNS = 2;
+
+const tileStyles = createThemedStyles((colors) => {
+  const font = fontFamilyStyle(colors.fontFamily);
+  return StyleSheet.create({
+    grid: { flexDirection: "row", flexWrap: "wrap", marginHorizontal: 16 - TILE_GAP / 2 },
+    // The cell stretches to the tallest tile of its row; the tile fills it.
+    cell: { padding: TILE_GAP / 2, flexDirection: "column" },
+    pressFill: { flexGrow: 1 },
+    card: {
+      flexGrow: 1,
+      minHeight: 96,
+      justifyContent: "space-between",
+      gap: 10,
+      padding: 14,
+      backgroundColor: colors.card,
+      borderRadius: radiusScale(colors.radius).xl + 6,
+    },
+    top: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between" },
+    symbol: {
+      width: 32,
+      height: 32,
+      borderRadius: 16,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    number: { flexShrink: 1, fontSize: 32, fontWeight: "700", color: colors.foreground, ...font },
+    labelRow: { flexDirection: "row", alignItems: "center", gap: 2 },
+    label: { flexShrink: 1, fontSize: 13, color: colors.mutedForeground, ...font },
+    sub: { fontSize: 12, color: colors.mutedForeground, ...font },
+  });
+});
+
+function useStatNavigateAllowed(): (stat: DashboardStatPanel) => boolean {
+  const appFeatures = useAppFeatures();
+  const userRoles = useUserRoles();
+  return ({ navigate }) =>
+    navigate === undefined ||
+    (navigateTargetAllows({ screen: navigate.screen }, appFeatures, userRoles) &&
+      namedFilterNavigateAllows(navigate, appFeatures, userRoles));
+}
+
+function statLabelOf(
+  stat: DashboardStatPanel,
+  record: Readonly<Record<string, unknown>>,
+  numeric: number | undefined,
+  wide: boolean,
+  translate: Translate,
+): string {
+  const dynamicLabel = stat.labelField === undefined ? undefined : record[stat.labelField];
+  if (typeof dynamicLabel === "string" && dynamicLabel !== "") return dynamicLabel;
+  if (!wide && stat.labelNarrow !== undefined) {
+    return translate(stat.labelNarrow, numeric === undefined ? {} : { count: numeric });
+  }
+  return translate(stat.label);
+}
+
+// The tile is on the board while mounted; its figure is reported once the query answered.
+function useStatReport(
+  stat: DashboardStatPanel,
+  answered: boolean,
+  numeric: number | undefined,
+  tone: ReturnType<typeof statToneOf>,
+  translate: Translate,
+): void {
+  const { report, register, forget } = useStatBoard();
+  const { text: label, hasCount: labelHasCount } = countedLabelOf(
+    translate,
+    stat.narrowLabel ?? stat.label,
+    numeric,
+  );
+  useEffect(() => {
+    register(stat.id);
+    return () => forget(stat.id);
+  }, [stat.id, register, forget]);
+  useEffect(() => {
+    if (answered) {
+      report(stat.id, { value: numeric, tone, label, labelHasCount, answeredAtMs: Date.now() });
+    }
+  }, [answered, stat.id, numeric, tone, label, labelHasCount, report]);
+}
+
+// A tone lights the symbol only while there is something to count.
+function activeToneOf(
+  tone: ReturnType<typeof statToneOf>,
+  numeric: number | undefined,
+): NativeToneName | undefined {
+  return tone !== undefined && tone !== "default" && numeric !== undefined && numeric > 0
+    ? tone
+    : undefined;
+}
+
+function openStatTarget(nav: NavApi, target: NonNullable<DashboardStatPanel["navigate"]>): void {
+  const { target: screenTarget, options } = dashboardNavigationParts(target);
+  nav.navigate(screenTarget, options);
+}
+
+function StatCard({
+  stat,
+  fill,
+  valueText,
+  label,
+  subText,
+  linked,
+}: {
+  readonly stat: DashboardStatPanel;
+  readonly fill: string;
+  readonly valueText: string;
+  readonly label: string;
+  readonly subText: string | undefined;
+  readonly linked: boolean;
+}): ReactNode {
+  const styles = useThemedStyles(tileStyles);
+  return (
+    <View testID={`dashboard-stat-${stat.id}`} style={styles.card}>
+      <View style={styles.top}>
+        {stat.iconKey === undefined ? (
+          <View />
+        ) : (
+          <View style={[styles.symbol, { backgroundColor: fill }]}>
+            <ControlSymbol name={stat.iconKey} size={18} color={SYMBOL_ON_FILL} />
+          </View>
+        )}
+        <Text style={styles.number} numberOfLines={1} adjustsFontSizeToFit>
+          {valueText}
+        </Text>
+      </View>
+      <View>
+        <View style={styles.labelRow}>
+          <Text style={styles.label} numberOfLines={2}>
+            {label}
+          </Text>
+          {linked ? <ControlSymbol name="chevron-right" size={13} /> : null}
+        </View>
+        {subText === undefined ? null : <Text style={styles.sub}>{subText}</Text>}
+      </View>
+    </View>
+  );
+}
+
+function StatTile({
+  stat,
+  screenParams,
+  translate,
+  wide,
+}: {
+  readonly stat: DashboardStatPanel;
+  readonly screenParams: ScreenParams;
+  readonly translate: Translate;
+  readonly wide: boolean;
+}): ReactNode {
+  const styles = useThemedStyles(tileStyles);
+  const theme = useNativeTheme();
+  const nav = useNav();
+  const formats = useNativeDashboardFormats();
+  const { data, error, refetch } = useDashboardQuery<Readonly<Record<string, unknown>>>(
+    stat.query,
+    // A navigate tile counts exactly what its target list can reproduce from the URL.
+    stat.navigate === undefined ? panelPayload(stat, screenParams) : (stat.params ?? {}),
+    { ...(stat.resultField !== undefined && { resultField: stat.resultField }) },
+  );
+  const record = data ?? {};
+  const rawValue = record[stat.valueField];
+  const numeric = typeof rawValue === "number" ? rawValue : undefined;
+  const tone = statToneOf(stat, record);
+  const label = statLabelOf(stat, record, numeric, wide, translate);
+  useStatReport(stat, data !== null, numeric, tone, translate);
+
+  const valueText =
+    numeric !== undefined
+      ? formats.formatStatValue(numeric, stat.valueFormat)
+      : (resolveDashboardText(rawValue, translate, formats) ?? (error === null ? "" : "–"));
+  const sub = stat.subField === undefined ? undefined : record[stat.subField];
+  const subText = resolveDashboardText(sub, translate, formats);
+  const fillTone = activeToneOf(tone, numeric) ?? "muted";
+  const fill = toneFill(theme, fillTone);
+  const target = stat.navigate;
+  const body = (
+    <StatCard
+      stat={stat}
+      fill={fill}
+      valueText={valueText}
+      label={label}
+      subText={subText}
+      linked={target !== undefined}
+    />
+  );
+  if (target === undefined && error === null) return body;
+  const press = (): void => {
+    if (error !== null) void refetch();
+    else if (target !== undefined) openStatTarget(nav, target);
+  };
+  return (
+    <Pressable role="button" onPress={press} style={styles.pressFill}>
+      {body}
+    </Pressable>
+  );
+}
+
+export function StatTileGrid({
+  stats,
+  columns,
+  screenParams,
+  translate,
+}: {
+  readonly stats: readonly DashboardStatPanel[];
+  readonly columns: number | undefined;
+  readonly screenParams: ScreenParams;
+  readonly translate: Translate;
+}): ReactNode {
+  const styles = useThemedStyles(tileStyles);
+  const wide = useIsWideLayout();
+  const navigateAllowed = useStatNavigateAllowed();
+  const shown = stats.filter(
+    (stat) => navigateAllowed(stat) && (wide || stat.hideOnNarrow !== true),
+  );
+  const perRow = wide ? (columns ?? Math.min(shown.length, MAX_WIDE_COLUMNS)) : PHONE_COLUMNS;
+  return (
+    <View style={styles.grid} testID="dashboard-stat-grid">
+      {shown.map((stat) => (
+        <View key={stat.id} style={[styles.cell, { width: `${100 / Math.max(perRow, 1)}%` }]}>
+          <VisibleWhenGate panel={stat} screenParams={screenParams}>
+            <StatTile stat={stat} screenParams={screenParams} translate={translate} wide={wide} />
+          </VisibleWhenGate>
+        </View>
+      ))}
+    </View>
+  );
+}

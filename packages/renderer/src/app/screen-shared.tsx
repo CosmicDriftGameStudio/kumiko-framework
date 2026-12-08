@@ -219,6 +219,30 @@ export function pageSizeOptionsFor(currentLimit: number): readonly number[] {
     : [...PAGE_SIZE_OPTIONS, currentLimit].sort((a, b) => a - b);
 }
 
+export function resolveCreateScreenId(
+  schema: FeatureSchema,
+  entityName: string,
+  createScreen?: string,
+  createUnavailable?: boolean,
+): string | undefined {
+  if (createScreen !== undefined) return createScreen;
+  // The role may not open the declared create target; falling back to the
+  // entity's edit form would bypass the flow the app prescribes (e.g. a wizard).
+  if (createUnavailable === true) return undefined;
+  // allowCreate:false = update-only edit screen (create runs through a
+  // lifecycle write), so it is not a "+ New" target. singleton:true opens
+  // the existing record without an entityId (EntityEditSingletonBody)
+  // instead of an empty create form, so it does not count for the same reason.
+  const edit = schema.screens.find(
+    (s: ScreenDefinition) =>
+      s.type === "entityEdit" &&
+      s.entity === entityName &&
+      s.allowCreate !== false &&
+      s.singleton !== true,
+  );
+  return edit !== undefined ? lastSegment(edit.id) : undefined;
+}
+
 export function useNavigateToCreateFor(
   schema: FeatureSchema,
   entityName: string,
@@ -227,24 +251,10 @@ export function useNavigateToCreateFor(
 ): (() => void) | undefined {
   const nav = useNav();
   const host = useReturnHost();
-  const editScreenId = useMemo(() => {
-    if (createScreen !== undefined) return createScreen;
-    // The role may not open the declared create target; falling back to the
-    // entity's edit form would bypass the flow the app prescribes (e.g. a wizard).
-    if (createUnavailable === true) return undefined;
-    // allowCreate:false = update-only edit screen (create runs through a
-    // lifecycle write), so it is not a "+ New" target. singleton:true opens
-    // the existing record without an entityId (EntityEditSingletonBody)
-    // instead of an empty create form, so it does not count for the same reason.
-    const edit = schema.screens.find(
-      (s: ScreenDefinition) =>
-        s.type === "entityEdit" &&
-        s.entity === entityName &&
-        s.allowCreate !== false &&
-        s.singleton !== true,
-    );
-    return edit !== undefined ? lastSegment(edit.id) : undefined;
-  }, [schema.screens, entityName, createScreen, createUnavailable]);
+  const editScreenId = useMemo(
+    () => resolveCreateScreenId(schema, entityName, createScreen, createUnavailable),
+    [schema, entityName, createScreen, createUnavailable],
+  );
   const navigate = useCallback(() => {
     if (editScreenId !== undefined) navigateWithReturnTo(nav, { screenId: editScreenId }, host);
   }, [nav, editScreenId, host]);

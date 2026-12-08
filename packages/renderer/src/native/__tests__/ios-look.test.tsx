@@ -201,7 +201,13 @@ describe("start page", () => {
             setSearchParams: noop,
           }}
         >
-          <HomeList nodes={NAV} workspaceChoice={undefined} onSignOut={noop} />
+          <HomeList
+            nodes={NAV}
+            features={[]}
+            homeDashboard={undefined}
+            workspaceChoice={undefined}
+            onSignOut={noop}
+          />
         </NavProvider>
       </GapBoardContext>,
     );

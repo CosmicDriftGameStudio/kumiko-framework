@@ -1,0 +1,41 @@
+import type { SFSymbol } from "sf-symbols-typescript";
+import type { HeaderButtonSpec } from "./header-bridge.ts";
+import type { HomeListTarget } from "./home-lists.ts";
+
+/** The start page's plus: one menu entry per list that can create a record, with the symbol of its menu entry; none, no plus. */
+export function createMenuButtonOf(
+  targets: readonly HomeListTarget[],
+  translate: (key: string) => string,
+  menuLabel: string,
+  open: (createScreenId: string) => void,
+  symbolFor: (iconKey: string) => SFSymbol | undefined = () => undefined,
+): HeaderButtonSpec | undefined {
+  const seen = new Set<string>();
+  const named = targets.flatMap((target) => {
+    const symbol = target.entry.icon === undefined ? undefined : symbolFor(target.entry.icon);
+    return target.creates.flatMap((create) => {
+      if (seen.has(create.screenId)) return [];
+      seen.add(create.screenId);
+      return [
+        {
+          key: `create:${create.screenId}`,
+          label: create.label === undefined ? target.entry.label : translate(create.label),
+          ...(symbol !== undefined && { symbol }),
+          ...(target.entry.icon !== undefined && { iconKey: target.entry.icon }),
+          ...(target.section !== undefined && { section: target.section }),
+          listName: target.entry.label,
+          onPress: () => open(create.screenId),
+        },
+      ];
+    });
+  });
+  // Equal labels (two "New rule" in different lists) are told apart by the list they belong to.
+  const labelCount = new Map<string, number>();
+  for (const { label } of named) labelCount.set(label, (labelCount.get(label) ?? 0) + 1);
+  const entries = named.map(({ listName, ...entry }) =>
+    (labelCount.get(entry.label) ?? 0) > 1 ? { ...entry, subtitle: listName } : entry,
+  );
+  return entries.length === 0
+    ? undefined
+    : { key: "create", label: menuLabel, symbol: "plus", menu: entries, onPress: () => {} };
+}

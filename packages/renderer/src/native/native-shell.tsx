@@ -1,6 +1,7 @@
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { Platform } from "react-native";
 import type { AppSchema } from "../app/feature-schema.ts";
+import type { NavRoute } from "../app/nav.tsx";
 import { buildNavRegistrySliceForApp } from "../app/nav-registry-slice.ts";
 import {
   allowedNavQnsFor,
@@ -10,6 +11,9 @@ import {
 import { type NavNode, resolveNavigation } from "../headless/index.ts";
 import { lastSegment, useTranslation } from "../index.ts";
 import { GapFooter } from "./gap-footer.tsx";
+import { homeDashboardOf, startEntryOf } from "./home-groups.ts";
+import { HomeDashboardContext } from "./home-screen-context.ts";
+import { useIsWideLayout } from "./layout-helpers.tsx";
 import { HomeList, type WorkspaceChoice } from "./native-home.tsx";
 import { ScreenEntry } from "./native-screen-entry.tsx";
 import type { NativeAppUser } from "./native-session.ts";
@@ -21,6 +25,8 @@ import { screenTitle } from "./screen-title.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
 import { SheetChromeContext } from "./sheet-chrome-context.ts";
 import { HOME_SCREEN_ID } from "./shell-shared.ts";
+import { type SplitSelection, SplitShell } from "./split-shell.tsx";
+import { useSystemControls } from "./system-controls.ts";
 import { SheetStackHost, SystemHeaderSheet } from "./system-sheet.tsx";
 
 function collectScreenLabels(nodes: readonly NavNode[], into: Map<string, string>): void {
@@ -85,45 +91,98 @@ export function NativeShell({
     return byScreen;
   }, [nodes]);
   const icons = useMemo(() => collectScreenIcons(nodes), [nodes]);
+  const homeDashboard = useMemo(() => homeDashboardOf(nodes, app, t), [nodes, app, t]);
+  const wide = useIsWideLayout();
+  const startEntry = useMemo(
+    () => startEntryOf(nodes, t, homeDashboard),
+    [nodes, t, homeDashboard],
+  );
+  const [picked, setPicked] = useState<SplitSelection | undefined>(undefined);
+  // The detail stack's top page: a tile or link can land on a page that is itself a menu entry, and the sidebar follows it.
+  const [topScreenId, setTopScreenId] = useState<string | undefined>(undefined);
+  const select = useCallback((route: NavRoute) => {
+    setTopScreenId(undefined);
+    setPicked((previous) => ({ route, serial: (previous?.serial ?? 0) + 1 }));
+  }, []);
+  const title = appName ?? t("kumiko.native.menu");
+  const { Split, SplitInset } = useSystemControls();
+  const navigationOf = (initialRoute: NavRoute): ReactNode => (
+    <NativeNavigation
+      initialRoute={initialRoute}
+      {...(wide && Split !== undefined && SplitInset !== undefined && { ScreenFrame: SplitInset })}
+      {...(wide && { onTopScreenChange: setTopScreenId })}
+      features={app.features}
+      titleFor={(route) =>
+        route.screenId === HOME_SCREEN_ID ? title : screenTitle(route, labels, t)
+      }
+      largeTitleFor={(route) => route.screenId === HOME_SCREEN_ID}
+      presentationFor={(route) => (isActionFormScreen(app, route.screenId) ? "sheet" : "card")}
+      renderScreen={(route) =>
+        route.screenId === HOME_SCREEN_ID ? (
+          <HomeList
+            nodes={nodes}
+            features={app.features}
+            homeDashboard={homeDashboard}
+            workspaceChoice={choice}
+            onSignOut={onSignOut}
+          />
+        ) : (
+          <ScreenTitleContext value={screenTitle(route, labels, t)}>
+            <ScreenIconContext value={icons.get(route.screenId)}>
+              <ScreenEntry app={app} route={route} />
+            </ScreenIconContext>
+          </ScreenTitleContext>
+        )
+      }
+      renderDetailSection={({ screenId, entityId, sectionId }) => (
+        <ScreenEntry
+          app={app}
+          route={{ screenId, ...(entityId !== undefined && { entityId }) }}
+          sectionId={sectionId}
+        />
+      )}
+      footer={
+        <>
+          <NativePushOpener features={app.features} />
+          {showGaps ? <GapFooter /> : null}
+        </>
+      }
+    />
+  );
+  // An empty menu leaves nothing to select, so it keeps the plain start page.
+  const selection: SplitSelection | undefined =
+    picked ??
+    (startEntry === undefined
+      ? undefined
+      : { route: { screenId: lastSegment(startEntry.screen) }, serial: 0 });
   return (
     <SheetChromeContext value={Platform.OS === "ios" ? SystemHeaderSheet : undefined}>
-      <SheetStackHost>
-        <NativeNavigation
-          initialRoute={{ screenId: HOME_SCREEN_ID }}
-          features={app.features}
-          titleFor={(route) =>
-            route.screenId === HOME_SCREEN_ID
-              ? (appName ?? t("kumiko.native.menu"))
-              : screenTitle(route, labels, t)
-          }
-          largeTitleFor={(route) => route.screenId === HOME_SCREEN_ID}
-          presentationFor={(route) => (isActionFormScreen(app, route.screenId) ? "sheet" : "card")}
-          renderScreen={(route) =>
-            route.screenId === HOME_SCREEN_ID ? (
-              <HomeList nodes={nodes} workspaceChoice={choice} onSignOut={onSignOut} />
-            ) : (
-              <ScreenTitleContext value={screenTitle(route, labels, t)}>
-                <ScreenIconContext value={icons.get(route.screenId)}>
-                  <ScreenEntry app={app} route={route} />
-                </ScreenIconContext>
-              </ScreenTitleContext>
-            )
-          }
-          renderDetailSection={({ screenId, entityId, sectionId }) => (
-            <ScreenEntry
-              app={app}
-              route={{ screenId, ...(entityId !== undefined && { entityId }) }}
-              sectionId={sectionId}
+      <HomeDashboardContext
+        value={homeDashboard === undefined ? undefined : lastSegment(homeDashboard.screen.id)}
+      >
+        <SheetStackHost>
+          {wide && selection !== undefined ? (
+            <SplitShell
+              features={app.features}
+              nodes={nodes}
+              homeDashboard={homeDashboard}
+              workspaceChoice={choice}
+              onSignOut={onSignOut}
+              title={title}
+              selection={selection}
+              markedScreenId={
+                topScreenId !== undefined && labels.has(topScreenId)
+                  ? topScreenId
+                  : selection.route.screenId
+              }
+              onSelect={select}
+              renderDetail={navigationOf}
             />
+          ) : (
+            navigationOf({ screenId: HOME_SCREEN_ID })
           )}
-          footer={
-            <>
-              <NativePushOpener features={app.features} />
-              {showGaps ? <GapFooter /> : null}
-            </>
-          }
-        />
-      </SheetStackHost>
+        </SheetStackHost>
+      </HomeDashboardContext>
     </SheetChromeContext>
   );
 }

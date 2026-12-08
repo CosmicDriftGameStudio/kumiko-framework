@@ -1,9 +1,9 @@
 import type { DashboardScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { resolveRefreshIntervalMs } from "../../app/dashboard-refresh.ts";
 import type { ErrorNotice } from "../../app/error-reference.tsx";
 import type { Translate } from "../../headless/index.ts";
 import { type useNav, useQuery, useRecordActions } from "../../index.ts";
-import { resolveRefreshIntervalMs } from "./dashboard-refresh.ts";
 import { useFilterParams, useTimeRange } from "./dashboard-screen-controls.tsx";
 import { type ScreenParams, useLoadedAt, useRefetchRegistry } from "./dashboard-shared.tsx";
 

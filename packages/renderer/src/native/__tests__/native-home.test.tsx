@@ -1,0 +1,242 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import type {
+  DashboardScreenDefinition,
+  EntityEditScreenDefinition,
+  EntityListScreenDefinition,
+  ProjectionListScreenDefinition,
+} from "@cosmicdrift/kumiko-framework/ui-types";
+import type { ReactElement } from "react";
+import type { FeatureSchema } from "../../app/feature-schema.ts";
+import type { NavNode } from "../../headless/index.ts";
+import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
+import { AppFeaturesProvider, DispatcherProvider, type NavApi, NavProvider } from "../../index.ts";
+import {
+  cleanup,
+  createMockDispatcher,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "../../web/__tests__/test-utils.tsx";
+import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
+
+mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 20 });
+
+await import("../test-setup/react-native-web-alias.ts");
+const { HomeList } = await import("../native-home.tsx");
+const { homeDashboardOf } = await import("../home-groups.ts");
+const { GapBoardContext } = await import("../shell-shared.ts");
+const { createGapBoard } = await import("../gaps.ts");
+const { ScreenHeaderContext } = await import("../screen-header.ts");
+
+afterEach(cleanup);
+
+const dashboard: DashboardScreenDefinition = {
+  id: "overview",
+  type: "dashboard",
+  panels: [
+    {
+      kind: "stat-group",
+      id: "kpis",
+      stats: [
+        {
+          kind: "stat",
+          id: "failed",
+          label: "Failed jobs",
+          query: "ops:query:failed",
+          valueField: "count",
+          tone: "negative",
+        },
+      ],
+    },
+  ],
+};
+const tickets: ProjectionListScreenDefinition = {
+  id: "tickets",
+  type: "projectionList",
+  query: "ops:query:tickets",
+  columns: ["title", "state"],
+  searchable: true,
+  detailFor: "ticket",
+  toolbarActions: [
+    {
+      kind: "navigate",
+      id: "create",
+      label: "New ticket",
+      screen: "ticket-edit",
+      style: "primary",
+    },
+  ],
+};
+const notes: EntityListScreenDefinition = {
+  id: "notes",
+  type: "entityList",
+  entity: "note",
+  columns: ["title"],
+  createScreen: "note-edit",
+  createLabel: "New note",
+};
+const ticketEdit: EntityEditScreenDefinition = {
+  id: "ticket-edit",
+  type: "entityEdit",
+  entity: "ticket",
+  layout: { sections: [{ columns: 1, fields: ["title"] }] },
+};
+
+const feature: FeatureSchema = {
+  featureName: "ops",
+  entities: {},
+  screens: [dashboard, tickets, notes, ticketEdit],
+  navs: [
+    { id: "overview", label: "Overview", screen: "overview", home: true, order: 1 },
+    { id: "tickets", label: "Tickets", screen: "tickets", order: 2 },
+    { id: "notes", label: "Notes", screen: "notes", order: 3 },
+  ],
+};
+
+function node(id: string, label: string, home = false): NavNode {
+  return {
+    qualifiedName: `ops:nav:${id}`,
+    label,
+    screen: `ops:screen:${id}`,
+    order: 0,
+    children: [],
+    ...(home && { home }),
+  };
+}
+const nodes: readonly NavNode[] = [
+  node("overview", "Overview", true),
+  node("tickets", "Tickets"),
+  node("notes", "Notes"),
+];
+
+const dispatcher = createMockDispatcher({
+  query: async (qn: string, payload: unknown) => {
+    const search =
+      typeof payload === "object" && payload !== null && "search" in payload
+        ? payload.search
+        : undefined;
+    if (qn === "ops:query:failed") return { isSuccess: true, data: { count: 2 } };
+    if (qn === "ops:query:tickets") {
+      if (search === "printer") {
+        return {
+          isSuccess: true,
+          data: { rows: [{ id: "t-1", title: "Printer jam", state: "open" }], nextCursor: null },
+        };
+      }
+      return { isSuccess: true, data: { rows: [], nextCursor: null, total: 7 } };
+    }
+    if (qn === "ops:query:note:list") {
+      return {
+        isSuccess: false,
+        error: {
+          code: "forbidden",
+          httpStatus: 403,
+          i18nKey: "errors.forbidden",
+          message: "no",
+        },
+      };
+    }
+    return { isSuccess: true, data: {} };
+  },
+});
+
+type Specs = { search?: { onChangeText: (text: string) => void }; buttons?: readonly unknown[] }[];
+
+function startPage(navigations: unknown[], specs: Specs, withDashboard: boolean): ReactElement {
+  const nav: NavApi = {
+    route: undefined,
+    navigate: (target) => {
+      navigations.push(target);
+    },
+    replace: () => {},
+    hrefFor: () => "",
+    searchParams: {},
+    setSearchParams: () => {},
+  };
+  const app = { features: [feature] };
+  return (
+    <LocaleProvider resolver={createStaticLocaleResolver()}>
+      <AppFeaturesProvider features={[feature]}>
+        <NavProvider value={nav}>
+          <DispatcherProvider dispatcher={dispatcher}>
+            <GapBoardContext value={createGapBoard()}>
+              <ScreenHeaderContext
+                value={{
+                  setSpec: (spec) => specs.push(spec),
+                  enableLargeTitle: () => {},
+                  setTitle: () => {},
+                }}
+              >
+                <HomeList
+                  nodes={nodes}
+                  features={app.features}
+                  homeDashboard={
+                    withDashboard ? homeDashboardOf(nodes, app, (label) => label) : undefined
+                  }
+                  workspaceChoice={undefined}
+                  onSignOut={() => {}}
+                />
+              </ScreenHeaderContext>
+            </GapBoardContext>
+          </DispatcherProvider>
+        </NavProvider>
+      </AppFeaturesProvider>
+    </LocaleProvider>
+  );
+}
+
+describe("HomeList start page", () => {
+  test("a home dashboard sits above the groups with its status card; its entry leaves the menu", async () => {
+    render(startPage([], [], true));
+    await waitFor(() => screen.getByTestId("dashboard-home-status"));
+    expect(screen.getByTestId("dashboard-home-status").textContent).toContain("2 Failed jobs");
+    expect(screen.queryByTestId("nav-ops:nav:overview")).toBeNull();
+    screen.getByTestId("nav-ops:nav:tickets");
+  });
+
+  test("without a home dashboard the start page stays the menu", () => {
+    render(startPage([], [], false));
+    expect(screen.queryByTestId("dashboard-home-status")).toBeNull();
+    screen.getByTestId("nav-ops:nav:overview");
+  });
+
+  test("a list row shows its total; a failed list shows nothing", async () => {
+    render(startPage([], [], true));
+    await waitFor(() =>
+      expect(screen.getByTestId("list-count-ops:nav:tickets").textContent).toBe("7"),
+    );
+    expect(screen.queryByTestId("list-count-ops:nav:notes")).toBeNull();
+  });
+
+  test("the plus menu lists the create targets of the menu lists", () => {
+    const specs: Specs = [];
+    render(startPage([], specs, true));
+    const button = specs.at(-1)?.buttons?.[0];
+    expect(button).toMatchObject({
+      key: "create",
+      symbol: "plus",
+      menu: [
+        { key: "create:ticket-edit", label: "New ticket" },
+        { key: "create:note-edit", label: "New note" },
+      ],
+    });
+  });
+
+  test("searching shows hits grouped by list, opens a hit, and says so when nothing matches", async () => {
+    const navigations: unknown[] = [];
+    const specs: Specs = [];
+    render(startPage(navigations, specs, true));
+    specs.at(-1)?.search?.onChangeText("printer");
+    await waitFor(() => screen.getByTestId("search-hit-ops:nav:tickets-t-1"));
+    expect(screen.queryByTestId("dashboard-home-status")).toBeNull();
+    expect(screen.getByTestId("search-hit-ops:nav:tickets-t-1").textContent).toContain(
+      "Printer jam",
+    );
+    fireEvent.click(screen.getByTestId("search-hit-ops:nav:tickets-t-1"));
+    expect(navigations.at(-1)).toMatchObject({ entity: "ticket", id: "t-1" });
+
+    specs.at(-1)?.search?.onChangeText("zzz");
+    await waitFor(() => screen.getByTestId("home-search-empty"));
+  });
+});
