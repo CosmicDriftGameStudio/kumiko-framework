@@ -161,6 +161,7 @@ function facetPropsFor({
   defaultFilterValues,
   onFilterChange,
   onFilterReset,
+  onShowAll,
 }: {
   readonly filterFacets: readonly DataTableFacet[];
   readonly range: ReturnType<typeof useEntityRangeFacets>;
@@ -168,13 +169,14 @@ function facetPropsFor({
   readonly defaultFilterValues: RenderListProps["defaultFilterValues"];
   readonly onFilterChange: RenderListProps["onFilterChange"];
   readonly onFilterReset: RenderListProps["onFilterReset"];
+  readonly onShowAll: RenderListProps["onShowAll"];
 }): RenderListProps {
   const hasFacets = filterFacets.length > 0;
   const hasRange = range.rangeFacets.length > 0;
   return {
     ...(hasFacets && { filterFacets, onFilterChange }),
     ...(hasRange && { rangeFacets: range.rangeFacets, onRangeChange: range.onRangeChange }),
-    ...((hasFacets || hasRange) && { filterValues, defaultFilterValues, onFilterReset }),
+    ...((hasFacets || hasRange) && { filterValues, defaultFilterValues, onFilterReset, onShowAll }),
   };
 }
 
@@ -714,11 +716,15 @@ function EntityListBody({
       setPage(1);
     };
   }, [urlState, setPage]);
-  const { clearFilters } = urlState;
+  const { clearFilters, showAllFilters } = urlState;
   const onFilterReset = useCallback(() => {
     clearFilters();
     setTrashShown(false);
   }, [clearFilters]);
+  const onShowAll = useCallback(() => {
+    showAllFilters();
+    setTrashShown(false);
+  }, [showAllFilters]);
 
   // Soft dispatcher: in tests that mount without a DispatcherProvider,
   // rowActions stays undefined instead of crashing. Real apps have the
@@ -897,6 +903,7 @@ function EntityListBody({
     defaultFilterValues: defaultFilters,
     onFilterChange,
     onFilterReset,
+    onShowAll,
   });
   const toolbarAndCreateProps = toolbarAndCreatePropsFor({ trashActive, toolbarActions, onCreate });
   const expandableRowProps = expandableRowPropsFor({

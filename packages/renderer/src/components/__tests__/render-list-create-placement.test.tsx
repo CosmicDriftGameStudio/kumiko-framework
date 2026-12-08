@@ -197,7 +197,7 @@ describe("RenderList createIcon", () => {
           narrowed: false,
           namedFilterEmpty: undefined,
           defaultFilterActive: false,
-          onFilterReset: undefined,
+          onShowAll: undefined,
           translate: (key) => key,
           createInPageHeader: false,
           effectiveCreateLabel: "New",

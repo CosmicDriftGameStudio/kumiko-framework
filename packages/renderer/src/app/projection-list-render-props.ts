@@ -89,6 +89,7 @@ export function projectionFilterStateProps(
       filterValues: withNamedFilterValues(urlState.filters, activeNamedFilter),
       defaultFilterValues: defaultFilters,
       onFilterReset: urlState.clearFilters,
+      onShowAll: urlState.showAllFilters,
     }),
   };
 }

@@ -111,6 +111,8 @@ export type RenderListProps = {
   readonly onFilterChange?: (field: string, values: readonly string[]) => void;
   /** Reset aller aktiven Facets. */
   readonly onFilterReset?: () => void;
+  /** Empty-state "Show all": drops the default filters too, unlike `onFilterReset`, which returns to them. */
+  readonly onShowAll?: () => void;
   /** Time-range filters — forwarded to the DataTable. */
   readonly dateRangeFacets?: readonly DataTableDateRangeFacet[];
   /** One bound changed (set URL state + refetch). */

@@ -1618,6 +1618,7 @@ type RenderListProps = DataTableTableBlockProps & {
   defaultFilterValues?: Readonly<Record<string, string[]>>; // Facet selection a fresh list opens with; forwarded to `DataTableProps.defaultFilterValues`.
   onFilterChange?: (field: string, values: string[]) => void; // Toggles a facet value (sets URL state and refetches).
   onFilterReset?: () => void; // Reset aller aktiven Facets.
+  onShowAll?: () => void; // Empty-state "Show all": drops the default filters too, unlike `onFilterReset`, which returns to them.
   dateRangeFacets?: DataTableDateRangeFacet[]; // Time-range filters — forwarded to the DataTable.
   onDateRangeChange?: (field: string, bound: "from" | "to", value: string) => void; // One bound changed (set URL state + refetch).
   chromeless?: boolean; // Forwarded to `DataTableProps.chromeless` — drops the table's own card frame for a host that already provides one (relatedList in a tabs-mode section).

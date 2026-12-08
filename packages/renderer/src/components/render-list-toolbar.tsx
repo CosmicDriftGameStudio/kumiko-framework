@@ -133,7 +133,7 @@ type EmptyStateModel = {
   readonly narrowed: boolean;
   readonly namedFilterEmpty: NamedFilterEmptyContent | undefined;
   readonly defaultFilterActive: boolean;
-  readonly onFilterReset: (() => void) | undefined;
+  readonly onShowAll: (() => void) | undefined;
   readonly translate: Translate;
   readonly createInPageHeader: boolean;
   readonly effectiveCreateLabel: string;
@@ -153,7 +153,7 @@ export function composeEmptyState(model: EmptyStateModel): ReactNode {
     narrowed,
     namedFilterEmpty,
     defaultFilterActive,
-    onFilterReset,
+    onShowAll,
     translate,
     createInPageHeader,
     effectiveCreateLabel,
@@ -167,7 +167,7 @@ export function composeEmptyState(model: EmptyStateModel): ReactNode {
         narrowed={narrowed}
         namedFilterEmpty={namedFilterEmpty}
         defaultFilterActive={defaultFilterActive}
-        {...(onFilterReset !== undefined && { onShowAll: onFilterReset })}
+        {...(onShowAll !== undefined && { onShowAll })}
         translate={translate}
         createButton={
           onCreate !== undefined && !narrowed && !defaultFilterActive && !createInPageHeader ? (
