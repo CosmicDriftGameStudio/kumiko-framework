@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import type {
   DashboardScreenDefinition,
   ProjectionListScreenDefinition,
@@ -23,6 +23,11 @@ import {
   waitFor,
 } from "../../web/__tests__/test-utils.tsx";
 import type { NativeSystemControls } from "../system-controls.ts";
+import {
+  activateNativeStack,
+  deactivateNativeStack,
+  mockNativeStack,
+} from "../test-setup/native-stack-fake.ts";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 
 mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 20 });
@@ -56,9 +61,9 @@ function FakeNavigator({ children }: { readonly children: ReactNode }): ReactNod
 function FakeStackScreen(): ReactNode {
   return null;
 }
-mock.module("@react-navigation/native-stack", () => ({
-  createNativeStackNavigator: () => ({ Navigator: FakeNavigator, Screen: FakeStackScreen }),
-}));
+mockNativeStack();
+beforeAll(() => activateNativeStack({ Navigator: FakeNavigator, Screen: FakeStackScreen }));
+afterAll(deactivateNativeStack);
 
 function RecordingSplit({
   sidebar,
