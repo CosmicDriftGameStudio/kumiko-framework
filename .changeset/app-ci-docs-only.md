@@ -1,5 +1,5 @@
 ---
-"@cosmicdrift/kumiko-dev-server": minor
+"@cosmicdrift/kumiko-dev-server": patch
 ---
 
 App CI skips integration and e2e for docs-only pull requests. The managed ci.yml gains a `changes` job; `kumiko sync-managed --write` picks it up, and the required checks keep reporting.
