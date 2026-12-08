@@ -5,13 +5,14 @@ import type {
 import { isFormatSpec, normalizeListColumn } from "@cosmicdrift/kumiko-framework/ui-types";
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
+import { rowLinkResolverOf } from "../../app/dashboard-row-link.ts";
 import { useNav } from "../../app/nav.tsx";
 import { withUiLocale } from "../../app/projection-detail-navigation.ts";
 import { type ScreenLinkResolver, useScreenLinkResolver } from "../../app/reference-link.ts";
 import { namedFilterNavigateAllows, navigateTargetAllows } from "../../app/screen-access.ts";
 import { hintViewModel } from "../../components/render-list-hint-columns.ts";
 import { screenLinkFor } from "../../components/use-render-list-columns.ts";
-import { applyFormatSpec, type CellLink, type Translate } from "../../headless/index.ts";
+import { applyFormatSpec, type Translate } from "../../headless/index.ts";
 import { isRecord } from "../../headless/is-record.ts";
 import {
   extensionSectionName,
@@ -135,23 +136,6 @@ function ListFooter({
       )}
     </>
   );
-}
-
-function rowLinkResolverOf(
-  rowLink: NonNullable<DashboardListPanel["rowLink"]>,
-  resolveScreenLink: ScreenLinkResolver,
-): (row: Readonly<Record<string, unknown>>) => CellLink | undefined {
-  if (rowLink.screenField !== undefined) {
-    const link = screenLinkFor(resolveScreenLink, rowLink.screenField, rowLink.paramsField);
-    return (row) => link(undefined, row);
-  }
-  const { paramField, screen } = rowLink;
-  return (row) => {
-    const value = paramField === undefined ? undefined : row[paramField];
-    // A plain string is the record id; an object is the row's own link params (entityId plus search params).
-    if (typeof value !== "string") return resolveScreenLink(screen, value);
-    return resolveScreenLink(screen, value === "" ? undefined : { entityId: value });
-  };
 }
 
 // A declared FormatSpec formats the cell as in an entityList; the query sends raw ISO dates.

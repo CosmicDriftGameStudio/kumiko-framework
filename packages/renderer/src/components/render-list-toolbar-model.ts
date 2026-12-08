@@ -2,6 +2,7 @@ import type {
   EntityListScreenDefinition,
   ListToolbarActionsPlacement,
 } from "@cosmicdrift/kumiko-framework/ui-types";
+import { isHeaderPromotedAction } from "../app/create-targets.ts";
 import type { Translate } from "../headless/index.ts";
 import { type ActionMenuItemSpec, shouldRenderActionsIconOnly } from "../primitives.tsx";
 import { needsActionConfirm } from "./render-edit-action-button.tsx";
@@ -15,7 +16,7 @@ function isHeaderPromotableToolbarAction(
   action: ToolbarActionButton,
   placement: ListToolbarActionsPlacement | undefined,
 ): boolean {
-  return (placement === "header" || action.style === "primary") && !needsActionConfirm(action);
+  return isHeaderPromotedAction(action.style, placement) && !needsActionConfirm(action);
 }
 
 type ToolbarModelInput = {

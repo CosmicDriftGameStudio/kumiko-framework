@@ -1,146 +1,44 @@
-import { type ReactNode, useContext, useEffect, useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import type { WorkspaceSchema } from "../app/feature-schema.ts";
-import { useNav } from "../app/nav.tsx";
+import {
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { type HostInstance, ScrollView, type ScrollViewInstance, View } from "react-native";
+import type { AppSchema, WorkspaceSchema } from "../app/feature-schema.ts";
+import { type NavApi, type NavRoute, type NavTarget, resolveTarget, useNav } from "../app/nav.tsx";
+import { navigateWithReturnTo } from "../app/return-to.tsx";
 import { workspaceLabel } from "../app/workspace-access.ts";
+import { useUserRoles } from "../context/user-roles-context.tsx";
 import type { NavNode } from "../headless/index.ts";
 import { lastSegment, useTranslation } from "../index.ts";
-import { searchHintOf } from "./header-bridge.ts";
-import { type HomeEntry, type HomeGroup, homeGroupsOf } from "./home-groups.ts";
-import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { NativeDashboardBody } from "./dashboard-body.tsx";
+import { type HeaderButtonSpec, searchHintOf } from "./header-bridge.ts";
+import { createMenuButtonOf } from "./home-create-menu.ts";
+import { type HomeDashboard, homeGroupsOf, sidebarGroupsOf } from "./home-groups.ts";
+import { type HomeListTarget, homeListTargetOf } from "./home-lists.ts";
+import {
+  EntryGroup,
+  Group,
+  homeStyles,
+  RevealRowContext,
+  Row,
+  SidebarLookContext,
+} from "./home-parts.tsx";
+import { SearchEmpty, SearchResults, useCrossListSearch } from "./home-search.tsx";
 import { GapCollectorProvider } from "./placeholders.tsx";
 import { ScreenHeaderContext } from "./screen-header.ts";
 import { HOME_SCREEN_ID, useGapBoard } from "./shell-shared.ts";
 import { shellStyles } from "./shell-styles.ts";
+import { SidebarSearchRow } from "./sidebar-search.tsx";
 import { useSystemControls } from "./system-controls.ts";
-import { ControlSymbol } from "./system-symbol.tsx";
-import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
+import { useThemedStyles } from "./theme.tsx";
 
-const TILE_SIZE = 32;
-
-const homeStyles = createThemedStyles((colors) => {
-  const font = fontFamilyStyle(colors.fontFamily);
-  return StyleSheet.create({
-    heading: {
-      fontSize: 13,
-      fontWeight: "600",
-      color: colors.mutedForeground,
-      paddingHorizontal: 32,
-      paddingTop: 24,
-      paddingBottom: 6,
-      ...font,
-    },
-    group: {
-      marginHorizontal: 16,
-      marginTop: 20,
-      backgroundColor: colors.card,
-      borderRadius: radiusScale(colors.radius).xl + 6,
-      overflow: "hidden",
-    },
-    groupAfterHeading: { marginTop: 0 },
-    row: {
-      minHeight: 48,
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 12,
-      paddingHorizontal: 16,
-      paddingVertical: 8,
-    },
-    rowRule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderRow },
-    rowSelected: { backgroundColor: colors.secondary },
-    tile: {
-      width: TILE_SIZE,
-      height: TILE_SIZE,
-      borderRadius: 8,
-      backgroundColor: colors.primary,
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    label: { flex: 1, fontSize: 17, color: colors.foreground, ...font },
-    labelSelected: { fontWeight: "600" },
-    bottom: { height: 32 },
-  });
-});
-
-function Row({
-  label,
-  icon,
-  testID,
-  selected,
-  ruled,
-  onPress,
-  chevron = true,
-}: {
-  readonly label: string;
-  readonly icon?: string | undefined;
-  readonly testID: string;
-  readonly selected?: boolean;
-  readonly ruled: boolean;
-  readonly onPress: () => void;
-  readonly chevron?: boolean;
-}): ReactNode {
-  const styles = useThemedStyles(homeStyles);
-  const { Symbol: SymbolControl } = useSystemControls();
-  const theme = useNativeTheme();
-  return (
-    <Pressable
-      role="button"
-      testID={testID}
-      accessibilityState={{ selected: selected === true }}
-      style={[styles.row, ruled && styles.rowRule, selected === true && styles.rowSelected]}
-      onPress={onPress}
-    >
-      {icon === undefined || SymbolControl === undefined ? null : (
-        <View style={styles.tile}>
-          <ControlSymbol name={icon} size={18} color={theme.primaryForeground} />
-        </View>
-      )}
-      <Text style={[styles.label, selected === true && styles.labelSelected]}>{label}</Text>
-      {chevron ? <ControlSymbol name="chevron-right" size={18} /> : null}
-    </Pressable>
-  );
-}
-
-function Group({
-  title,
-  children,
-}: {
-  readonly title: string | undefined;
-  readonly children: ReactNode;
-}): ReactNode {
-  const styles = useThemedStyles(homeStyles);
-  return (
-    <>
-      {title === undefined ? null : <Text style={styles.heading}>{title.toLocaleUpperCase()}</Text>}
-      <View style={[styles.group, title !== undefined && styles.groupAfterHeading]}>
-        {children}
-      </View>
-    </>
-  );
-}
-
-function EntryGroup({
-  group,
-  onOpen,
-}: {
-  readonly group: HomeGroup;
-  readonly onOpen: (screenQn: string) => void;
-}): ReactNode {
-  return (
-    <Group title={group.title}>
-      {group.entries.map((entry: HomeEntry, index) => (
-        <Row
-          key={entry.qualifiedName}
-          testID={`nav-${entry.qualifiedName}`}
-          label={entry.label}
-          icon={entry.icon}
-          ruled={index > 0}
-          onPress={() => onOpen(entry.screen)}
-        />
-      ))}
-    </Group>
-  );
-}
+// The sidebar column shows what lies behind it (system glass or the drawn column tone), so its list paints no page background.
+const sidebarFill = { flex: 1 } as const;
 
 function WorkspaceSection({
   workspaces,
@@ -180,65 +78,245 @@ export type WorkspaceChoice = {
   readonly onSelect: (workspaceId: string) => void;
 };
 
-// The system search field belongs to the navigation header, so the screen hands it over like a list does.
-function useMenuSearch(): string {
+// The system search field and the plus belong to the navigation header, so the screen hands them over like a list does.
+// With `inList` the sidebar draws both itself and the header only keeps its large title.
+function useStartPageHeader(
+  createButton: HeaderButtonSpec | undefined,
+  inSidebar: boolean,
+  inList: boolean,
+): string {
   const header = useContext(ScreenHeaderContext);
   const t = useTranslation();
   const [query, setQuery] = useState("");
-  const placeholder = searchHintOf(t("kumiko.nav.search"));
+  const placeholder = searchHintOf(t("kumiko.list.search-placeholder"));
   useEffect(() => {
     header?.enableLargeTitle();
   }, [header]);
   useEffect(() => {
-    header?.setSpec({ search: { placeholder, onChangeText: setQuery } });
+    if (inList) return;
+    header?.setSpec({
+      search: {
+        placeholder,
+        onChangeText: setQuery,
+        ...(inSidebar && { placement: "stacked" as const }),
+      },
+      ...(createButton !== undefined && { buttons: [createButton] }),
+    });
     return () => header?.setSpec({});
-  }, [header, placeholder]);
-  return query;
+  }, [header, placeholder, createButton, inSidebar, inList]);
+  return inList ? "" : query;
+}
+
+/** The menu as the wide layout's sidebar: a pick selects what the detail column shows instead of pushing a page. */
+export type SidebarSelection = {
+  readonly selectedScreenId: string;
+  readonly onSelect: (route: NavRoute) => void;
+  /** The system split gives the sidebar no navigation bar of ours, so search and plus sit at the top of the list. */
+  readonly searchInList?: boolean;
+};
+
+/** The menu's lists with the title of their group (the plus menu sections by it), and by menu entry. */
+function useMenuLists(
+  nodes: readonly NavNode[],
+  features: AppSchema["features"],
+  hiddenQualifiedName: string | undefined,
+): {
+  readonly lists: readonly HomeListTarget[];
+  readonly targets: ReadonlyMap<string, HomeListTarget>;
+} {
+  const t = useTranslation();
+  const userRoles = useUserRoles();
+  const lists = useMemo(
+    () =>
+      homeGroupsOf(nodes, t, "", hiddenQualifiedName).flatMap((group) =>
+        group.entries.flatMap((entry) => {
+          const target = homeListTargetOf(entry, features, userRoles);
+          return target === undefined ? [] : [{ ...target, section: group.title }];
+        }),
+      ),
+    [nodes, t, features, hiddenQualifiedName, userRoles],
+  );
+  const targets = useMemo(
+    () =>
+      new Map<string, HomeListTarget>(lists.map((target) => [target.entry.qualifiedName, target])),
+    [lists],
+  );
+  return { lists, targets };
+}
+
+/** Brings a row that hands itself over into the visible part of the scroll view. */
+function useScrollReveal() {
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const viewport = useRef({ offset: 0, height: 0 });
+  const revealRow = useCallback((row: HostInstance) => {
+    const content = scrollRef.current?.getInnerViewRef();
+    if (content === undefined || content === null) return;
+    row.measureLayout(
+      // The inner view is the ScrollView's content container; measureLayout takes a native handle.
+      content,
+      (_x, y, _width, height) => {
+        const { offset, height: visible } = viewport.current;
+        if (visible === 0) return;
+        if (y < offset) scrollRef.current?.scrollTo({ y, animated: true });
+        else if (y + height > offset + visible) {
+          scrollRef.current?.scrollTo({ y: y + height - visible, animated: true });
+        }
+      },
+      () => {},
+    );
+  }, []);
+  return { scrollRef, viewport, revealRow };
+}
+
+function SignOutGroup({
+  hidden,
+  onSignOut,
+}: {
+  readonly hidden: boolean;
+  readonly onSignOut: () => void;
+}): ReactNode {
+  const t = useTranslation();
+  if (hidden) return null;
+  return (
+    <Group title={undefined}>
+      <Row
+        testID="sign-out"
+        label={t("kumiko.native.signOut")}
+        ruled={false}
+        chevron={false}
+        onPress={onSignOut}
+      />
+    </Group>
+  );
+}
+
+/** Opens a screen: pushed on the start page, picked in the sidebar. */
+function useOpeners(
+  nav: NavApi,
+  onSelect: ((route: NavRoute) => void) | undefined,
+  features: AppSchema["features"],
+) {
+  const openScreen = useCallback(
+    (screenId: string) =>
+      onSelect === undefined
+        ? navigateWithReturnTo(nav, { screenId }, { screenId: HOME_SCREEN_ID })
+        : onSelect({ screenId }),
+    [nav, onSelect],
+  );
+  const openTarget = useCallback(
+    (target: NavTarget) =>
+      onSelect === undefined
+        ? navigateWithReturnTo(nav, target, { screenId: HOME_SCREEN_ID })
+        : onSelect(resolveTarget(features, target)),
+    [nav, onSelect, features],
+  );
+  return { openScreen, openTarget };
 }
 
 export function HomeList({
   nodes,
+  features,
+  homeDashboard,
   workspaceChoice,
   onSignOut,
+  sidebar,
 }: {
   readonly nodes: readonly NavNode[];
+  readonly features: AppSchema["features"];
+  /** Set when the start page is a dashboard: drawn above the menu, its entry left out of the groups. */
+  readonly homeDashboard: HomeDashboard | undefined;
   /** Absent when there is nothing to choose between. */
   readonly workspaceChoice: WorkspaceChoice | undefined;
   readonly onSignOut: () => void;
+  /** Set in the sidebar: the home dashboard is the first entry instead of a card above the menu. */
+  readonly sidebar?: SidebarSelection | undefined;
 }): ReactNode {
   const nav = useNav();
+  const { sfSymbolFor } = useSystemControls();
   const styles = useThemedStyles(shellStyles);
   const home = useThemedStyles(homeStyles);
   const t = useTranslation();
-  const query = useMenuSearch();
-  const groups = useMemo(() => homeGroupsOf(nodes, t, query), [nodes, t, query]);
+  const hiddenQualifiedName = homeDashboard?.entry.qualifiedName;
+  const { lists, targets } = useMenuLists(nodes, features, hiddenQualifiedName);
+  const onSelect = sidebar?.onSelect;
+  const inSidebar = sidebar !== undefined;
+  const { openScreen, openTarget } = useOpeners(nav, onSelect, features);
+  const createButton = useMemo(
+    () => createMenuButtonOf(lists, t, t("kumiko.native.home.create"), openScreen, sfSymbolFor),
+    [lists, t, openScreen, sfSymbolFor],
+  );
+  const searchInList = sidebar?.searchInList === true;
+  const headerQuery = useStartPageHeader(createButton, inSidebar, searchInList);
+  const [listQuery, setListQuery] = useState("");
+  const query = searchInList ? listQuery : headerQuery;
+  const searching = query.trim() !== "";
+  const groups = useMemo(
+    () =>
+      inSidebar
+        ? sidebarGroupsOf(nodes, t, query, homeDashboard)
+        : homeGroupsOf(nodes, t, query, hiddenQualifiedName),
+    [nodes, t, query, hiddenQualifiedName, inSidebar, homeDashboard],
+  );
+  const { pending, hits } = useCrossListSearch(lists, query);
+  const { scrollRef, viewport, revealRow } = useScrollReveal();
+  const nothingFound = searching && !pending && hits.length === 0 && groups.length === 0;
   return (
     <GapCollectorProvider collector={useGapBoard().collectorFor(HOME_SCREEN_ID)}>
-      <ScrollView
-        testID="nav-list"
-        style={styles.fill}
-        contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
-      >
-        {workspaceChoice === undefined ? null : <WorkspaceSection {...workspaceChoice} />}
-        {groups.map((group) => (
-          <EntryGroup
-            key={group.title ?? group.entries[0]?.qualifiedName}
-            group={group}
-            onOpen={(screenQn) => nav.navigate({ screenId: lastSegment(screenQn) })}
-          />
-        ))}
-        <Group title={undefined}>
-          <Row
-            testID="sign-out"
-            label={t("kumiko.native.signOut")}
-            ruled={false}
-            chevron={false}
-            onPress={onSignOut}
-          />
-        </Group>
-        <View style={home.bottom} />
-      </ScrollView>
+      <SidebarLookContext value={inSidebar}>
+        <RevealRowContext value={revealRow}>
+          <ScrollView
+            ref={scrollRef}
+            scrollEventThrottle={16}
+            onScroll={(event) => {
+              viewport.current.offset = event.nativeEvent.contentOffset.y;
+            }}
+            onLayout={(event) => {
+              viewport.current.height = event.nativeEvent.layout.height;
+            }}
+            testID="nav-list"
+            style={inSidebar ? sidebarFill : styles.fill}
+            contentInsetAdjustmentBehavior="automatic"
+            keyboardShouldPersistTaps="handled"
+          >
+            {searchInList ? (
+              <SidebarSearchRow
+                placeholder={searchHintOf(t("kumiko.list.search-placeholder"))}
+                onChangeText={setListQuery}
+                createButton={createButton}
+              />
+            ) : null}
+            {workspaceChoice === undefined ? null : <WorkspaceSection {...workspaceChoice} />}
+            {homeDashboard === undefined || searching || inSidebar ? null : (
+              <NativeDashboardBody
+                embedded
+                asHome
+                featureName={homeDashboard.featureName}
+                screen={homeDashboard.screen}
+                translate={t}
+              />
+            )}
+            {groups.map((group) => (
+              <EntryGroup
+                key={group.title ?? group.entries[0]?.qualifiedName}
+                group={group}
+                targets={targets}
+                selectedScreenId={sidebar?.selectedScreenId}
+                onOpen={(screenQn) =>
+                  sidebar === undefined
+                    ? nav.navigate({ screenId: lastSegment(screenQn) })
+                    : sidebar.onSelect({ screenId: lastSegment(screenQn) })
+                }
+              />
+            ))}
+            {searching ? (
+              <SearchResults hits={hits} features={features} onOpen={openTarget} />
+            ) : null}
+            {nothingFound ? <SearchEmpty label={t("kumiko.native.home.searchEmpty")} /> : null}
+            <SignOutGroup hidden={searching && inSidebar} onSignOut={onSignOut} />
+            <View style={home.bottom} />
+          </ScrollView>
+        </RevealRowContext>
+      </SidebarLookContext>
     </GapCollectorProvider>
   );
 }

@@ -35,6 +35,59 @@ describe("headerOptionsOf", () => {
     expect(press).toHaveBeenCalledWith("create");
   });
 
+  test("a menu entry carries its symbol into the system menu", () => {
+    const options = headerOptionsOf(
+      {
+        buttons: [
+          {
+            key: "create",
+            label: "Neu",
+            symbol: "plus",
+            onPress: () => {},
+            menu: [{ key: "create:a", label: "Notiz", symbol: "bell", onPress: () => {} }],
+          },
+        ],
+      },
+      latest,
+    );
+    const [item] =
+      options.unstable_headerRightItems?.({ tintColor: undefined, canGoBack: false }) ?? [];
+    if (item?.type !== "menu") throw new Error("no menu");
+    expect(item.menu.items[0]).toMatchObject({
+      label: "Notiz",
+      icon: { type: "sfSymbol", name: "bell" },
+    });
+  });
+
+  test("menu entries of one section become an inline submenu titled by it", () => {
+    const entry = (key: string, section?: string) => ({
+      key,
+      label: key,
+      ...(section !== undefined && { section }),
+      onPress: () => {},
+    });
+    const options = headerOptionsOf(
+      {
+        buttons: [
+          {
+            key: "create",
+            label: "Neu",
+            onPress: () => {},
+            menu: [entry("a", "Betrieb"), entry("b", "Betrieb"), entry("c", "Regeln")],
+          },
+        ],
+      },
+      latest,
+    );
+    const [item] =
+      options.unstable_headerRightItems?.({ tintColor: undefined, canGoBack: false }) ?? [];
+    if (item?.type !== "menu") throw new Error("no menu");
+    expect(item.menu.items).toMatchObject([
+      { type: "submenu", label: "Betrieb", inline: true, items: [{ label: "a" }, { label: "b" }] },
+      { type: "submenu", label: "Regeln", inline: true, items: [{ label: "c" }] },
+    ]);
+  });
+
   test("a search spec becomes the system search field with the placeholder", () => {
     const options = headerOptionsOf(
       { search: { placeholder: "Suchen…", onChangeText: () => {} } },

@@ -3,6 +3,7 @@ import type {
   DashboardScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
+import { resolveDashboardText } from "../../app/dashboard-text.ts";
 import { type ErrorNotice, ErrorReference } from "../../app/error-reference.tsx";
 import { HeaderActionReasons } from "../../app/header-action-reasons.tsx";
 import { headerButtonReasons } from "../../app/header-actions.ts";
@@ -21,7 +22,6 @@ import {
   useDashboardQuery,
   type useLoadedAt,
 } from "./dashboard-shared.tsx";
-import { resolveDashboardText } from "./dashboard-text.ts";
 
 type Primitives = ReturnType<typeof usePrimitives>;
 
@@ -66,16 +66,6 @@ export function buildScopeBadge(
       {translate(scope.badge)}
     </StatusBadge>
   ) : null;
-}
-
-export function dashboardDescription(
-  screen: DashboardScreenDefinition,
-  translate: Translate,
-): string | undefined {
-  // A raw description is agent-facing prose; only an i18n key is user-facing copy.
-  const translatedDescription =
-    screen.description !== undefined ? translate(screen.description) : undefined;
-  return translatedDescription !== screen.description ? translatedDescription : undefined;
 }
 
 export function renderRecordMissing(

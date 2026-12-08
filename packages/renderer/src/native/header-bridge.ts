@@ -3,13 +3,30 @@ import type {
   NativeStackNavigationOptions,
 } from "@react-navigation/native-stack";
 import { useCallback, useMemo, useRef } from "react";
+import type { SFSymbol } from "sf-symbols-typescript";
 import type { ScreenHeaderControl } from "./screen-header.ts";
 import type { SheetHeaderStore } from "./sheet-header-context.ts";
+
+/** One entry of a button's system menu. */
+export type HeaderMenuEntrySpec = {
+  readonly key: string;
+  readonly label: string;
+  readonly symbol?: SFSymbol;
+  /** The neutral symbol key behind `symbol`, for menus the core draws through the system controls. */
+  readonly iconKey?: string;
+  /** Tells equal labels apart: shown beneath the label. */
+  readonly subtitle?: string;
+  /** Entries of one section stand together under this title, like an inline menu section. */
+  readonly section?: string;
+  readonly onPress: () => void;
+};
 
 /** One system button in the right of the navigation header. */
 export type HeaderButtonSpec = {
   readonly key: string;
   readonly label: string;
+  /** The button opens this menu instead of pressing; `onPress` is then unused. */
+  readonly menu?: readonly HeaderMenuEntrySpec[];
   readonly symbol?: "plus" | "checkmark" | "info.circle";
   readonly emphasis?: "prominent";
   readonly disabled?: boolean;
@@ -20,6 +37,8 @@ export type HeaderButtonSpec = {
 export type HeaderSearchSpec = {
   readonly placeholder: string | undefined;
   readonly onChangeText: (text: string) => void;
+  /** "stacked" keeps the field below the large title, as a sidebar draws it; default lets the system place it. */
+  readonly placement?: "stacked";
 };
 
 export type HeaderSpec = {
@@ -30,14 +49,15 @@ export type HeaderSpec = {
 /** What changes how the header looks; handlers are not part of it, so a new closure per render leaves the header alone. */
 export function headerSignature(spec: HeaderSpec): string {
   return JSON.stringify([
-    (spec.buttons ?? []).map(({ key, label, symbol, emphasis, disabled }) => [
+    (spec.buttons ?? []).map(({ key, label, symbol, emphasis, disabled, menu }) => [
       key,
       label,
       symbol,
       emphasis,
       disabled,
+      menu?.map((entry) => [entry.key, entry.label, entry.symbol, entry.section, entry.subtitle]),
     ]),
-    spec.search === undefined ? null : [spec.search.placeholder],
+    spec.search === undefined ? null : [spec.search.placeholder, spec.search.placement],
   ]);
 }
 
@@ -45,17 +65,56 @@ function itemOf(
   button: HeaderButtonSpec,
   pressLatest: (key: string) => void,
 ): NativeStackHeaderItem {
-  return {
-    type: "button",
+  const shared = {
     label: button.label,
     accessibilityLabel: button.label,
-    onPress: () => pressLatest(button.key),
     ...(button.disabled === true && { disabled: true }),
     ...(button.emphasis !== undefined && { variant: button.emphasis }),
     ...(button.symbol !== undefined && {
       icon: { type: "sfSymbol" as const, name: button.symbol },
     }),
   };
+  if (button.menu === undefined) {
+    return { type: "button", ...shared, onPress: () => pressLatest(button.key) };
+  }
+  return {
+    type: "menu",
+    ...shared,
+    menu: {
+      title: button.label,
+      items: menuItemsOf(button.menu, pressLatest),
+    },
+  };
+}
+
+type MenuItem = Extract<NativeStackHeaderItem, { type: "menu" }>["menu"]["items"][number];
+
+/** Entries without a section stay plain actions; each run of one section becomes an inline submenu titled by it. */
+function menuItemsOf(
+  entries: readonly HeaderMenuEntrySpec[],
+  pressLatest: (key: string) => void,
+): MenuItem[] {
+  const items: MenuItem[] = [];
+  for (const entry of entries) {
+    const action = {
+      type: "action" as const,
+      label: entry.label,
+      ...(entry.subtitle !== undefined && { description: entry.subtitle }),
+      ...(entry.symbol !== undefined && {
+        icon: { type: "sfSymbol" as const, name: entry.symbol },
+      }),
+      onPress: () => pressLatest(entry.key),
+    };
+    const last = items.at(-1);
+    if (entry.section === undefined) {
+      items.push(action);
+    } else if (last?.type === "submenu" && last.label === entry.section) {
+      last.items.push(action);
+    } else {
+      items.push({ type: "submenu", label: entry.section, inline: true, items: [action] });
+    }
+  }
+  return items;
 }
 
 /** The navigation options of a spec; `pressLatest` and `searchLatest` reach the handlers of the newest render. */
@@ -74,7 +133,7 @@ export function headerOptionsOf(
       spec.search === undefined
         ? undefined
         : {
-            placement: "automatic",
+            placement: spec.search.placement ?? "automatic",
             placeholder: spec.search.placeholder,
             onChangeText: (event) => latest.searchLatest(event.nativeEvent.text),
           },
@@ -95,7 +154,11 @@ export function useHeaderBridge(
   const shownSpec = useRef<HeaderSpec>({});
   const shownSignature = useRef<string>(headerSignature({}));
   const pressLatest = useCallback((key: string): void => {
-    shownSpec.current.buttons?.find((button) => button.key === key)?.onPress();
+    const pressables = (shownSpec.current.buttons ?? []).flatMap((button) => [
+      button,
+      ...(button.menu ?? []),
+    ]);
+    pressables.find((candidate) => candidate.key === key)?.onPress();
   }, []);
   const searchLatest = useCallback((text: string): void => {
     latestSpec.current.search?.onChangeText(text);

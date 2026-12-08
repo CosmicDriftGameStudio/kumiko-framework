@@ -1,0 +1,273 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import type { DashboardScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
+import { type ReactElement, useEffect, useState } from "react";
+import type { Dispatcher } from "../../headless/index.ts";
+import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
+import { DispatcherProvider, type NavApi, NavProvider } from "../../index.ts";
+import {
+  cleanup,
+  createMockDispatcher,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "../../web/__tests__/test-utils.tsx";
+import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
+
+mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 20 });
+
+await import("../test-setup/react-native-web-alias.ts");
+const { NativeDashboardBody } = await import("../dashboard-body.tsx");
+const { StatBoardProvider, useStatBoard } = await import("../dashboard-stat-board.tsx");
+const { HomeStatusCard } = await import("../dashboard-status-card.tsx");
+const { createGapCollector } = await import("../gaps.ts");
+const { GapCollectorProvider } = await import("../placeholders.tsx");
+const { ScreenHeaderContext } = await import("../screen-header.ts");
+
+afterEach(cleanup);
+
+const dashboard: DashboardScreenDefinition = {
+  id: "ops-overview",
+  type: "dashboard",
+  panels: [
+    {
+      kind: "stat-group",
+      id: "kpis",
+      label: "Overview",
+      stats: [
+        {
+          kind: "stat",
+          id: "failed",
+          label: "Failed jobs",
+          query: "ops:query:failed",
+          valueField: "count",
+          tone: "negative",
+          iconKey: "alert-triangle",
+          navigate: { screen: "ops:screen:jobs", namedFilter: "failed" },
+        },
+        {
+          kind: "stat",
+          id: "open",
+          label: "Open jobs",
+          query: "ops:query:open",
+          valueField: "count",
+        },
+      ],
+    },
+    {
+      kind: "list",
+      id: "recent",
+      label: "Recent runs",
+      query: "ops:query:recent",
+      columns: ["name", "state"],
+    },
+    {
+      kind: "text",
+      id: "notes",
+      label: "Notes",
+      blocks: [
+        { kind: "heading", text: "Runbook" },
+        { kind: "paragraph", text: "Restart the worker first." },
+      ],
+    },
+    {
+      kind: "text",
+      id: "secret-notes",
+      blocks: [{ kind: "paragraph", text: "Only for the flagged tenant." }],
+      visibleWhen: { query: "ops:query:gate", field: "show", eq: true },
+    },
+    { kind: "chart", id: "trend", label: "Trend", query: "ops:query:trend", chart: "timeseries" },
+  ],
+};
+
+const answers: Readonly<Record<string, unknown>> = {
+  "ops:query:failed": { count: 2 },
+  "ops:query:open": { count: 5 },
+  "ops:query:recent": {
+    rows: [{ id: "r-1", name: "Nightly backup", state: "failed" }],
+    nextCursor: null,
+  },
+  "ops:query:gate": { show: false },
+  "ops:query:trend": { points: [] },
+};
+
+const dispatcher: Dispatcher = createMockDispatcher({
+  query: async (qn: string) => ({ isSuccess: true, data: answers[qn] }),
+});
+
+function inNativeDashboard(
+  navigations: unknown[][],
+  gaps: ReturnType<typeof createGapCollector>,
+  asHome: boolean,
+  withDispatcher: Dispatcher = dispatcher,
+): ReactElement {
+  const nav: NavApi = {
+    route: undefined,
+    navigate: (target, options) => {
+      navigations.push([target, options]);
+    },
+    replace: () => {},
+    hrefFor: () => "",
+    searchParams: {},
+    setSearchParams: () => {},
+  };
+  return (
+    <LocaleProvider resolver={createStaticLocaleResolver()}>
+      <NavProvider value={nav}>
+        <DispatcherProvider dispatcher={withDispatcher}>
+          <GapCollectorProvider collector={gaps}>
+            <ScreenHeaderContext
+              value={{ setSpec: () => {}, enableLargeTitle: () => {}, setTitle: () => {} }}
+            >
+              <NativeDashboardBody
+                featureName="ops"
+                screen={dashboard}
+                translate={(key) => key}
+                asHome={asHome}
+              />
+            </ScreenHeaderContext>
+          </GapCollectorProvider>
+        </DispatcherProvider>
+      </NavProvider>
+    </LocaleProvider>
+  );
+}
+
+describe("NativeDashboardBody", () => {
+  test("draws stat tiles, a list group and a text card; the chart is reported as a gap", async () => {
+    const gaps = createGapCollector();
+    render(inNativeDashboard([], gaps, false));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("dashboard-stat-failed").textContent).toContain("2"),
+    );
+    expect(screen.getByTestId("dashboard-stat-failed").textContent).toContain("Failed jobs");
+    expect(screen.getByTestId("dashboard-stat-open").textContent).toContain("5");
+
+    const row = await waitFor(() => screen.getByTestId("dashboard-panel-recent-row-0"));
+    expect(row.textContent).toContain("Nightly backup");
+    expect(row.textContent).toContain("failed");
+
+    expect(screen.getByTestId("dashboard-panel-notes").textContent).toContain("Runbook");
+    expect(screen.getByTestId("dashboard-panel-notes").textContent).toContain(
+      "Restart the worker first.",
+    );
+    expect(screen.queryByText("Only for the flagged tenant.")).toBeNull();
+    expect(screen.queryByTestId("dashboard-home-status")).toBeNull();
+    expect(gaps.names()).toContain("dashboard-chart");
+  });
+
+  test("on the start page a status card names the alarming stat", async () => {
+    render(inNativeDashboard([], createGapCollector(), true));
+
+    const status = await waitFor(() => screen.getByTestId("dashboard-home-status"));
+    expect(status.textContent).toContain("2 Failed jobs");
+    expect(status.textContent).not.toContain("Open jobs");
+  });
+
+  test("the status card waits until every tile on screen has answered", async () => {
+    let answerOpen: () => void = () => {};
+    const openAnswered = new Promise<void>((resolve) => {
+      answerOpen = resolve;
+    });
+    const slow = createMockDispatcher({
+      query: async (qn: string) => {
+        if (qn === "ops:query:open") await openAnswered;
+        return { isSuccess: true, data: answers[qn] };
+      },
+    });
+    render(inNativeDashboard([], createGapCollector(), true, slow));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("dashboard-stat-failed").textContent).toContain("2"),
+    );
+    expect(screen.queryByTestId("dashboard-home-status")).toBeNull();
+    answerOpen();
+    await waitFor(() => screen.getByTestId("dashboard-home-status"));
+  });
+
+  test("a failing tile keeps the status card away instead of reporting all clear", async () => {
+    const failing = createMockDispatcher({
+      query: async (qn: string) =>
+        qn === "ops:query:open"
+          ? {
+              isSuccess: false,
+              error: { code: "boom", httpStatus: 500, i18nKey: "e", message: "x" },
+            }
+          : { isSuccess: true, data: answers[qn] },
+    });
+    render(inNativeDashboard([], createGapCollector(), true, failing));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("dashboard-stat-failed").textContent).toContain("2"),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("dashboard-stat-open").textContent).toContain("–"),
+    );
+    expect(screen.queryByTestId("dashboard-home-status")).toBeNull();
+  });
+
+  test("tapping a stat tile opens its list with the named filter", async () => {
+    const navigations: unknown[][] = [];
+    render(inNativeDashboard(navigations, createGapCollector(), false));
+
+    const tile = await waitFor(() => screen.getByTestId("dashboard-stat-failed"));
+    await waitFor(() => expect(tile.textContent).toContain("2"));
+    fireEvent.click(tile);
+
+    expect(navigations).toEqual([
+      [{ screenId: "jobs" }, { searchParams: { "jobs.filter": "failed" } }],
+    ]);
+  });
+});
+
+const stat = (id: string) =>
+  ({ kind: "stat", id, label: id, query: "q", valueField: "v" }) as const;
+
+// `quiet` is on screen but never answers, like a tile whose query is still loading or failed.
+function Tile({ id, answers: reports }: { id: string; answers: boolean }): null {
+  const { register, forget, report } = useStatBoard();
+  useEffect(() => {
+    register(id);
+    return () => forget(id);
+  }, [id, register, forget]);
+  useEffect(() => {
+    if (reports) report(id, { value: 0, tone: "default", label: id, answeredAtMs: 1 });
+  }, [id, reports, report]);
+  return null;
+}
+
+function Harness(): ReactElement {
+  const [quietShown, setQuietShown] = useState(true);
+  return (
+    <LocaleProvider resolver={createStaticLocaleResolver()}>
+      <NavProvider
+        value={{
+          route: undefined,
+          navigate: () => {},
+          replace: () => {},
+          hrefFor: () => "",
+          searchParams: {},
+          setSearchParams: () => {},
+        }}
+      >
+        <StatBoardProvider>
+          <Tile id="loud" answers />
+          {quietShown ? <Tile id="quiet" answers={false} /> : null}
+          <HomeStatusCard stats={[stat("loud"), stat("quiet")]} />
+          <button type="button" data-testid="hide-quiet" onClick={() => setQuietShown(false)} />
+        </StatBoardProvider>
+      </NavProvider>
+    </LocaleProvider>
+  );
+}
+
+describe("stat board", () => {
+  test("a tile that leaves the screen no longer holds the status card back", async () => {
+    render(<Harness />);
+    await waitFor(() => screen.getByTestId("hide-quiet"));
+    expect(screen.queryByTestId("dashboard-home-status")).toBeNull();
+    fireEvent.click(screen.getByTestId("hide-quiet"));
+    await waitFor(() => screen.getByTestId("dashboard-home-status"));
+  });
+});

@@ -8,7 +8,7 @@ import {
   createNativeStackNavigator,
   type NativeStackScreenProps,
 } from "@react-navigation/native-stack";
-import { type ReactNode, useCallback, useMemo, useState } from "react";
+import { type ComponentType, type ReactNode, useCallback, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import type { FeatureSchema } from "../app/feature-schema.ts";
 import {
@@ -263,7 +263,17 @@ export type NativeNavigationProps = {
   readonly largeTitleFor?: (route: NavRoute) => boolean;
   /** Rendered below the stack inside the NavProvider, e.g. a tab bar that navigates. */
   readonly footer?: ReactNode;
+  /** Wraps the content of every page, e.g. to keep it clear of a floating sidebar. */
+  readonly ScreenFrame?: ComponentType<{ readonly children: ReactNode }>;
+  /** Called with the page on top whenever the stack changes, e.g. to mark it in a sidebar. */
+  readonly onTopScreenChange?: (screenId: string) => void;
+  /** The pages paint no background of their own, so what lies behind (a system sidebar's glass, a drawn column's tone) shows. */
+  readonly transparent?: boolean;
 };
+
+function PlainFrame({ children }: { readonly children: ReactNode }): ReactNode {
+  return children;
+}
 
 // No deep linking, no tabs, no workspace switching; one stack screen carries every route.
 export function NativeNavigation({
@@ -275,15 +285,24 @@ export function NativeNavigation({
   presentationFor,
   largeTitleFor,
   footer,
+  ScreenFrame = PlainFrame,
+  onTopScreenChange,
+  transparent = false,
 }: NativeNavigationProps): ReactNode {
   const t = useTranslation();
   const containerRef = useNavigationContainerRef<NativeStackParams>();
   const [topParams, setTopParams] = useState<ScreenParams>(() => paramsOf(initialRoute));
 
-  const onStateChange = useCallback((state: NavigationState | undefined): void => {
-    const top = state?.routes[state.index];
-    if (top !== undefined && isScreenParams(top.params)) setTopParams(top.params);
-  }, []);
+  const onStateChange = useCallback(
+    (state: NavigationState | undefined): void => {
+      const top = state?.routes[state.index];
+      if (top !== undefined && isScreenParams(top.params)) {
+        setTopParams(top.params);
+        onTopScreenChange?.(top.params.screenId);
+      }
+    },
+    [onTopScreenChange],
+  );
 
   // Used by components outside a stack entry (e.g. a custom header); entries override it.
   const outerNav = useMemo(
@@ -310,8 +329,14 @@ export function NativeNavigation({
 
   const theme = useNativeTheme();
   const [rowDetails] = useState(createRowDetailStore);
-  const navigationTheme = useMemo(() => navigationThemeOf(theme), [theme]);
-  const pageLook = useMemo(() => pageLookOptions(theme.background), [theme.background]);
+  const navigationTheme = useMemo(
+    () => navigationThemeOf(theme, transparent),
+    [theme, transparent],
+  );
+  const pageLook = useMemo(
+    () => pageLookOptions(transparent ? "transparent" : theme.background),
+    [theme.background, transparent],
+  );
 
   return (
     <NavigationContainer ref={containerRef} onStateChange={onStateChange} theme={navigationTheme}>
@@ -333,13 +358,15 @@ export function NativeNavigation({
                 })}
               >
                 {(props) => (
-                  <StackEntry
-                    {...props}
-                    features={features}
-                    renderScreen={renderScreen}
-                    presentationFor={presentationFor}
-                    rowDetails={rowDetails}
-                  />
+                  <ScreenFrame>
+                    <StackEntry
+                      {...props}
+                      features={features}
+                      renderScreen={renderScreen}
+                      presentationFor={presentationFor}
+                      rowDetails={rowDetails}
+                    />
+                  </ScreenFrame>
                 )}
               </Stack.Screen>
               <Stack.Screen
@@ -349,7 +376,11 @@ export function NativeNavigation({
                   headerBackButtonDisplayMode: "minimal",
                 })}
               >
-                {(props) => <RowDetailScreen {...props} rowDetails={rowDetails} />}
+                {(props) => (
+                  <ScreenFrame>
+                    <RowDetailScreen {...props} rowDetails={rowDetails} />
+                  </ScreenFrame>
+                )}
               </Stack.Screen>
               <Stack.Screen
                 name="detailSection"
@@ -359,12 +390,14 @@ export function NativeNavigation({
                 })}
               >
                 {(props) => (
-                  <DetailSectionScreen
-                    {...props}
-                    features={features}
-                    renderDetailSection={renderDetailSection}
-                    rowDetails={rowDetails}
-                  />
+                  <ScreenFrame>
+                    <DetailSectionScreen
+                      {...props}
+                      features={features}
+                      renderDetailSection={renderDetailSection}
+                      rowDetails={rowDetails}
+                    />
+                  </ScreenFrame>
                 )}
               </Stack.Screen>
             </Stack.Navigator>

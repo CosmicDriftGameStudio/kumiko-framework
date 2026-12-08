@@ -9,9 +9,10 @@ import type {
   DashboardStatPanel,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { DashboardChartThresholdTone } from "@cosmicdrift/kumiko-types/screen";
-import { DASHBOARD_STAT_TONES } from "@cosmicdrift/kumiko-types/screen";
-import { isOneOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { type ReactNode, useEffect, useState } from "react";
+import { countedLabelOf } from "../../app/counted-label.ts";
+import { readStatTone as readTone, statToneOf } from "../../app/dashboard-stat-tone.ts";
+import { resolveDashboardText } from "../../app/dashboard-text.ts";
 import { namedFilterNavigateAllows, navigateTargetAllows } from "../../app/screen-access.ts";
 import { rendererWarn } from "../../dev-console.ts";
 import { EMPTY_VALUE_PLACEHOLDER, type Translate } from "../../headless/index.ts";
@@ -77,7 +78,6 @@ import {
   useDashboardQuery,
   useReportPanelLoaded,
 } from "./dashboard-shared.tsx";
-import { resolveDashboardText } from "./dashboard-text.ts";
 
 function isSparkPoint(
   value: unknown,
@@ -98,10 +98,6 @@ function readSparkline(
   const raw = record[panel.sparklineField];
   if (!Array.isArray(raw)) return undefined;
   return raw.filter(isSparkPoint).flatMap((p) => (p.value === null ? [] : [p.value]));
-}
-
-function readTone(raw: unknown): StatTone | undefined {
-  return isOneOf(DASHBOARD_STAT_TONES, raw) ? raw : undefined;
 }
 
 function fallbackText<T extends string | undefined>(raw: unknown, placeholder: T): string | T {
@@ -175,10 +171,7 @@ function StatPanelContent({
   }
   const record = data ?? {};
   const rawValue = record[panel.valueField];
-  const tone =
-    readTone(panel.toneField !== undefined ? record[panel.toneField] : undefined) ??
-    // A fixed tone must not paint an all-clear "0" as an alarm.
-    (rawValue === 0 ? undefined : panel.tone);
+  const tone = statToneOf(panel, record);
   const sub = panel.subField !== undefined ? record[panel.subField] : undefined;
   const subTone = readTone(
     panel.subToneField !== undefined ? record[panel.subToneField] : undefined,
@@ -205,7 +198,14 @@ function StatPanelContent({
       />
     ) : undefined;
 
-  const narrowLabel = panel.narrowLabel !== undefined ? translate(panel.narrowLabel) : undefined;
+  const narrow =
+    panel.narrowLabel !== undefined
+      ? countedLabelOf(
+          translate,
+          panel.narrowLabel,
+          typeof rawValue === "number" ? rawValue : undefined,
+        )
+      : undefined;
   return (
     <StatVariantCell
       variant={variant}
@@ -215,7 +215,10 @@ function StatPanelContent({
         value,
         tone: tone ?? "default",
         testId,
-        ...(narrowLabel !== undefined && { narrowLabel }),
+        ...(narrow !== undefined && {
+          narrowLabel: narrow.text,
+          narrowLabelHasCount: narrow.hasCount,
+        }),
         ...(Icon !== undefined && { accentColor: panel.accentColor }),
         ...(subText !== undefined && { sub: subText }),
         ...(subTone !== undefined && { subTone }),
@@ -231,6 +234,7 @@ type StatCellProps = {
   readonly icon: ReactNode;
   readonly label: string;
   readonly narrowLabel?: string;
+  readonly narrowLabelHasCount?: boolean;
   readonly value: string;
   readonly tone: StatTone;
   readonly accentColor?: string;
@@ -253,7 +257,7 @@ function StatVariantCell({
     const { accentColor: _unused, ...boxCell } = cell;
     return <StatBoxCell {...boxCell} />;
   }
-  const { narrowLabel: _narrow, ...tileCell } = cell;
+  const { narrowLabel: _narrow, narrowLabelHasCount: _hasCount, ...tileCell } = cell;
   if (variant === "strip") return <StatStripCell {...tileCell} />;
   if (variant === "card") return <StatCard {...tileCell} inset />;
   return <StatCard {...tileCell} subBelow />;

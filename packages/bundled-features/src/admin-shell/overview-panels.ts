@@ -11,6 +11,7 @@ import type {
   DashboardStatPanel,
   DashboardTimeRangeDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
+import type { NavIconKey } from "@cosmicdrift/kumiko-types/nav-icon";
 import { CapOverviewQueries } from "../cap-overview/index.ts";
 import { JobQueries } from "../jobs/index.ts";
 import { type MetricDefinition, type MetricScope, metricQueryName } from "../metrics/index.ts";
@@ -57,7 +58,11 @@ function kpi(
   ctx: MetricPanelContext,
   metricId: string,
   label: string,
-  options: { readonly trend?: boolean; readonly negative?: boolean } = {},
+  options: {
+    readonly trend?: boolean;
+    readonly negative?: boolean;
+    readonly iconKey?: NavIconKey;
+  } = {},
 ): readonly DashboardStatPanel[] {
   if (!ctx.has(metricId)) return [];
   return [
@@ -73,12 +78,25 @@ function kpi(
         sparklineField: "points",
       }),
       ...(options.negative === true && { tone: "negative" as const }),
+      ...(options.iconKey !== undefined && { iconKey: options.iconKey }),
     },
   ];
 }
 
-function kpiStrip(stats: readonly DashboardStatPanel[]): readonly DashboardPanelDefinition[] {
-  return stats.length === 0 ? [] : [{ kind: "stat-group", id: "kpis", stats }];
+function kpiStrip(
+  stats: readonly DashboardStatPanel[],
+  group: { readonly id?: string; readonly label?: string } = {},
+): readonly DashboardPanelDefinition[] {
+  return stats.length === 0
+    ? []
+    : [
+        {
+          kind: "stat-group",
+          id: group.id ?? "kpis",
+          ...(group.label !== undefined && { label: group.label }),
+          stats,
+        },
+      ];
 }
 
 function chart(
@@ -168,17 +186,37 @@ export function platformOverviewPanels(
   ];
 }
 
+/** The tenant overview's figures as one stat group: active members (7 d), failed jobs and failed deliveries (24 h). Empty when the metric list holds none of them. */
+export function tenantKpiGroup(
+  metrics: readonly MetricDefinition[],
+  group: { readonly id?: string; readonly label?: string } = {},
+): readonly DashboardPanelDefinition[] {
+  const ctx = contextFor(metrics, "tenant");
+  return kpiStrip(
+    [
+      ...kpi(ctx, "active-users", "activeMembers7d", { trend: true, iconKey: "users" }),
+      ...kpi(ctx, "tenant-job-failures", "failedJobs24h", {
+        trend: true,
+        negative: true,
+        iconKey: "alert-triangle",
+      }),
+      ...kpi(ctx, "failed-deliveries", "failedDeliveries24h", {
+        trend: true,
+        negative: true,
+        iconKey: "send",
+      }),
+    ],
+    group,
+  );
+}
+
 export function tenantOverviewPanels(
   metrics: readonly MetricDefinition[],
   options: { readonly includeCapOverview: boolean },
 ): readonly DashboardPanelDefinition[] {
   const ctx = contextFor(metrics, "tenant");
   return [
-    ...kpiStrip([
-      ...kpi(ctx, "active-users", "activeMembers7d", { trend: true }),
-      ...kpi(ctx, "tenant-job-failures", "failedJobs24h", { trend: true, negative: true }),
-      ...kpi(ctx, "failed-deliveries", "failedDeliveries24h", { trend: true, negative: true }),
-    ]),
+    ...tenantKpiGroup(metrics),
     ...chart(ctx, "deliveries-by-channel", {
       id: "deliveries-by-channel",
       label: `${I}.chart.deliveriesByChannel`,

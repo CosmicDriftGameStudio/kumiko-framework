@@ -91,7 +91,7 @@ mock.module("react-native-gesture-handler", () => ({ GestureHandlerRootView: Pas
 mock.module("react-native-gesture-handler/ReanimatedSwipeable", () => ({ default: PassThrough }));
 
 await import("../../native/test-setup/react-native-web-alias.ts");
-const { iosSystemControls } = await import("../ios-system-controls.tsx");
+const { iosSystemControls, menuEntriesOf } = await import("../ios-system-controls.tsx");
 const { sfSymbolFor } = await import("../symbols.ts");
 const { NAV_ICON_KEYS } = await import("@cosmicdrift/kumiko-types/nav-icon");
 
@@ -232,5 +232,19 @@ describe("iosSystemControls DateTimePicker", () => {
     expect(onChange).not.toHaveBeenCalled();
     screen.getByTestId("set").click();
     expect(onChange.mock.calls[0]?.[0]?.toString()).toBe("2026-06-08T00:30:00");
+  });
+});
+
+describe("menuEntriesOf sections", () => {
+  test("entries of one section become an inline group titled by it", () => {
+    const entries = menuEntriesOf([
+      { id: "a", title: "A", section: "Betrieb" },
+      { id: "b", title: "B", section: "Betrieb" },
+      { id: "c", title: "C", section: "Regeln" },
+    ]);
+    expect(entries.map((e) => [e.title, e.displayInline, e.subactions?.map((s) => s.id)])).toEqual([
+      ["Betrieb", true, ["a", "b"]],
+      ["Regeln", true, ["c"]],
+    ]);
   });
 });

@@ -2,7 +2,7 @@ import { type ReactNode, useContext, useEffect } from "react";
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { useOptionalLocale, useTranslation } from "../i18n.tsx";
 import type { DataTableProps } from "../primitives.tsx";
-import { InsetListContext } from "./detail-section-context.ts";
+import { useInsetList } from "./detail-section-context.ts";
 import { EmptyStateLayout } from "./empty-state.tsx";
 import {
   type CreateAction,
@@ -145,7 +145,7 @@ export function NativeDataTable(props: DataTableProps): ReactNode {
   const styles = useThemedStyles(tableStyles);
   const t = useTranslation();
   const { rows, onReachEnd, loadingMore, hasMore } = props;
-  const inset = useContext(InsetListContext);
+  const inset = useInsetList();
   const { toolbarTitle, end, startInList, hasToolbar, searchText, create } =
     useScreenListHeader(props);
   const reportFailure = useReportRowFailure();

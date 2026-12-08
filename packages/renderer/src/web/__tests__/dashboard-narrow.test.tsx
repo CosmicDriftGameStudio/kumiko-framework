@@ -692,6 +692,47 @@ describe("stat-group narrow tone", () => {
   });
 });
 
+describe("stat-group narrowLabel with a count", () => {
+  restoreViewportWidthAfterEach();
+
+  const strip = (narrowLabel: string) =>
+    ({
+      kind: "stat-group",
+      id: "inbox",
+      label: "Inbox",
+      layout: "strip",
+      stats: [
+        {
+          kind: "stat",
+          id: "a",
+          label: "Answers received",
+          narrowLabel,
+          query: "demo:query:a",
+          valueField: "total",
+        },
+      ],
+    }) as unknown as DashboardScreenDefinition["panels"][number];
+
+  test.each([
+    [1, "1 answer"],
+    [3, "3 answers"],
+  ])("a plural narrowLabel states the number once for %d", async (total, text) => {
+    setViewportWidth(PHONE_WIDTH);
+    renderDashboard(dashboardOf(strip("demo.answers")), { "demo:query:a": () => ok({ total }) });
+    const cell = (await screen.findByText(text)).closest("[data-testid='dashboard-panel-a']");
+    expect(cell?.textContent?.trim()).toBe(text);
+  });
+
+  test("a narrowLabel without a count still gets the number in front", async () => {
+    setViewportWidth(PHONE_WIDTH);
+    renderDashboard(dashboardOf(strip("demo.plain")), { "demo:query:a": () => ok({ total: 4 }) });
+    const cell = (await screen.findByText("demo.plain")).closest(
+      "[data-testid='dashboard-panel-a']",
+    );
+    expect(cell?.textContent?.trim()).toBe("4 demo.plain");
+  });
+});
+
 describe("dashboard list reason box and badge dot", () => {
   restoreViewportWidthAfterEach();
 

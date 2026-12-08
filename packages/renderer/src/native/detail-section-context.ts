@@ -1,4 +1,5 @@
-import { createContext } from "react";
+import { createContext, useContext } from "react";
+import { useIsWideLayout } from "./layout-helpers.tsx";
 
 /** One related-list section of a record detail, shown as a page of its own. */
 export type DetailSectionTarget = {
@@ -15,3 +16,10 @@ export const OpenDetailSectionContext = createContext<
 
 /** Set by a detail section page: its list stands in a rounded inset group like the record page's groups. */
 export const InsetListContext = createContext(false);
+
+/** A list stands as an inset group where a detail section page asks for it, and on every wide window, where rows on the bare page background are hard to tell from the page. */
+export function useInsetList(): boolean {
+  const declared = useContext(InsetListContext);
+  const wide = useIsWideLayout();
+  return declared || wide;
+}

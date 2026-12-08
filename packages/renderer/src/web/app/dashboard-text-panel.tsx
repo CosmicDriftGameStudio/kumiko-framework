@@ -8,6 +8,8 @@ import { NAV_ICON_KEYS } from "@cosmicdrift/kumiko-types/nav-icon";
 import { LIST_BADGE_TONES, type ListBadgeTone } from "@cosmicdrift/kumiko-types/screen";
 import { isOneOf } from "@cosmicdrift/kumiko-types/type-guards";
 import type { ReactNode } from "react";
+import { isDashboardI18nText, resolveDashboardText } from "../../app/dashboard-text.ts";
+import { withOccurrenceKeys } from "../../app/occurrence-keys.ts";
 import { navigateTargetAllows } from "../../app/screen-access.ts";
 import type { Translate } from "../../headless/index.ts";
 import { isRecord } from "../../headless/is-record.ts";
@@ -37,7 +39,6 @@ import {
   useDashboardQuery,
   useReportPanelLoaded,
 } from "./dashboard-shared.tsx";
-import { isDashboardI18nText, resolveDashboardText } from "./dashboard-text.ts";
 
 function isTextListItem(value: unknown): value is DashboardTextListItem {
   if (isDashboardText(value)) return true;
@@ -235,20 +236,6 @@ function TextBlockLink({
       {resolve(block.text)}
     </Link>
   );
-}
-
-// Content-derived keys collide for identical entries; the occurrence count keeps them unique.
-function withOccurrenceKeys<T>(
-  entries: readonly T[],
-  contentKey: (entry: T) => string,
-): { readonly entry: T; readonly key: string }[] {
-  const seen = new Map<string, number>();
-  return entries.map((entry) => {
-    const content = contentKey(entry);
-    const occurrence = seen.get(content) ?? 0;
-    seen.set(content, occurrence + 1);
-    return { entry, key: `${content}#${occurrence}` };
-  });
 }
 
 function textKey(text: DashboardText): string {

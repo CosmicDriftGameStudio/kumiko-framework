@@ -1,0 +1,259 @@
+import { createContext, type ReactNode, useContext, useEffect, useRef } from "react";
+import { type HostInstance, Pressable, StyleSheet, Text, View } from "react-native";
+import { useListTotal } from "../app/use-list-total.ts";
+import { useQuery } from "../hooks/use-query.ts";
+import { lastSegment } from "../index.ts";
+import type { HomeEntry, HomeGroup } from "./home-groups.ts";
+import type { HomeListTarget } from "./home-lists.ts";
+import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { useSystemControls } from "./system-controls.ts";
+import { ControlSymbol } from "./system-symbol.tsx";
+import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
+import { toneColors, toneNameOf } from "./tone-colors.ts";
+
+const TILE_SIZE = 32;
+
+export const homeStyles = createThemedStyles((colors) => {
+  const font = fontFamilyStyle(colors.fontFamily);
+  return StyleSheet.create({
+    heading: {
+      fontSize: 13,
+      fontWeight: "600",
+      color: colors.mutedForeground,
+      paddingHorizontal: 32,
+      paddingTop: 24,
+      paddingBottom: 6,
+      ...font,
+    },
+    group: {
+      marginHorizontal: 16,
+      marginTop: 20,
+      backgroundColor: colors.card,
+      borderRadius: radiusScale(colors.radius).xl + 6,
+      overflow: "hidden",
+    },
+    groupAfterHeading: { marginTop: 0 },
+    row: {
+      minHeight: 48,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      paddingHorizontal: 16,
+      paddingVertical: 8,
+    },
+    rowRule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderRow },
+    rowSelected: { backgroundColor: colors.secondary },
+    tile: {
+      width: TILE_SIZE,
+      height: TILE_SIZE,
+      borderRadius: 8,
+      backgroundColor: colors.primary,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    label: { flex: 1, fontSize: 17, color: colors.foreground, ...font },
+    labelSelected: { fontWeight: "600" },
+    count: { fontSize: 17, color: colors.mutedForeground, ...font },
+    pill: {
+      minWidth: 22,
+      paddingHorizontal: 7,
+      paddingVertical: 1,
+      borderRadius: 11,
+      alignItems: "center",
+    },
+    pillText: { fontSize: 13, fontWeight: "600", ...font },
+    bottom: { height: 32 },
+    sidebarGroup: { marginHorizontal: 12, marginTop: 12, backgroundColor: "transparent" },
+    sidebarHeading: { paddingHorizontal: 24, paddingTop: 16, paddingBottom: 4 },
+    sidebarRow: { minHeight: 44, borderRadius: 12, paddingHorizontal: 12 },
+    sidebarRowSelected: { backgroundColor: colors.primary },
+    sidebarTileSelected: { backgroundColor: "transparent" },
+    onAccent: { color: colors.primaryForeground },
+    pillOnAccent: { backgroundColor: "rgba(255,255,255,0.25)" },
+  });
+});
+
+/** The sidebar draws its groups straight on the column (no cards, no rules) and marks the pick as an accent pill. */
+export const SidebarLookContext = createContext(false);
+
+/** Lets a row's trailing figure turn white on the accent pill. */
+const SelectedRowContext = createContext(false);
+
+/** Set by a scrolling list: a selected row hands itself over so the list can bring it into view. */
+export const RevealRowContext = createContext<((row: HostInstance) => void) | undefined>(undefined);
+
+export function Row({
+  label,
+  icon,
+  testID,
+  selected,
+  ruled,
+  onPress,
+  chevron = true,
+  trailing,
+}: {
+  readonly label: string;
+  readonly icon?: string | undefined;
+  readonly testID: string;
+  readonly selected?: boolean;
+  readonly ruled: boolean;
+  readonly onPress: () => void;
+  readonly chevron?: boolean;
+  readonly trailing?: ReactNode;
+}): ReactNode {
+  const styles = useThemedStyles(homeStyles);
+  const { Symbol: SymbolControl } = useSystemControls();
+  const theme = useNativeTheme();
+  const reveal = useContext(RevealRowContext);
+  const sidebar = useContext(SidebarLookContext);
+  const onAccent = sidebar && selected === true;
+  const rowRef = useRef<HostInstance>(null);
+  useEffect(() => {
+    if (selected === true && rowRef.current !== null) reveal?.(rowRef.current);
+  }, [selected, reveal]);
+  return (
+    <Pressable
+      ref={rowRef}
+      role="button"
+      testID={testID}
+      aria-selected={selected === true}
+      style={[
+        styles.row,
+        sidebar && styles.sidebarRow,
+        !sidebar && ruled && styles.rowRule,
+        selected === true && (sidebar ? styles.sidebarRowSelected : styles.rowSelected),
+      ]}
+      onPress={onPress}
+    >
+      {icon === undefined || SymbolControl === undefined ? null : (
+        <View style={[styles.tile, onAccent && styles.sidebarTileSelected]}>
+          <ControlSymbol name={icon} size={18} color={theme.primaryForeground} />
+        </View>
+      )}
+      <Text
+        style={[
+          styles.label,
+          selected === true && styles.labelSelected,
+          onAccent && styles.onAccent,
+        ]}
+      >
+        {label}
+      </Text>
+      <SelectedRowContext value={onAccent}>{trailing}</SelectedRowContext>
+      {chevron ? <ControlSymbol name="chevron-right" size={18} /> : null}
+    </Pressable>
+  );
+}
+
+export function Group({
+  title,
+  children,
+}: {
+  readonly title: string | undefined;
+  readonly children: ReactNode;
+}): ReactNode {
+  const styles = useThemedStyles(homeStyles);
+  const sidebar = useContext(SidebarLookContext);
+  return (
+    <>
+      {title === undefined ? null : (
+        <Text style={[styles.heading, sidebar && styles.sidebarHeading]}>
+          {title.toLocaleUpperCase()}
+        </Text>
+      )}
+      <View
+        style={[
+          styles.group,
+          sidebar && styles.sidebarGroup,
+          title !== undefined && styles.groupAfterHeading,
+        ]}
+      >
+        {children}
+      </View>
+    </>
+  );
+}
+
+// The query runs with the viewer's own rights: an error or a missing right shows no pill.
+function BadgePill({ badge }: { readonly badge: NonNullable<HomeEntry["badge"]> }): ReactNode {
+  const styles = useThemedStyles(homeStyles);
+  const theme = useNativeTheme();
+  const onAccent = useContext(SelectedRowContext);
+  const { data, error } = useQuery<Readonly<Record<string, unknown>>>(
+    badge.query,
+    {},
+    { live: true },
+  );
+  const count = data?.[badge.field];
+  if (error !== null || typeof count !== "number" || !(count > 0)) return null;
+  const colors = toneColors(theme, toneNameOf(badge.tone ?? "negative") ?? "negative");
+  return (
+    <View
+      testID="home-badge"
+      style={[styles.pill, onAccent ? styles.pillOnAccent : { backgroundColor: colors.surface }]}
+    >
+      <Text style={[styles.pillText, onAccent ? styles.onAccent : { color: colors.text }]}>
+        {count}
+      </Text>
+    </View>
+  );
+}
+
+function ListCount({ target }: { readonly target: HomeListTarget }): ReactNode {
+  const styles = useThemedStyles(homeStyles);
+  const onAccent = useContext(SelectedRowContext);
+  const total = useListTotal(target.query, target.basePayload);
+  return total === undefined ? null : (
+    <Text
+      testID={`list-count-${target.entry.qualifiedName}`}
+      style={[styles.count, onAccent && styles.onAccent]}
+    >
+      {total}
+    </Text>
+  );
+}
+
+// A declared badge outranks the plain list count.
+function EntryTrailing({
+  entry,
+  target,
+}: {
+  readonly entry: HomeEntry;
+  readonly target: HomeListTarget | undefined;
+}): ReactNode {
+  if (entry.badge !== undefined) return <BadgePill badge={entry.badge} />;
+  return target === undefined ? null : <ListCount target={target} />;
+}
+
+export function EntryGroup({
+  group,
+  targets,
+  onOpen,
+  selectedScreenId,
+}: {
+  readonly group: HomeGroup;
+  readonly targets: ReadonlyMap<string, HomeListTarget>;
+  readonly onOpen: (screenQn: string) => void;
+  /** Set in the sidebar: the entry of this screen stays marked and the rows drop their chevron. */
+  readonly selectedScreenId?: string | undefined;
+}): ReactNode {
+  return (
+    <Group title={group.title}>
+      {group.entries.map((entry: HomeEntry, index) => (
+        <Row
+          key={entry.qualifiedName}
+          testID={`nav-${entry.qualifiedName}`}
+          label={entry.label}
+          icon={entry.icon}
+          ruled={index > 0}
+          selected={
+            selectedScreenId !== undefined && lastSegment(entry.screen) === selectedScreenId
+          }
+          chevron={selectedScreenId === undefined}
+          trailing={<EntryTrailing entry={entry} target={targets.get(entry.qualifiedName)} />}
+          onPress={() => onOpen(entry.screen)}
+        />
+      ))}
+    </Group>
+  );
+}

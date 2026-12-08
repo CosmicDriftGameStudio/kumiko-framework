@@ -7,6 +7,7 @@ export {
   TENANT_OVERVIEW_ALLOWED_QUERIES,
   TENANT_OVERVIEW_FORBIDDEN_QUERIES,
 } from "./overview-allowlist.ts";
+export { OVERVIEW_TIME_RANGE, tenantKpiGroup } from "./overview-panels.ts";
 export {
   ADMIN_SHELL_FEATURE,
   DEFAULT_PLATFORM_WORKSPACE_ID,

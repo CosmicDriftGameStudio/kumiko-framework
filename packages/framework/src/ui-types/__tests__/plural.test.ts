@@ -87,12 +87,15 @@ describe("resolveTranslationValue — plural forms", () => {
     );
   });
 
-  test("an invalid locale tag falls back to `other` without throwing", () => {
+  test("without plural rules (invalid locale, Hermes) exactly 1 picks `one`, else `other`", () => {
     expect(() =>
       resolveTranslationValue(messageCount.en, "not-a-locale-!!", { count: 1 }),
     ).not.toThrow();
     expect(resolveTranslationValue(messageCount.en, "not-a-locale-!!", { count: 1 })).toBe(
-      "1 unread messages",
+      "1 unread message",
+    );
+    expect(resolveTranslationValue(messageCount.en, "not-a-locale-!!", { count: 2 })).toBe(
+      "2 unread messages",
     );
   });
 });

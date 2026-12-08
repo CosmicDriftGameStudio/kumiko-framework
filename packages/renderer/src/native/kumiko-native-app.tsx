@@ -11,7 +11,7 @@ import {
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import type { AppTheme } from "../app/app-theme.ts";
 import { CustomScreensProvider } from "../app/custom-screens.tsx";
-import { type DashboardBodyProps, DashboardBodyProvider } from "../app/dashboard-body.tsx";
+import { DashboardBodyProvider } from "../app/dashboard-body.tsx";
 import {
   ExtensionSectionFallbackContext,
   type ExtensionSectionsMap,
@@ -35,6 +35,7 @@ import {
 } from "../index.ts";
 import { createLiveDispatcher, type FetchLike } from "../live/index.ts";
 import { NativeAppThemeScope } from "./app-theme-scope.tsx";
+import { NativeDashboardBody } from "./dashboard-body.tsx";
 import { deviceLocaleTag, resolveNativeLocale } from "./device-locale.ts";
 import { createNativeFileServer, NativeFileServerContext } from "./file-server.ts";
 import { createGapBoard, formatGapLine, type GapBoard } from "./gaps.ts";
@@ -42,11 +43,7 @@ import { createNativeLiveEvents } from "./live-events.ts";
 import { NativeActionNotifier } from "./native-action-notifier.tsx";
 import type { NativeAppUser } from "./native-session.ts";
 import { NativeShell } from "./native-shell.tsx";
-import {
-  createCustomScreenPlaceholder,
-  createPlaceholder,
-  WebOnlySection,
-} from "./placeholders.tsx";
+import { createCustomScreenPlaceholder, WebOnlySection } from "./placeholders.tsx";
 import { createNativePrimitives } from "./primitives.tsx";
 import { NativePushRegistration } from "./push.tsx";
 import { createBearerFetch, fetchNativeAppSchema } from "./server-access.ts";
@@ -88,8 +85,6 @@ const GAP_LOG_DELAY_MS = 400;
 const EMPTY_FEATURES: readonly FeatureSchema[] = [];
 const NO_TRANSLATIONS: readonly TranslationsByLocale[] = [];
 const NO_EXTENSION_SECTIONS: ExtensionSectionsMap = {};
-
-const DashboardBodyPlaceholder = createPlaceholder<DashboardBodyProps>("DashboardBody");
 
 function customScreenMap(
   features: readonly FeatureSchema[],
@@ -280,7 +275,7 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
                     <DispatcherProvider dispatcher={dispatcher}>
                       <NativePushRegistration />
                       <LiveEventsProvider value={liveEvents}>
-                        <DashboardBodyProvider value={DashboardBodyPlaceholder}>
+                        <DashboardBodyProvider value={NativeDashboardBody}>
                           <ExtensionSectionsProvider value={extensionSections}>
                             <ExtensionSectionFallbackContext value={WebOnlySection}>
                               <CustomScreensProvider value={customScreenComponents}>

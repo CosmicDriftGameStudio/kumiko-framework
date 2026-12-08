@@ -1,0 +1,53 @@
+import type {
+  DashboardPanelDefinition,
+  DashboardStatPanel,
+} from "@cosmicdrift/kumiko-framework/ui-types";
+
+/** Loose `stat` panels that follow each other share one tile grid, like the children of a stat-group. */
+export type DashboardBlock =
+  | {
+      readonly kind: "stats";
+      readonly id: string;
+      readonly label: string | undefined;
+      readonly columns: number | undefined;
+      readonly stats: readonly DashboardStatPanel[];
+      readonly gate: DashboardPanelDefinition | undefined;
+    }
+  | { readonly kind: "panel"; readonly panel: DashboardPanelDefinition };
+
+export function dashboardBlocksOf(
+  panels: readonly DashboardPanelDefinition[],
+): readonly DashboardBlock[] {
+  const blocks: DashboardBlock[] = [];
+  for (const panel of panels) {
+    if (panel.kind === "stat-group") {
+      blocks.push({
+        kind: "stats",
+        id: panel.id,
+        label: panel.label,
+        columns: panel.columns,
+        stats: panel.stats,
+        gate: panel,
+      });
+      continue;
+    }
+    if (panel.kind !== "stat") {
+      blocks.push({ kind: "panel", panel });
+      continue;
+    }
+    const last = blocks.at(-1);
+    if (last?.kind === "stats" && last.gate === undefined) {
+      blocks[blocks.length - 1] = { ...last, stats: [...last.stats, panel] };
+      continue;
+    }
+    blocks.push({
+      kind: "stats",
+      id: panel.id,
+      label: undefined,
+      columns: undefined,
+      stats: [panel],
+      gate: undefined,
+    });
+  }
+  return blocks;
+}

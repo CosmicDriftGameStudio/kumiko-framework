@@ -1,5 +1,6 @@
 import type { DashboardScreenPanel } from "@cosmicdrift/kumiko-framework/ui-types";
 import { type ReactNode, useContext } from "react";
+import { NO_GATE_PAYLOAD, visibilityGate } from "../../app/dashboard-visibility-gate.ts";
 import { screenTitleKey } from "../../app/shell-breadcrumb.ts";
 import type { Translate } from "../../headless/index.ts";
 import {
@@ -14,11 +15,7 @@ import { EmbeddedFormProvider } from "../primitives/index.tsx";
 import { SectionCard } from "../widgets/section-card.tsx";
 import { StatusBadge } from "../widgets/status-badge.tsx";
 import { PanelError, WIDE_PANEL } from "./dashboard-shared.tsx";
-import {
-  NO_GATE_PAYLOAD,
-  VisibilityQueryContext,
-  visibilityGate,
-} from "./dashboard-visibility.tsx";
+import { VisibilityQueryContext } from "./dashboard-visibility.tsx";
 
 // A raw description is agent-facing prose; only an i18n key is user-facing copy.
 function embeddedDescription(raw: string | undefined, translate: Translate): string | undefined {

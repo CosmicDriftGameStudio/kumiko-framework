@@ -6,6 +6,7 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "bundleIdentifier": "rocks.kumiko.nativeshell",
+      "supportsTablet": true,
       "infoPlist": {
         "CFBundleDevelopmentRegion": "de",
         "CFBundleLocalizations": ["de"]
@@ -26,7 +27,8 @@
           "microphonePermission": "Die App nutzt das Mikrofon, um Sprachnotizen aufzunehmen, die Sie hochladen."
         }
       ],
-      "expo-notifications"
+      "expo-notifications",
+      "./plugins/with-split-view.js"
     ]
   }
 }

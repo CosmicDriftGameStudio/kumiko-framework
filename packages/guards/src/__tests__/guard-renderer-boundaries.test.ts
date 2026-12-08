@@ -276,6 +276,22 @@ describe("check.run — subtree import rules", () => {
     ]);
   });
 
+  test("ES2023 array methods are flagged in the shared and native layers, not in web", async () => {
+    expect(
+      await violationsFor({
+        "app/a.ts": "export const a = (xs: number[]) => xs.toSorted();\n",
+        "native/b.ts": "export const b = (xs: number[]) => xs.findLast((x) => x > 1);\n",
+        "native-ios/c.ts": "export const c = (xs: number[]) => xs.toReversed();\n",
+        "app/ok.ts": "export const ok = (xs: number[]) => [...xs].sort();\n",
+        "web/d.ts": "export const d = (xs: number[]) => xs.toReversed();\n",
+      }),
+    ).toEqual([
+      "packages/renderer/src/app/a.ts",
+      "packages/renderer/src/native-ios/c.ts",
+      "packages/renderer/src/native/b.ts",
+    ]);
+  });
+
   test("headless may import itself, third-party packages and its own subpath", async () => {
     expect(
       await violationsFor({

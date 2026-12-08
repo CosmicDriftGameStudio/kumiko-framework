@@ -3,6 +3,7 @@ import type {
   NativeAudioRecording,
   NativeSystemControls,
 } from "@cosmicdrift/kumiko-renderer/native";
+import { iosSplitControls } from "@cosmicdrift/kumiko-renderer/native-ios";
 import {
   AudioModule,
   type RecordingOptions,
@@ -234,6 +235,7 @@ const push: NonNullable<NativeSystemControls["push"]> = {
 };
 
 export const deviceControls: NativeSystemControls = {
+  ...iosSplitControls,
   copyText: async (text) => {
     await Clipboard.setStringAsync(text);
   },

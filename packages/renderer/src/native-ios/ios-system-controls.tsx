@@ -58,13 +58,35 @@ function menuActionOf(action: SystemMenuAction): MenuAction {
     ...(image !== undefined && { image }),
     id: action.id,
     title: action.title,
+    ...(action.subtitle !== undefined && { subtitle: action.subtitle }),
     state: action.checked === true ? "on" : "off",
     attributes: { destructive: action.destructive === true, disabled: action.disabled === true },
   };
 }
 
-/** Destructive entries come last in their own inline group, which the system draws behind a divider. */
+function sectionedEntriesOf(actions: readonly SystemMenuAction[]): MenuAction[] {
+  const entries: MenuAction[] = [];
+  for (const action of actions) {
+    const last = entries.at(-1);
+    if (action.section === undefined) {
+      entries.push(menuActionOf(action));
+    } else if (last?.displayInline === true && last.title === action.section) {
+      last.subactions?.push(menuActionOf(action));
+    } else {
+      entries.push({
+        id: `section-${entries.length}`,
+        title: action.section,
+        displayInline: true,
+        subactions: [menuActionOf(action)],
+      });
+    }
+  }
+  return entries;
+}
+
+/** Entries of a section stand together as an inline group titled by it; destructive entries come last in their own inline group, which the system draws behind a divider. */
 export function menuEntriesOf(actions: readonly SystemMenuAction[]): MenuAction[] {
+  if (actions.some((action) => action.section !== undefined)) return sectionedEntriesOf(actions);
   const safe = actions.filter((action) => action.destructive !== true).map(menuActionOf);
   const destructive = actions.filter((action) => action.destructive === true).map(menuActionOf);
   if (safe.length === 0 || destructive.length === 0) return [...safe, ...destructive];
@@ -213,6 +235,7 @@ function IosRoot({ children }: { readonly children: ReactNode }): ReactNode {
 export const iosSystemControls: NativeSystemControls = {
   Menu: IosMenu,
   SwipeRow: IosSwipeRow,
+  sfSymbolFor,
   haptic: (kind) => HapticFeedback.trigger(HAPTIC_TYPE[kind]),
   DateTimePicker: IosDateTimePicker,
   SegmentedControl: IosSegmentedControl,

@@ -24,6 +24,7 @@ function navNodeOf(entry: NavDefinition, children: NavNode[]): NavNode {
     ...(entry.createAction !== undefined && { createAction: entry.createAction }),
     ...(entry.provider !== undefined && { provider: entry.provider }),
     ...(entry.badge !== undefined && { badge: entry.badge }),
+    ...(entry.home !== undefined && { home: entry.home }),
     ...(entry.display !== undefined && { display: entry.display }),
     ...(entry.mergedScreens !== undefined && { mergedScreens: entry.mergedScreens }),
     ...collapseFlagsOf(entry),

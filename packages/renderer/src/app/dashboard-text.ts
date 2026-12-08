@@ -5,9 +5,14 @@ import type {
   DashboardRelativeTimeParam,
   DashboardTextParam,
 } from "@cosmicdrift/kumiko-framework/ui-types";
-import type { Translate } from "../../headless/index.ts";
-import { isRecord } from "../../headless/is-record.ts";
-import type { DashboardFormats } from "./dashboard-shared.tsx";
+import type { Translate } from "../headless/index.ts";
+import { isRecord } from "../headless/is-record.ts";
+
+export type DashboardTextFormats = {
+  readonly formatMinor: (amountMinor: number, currency: string) => string;
+  readonly formatMedium: (atMs: number) => string;
+  readonly formatRelative: (atMs: number) => string;
+};
 
 const MAX_TEXT_PARAM_DEPTH = 4;
 
@@ -46,7 +51,7 @@ function isTextParam(value: unknown): value is DashboardTextParam {
 function resolveTextParam(
   param: unknown,
   translate: Translate,
-  formats: DashboardFormats,
+  formats: DashboardTextFormats,
   depth: number,
 ): string | number {
   if (typeof param === "string" || typeof param === "number") return param;
@@ -65,7 +70,7 @@ function resolveTextParam(
 function resolveI18nText(
   text: DashboardI18nText,
   translate: Translate,
-  formats: DashboardFormats,
+  formats: DashboardTextFormats,
   depth: number,
 ): string {
   if (text.i18nParams === undefined) return translate(text.i18nKey);
@@ -81,7 +86,7 @@ function resolveI18nText(
 export function resolveDashboardText(
   value: unknown,
   translate: Translate,
-  formats: DashboardFormats,
+  formats: DashboardTextFormats,
 ): string | undefined {
   if (typeof value === "string") return value;
   if (typeof value === "number") return String(value);
