@@ -11,6 +11,7 @@ import {
 } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import type { ExtensionSectionProps } from "../app/extension-sections.tsx";
+import { useTranslation } from "../i18n.tsx";
 import type { GapCollector } from "./gaps.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
@@ -141,8 +142,29 @@ export function createCustomScreenPlaceholder(screenId: string): ComponentType {
   return placeholder;
 }
 
-/** An app-owned extension section exists on the web only: it reports the gap and hides its whole frame. */
-export function WebOnlySection({ reportEmpty }: ExtensionSectionProps): ReactNode {
+const hintStyles = createThemedStyles((colors) =>
+  StyleSheet.create({
+    footnote: {
+      fontSize: 13,
+      color: colors.mutedForeground,
+      ...fontFamilyStyle(colors.fontFamily),
+    },
+  }),
+);
+
+function SectionHint({ hint }: { readonly hint: string }): ReactNode {
+  const styles = useThemedStyles(hintStyles);
+  const t = useTranslation();
+  return <Text style={styles.footnote}>{t(hint)}</Text>;
+}
+
+/** An app-owned extension section without a native component: a declared hint becomes a footnote, else it reports the gap and hides its whole frame. */
+export function WebOnlySection({ hint, reportEmpty }: ExtensionSectionProps): ReactNode {
+  if (hint !== undefined) return <SectionHint hint={hint} />;
+  return <HiddenSectionGap reportEmpty={reportEmpty} />;
+}
+
+function HiddenSectionGap({ reportEmpty }: Pick<ExtensionSectionProps, "reportEmpty">): ReactNode {
   useReportGap("Extension section");
   useEffect(() => {
     reportEmpty?.(true);

@@ -1,6 +1,7 @@
 import { createContext, type ReactNode, useContext } from "react";
 import { StyleSheet, View } from "react-native";
 import type { GridCellProps, GridProps } from "../primitives.tsx";
+import { FieldBlurContext } from "./field-context.ts";
 import { FieldGroupStack } from "./field-group.tsx";
 import {
   asText,
@@ -171,19 +172,16 @@ export function NativeGridCell({
   const wide = useIsWideLayout();
   const layout = useContext(GridLayoutContext);
   if (hideOnNarrow === true && !wide) return null;
-  const blurGap = onFieldBlur !== undefined ? <ReportGap name="GridCell onFieldBlur" /> : null;
   if (layout === undefined) {
     return (
       <View>
-        {blurGap}
-        {children}
+        <FieldBlurContext value={onFieldBlur}>{children}</FieldBlurContext>
       </View>
     );
   }
   return (
     <View style={[styles.cell, { width: `${cellWidthFraction(layout, { span, width }) * 100}%` }]}>
-      {blurGap}
-      {children}
+      <FieldBlurContext value={onFieldBlur}>{children}</FieldBlurContext>
     </View>
   );
 }

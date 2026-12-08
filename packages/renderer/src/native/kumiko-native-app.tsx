@@ -12,7 +12,11 @@ import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import type { AppTheme } from "../app/app-theme.ts";
 import { CustomScreensProvider } from "../app/custom-screens.tsx";
 import { type DashboardBodyProps, DashboardBodyProvider } from "../app/dashboard-body.tsx";
-import { ExtensionSectionFallbackContext } from "../app/extension-sections.tsx";
+import {
+  ExtensionSectionFallbackContext,
+  type ExtensionSectionsMap,
+  ExtensionSectionsProvider,
+} from "../app/extension-sections.tsx";
 import type { FeatureSchema } from "../app/feature-schema.ts";
 import { DispatcherProvider } from "../context/dispatcher-context.tsx";
 import { UserRolesProvider } from "../context/user-roles-context.tsx";
@@ -66,6 +70,8 @@ export type KumikoNativeAppProps = {
   readonly appTheme?: AppTheme;
   /** Native implementations of hand-built (`custom`) screens by screen id. */
   readonly customScreens?: Readonly<Record<string, ComponentType>>;
+  /** Native implementations of extension sections by `__component` name. */
+  readonly extensionSections?: ExtensionSectionsMap;
   /** Fixed language. Without it the device language applies where there are translations for it. */
   readonly locale?: string;
   /** Language packs the app brings, e.g. `localeDeClient().translations`; they count for the language choice. */
@@ -81,6 +87,7 @@ export type KumikoNativeAppProps = {
 const GAP_LOG_DELAY_MS = 400;
 const EMPTY_FEATURES: readonly FeatureSchema[] = [];
 const NO_TRANSLATIONS: readonly TranslationsByLocale[] = [];
+const NO_EXTENSION_SECTIONS: ExtensionSectionsMap = {};
 
 const DashboardBodyPlaceholder = createPlaceholder<DashboardBodyProps>("DashboardBody");
 
@@ -163,7 +170,15 @@ function useGapLineLogging(board: GapBoard, onGapLine: ((line: string) => void) 
 
 /** Renders a Kumiko app from the schema its server publishes: schema, navigation, screens and placeholders. */
 export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
-  const { serverUrl, getToken, user, appTheme, customScreens, showGaps = true } = props;
+  const {
+    serverUrl,
+    getToken,
+    user,
+    appTheme,
+    customScreens,
+    extensionSections = NO_EXTENSION_SECTIONS,
+    showGaps = true,
+  } = props;
   const board = useMemo(createGapBoard, []);
   const sessionSignal = useMemo(createSessionEndedSignal, []);
   const onSessionEndedRef = useRef(props.onSessionEnded);
@@ -266,27 +281,31 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
                       <NativePushRegistration />
                       <LiveEventsProvider value={liveEvents}>
                         <DashboardBodyProvider value={DashboardBodyPlaceholder}>
-                          <ExtensionSectionFallbackContext value={WebOnlySection}>
-                            <CustomScreensProvider value={customScreenComponents}>
-                              <NativeActionNotifier>
-                                {schema.kind === "loaded" ? (
-                                  <NativeShell
-                                    app={schema.app}
-                                    user={user}
-                                    showGaps={showGaps}
-                                    {...(props.appName !== undefined && { appName: props.appName })}
-                                    onSignOut={signOut}
-                                  />
-                                ) : (
-                                  <SchemaStatus
-                                    state={schema}
-                                    onRetry={reload}
-                                    onSignOut={signOut}
-                                  />
-                                )}
-                              </NativeActionNotifier>
-                            </CustomScreensProvider>
-                          </ExtensionSectionFallbackContext>
+                          <ExtensionSectionsProvider value={extensionSections}>
+                            <ExtensionSectionFallbackContext value={WebOnlySection}>
+                              <CustomScreensProvider value={customScreenComponents}>
+                                <NativeActionNotifier>
+                                  {schema.kind === "loaded" ? (
+                                    <NativeShell
+                                      app={schema.app}
+                                      user={user}
+                                      showGaps={showGaps}
+                                      {...(props.appName !== undefined && {
+                                        appName: props.appName,
+                                      })}
+                                      onSignOut={signOut}
+                                    />
+                                  ) : (
+                                    <SchemaStatus
+                                      state={schema}
+                                      onRetry={reload}
+                                      onSignOut={signOut}
+                                    />
+                                  )}
+                                </NativeActionNotifier>
+                              </CustomScreensProvider>
+                            </ExtensionSectionFallbackContext>
+                          </ExtensionSectionsProvider>
                         </DashboardBodyProvider>
                       </LiveEventsProvider>
                     </DispatcherProvider>

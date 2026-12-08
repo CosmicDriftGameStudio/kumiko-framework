@@ -28,7 +28,16 @@ export function extensionSectionName(component: PlatformComponent): string | und
   return undefined;
 }
 
+/** The i18n key of a `native: { hint }` branch, which stands in for a native component. */
+export function nativeHintOf(component: PlatformComponent): string | undefined {
+  const { native } = component;
+  if (native === null || typeof native !== "object" || !("hint" in native)) return undefined;
+  return typeof native.hint === "string" ? native.hint : undefined;
+}
+
 export type ExtensionSectionProps = {
+  /** Set when the section declares `native: { hint }` and no component is registered for it: the key of the note to show. */
+  readonly hint?: string | undefined;
   readonly entityName: string;
   readonly entityId: string | null;
   /** Previously saved extension values for the entity (passed through from
@@ -133,6 +142,15 @@ export function useExtensionSectionComponent(name?: string): ExtensionSectionCom
 export const ExtensionSectionFallbackContext = createContext<ExtensionSectionComponent | undefined>(
   undefined,
 );
+
+/** The `native: { hint }` key of a section, only while no component is registered under its name. */
+export function useExtensionSectionHint(
+  name: string | undefined,
+  component: PlatformComponent,
+): string | undefined {
+  const registered = useExtensionSectionComponent(name);
+  return registered === undefined ? nativeHintOf(component) : undefined;
+}
 
 /** The registered component, else the shell's fallback (native shows none for app-owned sections). */
 export function useExtensionSectionOrFallback(

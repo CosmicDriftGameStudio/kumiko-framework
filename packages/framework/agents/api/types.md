@@ -1723,6 +1723,7 @@ type PreviewTarget = (typeof PREVIEW_TARGETS)[number];
 ```ts
 type ExtensionSectionComponent = ComponentType<ExtensionSectionProps>;
 type ExtensionSectionProps = {
+  hint?: string; // Set when the section declares `native: { hint }` and no component is registered for it: the key of the note to show.
   entityName: string;
   entityId: string | null;
   initialValues?: Readonly<Record<string, unknown>>; // Previously saved extension values for the entity (passed through from the loaded detail row).

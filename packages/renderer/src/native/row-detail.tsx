@@ -1,11 +1,13 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useContext, useEffect } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import type { DataTableRowAction } from "../primitives.tsx";
 import { RuledRows } from "./layout-helpers.tsx";
+import { isNavBarEditAction } from "./nav-bar-edit-action.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { offeredActions, triggerWithConfirm, useReportRowFailure } from "./row-actions.ts";
 import type { RowDetail, RowDetailEntry } from "./row-detail-store.ts";
+import { ScreenHeaderContext } from "./screen-header.ts";
 import { useSystemControls } from "./system-controls.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { toneFill } from "./tone-colors.ts";
@@ -125,7 +127,36 @@ export function RowDetailView({
   readonly onActionDone: () => void;
 }): ReactNode {
   const styles = useThemedStyles(detailStyles);
+  const t = useTranslation();
+  const reportFailure = useReportRowFailure();
+  const header = useContext(ScreenHeaderContext);
   const { runnable } = offeredActions(detail.actions, detail.row);
+  // Without a bar (outside a navigation) the edit action stays among the rows.
+  const editAction = header === undefined ? undefined : runnable.find(isNavBarEditAction);
+  const rowActions = runnable.filter((action) => action !== editAction);
+  const editDisabled = editAction?.isDisabled?.(detail.row) === true;
+  const editLabel = t("kumiko.actions.edit");
+  // Runs every render like the list's header buttons: the bridge only touches the navigator when the look changes.
+  useEffect(() => {
+    header?.setSpec({
+      buttons:
+        editAction === undefined
+          ? []
+          : [
+              {
+                key: "edit",
+                label: editLabel,
+                disabled: editDisabled,
+                onPress: () =>
+                  triggerWithConfirm(editAction, detail.row, t, reportFailure, onActionDone),
+              },
+            ],
+    });
+  });
+  useEffect(() => {
+    if (header === undefined) return;
+    return () => header.setSpec({});
+  }, [header]);
   return (
     <ScrollView
       testID="row-detail"
@@ -141,12 +172,12 @@ export function RowDetailView({
         </RuledRows>
       </View>
       <ActionGroup
-        actions={runnable.filter((action) => action.style !== "danger")}
+        actions={rowActions.filter((action) => action.style !== "danger")}
         detail={detail}
         onDone={onActionDone}
       />
       <ActionGroup
-        actions={runnable.filter((action) => action.style === "danger")}
+        actions={rowActions.filter((action) => action.style === "danger")}
         detail={detail}
         onDone={onActionDone}
       />

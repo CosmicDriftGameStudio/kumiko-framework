@@ -10,7 +10,7 @@ import {
 import type { InputProps } from "../primitives.tsx";
 import { fieldLocaleOf } from "./device-locale.ts";
 import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT } from "./field-box-styles.ts";
-import { FieldLabelContext } from "./field-context.ts";
+import { FieldBlurContext, FieldLabelContext } from "./field-context.ts";
 import { Frame } from "./field-frame.tsx";
 import { useFieldChrome, useInputPlaceholder } from "./field-row.tsx";
 import { FormSubmitContext } from "./form-submit-context.ts";
@@ -59,6 +59,7 @@ function editableText(value: number | "", currency: string, locale: string): str
 
 function useMoneyDraft(props: MoneyProps, currency: string, locale: string): MoneyDraft {
   const { value, onChange } = props;
+  const onFieldBlur = useContext(FieldBlurContext);
   const [focused, setFocused] = useState(false);
   // Edits stay raw while typing, or every keystroke would reformat and move the cursor.
   const [draft, setDraft] = useState<string | undefined>(undefined);
@@ -83,7 +84,10 @@ function useMoneyDraft(props: MoneyProps, currency: string, locale: string): Mon
       setDraft(editableText(value, currency, locale));
       setFocused(true);
     },
-    onBlur: () => setFocused(false),
+    onBlur: () => {
+      setFocused(false);
+      onFieldBlur?.();
+    },
   };
 }
 

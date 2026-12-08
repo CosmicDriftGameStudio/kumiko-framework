@@ -79,6 +79,42 @@ describe("a row with actions and no opener", () => {
     expect(onTrigger).not.toHaveBeenCalled();
   });
 
+  test("with a navigation bar the edit action is the bar's text button and not a row", async () => {
+    const onEdit = mock(() => {});
+    const onPrint = mock(() => {});
+    const openDetail = mock((_detail: RowDetail) => {});
+    render(
+      <RowDetailContext value={openDetail}>
+        <NativeDataTable
+          columns={LEASE_COLUMNS}
+          rows={LEASE_ROWS}
+          rowActions={[
+            { id: "edit", label: "Bearbeiten", onTrigger: onEdit },
+            { id: "print", label: "Drucken", onTrigger: onPrint },
+          ]}
+        />
+      </RowDetailContext>,
+    );
+    await userEvent.setup().click(screen.getByTestId("row-l3-open"));
+    cleanup();
+    const specs: { buttons?: readonly { key: string; label: string; onPress: () => void }[] }[] =
+      [];
+    render(
+      <ScreenHeaderContext
+        value={{ setSpec: (spec) => void specs.push(spec), enableLargeTitle: () => {} }}
+      >
+        <RowDetailView detail={openedDetail(openDetail)} onActionDone={() => {}} />
+      </ScreenHeaderContext>,
+    );
+    expect(screen.queryByTestId("row-detail-action-edit")).toBeNull();
+    screen.getByTestId("row-detail-action-print");
+    const button = specs.at(-1)?.buttons?.[0];
+    expect(button).toMatchObject({ key: "edit", label: "Edit" });
+    await act(async () => button?.onPress());
+    expect(onEdit).toHaveBeenCalledWith(LEASE_ROWS[2]);
+    expect(onPrint).not.toHaveBeenCalled();
+  });
+
   test("without a navigation to push into, the row keeps its menu", () => {
     render(
       <NativeDataTable

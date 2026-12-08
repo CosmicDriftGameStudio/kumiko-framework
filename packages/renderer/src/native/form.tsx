@@ -161,14 +161,10 @@ function FormSummary({ summary }: Pick<FormProps, "summary">): ReactNode {
   );
 }
 
-function FormGaps({
-  sectionNav,
-  sideRail,
-  sidebar,
-}: Pick<FormProps, "sectionNav" | "sideRail" | "sidebar">): ReactNode {
+// `sectionNav` is left out on purpose: system forms have no jump list, their sections scroll.
+function FormGaps({ sideRail, sidebar }: Pick<FormProps, "sideRail" | "sidebar">): ReactNode {
   return (
     <>
-      {sectionNav !== undefined && sectionNav.length > 0 && <ReportGap name="Form sectionNav" />}
       {isRenderedNode(sideRail) && <ReportGap name="Form sideRail" />}
       {isRenderedNode(sidebar) && <ReportGap name="Form sidebar" />}
     </>
@@ -190,7 +186,6 @@ export function NativeForm({
   hasUnsavedChanges,
   summary,
   topBanner,
-  sectionNav,
   sideRail,
   sidebar,
   focusFirstErrorKey,
@@ -226,7 +221,7 @@ export function NativeForm({
         <ShownNamesContext value={shownNames}>
           <View testID={testId} style={styles.root}>
             {placement.guardsLeave && <FormLeaveGuard dirty={placement.dirty} />}
-            <FormGaps sectionNav={sectionNav} sideRail={sideRail} sidebar={sidebar} />
+            <FormGaps sideRail={sideRail} sidebar={sidebar} />
             <ScrollView
               ref={scrollRef}
               style={styles.scroll}

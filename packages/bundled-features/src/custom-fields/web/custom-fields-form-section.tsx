@@ -13,6 +13,7 @@ import {
   useDispatcher,
   useExtensionFormSubmit,
   useLocale,
+  useOnKeyChange,
   usePrimitives,
   useQuery,
   useTranslation,
@@ -39,10 +40,39 @@ type FieldDefinitionListResponse = {
   readonly rows: readonly FieldDefinitionRow[];
 };
 
+function useEntityFieldDefinitions({
+  entityName,
+  entityId,
+  reportEmpty,
+}: {
+  readonly entityName: string;
+  readonly entityId: string | null;
+  readonly reportEmpty: ((empty: boolean) => void) | undefined;
+}): {
+  readonly query: ReturnType<typeof useQuery<FieldDefinitionListResponse>>;
+  readonly matchingFields: readonly FieldDefinitionRow[];
+  readonly hasNoDefinitions: boolean;
+} {
+  const query = useQuery<FieldDefinitionListResponse>(
+    CustomFieldsQueries.fieldDefinitionList,
+    {},
+    { enabled: entityId !== null },
+  );
+  const matchingFields = (query.data?.rows ?? [])
+    .filter((f) => f.entityName === entityName)
+    .slice()
+    .sort((a, b) => a.displayOrder - b.displayOrder);
+  const hasNoDefinitions =
+    entityId !== null && !query.loading && !query.error && matchingFields.length === 0;
+  useOnKeyChange(hasNoDefinitions ? "empty" : null, () => reportEmpty?.(true));
+  return { query, matchingFields, hasNoDefinitions };
+}
+
 export function CustomFieldsFormSection({
   entityName,
   entityId,
   initialValues,
+  reportEmpty,
 }: {
   readonly entityName: string;
   readonly entityId: string | null;
@@ -51,16 +81,18 @@ export function CustomFieldsFormSection({
    * would not show existing values while editing. `pending` tracks only
    * changes, so the Save button remains disabled until the first edit. */
   readonly initialValues?: Readonly<Record<string, unknown>>;
+  /** Called with true when the entity has no definitions, so the host drops the whole section. */
+  readonly reportEmpty?: (empty: boolean) => void;
 }): ReactNode {
-  const { Banner, Button, Field, Input, Text } = usePrimitives();
+  const { Banner, Button, Field, FillContainer, Input, Text } = usePrimitives();
   const t = useTranslation();
   const appLocale = useLocale().locale();
   const dispatcher = useDispatcher();
-  const query = useQuery<FieldDefinitionListResponse>(
-    CustomFieldsQueries.fieldDefinitionList,
-    {},
-    { enabled: entityId !== null },
-  );
+  const { query, matchingFields, hasNoDefinitions } = useEntityFieldDefinitions({
+    entityName,
+    entityId,
+    reportEmpty,
+  });
   const [pending, setPending] = useState<Readonly<Record<string, string>>>({});
   const [saving, setSaving] = useState(false);
   const [errorKey, setErrorKey] = useState<string | null>(null);
@@ -70,10 +102,6 @@ export function CustomFieldsFormSection({
   // false. Dirty means differing from the SAVED value (not from ""); otherwise
   // clearing an existing value would be invisible and skipped instead of
   // cleared.
-  const matchingFields = (query.data?.rows ?? [])
-    .filter((f) => f.entityName === entityName)
-    .slice()
-    .sort((a, b) => a.displayOrder - b.displayOrder);
   const initialDisplay = (field: (typeof matchingFields)[number]): string =>
     staleMoneyOf(field, initialValues?.[field.fieldKey]) === null
       ? displayValue(field.type, initialValues?.[field.fieldKey])
@@ -153,13 +181,7 @@ export function CustomFieldsFormSection({
       </Banner>
     );
   }
-  if (matchingFields.length === 0) {
-    return (
-      <Banner variant="info" testId="custom-fields-form-empty">
-        <Text>{t("custom-fields.form.empty", { entityName })}</Text>
-      </Banner>
-    );
-  }
+  if (hasNoDefinitions) return null;
 
   const handleStandaloneSave = async (): Promise<void> => {
     setSaving(true);
@@ -175,7 +197,7 @@ export function CustomFieldsFormSection({
   };
 
   return (
-    <div data-testid="custom-fields-form-section">
+    <FillContainer testId="custom-fields-form-section">
       {matchingFields.map((field) => {
         const staleMoney = staleMoneyOf(field, initialValues?.[field.fieldKey]);
         return (
@@ -212,7 +234,7 @@ export function CustomFieldsFormSection({
           <Text>{t(errorKey)}</Text>
         </Banner>
       )}
-    </div>
+    </FillContainer>
   );
 
   function renderInputFor(

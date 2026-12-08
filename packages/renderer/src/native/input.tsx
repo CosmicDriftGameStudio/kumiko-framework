@@ -1,3 +1,4 @@
+import type { FieldIconKey } from "@cosmicdrift/kumiko-framework/ui-types";
 import { type ComponentRef, type ReactNode, useContext, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -22,7 +23,7 @@ import {
   NativeTzInput,
 } from "./date-time-input.tsx";
 import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT } from "./field-box-styles.ts";
-import { FieldLabelContext } from "./field-context.ts";
+import { FieldBlurContext, FieldLabelContext } from "./field-context.ts";
 import { Frame } from "./field-frame.tsx";
 import { FieldRow, LockedFieldRow, useFieldChrome, useInputPlaceholder } from "./field-row.tsx";
 import { NativeFileKindInput } from "./file-input.tsx";
@@ -166,6 +167,7 @@ type TextFieldProps = {
   readonly keyboardType?: TextInputProps["keyboardType"];
   readonly autoCapitalize?: TextInputProps["autoCapitalize"];
   readonly submitOnReturn?: boolean;
+  readonly icon?: FieldIconKey | undefined;
 };
 
 function useShapedInput(explicitPlaceholder: string | undefined): {
@@ -195,6 +197,7 @@ function EditableTextField(props: TextFieldProps): ReactNode {
   const colors = useNativeTheme();
   const fieldLabel = useContext(FieldLabelContext);
   const submitForm = useContext(FormSubmitContext);
+  const onFieldBlur = useContext(FieldBlurContext);
   const editable = props.disabled !== true && props.readOnly !== true;
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const multiline = props.multiline === true;
@@ -208,6 +211,7 @@ function EditableTextField(props: TextFieldProps): ReactNode {
         disabled={props.disabled}
         readOnly={props.readOnly}
         multiline={multiline}
+        icon={props.icon}
         prefix={props.prefix}
         suffix={props.suffix}
         trailing={
@@ -221,6 +225,7 @@ function EditableTextField(props: TextFieldProps): ReactNode {
           testID={props.testId}
           value={props.value}
           onChangeText={props.onChange}
+          onBlur={onFieldBlur}
           editable={editable}
           aria-disabled={props.disabled}
           accessibilityLabel={fieldLabel}
@@ -268,6 +273,7 @@ type NumberDraft = {
 function useNumberDraft(props: NumberFieldProps): NumberDraft {
   const { locale, grouping = true, integer = false, value, onChange } = props;
   const resolvedLocale = resolveSafeLocale(locale);
+  const onFieldBlur = useContext(FieldBlurContext);
   const [focused, setFocused] = useState(false);
   const [draft, setDraft] = useState<string | undefined>(undefined);
   const rules = useMemo<NumberDraftRules>(
@@ -297,7 +303,10 @@ function useNumberDraft(props: NumberFieldProps): NumberDraft {
       setDraft(liveDraft ?? format(false));
       setFocused(true);
     },
-    onBlur: () => setFocused(false),
+    onBlur: () => {
+      setFocused(false);
+      onFieldBlur?.();
+    },
   };
 }
 
@@ -326,6 +335,7 @@ function NativeNumberField(props: NumberFieldProps): ReactNode {
       <Frame
         hasError={props.hasError === true || draft.showsError}
         disabled={props.disabled}
+        icon={props.icon}
         prefix={props.prefix}
         suffix={trailingText === "" ? undefined : trailingText}
       >
@@ -406,7 +416,6 @@ type TextKindProps = Extract<InputProps, { kind: "text" }>;
 function TextKindInput(props: TextKindProps): ReactNode {
   return (
     <>
-      {props.icon === undefined ? null : <ReportGap name="Input text icon" />}
       {props.onKeyDown === undefined ? null : <ReportGap name="Input text onKeyDown" />}
       <NativeTextField
         id={props.id}
@@ -420,6 +429,7 @@ function TextKindInput(props: TextKindProps): ReactNode {
         testId={props.testId}
         autoFocus={props.autoFocus}
         autoComplete={props.autoComplete}
+        icon={props.icon}
         autoCapitalize={IDENTITY_AUTO_COMPLETES.has(props.autoComplete) ? "none" : undefined}
         submitOnReturn
         prefix={props.prefix}
@@ -453,7 +463,6 @@ function EmailKindInput(props: Extract<InputProps, { kind: "email" }>): ReactNod
 function PasswordKindInput(props: Extract<InputProps, { kind: "password" }>): ReactNode {
   return (
     <>
-      {props.icon === undefined ? null : <ReportGap name="Input password icon" />}
       {props.trailingAction === undefined ? null : (
         <ReportGap name="Input password trailingAction" />
       )}
@@ -467,6 +476,7 @@ function PasswordKindInput(props: Extract<InputProps, { kind: "password" }>): Re
         placeholder={props.placeholder}
         testId={props.testId}
         autoComplete={props.autoComplete ?? "current-password"}
+        icon={props.icon}
         secure
         autoCapitalize="none"
         submitOnReturn
@@ -499,12 +509,7 @@ function TextareaKindInput(props: Extract<InputProps, { kind: "textarea" }>): Re
 }
 
 function NumberKindInput(props: NumberFieldProps): ReactNode {
-  return (
-    <>
-      {props.icon === undefined ? null : <ReportGap name="Input number icon" />}
-      <NativeNumberField {...props} />
-    </>
-  );
+  return <NativeNumberField {...props} />;
 }
 
 type TypedKind = "text" | "email" | "password" | "textarea" | "number" | "code" | "boolean";

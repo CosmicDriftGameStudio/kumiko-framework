@@ -1,8 +1,10 @@
+import type { FieldIconKey } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { FIELD_FONT_SIZE, fieldBoxStyles } from "./field-box-styles.ts";
 import { FieldRow, useFieldChrome } from "./field-row.tsx";
 import { fontFamilyStyle } from "./palette.ts";
+import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 const frameStyles = createThemedStyles((colors) =>
@@ -22,6 +24,7 @@ type FrameProps = {
   readonly disabled?: boolean | undefined;
   readonly readOnly?: boolean | undefined;
   readonly multiline?: boolean;
+  readonly icon?: FieldIconKey | undefined;
   readonly prefix?: string | undefined;
   readonly suffix?: string | undefined;
   readonly trailing?: ReactNode;
@@ -29,12 +32,17 @@ type FrameProps = {
   readonly children: ReactNode;
 };
 
+function LeadingIcon({ icon }: { readonly icon: FieldIconKey | undefined }): ReactNode {
+  return icon === undefined ? null : <ControlSymbol name={icon} size={FIELD_FONT_SIZE} />;
+}
+
 /** A field's control inside its row (name left, value right) or, without a row, inside a bordered box. */
 export function Frame({
   hasError,
   disabled,
   readOnly,
   multiline,
+  icon,
   prefix,
   suffix,
   trailing,
@@ -44,6 +52,7 @@ export function Frame({
   const styles = useThemedStyles(frameStyles);
   const box = useThemedStyles(fieldBoxStyles);
   const chrome = useFieldChrome();
+  const leadingIcon = <LeadingIcon icon={icon} />;
   if (chrome?.shape === "line" || chrome?.shape === "area") {
     return (
       <View style={disabled === true ? box.boxDim : undefined}>
@@ -51,6 +60,7 @@ export function Frame({
           children
         ) : (
           <FieldRow chrome={chrome} onLabelPress={onLabelPress}>
+            {leadingIcon}
             {prefix === undefined ? null : <Text style={styles.addon}>{prefix}</Text>}
             {children}
             {suffix === undefined ? null : <Text style={styles.addon}>{suffix}</Text>}
@@ -71,6 +81,7 @@ export function Frame({
         disabled === true ? box.boxDim : undefined,
       ]}
     >
+      {leadingIcon}
       {prefix === undefined ? null : <Text style={styles.addon}>{prefix}</Text>}
       {children}
       {suffix === undefined ? null : <Text style={styles.addon}>{suffix}</Text>}

@@ -592,7 +592,6 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "custom-fields.errors.saveFailed": "Échec de l'enregistrement.",
   "custom-fields.form.createMode":
     "Enregistrez d'abord l'entité pour ajouter des valeurs de champs personnalisés.",
-  "custom-fields.form.empty": "Aucun champ personnalisé défini pour « {entityName} ».",
   "custom-fields.form.loading": "Chargement…",
   "custom-fields.form.save": "Enregistrer les champs personnalisés",
   "custom-fields.form.saving": "Enregistrement…",

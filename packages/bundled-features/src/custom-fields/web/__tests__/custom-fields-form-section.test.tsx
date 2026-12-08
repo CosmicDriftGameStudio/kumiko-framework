@@ -189,7 +189,7 @@ describe("CustomFieldsFormSection", () => {
     expect(useQuerySpy.mock.calls[0]?.[2]).toEqual({ enabled: false });
   });
 
-  test("shows empty banner when no fieldDefinitions match entityName", () => {
+  test("reports empty and draws nothing when no fieldDefinitions match entityName", () => {
     mockedQueryRows = [
       {
         id: "f3",
@@ -201,17 +201,21 @@ describe("CustomFieldsFormSection", () => {
       },
     ];
 
+    const reportEmpty = mock();
+
     render(
       <Wrapper>
-        <CustomFieldsFormSection entityName="component" entityId="row-42" />
+        <CustomFieldsFormSection
+          entityName="component"
+          entityId="row-42"
+          reportEmpty={reportEmpty}
+        />
       </Wrapper>,
     );
 
-    const banner = screen.getByTestId("custom-fields-form-empty");
-    expect(banner).toBeTruthy();
+    expect(reportEmpty).toHaveBeenCalledWith(true);
+    expect(screen.queryByTestId("custom-fields-form-empty")).toBeNull();
     expect(screen.queryByTestId("custom-fields-form-section")).toBeNull();
-    // Translated + interpolated with the host entity name, not the raw key.
-    expect(banner.textContent).toBe('No custom fields defined for "component".');
   });
 
   test("save button renders the translated label, not the raw i18n key", () => {

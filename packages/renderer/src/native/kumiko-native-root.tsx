@@ -11,6 +11,7 @@ import {
 import { View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import type { AppTheme } from "../app/app-theme.ts";
+import type { ExtensionSectionsMap } from "../app/extension-sections.tsx";
 import {
   createStaticLocaleResolver,
   kumikoDefaultTranslations,
@@ -31,6 +32,8 @@ export type KumikoNativeRootProps = {
   readonly appTheme?: AppTheme;
   /** Native implementations of hand-built (`custom`) screens by screen id. */
   readonly customScreens?: Readonly<Record<string, ComponentType>>;
+  /** Native implementations of extension sections by `__component` name, e.g. `customFieldsClient().extensionSectionComponents`. */
+  readonly extensionSections?: ExtensionSectionsMap;
   /** Fixed language. Without it the device language applies where there are translations for it. */
   readonly locale?: string;
   /** Language packs the app brings, e.g. `localeDeClient().translations`; they count for the language choice. */
@@ -54,7 +57,8 @@ function BlankSurface(): ReactNode {
 
 /** Sign-in, then the app. The session lives in memory; with `secureStorage` it also survives a restart. */
 export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
-  const { serverUrl, appTheme, customScreens, locale, showGaps, onGapLine } = props;
+  const { serverUrl, appTheme, customScreens, extensionSections, locale, showGaps, onGapLine } =
+    props;
   const controls = props.systemControls ?? NO_SYSTEM_CONTROLS;
   const Root = controls.Root ?? Fragment;
   const translations = props.translations ?? NO_TRANSLATIONS;
@@ -141,6 +145,7 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
                 onSessionEnded={endSession}
                 {...(appTheme !== undefined && { appTheme })}
                 {...(customScreens !== undefined && { customScreens })}
+                {...(extensionSections !== undefined && { extensionSections })}
                 translations={translations}
                 {...(props.appName !== undefined && { appName: props.appName })}
                 {...(locale !== undefined && { locale })}

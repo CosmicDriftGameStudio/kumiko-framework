@@ -1,6 +1,9 @@
 import { type ComponentType, createContext, type ReactNode, type RefObject } from "react";
 import type { HostInstance } from "react-native";
 
+/** Set by a grid cell with `onFieldBlur`: text controls inside it call it when they lose focus. */
+export const FieldBlurContext = createContext<(() => void) | undefined>(undefined);
+
 /** Set by NativeField: the label of the field, for the control inside it. */
 export const FieldLabelContext = createContext<string | undefined>(undefined);
 

@@ -40,8 +40,12 @@ export type { FieldIconKey } from "./field-icon.ts";
 // Framework code only checks structural presence.
 export type PlatformComponent = {
   readonly react?: unknown;
+  /** An extension section may carry `{ hint: "<i18nKey>" }` here instead of a native component: the native app then draws the section title and the translated text as a footnote. */
   readonly native?: unknown;
 };
+
+/** The declarative `native` branch of an extension section that only shows a note on the phone. */
+export type NativeHintComponent = { readonly hint: string };
 
 // Closed set of unit identifiers for `{ format: "unit" }` (no bare `string`
 // per house convention). "m2" has no ECMA-402 sanctioned unit — Intl throws
