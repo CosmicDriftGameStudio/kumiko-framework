@@ -1,3 +1,4 @@
+import { resolveActionIntent } from "@cosmicdrift/kumiko-types/action-intent";
 import { Alert } from "react-native";
 import { needsActionConfirm } from "../components/render-edit-action-button.tsx";
 import type { ListRowViewModel } from "../headless/index.ts";
@@ -29,8 +30,12 @@ export function offeredActions(
 
 type ReportFailure = (error: unknown) => void;
 
+export function isDeleteAction(action: DataTableRowAction): boolean {
+  return resolveActionIntent(action) === "destructive";
+}
+
 // A swallowed write error looks like "nothing happened", so a failed action is reported.
-function runAction(
+export function runRowAction(
   action: DataTableRowAction,
   row: ListRowViewModel,
   reportFailure: ReportFailure,
@@ -52,7 +57,7 @@ export function triggerWithConfirm(
   onDone?: () => void,
 ): void {
   if (!needsActionConfirm(action)) {
-    runAction(action, row, reportFailure, onDone);
+    runRowAction(action, row, reportFailure, onDone);
     return;
   }
   Alert.alert(
@@ -63,7 +68,7 @@ export function triggerWithConfirm(
       {
         text: action.confirmLabel ?? action.label,
         style: action.style === "danger" ? "destructive" : "default",
-        onPress: () => runAction(action, row, reportFailure, onDone),
+        onPress: () => runRowAction(action, row, reportFailure, onDone),
       },
     ],
   );

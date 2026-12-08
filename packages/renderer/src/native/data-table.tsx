@@ -16,8 +16,10 @@ import { needsPager, PagerFooter } from "./list-pager.tsx";
 import { ListRow } from "./list-row.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { useReportRowFailure } from "./row-actions.ts";
+import { RowSelectionContext, useListSelection } from "./row-selection.ts";
 import { ScreenHeaderContext } from "./screen-header.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
+import { SelectionBar } from "./selection-bar.tsx";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 const tableStyles = createThemedStyles((colors) => {
@@ -149,9 +151,10 @@ export function NativeDataTable(props: DataTableProps): ReactNode {
   const { toolbarTitle, end, startInList, hasToolbar, searchText, create } =
     useScreenListHeader(props);
   const reportFailure = useReportRowFailure();
+  const { selection, bar } = useListSelection(props);
   const reachesEnd = onReachEnd !== undefined && hasMore !== false && loadingMore !== true;
   // The list is the only native child of the screen: the large title collapses only when the scroll view is the first view.
-  return (
+  const list = (
     <FlatList
       testID={props.testId}
       style={styles.list}
@@ -193,5 +196,14 @@ export function NativeDataTable(props: DataTableProps): ReactNode {
       ListFooterComponent={<ListFooter props={props} />}
       onEndReached={reachesEnd ? onReachEnd : undefined}
     />
+  );
+  if (selection === undefined) return list;
+  return (
+    <RowSelectionContext value={selection}>
+      <View style={styles.list}>
+        {bar === undefined ? null : <SelectionBar bar={bar} />}
+        {list}
+      </View>
+    </RowSelectionContext>
   );
 }

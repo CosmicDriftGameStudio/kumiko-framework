@@ -3,7 +3,9 @@ import type {
   NativeStackNavigationOptions,
 } from "@react-navigation/native-stack";
 import { useCallback, useMemo, useRef } from "react";
+import { Platform } from "react-native";
 import type { SFSymbol } from "sf-symbols-typescript";
+import { androidBarOptionsOf } from "./android-header.tsx";
 import type { ScreenHeaderControl } from "./screen-header.ts";
 import type { SheetHeaderStore } from "./sheet-header-context.ts";
 
@@ -123,10 +125,12 @@ export function headerOptionsOf(
   latest: {
     readonly pressLatest: (key: string) => void;
     readonly searchLatest: (text: string) => void;
+    /** Leaves the page like Back does; Android's cross calls it. */
+    readonly closeLatest?: () => void;
   },
 ): NativeStackNavigationOptions {
   const buttons = spec.buttons ?? [];
-  return {
+  const shared: NativeStackNavigationOptions = {
     unstable_headerRightItems: () => buttons.map((button) => itemOf(button, latest.pressLatest)),
     // The field sits at the bottom on iOS 26 and in the bar below the title before.
     headerSearchBarOptions:
@@ -138,10 +142,17 @@ export function headerOptionsOf(
             onChangeText: (event) => latest.searchLatest(event.nativeEvent.text),
           },
   };
+  const { closeLatest } = latest;
+  if (Platform.OS !== "android" || closeLatest === undefined) return shared;
+  return {
+    ...shared,
+    ...androidBarOptionsOf(spec, { pressLatest: latest.pressLatest, closeLatest }),
+  };
 }
 
 type OptionsTarget = {
   readonly setOptions: (options: NativeStackNavigationOptions) => void;
+  readonly goBack?: () => void;
 };
 
 /** Control of one stack entry's header: options are set when the look changes, handlers stay current in a ref. */
@@ -172,7 +183,13 @@ export function useHeaderBridge(
     const signature = headerSignature(spec);
     if (signature === shownSignature.current) return;
     shownSignature.current = signature;
-    navigation.setOptions(headerOptionsOf(spec, { pressLatest, searchLatest }));
+    navigation.setOptions(
+      headerOptionsOf(spec, {
+        pressLatest,
+        searchLatest,
+        closeLatest: () => navigation.goBack?.(),
+      }),
+    );
   }, [navigation, pressLatest, searchLatest]);
   const setSpec = useCallback(
     (spec: HeaderSpec): void => {

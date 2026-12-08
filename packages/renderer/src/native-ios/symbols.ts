@@ -107,6 +107,9 @@ const SF_SYMBOL_BY_KEY = {
   globe: "globe",
 } as const satisfies Readonly<Record<NativeSymbolName, SFSymbol>>;
 
+/** Every neutral key the iPhone binding draws; the other bindings must cover the same set. */
+export const SYMBOL_KEYS: readonly string[] = Object.keys(SF_SYMBOL_BY_KEY);
+
 const TABLE: ReadonlyMap<string, SFSymbol> = new Map(Object.entries(SF_SYMBOL_BY_KEY));
 
 /** The SF Symbol for a neutral key; undefined for a key the table does not know. */

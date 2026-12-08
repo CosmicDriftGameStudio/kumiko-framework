@@ -31,6 +31,7 @@ export function RowOpener({
   onPress,
   row,
   actions,
+  onHold,
   children,
 }: {
   readonly testID: string;
@@ -38,12 +39,14 @@ export function RowOpener({
   readonly onPress: () => void;
   readonly row: ListRowViewModel;
   readonly actions: readonly DataTableRowAction[];
+  /** A long hold calls this instead of opening the menu (Android starts the multi-select). */
+  readonly onHold?: () => void;
   readonly children: ReactNode;
 }): ReactNode {
   const { Menu } = useSystemControls();
   const t = useTranslation();
   const reportFailure = useReportRowFailure();
-  const holdsMenu = Menu !== undefined && actions.length > 0;
+  const holdsMenu = Menu !== undefined && actions.length > 0 && onHold === undefined;
   const button = (
     <Pressable
       role="button"
@@ -51,7 +54,7 @@ export function RowOpener({
       style={holdsMenu ? [style, fillWrapper] : style}
       onPress={onPress}
       // A pressable with a long-press handler does not report the tap that ends a long hold.
-      onLongPress={holdsMenu ? keepHoldFromTapping : undefined}
+      onLongPress={onHold ?? (holdsMenu ? keepHoldFromTapping : undefined)}
     >
       {children}
     </Pressable>

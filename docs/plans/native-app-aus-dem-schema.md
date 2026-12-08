@@ -2,7 +2,7 @@
 status: in-progress
 verified: 2026-12-08
 issue: kumiko-framework#4480
-next: "publicstatus auf den M3-Stand pinnen (Übersicht als Startseite, Web-Übersicht per e2e). F4 Android nach native-app-entwurf-android.md. Der APNs-Versand für Push kommt als eigener Framework-PR, sobald ein APNs-Schlüssel da ist."
+next: "F4 Android am Emulator Pixel_9 abnehmen (Bindung und Weichen gebaut). Danach die Vertragstests je Bedeutung (F4). Der APNs-Versand für Push kommt als eigener Framework-PR, sobald ein APNs-Schlüssel da ist."
 ---
 
 # Native App aus dem Schema

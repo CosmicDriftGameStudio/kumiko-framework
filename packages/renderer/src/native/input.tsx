@@ -407,7 +407,17 @@ function NativeSwitchField(props: Extract<InputProps, { kind: "boolean" }>): Rea
       thumbColor={colors.primaryForeground}
     />
   );
-  if (chrome?.shape === "switch") return <FieldRow chrome={chrome}>{control}</FieldRow>;
+  if (chrome?.shape === "switch") {
+    const togglesFromLabel = Platform.OS === "android" && props.disabled !== true;
+    return (
+      <FieldRow
+        chrome={chrome}
+        onLabelPress={togglesFromLabel ? () => props.onChange(!props.value) : undefined}
+      >
+        {control}
+      </FieldRow>
+    );
+  }
   return <View style={styles.switchBox}>{control}</View>;
 }
 

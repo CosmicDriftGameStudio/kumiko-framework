@@ -13,6 +13,16 @@ import {
 } from "./sheet-header-context.ts";
 import { splitSheetMainAction } from "./sheet-main-action.ts";
 
+// Both phones draw a page's bar items; elsewhere the form keeps its footer.
+function drawsPageBar(): boolean {
+  return Platform.OS === "ios" || Platform.OS === "android";
+}
+
+// Android's Save is never greyed out for "nothing changed"; only a running save locks it.
+function mainActionFor(main: SheetMainAction | undefined): SheetMainAction | undefined {
+  return main !== undefined && Platform.OS === "android" ? { ...main, disabled: false } : main;
+}
+
 function withoutTestId(nodes: readonly ReactNode[], testId: string): readonly ReactNode[] {
   return nodes.filter(
     (child) =>
@@ -81,29 +91,26 @@ export function useFormBarPlacement({
   const sheetHeader = useContext(SheetHeaderContext);
   const screenHeader = useContext(ScreenHeaderContext);
   // A sheet and a pushed page both carry the main action in their bar; the page's back is its cancel.
-  // The page's bar items are drawn on iOS only, so elsewhere its form keeps its footer.
   const bar: SheetHeaderStore | undefined = useMemo(
     () =>
       sheetHeader ??
-      (screenHeader === undefined || Platform.OS !== "ios"
-        ? undefined
-        : sheetStoreOf(screenHeader)),
+      (screenHeader === undefined || !drawsPageBar() ? undefined : sheetStoreOf(screenHeader)),
     [sheetHeader, screenHeader],
   );
   const split = bar === undefined ? undefined : splitSheetMainAction(actions, onSubmit);
-  const mainAction = split?.main;
+  const mainAction = mainActionFor(split?.main);
   const mainInBar = mainAction !== undefined;
   const onPage = sheetHeader === undefined && screenHeader !== undefined;
   const guardsLeave = onPage || (sheetHeader !== undefined && sheetHeader.setDirty === undefined);
   // On a page, Back asks before it drops edits, which is what "Discard" does; a sheet has no such guard.
-  const backAsks = Platform.OS === "ios" && sheetHeader === undefined;
+  const backAsks = drawsPageBar() && sheetHeader === undefined;
   const rest = backAsks
     ? withoutTestId(split?.rest ?? [], FORM_DISCARD_TEST_ID)
     : (split?.rest ?? []);
   const remainingSecondary =
     bar === undefined ? secondaryActions : withoutFormCancel(secondaryActions);
   const sideActionRows =
-    Platform.OS === "ios" && mainInBar
+    drawsPageBar() && mainInBar
       ? formActionRowsOf([...rest, ...flattenChildren(remainingSecondary)])
       : undefined;
   useEffect(() => {

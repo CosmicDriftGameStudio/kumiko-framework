@@ -18,8 +18,8 @@
  * `react-dom`, `lucide-react`, `radix-ui` and no `src/web` (also not as `import type`); it may
  * import `live`. The symbol and JSX-tag rules apply to it like to the shared layer.
  *
- * `src/native-ios/**` is the iPhone binding of the native layer's system controls: it follows the
- * same import rules as `src/native`. `src/native` itself may not import it, so the core stays
+ * `src/native-ios/**` and `src/native-android/**` are the phone bindings of the native layer's system
+ * controls: they follow the same import rules as `src/native`. `src/native` itself may not import it, so the core stays
  * complete without the binding.
  *
  * Deliberately simple: a regex scan over the source text. False positives
@@ -77,9 +77,12 @@ const NATIVE_FORBIDDEN_IMPORTS = [
 
 // The core draws a fallback for every system control, so it must not depend on the binding.
 const NATIVE_CORE_FORBIDDEN_IMPORTS = [
-  /from ["'](?:\.\.?\/)+native-ios(?:\/.*)?["']/,
-  /from ["']@cosmicdrift\/kumiko-renderer\/native-ios["']/,
+  /from ["'](?:\.\.?\/)+native-(?:ios|android)(?:\/.*)?["']/,
+  /from ["']@cosmicdrift\/kumiko-renderer\/native-(?:ios|android)["']/,
 ];
+
+// The per-platform bindings of the native layer's system controls.
+const NATIVE_BINDING_DIRS = ["native-ios", "native-android"] as const;
 
 // dev-console.ts (console wrapper) and server-clock.ts (clock offset) are dependency-free,
 // safe in server bundles.
@@ -160,13 +163,13 @@ function escapesHeadless(file: string, line: string): boolean {
 }
 
 function isNativeLayer(file: string): boolean {
-  return rendererSrcSubdir(file, "native") !== "" || rendererSrcSubdir(file, "native-ios") !== "";
+  return ["native", ...NATIVE_BINDING_DIRS].some((dir) => rendererSrcSubdir(file, dir) !== "");
 }
 
 function isSharedLayer(file: string): boolean {
   return (
     file.includes(RENDERER_SRC) &&
-    ["headless", "live", "native", "native-ios", "web"].every(
+    ["headless", "live", "native", ...NATIVE_BINDING_DIRS, "web"].every(
       (dir) => rendererSrcSubdir(file, dir) === "",
     )
   );

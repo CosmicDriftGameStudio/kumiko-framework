@@ -2,6 +2,7 @@ import { type ReactNode, useContext, useState } from "react";
 import { Platform } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import type { InputProps } from "../primitives.tsx";
+import { AndroidPage } from "./android-page.tsx";
 import { ChoiceField } from "./choice-field.tsx";
 import { ChoiceList, toChoiceOptions } from "./choice-list.tsx";
 import { FieldLabelContext } from "./field-context.ts";
@@ -22,7 +23,8 @@ export function NativeSelectInput(props: SelectProps): ReactNode {
   const [open, setOpen] = useState(false);
   const options = toChoiceOptions(props.options);
   const current = options.find((option) => option.value === props.value);
-  const opensMenu = Menu !== undefined && options.length <= SYSTEM_SHEET_MAX_OPTIONS;
+  const opensMenu =
+    Platform.OS !== "android" && Menu !== undefined && options.length <= SYSTEM_SHEET_MAX_OPTIONS;
   const field = (
     <ChoiceField
       opensMenu={opensMenu}
@@ -49,6 +51,17 @@ export function NativeSelectInput(props: SelectProps): ReactNode {
       }}
     />
   );
+  const choices = (
+    <ChoiceList
+      options={options}
+      marker={Platform.OS === "android" ? "radio" : "check"}
+      isSelected={(option) => option.value === props.value}
+      onPick={(option) => {
+        props.onChange(option.value);
+        setOpen(false);
+      }}
+    />
+  );
   return (
     <>
       {Menu !== undefined && opensMenu ? (
@@ -66,22 +79,21 @@ export function NativeSelectInput(props: SelectProps): ReactNode {
       ) : (
         field
       )}
-      {/* ponytail: the picker is a second sheet, not a page pushed inside the same sheet; rebuild once sheets get their own stack */}
-      <NativeSheet
-        visible={open}
-        title={fieldLabel ?? ""}
-        onClose={() => setOpen(false)}
-        dismiss="back"
-      >
-        <ChoiceList
-          options={options}
-          isSelected={(option) => option.value === props.value}
-          onPick={(option) => {
-            props.onChange(option.value);
-            setOpen(false);
-          }}
-        />
-      </NativeSheet>
+      {Platform.OS === "android" ? (
+        <AndroidPage visible={open} title={fieldLabel ?? ""} onClose={() => setOpen(false)}>
+          {choices}
+        </AndroidPage>
+      ) : (
+        /* ponytail: the picker is a second sheet, not a page pushed inside the same sheet; rebuild once sheets get their own stack */
+        <NativeSheet
+          visible={open}
+          title={fieldLabel ?? ""}
+          onClose={() => setOpen(false)}
+          dismiss="back"
+        >
+          {choices}
+        </NativeSheet>
+      )}
     </>
   );
 }

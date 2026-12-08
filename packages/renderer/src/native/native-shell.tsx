@@ -24,6 +24,7 @@ import { ScreenIconContext } from "./screen-icon-context.ts";
 import { screenTitle } from "./screen-title.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
 import { SheetChromeContext } from "./sheet-chrome-context.ts";
+import { presentationOf } from "./shell-presentation.ts";
 import { HOME_SCREEN_ID } from "./shell-shared.ts";
 import { type SplitSelection, SplitShell } from "./split-shell.tsx";
 import { useSystemControls } from "./system-controls.ts";
@@ -116,7 +117,7 @@ export function NativeShell({
         route.screenId === HOME_SCREEN_ID ? title : screenTitle(route, labels, t)
       }
       largeTitleFor={(route) => route.screenId === HOME_SCREEN_ID}
-      presentationFor={(route) => (isActionFormScreen(app, route.screenId) ? "sheet" : "card")}
+      presentationFor={(route) => presentationOf(isActionFormScreen(app, route.screenId))}
       renderScreen={(route) =>
         route.screenId === HOME_SCREEN_ID ? (
           <HomeList

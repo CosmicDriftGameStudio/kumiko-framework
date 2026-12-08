@@ -23,6 +23,7 @@ import { offeredActions } from "./row-actions.ts";
 import { RowDetailContext, type RowDetailEntry } from "./row-detail-store.ts";
 import { RowMenu } from "./row-menu.tsx";
 import { RowOpener } from "./row-opener.tsx";
+import { RowSelectionContext } from "./row-selection.ts";
 import { RowSwipe } from "./row-swipe.tsx";
 import { ScreenIconContext } from "./screen-icon-context.ts";
 import { useSystemControls } from "./system-controls.ts";
@@ -38,6 +39,7 @@ const rowStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
   return StyleSheet.create({
     row: { flexDirection: "row", alignItems: "center" },
+    rowSelected: { backgroundColor: colors.secondary },
     opener: { flex: 1, flexDirection: "row", alignItems: "center", paddingVertical: 10 },
     tile: {
       width: TILE_SIZE,
@@ -108,15 +110,26 @@ function useRowTile(
   return { tone, drawn: tone !== undefined || icon !== undefined };
 }
 
-function StatusTile({ tone }: { readonly tone: ReturnType<typeof statusToneOf> }): ReactNode {
+function StatusTile({
+  tone,
+  checked,
+}: {
+  readonly tone: ReturnType<typeof statusToneOf>;
+  readonly checked: boolean;
+}): ReactNode {
   const styles = useThemedStyles(rowStyles);
   const theme = useNativeTheme();
   const { Symbol: SymbolControl } = useSystemControls();
   const icon = useContext(ScreenIconContext);
-  const fill = toneFill(theme, tone ?? "muted");
+  const fill = checked ? theme.primary : toneFill(theme, tone ?? "muted");
   return (
-    <View style={[styles.tile, { backgroundColor: fill }]}>
-      {icon !== undefined && SymbolControl !== undefined ? (
+    <View
+      testID={checked ? "row-checked" : undefined}
+      style={[styles.tile, { backgroundColor: fill }]}
+    >
+      {checked ? (
+        <ControlSymbol name="check" size={22} color={theme.primaryForeground} />
+      ) : icon !== undefined && SymbolControl !== undefined ? (
         <ControlSymbol name={icon} size={22} color="#ffffff" />
       ) : (
         <View style={styles.tileDot} />
@@ -230,12 +243,14 @@ function RowContent({
   locale,
   opens,
   tile,
+  checked,
 }: {
   readonly props: DataTableProps;
   readonly row: ListRowViewModel;
   readonly locale: string | undefined;
   readonly opens: boolean;
   readonly tile: ReturnType<typeof useRowTile>;
+  readonly checked: boolean;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
   const t = useTranslation();
@@ -243,7 +258,7 @@ function RowContent({
   const time = roles.time === undefined ? "" : timeText(row, roles.time, locale, t, Date.now());
   return (
     <>
-      {tile.drawn ? <StatusTile tone={tile.tone} /> : null}
+      {tile.drawn ? <StatusTile tone={tile.tone} checked={checked} /> : null}
       <RowText columns={props.columns} row={row} locale={locale} hasTile={tile.drawn} time={time} />
       {opens ? (
         <View style={styles.trailing}>
@@ -317,6 +332,96 @@ function useListRowParts(props: DataTableProps, row: ListRowViewModel) {
   };
 }
 
+const noop = (): void => {};
+
+function useRowSelectionState(
+  row: ListRowViewModel,
+  actionCount: number,
+): {
+  readonly selecting: boolean;
+  readonly checked: boolean;
+  /** Absent when the row cannot join a selection. */
+  readonly toggle: (() => void) | undefined;
+} {
+  const selection = useContext(RowSelectionContext);
+  if (selection === undefined || actionCount === 0) {
+    return { selecting: false, checked: false, toggle: undefined };
+  }
+  return {
+    selecting: selection.selectedIds.size > 0,
+    checked: selection.selectedIds.has(row.id),
+    toggle: () => selection.toggle(row.id),
+  };
+}
+
+function RowBody({
+  testID,
+  open,
+  toggle,
+  selecting,
+  row,
+  actions,
+  children,
+}: {
+  readonly testID: string;
+  readonly open: (() => void) | undefined;
+  readonly toggle: (() => void) | undefined;
+  readonly selecting: boolean;
+  readonly row: ListRowViewModel;
+  readonly actions: readonly DataTableRowAction[];
+  readonly children: ReactNode;
+}): ReactNode {
+  const styles = useThemedStyles(rowStyles);
+  if (open === undefined && toggle === undefined) {
+    return <View style={styles.opener}>{children}</View>;
+  }
+  return (
+    <RowOpener
+      testID={testID}
+      style={styles.opener}
+      onPress={(selecting ? toggle : open) ?? noop}
+      onHold={toggle}
+      row={row}
+      actions={actions}
+    >
+      {children}
+    </RowOpener>
+  );
+}
+
+function RowTail({
+  rowTestId,
+  title,
+  row,
+  actions,
+  hasUnrunnable,
+  hasDetailOpener,
+  last,
+  tileDrawn,
+}: {
+  readonly rowTestId: string;
+  readonly title: string;
+  readonly row: ListRowViewModel;
+  readonly actions: readonly DataTableRowAction[];
+  readonly hasUnrunnable: boolean;
+  readonly hasDetailOpener: boolean;
+  readonly last: boolean;
+  readonly tileDrawn: boolean;
+}): ReactNode {
+  const styles = useThemedStyles(rowStyles);
+  return (
+    <>
+      {hasUnrunnable && <TypeToConfirmGap />}
+      {!hasDetailOpener && actions.length > 0 && (
+        <RowMenu title={title} row={row} actions={actions} testId={rowTestId} />
+      )}
+      {last ? null : (
+        <View pointerEvents="none" style={[styles.rule, tileDrawn ? undefined : styles.ruleBare]} />
+      )}
+    </>
+  );
+}
+
 export function ListRow({
   props,
   row,
@@ -332,15 +437,24 @@ export function ListRow({
   const { locale, actions, hasUnrunnable, title, detailOpener, open } = useListRowParts(props, row);
   const expansion = resolveRowExpansion(props);
   const expanded = props.expandedRowIds?.has(row.id) === true;
-  const tile = useRowTile(props, row);
+  const baseTile = useRowTile(props, row);
+  const { selecting, checked, toggle } = useRowSelectionState(row, actions.length);
+  const tile = { ...baseTile, drawn: baseTile.drawn || checked };
   const content = (
-    <RowContent props={props} row={row} locale={locale} opens={open !== undefined} tile={tile} />
+    <RowContent
+      props={props}
+      row={row}
+      locale={locale}
+      opens={open !== undefined && !selecting}
+      tile={tile}
+      checked={checked}
+    />
   );
   // The menu and toggle sit beside the opener, not inside it, so their taps never reach onRowClick.
   return (
     <View>
-      <RowSwipe row={row} actions={actions}>
-        <View testID={rowTestId} style={styles.row}>
+      <RowSwipe row={row} actions={selecting ? [] : actions}>
+        <View testID={rowTestId} style={[styles.row, checked && styles.rowSelected]}>
           {expansion !== undefined && (
             <ExpansionToggle
               title={title}
@@ -349,29 +463,26 @@ export function ListRow({
               onToggle={() => expansion.onToggleRowExpanded(row.id)}
             />
           )}
-          {open !== undefined ? (
-            <RowOpener
-              testID={`${rowTestId}-open`}
-              style={styles.opener}
-              onPress={open}
-              row={row}
-              actions={detailOpener === undefined ? [] : actions}
-            >
-              {content}
-            </RowOpener>
-          ) : (
-            <View style={styles.opener}>{content}</View>
-          )}
-          {hasUnrunnable && <TypeToConfirmGap />}
-          {detailOpener === undefined && actions.length > 0 && (
-            <RowMenu title={title} row={row} actions={actions} testId={rowTestId} />
-          )}
-          {last ? null : (
-            <View
-              pointerEvents="none"
-              style={[styles.rule, tile.drawn ? undefined : styles.ruleBare]}
-            />
-          )}
+          <RowBody
+            testID={`${rowTestId}-open`}
+            open={open}
+            toggle={toggle}
+            selecting={selecting}
+            row={row}
+            actions={detailOpener === undefined ? [] : actions}
+          >
+            {content}
+          </RowBody>
+          <RowTail
+            rowTestId={rowTestId}
+            title={title}
+            row={row}
+            actions={actions}
+            hasUnrunnable={hasUnrunnable}
+            hasDetailOpener={detailOpener !== undefined}
+            last={last}
+            tileDrawn={tile.drawn}
+          />
         </View>
       </RowSwipe>
       {expansion !== undefined && expanded && (

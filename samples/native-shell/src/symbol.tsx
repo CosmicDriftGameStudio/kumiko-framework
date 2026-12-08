@@ -1,17 +1,23 @@
 import type { NativeSystemControls } from "@cosmicdrift/kumiko-renderer/native";
+import { materialSymbolFor } from "@cosmicdrift/kumiko-renderer/native-android";
 import { sfSymbolFor } from "@cosmicdrift/kumiko-renderer/native-ios";
-import { SymbolView } from "expo-symbols";
+import { type AndroidSymbol, SymbolView } from "expo-symbols";
 import type { ReactNode } from "react";
+import { Platform } from "react-native";
 
 type SymbolProps = Parameters<NonNullable<NativeSystemControls["Symbol"]>>[0];
 
 export function SystemSymbol({ name, size, color }: SymbolProps): ReactNode {
-  const symbol = sfSymbolFor(name);
+  const symbol = Platform.OS === "android" ? materialSymbolFor(name) : sfSymbolFor(name);
   if (symbol === undefined) return null;
+  // The renderer cannot depend on expo-symbols, so its Material table is plain strings; a name the font lacks draws nothing.
+  const symbolName =
+    Platform.OS === "android" ? { android: symbol as AndroidSymbol } : sfSymbolFor(name);
+  if (symbolName === undefined) return null;
   // SymbolView would announce the localized symbol name and prefix every row label.
   return (
     <SymbolView
-      name={symbol}
+      name={symbolName}
       size={size}
       tintColor={color}
       resizeMode="scaleAspectFit"

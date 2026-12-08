@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import type { ToastIntent, ToastProps } from "../headless/contracts/index.ts";
 import { fontFamilyStyle } from "./palette.ts";
 import { useSystemControls } from "./system-controls.ts";
@@ -20,6 +20,10 @@ export type NativeToastRequest = {
   readonly intent: ToastIntent;
   readonly title: string;
   readonly description?: string;
+  /** Android draws a toast with an action as a snackbar; elsewhere the action is not offered. */
+  readonly action?: { readonly label: string; readonly onPress: () => void };
+  /** Runs once when the toast ends without its action being pressed (timeout, dismissal, replacement). */
+  readonly onExpire?: () => void;
 };
 
 type Notify = (toast: NativeToastRequest) => void;
@@ -61,6 +65,26 @@ const toastStyles = createThemedStyles((colors) => {
       maxWidth: "100%",
     },
     texts: { flexShrink: 1, gap: 2 },
+    snackbar: {
+      flexDirection: "row",
+      alignItems: "center",
+      alignSelf: "stretch",
+      gap: 12,
+      minHeight: 48,
+      borderRadius: 4,
+      paddingVertical: 4,
+      paddingLeft: 16,
+      paddingRight: 8,
+    },
+    snackbarText: { flex: 1, fontSize: 14, color: colors.background, ...font },
+    snackbarAction: { minHeight: 48, minWidth: 48, justifyContent: "center", paddingHorizontal: 8 },
+    snackbarActionText: {
+      fontSize: 14,
+      fontWeight: "600",
+      color: colors.background,
+      textDecorationLine: "underline",
+      ...font,
+    },
     title: { fontSize: 15, fontWeight: "600", color: colors.background, ...font },
     description: { fontSize: 13, color: colors.background, ...font },
   });
@@ -98,6 +122,42 @@ export function NativeToast({ intent, title, description, onDismiss }: ToastProp
   );
 }
 
+/** The Android snackbar: text at the left, the action at the right. */
+function NativeSnackbar({
+  title,
+  actionLabel,
+  onAction,
+  onDismiss,
+}: {
+  readonly title: string;
+  readonly actionLabel: string;
+  readonly onAction: () => void;
+  readonly onDismiss: () => void;
+}): ReactNode {
+  const styles = useThemedStyles(toastStyles);
+  const theme = useNativeTheme();
+  return (
+    <Pressable
+      testID="snackbar"
+      role="status"
+      aria-live="polite"
+      onPress={onDismiss}
+      style={[styles.snackbar, { backgroundColor: theme.foreground }]}
+    >
+      <Text style={styles.snackbarText}>{title}</Text>
+      <Pressable
+        role="button"
+        testID="snackbar-action"
+        accessibilityLabel={actionLabel}
+        onPress={onAction}
+        style={styles.snackbarAction}
+      >
+        <Text style={styles.snackbarActionText}>{actionLabel}</Text>
+      </Pressable>
+    </Pressable>
+  );
+}
+
 type Shown = { readonly id: number; readonly toast: NativeToastRequest };
 
 /** Shows the latest toast above its children; a new one replaces the current one. */
@@ -116,8 +176,17 @@ export function NativeToastHost({
   const { haptic } = useSystemControls();
   const [shown, setShown] = useState<Shown | undefined>(undefined);
   const nextId = useRef(0);
+  const pendingExpire = useRef<(() => void) | undefined>(undefined);
+  const settle = useCallback((): void => {
+    const run = pendingExpire.current;
+    pendingExpire.current = undefined;
+    run?.();
+  }, []);
+  useEffect(() => settle, [settle]);
   const notify = useCallback<Notify>(
     (toast) => {
+      settle();
+      pendingExpire.current = toast.onExpire;
       nextId.current += 1;
       setShown({ id: nextId.current, toast });
       if (toast.intent === "success") haptic?.("success");
@@ -126,9 +195,17 @@ export function NativeToastHost({
         toast.description === undefined ? toast.title : `${toast.title}. ${toast.description}`,
       );
     },
-    [haptic],
+    [haptic, settle],
   );
-  const dismiss = useCallback(() => setShown(undefined), []);
+  const dismiss = useCallback(() => {
+    settle();
+    setShown(undefined);
+  }, [settle]);
+  const pressAction = useCallback((press: () => void) => {
+    pendingExpire.current = undefined;
+    setShown(undefined);
+    press();
+  }, []);
   const shownId = shown?.id;
   useEffect(() => {
     if (shownId === undefined) return undefined;
@@ -143,7 +220,17 @@ export function NativeToastHost({
       <View style={hostStyles.fill}>
         {children}
         <View style={laneStyle}>
-          {shown === undefined ? null : <NativeToast {...shown.toast} onDismiss={dismiss} />}
+          {shown === undefined ? null : Platform.OS === "android" &&
+            shown.toast.action !== undefined ? (
+            <NativeSnackbar
+              title={shown.toast.title}
+              actionLabel={shown.toast.action.label}
+              onAction={() => pressAction(shown.toast.action?.onPress ?? dismiss)}
+              onDismiss={dismiss}
+            />
+          ) : (
+            <NativeToast {...shown.toast} onDismiss={dismiss} />
+          )}
         </View>
       </View>
     </NotifyContext>
