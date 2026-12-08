@@ -208,11 +208,11 @@
     "bullmq": "^5.81.6",
     "hono": "^4.13.23",
     "ioredis": "^5.11.1",
-    "jose": "^6.2.18",
+    "jose": "^6.3.0",
     "pino": "^10.4.0",
     "temporal-polyfill": "^0.3.2",
     "uuid": "^14.0.3",
-    "write-excel-file": "^4.1.1",
+    "write-excel-file": "^4.1.2",
     "zod": "^4.6.7"
   },
   "peerDependencies": {

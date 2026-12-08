@@ -45,11 +45,11 @@
     "@cosmicdrift/kumiko-server-runtime": "workspace:*",
     "@cosmicdrift/kumiko-testing": "workspace:*",
     "create-kumiko-app": "workspace:*",
-    "marked": "^18.3.0",
+    "marked": "^18.4.0",
     "zod": "^4.6.7"
   },
   "peerDependencies": {
-    "sharp": "^0.35.5"
+    "sharp": "^0.35.6"
   },
   "peerDependenciesMeta": {
     "sharp": {
@@ -57,7 +57,7 @@
     }
   },
   "devDependencies": {
-    "sharp": "^0.35.5"
+    "sharp": "^0.35.6"
   },
   "publishConfig": {
     "registry": "https://registry.npmjs.org",
