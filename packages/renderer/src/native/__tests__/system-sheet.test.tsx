@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
+  type ComponentProps,
   type ComponentType,
   type ReactElement,
   type ReactNode,
@@ -99,15 +100,43 @@ function FakeScreen({
       />
     ));
 }
-const FAKE_THEME = { dark: false, colors: {}, fonts: {} };
+// mock.module is process-wide and outlives this file: the container fakes answer only while this file's tests
+// run, any other test file in the process gets the real navigation module.
+await import("../test-setup/react-native-web-alias.ts");
+// A copy: the module namespace itself switches to the mock once mock.module runs.
+const realNavigation = { ...(await import("@react-navigation/native")) };
+let fakeActive = false;
+beforeAll(() => {
+  fakeActive = true;
+});
+afterAll(() => {
+  fakeActive = false;
+});
+function Container(props: ComponentProps<typeof FakeContainer>): ReactNode {
+  const Real = realNavigation.NavigationContainer as ComponentType<
+    ComponentProps<typeof FakeContainer>
+  >;
+  return fakeActive ? <FakeContainer {...props} /> : <Real {...props} />;
+}
+function IndependentTree({ children }: { readonly children: ReactNode }): ReactNode {
+  const Real = realNavigation.NavigationIndependentTree;
+  return fakeActive ? children : <Real>{children}</Real>;
+}
 mock.module("@react-navigation/native", () => ({
-  CommonActions: { reset: (state: ResetState) => state },
-  DarkTheme: FAKE_THEME,
-  DefaultTheme: FAKE_THEME,
-  NavigationContainer: FakeContainer,
-  NavigationIndependentTree: Passthrough,
-  useNavigationContainerRef: () => fakeRef,
+  ...realNavigation,
+  CommonActions: {
+    ...realNavigation.CommonActions,
+    reset: (state: ResetState) =>
+      fakeActive ? state : realNavigation.CommonActions.reset(state as never),
+  },
+  NavigationContainer: Container,
+  NavigationIndependentTree: IndependentTree,
+  useNavigationContainerRef: () => {
+    const real = realNavigation.useNavigationContainerRef();
+    return fakeActive ? fakeRef : real;
+  },
 }));
+// The real native stack cannot load in the DOM environment (native modules), so no other file could use it.
 mock.module("@react-navigation/native-stack", () => ({
   createNativeStackNavigator: () => ({ Navigator: Passthrough, Screen: FakeScreen }),
 }));
