@@ -138,7 +138,7 @@ describe("kumiko check managed", () => {
     syncAll();
     const ci = readFileSync(join(appRoot, ".github/workflows/ci.yml"), "utf-8");
     expect(ci).toMatch(
-      /\n {2}test:\n {4}if: contains\(fromJSON\('\["pull_request","merge_group"\]'\), github\.event_name\)\n {4}permissions:\n {6}contents: read\n {6}packages: read\n {6}pull-requests: read\n {4}uses: /,
+      /\n {2}test:\n {4}needs: changes\n {4}if: \$\{\{ !cancelled\(\) && contains\(fromJSON\('\["pull_request","merge_group"\]'\), github\.event_name\) \}\}\n {4}permissions:\n {6}contents: read\n {6}packages: read\n {6}pull-requests: read\n {4}uses: /,
     );
   });
 });
@@ -323,6 +323,19 @@ describe("infraRef, visibility and app jobs", () => {
     expect(checkManagedFiles(facts()).errors).toEqual([]);
   });
 
+  test("ci.yml gates test, integration and e2e on the docs-only changes job", () => {
+    syncAll();
+    const ci = read(".github/workflows/ci.yml");
+    expect(ci).toContain("  changes:\n");
+    expect(ci).toContain(`infra/.github/actions/docs-only@${CURRENT_INFRA_REF}`);
+    for (const job of ["test", "integration", "e2e"]) {
+      const block = ci.split(`\n  ${job}:\n`)[1]?.split("\n\n")[0] ?? "";
+      expect(block).toContain("needs: changes");
+      expect(block).toContain("!cancelled()");
+      expect(block).toContain("docs-only: ${{ needs.changes.outputs.docs-only == 'true' }}");
+    }
+  });
+
   test("an infraRef that could inject into a workflow is rejected", () => {
     setDeploy({ infraRef: "main\nrun: evil" });
     expect(() => syncManagedFiles(facts(), { write: false, adopt: false })).toThrow();
@@ -362,9 +375,9 @@ describe("infraRef, visibility and app jobs", () => {
     syncAll();
     const ci = read(".github/workflows/ci.yml");
     expect(ci).toMatch(
-      /\n {2}integration:\n {4}if: contains\(fromJSON\('\["pull_request","merge_group"\]'\), github\.event_name\)\n/,
+      /\n {2}integration:\n {4}needs: changes\n {4}if: \$\{\{ !cancelled\(\) && contains\(fromJSON\('\["pull_request","merge_group"\]'\), github\.event_name\) \}\}\n/,
     );
-    expect(ci).not.toMatch(/^\s+needs:/m);
+    expect(ci).not.toMatch(/^\s+needs: (?!changes$)/m);
   });
 
   test("e2eShards and e2eChromiumFull render the e2e inputs, the defaults do not", () => {
