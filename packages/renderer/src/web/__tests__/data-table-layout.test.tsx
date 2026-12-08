@@ -238,9 +238,11 @@ describe("DataTable column resizing", () => {
     );
     unmount();
     render(<DataTable columns={datedColumns} rows={datedRows} testId="t" view={view()} />);
-    expect(screen.getByTestId("cell-r1-expiresAt").className.split(/\s+/)).toContain(
-      "whitespace-nowrap",
-    );
+    // `truncate` sets white-space: nowrap itself; tailwind-merge drops the separate class next to it.
+    const autoLayoutClasses = screen.getByTestId("cell-r1-expiresAt").className.split(/\s+/);
+    expect(
+      autoLayoutClasses.includes("whitespace-nowrap") || autoLayoutClasses.includes("truncate"),
+    ).toBe(true);
   });
 
   test("the first resize hands over the displayed widths of the other columns", () => {

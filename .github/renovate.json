@@ -37,6 +37,11 @@
       "matchUpdateTypes": ["major"]
     },
     {
+      "description": "Greenmail 2.1.16 advertises STARTTLS on the plain IMAP port by default; imapflow upgrades and fails on the self-signed certificate (and on Bun's IP-literal servername). 2.1.15 keeps plain IMAP plain; lift the cap once the IMAP suites handle the upgrade",
+      "matchPackageNames": ["docker.io/greenmail/standalone"],
+      "allowedVersions": "<=2.1.15"
+    },
+    {
       "description": "v2 renames inputs and outputs, ignores the GITHUB_TOKEN env (the version PR would no longer trigger CI), drops the NPM_TOKEN .npmrc handling and pushes tags via the API; the release job needs a deliberate migration first",
       "matchPackageNames": ["changesets/action"],
       "allowedVersions": "<2"
