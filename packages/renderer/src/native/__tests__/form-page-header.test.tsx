@@ -145,20 +145,36 @@ let goBack: () => void = () => {};
 function Home() {
   return null;
 }
-function FormScreen({ unsavedCount }: { readonly unsavedCount: number }) {
+function FormScreen({
+  unsavedCount,
+  asSheet = false,
+}: {
+  readonly unsavedCount: number;
+  readonly asSheet?: boolean;
+}) {
   goBack = useNavigation().goBack;
-  return (
+  const form = pageForm(
+    () => {},
+    () => {},
+    unsavedCount,
+  );
+  // A stack route presented as a sheet gets a sheet store without its own leave question, like navigation.tsx.
+  return asSheet ? (
+    <SheetHeaderContext value={{ set: () => {} }}>{form}</SheetHeaderContext>
+  ) : (
     <ScreenHeaderContext value={{ setSpec: () => {}, enableLargeTitle: () => {} }}>
-      {pageForm(
-        () => {},
-        () => {},
-        unsavedCount,
-      )}
+      {form}
     </ScreenHeaderContext>
   );
 }
 const containerRef = createNavigationContainerRef();
-function FormInStack({ unsavedCount }: { readonly unsavedCount: number }) {
+function FormInStack({
+  unsavedCount,
+  asSheet = false,
+}: {
+  readonly unsavedCount: number;
+  readonly asSheet?: boolean;
+}) {
   return (
     <NavigationContainer
       ref={containerRef}
@@ -167,7 +183,9 @@ function FormInStack({ unsavedCount }: { readonly unsavedCount: number }) {
       <Stack.Navigator>
         <Stack.Screen name="home" component={Home} />
         <Stack.Screen name="screen" component={Home} />
-        <Stack.Screen name="form">{() => <FormScreen unsavedCount={unsavedCount} />}</Stack.Screen>
+        <Stack.Screen name="form">
+          {() => <FormScreen unsavedCount={unsavedCount} asSheet={asSheet} />}
+        </Stack.Screen>
       </Stack.Navigator>
     </NavigationContainer>
   );
@@ -179,6 +197,13 @@ describe("a form that is a screen of a navigator", () => {
     alert = spyOn(Alert, "alert").mockImplementation(() => {});
   });
   afterEach(() => alert.mockRestore());
+
+  test("a stack route shown as a sheet asks before its changes go", () => {
+    render(<FormInStack unsavedCount={1} asSheet />);
+    act(() => goBack());
+    expect(alert).toHaveBeenCalledTimes(1);
+    screen.getByText("Inhalt");
+  });
 
   test("going back with changes asks first and keeps the page", () => {
     render(<FormInStack unsavedCount={2} />);

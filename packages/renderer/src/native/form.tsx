@@ -225,7 +225,7 @@ export function NativeForm({
       <ErrorFieldRegistryContext value={registry}>
         <ShownNamesContext value={shownNames}>
           <View testID={testId} style={styles.root}>
-            {placement.onPage && <FormLeaveGuard dirty={placement.dirty} />}
+            {placement.guardsLeave && <FormLeaveGuard dirty={placement.dirty} />}
             <FormGaps sectionNav={sectionNav} sideRail={sideRail} sidebar={sidebar} />
             <ScrollView
               ref={scrollRef}

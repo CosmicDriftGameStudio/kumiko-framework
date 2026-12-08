@@ -58,6 +58,8 @@ export type FormBarPlacement = {
   readonly dirty: boolean;
   /** True on a pushed page, where Back is the cancel and asks before it drops edits. */
   readonly onPage: boolean;
+  /** The navigator route has to ask before it drops edits: a page, or a stack route shown as a sheet that has no question of its own. */
+  readonly guardsLeave: boolean;
   /** Side actions drawn as rows at the end of the form instead of in the footer; undefined: footer. */
   readonly sideActionRows: readonly FormActionRow[] | undefined;
   readonly footerActions: ReactNode;
@@ -92,6 +94,7 @@ export function useFormBarPlacement({
   const mainAction = split?.main;
   const mainInBar = mainAction !== undefined;
   const onPage = sheetHeader === undefined && screenHeader !== undefined;
+  const guardsLeave = onPage || (sheetHeader !== undefined && sheetHeader.setDirty === undefined);
   // On a page, Back asks before it drops edits, which is what "Discard" does; a sheet has no such guard.
   const backAsks = Platform.OS === "ios" && sheetHeader === undefined;
   const rest = backAsks
@@ -117,6 +120,7 @@ export function useFormBarPlacement({
     mainAction,
     dirty,
     onPage,
+    guardsLeave,
     sideActionRows,
     footerActions: footerActionsOf(actions, mainInBar, sideActionRows, rest),
     footerSecondaryActions: rowsInstead ? undefined : remainingSecondary,
