@@ -1,25 +1,40 @@
-import { isValidElement, type ReactNode } from "react";
+import { isValidElement, type ReactElement, type ReactNode } from "react";
 import type { ButtonProps } from "../primitives.tsx";
 import { flattenChildren } from "./layout-helpers.tsx";
 import type { SheetMainAction } from "./sheet-header-context.ts";
 
-/** The details of a lone submit button with a text label; any other action set stays in the form's footer. */
-export function sheetMainActionOf(
+function isTextButton(node: ReactNode): node is ReactElement<ButtonProps> {
+  return (
+    isValidElement<ButtonProps>(node) &&
+    typeof node.props.children === "string" &&
+    (node.props.type !== undefined || node.props.onClick !== undefined)
+  );
+}
+
+/**
+ * The one text submit button goes to the bar; the other text buttons (e.g. "Discard") come back as `rest`.
+ * Anything else, or no or several submit buttons, leaves all actions in the form's footer.
+ */
+export function splitSheetMainAction(
   actions: ReactNode,
   onSubmit: () => void,
-): SheetMainAction | undefined {
+): { readonly main: SheetMainAction; readonly rest: readonly ReactNode[] } | undefined {
   const nodes = flattenChildren(actions);
-  const [only] = nodes;
-  if (nodes.length !== 1 || !isValidElement<ButtonProps>(only)) return undefined;
-  const { type, children, disabled, loading, onClick } = only.props;
-  if (type !== "submit" || typeof children !== "string") return undefined;
+  if (!nodes.every(isTextButton)) return undefined;
+  const submits = nodes.filter((node) => isTextButton(node) && node.props.type === "submit");
+  const [only] = submits;
+  if (submits.length !== 1 || !isTextButton(only)) return undefined;
+  const { children, disabled, loading, onClick } = only.props;
   return {
-    label: children,
-    disabled: disabled === true,
-    loading: loading === true,
-    onPress: () => {
-      void onClick?.();
-      onSubmit();
+    main: {
+      label: String(children),
+      disabled: disabled === true,
+      loading: loading === true,
+      onPress: () => {
+        void onClick?.();
+        onSubmit();
+      },
     },
+    rest: nodes.filter((node) => node !== only),
   };
 }

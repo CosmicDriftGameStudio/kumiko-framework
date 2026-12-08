@@ -20,6 +20,8 @@ export type FieldChrome = {
   readonly labelId: string;
   readonly required: boolean;
   readonly hasError: boolean;
+  /** The row's name carries the "changed" marker, so a changed field keeps its row form. */
+  readonly changed?: { readonly testId: string | undefined };
 };
 
 /** Set by NativeField when the control draws its own row (name left, value right); absent means a stacked field. */

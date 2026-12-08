@@ -76,7 +76,17 @@ describe("sniffMimeType for ISO-BMFF", () => {
   test("video and audio in the same container are not images", () => {
     expect(sniffMimeType(FFMPEG_MP4)).toBeNull();
     expect(sniffMimeType(FFMPEG_MOV)).toBeNull();
-    expect(sniffMimeType(FFMPEG_M4A)).toBeNull();
+    expect(sniffMimeType(FFMPEG_M4A)?.startsWith("image/")).toBe(false);
+  });
+
+  test("only an M4A or M4B brand makes the container audio", () => {
+    expect(sniffMimeType(FFMPEG_M4A)).toBe("audio/mp4");
+    expect(sniffMimeType(ftypBox("isom", ["isom", "M4B "]))).toBe("audio/mp4");
+    expect(sniffMimeType(FFMPEG_MP4)).toBeNull();
+  });
+
+  test("a still-image brand wins over an audio brand", () => {
+    expect(sniffMimeType(ftypBox("mif1", ["mif1", "heic", "M4A "]))).toBe("image/heic");
   });
 
   test.each(brandCases)("brand table: %s", (_name, bytes, expected) => {
@@ -145,6 +155,46 @@ describe("validateFileContent for heic, heif and avif", () => {
 
   test("heic bytes on a png-only field are rejected", () => {
     expect(validateFileContent("photo.png", APPLE_HEIC, ["png"]).kind).toBe("rejected");
+  });
+});
+
+describe("m4a voice recordings", () => {
+  const accept = ["m4a"];
+
+  test("a real m4a is accepted on an m4a field and declared audio/mp4 stays", () => {
+    expect(
+      validateFile({ fileName: "memo.m4a", mimeType: "audio/mp4", size: 10 }, { accept }),
+    ).toBeNull();
+    expect(validateFileContent("memo.m4a", FFMPEG_M4A, accept)).toEqual({ kind: "ok" });
+    expect(verifyDeclaredMimeType("audio/mp4", FFMPEG_M4A, accept)).toEqual({ kind: "unchanged" });
+  });
+
+  test("a video or html named .m4a is rejected", () => {
+    expect(validateFileContent("memo.m4a", FFMPEG_MP4, accept).kind).toBe("rejected");
+    expect(validateFileContent("memo.m4a", HTML_BYTES, accept).kind).toBe("rejected");
+  });
+
+  test("an image under .m4a is rejected on an m4a-only field", () => {
+    expect(validateFileContent("memo.m4a", JPEG_BYTES, accept).kind).toBe("rejected");
+  });
+
+  test("m4a bytes on the default image field are rejected", () => {
+    expect(validateFileContent("photo.heic", FFMPEG_M4A, DEFAULT_IMAGE_FIELD_ACCEPT).kind).toBe(
+      "rejected",
+    );
+  });
+
+  test("audio bytes declared as audio/mp4 are served as audio/mp4, anything else as octet-stream", () => {
+    expect(resolveServedContentType(FFMPEG_M4A, "audio/mp4")).toBe("audio/mp4");
+    expect(resolveServedContentType(FFMPEG_M4A, "text/html")).toBe("application/octet-stream");
+    expect(resolveServedContentType(HTML_BYTES, "audio/mp4")).toBe("application/octet-stream");
+  });
+
+  test("declared audio/mp4 over foreign bytes is downgraded", () => {
+    expect(verifyDeclaredMimeType("audio/mp4", HTML_BYTES, accept)).toEqual({
+      kind: "replaced",
+      mimeType: "application/octet-stream",
+    });
   });
 });
 

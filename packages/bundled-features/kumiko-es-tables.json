@@ -20,6 +20,10 @@
     "export": "subscriptionsProjectionTable"
   },
   {
+    "module": "channel-push/executor",
+    "export": "pushDeviceTable"
+  },
+  {
     "module": "compliance-profiles/schema/profile-selection",
     "export": "tenantComplianceProfileTable"
   },

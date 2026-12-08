@@ -16,6 +16,8 @@ export type FileUploadFormDataInput = {
   readonly subField?: string | undefined;
   /** Screen QN of an actionForm: the upload is pending for that form's field, not for an entity. */
   readonly actionForm?: string | undefined;
+  /** Plain file name for clients whose multipart encoding mangles it (React Native percent-encodes it). */
+  readonly fileName?: string | undefined;
 };
 
 export type FileRefTarget = Pick<
@@ -32,6 +34,7 @@ export function buildFileUploadFormData(input: FileUploadFormDataInput): FormDat
   if (input.fieldName !== undefined) formData.append("fieldName", input.fieldName);
   if (input.subField !== undefined) formData.append("subField", input.subField);
   if (input.actionForm !== undefined) formData.append("actionForm", input.actionForm);
+  if (input.fileName !== undefined) formData.append("fileName", input.fileName);
   return formData;
 }
 

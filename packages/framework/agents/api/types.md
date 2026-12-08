@@ -2173,6 +2173,7 @@ type FileUploadFormDataInput = {
   fieldName?: string | undefined;
   subField?: string | undefined; // File sub-field of the embedded `fieldName`.
   actionForm?: string | undefined; // Screen QN of an actionForm: the upload is pending for that form's field, not for an entity.
+  fileName?: string | undefined; // Plain file name for clients whose multipart encoding mangles it (React Native percent-encodes it).
 };
 ```
 

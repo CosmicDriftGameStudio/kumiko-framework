@@ -124,7 +124,19 @@ export const seedTemplates: SeedFn = async (stack) => {
     );
   // Real multipart upload, the way the branding settings screen sends it: only a file uploaded
   // for that screen field may be set as the branding logo.
-  const uploadLogo = async (user: SessionUser): Promise<string> => {
+  // The upload route rejects a token without a session, so the seed signs in like the app does.
+  const uploadLogo = async (): Promise<string> => {
+    const login = await stack.app.request("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: TENANT_ADMIN_EMAIL, password: TENANT_ADMIN_PASSWORD }),
+    });
+    if (login.status !== 200) throw new Error(`seed login failed: HTTP ${login.status}`);
+    const answer: unknown = await login.json();
+    if (typeof answer !== "object" || answer === null || !("token" in answer)) {
+      throw new Error("seed login answered without a token");
+    }
+    const token = String(answer.token);
     const logoPng = await readBundledAsset(LOGO_ASSET_NAME, { cwd: SAMPLE_APP_DIR });
     const form = new FormData();
     form.append("actionForm", BRANDING_SETTINGS_SCREEN_QN);
@@ -136,7 +148,7 @@ export const seedTemplates: SeedFn = async (stack) => {
     const response = await stack.app.request("/api/files", {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${await stack.jwt.sign(user)}`,
+        Authorization: `Bearer ${token}`,
       },
       body: form,
     });
@@ -191,7 +203,7 @@ export const seedTemplates: SeedFn = async (stack) => {
   // The built-in "logo" placeholder of the layouts resolves to this file.
   await stack.http.writeOk(
     "config:write:set",
-    { key: BRANDING_QN.logoFile, value: await uploadLogo(tenantAdmin) },
+    { key: BRANDING_QN.logoFile, value: await uploadLogo() },
     tenantAdmin,
   );
   // Each save is a new version of the same row; the second one makes the

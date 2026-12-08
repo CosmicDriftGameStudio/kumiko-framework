@@ -116,6 +116,7 @@ export function createNativeFileServer(options: {
         { ...authorizationHeader(), ...(locale !== undefined && { [LOCALE_HEADER_NAME]: locale }) },
         buildFileUploadFormData({
           file: { uri: file.uri, name: file.name, type: file.mimeType ?? FALLBACK_MIME_TYPE },
+          fileName: file.name,
           ...target,
         }),
       );

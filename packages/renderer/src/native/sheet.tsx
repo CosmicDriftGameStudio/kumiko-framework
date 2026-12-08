@@ -12,6 +12,7 @@ import { useTranslation } from "../i18n.tsx";
 import { FIELD_FONT_SIZE, fieldBoxStyles } from "./field-box-styles.ts";
 import type { HeaderSearchSpec } from "./header-bridge.ts";
 import { fontFamilyStyle } from "./palette.ts";
+import { ScreenHeaderContext } from "./screen-header.ts";
 import { SheetChromeContext } from "./sheet-chrome-context.ts";
 import { SheetBackButton, SheetCloseButton } from "./sheet-header.tsx";
 import { SheetHeaderContext } from "./sheet-header-context.ts";
@@ -72,6 +73,8 @@ export type SheetProps = {
   readonly addAction?: { readonly label: string; readonly onPress: () => void } | undefined;
   /** "back" shows the round arrow on the left, for a sheet opened from another one. */
   readonly dismiss?: "close" | "back";
+  /** The iPhone system sheet rises to half the height with a grabber; the drawn sheet ignores it. */
+  readonly compact?: boolean;
 };
 
 /** A page sheet over the screen; the Modal stays in the React tree, so theme, locale and toast contexts reach its content. */
@@ -121,7 +124,9 @@ function DrawnSheet({
           automaticallyAdjustKeyboardInsets
         >
           {/* A form in here keeps its own buttons: the header it would reach belongs to the sheet below. */}
-          <SheetHeaderContext value={undefined}>{children}</SheetHeaderContext>
+          <SheetHeaderContext value={undefined}>
+            <ScreenHeaderContext value={undefined}>{children}</ScreenHeaderContext>
+          </SheetHeaderContext>
         </ScrollView>
         {footer === undefined ? null : <View style={styles.footer}>{footer}</View>}
       </View>

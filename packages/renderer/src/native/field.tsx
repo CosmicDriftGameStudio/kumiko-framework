@@ -55,6 +55,7 @@ const fieldStyles = createThemedStyles((colors) => {
     labelError: { color: colors.destructive },
     required: { fontSize: 13, color: colors.destructive, ...font },
     changed: { fontSize: 12, color: colors.statusActive, ...font },
+    areaChanged: { paddingHorizontal: 16, paddingTop: 10 },
     description: { fontSize: 13, color: colors.mutedForeground, paddingHorizontal: 16, ...font },
     statusPill: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, marginLeft: "auto" },
     statusText: { fontSize: 12, fontWeight: "500", ...font },
@@ -82,23 +83,22 @@ const SHAPE_BY_KIND: Readonly<Record<string, FieldShape>> = {
 
 type ShapeInputs = Pick<
   FieldProps,
-  "children" | "labelAppendix" | "fieldAppendix" | "status" | "changed" | "hideLabel"
+  "children" | "labelAppendix" | "fieldAppendix" | "status" | "hideLabel"
 >;
 
 // Only a bare Input without label extras draws its own row; everything else stays stacked.
+// The "changed" marker is no extra: the row shows it beside the name, so editing a line never changes its form.
 function shapeOf({
   children,
   labelAppendix,
   fieldAppendix,
   status,
-  changed,
   hideLabel,
 }: ShapeInputs): FieldShape | undefined {
   const hasExtras =
     isRenderedNode(labelAppendix) ||
     isRenderedNode(fieldAppendix) ||
     status !== undefined ||
-    changed === true ||
     hideLabel === true;
   if (hasExtras) return undefined;
   // A reference input is a combobox behind its own component, with its create dialog beside it.
@@ -248,12 +248,23 @@ function chromeOf(
     label,
     required,
     hasError,
-  }: Pick<FieldProps, "id" | "label" | "required"> & {
+    changed,
+    testId,
+  }: Pick<FieldProps, "id" | "label" | "required" | "changed" | "testId"> & {
     readonly hasError: boolean;
   },
 ): FieldChrome | undefined {
   if (shape === undefined) return undefined;
-  return { shape, label, labelId: `${id}-label`, required: required === true, hasError };
+  return {
+    shape,
+    label,
+    labelId: `${id}-label`,
+    required: required === true,
+    hasError,
+    ...(changed === true && {
+      changed: { testId: testId !== undefined ? `${testId}-changed` : undefined },
+    }),
+  };
 }
 
 function useGroupMembership({
@@ -290,13 +301,35 @@ function useGroupMembership({
   return { position: cell.position, run: cell.run, errorTexts };
 }
 
+function ChangedMarker({ testId }: { readonly testId: string | undefined }): ReactNode {
+  const styles = useThemedStyles(fieldStyles);
+  const t = useTranslation();
+  return (
+    <Text
+      testID={testId !== undefined ? `${testId}-changed` : undefined}
+      style={[styles.changed, styles.areaChanged]}
+    >
+      {t("kumiko.form.changed")}
+    </Text>
+  );
+}
+
 function FieldBody(props: {
   readonly field: FieldProps;
   readonly drawnByInput: boolean;
+  readonly areaChanged: boolean;
   readonly labelElement: ReactNode;
 }): ReactNode {
   const { field, labelElement } = props;
-  if (props.drawnByInput) return field.children;
+  if (props.drawnByInput) {
+    // A multi-line input has no name row to carry the marker, so it sits above the input.
+    return (
+      <>
+        {props.areaChanged && <ChangedMarker testId={field.testId} />}
+        {field.children}
+      </>
+    );
+  }
   if (field.layout === "inline") {
     return <InlineBody labelElement={labelElement}>{field.children}</InlineBody>;
   }
@@ -335,7 +368,14 @@ export function NativeField(props: FieldProps): ReactNode {
   const styles = useThemedStyles(fieldStyles);
   const hasError = issues !== undefined && issues.length > 0;
   const shape = shapeOf(props);
-  const chrome = chromeOf(shape, { id, label, required, hasError });
+  const chrome = chromeOf(shape, {
+    id,
+    label,
+    required,
+    hasError,
+    changed: props.changed,
+    testId,
+  });
   const groupRef = useErrorRegistration(id, hasError);
   const membership = useGroupMembership({ id, testId, shape, description, issues });
   const { position } = membership;
@@ -377,6 +417,7 @@ export function NativeField(props: FieldProps): ReactNode {
             <FieldBody
               field={props}
               drawnByInput={shape !== undefined}
+              areaChanged={shape === "area" && props.changed === true}
               labelElement={labelElement}
             />
           </View>

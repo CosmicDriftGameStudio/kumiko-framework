@@ -2,7 +2,6 @@ import { type ReactNode, useMemo, useState } from "react";
 import { Platform } from "react-native";
 import type { AppSchema } from "../app/feature-schema.ts";
 import { buildNavRegistrySliceForApp } from "../app/nav-registry-slice.ts";
-import { screenTitleKey } from "../app/shell-breadcrumb.ts";
 import {
   allowedNavQnsFor,
   filterByAccess,
@@ -16,7 +15,9 @@ import { ScreenEntry } from "./native-screen-entry.tsx";
 import type { NativeAppUser } from "./native-session.ts";
 import { collectScreenIcons } from "./nav-icons.ts";
 import { NativeNavigation } from "./navigation.tsx";
+import { NativePushOpener } from "./push.tsx";
 import { ScreenIconContext } from "./screen-icon-context.ts";
+import { screenTitle } from "./screen-title.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
 import { SheetChromeContext } from "./sheet-chrome-context.ts";
 import { HOME_SCREEN_ID } from "./shell-shared.ts";
@@ -27,19 +28,6 @@ function collectScreenLabels(nodes: readonly NavNode[], into: Map<string, string
     if (node.screen !== undefined) into.set(lastSegment(node.screen), node.label);
     collectScreenLabels(node.children, into);
   }
-}
-
-// A screen outside the menu (an action form opened from a row) has no nav label; its own title key names it.
-function screenTitle(
-  screenId: string,
-  labels: ReadonlyMap<string, string>,
-  t: (key: string) => string,
-): string {
-  const label = labels.get(screenId);
-  if (label !== undefined) return t(label);
-  const key = screenTitleKey(screenId);
-  const title = t(key);
-  return title === key ? screenId : title;
 }
 
 function isActionFormScreen(app: AppSchema, screenId: string): boolean {
@@ -106,7 +94,7 @@ export function NativeShell({
           titleFor={(route) =>
             route.screenId === HOME_SCREEN_ID
               ? (appName ?? t("kumiko.native.menu"))
-              : screenTitle(route.screenId, labels, t)
+              : screenTitle(route, labels, t)
           }
           largeTitleFor={(route) => route.screenId === HOME_SCREEN_ID}
           presentationFor={(route) => (isActionFormScreen(app, route.screenId) ? "sheet" : "card")}
@@ -114,7 +102,7 @@ export function NativeShell({
             route.screenId === HOME_SCREEN_ID ? (
               <HomeList nodes={nodes} workspaceChoice={choice} onSignOut={onSignOut} />
             ) : (
-              <ScreenTitleContext value={screenTitle(route.screenId, labels, t)}>
+              <ScreenTitleContext value={screenTitle(route, labels, t)}>
                 <ScreenIconContext value={icons.get(route.screenId)}>
                   <ScreenEntry app={app} route={route} />
                 </ScreenIconContext>
@@ -128,7 +116,12 @@ export function NativeShell({
               sectionId={sectionId}
             />
           )}
-          footer={showGaps ? <GapFooter /> : undefined}
+          footer={
+            <>
+              <NativePushOpener features={app.features} />
+              {showGaps ? <GapFooter /> : null}
+            </>
+          }
         />
       </SheetStackHost>
     </SheetChromeContext>

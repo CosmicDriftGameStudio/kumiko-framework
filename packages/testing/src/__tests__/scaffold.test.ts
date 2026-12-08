@@ -6,6 +6,27 @@ import { renderTestSetup, SCAFFOLD_INTEGRATION_PARALLEL } from "../scaffold";
 
 const setup = renderTestSetup({ appName: "my-shop", frameworkVersion: "^0.13.0" });
 
+const SAMPLE_FILE_STORAGE_PARTS: readonly (readonly [string, string])[] = [
+  [
+    'import {\n  createFilesFeature,\n  createInMemoryFileProvider,\n} from "@cosmicdrift/kumiko-framework/files";\n',
+    "",
+  ],
+  ["// The task's voice note is a file field, so the stack needs file storage to boot.\n", ""],
+  [
+    "[createFilesFeature(), taskFeature], {\n    files: { storageProvider: createInMemoryFileProvider() },\n  });",
+    "[taskFeature]);",
+  ],
+];
+
+// The sample's task has a voice-note file field the starter's task lacks, so only the sample mounts file
+// storage. Each part must be present, or the comparison would silently stop covering the rest of the setup.
+function withoutSampleFileStorage(sampleSetup: string): string {
+  return SAMPLE_FILE_STORAGE_PARTS.reduce((text, [part, replacement]) => {
+    if (!text.includes(part)) throw new Error(`sample setup lost the file storage part: ${part}`);
+    return text.replace(part, replacement);
+  }, sampleSetup);
+}
+
 describe("renderTestSetup", () => {
   test("ships the four bunfigs, e2e wiring, helper homes and one example per test class", () => {
     expect(Object.keys(setup.files).sort()).toEqual([
@@ -115,7 +136,9 @@ describe("renderTestSetup", () => {
       "utf8",
     );
     const generatedSetup = setup.files["src/__tests__/_setup.ts"] ?? "";
-    expect(generatedSetup.replaceAll("tasksFeature", "taskFeature")).toBe(sampleSetup);
+    expect(generatedSetup.replaceAll("tasksFeature", "taskFeature")).toBe(
+      withoutSampleFileStorage(sampleSetup),
+    );
   });
 });
 

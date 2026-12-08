@@ -20,6 +20,10 @@ export { createNativePrimitives } from "./primitives.tsx";
 export type {
   DeviceFile,
   DeviceFileToOpen,
+  NativeAudioRecording,
+  NativeDeviceToken,
+  NativePush,
+  NativeSecureStorage,
   NativeSymbolName,
   NativeSystemControls,
   SystemHapticKind,

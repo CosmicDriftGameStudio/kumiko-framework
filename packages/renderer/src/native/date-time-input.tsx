@@ -305,11 +305,13 @@ function ZoneRow(props: TzProps): ReactNode {
   const chrome = useFieldChrome();
   const t = useTranslation();
   if (chrome === undefined) return <NativeTzInput {...props} />;
+  // Not spread: the "changed" marker belongs to the field's first row only.
   const zoneChrome: FieldChrome = {
-    ...chrome,
     shape: "choice",
     label: t("kumiko.field.timezone"),
     labelId: `${props.id}-label`,
+    required: chrome.required,
+    hasError: chrome.hasError,
   };
   return (
     <FieldChromeContext.Provider value={zoneChrome}>

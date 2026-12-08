@@ -19,6 +19,18 @@ describe("resolveContentType", () => {
     );
   });
 
+  test("an m4a recording resolves to audio/mp4 by its ftyp brand and by its extension", () => {
+    const m4aFtyp = Uint8Array.from(
+      Buffer.from("0000001c667479704d344120000002004d34412069736f6d69736f32", "hex"),
+    );
+    expect(resolveContentType({ declared: OCTET, bytes: m4aFtyp, filename: "memo" })).toBe(
+      "audio/mp4",
+    );
+    expect(resolveContentType({ declared: OCTET, bytes: encode("x"), filename: "memo.m4a" })).toBe(
+      "audio/mp4",
+    );
+  });
+
   test("octet-stream PDF resolves to application/pdf", () => {
     const bytes = encode("%PDF-1.7\n...");
     expect(resolveContentType({ declared: OCTET, bytes, filename: "scan.bin" })).toBe(

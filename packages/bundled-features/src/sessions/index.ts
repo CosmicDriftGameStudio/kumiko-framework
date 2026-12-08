@@ -14,6 +14,7 @@ export {
   type UsageProbeAnswer,
   usageProbeAnswerSchema,
 } from "./handlers/usage-probe.query.ts";
+export { liveSessionIds } from "./live-sessions.ts";
 export { userSessionEntity, userSessionTable } from "./schema/user-session.ts";
 export type { SessionCallbacks, SessionCallbacksOptions } from "./session-callbacks.ts";
 export { createSessionCallbacks } from "./session-callbacks.ts";

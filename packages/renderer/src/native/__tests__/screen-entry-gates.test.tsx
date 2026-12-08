@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import type { ProjectionDetailScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
-import { createContext, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import {
   AppFeaturesProvider,
@@ -19,18 +19,13 @@ import {
   waitFor,
 } from "../../web/__tests__/test-utils.tsx";
 
-function PassthroughProvider({ children }: { children?: ReactNode }): ReactNode {
+function _PassthroughProvider({ children }: { children?: ReactNode }): ReactNode {
   return children;
 }
 
-mock.module("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, left: 0, right: 0, bottom: 20 }),
-  useSafeAreaFrame: () => ({ x: 0, y: 0, width: 390, height: 844 }),
-  initialWindowMetrics: null,
-  SafeAreaInsetsContext: createContext(null),
-  // @react-navigation/elements (pulled in via the sheet host) imports these by name.
-  SafeAreaProvider: PassthroughProvider,
-}));
+import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
+
+mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 20 });
 
 await import("../test-setup/react-native-web-alias.ts");
 const { createNativePrimitives } = await import("../primitives.tsx");

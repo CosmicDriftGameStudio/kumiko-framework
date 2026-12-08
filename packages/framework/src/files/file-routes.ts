@@ -163,6 +163,14 @@ export type FileRoutesOptions = {
   readonly canWriteRecord?: RecordWriteCheck;
 };
 
+function uploadTextField(
+  body: Readonly<Record<string, unknown>>,
+  name: string,
+): string | undefined {
+  const value = body[name];
+  return typeof value === "string" ? value : undefined;
+}
+
 // 401 (not 403) lets the client tell a missing sign-in from a missing permission. Only a visitor
 // whose stale session cookie was downgraded gets the session-ended code; a visitor who never
 // signed in must not be sent to the "session ended" banner.
@@ -394,13 +402,16 @@ export function createFileRoutes(options: FileRoutesOptions): Hono {
     }
     const body = await c.req.parseBody();
     const file = body["file"];
-    const entityType = typeof body["entityType"] === "string" ? body["entityType"] : undefined;
+    const entityType = uploadTextField(body, "entityType");
     // Post-ES migration entities use UUID ids; we accept the raw string and
     // store it in the text entityId column.
-    const entityId = typeof body["entityId"] === "string" ? body["entityId"] : undefined;
-    const fieldName = typeof body["fieldName"] === "string" ? body["fieldName"] : undefined;
-    const subField = typeof body["subField"] === "string" ? body["subField"] : undefined;
-    const actionForm = typeof body["actionForm"] === "string" ? body["actionForm"] : undefined;
+    const entityId = uploadTextField(body, "entityId");
+    const fieldName = uploadTextField(body, "fieldName");
+    const subField = uploadTextField(body, "subField");
+    const actionForm = uploadTextField(body, "actionForm");
+    // React Native percent-encodes the multipart filename itself; the native client sends the plain
+    // name as a text field so spaces and umlauts survive.
+    const fileNameField = uploadTextField(body, "fileName") || undefined;
 
     if (
       isAnonymous &&
@@ -491,7 +502,7 @@ export function createFileRoutes(options: FileRoutesOptions): Hono {
         ...(isAttachTargetLocked ? { isAttachTargetLocked } : {}),
       },
       {
-        fileName: file.name,
+        fileName: fileNameField ?? file.name,
         declaredMimeType: file.type,
         data,
         entityType,

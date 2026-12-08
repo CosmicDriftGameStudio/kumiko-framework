@@ -1,0 +1,211 @@
+import { afterEach, describe, expect, mock, test } from "bun:test";
+import type { ProjectionDetailScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
+import { act } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { DispatcherProvider, type FeatureSchema, type NavApi, NavProvider } from "../../index.ts";
+import { createMockDispatcher } from "../../testing.ts";
+import { cleanup, render, waitFor } from "../../web/__tests__/test-utils.tsx";
+
+await import("../test-setup/react-native-web-alias.ts");
+const { NativePushOpener, NativePushRegistration, REGISTER_DEVICE_HANDLER } = await import(
+  "../push.tsx"
+);
+const { SystemControlsContext } = await import("../system-controls.ts");
+type Push = NonNullable<import("../system-controls.ts").NativeSystemControls["push"]>;
+type OpenedListener = Parameters<Push["subscribeOpened"]>[0];
+
+afterEach(cleanup);
+
+const KNOWN_SCREEN = "contacts:screen:contact-detail";
+
+const detailScreen: ProjectionDetailScreenDefinition = {
+  id: KNOWN_SCREEN,
+  type: "projectionDetail",
+  query: "contacts:query:contact:detail",
+  idParam: "id",
+  layout: { sections: [{ title: "Contact", fields: ["email"] }] },
+  fieldLabels: { email: "Email" },
+};
+
+const features: readonly FeatureSchema[] = [
+  { featureName: "contacts", entities: {}, screens: [detailScreen] },
+];
+
+function pushBinding(overrides: Partial<Push> = {}): Push {
+  return {
+    requestPermission: async () => true,
+    getDeviceToken: async () => ({ platform: "ios", token: "apns-token" }),
+    subscribeOpened: () => () => {},
+    ...overrides,
+  };
+}
+
+function registered(push: Push): {
+  readonly writes: { readonly type: string; readonly payload: unknown }[];
+  readonly mount: () => void;
+} {
+  const writes: { readonly type: string; readonly payload: unknown }[] = [];
+  const dispatcher = createMockDispatcher({
+    write: (type, payload) => {
+      writes.push({ type, payload });
+      return { isSuccess: true, data: {} };
+    },
+  });
+  return {
+    writes,
+    mount: () => {
+      render(
+        <SystemControlsContext value={{ push }}>
+          <DispatcherProvider dispatcher={dispatcher}>
+            <NativePushRegistration />
+          </DispatcherProvider>
+        </SystemControlsContext>,
+      );
+    },
+  };
+}
+
+describe("push registration", () => {
+  test("the device token is written to the register-device handler with its platform", async () => {
+    const { writes, mount } = registered(pushBinding());
+    mount();
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]).toEqual({
+      type: REGISTER_DEVICE_HANDLER,
+      payload: { platform: "ios", token: "apns-token" },
+    });
+    expect(REGISTER_DEVICE_HANDLER).toBe("channel-push:write:register-device");
+  });
+
+  test("a refused permission registers nothing", async () => {
+    const getDeviceToken = mock(async () => ({ platform: "ios" as const, token: "t" }));
+    const { writes, mount } = registered(
+      pushBinding({ requestPermission: async () => false, getDeviceToken }),
+    );
+    mount();
+    await waitFor(() => expect(getDeviceToken).not.toHaveBeenCalled());
+    await act(async () => {});
+    expect(writes).toHaveLength(0);
+  });
+
+  test("a failing binding is swallowed and registers nothing", async () => {
+    const { writes, mount } = registered(
+      pushBinding({
+        getDeviceToken: async () => {
+          throw new Error("no token");
+        },
+      }),
+    );
+    expect(mount).not.toThrow();
+    await act(async () => {});
+    expect(writes).toHaveLength(0);
+  });
+
+  test("a failing write is swallowed", async () => {
+    const dispatcher = createMockDispatcher({
+      write: () => {
+        throw new Error("offline");
+      },
+    });
+    expect(() =>
+      render(
+        <SystemControlsContext value={{ push: pushBinding() }}>
+          <DispatcherProvider dispatcher={dispatcher}>
+            <NativePushRegistration />
+          </DispatcherProvider>
+        </SystemControlsContext>,
+      ),
+    ).not.toThrow();
+    await act(async () => {});
+  });
+
+  test("without a push binding nothing is written", async () => {
+    const writes: string[] = [];
+    const dispatcher = createMockDispatcher({
+      write: (type) => {
+        writes.push(type);
+        return { isSuccess: true, data: {} };
+      },
+    });
+    render(
+      <SystemControlsContext value={{}}>
+        <DispatcherProvider dispatcher={dispatcher}>
+          <NativePushRegistration />
+        </DispatcherProvider>
+      </SystemControlsContext>,
+    );
+    await act(async () => {});
+    expect(writes).toHaveLength(0);
+  });
+});
+
+function openerHarness(): {
+  readonly navigate: ReturnType<typeof mock>;
+  readonly tap: (data: Readonly<Record<string, unknown>>) => void;
+  readonly unsubscribed: () => boolean;
+  readonly element: ReactElement;
+} {
+  let listener: OpenedListener | undefined;
+  let unsubscribed = false;
+  const navigate = mock((_target: unknown) => {});
+  const nav: NavApi = {
+    route: undefined,
+    navigate,
+    replace: () => {},
+    hrefFor: () => "",
+    searchParams: {},
+    setSearchParams: () => {},
+  };
+  const push = pushBinding({
+    subscribeOpened: (next) => {
+      listener = next;
+      return () => {
+        unsubscribed = true;
+      };
+    },
+  });
+  return {
+    navigate,
+    tap: (data) => act(() => listener?.(data)),
+    unsubscribed: () => unsubscribed,
+    element: (
+      <SystemControlsContext value={{ push }}>
+        <NavProvider value={nav}>
+          <NativePushOpener features={features} />
+        </NavProvider>
+      </SystemControlsContext>
+    ),
+  };
+}
+
+describe("opening a screen from a tapped notification", () => {
+  test("a known screen with a record id opens that record", () => {
+    const harness = openerHarness();
+    render(harness.element);
+    harness.tap({ screen: KNOWN_SCREEN, id: "c-1" });
+    expect(harness.navigate).toHaveBeenCalledWith({ screenId: KNOWN_SCREEN, entityId: "c-1" });
+  });
+
+  test("a known screen without an id opens the screen", () => {
+    const harness = openerHarness();
+    render(harness.element);
+    harness.tap({ screen: KNOWN_SCREEN });
+    expect(harness.navigate).toHaveBeenCalledWith({ screenId: KNOWN_SCREEN });
+  });
+
+  test("a screen the app does not know is ignored", () => {
+    const harness = openerHarness();
+    render(harness.element);
+    harness.tap({ screen: "other:screen:nowhere", id: "x" });
+    harness.tap({ screen: 7 });
+    harness.tap({});
+    expect(harness.navigate).not.toHaveBeenCalled();
+  });
+
+  test("leaving the app stops listening", () => {
+    const harness = openerHarness();
+    const { unmount } = render(harness.element);
+    unmount();
+    expect(harness.unsubscribed()).toBe(true);
+  });
+});

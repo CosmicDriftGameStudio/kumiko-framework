@@ -25,6 +25,7 @@ export const fieldRowStyles = createThemedStyles((colors) => {
       ...font,
     },
     labelError: { color: colors.destructive },
+    changed: { fontSize: 12, color: colors.statusActive, ...font },
     locked: { flex: 1, fontSize: FIELD_FONT_SIZE, color: colors.mutedForeground, ...font },
     value: {
       flex: 1,
@@ -49,6 +50,7 @@ export function FieldRowLabel({
   readonly onPress?: (() => void) | undefined;
 }): ReactNode {
   const styles = useThemedStyles(fieldRowStyles);
+  const t = useOptionalTranslation();
   return (
     <Text
       nativeID={chrome.labelId}
@@ -56,6 +58,11 @@ export function FieldRowLabel({
       style={[styles.label, chrome.hasError && styles.labelError]}
     >
       {chrome.label}
+      {chrome.changed !== undefined && (
+        <Text testID={chrome.changed.testId} style={styles.changed}>
+          {` ${t?.("kumiko.form.changed") ?? ""}`}
+        </Text>
+      )}
     </Text>
   );
 }

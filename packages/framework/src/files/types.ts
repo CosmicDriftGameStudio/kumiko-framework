@@ -68,6 +68,8 @@ function extractExtension(fileName: string): string | undefined {
 // pre-check in validateFile AND the signature lookup in validateFileContent.
 // Kept small & conservative; add entries on demand rather than importing a
 // heavyweight mime DB.
+const AUDIO_MP4_MIME_TYPE = "audio/mp4";
+
 const EXTENSION_MIME_WHITELIST: Record<string, readonly string[]> = {
   jpg: ["image/jpeg", "image/jpg"],
   jpeg: ["image/jpeg", "image/jpg"],
@@ -87,6 +89,8 @@ const EXTENSION_MIME_WHITELIST: Record<string, readonly string[]> = {
   md: ["text/markdown", "text/plain"],
   doc: ["application/msword"],
   docx: ["application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+  // Voice recordings of the native app: iOS and Android record m4a (AAC in an ISO-BMFF container).
+  m4a: [AUDIO_MP4_MIME_TYPE, "audio/x-m4a", "audio/m4a"],
 } satisfies Record<string, readonly string[]>;
 
 // Extension → declared MIME → canonical MIME. Windows resolves .csv's upload
@@ -157,6 +161,8 @@ const MAGIC_BYTE_SIGNATURES: ReadonlyArray<{
   { mimeType: "image/avif", matches: (bytes) => sniffIsoBmffImageType(bytes) === "image/avif" },
   { mimeType: "image/heic", matches: (bytes) => sniffIsoBmffImageType(bytes) === "image/heic" },
   { mimeType: "image/heif", matches: (bytes) => sniffIsoBmffImageType(bytes) === "image/heif" },
+  // After the image rows: a file listing a still-image brand stays an image.
+  { mimeType: AUDIO_MP4_MIME_TYPE, matches: (bytes) => sniffIsoBmffIsAudio(bytes) },
   // Full 8-byte OLE Compound File signature — legacy .doc/.xls/.ppt share it,
   // so any OLE file sniffs as msword regardless of which one it really is.
   {
@@ -201,6 +207,7 @@ const ISO_BMFF_BRAND_LENGTH = 4;
 const AVIF_BRANDS: ReadonlySet<string> = new Set(["avif", "avis"]);
 const HEIC_BRANDS: ReadonlySet<string> = new Set(["heic", "heix", "heim", "heis"]);
 const HEIF_BRAND = "mif1";
+const AUDIO_BRANDS: ReadonlySet<string> = new Set(["M4A ", "M4B "]);
 
 function readIsoBmffBrands(bytes: Uint8Array): readonly string[] {
   if (!startsWithAscii(bytes, "ftyp", 4)) return [];
@@ -229,6 +236,11 @@ function sniffIsoBmffImageType(bytes: Uint8Array): string | null {
   if (brands.some((brand) => HEIC_BRANDS.has(brand))) return "image/heic";
   if (brands.includes(HEIF_BRAND)) return "image/heif";
   return null;
+}
+
+// mp4 and mov carry no audio brand, so only files that declare themselves m4a or m4b match.
+function sniffIsoBmffIsAudio(bytes: Uint8Array): boolean {
+  return readIsoBmffBrands(bytes).some((brand) => AUDIO_BRANDS.has(brand));
 }
 
 // ZIP entry names are stored uncompressed in the local and central headers,
@@ -447,6 +459,7 @@ const VERIFIABLE_DECLARED_MIME_TYPES: ReadonlySet<string> = new Set([
   "image/avif",
   "image/heic",
   "image/heif",
+  AUDIO_MP4_MIME_TYPE,
   "application/pdf",
 ]);
 

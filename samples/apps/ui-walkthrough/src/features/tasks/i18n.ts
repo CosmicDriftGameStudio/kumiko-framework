@@ -20,6 +20,7 @@ export const tasksTranslations: TranslationsByLocale = {
 
     "screen:task-list.title": "Aufgaben",
     "screen:task-edit.title": "Aufgabe",
+    "tasks.section.basics": "Grunddaten",
 
     "tasks:entity:task:field:title": "Titel",
     "tasks:entity:task:field:status": "Status",
@@ -27,6 +28,7 @@ export const tasksTranslations: TranslationsByLocale = {
     "tasks:entity:task:field:priority": "Priorität",
     "tasks:entity:task:field:isUrgent": "Dringend",
     "tasks:entity:task:field:notes": "Notizen",
+    "tasks:entity:task:field:sprachnotiz": "Sprachnotiz",
   },
   en: {
     "tasks.shell.tagline": "Design reference",
@@ -44,6 +46,7 @@ export const tasksTranslations: TranslationsByLocale = {
 
     "screen:task-list.title": "Tasks",
     "screen:task-edit.title": "Task",
+    "tasks.section.basics": "Task basics",
 
     "tasks:entity:task:field:title": "Title",
     "tasks:entity:task:field:status": "Status",
@@ -51,5 +54,6 @@ export const tasksTranslations: TranslationsByLocale = {
     "tasks:entity:task:field:priority": "Priority",
     "tasks:entity:task:field:isUrgent": "Urgent",
     "tasks:entity:task:field:notes": "Notes",
+    "tasks:entity:task:field:sprachnotiz": "Voice note",
   },
 };

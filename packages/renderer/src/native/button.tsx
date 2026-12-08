@@ -74,6 +74,7 @@ function hitSlopFor(
 }
 
 export const FORM_CANCEL_TEST_ID = "render-edit-cancel";
+export const FORM_DISCARD_TEST_ID = "render-edit-discard";
 // A sheet has its own cancel in the header, so the form's cancel would be a second one.
 export function NativeButton(props: ButtonProps): ReactNode {
   const inSheet = useContext(SheetHeaderContext) !== undefined;

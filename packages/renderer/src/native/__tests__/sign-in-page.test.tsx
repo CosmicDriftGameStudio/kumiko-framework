@@ -1,16 +1,24 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { render, screen } from "../../web/__tests__/test-utils.tsx";
+import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 
 await import("../test-setup/react-native-web-alias.ts");
 // The real module needs the native bridge; the page only reads the insets.
-mock.module("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, left: 0, right: 0, bottom: 0 }),
-}));
+mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
 const { SignInPage } = await import("../sign-in-page.tsx");
 
 function renderSignIn(appName: string | undefined): void {
   render(<SignInPage serverUrl="http://localhost" appName={appName} onSignedIn={() => {}} />);
 }
+
+describe("SignInPage fields", () => {
+  test("email and password are rows of one card named by their placeholder", () => {
+    renderSignIn(undefined);
+    expect(screen.getByTestId("login-email").getAttribute("placeholder")).toBe("Email");
+    expect(screen.getByTestId("login-password").getAttribute("placeholder")).toBe("Password");
+    expect(screen.queryByText("Email")).toBeNull();
+  });
+});
 
 describe("SignInPage app name", () => {
   test("the app name stands above the sign-in title", () => {

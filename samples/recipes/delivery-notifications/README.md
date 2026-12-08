@@ -49,3 +49,4 @@ The `support` feature `r.requires({ features: ["delivery"] })`: channels are fea
 - **Tenant override:** a published tenant template replaces the system mail text
 - **Skip:** Ticket without assignee → no notifications
 - **Access control:** Non-Admin/Support can't create tickets
+- **Push devices (`push-devices.integration.test.ts`):** `createChannelPushFeature({ transport })` without `resolveToken` keeps one device per session. The signed-in app registers its token over HTTP (`channel-push:write:register-device`), a ticket push reaches it, and after logout nothing is sent. Needs `sessions`.

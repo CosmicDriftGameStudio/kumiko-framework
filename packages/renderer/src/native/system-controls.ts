@@ -7,7 +7,8 @@ export type NativeSymbolName =
   | NavIconKey
   | "chevron-up-down"
   | "plus-circle-fill"
-  | "x-circle-fill";
+  | "x-circle-fill"
+  | "waveform";
 
 export type SystemMenuAction = {
   readonly id: string;
@@ -46,6 +47,38 @@ export type DeviceFileToOpen = {
   readonly headers: Record<string, string>;
   readonly name: string;
   readonly mimeType?: string;
+};
+
+/** A running voice recording. Exactly one of `stop` or `cancel` ends it. */
+export type NativeAudioRecording = {
+  /** Current input level, 0 (silence) to 1. */
+  readonly level: () => number;
+  /** Ends the recording and hands over the file. */
+  readonly stop: () => Promise<DeviceFile>;
+  /** Ends the recording and discards the file. */
+  readonly cancel: () => Promise<void>;
+};
+
+export type NativeSecureStorage = {
+  readonly getItem: (key: string) => Promise<string | undefined>;
+  readonly setItem: (key: string, value: string) => Promise<void>;
+  readonly removeItem: (key: string) => Promise<void>;
+};
+
+export type NativeDeviceToken = {
+  readonly platform: "ios" | "android";
+  /** The native APNs or FCM token, not a push-service token. */
+  readonly token: string;
+};
+
+export type NativePush = {
+  /** True when the user allows notifications. */
+  readonly requestPermission: () => Promise<boolean>;
+  readonly getDeviceToken: () => Promise<NativeDeviceToken | undefined>;
+  /** Called for every tap on a notification, also for the one that cold-started the app (once). Returns the unsubscribe. */
+  readonly subscribeOpened: (
+    listener: (data: Readonly<Record<string, unknown>>) => void,
+  ) => () => void;
 };
 
 /**
@@ -106,6 +139,11 @@ export type NativeSystemControls = {
   }) => Promise<DeviceFile | undefined>;
   /** Downloads with the headers and shows or shares the file through the system. */
   readonly openFile?: (file: DeviceFileToOpen) => Promise<void>;
+  /** Undefined means the microphone was denied. */
+  readonly startAudioRecording?: () => Promise<NativeAudioRecording | undefined>;
+  /** Keychain-like storage for the session token. Without it the session lives in memory only. */
+  readonly secureStorage?: NativeSecureStorage;
+  readonly push?: NativePush;
   /** Wraps the whole app, e.g. for a gesture root. */
   readonly Root?: ComponentType<{ readonly children: ReactNode }>;
 };

@@ -5,6 +5,7 @@
 import {
   createBooleanField,
   createEntity,
+  createFileField,
   createNumberField,
   createSelectField,
   createTextField,
@@ -43,6 +44,12 @@ export const taskEntity = createEntity({
     priority: createNumberField(),
     isUrgent: createBooleanField({ default: false }),
     notes: createTextField({ personal: false, reason: "is_business_data" }),
+    sprachnotiz: createFileField({
+      personal: false,
+      reason: "is_business_data",
+      accept: ["m4a"],
+      maxSize: "20MB",
+    }),
   },
 });
 
@@ -55,7 +62,7 @@ export const editScreen: EntityEditScreenDefinition = {
   layout: {
     sections: [
       {
-        title: "Task basics",
+        title: "tasks.section.basics",
         columns: 2,
         fields: [
           { field: "title", span: 2 },
@@ -69,6 +76,7 @@ export const editScreen: EntityEditScreenDefinition = {
             visible: { field: "isUrgent", eq: true },
             required: { field: "isUrgent", eq: true },
           },
+          { field: "sprachnotiz", span: 2 },
         ],
       },
     ],

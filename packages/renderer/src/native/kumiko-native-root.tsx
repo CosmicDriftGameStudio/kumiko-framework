@@ -3,10 +3,12 @@ import {
   Fragment,
   type ReactNode,
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
+import { View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import type { AppTheme } from "../app/app-theme.ts";
 import {
@@ -17,10 +19,12 @@ import {
 } from "../index.ts";
 import { NativeAppThemeScope } from "./app-theme-scope.tsx";
 import { deviceLocaleTag, resolveNativeLocale } from "./device-locale.ts";
-import { KumikoNativeApp } from "./kumiko-native-app.tsx";
+import { KumikoNativeApp, type SessionEndReason } from "./kumiko-native-app.tsx";
 import type { NativeSession } from "./native-session.ts";
 import { SignInPage } from "./sign-in-page.tsx";
+import { clearStoredToken, restoreStoredSession, saveStoredToken } from "./stored-session.ts";
 import { type NativeSystemControls, SystemControlsContext } from "./system-controls.ts";
+import { useNativeTheme } from "./theme.tsx";
 
 export type KumikoNativeRootProps = {
   readonly serverUrl: string;
@@ -42,7 +46,13 @@ export type KumikoNativeRootProps = {
 const NO_TRANSLATIONS: readonly TranslationsByLocale[] = [];
 const NO_SYSTEM_CONTROLS: NativeSystemControls = {};
 
-/** Sign-in, then the app. The session lives in memory only. */
+// Same colour as the sign-in and the app, so the check at start shows no flash of either.
+function BlankSurface(): ReactNode {
+  const { background } = useNativeTheme();
+  return <View testID="session-restoring" style={{ flex: 1, backgroundColor: background }} />;
+}
+
+/** Sign-in, then the app. The session lives in memory; with `secureStorage` it also survives a restart. */
 export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
   const { serverUrl, appTheme, customScreens, locale, showGaps, onGapLine } = props;
   const controls = props.systemControls ?? NO_SYSTEM_CONTROLS;
@@ -53,13 +63,45 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
   const tokenRef = useRef<string | undefined>(undefined);
   tokenRef.current = session?.token;
   const getToken = useCallback(() => tokenRef.current, []);
-  const endSession = useCallback(() => setSession(undefined), []);
+  const { secureStorage } = controls;
+  const [restoring, setRestoring] = useState(secureStorage !== undefined);
+  const [sessionExpired, setSessionExpired] = useState(false);
+  const endSession = useCallback(
+    (reason: SessionEndReason) => {
+      setSessionExpired(reason === "expired");
+      setSession(undefined);
+      if (secureStorage !== undefined) void clearStoredToken(secureStorage, serverUrl);
+    },
+    [secureStorage, serverUrl],
+  );
   // Counts sign-ins for the remount key, so the token itself never shows up in React's tooling.
   const signInCount = useRef(0);
-  const startSession = useCallback((next: NativeSession) => {
-    signInCount.current += 1;
-    setSession(next);
-  }, []);
+  const startSession = useCallback(
+    (next: NativeSession) => {
+      signInCount.current += 1;
+      setSessionExpired(false);
+      setSession(next);
+      if (secureStorage !== undefined) void saveStoredToken(secureStorage, serverUrl, next.token);
+    },
+    [secureStorage, serverUrl],
+  );
+  useEffect(() => {
+    if (secureStorage === undefined) return;
+    let cancelled = false;
+    void restoreStoredSession(secureStorage, serverUrl).then((restored) => {
+      if (cancelled) return;
+      if (restored.kind === "restored") {
+        signInCount.current += 1;
+        setSession(restored.session);
+      } else {
+        setSessionExpired(restored.kind === "expired");
+      }
+      setRestoring(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [secureStorage, serverUrl]);
   const resolver = useMemo(
     () =>
       createStaticLocaleResolver({
@@ -78,11 +120,14 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
       <Root>
         <SafeAreaProvider>
           <NativeAppThemeScope appTheme={appTheme}>
-            {session === undefined ? (
+            {restoring ? (
+              <BlankSurface />
+            ) : session === undefined ? (
               <LocaleProvider resolver={resolver} fallbackBundles={signInBundles}>
                 <SignInPage
                   serverUrl={serverUrl}
                   appName={props.appName}
+                  sessionExpired={sessionExpired}
                   onSignedIn={startSession}
                 />
               </LocaleProvider>

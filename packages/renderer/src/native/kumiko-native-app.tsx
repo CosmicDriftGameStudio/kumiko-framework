@@ -44,6 +44,7 @@ import {
   WebOnlySection,
 } from "./placeholders.tsx";
 import { createNativePrimitives } from "./primitives.tsx";
+import { NativePushRegistration } from "./push.tsx";
 import { createBearerFetch, fetchNativeAppSchema } from "./server-access.ts";
 import { GapBoardContext } from "./shell-shared.ts";
 import { type SchemaState, SchemaStatus } from "./shell-status.tsx";
@@ -52,13 +53,16 @@ import { NativeToastHost } from "./toast.tsx";
 
 export type { NativeAppUser };
 
+/** "expired": the server refused the token; "signed-out": the user chose to leave. */
+export type SessionEndReason = "expired" | "signed-out";
+
 export type KumikoNativeAppProps = {
   readonly serverUrl: string;
   /** Read on every request, so a refreshed token is picked up without remounting. */
   readonly getToken: () => string | undefined;
   readonly user: NativeAppUser;
   /** The session is over: the server answered 401, or the user signed out. Show the sign-in again. */
-  readonly onSessionEnded: () => void;
+  readonly onSessionEnded: (reason: SessionEndReason) => void;
   readonly appTheme?: AppTheme;
   /** Native implementations of hand-built (`custom`) screens by screen id. */
   readonly customScreens?: Readonly<Record<string, ComponentType>>;
@@ -107,7 +111,7 @@ function schemaTranslationsOf(features: readonly FeatureSchema[]): TranslationsB
 function useSchemaState(
   serverUrl: string,
   fetchWithToken: FetchLike,
-  onSessionEnded: () => void,
+  onSessionEnded: (reason: SessionEndReason) => void,
 ): { readonly schema: SchemaState; readonly reload: () => void } {
   const [schema, setSchema] = useState<SchemaState>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
@@ -123,7 +127,7 @@ function useSchemaState(
       (result) => {
         if (controller.signal.aborted) return;
         if (result.kind === "session-ended") {
-          onSessionEndedRef.current();
+          onSessionEndedRef.current("expired");
           return;
         }
         setSchema(result.kind === "loaded" ? result : { kind: result.kind });
@@ -190,7 +194,7 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
       createNativeLiveEvents({
         serverUrl,
         getToken: readToken,
-        onSessionEnded: () => onSessionEndedRef.current(),
+        onSessionEnded: () => onSessionEndedRef.current("expired"),
       }),
     [serverUrl, readToken],
   );
@@ -207,7 +211,10 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
   );
   const primitives = useMemo(createNativePrimitives, []);
 
-  useEffect(() => sessionSignal.subscribe(() => onSessionEndedRef.current()), [sessionSignal]);
+  useEffect(
+    () => sessionSignal.subscribe(() => onSessionEndedRef.current("expired")),
+    [sessionSignal],
+  );
   useGapLineLogging(board, props.onGapLine);
 
   const features = schema.kind === "loaded" ? schema.app.features : EMPTY_FEATURES;
@@ -243,7 +250,7 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
   const signOut = (): void => {
     // The token is read synchronously inside the call, so ending the session right after cannot drop it.
     void revokeServerSession({ serverUrl, fetchWithToken });
-    props.onSessionEnded();
+    props.onSessionEnded("signed-out");
   };
 
   return (
@@ -256,6 +263,7 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
                 <UserRolesProvider roles={user.roles}>
                   <AppFeaturesProvider features={features}>
                     <DispatcherProvider dispatcher={dispatcher}>
+                      <NativePushRegistration />
                       <LiveEventsProvider value={liveEvents}>
                         <DashboardBodyProvider value={DashboardBodyPlaceholder}>
                           <ExtensionSectionFallbackContext value={WebOnlySection}>

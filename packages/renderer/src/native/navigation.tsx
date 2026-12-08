@@ -1,9 +1,7 @@
 import {
   CommonActions,
-  type NavigationAction,
   NavigationContainer,
   type NavigationState,
-  StackActions,
   useNavigationContainerRef,
 } from "@react-navigation/native";
 import {
@@ -31,15 +29,13 @@ import {
 } from "./detail-section-context.ts";
 import { sheetStoreOf, useHeaderBridge } from "./header-bridge.ts";
 import {
-  type BufferedNavigation,
   createNavigationBuffer,
-  entriesDownTo,
   mergeSearchParams,
   type NavigationBuffer,
   type PlanRoute,
-  planNavigation,
   type SearchParams,
 } from "./navigation-plan.ts";
+import { type Dispatcher, runNavigation, type StackPosition } from "./navigation-run.ts";
 import { navigationThemeOf } from "./navigation-theme.ts";
 import { RowDetailView } from "./row-detail.tsx";
 import {
@@ -54,7 +50,7 @@ import { stackEntryOptions } from "./sheet-header.tsx";
 import { SheetHeaderContext } from "./sheet-header-context.ts";
 import { useNativeTheme } from "./theme.tsx";
 
-type ScreenParams = {
+export type ScreenParams = {
   readonly workspaceId?: string;
   readonly screenId: string;
   readonly entityId?: string;
@@ -124,14 +120,6 @@ function buildNavApi(
   };
 }
 
-type Dispatcher = { readonly dispatch: (action: NavigationAction) => void };
-
-type StackPosition = {
-  readonly routes: readonly PlanRoute[];
-  readonly keys: readonly string[];
-  readonly currentKey: string;
-};
-
 function positionOf(state: NavigationState, currentKey: string): StackPosition {
   return { routes: planRoutesOf(state), keys: state.routes.map((route) => route.key), currentKey };
 }
@@ -139,43 +127,6 @@ function positionOf(state: NavigationState, currentKey: string): StackPosition {
 function planRoutesOf(state: NavigationState): readonly PlanRoute[] {
   return state.routes.flatMap((route) =>
     isScreenParams(route.params) ? [{ key: route.key, target: route.params }] : [],
-  );
-}
-
-function runNavigation(
-  dispatcher: Dispatcher,
-  position: StackPosition | undefined,
-  { kind, target }: BufferedNavigation<ScreenParams>,
-  currentIsSheet: boolean,
-): void {
-  if (kind === "replace") {
-    dispatcher.dispatch(StackActions.replace("screen", target));
-    return;
-  }
-  const plan =
-    position === undefined
-      ? ({ kind: "push" } as const)
-      : planNavigation(position.routes, position.currentKey, target, currentIsSheet);
-  if (plan.kind === "pop") {
-    if (target.searchParams !== undefined) {
-      dispatcher.dispatch({
-        ...CommonActions.setParams({ searchParams: target.searchParams }),
-        source: plan.targetKey,
-      });
-    }
-    // A row's detail page lies between a list and the sheet opened from it. The plan does not
-    // see it; left standing, it would show the row as it was before the action.
-    const count =
-      position === undefined
-        ? undefined
-        : entriesDownTo(position.keys, position.currentKey, plan.targetKey);
-    dispatcher.dispatch(StackActions.pop(count ?? plan.count));
-    return;
-  }
-  dispatcher.dispatch(
-    plan.kind === "replace"
-      ? StackActions.replace("screen", target)
-      : StackActions.push("screen", target),
   );
 }
 
@@ -227,7 +178,13 @@ function useEntryNav(
     () =>
       buildNavApi(features, params, {
         buffer: createNavigationBuffer<ScreenParams>((buffered) =>
-          runNavigation(navigation, positionOf(navigation.getState(), routeKey), buffered, isSheet),
+          runNavigation(
+            navigation,
+            positionOf(navigation.getState(), routeKey),
+            buffered,
+            isSheet,
+            true,
+          ),
         ),
         setParams: (next) => navigation.setParams(next),
       }),
@@ -366,6 +323,7 @@ export function NativeNavigation({
             currentKey === undefined ? undefined : positionOf(state, currentKey),
             buffered,
             presentationFor?.(routeOf(topParams)) === "sheet",
+            false,
           );
         }),
         setParams: (next) => {
@@ -378,13 +336,22 @@ export function NativeNavigation({
   const theme = useNativeTheme();
   const [rowDetails] = useState(createRowDetailStore);
   const navigationTheme = useMemo(() => navigationThemeOf(theme), [theme]);
+  // No rule under the bar: it shares the page's background, like the system apps.
+  const pageLook = useMemo(
+    () => ({
+      headerShadowVisible: false,
+      headerStyle: { backgroundColor: theme.background },
+      contentStyle: { backgroundColor: theme.background },
+    }),
+    [theme.background],
+  );
 
   return (
     <NavigationContainer ref={containerRef} onStateChange={onStateChange} theme={navigationTheme}>
       <NavProvider value={outerNav}>
         <View style={layoutStyles.fill}>
           <View style={layoutStyles.fill}>
-            <Stack.Navigator>
+            <Stack.Navigator screenOptions={pageLook}>
               <Stack.Screen
                 name="screen"
                 initialParams={paramsOf(initialRoute)}
