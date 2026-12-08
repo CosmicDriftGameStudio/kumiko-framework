@@ -12,6 +12,11 @@ import {
   useSyncExternalStore,
 } from "react";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
+import {
+  activateNativeStack,
+  deactivateNativeStack,
+  mockNativeStack,
+} from "../test-setup/native-stack-fake.ts";
 
 // A stand-in navigator: the real one needs native modules. It keeps the routes it was reset to.
 type FakeRoute = { readonly key: string; readonly name: string; readonly params?: unknown };
@@ -110,9 +115,11 @@ const realNavigation = { ...(await import("@react-navigation/native")) };
 let fakeActive = false;
 beforeAll(() => {
   fakeActive = true;
+  activateNativeStack({ Navigator: Passthrough, Screen: FakeScreen });
 });
 afterAll(() => {
   fakeActive = false;
+  deactivateNativeStack();
 });
 function Container(props: ComponentProps<typeof FakeContainer>): ReactNode {
   const Real = realNavigation.NavigationContainer as ComponentType<
@@ -138,10 +145,7 @@ mock.module("@react-navigation/native", () => ({
     return fakeActive ? fakeRef : real;
   },
 }));
-// The real native stack cannot load in the DOM environment (native modules), so no other file could use it.
-mock.module("@react-navigation/native-stack", () => ({
-  createNativeStackNavigator: () => ({ Navigator: Passthrough, Screen: FakeScreen }),
-}));
+mockNativeStack();
 
 await import("../test-setup/react-native-web-alias.ts");
 const { SheetStackHost, SystemHeaderSheet, sheetPresentationOf } = await import(
