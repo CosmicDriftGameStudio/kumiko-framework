@@ -270,4 +270,23 @@ describe("useListUrlState", () => {
     rerender();
     expect(result.current.filters).toEqual({ status: ["open"] });
   });
+
+  test("showAllFilters switches a default off and clears the others", () => {
+    const defaults = { status: ["open"] };
+    const nav = makeNav({ "orders.f.kind": "a" });
+    const { result, rerender } = renderHook(() => useListUrlState("orders", defaults), {
+      wrapper: wrapper(nav),
+    });
+    act(() => {
+      result.current.showAllFilters();
+    });
+    expect(nav.captures[0]).toEqual({
+      "orders.page": null,
+      "orders.filter": null,
+      "orders.f.status": "~",
+      "orders.f.kind": null,
+    });
+    rerender();
+    expect(result.current.filters).toEqual({ status: [] });
+  });
 });

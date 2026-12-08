@@ -71,6 +71,8 @@ export type ListUrlStateApi = ListUrlState & {
   readonly setNamedFilter: (id: string | undefined) => void;
   /** Clears all active faceted filters and the named filter (for a reset button). */
   readonly clearFilters: () => void;
+  /** Drops the author defaults too, so a list narrowed by `defaultFilters` shows every row (for the empty state's "Show all"). */
+  readonly showAllFilters: () => void;
   /** Sets both bounds of a dateRange facet in ONE params update — two
    *  setFilter calls would overwrite each other, since the second still sees
    *  the old searchParams. An empty string clears that bound. Resets the page
@@ -277,6 +279,19 @@ export function useListUrlState(
     nav.setSearchParams(updates);
   }, [nav, screenId, filters]);
 
+  // Unlike clearFilters, which returns to the author defaults, this writes the
+  // no-filter marker for fields with a default so those defaults stop applying.
+  const showAllFilters = useCallback(() => {
+    const updates: Record<string, string | null> = {
+      [key(screenId, "page")]: null,
+      [listNamedFilterUrlKey(screenId)]: null,
+    };
+    for (const field of Object.keys(filters)) {
+      updates[key(screenId, `f.${field}`)] = clearedFilterValue(field);
+    }
+    nav.setSearchParams(updates);
+  }, [nav, screenId, filters, clearedFilterValue]);
+
   return {
     sort,
     q,
@@ -292,6 +307,7 @@ export function useListUrlState(
     setFilter,
     setNamedFilter,
     clearFilters,
+    showAllFilters,
     setDateRange,
   };
 }
