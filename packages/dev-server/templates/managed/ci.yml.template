@@ -21,14 +21,34 @@ env:
 # merge_group included: as a required check in a merge queue, a check would
 # otherwise never report and block the merge.
 jobs:
-  test:
+  # Decides whether the PR only changes documentation. The jobs below never
+  # get skipped themselves: a skipped caller job reports as plain `test`, not
+  # `test / test`, and would leave the required check pending.
+  changes:
     if: contains(fromJSON('["pull_request","merge_group"]'), github.event_name)
+    runs-on: cdgs-all-small
+    permissions:
+      contents: read
+    outputs:
+      docs-only: ${{ steps.docs.outputs.docs-only }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: docs
+        uses: cosmicdriftgamestudio/infra/.github/actions/docs-only@{{infraRef}}
+
+  test:
+    needs: changes
+    if: ${{ !cancelled() && contains(fromJSON('["pull_request","merge_group"]'), github.event_name) }}
     permissions:
       contents: read
       packages: read
       pull-requests: read
     uses: cosmicdriftgamestudio/infra/.github/workflows/_app-test.yml@{{infraRef}}
     with:
+      docs-only: ${{ needs.changes.outputs.docs-only == 'true' }}
       ui-guards: {{uiGuards}}
       # The boot gate in kumiko-schema validate demands a provider for file
       # fields; CI only checks that one is configured.
@@ -39,20 +59,22 @@ jobs:
     secrets: inherit
 
   integration:
-    if: contains(fromJSON('["pull_request","merge_group"]'), github.event_name)
+    needs: changes
+    if: ${{ !cancelled() && contains(fromJSON('["pull_request","merge_group"]'), github.event_name) }}
     uses: cosmicdriftgamestudio/infra/.github/workflows/_app-integration.yml@{{infraRef}}
-{{#minio}}
     with:
+      docs-only: ${{ needs.changes.outputs.docs-only == 'true' }}
+{{#minio}}
       minio: true
 {{/minio}}
     secrets: inherit
 
   e2e:
-    if: contains(fromJSON('["pull_request","merge_group"]'), github.event_name)
+    needs: changes
+    if: ${{ !cancelled() && contains(fromJSON('["pull_request","merge_group"]'), github.event_name) }}
     uses: cosmicdriftgamestudio/infra/.github/workflows/_app-e2e.yml@{{infraRef}}
-{{#e2eInputs}}
     with:
-{{/e2eInputs}}
+      docs-only: ${{ needs.changes.outputs.docs-only == 'true' }}
 {{#meilisearch}}
       meilisearch: true
 {{/meilisearch}}

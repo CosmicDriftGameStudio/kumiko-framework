@@ -22,7 +22,7 @@ evidence: "kumiko new app scaffold, packages/dev-server/src/managed-files/regist
 | Path | Owner | Content |
 | --- | --- | --- |
 | `deploy/Dockerfile`, `deploy/Dockerfile.dockerignore` | managed | Container build; migrations run as the k3s InitContainer from `release.yml`. `deploy/migrate-step.sh` is not managed (compose self-hosting only, written by `scaffoldDeploy` from `@cosmicdrift/kumiko-dev-server`) |
-| `.github/workflows/ci.yml` | managed | Test, integration, e2e and image build via the shared workflows |
+| `.github/workflows/ci.yml` | managed | Test, integration, e2e and image build via the shared workflows. A `changes` job detects docs-only PRs and the test, integration and e2e reusables skip their work, so the required checks still report |
 | `.github/workflows/release.yml` | managed | Manual rollout of a built image |
 | `.github/workflows/cache-cleanup.yml` | managed | Removes PR caches after merge |
 | `.husky/pre-push` | managed | Pre-push hook; app additions go to `scripts/pre-push-extra.sh` |
