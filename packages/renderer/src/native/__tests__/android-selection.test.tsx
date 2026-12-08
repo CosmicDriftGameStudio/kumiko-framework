@@ -1,14 +1,19 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { act, fireEvent } from "@testing-library/react";
-import type { ReactNode } from "react";
+import type { ContextType, ReactNode } from "react";
 import type { DataTableProps } from "../../primitives.tsx";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
 const { Alert, BackHandler, Platform } = await import("react-native");
 const { NativeDataTable } = await import("../data-table.tsx");
-const { NativeToastHost, useNativeToast } = await import("../toast.tsx");
+const { NativeToastHost, toastClearanceOf, useNativeToast } = await import("../toast.tsx");
 const { SystemControlsContext } = await import("../system-controls.ts");
+const { ScreenHeaderContext } = await import("../screen-header.ts");
+const { ScreenTitleContext } = await import("../screen-title-context.ts");
+const { NativeButton } = await import("../button.tsx");
+const { headerOptionsOf } = await import("../header-bridge.ts");
+const { NativeFab } = await import("../fab.tsx");
 const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
 
 afterEach(cleanup);
@@ -23,9 +28,12 @@ afterEach(() => {
 
 function manualScheduler() {
   const timers = new Map<number, () => void>();
+  const delays: number[] = [];
   let next = 0;
   return {
-    schedule: (run: () => void) => {
+    delays,
+    schedule: (run: () => void, delayMs: number) => {
+      delays.push(delayMs);
       next += 1;
       const id = next;
       timers.set(id, run);
@@ -211,7 +219,7 @@ describe("swipe to delete on Android", () => {
     ]);
     fireEvent.click(screen.getAllByTestId("swipe-delete")[0] as HTMLElement);
     expect(screen.queryByTestId("row-l1")).toBeNull();
-    expect(screen.getByTestId("snackbar").textContent).toContain("Deleted");
+    expect(screen.getByTestId("snackbar").textContent).toContain("“Anna Becker” deleted");
     expect(deleted).toEqual([]);
     scheduler.elapse();
     expect(deleted).toEqual(["l1"]);
@@ -294,5 +302,207 @@ describe("snackbar on Android", () => {
     fireEvent.click(screen.getByTestId("plain"));
     expect(screen.getByTestId("toast").textContent).toContain("Hinweis");
     expect(screen.queryByTestId("snackbar")).toBeNull();
+  });
+});
+
+type HeaderSpec = Parameters<NonNullable<ContextType<typeof ScreenHeaderContext>>["setSpec"]>[0];
+
+function renderScreenList(table: DataTableProps, specs: HeaderSpec[]): void {
+  render(
+    <SystemControlsContext value={{ SwipeRow: StandInSwipeRow }}>
+      <NativeToastHost schedule={manualScheduler().schedule}>
+        <ScreenTitleContext value="Mieter">
+          <ScreenHeaderContext
+            value={{
+              setSpec: (spec) => specs.push(spec),
+              enableLargeTitle: () => {},
+            }}
+          >
+            <NativeDataTable {...table} toolbarTitle="Mieter" />
+          </ScreenHeaderContext>
+        </ScreenTitleContext>
+      </NativeToastHost>
+    </SystemControlsContext>,
+  );
+}
+
+describe("the selection in the navigation header on Android", () => {
+  test("the header takes the count, delete and the end of the selection; no bar sits in the list", async () => {
+    const specs: HeaderSpec[] = [];
+    renderScreenList(
+      tableWith(() => {}),
+      specs,
+    );
+    expect(specs.at(-1)?.selection).toBeUndefined();
+    await longPress("row-l1-open");
+    const selection = specs.at(-1)?.selection;
+    expect(selection?.title).toBe("1 selected");
+    expect(selection?.deleteAction?.label).toBe("Delete");
+    expect(screen.queryByTestId("selection-bar")).toBeNull();
+    act(() => selection?.onEnd());
+    expect(specs.at(-1)?.selection).toBeUndefined();
+    expect(screen.queryByTestId("row-checked")).toBeNull();
+  });
+
+  test("the bar options put the cross at the left, the count as title and delete at the right", () => {
+    const press = mock((_key: string) => {});
+    const options = headerOptionsOf(
+      {
+        selection: {
+          title: "2 ausgewählt",
+          endLabel: "Auswahl beenden",
+          onEnd: () => {},
+          deleteAction: { label: "Löschen", onPress: () => {} },
+          overflowLabel: "Mehr",
+          overflow: [],
+        },
+      },
+      { pressLatest: press, searchLatest: () => {}, closeLatest: () => {} },
+    );
+    const props = { canGoBack: true, tintColor: undefined };
+    render(
+      <>
+        {options.headerLeft?.(props)}
+        {typeof options.headerTitle === "function"
+          ? options.headerTitle({ children: "", tintColor: undefined })
+          : null}
+        {options.headerRight?.(props)}
+      </>,
+    );
+    expect(screen.getByTestId("selection-count").textContent).toBe("2 ausgewählt");
+    fireEvent.click(screen.getByRole("button", { name: "Auswahl beenden" }));
+    fireEvent.click(screen.getByRole("button", { name: "Löschen" }));
+    expect(press.mock.calls.map((call) => call[0])).toEqual(["selection:end", "selection:delete"]);
+  });
+});
+
+// Only the props matter: the list reads the system search field's spec from the element.
+function StandInSearch(_props: {
+  readonly kind: "text";
+  readonly value: string;
+  readonly onChange: (text: string) => void;
+  readonly placeholder: string;
+}): ReactNode {
+  return null;
+}
+
+describe("the search in the header during a selection", () => {
+  test("the selection's actions stand alone on the right; the search comes back after it", async () => {
+    const specs: HeaderSpec[] = [];
+    renderScreenList(
+      tableWith(() => {}, {
+        toolbarStart: (
+          <StandInSearch kind="text" value="" onChange={() => {}} placeholder="Suchen…" />
+        ),
+      }),
+      specs,
+    );
+    expect(specs.at(-1)?.search).toBeDefined();
+    await longPress("row-l1-open");
+    expect(specs.at(-1)?.search).toBeUndefined();
+    expect(specs.at(-1)?.selection).toBeDefined();
+    act(() => specs.at(-1)?.selection?.onEnd());
+    expect(specs.at(-1)?.search).toBeDefined();
+  });
+});
+
+function NotifyButton(): ReactNode {
+  const notify = useNativeToast();
+  return (
+    <button
+      type="button"
+      data-testid="say"
+      onClick={() => notify({ intent: "info", title: "Hinweis" })}
+    >
+      say
+    </button>
+  );
+}
+
+describe("the floating button next to a snackbar", () => {
+  test("the clearance is the lane's offset, the measured toast height and an 8 point gap", () => {
+    expect(toastClearanceOf(20, 48)).toBe(136);
+  });
+
+  test("it steps up while a toast is shown and drops back when it ends", () => {
+    const scheduler = manualScheduler();
+    render(
+      <NativeToastHost schedule={scheduler.schedule}>
+        <NotifyButton />
+        <NativeFab label="Neu" targets={[{ key: "create", label: "Neu", onPress: () => {} }]} />
+      </NativeToastHost>,
+    );
+    const bottomOfFab = (): string => screen.getByTestId("fab").style.bottom;
+    expect(bottomOfFab()).toBe("32px");
+    fireEvent.click(screen.getByTestId("say"));
+    // No layout in the DOM, so the measured toast height is 0: 60 bar clearance + 8 gap.
+    expect(bottomOfFab()).toBe("68px");
+    scheduler.elapse();
+    expect(bottomOfFab()).toBe("32px");
+  });
+});
+
+describe("the floating create button on Android", () => {
+  function createButton(onCreate: () => void): ReactNode {
+    return (
+      <NativeButton testId="render-list-create" onClick={onCreate}>
+        Neu
+      </NativeButton>
+    );
+  }
+
+  test("a list with a create action opens it from the button; a selection hides the button", async () => {
+    const onCreate = mock(() => {});
+    const specs: HeaderSpec[] = [];
+    renderScreenList(
+      tableWith(() => {}, { toolbarEnd: createButton(onCreate) }),
+      specs,
+    );
+    expect(screen.queryByTestId("fab")).not.toBeNull();
+    await longPress("row-l1-open");
+    expect(screen.queryByTestId("fab")).toBeNull();
+    act(() => specs.at(-1)?.selection?.onEnd());
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("fab"));
+    });
+    expect(onCreate).toHaveBeenCalledTimes(1);
+  });
+});
+
+function Both(): ReactNode {
+  const notify = useNativeToast();
+  return (
+    <>
+      <button
+        type="button"
+        data-testid="with-action"
+        onClick={() =>
+          notify({ intent: "info", title: "A", action: { label: "Undo", onPress: () => {} } })
+        }
+      >
+        a
+      </button>
+      <button
+        type="button"
+        data-testid="without-action"
+        onClick={() => notify({ intent: "info", title: "B" })}
+      >
+        b
+      </button>
+    </>
+  );
+}
+
+describe("the snackbar's lifetime", () => {
+  test("an action keeps the snackbar for 8 s, a plain notice for 4 s", () => {
+    const scheduler = manualScheduler();
+    render(
+      <NativeToastHost schedule={scheduler.schedule}>
+        <Both />
+      </NativeToastHost>,
+    );
+    fireEvent.click(screen.getByTestId("with-action"));
+    fireEvent.click(screen.getByTestId("without-action"));
+    expect(scheduler.delays).toEqual([8000, 4000]);
   });
 });

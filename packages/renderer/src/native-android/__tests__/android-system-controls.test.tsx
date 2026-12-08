@@ -41,7 +41,7 @@ describe("androidSystemControls DateTimePicker", () => {
   if (DateTimePicker === undefined) throw new Error("no date time picker");
   const value = Temporal.PlainDateTime.from("2026-06-08T14:05");
 
-  test("the field shows the value and a tap opens the system dialog with it", async () => {
+  test("the field shows the value and a tap opens the plain system dialog, with no Material design that needs an app theme", async () => {
     render(
       <DateTimePicker
         value={value}
@@ -55,7 +55,7 @@ describe("androidSystemControls DateTimePicker", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "Fällig" }));
     const args = open.mock.calls[0]?.[0];
     expect(args?.mode).toBe("date");
-    expect(args?.design).toBe("material");
+    expect(args?.design).toBeUndefined();
     expect(args?.value.getTime()).toBe(new Date(2026, 5, 8, 14, 5).getTime());
   });
 

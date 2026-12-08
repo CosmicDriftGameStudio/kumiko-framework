@@ -7,20 +7,20 @@ const DISCARD_INDEX = 0;
 const KEEP_EDITING_INDEX = 1;
 
 /**
- * Asks whether unsaved edits may go: the system action sheet on iOS, a titleless dialog with Discard and
- * Save on Android (a tap outside keeps the form), an alert elsewhere.
+ * Asks whether unsaved edits may go: the system action sheet on iOS, a dialog titled by the unsaved state with
+ * Cancel, Discard and Save on Android (a tap outside keeps the form), an alert elsewhere.
  */
 export function useDiscardQuestion(): (onDiscard: () => void, onSave?: () => void) => void {
   const t = useTranslation();
   const presentSheet = useContext(ActionSheetPresenterContext);
   return (onDiscard, onSave) => {
     if (Platform.OS === "android" && onSave !== undefined) {
-      // An empty title leaves the system dialog without a title row.
       Alert.alert(
-        "",
         t("kumiko.form.discard.unsaved"),
+        undefined,
         [
-          { text: t("kumiko.form.discard"), onPress: onDiscard },
+          { text: t("kumiko.actions.cancel"), style: "cancel" },
+          { text: t("kumiko.form.discard"), style: "destructive", onPress: onDiscard },
           { text: t("kumiko.actions.save"), onPress: onSave },
         ],
         { cancelable: true },

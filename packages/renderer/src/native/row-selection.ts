@@ -6,6 +6,8 @@ import type { ListRowViewModel } from "../headless/index.ts";
 import { pluralKey } from "../headless/plural-key.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { ActionMenuItemSpec, DataTableProps, DataTableRowAction } from "../primitives.tsx";
+import type { Translate } from "./data-table-text.ts";
+import type { HeaderSelectionSpec } from "./header-bridge.ts";
 import {
   isDeleteAction,
   offeredActions,
@@ -126,5 +128,23 @@ export function useListSelection(props: DataTableProps): {
   return {
     selection,
     bar: { count, onEnd: end, onDelete: canDelete ? deleteSelected : undefined, overflow },
+  };
+}
+
+/** The bar's content as the navigation header takes it over from the in-list bar. */
+export function headerSelectionOf(bar: SelectionBarModel, t: Translate): HeaderSelectionSpec {
+  return {
+    title: t(pluralKey("kumiko.list.selection.count", bar.count), { count: bar.count }),
+    endLabel: t("kumiko.list.selection.end"),
+    onEnd: bar.onEnd,
+    ...(bar.onDelete !== undefined && {
+      deleteAction: { label: t("kumiko.actions.delete"), onPress: bar.onDelete },
+    }),
+    overflowLabel: t("kumiko.list.row-actions.more"),
+    overflow: bar.overflow.map((item) => ({
+      key: item.id,
+      label: item.label,
+      onPress: item.onSelect,
+    })),
   };
 }

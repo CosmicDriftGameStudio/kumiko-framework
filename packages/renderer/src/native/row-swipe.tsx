@@ -17,6 +17,8 @@ import { useNativeToast } from "./toast.tsx";
 
 const SWIPE_SYMBOL_SIZE = 14;
 
+const noop = (): void => {};
+
 /**
  * At most two actions fit a swipe: the primary one (else the first) and the destructive one (else the
  * next). The rest stays in the hold menu and on the detail page. The first picked sits next to the edge.
@@ -48,13 +50,23 @@ type RowSwipeProps = {
   readonly row: ListRowViewModel;
   readonly actions: readonly DataTableRowAction[];
   readonly children: ReactNode;
+  /** Android keeps the swipe wrapper during a multi-select so the row keeps its layout, but the swipe does nothing. */
+  readonly suspended?: boolean;
+  /** What the row shows as its title; names the row in the snackbar. */
+  readonly rowTitle?: string;
 };
 
 /**
  * Android swipes only to delete, without a question. The row leaves at once; the delete runs when the
  * snackbar ends without "undo", so a handler without a restore still has an undo.
  */
-function AndroidRowSwipe({ row, actions, children }: RowSwipeProps): ReactNode {
+function AndroidRowSwipe({
+  row,
+  actions,
+  children,
+  suspended,
+  rowTitle,
+}: RowSwipeProps): ReactNode {
   const { SwipeRow, Symbol: SymbolControl } = useSystemControls();
   const t = useTranslation();
   const theme = useNativeTheme();
@@ -71,7 +83,10 @@ function AndroidRowSwipe({ row, actions, children }: RowSwipeProps): ReactNode {
     setHidden(true);
     toast({
       intent: "info",
-      title: t("kumiko.rowAction.deleted"),
+      title:
+        rowTitle === undefined || rowTitle === ""
+          ? t("kumiko.rowAction.deleted")
+          : t("kumiko.rowAction.deletedNamed", { label: rowTitle }),
       action: { label: t("kumiko.rowAction.undo"), onPress: () => setHidden(false) },
       onExpire: () =>
         runRowAction(
@@ -97,7 +112,7 @@ function AndroidRowSwipe({ row, actions, children }: RowSwipeProps): ReactNode {
           ...(SymbolControl !== undefined && {
             icon: <SymbolControl name="trash" size={SWIPE_SYMBOL_SIZE} color={look.text} />,
           }),
-          run: deleteWithUndo,
+          run: suspended === true ? noop : deleteWithUndo,
         },
       ]}
     >

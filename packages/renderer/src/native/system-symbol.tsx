@@ -6,6 +6,7 @@ import { useNativeTheme } from "./theme.tsx";
 const FALLBACK_GLYPH: Readonly<Record<string, string>> = {
   "chevron-left": "‹",
   "chevron-right": "›",
+  "arrow-left": "←",
   "chevron-up-down": "⌃",
   check: "✓",
   x: "✕",

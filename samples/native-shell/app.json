@@ -9,7 +9,9 @@
       "supportsTablet": true,
       "infoPlist": {
         "CFBundleDevelopmentRegion": "de",
-        "CFBundleLocalizations": ["de"]
+        "CFBundleLocalizations": [
+          "de"
+        ]
       }
     },
     "plugins": [
@@ -28,7 +30,11 @@
         }
       ],
       "expo-notifications",
-      "./plugins/with-split-view.js"
-    ]
+      "./plugins/with-split-view.js",
+      "./plugins/with-material3-theme.js"
+    ],
+    "android": {
+      "package": "rocks.kumiko.nativeshell"
+    }
   }
 }

@@ -85,7 +85,6 @@ function AndroidDateTimePicker(props: DateTimePickerControlProps): ReactNode {
     DateTimePickerAndroid.open({
       value: toSystemDate(value),
       mode,
-      design: "material",
       is24Hour: true,
       onValueChange: (_event, next) => onChange(fromSystemDate(next)),
       ...(minimumDate !== undefined && { minimumDate: toSystemDate(minimumDate) }),

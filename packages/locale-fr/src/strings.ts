@@ -1253,6 +1253,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.reference.unknown-user": "Inconnu",
   "kumiko.rowAction.failed": "Échec de l'action",
   "kumiko.rowAction.deleted": "Supprimé",
+  "kumiko.rowAction.deletedNamed": "« {label} » supprimé",
   "kumiko.rowAction.undo": "Annuler",
   "kumiko.list.selection.count.one": "1 sélectionné",
   "kumiko.list.selection.count.other": "{count} sélectionnés",

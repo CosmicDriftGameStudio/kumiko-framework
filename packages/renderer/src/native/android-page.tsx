@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "../i18n.tsx";
 import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT } from "./field-box-styles.ts";
 import { fontFamilyStyle } from "./palette.ts";
-import { SheetBackButton } from "./sheet-header.tsx";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
@@ -11,6 +11,12 @@ const pageStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
   return StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.background },
+    back: {
+      minWidth: FIELD_MIN_HEIGHT,
+      minHeight: FIELD_MIN_HEIGHT,
+      alignItems: "center",
+      justifyContent: "center",
+    },
     bar: {
       flexDirection: "row",
       alignItems: "center",
@@ -61,6 +67,9 @@ export function AndroidPage({
   readonly children: ReactNode;
 }): ReactNode {
   const styles = useThemedStyles(pageStyles);
+  const colors = useNativeTheme();
+  const t = useTranslation();
+  const insets = useSafeAreaInsets();
   return (
     <Modal
       visible={visible}
@@ -69,9 +78,17 @@ export function AndroidPage({
       presentationStyle="fullScreen"
       onRequestClose={onClose}
     >
-      <View style={styles.root}>
+      <View style={[styles.root, { paddingTop: insets.top }]} testID="android-page">
         <View style={styles.bar}>
-          <SheetBackButton onPress={onClose} />
+          <Pressable
+            role="button"
+            testID="android-page-back"
+            accessibilityLabel={t("kumiko.actions.back")}
+            onPress={onClose}
+            style={styles.back}
+          >
+            <ControlSymbol name="arrow-left" size={24} color={colors.foreground} />
+          </Pressable>
           {bar}
         </View>
         {title === undefined ? null : (

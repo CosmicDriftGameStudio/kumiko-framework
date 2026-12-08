@@ -1,0 +1,122 @@
+import { Fragment, type ReactNode, useState } from "react";
+import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { ControlSymbol } from "./system-symbol.tsx";
+import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
+import { useToastClearance } from "./toast.tsx";
+
+const FAB_SIZE = 56;
+// Clears the gesture bar the edge-to-edge window draws over the bottom of the page.
+const FAB_BOTTOM = 32;
+const FAB_SIDE = 16;
+
+export type FabTarget = {
+  readonly key: string;
+  readonly label: string;
+  /** Tells equal labels apart. */
+  readonly subtitle?: string | undefined;
+  /** Targets of one section stand together under this title. */
+  readonly section?: string | undefined;
+  readonly onPress: () => void;
+};
+
+const fabStyles = createThemedStyles((colors) => {
+  const font = fontFamilyStyle(colors.fontFamily);
+  const radii = radiusScale(colors.radius);
+  return StyleSheet.create({
+    fab: {
+      position: "absolute",
+      right: FAB_SIDE,
+      width: FAB_SIZE,
+      height: FAB_SIZE,
+      borderRadius: 16,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: colors.primary,
+      elevation: 6,
+    },
+    backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.3)", justifyContent: "flex-end" },
+    sheet: {
+      backgroundColor: colors.card,
+      padding: 8,
+      paddingBottom: FAB_BOTTOM,
+      borderTopLeftRadius: radii.xl + 12,
+      borderTopRightRadius: radii.xl + 12,
+    },
+    heading: {
+      paddingHorizontal: 16,
+      paddingTop: 12,
+      paddingBottom: 4,
+      fontSize: 13,
+      fontWeight: "600",
+      color: colors.mutedForeground,
+      ...font,
+    },
+    item: { minHeight: 48, justifyContent: "center", paddingHorizontal: 16, paddingVertical: 8 },
+    itemLabel: { fontSize: 16, color: colors.foreground, ...font },
+    itemSubtitle: { fontSize: 13, color: colors.mutedForeground, ...font },
+  });
+});
+
+/** The Material floating action button at the bottom right: one target runs at once, several open a list of them. */
+export function NativeFab({
+  label,
+  targets,
+}: {
+  readonly label: string;
+  readonly targets: readonly FabTarget[];
+}): ReactNode {
+  const styles = useThemedStyles(fabStyles);
+  const theme = useNativeTheme();
+  const [open, setOpen] = useState(false);
+  const toastClearance = useToastClearance();
+  const [only] = targets;
+  if (only === undefined) return null;
+  const press = (): void => {
+    if (targets.length === 1) only.onPress();
+    else setOpen(true);
+  };
+  return (
+    <>
+      <Pressable
+        role="button"
+        testID="fab"
+        accessibilityLabel={label}
+        onPress={press}
+        style={[styles.fab, { bottom: Math.max(FAB_BOTTOM, toastClearance ?? 0) }]}
+      >
+        <ControlSymbol name="plus" size={24} color={theme.primaryForeground} />
+      </Pressable>
+      <Modal transparent visible={open} animationType="none" onRequestClose={() => setOpen(false)}>
+        <Pressable style={styles.backdrop} onPress={() => setOpen(false)}>
+          <View role="menu" style={styles.sheet}>
+            {targets.map((target, index) => (
+              <Fragment key={target.key}>
+                {target.section !== undefined && targets[index - 1]?.section !== target.section ? (
+                  <Text role="heading" style={styles.heading}>
+                    {target.section}
+                  </Text>
+                ) : null}
+                <Pressable
+                  role="menuitem"
+                  testID={`fab-target-${target.key}`}
+                  accessibilityLabel={target.label}
+                  style={styles.item}
+                  onPress={() => {
+                    setOpen(false);
+                    target.onPress();
+                  }}
+                >
+                  <Text style={styles.itemLabel}>{target.label}</Text>
+                  {target.subtitle === undefined ? null : (
+                    <Text style={styles.itemSubtitle}>{target.subtitle}</Text>
+                  )}
+                </Pressable>
+              </Fragment>
+            ))}
+          </View>
+        </Pressable>
+      </Modal>
+    </>
+  );
+}

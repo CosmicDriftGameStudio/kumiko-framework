@@ -1234,6 +1234,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.reference.unknown-user": "Desconocido",
   "kumiko.rowAction.failed": "La acción falló",
   "kumiko.rowAction.deleted": "Eliminado",
+  "kumiko.rowAction.deletedNamed": "«{label}» eliminado",
   "kumiko.rowAction.undo": "Deshacer",
   "kumiko.list.selection.count.one": "1 seleccionado",
   "kumiko.list.selection.count.other": "{count} seleccionados",

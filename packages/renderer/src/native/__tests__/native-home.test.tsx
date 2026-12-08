@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type {
   DashboardScreenDefinition,
   EntityEditScreenDefinition,
@@ -28,6 +28,7 @@ const { homeDashboardOf } = await import("../home-groups.ts");
 const { GapBoardContext } = await import("../shell-shared.ts");
 const { createGapBoard } = await import("../gaps.ts");
 const { ScreenHeaderContext } = await import("../screen-header.ts");
+const { Platform } = await import("react-native");
 
 afterEach(cleanup);
 
@@ -143,7 +144,12 @@ const dispatcher = createMockDispatcher({
 
 type Specs = { search?: { onChangeText: (text: string) => void }; buttons?: readonly unknown[] }[];
 
-function startPage(navigations: unknown[], specs: Specs, withDashboard: boolean): ReactElement {
+function startPage(
+  navigations: unknown[],
+  specs: Specs,
+  withDashboard: boolean,
+  menuNodes: readonly NavNode[] = nodes,
+): ReactElement {
   const nav: NavApi = {
     route: undefined,
     navigate: (target) => {
@@ -169,7 +175,7 @@ function startPage(navigations: unknown[], specs: Specs, withDashboard: boolean)
                 }}
               >
                 <HomeList
-                  nodes={nodes}
+                  nodes={menuNodes}
                   features={app.features}
                   homeDashboard={
                     withDashboard ? homeDashboardOf(nodes, app, (label) => label) : undefined
@@ -238,5 +244,45 @@ describe("HomeList start page", () => {
 
     specs.at(-1)?.search?.onChangeText("zzz");
     await waitFor(() => screen.getByTestId("home-search-empty"));
+  });
+});
+
+describe("HomeList start page on Android", () => {
+  const originalOs = Platform.OS;
+  beforeEach(() => {
+    Object.defineProperty(Platform, "OS", { value: "android", configurable: true });
+  });
+  afterEach(() => {
+    Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
+  });
+
+  test("the search is a pill above the cards, not a field in the header, and the plus leaves the bar", () => {
+    const specs: Specs = [];
+    render(startPage([], specs, false));
+    screen.getByTestId("sidebar-search");
+    expect(specs).toEqual([]);
+  });
+
+  test("several create targets open a list of them from the floating button", () => {
+    const navigations: unknown[] = [];
+    render(startPage(navigations, [], false));
+    expect(screen.queryByTestId("fab-target-create:ticket-edit")).toBeNull();
+    fireEvent.click(screen.getByTestId("fab"));
+    expect(screen.getByTestId("fab-target-create:note-edit").textContent).toContain("New note");
+    fireEvent.click(screen.getByTestId("fab-target-create:ticket-edit"));
+    expect(navigations.at(-1)).toMatchObject({ screenId: "ticket-edit" });
+  });
+
+  test("a single create target opens at once", () => {
+    const navigations: unknown[] = [];
+    render(
+      startPage(navigations, [], false, [
+        node("overview", "Overview", true),
+        node("tickets", "Tickets"),
+      ]),
+    );
+    fireEvent.click(screen.getByTestId("fab"));
+    expect(navigations.at(-1)).toMatchObject({ screenId: "ticket-edit" });
+    expect(screen.queryByTestId("fab-target-create:ticket-edit")).toBeNull();
   });
 });

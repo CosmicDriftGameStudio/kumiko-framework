@@ -75,7 +75,7 @@ export const choiceListStyles = createThemedStyles((colors) => {
 /** "check" ends the row with a tick; Android's radio and checkbox stand before the text. */
 export type ChoiceMarker = "check" | "radio" | "checkbox";
 
-function SelectionMarker({
+export function SelectionMarker({
   kind,
   selected,
 }: {

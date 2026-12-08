@@ -1,9 +1,19 @@
 import { type ReactNode, useContext, useEffect } from "react";
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  FlatList,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { useOptionalLocale, useTranslation } from "../i18n.tsx";
 import type { DataTableProps } from "../primitives.tsx";
 import { useInsetList } from "./detail-section-context.ts";
 import { EmptyStateLayout } from "./empty-state.tsx";
+import type { HeaderSelectionSpec } from "./header-bridge.ts";
+import { ListFrame } from "./list-frame.tsx";
 import {
   type CreateAction,
   createButtonSpec,
@@ -16,10 +26,9 @@ import { needsPager, PagerFooter } from "./list-pager.tsx";
 import { ListRow } from "./list-row.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { useReportRowFailure } from "./row-actions.ts";
-import { RowSelectionContext, useListSelection } from "./row-selection.ts";
+import { headerSelectionOf, useListSelection } from "./row-selection.ts";
 import { ScreenHeaderContext } from "./screen-header.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
-import { SelectionBar } from "./selection-bar.tsx";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 const tableStyles = createThemedStyles((colors) => {
@@ -34,6 +43,7 @@ const tableStyles = createThemedStyles((colors) => {
       borderRadius: radiusScale(colors.radius).xl + 6,
       overflow: "hidden",
     },
+    belowFab: { marginBottom: 96 },
     toolbar: { padding: 12, gap: 8 },
     toolbarHead: {
       flexDirection: "row",
@@ -96,13 +106,18 @@ function ListFooter({ props }: { readonly props: DataTableProps }): ReactNode {
 }
 
 // Only the list that is the screen itself takes over the navigation header; a list inside a form keeps its toolbar.
-function useScreenListHeader(props: DataTableProps): {
+function useScreenListHeader(
+  props: DataTableProps,
+  selecting: HeaderSelectionSpec | undefined,
+): {
   readonly toolbarTitle: DataTableProps["toolbarTitle"];
   readonly end: ReactNode;
   readonly hasToolbar: boolean;
   readonly startInList: ReactNode;
   readonly searchText: string;
   readonly create: CreateAction | undefined;
+  /** The navigation header is this list's: it holds the selection bar and the create action. */
+  readonly ownsHeader: boolean;
 } {
   const headerTitle = useContext(ScreenTitleContext);
   const header = useContext(ScreenHeaderContext);
@@ -122,8 +137,14 @@ function useScreenListHeader(props: DataTableProps): {
   // Runs every render like the form's header action: the bridge only touches the navigator when the look changes.
   useEffect(() => {
     screenHeader?.setSpec({
-      buttons: create === undefined ? [] : [createButtonSpec(create, reportFailure)],
-      ...(search !== undefined && { search }),
+      // Android reaches the create action through its floating button, and the selection replaces the bar.
+      buttons:
+        create === undefined || Platform.OS === "android"
+          ? []
+          : [createButtonSpec(create, reportFailure)],
+      // The selection owns the bar: no search beside its actions.
+      ...(search !== undefined && selecting === undefined && { search }),
+      ...(selecting !== undefined && { selection: selecting }),
     });
   });
   useEffect(() => {
@@ -138,6 +159,7 @@ function useScreenListHeader(props: DataTableProps): {
     startInList: search === undefined ? toolbarStart : undefined,
     searchText: searchTextOf(toolbarStart),
     create,
+    ownsHeader: screenHeader !== undefined,
   };
 }
 
@@ -148,10 +170,10 @@ export function NativeDataTable(props: DataTableProps): ReactNode {
   const t = useTranslation();
   const { rows, onReachEnd, loadingMore, hasMore } = props;
   const inset = useInsetList();
-  const { toolbarTitle, end, startInList, hasToolbar, searchText, create } =
-    useScreenListHeader(props);
-  const reportFailure = useReportRowFailure();
   const { selection, bar } = useListSelection(props);
+  const { toolbarTitle, end, startInList, hasToolbar, searchText, create, ownsHeader } =
+    useScreenListHeader(props, bar === undefined ? undefined : headerSelectionOf(bar, t));
+  const reportFailure = useReportRowFailure();
   const reachesEnd = onReachEnd !== undefined && hasMore !== false && loadingMore !== true;
   // The list is the only native child of the screen: the large title collapses only when the scroll view is the first view.
   const list = (
@@ -160,7 +182,9 @@ export function NativeDataTable(props: DataTableProps): ReactNode {
       style={styles.list}
       data={rows}
       contentInsetAdjustmentBehavior="automatic"
-      contentContainerStyle={inset ? styles.inset : undefined}
+      contentContainerStyle={
+        inset ? [styles.inset, Platform.OS === "android" && styles.belowFab] : undefined
+      }
       keyboardShouldPersistTaps="handled"
       keyExtractor={(row) => row.id}
       renderItem={({ item, index }) => (
@@ -197,13 +221,14 @@ export function NativeDataTable(props: DataTableProps): ReactNode {
       onEndReached={reachesEnd ? onReachEnd : undefined}
     />
   );
-  if (selection === undefined) return list;
   return (
-    <RowSelectionContext value={selection}>
-      <View style={styles.list}>
-        {bar === undefined ? null : <SelectionBar bar={bar} />}
-        {list}
-      </View>
-    </RowSelectionContext>
+    <ListFrame
+      selection={selection}
+      inListBar={ownsHeader ? undefined : bar}
+      selecting={bar !== undefined}
+      create={ownsHeader ? create : undefined}
+    >
+      {list}
+    </ListFrame>
   );
 }

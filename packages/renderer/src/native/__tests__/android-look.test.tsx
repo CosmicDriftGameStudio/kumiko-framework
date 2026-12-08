@@ -217,13 +217,17 @@ describe("leaving an Android form with changes", () => {
     return alert.mock.calls[0]?.[2] ?? [];
   }
 
-  test("a titleless dialog says the changes are unsaved, offers Discard and Save, and a tap outside is allowed", () => {
+  test("the dialog is titled by the unsaved state, has no message, offers Cancel, Discard and Save, and a tap outside is allowed", () => {
     render(<FormInStack unsavedCount={2} />);
     act(() => goBack());
     expect(alert).toHaveBeenCalledTimes(1);
-    expect(alert.mock.calls[0]?.[0]).toBe("");
-    expect(alert.mock.calls[0]?.[1]).toBe("Changes not saved");
-    expect(askedButtons().map((button) => button.text)).toEqual(["Discard", "Save"]);
+    expect(alert.mock.calls[0]?.[0]).toBe("Changes not saved");
+    expect(alert.mock.calls[0]?.[1]).toBeUndefined();
+    expect(askedButtons().map((button) => [button.text, button.style])).toEqual([
+      ["Cancel", "cancel"],
+      ["Discard", "destructive"],
+      ["Save", undefined],
+    ]);
     expect(alert.mock.calls[0]?.[3]).toEqual({ cancelable: true });
     screen.getByText("Inhalt");
   });
@@ -231,14 +235,14 @@ describe("leaving an Android form with changes", () => {
   test("Discard drops the page", () => {
     render(<FormInStack unsavedCount={2} />);
     act(() => goBack());
-    act(() => askedButtons()[0]?.onPress?.());
+    act(() => askedButtons()[1]?.onPress?.());
     expect(screen.queryByText("Inhalt")).toBeNull();
   });
 
   test("Save submits the form and keeps the page until the save itself leaves", () => {
     render(<FormInStack unsavedCount={2} />);
     act(() => goBack());
-    act(() => askedButtons()[1]?.onPress?.());
+    act(() => askedButtons()[2]?.onPress?.());
     expect(onSubmit).toHaveBeenCalledTimes(1);
     screen.getByText("Inhalt");
   });

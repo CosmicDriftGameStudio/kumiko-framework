@@ -1,4 +1,5 @@
 import type { SFSymbol } from "sf-symbols-typescript";
+import type { FabTarget } from "./fab.tsx";
 import type { HeaderButtonSpec } from "./header-bridge.ts";
 import type { HomeListTarget } from "./home-lists.ts";
 
@@ -38,4 +39,15 @@ export function createMenuButtonOf(
   return entries.length === 0
     ? undefined
     : { key: "create", label: menuLabel, symbol: "plus", menu: entries, onPress: () => {} };
+}
+
+/** The floating button's targets: the plus menu's entries, one per list that can create a record. */
+export function createFabTargetsOf(button: HeaderButtonSpec | undefined): readonly FabTarget[] {
+  return (button?.menu ?? []).map((entry) => ({
+    key: entry.key,
+    label: entry.label,
+    subtitle: entry.subtitle,
+    section: entry.section,
+    onPress: entry.onPress,
+  }));
 }

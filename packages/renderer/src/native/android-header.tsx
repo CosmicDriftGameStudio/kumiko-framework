@@ -1,8 +1,15 @@
 import type { NativeStackNavigationOptions } from "@react-navigation/native-stack";
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, Text } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useTranslation } from "../i18n.tsx";
-import type { HeaderButtonSpec, HeaderSpec } from "./header-bridge.ts";
+import { NativeActionOverflowMenu } from "./action-overflow-menu.tsx";
+import {
+  type HeaderButtonSpec,
+  type HeaderSelectionSpec,
+  type HeaderSpec,
+  SELECTION_DELETE_KEY,
+  SELECTION_END_KEY,
+} from "./header-spec.ts";
 import { fontFamilyStyle } from "./palette.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
@@ -36,6 +43,12 @@ const barStyles = createThemedStyles((colors) =>
       justifyContent: "center",
     },
     dim: { opacity: 0.4 },
+    actions: { flexDirection: "row", alignItems: "center" },
+    selectionTitle: {
+      fontSize: 20,
+      color: colors.foreground,
+      ...fontFamilyStyle(colors.fontFamily),
+    },
   }),
 );
 
@@ -106,6 +119,75 @@ function CloseButton({ onPress }: { readonly onPress: () => void }): ReactNode {
   );
 }
 
+function SelectionTitle({ title }: { readonly title: string }): ReactNode {
+  const styles = useThemedStyles(barStyles);
+  return (
+    <Text role="heading" testID="selection-count" style={styles.selectionTitle}>
+      {title}
+    </Text>
+  );
+}
+
+function SelectionEnd({
+  label,
+  onPress,
+}: {
+  readonly label: string;
+  readonly onPress: () => void;
+}): ReactNode {
+  const styles = useThemedStyles(barStyles);
+  const theme = useNativeTheme();
+  return (
+    <Pressable
+      role="button"
+      testID="selection-end"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={styles.icon}
+    >
+      <ControlSymbol name="x" size={ICON_SIZE} color={theme.foreground} />
+    </Pressable>
+  );
+}
+
+function SelectionActions({
+  selection,
+  pressLatest,
+}: {
+  readonly selection: HeaderSelectionSpec;
+  readonly pressLatest: (key: string) => void;
+}): ReactNode {
+  const styles = useThemedStyles(barStyles);
+  const theme = useNativeTheme();
+  const { deleteAction, overflow } = selection;
+  return (
+    <View style={styles.actions}>
+      {deleteAction === undefined ? null : (
+        <Pressable
+          role="button"
+          testID="selection-delete"
+          accessibilityLabel={deleteAction.label}
+          onPress={() => pressLatest(SELECTION_DELETE_KEY)}
+          style={styles.icon}
+        >
+          <ControlSymbol name="trash" size={ICON_SIZE} color={theme.foreground} />
+        </Pressable>
+      )}
+      {overflow.length === 0 ? null : (
+        <NativeActionOverflowMenu
+          items={overflow.map((entry) => ({
+            id: entry.key,
+            label: entry.label,
+            onSelect: () => pressLatest(entry.key),
+          }))}
+          label={selection.overflowLabel}
+          testId="selection-more"
+        />
+      )}
+    </View>
+  );
+}
+
 /**
  * Android draws two bar items itself: a form's main action (cross at the left, filled text button at the
  * right) and a record's edit pencil. Every other button keeps the system items.
@@ -117,10 +199,28 @@ export function androidBarOptionsOf(
     readonly closeLatest: () => void;
   },
 ): NativeStackNavigationOptions {
+  const { selection } = spec;
+  if (selection !== undefined) {
+    return {
+      headerBackVisible: false,
+      headerLeft: () => (
+        <SelectionEnd
+          label={selection.endLabel}
+          onPress={() => latest.pressLatest(SELECTION_END_KEY)}
+        />
+      ),
+      headerTitle: () => <SelectionTitle title={selection.title} />,
+      headerRight: () => (
+        <SelectionActions selection={selection} pressLatest={latest.pressLatest} />
+      ),
+    };
+  }
   const buttons = spec.buttons ?? [];
   const main = buttons.find((button) => button.key === MAIN_KEY);
   const edit = buttons.find((button) => button.key === EDIT_KEY);
   return {
+    headerBackVisible: undefined,
+    headerTitle: undefined,
     headerLeft: main === undefined ? undefined : () => <CloseButton onPress={latest.closeLatest} />,
     headerRight:
       main !== undefined

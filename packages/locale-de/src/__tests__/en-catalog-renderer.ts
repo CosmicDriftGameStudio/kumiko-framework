@@ -436,6 +436,7 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.reference.unknown-user": "Unknown",
   "kumiko.rowAction.failed": "Action failed",
   "kumiko.rowAction.deleted": "Deleted",
+  "kumiko.rowAction.deletedNamed": "“{label}” deleted",
   "kumiko.rowAction.undo": "Undo",
   "kumiko.list.selection.count.one": "1 selected",
   "kumiko.list.selection.count.other": "{count} selected",

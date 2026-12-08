@@ -11,10 +11,12 @@ import {
   type TextInputProps,
   View,
 } from "react-native";
+import { ToggleInsideListContext } from "../components/multi-select-checkboxes.tsx";
 import { formatLocaleNumber, localeSeparators } from "../headless/format/locale-number.ts";
 import { resolveSafeLocale } from "../headless/format/safe-locale.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { InputFillAction, InputProps } from "../primitives.tsx";
+import { SelectionMarker } from "./choice-list.tsx";
 import { NativeComboboxInput } from "./combobox-input.tsx";
 import {
   NativeDateInput,
@@ -396,7 +398,21 @@ function NativeSwitchField(props: Extract<InputProps, { kind: "boolean" }>): Rea
   const colors = useNativeTheme();
   const fieldLabel = useContext(FieldLabelContext);
   const chrome = useFieldChrome();
-  const control = (
+  const inOptionGroup = useContext(ToggleInsideListContext);
+  const asCheckbox = Platform.OS === "android" && inOptionGroup;
+  const control = asCheckbox ? (
+    <Pressable
+      nativeID={props.id}
+      role="checkbox"
+      aria-checked={props.value}
+      accessibilityLabel={fieldLabel}
+      accessibilityState={{ checked: props.value, disabled: props.disabled === true }}
+      disabled={props.disabled}
+      onPress={() => props.onChange(!props.value)}
+    >
+      <SelectionMarker kind="checkbox" selected={props.value} />
+    </Pressable>
+  ) : (
     <Switch
       nativeID={props.id}
       accessibilityLabel={fieldLabel}

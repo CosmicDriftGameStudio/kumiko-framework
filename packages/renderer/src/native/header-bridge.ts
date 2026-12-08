@@ -4,49 +4,25 @@ import type {
 } from "@react-navigation/native-stack";
 import { useCallback, useMemo, useRef } from "react";
 import { Platform } from "react-native";
-import type { SFSymbol } from "sf-symbols-typescript";
 import { androidBarOptionsOf } from "./android-header.tsx";
+import {
+  type HeaderButtonSpec,
+  type HeaderMenuEntrySpec,
+  type HeaderSpec,
+  SELECTION_DELETE_KEY,
+  SELECTION_END_KEY,
+} from "./header-spec.ts";
 import type { ScreenHeaderControl } from "./screen-header.ts";
 import type { SheetHeaderStore } from "./sheet-header-context.ts";
 
-/** One entry of a button's system menu. */
-export type HeaderMenuEntrySpec = {
-  readonly key: string;
-  readonly label: string;
-  readonly symbol?: SFSymbol;
-  /** The neutral symbol key behind `symbol`, for menus the core draws through the system controls. */
-  readonly iconKey?: string;
-  /** Tells equal labels apart: shown beneath the label. */
-  readonly subtitle?: string;
-  /** Entries of one section stand together under this title, like an inline menu section. */
-  readonly section?: string;
-  readonly onPress: () => void;
-};
-
-/** One system button in the right of the navigation header. */
-export type HeaderButtonSpec = {
-  readonly key: string;
-  readonly label: string;
-  /** The button opens this menu instead of pressing; `onPress` is then unused. */
-  readonly menu?: readonly HeaderMenuEntrySpec[];
-  readonly symbol?: "plus" | "checkmark" | "info.circle";
-  readonly emphasis?: "prominent";
-  readonly disabled?: boolean;
-  readonly onPress: () => void;
-};
-
-/** The system search field of the navigation header. */
-export type HeaderSearchSpec = {
-  readonly placeholder: string | undefined;
-  readonly onChangeText: (text: string) => void;
-  /** "stacked" keeps the field below the large title, as a sidebar draws it; default lets the system place it. */
-  readonly placement?: "stacked";
-};
-
-export type HeaderSpec = {
-  readonly buttons?: readonly HeaderButtonSpec[];
-  readonly search?: HeaderSearchSpec;
-};
+export type {
+  HeaderButtonSpec,
+  HeaderMenuEntrySpec,
+  HeaderSearchSpec,
+  HeaderSelectionSpec,
+  HeaderSpec,
+} from "./header-spec.ts";
+export { SELECTION_DELETE_KEY, SELECTION_END_KEY } from "./header-spec.ts";
 
 /** What changes how the header looks; handlers are not part of it, so a new closure per render leaves the header alone. */
 export function headerSignature(spec: HeaderSpec): string {
@@ -60,6 +36,13 @@ export function headerSignature(spec: HeaderSpec): string {
       menu?.map((entry) => [entry.key, entry.label, entry.symbol, entry.section, entry.subtitle]),
     ]),
     spec.search === undefined ? null : [spec.search.placeholder, spec.search.placement],
+    spec.selection === undefined
+      ? null
+      : [
+          spec.selection.title,
+          spec.selection.deleteAction?.label,
+          spec.selection.overflow.map((entry) => [entry.key, entry.label]),
+        ],
   ]);
 }
 
@@ -165,10 +148,21 @@ export function useHeaderBridge(
   const shownSpec = useRef<HeaderSpec>({});
   const shownSignature = useRef<string>(headerSignature({}));
   const pressLatest = useCallback((key: string): void => {
-    const pressables = (shownSpec.current.buttons ?? []).flatMap((button) => [
-      button,
-      ...(button.menu ?? []),
-    ]);
+    const { buttons, selection } = shownSpec.current;
+    const selectionPressables =
+      selection === undefined
+        ? []
+        : [
+            { key: SELECTION_END_KEY, onPress: selection.onEnd },
+            ...(selection.deleteAction === undefined
+              ? []
+              : [{ key: SELECTION_DELETE_KEY, onPress: selection.deleteAction.onPress }]),
+            ...selection.overflow,
+          ];
+    const pressables = [
+      ...(buttons ?? []).flatMap((button) => [button, ...(button.menu ?? [])]),
+      ...selectionPressables,
+    ];
     pressables.find((candidate) => candidate.key === key)?.onPress();
   }, []);
   const searchLatest = useCallback((text: string): void => {

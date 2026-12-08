@@ -1,6 +1,6 @@
 import { cardColumnRoles, cardMetaLines } from "@cosmicdrift/kumiko-framework/ui-types";
 import { type ReactNode, useContext } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { resolveRowActions, resolveRowExpansion } from "../app/data-table-model.ts";
 import {
   EMPTY_VALUE_PLACEHOLDER,
@@ -39,7 +39,8 @@ const rowStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
   return StyleSheet.create({
     row: { flexDirection: "row", alignItems: "center" },
-    rowSelected: { backgroundColor: colors.secondary },
+    rowSelected: { backgroundColor: colors.statusActiveSurface },
+    tileRound: { borderRadius: TILE_SIZE / 2 },
     opener: { flex: 1, flexDirection: "row", alignItems: "center", paddingVertical: 10 },
     tile: {
       width: TILE_SIZE,
@@ -125,7 +126,11 @@ function StatusTile({
   return (
     <View
       testID={checked ? "row-checked" : undefined}
-      style={[styles.tile, { backgroundColor: fill }]}
+      style={[
+        styles.tile,
+        Platform.OS === "android" && styles.tileRound,
+        { backgroundColor: fill },
+      ]}
     >
       {checked ? (
         <ControlSymbol name="check" size={22} color={theme.primaryForeground} />
@@ -445,7 +450,7 @@ export function ListRow({
       props={props}
       row={row}
       locale={locale}
-      opens={open !== undefined && !selecting}
+      opens={open !== undefined}
       tile={tile}
       checked={checked}
     />
@@ -453,7 +458,7 @@ export function ListRow({
   // The menu and toggle sit beside the opener, not inside it, so their taps never reach onRowClick.
   return (
     <View>
-      <RowSwipe row={row} actions={selecting ? [] : actions}>
+      <RowSwipe row={row} actions={actions} suspended={selecting} rowTitle={title}>
         <View testID={rowTestId} style={[styles.row, checked && styles.rowSelected]}>
           {expansion !== undefined && (
             <ExpansionToggle

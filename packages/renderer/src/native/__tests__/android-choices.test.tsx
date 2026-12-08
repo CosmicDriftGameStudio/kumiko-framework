@@ -5,12 +5,16 @@ import { type ReactNode, useState } from "react";
 import type { InputProps } from "../../primitives.tsx";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 
+import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
+
+mockSafeAreaContext({ top: 24, left: 0, right: 0, bottom: 0 });
 await import("../test-setup/react-native-web-alias.ts");
 const { Alert, Platform } = await import("react-native");
 const { NativeInput } = await import("../input.tsx");
 const { NativeField } = await import("../field.tsx");
 const { NativeDialog } = await import("../dialog.tsx");
 const { ActionSheetPresenterContext } = await import("../row-action-sheet.ts");
+const { ToggleInsideListContext } = await import("../../components/multi-select-checkboxes.tsx");
 const { finishModalCloseAnimation } = await import("./modal-animation.ts");
 
 afterEach(cleanup);
@@ -312,3 +316,61 @@ function SwitchHarness({ onChange }: { readonly onChange: (next: boolean) => voi
     </NativeField>
   );
 }
+
+function OptionGroupHarness({ onChange }: { readonly onChange: (next: boolean) => void }) {
+  const [on, setOn] = useState(false);
+  return (
+    <ToggleInsideListContext value>
+      <NativeField id="events" label="Events">
+        <NativeInput
+          kind="boolean"
+          id="events"
+          name="events"
+          value={on}
+          onChange={(next) => {
+            setOn(next);
+            onChange(next);
+          }}
+        />
+      </NativeField>
+    </ToggleInsideListContext>
+  );
+}
+
+describe("an option of a multi-value group on Android", () => {
+  useAndroid();
+
+  test("is a checkbox, not a switch, and a tap on the box or the name ticks it", async () => {
+    const user = userEvent.setup();
+    const onChange = mock((_next: boolean) => {});
+    render(<OptionGroupHarness onChange={onChange} />);
+    expect(screen.queryByRole("switch")).toBeNull();
+    const box = screen.getByRole("checkbox", { name: "Events" });
+    expect(box.getAttribute("aria-checked")).toBe("false");
+    await user.click(box);
+    expect(onChange).toHaveBeenLastCalledWith(true);
+    expect(screen.getByRole("checkbox", { name: "Events" }).getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    expect(screen.getAllByTestId("choice-marker-on")).toHaveLength(1);
+    await user.click(screen.getByText("Events"));
+    expect(onChange).toHaveBeenLastCalledWith(false);
+  });
+});
+
+describe("the page of a choice on Android", () => {
+  useAndroid();
+
+  test("keeps clear of the status bar and goes back with an arrow symbol, not a text sign", async () => {
+    const user = userEvent.setup();
+    render(<SelectHarness onChange={() => {}} />);
+    await user.click(screen.getByRole("combobox", { name: "Bildschirm-Timeout" }));
+    expect(getComputedStyle(screen.getByTestId("android-page")).paddingTop).toBe("24px");
+    const back = screen.getByRole("button", { name: "Back" });
+    expect(back.textContent).toBe("←");
+    expect(back.textContent).not.toContain("‹");
+    await user.click(back);
+    await finishModalCloseAnimation();
+    expect(screen.queryByRole("option")).toBeNull();
+  });
+});
