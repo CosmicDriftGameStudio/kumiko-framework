@@ -30,7 +30,7 @@ detail: A sheet with unsaved input asks before it closes and cannot be swiped aw
 feature: renderer
 type: improvement
 title: Native text for list columns with a React cell
-detail: A column renderer can carry `native` next to `react`: a format spec the native list uses for its text, since React cells do not run there. `i18nText` takes an optional `field`, the row field that holds the key. Members (roles, status) and the template list (title, kind, origin, status) declare it; the template overview returns `titleKey`.
+detail: A column renderer can carry `native` next to `react`: a format spec the native list uses for its text, since React cells do not run there. `i18nText` takes an optional `field`, the row field that holds the key. With `fallbackField` the native list shows that row field when the key has no translation. Members (roles, status) and the template list (title, kind, origin, status) declare it; the template overview returns `titleKey` and `titleFallback`.
 -->
 
 <!-- kumiko-changes

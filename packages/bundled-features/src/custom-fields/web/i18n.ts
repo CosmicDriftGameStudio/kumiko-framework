@@ -12,7 +12,6 @@ import type { TranslationsByLocale } from "@cosmicdrift/kumiko-renderer";
 export const defaultTranslations: TranslationsByLocale = {
   en: {
     "custom-fields.form.createMode": "Save the entity first to add custom field values.",
-    "custom-fields.form.loading": "Loading…",
     "custom-fields.form.save": "Save custom fields",
     "custom-fields.form.saving": "Saving…",
     "custom-fields.form.moneyStoredInOtherCurrency":

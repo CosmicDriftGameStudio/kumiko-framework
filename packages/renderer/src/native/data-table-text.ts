@@ -38,7 +38,13 @@ function isSelectColumn(col: ListColumnViewModel): boolean {
 }
 
 function isIsoTimestampText(value: unknown, col: ListColumnViewModel): value is string {
-  return col.type === "text" && typeof value === "string" && ISO_DATETIME_RE.test(value);
+  // A shape-valid but impossible date ("2024-13-45T99:99:99") stays plain text; formatting NaN would throw.
+  return (
+    col.type === "text" &&
+    typeof value === "string" &&
+    ISO_DATETIME_RE.test(value) &&
+    Number.isFinite(Date.parse(value))
+  );
 }
 
 function listCellText(values: readonly unknown[], col: ListColumnViewModel): string {
@@ -60,6 +66,13 @@ function i18nTextSpecOf(col: ListColumnViewModel): TextFormatSpec | undefined {
   return undefined;
 }
 
+// An untranslated key comes back as itself; the spec can name a row field to show instead.
+function i18nFallbackOf(row: ListRowViewModel, spec: TextFormatSpec): string | undefined {
+  const fallbackField = spec["fallbackField"];
+  const fallback = typeof fallbackField === "string" ? row.values[fallbackField] : undefined;
+  return typeof fallback === "string" && fallback !== "" ? fallback : undefined;
+}
+
 export function cellText(
   row: ListRowViewModel,
   col: ListColumnViewModel,
@@ -70,7 +83,9 @@ export function cellText(
   if (spec !== undefined) {
     const declaredField = spec["field"];
     const shown = row.values[typeof declaredField === "string" ? declaredField : col.field];
-    return isEmptyCellValue(shown) ? "" : applyFormatSpec(spec, shown, t);
+    if (isEmptyCellValue(shown)) return "";
+    const text = applyFormatSpec(spec, shown, t);
+    return text === shown ? (i18nFallbackOf(row, spec) ?? text) : text;
   }
   const value = row.values[col.field];
   if (typeof value === "boolean") return booleanCellText(value, col, t);

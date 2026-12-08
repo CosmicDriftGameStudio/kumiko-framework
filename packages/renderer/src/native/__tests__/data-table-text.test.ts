@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { ListColumnViewModel, ListRowViewModel } from "../../headless/index.ts";
 
 await import("../test-setup/react-native-web-alias.ts");
-const { rowStatusTone, cellText, detailText } = await import("../data-table-text.ts");
+const { rowStatusTone, cellText, detailText, timeText } = await import("../data-table-text.ts");
 
 const status: ListColumnViewModel = {
   field: "status",
@@ -93,5 +93,27 @@ describe("cellText of raw values", () => {
       values: { title: "slug", titleKey: "notify.label" },
     };
     expect(cellText(titled, title, "de-DE", translate)).toBe("Statusmeldung");
+  });
+
+  test("an i18nText key without translation shows the row's fallback field", () => {
+    const title = {
+      ...textColumn,
+      field: "title",
+      renderer: {
+        react: {},
+        native: { format: "i18nText", field: "titleKey", fallbackField: "titleFallback" },
+      },
+    };
+    const untranslated: ListRowViewModel = {
+      id: "1",
+      values: { title: "slug", titleKey: "feature:notify.x.label", titleFallback: "x" },
+    };
+    expect(cellText(untranslated, title, "de-DE", translate)).toBe("x");
+  });
+
+  test("an impossible date in a text column stays as typed instead of throwing", () => {
+    const text = "2024-13-45T99:99:99";
+    expect(cellText(rowOf(text), textColumn, "de-DE", translate)).toBe(text);
+    expect(timeText(rowOf(text), textColumn, "de-DE", translate, Date.now())).toBe(text);
   });
 });

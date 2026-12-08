@@ -435,7 +435,6 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "config.settings.user": "Personal",
   "custom-fields.errors.saveFailed": "Save failed.",
   "custom-fields.form.createMode": "Save the entity first to add custom field values.",
-  "custom-fields.form.loading": "Loading…",
   "custom-fields.form.save": "Save custom fields",
   "custom-fields.form.saving": "Saving…",
   "custom-fields.form.moneyStoredInOtherCurrency":

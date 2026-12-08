@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { templateTitleKey, templateTitleSource } from "../web/template-title-key.ts";
+import {
+  templateTitleFallback,
+  templateTitleKey,
+  templateTitleSource,
+} from "../web/template-title-key.ts";
 
 const SLUG = "publicstatus:notify:status-maintenance-update";
 
@@ -8,6 +12,7 @@ describe("templateTitleKey", () => {
     const row = { title: SLUG, slug: SLUG, kind: "mail" };
     expect(templateTitleKey(row)).toBe("publicstatus:notify.status-maintenance-update.label");
     expect(templateTitleSource(row)?.fallback).toBe("status-maintenance-update");
+    expect(templateTitleFallback(row)).toBe("status-maintenance-update");
   });
 
   test("a stored title is the key itself, plain text included", () => {

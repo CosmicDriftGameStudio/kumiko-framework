@@ -21,6 +21,11 @@ export function templateTitleSource(
   return { key: `${match[1] ?? ""}:notify.${notification}.label`, fallback: notification };
 }
 
+/** The text shown when `templateTitleKey` has no translation: the notification name, else the key or slug. */
+export function templateTitleFallback(row: TitledTemplate): string {
+  return templateTitleSource(row)?.fallback ?? row.slug;
+}
+
 /** A list cell translates this one value: the title's key, else the slug. */
 export function templateTitleKey(row: TitledTemplate): string {
   return templateTitleSource(row)?.key ?? row.slug;

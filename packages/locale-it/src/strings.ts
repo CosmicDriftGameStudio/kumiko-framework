@@ -580,7 +580,6 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "custom-fields.errors.saveFailed": "Salvataggio non riuscito.",
   "custom-fields.form.createMode":
     "Salva prima l'entità per aggiungere valori ai campi personalizzati.",
-  "custom-fields.form.loading": "Caricamento…",
   "custom-fields.form.save": "Salva i campi personalizzati",
   "custom-fields.form.saving": "Salvataggio…",
   "custom-fields.form.moneyStoredInOtherCurrency":

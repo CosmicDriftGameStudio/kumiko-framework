@@ -25,10 +25,11 @@ type FieldRow = {
 
 const dispatchSpy = mock(async () => ({ isSuccess: true, data: undefined }));
 let mockedQueryRows: readonly FieldRow[] = [];
+let mockedQueryLoading = false;
 
 const useQuerySpy = mock((_type: string, _params: unknown, _options?: { enabled?: boolean }) => ({
-  data: { rows: mockedQueryRows },
-  loading: false,
+  data: mockedQueryLoading ? null : { rows: mockedQueryRows },
+  loading: mockedQueryLoading,
   error: null,
   refetch: mock(),
 }));
@@ -169,8 +170,17 @@ describe("CustomFieldsFormSection", () => {
     });
   });
 
-  test("shows create-mode banner when entityId is null and skips the fieldDefinition query", () => {
-    mockedQueryRows = [];
+  test("shows create-mode banner when entityId is null and definitions exist", () => {
+    mockedQueryRows = [
+      {
+        id: "f1",
+        entityName: "component",
+        fieldKey: "vendor",
+        type: "text",
+        required: false,
+        displayOrder: 1,
+      },
+    ];
     useQuerySpy.mockClear();
 
     render(
@@ -184,9 +194,65 @@ describe("CustomFieldsFormSection", () => {
     expect(screen.queryByTestId("custom-fields-form-section")).toBeNull();
     // The banner shows the translated string, not the raw i18n key.
     expect(banner.textContent).toBe("Save the entity first to add custom field values.");
-    // create-mode discards the query result via the early return, so the
-    // fetch-on-mount must be disabled — no wasted server roundtrip.
-    expect(useQuerySpy.mock.calls[0]?.[2]).toEqual({ enabled: false });
+  });
+
+  test("in create mode without definitions it reports empty and draws nothing", () => {
+    mockedQueryRows = [];
+    const reportEmpty = mock();
+
+    render(
+      <Wrapper>
+        <CustomFieldsFormSection entityName="component" entityId={null} reportEmpty={reportEmpty} />
+      </Wrapper>,
+    );
+
+    expect(reportEmpty).toHaveBeenCalledWith(true);
+    expect(screen.queryByTestId("custom-fields-form-create-mode")).toBeNull();
+  });
+
+  test("draws and reports nothing while the definitions load", () => {
+    mockedQueryLoading = true;
+    const reportEmpty = mock();
+
+    const { container } = render(
+      <Wrapper>
+        <CustomFieldsFormSection
+          entityName="component"
+          entityId="row-42"
+          reportEmpty={reportEmpty}
+        />
+      </Wrapper>,
+    );
+    mockedQueryLoading = false;
+
+    expect(container.textContent).toBe("");
+    expect(reportEmpty).not.toHaveBeenCalled();
+  });
+
+  test("reports not-empty when definitions exist", () => {
+    mockedQueryRows = [
+      {
+        id: "f1",
+        entityName: "component",
+        fieldKey: "vendor",
+        type: "text",
+        required: false,
+        displayOrder: 1,
+      },
+    ];
+    const reportEmpty = mock();
+
+    render(
+      <Wrapper>
+        <CustomFieldsFormSection
+          entityName="component"
+          entityId="row-42"
+          reportEmpty={reportEmpty}
+        />
+      </Wrapper>,
+    );
+
+    expect(reportEmpty).toHaveBeenCalledWith(false);
   });
 
   test("reports empty and draws nothing when no fieldDefinitions match entityName", () => {

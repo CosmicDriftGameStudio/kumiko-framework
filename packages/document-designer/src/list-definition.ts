@@ -28,7 +28,11 @@ const BASE_COLUMNS: readonly ListColumnSpec[] = [
   {
     field: "title",
     label: i18nKey("documentDesigner.col.template"),
-    renderer: cell(DocumentDesignerCells.title, { format: "i18nText", field: "titleKey" }),
+    renderer: cell(DocumentDesignerCells.title, {
+      format: "i18nText",
+      field: "titleKey",
+      fallbackField: "titleFallback",
+    }),
   },
   {
     field: "kindGroup",

@@ -42,30 +42,25 @@ type FieldDefinitionListResponse = {
 
 function useEntityFieldDefinitions({
   entityName,
-  entityId,
   reportEmpty,
 }: {
   readonly entityName: string;
-  readonly entityId: string | null;
   readonly reportEmpty: ((empty: boolean) => void) | undefined;
 }): {
   readonly query: ReturnType<typeof useQuery<FieldDefinitionListResponse>>;
   readonly matchingFields: readonly FieldDefinitionRow[];
+  readonly isLoading: boolean;
   readonly hasNoDefinitions: boolean;
 } {
-  const query = useQuery<FieldDefinitionListResponse>(
-    CustomFieldsQueries.fieldDefinitionList,
-    {},
-    { enabled: entityId !== null },
-  );
+  const query = useQuery<FieldDefinitionListResponse>(CustomFieldsQueries.fieldDefinitionList, {});
   const matchingFields = (query.data?.rows ?? [])
     .filter((f) => f.entityName === entityName)
     .slice()
     .sort((a, b) => a.displayOrder - b.displayOrder);
-  const hasNoDefinitions =
-    entityId !== null && !query.loading && !query.error && matchingFields.length === 0;
-  useOnKeyChange(hasNoDefinitions ? "empty" : null, () => reportEmpty?.(true));
-  return { query, matchingFields, hasNoDefinitions };
+  const isLoading = query.loading && query.data === null;
+  const hasNoDefinitions = !isLoading && !query.error && matchingFields.length === 0;
+  useOnKeyChange(isLoading ? null : hasNoDefinitions, (empty) => reportEmpty?.(empty));
+  return { query, matchingFields, isLoading, hasNoDefinitions };
 }
 
 export function CustomFieldsFormSection({
@@ -88,9 +83,8 @@ export function CustomFieldsFormSection({
   const t = useTranslation();
   const appLocale = useLocale().locale();
   const dispatcher = useDispatcher();
-  const { query, matchingFields, hasNoDefinitions } = useEntityFieldDefinitions({
+  const { query, matchingFields, isLoading, hasNoDefinitions } = useEntityFieldDefinitions({
     entityName,
-    entityId,
     reportEmpty,
   });
   const [pending, setPending] = useState<Readonly<Record<string, string>>>({});
@@ -160,17 +154,11 @@ export function CustomFieldsFormSection({
     onSubmit: (ctx) => flushChanges(ctx.entityId),
   });
 
+  if (isLoading || hasNoDefinitions) return null;
   if (entityId === null) {
     return (
       <Banner variant="info" testId="custom-fields-form-create-mode">
         <Text>{t("custom-fields.form.createMode")}</Text>
-      </Banner>
-    );
-  }
-  if (query.loading && query.data === null) {
-    return (
-      <Banner variant="loading" testId="custom-fields-form-loading">
-        <Text>{t("custom-fields.form.loading")}</Text>
       </Banner>
     );
   }
@@ -181,7 +169,6 @@ export function CustomFieldsFormSection({
       </Banner>
     );
   }
-  if (hasNoDefinitions) return null;
 
   const handleStandaloneSave = async (): Promise<void> => {
     setSaving(true);

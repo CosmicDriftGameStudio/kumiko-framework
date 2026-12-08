@@ -183,6 +183,7 @@ describe("template-resolver :: overview", () => {
     expect(pdf).toMatchObject({ origin: "system", title: "Rechnung (PDF)", usedByCount: 0 });
     expect(invoiceMail?.titleKey).toBe("Rechnung versendet");
     expect(pdf?.titleKey).toBe("Rechnung (PDF)");
+    expect(pdf?.titleFallback).toBe("Rechnung (PDF)");
   });
 
   test("system rows keep their own locales and a tenant layout counts the notifications using it", async () => {

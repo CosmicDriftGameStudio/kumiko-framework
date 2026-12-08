@@ -157,6 +157,8 @@ export interface FieldFormatRegistry {
   i18nText: {
     /** Native list cells only: the row field that holds the key, for a column whose own value is not it. */
     readonly field?: string;
+    /** Native list cells only: the row field whose text shows when the key has no translation. */
+    readonly fallbackField?: string;
   };
   /** A list of names (`string[]`) drawn as one neutral pill per entry in list cells; elsewhere the entries are joined with ", ". */
   chips: Record<never, never>;
