@@ -51,9 +51,11 @@ const rowStyles = createThemedStyles((colors) => {
     body: { flex: 1, paddingLeft: TEXT_GAP, gap: 2 },
     bodyBare: { paddingLeft: ROW_INSET },
     title: { fontSize: 17, fontWeight: "600", color: colors.foreground, ...font },
+    titleLine: { flexDirection: "row", alignItems: "baseline", gap: 8 },
+    titleText: { flexShrink: 1 },
     meta: { fontSize: 14, color: colors.mutedForeground, ...font },
     trailing: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 8 },
-    time: { fontSize: 14, color: colors.mutedForeground, ...font },
+    time: { fontSize: 13, marginLeft: "auto", color: colors.mutedForeground, ...font },
     toggle: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
     toggleText: { fontSize: 12, color: colors.mutedForeground, ...font },
     rule: {
@@ -128,11 +130,13 @@ function RowText({
   row,
   locale,
   hasTile,
+  time,
 }: {
   readonly columns: readonly ListColumnViewModel[];
   readonly row: ListRowViewModel;
   readonly locale: string | undefined;
   readonly hasTile: boolean;
+  readonly time: string;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
   const t = useTranslation();
@@ -146,21 +150,20 @@ function RowText({
         ? `${col.label}: ${text(col)}`
         : text(col),
   });
-  const [firstLine = [], ...moreLines] = cardMetaLines(
-    roles.meta.filter((col) => col !== roles.time),
-  );
+  // One subtitle line like the system apps: every meta line is folded into it and cut off at the edge.
+  const metaColumns = cardMetaLines(roles.meta.filter((col) => col !== roles.time)).flat();
   // The card's lead sentence and leading image are not drawn
   const statusPart =
     roles.status === undefined ? [] : [{ key: roles.status.field, text: text(roles.status) }];
   return (
     <View style={[styles.body, hasTile ? undefined : styles.bodyBare]}>
-      <Text numberOfLines={1} style={styles.title}>
-        {text(roles.title)}
-      </Text>
-      <MetaLine parts={[...statusPart, ...firstLine.map(metaPart)]} />
-      {moreLines.map((line) => (
-        <MetaLine key={line.map((col) => col.field).join("|")} parts={line.map(metaPart)} />
-      ))}
+      <View style={styles.titleLine}>
+        <Text numberOfLines={1} style={[styles.title, styles.titleText]}>
+          {text(roles.title)}
+        </Text>
+        {time === "" ? null : <Text style={styles.time}>{time}</Text>}
+      </View>
+      <MetaLine parts={[...statusPart, ...metaColumns.map(metaPart)]} />
     </View>
   );
 }
@@ -241,11 +244,12 @@ function RowContent({
   return (
     <>
       {tile.drawn ? <StatusTile tone={tile.tone} /> : null}
-      <RowText columns={props.columns} row={row} locale={locale} hasTile={tile.drawn} />
-      <View style={styles.trailing}>
-        {time === "" ? null : <Text style={styles.time}>{time}</Text>}
-        {opens ? <ControlSymbol name="chevron-right" size={20} /> : null}
-      </View>
+      <RowText columns={props.columns} row={row} locale={locale} hasTile={tile.drawn} time={time} />
+      {opens ? (
+        <View style={styles.trailing}>
+          <ControlSymbol name="chevron-right" size={20} />
+        </View>
+      ) : null}
     </>
   );
 }

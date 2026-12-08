@@ -5,6 +5,8 @@ import {
   type ListFacetSpec,
   type RowAction,
 } from "@cosmicdrift/kumiko-framework/engine";
+import type { FieldRenderer } from "@cosmicdrift/kumiko-framework/ui-types";
+import type { FormatSpec } from "@cosmicdrift/kumiko-types/screen";
 import {
   CREATE_VARIANT_SCREEN_ID,
   DocumentDesignerCells,
@@ -13,25 +15,30 @@ import {
   type TemplateEditorKind,
 } from "./web/constants.ts";
 
-function cell(component: string): { readonly react: { readonly __component: string } } {
-  return { react: { __component: component } };
+// `native` is the declarative text a native list draws where the web draws the React cell.
+function cell(component: string, native?: FormatSpec): FieldRenderer {
+  return { react: { __component: component }, ...(native !== undefined && { native }) };
+}
+
+function optionTextOf(keyPrefix: string): FormatSpec {
+  return { format: "enumOption", keyPrefix };
 }
 
 const BASE_COLUMNS: readonly ListColumnSpec[] = [
   {
     field: "title",
     label: i18nKey("documentDesigner.col.template"),
-    renderer: cell(DocumentDesignerCells.title),
+    renderer: cell(DocumentDesignerCells.title, { format: "i18nText", field: "titleKey" }),
   },
   {
     field: "kindGroup",
     label: i18nKey("documentDesigner.col.kind"),
-    renderer: cell(DocumentDesignerCells.kind),
+    renderer: cell(DocumentDesignerCells.kind, optionTextOf("documentDesigner.kind.")),
   },
   {
     field: "origin",
     label: i18nKey("documentDesigner.col.origin"),
-    renderer: cell(DocumentDesignerCells.origin),
+    renderer: cell(DocumentDesignerCells.origin, optionTextOf("documentDesigner.source.")),
   },
   {
     field: "locales",
@@ -42,7 +49,7 @@ const BASE_COLUMNS: readonly ListColumnSpec[] = [
   {
     field: "status",
     label: i18nKey("documentDesigner.col.status"),
-    renderer: cell(DocumentDesignerCells.status),
+    renderer: cell(DocumentDesignerCells.status, optionTextOf("documentDesigner.status.")),
   },
   {
     field: "usedBy",

@@ -20,7 +20,9 @@ type ToolbarActionProps = ComponentProps<typeof ToolbarActionView>;
 // A confirm dialog, its busy state and its error banner live in ToolbarActionView, so such an action stays in the list.
 function isLiftableCreate({ action }: ToolbarActionProps): boolean {
   return (
-    (resolveActionIntent(action) === "create" || action.icon === "plus") &&
+    (resolveActionIntent(action) === "create" ||
+      action.icon === "plus" ||
+      action.style === "primary") &&
     !needsActionConfirm(action) &&
     action.typeToConfirm === undefined
   );
@@ -60,6 +62,17 @@ export function splitCreateAction(toolbarEnd: ReactNode): {
   return { create, rest };
 }
 
+export function runCreateAction(
+  create: CreateAction,
+  reportFailure: (error: unknown) => void,
+): void {
+  try {
+    void Promise.resolve(create.run()).catch(reportFailure);
+  } catch (error) {
+    reportFailure(error);
+  }
+}
+
 /** The header button of a create action; its label is the action's own. */
 export function createButtonSpec(
   create: CreateAction,
@@ -70,14 +83,15 @@ export function createButtonSpec(
     label: create.label,
     symbol: "plus",
     disabled: create.disabled,
-    onPress: () => {
-      try {
-        void Promise.resolve(create.run()).catch(reportFailure);
-      } catch (error) {
-        reportFailure(error);
-      }
-    },
+    onPress: () => runCreateAction(create, reportFailure),
   };
+}
+
+/** What the list's search input holds right now; empty without one. */
+export function searchTextOf(toolbarStart: ReactNode): string {
+  if (!isValidElement<InputProps>(toolbarStart)) return "";
+  const input = toolbarStart.props;
+  return input.kind === "text" ? input.value.trim() : "";
 }
 
 /** The value, change handler and hint of the list's search input, to hand to the system search field. */

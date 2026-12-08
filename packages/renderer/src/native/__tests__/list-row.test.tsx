@@ -288,6 +288,66 @@ describe("a list that is the screen", () => {
     expect(onChange).toHaveBeenCalledWith("api");
   });
 
+  test("a primary toolbar action that is not named create still becomes the plus button", () => {
+    const invite = { ...createAction, id: "invite", label: "Neue Einladung" };
+    const { specs } = renderInScreen(
+      <NativeDataTable
+        columns={LEASE_COLUMNS}
+        rows={LEASE_ROWS}
+        toolbarTitle="Vorfälle"
+        toolbarEnd={
+          <ToolbarActionView
+            action={invite}
+            Button={NativeButton}
+            Dialog={NativeDialog}
+            Banner={NativeBanner}
+          />
+        }
+      />,
+    );
+    expect(screen.queryByText("Neue Einladung")).toBeNull();
+    expect(specs.at(-1)?.buttons?.[0]).toMatchObject({ label: "Neue Einladung", symbol: "plus" });
+  });
+
+  test("a search without hits says so with the search text, an empty list offers the create action", () => {
+    renderInScreen(
+      <NativeDataTable
+        columns={LEASE_COLUMNS}
+        rows={[]}
+        toolbarTitle="Vorfälle"
+        toolbarStart={
+          <NativeInput kind="text" id="s" name="s" value="zzz" onChange={() => {}} placeholder="" />
+        }
+      />,
+    );
+    expect(screen.getByRole("heading").textContent).toBe("No results for “zzz”");
+    cleanup();
+    renderInScreen(
+      <NativeDataTable
+        columns={LEASE_COLUMNS}
+        rows={[]}
+        toolbarTitle="Vorfälle"
+        toolbarEnd={toolbarEnd}
+      />,
+    );
+    screen.getByTestId("list-empty-create").click();
+    expect(createAction.onTrigger).toHaveBeenCalled();
+  });
+
+  test("an empty state that brings its own create button is not given a second one", () => {
+    renderInScreen(
+      <NativeDataTable
+        columns={LEASE_COLUMNS}
+        rows={[]}
+        toolbarTitle="Vorfälle"
+        toolbarEnd={toolbarEnd}
+        emptyState={<NativeButton testId="render-list-empty-create">Vorfall öffnen</NativeButton>}
+      />,
+    );
+    expect(screen.queryByTestId("list-empty-create")).toBeNull();
+    expect(screen.getAllByText("Vorfall öffnen")).toHaveLength(1);
+  });
+
   test("a trailing ellipsis is cut from the system search hint", () => {
     const { specs } = renderInScreen(
       <NativeDataTable

@@ -1080,6 +1080,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.list.filter.reset": "Restablecer",
   "kumiko.list.filter.toggle": "Filtros",
   "kumiko.list.no-entries": "Sin entradas.",
+  "kumiko.list.no-results": "Sin resultados para «{query}»",
   "kumiko.list.related-list-truncated":
     "Mostrando las primeras {count} entradas. Hay más disponibles pero no se cargaron — esta lista no pagina.",
   "kumiko.list.row-actions.more": "Más acciones",

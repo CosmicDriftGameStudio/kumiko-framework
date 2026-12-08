@@ -8,16 +8,19 @@ import {
   useRef,
 } from "react";
 import { type HostInstance, StyleSheet, Text, View } from "react-native";
+import { MultiSelectCheckboxes } from "../components/multi-select-checkboxes.tsx";
 import { ReferenceInput } from "../components/render-field-reference.tsx";
-import { fieldIssueText } from "../field-issue-text.ts";
+import { fieldIssueTexts } from "../field-issue-text.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { FieldProps } from "../primitives.tsx";
+import { useWithoutInheritedNote } from "./cascade-placeholder.ts";
 import {
   ErrorFieldRegistryContext,
   type FieldChrome,
   FieldChromeContext,
   FieldLabelContext,
   type FieldShape,
+  GroupToggleLookContext,
 } from "./field-context.ts";
 import { FieldErrors } from "./field-errors.tsx";
 import { FieldGroupCellContext, type GroupEntry, type GroupPosition } from "./field-group.tsx";
@@ -38,7 +41,6 @@ const fieldStyles = createThemedStyles((colors) => {
       borderColor: colors.borderRow,
       overflow: "hidden",
     },
-    groupError: { borderColor: colors.destructive },
     groupFirst: { borderBottomWidth: 0, borderBottomLeftRadius: 0, borderBottomRightRadius: 0 },
     groupMiddle: {
       borderTopWidth: 0,
@@ -57,6 +59,8 @@ const fieldStyles = createThemedStyles((colors) => {
     changed: { fontSize: 12, color: colors.statusActive, ...font },
     areaChanged: { paddingHorizontal: 16, paddingTop: 10 },
     description: { fontSize: 13, color: colors.mutedForeground, paddingHorizontal: 16, ...font },
+    noteBelow: { paddingHorizontal: 16 },
+    groupHeader: { paddingHorizontal: 16 },
     statusPill: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, marginLeft: "auto" },
     statusText: { fontSize: 12, fontWeight: "500", ...font },
   });
@@ -83,8 +87,16 @@ const SHAPE_BY_KIND: Readonly<Record<string, FieldShape>> = {
 
 type ShapeInputs = Pick<
   FieldProps,
-  "children" | "labelAppendix" | "fieldAppendix" | "status" | "hideLabel"
+  "children" | "labelAppendix" | "fieldAppendix" | "appendixPlacement" | "status" | "hideLabel"
 >;
+
+// An appendix placed below the control reads as a note under the row, so the row keeps its shape.
+function hasNoteBelow({
+  fieldAppendix,
+  appendixPlacement,
+}: Pick<FieldProps, "fieldAppendix" | "appendixPlacement">): boolean {
+  return isRenderedNode(fieldAppendix) && appendixPlacement === "below-control";
+}
 
 // Only a bare Input without label extras draws its own row; everything else stays stacked.
 // The "changed" marker is no extra: the row shows it beside the name, so editing a line never changes its form.
@@ -92,21 +104,27 @@ function shapeOf({
   children,
   labelAppendix,
   fieldAppendix,
+  appendixPlacement,
   status,
   hideLabel,
 }: ShapeInputs): FieldShape | undefined {
   const hasExtras =
     isRenderedNode(labelAppendix) ||
-    isRenderedNode(fieldAppendix) ||
+    (isRenderedNode(fieldAppendix) && !hasNoteBelow({ fieldAppendix, appendixPlacement })) ||
     status !== undefined ||
     hideLabel === true;
   if (hasExtras) return undefined;
   // A reference input is a combobox behind its own component, with its create dialog beside it.
   const control = flattenChildren(children).find(
-    (node) => isValidElement(node) && (node.type === NativeInput || node.type === ReferenceInput),
+    (node) =>
+      isValidElement(node) &&
+      (node.type === NativeInput ||
+        node.type === ReferenceInput ||
+        node.type === MultiSelectCheckboxes),
   );
   if (!isValidElement<{ readonly kind?: unknown }>(control)) return undefined;
   if (control.type === ReferenceInput) return "choice";
+  if (control.type === MultiSelectCheckboxes) return "group";
   const { kind } = control.props;
   return typeof kind === "string" ? SHAPE_BY_KIND[kind] : undefined;
 }
@@ -250,17 +268,20 @@ function chromeOf(
     hasError,
     changed,
     testId,
+    placeholder,
   }: Pick<FieldProps, "id" | "label" | "required" | "changed" | "testId"> & {
     readonly hasError: boolean;
+    readonly placeholder: string | undefined;
   },
 ): FieldChrome | undefined {
-  if (shape === undefined) return undefined;
+  if (shape === undefined || shape === "group") return undefined;
   return {
     shape,
     label,
     labelId: `${id}-label`,
     required: required === true,
     hasError,
+    ...(placeholder !== undefined && { placeholder }),
     ...(changed === true && {
       changed: { testId: testId !== undefined ? `${testId}-changed` : undefined },
     }),
@@ -273,8 +294,10 @@ function useGroupMembership({
   shape,
   description,
   issues,
+  hasNote,
 }: Pick<FieldProps, "id" | "testId" | "description" | "issues"> & {
   readonly shape: FieldShape | undefined;
+  readonly hasNote: boolean;
 }): {
   readonly position: GroupPosition;
   readonly run: readonly GroupEntry[];
@@ -283,9 +306,9 @@ function useGroupMembership({
   const cell = useContext(FieldGroupCellContext);
   const t = useTranslation();
   const hint = plainHintOf(description);
-  const errorTexts = (issues ?? []).map((issue) => fieldIssueText(t, issue));
+  const errorTexts = fieldIssueTexts(t, issues ?? []);
   const errorsKey = errorTexts.join(ERROR_SEPARATOR);
-  const joins = cell !== undefined && ROW_SHAPES.includes(shape) && hint !== null;
+  const joins = cell !== undefined && ROW_SHAPES.includes(shape) && hint !== null && !hasNote;
   const report = cell?.report;
   const forget = cell?.forget;
   const cellIndex = cell?.cellIndex;
@@ -347,6 +370,7 @@ function FieldBody(props: {
 function NotesBelow(props: {
   readonly field: FieldProps;
   readonly hasError: boolean;
+  readonly noteBelow: boolean;
   readonly membership: ReturnType<typeof useGroupMembership>;
 }): ReactNode {
   const styles = useThemedStyles(fieldStyles);
@@ -359,11 +383,13 @@ function NotesBelow(props: {
       {props.hasError && (
         <FieldErrors id={field.id} testId={field.testId} texts={membership.errorTexts} />
       )}
+      {props.noteBelow && <View style={styles.noteBelow}>{field.fieldAppendix}</View>}
     </>
   );
 }
 
-export function NativeField(props: FieldProps): ReactNode {
+export function NativeField(fieldProps: FieldProps): ReactNode {
+  const { props, placeholder } = useWithoutInheritedNote(fieldProps);
   const { id, label, required, issues, description, testId } = props;
   const styles = useThemedStyles(fieldStyles);
   const hasError = issues !== undefined && issues.length > 0;
@@ -375,9 +401,18 @@ export function NativeField(props: FieldProps): ReactNode {
     hasError,
     changed: props.changed,
     testId,
+    placeholder,
   });
   const groupRef = useErrorRegistration(id, hasError);
-  const membership = useGroupMembership({ id, testId, shape, description, issues });
+  const noteBelow = shape !== undefined && hasNoteBelow(props);
+  const membership = useGroupMembership({
+    id,
+    testId,
+    shape,
+    description,
+    issues,
+    hasNote: noteBelow,
+  });
   const { position } = membership;
   // A multi-line input has no name row, so the group is named directly.
   const namedByLabel = props.hideLabel !== true && shape !== "area";
@@ -398,6 +433,23 @@ export function NativeField(props: FieldProps): ReactNode {
       />
     );
 
+  if (shape === "group") {
+    return (
+      <FieldLabelContext value={label}>
+        <View ref={groupRef} testID={testId} role="group" {...labelProps} style={styles.field}>
+          {labelElement === null ? null : <View style={styles.groupHeader}>{labelElement}</View>}
+          <GroupToggleLookContext value>{props.children}</GroupToggleLookContext>
+          <NotesBelow
+            field={props}
+            hasError={hasError}
+            noteBelow={noteBelow}
+            membership={membership}
+          />
+        </View>
+      </FieldLabelContext>
+    );
+  }
+
   const positionStyle = POSITION_STYLE[position];
   return (
     <FieldLabelContext value={label}>
@@ -407,7 +459,6 @@ export function NativeField(props: FieldProps): ReactNode {
             style={[
               styles.group,
               props.layout === "row" && props.accent === true && styles.accent,
-              hasError && styles.groupError,
               positionStyle !== undefined && styles[positionStyle],
             ]}
           >
@@ -421,7 +472,12 @@ export function NativeField(props: FieldProps): ReactNode {
               labelElement={labelElement}
             />
           </View>
-          <NotesBelow field={props} hasError={hasError} membership={membership} />
+          <NotesBelow
+            field={props}
+            hasError={hasError}
+            noteBelow={noteBelow}
+            membership={membership}
+          />
         </View>
       </FieldChromeContext>
     </FieldLabelContext>

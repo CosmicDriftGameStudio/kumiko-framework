@@ -135,6 +135,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.list.named-filter.all": "All",
     "kumiko.list.empty.hint": "Create the first one to get started.",
     "kumiko.list.no-entries": "No entries.",
+    "kumiko.list.no-results": "No results for “{query}”",
     "kumiko.record.not-found.title": "This record was not found.",
     "kumiko.record.not-found.hint": "It may have been deleted, or the link is no longer valid.",
     "kumiko.record.not-found.back": "Back to list",

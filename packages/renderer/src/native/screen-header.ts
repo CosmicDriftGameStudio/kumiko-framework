@@ -14,7 +14,20 @@ export type ScreenHeaderControl = {
 
 export const ScreenHeaderContext = createContext<ScreenHeaderControl | undefined>(undefined);
 
-/** The system's large title in the navigation bar. */
+/** No rule under the bar: it shares the page's background, like the system apps. */
+export function pageLookOptions(background: string): NativeStackNavigationOptions {
+  return {
+    headerShadowVisible: false,
+    headerStyle: { backgroundColor: background },
+    contentStyle: { backgroundColor: background },
+  };
+}
+
+/**
+ * The system's large title in the navigation bar. An explicit header background makes the large title invisible
+ * (native-stack leaves the bar transparent only without one), so the page look's colour is dropped here and the
+ * transparent bar shows the page background.
+ */
 export function largeTitleOptions(): NativeStackNavigationOptions {
-  return { headerLargeTitleEnabled: true };
+  return { headerLargeTitleEnabled: true, headerStyle: {} };
 }

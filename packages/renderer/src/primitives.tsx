@@ -1052,9 +1052,9 @@ export type FormProps = {
    *  surface with a fixed-width form column. Requires `fillHeight`; projection
    *  detail screens (which also fill the height) do not set it. */
   readonly screenForm?: boolean;
-  /** Number of unsaved changes, shown in the pinned footer; 0 shows the quiet
-   *  "No unsaved changes" status. Omitted (create mode) — no status at all. */
+  /** Unsaved changes shown in the pinned footer (0: quiet status); omitted in create mode. */
   readonly unsavedCount?: number;
+  readonly hasUnsavedChanges?: boolean;
   /** Drawer-hosted forms: context box above the fields. */
   readonly summary?: { readonly title: string; readonly subtitle?: string };
   /** Rendered above everything else in the form body (above `summary`), e.g. the submit error. */

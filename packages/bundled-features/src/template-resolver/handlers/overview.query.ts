@@ -31,6 +31,7 @@ import {
   type TemplateStatus,
 } from "../web/constants.ts";
 import { TemplateResolverQueries } from "../web/qualified-names.ts";
+import { templateTitleKey } from "../web/template-title-key.ts";
 import { storedRecord } from "./template-gates.ts";
 import { tenantOverrideCountsResultSchema } from "./tenant-override-counts.query.ts";
 import { defaultPdfLayoutSlug } from "./tenant-settings.ts";
@@ -81,6 +82,8 @@ export type OverviewRow = {
   readonly kind: OverviewKind;
   readonly kindGroup: OverviewKindGroup;
   readonly title: string;
+  /** The one value a list without the title cell translates: the title's i18n key, else the slug. */
+  readonly titleKey: string;
   readonly origin: OverviewOrigin;
   readonly locales: readonly string[];
   readonly status: TemplateStatus;
@@ -116,6 +119,11 @@ export type OverviewResponse = {
   /** True when the tenant has more template rows than the overview reads; rows and total are then incomplete. */
   readonly truncated: boolean;
 };
+
+function titleFieldsOf(row: TemplateListingRow): Pick<OverviewRow, "title" | "titleKey"> {
+  const title = row.title ?? row.slug;
+  return { title, titleKey: templateTitleKey({ title, slug: row.slug, kind: row.kind }) };
+}
 
 const SORT_FIELDS = ["title", "slug", "kind", "origin", "status", "modifiedAt"] as const;
 type SortField = (typeof SORT_FIELDS)[number];
@@ -351,7 +359,7 @@ function buildDrafts(
       slug: preferred.slug,
       kind: preferred.kind,
       kindGroup: KIND_GROUP[preferred.kind],
-      title: preferred.title ?? preferred.slug,
+      ...titleFieldsOf(preferred),
       origin: effective.origin,
       locales: [...new Set(effective.rows.map((row) => row.locale))].sort(),
       status: preferred.status,

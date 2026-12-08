@@ -44,7 +44,7 @@ import {
   RowDetailContext,
   type RowDetailStore,
 } from "./row-detail-store.ts";
-import { largeTitleOptions, ScreenHeaderContext } from "./screen-header.ts";
+import { largeTitleOptions, pageLookOptions, ScreenHeaderContext } from "./screen-header.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
 import { stackEntryOptions } from "./sheet-header.tsx";
 import { SheetHeaderContext } from "./sheet-header-context.ts";
@@ -336,15 +336,7 @@ export function NativeNavigation({
   const theme = useNativeTheme();
   const [rowDetails] = useState(createRowDetailStore);
   const navigationTheme = useMemo(() => navigationThemeOf(theme), [theme]);
-  // No rule under the bar: it shares the page's background, like the system apps.
-  const pageLook = useMemo(
-    () => ({
-      headerShadowVisible: false,
-      headerStyle: { backgroundColor: theme.background },
-      contentStyle: { backgroundColor: theme.background },
-    }),
-    [theme.background],
-  );
+  const pageLook = useMemo(() => pageLookOptions(theme.background), [theme.background]);
 
   return (
     <NavigationContainer ref={containerRef} onStateChange={onStateChange} theme={navigationTheme}>

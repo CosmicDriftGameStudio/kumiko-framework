@@ -309,12 +309,46 @@ describe("Form native scroll to the first field with an error", () => {
     return scroll;
   }
 
-  test("raising the key scrolls once when a field has an error", async () => {
+  const VIEWPORT_HEIGHT = 600;
+  const FIELD_HEIGHT = 40;
+
+  // The DOM has no layout: the field with the error sits at `top`, everything else is the viewport.
+  function placeErrorField(top: number): () => void {
+    const erroring = screen.getByRole("group", { name: "B" });
+    const original = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = function placed(this: HTMLElement): DOMRect {
+      const [rectTop, height] = this === erroring ? [top, FIELD_HEIGHT] : [0, VIEWPORT_HEIGHT];
+      return new DOMRect(0, rectTop, 300, height);
+    };
+    return () => {
+      HTMLElement.prototype.getBoundingClientRect = original;
+    };
+  }
+
+  test("raising the key scrolls once when the field with an error is out of view", async () => {
     const scroll = spyOnScroll();
     render(<FormWithKey withError />);
-    expect(scroll).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByText("bump"));
-    await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
+    const restore = placeErrorField(VIEWPORT_HEIGHT + 400);
+    try {
+      expect(scroll).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByText("bump"));
+      await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
+    } finally {
+      restore();
+    }
+  });
+
+  test("raising the key leaves the form where it is when the field with an error is in view", async () => {
+    const scroll = spyOnScroll();
+    render(<FormWithKey withError />);
+    const restore = placeErrorField(100);
+    try {
+      fireEvent.click(screen.getByText("bump"));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(scroll).not.toHaveBeenCalled();
+    } finally {
+      restore();
+    }
   });
 
   test("raising the key does nothing when no field has an error", async () => {

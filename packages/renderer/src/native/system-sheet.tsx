@@ -25,6 +25,7 @@ import {
 } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useTranslation } from "../i18n.tsx";
+import { useDiscardQuestion } from "./discard-question.ts";
 import {
   type HeaderButtonSpec,
   type HeaderSearchSpec,
@@ -69,8 +70,10 @@ function SheetBody({
   children,
   footer,
   testID,
+  onDirtyChange,
 }: {
   readonly navigation: Parameters<typeof useHeaderBridge>[0];
+  readonly onDirtyChange: (dirty: boolean) => void;
   readonly search: HeaderSearchSpec | undefined;
   readonly addAction: SheetProps["addAction"];
   readonly children: ReactNode;
@@ -98,14 +101,16 @@ function SheetBody({
   }, [setSpec]);
   // A form in this sheet puts its main action into this sheet's bar, not into the bar of the sheet below.
   const ownHeader = useMemo(
-    () =>
-      sheetStoreOf({
+    () => ({
+      ...sheetStoreOf({
         setSpec: (spec) => {
           mainButtons.current = spec.buttons ?? [];
           showHeader();
         },
       }),
-    [showHeader],
+      setDirty: onDirtyChange,
+    }),
+    [showHeader, onDirtyChange],
   );
   // Runs every render: the bridge only touches the navigator when the look changes.
   useEffect(() => {
@@ -157,7 +162,9 @@ function AnchorScreen(): ReactNode {
   return null;
 }
 
-type SheetLook = Pick<SheetEntry, "title" | "dismiss" | "onClose" | "insideSheet" | "compact">;
+type SheetLook = Pick<SheetEntry, "title" | "dismiss" | "onClose" | "insideSheet" | "compact"> & {
+  readonly dirty?: boolean;
+};
 
 type SheetStackValue = {
   readonly stack: SheetStack;
@@ -188,11 +195,20 @@ function SheetRoute({
   const onClose = entry?.onClose;
   const insideSheet = entry?.insideSheet;
   const compact = entry?.compact;
+  const [dirty, setDirty] = useState(false);
+  const askToDiscard = useDiscardQuestion();
+  // Close by the cross asks while edits are open; the swipe is switched off meanwhile.
+  const closeOrAsk = useMemo(
+    () => (onClose === undefined || !dirty ? onClose : () => askToDiscard(onClose)),
+    [onClose, dirty, askToDiscard],
+  );
   // The first look comes from the screen options; this keeps the bar current afterwards.
   useEffect(() => {
-    if (title === undefined || onClose === undefined || insideSheet === undefined) return;
-    navigation.setOptions(optionsOf({ title, dismiss, onClose, insideSheet, compact }));
-  }, [navigation, optionsOf, title, dismiss, onClose, insideSheet, compact]);
+    if (title === undefined || closeOrAsk === undefined || insideSheet === undefined) return;
+    navigation.setOptions(
+      optionsOf({ title, dismiss, onClose: closeOrAsk, insideSheet, compact, dirty }),
+    );
+  }, [navigation, optionsOf, title, dismiss, closeOrAsk, insideSheet, compact, dirty]);
   useEffect(() => () => stack.release(id), [stack, id]);
   if (entry === undefined) return null;
   return (
@@ -202,6 +218,7 @@ function SheetRoute({
       addAction={entry.addAction}
       footer={entry.footer}
       testID={entry.testID}
+      onDirtyChange={setDirty}
     >
       {entry.children}
     </SheetBody>
@@ -237,9 +254,10 @@ function ActiveSheetStackHost({ children }: { readonly children: ReactNode }): R
   const optionsOf = useCallback(
     (look: SheetLook | undefined): NativeStackNavigationOptions => {
       if (look === undefined) return {};
-      const { title, onClose, insideSheet, compact = false, dismiss = "close" } = look;
+      const { title, onClose, insideSheet, compact = false, dismiss = "close", dirty } = look;
       return {
         ...sheetPresentationOf(insideSheet, dismiss, compact),
+        gestureEnabled: dirty !== true,
         title,
         headerShown: true,
         headerBackVisible: false,

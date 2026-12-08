@@ -36,9 +36,26 @@ function footerActionsOf(
   return rows === undefined && rest.length > 0 ? rest : undefined;
 }
 
+function isDirtyForm(
+  { unsavedCount, hasUnsavedChanges }: Pick<FormProps, "unsavedCount" | "hasUnsavedChanges">,
+  mainAction: SheetMainAction | undefined,
+): boolean {
+  const hasInput = (unsavedCount ?? 0) > 0 || hasUnsavedChanges === true;
+  return hasInput && mainAction?.loading !== true;
+}
+
+function useReportedDirty(sheetHeader: SheetHeaderStore | undefined, dirty: boolean): void {
+  useEffect(() => {
+    sheetHeader?.setDirty?.(dirty);
+    return () => sheetHeader?.setDirty?.(false);
+  }, [sheetHeader, dirty]);
+}
+
 export type FormBarPlacement = {
   /** The main action when it sits in the bar of the sheet or page. */
   readonly mainAction: SheetMainAction | undefined;
+  /** Unsaved edits that are not being saved right now. */
+  readonly dirty: boolean;
   /** True on a pushed page, where Back is the cancel and asks before it drops edits. */
   readonly onPage: boolean;
   /** Side actions drawn as rows at the end of the form instead of in the footer; undefined: footer. */
@@ -53,10 +70,11 @@ export function useFormBarPlacement({
   actions,
   secondaryActions,
   unsavedCount,
+  hasUnsavedChanges,
   onSubmit,
 }: Pick<
   FormProps,
-  "actions" | "secondaryActions" | "unsavedCount" | "onSubmit"
+  "actions" | "secondaryActions" | "unsavedCount" | "hasUnsavedChanges" | "onSubmit"
 >): FormBarPlacement {
   const sheetHeader = useContext(SheetHeaderContext);
   const screenHeader = useContext(ScreenHeaderContext);
@@ -92,9 +110,12 @@ export function useFormBarPlacement({
     if (bar === undefined || !mainInBar) return;
     return () => bar.set(null);
   }, [mainInBar, bar]);
+  const dirty = isDirtyForm({ unsavedCount, hasUnsavedChanges }, mainAction);
+  useReportedDirty(sheetHeader, dirty);
   const rowsInstead = sideActionRows !== undefined;
   return {
     mainAction,
+    dirty,
     onPage,
     sideActionRows,
     footerActions: footerActionsOf(actions, mainInBar, sideActionRows, rest),

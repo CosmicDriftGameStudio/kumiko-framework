@@ -150,7 +150,10 @@ export interface FieldFormatRegistry {
       };
   /** Value is a `DashboardI18nText` (`{ i18nKey, i18nParams }`) a query built
    *  server-side, or a plain i18n key, translated in the user's language. */
-  i18nText: Record<never, never>;
+  i18nText: {
+    /** Native list cells only: the row field that holds the key, for a column whose own value is not it. */
+    readonly field?: string;
+  };
   /** A list of names (`string[]`) drawn as one neutral pill per entry in list cells; elsewhere the entries are joined with ", ". */
   chips: Record<never, never>;
   /** JSON-safe structured value rendered as indented text. */

@@ -19,6 +19,8 @@ type ResetState = { readonly routes: readonly { name: string; key?: string; para
 type HeaderOptions = {
   readonly unstable_headerRightItems?: () => readonly { readonly label: string }[];
   readonly headerShadowVisible?: boolean;
+  readonly gestureEnabled?: boolean;
+  readonly unstable_headerLeftItems?: () => readonly { readonly onPress: () => void }[];
 };
 const fake = {
   routes: [] as readonly FakeRoute[],
@@ -148,6 +150,10 @@ const { SheetStackHost, SystemHeaderSheet, sheetPresentationOf } = await import(
 const { SheetChromeContext } = await import("../sheet-chrome-context.ts");
 const { ChoiceList } = await import("../choice-list.tsx");
 const { SheetHeaderContext } = await import("../sheet-header-context.ts");
+const { NativeForm } = await import("../form.tsx");
+const { NativeButton } = await import("../button.tsx");
+const { ActionSheetPresenterContext } = await import("../row-action-sheet.ts");
+const { Platform } = await import("react-native");
 
 afterEach(async () => {
   cleanup();
@@ -395,5 +401,108 @@ describe("SystemHeaderSheet header buttons", () => {
     } finally {
       quiet.mockRestore();
     }
+  });
+});
+
+describe("a form in a system sheet with unsaved edits", () => {
+  const originalOs = Platform.OS;
+  afterEach(() => {
+    Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
+  });
+
+  function renderFormSheet(
+    unsavedCount: number,
+    onClose: () => void,
+    dirtyBy: "count" | "flag" = "count",
+  ) {
+    Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
+    const present = mock((_options: unknown, _onSelect: (index: number) => void) => {});
+    const form = (count: number): ReactElement => (
+      <ActionSheetPresenterContext value={present}>
+        {sharedStack(
+          <SystemHeaderSheet visible title="Neu" onClose={onClose}>
+            <NativeForm
+              onSubmit={noop}
+              {...(dirtyBy === "count"
+                ? { unsavedCount: count }
+                : { hasUnsavedChanges: count > 0 })}
+              actions={<NativeButton type="submit">Anlegen</NativeButton>}
+            >
+              <span>Inhalt</span>
+            </NativeForm>
+          </SystemHeaderSheet>,
+        )}
+      </ActionSheetPresenterContext>
+    );
+    return { present, view: render(form(unsavedCount)) };
+  }
+
+  function pressCross(): void {
+    const latest = fake.headerOptions.findLast(
+      (options) => options.unstable_headerLeftItems !== undefined,
+    );
+    act(() => latest?.unstable_headerLeftItems?.()[0]?.onPress());
+  }
+
+  function swipeAllowed(): boolean | undefined {
+    return fake.headerOptions.findLast((options) => options.gestureEnabled !== undefined)
+      ?.gestureEnabled;
+  }
+
+  test("the cross asks first, keeping the edits closes nothing, discarding closes", async () => {
+    const onClose = mock(() => {});
+    const { present } = renderFormSheet(2, onClose);
+    await settle();
+    pressCross();
+    expect(present).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    act(() => present.mock.calls[0]?.[1](1));
+    expect(onClose).not.toHaveBeenCalled();
+    act(() => present.mock.calls[0]?.[1](0));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  test("an action form, which has no unsaved count, asks too once it reports unsaved input", async () => {
+    const onClose = mock(() => {});
+    const { present } = renderFormSheet(1, onClose, "flag");
+    await settle();
+    pressCross();
+    expect(present).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(swipeAllowed()).toBe(false);
+  });
+
+  test("the pull-down is switched off while edits are open", async () => {
+    renderFormSheet(1, noop);
+    await settle();
+    expect(swipeAllowed()).toBe(false);
+  });
+
+  test("without edits the cross closes at once and the pull-down stays on", async () => {
+    const onClose = mock(() => {});
+    const { present } = renderFormSheet(0, onClose);
+    await settle();
+    pressCross();
+    expect(present).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(swipeAllowed()).toBe(true);
+  });
+
+  test("after the form is sent the caller closes the sheet without a question", async () => {
+    const onClose = mock(() => {});
+    const { present, view } = renderFormSheet(1, onClose);
+    await settle();
+    view.rerender(
+      <ActionSheetPresenterContext value={present}>
+        {sharedStack(
+          <SystemHeaderSheet visible={false} title="Neu" onClose={onClose}>
+            <span />
+          </SystemHeaderSheet>,
+        )}
+      </ActionSheetPresenterContext>,
+    );
+    await settle();
+    expect(present).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

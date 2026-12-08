@@ -90,4 +90,5 @@ export {
   systemPlaceholderLabel,
   translatedOr,
 } from "./system-placeholders.ts";
+export { templateTitleKey, templateTitleSource } from "./template-title-key.ts";
 export { WebPreviewRenderer } from "./web-preview-renderer.tsx";

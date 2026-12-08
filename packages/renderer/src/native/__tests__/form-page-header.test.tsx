@@ -404,3 +404,55 @@ describe("a form with a discard button next to save", () => {
     screen.getByTestId("b");
   });
 });
+
+describe("a form whose side actions are action buttons with a confirm dialog", () => {
+  const originalOs = Platform.OS;
+  beforeEach(() => {
+    Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
+  });
+  afterEach(() => {
+    Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
+  });
+
+  test("every one is a row at the end and the footer is gone", async () => {
+    const { RenderEditActionButton } = await import(
+      "../../components/render-edit-action-button.tsx"
+    );
+    const renew = mock(() => {});
+    const noDialog = (): ReactNode => null;
+    const action = (id: string, label: string, onPress: () => void, style?: "danger") => (
+      <RenderEditActionButton
+        key={id}
+        action={{ id, label, onPress, ...(style !== undefined && { style }) }}
+        Button={NativeButton}
+        Dialog={noDialog}
+        onError={() => {}}
+      />
+    );
+    renderOnPage(
+      <NativeForm
+        onSubmit={() => {}}
+        unsavedCount={0}
+        actions={
+          <NativeButton type="submit" testId="save">
+            Speichern
+          </NativeButton>
+        }
+        secondaryActions={
+          <>
+            {action("renew", "Secret erneuern", renew)}
+            {action("delete", "Löschen", () => {}, "danger")}
+          </>
+        }
+      >
+        <span>Inhalt</span>
+      </NativeForm>,
+    );
+    expect(screen.queryByTestId("form-footer")).toBeNull();
+    const rows = screen.getByTestId("form-action-rows");
+    expect(rows.contains(screen.getByTestId("render-edit-action-renew"))).toBe(true);
+    expect(rows.contains(screen.getByTestId("render-edit-action-delete"))).toBe(true);
+    await userEvent.setup().click(screen.getByTestId("render-edit-action-renew"));
+    expect(renew).toHaveBeenCalledTimes(1);
+  });
+});

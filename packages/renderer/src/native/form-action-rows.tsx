@@ -1,41 +1,54 @@
-import { isValidElement, type ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { isValidElement, type ReactElement, type ReactNode } from "react";
+import { StyleSheet, View } from "react-native";
+import { RenderEditActionButton } from "../components/render-edit-action-button.tsx";
+import { FooterStartGroup } from "../components/render-edit-header-actions.tsx";
 import type { ButtonProps } from "../primitives.tsx";
+import { ActionRowLookContext } from "./field-context.ts";
 import { flattenChildren } from "./layout-helpers.tsx";
-import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { radiusScale } from "./palette.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 export type FormActionRow = {
   readonly key: string;
-  readonly label: string;
-  readonly destructive: boolean;
-  readonly disabled: boolean;
-  readonly testId: string | undefined;
-  readonly onPress: () => void;
+  readonly node: ReactElement;
 };
 
-/** The rows of a set of plain text buttons; undefined as soon as one node is anything else, so it stays in the footer. */
-export function formActionRowsOf(actions: ReactNode): readonly FormActionRow[] | undefined {
-  const rows: FormActionRow[] = [];
-  for (const [index, node] of flattenChildren(actions).entries()) {
-    if (!isValidElement<ButtonProps>(node)) return undefined;
-    const { children, variant, disabled, loading, onClick, testId } = node.props;
-    if (typeof children !== "string") return undefined;
-    rows.push({
-      key: testId ?? String(index),
-      label: children,
-      destructive: variant === "danger" || variant === "danger-ghost",
-      disabled: disabled === true || loading === true,
-      testId,
-      onPress: () => void onClick?.(),
-    });
+const FOOTER_HINT_TEST_ID = "render-edit-footer-hint";
+
+type ActionNodeProps = {
+  readonly children?: ButtonProps["children"] | ReactNode;
+  readonly testId?: string;
+};
+
+/** The action nodes of a form as rows; undefined as soon as one node is no button, so the form keeps its footer. */
+function rowNodesOf(actions: ReactNode): readonly ReactElement[] | undefined {
+  const rows: ReactElement[] = [];
+  for (const node of flattenChildren(actions)) {
+    if (!isValidElement<ActionNodeProps>(node)) return undefined;
+    if (node.type === FooterStartGroup) {
+      const inner = rowNodesOf(node.props.children);
+      if (inner === undefined) return undefined;
+      rows.push(...inner);
+      continue;
+    }
+    // The hint is a sentence beside the buttons of a wide footer; a phone hides it too.
+    if (node.props.testId === FOOTER_HINT_TEST_ID) continue;
+    if (node.type !== RenderEditActionButton && typeof node.props.children !== "string") {
+      return undefined;
+    }
+    rows.push(node);
   }
   return rows;
 }
 
-const rowStyles = createThemedStyles((colors) => {
-  const font = fontFamilyStyle(colors.fontFamily);
-  return StyleSheet.create({
+/** The rows of a form's text buttons and action buttons; undefined as soon as one node is anything else, so it stays in the footer. */
+export function formActionRowsOf(actions: ReactNode): readonly FormActionRow[] | undefined {
+  const nodes = rowNodesOf(actions);
+  return nodes?.map((node, index) => ({ key: node.key ?? String(index), node }));
+}
+
+const rowStyles = createThemedStyles((colors) =>
+  StyleSheet.create({
     card: {
       marginTop: 16,
       backgroundColor: colors.card,
@@ -44,13 +57,9 @@ const rowStyles = createThemedStyles((colors) => {
       borderColor: colors.borderRow,
       overflow: "hidden",
     },
-    row: { minHeight: 44, alignItems: "center", justifyContent: "center", paddingVertical: 12 },
     separated: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderRow },
-    label: { fontSize: 17, color: colors.primary, ...font },
-    destructiveLabel: { color: colors.destructive },
-    dim: { opacity: 0.5 },
-  });
-});
+  }),
+);
 
 /** Side actions as a grouped card at the end of the form, like "Delete Contact" in the system apps. */
 export function FormActionRows({ rows }: { readonly rows: readonly FormActionRow[] }): ReactNode {
@@ -58,20 +67,13 @@ export function FormActionRows({ rows }: { readonly rows: readonly FormActionRow
   if (rows.length === 0) return null;
   return (
     <View testID="form-action-rows" style={styles.card}>
-      {rows.map((row, index) => (
-        <Pressable
-          key={row.key}
-          role="button"
-          testID={row.testId}
-          disabled={row.disabled}
-          onPress={row.onPress}
-          style={[styles.row, index > 0 && styles.separated, row.disabled && styles.dim]}
-        >
-          <Text style={[styles.label, row.destructive && styles.destructiveLabel]}>
-            {row.label}
-          </Text>
-        </Pressable>
-      ))}
+      <ActionRowLookContext value>
+        {rows.map((row, index) => (
+          <View key={row.key} style={index > 0 ? styles.separated : undefined}>
+            {row.node}
+          </View>
+        ))}
+      </ActionRowLookContext>
     </View>
   );
 }

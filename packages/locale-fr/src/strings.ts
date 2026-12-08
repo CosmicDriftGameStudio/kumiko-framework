@@ -1100,6 +1100,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.list.filter.reset": "Réinitialiser",
   "kumiko.list.filter.toggle": "Filtres",
   "kumiko.list.no-entries": "Aucune entrée.",
+  "kumiko.list.no-results": "Aucun résultat pour « {query} »",
   "kumiko.list.related-list-truncated":
     "Affichage des {count} premières entrées. D'autres sont disponibles mais non chargées — cette liste n'est pas paginée.",
   "kumiko.list.row-actions.more": "Plus d'actions",

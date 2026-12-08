@@ -1084,6 +1084,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.list.filter.reset": "Reimposta",
   "kumiko.list.filter.toggle": "Filtri",
   "kumiko.list.no-entries": "Nessuna voce.",
+  "kumiko.list.no-results": "Nessun risultato per «{query}»",
   "kumiko.list.related-list-truncated":
     "Vengono mostrate le prime {count} voci. Ce ne sono altre disponibili ma non caricate: questo elenco non è paginato.",
   "kumiko.list.row-actions.more": "Altre azioni",

@@ -1,3 +1,4 @@
+import { templateTitleSource } from "@cosmicdrift/kumiko-bundled-features/template-resolver/web";
 import type { Translate } from "@cosmicdrift/kumiko-renderer/headless";
 import { EMPTY_VALUE_PLACEHOLDER, pluralKey } from "@cosmicdrift/kumiko-renderer/headless";
 import { DEFAULT_LAYOUT_SLUG } from "./constants.ts";
@@ -14,8 +15,6 @@ export function variableLabelText(t: Translate, name: string, label: string | un
   return label === undefined ? name : translateOrRaw(t, label, label);
 }
 
-const NOTIFICATION_SLUG = /^([^:]+):notify:([^:]+)$/;
-
 // A seeded system template may store an i18n key as its title; plain text stays as typed.
 export function templateTitleText(t: Translate, title: string): string {
   return translateOrRaw(t, title, title);
@@ -27,10 +26,8 @@ export function templateTitle(
   t: Translate,
   row: Pick<OverviewRowView, "title" | "slug" | "kind">,
 ): string {
-  if (row.title !== row.slug) return templateTitleText(t, row.title);
-  const match = row.kind === "mail" ? NOTIFICATION_SLUG.exec(row.slug) : null;
-  if (match === null) return row.slug;
-  return usageParts(t, { feature: match[1] ?? "", notification: match[2] ?? "" }).notification;
+  const source = templateTitleSource(row);
+  return source === null ? row.slug : translateOrRaw(t, source.key, source.fallback);
 }
 
 export function usageParts(
