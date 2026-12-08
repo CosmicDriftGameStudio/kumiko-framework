@@ -141,6 +141,7 @@ function buildFormHeadingProps<TValues extends FormValues, TCtx>(
       showsSubtitleUnderTitle(model) && { subtitle: titles.formSubtitle }),
     ...(layout.isScreenForm && { screenForm: true }),
     ...(unsavedCount !== undefined && (unsavedCount > 0 || hasDirtyFooter) && { unsavedCount }),
+    ...(footer.hasUnsavedInput && { hasUnsavedChanges: true }),
     ...(titles.sectionNavItems.length > 0 && { sectionNav: titles.sectionNavItems }),
     ...(titles.stepRail && { sideRail: renderWizardSideRail(model) }),
     ...(sidebar !== undefined && { sidebar }),

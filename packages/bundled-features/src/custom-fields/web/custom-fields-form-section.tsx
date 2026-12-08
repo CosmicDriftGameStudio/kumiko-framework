@@ -13,6 +13,7 @@ import {
   useDispatcher,
   useExtensionFormSubmit,
   useLocale,
+  useOnKeyChange,
   usePrimitives,
   useQuery,
   useTranslation,
@@ -39,10 +40,34 @@ type FieldDefinitionListResponse = {
   readonly rows: readonly FieldDefinitionRow[];
 };
 
+function useEntityFieldDefinitions({
+  entityName,
+  reportEmpty,
+}: {
+  readonly entityName: string;
+  readonly reportEmpty: ((empty: boolean) => void) | undefined;
+}): {
+  readonly query: ReturnType<typeof useQuery<FieldDefinitionListResponse>>;
+  readonly matchingFields: readonly FieldDefinitionRow[];
+  readonly isLoading: boolean;
+  readonly hasNoDefinitions: boolean;
+} {
+  const query = useQuery<FieldDefinitionListResponse>(CustomFieldsQueries.fieldDefinitionList, {});
+  const matchingFields = (query.data?.rows ?? [])
+    .filter((f) => f.entityName === entityName)
+    .slice()
+    .sort((a, b) => a.displayOrder - b.displayOrder);
+  const isLoading = query.loading && query.data === null;
+  const hasNoDefinitions = !isLoading && !query.error && matchingFields.length === 0;
+  useOnKeyChange(isLoading ? null : hasNoDefinitions, (empty) => reportEmpty?.(empty));
+  return { query, matchingFields, isLoading, hasNoDefinitions };
+}
+
 export function CustomFieldsFormSection({
   entityName,
   entityId,
   initialValues,
+  reportEmpty,
 }: {
   readonly entityName: string;
   readonly entityId: string | null;
@@ -51,16 +76,17 @@ export function CustomFieldsFormSection({
    * would not show existing values while editing. `pending` tracks only
    * changes, so the Save button remains disabled until the first edit. */
   readonly initialValues?: Readonly<Record<string, unknown>>;
+  /** Called with true when the entity has no definitions, so the host drops the whole section. */
+  readonly reportEmpty?: (empty: boolean) => void;
 }): ReactNode {
-  const { Banner, Button, Field, Input, Text } = usePrimitives();
+  const { Banner, Button, Field, FillContainer, Input, Text } = usePrimitives();
   const t = useTranslation();
   const appLocale = useLocale().locale();
   const dispatcher = useDispatcher();
-  const query = useQuery<FieldDefinitionListResponse>(
-    CustomFieldsQueries.fieldDefinitionList,
-    {},
-    { enabled: entityId !== null },
-  );
+  const { query, matchingFields, isLoading, hasNoDefinitions } = useEntityFieldDefinitions({
+    entityName,
+    reportEmpty,
+  });
   const [pending, setPending] = useState<Readonly<Record<string, string>>>({});
   const [saving, setSaving] = useState(false);
   const [errorKey, setErrorKey] = useState<string | null>(null);
@@ -70,10 +96,6 @@ export function CustomFieldsFormSection({
   // false. Dirty means differing from the SAVED value (not from ""); otherwise
   // clearing an existing value would be invisible and skipped instead of
   // cleared.
-  const matchingFields = (query.data?.rows ?? [])
-    .filter((f) => f.entityName === entityName)
-    .slice()
-    .sort((a, b) => a.displayOrder - b.displayOrder);
   const initialDisplay = (field: (typeof matchingFields)[number]): string =>
     staleMoneyOf(field, initialValues?.[field.fieldKey]) === null
       ? displayValue(field.type, initialValues?.[field.fieldKey])
@@ -132,6 +154,7 @@ export function CustomFieldsFormSection({
     onSubmit: (ctx) => flushChanges(ctx.entityId),
   });
 
+  if (isLoading || hasNoDefinitions) return null;
   if (entityId === null) {
     return (
       <Banner variant="info" testId="custom-fields-form-create-mode">
@@ -139,24 +162,10 @@ export function CustomFieldsFormSection({
       </Banner>
     );
   }
-  if (query.loading && query.data === null) {
-    return (
-      <Banner variant="loading" testId="custom-fields-form-loading">
-        <Text>{t("custom-fields.form.loading")}</Text>
-      </Banner>
-    );
-  }
   if (query.error) {
     return (
       <Banner variant="error" testId="custom-fields-form-error">
         <Text>{t(query.error.i18nKey, query.error.i18nParams)}</Text>
-      </Banner>
-    );
-  }
-  if (matchingFields.length === 0) {
-    return (
-      <Banner variant="info" testId="custom-fields-form-empty">
-        <Text>{t("custom-fields.form.empty", { entityName })}</Text>
       </Banner>
     );
   }
@@ -175,7 +184,7 @@ export function CustomFieldsFormSection({
   };
 
   return (
-    <div data-testid="custom-fields-form-section">
+    <FillContainer testId="custom-fields-form-section">
       {matchingFields.map((field) => {
         const staleMoney = staleMoneyOf(field, initialValues?.[field.fieldKey]);
         return (
@@ -212,7 +221,7 @@ export function CustomFieldsFormSection({
           <Text>{t(errorKey)}</Text>
         </Banner>
       )}
-    </div>
+    </FillContainer>
   );
 
   function renderInputFor(

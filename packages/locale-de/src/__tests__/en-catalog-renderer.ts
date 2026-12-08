@@ -287,6 +287,7 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.list.filter.reset": "Reset",
   "kumiko.list.filter.toggle": "Filters",
   "kumiko.list.no-entries": "No entries.",
+  "kumiko.list.no-results": "No results for “{query}”",
   "kumiko.list.related-list-truncated":
     "Showing the first {count} entries. More are available but not loaded — this list does not paginate.",
   "kumiko.list.row-actions.more": "More actions",

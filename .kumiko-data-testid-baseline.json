@@ -10,7 +10,6 @@
     "packages/bundled-features/src/billing-foundation/web/plan-switch-confirm-dialog.tsx": 1,
     "packages/bundled-features/src/cap-overview/web/cap-cards-panel.tsx": 2,
     "packages/bundled-features/src/compliance-profiles/web/compliance-profile-catalog.tsx": 1,
-    "packages/bundled-features/src/custom-fields/web/custom-fields-form-section.tsx": 1,
     "packages/bundled-features/src/folders/web/folder-manager.tsx": 8,
     "packages/bundled-features/src/folders/web/folder-section.tsx": 1,
     "packages/bundled-features/src/notes-history/web/notes-section.tsx": 3,

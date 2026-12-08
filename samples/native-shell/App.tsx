@@ -1,3 +1,4 @@
+import { customFieldsClient } from "@cosmicdrift/kumiko-bundled-features/custom-fields/web";
 import { localeDeClient } from "@cosmicdrift/kumiko-locale-de/web";
 import { localeEsClient } from "@cosmicdrift/kumiko-locale-es/web";
 import { localeFrClient } from "@cosmicdrift/kumiko-locale-fr/web";
@@ -17,7 +18,11 @@ const styles = StyleSheet.create({
 
 const SYSTEM_CONTROLS = { ...iosSystemControls, ...deviceControls, Symbol: SystemSymbol };
 
+// The renderer cannot import bundled features (they import it), so the shell hands in the framework's own sections.
+const CUSTOM_FIELDS = customFieldsClient();
+
 const TRANSLATIONS = [
+  ...(CUSTOM_FIELDS.translations === undefined ? [] : [CUSTOM_FIELDS.translations]),
   localeDeClient().translations,
   localeEsClient().translations,
   localeFrClient().translations,
@@ -38,6 +43,7 @@ export function App(): ReactNode {
       appName={APP_NAME}
       appTheme={APP_THEME}
       translations={TRANSLATIONS}
+      extensionSections={CUSTOM_FIELDS.extensionSectionComponents}
       systemControls={SYSTEM_CONTROLS}
       onGapLine={logGapLine}
       {...(LOCALE !== undefined && { locale: LOCALE })}

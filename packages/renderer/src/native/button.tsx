@@ -1,6 +1,7 @@
 import { type ReactNode, useContext } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, type TextStyle } from "react-native";
 import type { ButtonProps } from "../primitives.tsx";
+import { ActionRowLookContext, GroupToggleLookContext } from "./field-context.ts";
 import { FormSubmitContext } from "./form-submit-context.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { SheetHeaderContext } from "./sheet-header-context.ts";
@@ -22,6 +23,15 @@ const buttonStyles = createThemedStyles((colors) => {
     icon: { height: 36, width: 36 },
     full: { alignSelf: "stretch", width: "100%" },
     dim: { opacity: 0.5 },
+    groupToggle: {
+      alignSelf: "stretch",
+      minHeight: 44,
+      justifyContent: "flex-start",
+      paddingHorizontal: 16,
+      borderRadius: 0,
+    },
+    actionRow: { alignSelf: "stretch", minHeight: 44, paddingVertical: 12, borderRadius: 0 },
+    rowLabel: { fontSize: 17, fontWeight: "400" },
     label: { fontSize: 14, fontWeight: "500", ...fontFamilyStyle(colors.fontFamily) },
     underline: { textDecorationLine: "underline" },
     primary: { backgroundColor: colors.primary },
@@ -78,8 +88,45 @@ export const FORM_DISCARD_TEST_ID = "render-edit-discard";
 // A sheet has its own cancel in the header, so the form's cancel would be a second one.
 export function NativeButton(props: ButtonProps): ReactNode {
   const inSheet = useContext(SheetHeaderContext) !== undefined;
+  const GroupRow = useContext(GroupToggleLookContext);
   if (inSheet && props.testId === FORM_CANCEL_TEST_ID) return null;
-  return <PlainButton {...props} />;
+  const button = <PlainButton {...props} />;
+  // A group's own toggle is the last row of that group's card.
+  return GroupRow !== undefined && props.variant === "secondary" ? (
+    <GroupRow>{button}</GroupRow>
+  ) : (
+    button
+  );
+}
+
+const DANGER_VARIANTS: readonly Variant[] = ["danger", "danger-ghost"];
+
+// A form's own group toggle and its end-of-form action rows read as text lines, not as boxed buttons.
+function useSurroundingLook(
+  declared: Variant,
+  styles: { readonly groupToggle: object; readonly actionRow: object; readonly rowLabel: object },
+): {
+  readonly variant: Variant;
+  readonly buttonStyle: object | undefined;
+  readonly labelStyle: object | undefined;
+  readonly keepsOwnSize: boolean;
+} {
+  const asGroupToggle =
+    useContext(GroupToggleLookContext) !== undefined && declared === "secondary";
+  if (useContext(ActionRowLookContext)) {
+    return {
+      variant: DANGER_VARIANTS.includes(declared) ? "danger-ghost" : "ghost",
+      buttonStyle: styles.actionRow,
+      labelStyle: styles.rowLabel,
+      keepsOwnSize: true,
+    };
+  }
+  return {
+    variant: asGroupToggle ? "ghost" : declared,
+    buttonStyle: asGroupToggle ? styles.groupToggle : undefined,
+    labelStyle: asGroupToggle ? styles.rowLabel : undefined,
+    keepsOwnSize: asGroupToggle,
+  };
 }
 
 function PlainButton({
@@ -87,7 +134,7 @@ function PlainButton({
   type,
   disabled,
   loading,
-  variant = "primary",
+  variant: declaredVariant = "primary",
   size = "md",
   ariaLabel,
   pressed,
@@ -98,6 +145,8 @@ function PlainButton({
 }: ButtonProps): ReactNode {
   const { styles, variantStyle, labelColor } = useThemedStyles(buttonStyles);
   const colors = useNativeTheme();
+  const look = useSurroundingLook(declaredVariant, styles);
+  const { variant } = look;
   const submitForm = useContext(FormSubmitContext);
   const blocked = disabled === true || loading === true;
   const press = (): void | Promise<void> => {
@@ -109,6 +158,7 @@ function PlainButton({
     ...styles.label,
     color: pressed === true ? colors.primary : labelColor[variant],
     ...(variant === "link" ? styles.underline : {}),
+    ...look.labelStyle,
   };
   // No native icon set yet: icons are not rendered.
   const content =
@@ -117,7 +167,8 @@ function PlainButton({
     ) : (
       children
     );
-  const sized = variant === "link" || variant === "plain" ? undefined : styles[size];
+  const sized =
+    look.keepsOwnSize || variant === "link" || variant === "plain" ? undefined : styles[size];
   return (
     <Pressable
       role="button"
@@ -133,6 +184,7 @@ function PlainButton({
         variantStyle[variant],
         pressed === true ? styles.pressedTint : undefined,
         width === "full" ? styles.full : undefined,
+        look.buttonStyle,
         blocked ? styles.dim : undefined,
       ]}
     >

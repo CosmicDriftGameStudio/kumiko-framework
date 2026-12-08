@@ -580,8 +580,6 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "custom-fields.errors.saveFailed": "Salvataggio non riuscito.",
   "custom-fields.form.createMode":
     "Salva prima l'entità per aggiungere valori ai campi personalizzati.",
-  "custom-fields.form.empty": "Nessun campo personalizzato definito per «{entityName}».",
-  "custom-fields.form.loading": "Caricamento…",
   "custom-fields.form.save": "Salva i campi personalizzati",
   "custom-fields.form.saving": "Salvataggio…",
   "custom-fields.form.moneyStoredInOtherCurrency":
@@ -1084,6 +1082,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.list.filter.reset": "Reimposta",
   "kumiko.list.filter.toggle": "Filtri",
   "kumiko.list.no-entries": "Nessuna voce.",
+  "kumiko.list.no-results": "Nessun risultato per «{query}»",
   "kumiko.list.related-list-truncated":
     "Vengono mostrate le prime {count} voci. Ce ne sono altre disponibili ma non caricate: questo elenco non è paginato.",
   "kumiko.list.row-actions.more": "Altre azioni",

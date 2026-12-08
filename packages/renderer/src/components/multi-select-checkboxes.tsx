@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, useContext } from "react";
 import type { EditFieldViewModel } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";
 import { usePrimitives } from "../primitives.tsx";
@@ -9,6 +9,9 @@ export type MultiSelectCheckboxOption = {
   readonly description?: string;
   readonly disabled?: boolean;
 };
+
+/** A platform that draws the options as one card of rows puts "select all" as the last row of that list; the web keeps it above. */
+export const ToggleInsideListContext = createContext(false);
 
 export type MultiSelectCheckboxesProps = {
   readonly field: EditFieldViewModel;
@@ -31,6 +34,7 @@ export function MultiSelectCheckboxes({
   onChange,
 }: MultiSelectCheckboxesProps): ReactNode {
   const { Grid, GridCell, Field, Input, Button } = usePrimitives();
+  const toggleInsideList = useContext(ToggleInsideListContext);
   const t = useTranslation();
   const disabled = field.readOnly;
   const selected = new Set(value);
@@ -61,20 +65,24 @@ export function MultiSelectCheckboxes({
     emitOrdered(allSelected ? new Set() : new Set(options.map((opt) => opt.value)));
   };
 
+  const toggle = (
+    <Button
+      type="button"
+      variant="secondary"
+      size="sm"
+      disabled={disabled}
+      onClick={toggleAll}
+      testId={`${id}-select-all`}
+    >
+      {allSelected
+        ? t("kumiko.field.multiSelect.deselect-all")
+        : t("kumiko.field.multiSelect.select-all")}
+    </Button>
+  );
+
   return (
     <>
-      <Button
-        type="button"
-        variant="secondary"
-        size="sm"
-        disabled={disabled}
-        onClick={toggleAll}
-        testId={`${id}-select-all`}
-      >
-        {allSelected
-          ? t("kumiko.field.multiSelect.deselect-all")
-          : t("kumiko.field.multiSelect.select-all")}
-      </Button>
+      {toggleInsideList ? null : toggle}
       <Grid
         columns={field.columns ?? 2}
         testId={`${id}-checkboxes`}
@@ -102,6 +110,7 @@ export function MultiSelectCheckboxes({
             </Field>
           </GridCell>
         ))}
+        {toggleInsideList ? <GridCell>{toggle}</GridCell> : null}
       </Grid>
     </>
   );

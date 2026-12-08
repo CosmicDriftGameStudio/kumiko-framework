@@ -1,5 +1,8 @@
-import { createContext, type RefObject } from "react";
+import { type ComponentType, createContext, type ReactNode, type RefObject } from "react";
 import type { HostInstance } from "react-native";
+
+/** Set by a grid cell with `onFieldBlur`: text controls inside it call it when they lose focus. */
+export const FieldBlurContext = createContext<(() => void) | undefined>(undefined);
 
 /** Set by NativeField: the label of the field, for the control inside it. */
 export const FieldLabelContext = createContext<string | undefined>(undefined);
@@ -12,7 +15,16 @@ export type ErrorFieldRegistry = {
 /** Set by NativeForm: fields with an error register so the form can scroll to the first one. */
 export const ErrorFieldRegistryContext = createContext<ErrorFieldRegistry | undefined>(undefined);
 
-export type FieldShape = "line" | "area" | "choice" | "switch";
+/** "group": the control is a whole group of rows (a checkbox list), so the field draws no card around it. */
+export type FieldShape = "line" | "area" | "choice" | "switch" | "group";
+
+/** Set around a row group: its own toggle ("Select all") becomes an accent text row, drawn by this component as the last row of the group's card. */
+export const GroupToggleLookContext = createContext<
+  ComponentType<{ readonly children: ReactNode }> | undefined
+>(undefined);
+
+/** Set around an action in the rows at the end of a form: a button there is a full-width text line. */
+export const ActionRowLookContext = createContext(false);
 
 export type FieldChrome = {
   readonly shape: FieldShape;
@@ -20,6 +32,8 @@ export type FieldChrome = {
   readonly labelId: string;
   readonly required: boolean;
   readonly hasError: boolean;
+  /** What an empty value reads when it inherits: the grey placeholder in the value area. */
+  readonly placeholder?: string;
   /** The row's name carries the "changed" marker, so a changed field keeps its row form. */
   readonly changed?: { readonly testId: string | undefined };
 };

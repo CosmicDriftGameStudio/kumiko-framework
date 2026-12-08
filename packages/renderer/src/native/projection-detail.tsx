@@ -5,14 +5,12 @@ import type { FeatureSchema } from "../app/feature-schema.ts";
 import type { ProjectionDetailScreenWithTarget } from "../app/projection-detail-states.tsx";
 import { RelatedListSection } from "../components/related-list-section.tsx";
 import type { RenderEditAction } from "../components/render-edit.tsx";
-import {
-  needsActionConfirm,
-  RenderEditActionButton,
-} from "../components/render-edit-action-button.tsx";
+import { RenderEditActionButton } from "../components/render-edit-action-button.tsx";
 import type { EditSectionViewModel } from "../headless/index.ts";
 import type { DataTableRowAction } from "../primitives.tsx";
 import { PrimitivesProvider, usePrimitives } from "../primitives.tsx";
 import { type DetailSectionTarget, OpenDetailSectionContext } from "./detail-section-context.ts";
+import { isNavBarEditAction } from "./nav-bar-edit-action.ts";
 import { ReportGap } from "./placeholders.tsx";
 import { type NativeDetailModel, useNativeDetailModel } from "./projection-detail-model.tsx";
 import {
@@ -45,16 +43,6 @@ function rowActionOf(action: RenderEditAction): DataTableRowAction {
     ...(action.disabled === true && { isDisabled: () => true }),
     ...(action.typeToConfirm !== undefined && { typeToConfirm: () => action.typeToConfirm ?? "" }),
   };
-}
-
-// The one plain edit action goes to the navigation bar like Contacts' "Edit"; it is marked by the pencil icon.
-function isNavBarEditAction(action: RenderEditAction): boolean {
-  return (
-    action.icon === "pencil" &&
-    action.style !== "danger" &&
-    !needsActionConfirm(action) &&
-    action.typeToConfirm === undefined
-  );
 }
 
 function HeaderActions({

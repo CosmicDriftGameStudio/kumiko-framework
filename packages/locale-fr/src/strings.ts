@@ -592,8 +592,6 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "custom-fields.errors.saveFailed": "Échec de l'enregistrement.",
   "custom-fields.form.createMode":
     "Enregistrez d'abord l'entité pour ajouter des valeurs de champs personnalisés.",
-  "custom-fields.form.empty": "Aucun champ personnalisé défini pour « {entityName} ».",
-  "custom-fields.form.loading": "Chargement…",
   "custom-fields.form.save": "Enregistrer les champs personnalisés",
   "custom-fields.form.saving": "Enregistrement…",
   "custom-fields.form.moneyStoredInOtherCurrency":
@@ -1100,6 +1098,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.list.filter.reset": "Réinitialiser",
   "kumiko.list.filter.toggle": "Filtres",
   "kumiko.list.no-entries": "Aucune entrée.",
+  "kumiko.list.no-results": "Aucun résultat pour « {query} »",
   "kumiko.list.related-list-truncated":
     "Affichage des {count} premières entrées. D'autres sont disponibles mais non chargées — cette liste n'est pas paginée.",
   "kumiko.list.row-actions.more": "Plus d'actions",

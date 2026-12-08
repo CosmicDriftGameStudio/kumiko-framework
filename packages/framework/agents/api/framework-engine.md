@@ -950,7 +950,10 @@ interface FieldFormatRegistry {
     maximumFractionDigits?: number;
   };
   enumOption: { keyPrefix: string; optionsOf?: never; tones?: Readonly<Partial<Record<string, SelectOptionTone>>>; } | { optionsOf: string; keyPrefix?: never; tones?: Readonly<Partial<Record<string, SelectOptionTone>>>; };
-  i18nText: Record<never, never>; // Value is a `DashboardI18nText` (`{ i18nKey, i18nParams }`) a query built server-side, or a plain i18n key, translated in the user's language.
+  i18nText: {
+    field?: string; // Native list cells only: the row field that holds the key, for a column whose own value is not it.
+    fallbackField?: string; // Native list cells only: the row field whose text shows when the key has no translation.
+  }; // Value is a `DashboardI18nText` (`{ i18nKey, i18nParams }`) a query built server-side, or a plain i18n key, translated in the user's language.
   chips: Record<never, never>; // A list of names (`string[]`) drawn as one neutral pill per entry in list cells; elsewhere the entries are joined with ", ".
   json: {
     indent?: number;

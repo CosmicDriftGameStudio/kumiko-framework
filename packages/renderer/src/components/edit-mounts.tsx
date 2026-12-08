@@ -3,6 +3,7 @@ import { type ReactNode, useCallback, useEffect, useState } from "react";
 import {
   extensionSectionName,
   useExtensionSectionComponent,
+  useExtensionSectionHint,
   useExtensionSectionOrFallback,
 } from "../app/extension-sections.tsx";
 import { rendererWarn } from "../dev-console.ts";
@@ -52,6 +53,7 @@ export function ExtensionSectionMount({
   const [empty, setEmpty] = useState(false);
   const name = extensionSectionName(section.component);
   const Component = useExtensionSectionOrFallback(name);
+  const hint = useExtensionSectionHint(name, section.component);
   const reportStepComplete = useCallback(
     (complete: boolean) => {
       if (stepKey !== undefined) onReportStepComplete?.(stepKey, complete);
@@ -101,6 +103,7 @@ export function ExtensionSectionMount({
       {...(reloadHost !== undefined && { reloadHost })}
       {...(onReportStepComplete !== undefined && { reportStepComplete })}
       reportEmpty={setEmpty}
+      hint={hint}
     />
   );
   // Same reasoning as the placeholder branch above: tabs mode's outer Card

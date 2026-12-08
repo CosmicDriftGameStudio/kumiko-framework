@@ -1,9 +1,17 @@
 import { type ReactNode, useContext, useEffect } from "react";
-import { ActivityIndicator, FlatList, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { useOptionalLocale, useTranslation } from "../i18n.tsx";
 import type { DataTableProps } from "../primitives.tsx";
 import { InsetListContext } from "./detail-section-context.ts";
-import { createButtonSpec, searchSpecOf, splitCreateAction } from "./list-header.tsx";
+import { EmptyStateLayout } from "./empty-state.tsx";
+import {
+  type CreateAction,
+  createButtonSpec,
+  runCreateAction,
+  searchSpecOf,
+  searchTextOf,
+  splitCreateAction,
+} from "./list-header.tsx";
 import { needsPager, PagerFooter } from "./list-pager.tsx";
 import { ListRow } from "./list-row.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
@@ -40,7 +48,7 @@ const tableStyles = createThemedStyles((colors) => {
       gap: 8,
     },
     toolbarTitle: { fontSize: 15, fontWeight: "600", color: colors.foreground, ...font },
-    empty: { alignItems: "center", padding: 32 },
+    emptyCreate: { fontSize: 17, color: colors.primary, ...font },
     note: { fontSize: 13, color: colors.mutedForeground, textAlign: "center", ...font },
   });
 });
@@ -91,6 +99,8 @@ function useScreenListHeader(props: DataTableProps): {
   readonly end: ReactNode;
   readonly hasToolbar: boolean;
   readonly startInList: ReactNode;
+  readonly searchText: string;
+  readonly create: CreateAction | undefined;
 } {
   const headerTitle = useContext(ScreenTitleContext);
   const header = useContext(ScreenHeaderContext);
@@ -124,6 +134,8 @@ function useScreenListHeader(props: DataTableProps): {
     hasToolbar:
       toolbarTitle !== undefined || (search === undefined && toolbarStart !== undefined) || hasEnd,
     startInList: search === undefined ? toolbarStart : undefined,
+    searchText: searchTextOf(toolbarStart),
+    create,
   };
 }
 
@@ -134,7 +146,9 @@ export function NativeDataTable(props: DataTableProps): ReactNode {
   const t = useTranslation();
   const { rows, onReachEnd, loadingMore, hasMore } = props;
   const inset = useContext(InsetListContext);
-  const { toolbarTitle, end, startInList, hasToolbar } = useScreenListHeader(props);
+  const { toolbarTitle, end, startInList, hasToolbar, searchText, create } =
+    useScreenListHeader(props);
+  const reportFailure = useReportRowFailure();
   const reachesEnd = onReachEnd !== undefined && hasMore !== false && loadingMore !== true;
   // The list is the only native child of the screen: the large title collapses only when the scroll view is the first view.
   return (
@@ -153,11 +167,28 @@ export function NativeDataTable(props: DataTableProps): ReactNode {
         hasToolbar ? <ListToolbar title={toolbarTitle} start={startInList} end={end} /> : undefined
       }
       ListEmptyComponent={
-        <View style={styles.empty}>
-          {props.emptyState ?? (
-            <Text style={styles.toolbarTitle}>{t("kumiko.list.no-entries")}</Text>
-          )}
-        </View>
+        searchText === "" ? (
+          <EmptyStateLayout
+            symbol="inbox"
+            title={props.emptyState === undefined ? t("kumiko.list.no-entries") : undefined}
+          >
+            {props.emptyState}
+            {create === undefined || props.emptyState !== undefined ? null : (
+              <Pressable
+                role="button"
+                testID="list-empty-create"
+                onPress={() => runCreateAction(create, reportFailure)}
+              >
+                <Text style={styles.emptyCreate}>{create.label}</Text>
+              </Pressable>
+            )}
+          </EmptyStateLayout>
+        ) : (
+          <EmptyStateLayout
+            symbol="search"
+            title={t("kumiko.list.no-results", { query: searchText })}
+          />
+        )
       }
       ListFooterComponent={<ListFooter props={props} />}
       onEndReached={reachesEnd ? onReachEnd : undefined}

@@ -46,7 +46,7 @@ export function isMoneyValue(value: unknown): value is MoneyCellValue {
 //   - money → { amount, currency } formatted via Intl (not "[object Object]")
 //   - text/else -> toString
 
-const ISO_DATETIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})?$/;
+export const ISO_DATETIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})?$/;
 
 // Deduplicated per column key only (not per screen): a once-per-field-name
 // hint, so a second screen reusing the same field name stays silent.

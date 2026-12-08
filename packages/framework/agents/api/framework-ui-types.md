@@ -705,6 +705,9 @@ type ListTableSummaryRow = { // The query receives the list's current search, fi
   params?: Readonly<Record<string, unknown>>; // Extra payload keys merged over the list's own.
 };
 type ListToolbarActionsPlacement = (typeof LIST_TOOLBAR_ACTIONS_PLACEMENTS)[number];
+type NativeHintComponent = { // The declarative `native` branch of an extension section that only shows a note on the phone.
+  hint: string;
+};
 type NavBadgeDefinition = {
   query: string; // Qualified name of a query handler.
   field: string; // Field of the answer holding the number.
@@ -741,7 +744,7 @@ type ParsedRefTarget = {
 };
 type PlatformComponent = {
   react?: unknown;
-  native?: unknown;
+  native?: unknown; // An extension section may carry `{ hint: "<i18nKey>" }` here instead of a native component: the native app then draws the section title and the translated text as a footnote.
 };
 type ProjectionDetailAction = EntityEditAction | (RowActionDownload & { placement?: EntityEditActionPlacement; }); // An entry of `ProjectionDetailScreenDefinition.actions`: any record action, or a `download` that only a detail header can show.
 type ProjectionDetailInitialTab = { // One `initialTab` rule: `tab` is a section id of the layout.

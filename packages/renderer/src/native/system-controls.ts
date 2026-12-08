@@ -5,6 +5,7 @@ import { type ComponentType, createContext, type ReactNode, useContext } from "r
 /** Neutral symbol keys: the menu icon vocabulary plus the one the core draws itself; the binding maps them to its glyphs. */
 export type NativeSymbolName =
   | NavIconKey
+  | "globe"
   | "chevron-up-down"
   | "plus-circle-fill"
   | "x-circle-fill"

@@ -28,6 +28,7 @@ const formStyles = createThemedStyles((colors) => {
     scroll: { flex: 1 },
     content: { padding: SCREEN_PADDING, paddingBottom: 32, gap: 8 },
     header: { gap: 4 },
+    footnote: { marginTop: -4 },
     titleRow: {
       flexDirection: "row",
       alignItems: "center",
@@ -116,11 +117,14 @@ function FormFooter({
   );
 }
 
-function FormHeader({
-  title,
-  subtitle,
-  titleAction,
-}: Pick<FormProps, "title" | "subtitle" | "titleAction">): ReactNode {
+// The explanation sits under the fields like the footnote of a system settings group, not above them.
+function FormFootnote({ subtitle }: Pick<FormProps, "subtitle">): ReactNode {
+  const styles = useThemedStyles(formStyles);
+  if (!isRenderedNode(subtitle)) return null;
+  return <View style={styles.footnote}>{asText(subtitle, styles.subtitle)}</View>;
+}
+
+function FormHeader({ title, titleAction }: Pick<FormProps, "title" | "titleAction">): ReactNode {
   const styles = useThemedStyles(formStyles);
   const screenTitle = useContext(ScreenTitleContext);
   // The navigation header already names the screen.
@@ -128,22 +132,18 @@ function FormHeader({
     typeof title === "string" && screenTitle !== undefined && isSameName(title, screenTitle)
       ? undefined
       : title;
-  const hasHeader =
-    isRenderedNode(shownTitle) || isRenderedNode(subtitle) || isRenderedNode(titleAction);
+  const hasHeader = isRenderedNode(shownTitle) || isRenderedNode(titleAction);
   if (!hasHeader) return null;
   return (
     <View style={styles.header}>
-      {(isRenderedNode(shownTitle) || isRenderedNode(titleAction)) && (
-        <View style={styles.titleRow}>
-          {isRenderedNode(shownTitle) && (
-            <View role="heading" style={styles.titleWrap}>
-              {asText(shownTitle, styles.title)}
-            </View>
-          )}
-          {titleAction}
-        </View>
-      )}
-      {isRenderedNode(subtitle) && asText(subtitle, styles.subtitle)}
+      <View style={styles.titleRow}>
+        {isRenderedNode(shownTitle) && (
+          <View role="heading" style={styles.titleWrap}>
+            {asText(shownTitle, styles.title)}
+          </View>
+        )}
+        {titleAction}
+      </View>
     </View>
   );
 }
@@ -161,14 +161,10 @@ function FormSummary({ summary }: Pick<FormProps, "summary">): ReactNode {
   );
 }
 
-function FormGaps({
-  sectionNav,
-  sideRail,
-  sidebar,
-}: Pick<FormProps, "sectionNav" | "sideRail" | "sidebar">): ReactNode {
+// `sectionNav` is left out on purpose: system forms have no jump list, their sections scroll.
+function FormGaps({ sideRail, sidebar }: Pick<FormProps, "sideRail" | "sidebar">): ReactNode {
   return (
     <>
-      {sectionNav !== undefined && sectionNav.length > 0 && <ReportGap name="Form sectionNav" />}
       {isRenderedNode(sideRail) && <ReportGap name="Form sideRail" />}
       {isRenderedNode(sidebar) && <ReportGap name="Form sidebar" />}
     </>
@@ -187,9 +183,9 @@ export function NativeForm({
   headerRegion,
   titleAction,
   unsavedCount,
+  hasUnsavedChanges,
   summary,
   topBanner,
-  sectionNav,
   sideRail,
   sidebar,
   focusFirstErrorKey,
@@ -197,7 +193,13 @@ export function NativeForm({
   const styles = useThemedStyles(formStyles);
   const { scrollRef, registry } = useScrollToFirstError(focusFirstErrorKey);
   const pinned = stickyActions === true;
-  const placement = useFormBarPlacement({ actions, secondaryActions, unsavedCount, onSubmit });
+  const placement = useFormBarPlacement({
+    actions,
+    secondaryActions,
+    unsavedCount,
+    hasUnsavedChanges,
+    onSubmit,
+  });
   const { mainAction, sideActionRows } = placement;
   const screenName = useContext(ScreenTitleContext);
   const mainLabel = mainAction?.label;
@@ -218,10 +220,8 @@ export function NativeForm({
       <ErrorFieldRegistryContext value={registry}>
         <ShownNamesContext value={shownNames}>
           <View testID={testId} style={styles.root}>
-            {placement.onPage && (
-              <FormLeaveGuard dirty={(unsavedCount ?? 0) > 0 && mainAction?.loading !== true} />
-            )}
-            <FormGaps sectionNav={sectionNav} sideRail={sideRail} sidebar={sidebar} />
+            {placement.guardsLeave && <FormLeaveGuard dirty={placement.dirty} />}
+            <FormGaps sideRail={sideRail} sidebar={sidebar} />
             <ScrollView
               ref={scrollRef}
               style={styles.scroll}
@@ -231,10 +231,11 @@ export function NativeForm({
               automaticallyAdjustKeyboardInsets
             >
               {headerRegion}
-              <FormHeader title={title} subtitle={subtitle} titleAction={titleAction} />
+              <FormHeader title={title} titleAction={titleAction} />
               {topBanner}
               <FormSummary summary={summary} />
               <AllRequiredHintHiddenContext value>{children}</AllRequiredHintHiddenContext>
+              <FormFootnote subtitle={subtitle} />
               {sideActionRows !== undefined && <FormActionRows rows={sideActionRows} />}
               {!pinned && footer}
             </ScrollView>
@@ -359,11 +360,10 @@ export function NativeSection({
           actions={actions}
         />
       )}
-      {!wide && hintNode}
       <View style={[styles.fields, variant === "destructive" && styles.fieldsDestructive]}>
         {children}
       </View>
-      {wide && hintNode}
+      {hintNode}
     </View>
   );
 }

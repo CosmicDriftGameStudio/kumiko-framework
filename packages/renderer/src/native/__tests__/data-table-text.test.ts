@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { ListColumnViewModel, ListRowViewModel } from "../../headless/index.ts";
 
 await import("../test-setup/react-native-web-alias.ts");
-const { rowStatusTone } = await import("../data-table-text.ts");
+const { rowStatusTone, cellText, detailText, timeText } = await import("../data-table-text.ts");
 
 const status: ListColumnViewModel = {
   field: "status",
@@ -33,5 +33,87 @@ describe("rowStatusTone", () => {
 
   test("is undefined when nothing carries a tone", () => {
     expect(rowStatusTone([status], row, status, undefined)).toBeUndefined();
+  });
+});
+
+describe("cellText of raw values", () => {
+  const t = (key: string): string => key;
+  const textColumn: ListColumnViewModel = {
+    field: "value",
+    label: "Wert",
+    type: "text",
+    sortable: false,
+  };
+  const rowOf = (value: unknown): ListRowViewModel => ({ id: "1", values: { value } });
+
+  test("an array reads as a comma separated list with spaces", () => {
+    expect(cellText(rowOf(["Admin", "TenantAdmin"]), textColumn, "de-DE", t)).toBe(
+      "Admin, TenantAdmin",
+    );
+  });
+
+  test("an ISO string in a text column reads as the short date", () => {
+    expect(cellText(rowOf("2020-01-05T10:00:00.000Z"), textColumn, "de-DE", t)).toBe("05.01.20");
+  });
+
+  test("an ISO string of today reads as today in the detail", () => {
+    const at = "2026-12-08T10:14:30.910Z";
+    expect(detailText(rowOf(at), textColumn, "de-DE", t, Date.parse(at))).toStartWith(
+      "kumiko.timeline.today, ",
+    );
+  });
+
+  const translations: Readonly<Record<string, string>> = {
+    "roles.admin": "Administrator",
+    "notify.label": "Statusmeldung",
+  };
+  const translate = (key: string): string => translations[key] ?? key;
+
+  test("a native enumOption translates each array entry under the key prefix, an unknown one stays raw", () => {
+    const roles = {
+      ...textColumn,
+      renderer: {
+        react: { __component: "Cell" },
+        native: { format: "enumOption", keyPrefix: "roles." },
+      },
+    };
+    expect(cellText(rowOf(["admin", "guest"]), roles, "de-DE", translate)).toBe(
+      "Administrator, guest",
+    );
+  });
+
+  test("a native i18nText reads the key from its own row field", () => {
+    const title = {
+      ...textColumn,
+      field: "title",
+      renderer: { react: {}, native: { format: "i18nText", field: "titleKey" } },
+    };
+    const titled: ListRowViewModel = {
+      id: "1",
+      values: { title: "slug", titleKey: "notify.label" },
+    };
+    expect(cellText(titled, title, "de-DE", translate)).toBe("Statusmeldung");
+  });
+
+  test("an i18nText key without translation shows the row's fallback field", () => {
+    const title = {
+      ...textColumn,
+      field: "title",
+      renderer: {
+        react: {},
+        native: { format: "i18nText", field: "titleKey", fallbackField: "titleFallback" },
+      },
+    };
+    const untranslated: ListRowViewModel = {
+      id: "1",
+      values: { title: "slug", titleKey: "feature:notify.x.label", titleFallback: "x" },
+    };
+    expect(cellText(untranslated, title, "de-DE", translate)).toBe("x");
+  });
+
+  test("an impossible date in a text column stays as typed instead of throwing", () => {
+    const text = "2024-13-45T99:99:99";
+    expect(cellText(rowOf(text), textColumn, "de-DE", translate)).toBe(text);
+    expect(timeText(rowOf(text), textColumn, "de-DE", translate, Date.now())).toBe(text);
   });
 });

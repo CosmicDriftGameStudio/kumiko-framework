@@ -36,11 +36,30 @@ function footerActionsOf(
   return rows === undefined && rest.length > 0 ? rest : undefined;
 }
 
+function isDirtyForm(
+  { unsavedCount, hasUnsavedChanges }: Pick<FormProps, "unsavedCount" | "hasUnsavedChanges">,
+  mainAction: SheetMainAction | undefined,
+): boolean {
+  const hasInput = (unsavedCount ?? 0) > 0 || hasUnsavedChanges === true;
+  return hasInput && mainAction?.loading !== true;
+}
+
+function useReportedDirty(sheetHeader: SheetHeaderStore | undefined, dirty: boolean): void {
+  useEffect(() => {
+    sheetHeader?.setDirty?.(dirty);
+    return () => sheetHeader?.setDirty?.(false);
+  }, [sheetHeader, dirty]);
+}
+
 export type FormBarPlacement = {
   /** The main action when it sits in the bar of the sheet or page. */
   readonly mainAction: SheetMainAction | undefined;
+  /** Unsaved edits that are not being saved right now. */
+  readonly dirty: boolean;
   /** True on a pushed page, where Back is the cancel and asks before it drops edits. */
   readonly onPage: boolean;
+  /** The navigator route has to ask before it drops edits: a page, or a stack route shown as a sheet that has no question of its own. */
+  readonly guardsLeave: boolean;
   /** Side actions drawn as rows at the end of the form instead of in the footer; undefined: footer. */
   readonly sideActionRows: readonly FormActionRow[] | undefined;
   readonly footerActions: ReactNode;
@@ -53,10 +72,11 @@ export function useFormBarPlacement({
   actions,
   secondaryActions,
   unsavedCount,
+  hasUnsavedChanges,
   onSubmit,
 }: Pick<
   FormProps,
-  "actions" | "secondaryActions" | "unsavedCount" | "onSubmit"
+  "actions" | "secondaryActions" | "unsavedCount" | "hasUnsavedChanges" | "onSubmit"
 >): FormBarPlacement {
   const sheetHeader = useContext(SheetHeaderContext);
   const screenHeader = useContext(ScreenHeaderContext);
@@ -74,6 +94,7 @@ export function useFormBarPlacement({
   const mainAction = split?.main;
   const mainInBar = mainAction !== undefined;
   const onPage = sheetHeader === undefined && screenHeader !== undefined;
+  const guardsLeave = onPage || (sheetHeader !== undefined && sheetHeader.setDirty === undefined);
   // On a page, Back asks before it drops edits, which is what "Discard" does; a sheet has no such guard.
   const backAsks = Platform.OS === "ios" && sheetHeader === undefined;
   const rest = backAsks
@@ -92,10 +113,14 @@ export function useFormBarPlacement({
     if (bar === undefined || !mainInBar) return;
     return () => bar.set(null);
   }, [mainInBar, bar]);
+  const dirty = isDirtyForm({ unsavedCount, hasUnsavedChanges }, mainAction);
+  useReportedDirty(sheetHeader, dirty);
   const rowsInstead = sideActionRows !== undefined;
   return {
     mainAction,
+    dirty,
     onPage,
+    guardsLeave,
     sideActionRows,
     footerActions: footerActionsOf(actions, mainInBar, sideActionRows, rest),
     footerSecondaryActions: rowsInstead ? undefined : remainingSecondary,

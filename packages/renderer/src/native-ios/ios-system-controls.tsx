@@ -63,6 +63,17 @@ function menuActionOf(action: SystemMenuAction): MenuAction {
   };
 }
 
+/** Destructive entries come last in their own inline group, which the system draws behind a divider. */
+export function menuEntriesOf(actions: readonly SystemMenuAction[]): MenuAction[] {
+  const safe = actions.filter((action) => action.destructive !== true).map(menuActionOf);
+  const destructive = actions.filter((action) => action.destructive === true).map(menuActionOf);
+  if (safe.length === 0 || destructive.length === 0) return [...safe, ...destructive];
+  return [
+    { id: "group-safe", title: "", displayInline: true, subactions: safe },
+    { id: "group-destructive", title: "", displayInline: true, subactions: destructive },
+  ];
+}
+
 function IosMenu({
   actions,
   onPick,
@@ -80,7 +91,7 @@ function IosMenu({
     <MenuView
       style={fill === true ? styles.fill : undefined}
       shouldOpenOnLongPress={onLongPress === true}
-      actions={actions.map(menuActionOf)}
+      actions={menuEntriesOf(actions)}
       onPressAction={({ nativeEvent }) => onPick(nativeEvent.event)}
     >
       {children}

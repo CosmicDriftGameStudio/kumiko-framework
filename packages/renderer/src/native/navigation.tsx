@@ -8,7 +8,7 @@ import {
   createNativeStackNavigator,
   type NativeStackScreenProps,
 } from "@react-navigation/native-stack";
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import type { FeatureSchema } from "../app/feature-schema.ts";
 import {
@@ -37,14 +37,14 @@ import {
 } from "./navigation-plan.ts";
 import { type Dispatcher, runNavigation, type StackPosition } from "./navigation-run.ts";
 import { navigationThemeOf } from "./navigation-theme.ts";
-import { RowDetailView } from "./row-detail.tsx";
+import { RowDetailScreen } from "./row-detail-screen.tsx";
 import {
   createRowDetailStore,
   type RowDetail,
   RowDetailContext,
   type RowDetailStore,
 } from "./row-detail-store.ts";
-import { largeTitleOptions, ScreenHeaderContext } from "./screen-header.ts";
+import { largeTitleOptions, pageLookOptions, ScreenHeaderContext } from "./screen-header.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
 import { stackEntryOptions } from "./sheet-header.tsx";
 import { SheetHeaderContext } from "./sheet-header-context.ts";
@@ -136,31 +136,6 @@ type EntryProps = NativeStackScreenProps<NativeStackParams, "screen"> & {
   readonly presentationFor: ((route: NavRoute) => NativePresentation) | undefined;
   readonly rowDetails: RowDetailStore;
 };
-
-function RowDetailScreen({
-  route,
-  navigation,
-  rowDetails,
-}: NativeStackScreenProps<NativeStackParams, "rowDetail"> & {
-  readonly rowDetails: RowDetailStore;
-}): ReactNode {
-  const detail = rowDetails.get(route.params.detailKey);
-  const title = detail?.title;
-  // Like a list screen: the large title is switched on after the screen is up, which is when the system shows it.
-  useEffect(() => {
-    if (title !== undefined) navigation.setOptions({ title, ...largeTitleOptions() });
-  }, [navigation, title]);
-  if (detail === undefined) return null;
-  // An action that navigated has left this page on its own; only one that stayed puts it back.
-  return (
-    <RowDetailView
-      detail={detail}
-      onActionDone={() => {
-        if (navigation.isFocused()) navigation.goBack();
-      }}
-    />
-  );
-}
 
 type EntryNavigation = Dispatcher & {
   readonly getState: () => NavigationState;
@@ -336,15 +311,7 @@ export function NativeNavigation({
   const theme = useNativeTheme();
   const [rowDetails] = useState(createRowDetailStore);
   const navigationTheme = useMemo(() => navigationThemeOf(theme), [theme]);
-  // No rule under the bar: it shares the page's background, like the system apps.
-  const pageLook = useMemo(
-    () => ({
-      headerShadowVisible: false,
-      headerStyle: { backgroundColor: theme.background },
-      contentStyle: { backgroundColor: theme.background },
-    }),
-    [theme.background],
-  );
+  const pageLook = useMemo(() => pageLookOptions(theme.background), [theme.background]);
 
   return (
     <NavigationContainer ref={containerRef} onStateChange={onStateChange} theme={navigationTheme}>

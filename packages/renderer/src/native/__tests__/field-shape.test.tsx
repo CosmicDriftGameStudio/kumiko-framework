@@ -62,16 +62,16 @@ describe("NativeField as a grouped row", () => {
     expect(screen.getByRole("textbox", { name: "Notiz" }).getAttribute("placeholder")).toBeNull();
   });
 
-  test("a multi-line input carries the field name as its placeholder and has no name row", () => {
+  test("a multi-line input keeps its small name above the text, also once it holds a value", () => {
     render(
-      <NativeField id="body" label="Beschreibung" required>
-        <NativeInput kind="textarea" id="body" name="body" value="" onChange={noop} />
+      <NativeField id="body" label="Beschreibung">
+        <NativeInput kind="textarea" id="body" name="body" value="Langer Text" onChange={noop} />
       </NativeField>,
     );
-    expect(screen.getByRole("textbox", { name: "Beschreibung" }).getAttribute("placeholder")).toBe(
-      "Beschreibung",
+    expect(screen.getAllByText("Beschreibung")).toHaveLength(1);
+    expect(screen.getByRole("textbox", { name: "Beschreibung" }).textContent).toContain(
+      "Langer Text",
     );
-    expect(screen.queryAllByText("Beschreibung")).toHaveLength(0);
   });
 
   test("the description and the error stand under the group", () => {
@@ -128,5 +128,161 @@ describe("NativeField as a grouped row", () => {
     expect(row.textContent).toContain("None");
     await userEvent.setup().click(screen.getByText("Betroffene Komponenten"));
     await screen.findByText("Router");
+  });
+});
+
+describe("NativeField notes, errors and groups", () => {
+  test("a line with a note below its control stays a row and the note stands under the card", () => {
+    render(
+      <NativeField
+        id="footer"
+        label="Link 1"
+        appendixPlacement="below-control"
+        fieldAppendix={<span data-testid="origin">Uses the default</span>}
+      >
+        <NativeInput kind="text" id="footer" name="footer" value="" onChange={noop} />
+      </NativeField>,
+    );
+    screen.getByRole("textbox", { name: "Link 1" });
+    expect(screen.getAllByText("Link 1")).toHaveLength(1);
+    screen.getByTestId("origin");
+  });
+
+  test("a generic message next to a specific one is not shown twice", () => {
+    render(
+      <NativeField
+        id="url"
+        label="URL"
+        issues={[
+          {
+            path: "url",
+            code: "invalid_format",
+            i18nKey: "errors.validation.invalid_format",
+            params: { format: "url" },
+          },
+          { path: "url", code: "custom", i18nKey: "errors.validation.custom" },
+        ]}
+      >
+        <NativeInput kind="text" id="url" name="url" value="abc" onChange={noop} />
+      </NativeField>,
+    );
+    expect(screen.getByRole("alert").children).toHaveLength(1);
+  });
+});
+
+describe("a multi-select shown as checkboxes", () => {
+  test("is no card of its own: the name is a heading line above the rows", async () => {
+    const { MultiSelectCheckboxes } = await import("../../components/multi-select-checkboxes.tsx");
+    const { PrimitivesProvider } = await import("../../primitives.tsx");
+    const { createStubPrimitives } = await import("../../testing.ts");
+    const { NativeGrid, NativeGridCell } = await import("../grid.tsx");
+    const { NativeButton } = await import("../button.tsx");
+    const primitives = createStubPrimitives({
+      Grid: NativeGrid,
+      GridCell: NativeGridCell,
+      Field: NativeField,
+      Input: NativeInput,
+      Button: NativeButton,
+    });
+    const { createStaticLocaleResolver, LocaleProvider } = await import("../../i18n.tsx");
+    const { kumikoDefaultTranslations } = await import("../../i18n-defaults.ts");
+    render(
+      <LocaleProvider
+        resolver={createStaticLocaleResolver()}
+        fallbackBundles={[kumikoDefaultTranslations]}
+      >
+        <PrimitivesProvider value={primitives}>
+          <NativeField id="events" label="Ereignisse">
+            <MultiSelectCheckboxes
+              field={{
+                field: "events",
+                label: "Ereignisse",
+                type: "multiSelect",
+                value: ["a"],
+                visible: true,
+                readOnly: false,
+                required: false,
+              }}
+              id="events"
+              options={[{ value: "a", label: "Eröffnet" }]}
+              value={["a"]}
+              onChange={noop}
+            />
+          </NativeField>
+        </PrimitivesProvider>
+      </LocaleProvider>,
+    );
+    expect(screen.getAllByText("Ereignisse")).toHaveLength(1);
+    screen.getByText("Eröffnet");
+    const toggle = screen.getByTestId("events-select-all");
+    const last = screen.getByText("Eröffnet");
+    expect(screen.getByTestId("events-checkboxes").contains(toggle)).toBe(true);
+    expect(last.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+describe("settings fields that only inherit", () => {
+  const inherited = {
+    value: "x",
+    source: "default" as const,
+    levels: [
+      {
+        label: "Tenant",
+        value: undefined,
+        source: "tenant-row" as const,
+        isActive: false,
+        hasValue: false,
+      },
+      { label: "Default", value: "x", source: "default" as const, isActive: true, hasValue: true },
+    ],
+  };
+  const overridden = {
+    value: "y",
+    source: "tenant-row" as const,
+    levels: [
+      {
+        label: "Tenant",
+        value: "y",
+        source: "tenant-row" as const,
+        isActive: true,
+        hasValue: true,
+      },
+      { label: "Default", value: "x", source: "default" as const, isActive: false, hasValue: true },
+    ],
+  };
+
+  test("an inherited state is the grey placeholder of its row, only an override keeps a note", async () => {
+    const { NativeConfigCascadeView } = await import("../config-display.tsx");
+    const { NativeGrid, NativeGridCell } = await import("../grid.tsx");
+    const cascadeOf = (cascade: typeof inherited | typeof overridden) => (
+      <NativeConfigCascadeView cascade={cascade} screenScope="tenant" compact />
+    );
+    const field = (id: string, label: string, cascade: typeof inherited | typeof overridden) => (
+      <NativeGridCell key={id}>
+        <NativeField
+          id={id}
+          label={label}
+          appendixPlacement="below-control"
+          fieldAppendix={cascadeOf(cascade)}
+        >
+          <NativeInput kind="text" id={id} name={id} value="" onChange={noop} />
+        </NativeField>
+      </NativeGridCell>
+    );
+    render(
+      <NativeGrid columns={1}>
+        {field("a", "Text", inherited)}
+        {field("b", "Link 1", inherited)}
+        {field("c", "Link 2", overridden)}
+      </NativeGrid>,
+    );
+    expect(screen.getByRole("textbox", { name: "Text" }).getAttribute("placeholder")).toBe(
+      "Uses the default",
+    );
+    expect(screen.getByRole("textbox", { name: "Link 1" }).getAttribute("placeholder")).toBe(
+      "Uses the default",
+    );
+    // Only the overridden one keeps a note of its own.
+    expect(screen.getAllByTestId("config-cascade")).toHaveLength(1);
   });
 });

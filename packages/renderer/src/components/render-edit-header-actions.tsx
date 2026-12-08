@@ -141,7 +141,7 @@ function renderCopyLinkButton<TValues extends FormValues, TCtx>({
 }
 
 // The role prop is read by NarrowPinnedFooter from the element, so the container needs a component in between.
-function FooterStartGroup({
+export function FooterStartGroup({
   children,
 }: { readonly children: ReactNode } & FooterActionMarker): ReactNode {
   const { FillContainer } = usePrimitives();

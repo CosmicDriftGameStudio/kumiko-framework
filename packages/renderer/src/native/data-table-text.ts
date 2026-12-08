@@ -1,6 +1,6 @@
 import type { SelectOptionTone } from "@cosmicdrift/kumiko-framework/ui-types";
-import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
-import { defaultCellRender, isEmptyCellValue } from "../headless/cell-text.ts";
+import { isPlainObject, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
+import { defaultCellRender, ISO_DATETIME_RE, isEmptyCellValue } from "../headless/cell-text.ts";
 import { applyFormatSpec } from "../headless/format/index.ts";
 import type { ListColumnViewModel, ListRowViewModel } from "../headless/index.ts";
 import type { useTranslation } from "../i18n.tsx";
@@ -33,22 +33,74 @@ export function isBareBoolean(row: ListRowViewModel, col: ListColumnViewModel): 
   );
 }
 
+function isSelectColumn(col: ListColumnViewModel): boolean {
+  return col.type === "select" || col.type === "multiSelect";
+}
+
+function isIsoTimestampText(value: unknown, col: ListColumnViewModel): value is string {
+  // A shape-valid but impossible date ("2024-13-45T99:99:99") stays plain text; formatting NaN would throw.
+  return (
+    col.type === "text" &&
+    typeof value === "string" &&
+    ISO_DATETIME_RE.test(value) &&
+    Number.isFinite(Date.parse(value))
+  );
+}
+
+function listCellText(values: readonly unknown[], col: ListColumnViewModel): string {
+  return values.map((item) => col.optionLabels?.[String(item)] ?? String(item)).join(", ");
+}
+
+type TextFormatSpec = { readonly format: string } & Readonly<Record<string, unknown>>;
+
+const I18N_TEXT_FORMATS: ReadonlySet<string> = new Set(["enumOption", "i18nText"]);
+
+// A column drawn by a React cell on the web names its native text in the `native` branch of its renderer.
+function i18nTextSpecOf(col: ListColumnViewModel): TextFormatSpec | undefined {
+  for (const candidate of [propertyOf(col.renderer, "native"), col.renderer]) {
+    const format = propertyOf(candidate, "format");
+    if (isPlainObject(candidate) && typeof format === "string" && I18N_TEXT_FORMATS.has(format)) {
+      return { ...candidate, format };
+    }
+  }
+  return undefined;
+}
+
+// An untranslated key comes back as itself; the spec can name a row field to show instead.
+function i18nFallbackOf(row: ListRowViewModel, spec: TextFormatSpec): string | undefined {
+  const fallbackField = spec["fallbackField"];
+  const fallback = typeof fallbackField === "string" ? row.values[fallbackField] : undefined;
+  return typeof fallback === "string" && fallback !== "" ? fallback : undefined;
+}
+
 export function cellText(
   row: ListRowViewModel,
   col: ListColumnViewModel,
   locale: string | undefined,
   t: Translate,
 ): string {
+  const spec = i18nTextSpecOf(col);
+  if (spec !== undefined) {
+    const declaredField = spec["field"];
+    const shown = row.values[typeof declaredField === "string" ? declaredField : col.field];
+    if (isEmptyCellValue(shown)) return "";
+    const text = applyFormatSpec(spec, shown, t);
+    return text === shown ? (i18nFallbackOf(row, spec) ?? text) : text;
+  }
   const value = row.values[col.field];
   if (typeof value === "boolean") return booleanCellText(value, col, t);
   if (isEmptyCellValue(value)) return "";
+  if (Array.isArray(value) && !isSelectColumn(col)) return listCellText(value, col);
+  // Projection lists type every column "text", so an ISO string is told by its shape.
+  if (isIsoTimestampText(value, col)) return shortTimestamp(Date.parse(value), locale, Date.now());
   // Column renderers (format specs, components, links, badges, files, hints) fall back to the type default
   return defaultCellRender(value, col.type, col.optionLabels, locale, col.field);
 }
 
 function timestampMsOf(row: ListRowViewModel, col: ListColumnViewModel): number {
   const value = row.values[col.field];
-  return col.type === "timestamp" && typeof value === "string" ? Date.parse(value) : Number.NaN;
+  const isTimestamp = col.type === "timestamp" || isIsoTimestampText(value, col);
+  return isTimestamp && typeof value === "string" ? Date.parse(value) : Number.NaN;
 }
 
 function isSameLocalDay(atMs: number, nowMs: number, locale: string | undefined): boolean {
@@ -58,6 +110,12 @@ function isSameLocalDay(atMs: number, nowMs: number, locale: string | undefined)
 
 function clockTime(atMs: number, locale: string | undefined): string {
   return new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(atMs);
+}
+
+function shortTimestamp(atMs: number, locale: string | undefined, nowMs: number): string {
+  return isSameLocalDay(atMs, nowMs, locale)
+    ? clockTime(atMs, locale)
+    : new Intl.DateTimeFormat(locale, { dateStyle: "short" }).format(atMs);
 }
 
 /** Today's timestamp shows its clock time, any other one a short date; non-timestamps keep the cell text. */
@@ -70,9 +128,7 @@ export function timeText(
 ): string {
   const atMs = timestampMsOf(row, col);
   if (Number.isNaN(atMs)) return cellText(row, col, locale, t);
-  return isSameLocalDay(atMs, nowMs, locale)
-    ? clockTime(atMs, locale)
-    : new Intl.DateTimeFormat(locale, { dateStyle: "short" }).format(atMs);
+  return shortTimestamp(atMs, locale, nowMs);
 }
 
 /** A timestamp from today reads "Today, 10:58"; anything else keeps the cell text. */

@@ -106,7 +106,7 @@ describe("iosSystemControls", () => {
       <Menu
         actions={[
           { id: "a", title: "Alpha", checked: true },
-          { id: "b", title: "Beta", destructive: true },
+          { id: "b", title: "Beta" },
         ]}
         onPick={onPick}
       >
@@ -120,6 +120,33 @@ describe("iosSystemControls", () => {
     ]);
     screen.getByTestId("pick").click();
     expect(onPick).toHaveBeenCalledWith("b");
+  });
+
+  test("destructive entries sit last in their own inline group, red", () => {
+    const { Menu } = iosSystemControls;
+    if (Menu === undefined) throw new Error("no menu");
+    render(
+      <Menu
+        actions={[
+          { id: "wipe", title: "Delete", destructive: true },
+          { id: "open", title: "Open" },
+        ]}
+        onPick={() => {}}
+      >
+        <span />
+      </Menu>,
+    );
+    const groups = JSON.parse(screen.getByTestId("menu").getAttribute("data-actions") ?? "[]");
+    expect(
+      groups.map((g: { displayInline: boolean; subactions: { id: string }[] }) => [
+        g.displayInline,
+        g.subactions.map((a) => a.id),
+      ]),
+    ).toEqual([
+      [true, ["open"]],
+      [true, ["wipe"]],
+    ]);
+    expect(groups[1].subactions[0].attributes.destructive).toBe(true);
   });
 
   test("haptic kinds map to the system feedback", () => {

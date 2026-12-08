@@ -40,8 +40,12 @@ export type { FieldIconKey } from "./field-icon.ts";
 // Framework code only checks structural presence.
 export type PlatformComponent = {
   readonly react?: unknown;
+  /** An extension section may carry `{ hint: "<i18nKey>" }` here instead of a native component: the native app then draws the section title and the translated text as a footnote. */
   readonly native?: unknown;
 };
+
+/** The declarative `native` branch of an extension section that only shows a note on the phone. */
+export type NativeHintComponent = { readonly hint: string };
 
 // Closed set of unit identifiers for `{ format: "unit" }` (no bare `string`
 // per house convention). "m2" has no ECMA-402 sanctioned unit — Intl throws
@@ -150,7 +154,12 @@ export interface FieldFormatRegistry {
       };
   /** Value is a `DashboardI18nText` (`{ i18nKey, i18nParams }`) a query built
    *  server-side, or a plain i18n key, translated in the user's language. */
-  i18nText: Record<never, never>;
+  i18nText: {
+    /** Native list cells only: the row field that holds the key, for a column whose own value is not it. */
+    readonly field?: string;
+    /** Native list cells only: the row field whose text shows when the key has no translation. */
+    readonly fallbackField?: string;
+  };
   /** A list of names (`string[]`) drawn as one neutral pill per entry in list cells; elsewhere the entries are joined with ", ". */
   chips: Record<never, never>;
   /** JSON-safe structured value rendered as indented text. */

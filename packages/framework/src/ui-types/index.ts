@@ -188,6 +188,7 @@ export type {
   ListTableSummaryRow,
   ListToolbarActionsPlacement,
   MetricNavigate,
+  NativeHintComponent,
   PageHelpSection,
   PageHelpSpec,
   PageHelpStatusSection,

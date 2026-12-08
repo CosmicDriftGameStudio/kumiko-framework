@@ -145,20 +145,36 @@ let goBack: () => void = () => {};
 function Home() {
   return null;
 }
-function FormScreen({ unsavedCount }: { readonly unsavedCount: number }) {
+function FormScreen({
+  unsavedCount,
+  asSheet = false,
+}: {
+  readonly unsavedCount: number;
+  readonly asSheet?: boolean;
+}) {
   goBack = useNavigation().goBack;
-  return (
+  const form = pageForm(
+    () => {},
+    () => {},
+    unsavedCount,
+  );
+  // A stack route presented as a sheet gets a sheet store without its own leave question, like navigation.tsx.
+  return asSheet ? (
+    <SheetHeaderContext value={{ set: () => {} }}>{form}</SheetHeaderContext>
+  ) : (
     <ScreenHeaderContext value={{ setSpec: () => {}, enableLargeTitle: () => {} }}>
-      {pageForm(
-        () => {},
-        () => {},
-        unsavedCount,
-      )}
+      {form}
     </ScreenHeaderContext>
   );
 }
 const containerRef = createNavigationContainerRef();
-function FormInStack({ unsavedCount }: { readonly unsavedCount: number }) {
+function FormInStack({
+  unsavedCount,
+  asSheet = false,
+}: {
+  readonly unsavedCount: number;
+  readonly asSheet?: boolean;
+}) {
   return (
     <NavigationContainer
       ref={containerRef}
@@ -167,7 +183,9 @@ function FormInStack({ unsavedCount }: { readonly unsavedCount: number }) {
       <Stack.Navigator>
         <Stack.Screen name="home" component={Home} />
         <Stack.Screen name="screen" component={Home} />
-        <Stack.Screen name="form">{() => <FormScreen unsavedCount={unsavedCount} />}</Stack.Screen>
+        <Stack.Screen name="form">
+          {() => <FormScreen unsavedCount={unsavedCount} asSheet={asSheet} />}
+        </Stack.Screen>
       </Stack.Navigator>
     </NavigationContainer>
   );
@@ -179,6 +197,13 @@ describe("a form that is a screen of a navigator", () => {
     alert = spyOn(Alert, "alert").mockImplementation(() => {});
   });
   afterEach(() => alert.mockRestore());
+
+  test("a stack route shown as a sheet asks before its changes go", () => {
+    render(<FormInStack unsavedCount={1} asSheet />);
+    act(() => goBack());
+    expect(alert).toHaveBeenCalledTimes(1);
+    screen.getByText("Inhalt");
+  });
 
   test("going back with changes asks first and keeps the page", () => {
     render(<FormInStack unsavedCount={2} />);
@@ -402,5 +427,57 @@ describe("a form with a discard button next to save", () => {
     expect(specs).toEqual([]);
     screen.getByTestId("a");
     screen.getByTestId("b");
+  });
+});
+
+describe("a form whose side actions are action buttons with a confirm dialog", () => {
+  const originalOs = Platform.OS;
+  beforeEach(() => {
+    Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
+  });
+  afterEach(() => {
+    Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
+  });
+
+  test("every one is a row at the end and the footer is gone", async () => {
+    const { RenderEditActionButton } = await import(
+      "../../components/render-edit-action-button.tsx"
+    );
+    const renew = mock(() => {});
+    const noDialog = (): ReactNode => null;
+    const action = (id: string, label: string, onPress: () => void, style?: "danger") => (
+      <RenderEditActionButton
+        key={id}
+        action={{ id, label, onPress, ...(style !== undefined && { style }) }}
+        Button={NativeButton}
+        Dialog={noDialog}
+        onError={() => {}}
+      />
+    );
+    renderOnPage(
+      <NativeForm
+        onSubmit={() => {}}
+        unsavedCount={0}
+        actions={
+          <NativeButton type="submit" testId="save">
+            Speichern
+          </NativeButton>
+        }
+        secondaryActions={
+          <>
+            {action("renew", "Secret erneuern", renew)}
+            {action("delete", "Löschen", () => {}, "danger")}
+          </>
+        }
+      >
+        <span>Inhalt</span>
+      </NativeForm>,
+    );
+    expect(screen.queryByTestId("form-footer")).toBeNull();
+    const rows = screen.getByTestId("form-action-rows");
+    expect(rows.contains(screen.getByTestId("render-edit-action-renew"))).toBe(true);
+    expect(rows.contains(screen.getByTestId("render-edit-action-delete"))).toBe(true);
+    await userEvent.setup().click(screen.getByTestId("render-edit-action-renew"));
+    expect(renew).toHaveBeenCalledTimes(1);
   });
 });
