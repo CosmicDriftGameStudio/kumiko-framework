@@ -23,7 +23,13 @@ const buttonStyles = createThemedStyles((colors) => {
     icon: { height: 36, width: 36 },
     full: { alignSelf: "stretch", width: "100%" },
     dim: { opacity: 0.5 },
-    groupToggle: { alignSelf: "flex-end", paddingHorizontal: 16 },
+    groupToggle: {
+      alignSelf: "stretch",
+      minHeight: 44,
+      justifyContent: "flex-start",
+      paddingHorizontal: 16,
+      borderRadius: 0,
+    },
     actionRow: { alignSelf: "stretch", minHeight: 44, paddingVertical: 12, borderRadius: 0 },
     rowLabel: { fontSize: 17, fontWeight: "400" },
     label: { fontSize: 14, fontWeight: "500", ...fontFamilyStyle(colors.fontFamily) },
@@ -82,8 +88,15 @@ export const FORM_DISCARD_TEST_ID = "render-edit-discard";
 // A sheet has its own cancel in the header, so the form's cancel would be a second one.
 export function NativeButton(props: ButtonProps): ReactNode {
   const inSheet = useContext(SheetHeaderContext) !== undefined;
+  const GroupRow = useContext(GroupToggleLookContext);
   if (inSheet && props.testId === FORM_CANCEL_TEST_ID) return null;
-  return <PlainButton {...props} />;
+  const button = <PlainButton {...props} />;
+  // A group's own toggle is the last row of that group's card.
+  return GroupRow !== undefined && props.variant === "secondary" ? (
+    <GroupRow>{button}</GroupRow>
+  ) : (
+    button
+  );
 }
 
 const DANGER_VARIANTS: readonly Variant[] = ["danger", "danger-ghost"];
@@ -98,7 +111,8 @@ function useSurroundingLook(
   readonly labelStyle: object | undefined;
   readonly keepsOwnSize: boolean;
 } {
-  const asGroupToggle = useContext(GroupToggleLookContext) && declared === "secondary";
+  const asGroupToggle =
+    useContext(GroupToggleLookContext) !== undefined && declared === "secondary";
   if (useContext(ActionRowLookContext)) {
     return {
       variant: DANGER_VARIANTS.includes(declared) ? "danger-ghost" : "ghost",
@@ -110,8 +124,8 @@ function useSurroundingLook(
   return {
     variant: asGroupToggle ? "ghost" : declared,
     buttonStyle: asGroupToggle ? styles.groupToggle : undefined,
-    labelStyle: undefined,
-    keepsOwnSize: false,
+    labelStyle: asGroupToggle ? styles.rowLabel : undefined,
+    keepsOwnSize: asGroupToggle,
   };
 }
 

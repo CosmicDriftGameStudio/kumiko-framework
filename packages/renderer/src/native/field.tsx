@@ -4,11 +4,15 @@ import {
   type RefObject,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
 } from "react";
 import { type HostInstance, StyleSheet, Text, View } from "react-native";
-import { MultiSelectCheckboxes } from "../components/multi-select-checkboxes.tsx";
+import {
+  MultiSelectCheckboxes,
+  ToggleInsideListContext,
+} from "../components/multi-select-checkboxes.tsx";
 import { ReferenceInput } from "../components/render-field-reference.tsx";
 import { fieldIssueTexts } from "../field-issue-text.ts";
 import { useTranslation } from "../i18n.tsx";
@@ -57,7 +61,17 @@ const fieldStyles = createThemedStyles((colors) => {
     labelError: { color: colors.destructive },
     required: { fontSize: 13, color: colors.destructive, ...font },
     changed: { fontSize: 12, color: colors.statusActive, ...font },
-    areaChanged: { paddingHorizontal: 16, paddingTop: 10 },
+    areaLabel: { paddingHorizontal: 16, paddingTop: 10 },
+    labelSecondary: { color: colors.mutedForeground },
+    // The same look as the title of a section, so a checkbox group reads as one.
+    labelHeading: {
+      fontSize: 12,
+      fontWeight: "600",
+      letterSpacing: 0.6,
+      textTransform: "uppercase",
+      color: colors.mutedForeground,
+      ...fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily),
+    },
     description: { fontSize: 13, color: colors.mutedForeground, paddingHorizontal: 16, ...font },
     noteBelow: { paddingHorizontal: 16 },
     groupHeader: { paddingHorizontal: 16 },
@@ -190,6 +204,12 @@ function FieldStatusPill({
   );
 }
 
+const LABEL_LOOK_STYLE = {
+  plain: undefined,
+  secondary: "labelSecondary",
+  heading: "labelHeading",
+} as const;
+
 function FieldLabelRow({
   id,
   label,
@@ -199,15 +219,25 @@ function FieldLabelRow({
   status,
   changed,
   testId,
+  look,
 }: Pick<FieldProps, "id" | "label" | "required" | "labelAppendix" | "status" | "changed"> & {
   readonly hasError: boolean;
   readonly testId: string | undefined;
+  readonly look: "plain" | "secondary" | "heading";
 }): ReactNode {
   const styles = useThemedStyles(fieldStyles);
   const t = useTranslation();
+  const lookStyle = LABEL_LOOK_STYLE[look];
   return (
     <View style={styles.labelRow}>
-      <Text nativeID={`${id}-label`} style={[styles.label, hasError && styles.labelError]}>
+      <Text
+        nativeID={`${id}-label`}
+        style={[
+          styles.label,
+          lookStyle !== undefined && styles[lookStyle],
+          hasError && styles.labelError,
+        ]}
+      >
         {label}
       </Text>
       {required === true && <Text style={styles.required}>*</Text>}
@@ -324,31 +354,21 @@ function useGroupMembership({
   return { position: cell.position, run: cell.run, errorTexts };
 }
 
-function ChangedMarker({ testId }: { readonly testId: string | undefined }): ReactNode {
-  const styles = useThemedStyles(fieldStyles);
-  const t = useTranslation();
-  return (
-    <Text
-      testID={testId !== undefined ? `${testId}-changed` : undefined}
-      style={[styles.changed, styles.areaChanged]}
-    >
-      {t("kumiko.form.changed")}
-    </Text>
-  );
-}
-
 function FieldBody(props: {
   readonly field: FieldProps;
   readonly drawnByInput: boolean;
-  readonly areaChanged: boolean;
+  readonly areaLabel: boolean;
   readonly labelElement: ReactNode;
 }): ReactNode {
+  const styles = useThemedStyles(fieldStyles);
   const { field, labelElement } = props;
   if (props.drawnByInput) {
-    // A multi-line input has no name row to carry the marker, so it sits above the input.
+    // A multi-line input has no name row: its small name sits above the text, with the changed marker.
     return (
       <>
-        {props.areaChanged && <ChangedMarker testId={field.testId} />}
+        {props.areaLabel && labelElement !== null && (
+          <View style={styles.areaLabel}>{labelElement}</View>
+        )}
         {field.children}
       </>
     );
@@ -386,6 +406,34 @@ function NotesBelow(props: {
       {props.noteBelow && <View style={styles.noteBelow}>{field.fieldAppendix}</View>}
     </>
   );
+}
+
+/** A row that is no field (a group's "select all") but sits in the card of the field rows around it. */
+function GroupMemberRow({ children }: { readonly children: ReactNode }): ReactNode {
+  const styles = useThemedStyles(fieldStyles);
+  const cell = useContext(FieldGroupCellContext);
+  const id = useId();
+  const report = cell?.report;
+  const forget = cell?.forget;
+  const cellIndex = cell?.cellIndex;
+  useLayoutEffect(() => {
+    if (report === undefined || forget === undefined || cellIndex === undefined) return undefined;
+    report({ id, testId: undefined, cellIndex, errors: [], hint: undefined });
+    return () => forget(id);
+  }, [report, forget, cellIndex, id]);
+  const position = cell?.position ?? "alone";
+  const positionStyle = POSITION_STYLE[position];
+  return (
+    <View style={[styles.group, positionStyle !== undefined && styles[positionStyle]]}>
+      {(position === "middle" || position === "last") && <HairlineRule inset={ROW_TEXT_INSET} />}
+      {children}
+    </View>
+  );
+}
+
+function labelLookOf(shape: FieldShape | undefined): "plain" | "secondary" | "heading" {
+  if (shape === "area") return "secondary";
+  return shape === "group" ? "heading" : "plain";
 }
 
 export function NativeField(fieldProps: FieldProps): ReactNode {
@@ -430,6 +478,7 @@ export function NativeField(fieldProps: FieldProps): ReactNode {
         status={props.status}
         changed={props.changed}
         testId={testId}
+        look={labelLookOf(shape)}
       />
     );
 
@@ -438,7 +487,9 @@ export function NativeField(fieldProps: FieldProps): ReactNode {
       <FieldLabelContext value={label}>
         <View ref={groupRef} testID={testId} role="group" {...labelProps} style={styles.field}>
           {labelElement === null ? null : <View style={styles.groupHeader}>{labelElement}</View>}
-          <GroupToggleLookContext value>{props.children}</GroupToggleLookContext>
+          <ToggleInsideListContext value>
+            <GroupToggleLookContext value={GroupMemberRow}>{props.children}</GroupToggleLookContext>
+          </ToggleInsideListContext>
           <NotesBelow
             field={props}
             hasError={hasError}
@@ -468,7 +519,7 @@ export function NativeField(fieldProps: FieldProps): ReactNode {
             <FieldBody
               field={props}
               drawnByInput={shape !== undefined}
-              areaChanged={shape === "area" && props.changed === true}
+              areaLabel={shape === "area"}
               labelElement={labelElement}
             />
           </View>

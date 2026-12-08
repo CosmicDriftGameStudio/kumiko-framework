@@ -1,4 +1,4 @@
-import { createContext, type RefObject } from "react";
+import { type ComponentType, createContext, type ReactNode, type RefObject } from "react";
 import type { HostInstance } from "react-native";
 
 /** Set by NativeField: the label of the field, for the control inside it. */
@@ -15,8 +15,10 @@ export const ErrorFieldRegistryContext = createContext<ErrorFieldRegistry | unde
 /** "group": the control is a whole group of rows (a checkbox list), so the field draws no card around it. */
 export type FieldShape = "line" | "area" | "choice" | "switch" | "group";
 
-/** Set around a row group's own toggle ("Select all"), which then reads as an accent text line instead of a boxed button. */
-export const GroupToggleLookContext = createContext(false);
+/** Set around a row group: its own toggle ("Select all") becomes an accent text row, drawn by this component as the last row of the group's card. */
+export const GroupToggleLookContext = createContext<
+  ComponentType<{ readonly children: ReactNode }> | undefined
+>(undefined);
 
 /** Set around an action in the rows at the end of a form: a button there is a full-width text line. */
 export const ActionRowLookContext = createContext(false);

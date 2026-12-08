@@ -62,16 +62,16 @@ describe("NativeField as a grouped row", () => {
     expect(screen.getByRole("textbox", { name: "Notiz" }).getAttribute("placeholder")).toBeNull();
   });
 
-  test("a multi-line input carries the field name as its placeholder and has no name row", () => {
+  test("a multi-line input keeps its small name above the text, also once it holds a value", () => {
     render(
-      <NativeField id="body" label="Beschreibung" required>
-        <NativeInput kind="textarea" id="body" name="body" value="" onChange={noop} />
+      <NativeField id="body" label="Beschreibung">
+        <NativeInput kind="textarea" id="body" name="body" value="Langer Text" onChange={noop} />
       </NativeField>,
     );
-    expect(screen.getByRole("textbox", { name: "Beschreibung" }).getAttribute("placeholder")).toBe(
-      "Beschreibung",
+    expect(screen.getAllByText("Beschreibung")).toHaveLength(1);
+    expect(screen.getByRole("textbox", { name: "Beschreibung" }).textContent).toContain(
+      "Langer Text",
     );
-    expect(screen.queryAllByText("Beschreibung")).toHaveLength(0);
   });
 
   test("the description and the error stand under the group", () => {
@@ -214,7 +214,10 @@ describe("a multi-select shown as checkboxes", () => {
     );
     expect(screen.getAllByText("Ereignisse")).toHaveLength(1);
     screen.getByText("Eröffnet");
-    screen.getByTestId("events-select-all");
+    const toggle = screen.getByTestId("events-select-all");
+    const last = screen.getByText("Eröffnet");
+    expect(screen.getByTestId("events-checkboxes").contains(toggle)).toBe(true);
+    expect(last.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 
