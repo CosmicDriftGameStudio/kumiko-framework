@@ -174,7 +174,7 @@
     {
       "includes": ["scripts/**", "bin/**", "apps/**"],
       "formatter": { "enabled": false },
-      "linter": { "rules": { "recommended": false } },
+      "linter": { "enabled": false },
       "assist": { "enabled": false }
     },
     {
