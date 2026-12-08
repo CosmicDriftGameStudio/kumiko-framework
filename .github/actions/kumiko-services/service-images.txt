@@ -6,4 +6,4 @@ redis docker.io/library/redis:8-alpine sha256:87c61606a75b9881ae72965b6c1e3a6d67
 meilisearch docker.io/getmeili/meilisearch:v1.60 sha256:baad19324a589607f2d3782923ebbfecc20c1fd57e09a2491234256d35f269c3
 rustfs docker.io/rustfs/rustfs:1.0.7 sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
 aws-cli docker.io/amazon/aws-cli:2.43.4 sha256:5fd62223d23c67e52e126f203861ff79c77c53522db4fabf02c6afeee92b96c0
-greenmail docker.io/greenmail/standalone:2.1.16 sha256:6922187fce3d4947e558f13e19f0902344506361f45aa765f952d42c0b508a3a
+greenmail docker.io/greenmail/standalone:2.1.15 sha256:309ba544ea482e5d4265d09921cdab07c8dad2cc4481d715c9b8ff5d3f0a149f
