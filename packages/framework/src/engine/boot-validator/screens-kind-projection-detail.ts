@@ -2,6 +2,7 @@ import { SELECT_OPTION_TONES } from "@cosmicdrift/kumiko-types/fields";
 import { isFileField } from "../field-helpers.ts";
 import { findEntity } from "../find-entity.ts";
 import {
+  isAboveTabsStepList,
   isExtensionEditSection,
   isFieldsEditSection,
   isFooterWriteForm,
@@ -128,12 +129,6 @@ function validateProjectionDetailTabs(
       }
     }
   }
-}
-
-function isAboveTabsStepList(
-  section: ProjectionDetailScreenDefinition["layout"]["sections"][number],
-): boolean {
-  return "kind" in section && section.kind === "stepList" && section.placement === "above-tabs";
 }
 
 function validateProjectionDetailInitialTab(

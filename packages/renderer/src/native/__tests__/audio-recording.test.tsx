@@ -26,6 +26,7 @@ function fakeServer(): FileServer & { readonly upload: ReturnType<typeof mock> }
   return {
     upload: mock(async (file: DeviceFile) => `id-${file.name}`),
     fileUrl: (fileId) => `https://srv.test/api/files/${fileId}`,
+    serverUrl: (path) => `https://srv.test${path}`,
     headers: () => ({}),
     fileMeta: async (fileId) => ({ fileName: `${fileId}`, mimeType: "audio/mp4" }),
   };

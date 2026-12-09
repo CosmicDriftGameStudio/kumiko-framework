@@ -59,6 +59,19 @@ function describeDataTableContract(name: string, DataTable: ComponentType<DataTa
       expect(screen.queryByText("Anna Becker")).toBeNull();
     });
 
+    test("bodyOverride replaces the rows while the toolbar stays", () => {
+      render(
+        <DataTable
+          {...base}
+          toolbarEnd={<span>Toolbar end</span>}
+          bodyOverride={<span>Override body</span>}
+        />,
+      );
+      screen.getByText("Toolbar end");
+      screen.getByText("Override body");
+      expect(screen.queryByText("Anna Becker")).toBeNull();
+    });
+
     test("rows carry row-<id> as test id", () => {
       render(<DataTable {...base} />);
       for (const row of LEASE_ROWS) {

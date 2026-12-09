@@ -4,6 +4,7 @@ import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import type { ToolbarActionButton } from "../components/render-list.tsx";
 import type { Dispatcher, Translate } from "../headless/index.ts";
 import type { TextFileSaver, UrlDownloader } from "./text-file-saver-context.tsx";
+import { toolbarDisabledProps } from "./toolbar-disabled-props.ts";
 import { dispatcherErrorText, WriteFailedError } from "./write-failed-error.ts";
 
 /** What an exportCsv toolbar action needs from its list; a toolbar without a list (relatedList, dashboard) passes none and drops the action. */
@@ -58,7 +59,7 @@ export function buildExportCsvToolbarAction(
     ...(action.style !== undefined && { style: action.style }),
     confirmRequired: false,
     icon: actionIcon ?? "download",
-    ...(action.disabled === true && { disabled: true as const }),
+    ...toolbarDisabledProps(action, translate),
     onTrigger: async () => {
       const result = await dispatcher.query(action.query, exportCsvPayloadOf(listPayload));
       if (!result.isSuccess) {

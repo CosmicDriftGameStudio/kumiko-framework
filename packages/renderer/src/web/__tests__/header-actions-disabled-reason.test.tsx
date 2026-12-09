@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { HeaderActionReasons } from "../../app/header-action-reasons.tsx";
 import { headerButtonReasons } from "../../app/header-actions.ts";
 import { HeaderActionsBar } from "../../app/header-actions-bar.tsx";
+import { RenderEditActionButton } from "../../components/render-edit-action-button.tsx";
 import type { RenderEditAction } from "../../components/render-edit-types.ts";
 import { DefaultButton } from "../primitives/button.tsx";
 import { render, screen, within } from "./test-utils.tsx";
@@ -77,6 +78,28 @@ describe("header action disabled reason", () => {
         compact: true,
       }),
     ).toEqual([]);
+  });
+
+  test("an icon-only button has no room for the reason line, tooltip and description stay", () => {
+    render(
+      <RenderEditActionButton
+        action={{ ...lockedAction, icon: "pencil" }}
+        Button={DefaultButton}
+        Dialog={() => null}
+        iconOnly
+        reasonBelow
+        onError={() => {}}
+      />,
+    );
+    expect(screen.queryByTestId("render-edit-action-pay-disabled-reason")).toBeNull();
+    expect(
+      screen.getByTestId("render-edit-action-pay").getAttribute("aria-describedby"),
+    ).not.toBeNull();
+  });
+
+  test("a locked button outside the shell header shows its reason in the line under it", () => {
+    render(bar([lockedAction], true));
+    expect(screen.getByTestId("render-edit-action-pay-disabled-reason").textContent).toBe(REASON);
   });
 
   test("an enabled action has no description", () => {

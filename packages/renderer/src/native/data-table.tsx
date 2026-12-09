@@ -398,6 +398,8 @@ function toolbarOf(args: {
   return <CardSlice edge={closesItsCard ? "both" : "top"}>{content}</CardSlice>;
 }
 
+const NO_ROWS: DataTableProps["rows"] = [];
+
 type SharedListProps = ReturnType<typeof sharedListPropsOf>;
 type RowGroups = {
   readonly owner: NonNullable<DataTableProps["serverGroups"]>;
@@ -552,6 +554,19 @@ function RowListBody({
   readonly sliced: boolean;
   readonly hasToolbar: boolean;
 }): ReactNode {
+  if (props.bodyOverride !== undefined) {
+    return (
+      <FlatList
+        {...shared}
+        data={NO_ROWS}
+        keyExtractor={(row) => row.id}
+        renderItem={() => null}
+        ListEmptyComponent={<View>{props.bodyOverride}</View>}
+        ListFooterComponent={undefined}
+        onEndReached={undefined}
+      />
+    );
+  }
   if (grouped !== undefined) {
     return <GroupedRowList props={props} shared={shared} grouped={grouped} sliced={sliced} />;
   }

@@ -23,6 +23,7 @@ function fakeServer(overrides: Partial<FileServer> = {}): FileServer {
     upload: mock(async (file: DeviceFile) => `id-${file.name}`),
     fileUrl: (fileId, variant) =>
       `https://srv.test/api/files/${fileId}${variant === undefined ? "" : `/variant/${variant}`}`,
+    serverUrl: (path) => `https://srv.test${path}`,
     headers: () => AUTH_HEADERS,
     fileMeta: async (fileId) => ({ fileName: `${fileId}.pdf`, mimeType: "application/pdf" }),
     ...overrides,
@@ -504,5 +505,21 @@ describe("file display", () => {
     expect(sources).toEqual(["https://srv.test/api/files/p1", "https://cdn.test/x.png"]);
     screen.getByText("Front");
     screen.getByText("Linked");
+  });
+
+  test("a same-origin image path resolves against the server, without a server it is dropped", () => {
+    const tiles = [{ id: "t1", imageUrl: "/api/files/link/abc", caption: "Signed" }];
+    const withServer = render(
+      <Wrapped controls={{}} server={fakeServer()}>
+        <NativePhotoGrid tiles={tiles} />
+      </Wrapped>,
+    );
+    expect(withServer.container.querySelector("img")?.getAttribute("src")).toBe(
+      "https://srv.test/api/files/link/abc",
+    );
+    cleanup();
+    const withoutServer = render(<NativePhotoGrid tiles={tiles} />);
+    expect(withoutServer.container.querySelector("img")).toBeNull();
+    screen.getByText("Signed");
   });
 });

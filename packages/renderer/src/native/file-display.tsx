@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
-import { Image, StyleSheet, Text, View } from "react-native";
+import { Image, type ImageSourcePropType, StyleSheet, Text, View } from "react-native";
 import type { PhotoGridProps } from "../primitives-record-guidance.ts";
 import type { FileValueListProps } from "../primitives-value-display-types.ts";
 import { FileRow } from "./file-rows.tsx";
-import { useNativeFileServer } from "./file-server.ts";
+import { type NativeFileServer, useNativeFileServer } from "./file-server.ts";
 import { RuledRows } from "./layout-helpers.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
@@ -58,16 +58,28 @@ export function NativeFileValueList({ fileIds, testId }: FileValueListProps): Re
 
 type Tile = PhotoGridProps["tiles"][number];
 
+// A relative path has no origin on a device: it resolves against the file server, or is dropped.
+function imageSourceOf(
+  imageUrl: string | undefined,
+  imageUri: string | undefined,
+  fileServer: NativeFileServer | undefined,
+): ImageSourcePropType | undefined {
+  if (imageUri !== undefined && fileServer !== undefined) {
+    return { uri: imageUri, headers: fileServer.headers() };
+  }
+  if (imageUrl === undefined) return undefined;
+  if (!imageUrl.startsWith("/")) return { uri: imageUrl };
+  const resolved = fileServer?.serverUrl(imageUrl);
+  return resolved === undefined || fileServer === undefined
+    ? undefined
+    : { uri: resolved, headers: fileServer.headers() };
+}
+
 function TileImage({ tile }: { readonly tile: Tile }): ReactNode {
   const styles = useThemedStyles(fileDisplayStyles);
   const fileServer = useNativeFileServer();
   const imageUri = tile.imageId === undefined ? undefined : fileServer?.fileUrl(tile.imageId);
-  const source =
-    imageUri !== undefined && fileServer !== undefined
-      ? { uri: imageUri, headers: fileServer.headers() }
-      : tile.imageUrl === undefined
-        ? undefined
-        : { uri: tile.imageUrl };
+  const source = imageSourceOf(tile.imageUrl, imageUri, fileServer);
   return (
     <View style={styles.imageBox}>
       {source === undefined ? null : (
