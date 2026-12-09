@@ -589,9 +589,13 @@ export function buildStorageKey(
   const rawExt = extensionOverride ?? extractExtension(fileName) ?? "";
   const ext = /^[A-Za-z0-9]+$/.test(rawExt) ? rawExt.toLowerCase() : "bin";
   const entitySegment = entityId === undefined || entityId === "" ? NO_ENTITY_ID_SEGMENT : entityId;
-  const categorySegment = keyCategory === undefined ? "" : `${keyCategory}/`;
+  const categorySegment =
+    keyCategory === undefined ? "" : `${KEY_CATEGORY_SEGMENT}/${keyCategory}/`;
   return `${tenantId}/${categorySegment}${entityType}/${entitySegment}/${fieldName}/${uniqueId}.${ext}`;
 }
+
+// "~" is outside the identifier alphabet of entityType, so a category path can't collide with an upload's `<entityType>/` segment.
+const KEY_CATEGORY_SEGMENT = "~cat";
 
 const EXPORTS_PREFIX_SEGMENT = "exports";
 const NO_BACKUP_PREFIX_SEGMENT = "nobackup";
@@ -646,8 +650,8 @@ export function isValidKeyCategory(keyCategory: string): boolean {
 }
 
 /**
- * Prefix of every key stored with the given `keyCategory`: `<tenant>/<category>/`, or
- * `nobackup/<tenant>/<category>/` with `backup: false`. List it to find an app's own files.
+ * Prefix of every key stored with the given `keyCategory`: `<tenant>/~cat/<category>/`, or
+ * `nobackup/<tenant>/~cat/<category>/` with `backup: false`. List it to find an app's own files.
  */
 export function tenantKeyCategoryPrefix(
   tenantId: TenantId,
@@ -658,5 +662,5 @@ export function tenantKeyCategoryPrefix(
     throw new Error(`keyCategory "${keyCategory}" must be kebab-case without "/"`);
   }
   const base = options?.backup === false ? tenantNoBackupPrefix(tenantId) : `${tenantId}/`;
-  return `${base}${keyCategory}/`;
+  return `${base}${KEY_CATEGORY_SEGMENT}/${keyCategory}/`;
 }
