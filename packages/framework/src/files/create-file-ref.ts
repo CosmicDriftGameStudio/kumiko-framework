@@ -350,18 +350,50 @@ function concatChunks(chunks: readonly Uint8Array[]): Uint8Array {
   return out;
 }
 
-async function readStreamHead(
+type StreamHead = {
+  // The chunks as read, handed on untouched to the writer.
+  readonly chunks: readonly Uint8Array[];
+  // What the content checks see: at most STREAM_HEAD_BYTES copied, never a copy of an oversized chunk.
+  readonly head: Uint8Array;
+  // True only when the whole stream fit into the head, so the verdict does not depend on chunk sizes.
+  readonly complete: boolean;
+};
+
+export async function readStreamHead(
   reader: ReadableStreamDefaultReader<Uint8Array>,
-): Promise<{ readonly chunks: readonly Uint8Array[]; readonly complete: boolean }> {
+): Promise<StreamHead> {
   const chunks: Uint8Array[] = [];
   let total = 0;
+  let ended = false;
   while (total < STREAM_HEAD_BYTES) {
     const next = await reader.read();
-    if (next.done) return { chunks, complete: true };
+    if (next.done) {
+      ended = true;
+      break;
+    }
     chunks.push(next.value);
     total += next.value.byteLength;
   }
-  return { chunks, complete: false };
+  if (!ended) {
+    // One more read tells a stream that ends right at the head boundary from a longer one.
+    const next = await reader.read();
+    if (next.done) ended = true;
+    else {
+      chunks.push(next.value);
+      total += next.value.byteLength;
+    }
+  }
+  const complete = ended && total <= STREAM_HEAD_BYTES;
+  if (complete) return { chunks, head: concatChunks(chunks), complete };
+  const head = new Uint8Array(Math.min(total, STREAM_HEAD_BYTES));
+  let offset = 0;
+  for (const chunk of chunks) {
+    if (offset >= head.byteLength) break;
+    const part = chunk.subarray(0, head.byteLength - offset);
+    head.set(part, offset);
+    offset += part.byteLength;
+  }
+  return { chunks, head, complete };
 }
 
 type StreamTally = {
@@ -408,23 +440,18 @@ export async function writeAcceptedFileStream(
   const { stream, ...rest } = input;
   const reader = stream.getReader();
   try {
-    const { chunks: head, complete } = await readStreamHead(reader);
-    const plan = planUpload(deps, { ...rest, data: concatChunks(head) }, 0, !complete);
-    if (plan.kind === "rejected") {
-      await reader.cancel().catch(() => undefined);
-      return plan;
-    }
+    const { chunks: headChunks, head, complete } = await readStreamHead(reader);
+    const plan = planUpload(deps, { ...rest, data: head }, 0, !complete);
+    if (plan.kind === "rejected") return plan;
     const maxBytes = typeof plan.maxSize === "number" ? plan.maxSize : parseMaxSize(plan.maxSize);
     const tally: StreamTally = { size: 0, exceeded: false, hash: createHash("sha256") };
     try {
       await deps.writeStream(
         plan.storageKey,
-        tallyChunks(head, reader, maxBytes, tally),
+        tallyChunks(headChunks, reader, maxBytes, tally),
         plan.mimeType,
       );
     } catch (error) {
-      // The source stays open when the provider failed before reading it.
-      await reader.cancel().catch(() => undefined);
       // The bytes may be partly stored: a failed upload must not leave them behind.
       await deps.deleteBytes(plan.storageKey).catch(() => undefined);
       if (!tally.exceeded) throw error;
@@ -438,6 +465,8 @@ export async function writeAcceptedFileStream(
       uploaded: { ...plan.metadata, size: tally.size, contentSha256: tally.hash.digest("hex") },
     };
   } finally {
+    // Every exit, including a throw from planUpload, must release the source; a no-op once it is drained.
+    await reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
 }

@@ -402,6 +402,29 @@ describe("createFileRefFromBytes from a write handler", () => {
     expect(provider.keys()).toHaveLength(1);
   });
 
+  test("an upload whose entityType equals the category name stays outside the category prefix", async () => {
+    const plain = await store(userA, {
+      fileName: "a.png",
+      mimeType: "image/png",
+      bytes: PNG_BYTES,
+      attachTo: { entityType: "report", fieldName: "scan" },
+    });
+    const categorized = await store(userA, {
+      fileName: "a.png",
+      mimeType: "image/png",
+      bytes: PNG_BYTES,
+      keyCategory: "report",
+    });
+
+    const prefix = tenantKeyCategoryPrefix(userA.tenantId, "report");
+    expect(plain.storageKey.startsWith(`${userA.tenantId}/report/`)).toBe(true);
+    expect(plain.storageKey.startsWith(prefix)).toBe(false);
+    expect(categorized.storageKey.startsWith(prefix)).toBe(true);
+    expect(provider.keys().filter((key) => key.startsWith(prefix))).toEqual([
+      categorized.storageKey,
+    ]);
+  });
+
   test("oversized file for a field with maxSize is rejected with 422 and leaves nothing behind", async () => {
     const err = await storeErr({
       fileName: "big.png",
@@ -615,6 +638,53 @@ describe("createFileRefFromStream from a write handler", () => {
       userA,
     );
     expect(JSON.stringify(small.details)).toContain("without word/ entries");
+  });
+
+  test("a docx in one chunk under the head size is checked in full, in one chunk beyond it rejected like any chunking", async () => {
+    const docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    const fits = await stack.http.writeErr(
+      "file-ref-from-bytes-fixture:write:store-stream",
+      {
+        fileName: "letter.docx",
+        mimeType: docx,
+        size: 40 * 1024,
+        chunkSize: 40 * 1024,
+        zipLead: true,
+      },
+      userA,
+    );
+    expect(JSON.stringify(fits.details)).toContain("without word/ entries");
+
+    const tooBig = await stack.http.writeErr(
+      "file-ref-from-bytes-fixture:write:store-stream",
+      {
+        fileName: "letter.docx",
+        mimeType: docx,
+        size: 100 * 1024,
+        chunkSize: 100 * 1024,
+        zipLead: true,
+      },
+      userA,
+    );
+    expect(JSON.stringify(tooBig.details)).toContain("stream_unverifiable");
+    await expectNothingStored();
+  });
+
+  test("a single chunk beyond maxSize is rejected and leaves nothing behind", async () => {
+    const err = await stack.http.writeErr(
+      "file-ref-from-bytes-fixture:write:store-stream",
+      {
+        fileName: "big.pdf",
+        mimeType: "application/pdf",
+        size: 4 * MB,
+        chunkSize: 4 * MB,
+        maxSize: MB,
+      },
+      userA,
+    );
+    expect(err.httpStatus).toBe(422);
+    expect(JSON.stringify(err.details)).toContain("file_too_large");
+    await expectNothingStored();
   });
 
   test("a provider that fails before reading leaves the source cancelled and no bytes behind", async () => {
