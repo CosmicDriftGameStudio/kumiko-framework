@@ -2,15 +2,24 @@ appId: rocks.kumiko.nativeshell
 ---
 - runFlow: login.yaml
 - takeScreenshot: 01-menue
-- tapOn: Übersicht
+- runFlow:
+    file: open-menu-item.yaml
+    env:
+      ITEM: ".*Übersicht.*"
 - takeScreenshot: 02-uebersicht
 - tapOn:
     point: 9%,9%
-- tapOn: Komponente + Monitor
+- runFlow:
+    file: open-menu-item.yaml
+    env:
+      ITEM: ".*Komponente \\+ Monitor.*"
 - takeScreenshot: 03-komponente-monitor
 - tapOn:
     point: 9%,9%
-- tapOn: Uptime-Monitore
+- runFlow:
+    file: open-menu-item.yaml
+    env:
+      ITEM: ".*Uptime-Monitore.*"
 - takeScreenshot: 04-uptime-monitore
 # A tap on a row opens its detail page with the row's values and actions.
 - tapOn:
@@ -23,10 +32,10 @@ appId: rocks.kumiko.nativeshell
 - waitForAnimationToEnd
 - tapOn:
     point: 9%,9%
-- scrollUntilVisible:
-    element: Offene Vorfälle
-    timeout: 20000
-- tapOn: Offene Vorfälle
+- runFlow:
+    file: open-menu-item.yaml
+    env:
+      ITEM: ".*Offene Vorfälle.*"
 - takeScreenshot: 06-offene-vorfaelle
 - tapOn:
     id: ".*-open"

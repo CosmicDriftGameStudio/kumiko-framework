@@ -1,16 +1,16 @@
 appId: rocks.kumiko.nativeshell
 ---
 - runFlow: login.yaml
-- scrollUntilVisible:
-    element: Offene Vorfälle
-    timeout: 20000
-- tapOn: Offene Vorfälle
+- runFlow:
+    file: open-menu-item.yaml
+    env:
+      ITEM: ".*Offene Vorfälle.*"
 - extendedWaitUntil:
-    visible: ".*Sluggish API responses.*"
+    visible: ".*Langsame API-Antworten.*"
     timeout: 15000
 - takeScreenshot: 60-offene-vorfaelle
 # Holding a row opens the system menu with the row's actions; a tap outside closes it.
-- longPressOn: ".*Sluggish API responses.*"
+- longPressOn: ".*Langsame API-Antworten.*"
 - waitForAnimationToEnd
 - assertVisible: Update posten
 - takeScreenshot: 61-zeile-halten
@@ -60,7 +60,7 @@ appId: rocks.kumiko.nativeshell
 # The picker is a page inside the same sheet, not a second sheet on top.
 - tapOn: Betroffene Komponenten
 - waitForAnimationToEnd
-- tapOn: Web App
+- tapOn: Web-App
 - tapOn: API
 - takeScreenshot: 65-komponenten
 - tapOn: Zurück
@@ -104,10 +104,10 @@ appId: rocks.kumiko.nativeshell
 - takeScreenshot: 71-offene-liste-nach-beheben
 - tapOn:
     point: 9%,9%
-- scrollUntilVisible:
-    element: Vorfall-Historie
-    timeout: 20000
-- tapOn: Vorfall-Historie
+- runFlow:
+    file: open-menu-item.yaml
+    env:
+      ITEM: ".*Vorfall-Historie.*"
 - extendedWaitUntil:
     visible: ".*${output.incidentTitle}.*"
     timeout: 15000

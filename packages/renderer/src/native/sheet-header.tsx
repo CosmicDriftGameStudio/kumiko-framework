@@ -49,7 +49,9 @@ function HeaderCapsule({
       onPress={onPress}
       style={styles.capsule}
     >
-      <Text style={glyph === true ? styles.back : styles.label}>{label}</Text>
+      <Text numberOfLines={1} style={glyph === true ? styles.back : styles.label}>
+        {label}
+      </Text>
     </Pressable>
   );
 }

@@ -19,6 +19,9 @@ import { SheetBackButton, SheetCloseButton } from "./sheet-header.tsx";
 import { SheetHeaderContext } from "./sheet-header-context.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
+// Wide enough for a localized "Close" so the capsule never wraps.
+const SHEET_SIDE_MIN_WIDTH = 104;
+
 const sheetStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
   return StyleSheet.create({
@@ -32,10 +35,10 @@ const sheetStyles = createThemedStyles((colors) => {
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: colors.borderStrong,
     },
-    side: { flex: 1, flexDirection: "row" },
+    side: { flexGrow: 1, flexBasis: 0, minWidth: SHEET_SIDE_MIN_WIDTH, flexDirection: "row" },
     sideEnd: { justifyContent: "flex-end" },
     title: {
-      flex: 2,
+      flex: 1,
       textAlign: "center",
       fontSize: 17,
       fontWeight: "600",

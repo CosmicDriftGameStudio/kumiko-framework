@@ -319,18 +319,28 @@ describe("list-controls-model", () => {
   const chipFacet = STATUS_FACET;
   const isChip = model.isChipFacet(chipFacet);
 
-  test("segments only for two or three chips with one pressed, on iOS", () => {
+  test("segments for two or three chips on iOS, pressed or not; four chips open a menu", () => {
     expect(isChip).toBe(true);
     if (!model.isChipFacet(chipFacet)) return;
-    const pressed = chipFacet.chips[1];
     const base = { facet: chipFacet, android: false } as const;
-    expect(model.chipLookOf({ ...base, visible: chipFacet.chips, pressed })).toBe("segment");
-    expect(model.chipLookOf({ ...base, visible: chipFacet.chips, pressed: undefined })).toBe(
-      "menu",
-    );
+    expect(model.chipLookOf({ ...base, visible: chipFacet.chips })).toBe("segment");
     const four = [...chipFacet.chips, { id: "x", label: "X", values: ["x"] }];
-    expect(model.chipLookOf({ ...base, visible: four, pressed })).toBe("menu");
-    expect(model.chipLookOf({ ...base, android: true, visible: four, pressed })).toBe("chips");
+    expect(model.chipLookOf({ ...base, visible: four })).toBe("menu");
+    expect(model.chipLookOf({ ...base, android: true, visible: four })).toBe("chips");
+  });
+
+  test("menu entries group by consecutive section", () => {
+    const groups = model.menuGroupsOf([
+      { id: "a", title: "A", section: "Type" },
+      { id: "b", title: "B", section: "Type" },
+      { id: "c", title: "C", section: "Status" },
+      { id: "d", title: "D" },
+    ]);
+    expect(groups.map((group) => [group.section, group.entries.map((entry) => entry.id)])).toEqual([
+      ["Type", ["a", "b"]],
+      ["Status", ["c"]],
+      [undefined, ["d"]],
+    ]);
   });
 
   test("a pressed chip clears the facet only without an all chip", () => {

@@ -6,7 +6,7 @@ import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 import type { CollapsingControl } from "../header-spec.ts";
 
 await import("../test-setup/react-native-web-alias.ts");
-const { Animated, Platform } = await import("react-native");
+const { Animated, Platform, View } = await import("react-native");
 const { androidBarOptionsOf } = await import("../android-header.tsx");
 const { CollapsingTitleContext } = await import("../collapsing-title.tsx");
 const { NativeDataTable } = await import("../data-table.tsx");
@@ -173,9 +173,59 @@ describe("a list's filter and more menus in the app bar", () => {
     );
     const { headerRight } = options;
     if (typeof headerRight !== "function") throw new Error("no bar actions");
-    render(<>{headerRight({ canGoBack: true })}</>);
+    render(<View>{headerRight({ canGoBack: true })}</View>);
     fireEvent.click(screen.getByTestId("bar-more"));
-    fireEvent.click(screen.getByText("✓ A-Z"));
+    fireEvent.click(screen.getByText("A-Z"));
     expect(picked).toEqual(["sort:a"]);
+  });
+
+  test("the fallback sheet heads each section and checks the chosen rows", () => {
+    const options = androidBarOptionsOf(
+      {
+        buttons: [
+          {
+            key: "filter",
+            label: "Filter",
+            iconKey: "filter",
+            onPress: () => {},
+            menu: [
+              {
+                key: "f:type:rent",
+                label: "Rent",
+                section: "Type",
+                checked: true,
+                onPress: () => {},
+              },
+              {
+                key: "f:type:weg",
+                label: "WEG",
+                section: "Type",
+                checked: false,
+                onPress: () => {},
+              },
+              {
+                key: "f:status:on",
+                label: "Active",
+                section: "Status",
+                checked: false,
+                onPress: () => {},
+              },
+            ],
+          },
+        ],
+      },
+      { pressLatest: () => {}, closeLatest: () => {} },
+    );
+    const { headerRight } = options;
+    if (typeof headerRight !== "function") throw new Error("no bar actions");
+    render(<View>{headerRight({ canGoBack: true })}</View>);
+    fireEvent.click(screen.getByTestId("bar-filter"));
+    expect(screen.getAllByRole("heading").map((node) => node.textContent)).toEqual([
+      "Filter",
+      "Type",
+      "Status",
+    ]);
+    expect(screen.getByTestId("list-more-f:type:rent").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByTestId("list-more-f:type:weg").getAttribute("aria-checked")).toBe("false");
   });
 });

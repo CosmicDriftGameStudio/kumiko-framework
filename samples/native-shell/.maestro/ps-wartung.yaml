@@ -1,10 +1,10 @@
 appId: rocks.kumiko.nativeshell
 ---
 - runFlow: login.yaml
-- scrollUntilVisible:
-    element: Geplante Wartung
-    timeout: 8000
-- tapOn: Geplante Wartung
+- runFlow:
+    file: open-menu-item.yaml
+    env:
+      ITEM: ".*Geplante Wartung.*"
 - takeScreenshot: 12-geplante-wartung
 - tapOn:
     id: ".*-open"

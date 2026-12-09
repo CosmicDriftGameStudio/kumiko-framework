@@ -8,10 +8,10 @@ appId: rocks.kumiko.nativeshell
       PASSWORD: ${PASSWORD}
       NAME: Zahlungen
 - runFlow: login.yaml
-- scrollUntilVisible:
-    element: Offene Vorfälle
-    timeout: 20000
-- tapOn: Offene Vorfälle
+- runFlow:
+    file: open-menu-item.yaml
+    env:
+      ITEM: ".*Offene Vorfälle.*"
 - tapOn: Vorfall öffnen
 - extendedWaitUntil:
     visible: Schweregrad

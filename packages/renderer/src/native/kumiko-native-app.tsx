@@ -36,6 +36,7 @@ import {
   withSessionEndedDetection,
 } from "../index.ts";
 import { createLiveDispatcher, type FetchLike } from "../live/index.ts";
+import { ListCreateInToolbarProvider } from "../page-header-slot.ts";
 import type { AccountEntry } from "./account-context.ts";
 import { useAccountProfile } from "./account-profile.ts";
 import { NativeAppThemeScope } from "./app-theme-scope.tsx";
@@ -338,26 +339,28 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
                                 <WebOnlyScreensContext value={webOnlyScreenIds}>
                                   <CurrentUserProvider user={account.currentUser}>
                                     <NativeActionNotifier>
-                                      {schema.kind === "loaded" ? (
-                                        <NativeShell
-                                          app={schema.app}
-                                          user={account.user}
-                                          showGaps={showGaps}
-                                          {...(props.appName !== undefined && {
-                                            appName: props.appName,
-                                          })}
-                                          {...(props.accountEntries !== undefined && {
-                                            accountEntries: props.accountEntries,
-                                          })}
-                                          onSignOut={signOut}
-                                        />
-                                      ) : (
-                                        <SchemaStatus
-                                          state={schema}
-                                          onRetry={reload}
-                                          onSignOut={signOut}
-                                        />
-                                      )}
+                                      <ListCreateInToolbarProvider value>
+                                        {schema.kind === "loaded" ? (
+                                          <NativeShell
+                                            app={schema.app}
+                                            user={account.user}
+                                            showGaps={showGaps}
+                                            {...(props.appName !== undefined && {
+                                              appName: props.appName,
+                                            })}
+                                            {...(props.accountEntries !== undefined && {
+                                              accountEntries: props.accountEntries,
+                                            })}
+                                            onSignOut={signOut}
+                                          />
+                                        ) : (
+                                          <SchemaStatus
+                                            state={schema}
+                                            onRetry={reload}
+                                            onSignOut={signOut}
+                                          />
+                                        )}
+                                      </ListCreateInToolbarProvider>
                                     </NativeActionNotifier>
                                   </CurrentUserProvider>
                                 </WebOnlyScreensContext>

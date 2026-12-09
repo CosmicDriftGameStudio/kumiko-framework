@@ -143,6 +143,9 @@ describe("NativeDashboardBody", () => {
     );
     expect(screen.getByTestId("dashboard-stat-failed").textContent).toContain("Failed jobs");
     expect(screen.getByTestId("dashboard-stat-open").textContent).toContain("5");
+    expect(screen.getByTestId("dashboard-stat-failed").getAttribute("aria-label")).toBe(
+      "Failed jobs, 2",
+    );
 
     const row = await waitFor(() => screen.getByTestId("dashboard-panel-recent-row-0"));
     expect(row.textContent).toContain("Nightly backup");

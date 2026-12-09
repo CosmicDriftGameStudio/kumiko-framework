@@ -12,6 +12,7 @@ import {
   chipLabelOf,
   chipLookOf,
   isChipFacet,
+  menuGroupsOf,
   selectedChipOf,
   sortMenuEntriesOf,
   sortOfEntry,
@@ -82,7 +83,11 @@ const controlStyles = createThemedStyles((colors) => {
       paddingHorizontal: 16,
       backgroundColor: colors.card,
     },
-    optionLabel: { flex: 1, fontSize: 16, color: colors.foreground, ...font },
+    optionTexts: { flex: 1, paddingVertical: 8 },
+    optionDim: { opacity: 0.5 },
+    optionLabel: { fontSize: 16, color: colors.foreground, ...font },
+    optionDestructive: { color: colors.destructive },
+    optionSubtitle: { fontSize: 13, color: colors.mutedForeground, ...font },
     reset: { padding: 16 },
     resetLabel: { fontSize: 16, color: colors.primary, ...font },
   });
@@ -147,7 +152,7 @@ function ChipFacetRow({
   const { SegmentedControl, Menu } = useSystemControls();
   const pressed = selectedChipOf(facet, selectedOf(props, facet));
   const visible = visibleChipsOf(facet, pressed);
-  const look = chipLookOf({ facet, visible, pressed, android: Platform.OS === "android" });
+  const look = chipLookOf({ facet, visible, android: Platform.OS === "android" });
   const choose = (chip: DataTableFacetChip | undefined): void => {
     if (chip !== undefined)
       props.onFilterChange?.(facet.field, valuesAfterChipTap(facet, chip, pressed));
@@ -203,11 +208,17 @@ function OptionRow({
   checked,
   onPress,
   testId,
+  subtitle,
+  disabled = false,
+  destructive = false,
 }: {
   readonly label: string;
   readonly checked: boolean;
   readonly onPress: () => void;
   readonly testId: string;
+  readonly subtitle?: string | undefined;
+  readonly disabled?: boolean;
+  readonly destructive?: boolean;
 }): ReactNode {
   const styles = useThemedStyles(controlStyles);
   const theme = useNativeTheme();
@@ -215,11 +226,17 @@ function OptionRow({
     <Pressable
       role="checkbox"
       aria-checked={checked}
+      disabled={disabled}
       testID={testId}
       onPress={onPress}
-      style={styles.option}
+      style={[styles.option, disabled ? styles.optionDim : undefined]}
     >
-      <Text style={styles.optionLabel}>{label}</Text>
+      <View style={styles.optionTexts}>
+        <Text style={[styles.optionLabel, destructive ? styles.optionDestructive : undefined]}>
+          {label}
+        </Text>
+        {subtitle === undefined ? null : <Text style={styles.optionSubtitle}>{subtitle}</Text>}
+      </View>
       {checked ? <ControlSymbol name="check" size={18} color={theme.primary} /> : null}
     </Pressable>
   );
@@ -313,7 +330,8 @@ function FilterButton({ props }: { readonly props: DataTableProps }): ReactNode 
   );
 }
 
-function MenuRowsSheet({
+/** A sheet of menu rows: one headed group per section, chosen rows checked. */
+export function SectionedMenuSheet({
   title,
   entries,
   onPick,
@@ -327,20 +345,30 @@ function MenuRowsSheet({
   const styles = useThemedStyles(controlStyles);
   return (
     <NativeSheet visible title={title} onClose={onClose} testID="list-more-sheet">
-      <View style={styles.group}>
-        {entries.map((entry) => (
-          <OptionRow
-            key={entry.id}
-            label={entry.title}
-            checked={entry.checked === true}
-            testId={`list-more-${entry.id}`}
-            onPress={() => {
-              onClose();
-              onPick(entry.id);
-            }}
-          />
-        ))}
-      </View>
+      {menuGroupsOf(entries).map((group) => (
+        <View key={group.entries[0]?.id ?? group.section} style={styles.group}>
+          {group.section === undefined ? null : (
+            <Text role="heading" style={styles.groupTitle}>
+              {group.section}
+            </Text>
+          )}
+          {group.entries.map((entry) => (
+            <OptionRow
+              key={entry.id}
+              label={entry.title}
+              checked={entry.checked === true}
+              subtitle={entry.subtitle}
+              disabled={entry.disabled === true}
+              destructive={entry.destructive === true}
+              testId={`list-more-${entry.id}`}
+              onPress={() => {
+                onClose();
+                onPick(entry.id);
+              }}
+            />
+          ))}
+        </View>
+      ))}
     </NativeSheet>
   );
 }
@@ -367,7 +395,7 @@ function MoreMenu({
     <>
       <OverflowTrigger label={label} testId="list-more-menu" onPress={() => setOpen(true)} />
       {open ? (
-        <MenuRowsSheet
+        <SectionedMenuSheet
           title={label}
           entries={entries}
           onPick={onPick}

@@ -10,6 +10,10 @@ appId: rocks.kumiko.nativeshell
 - extendedWaitUntil:
     notVisible: Anmelden
     timeout: 20000
+# The first run on a fresh simulator asks for notification permission.
+- tapOn:
+    text: "Allow|Erlauben|Zulassen"
+    optional: true
 # iOS offers to save the password around the time the menu appears. The sheet belongs to another
 # process and hides the app from the view hierarchy, so its presence shows as the menu list
 # vanishing; "Not Now" is tapped by position.

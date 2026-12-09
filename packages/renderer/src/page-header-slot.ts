@@ -11,6 +11,16 @@ export function usePageHeaderSlotAvailable(): boolean {
   return useContext(PageHeaderSlotAvailableContext);
 }
 
+// True where the host always offers a list's create action in its bar or toolbar, so the empty state
+// leaves out its own create button (same action).
+const ListCreateInToolbarContext = createContext(false);
+
+export const ListCreateInToolbarProvider = ListCreateInToolbarContext.Provider;
+
+export function useListCreateInToolbar(): boolean {
+  return useContext(ListCreateInToolbarContext);
+}
+
 // True while a shell with page-header slots renders at phone width: screens
 // then move secondary header actions into the shell's overflow menu.
 const PageHeaderCompactContext = createContext(false);

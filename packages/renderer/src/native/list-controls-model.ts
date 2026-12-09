@@ -44,14 +44,12 @@ export function chipLabelOf(chip: DataTableFacetChip, showCounts: boolean | unde
 export function chipLookOf(args: {
   readonly facet: ChipFacet;
   readonly visible: readonly DataTableFacetChip[];
-  readonly pressed: DataTableFacetChip | undefined;
   readonly android: boolean;
 }): ChipLook {
-  const { facet, visible, pressed, android } = args;
+  const { facet, visible, android } = args;
   if (android) return facet.display === "select" ? "menu" : "chips";
-  // The system segments always show one selected; with none selected the menu names the choice.
-  const fitsSegments =
-    visible.length >= 2 && visible.length <= MAX_SEGMENTS && pressed !== undefined;
+  // With no chip pressed the segments show none selected, like the web's unselected filter.
+  const fitsSegments = visible.length >= 2 && visible.length <= MAX_SEGMENTS;
   return fitsSegments && facet.display !== "select" ? "segment" : "menu";
 }
 
@@ -95,6 +93,22 @@ export function sortMenuEntriesOf(
     section: sectionTitle,
     checked: sameSort(current, option),
   }));
+}
+
+export type MenuGroup = {
+  readonly section: string | undefined;
+  readonly entries: readonly SystemMenuAction[];
+};
+
+/** Each run of entries with the same section becomes one group; entries without a section form plain groups. */
+export function menuGroupsOf(entries: readonly SystemMenuAction[]): readonly MenuGroup[] {
+  const groups: { section: string | undefined; entries: SystemMenuAction[] }[] = [];
+  for (const entry of entries) {
+    const last = groups[groups.length - 1];
+    if (last !== undefined && last.section === entry.section) last.entries.push(entry);
+    else groups.push({ section: entry.section, entries: [entry] });
+  }
+  return groups;
 }
 
 export function sortOfEntry(

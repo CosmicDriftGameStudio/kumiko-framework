@@ -1,5 +1,5 @@
 import type { NativeStackNavigationOptions } from "@react-navigation/native-stack";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import { NativeActionOverflowMenu } from "./action-overflow-menu.tsx";
@@ -13,8 +13,9 @@ import {
   SELECTION_DELETE_KEY,
   SELECTION_END_KEY,
 } from "./header-spec.ts";
+import { SectionedMenuSheet } from "./list-controls.tsx";
 import { fontFamilyStyle } from "./palette.ts";
-import { useSystemControls } from "./system-controls.ts";
+import { type SystemMenuAction, useSystemControls } from "./system-controls.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
@@ -115,7 +116,19 @@ function EditButton({
   );
 }
 
-/** A list's filter or "more" menu in the app bar: the system menu with checks and sections, else a sheet of plain rows. */
+function menuActionsOf(menu: readonly HeaderMenuEntrySpec[]): readonly SystemMenuAction[] {
+  return menu.map((entry) => ({
+    id: entry.key,
+    title: entry.label,
+    ...(entry.checked !== undefined && { checked: entry.checked }),
+    ...(entry.destructive === true && { destructive: true }),
+    ...(entry.disabled === true && { disabled: true }),
+    ...(entry.subtitle !== undefined && { subtitle: entry.subtitle }),
+    ...(entry.section !== undefined && { section: entry.section }),
+  }));
+}
+
+/** A list's filter or "more" menu in the app bar: the system menu with checks and sections, else a sheet with the same groups. */
 function BarMenu({
   button,
   menu,
@@ -128,45 +141,47 @@ function BarMenu({
   const styles = useThemedStyles(barStyles);
   const theme = useNativeTheme();
   const { Menu } = useSystemControls();
+  const [open, setOpen] = useState(false);
+  const actions = menuActionsOf(menu);
+  const symbol = (
+    <ControlSymbol
+      name={button.iconKey ?? "more-horizontal"}
+      size={ICON_SIZE}
+      color={button.active === true ? theme.primary : theme.foreground}
+    />
+  );
   if (Menu === undefined) {
     return (
-      <NativeActionOverflowMenu
-        label={button.label}
-        testId={`bar-${button.key}`}
-        items={menu.map((entry) => ({
-          id: entry.key,
-          label: entry.checked === true ? `\u2713 ${entry.label}` : entry.label,
-          ...(entry.destructive === true && { variant: "danger" as const }),
-          ...(entry.disabled === true && { disabled: true }),
-          onSelect: () => pressLatest(entry.key),
-        }))}
-      />
+      <>
+        <Pressable
+          role="button"
+          testID={`bar-${button.key}`}
+          accessibilityLabel={button.label}
+          onPress={() => setOpen(true)}
+          style={styles.icon}
+        >
+          {symbol}
+        </Pressable>
+        {open ? (
+          <SectionedMenuSheet
+            title={button.label}
+            entries={actions}
+            onPick={pressLatest}
+            onClose={() => setOpen(false)}
+          />
+        ) : null}
+      </>
     );
   }
   return (
-    <Menu
-      actions={menu.map((entry) => ({
-        id: entry.key,
-        title: entry.label,
-        ...(entry.checked !== undefined && { checked: entry.checked }),
-        ...(entry.destructive === true && { destructive: true }),
-        ...(entry.disabled === true && { disabled: true }),
-        ...(entry.subtitle !== undefined && { subtitle: entry.subtitle }),
-        ...(entry.section !== undefined && { section: entry.section }),
-      }))}
-      onPick={pressLatest}
-    >
+    <Menu actions={actions} onPick={pressLatest}>
       <View
         role="button"
         testID={`bar-${button.key}`}
         accessibilityLabel={button.label}
         style={styles.icon}
       >
-        <ControlSymbol
-          name={button.iconKey ?? "more-horizontal"}
-          size={ICON_SIZE}
-          color={button.active === true ? theme.primary : theme.foreground}
-        />
+        {symbol}
       </View>
     </Menu>
   );

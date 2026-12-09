@@ -121,6 +121,11 @@ function openStatTarget(nav: NavApi, target: NonNullable<DashboardStatPanel["nav
   nav.navigate(screenTarget, options);
 }
 
+/** "Title, figure": the order the iOS system lists read a counted row in. */
+export function statAccessibilityLabelOf(label: string, valueText: string): string {
+  return valueText === "" ? label : `${label}, ${valueText}`;
+}
+
 function StatCard({
   stat,
   fill,
@@ -138,7 +143,12 @@ function StatCard({
 }): ReactNode {
   const styles = useThemedStyles(tileStyles);
   return (
-    <View testID={`dashboard-stat-${stat.id}`} style={styles.card}>
+    <View
+      testID={`dashboard-stat-${stat.id}`}
+      accessible
+      accessibilityLabel={statAccessibilityLabelOf(label, valueText)}
+      style={styles.card}
+    >
       <View style={styles.top}>
         {stat.iconKey === undefined ? (
           <View />
@@ -219,7 +229,13 @@ function StatTile({
     else if (target !== undefined) openStatTarget(nav, target);
   };
   return (
-    <Pressable role="button" onPress={press} android_ripple={PRESS_RIPPLE} style={styles.pressFill}>
+    <Pressable
+      role="button"
+      accessibilityLabel={statAccessibilityLabelOf(label, valueText)}
+      onPress={press}
+      android_ripple={PRESS_RIPPLE}
+      style={styles.pressFill}
+    >
       {body}
     </Pressable>
   );

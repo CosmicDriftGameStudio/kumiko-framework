@@ -5,7 +5,11 @@ import { UnregisteredSlotGap } from "../app/extension-sections.tsx";
 import { useIsStandInScreen } from "../app/locked-screen-header.tsx";
 import type { Translate } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";
-import { usePageHeaderCompact, usePageHeaderSlotAvailable } from "../page-header-slot.ts";
+import {
+  useListCreateInToolbar,
+  usePageHeaderCompact,
+  usePageHeaderSlotAvailable,
+} from "../page-header-slot.ts";
 import { usePrimitives } from "../primitives.tsx";
 import { pageHelpButtonOf } from "./page-help-button.tsx";
 import { useListHeaderSlotRegistered } from "./render-list-header-slot.tsx";
@@ -123,6 +127,7 @@ export function RenderList(props: RenderListProps): ReactNode {
   const { DataTable, Button, Dialog, Input, Banner, PageHeader } = usePrimitives();
   const pageHeaderSlotAvailable = usePageHeaderSlotAvailable();
   const pageHeaderCompact = usePageHeaderCompact();
+  const createInToolbar = useListCreateInToolbar();
   const pageHeaderOffersCreate = onCreate !== undefined && pageHeaderSlotAvailable;
   // Compact means below md (not sm): components stay platform-agnostic, so the toolbar button
   // starts at md, and between sm and md the compact header keeps its "+".
@@ -214,6 +219,7 @@ export function RenderList(props: RenderListProps): ReactNode {
     onShowAll,
     translate,
     createInPageHeader: pageHeaderOffersCreate,
+    createInToolbar,
     effectiveCreateLabel,
     createIcon: createIconOf(screen),
   });
