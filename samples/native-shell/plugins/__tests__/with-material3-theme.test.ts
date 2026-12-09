@@ -54,10 +54,30 @@ describe("with-material3-theme plugin output", () => {
       expect(styleItemValue(picker, "android:headerBackground")).toBe(
         "@color/m3_colorPrimaryContainer",
       );
-      expect(styleItemValue(picker, "android:headerTextColor")).toBe(
-        "@color/m3_picker_header_text",
-      );
+      expect(picker.item.some((item) => item.$.name === "android:headerTextColor")).toBe(false);
     }
+    const appearanceAttrs: Record<string, string[]> = {
+      AppDatePicker: ["Year", "Month", "DayOfMonth"],
+      AppTimePicker: ["Time", "AmPm"],
+    };
+    for (const [pickerName, fields] of Object.entries(appearanceAttrs)) {
+      const picker = styleNamed(resources, pickerName);
+      for (const field of fields) {
+        const appearance = styleItemValue(picker, `android:header${field}TextAppearance`);
+        expect(appearance).toMatch(/^@style\/AppPickerHeader/);
+        const appearanceStyle = styleNamed(resources, (appearance ?? "").slice("@style/".length));
+        expect(styleItemValue(appearanceStyle, "android:textColor")).toBe(
+          "@color/m3_picker_header_text",
+        );
+      }
+    }
+    const timePicker = styleNamed(resources, "AppTimePicker");
+    expect(styleItemValue(timePicker, "android:numbersBackgroundColor")).toBe(
+      "@color/m3_colorSurfaceContainerHighest",
+    );
+    expect(styleItemValue(timePicker, "android:numbersTextColor")).toBe(
+      "?android:attr/textColorPrimary",
+    );
   });
 
   test("header colour list keeps the activated state distinct", () => {

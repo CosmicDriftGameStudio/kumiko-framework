@@ -128,18 +128,69 @@ function writePickerHeaderColorList(platformProjectRoot) {
 
 // The framework date and time dialogs paint their header from colorAccent unless a picker style overrides it;
 // the header sits on the light container, so its text needs the matching on-container ink.
+// android:headerTextColor is a private framework attribute, so the header ink goes through the public
+// per-field text appearances; the parents keep the framework's text sizes.
+const HEADER_TEXT_APPEARANCES = [
+  { name: "AppPickerHeaderYear", parent: "android:TextAppearance.Material.Subhead" },
+  { name: "AppPickerHeaderDate", parent: "android:TextAppearance.Material.Headline" },
+  { name: "AppPickerHeaderTime", parent: "android:TextAppearance.Material.Display3" },
+  { name: "AppPickerHeaderAmPm", parent: "android:TextAppearance.Material.Body2" },
+];
+
+function headerTextAppearance(name) {
+  return `@style/${name}`;
+}
+
 function addPickerStyles(resources) {
-  const header = [
-    { $: { name: "android:headerBackground" }, _: colorRef("colorPrimaryContainer") },
-    { $: { name: "android:headerTextColor" }, _: `@color/${PICKER_HEADER_TEXT_COLOR}` },
-  ];
+  for (const { name, parent } of HEADER_TEXT_APPEARANCES) {
+    setStyle(resources, {
+      $: { name, parent },
+      item: [{ $: { name: "android:textColor" }, _: `@color/${PICKER_HEADER_TEXT_COLOR}` }],
+    });
+  }
+  const background = {
+    $: { name: "android:headerBackground" },
+    _: colorRef("colorPrimaryContainer"),
+  };
   setStyle(resources, {
     $: { name: DATE_PICKER_STYLE, parent: "android:Widget.Material.DatePicker" },
-    item: header,
+    item: [
+      background,
+      {
+        $: { name: "android:headerYearTextAppearance" },
+        _: headerTextAppearance("AppPickerHeaderYear"),
+      },
+      {
+        $: { name: "android:headerMonthTextAppearance" },
+        _: headerTextAppearance("AppPickerHeaderDate"),
+      },
+      {
+        $: { name: "android:headerDayOfMonthTextAppearance" },
+        _: headerTextAppearance("AppPickerHeaderDate"),
+      },
+    ],
   });
   setStyle(resources, {
     $: { name: TIME_PICKER_STYLE, parent: "android:Widget.Material.TimePicker" },
-    item: header,
+    item: [
+      background,
+      {
+        $: { name: "android:headerTimeTextAppearance" },
+        _: headerTextAppearance("AppPickerHeaderTime"),
+      },
+      {
+        $: { name: "android:headerAmPmTextAppearance" },
+        _: headerTextAppearance("AppPickerHeaderAmPm"),
+      },
+      // Without these the dial takes a dark control highlight from the theme and its black numbers become unreadable.
+      {
+        $: { name: "android:numbersBackgroundColor" },
+        _: colorRef("colorSurfaceContainerHighest"),
+      },
+      { $: { name: "android:numbersTextColor" }, _: "?android:attr/textColorPrimary" },
+      { $: { name: "android:numbersInnerTextColor" }, _: "?android:attr/textColorSecondary" },
+      { $: { name: "android:numbersSelectorColor" }, _: "?android:attr/colorAccent" },
+    ],
   });
 }
 
