@@ -15,3 +15,17 @@ type: improvement
 title: Native shell follows Android
 detail: New export `./native-android` with `androidSystemControls` (Material symbols for every symbol key, date and time as system dialogs, swipe row). On Android the form saves from a filled text button in the bar with X on the left and no footer; leaving with changes asks in a dialog (Discard/Save); New opens as a full page; Edit in the detail bar is a pencil. Lists: long press starts multi-select with an "n selected" bar (delete, overflow), swipe deletes without asking and offers Undo in a snackbar. Choices open as a page with radio rows or checkboxes, long option lists search full screen with the hit highlighted. iOS is unchanged.
 -->
+
+<!-- kumiko-changes
+feature: renderer
+type: improvement
+title: Material 3 look on Android
+detail: Discard and delete questions use a rounded Material 3 dialog with Cancel, single choices with up to five options open as a radio dialog, edit and create forms use outlined text fields with a floating label, home and lists get a collapsing medium title, the search pill opens a full-screen search and create sits on a floating action button. Swipe delete names the row in the snackbar and runs only when it expires.
+-->
+
+<!-- kumiko-changes
+feature: renderer
+type: improvement
+title: Control contract tests for both bindings
+detail: Every meaning of the native control contract has a behaviour test against the iOS and the Android binding, and the guard `native-control-contract` reports meanings without a binding. Closed swipe actions and fallback symbols are hidden from assistive technology; iOS rows without a status show an initials avatar.
+-->
