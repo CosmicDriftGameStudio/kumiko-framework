@@ -1,0 +1,69 @@
+import { describe, expect, test } from "bun:test";
+import { createRequire } from "node:module";
+
+type Item = { $: { name: string }; _: string };
+type Style = { $: { name: string; parent?: string }; item: Item[] };
+type Resources = { resources: { style?: Style[]; color?: Item[] } };
+type PluginModule = {
+  readonly writeColorResources: (
+    config: { modResults: Resources },
+    mode: "light" | "dark",
+  ) => unknown;
+  readonly addPickerDialogStyle: (resources: Resources, roleNames: string[]) => void;
+  readonly pickerHeaderTextColorXml: () => string;
+};
+const plugin: PluginModule = createRequire(import.meta.url)("../with-material3-theme.js");
+
+function colorsFor(mode: "light" | "dark"): Item[] {
+  const config = { modResults: { resources: {} } as Resources };
+  plugin.writeColorResources(config, mode);
+  return config.modResults.resources.color ?? [];
+}
+
+function styleNamed(resources: Resources, name: string): Style {
+  const found = resources.resources.style?.find((style) => style.$.name === name);
+  if (found === undefined) throw new Error(`style ${name} missing`);
+  return found;
+}
+
+function styleItemValue(style: Style, name: string): string | undefined {
+  return style.item.find((item) => item.$.name === name)?._;
+}
+
+describe("with-material3-theme plugin output", () => {
+  test("writes m3 colour resources for light and dark that differ", () => {
+    const light = colorsFor("light");
+    const dark = colorsFor("dark");
+    expect(light.length).toBeGreaterThan(0);
+    expect(dark.map((color) => color.$.name)).toEqual(light.map((color) => color.$.name));
+    expect(light.every((color) => color.$.name.startsWith("m3_"))).toBe(true);
+    const primaryContainer = (list: Item[]) =>
+      list.find((color) => color.$.name === "m3_colorPrimaryContainer")?._;
+    expect(primaryContainer(light)).toBeDefined();
+    expect(primaryContainer(light)).not.toBe(primaryContainer(dark));
+  });
+
+  test("dialog and picker styles reference m3 colours and the header colour list", () => {
+    const resources: Resources = { resources: {} };
+    plugin.addPickerDialogStyle(resources, ["colorPrimary", "colorPrimaryContainer"]);
+    const dialog = styleNamed(resources, "AppPickerDialog");
+    expect(styleItemValue(dialog, "colorAccent")).toBe("@color/m3_colorPrimary");
+    expect(styleItemValue(dialog, "colorPrimaryContainer")).toBe("@color/m3_colorPrimaryContainer");
+    for (const name of ["AppDatePicker", "AppTimePicker"]) {
+      const picker = styleNamed(resources, name);
+      expect(styleItemValue(picker, "android:headerBackground")).toBe(
+        "@color/m3_colorPrimaryContainer",
+      );
+      expect(styleItemValue(picker, "android:headerTextColor")).toBe(
+        "@color/m3_picker_header_text",
+      );
+    }
+  });
+
+  test("header colour list keeps the activated state distinct", () => {
+    const xml = plugin.pickerHeaderTextColorXml();
+    expect(xml).toContain('android:state_activated="true"');
+    expect(xml).toContain("@color/m3_colorOnPrimaryContainer");
+    expect(xml).toContain("android:alpha=");
+  });
+});

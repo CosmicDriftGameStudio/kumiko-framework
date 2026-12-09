@@ -1102,6 +1102,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.list.filter.toggle": "Filtres",
   "kumiko.list.no-entries": "Aucune entrée.",
   "kumiko.list.no-results": "Aucun résultat pour « {query} »",
+  "kumiko.list.no-results.hint": "Vérifiez l’orthographe ou essayez un autre terme.",
   "kumiko.list.related-list-truncated":
     "Affichage des {count} premières entrées. D'autres sont disponibles mais non chargées — cette liste n'est pas paginée.",
   "kumiko.list.row-actions.more": "Plus d'actions",
@@ -1266,6 +1267,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.list.selection.delete.title.one": "Supprimer 1 entrée ?",
   "kumiko.list.selection.delete.title.other": "Supprimer {count} entrées ?",
   "kumiko.list.selection.delete.body": "La sélection sera supprimée définitivement.",
+  "kumiko.list.selection.delete.title.named": "Supprimer « {label} » ?",
+  "kumiko.list.selection.delete.body.one": "L’entrée sera supprimée définitivement.",
   "kumiko.clientAction.success": "Terminé.",
   "kumiko.clientAction.unregistered": "Cette action n'est pas disponible dans cette application.",
   "kumiko.clientAction.failed": "L'action n'a pas pu être effectuée.",

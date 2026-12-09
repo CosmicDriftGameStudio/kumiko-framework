@@ -16,12 +16,10 @@ import {
   Pressable,
   type PressableProps,
   StyleSheet,
-  Text,
   TextInput,
   type TextInputProps,
   View,
 } from "react-native";
-import { useOptionalTranslation } from "../i18n.tsx";
 import { FIELD_FONT_SIZE } from "./field-box-styles.ts";
 import type { FieldChrome } from "./field-context.ts";
 import { fontFamilyStyle } from "./palette.ts";
@@ -57,7 +55,6 @@ const outlinedStyles = createThemedStyles((colors) => {
       ...font,
     },
     labelFloated: { backgroundColor: colors.background },
-    changed: { fontSize: 12, color: colors.statusActive, ...font },
   });
 });
 
@@ -143,7 +140,6 @@ function OutlinedLabel({
   readonly color: string;
 }): ReactNode {
   const styles = useThemedStyles(outlinedStyles);
-  const t = useOptionalTranslation();
   return (
     <Animated.Text
       nativeID={chrome.labelId}
@@ -166,11 +162,6 @@ function OutlinedLabel({
       ]}
     >
       {chrome.required ? `${chrome.label} *` : chrome.label}
-      {chrome.changed !== undefined && (
-        <Text testID={chrome.changed.testId} style={styles.changed}>
-          {` ${t?.("kumiko.form.changed") ?? ""}`}
-        </Text>
-      )}
     </Animated.Text>
   );
 }

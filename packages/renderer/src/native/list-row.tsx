@@ -14,6 +14,7 @@ import {
   detailText,
   isBareBoolean,
   rowStatusTone,
+  rowTitleText,
   statusToneOf,
   timeText,
 } from "./data-table-text.ts";
@@ -138,7 +139,12 @@ function StatusTile({
   const theme = useNativeTheme();
   const { Symbol: SymbolControl } = useSystemControls();
   const icon = useContext(ScreenIconContext);
-  const fill = checked ? theme.primary : toneFill(theme, tone ?? "muted");
+  const android = Platform.OS === "android";
+  const fill = checked
+    ? android
+      ? theme.onSecondaryContainer
+      : theme.primary
+    : toneFill(theme, tone ?? "muted");
   return (
     <View
       testID={checked ? "row-checked" : undefined}
@@ -149,7 +155,11 @@ function StatusTile({
       ]}
     >
       {checked ? (
-        <ControlSymbol name="check" size={22} color={theme.primaryForeground} />
+        <ControlSymbol
+          name="check"
+          size={22}
+          color={android ? theme.secondaryContainer : theme.primaryForeground}
+        />
       ) : icon !== undefined && SymbolControl !== undefined ? (
         <ControlSymbol name={icon} size={22} color="#ffffff" />
       ) : (
@@ -340,9 +350,7 @@ function useListRowParts(props: DataTableProps, row: ListRowViewModel) {
   const locale = useOptionalLocale();
   const { menuActions, rowOpener } = resolveRowActions(props);
   const { runnable: actions, hasUnrunnable } = offeredActions(menuActions, row);
-  const roles = cardColumnRoles(props.columns);
-  const titleColumn = roles.title ?? props.columns[0];
-  const title = titleColumn === undefined ? "" : cellText(row, titleColumn, locale, t);
+  const title = rowTitleText(props.columns, row, locale, t);
   const opener = rowOpener(row);
   const openDetailPage = useDetailPageOpener(props, row, title, opener);
   // Actions behind a row are reached on its detail page; the menu is only for lists outside a navigation.
@@ -474,6 +482,7 @@ export function ListRow({
   readonly last?: boolean;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
+  const theme = useNativeTheme();
   const rowTestId = props.getRowTestId?.(row) ?? `row-${row.id}`;
   const { locale, actions, hasUnrunnable, title, detailOpener, open } = useListRowParts(props, row);
   const expansion = resolveRowExpansion(props);
@@ -497,7 +506,14 @@ export function ListRow({
   return (
     <View>
       <RowSwipe row={row} actions={actions} suspended={selecting} rowTitle={title}>
-        <View testID={rowTestId} style={[styles.row, checked && styles.rowSelected]}>
+        <View
+          testID={rowTestId}
+          style={[
+            styles.row,
+            checked && styles.rowSelected,
+            checked && Platform.OS === "android" && { backgroundColor: theme.secondaryContainer },
+          ]}
+        >
           {expansion !== undefined && (
             <ExpansionToggle
               title={title}

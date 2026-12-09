@@ -42,6 +42,7 @@ import {
 import { fontFamilyStyle } from "./palette.ts";
 import { ReportGap } from "./placeholders.tsx";
 import { NativeSelectInput } from "./select-input.tsx";
+import { useSystemControls } from "./system-controls.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 const MIN_TAP_SIZE = FIELD_MIN_HEIGHT;
@@ -407,6 +408,7 @@ function NativeSwitchField(props: Extract<InputProps, { kind: "boolean" }>): Rea
   const fieldLabel = useContext(FieldLabelContext);
   const chrome = useFieldChrome();
   const inOptionGroup = useContext(ToggleInsideListContext);
+  const { Switch: SystemSwitch } = useSystemControls();
   const asCheckbox = Platform.OS === "android" && inOptionGroup;
   const control = asCheckbox ? (
     <Pressable
@@ -420,6 +422,14 @@ function NativeSwitchField(props: Extract<InputProps, { kind: "boolean" }>): Rea
     >
       <SelectionMarker kind="checkbox" selected={props.value} />
     </Pressable>
+  ) : SystemSwitch !== undefined ? (
+    <SystemSwitch
+      id={props.id}
+      accessibilityLabel={fieldLabel}
+      value={props.value}
+      onChange={props.onChange}
+      disabled={props.disabled}
+    />
   ) : (
     <Switch
       nativeID={props.id}

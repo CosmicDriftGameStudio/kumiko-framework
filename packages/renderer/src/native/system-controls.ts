@@ -144,6 +144,14 @@ export type NativeSystemControls = {
     readonly onChange: (index: number) => void;
     readonly accessibilityLabel?: string;
   }>;
+  /** A boolean toggle drawn by the binding; the core falls back to the React Native switch without it. */
+  readonly Switch?: ComponentType<{
+    readonly id?: string | undefined;
+    readonly value: boolean;
+    readonly onChange: (next: boolean) => void;
+    readonly disabled?: boolean | undefined;
+    readonly accessibilityLabel?: string | undefined;
+  }>;
   readonly haptic?: (kind: SystemHapticKind) => void;
   readonly copyText?: (text: string) => Promise<void>;
   /** An empty list means the user cancelled. */

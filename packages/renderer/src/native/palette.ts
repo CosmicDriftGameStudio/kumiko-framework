@@ -1,3 +1,5 @@
+import { withColorRoles } from "./surface-container.ts";
+
 const LIGHT_COLORS = {
   primary: "#1a1c1e",
   primaryForeground: "#ffffff",
@@ -26,7 +28,16 @@ const LIGHT_COLORS = {
 
 export type NativeColorField = keyof typeof LIGHT_COLORS;
 
-export type NativeTheme = { readonly [Field in NativeColorField]: string } & {
+export type NativeColorRoles = {
+  readonly primaryContainer: string;
+  readonly onPrimaryContainer: string;
+  readonly secondaryContainer: string;
+  readonly onSecondaryContainer: string;
+  readonly surfaceContainerHighest: string;
+  readonly outline: string;
+};
+
+export type NativeBaseTheme = { readonly [Field in NativeColorField]: string } & {
   /** System chrome (navigation bar, status bar) follows this, not the colors. */
   readonly dark: boolean;
   /** Base radius in points; smaller steps derive from it (see radiusScale). */
@@ -35,6 +46,8 @@ export type NativeTheme = { readonly [Field in NativeColorField]: string } & {
   readonly headingFontFamily?: string | undefined;
 };
 
+export type NativeTheme = NativeBaseTheme & NativeColorRoles;
+
 // 0.5rem, the web default radius, at 16 points per rem.
 export const DEFAULT_RADIUS = 8;
 
@@ -42,9 +55,13 @@ export const DEFAULT_RADIUS = 8;
 export const PRESS_RIPPLE = { color: "rgba(120,120,128,0.24)", foreground: true } as const;
 
 /** Default light palette; the native components read their colors from the theme context, with this as its default. */
-export const COLORS: NativeTheme = { ...LIGHT_COLORS, dark: false, radius: DEFAULT_RADIUS };
+export const COLORS: NativeTheme = withColorRoles({
+  ...LIGHT_COLORS,
+  dark: false,
+  radius: DEFAULT_RADIUS,
+});
 
-export const DARK_COLORS: NativeTheme = {
+export const DARK_COLORS: NativeTheme = withColorRoles({
   primary: "#ecebe7",
   primaryForeground: "#1a1a19",
   card: "#1a1a19",
@@ -70,7 +87,7 @@ export const DARK_COLORS: NativeTheme = {
   statusActiveSurface: "#14303c",
   dark: true,
   radius: DEFAULT_RADIUS,
-};
+});
 
 /** The web scale (sm = r-4, md = r-2, lg = r, xl = r+4), floored at 0. */
 export function radiusScale(base: number): {

@@ -6,6 +6,7 @@ import {
   type NativeColorField,
   type NativeTheme,
 } from "./palette.ts";
+import { withColorRoles } from "./surface-container.ts";
 
 export type NativeColorScheme = "light" | "dark";
 
@@ -110,11 +111,11 @@ export function nativeThemeFromAppTheme(
   }
   const fontFamily = firstFontFamily(appTheme?.fonts?.sans);
   const headingFontFamily = firstFontFamily(appTheme?.fonts?.heading);
-  return {
+  return withColorRoles({
     ...base,
     ...mapped,
     radius: radiusInPoints(appTheme?.radius),
     ...(fontFamily === undefined ? {} : { fontFamily }),
     ...(headingFontFamily === undefined ? {} : { headingFontFamily }),
-  };
+  });
 }

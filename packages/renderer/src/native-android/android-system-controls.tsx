@@ -17,6 +17,7 @@ import type {
   SystemSwipeAction,
 } from "../native/system-controls.ts";
 import { createThemedStyles, useThemedStyles } from "../native/theme.tsx";
+import { AndroidSwitch } from "./android-switch.tsx";
 
 type DateTimePickerControlProps = ComponentProps<
   NonNullable<NativeSystemControls["DateTimePicker"]>
@@ -168,6 +169,7 @@ function AndroidRoot({ children }: { readonly children: ReactNode }): ReactNode 
 export const androidSystemControls: NativeSystemControls = {
   haptic: (kind) => HapticFeedback.trigger(HAPTIC_TYPE[kind]),
   SwipeRow: AndroidSwipeRow,
+  Switch: AndroidSwitch,
   DateTimePicker: AndroidDateTimePicker,
   Root: AndroidRoot,
 };

@@ -291,6 +291,7 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.list.filter.toggle": "Filters",
   "kumiko.list.no-entries": "No entries.",
   "kumiko.list.no-results": "No results for “{query}”",
+  "kumiko.list.no-results.hint": "Check the spelling or try another term.",
   "kumiko.list.related-list-truncated":
     "Showing the first {count} entries. More are available but not loaded — this list does not paginate.",
   "kumiko.list.row-actions.more": "More actions",
@@ -449,6 +450,8 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.list.selection.delete.title.one": "Delete 1 entry?",
   "kumiko.list.selection.delete.title.other": "Delete {count} entries?",
   "kumiko.list.selection.delete.body": "The selection will be permanently deleted.",
+  "kumiko.list.selection.delete.title.named": "Delete “{label}”?",
+  "kumiko.list.selection.delete.body.one": "This entry will be permanently deleted.",
   "kumiko.clientAction.success": "Done.",
   "kumiko.clientAction.unregistered": "This action is not available in this app.",
   "kumiko.clientAction.failed": "The action could not be completed.",

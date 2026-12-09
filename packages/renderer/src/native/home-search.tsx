@@ -1,13 +1,18 @@
-import { cardColumnRoles } from "@cosmicdrift/kumiko-framework/ui-types";
-import type { ListColumnSpec } from "@cosmicdrift/kumiko-types/screen";
-import { type ReactNode, useEffect, useState } from "react";
+import { cardColumnRoles, normalizeListColumn } from "@cosmicdrift/kumiko-framework/ui-types";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { StyleSheet, Text } from "react-native";
 import type { FeatureSchema } from "../app/feature-schema.ts";
 import type { NavTarget } from "../app/nav.tsx";
-import { findEditScreenForEntity } from "../app/screen-lookup.ts";
+import { synthesizeProjectionEntity } from "../app/projection-list-shim.ts";
+import { qualifyScreenId } from "../app/qualify-screen-id.ts";
+import { findEditScreenForEntity, findOwnerFeature } from "../app/screen-lookup.ts";
 import { useOptionalDispatcher } from "../context/dispatcher-context.tsx";
+import type { ListColumnViewModel } from "../headless/index.ts";
+import { computeListViewModel } from "../headless/index.ts";
+import { useOptionalLocale, useTranslation } from "../i18n.tsx";
 import { hasDetailScreen } from "../index.ts";
-import { columnFieldOf, type HomeListTarget } from "./home-lists.ts";
+import { cellText, type Translate } from "./data-table-text.ts";
+import type { HomeListTarget } from "./home-lists.ts";
 import { Group, Row } from "./home-parts.tsx";
 import { fontFamilyStyle } from "./palette.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
@@ -76,22 +81,83 @@ function textOf(value: unknown): string | undefined {
   return typeof value === "number" ? String(value) : undefined;
 }
 
-/** The list's declared title column first, then the columns that hold text; a hit shows the first two. */
-function hitTexts(target: HomeListTarget, row: HitRow): readonly string[] {
-  const titleField = cardColumnRoles(target.columns.map(columnRoleOf)).title?.field;
-  const fields = target.columns.map(columnFieldOf);
-  const ordered =
-    titleField === undefined ? fields : [titleField, ...fields.filter((f) => f !== titleField)];
-  return ordered
-    .map((field) => textOf(row[field]))
-    .filter((value) => value !== undefined)
-    .slice(0, 2);
+type HitColumns = {
+  readonly columns: readonly ListColumnViewModel[];
+  /** False when the list's entity is unknown here: only text and numbers can be shown honestly then. */
+  readonly typed: boolean;
+  /** The card title is declared on the column specs; the view model does not carry it. */
+  readonly titleField: string | undefined;
+};
+
+/** The columns as the list itself builds them, so booleans, money and selects read as they do there. */
+function hitColumnsOf(
+  features: readonly FeatureSchema[],
+  target: HomeListTarget,
+  translate: Translate,
+): HitColumns {
+  const titleField = cardColumnRoles(target.columns.map(normalizeListColumn)).title?.field;
+  const owner = findOwnerFeature(features, target.entry.screen);
+  const screen = owner?.screens.find(
+    (candidate) => qualifyScreenId(owner.featureName, candidate.id) === target.entry.screen,
+  );
+  if (owner !== undefined && screen?.type === "entityList") {
+    const entity = owner.entities[screen.entity];
+    if (entity !== undefined) {
+      return {
+        columns: computeListViewModel({
+          screen,
+          entity,
+          rows: [],
+          translate,
+          featureName: owner.featureName,
+        }).columns,
+        typed: true,
+        titleField,
+      };
+    }
+  }
+  // Projection lists have no entity behind them; the shim types every column as text.
+  return {
+    columns: computeListViewModel({
+      screen: {
+        id: target.entry.screen,
+        type: "entityList",
+        entity: "__projection__",
+        columns: target.columns,
+      },
+      entity: synthesizeProjectionEntity(target.columns, false),
+      rows: [],
+      translate,
+      featureName: owner?.featureName ?? "",
+    }).columns,
+    typed: false,
+    titleField,
+  };
 }
 
-type RoleColumn = Parameters<typeof cardColumnRoles>[0][number];
+function isShowableWithoutSchema(column: ListColumnViewModel, row: HitRow): boolean {
+  if (column.renderer !== undefined) return true;
+  const value = row[column.field];
+  return typeof value === "string" || typeof value === "number";
+}
 
-function columnRoleOf(column: ListColumnSpec): RoleColumn {
-  return typeof column === "string" ? { field: column } : column;
+/** The list's declared title column first, then the columns that hold text; a hit shows the first two. */
+function hitTexts(
+  { columns, typed, titleField }: HitColumns,
+  row: HitRow,
+  locale: string | undefined,
+  t: Translate,
+): readonly string[] {
+  const titleColumn = columns.find((column) => column.field === titleField);
+  const ordered =
+    titleColumn === undefined
+      ? columns
+      : [titleColumn, ...columns.filter((column) => column !== titleColumn)];
+  return ordered
+    .filter((column) => typed || isShowableWithoutSchema(column, row))
+    .map((column) => cellText({ id: "", values: row }, column, locale, t))
+    .filter((text) => text.trim() !== "")
+    .slice(0, 2);
 }
 
 type HitGroup = {
@@ -131,6 +197,24 @@ const searchStyles = createThemedStyles((colors) =>
       color: colors.mutedForeground,
       ...fontFamilyStyle(colors.fontFamily),
     },
+    emptyTitle: {
+      textAlign: "center",
+      paddingTop: 32,
+      paddingHorizontal: 32,
+      fontSize: 17,
+      color: colors.mutedForeground,
+      ...fontFamilyStyle(colors.fontFamily),
+    },
+    emptyHint: {
+      textAlign: "center",
+      paddingTop: 6,
+      paddingBottom: 32,
+      paddingHorizontal: 32,
+      fontSize: 14,
+      color: colors.mutedForeground,
+      opacity: 0.8,
+      ...fontFamilyStyle(colors.fontFamily),
+    },
   }),
 );
 
@@ -143,15 +227,26 @@ export function SearchResults({
   readonly features: readonly FeatureSchema[];
   readonly onOpen: (target: NavTarget) => void;
 }): ReactNode {
+  const t = useTranslation();
+  const locale = useOptionalLocale();
   const open = (target: HomeListTarget, row: HitRow): void => {
     const destination = hitTargetOf(features, target, row);
     if (destination !== undefined) onOpen(destination);
   };
+  const columnsByTarget = useMemo(
+    () => new Map(hits.map(({ target }) => [target, hitColumnsOf(features, target, t)])),
+    [hits, features, t],
+  );
   return groupByLabel(hits).map(({ title: groupTitle, entries }) => (
     <Group key={groupTitle} title={groupTitle}>
       {entries.flatMap(({ target, rows }, entryIndex) =>
         rows.map((row, index) => {
-          const [title, detail] = hitTexts(target, row);
+          const [title, detail] = hitTexts(
+            columnsByTarget.get(target) ?? hitColumnsOf(features, target, t),
+            row,
+            locale,
+            t,
+          );
           const id = textOf(row["id"]) ?? String(index);
           return (
             <Row
@@ -169,11 +264,27 @@ export function SearchResults({
   ));
 }
 
-export function SearchEmpty({ label }: { readonly label: string }): ReactNode {
+export function SearchEmpty({
+  label,
+  hint,
+}: {
+  readonly label: string;
+  readonly hint?: string | undefined;
+}): ReactNode {
   const styles = useThemedStyles(searchStyles);
   return (
-    <Text testID="home-search-empty" style={styles.empty}>
-      {label}
-    </Text>
+    <>
+      <Text
+        testID="home-search-empty"
+        style={hint === undefined ? styles.empty : styles.emptyTitle}
+      >
+        {label}
+      </Text>
+      {hint === undefined ? null : (
+        <Text testID="home-search-empty-hint" style={styles.emptyHint}>
+          {hint}
+        </Text>
+      )}
+    </>
   );
 }

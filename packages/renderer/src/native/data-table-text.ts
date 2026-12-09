@@ -1,4 +1,4 @@
-import type { SelectOptionTone } from "@cosmicdrift/kumiko-framework/ui-types";
+import { cardColumnRoles, type SelectOptionTone } from "@cosmicdrift/kumiko-framework/ui-types";
 import { isPlainObject, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { defaultCellRender, ISO_DATETIME_RE, isEmptyCellValue } from "../headless/cell-text.ts";
 import { applyFormatSpec } from "../headless/format/index.ts";
@@ -96,6 +96,17 @@ export function cellText(
   if (isIsoTimestampText(value, col)) return shortTimestamp(Date.parse(value), locale, Date.now());
   // Column renderers (format specs, components, links, badges, files, hints) fall back to the type default
   return defaultCellRender(value, col.type, col.optionLabels, locale, col.field);
+}
+
+/** The name of a row as its list shows it: the card title column, else the first column. */
+export function rowTitleText(
+  columns: readonly ListColumnViewModel[],
+  row: ListRowViewModel,
+  locale: string | undefined,
+  t: Translate,
+): string {
+  const titleColumn = cardColumnRoles(columns).title ?? columns[0];
+  return titleColumn === undefined ? "" : cellText(row, titleColumn, locale, t);
 }
 
 function timestampMsOf(row: ListRowViewModel, col: ListColumnViewModel): number {

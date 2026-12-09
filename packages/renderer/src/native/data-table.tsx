@@ -204,6 +204,7 @@ function ListEmpty({
       <EmptyStateLayout
         symbol="search"
         title={t("kumiko.list.no-results", { query: searchText })}
+        description={Platform.OS === "android" ? t("kumiko.list.no-results.hint") : undefined}
       />
     );
   }

@@ -2,25 +2,85 @@
 // ships AppCompat, whose theme the picker rejects with "requires materialCalendarTheme".
 const fs = require("node:fs");
 const path = require("node:path");
-const { withAndroidStyles } = require("expo/config-plugins");
 
 const MATERIAL3_PARENT = "Theme.Material3.DayNight.NoActionBar";
 // React Native's Alert builds an AppCompat AlertDialog, which only takes the rounded M3 shape from this overlay.
 const ALERT_OVERLAY = "@style/ThemeOverlay.Material3.Dialog.Alert";
 const PICKER_DIALOG_STYLE = "AppPickerDialog";
 const PICKER_DIALOG_PARENT = "ThemeOverlay.Material3.Dialog";
+const DATE_PICKER_STYLE = "AppDatePicker";
+const TIME_PICKER_STYLE = "AppTimePicker";
+const PICKER_HEADER_TEXT_COLOR = "m3_picker_header_text";
+const INACTIVE_HEADER_ALPHA = "0.6";
 const HEX_COLOR = /^#[0-9a-fA-F]{6,8}$/;
 
-function lightTokenColor(key) {
+// Same shares and rounding as packages/renderer/src/native/surface-container.ts; a test compares both.
+const SHARES = {
+  primaryContainer: 0.18,
+  onPrimaryContainerInk: 0.7,
+  secondaryContainer: 0.14,
+  surfaceContainerHigh: 0.1,
+  surfaceContainerHighest: 0.12,
+  outline: 0.5,
+};
+const SIX_DIGIT_HEX = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i;
+
+function mixHex(from, to, share) {
+  const start = SIX_DIGIT_HEX.exec(from);
+  const end = SIX_DIGIT_HEX.exec(to);
+  if (start === null || end === null) return undefined;
+  const channels = [1, 2, 3].map((index) => {
+    const a = Number.parseInt(start[index], 16);
+    const b = Number.parseInt(end[index], 16);
+    return Math.round(a + (b - a) * share)
+      .toString(16)
+      .padStart(2, "0");
+  });
+  return `#${channels.join("")}`;
+}
+
+function deriveColorRoles({ primary, background, foreground }) {
+  const roles = {
+    colorPrimaryContainer: mixHex(background, primary, SHARES.primaryContainer),
+    colorOnPrimaryContainer: mixHex(primary, foreground, SHARES.onPrimaryContainerInk),
+    colorSecondaryContainer: mixHex(background, foreground, SHARES.secondaryContainer),
+    colorOnSecondaryContainer: foreground,
+    colorSurfaceContainerHigh: mixHex(background, foreground, SHARES.surfaceContainerHigh),
+    colorSurfaceContainerHighest: mixHex(background, foreground, SHARES.surfaceContainerHighest),
+    colorOutline: mixHex(background, foreground, SHARES.outline),
+  };
+  return Object.fromEntries(Object.entries(roles).filter(([, value]) => value !== undefined));
+}
+
+function tokenColor(mode, key) {
   try {
     const tokens = JSON.parse(
       fs.readFileSync(path.join(__dirname, "..", "app-tokens.json"), "utf8"),
     );
-    const value = tokens?.color?.light?.[key];
+    const value = tokens?.color?.[mode]?.[key];
     return typeof value === "string" && HEX_COLOR.test(value) ? value : undefined;
   } catch {
     return undefined;
   }
+}
+
+// Roles become colour resources so values-night can swap them; theme items with literal hex would stay light in dark mode.
+function colorRolesForMode(mode) {
+  const primary = tokenColor(mode, "primary");
+  const onPrimary = tokenColor(mode, "primaryFg");
+  const background = tokenColor(mode, "bg");
+  const foreground = tokenColor(mode, "fg");
+  const roles =
+    primary === undefined || background === undefined || foreground === undefined
+      ? {}
+      : deriveColorRoles({ primary, background, foreground });
+  if (primary !== undefined) roles.colorPrimary = primary;
+  if (onPrimary !== undefined) roles.colorOnPrimary = onPrimary;
+  return roles;
+}
+
+function colorRef(roleName) {
+  return `@color/m3_${roleName}`;
 }
 
 function setItem(theme, name, value) {
@@ -28,21 +88,96 @@ function setItem(theme, name, value) {
   theme.item.push({ $: { name }, _: value });
 }
 
-// Re-running prebuild must not stack a second copy of the style.
-function addPickerDialogStyle(resources, name, color) {
-  const styles = (resources.resources.style ?? []).filter((style) => style.$.name !== name);
-  styles.push({
-    $: { name, parent: PICKER_DIALOG_PARENT },
-    item: [
-      { $: { name: "colorPrimary" }, _: color },
-      { $: { name: "colorAccent" }, _: color },
-    ],
-  });
-  resources.resources.style = styles;
+// Re-running prebuild must not stack a second copy of a style.
+function setStyle(resources, style) {
+  resources.resources.style = (resources.resources.style ?? [])
+    .filter((existing) => existing.$.name !== style.$.name)
+    .concat(style);
 }
 
-module.exports = function withMaterial3Theme(config) {
-  return withAndroidStyles(config, (stylesConfig) => {
+function writeColorResources(colorsConfig, mode) {
+  const written = Object.entries(colorRolesForMode(mode)).map(([roleName, value]) => ({
+    $: { name: colorRef(roleName).slice("@color/".length) },
+    _: value,
+  }));
+  const names = new Set(written.map((color) => color.$.name));
+  const kept = (colorsConfig.modResults.resources.color ?? []).filter(
+    (color) => !names.has(color.$.name),
+  );
+  colorsConfig.modResults.resources.color = kept.concat(written);
+  return colorsConfig;
+}
+
+// The framework picker marks the active header field (year/date, hour/minute/AM-PM) through state_activated;
+// a plain colour would flatten that cue. Colour references keep the list following values-night.
+function pickerHeaderTextColorXml() {
+  const ink = colorRef("colorOnPrimaryContainer");
+  return `<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+  <item android:state_activated="true" android:color="${ink}" />
+  <item android:color="${ink}" android:alpha="${INACTIVE_HEADER_ALPHA}" />
+</selector>
+`;
+}
+
+function writePickerHeaderColorList(platformProjectRoot) {
+  const dir = path.join(platformProjectRoot, "app", "src", "main", "res", "color");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${PICKER_HEADER_TEXT_COLOR}.xml`), pickerHeaderTextColorXml());
+}
+
+// The framework date and time dialogs paint their header from colorAccent unless a picker style overrides it;
+// the header sits on the light container, so its text needs the matching on-container ink.
+function addPickerStyles(resources) {
+  const header = [
+    { $: { name: "android:headerBackground" }, _: colorRef("colorPrimaryContainer") },
+    { $: { name: "android:headerTextColor" }, _: `@color/${PICKER_HEADER_TEXT_COLOR}` },
+  ];
+  setStyle(resources, {
+    $: { name: DATE_PICKER_STYLE, parent: "android:Widget.Material.DatePicker" },
+    item: header,
+  });
+  setStyle(resources, {
+    $: { name: TIME_PICKER_STYLE, parent: "android:Widget.Material.TimePicker" },
+    item: header,
+  });
+}
+
+function addPickerDialogStyle(resources, roleNames) {
+  setStyle(resources, {
+    $: { name: PICKER_DIALOG_STYLE, parent: PICKER_DIALOG_PARENT },
+    item: [
+      { $: { name: "colorAccent" }, _: colorRef("colorPrimary") },
+      { $: { name: "android:datePickerStyle" }, _: `@style/${DATE_PICKER_STYLE}` },
+      { $: { name: "android:timePickerStyle" }, _: `@style/${TIME_PICKER_STYLE}` },
+      ...roleNames.map((roleName) => ({ $: { name: roleName }, _: colorRef(roleName) })),
+    ],
+  });
+  addPickerStyles(resources);
+}
+
+// expo is required inside the plugin so the colour derivation can be loaded without it.
+function withMaterial3Theme(config) {
+  const {
+    withAndroidStyles,
+    withAndroidColors,
+    withAndroidColorsNight,
+    withDangerousMod,
+  } = require("expo/config-plugins");
+  const withLight = withAndroidColors(config, (colorsConfig) =>
+    writeColorResources(colorsConfig, "light"),
+  );
+  const withDark = withAndroidColorsNight(withLight, (colorsConfig) =>
+    writeColorResources(colorsConfig, "dark"),
+  );
+  const withHeaderColorList = withDangerousMod(withDark, [
+    "android",
+    (modConfig) => {
+      writePickerHeaderColorList(modConfig.modRequest.platformProjectRoot);
+      return modConfig;
+    },
+  ]);
+  return withAndroidStyles(withHeaderColorList, (stylesConfig) => {
     const appTheme = stylesConfig.modResults.resources.style?.find(
       (style) => style.$.name === "AppTheme",
     );
@@ -50,15 +185,21 @@ module.exports = function withMaterial3Theme(config) {
     appTheme.$.parent = MATERIAL3_PARENT;
     setItem(appTheme, "alertDialogTheme", ALERT_OVERLAY);
     setItem(appTheme, "android:alertDialogTheme", ALERT_OVERLAY);
-    const primary = lightTokenColor("primary");
-    if (primary !== undefined) setItem(appTheme, "colorPrimary", primary);
-    const onPrimary = lightTokenColor("primaryFg");
-    if (onPrimary !== undefined) setItem(appTheme, "colorOnPrimary", onPrimary);
-    if (primary !== undefined) {
-      addPickerDialogStyle(stylesConfig.modResults, PICKER_DIALOG_STYLE, primary);
+    const roleNames = Object.keys(colorRolesForMode("light"));
+    for (const roleName of roleNames) setItem(appTheme, roleName, colorRef(roleName));
+    if (roleNames.includes("colorPrimary")) {
+      addPickerDialogStyle(stylesConfig.modResults, roleNames);
       setItem(appTheme, "android:datePickerDialogTheme", `@style/${PICKER_DIALOG_STYLE}`);
       setItem(appTheme, "android:timePickerDialogTheme", `@style/${PICKER_DIALOG_STYLE}`);
     }
     return stylesConfig;
   });
-};
+}
+
+module.exports = withMaterial3Theme;
+module.exports.deriveColorRoles = deriveColorRoles;
+module.exports.colorRolesForMode = colorRolesForMode;
+module.exports.writeColorResources = writeColorResources;
+module.exports.addPickerStyles = addPickerStyles;
+module.exports.addPickerDialogStyle = addPickerDialogStyle;
+module.exports.pickerHeaderTextColorXml = pickerHeaderTextColorXml;

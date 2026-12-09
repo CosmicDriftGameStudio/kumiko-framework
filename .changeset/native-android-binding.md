@@ -43,3 +43,17 @@ type: fix
 title: Native lists and dashboard tiles reuse their date formatters
 detail: Timestamp cells and dashboard figures no longer build a new `Intl.DateTimeFormat` on every render. Hermes on Android creates an ICU calendar per construction, which stalled the JS thread on longer lists.
 -->
+
+<!-- kumiko-changes
+feature: renderer
+type: improvement
+title: Material 3 colour roles and switch on Android
+detail: The native theme derives primaryContainer, secondaryContainer, surfaceContainerHighest and outline from the app's primary, light and dark. On Android the floating button, the selection and the date and time dialogs use them, and switches follow the Material 3 shape. iOS keeps its system look.
+-->
+
+<!-- kumiko-changes
+feature: renderer
+type: fix
+title: Readable search hits and named delete question
+detail: Search hits on the native start page show the same text as the list row (translated keys, option labels, formatted values) instead of raw values. A search without hits adds a hint line on Android, and deleting one selected entry names it.
+-->

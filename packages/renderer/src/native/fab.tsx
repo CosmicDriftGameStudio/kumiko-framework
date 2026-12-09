@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode, useState } from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Modal, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { AndroidSheetHandle } from "./android-sheet-handle.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
@@ -99,6 +99,7 @@ export function NativeFab({
   const theme = useNativeTheme();
   const [open, setOpen] = useState(false);
   const toastClearance = useToastClearance();
+  const android = Platform.OS === "android";
   const [only] = targets;
   if (only === undefined) return null;
   const press = (): void => {
@@ -112,9 +113,17 @@ export function NativeFab({
         testID="fab"
         accessibilityLabel={label}
         onPress={press}
-        style={[styles.fab, { bottom: Math.max(FAB_BOTTOM, toastClearance ?? 0) }]}
+        style={[
+          styles.fab,
+          { bottom: Math.max(FAB_BOTTOM, toastClearance ?? 0) },
+          android && { backgroundColor: theme.primaryContainer },
+        ]}
       >
-        <ControlSymbol name="plus" size={24} color={theme.primaryForeground} />
+        <ControlSymbol
+          name="plus"
+          size={24}
+          color={android ? theme.onPrimaryContainer : theme.primaryForeground}
+        />
       </Pressable>
       <Modal transparent visible={open} animationType="none" onRequestClose={() => setOpen(false)}>
         <Pressable style={styles.backdrop} onPress={() => setOpen(false)}>

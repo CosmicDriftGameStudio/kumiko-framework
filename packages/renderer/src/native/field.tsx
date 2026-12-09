@@ -78,6 +78,9 @@ const fieldStyles = createThemedStyles((colors) => {
     // M3 supporting text: bodySmall, 4dp under the outline.
     defaultNoteOutlined: { fontSize: 12, color: colors.mutedForeground, ...font },
     fieldOutlined: { gap: 4 },
+    supportingRow: { flexDirection: "row", alignItems: "flex-start" },
+    supportingText: { flex: 1 },
+    changedOutlined: { paddingHorizontal: 16 },
     groupHeader: { paddingHorizontal: 16 },
     statusPill: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, marginLeft: "auto" },
     statusText: { fontSize: 12, fontWeight: "500", ...font },
@@ -413,18 +416,51 @@ function NotesBelow(props: {
   readonly field: FieldProps;
   readonly hasError: boolean;
   readonly noteBelow: boolean;
+  readonly appendixIsDefaultNote: boolean;
+  readonly outlined: boolean;
   readonly membership: ReturnType<typeof useGroupMembership>;
 }): ReactNode {
   const styles = useThemedStyles(fieldStyles);
+  const t = useTranslation();
   const { field, membership } = props;
   if (membership.position === "last") return <GroupNotes run={membership.run} />;
   if (membership.position !== "alone") return null;
+  const errors = props.hasError && (
+    <FieldErrors id={field.id} testId={field.testId} texts={membership.errorTexts} />
+  );
+  if (props.outlined) {
+    // M3 supporting text: an error replaces description and default hint, the changed marker stays on the right.
+    // Any other appendix (an own config override with its reset) must survive the error.
+    const supporting = props.hasError ? (
+      <>
+        {errors}
+        {props.noteBelow && !props.appendixIsDefaultNote && (
+          <View style={styles.noteBelow}>{field.fieldAppendix}</View>
+        )}
+      </>
+    ) : (
+      <>
+        {isRenderedNode(field.description) && asText(field.description, styles.description)}
+        {props.noteBelow && <View style={styles.noteBelow}>{field.fieldAppendix}</View>}
+      </>
+    );
+    if (field.changed !== true) return supporting;
+    return (
+      <View style={styles.supportingRow}>
+        <View style={styles.supportingText}>{supporting}</View>
+        <Text
+          testID={field.testId !== undefined ? `${field.testId}-changed` : undefined}
+          style={[styles.changed, styles.changedOutlined]}
+        >
+          {t("kumiko.form.changed")}
+        </Text>
+      </View>
+    );
+  }
   return (
     <>
       {isRenderedNode(field.description) && asText(field.description, styles.description)}
-      {props.hasError && (
-        <FieldErrors id={field.id} testId={field.testId} texts={membership.errorTexts} />
-      )}
+      {errors}
       {props.noteBelow && <View style={styles.noteBelow}>{field.fieldAppendix}</View>}
     </>
   );
@@ -562,6 +598,8 @@ export function NativeField(fieldProps: FieldProps): ReactNode {
             field={props}
             hasError={hasError}
             noteBelow={noteBelow}
+            appendixIsDefaultNote={defaultNote !== undefined}
+            outlined={false}
             membership={membership}
           />
         </View>
@@ -591,6 +629,8 @@ export function NativeField(fieldProps: FieldProps): ReactNode {
             field={props}
             hasError={hasError}
             noteBelow={noteBelow}
+            appendixIsDefaultNote={defaultNote !== undefined}
+            outlined={outlined}
             membership={membership}
           />
         </View>
