@@ -47,6 +47,7 @@ export function createLoginWithCodeHandler(opts: LoginWithCodeOptions = {}) {
     description:
       "Signs a user in with the 6-digit code mailed by request-login-code, running the account-status, tenant-membership and MFA gates, and answering with a session or with an MFA challenge or setup requirement; every code failure is one generic error.",
     handler: async (event, ctx): Promise<WriteResult<LoginResult>> => {
+      let loginStartedAtMs = Date.now();
       if (!ctx.services.redis) {
         return writeFailure(
           new InternalError({
@@ -74,8 +75,10 @@ export function createLoginWithCodeHandler(opts: LoginWithCodeOptions = {}) {
       // claimed instead: password, factors and sessions of whoever registered it are dropped.
       const claimFailure = await claimAccountForProvenMailbox(ctx, found);
       if (claimFailure !== undefined) return claimFailure;
+      // A claim revokes credentials itself; only a revoke from someone else must refuse this login.
+      if (found.emailVerified !== true) loginStartedAtMs = Date.now();
 
-      return completeLoginAfterCredentials(ctx, opts, found, Date.now());
+      return completeLoginAfterCredentials(ctx, opts, found, loginStartedAtMs);
     },
   });
 }
