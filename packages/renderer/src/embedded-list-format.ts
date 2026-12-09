@@ -78,5 +78,5 @@ export function formatTotalValue(
 ): string {
   const isMoney = total.money ?? columns.find((c) => c.field === total.field)?.type === "money";
   if (isMoney) return formatCellMoney(total.value, currency, locale);
-  return total.value.toLocaleString(locale);
+  return formatLocaleNumber(total.value, locale, { grouping: true });
 }

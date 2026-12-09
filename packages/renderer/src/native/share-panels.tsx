@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { withOccurrenceKeys } from "../app/occurrence-keys.ts";
 import { useTranslation } from "../i18n.tsx";
 import type {
   PromoPanelAction,
@@ -109,9 +110,9 @@ export function NativeSecretReveal({
   const styles = useThemedStyles(sharePanelStyles);
   return (
     <View testID={testId} style={styles.group}>
-      {values.map((entry, index) => (
+      {withOccurrenceKeys(values, (value) => value.label).map(({ entry, key }, index) => (
         <SecretValueRow
-          key={entry.label}
+          key={key}
           entry={entry}
           ruled={index > 0}
           copyLabel={copyLabel}

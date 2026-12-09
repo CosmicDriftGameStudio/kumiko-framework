@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { withOccurrenceKeys } from "../app/occurrence-keys.ts";
 import type { RecordBreadcrumbProps, RecordSummaryProps } from "../primitives-record-guidance.ts";
 import { useIsWideLayout } from "./layout-helpers.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
@@ -56,8 +57,8 @@ export function NativeRecordBreadcrumb({
   const styles = useThemedStyles(guidanceStyles);
   return (
     <View testID={testId} role="navigation" aria-label={ariaLabel} style={styles.crumbs}>
-      {items.map((item, index) => (
-        <View key={item.label} style={{ flexDirection: "row" }}>
+      {withOccurrenceKeys(items, (item) => item.label).map(({ entry: item, key }, index) => (
+        <View key={key} style={{ flexDirection: "row" }}>
           {index > 0 && <Text style={styles.crumb}>{SEPARATOR}</Text>}
           <Crumb item={item} isLast={index === items.length - 1} />
         </View>

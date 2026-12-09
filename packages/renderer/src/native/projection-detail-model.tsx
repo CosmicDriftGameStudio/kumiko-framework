@@ -59,6 +59,22 @@ export type NativeDetailModel = {
   readonly subtitleContext: SubtitleContext;
 };
 
+type RelatedListKeyParts = {
+  readonly id?: string | undefined;
+  readonly query: string;
+  readonly entity?: string | undefined;
+  readonly parentParam?: string | undefined;
+  readonly parentFilter?: { readonly field: string } | undefined;
+};
+
+/** Survives a reload that hides an earlier section, unlike the section's position. */
+export function relatedListKeyOf(section: RelatedListKeyParts): string {
+  if (section.id !== undefined) return section.id;
+  return [section.query, section.entity, section.parentParam, section.parentFilter?.field].join(
+    "|",
+  );
+}
+
 /** The data side of the native record detail: the same hooks the shared body runs, without its layout. */
 export function useNativeDetailModel(input: {
   readonly schema: FeatureSchema;
@@ -122,12 +138,12 @@ export function useNativeDetailModel(input: {
   });
   const record = detailQuery.data;
   const recordId = record?.["id"];
-  // Every related list is counted, tabs mode or not; the page lists them as rows keyed by position.
+  // Every related list is counted, tabs mode or not; the page lists them as rows keyed by relatedListKeyOf.
   const countedSections = useMemo(
     () =>
-      visibleSections.map((section, index) =>
+      visibleSections.map((section) =>
         "kind" in section && section.kind === "relatedList"
-          ? { ...section, id: String(index), count: true as const }
+          ? { ...section, id: relatedListKeyOf(section), count: true as const }
           : section,
       ),
     [visibleSections],
@@ -139,11 +155,11 @@ export function useNativeDetailModel(input: {
   // A declared countField wins over the counting query, as in the tab strip.
   const counts = useMemo(() => {
     const merged: Record<string, number> = { ...queryCounts };
-    visibleSections.forEach((section, index) => {
+    visibleSections.forEach((section) => {
       if (!("kind" in section) || section.kind !== "relatedList") return;
       const declared = section.countField === undefined ? undefined : record?.[section.countField];
       if (typeof declared === "number" && Number.isFinite(declared))
-        merged[String(index)] = declared;
+        merged[relatedListKeyOf(section)] = declared;
     });
     return merged;
   }, [queryCounts, visibleSections, record]);

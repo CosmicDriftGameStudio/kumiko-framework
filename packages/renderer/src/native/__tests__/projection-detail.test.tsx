@@ -74,10 +74,34 @@ const accountScreen: ProjectionDetailScreenDefinition = {
   layout: { sections: [{ title: "Account", fields: ["name"] }] },
 };
 
+const phasedScreen: ProjectionDetailScreenDefinition = {
+  id: "phased-detail",
+  type: "projectionDetail",
+  query: "contacts:query:phased:detail",
+  idParam: "id",
+  layout: {
+    sections: [
+      {
+        kind: "relatedList",
+        title: "Drafts",
+        query: "contacts:query:draft:list",
+        columns: ["name"],
+        visibleWhen: { field: "phase", eq: "draft" },
+      },
+      {
+        kind: "relatedList",
+        title: "Tasks",
+        query: "contacts:query:task:list",
+        columns: ["name"],
+      },
+    ],
+  },
+};
+
 const schema: FeatureSchema = {
   featureName: "contacts",
   entities: {},
-  screens: [detailScreen, accountScreen],
+  screens: [detailScreen, accountScreen, phasedScreen],
 };
 
 const dispatcher: Dispatcher = createMockDispatcher({
@@ -87,6 +111,15 @@ const dispatcher: Dispatcher = createMockDispatcher({
         isSuccess: true,
         data: { rows: [{ id: "p-1", name: "Grundmiete" }], nextCursor: null, total: 4 },
       };
+    }
+    if (qn === "contacts:query:task:list") {
+      return {
+        isSuccess: true,
+        data: { rows: [{ id: "t-1", name: "Call back" }], nextCursor: null, total: 1 },
+      };
+    }
+    if (qn === "contacts:query:phased:detail") {
+      return { isSuccess: true, data: { id: "c-1", phase: "done" } };
     }
     return {
       isSuccess: true,
@@ -183,13 +216,13 @@ describe("NativeProjectionDetail", () => {
       ),
     );
 
-    const row = await waitFor(() => screen.getByTestId("projection-detail-section-1"));
+    const row = await waitFor(() => screen.getByTestId("projection-detail-section-positions"));
     await waitFor(() => expect(row.textContent).toContain("7"));
     expect(row.textContent).toContain("Positions");
     fireEvent.click(row);
 
     expect(calls.sections).toEqual([
-      { screenId: "contact-detail", entityId: "c-1", sectionId: "1", title: "Positions" },
+      { screenId: "contact-detail", entityId: "c-1", sectionId: "positions", title: "Positions" },
     ]);
   });
 
@@ -240,7 +273,7 @@ describe("NativeProjectionDetail", () => {
             schema={schema}
             screen={detailScreen}
             entityId="c-1"
-            sectionId="1"
+            sectionId="positions"
           />,
         )}
       </PrimitivesProvider>,
@@ -265,7 +298,7 @@ describe("NativeProjectionDetail", () => {
     );
 
     const action = await waitFor(() => screen.getByTestId("row-detail-action-open-account"));
-    const sectionRow = screen.getByTestId("projection-detail-section-1");
+    const sectionRow = screen.getByTestId("projection-detail-section-positions");
     expect(
       sectionRow.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
@@ -283,5 +316,43 @@ describe("NativeProjectionDetail", () => {
 
     fireEvent.click(await waitFor(() => screen.getByTestId("row-detail-action-edit")));
     await waitFor(() => expect(calls.navigations.length).toBe(1));
+  });
+
+  test("a section page is addressed by the section, not its position, when an earlier list is hidden", async () => {
+    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
+    render(
+      <PrimitivesProvider value={createNativePrimitives()}>
+        {inNativeDetail(
+          calls,
+          <NativeProjectionDetail
+            schema={schema}
+            screen={phasedScreen}
+            entityId="c-1"
+            sectionId="contacts:query:task:list|||"
+          />,
+        )}
+      </PrimitivesProvider>,
+    );
+
+    await waitFor(() => screen.getByText("Call back"));
+  });
+
+  test("a section page whose list is gone says so instead of rendering nothing", async () => {
+    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
+    render(
+      <PrimitivesProvider value={createNativePrimitives()}>
+        {inNativeDetail(
+          calls,
+          <NativeProjectionDetail
+            schema={schema}
+            screen={phasedScreen}
+            entityId="c-1"
+            sectionId="contacts:query:draft:list|||"
+          />,
+        )}
+      </PrimitivesProvider>,
+    );
+
+    await waitFor(() => screen.getByTestId("kumiko-screen-record-missing"));
   });
 });

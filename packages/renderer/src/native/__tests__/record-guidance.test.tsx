@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import type { EmbeddedListColumn, EmbeddedListInputProps } from "../../embedded-list-types.ts";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
@@ -146,6 +146,34 @@ describe("Record breadcrumb and summary native", () => {
     expect(screen.queryByRole("link", { name: "Acme" })).toBeNull();
     await user.click(screen.getByRole("link", { name: "Customers" }));
     expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  test("entries with the same label all render and React sees no duplicate keys", () => {
+    const consoleError = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      render(
+        <>
+          <NativeRecordBreadcrumb
+            ariaLabel="Path"
+            items={[{ label: "Flat 1" }, { label: "Flat 1" }, { label: "Flat 1" }]}
+          />
+          <NativeStepBar
+            steps={["Check", "Check", "Done"]}
+            currentIndex={2}
+            compactLabel="Step 3 of 3"
+            onStepSelect={() => {}}
+          />
+        </>,
+      );
+      expect(screen.getAllByText("Flat 1")).toHaveLength(3);
+      expect(screen.getAllByText("Check")).toHaveLength(2);
+      const keyWarnings = consoleError.mock.calls.filter((call) =>
+        String(call[0]).includes("same key"),
+      );
+      expect(keyWarnings).toEqual([]);
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 
   test("the summary shows its sentence", () => {

@@ -140,4 +140,23 @@ describe("DataTable expandable rows (card layout)", () => {
       setViewportWidth(originalWidth);
     }
   });
+
+  test("the toggle label names the row by its card title column, not the first column", () => {
+    const originalWidth = window.innerWidth;
+    setViewportWidth(500);
+    try {
+      renderTable({
+        columns: [
+          { field: "code", label: "Code", type: "string", sortable: false },
+          { field: "name", label: "Name", type: "string", sortable: false, cardTitle: true },
+        ],
+        rows: [{ id: "r1", values: { code: "K-17", name: "Spring" } }],
+      });
+      const label = screen.getByTestId("row-r1-toggle").getAttribute("aria-label");
+      expect(label).toContain("Spring");
+      expect(label).not.toContain("K-17");
+    } finally {
+      setViewportWidth(originalWidth);
+    }
+  });
 });
