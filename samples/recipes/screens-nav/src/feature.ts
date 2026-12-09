@@ -121,6 +121,8 @@ export function createBookshopAdminFeature(): FeatureDefinition {
       id: "audit-log",
       type: "custom",
       renderer: { react: { __component: "AuditLogScreen" } },
+      // The audit log is a desk task; the native shell shows "open in web" instead of a warning at start.
+      native: "web-only",
       access: { roles: ["Admin"] },
     });
 
