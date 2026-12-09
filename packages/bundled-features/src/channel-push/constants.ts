@@ -10,4 +10,6 @@ export const PushDeviceHandlers = {
   removeSessionDevices: "channel-push:write:remove-session-devices",
 } as const;
 
+export const PUSH_DEVICE_TOKEN_LOCK_NAMESPACE = 0x70_75_73_68; // 'push'
+
 export const PUSH_DEVICE_SESSION_UNIQUE_CONSTRAINT = "read_push_devices_tenant_session_uniq";

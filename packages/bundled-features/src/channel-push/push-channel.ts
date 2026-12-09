@@ -1,5 +1,6 @@
 import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-framework/crypto";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { errorKindOf } from "@cosmicdrift/kumiko-framework/logging";
 import type { ChannelContext, ChannelMessage, DeliveryChannel } from "../delivery/index.ts";
 import { liveSessionIds } from "../sessions/index.ts";
 import { decryptStoredPii } from "../shared/index.ts";
@@ -41,11 +42,15 @@ function createResolvedTokenChannel(
 }
 
 // Devices of sessions that were revoked or ran out stay stored but are never delivered to.
-async function liveDevicesOf(
-  userId: string,
-  ctx: ChannelContext,
-): Promise<readonly { token: string }[]> {
-  const rows = await selectMany<{ token: string; sessionId: string }>(ctx.db, pushDeviceTable, {
+type LiveDevice = {
+  readonly id: string;
+  readonly platform: string;
+  readonly token: string;
+  readonly sessionId: string;
+};
+
+async function liveDevicesOf(userId: string, ctx: ChannelContext): Promise<readonly LiveDevice[]> {
+  const rows = await selectMany<LiveDevice>(ctx.db, pushDeviceTable, {
     tenantId: ctx.tenantId,
     userId,
   });
@@ -56,24 +61,44 @@ async function liveDevicesOf(
   return rows.filter((row) => live.has(row.sessionId));
 }
 
-async function deviceTokensOf(userId: string, ctx: ChannelContext): Promise<readonly string[]> {
+type DeliverableDevice = { readonly id: string; readonly platform: string; readonly token: string };
+
+async function deliverableDevicesOf(
+  userId: string,
+  ctx: ChannelContext,
+): Promise<readonly DeliverableDevice[]> {
   const devices = await liveDevicesOf(userId, ctx);
-  const tokens = await Promise.all(
-    devices.map((device) => decryptStoredPii(device.token, "token", "channel-push:send")),
+  const decrypted = await Promise.all(
+    devices.map(async (device) => ({
+      id: device.id,
+      platform: device.platform,
+      token: await decryptStoredPii(device.token, "token", "channel-push:send"),
+    })),
   );
-  return tokens.filter((token) => token !== PII_ERASED_SENTINEL);
+  return decrypted.filter((device) => device.token !== PII_ERASED_SENTINEL);
 }
 
 async function sendReachesDevice(
   transport: PushTransport,
-  token: string,
+  device: DeliverableDevice,
   message: ChannelMessage,
+  ctx: ChannelContext,
 ): Promise<boolean> {
   try {
-    await transport.send({ token, title: message.title, body: message.body, data: message.data });
+    await transport.send({
+      token: device.token,
+      title: message.title,
+      body: message.body,
+      data: message.data,
+    });
     return true;
-  } catch {
-    // The error may quote the token; nothing about it is logged or stored.
+  } catch (err) {
+    // The error text may quote the token, so only its kind is logged, never the message.
+    ctx.log?.warn(`push device send failed: ${errorKindOf(err)}`, {
+      deviceId: device.id,
+      platform: device.platform,
+      notificationType: message.notificationType,
+    });
     return false;
   }
 }
@@ -89,10 +114,10 @@ function createDeviceChannel(transport: PushTransport): DeliveryChannel {
     },
 
     async send(address, message, ctx) {
-      const tokens = await deviceTokensOf(address, ctx);
-      if (tokens.length === 0) return { status: "skipped", error: "no_address" };
+      const devices = await deliverableDevicesOf(address, ctx);
+      if (devices.length === 0) return { status: "skipped", error: "no_address" };
       const outcomes = await Promise.all(
-        tokens.map((token) => sendReachesDevice(transport, token, message)),
+        devices.map((device) => sendReachesDevice(transport, device, message, ctx)),
       );
       return outcomes.some(Boolean)
         ? { status: "sent", address }

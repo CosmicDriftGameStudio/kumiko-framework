@@ -6,6 +6,7 @@ import * as z from "zod";
 import {
   PUSH_DEVICE_PLATFORMS,
   PUSH_DEVICE_SESSION_UNIQUE_CONSTRAINT,
+  PUSH_DEVICE_TOKEN_LOCK_NAMESPACE,
   PUSH_DEVICE_TOKEN_MAX_LENGTH,
 } from "../constants.ts";
 import { pushDeviceExecutor, pushDeviceTable } from "../executor.ts";
@@ -52,6 +53,9 @@ export const registerDeviceWrite = defineWriteHandler({
       );
 
     const tokenHash = createHash("sha256").update(token).digest("hex");
+    // Without the lock, two sessions registering the same token at once both miss the other's
+    // uncommitted row and leave two devices behind.
+    await db.advisoryXactLock(PUSH_DEVICE_TOKEN_LOCK_NAMESPACE, tokenHash);
     // One physical device belongs to one session: a device handed to another user must stop
     // receiving the previous user's notifications.
     const sameDevice = await selectMany<{ id: string; sessionId: string }>(db, pushDeviceTable, {

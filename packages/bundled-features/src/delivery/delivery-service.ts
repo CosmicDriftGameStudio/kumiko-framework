@@ -556,6 +556,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       tenantConfigFor?.(tenantId),
       run.filesForTenant,
       run.idempotencyKey,
+      logError,
     );
     for (const userId of userIds) {
       for (const channel of channels) {
@@ -606,6 +607,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       tenantConfigFor?.(tenantId),
       run.filesForTenant,
       run.idempotencyKey,
+      logError,
     );
 
     for (const channel of channels) {
@@ -734,6 +736,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       tenantConfigFor?.(tenantId),
       run.filesForTenant,
       run.idempotencyKey,
+      logError,
     );
     const suppressed = await loadSuppressedAddresses(
       run,
