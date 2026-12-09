@@ -5,6 +5,7 @@
 // and the `actionUrl` link are filled by the notification's template variables.
 
 import { type TemplateVariables, templateVariable } from "@cosmicdrift/kumiko-framework/engine";
+import { EMAIL_LOGIN_CODE_TTL_SECONDS } from "./email-login-code.ts";
 import { mailButton, mailHeading, mailParagraph } from "./mail-template-body.ts";
 
 export const LOGIN_CODE_MAIL_VARIABLES: TemplateVariables = {
@@ -26,6 +27,16 @@ export type LoginCodeMailTexts = {
   // Lead-in sentence, button label and the text under the button (with an `{actionUrl}` slot); shown only when the notification carries an `actionUrl`.
   readonly link?: { readonly text: string; readonly label: string; readonly fallback: string };
 };
+
+export function formatLoginCodeValidFor(locale: string): string {
+  const minutes = EMAIL_LOGIN_CODE_TTL_SECONDS / 60;
+  const options: Intl.NumberFormatOptions = { style: "unit", unit: "minute", unitDisplay: "long" };
+  try {
+    return new Intl.NumberFormat(locale, options).format(minutes);
+  } catch {
+    return new Intl.NumberFormat("en", options).format(minutes);
+  }
+}
 
 export function groupMailCode(code: string): string {
   const half = Math.ceil(code.length / 2);

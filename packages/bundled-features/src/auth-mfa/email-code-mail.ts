@@ -7,7 +7,7 @@ import { mailT, registerMailTranslations } from "@cosmicdrift/kumiko-framework/i
 import {
   buildLoginCodeMailBody,
   createMailLocaleTemplates,
-  EMAIL_LOGIN_CODE_TTL_SECONDS,
+  formatLoginCodeValidFor,
   groupMailCode,
   resolveHandlerMailLocale,
 } from "../shared/index.ts";
@@ -91,16 +91,6 @@ export const mfaEmailCodeLocalizedTemplate = templates.localizedTemplate("emailC
 export const mfaEmailSetupCodeLocalizedTemplate = templates.localizedTemplate("setupCode");
 export const mfaEmailDisableCodeLocalizedTemplate = templates.localizedTemplate("disableCode");
 
-function formatValidFor(locale: string): string {
-  const minutes = EMAIL_LOGIN_CODE_TTL_SECONDS / 60;
-  const options: Intl.NumberFormatOptions = { style: "unit", unit: "minute", unitDisplay: "long" };
-  try {
-    return new Intl.NumberFormat(locale, options).format(minutes);
-  } catch {
-    return new Intl.NumberFormat("en", options).format(minutes);
-  }
-}
-
 export async function sendMfaEmailCode(
   ctx: Pick<HandlerContext, "notify" | "locale">,
   params: {
@@ -130,7 +120,7 @@ export async function sendMfaEmailCode(
       code: params.code,
       appName: params.appName,
       codeGrouped: groupMailCode(params.code),
-      validFor: formatValidFor(locale),
+      validFor: formatLoginCodeValidFor(locale),
     },
     locale,
     priority: "critical",

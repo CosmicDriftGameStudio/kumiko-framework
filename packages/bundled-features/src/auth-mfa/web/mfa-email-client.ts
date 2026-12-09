@@ -53,6 +53,7 @@ async function dispatchAnonymous<T>(
   };
 }
 
+// guard:dup-ok same shape, other domain: each parser picks two string fields of its own wire payload; a shared helper would hide the field names the type checks rely on
 function parseResentChallenge(
   data: unknown,
 ): { readonly challengeToken: string; readonly maskedEmail: string } | null {
@@ -62,6 +63,7 @@ function parseResentChallenge(
   return { challengeToken, maskedEmail };
 }
 
+// guard:dup-ok same shape, other domain: each parser picks two string fields of its own wire payload; a shared helper would hide the field names the type checks rely on
 function parseEmailSetupStart(
   data: unknown,
 ): { readonly setupToken: string; readonly maskedEmail: string } | null {

@@ -1,5 +1,6 @@
 import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
+import { readableAccountLabel } from "../../shared/index.ts";
 import { UserQueries } from "../../user/index.ts";
 import { base32Encode } from "../base32.ts";
 import { findUserMfaEmailRow, findUserMfaRow } from "../db/queries.ts";
@@ -14,18 +15,6 @@ export type EnableStartOptions = {
   readonly setupTokenSecret: string;
   readonly issuer: string;
 };
-
-const FALLBACK_ACCOUNT_LABEL = "account";
-
-// The authenticator app shows this label, so an internal user id must never leak into it.
-function readableAccountLabel(me: unknown): string {
-  if (typeof me !== "object" || me === null) return FALLBACK_ACCOUNT_LABEL;
-  for (const field of ["email", "displayName"]) {
-    const value: unknown = Reflect.get(me, field);
-    if (typeof value === "string" && value.length > 0) return value;
-  }
-  return FALLBACK_ACCOUNT_LABEL;
-}
 
 // Stateless setup: no `userMfa` row is created here. The generated secret +
 // recovery-code hashes are signed into a short-lived `setupToken` (see

@@ -1,6 +1,7 @@
 import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { generateRegistrationOptions } from "@simplewebauthn/server";
 import * as z from "zod";
+import { readableAccountLabel } from "../../shared/index.ts";
 import { UserQueries } from "../../user/index.ts";
 import { storeRegistrationChallenge } from "../challenge-store.ts";
 import type { AuthPasskeyFeatureOptions } from "../config.ts";
@@ -8,18 +9,6 @@ import { PASSKEY_GLOBAL_ROWS_REASON } from "../credential-revoke-reason.ts";
 import { listOwnPasskeyRows } from "../db/queries.ts";
 import { decodeTransports } from "../schema/user-passkey.ts";
 import { passkeyRedisMissing } from "./redis-required.ts";
-
-const FALLBACK_ACCOUNT_LABEL = "account";
-
-// The passkey picker shows this label, so an internal user id must never leak into it.
-function readableAccountLabel(me: unknown): string {
-  if (typeof me !== "object" || me === null) return FALLBACK_ACCOUNT_LABEL;
-  for (const field of ["email", "displayName"]) {
-    const value: unknown = Reflect.get(me, field);
-    if (typeof value === "string" && value.length > 0) return value;
-  }
-  return FALLBACK_ACCOUNT_LABEL;
-}
 
 export function createRegisterOptionsHandler(config: AuthPasskeyFeatureOptions) {
   return defineWriteHandler({

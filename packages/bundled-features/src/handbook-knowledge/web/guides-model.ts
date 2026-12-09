@@ -125,6 +125,7 @@ type AreaCandidate = {
   readonly navsPerFeature: ReadonlyMap<string, number>;
 };
 
+// guard:dup-ok counting by a key looks alike in unrelated domains; here the key is the feature of a screen id, and a generic counter shared across repos would couple them
 function countByFeature(qualifiedScreens: readonly string[]): ReadonlyMap<string, number> {
   const counts = new Map<string, number>();
   for (const qualified of qualifiedScreens) {
