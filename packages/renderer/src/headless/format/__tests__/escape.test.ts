@@ -3,6 +3,7 @@ import {
   escapeHtml,
   escapeHtmlAttr,
   escapeXml,
+  isHttpOrSameOriginFileUrl,
   isHttpOrSameOriginUrl,
   isSafeHref,
 } from "../escape.ts";
@@ -29,6 +30,31 @@ describe("isHttpOrSameOriginUrl", () => {
 
   test("rejects a non-string", () => {
     expect(isHttpOrSameOriginUrl(undefined)).toBe(false);
+  });
+});
+
+describe("isHttpOrSameOriginFileUrl", () => {
+  test.each(["https://cdn.example.com/a.png", "/api/files/link/x", "/api/files/abc?v=2"])(
+    "accepts %s",
+    (value) => {
+      expect(isHttpOrSameOriginFileUrl(value)).toBe(true);
+    },
+  );
+
+  test.each([
+    "/api/auth/logout",
+    "/api/files/../auth/logout",
+    "/api/files/%2e%2e/auth/logout",
+    "/api/filesystem",
+    "//evil.test/api/files/x",
+    "/\\evil.test/api/files/x",
+    "javascript:alert(1)",
+  ])("rejects %s", (value) => {
+    expect(isHttpOrSameOriginFileUrl(value)).toBe(false);
+  });
+
+  test("rejects a non-string", () => {
+    expect(isHttpOrSameOriginFileUrl(undefined)).toBe(false);
   });
 });
 
