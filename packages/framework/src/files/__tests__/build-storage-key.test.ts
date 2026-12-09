@@ -106,7 +106,7 @@ describe("key categories", () => {
 
   test("a category sits right after the tenant, under the helper's prefix", () => {
     const key = buildStorageKey(tenant, "u", undefined, "file", "a.zip", "u1", undefined, "export");
-    expect(key).toBe("T1/export/u/none/file/u1.zip");
+    expect(key).toBe("T1/~cat/export/u/none/file/u1.zip");
     expect(key.startsWith(tenantKeyCategoryPrefix(tenant, "export"))).toBe(true);
     const noBackup = buildNoBackupStorageKey(
       tenant,
@@ -118,10 +118,19 @@ describe("key categories", () => {
       undefined,
       "export",
     );
-    expect(noBackup).toBe("nobackup/T1/export/u/none/file/u1.zip");
+    expect(noBackup).toBe("nobackup/T1/~cat/export/u/none/file/u1.zip");
     expect(noBackup.startsWith(tenantKeyCategoryPrefix(tenant, "export", { backup: false }))).toBe(
       true,
     );
+  });
+
+  test("an upload whose entityType equals the category name is not under the category prefix", () => {
+    const upload = buildStorageKey(tenant, "export", 1, "file", "a.zip", "u1");
+    expect(upload.startsWith(tenantKeyCategoryPrefix(tenant, "export"))).toBe(false);
+    const noBackupUpload = buildNoBackupStorageKey(tenant, "export", 1, "file", "a.zip", "u1");
+    expect(
+      noBackupUpload.startsWith(tenantKeyCategoryPrefix(tenant, "export", { backup: false })),
+    ).toBe(false);
   });
 
   test("without a category the key is unchanged", () => {
