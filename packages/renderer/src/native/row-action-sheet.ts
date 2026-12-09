@@ -49,15 +49,18 @@ const systemActionSheet: ActionSheetPresenter = (options, onSelect, from) => {
 /** The system action sheet; a test swaps in its own. */
 export const ActionSheetPresenterContext = createContext<ActionSheetPresenter>(systemActionSheet);
 
-/** The options of a plain list of choices with "Cancel" last. */
+/** The options of a plain list of choices with "Cancel" last; locked choices are greyed out. */
 export function choiceSheetOptions(
   title: string,
-  labels: readonly string[],
+  choices: readonly { readonly label: string; readonly disabled?: boolean }[],
   cancelLabel: string,
 ): ActionSheetOptions {
   return {
     title,
-    options: [...labels, cancelLabel],
-    cancelButtonIndex: labels.length,
+    options: [...choices.map((choice) => choice.label), cancelLabel],
+    cancelButtonIndex: choices.length,
+    disabledButtonIndices: choices.flatMap((choice, index) =>
+      choice.disabled === true ? [index] : [],
+    ),
   };
 }

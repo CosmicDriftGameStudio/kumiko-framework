@@ -10,6 +10,10 @@ const { RowDetailScreen } = await import("../row-detail-screen.tsx");
 const { createRowDetailStore } = await import("../row-detail-store.ts");
 const { COLORS } = await import("../palette.ts");
 
+const { RowDetailView } = await import("../row-detail.tsx");
+const { createGapCollector } = await import("../gaps.ts");
+const { GapCollectorProvider } = await import("../placeholders.tsx");
+
 afterEach(cleanup);
 
 describe("the file entry of a row's detail page", () => {
@@ -52,6 +56,35 @@ describe("the file entry of a row's detail page", () => {
       url: "https://srv.test/api/files/file-uuid-1",
       name: "Grundriss.pdf",
     });
+  });
+});
+
+describe("a row's detail page with a type-to-confirm action", () => {
+  test("the action is not offered and the screen reports the gap", () => {
+    const gaps = createGapCollector();
+    render(
+      <GapCollectorProvider collector={gaps}>
+        <RowDetailView
+          detail={{
+            title: "Public API",
+            row: { id: "m1", values: {} },
+            entries: [],
+            actions: [
+              {
+                id: "wipe",
+                label: "Löschen",
+                style: "danger",
+                typeToConfirm: () => "löschen",
+                onTrigger: () => {},
+              },
+            ],
+          }}
+          onActionDone={() => {}}
+        />
+      </GapCollectorProvider>,
+    );
+    expect(screen.queryByTestId("row-detail-action-wipe")).toBeNull();
+    expect(gaps.names()).toEqual(["RowAction typeToConfirm"]);
   });
 });
 

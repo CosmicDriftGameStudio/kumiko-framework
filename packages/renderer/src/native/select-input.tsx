@@ -18,6 +18,8 @@ const SYSTEM_SHEET_MAX_OPTIONS = 8;
 // Up to this many options a dialog with radio rows fits; more open a page.
 const ANDROID_DIALOG_MAX_OPTIONS = 5;
 
+const noop = (): void => {};
+
 type SelectProps = Extract<InputProps, { kind: "select" }>;
 
 function ChoiceOverlay({
@@ -89,21 +91,26 @@ export function NativeSelectInput(props: SelectProps): ReactNode {
       disabled={props.disabled}
       hasError={props.hasError}
       open={open}
-      onPress={(row) => {
-        if (Platform.OS !== "ios" || options.length > SYSTEM_SHEET_MAX_OPTIONS) {
-          setOpen(true);
-          return;
-        }
-        const labels = options.map((option) => option.label);
-        presentSheet(
-          choiceSheetOptions(fieldLabel ?? "", labels, t("kumiko.actions.cancel")),
-          (index) => {
-            const picked = options[index];
-            if (picked !== undefined) props.onChange(picked.value);
-          },
-          row,
-        );
-      }}
+      onPress={
+        // The system menu opens by itself; a second sheet from the same tap would cover it.
+        opensMenu
+          ? noop
+          : (row) => {
+              if (Platform.OS !== "ios" || options.length > SYSTEM_SHEET_MAX_OPTIONS) {
+                setOpen(true);
+                return;
+              }
+              presentSheet(
+                choiceSheetOptions(fieldLabel ?? "", options, t("kumiko.actions.cancel")),
+                (index) => {
+                  const picked = options[index];
+                  if (picked !== undefined && picked.disabled !== true)
+                    props.onChange(picked.value);
+                },
+                row,
+              );
+            }
+      }
     />
   );
   const pick = (option: ChoiceOption): void => {
@@ -120,7 +127,7 @@ export function NativeSelectInput(props: SelectProps): ReactNode {
   );
   return (
     <>
-      {Menu !== undefined && opensMenu ? (
+      {Menu !== undefined && opensMenu && props.disabled !== true ? (
         <Menu
           actions={options.map((option) => ({
             id: option.value,

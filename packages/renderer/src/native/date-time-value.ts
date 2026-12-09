@@ -1,5 +1,10 @@
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import { formatDateForInput, parseIso, parseTypedDate } from "../headless/format/date-parse.ts";
+import {
+  formatDateForInput,
+  localeDateOrder,
+  parseIso,
+  parseTypedDate,
+} from "../headless/format/date-parse.ts";
 import {
   inputValueToTimestamp,
   pad,
@@ -72,6 +77,15 @@ function splitTypedTime(text: string): TypedTime | undefined {
   return parsed.hour <= LAST_HOUR && parsed.minute <= LAST_MINUTE ? parsed : undefined;
 }
 
+// Typing "09.06.2" or "09.06.202" passes through years the person never meant ("2002", "0202").
+function hasCompleteYear(dayText: string, locale: string): boolean {
+  const trimmed = dayText.trim();
+  if (parseIso(trimmed) !== undefined) return true;
+  const tokens = trimmed.split(/\D+/).filter((token) => token !== "");
+  const yearToken = tokens[localeDateOrder(locale).indexOf("y")];
+  return yearToken !== undefined && (yearToken.length === 2 || yearToken.length === 4);
+}
+
 /** `date` or `date hh:mm`, the date in the locale's order; a date without a time means midnight. */
 export function parseTypedDateTime(
   text: string,
@@ -79,6 +93,7 @@ export function parseTypedDateTime(
   withTime: boolean,
 ): PlainDateTime | undefined {
   const time = withTime ? splitTypedTime(text) : undefined;
-  const day = parseTypedDate(time?.dayText ?? text, locale);
+  const dayText = time?.dayText ?? text;
+  const day = hasCompleteYear(dayText, locale) ? parseTypedDate(dayText, locale) : undefined;
   return day?.toPlainDateTime().with({ hour: time?.hour ?? 0, minute: time?.minute ?? 0 });
 }

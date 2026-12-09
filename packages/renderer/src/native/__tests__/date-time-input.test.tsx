@@ -212,7 +212,7 @@ describe("date input with a system picker", () => {
         <DateHarness initial="2026-06-08" onChange={onChange} />
       </WithPicker>,
     );
-    await user.click(screen.getByRole("button", { name: "Remove" }));
+    await user.click(screen.getByRole("button", { name: "Clear" }));
     expect(onChange).toHaveBeenCalledWith(undefined);
     expect(screen.queryByTestId("picker-date")).toBeNull();
     screen.getByRole("button", { name: "Choose" });
@@ -225,7 +225,7 @@ describe("date input with a system picker", () => {
       </WithPicker>,
     );
     screen.getByTestId("picker-date");
-    expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
   });
 
   test("a disabled empty field cannot be started", async () => {
@@ -337,6 +337,40 @@ describe("timestamp input with a system picker", () => {
     expect(picker.getAttribute("data-min")).toBe("2026-06-01T08:00:00");
     expect(picker.getAttribute("data-max")).toBe("2026-06-30T18:00:00");
   });
+
+  test("the time picker gets a bound only on the day of that bound", () => {
+    render(
+      <WithPicker>
+        <TimestampHarness
+          initial="2026-06-01T10:00"
+          wallClock
+          min="2026-06-01T08:00"
+          max="2026-06-30T18:00"
+          onChange={() => {}}
+        />
+      </WithPicker>,
+    );
+    const time = screen.getByTestId("picker-time");
+    expect(time.getAttribute("data-min")).toBe("2026-06-01T08:00:00");
+    expect(time.getAttribute("data-max")).toBeNull();
+  });
+
+  test("a picked time before the minimum is raised to it", async () => {
+    const user = userEvent.setup();
+    const onChange = mock<Emit<string | undefined>>(() => {});
+    render(
+      <WithPicker>
+        <TimestampHarness
+          initial="2026-06-08T10:00"
+          wallClock
+          min="2026-06-08T22:00"
+          onChange={onChange}
+        />
+      </WithPicker>,
+    );
+    await user.click(screen.getByRole("button", { name: "pick time" }));
+    expect(onChange).toHaveBeenCalledWith("2026-06-08T22:00");
+  });
 });
 
 describe("located timestamp input", () => {
@@ -417,15 +451,24 @@ describe("date and timestamp without a system picker", () => {
     );
   });
 
-  test("text that is no date marks the field and emits nothing; clearing emits undefined", () => {
+  test("text that is no date marks the field and drops the stored date", () => {
     const onChange = mock<Emit<string | undefined>>(() => {});
     render(<DateHarness initial="2026-06-08" locale="de-DE" onChange={onChange} />);
     const field = screen.getByRole("textbox", { name: "Due" });
     fireEvent.change(field, { target: { value: "31.02.2026" } });
-    expect(onChange).not.toHaveBeenCalled();
+    expect(onChange).toHaveBeenLastCalledWith(undefined);
     expect(field.getAttribute("aria-invalid")).toBe("true");
-    fireEvent.change(field, { target: { value: "" } });
-    expect(onChange).toHaveBeenCalledWith(undefined);
+  });
+
+  test("a year that is still being typed is not taken for a date", () => {
+    const onChange = mock<Emit<string | undefined>>(() => {});
+    render(<DateHarness initial="" locale="de-DE" onChange={onChange} />);
+    const field = screen.getByRole("textbox", { name: "Due" });
+    fireEvent.change(field, { target: { value: "09.06.2" } });
+    fireEvent.change(field, { target: { value: "09.06.202" } });
+    expect(onChange.mock.calls.every(([next]) => next === undefined)).toBe(true);
+    fireEvent.change(field, { target: { value: "09.06.2026" } });
+    expect(onChange).toHaveBeenLastCalledWith("2026-06-09");
   });
 
   test("date and time typed together are emitted like a picked timestamp", () => {

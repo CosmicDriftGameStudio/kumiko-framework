@@ -6,6 +6,7 @@ import { FileRow } from "./file-rows.tsx";
 import { RuledRows } from "./layout-helpers.tsx";
 import { isNavBarEditAction } from "./nav-bar-edit-action.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { ReportGap } from "./placeholders.tsx";
 import { offeredActions, triggerWithConfirm, useReportRowFailure } from "./row-actions.ts";
 import type { RowDetail, RowDetailEntry } from "./row-detail-store.ts";
 import { ScreenHeaderContext } from "./screen-header.ts";
@@ -152,7 +153,7 @@ export function RowDetailView({
   const t = useTranslation();
   const reportFailure = useReportRowFailure();
   const header = useContext(ScreenHeaderContext);
-  const { runnable } = offeredActions(detail.actions, detail.row);
+  const { runnable, hasUnrunnable } = offeredActions(detail.actions, detail.row);
   // Without a bar (outside a navigation) the edit action stays among the rows.
   const editAction = header === undefined ? undefined : runnable.find(isNavBarEditAction);
   const rowActions = runnable.filter((action) => action !== editAction);
@@ -193,6 +194,7 @@ export function RowDetailView({
           ))}
         </RuledRows>
       </View>
+      {hasUnrunnable ? <ReportGap name="RowAction typeToConfirm" /> : null}
       <ActionGroup
         actions={rowActions.filter((action) => action.style !== "danger")}
         detail={detail}

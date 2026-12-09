@@ -162,6 +162,7 @@ const { SheetStackHost, SystemHeaderSheet, sheetPresentationOf } = await import(
 const { SheetChromeContext } = await import("../sheet-chrome-context.ts");
 const { ChoiceList } = await import("../choice-list.tsx");
 const { SheetHeaderContext } = await import("../sheet-header-context.ts");
+const { FormSubmitContext } = await import("../form-submit-context.ts");
 const { NativeForm } = await import("../form.tsx");
 const { NativeButton } = await import("../button.tsx");
 const { ActionSheetPresenterContext } = await import("../row-action-sheet.ts");
@@ -311,6 +312,22 @@ describe("SystemHeaderSheet", () => {
     expect(onPick).toHaveBeenCalledWith("a");
   });
 
+  test("the content still reaches the form submit of the screen that opened the sheet", async () => {
+    const submit = mock(() => {});
+    render(
+      sharedStack(
+        <FormSubmitContext value={submit}>
+          <SystemHeaderSheet visible title="Neu" onClose={noop}>
+            <ReturnKey />
+          </SystemHeaderSheet>
+        </FormSubmitContext>,
+      ),
+    );
+    await settle();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Return" }));
+    expect(submit).toHaveBeenCalledTimes(1);
+  });
+
   test("closing the picker and opening a window from one handler is one step", async () => {
     render(sharedStack(<Flow />));
     await settle();
@@ -365,6 +382,15 @@ describe("SystemHeaderSheet", () => {
     expect(screen.getByTestId("content").textContent).toBe("Two");
   });
 });
+
+function ReturnKey(): ReactNode {
+  const submitForm = useContext(FormSubmitContext);
+  return (
+    <button type="button" onClick={() => submitForm?.()}>
+      Return
+    </button>
+  );
+}
 
 function OwnMainButton(): ReactNode {
   const header = useContext(SheetHeaderContext);
