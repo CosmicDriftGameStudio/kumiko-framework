@@ -1,5 +1,12 @@
 appId: rocks.kumiko.nativeshell
 ---
+- runScript:
+    file: remove-components.js
+    env:
+      SERVER: ${SERVER}
+      EMAIL: ${EMAIL}
+      PASSWORD: ${PASSWORD}
+      NAME: Flow-Komponente
 - runFlow: login.yaml
 - runFlow:
     file: open-menu-item.yaml
@@ -61,11 +68,32 @@ appId: rocks.kumiko.nativeshell
 # The picker is a page inside the same sheet, not a second sheet on top.
 - tapOn: Betroffene Komponenten
 - waitForAnimationToEnd
-- tapOn: Web-App
-- tapOn: API
-- takeScreenshot: 65-komponenten
-- tapOn: Zurück
-- waitForAnimationToEnd
+# A fresh database has no components, so the flow creates one from the picker ("Neu") instead of
+# depending on a seeded name. Saving returns to the form with the new component selected.
+- runFlow:
+    when:
+      notVisible: Web-App
+    commands:
+      - tapOn: Neu
+      - waitForAnimationToEnd
+      - tapOn:
+          text: Name
+          index: 1
+      - inputText: Flow-Komponente
+      - scroll
+      - tapOn: Speichern
+      - extendedWaitUntil:
+          notVisible: Speichern
+          timeout: 10000
+- runFlow:
+    when:
+      visible: Web-App
+    commands:
+      - tapOn: Web-App
+      - tapOn: API
+      - takeScreenshot: 65-komponenten
+      - tapOn: Zurück
+      - waitForAnimationToEnd
 - takeScreenshot: 66-neuer-vorfall-ausgefuellt
 - tapOn: Öffnen
 - extendedWaitUntil:

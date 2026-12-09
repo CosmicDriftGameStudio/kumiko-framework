@@ -38,3 +38,12 @@ appId: rocks.kumiko.nativeshell
     visible:
       id: nav-list
     timeout: 10000
+# The dev build shows a LogBox toast at the bottom that covers hold menus and the tab bar. It is
+# dismissed by its X at the right edge; release builds have no toast, so this stays optional.
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings.*"
+    commands:
+      - tapOn:
+          point: 92%,93%
+          optional: true

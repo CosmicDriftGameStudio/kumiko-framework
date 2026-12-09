@@ -15,10 +15,9 @@ appId: rocks.kumiko.nativeshell
     env:
       ITEM: ".*Uptime-Monitore.*"
 - takeScreenshot: 04-uptime-monitore
-# A tap on a row opens its detail page with the row's values and actions.
-- tapOn:
-    id: ".*-open"
-    index: 0
+# A tap on a row opens its detail page with the row's values and actions. The list is sectioned by
+# initial now and the opener's id is not exposed per row, so the seeded monitor is tapped by its name.
+- tapOn: ".*Public API.*"
 - waitForAnimationToEnd
 - takeScreenshot: 05-monitor-detail
 - tapOn:
@@ -31,9 +30,7 @@ appId: rocks.kumiko.nativeshell
     env:
       ITEM: ".*Offene Vorfälle.*"
 - takeScreenshot: 06-offene-vorfaelle
-- tapOn:
-    id: ".*-open"
-    index: 0
+- tapOn: ".*Langsame API-Antworten.*"
 - waitForAnimationToEnd
 - takeScreenshot: 07-vorfall-detail
 - tapOn: Beheben
