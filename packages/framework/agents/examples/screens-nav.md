@@ -81,6 +81,11 @@ describe("screens-nav showcase — registry state", () => {
     );
   });
 
+  test("a hand-built screen declares that it stays web-only in the native shell", () => {
+    const screen = registry.getScreen("bookshop-admin:screen:audit-log");
+    expect(screen?.type === "custom" ? screen.native : undefined).toBe("web-only");
+  });
+
   test("getScreensByEntity indexes entityList + entityEdit, excludes custom", () => {
     const byBook = registry.getScreensByEntity("book");
     expect(byBook.map((s) => s.id).sort()).toEqual([
@@ -335,6 +340,8 @@ export function createBookshopAdminFeature(): FeatureDefinition {
       id: "audit-log",
       type: "custom",
       renderer: { react: { __component: "AuditLogScreen" } },
+      // The audit log is a desk task; the native shell shows "open in web" instead of a warning at start.
+      native: "web-only",
       access: { roles: ["Admin"] },
     });
 

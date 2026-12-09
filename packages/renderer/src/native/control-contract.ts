@@ -36,6 +36,7 @@ export const CONTROL_MEANINGS: readonly ControlMeaning[] = [
     android: "core",
   },
   { meaning: "Rückmeldung nach einer Aktion", key: "haptic", ios: "binding", android: "binding" },
+  { meaning: "Ein-Aus-Schalter", key: "Switch", ios: "core", android: "binding" },
   { meaning: "Symbol", key: "Symbol", ios: "app", android: "app" },
 ];
 

@@ -238,6 +238,39 @@ function useOpeners(
   return { openScreen, openTarget };
 }
 
+function useHomeSearch(args: {
+  readonly nodes: readonly NavNode[];
+  readonly lists: ReturnType<typeof useMenuLists>["lists"];
+  readonly createButton: ReturnType<typeof createMenuButtonOf>;
+  readonly homeDashboard: HomeDashboard | undefined;
+  readonly hiddenQualifiedName: string | undefined;
+  readonly sidebar: SidebarSelection | undefined;
+}) {
+  const { nodes, lists, createButton, homeDashboard, hiddenQualifiedName, sidebar } = args;
+  const t = useTranslation();
+  const inSidebar = sidebar !== undefined;
+  // Android draws the search as a pill above the cards, like the system settings.
+  const searchInList = sidebar?.searchInList === true || Platform.OS === "android";
+  const headerQuery = useStartPageHeader(createButton, inSidebar, searchInList);
+  const [listQuery, setListQuery] = useState("");
+  const query = searchInList ? listQuery : headerQuery;
+  const searching = query.trim() !== "";
+  const groups = useMemo(
+    () =>
+      inSidebar
+        ? sidebarGroupsOf(nodes, t, query, homeDashboard)
+        : homeGroupsOf(nodes, t, query, hiddenQualifiedName),
+    [nodes, t, query, hiddenQualifiedName, inSidebar, homeDashboard],
+  );
+  const { pending, hits } = useCrossListSearch(lists, query);
+  const nothingFound = searching && !pending && hits.length === 0 && groups.length === 0;
+  return { searchInList, setListQuery, searching, groups, hits, nothingFound };
+}
+
+function belowFabStyleOf(createButton: unknown): typeof belowFabStyle | undefined {
+  return Platform.OS === "android" && createButton !== undefined ? belowFabStyle : undefined;
+}
+
 export function HomeList({
   nodes,
   features,
@@ -270,24 +303,17 @@ export function HomeList({
     () => createMenuButtonOf(lists, t, t("kumiko.native.home.create"), openScreen, sfSymbolFor),
     [lists, t, openScreen, sfSymbolFor],
   );
-  // Android draws the search as a pill above the cards, like the system settings.
-  const searchInList = sidebar?.searchInList === true || Platform.OS === "android";
-  const headerQuery = useStartPageHeader(createButton, inSidebar, searchInList);
   const collapsingTitle = useCollapsingTitle(!inSidebar);
   const { searchPageOpen, openSearchPage, closeSearchPage } = useSearchPageState(inSidebar);
-  const [listQuery, setListQuery] = useState("");
-  const query = searchInList ? listQuery : headerQuery;
-  const searching = query.trim() !== "";
-  const groups = useMemo(
-    () =>
-      inSidebar
-        ? sidebarGroupsOf(nodes, t, query, homeDashboard)
-        : homeGroupsOf(nodes, t, query, hiddenQualifiedName),
-    [nodes, t, query, hiddenQualifiedName, inSidebar, homeDashboard],
-  );
-  const { pending, hits } = useCrossListSearch(lists, query);
+  const { searchInList, setListQuery, searching, groups, hits, nothingFound } = useHomeSearch({
+    nodes,
+    lists,
+    createButton,
+    homeDashboard,
+    hiddenQualifiedName,
+    sidebar,
+  });
   const { scrollRef, viewport, revealRow } = useScrollReveal();
-  const nothingFound = searching && !pending && hits.length === 0 && groups.length === 0;
   return (
     <GapCollectorProvider collector={useGapBoard().collectorFor(HOME_SCREEN_ID)}>
       <SidebarLookContext value={inSidebar}>
@@ -305,9 +331,7 @@ export function HomeList({
               }}
               testID="nav-list"
               style={inSidebar ? sidebarFill : styles.fill}
-              contentContainerStyle={
-                Platform.OS === "android" && createButton !== undefined ? belowFabStyle : undefined
-              }
+              contentContainerStyle={belowFabStyleOf(createButton)}
               contentInsetAdjustmentBehavior="automatic"
               keyboardShouldPersistTaps="handled"
             >

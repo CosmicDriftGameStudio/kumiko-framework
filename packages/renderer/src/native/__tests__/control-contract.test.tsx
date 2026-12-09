@@ -255,6 +255,20 @@ const BEHAVIORS: Partial<Record<keyof NativeSystemControls, Behavior>> = {
       expect(onChange).toHaveBeenCalledWith(1);
     });
   },
+  Switch: (_platform, controls) => {
+    const Switch: Component<"Switch"> = bound(controls, "Switch");
+    test("a press reports the flipped value, and a disabled switch cannot be pressed", () => {
+      const onChange = mock((_next: boolean) => {});
+      render(<Switch id="s" value={false} accessibilityLabel="Aktiv" onChange={onChange} />);
+      screen.getByRole("switch", { name: "Aktiv" }).click();
+      expect(onChange).toHaveBeenCalledWith(true);
+      cleanup();
+      onChange.mockClear();
+      render(<Switch id="s" value disabled accessibilityLabel="Aktiv" onChange={onChange} />);
+      screen.getByRole("switch", { name: "Aktiv" }).click();
+      expect(onChange).not.toHaveBeenCalled();
+    });
+  },
   haptic: (_platform, controls) => {
     const haptic: Component<"haptic"> = bound(controls, "haptic");
     test("success and impact reach the system feedback as different kinds", () => {
