@@ -6,10 +6,11 @@ import { nativeThemeFromAppTheme } from "../app-theme.ts";
 import { COLORS, DARK_COLORS } from "../palette.ts";
 
 const PLUGIN_PATH = "../../../../../samples/native-shell/plugins/with-material3-theme.js";
-const TOKENS_PATH = "../../../../../samples/native-shell/app-tokens.json";
+// The checked-in example; app-tokens.json itself is local to each checkout.
+const TOKENS_PATH = "../../../../../samples/native-shell/app-tokens.example.json";
 
 type PluginModule = {
-  readonly colorRolesForMode: (mode: "light" | "dark") => Record<string, string>;
+  readonly colorRolesForMode: (mode: "light" | "dark", tokens?: unknown) => Record<string, string>;
   readonly deriveColorRoles: (input: {
     readonly primary: string;
     readonly background: string;
@@ -17,6 +18,9 @@ type PluginModule = {
   }) => Record<string, string>;
 };
 const plugin: PluginModule = createRequire(import.meta.url)(PLUGIN_PATH);
+const exampleTokens: unknown = JSON.parse(
+  readFileSync(new URL(TOKENS_PATH, import.meta.url), "utf8"),
+);
 
 function luminance(hex: string): number {
   const [red = 0, green = 0, blue = 0] = [1, 3, 5].map((at) => {
@@ -116,7 +120,7 @@ describe("the Expo plugin's colour resources", () => {
 
   for (const mode of ["light", "dark"] as const) {
     test(`${mode}: plugin roles equal the renderer's roles for the ${mode} tokens`, () => {
-      const roles = plugin.colorRolesForMode(mode);
+      const roles = plugin.colorRolesForMode(mode, exampleTokens);
       const rendered = nativeThemeFromAppTheme(
         {
           colors: {
@@ -137,8 +141,8 @@ describe("the Expo plugin's colour resources", () => {
   }
 
   test("dark roles differ from light ones, so values-night is not a copy", () => {
-    expect(plugin.colorRolesForMode("dark")["colorSecondaryContainer"]).not.toBe(
-      plugin.colorRolesForMode("light")["colorSecondaryContainer"],
+    expect(plugin.colorRolesForMode("dark", exampleTokens)["colorSecondaryContainer"]).not.toBe(
+      plugin.colorRolesForMode("light", exampleTokens)["colorSecondaryContainer"],
     );
   });
 });

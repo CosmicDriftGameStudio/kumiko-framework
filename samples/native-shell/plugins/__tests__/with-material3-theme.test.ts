@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
 type Item = { $: { name: string }; _: string };
@@ -8,15 +9,20 @@ type PluginModule = {
   readonly writeColorResources: (
     config: { modResults: Resources },
     mode: "light" | "dark",
+    tokens?: unknown,
   ) => unknown;
   readonly addPickerDialogStyle: (resources: Resources, roleNames: string[]) => void;
   readonly pickerHeaderTextColorXml: () => string;
 };
 const plugin: PluginModule = createRequire(import.meta.url)("../with-material3-theme.js");
+// The checked-in example; app-tokens.json itself is local to each checkout.
+const exampleTokens: unknown = JSON.parse(
+  readFileSync(new URL("../../app-tokens.example.json", import.meta.url), "utf8"),
+);
 
 function colorsFor(mode: "light" | "dark"): Item[] {
   const config = { modResults: { resources: {} } as Resources };
-  plugin.writeColorResources(config, mode);
+  plugin.writeColorResources(config, mode, exampleTokens);
   return config.modResults.resources.color ?? [];
 }
 

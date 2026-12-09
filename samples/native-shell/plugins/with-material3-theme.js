@@ -52,24 +52,26 @@ function deriveColorRoles({ primary, background, foreground }) {
   return Object.fromEntries(Object.entries(roles).filter(([, value]) => value !== undefined));
 }
 
-function tokenColor(mode, key) {
+// app-tokens.json is not checked in; without it the theme keeps the Material defaults.
+function readAppTokens() {
   try {
-    const tokens = JSON.parse(
-      fs.readFileSync(path.join(__dirname, "..", "app-tokens.json"), "utf8"),
-    );
-    const value = tokens?.color?.[mode]?.[key];
-    return typeof value === "string" && HEX_COLOR.test(value) ? value : undefined;
+    return JSON.parse(fs.readFileSync(path.join(__dirname, "..", "app-tokens.json"), "utf8"));
   } catch {
     return undefined;
   }
 }
 
+function tokenColor(tokens, mode, key) {
+  const value = tokens?.color?.[mode]?.[key];
+  return typeof value === "string" && HEX_COLOR.test(value) ? value : undefined;
+}
+
 // Roles become colour resources so values-night can swap them; theme items with literal hex would stay light in dark mode.
-function colorRolesForMode(mode) {
-  const primary = tokenColor(mode, "primary");
-  const onPrimary = tokenColor(mode, "primaryFg");
-  const background = tokenColor(mode, "bg");
-  const foreground = tokenColor(mode, "fg");
+function colorRolesForMode(mode, tokens = readAppTokens()) {
+  const primary = tokenColor(tokens, mode, "primary");
+  const onPrimary = tokenColor(tokens, mode, "primaryFg");
+  const background = tokenColor(tokens, mode, "bg");
+  const foreground = tokenColor(tokens, mode, "fg");
   const roles =
     primary === undefined || background === undefined || foreground === undefined
       ? {}
@@ -95,8 +97,8 @@ function setStyle(resources, style) {
     .concat(style);
 }
 
-function writeColorResources(colorsConfig, mode) {
-  const written = Object.entries(colorRolesForMode(mode)).map(([roleName, value]) => ({
+function writeColorResources(colorsConfig, mode, tokens = readAppTokens()) {
+  const written = Object.entries(colorRolesForMode(mode, tokens)).map(([roleName, value]) => ({
     $: { name: colorRef(roleName).slice("@color/".length) },
     _: value,
   }));
