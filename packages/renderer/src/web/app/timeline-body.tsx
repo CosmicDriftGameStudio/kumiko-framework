@@ -4,7 +4,11 @@
 // fits the page without horizontal scrolling. Navigation, view switch and
 // actions sit in the shell's page header when there is one.
 
-import type { TimelineLane, TimelineView } from "@cosmicdrift/kumiko-types/screen";
+import type {
+  DashboardStatGroupPanel,
+  TimelineLane,
+  TimelineView,
+} from "@cosmicdrift/kumiko-types/screen";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { runClientAction, useClientActionRuntime } from "../../app/client-actions.tsx";
 import type { ErrorNotice } from "../../app/error-reference.tsx";
@@ -15,8 +19,8 @@ import { lanesForView, type TimelineEntry } from "../../app/timeline-entries.ts"
 import {
   calendarDayStartMs,
   shiftTimelineWindow,
+  switchTimelineView,
   timelineWindow,
-  viewSwitchAnchorMs,
 } from "../../app/timeline-range.ts";
 import { rendererError } from "../../dev-console.ts";
 import {
@@ -35,6 +39,12 @@ import { renderActionErrorBanner } from "./dashboard-header.tsx";
 import type { ScreenParams } from "./dashboard-shared.tsx";
 import { StatGroupPanelBody } from "./dashboard-stat-group-panel.tsx";
 import {
+  GatedGridCell,
+  useDashboardVisibility,
+  VisibilityGateQueries,
+  VisibilityQueryContext,
+} from "./dashboard-visibility.tsx";
+import {
   TimelineFilterChips,
   TimelineLaneChips,
   TimelineNavigation,
@@ -44,6 +54,7 @@ import { useLaneVisibility, useTimelineHeaderActions } from "./timeline-hooks.ts
 import { TimelineLaneRow } from "./timeline-lane.tsx";
 
 const DEFAULT_VIEW: TimelineView = "quarter";
+const NO_PANELS: readonly DashboardStatGroupPanel[] = [];
 
 export function WebTimelineBody({ screen, translate }: TimelineBodyProps): ReactNode {
   const t = useTranslation();
@@ -111,6 +122,8 @@ export function WebTimelineBody({ screen, translate }: TimelineBodyProps): React
     () => ({ ...filterParams, from: range.from, to: range.to }),
     [filterParams, range.from, range.to],
   );
+  const panels = screen.panels ?? NO_PANELS;
+  const visibility = useDashboardVisibility(panels, screenParams);
   const primitives = usePrimitives();
   const [actionError, setActionError] = useState<ErrorNotice | null>(null);
   const headerActions = useTimelineHeaderActions(screen, windowPayload, effectiveTranslate);
@@ -127,9 +140,7 @@ export function WebTimelineBody({ screen, translate }: TimelineBodyProps): React
         t={t}
         onStep={(direction) => setWindow((current) => shiftTimelineWindow(current, direction))}
         onToday={() => setWindow((current) => timelineWindow(current.view, todayMs))}
-        onViewChange={(view) =>
-          setWindow((current) => timelineWindow(view, viewSwitchAnchorMs(current, view, todayMs)))
-        }
+        onViewChange={(view) => setWindow((current) => switchTimelineView(current, view, todayMs))}
       />
       {hasActions && (
         <HeaderActionsBar
@@ -195,20 +206,36 @@ export function WebTimelineBody({ screen, translate }: TimelineBodyProps): React
           />
         ))}
       </div>
-      {screen.panels !== undefined && screen.panels.length > 0 && (
-        <div className="flex flex-wrap items-stretch gap-4">
-          {screen.panels.map((panel) => (
-            <div key={panel.id} className="min-w-0 flex-1 basis-64">
-              <StatGroupPanelBody
-                panel={panel}
-                label={panel.label === undefined ? undefined : effectiveTranslate(panel.label)}
-                screenId={screen.id}
-                screenParams={screenParams}
-                translate={effectiveTranslate}
-              />
-            </div>
-          ))}
-        </div>
+      {panels.length > 0 && (
+        <VisibilityQueryContext.Provider value={visibility.gateResultsWithPending}>
+          <VisibilityGateQueries
+            gates={visibility.visibilityGates}
+            onResult={visibility.gateResults.report}
+            onForget={visibility.gateResults.forget}
+          />
+          <div className="flex flex-wrap items-stretch gap-4">
+            {panels.map((panel) => {
+              const label = panel.label === undefined ? undefined : effectiveTranslate(panel.label);
+              return (
+                <GatedGridCell
+                  key={panel.id}
+                  panel={panel}
+                  screenParams={screenParams}
+                  label={label ?? panel.id}
+                  className="flex-1 basis-64"
+                >
+                  <StatGroupPanelBody
+                    panel={panel}
+                    label={label}
+                    screenId={screen.id}
+                    screenParams={screenParams}
+                    translate={effectiveTranslate}
+                  />
+                </GatedGridCell>
+              );
+            })}
+          </div>
+        </VisibilityQueryContext.Provider>
       )}
     </PageSection>
   );
