@@ -657,6 +657,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "errors.recordLocked": "Dieser Eintrag ist gesperrt und kann nicht mehr geändert werden.",
   "errors.unconfigured": "Diese Funktion ist noch nicht konfiguriert.",
   "errors.uniqueViolation": "Dieser Eintrag existiert bereits.",
+  "errors.invalidTransition": "Diese Aktion ist im aktuellen Zustand nicht möglich.",
   "errors.unprocessable": "Die Anfrage konnte nicht verarbeitet werden.",
   "errors.file.violatesBindTarget": "Diese Datei erfüllt die Vorgaben des Zielfelds nicht.",
   "errors.validation.custom": "Ungültiger Wert.",

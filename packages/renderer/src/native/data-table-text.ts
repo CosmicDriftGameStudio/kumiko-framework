@@ -123,6 +123,10 @@ export function cellText(
   const value = row.values[col.field];
   if (typeof value === "boolean") return booleanCellText(value, col, t);
   if (isEmptyCellValue(value)) return "";
+  // A file id is no text: the detail page draws the file itself.
+  if (col.fileDisplay !== undefined) return "";
+  // The shared list path hands reference columns a lookup closure that turns ids into labels.
+  if (typeof col.renderer === "function") return col.renderer(value, row.values);
   const valueSpec = valueTextSpecOf(col, locale);
   if (valueSpec !== undefined) return applyFormatSpec(valueSpec, value, t);
   if (Array.isArray(value) && !isSelectColumn(col)) return listCellText(value, col);

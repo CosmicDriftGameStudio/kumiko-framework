@@ -8,6 +8,7 @@ export type RowDetailEntry = {
   readonly label: string;
   readonly value: string;
   readonly tone: NativeToneName | undefined;
+  readonly fileIds?: readonly string[];
 };
 
 export type RowDetail = {

@@ -1,5 +1,13 @@
 import type { FieldIconKey } from "@cosmicdrift/kumiko-framework/ui-types";
-import { type ComponentRef, type ReactNode, useContext, useMemo, useRef, useState } from "react";
+import {
+  type ComponentRef,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   ActivityIndicator,
   Platform,
@@ -26,7 +34,7 @@ import {
   NativeTzInput,
 } from "./date-time-input.tsx";
 import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT } from "./field-box-styles.ts";
-import { FieldBlurContext, FieldLabelContext } from "./field-context.ts";
+import { FieldBlurContext, FieldFocusRefContext, FieldLabelContext } from "./field-context.ts";
 import { Frame } from "./field-frame.tsx";
 import { FieldRow, LockedFieldRow, useFieldChrome, useInputPlaceholder } from "./field-row.tsx";
 import { NativeFileKindInput } from "./file-input.tsx";
@@ -207,6 +215,14 @@ function EditableTextField(props: TextFieldProps): ReactNode {
   const onFieldBlur = useContext(FieldBlurContext);
   const editable = props.disabled !== true && props.readOnly !== true;
   const input = useRef<ComponentRef<typeof TextInput>>(null);
+  const controlFocus = useContext(FieldFocusRefContext);
+  useEffect(() => {
+    if (controlFocus === undefined) return;
+    controlFocus.current = () => input.current?.focus();
+    return () => {
+      controlFocus.current = null;
+    };
+  }, [controlFocus]);
   const outlined = useFieldChrome()?.outlined === true;
   const multiline = props.multiline === true;
   const textHeight = (props.rows ?? DEFAULT_TEXTAREA_ROWS) * TEXTAREA_LINE_HEIGHT;

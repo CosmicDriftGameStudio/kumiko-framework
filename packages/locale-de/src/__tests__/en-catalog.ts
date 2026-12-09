@@ -489,6 +489,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "errors.download.urlMissing": "Download unavailable — please try again.",
   "errors.feature.disabled": "This feature is currently unavailable.",
   "errors.internal": "Something went wrong. Please try again later.",
+  "errors.invalidTransition": "This action is not possible in the current state.",
   "errors.notFound": "Not found.",
   "errors.preconditionFailed": "The record changed in the meantime. Reload and try again.",
   "errors.rate_limited": "Too many requests. Please try again shortly.",

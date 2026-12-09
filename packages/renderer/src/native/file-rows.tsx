@@ -82,6 +82,26 @@ function FileThumb({
   );
 }
 
+/** Undefined when the app has no file server or system viewer, so the row is not tappable. */
+function useFileOpener(
+  fileId: string,
+  name: string,
+  mimeType: string | undefined,
+): (() => void) | undefined {
+  const fileServer = useNativeFileServer();
+  const { openFile } = useSystemControls();
+  const url = fileServer?.fileUrl(fileId);
+  if (openFile === undefined || fileServer === undefined || url === undefined) return undefined;
+  return () => {
+    void openFile({
+      url,
+      headers: fileServer.headers(),
+      name,
+      ...(mimeType !== undefined && { mimeType }),
+    }).catch(() => {});
+  };
+}
+
 /** One stored file as a form row: symbol or thumbnail, name, then the remove control or a chevron. */
 export function FileRow({
   fileId,
@@ -103,24 +123,12 @@ export function FileRow({
   const t = useTranslation();
   const styles = useThemedStyles(fileRowStyles);
   const colors = useNativeTheme();
-  const fileServer = useNativeFileServer();
-  const { openFile } = useSystemControls();
   const meta = useNativeFileMeta(fileId);
   const name = knownName ?? meta?.fileName ?? t("kumiko.field.file-upload.attached");
-  const url = fileServer?.fileUrl(fileId);
   const isAudio = isAudioFile(name, meta?.mimeType);
   const playback = useAudioPlayback(fileId, isAudio);
-  const open =
-    openFile === undefined || fileServer === undefined || url === undefined
-      ? undefined
-      : () => {
-          void openFile({
-            url,
-            headers: fileServer.headers(),
-            name,
-            ...(meta?.mimeType !== undefined && { mimeType: meta.mimeType }),
-          }).catch(() => {});
-        };
+  const open = useFileOpener(fileId, name, meta?.mimeType);
+  const showsThumb = isImage || meta?.mimeType?.startsWith("image/") === true;
   return (
     <View testID={testId} style={styles.row}>
       {playback === undefined ? null : (
@@ -137,7 +145,7 @@ export function FileRow({
         }
         style={styles.opener}
       >
-        {isImage ? (
+        {showsThumb ? (
           <FileThumb fileId={fileId} variant={imageVariant} />
         ) : playback !== undefined ? null : (
           <View style={styles.symbolBox}>

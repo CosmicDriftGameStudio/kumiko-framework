@@ -151,7 +151,7 @@ function GroupRow({
   );
 }
 
-function PanelError({
+export function PanelError({
   panelId,
   label,
   error,

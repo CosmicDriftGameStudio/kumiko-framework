@@ -666,6 +666,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "errors.recordLocked": "Cet enregistrement est verrouillé et ne peut plus être modifié.",
   "errors.unconfigured": "Cette fonctionnalité n'est pas encore configurée.",
   "errors.uniqueViolation": "Cette entrée existe déjà.",
+  "errors.invalidTransition": "Cette action n'est pas possible dans l'état actuel.",
   "errors.unprocessable": "La requête n'a pas pu être traitée.",
   "errors.file.violatesBindTarget": "Ce fichier ne respecte pas les exigences du champ cible.",
   "errors.validation.custom": "Valeur invalide.",

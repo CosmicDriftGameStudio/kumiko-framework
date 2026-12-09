@@ -134,7 +134,7 @@ function inNativeDashboard(
 }
 
 describe("NativeDashboardBody", () => {
-  test("draws stat tiles, a list group and a text card; the chart is reported as a gap", async () => {
+  test("draws stat tiles, a list group and a text card; the chart is drawn", async () => {
     const gaps = createGapCollector();
     render(inNativeDashboard([], gaps, false));
 
@@ -157,7 +157,8 @@ describe("NativeDashboardBody", () => {
     );
     expect(screen.queryByText("Only for the flagged tenant.")).toBeNull();
     expect(screen.queryByTestId("dashboard-home-status")).toBeNull();
-    expect(gaps.names()).toContain("dashboard-chart");
+    expect(gaps.names()).not.toContain("dashboard-chart");
+    await waitFor(() => expect(screen.getByTestId("dashboard-panel-trend")).toBeTruthy());
   });
 
   test("on the start page a status card names the alarming stat", async () => {

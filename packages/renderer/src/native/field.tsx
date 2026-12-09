@@ -22,6 +22,7 @@ import {
   ErrorFieldRegistryContext,
   type FieldChrome,
   FieldChromeContext,
+  FieldFocusRefContext,
   FieldLabelContext,
   type FieldShape,
   GroupToggleLookContext,
@@ -259,8 +260,10 @@ function FieldLabelRow({
   changed,
   testId,
   look,
+  onLabelPress,
 }: Pick<FieldProps, "id" | "label" | "required" | "labelAppendix" | "status" | "changed"> & {
   readonly hasError: boolean;
+  readonly onLabelPress: () => void;
   readonly testId: string | undefined;
   readonly look: "plain" | "secondary" | "heading";
 }): ReactNode {
@@ -271,6 +274,7 @@ function FieldLabelRow({
     <View style={styles.labelRow}>
       <Text
         nativeID={`${id}-label`}
+        onPress={onLabelPress}
         style={[
           styles.label,
           lookStyle !== undefined && styles[lookStyle],
@@ -588,6 +592,7 @@ export function NativeField(fieldProps: FieldProps): ReactNode {
     outlined,
   });
   const groupRef = useErrorRegistration(id, hasError);
+  const controlFocus = useRef<(() => void) | null>(null);
   const noteBelow = shape !== undefined && hasNoteBelow(props);
   const membership = useGroupMembership({
     id,
@@ -616,6 +621,7 @@ export function NativeField(fieldProps: FieldProps): ReactNode {
         changed={props.changed}
         testId={testId}
         look={labelLookOf(shape)}
+        onLabelPress={() => controlFocus.current?.()}
       />
     );
 
@@ -642,37 +648,39 @@ export function NativeField(fieldProps: FieldProps): ReactNode {
 
   return (
     <FieldLabelContext value={label}>
-      <FieldChromeContext value={chrome}>
-        <View
-          ref={groupRef}
-          testID={testId}
-          role="group"
-          {...labelProps}
-          style={[styles.field, outlined && styles.fieldOutlined]}
-        >
-          <FieldCard
-            field={props}
-            outlined={outlined}
-            position={position}
-            subtitle={membership.rowHint}
+      <FieldFocusRefContext value={controlFocus}>
+        <FieldChromeContext value={chrome}>
+          <View
+            ref={groupRef}
+            testID={testId}
+            role="group"
+            {...labelProps}
+            style={[styles.field, outlined && styles.fieldOutlined]}
           >
-            <FieldBody
+            <FieldCard
               field={props}
-              drawnByInput={shape !== undefined}
-              areaLabel={shape === "area" && !outlined}
-              labelElement={labelElement}
+              outlined={outlined}
+              position={position}
+              subtitle={membership.rowHint}
+            >
+              <FieldBody
+                field={props}
+                drawnByInput={shape !== undefined}
+                areaLabel={shape === "area" && !outlined}
+                labelElement={labelElement}
+              />
+            </FieldCard>
+            <NotesBelow
+              field={props}
+              hasError={hasError}
+              noteBelow={noteBelow}
+              appendixIsDefaultNote={defaultNote !== undefined}
+              outlined={outlined}
+              membership={membership}
             />
-          </FieldCard>
-          <NotesBelow
-            field={props}
-            hasError={hasError}
-            noteBelow={noteBelow}
-            appendixIsDefaultNote={defaultNote !== undefined}
-            outlined={outlined}
-            membership={membership}
-          />
-        </View>
-      </FieldChromeContext>
+          </View>
+        </FieldChromeContext>
+      </FieldFocusRefContext>
     </FieldLabelContext>
   );
 }

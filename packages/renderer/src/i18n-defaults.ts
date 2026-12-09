@@ -676,6 +676,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "errors.preconditionFailed": "The record changed in the meantime. Reload and try again.",
     "errors.recordLocked": "This record is locked and can no longer be changed.",
     "errors.uniqueViolation": "This entry already exists.",
+    "errors.invalidTransition": "This action is not possible in the current state.",
     "errors.unprocessable": "The request could not be processed.",
     "errors.file.violatesBindTarget":
       "This file does not meet the requirements of the target field.",

@@ -1,12 +1,58 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
+import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
+const { NativeFileServerContext } = await import("../file-server.ts");
+const { SystemControlsContext } = await import("../system-controls.ts");
 const { RowDetailScreen } = await import("../row-detail-screen.tsx");
 const { createRowDetailStore } = await import("../row-detail-store.ts");
 
 afterEach(cleanup);
+
+describe("the file entry of a row's detail page", () => {
+  test("shows the file name instead of the id and opens the file on tap", async () => {
+    const openFile = mock(async (_file: unknown) => {});
+    const server = {
+      upload: async () => "unused",
+      fileUrl: (fileId: string) => `https://srv.test/api/files/${fileId}`,
+      headers: () => ({ Authorization: "Bearer secret" }),
+      fileMeta: async () => ({ fileName: "Grundriss.pdf", mimeType: "application/pdf" }),
+    };
+    const rowDetails = createRowDetailStore();
+    const detailKey = rowDetails.put({
+      title: "Grundriss",
+      row: { id: "d1", values: {} },
+      entries: [
+        { field: "file", label: "Datei", value: "-", tone: undefined, fileIds: ["file-uuid-1"] },
+      ],
+      actions: [],
+    });
+    const navigation = { setOptions: () => {}, isFocused: () => true, goBack: () => {} };
+    render(
+      <SystemControlsContext value={{ openFile }}>
+        <NativeFileServerContext value={server}>
+          <RowDetailScreen
+            {...({
+              route: { key: "r", name: "rowDetail", params: { detailKey } },
+              navigation,
+              rowDetails,
+            } as unknown as ComponentProps<typeof RowDetailScreen>)}
+          />
+        </NativeFileServerContext>
+      </SystemControlsContext>,
+    );
+    expect(await screen.findByText("Grundriss.pdf")).toBeTruthy();
+    expect(screen.queryByText("file-uuid-1")).toBeNull();
+    await userEvent.click(screen.getByText("Grundriss.pdf"));
+    expect(openFile).toHaveBeenCalledTimes(1);
+    expect(openFile.mock.calls[0]?.[0]).toMatchObject({
+      url: "https://srv.test/api/files/file-uuid-1",
+      name: "Grundriss.pdf",
+    });
+  });
+});
 
 describe("the stack route of a row's detail page", () => {
   test("the edit action reaches the navigation bar as a right item and is no row", () => {

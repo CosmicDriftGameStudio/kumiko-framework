@@ -17,9 +17,10 @@ appId: rocks.kumiko.nativeshell
 - tapOn:
     point: 50%,92%
 - waitForAnimationToEnd
+# A short swipe leaves both capsules visible; dragging past the middle stretches the edge capsule over the other one.
 - swipe:
     start: 85%,23%
-    end: 25%,23%
+    end: 55%,23%
     duration: 600
 - waitForAnimationToEnd
 - assertVisible: Beheben

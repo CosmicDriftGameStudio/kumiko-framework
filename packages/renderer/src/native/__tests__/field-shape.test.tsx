@@ -282,3 +282,15 @@ describe("settings fields that only inherit", () => {
     expect(screen.getAllByTestId("config-cascade")).toHaveLength(1);
   });
 });
+
+describe("NativeField label tap", () => {
+  test("tapping the label of a multi-line input focuses the input", async () => {
+    render(
+      <NativeField id="body" label="Beschreibung">
+        <NativeInput kind="textarea" id="body" name="body" value="" onChange={noop} />
+      </NativeField>,
+    );
+    await userEvent.click(screen.getByText("Beschreibung"));
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Beschreibung" }));
+  });
+});

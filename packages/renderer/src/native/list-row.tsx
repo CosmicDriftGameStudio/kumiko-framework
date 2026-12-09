@@ -2,6 +2,7 @@ import { cardColumnRoles, cardMetaLines } from "@cosmicdrift/kumiko-framework/ui
 import { type ReactNode, useContext } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { resolveRowActions, resolveRowExpansion } from "../app/data-table-model.ts";
+import { fileIdsOf } from "../file-ids-of.ts";
 import {
   EMPTY_VALUE_PLACEHOLDER,
   type ListColumnViewModel,
@@ -240,15 +241,19 @@ export function detailEntriesOf(
   // The title is the page's large title, so it gets no line of its own.
   return props.columns
     .filter((col) => col.field !== titleField)
-    .map((col) => ({
-      field: col.field,
-      label: col.label,
-      value: detailText(row, col, locale, t, nowMs) || EMPTY_VALUE_PLACEHOLDER,
-      tone:
-        col.type === "select" || col.badgeToneField !== undefined
-          ? statusToneOf(row, col)
-          : undefined,
-    }));
+    .map((col) => {
+      const fileIds = col.fileDisplay === undefined ? [] : fileIdsOf(row.values[col.field]);
+      return {
+        field: col.field,
+        label: col.label,
+        value: detailText(row, col, locale, t, nowMs) || EMPTY_VALUE_PLACEHOLDER,
+        tone:
+          col.type === "select" || col.badgeToneField !== undefined
+            ? statusToneOf(row, col)
+            : undefined,
+        ...(fileIds.length > 0 && { fileIds }),
+      };
+    });
 }
 
 function ExpansionToggle({

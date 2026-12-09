@@ -70,3 +70,18 @@ describe("dispatcherErrorTextWithFieldIssues with an unprocessable reason", () =
     );
   });
 });
+
+describe("dispatcherErrorText with an invalid state transition", () => {
+  test("reads as the translated sentence, not the raw reason", async () => {
+    const { kumikoDefaultTranslations } = await import("../../i18n-defaults.ts");
+    const error = unprocessableError({
+      i18nKey: "errors.invalidTransition",
+      message: "unprocessable: invalid_transition",
+      details: { reason: "invalid_transition" },
+    });
+    const text = dispatcherErrorText(error, (key) =>
+      String(kumikoDefaultTranslations["en"]?.[key] ?? key),
+    );
+    expect(text).toBe("This action is not possible in the current state.");
+  });
+});

@@ -1,3 +1,4 @@
+import { lastSegment } from "../app/qn.ts";
 import { screenTitleKey } from "../app/shell-breadcrumb.ts";
 
 /**
@@ -9,7 +10,8 @@ export function screenTitle(
   labels: ReadonlyMap<string, string>,
   t: (key: string) => string,
 ): string {
-  const key = screenTitleKey(route.screenId);
+  // A route carries the qualified id ("feature:screen:id"); title keys use the short one.
+  const key = screenTitleKey(lastSegment(route.screenId));
   const own = t(key);
   const label = labels.get(route.screenId);
   if (label !== undefined) {

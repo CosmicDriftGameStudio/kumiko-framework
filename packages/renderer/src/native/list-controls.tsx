@@ -30,11 +30,21 @@ import { type SystemMenuAction, useSystemControls } from "./system-controls.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
+// Matches the toolbar padding of the list card; the chip row bleeds to the card edge so a cut chip shows it scrolls.
+const TOOLBAR_INSET = 12;
+
 const controlStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
   return StyleSheet.create({
-    chipRow: { flexDirection: "row", gap: 8, paddingVertical: 2 },
+    chipScroll: { marginHorizontal: -TOOLBAR_INSET },
+    chipRow: {
+      flexDirection: "row",
+      gap: 8,
+      paddingVertical: 2,
+      paddingHorizontal: TOOLBAR_INSET,
+    },
     chip: {
+      flexShrink: 0,
       minHeight: 32,
       justifyContent: "center",
       paddingHorizontal: 12,
@@ -112,6 +122,7 @@ function DrawnChips({
   return (
     <ScrollView
       horizontal
+      style={styles.chipScroll}
       showsHorizontalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
     >
@@ -129,7 +140,10 @@ function DrawnChips({
               }
               style={[styles.chip, on ? styles.chipOn : undefined]}
             >
-              <Text style={[styles.chipLabel, on ? styles.chipLabelOn : undefined]}>
+              <Text
+                numberOfLines={1}
+                style={[styles.chipLabel, on ? styles.chipLabelOn : undefined]}
+              >
                 {chipLabelOf(chip, facet.showCounts)}
               </Text>
             </Pressable>

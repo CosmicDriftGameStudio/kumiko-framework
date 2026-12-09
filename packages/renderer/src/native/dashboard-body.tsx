@@ -13,6 +13,7 @@ import { useMountableSlot } from "../app/extension-sections.tsx";
 import type { Translate } from "../headless/index.ts";
 import { lastSegment, useTranslation } from "../index.ts";
 import { type DashboardBlock, dashboardBlocksOf } from "./dashboard-blocks.ts";
+import { ChartPanel } from "./dashboard-chart-panel.tsx";
 import { FeedPanel, GroupHeading, ListPanel } from "./dashboard-panel-rows.tsx";
 import {
   DashboardRefreshProvider,
@@ -54,7 +55,6 @@ const bodyStyles = createThemedStyles((colors) =>
 
 // Panels without a native drawing say so in the dev footer instead of vanishing.
 const UNDRAWN_PANEL_GAP: Readonly<Partial<Record<DashboardPanelDefinition["kind"], string>>> = {
-  chart: "dashboard-chart",
   "progress-list": "dashboard-progress-list",
   custom: "dashboard-custom",
 };
@@ -115,6 +115,7 @@ function PanelView({
     case "screen":
       return <ScreenPanelRow panel={panel} translate={translate} />;
     case "chart":
+      return <ChartPanel panel={panel} screenParams={screenParams} translate={translate} />;
     case "progress-list":
       return <ReportGap name={UNDRAWN_PANEL_GAP[panel.kind] ?? panel.kind} />;
   }

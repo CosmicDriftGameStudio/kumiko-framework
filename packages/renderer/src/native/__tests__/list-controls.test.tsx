@@ -357,3 +357,29 @@ describe("list-controls-model", () => {
     expect(model.toggledValues(["a", "b"], "a")).toEqual(["b"]);
   });
 });
+
+describe("Material chips on Android", () => {
+  const originalOs = Platform.OS;
+  beforeEach(() => {
+    Object.defineProperty(Platform, "OS", { value: "android", configurable: true });
+  });
+  afterEach(() => {
+    Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
+  });
+
+  test("a long chip label is drawn whole as a Material chip", () => {
+    const longLabel = "WEG-Anteile unvollständig";
+    const facet: DataTableFacet = {
+      ...STATUS_FACET,
+      chips: [
+        { id: "weg", label: longLabel, values: ["weg"], count: 1 },
+        ...(STATUS_FACET.chips ?? []),
+      ],
+    };
+    render(list({ filterFacets: [facet], filterValues: {} }));
+    expect(screen.getByText(`${longLabel} (1)`)).toBeTruthy();
+    expect(screen.getByTestId("list-filter-chip-filter-weg").getAttribute("aria-pressed")).toBe(
+      "false",
+    );
+  });
+});

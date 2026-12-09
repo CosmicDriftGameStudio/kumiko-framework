@@ -52,6 +52,20 @@ describe("cellText of raw values", () => {
     );
   });
 
+  test("a reference column reads the label its lookup closure resolves, not the id", () => {
+    const reference: ListColumnViewModel = {
+      ...textColumn,
+      type: "reference",
+      renderer: (value) => (value === "id-1" ? "Musterstrasse 1" : "?"),
+    };
+    expect(cellText(rowOf("id-1"), reference, "de-DE", t)).toBe("Musterstrasse 1");
+  });
+
+  test("a file column shows no file id as text", () => {
+    const file: ListColumnViewModel = { ...textColumn, fileDisplay: { kind: "file" } };
+    expect(cellText(rowOf("01a25b6c-2659-7022-81ed-c7386f8f4e8f"), file, "de-DE", t)).toBe("");
+  });
+
   test("an ISO string in a text column reads as the short date", () => {
     expect(cellText(rowOf("2020-01-05T10:00:00.000Z"), textColumn, "de-DE", t)).toBe("05.01.20");
   });

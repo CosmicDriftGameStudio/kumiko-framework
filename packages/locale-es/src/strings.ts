@@ -649,6 +649,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "errors.recordLocked": "Este registro está bloqueado y ya no se puede modificar.",
   "errors.unconfigured": "Esta función todavía no está configurada.",
   "errors.uniqueViolation": "Esta entrada ya existe.",
+  "errors.invalidTransition": "Esta acción no es posible en el estado actual.",
   "errors.unprocessable": "No se pudo procesar la solicitud.",
   "errors.file.violatesBindTarget": "Este archivo no cumple los requisitos del campo de destino.",
   "errors.validation.custom": "Valor no válido.",
