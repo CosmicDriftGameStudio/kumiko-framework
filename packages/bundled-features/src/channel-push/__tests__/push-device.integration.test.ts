@@ -7,6 +7,7 @@ import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-feature
 import { selectMany, updateMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature, templateVariable } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
+import type { Logger } from "@cosmicdrift/kumiko-framework/logging";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import {
   createLateBoundHolder,
@@ -66,6 +67,19 @@ const transport = {
   },
 };
 
+const loggedLines: string[] = [];
+const recordingLogger: Logger = {
+  info: () => {},
+  debug: () => {},
+  warn: (msg, data) => {
+    loggedLines.push(`${msg} ${JSON.stringify(data ?? {})}`);
+  },
+  error: (msg, data) => {
+    loggedLines.push(`${msg} ${JSON.stringify(data ?? {})}`);
+  },
+  child: () => recordingLogger,
+};
+
 const probeFeature = defineFeature("push-probe", (r) => {
   r.requires({ features: ["delivery"] });
   r.notification({
@@ -118,6 +132,7 @@ beforeAll(async () => {
       ...createDeliveryTestContext(deps, {
         tenantUserIdsQuery: TenantQueries.resolveUserIds,
         idempotencyRedis: deps.redis,
+        log: recordingLogger,
       }),
     }),
     authConfig: {
@@ -151,6 +166,7 @@ afterAll(async () => {
 beforeEach(async () => {
   transport.sent.length = 0;
   transport.failing = false;
+  loggedLines.length = 0;
   await resetTestTables(stack.db, [
     userTable,
     tenantMembershipsTable,
@@ -275,6 +291,38 @@ describe("channel-push devices", () => {
     expect(transport.sent).toHaveLength(0);
     await ping(secondSession.token, second.userId);
     expect(transport.sent.map((message) => message.token)).toEqual(["token-shared-phone"]);
+  });
+
+  test("a failing device is logged with its platform and id, without the token", async () => {
+    const { userId } = await h.seedUser("log-fail@example.com", PASSWORD);
+    const session = await h.login("log-fail@example.com", PASSWORD);
+    await registerDevice(session.token, "android", "token-secret-value");
+    transport.failing = true;
+    await ping(session.token, userId);
+
+    const rows = await selectMany<{ id: string }>(stack.db, pushDeviceTable, {});
+    const logged = loggedLines.join("\n");
+    expect(logged).toContain("push device send failed: Error");
+    expect(logged).toContain('"platform":"android"');
+    expect(logged).toContain(rows[0]?.id ?? "missing-device-row");
+    expect(logged).not.toContain("token-secret-value");
+  });
+
+  test("two sessions registering the same token at once leave exactly one device", async () => {
+    await h.seedUser("race-a@example.com", PASSWORD);
+    await h.seedUser("race-b@example.com", PASSWORD);
+    const first = await h.login("race-a@example.com", PASSWORD);
+    const second = await h.login("race-b@example.com", PASSWORD);
+
+    const [firstResult, secondResult] = await Promise.all([
+      registerDevice(first.token, "ios", "token-raced-phone"),
+      registerDevice(second.token, "ios", "token-raced-phone"),
+    ]);
+    expect(firstResult.status).toBe(200);
+    expect(secondResult.status).toBe(200);
+
+    const rows = await selectMany<{ sessionId: string }>(stack.db, pushDeviceTable, {});
+    expect(rows).toHaveLength(1);
   });
 
   test("an expired session gets no push and leaves the user without an address", async () => {

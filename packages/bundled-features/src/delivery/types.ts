@@ -13,6 +13,7 @@ import type {
   TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import type { FileProviderResolver } from "@cosmicdrift/kumiko-framework/files";
+import type { Logger } from "@cosmicdrift/kumiko-framework/logging";
 import type { SecretsContext } from "@cosmicdrift/kumiko-framework/secrets";
 import type { MailPayload, RenderedTemplateRef } from "../renderer-foundation/index.ts";
 import type { EmailAttachmentRef } from "./attachment-ref.ts";
@@ -45,6 +46,8 @@ export type ChannelContext = {
   readonly config?: ConfigAccessor | undefined;
   // The notify() idempotencyKey of the call, so a channel can store it next to what it sends.
   readonly idempotencyKey?: string | undefined;
+  // Lets a channel report a failure it handles itself without failing the whole delivery.
+  readonly log?: Pick<Logger, "warn"> | undefined;
   // Renders a stored mail template, the tenant's own or the system fallback.
   readonly renderMail?: (payload: MailPayload) => Promise<RenderedMail>;
   // Reads the bytes behind an attachment ref at send time. Absent when no file storage is wired.
