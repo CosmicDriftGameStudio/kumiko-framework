@@ -29,6 +29,6 @@ migration: Move raw primitive imports out of application code, or allowlist the 
 affects: restricted-event-store-appenders, admin-api, es-literal-writes, restricted-event-store-symbols
 -->
 
-- Payload scrub and PII backfill now drop the dead-letter copies (`kumiko_rebuild_dead_letters`, `kumiko_upcaster_dead_letters`) of the affected aggregates.
+- Payload scrub and PII backfill now blank the payload copy in the dead letters (`kumiko_rebuild_dead_letters`, `kumiko_upcaster_dead_letters`) of the affected aggregates; the quarantine row stays.
 - Dead-letter tables are created under the migration advisory lock.
-- `kumiko project dead-letters [<projection>]` lists quarantined events; `kumiko project dead-letters replay <id>` re-applies one (`replayRebuildDeadLetter`) and removes the entry on success.
+- `kumiko project dead-letters [<projection>]` lists quarantined events; `kumiko project dead-letters replay <id>` re-applies one (`replayRebuildDeadLetter`) and removes the entry on success. It refuses when the projection applied later events of the same aggregate, unless `--force` is given.
