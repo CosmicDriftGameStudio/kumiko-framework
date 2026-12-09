@@ -63,10 +63,12 @@ function violatesVatId(value: string): string | undefined {
 
 // Returns the name of the violated variant (the format itself, or a more specific one such as
 // "vatIdDe"), which is the last segment of its error text key; undefined when the value is
-// acceptable. Empty is always acceptable: whether a value is required is a separate rule.
+// acceptable. Only "" counts as empty (whether a value is required is a separate rule); a
+// whitespace-only value is a set value that looks blank, so it violates every format.
 export function fieldFormatViolation(format: CheckedTextFormat, value: string): string | undefined {
+  if (value === "") return undefined;
   const trimmed = value.trim();
-  if (trimmed === "") return undefined;
+  if (trimmed === "") return format;
   if (trimmed.length > MAX_CHECKED_LENGTH) return format;
   switch (format) {
     case "email":
