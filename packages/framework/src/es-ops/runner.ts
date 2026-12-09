@@ -27,6 +27,7 @@ import { acquireEsOpsAdvisoryLock, esOperationExists } from "../db/queries/es-op
 import { insertOne, selectMany } from "../db/query.ts";
 import type { Registry } from "../engine/index.ts";
 import { createFallbackLogger } from "../logging/utils.ts";
+import { compareByCodepoint } from "../utils/compare.ts";
 import { esOperationsTable } from "./operations-schema.ts";
 import type { EsOperationAppliedBy, SeedMigration, SeedMigrationContext } from "./types.ts";
 
@@ -218,7 +219,7 @@ async function listSeedFiles(seedsDir: string): Promise<readonly SeedFileEntry[]
   return entries
     .filter((name) => name.endsWith(".ts") || name.endsWith(".mts") || name.endsWith(".js"))
     .filter((name) => !name.startsWith("_") && !name.startsWith("."))
-    .sort() // filename = chronologische ID (date-prefix-convention)
+    .sort(compareByCodepoint) // filename = chronologische ID (date-prefix-convention)
     .map((name) => ({
       id: name.replace(/\.(ts|mts|js)$/, ""),
       // Resolve rather than join: Bun's await import() requires absolute paths.

@@ -16,7 +16,7 @@
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-
+import { compareByCodepoint } from "../utils/compare.ts";
 import {
   managedChangeRequiresRecreate,
   type SchemaDiff,
@@ -83,7 +83,7 @@ export function rebuildTablesFromDiff(diff: SchemaDiff): readonly string[] {
   for (const t of diff.newTables) {
     if (t.source === "managed") names.add(t.tableName);
   }
-  return [...names].sort();
+  return [...names].sort(compareByCodepoint);
 }
 
 // Writes `<sqlFilename without .sql>.rebuild.json`. An empty table list writes no

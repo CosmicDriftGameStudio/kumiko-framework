@@ -7,6 +7,7 @@ import type { QueryHandlerDef, RateLimitPer } from "@cosmicdrift/kumiko-types/ha
 import { declaredRateLimitOptions, isRateLimitDisabled } from "@cosmicdrift/kumiko-types/handlers";
 import { ZodObject } from "zod";
 import { holdsFileRefs } from "../../files/file-field-slots.ts";
+import { compareByCodepoint } from "../../utils/compare.ts";
 import { access as accessPresets } from "../config-helpers.ts";
 import { parseRefTarget } from "../parse-ref-target.ts";
 import { QnTypes, qualifyEntityName } from "../qualified-name.ts";
@@ -628,7 +629,7 @@ function validateReferenceTarget(
   const target = parseRefTarget(refString, feature.name);
   const targetFeature = featureMap.get(target.featureName);
   if (!targetFeature) {
-    const knownFeatures = [...featureMap.keys()].sort().join(", ");
+    const knownFeatures = [...featureMap.keys()].sort(compareByCodepoint).join(", ");
     throw bootRuleError(ENTITY_REFERENCE_EMBEDDED_RULES.referenceUnknownFeature, {
       message:
         `[Feature ${feature.name}] Reference field "${fieldPath}" on entity "${entityName}" ` +
@@ -640,7 +641,7 @@ function validateReferenceTarget(
   if (!targetEntity) {
     const known =
       Object.keys(targetFeature.entities ?? {})
-        .sort()
+        .sort(compareByCodepoint)
         .join(", ") || "(none)";
     const where =
       target.featureName === feature.name
@@ -661,7 +662,7 @@ function validateReferenceTarget(
         message:
           `[Feature ${feature.name}] Reference field "${fieldPath}" on entity "${entityName}" ` +
           `references labelField "${labelField}" which does not exist on entity ` +
-          `"${target.entityName}". Known fields: ${[...knownFields, "id"].sort().join(", ")}.`,
+          `"${target.entityName}". Known fields: ${[...knownFields, "id"].sort(compareByCodepoint).join(", ")}.`,
       });
     }
   }

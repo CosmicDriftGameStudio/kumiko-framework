@@ -250,8 +250,8 @@ type EntityKeyShape = { readonly selfUserKeyed: boolean; readonly recordKeyed: b
 function entityKeyShape(entity: EntityDefinition): EntityKeyShape {
   const fields = Object.values(entity.fields);
   return {
-    selfUserKeyed: fields.some(isSelfPiiField),
-    recordKeyed: fields.some(isRecordKeyedField),
+    selfUserKeyed: fields.some((field) => isSelfPiiField(field)),
+    recordKeyed: fields.some((field) => isRecordKeyedField(field)),
   };
 }
 

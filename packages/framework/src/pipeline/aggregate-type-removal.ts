@@ -15,6 +15,7 @@ import { eventsTable } from "../event-store/events-schema.ts";
 import { rebuildDeadLetterTable } from "../event-store/rebuild-dead-letter.ts";
 import { snapshotsTable } from "../event-store/snapshot.ts";
 import { upcasterDeadLetterTable } from "../event-store/upcaster-dead-letter.ts";
+import { compareByCodepoint } from "../utils/compare.ts";
 
 // Whole-type removal for aggregate types that must not survive in the event log, e.g. old events
 // that no longer replay into their projection (a column became NOT NULL) and block
@@ -136,7 +137,8 @@ function planProjections(
   const refused: string[] = [];
   const consider = (name: string, involved: Set<string>, table: unknown) => {
     const feed = classifyFeed(involved, removed);
-    if (feed === "mixed") refused.push(`${name} (${[...involved].sort().join(", ")})`);
+    if (feed === "mixed")
+      refused.push(`${name} (${[...involved].sort(compareByCodepoint).join(", ")})`);
     if (feed === "wipe") wiped.push({ projection: name, table: tableMetaOrThrow(table, name) });
   };
 

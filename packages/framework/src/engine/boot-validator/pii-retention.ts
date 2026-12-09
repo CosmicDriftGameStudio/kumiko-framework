@@ -1,4 +1,5 @@
 import { holdsFileRefs } from "../../files/file-field-slots.ts";
+import { compareByCodepoint } from "../../utils/compare.ts";
 import type { EntityDefinition, FieldDefinition, ResolvedPiiFlags } from "../types/fields.ts";
 import type { FeatureDefinition } from "../types/index.ts";
 import { isUserEntityReference } from "../user-entity-reference.ts";
@@ -362,7 +363,7 @@ function requireOwnerField(input: FieldRuleInput, ownerName: string): PersonalOf
   const fieldsByName = input.entity.fields;
   const ownerField = fieldsByName[ownerName];
   if (!ownerField) {
-    const known = Object.keys(fieldsByName).sort().join(", ");
+    const known = Object.keys(fieldsByName).sort(compareByCodepoint).join(", ");
     throw bootRuleError(PII_RULES.personalOfUnknownOwner, {
       message: `${fieldLocation(input)} references personal.of "${ownerName}" but no such field exists. Known fields: ${known}`,
     });
@@ -515,8 +516,8 @@ function rejectUnknownRetentionReference(input: RetentionRuleInput): void {
   // skip: no explicit retention.reference to resolve
   if (refName === undefined) return;
   if (!fieldsByName[refName] && !FRAMEWORK_TIMESTAMP_FIELDS.has(refName)) {
-    const known = Object.keys(fieldsByName).sort().join(", ");
-    const framework = [...FRAMEWORK_TIMESTAMP_FIELDS].sort().join(", ");
+    const known = Object.keys(fieldsByName).sort(compareByCodepoint).join(", ");
+    const framework = [...FRAMEWORK_TIMESTAMP_FIELDS].sort(compareByCodepoint).join(", ");
     throw bootRuleError(PII_RULES.retentionUnknownReference, {
       message: `[Feature ${featureName}] Entity "${entityName}" retention.reference "${refName}" does not exist. Known fields: ${known} — framework-managed timestamps also accepted: ${framework}`,
     });
