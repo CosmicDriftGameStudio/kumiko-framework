@@ -27,6 +27,7 @@ type ConfirmationLabels = {
   readonly currentPeriodEnd: string;
   readonly consentHeading: string;
   readonly consentGivenAt: string;
+  readonly consentTextVersion: string;
   readonly termsHeading: string;
   readonly contact: string;
   readonly intervals: Readonly<Record<string, { one: string; many: string }>>;
@@ -47,6 +48,7 @@ export const CONFIRMATION_LABELS: Readonly<Record<ConsentLocale, ConfirmationLab
     currentPeriodEnd: "Aktueller Abrechnungszeitraum bis",
     consentHeading: "Deine Zustimmungen",
     consentGivenAt: "Erteilt am",
+    consentTextVersion: "Version des Zustimmungstexts",
     termsHeading: "Allgemeine Geschäftsbedingungen",
     contact: "Fragen zu deinem Vertrag richtest du bitte an",
     every: "alle",
@@ -70,6 +72,7 @@ export const CONFIRMATION_LABELS: Readonly<Record<ConsentLocale, ConfirmationLab
     currentPeriodEnd: "Current billing period ends",
     consentHeading: "Your consents",
     consentGivenAt: "Given on",
+    consentTextVersion: "Consent text version",
     termsHeading: "Terms and conditions",
     contact: "Questions about your contract go to",
     every: "every",
@@ -113,8 +116,9 @@ export type ContractConfirmationVariables = {
 
 export type ContractConfirmationArgs = {
   readonly consent: CheckoutConsentRecordedPayload;
-  /** The checkbox wording of the recorded consent version. */
-  readonly consentCheckboxTexts: ConsentCheckboxTexts;
+  /** The checkbox wording of the recorded consent version; absent when no known wording
+   *  hashes to it, then the mail names the version instead of guessing a wording. */
+  readonly consentCheckboxTexts?: ConsentCheckboxTexts;
   readonly timeZone: string;
   /** Translated plan name; falls back to the raw tier. */
   readonly tierLabel?: string;
@@ -255,10 +259,10 @@ export function contractConfirmationVariables(
         : []),
       ...(vatNote !== undefined ? [vatNote] : []),
     ].map((text) => ({ text })),
-    consentParagraphs: [
-      args.consentCheckboxTexts.earlyPerformance,
-      args.consentCheckboxTexts.withdrawalLoss,
-    ].map((text) => ({ text })),
+    consentParagraphs: (args.consentCheckboxTexts !== undefined
+      ? [args.consentCheckboxTexts.earlyPerformance, args.consentCheckboxTexts.withdrawalLoss]
+      : [`${labels.consentTextVersion}: ${consent.consentTextVersion}`]
+    ).map((text) => ({ text })),
     consentGivenAt: formatDate(args.consentGivenAtIso, locale, timeZone),
     termsParagraphs: termsParagraphsOf(args.termsContent),
     operatorEmail: args.operatorEmail,

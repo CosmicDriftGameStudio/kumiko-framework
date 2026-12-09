@@ -12,6 +12,7 @@ import {
 import { terminationTexts } from "../consumer-protection/termination-texts.ts";
 import { createTerminationTestStack } from "./termination-stack.ts";
 
+const OPERATOR_EMAIL = "billing@example.com";
 const emailTransport = createInMemoryTransport();
 let stack: TestStack;
 let ipCounter = 0;
@@ -22,7 +23,7 @@ beforeAll(async () => {
     consumerProtection: {
       termsTextBlock: "billing-terms",
       vatNote: { de: "Preise inkl. USt.", en: "Prices include VAT." },
-      operatorEmail: "billing@example.com",
+      operatorEmail: OPERATOR_EMAIL,
       legalLinks: {
         terms: "/legal/terms",
         withdrawal: "/legal/withdrawal",
@@ -146,6 +147,24 @@ describe("termination page preselection", () => {
       expect(html).not.toContain(texts.terminationKindLabel.ordinary);
       expect(html).not.toContain(texts.terminationKindLabel.extraordinary);
       expect(html).not.toContain("reason-needle-9921");
+
+      const operatorMail = emailTransport.sent.find((m) => m.to === OPERATOR_EMAIL);
+      expect(operatorMail).toBeDefined();
+      const operatorHtml = operatorMail?.html ?? "";
+      expect(operatorHtml).toContain(withdrawalFields.email);
+      expect(operatorHtml).not.toContain(texts.terminationKind);
+      expect(operatorHtml).not.toContain(texts.terminationKindLabel.ordinary);
+      expect(operatorHtml).not.toContain(texts.terminationKindLabel.extraordinary);
+      expect(operatorHtml).not.toContain("reason-needle-9921");
+    });
+
+    test("a re-rendered form keeps kind and reason typed before the declarant chose withdrawal", async () => {
+      const res = await post({ ...withdrawalFields, email: "not-an-email" });
+      expect(res.status).toBe(400);
+      const html = await res.text();
+      expect(checkedRadio(html, "declarationType")).toBe("withdrawal");
+      expect(checkedRadio(html, "terminationKind")).toBe("extraordinary");
+      expect(html).toContain("reason-needle-9921</textarea>");
     });
   });
 });

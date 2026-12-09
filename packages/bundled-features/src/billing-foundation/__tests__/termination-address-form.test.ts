@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { type Context, Hono } from "hono";
+import { confirmationLabels } from "../consumer-protection/confirmation-mail.ts";
 import { consentTexts, submitMessageFor } from "../consumer-protection/consent-text.ts";
-import { terminationReceiptTemplate } from "../consumer-protection/mail-notifications.ts";
+import {
+  contractConfirmationTemplate,
+  terminationReceiptTemplate,
+} from "../consumer-protection/mail-notifications.ts";
 import { terminationReceiptVariables } from "../consumer-protection/termination-mail.ts";
 import { createContractTerminationRoutes } from "../consumer-protection/termination-pages.ts";
 import { terminationTexts } from "../consumer-protection/termination-texts.ts";
@@ -62,6 +66,15 @@ describe("formal address form", () => {
     ).not.toContain("Vertragsende");
     expect(terminationReceiptVariables(args).subject).toBe("Eingangsbestätigung deiner Kündigung");
     expect(terminationReceiptTemplate()["de"]?.body).toContain("deiner Erklärung");
+  });
+
+  test("contract confirmation template and labels have no du forms when formal", () => {
+    const formalBody = contractConfirmationTemplate("formal")["de"]?.body ?? "";
+    expect(formalBody).toContain("Ihre Zustimmungen");
+    expect(formalBody).not.toMatch(INFORMAL_PRONOUN);
+    expect(confirmationLabels("de", "formal").intro).toContain("Ihre Bestellung");
+    expect(contractConfirmationTemplate()["de"]?.body).toContain("Deine Zustimmungen");
+    expect(confirmationLabels("en", "formal")).toBe(confirmationLabels("en"));
   });
 
   test("consent submit messages and English are selected correctly", () => {

@@ -31,7 +31,6 @@ import type { ConsumerProtectionOptions, ResolvedBillingFoundationOptions } from
 import { CONTRACT_CONFIRMATION_NOTIFICATION_TYPE } from "../web/constants.ts";
 import { contractConfirmationVariables } from "./confirmation-mail.ts";
 import {
-  CONSENT_TEXTS,
   documentsAcknowledgementTextFor,
   recordedConsentCheckboxTexts,
   resolveConsentLocale,
@@ -203,7 +202,7 @@ export function createIssueContractConfirmationHandler(
       );
       if (recordedTexts === undefined) {
         ctx.obs.log?.warn(
-          `[billing-foundation:issue-contract-confirmation] consent text version ${consent.consentTextVersion} of consent ${payload.consentId} unknown; the mail carries the current text`,
+          `[billing-foundation:issue-contract-confirmation] consent text version ${consent.consentTextVersion} of consent ${payload.consentId} unknown; the mail names the version instead of a wording`,
         );
       }
 
@@ -226,7 +225,7 @@ export function createIssueContractConfirmationHandler(
       const issuedAtIso = options.now().toString();
       const variables = contractConfirmationVariables({
         consent,
-        consentCheckboxTexts: recordedTexts ?? CONSENT_TEXTS[locale],
+        ...(recordedTexts !== undefined && { consentCheckboxTexts: recordedTexts }),
         timeZone: pickTimeZone(recipient.data.timezone, ctx.tz.tenant),
         ...(tierLabel !== undefined && { tierLabel }),
         ...(itemLabel !== undefined && { itemLabel }),

@@ -33,7 +33,9 @@ import { userEntity } from "../../user/schema/user.ts";
 import { createBillingFoundationFeature } from "../feature.ts";
 import type { BillingPlanCatalog, ConsumerProtectionOptions } from "../types.ts";
 
-type StackAnonymousAccess = NonNullable<Parameters<typeof setupTestStack>[0]["anonymousAccess"]>;
+export type StackAnonymousAccess = NonNullable<
+  Parameters<typeof setupTestStack>[0]["anonymousAccess"]
+>;
 
 export type TerminationTestStackOptions = {
   readonly emailTransport: ReturnType<typeof createInMemoryTransport>;

@@ -14,9 +14,13 @@ import {
   slashVariantOf,
   wrapInLayout,
 } from "../../page-render/index.ts";
-import { CONTRACT_TERMINATION_DECLARATION_TYPES, CONTRACT_TERMINATION_KINDS } from "../events.ts";
+import {
+  CONTRACT_TERMINATION_DECLARATION_TYPES,
+  CONTRACT_TERMINATION_KINDS,
+  type ContractTerminationDeclarationType,
+} from "../events.ts";
 import { SubscriptionFoundationHandlers } from "../web/constants.ts";
-import type { ConsumerAddressForm } from "./address-form.ts";
+import { type ConsumerAddressForm, DEFAULT_CONSUMER_ADDRESS_FORM } from "./address-form.ts";
 import type { ConsentLocale } from "./consent-text.ts";
 import { formatReceivedAt } from "./termination-mail.ts";
 import { requestContractTerminationSchema } from "./termination-request.ts";
@@ -132,24 +136,30 @@ async function readForm(c: Context): Promise<{ step: string; values: FormValues 
     const value = body[key];
     return typeof value === "string" ? value : "";
   };
-  const declarationType = text("declarationType");
-  // A withdrawal has no termination kind and no reason: whatever the fields carry is dropped.
-  const isWithdrawal = declarationType === "withdrawal";
   return {
     step: text("step"),
     values: {
-      declarationType,
-      terminationKind: isWithdrawal ? EMPTY_FORM.terminationKind : text("terminationKind"),
+      declarationType: text("declarationType"),
+      terminationKind: text("terminationKind"),
       name: text("name").trim(),
       email: text("email").trim(),
       customerReference: text("customerReference").trim(),
       contractReference: text("contractReference").trim(),
-      reason: isWithdrawal ? EMPTY_TEXT : text("reason").trim(),
+      reason: text("reason").trim(),
     },
   };
 }
 
-function payloadOf(values: FormValues, locale: ConsentLocale): Record<string, string> {
+// A withdrawal has no termination kind and no reason. Only what leaves the form step drops them:
+// a re-rendered form keeps the typed values in case the declarant switches back.
+function withoutWithdrawalOnlyFields(values: FormValues): FormValues {
+  return values.declarationType === "withdrawal"
+    ? { ...values, terminationKind: EMPTY_FORM.terminationKind, reason: EMPTY_TEXT }
+    : values;
+}
+
+function payloadOf(formValues: FormValues, locale: ConsentLocale): Record<string, string> {
+  const values = withoutWithdrawalOnlyFields(formValues);
   return {
     declarationType: values.declarationType,
     terminationKind: values.terminationKind,
@@ -240,8 +250,8 @@ function preselectedDeclarationType(raw: string | undefined): FormValues["declar
 export function terminationPagePath(
   locale: ConsentLocale,
   options: {
-    readonly declarationType?: (typeof CONTRACT_TERMINATION_DECLARATION_TYPES)[number];
-    readonly paths?: Partial<Readonly<Record<ConsentLocale, string>>>;
+    readonly declarationType?: ContractTerminationDeclarationType;
+    readonly paths?: ContractTerminationRoutesOptions["paths"];
   } = {},
 ): string {
   const path = options.paths?.[locale] ?? DEFAULT_PATHS[locale];
@@ -301,7 +311,8 @@ function hiddenInputs(values: FormValues): string {
   ).join("\n");
 }
 
-function reviewPage(ctx: PageContext, values: FormValues): Response {
+function reviewPage(ctx: PageContext, formValues: FormValues): Response {
+  const values = withoutWithdrawalOnlyFields(formValues);
   const { locale, path } = ctx;
   const texts = terminationTexts(locale, ctx.addressForm);
   const { page } = texts;
@@ -631,7 +642,7 @@ export function createContractTerminationRoutes(
   return (["de", "en"] as const).flatMap((locale) => {
     const pageContext = {
       locale,
-      addressForm: options.addressForm ?? "informal",
+      addressForm: options.addressForm ?? DEFAULT_CONSUMER_ADDRESS_FORM,
       path: alternates[locale],
       wrapLayout,
       alternates,
