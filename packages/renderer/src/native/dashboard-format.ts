@@ -1,6 +1,10 @@
 import type { DashboardStatPanel } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { DashboardTextFormats } from "../app/dashboard-text.ts";
 import { formatMoney } from "../headless/format/money.ts";
+import {
+  cachedDateTimeFormat,
+  cachedNumberFormat,
+} from "../headless/format/number-format-cache.ts";
 import { useRelativeTimeFormatter } from "../hooks/relative-time.ts";
 import { useLocale } from "../i18n.tsx";
 
@@ -17,9 +21,9 @@ export function useNativeDashboardFormats(): NativeDashboardFormats {
   const locale = resolver.locale();
   const timeZone = resolver.timeZone();
   const formatRelative = useRelativeTimeFormatter(locale);
-  const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
-  const medium = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone });
-  const clock = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", timeZone });
+  const number = cachedNumberFormat(locale, { maximumFractionDigits: 1 });
+  const medium = cachedDateTimeFormat(locale, { dateStyle: "medium", timeZone });
+  const clock = cachedDateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", timeZone });
   const formatMinor = (amountMinor: number, currency: string): string =>
     formatMoney(amountMinor, currency, { locale });
   return {

@@ -38,3 +38,18 @@ export function canonicalLocaleOr(candidate: string, fallback: string): string {
   }
   return rememberBounded(canonicalLocales, key, resolved);
 }
+
+const dateTimeFormats = new Map<string, Intl.DateTimeFormat>();
+
+// Hermes on Android builds an ICU calendar per constructor call, milliseconds each; rows and tiles
+// format on every render, so building a formatter there stalls the JS thread.
+export function cachedDateTimeFormat(
+  locale: string | undefined,
+  options: Intl.DateTimeFormatOptions,
+): Intl.DateTimeFormat {
+  const key = JSON.stringify([locale ?? null, options]);
+  return (
+    dateTimeFormats.get(key) ??
+    rememberBounded(dateTimeFormats, key, new Intl.DateTimeFormat(locale, options))
+  );
+}

@@ -29,3 +29,17 @@ type: improvement
 title: Control contract tests for both bindings
 detail: Every meaning of the native control contract has a behaviour test against the iOS and the Android binding, and the guard `native-control-contract` reports meanings without a binding. Closed swipe actions and fallback symbols are hidden from assistive technology; iOS rows without a status show an initials avatar.
 -->
+
+<!-- kumiko-changes
+feature: renderer
+type: fix
+title: Unregistered list header slot opens no empty toolbar
+detail: A list screen whose `slots.header` component is not registered on the current platform (for example a web-only component in the native app) no longer reserves an empty toolbar above the rows. The dev warning about the missing registration stays.
+-->
+
+<!-- kumiko-changes
+feature: renderer
+type: fix
+title: Native lists and dashboard tiles reuse their date formatters
+detail: Timestamp cells and dashboard figures no longer build a new `Intl.DateTimeFormat` on every render. Hermes on Android creates an ICU calendar per construction, which stalled the JS thread on longer lists.
+-->
