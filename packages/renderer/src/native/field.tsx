@@ -17,7 +17,7 @@ import { ReferenceInput } from "../components/render-field-reference.tsx";
 import { fieldIssueTexts } from "../field-issue-text.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { FieldProps } from "../primitives.tsx";
-import { useWithoutInheritedNote } from "./cascade-placeholder.ts";
+import { useInheritedDefaultNote } from "./cascade-placeholder.ts";
 import {
   ErrorFieldRegistryContext,
   type FieldChrome,
@@ -74,6 +74,7 @@ const fieldStyles = createThemedStyles((colors) => {
     },
     description: { fontSize: 13, color: colors.mutedForeground, paddingHorizontal: 16, ...font },
     noteBelow: { paddingHorizontal: 16 },
+    defaultNote: { fontSize: 13, color: colors.mutedForeground, ...font },
     groupHeader: { paddingHorizontal: 16 },
     statusPill: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, marginLeft: "auto" },
     statusText: { fontSize: 12, fontWeight: "500", ...font },
@@ -316,11 +317,9 @@ function chromeOf(
     hasError,
     changed,
     testId,
-    placeholder,
     outlined,
   }: Pick<FieldProps, "id" | "label" | "required" | "changed" | "testId"> & {
     readonly hasError: boolean;
-    readonly placeholder: string | undefined;
     readonly outlined: boolean;
   },
 ): FieldChrome | undefined {
@@ -332,7 +331,6 @@ function chromeOf(
     required: required === true,
     hasError,
     ...(outlined && { outlined }),
-    ...(placeholder !== undefined && { placeholder }),
     ...(changed === true && {
       changed: { testId: testId !== undefined ? `${testId}-changed` : undefined },
     }),
@@ -484,9 +482,20 @@ function FieldCard({
 }
 
 export function NativeField(fieldProps: FieldProps): ReactNode {
-  const { props, placeholder } = useWithoutInheritedNote(fieldProps);
-  const { id, label, required, issues, description, testId } = props;
   const styles = useThemedStyles(fieldStyles);
+  const defaultNote = useInheritedDefaultNote(fieldProps.fieldAppendix);
+  const props: FieldProps =
+    defaultNote === undefined
+      ? fieldProps
+      : {
+          ...fieldProps,
+          fieldAppendix: (
+            <Text testID="config-cascade-default" style={styles.defaultNote}>
+              {defaultNote}
+            </Text>
+          ),
+        };
+  const { id, label, required, issues, description, testId } = props;
   const hasError = issues !== undefined && issues.length > 0;
   const shape = shapeOf(props);
   const outlined = isOutlinedOnAndroid(shape, props.children);
@@ -497,7 +506,6 @@ export function NativeField(fieldProps: FieldProps): ReactNode {
     hasError,
     changed: props.changed,
     testId,
-    placeholder,
     outlined,
   });
   const groupRef = useErrorRegistration(id, hasError);

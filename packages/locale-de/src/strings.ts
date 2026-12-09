@@ -870,6 +870,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.config.cascade.off": "Aus",
   "kumiko.config.cascade.on": "An",
   "kumiko.config.cascade.origin.default": "Verwendet den Standard",
+  "kumiko.config.cascade.origin.defaultValue": "Standard: {value}",
   "kumiko.config.cascade.origin.system": "Für die Plattform gesetzt. App-Standard ist {value}.",
   "kumiko.config.cascade.origin.tenant": "Für diesen Mandanten gesetzt. Standard ist {value}.",
   "kumiko.config.cascade.origin.user": "Von dir gesetzt. Standard ist {value}.",

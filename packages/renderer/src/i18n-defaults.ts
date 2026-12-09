@@ -564,6 +564,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.config.cascade.originNoDefault.system": "Set for the platform.",
     "kumiko.config.cascade.origin.system": "Set for the platform. App default is {value}.",
     "kumiko.config.cascade.origin.default": "Uses the default",
+    "kumiko.config.cascade.origin.defaultValue": "Default: {value}",
 
     "kumiko.form.error.generic": "Something went wrong.",
     "kumiko.form.error.version-conflict":

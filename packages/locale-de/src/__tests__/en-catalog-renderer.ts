@@ -73,6 +73,7 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.config.cascade.off": "Off",
   "kumiko.config.cascade.on": "On",
   "kumiko.config.cascade.origin.default": "Uses the default",
+  "kumiko.config.cascade.origin.defaultValue": "Default: {value}",
   "kumiko.config.cascade.origin.system": "Set for the platform. App default is {value}.",
   "kumiko.config.cascade.origin.tenant": "Set for this tenant. Default is {value}.",
   "kumiko.config.cascade.origin.user": "Set by you. Default is {value}.",

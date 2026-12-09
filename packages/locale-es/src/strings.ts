@@ -861,6 +861,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.config.cascade.off": "Desactivado",
   "kumiko.config.cascade.on": "Activado",
   "kumiko.config.cascade.origin.default": "Usa el valor predeterminado",
+  "kumiko.config.cascade.origin.defaultValue": "Predeterminado: {value}",
   "kumiko.config.cascade.origin.system":
     "Establecido para la plataforma. El valor predeterminado de la app es {value}.",
   "kumiko.config.cascade.origin.tenant":

@@ -1,9 +1,10 @@
-import { type ReactNode, useContext, useEffect } from "react";
+import { type ReactNode, useContext, useEffect, useMemo } from "react";
 import {
   ActivityIndicator,
   FlatList,
   Platform,
   Pressable,
+  SectionList,
   type StyleProp,
   StyleSheet,
   Text,
@@ -28,6 +29,7 @@ import {
 } from "./list-header.tsx";
 import { needsPager, PagerFooter } from "./list-pager.tsx";
 import { ListRow } from "./list-row.tsx";
+import { ListSectionHeader, ListSectionMore, sectionsOf } from "./list-sections.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { useReportRowFailure } from "./row-actions.ts";
 import { RowHidingContext, useRowHiding } from "./row-hiding.ts";
@@ -215,11 +217,11 @@ function contentStyleOf(
   sliced: boolean,
 ): StyleProp<ViewStyle> {
   if (!inset) return undefined;
-  if (sliced) return [styles.sliced, styles.belowFab];
+  if (sliced) return [styles.sliced, Platform.OS === "android" && styles.belowFab];
   return [styles.inset, Platform.OS === "android" && styles.belowFab];
 }
 
-// Facets, date filters, bulk selection, cell editors, sorting, totals, groups, export, pinning,
+// Facets, date filters, bulk selection, cell editors, sorting, totals, export, pinning,
 // row tone/muted/struck/fill and the other table-only props are not part of the native row list
 export function NativeDataTable(props: DataTableProps): ReactNode {
   const styles = useThemedStyles(tableStyles);
@@ -233,56 +235,102 @@ export function NativeDataTable(props: DataTableProps): ReactNode {
     useScreenListHeader(props, bar === undefined ? undefined : headerSelectionOf(bar, t));
   const collapsingTitle = useCollapsingTitle(ownsHeader);
   const reachesEnd = onReachEnd !== undefined && hasMore !== false && loadingMore !== true;
-  const sliced = inset && Platform.OS === "android";
+  const { serverGroups } = props;
+  const grouped = useMemo(
+    () =>
+      serverGroups === undefined
+        ? undefined
+        : { owner: serverGroups, sections: sectionsOf(props.rows, serverGroups, rows) },
+    [serverGroups, props.rows, rows],
+  );
+  // Android always draws the inset list from slices; on iOS only a grouped list does, one card per group.
+  const sliced = inset && (Platform.OS === "android" || grouped !== undefined);
   const toolbarContent = hasToolbar ? (
     <ListToolbar title={toolbarTitle} start={startInList} end={end} />
   ) : undefined;
   const toolbar =
     sliced && toolbarContent !== undefined ? (
-      <CardSlice edge="top">{toolbarContent}</CardSlice>
+      // A section heading follows the toolbar, so the toolbar's card ends there.
+      <CardSlice edge={(grouped?.sections.length ?? 0) > 0 ? "both" : "top"}>
+        {toolbarContent}
+      </CardSlice>
     ) : (
       toolbarContent
     );
   const empty = <ListEmpty props={props} searchText={searchText} create={create} />;
+  const sharedListProps = {
+    testID: props.testId,
+    style: styles.list,
+    onScroll: collapsingTitle.onScroll,
+    scrollEventThrottle: collapsingTitle.onScroll === undefined ? undefined : 16,
+    contentInsetAdjustmentBehavior: "automatic",
+    contentContainerStyle: contentStyleOf(styles, inset, sliced),
+    keyboardShouldPersistTaps: "handled",
+    ListHeaderComponent: (
+      <>
+        {collapsingTitle.largeTitle}
+        {toolbar}
+      </>
+    ),
+    ListEmptyComponent: sliced ? (
+      <CardSlice edge={toolbar === undefined ? "both" : "bottom"}>{empty}</CardSlice>
+    ) : (
+      empty
+    ),
+    ListFooterComponent: <ListFooter props={props} />,
+    onEndReached: reachesEnd ? onReachEnd : undefined,
+  } as const;
   // The list is the only native child of the screen: the large title collapses only when the scroll view is the first view.
-  const list = (
-    <FlatList
-      testID={props.testId}
-      style={styles.list}
-      data={rows}
-      onScroll={collapsingTitle.onScroll}
-      scrollEventThrottle={collapsingTitle.onScroll === undefined ? undefined : 16}
-      contentInsetAdjustmentBehavior="automatic"
-      contentContainerStyle={contentStyleOf(styles, inset, sliced)}
-      keyboardShouldPersistTaps="handled"
-      keyExtractor={(row) => row.id}
-      renderItem={({ item, index }) => {
-        const row = (
-          <ListRow props={props} row={item} first={index === 0} last={index === rows.length - 1} />
-        );
-        return sliced ? (
-          <CardSlice edge={rowEdgeOf(index, rows.length, toolbar !== undefined)}>{row}</CardSlice>
-        ) : (
-          row
-        );
-      }}
-      ListHeaderComponent={
-        <>
-          {collapsingTitle.largeTitle}
-          {toolbar}
-        </>
-      }
-      ListEmptyComponent={
-        sliced ? (
-          <CardSlice edge={toolbar === undefined ? "both" : "bottom"}>{empty}</CardSlice>
-        ) : (
-          empty
-        )
-      }
-      ListFooterComponent={<ListFooter props={props} />}
-      onEndReached={reachesEnd ? onReachEnd : undefined}
-    />
-  );
+  const list =
+    grouped === undefined ? (
+      <FlatList
+        {...sharedListProps}
+        data={rows}
+        keyExtractor={(row) => row.id}
+        renderItem={({ item, index }) => {
+          const row = (
+            <ListRow
+              props={props}
+              row={item}
+              first={index === 0}
+              last={index === rows.length - 1}
+            />
+          );
+          return sliced ? (
+            <CardSlice edge={rowEdgeOf(index, rows.length, toolbar !== undefined)}>{row}</CardSlice>
+          ) : (
+            row
+          );
+        }}
+      />
+    ) : (
+      <SectionList
+        {...sharedListProps}
+        sections={grouped.sections}
+        stickySectionHeadersEnabled={Platform.OS === "ios"}
+        keyExtractor={(row) => row.id}
+        renderSectionHeader={({ section }) => (
+          <ListSectionHeader
+            group={section.group}
+            owner={grouped.owner}
+            column={props.columns.find((column) => column.field === grouped.owner.field)}
+          />
+        )}
+        renderSectionFooter={({ section }) => (
+          <ListSectionMore group={section.group} owner={grouped.owner} />
+        )}
+        renderItem={({ item, index, section }) => {
+          const last = index === section.data.length - 1;
+          const row = <ListRow props={props} row={item} first={index === 0} last={last} />;
+          // A heading always sits between the toolbar and the first row, so no section's card starts on the toolbar.
+          return sliced ? (
+            <CardSlice edge={rowEdgeOf(index, section.data.length, false)}>{row}</CardSlice>
+          ) : (
+            row
+          );
+        }}
+      />
+    );
   return (
     <RowHidingContext value={hiding}>
       <ListFrame
