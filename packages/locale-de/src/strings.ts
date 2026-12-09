@@ -1204,6 +1204,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.native.unauthorized": "Dieses Konto darf die App nicht öffnen.",
   "kumiko.native.loadFailed": "Die App konnte nicht geladen werden. Prüfe, ob der Server läuft.",
   "kumiko.native.signOut": "Abmelden",
+  "kumiko.native.signOut.question": "Abmelden?",
   "kumiko.list.selection.start": "Auswählen",
   "kumiko.native.signIn.rateLimitedRetry":
     "Zu viele Versuche. Versuche es in {seconds} Sekunden erneut.",

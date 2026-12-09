@@ -440,6 +440,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.native.unauthorized": "This account may not open the app.",
     "kumiko.native.loadFailed": "The app could not be loaded. Check that the server is running.",
     "kumiko.native.signOut": "Sign out",
+    "kumiko.native.signOut.question": "Sign out?",
     "kumiko.list.selection.start": "Select",
     "kumiko.native.signIn.rateLimitedRetry": "Too many attempts. Try again in {seconds} seconds.",
     "kumiko.native.mfa.title": "Verification code",

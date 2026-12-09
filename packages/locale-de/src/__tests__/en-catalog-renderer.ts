@@ -395,6 +395,7 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.native.unauthorized": "This account may not open the app.",
   "kumiko.native.loadFailed": "The app could not be loaded. Check that the server is running.",
   "kumiko.native.signOut": "Sign out",
+  "kumiko.native.signOut.question": "Sign out?",
   "kumiko.list.selection.start": "Select",
   "kumiko.native.home.inWeb": "On the web",
   "kumiko.native.account": "Account",

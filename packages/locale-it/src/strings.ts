@@ -1199,6 +1199,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.native.loadFailed":
     "Impossibile caricare l'app. Controlla che il server sia in esecuzione.",
   "kumiko.native.signOut": "Esci",
+  "kumiko.native.signOut.question": "Uscire?",
   "kumiko.list.selection.start": "Seleziona",
   "kumiko.native.signIn.rateLimitedRetry": "Troppi tentativi. Riprova tra {seconds} secondi.",
   "kumiko.native.mfa.title": "Codice di verifica",

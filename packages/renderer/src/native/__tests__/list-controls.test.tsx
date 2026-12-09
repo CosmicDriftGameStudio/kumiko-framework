@@ -5,6 +5,9 @@ import type { ContextType, ReactElement } from "react";
 import type { DataTableFacet } from "../../data-table-facet-types.ts";
 import type { DataTableProps } from "../../primitives.tsx";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
+import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
+
+mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
 
 await import("../test-setup/react-native-web-alias.ts");
 const { Alert, Platform } = await import("react-native");
@@ -355,6 +358,29 @@ describe("list-controls-model", () => {
   test("toggledValues adds and removes", () => {
     expect(model.toggledValues(["a"], "b")).toEqual(["a", "b"]);
     expect(model.toggledValues(["a", "b"], "a")).toEqual(["b"]);
+  });
+});
+
+describe("filter sheet on Android", () => {
+  const originalOs = Platform.OS;
+  beforeEach(() => {
+    Object.defineProperty(Platform, "OS", { value: "android", configurable: true });
+  });
+  afterEach(() => {
+    Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
+  });
+
+  test("the sheet keeps the status bar height free above the handle", async () => {
+    const { SafeAreaInsetsContext } = await import("react-native-safe-area-context");
+    render(
+      <SafeAreaInsetsContext value={{ top: 24, left: 0, right: 0, bottom: 0 }}>
+        {list({ filterFacets: [TYPE_FACET], filterValues: {} })}
+      </SafeAreaInsetsContext>,
+    );
+    await userEvent.setup().click(screen.getByTestId("list-filter-button"));
+    const sheetRoot = screen.getByTestId("sheet-handle").parentElement;
+    expect(sheetRoot).not.toBeNull();
+    expect(getComputedStyle(sheetRoot as HTMLElement).paddingTop).toBe("24px");
   });
 });
 

@@ -12,6 +12,7 @@ mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
 await import("../test-setup/react-native-web-alias.ts");
 const { AccountPage } = await import("../account-page.tsx");
 const { Platform } = await import("react-native");
+const { AndroidDialogHost } = await import("../android-dialog.tsx");
 const { AccountContext } = await import("../account-context.ts");
 const { ActionSheetPresenterContext } = await import("../row-action-sheet.ts");
 type AccountEntry = import("../account-context.ts").AccountEntry;
@@ -108,10 +109,12 @@ describe("account page entries", () => {
     Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
     try {
       const signedOut: string[] = [];
-      const sheets: { options: string[]; onSelect: (index: number) => void }[] = [];
+      const sheets: { title?: string; options: string[]; onSelect: (index: number) => void }[] = [];
       render(
         <ActionSheetPresenterContext
-          value={(options, onSelect) => sheets.push({ options: options.options, onSelect })}
+          value={(options, onSelect) =>
+            sheets.push({ title: options.title, options: options.options, onSelect })
+          }
         >
           <AccountContext
             value={{
@@ -131,11 +134,45 @@ describe("account page entries", () => {
       );
       fireEvent.click(screen.getByTestId("sign-out"));
       expect(signedOut).toEqual([]);
+      expect(sheets[0]?.title).toBe("kumiko.native.signOut.question");
       expect(sheets[0]?.options).toEqual(["kumiko.native.signOut", "kumiko.actions.cancel"]);
       sheets[0]?.onSelect(1);
       expect(signedOut).toEqual([]);
       sheets[0]?.onSelect(0);
       expect(signedOut).toEqual(["out"]);
+    } finally {
+      Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
+    }
+  });
+
+  test("on Android sign-out opens a Material dialog titled as a question, without a message line", () => {
+    const originalOs = Platform.OS;
+    Object.defineProperty(Platform, "OS", { value: "android", configurable: true });
+    try {
+      const signedOut: string[] = [];
+      render(
+        <AccountContext
+          value={{
+            user: { id: "u-1", roles: [] },
+            workspaceChoice: undefined,
+            entries: [],
+            onSignOut: () => signedOut.push("out"),
+          }}
+        >
+          <LocaleProvider resolver={createStaticLocaleResolver()}>
+            <UserRolesProvider roles={[]}>
+              <AccountPage />
+              <AndroidDialogHost />
+            </UserRolesProvider>
+          </LocaleProvider>
+        </AccountContext>,
+      );
+      fireEvent.click(screen.getByTestId("sign-out"));
+      const dialog = screen.getByTestId("android-dialog");
+      expect(dialog.textContent).toBe(
+        "kumiko.native.signOut.questionkumiko.actions.cancelkumiko.native.signOut",
+      );
+      expect(signedOut).toEqual([]);
     } finally {
       Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
     }

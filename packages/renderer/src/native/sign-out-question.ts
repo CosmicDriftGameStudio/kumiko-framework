@@ -14,9 +14,10 @@ export function useSignOutQuestion(): (onSignOut: () => void) => void {
   return (onSignOut) => {
     const signOutLabel = t("kumiko.native.signOut");
     const cancelLabel = t("kumiko.actions.cancel");
+    const question = t("kumiko.native.signOut.question");
     if (Platform.OS === "android") {
       showAndroidDialog({
-        title: signOutLabel,
+        title: question,
         buttons: [
           { text: cancelLabel, style: "cancel" },
           { text: signOutLabel, style: "destructive", onPress: onSignOut },
@@ -27,7 +28,7 @@ export function useSignOutQuestion(): (onSignOut: () => void) => void {
     if (Platform.OS === "ios") {
       presentSheet(
         {
-          title: "",
+          title: question,
           options: [signOutLabel, cancelLabel],
           destructiveButtonIndex: [SIGN_OUT_INDEX],
           cancelButtonIndex: CANCEL_INDEX,
@@ -38,7 +39,7 @@ export function useSignOutQuestion(): (onSignOut: () => void) => void {
       );
       return;
     }
-    Alert.alert(signOutLabel, undefined, [
+    Alert.alert(question, undefined, [
       { text: cancelLabel, style: "cancel" },
       { text: signOutLabel, style: "destructive", onPress: onSignOut },
     ]);

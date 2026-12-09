@@ -9,6 +9,9 @@ import { fontFamilyStyle } from "./palette.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
+// Icon width plus the row gap: where a resting label starts beside the icon.
+const LEADING_ICON_INSET = FIELD_FONT_SIZE + 8;
+
 const frameStyles = createThemedStyles((colors) =>
   StyleSheet.create({
     row: { flexDirection: "row", alignItems: "center", paddingHorizontal: 12, gap: 8 },
@@ -68,7 +71,8 @@ function OutlinedFrame({
       hasError={hasError}
       disabled={disabled}
       multiline={multiline}
-      floatsAlways={prefix !== undefined || icon !== undefined}
+      floatsAlways={prefix !== undefined}
+      restInset={icon === undefined ? 0 : LEADING_ICON_INSET}
       onPress={onLabelPress}
     >
       <LeadingIcon icon={icon} />

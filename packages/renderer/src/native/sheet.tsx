@@ -1,6 +1,7 @@
 import { type ReactNode, useContext } from "react";
 import {
   Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -8,6 +9,7 @@ import {
   type TextInputProps,
   View,
 } from "react-native";
+import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { useTranslation } from "../i18n.tsx";
 import { AndroidSheetHandle } from "./android-sheet-handle.tsx";
 import { FIELD_FONT_SIZE, fieldBoxStyles } from "./field-box-styles.ts";
@@ -98,6 +100,10 @@ function DrawnSheet({
 }: SheetProps): ReactNode {
   const styles = useThemedStyles(sheetStyles);
   const t = useTranslation();
+  // The full-height Android modal draws under the status bar; the context read tolerates a missing provider.
+  const statusBarInset = useContext(SafeAreaInsetsContext)?.top ?? 0;
+  const rootStyle =
+    Platform.OS === "android" ? [styles.root, { paddingTop: statusBarInset }] : styles.root;
   return (
     <Modal
       visible={visible}
@@ -106,7 +112,7 @@ function DrawnSheet({
       presentationStyle="pageSheet"
       onRequestClose={onClose}
     >
-      <View style={styles.root} testID={testID}>
+      <View style={rootStyle} testID={testID}>
         <AndroidSheetHandle />
         <View style={styles.header}>
           <View style={styles.side}>

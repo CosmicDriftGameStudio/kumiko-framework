@@ -100,6 +100,27 @@ describe("Android outlined fields", () => {
     expect(outlineColor("title")).toBe(hexRgb(COLORS.borderStrong));
   });
 
+  test("a field with an icon rests its label inside beside the icon and floats it like any other", async () => {
+    render(
+      <NativeField id="plain" label="Hausnummer">
+        <NativeInput kind="text" id="plain" name="plain" value="" onChange={noop} />
+      </NativeField>,
+    );
+    render(
+      <NativeField id="named" label="Name">
+        <NativeInput kind="text" id="named" name="named" icon="building" value="" onChange={noop} />
+      </NativeField>,
+    );
+    expect(labelOf("named").textContent).toBe("Name");
+    expect(labelSize("named")).toBe("16px");
+    expect(labelSize("plain")).toBe("16px");
+    const leftOf = (id: string): number => Number.parseFloat(getComputedStyle(labelOf(id)).left);
+    expect(leftOf("named")).toBeGreaterThan(leftOf("plain"));
+    await userEvent.click(screen.getByRole("textbox", { name: "Name" }));
+    await waitFor(() => expect(labelSize("named")).toBe("12px"));
+    expect(labelOf("named").textContent).toBe("Name");
+  });
+
   test("a date is the same outlined field, filled, with its label up", () => {
     render(
       <NativeField id="due" label="Fällig">
