@@ -3,12 +3,12 @@ import type {
   DashboardPanelVisibility,
   DashboardScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
-import { createContext, type ReactNode, useContext } from "react";
+import { createContext, type ReactNode, useContext, useEffect } from "react";
 import type { ScreenParams } from "../app/dashboard-panel-payload.ts";
 import { timeRangeParams } from "../app/dashboard-time-range.ts";
 import { panelVisibilityGate, type VisibilityGate } from "../app/dashboard-visibility-gate.ts";
 import { useNav } from "../app/nav.tsx";
-import { evalVisibleWhen } from "../app/visible-when.ts";
+import { evalVisibleWhen, type VisibleWhenVerdict } from "../app/visible-when.ts";
 import { useLocale } from "../i18n.tsx";
 import { type UseQueryResult, useQuery } from "../index.ts";
 
@@ -68,30 +68,37 @@ export function useNativeScreenParams(screen: DashboardScreenDefinition): Native
 function GateQuery({
   visibleWhen,
   gate,
+  onVerdict,
   children,
 }: {
   readonly visibleWhen: DashboardPanelVisibility;
   readonly gate: VisibilityGate;
+  readonly onVerdict: ((verdict: VisibleWhenVerdict) => void) | undefined;
   readonly children: ReactNode;
 }): ReactNode {
   const result = useDashboardQuery<Readonly<Record<string, unknown>>>(gate.query, gate.payload);
-  return evalVisibleWhen(visibleWhen, result) === "visible" ? children : null;
+  const verdict = evalVisibleWhen(visibleWhen, result);
+  useEffect(() => onVerdict?.(verdict), [verdict, onVerdict]);
+  return verdict === "visible" ? children : null;
 }
 
 /** Hidden while the gate loads, fails or does not match, like the web grid. */
 export function VisibleWhenGate({
   panel,
   screenParams,
+  onVerdict,
   children,
 }: {
   readonly panel: DashboardPanelDefinition;
   readonly screenParams: ScreenParams;
+  /** Lets a caller see the gate's answer while the gated children are not mounted. */
+  readonly onVerdict?: ((verdict: VisibleWhenVerdict) => void) | undefined;
   readonly children: ReactNode;
 }): ReactNode {
   const gate = panelVisibilityGate(panel, screenParams);
   if (panel.visibleWhen === undefined || gate === undefined) return children;
   return (
-    <GateQuery visibleWhen={panel.visibleWhen} gate={gate}>
+    <GateQuery visibleWhen={panel.visibleWhen} gate={gate} onVerdict={onVerdict}>
       {children}
     </GateQuery>
   );

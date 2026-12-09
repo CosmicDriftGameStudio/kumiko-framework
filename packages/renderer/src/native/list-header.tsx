@@ -26,9 +26,7 @@ type ToolbarActionProps = ComponentProps<typeof ToolbarActionView>;
 // A confirm dialog, its busy state and its error banner live in ToolbarActionView, so such an action stays in the list.
 function isLiftableCreate({ action }: ToolbarActionProps): boolean {
   return (
-    (resolveActionIntent(action) === "create" ||
-      action.icon === "plus" ||
-      action.style === "primary") &&
+    (resolveActionIntent(action) === "create" || action.icon === "plus") &&
     !needsActionConfirm(action) &&
     action.typeToConfirm === undefined
   );

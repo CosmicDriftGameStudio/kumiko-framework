@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { DashboardScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import { type ReactElement, useEffect, useState } from "react";
 import type { Dispatcher } from "../../headless/index.ts";
@@ -100,6 +100,7 @@ function inNativeDashboard(
   gaps: ReturnType<typeof createGapCollector>,
   asHome: boolean,
   withDispatcher: Dispatcher = dispatcher,
+  screenDefinition: DashboardScreenDefinition = dashboard,
 ): ReactElement {
   const nav: NavApi = {
     route: undefined,
@@ -121,7 +122,7 @@ function inNativeDashboard(
             >
               <NativeDashboardBody
                 featureName="ops"
-                screen={dashboard}
+                screen={screenDefinition}
                 translate={(key) => key}
                 asHome={asHome}
               />
@@ -209,6 +210,130 @@ describe("NativeDashboardBody", () => {
       expect(screen.getByTestId("dashboard-stat-open").textContent).toContain("–"),
     );
     expect(screen.queryByTestId("dashboard-home-status")).toBeNull();
+  });
+
+  test("a gated alarm stat holds the status card back until its gate has answered", async () => {
+    let answerGate: () => void = () => {};
+    const gateAnswered = new Promise<void>((resolve) => {
+      answerGate = resolve;
+    });
+    const gated: DashboardScreenDefinition = {
+      id: "gated-overview",
+      type: "dashboard",
+      panels: [
+        {
+          kind: "stat-group",
+          id: "kpis",
+          stats: [
+            {
+              kind: "stat",
+              id: "failed",
+              label: "Failed jobs",
+              query: "ops:query:failed",
+              valueField: "count",
+              tone: "negative",
+            },
+            {
+              kind: "stat",
+              id: "stuck",
+              label: "Stuck jobs",
+              query: "ops:query:open",
+              valueField: "count",
+              tone: "negative",
+              visibleWhen: { query: "ops:query:gate", field: "show", eq: false },
+            },
+          ],
+        },
+      ],
+    };
+    const slowGate = createMockDispatcher({
+      query: async (qn: string) => {
+        if (qn === "ops:query:gate") await gateAnswered;
+        return { isSuccess: true, data: answers[qn] };
+      },
+    });
+    render(inNativeDashboard([], createGapCollector(), true, slowGate, gated));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("dashboard-stat-failed").textContent).toContain("2"),
+    );
+    expect(screen.queryByTestId("dashboard-home-status")).toBeNull();
+    answerGate();
+    await waitFor(() => screen.getByTestId("dashboard-home-status"));
+    expect(screen.getByTestId("dashboard-home-status").textContent).toContain("2 Failed jobs");
+    expect(screen.getByTestId("dashboard-home-status").textContent).toContain("5 Stuck jobs");
+  });
+
+  test("a gate that hides its stat releases the status card", async () => {
+    const gated: DashboardScreenDefinition = {
+      id: "hidden-overview",
+      type: "dashboard",
+      panels: [
+        {
+          kind: "stat-group",
+          id: "kpis",
+          stats: [
+            {
+              kind: "stat",
+              id: "failed",
+              label: "Failed jobs",
+              query: "ops:query:failed",
+              valueField: "count",
+              tone: "negative",
+            },
+            {
+              kind: "stat",
+              id: "stuck",
+              label: "Stuck jobs",
+              query: "ops:query:open",
+              valueField: "count",
+              visibleWhen: { query: "ops:query:gate", field: "show", eq: true },
+            },
+          ],
+        },
+      ],
+    };
+    render(inNativeDashboard([], createGapCollector(), true, dispatcher, gated));
+
+    const status = await waitFor(() => screen.getByTestId("dashboard-home-status"));
+    expect(status.textContent).toContain("2 Failed jobs");
+    expect(screen.queryByTestId("dashboard-stat-stuck")).toBeNull();
+  });
+
+  test("two cells with the same text in one row render without a duplicate key warning", async () => {
+    const twins: DashboardScreenDefinition = {
+      id: "twins",
+      type: "dashboard",
+      panels: [
+        {
+          kind: "list",
+          id: "twin-rows",
+          label: "Twin rows",
+          query: "ops:query:twins",
+          columns: ["name", "state", "category"],
+        },
+      ],
+    };
+    const twinData = createMockDispatcher({
+      query: async () => ({
+        isSuccess: true,
+        data: {
+          rows: [{ id: "r-1", name: "Run", state: "failed", category: "failed" }],
+          nextCursor: null,
+        },
+      }),
+    });
+    const consoleError = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      render(inNativeDashboard([], createGapCollector(), false, twinData, twins));
+      await waitFor(() => screen.getByTestId("dashboard-panel-twin-rows-row-0"));
+      expect(screen.getAllByText("failed")).toHaveLength(2);
+      expect(
+        consoleError.mock.calls.filter((args) => String(args[0]).includes("same key")),
+      ).toEqual([]);
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 
   test("tapping a stat tile opens its list with the named filter", async () => {
