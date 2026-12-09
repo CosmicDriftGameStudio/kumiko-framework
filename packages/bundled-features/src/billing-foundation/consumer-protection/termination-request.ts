@@ -12,6 +12,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { decryptStoredUserEmail } from "../../shared/index.ts";
 import { TenantQueries } from "../../tenant/index.ts";
@@ -157,6 +158,21 @@ async function sendTerminationMails(
   await notifyOperator(ctx, consumerProtection, { ...noticePlan, reasons });
 }
 
+// A period end at or before the receipt is stale (past_due, renewal webhook not yet in): the
+// receipt must not promise it as the contract end, the form text then promises a later mail.
+function futureContractEndIso(
+  periodEndIso: string | null,
+  receivedAtIso: string,
+): string | undefined {
+  if (periodEndIso === null) return undefined;
+  return Temporal.Instant.compare(
+    Temporal.Instant.from(periodEndIso),
+    Temporal.Instant.from(receivedAtIso),
+  ) > 0
+    ? periodEndIso
+    : undefined;
+}
+
 type TerminableTenant = { readonly tenantId: string; readonly currentPeriodEndIso: string | null };
 
 // Tenants the entered email can terminate a contract for: tenants where the
@@ -202,7 +218,13 @@ async function findTerminableTenantIds(
         {},
       ),
     );
-    if (probe.success && probe.data.terminable) {
+    if (!probe.success) {
+      ctx.obs.log?.warn(
+        `[billing-foundation:request-contract-termination] terminable-subscription answer for tenant ${tenantId} has an unexpected shape; the tenant is not a candidate: ${probe.error.message}`,
+      );
+      continue;
+    }
+    if (probe.data.terminable) {
       terminable.push({ tenantId, currentPeriodEndIso: probe.data.currentPeriodEndIso });
     }
   }
@@ -248,7 +270,7 @@ async function recordMatchedTermination(
   if (!declared.isSuccess) return { recorded: false };
   const endsAtIso =
     terminationKind === "ordinary" && declarationType === "termination"
-      ? (candidate.currentPeriodEndIso ?? undefined)
+      ? futureContractEndIso(candidate.currentPeriodEndIso, receivedAtIso)
       : undefined;
   return {
     recorded: true,
@@ -414,6 +436,10 @@ export function createTerminateContractHandler(
       if (!recorded.isSuccess) return recorded;
       // @cast-boundary engine-payload — our own record handler's return shape
       const data = recorded.data as RecordContractTerminationResult;
+      const contractEndsAtIso =
+        declarationType === "termination"
+          ? futureContractEndIso(data.effectiveAtIso, data.receivedAtIso)
+          : undefined;
 
       await sendTerminationMails(ctx, consumerProtection, {
         locale: resolveConsentLocale(ctx.locale),
@@ -433,8 +459,7 @@ export function createTerminateContractHandler(
         ],
         tenantId,
         providerCancel: data.providerCancel,
-        ...(declarationType === "termination" &&
-          data.effectiveAtIso !== null && { contractEndsAtIso: data.effectiveAtIso }),
+        ...(contractEndsAtIso !== undefined && { contractEndsAtIso }),
       });
 
       return {
