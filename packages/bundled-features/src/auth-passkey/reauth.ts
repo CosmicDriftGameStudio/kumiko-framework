@@ -1,9 +1,12 @@
 import {
   createSystemUser,
   type HandlerContext,
+  parseTenantId,
+  TENANT_MEMBERSHIPS_QUERY,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
+import * as z from "zod";
 import {
   decryptStoredPii,
   needsMailCode,
@@ -11,7 +14,7 @@ import {
   reauthFailure,
 } from "../shared/index.ts";
 import { UserQueries } from "../user/index.ts";
-import type { AuthPasskeyFeatureOptions } from "./config.ts";
+import type { AuthPasskeyFeatureOptions, PasskeyMfaVerifier } from "./config.ts";
 import { verifyPasskeyConfirmCode } from "./confirm-code.ts";
 import { passkeyCodeInvalid, passkeyEmailNotVerified, passkeyReauthRequired } from "./errors.ts";
 import { sendPasskeyAddedMail } from "./passkey-added-mail.ts";
@@ -71,6 +74,42 @@ export async function notifyPasskeyAdded(
   });
 }
 
+const membershipTenantsSchema = z.array(z.object({ tenantId: z.string() }));
+
+// MFA enrollments are per tenant, but a passkey signs in without a second factor to whichever tenant
+// the user was last active in. A factor enrolled in any tenant of the user therefore has to confirm
+// adding a passkey, not only the one in the caller's session tenant.
+function acrossTenants(verify: PasskeyMfaVerifier): PasskeyMfaVerifier {
+  return async (ctx, userId, tenantId, code) => {
+    const own = await verify(ctx, userId, tenantId, code);
+    if (own.enrolled && own.ok) return own;
+    const memberships = membershipTenantsSchema.safeParse(
+      await ctx.dispatch.queryAs(createSystemUser(tenantId), TENANT_MEMBERSHIPS_QUERY, { userId }),
+    );
+    if (!memberships.success) {
+      throw new Error("auth-passkey: the membership list of the user has an unexpected shape");
+    }
+    let firstEnrolled = own.enrolled ? own : undefined;
+    for (const membership of memberships.data) {
+      if (membership.tenantId === tenantId) continue;
+      const otherTenantId = parseTenantId(membership.tenantId);
+      if (otherTenantId === null) {
+        throw new Error("auth-passkey: a membership of the user names an invalid tenant id");
+      }
+      const other = await verify(ctx, userId, otherTenantId, code);
+      if (other.enrolled && other.ok) return other;
+      if (other.enrolled && firstEnrolled === undefined) firstEnrolled = other;
+    }
+    return firstEnrolled ?? own;
+  };
+}
+
+export function reauthMfaVerifier(
+  config: AuthPasskeyFeatureOptions,
+): PasskeyMfaVerifier | undefined {
+  return config.mfaVerifier ? acrossTenants(config.mfaVerifier) : undefined;
+}
+
 export type Reauth = ReauthInput;
 
 type ReauthError = ReturnType<
@@ -84,7 +123,7 @@ export function confirmsByMailCode(
   user: Caller,
   me: ReauthRow,
 ): Promise<boolean> {
-  return needsMailCode(ctx, user, me, config.mfaVerifier);
+  return needsMailCode(ctx, user, me, reauthMfaVerifier(config));
 }
 
 // Confirmation, shared with personal-access-tokens: password if the account has one, the second
@@ -102,7 +141,7 @@ export async function checkReauth(
     user,
     account: me,
     input: reauth,
-    mfaVerifier: config.mfaVerifier,
+    mfaVerifier: reauthMfaVerifier(config),
     codes: verifyPasskeyConfirmCode,
   });
   if (failure === null) return null;
