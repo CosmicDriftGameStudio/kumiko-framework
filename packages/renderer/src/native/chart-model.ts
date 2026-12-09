@@ -129,15 +129,30 @@ export function isChartEmpty(spec: DashboardChartSpec, data: ChartData): boolean
   return values.length === 0;
 }
 
+type TimeBounds = { readonly firstMs: number; readonly lastMs: number };
+
+// A loop instead of Math.min(...times): spreading 100k+ points overflows the argument limit.
+function timeBoundsOf(series: readonly ChartSeries[]): TimeBounds | undefined {
+  let firstMs = Number.POSITIVE_INFINITY;
+  let lastMs = Number.NEGATIVE_INFINITY;
+  for (const s of series) {
+    for (const point of s.points) {
+      if (point.atMs < firstMs) firstMs = point.atMs;
+      if (point.atMs > lastMs) lastMs = point.atMs;
+    }
+  }
+  return firstMs > lastMs ? undefined : { firstMs, lastMs };
+}
+
 /** Keeps the points of the last `days` days, counted back from the newest point. */
 export function withinDays(
   series: readonly ChartSeries[],
   days: number | undefined,
 ): ChartSeries[] {
   if (days === undefined) return [...series];
-  const times = series.flatMap((s) => s.points.map((p) => p.atMs));
-  if (times.length === 0) return [...series];
-  const earliestExcludedMs = Math.max(...times) - days * DAY_MS;
+  const bounds = timeBoundsOf(series);
+  if (bounds === undefined) return [...series];
+  const earliestExcludedMs = bounds.lastMs - days * DAY_MS;
   return series.map((s) => ({ ...s, points: s.points.filter((p) => p.atMs > earliestExcludedMs) }));
 }
 
@@ -147,10 +162,9 @@ export function withinMonths(
   months: number,
   todayMs: number | undefined,
 ): ChartSeries[] {
-  const times = series.flatMap((s) => s.points.map((p) => p.atMs));
-  if (times.length === 0) return [...series];
-  const firstMs = Math.min(...times);
-  const lastMs = Math.max(...times);
+  const bounds = timeBoundsOf(series);
+  if (bounds === undefined) return [...series];
+  const { firstMs, lastMs } = bounds;
   const window = rangeWindow(months, todayMs ?? lastMs, firstMs, lastMs);
   return series.map((s) => ({ ...s, points: pointsWithin(s.points, window) }));
 }
@@ -180,11 +194,9 @@ export function axisLabelFormatterOf(
   formatClock: (atMs: number) => string,
   formatDate: (atMs: number) => string,
 ): (atMs: number) => string {
-  const times = series.flatMap((s) => s.points.map((p) => p.atMs));
-  if (times.length === 0) return formatDate;
-  return Math.max(...times) - Math.min(...times) <= CLOCK_AXIS_MAX_SPAN_MS
-    ? formatClock
-    : formatDate;
+  const bounds = timeBoundsOf(series);
+  if (bounds === undefined) return formatDate;
+  return bounds.lastMs - bounds.firstMs <= CLOCK_AXIS_MAX_SPAN_MS ? formatClock : formatDate;
 }
 
 export function columnGapOf(bucketCount: number): number {

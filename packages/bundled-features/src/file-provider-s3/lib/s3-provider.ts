@@ -112,6 +112,7 @@ export function createS3Provider(config: S3ProviderConfig): FileStorageProvider 
   });
 
   return {
+    readsByteRanges: true,
     async write(key, data, mimeType): Promise<void> {
       assertSafeStorageKey(key);
       await client.write(key, data, mimeType !== undefined ? { type: mimeType } : undefined);
@@ -148,14 +149,17 @@ export function createS3Provider(config: S3ProviderConfig): FileStorageProvider 
       }
     },
 
-    readStream(key): AsyncIterable<Uint8Array> {
+    readStream(key, range): AsyncIterable<Uint8Array> {
       assertSafeStorageKey(key);
       // Lazy: the GET request is only sent on the first chunk pull. If the key
       // does not exist, the error surfaces right there (not on the readStream
       // call) — same lazy behavior as inmemory + local.
       return {
         async *[Symbol.asyncIterator]() {
-          for await (const chunk of client.file(key).stream()) {
+          // Bun's slice end is exclusive and turns into a `Range: bytes=start-end` header.
+          const file = client.file(key);
+          const source = range ? file.slice(range.start, range.end + 1) : file;
+          for await (const chunk of source.stream()) {
             yield chunk;
           }
         },

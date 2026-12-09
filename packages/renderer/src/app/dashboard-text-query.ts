@@ -5,11 +5,11 @@ import type {
 import { NAV_ICON_KEYS } from "@cosmicdrift/kumiko-types/nav-icon";
 import { LIST_BADGE_TONES } from "@cosmicdrift/kumiko-types/screen";
 import { isOneOf } from "@cosmicdrift/kumiko-types/type-guards";
-import { isDashboardI18nText } from "../app/dashboard-text.ts";
 import { isRecord } from "../headless/is-record.ts";
+import { isDashboardI18nText } from "./dashboard-text.ts";
 
 // A query answers untyped JSON: one guard per block kind, so a malformed block is dropped
-// instead of crashing the panel. Same rules as the web panel, which keeps its guards in the DOM-bound file.
+// instead of crashing the panel.
 
 type RawBlock = Readonly<Record<string, unknown>>;
 

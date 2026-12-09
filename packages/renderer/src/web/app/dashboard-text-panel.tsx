@@ -4,15 +4,14 @@ import type {
   DashboardTextListItem,
   DashboardTextPanel,
 } from "@cosmicdrift/kumiko-framework/ui-types";
-import { NAV_ICON_KEYS } from "@cosmicdrift/kumiko-types/nav-icon";
-import { LIST_BADGE_TONES, type ListBadgeTone } from "@cosmicdrift/kumiko-types/screen";
-import { isOneOf } from "@cosmicdrift/kumiko-types/type-guards";
+import type { NAV_ICON_KEYS } from "@cosmicdrift/kumiko-types/nav-icon";
+import type { ListBadgeTone } from "@cosmicdrift/kumiko-types/screen";
 import type { ReactNode } from "react";
 import { isDashboardI18nText, resolveDashboardText } from "../../app/dashboard-text.ts";
+import { readQueryBlocks } from "../../app/dashboard-text-query.ts";
 import { withOccurrenceKeys } from "../../app/occurrence-keys.ts";
 import { navigateTargetAllows } from "../../app/screen-access.ts";
 import type { Translate } from "../../headless/index.ts";
-import { isRecord } from "../../headless/is-record.ts";
 import {
   extensionSectionName,
   lastSegment,
@@ -40,16 +39,6 @@ import {
   useReportPanelLoaded,
 } from "./dashboard-shared.tsx";
 
-function isTextListItem(value: unknown): value is DashboardTextListItem {
-  if (isDashboardText(value)) return true;
-  if (!isRecord(value) || !isDashboardText(value["text"])) return false;
-  const { icon, tone } = value;
-  return (
-    (icon === undefined || isOneOf(NAV_ICON_KEYS, icon)) &&
-    (tone === undefined || isOneOf(LIST_BADGE_TONES, tone))
-  );
-}
-
 function listItemParts(item: DashboardTextListItem): {
   readonly text: DashboardText;
   readonly icon?: (typeof NAV_ICON_KEYS)[number];
@@ -58,68 +47,7 @@ function listItemParts(item: DashboardTextListItem): {
   return typeof item === "string" || isDashboardI18nText(item) ? { text: item } : item;
 }
 
-function isDashboardText(value: unknown): value is DashboardText {
-  return typeof value === "string" || isDashboardI18nText(value);
-}
-
-function isRoleList(value: unknown): value is readonly string[] {
-  return Array.isArray(value) && value.every((role) => typeof role === "string");
-}
-
 type ParagraphBlock = Extract<DashboardTextBlock, { readonly kind: "paragraph" }>;
-
-type RawBlock = Readonly<Record<string, unknown>>;
-
-function readParagraphBlock(raw: RawBlock): DashboardTextBlock | undefined {
-  const { text, emphasis } = raw;
-  if (!isDashboardText(text)) return undefined;
-  return {
-    kind: "paragraph",
-    text,
-    ...((emphasis === "muted" || emphasis === "strong" || emphasis === "lead") && { emphasis }),
-  };
-}
-
-function readLinkBlock(raw: RawBlock): DashboardTextBlock | undefined {
-  const { text, screen, roles } = raw;
-  if (!isDashboardText(text) || typeof screen !== "string" || screen === "") return undefined;
-  return { kind: "link", text, screen, ...(isRoleList(roles) && { roles }) };
-}
-
-// A query answers untyped JSON: one guard per block kind, so a malformed block is dropped
-// instead of crashing the panel.
-const QUERY_BLOCK_READERS: Readonly<
-  Record<DashboardTextBlock["kind"], (raw: RawBlock) => DashboardTextBlock | undefined>
-> = {
-  heading: ({ text }) => (isDashboardText(text) ? { kind: "heading", text } : undefined),
-  hint: ({ text }) => (isDashboardText(text) ? { kind: "hint", text } : undefined),
-  paragraph: readParagraphBlock,
-  list: ({ items }) =>
-    Array.isArray(items) && items.every(isTextListItem) ? { kind: "list", items } : undefined,
-  code: ({ code }) => (typeof code === "string" ? { kind: "code", code } : undefined),
-  link: readLinkBlock,
-};
-
-function isBlockKind(value: unknown): value is DashboardTextBlock["kind"] {
-  return typeof value === "string" && Object.hasOwn(QUERY_BLOCK_READERS, value);
-}
-
-function readQueryBlock(raw: unknown): DashboardTextBlock | undefined {
-  if (!isRecord(raw) || !isBlockKind(raw["kind"])) return undefined;
-  return QUERY_BLOCK_READERS[raw["kind"]](raw);
-}
-
-function readQueryBlocks(
-  data: unknown,
-  key: "blocks" | "narrowBlocks",
-): readonly DashboardTextBlock[] {
-  const blocks = isRecord(data) ? data[key] : undefined;
-  if (!Array.isArray(blocks)) return [];
-  return blocks.flatMap((raw) => {
-    const block = readQueryBlock(raw);
-    return block === undefined ? [] : [block];
-  });
-}
 
 function resolveBlockText(
   text: DashboardText,

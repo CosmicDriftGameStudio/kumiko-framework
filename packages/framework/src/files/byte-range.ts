@@ -25,7 +25,7 @@ export function parseByteRange(header: string | undefined, size: number): ByteRa
   return { kind: "partial", start, end };
 }
 
-/** Keeps bytes [start, end] (inclusive) of a stream; cancels the source once the range is served. */
+/** Fallback for sources that cannot seek: keeps bytes [start, end] (inclusive), cancels the source once served. */
 export function sliceByteStream(
   source: ReadableStream<Uint8Array>,
   start: number,

@@ -106,3 +106,39 @@ describe("GET /api/files/:id content type", () => {
     expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
   });
 });
+
+describe("GET /api/files/:id byte ranges with a provider that ignores ranges", () => {
+  let legacyStack: TestStack;
+  let legacyToken: string;
+
+  beforeAll(async () => {
+    const { readsByteRanges: _declared, ...inMemory } = createInMemoryFileProvider();
+    legacyStack = await setupTestStack({
+      features: [],
+      files: { storageProvider: { ...inMemory, readStream: (key) => inMemory.readStream(key) } },
+    });
+    legacyToken = await legacyStack.jwt.sign(TestUsers.admin);
+  });
+
+  afterAll(async () => {
+    await legacyStack.cleanup();
+  });
+
+  test("206 still carries the requested bytes", async () => {
+    const formData = new FormData();
+    formData.append("file", new File([Buffer.from(bytes)], "clip.mp3", { type: "audio/mpeg" }));
+    const created = await legacyStack.app.request("/api/files", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${legacyToken}` },
+      body: formData,
+    });
+    const { id } = (await created.json()) as { id: string };
+    const res = await legacyStack.app.request(`/api/files/${id}`, {
+      headers: { Authorization: `Bearer ${legacyToken}`, Range: "bytes=10-19" },
+    });
+    expect(res.status).toBe(206);
+    expect(Array.from(new Uint8Array(await res.arrayBuffer()))).toEqual(
+      Array.from(bytes.subarray(10, 20)),
+    );
+  });
+});

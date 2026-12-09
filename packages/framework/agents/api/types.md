@@ -4522,11 +4522,16 @@ type FileStorageProvider = {
   write(key: string, data: Uint8Array, mimeType?: string): Promise<void>;
   writeStream(key: string, source: AsyncIterable<Uint8Array>, options?: WriteStreamOptions): Promise<void>;
   read(key: string): Promise<Uint8Array>;
-  readStream(key: string): AsyncIterable<Uint8Array>;
+  readsByteRanges?: true;
+  readStream(key: string, range?: ReadStreamRange): AsyncIterable<Uint8Array>;
   delete(key: string): Promise<void>;
   exists(key: string): Promise<boolean>;
   list(prefix: string): Promise<string[]>;
   getSignedUrl?(key: string, expiresInSeconds: number, options?: SignedUrlOptions): Promise<string>;
+};
+type ReadStreamRange = {
+  start: number;
+  end: number;
 };
 type SignedUrlOptions = {
   contentDisposition?: string;

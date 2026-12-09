@@ -563,8 +563,15 @@ export function createFileRoutes(options: FileRoutesOptions): Hono {
     extraHeaders: Readonly<Record<string, string>> = {},
   ): Promise<Response> {
     const storageProvider = await options.resolveProvider(fileRef.tenantId);
+    const range = parseByteRange(rangeHeader, fileRef.size);
+    // Ranged requests sniff from a separate prefix read so the provider never streams the bytes
+    // before `range.start`; an empty object has no valid range to ask for.
+    const sniffRange =
+      range.kind === "full" || fileRef.size === 0 || storageProvider.readsByteRanges !== true
+        ? undefined
+        : { start: 0, end: Math.min(SNIFF_PREFIX_BYTE_COUNT, fileRef.size) - 1 };
     const { prefix, body } = await readStreamWithPrefix(
-      storageProvider.readStream(fileRef.storageKey),
+      storageProvider.readStream(fileRef.storageKey, sniffRange),
       SNIFF_PREFIX_BYTE_COUNT,
     );
     // The stored mimeType is client-declared (file.type off the upload) and
@@ -581,7 +588,6 @@ export function createFileRoutes(options: FileRoutesOptions): Hono {
       "X-Content-Type-Options": "nosniff",
       ...extraHeaders,
     };
-    const range = parseByteRange(rangeHeader, fileRef.size);
     if (range.kind === "unsatisfiable") {
       await body.cancel();
       return new Response(null, {
@@ -590,7 +596,18 @@ export function createFileRoutes(options: FileRoutesOptions): Hono {
       });
     }
     if (range.kind === "partial") {
-      return new Response(sliceByteStream(body, range.start, range.end), {
+      let rangeBody: ReadableStream<Uint8Array>;
+      if (storageProvider.readsByteRanges === true) {
+        await body.cancel();
+        const ranged = await readStreamWithPrefix(
+          storageProvider.readStream(fileRef.storageKey, { start: range.start, end: range.end }),
+          0,
+        );
+        rangeBody = ranged.body;
+      } else {
+        rangeBody = sliceByteStream(body, range.start, range.end);
+      }
+      return new Response(rangeBody, {
         status: 206,
         headers: {
           ...baseHeaders,

@@ -19,6 +19,7 @@ export type FileMetadata = {
 
 export type {
   FileStorageProvider,
+  ReadStreamRange,
   SignedUrlOptions,
   WriteStreamOptions,
 } from "@cosmicdrift/kumiko-types/file-storage-provider-types";
