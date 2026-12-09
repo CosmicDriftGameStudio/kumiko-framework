@@ -1,17 +1,17 @@
 import type { ProjectionListScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import { useCallback, useMemo, useState } from "react";
 import type { Translate } from "../headless/index.ts";
-import { type ListUrlStateApi, useListUrlState } from "../hooks/use-list-url-state.ts";
+import type { ListUrlStateApi } from "../hooks/use-list-url-state.ts";
 import {
   buildFilterPayload,
   mergeReferenceFacetOptions,
-  normalizeDefaultFilters,
   resolveProjectionFacetSpecs,
 } from "./list-facets.ts";
 import { namedFilterSort } from "./named-filter-facet.ts";
 import type { synthesizeProjectionEntity } from "./projection-list-shim.ts";
 import { type ReferenceFacetState, withReferenceFacetState } from "./reference-facet-bridge.tsx";
 import { buildListQueryPayload } from "./screen-shared.tsx";
+import { useNamedFilterUrlState } from "./use-named-filter-url-state.ts";
 import { useProjectionDateRange } from "./use-projection-date-range.ts";
 
 type ProjectionListQueryInput = {
@@ -46,20 +46,7 @@ function resolveActiveSort(
 export function useProjectionListQuery(input: ProjectionListQueryInput) {
   const { screen, featureName, effectiveTranslate, entity, searchable, sortable, paginated } =
     input;
-  // A default named filter is active while the URL names none; the hook drops author defaults only for a
-  // URL-named filter, so drop them here too or the UI would show a choice the query never sends.
-  const defaultFilters = useMemo(
-    () =>
-      screen.defaultNamedFilter === undefined
-        ? normalizeDefaultFilters(screen.defaultFilters)
-        : normalizeDefaultFilters(undefined),
-    [screen.defaultFilters, screen.defaultNamedFilter],
-  );
-  const urlState = useListUrlState(screen.id, defaultFilters);
-  const activeNamedFilter =
-    screen.namedFilters === undefined
-      ? undefined
-      : (urlState.namedFilter ?? screen.defaultNamedFilter);
+  const { urlState, defaultFilters, activeNamedFilter } = useNamedFilterUrlState(screen);
   // Gated on the derived capability, not just on whether URL-state happens to
   // carry a value — a stale/hand-crafted URL (?…q=x on a non-searchable
   // screen) must not smuggle a param the query's Zod schema doesn't accept.

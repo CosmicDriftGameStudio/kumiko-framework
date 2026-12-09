@@ -161,7 +161,7 @@ export function buildNamedFilterEmpty(
   search: string,
   otherNarrowing: boolean,
   translate: Translate,
-  onReset: () => void,
+  onReset: (() => void) | undefined,
 ): NamedFilterEmptyContent | undefined {
   const emptyState = allRefs?.find((ref) => ref.id === activeNamedFilter)?.emptyState;
   if (emptyState === undefined || otherNarrowing || search.trim() !== "") return undefined;
@@ -178,6 +178,6 @@ export function buildNamedFilterEmpty(
                 translate(description, params),
             },
           })),
-    onReset,
+    ...(onReset !== undefined && { onReset }),
   };
 }

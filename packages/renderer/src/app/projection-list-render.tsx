@@ -15,6 +15,7 @@ import {
   projectionLeadProps,
 } from "./projection-list-render-props.ts";
 import { QueryErrorBanner } from "./query-state-banners.tsx";
+import { namedFilterResetOf } from "./use-named-filter-url-state.ts";
 import type { useProjectionListActions } from "./use-projection-list-actions.ts";
 import type { useProjectionListData } from "./use-projection-list-data.ts";
 import type { useProjectionListDefinitions } from "./use-projection-list-definitions.ts";
@@ -85,7 +86,7 @@ export function renderProjectionList(model: ProjectionListRenderModel): ReactNod
         query.activeSearch,
         query.facetNarrowing,
         effectiveTranslate,
-        () => urlState.setNamedFilter(undefined),
+        namedFilterResetOf(urlState),
       )}
       {...projectionLeadProps(
         screen,

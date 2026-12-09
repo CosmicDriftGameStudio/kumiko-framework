@@ -1085,7 +1085,7 @@ describe("KumikoScreen", () => {
     const dispatcher = makeDispatcher({
       query: async (_type: string, payload: unknown) => {
         queryPayloads.push(payload);
-        return { isSuccess: true, data: { reason: "x", note: "aus load" } };
+        return { isSuccess: true, data: { reason: "aus load reason", note: "aus load" } };
       },
     });
     // biome-ignore lint/correctness/noComponentHookFactories: closes over the describe-local leaseScreen; defined once per test run, never during a render
@@ -1121,7 +1121,7 @@ describe("KumikoScreen", () => {
     );
     fireEvent.click(screen.getByTestId("open-lease-note"));
     await waitFor(() => expect(inputValue("note")).toBe("aus load"));
-    expect(inputValue("reason")).toBe("x");
+    expect(inputValue("reason")).toBe("aus load reason");
     expect(queryPayloads[0]).toEqual({ leaseId: "L1", reason: "x", note: "from-handoff" });
     expect(screen.queryByTestId("render-edit-form")).not.toBeNull();
   });

@@ -5,6 +5,7 @@ import type { ListUrlStateApi } from "../hooks/use-list-url-state.ts";
 import type { FacetCountQuery } from "./facet-count-bridge.tsx";
 import { buildNamedFilterCountQueries, buildNamedFilterEmpty } from "./named-filter-facet.ts";
 import type { RangeFilter } from "./use-entity-range-facets.ts";
+import { namedFilterResetOf } from "./use-named-filter-url-state.ts";
 
 /** The count requests and the empty text an entityList derives from its named filters. */
 export function useNamedFilterQueue({
@@ -46,7 +47,7 @@ export function useNamedFilterQueue({
     urlState.q,
     otherNarrowing,
     translate,
-    () => urlState.setNamedFilter(undefined),
+    namedFilterResetOf(urlState),
   );
   return { namedFilterCountQueries, namedFilterEmpty };
 }
