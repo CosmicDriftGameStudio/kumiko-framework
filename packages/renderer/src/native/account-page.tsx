@@ -1,7 +1,10 @@
 import type { ReactNode } from "react";
 import { ScrollView, View } from "react-native";
+import { useAppFeatures } from "../app/app-features-context.tsx";
 import { useNav } from "../app/nav.tsx";
+import { navigateTargetAllows } from "../app/screen-access.ts";
 import { workspaceLabel } from "../app/workspace-access.ts";
+import { useUserRoles } from "../context/user-roles-context.tsx";
 import { useTranslation } from "../index.ts";
 import { useAccount, type WorkspaceChoice } from "./account-context.ts";
 import { AccountSummaryHeader } from "./account-row.tsx";
@@ -40,7 +43,12 @@ export function AccountPage(): ReactNode {
   const styles = useThemedStyles(shellStyles);
   const home = useThemedStyles(homeStyles);
   const nav = useNav();
+  const features = useAppFeatures();
+  const roles = useUserRoles();
   if (account === undefined) return null;
+  const entries = account.entries.filter((entry) =>
+    navigateTargetAllows({ screen: entry.screenId }, features, roles),
+  );
   return (
     <ScrollView
       testID="account-page"
@@ -51,10 +59,10 @@ export function AccountPage(): ReactNode {
       {account.workspaceChoice === undefined ? null : (
         <WorkspaceSection {...account.workspaceChoice} />
       )}
-      {account.entries.length === 0 ? null : (
+      {entries.length === 0 ? null : (
         <View testID="account-entries">
           <Group title={undefined}>
-            {account.entries.map((entry, index) => (
+            {entries.map((entry, index) => (
               <Row
                 key={entry.screenId}
                 testID={`account-entry-${entry.screenId}`}

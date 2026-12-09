@@ -134,6 +134,7 @@ describe("second factor", () => {
     const user = await passwordStep();
     await user.click(await screen.findByTestId("mfa-restart"));
     screen.getByTestId("login-email");
+    expect(screen.getByTestId("login-password")).toHaveProperty("value", "");
   });
 
   test("a missing second factor sends to the web and never sets up on the device", async () => {

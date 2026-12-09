@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { ReactElement } from "react";
+import type { FeatureSchema } from "../../app/feature-schema.ts";
 import type { NavApi, NavTarget } from "../../app/nav.tsx";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
-import { NavProvider } from "../../index.ts";
+import { AppFeaturesProvider, NavProvider, UserRolesProvider } from "../../index.ts";
 import { cleanup, fireEvent, render, screen } from "../../web/__tests__/test-utils.tsx";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 
@@ -15,7 +16,27 @@ type AccountEntry = import("../account-context.ts").AccountEntry;
 
 afterEach(cleanup);
 
-function page(entries: readonly AccountEntry[], navigations: NavTarget[]): ReactElement {
+const gated: FeatureSchema = {
+  featureName: "demo",
+  entities: {},
+  screens: [
+    { id: "demo:screen:profile", type: "dashboard", panels: [] },
+    { id: "demo:screen:privacy-center", type: "dashboard", panels: [] },
+    {
+      id: "demo:screen:admin-only",
+      type: "dashboard",
+      panels: [],
+      access: { roles: ["Admin"] },
+    },
+  ],
+  navs: [],
+};
+
+function page(
+  entries: readonly AccountEntry[],
+  navigations: NavTarget[],
+  roles: readonly string[] = [],
+): ReactElement {
   const nav: NavApi = {
     route: undefined,
     navigate: (target) => {
@@ -37,7 +58,11 @@ function page(entries: readonly AccountEntry[], navigations: NavTarget[]): React
             onSignOut: () => {},
           }}
         >
-          <AccountPage />
+          <AppFeaturesProvider features={[gated]}>
+            <UserRolesProvider roles={roles}>
+              <AccountPage />
+            </UserRolesProvider>
+          </AppFeaturesProvider>
         </AccountContext>
       </NavProvider>
     </LocaleProvider>
@@ -61,6 +86,19 @@ describe("account page entries", () => {
     fireEvent.click(screen.getByTestId("account-entry-privacy-center"));
     expect(navigations).toEqual([{ screenId: "privacy-center" }]);
     screen.getByTestId("sign-out");
+  });
+
+  test("an entry whose screen the user may not open is left out", () => {
+    const entries = [
+      { screenId: "profile", label: "Profile" },
+      { screenId: "admin-only", label: "Admin" },
+    ];
+    const { unmount } = render(page(entries, [], ["User"]));
+    screen.getByTestId("account-entry-profile");
+    expect(screen.queryByTestId("account-entry-admin-only")).toBeNull();
+    unmount();
+    render(page(entries, [], ["Admin"]));
+    screen.getByTestId("account-entry-admin-only");
   });
 
   test("without entries the page has no entry group", () => {

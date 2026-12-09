@@ -63,6 +63,10 @@ export function SignInPage({
     }
     submitting.current = false;
     setBusy(false);
+    if (outcome.kind === "mfa-required" || outcome.kind === "mfa-setup-required") {
+      // The password has done its job; keep it out of memory while the second step is open.
+      setPassword("");
+    }
     if (outcome.kind === "mfa-required") {
       setStep({ kind: "mfa-code", challengeToken: outcome.challengeToken });
     } else if (outcome.kind === "mfa-setup-required") {
