@@ -22,7 +22,8 @@ export type NamedFilterEmptyContent = {
     readonly query: string;
     readonly describe: (params: Readonly<Record<string, unknown>>) => string;
   };
-  readonly onReset: () => void;
+  /** Absent while only the screen default applies: removing it would bring it straight back. */
+  readonly onReset?: () => void;
 };
 
 function isParamsRecord(value: unknown): value is Readonly<Record<string, unknown>> {
@@ -86,13 +87,15 @@ export function ListEmptyStateBody({
     return (
       <>
         <NamedFilterEmptyText content={namedFilterEmpty} />
-        <Button
-          variant="secondary"
-          onClick={namedFilterEmpty.onReset}
-          testId="render-list-empty-reset-filter"
-        >
-          {translate("kumiko.list.empty.resetFilter")}
-        </Button>
+        {namedFilterEmpty.onReset !== undefined && (
+          <Button
+            variant="secondary"
+            onClick={namedFilterEmpty.onReset}
+            testId="render-list-empty-reset-filter"
+          >
+            {translate("kumiko.list.empty.resetFilter")}
+          </Button>
+        )}
       </>
     );
   }

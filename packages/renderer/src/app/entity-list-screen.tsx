@@ -23,7 +23,6 @@ import { useUserRoles } from "../context/user-roles-context.tsx";
 import { rendererWarn } from "../dev-console.ts";
 import type { ListRowViewModel, Translate } from "../headless/index.ts";
 import { computeRelatedListSectionViewModel } from "../headless/index.ts";
-import { useListUrlState } from "../hooks/use-list-url-state.ts";
 import { useTranslation } from "../i18n.tsx";
 import { type DataTableFacet, type DataTableRowAction, usePrimitives } from "../primitives.tsx";
 import { screenFillsHeight } from "../screen-fills-height.ts";
@@ -41,11 +40,7 @@ import {
   isListNarrowed,
   useListEmptyContent,
 } from "./list-empty-content.ts";
-import {
-  buildEntityFilterFacets,
-  mergeReferenceFacetOptions,
-  normalizeDefaultFilters,
-} from "./list-facets.ts";
+import { buildEntityFilterFacets, mergeReferenceFacetOptions } from "./list-facets.ts";
 import { translatedSortOptionProps } from "./list-sort-options.ts";
 import {
   buildNamedFilterFacet,
@@ -91,6 +86,7 @@ import { useEntityRangeFacets } from "./use-entity-range-facets.ts";
 import { useFacetCounts } from "./use-facet-counts.ts";
 import { useGatedToolbarActions } from "./use-gated-toolbar-actions.tsx";
 import { useNamedFilterQueue } from "./use-named-filter-queue.ts";
+import { useNamedFilterUrlState } from "./use-named-filter-url-state.ts";
 import { listPager, useScreenListRows } from "./use-screen-list-rows.ts";
 import { useScreenListTable } from "./use-screen-list-table.ts";
 
@@ -541,21 +537,7 @@ function EntityListBody({
   // lists on the same route do not fight over the same query keys. The default
   // sort from the screen definition only wins when the URL has no sort:
   // author default vs user choice.
-  // A default named filter is active while the URL names none; the hook drops author defaults only for a
-  // URL-named filter, so drop them here too or the UI would show a choice the query never sends.
-  const defaultFilters = useMemo(
-    () =>
-      screen.defaultNamedFilter === undefined
-        ? normalizeDefaultFilters(screen.defaultFilters)
-        : normalizeDefaultFilters(undefined),
-    [screen.defaultFilters, screen.defaultNamedFilter],
-  );
-  const urlState = useListUrlState(screen.id, defaultFilters);
-  // Gated on the screen offering named filters, so a stale URL cannot send a param the list rejects.
-  const activeNamedFilter =
-    screen.namedFilters === undefined
-      ? undefined
-      : (urlState.namedFilter ?? screen.defaultNamedFilter);
+  const { urlState, defaultFilters, activeNamedFilter } = useNamedFilterUrlState(screen);
   const limit = urlState.pageSize ?? screen.pageSize ?? 50;
   const paginationMode = screen.pagination ?? "pages";
   const usePager = paginationMode === "pages";
