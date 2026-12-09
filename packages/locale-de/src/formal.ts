@@ -354,6 +354,9 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "pat.created.hint":
     "Kopieren Sie diesen Token jetzt. Aus Sicherheitsgründen wird er nur dieses eine Mal angezeigt.",
   "kumiko.list.empty.hint": "Legen Sie den ersten an, um loszulegen.",
+  "kumiko.list.no-results.hint":
+    "Prüfen Sie die Schreibweise oder versuchen Sie einen anderen Begriff.",
+  "kumiko.form.discard.unsavedBody": "Ihre Änderungen gehen verloren.",
   "kumiko.dashboard.record.missing":
     "Öffnen Sie diese Seite über einen Datensatz, um das Dashboard zu sehen.",
   "kumiko.screen-access-denied.title": "Sie haben keinen Zugriff auf diese Seite.",

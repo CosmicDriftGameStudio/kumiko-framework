@@ -360,6 +360,26 @@ describe("check.run — subtree import rules", () => {
     ]);
   });
 
+  test("native-android follows the native import rules; native may not import it", async () => {
+    expect(
+      await violationsFor({
+        "native-android/a.ts": 'import { x } from "expo-symbols";\n',
+        "native-android/b.ts": 'import type { X } from "../web/index.ts";\n',
+        "native-android/c.ts": "export const c = (xs: number[]) => xs.toReversed();\n",
+        "native-android/ok.ts":
+          'import { View } from "react-native";\nimport type { C } from "../native/system-controls.ts";\n',
+        "native/d.ts": 'import { x } from "../native-android/index.ts";\n',
+        "native/e.ts": 'import { x } from "@cosmicdrift/kumiko-renderer/native-android";\n',
+      }),
+    ).toEqual([
+      "packages/renderer/src/native-android/a.ts",
+      "packages/renderer/src/native-android/b.ts",
+      "packages/renderer/src/native-android/c.ts",
+      "packages/renderer/src/native/d.ts",
+      "packages/renderer/src/native/e.ts",
+    ]);
+  });
+
   test("Expo imports outside native are not this rule's business", async () => {
     expect(await violationsFor({ "app/x.ts": 'import { x } from "expo-constants";\n' })).toEqual(
       [],

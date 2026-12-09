@@ -1,0 +1,162 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import type { ReactNode } from "react";
+import type { DataTableProps } from "../../primitives.tsx";
+import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
+import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
+
+mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
+
+await import("../test-setup/react-native-web-alias.ts");
+const { Animated, Platform } = await import("react-native");
+const { NativeDataTable } = await import("../data-table.tsx");
+const { Row } = await import("../home-parts.tsx");
+const { CollapsingTitleContext } = await import("../collapsing-title.tsx");
+const { NativeButton } = await import("../button.tsx");
+const { NativeDialog } = await import("../dialog.tsx");
+const { NativeBanner } = await import("../banner.tsx");
+const { ToolbarActionView } = await import("../../components/render-list-toolbar-action.tsx");
+const { ScreenTitleContext } = await import("../screen-title-context.ts");
+const { ScreenHeaderContext } = await import("../screen-header.ts");
+const { InsetListContext } = await import("../detail-section-context.ts");
+const { COLORS } = await import("../palette.ts");
+const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
+
+afterEach(cleanup);
+
+const originalOs = Platform.OS;
+function useOs(os: "android" | "ios"): void {
+  beforeEach(() => {
+    Object.defineProperty(Platform, "OS", { value: os, configurable: true });
+  });
+  afterEach(() => {
+    Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
+  });
+}
+
+const CHEVRON = "›";
+const LIST_TITLE = "Leases";
+
+const openableList: DataTableProps = {
+  columns: LEASE_COLUMNS,
+  rows: LEASE_ROWS,
+  testId: "leases",
+  toolbarTitle: LIST_TITLE,
+  onRowClick: () => {},
+};
+
+function ScreenList({ props }: { readonly props: DataTableProps }): ReactNode {
+  return (
+    <InsetListContext value>
+      <ScreenTitleContext value={LIST_TITLE}>
+        <ScreenHeaderContext value={{ setSpec: () => {}, enableLargeTitle: () => {} }}>
+          <CollapsingTitleContext
+            value={{ scrollY: new Animated.Value(0), title: LIST_TITLE, setActive: () => {} }}
+          >
+            <NativeDataTable {...props} />
+          </CollapsingTitleContext>
+        </ScreenHeaderContext>
+      </ScreenTitleContext>
+    </InsetListContext>
+  );
+}
+
+function hexRgb(hex: string): string {
+  const digits = hex.replace("#", "");
+  return [0, 2, 4].map((at) => Number.parseInt(digits.slice(at, at + 2), 16)).join(",");
+}
+
+function rgbOf(css: string): string {
+  return (css.match(/\d+(\.\d+)?/g) ?? []).slice(0, 3).join(",");
+}
+
+function sitsOnCard(element: HTMLElement): boolean {
+  for (let node = element.parentElement; node !== null; node = node.parentElement) {
+    if (rgbOf(getComputedStyle(node).backgroundColor) === hexRgb(COLORS.card)) return true;
+  }
+  return false;
+}
+
+describe("on Android", () => {
+  useOs("android");
+
+  test("an openable list row has no chevron", () => {
+    render(<ScreenList props={openableList} />);
+    screen.getByTestId("row-l1");
+    expect(screen.queryByText(CHEVRON)).toBeNull();
+  });
+
+  test("a home navigation row has no chevron but keeps its trailing figure", () => {
+    render(<Row label="Leases" testID="home-row" ruled={false} onPress={() => {}} trailing="12" />);
+    screen.getByText("Leases");
+    screen.getByText("12");
+    expect(screen.queryByText(CHEVRON)).toBeNull();
+  });
+
+  test("an empty list shows its text on the page, centred, light and in the variant colour", () => {
+    render(<ScreenList props={{ ...openableList, rows: [] }} />);
+    const text = screen.getByText("No entries.");
+    expect(sitsOnCard(text)).toBe(false);
+    const style = getComputedStyle(text);
+    expect(style.fontWeight).toBe("400");
+    expect(style.textAlign).toBe("center");
+    expect(rgbOf(style.color)).toBe(hexRgb(COLORS.mutedForeground));
+  });
+
+  test("an empty list offers its create action as a filled button, not bare text on the page", () => {
+    render(
+      <ScreenList
+        props={{
+          ...openableList,
+          rows: [],
+          toolbarEnd: (
+            <ToolbarActionView
+              action={{ id: "create", label: "New lease", style: "primary", onTrigger: () => {} }}
+              Button={NativeButton}
+              Dialog={NativeDialog}
+              Banner={NativeBanner}
+            />
+          ),
+        }}
+      />,
+    );
+    const button = screen.getByTestId("list-empty-create");
+    expect(rgbOf(getComputedStyle(button).backgroundColor)).toBe(hexRgb(COLORS.primary));
+    expect(rgbOf(getComputedStyle(screen.getByText("New lease")).color)).toBe(
+      hexRgb(COLORS.primaryForeground),
+    );
+  });
+
+  test("an empty grouped list also leaves its text off the card", () => {
+    render(
+      <ScreenList
+        props={{
+          ...openableList,
+          rows: [],
+          serverGroups: {
+            field: "status",
+            groups: [],
+            totalCount: 0,
+            onToggle: () => {},
+            onLoadMore: () => {},
+            onHeaderVisible: () => {},
+          },
+        }}
+      />,
+    );
+    expect(sitsOnCard(screen.getByText("No entries."))).toBe(false);
+  });
+});
+
+describe("on iOS", () => {
+  useOs("ios");
+
+  test("an openable list row and a home navigation row keep their chevron", () => {
+    render(
+      <>
+        <NativeDataTable {...openableList} />
+        <Row label="Leases" testID="home-row" ruled={false} onPress={() => {}} />
+      </>,
+    );
+    expect(screen.getAllByText(CHEVRON).length).toBe(LEASE_ROWS.length + 1);
+  });
+});

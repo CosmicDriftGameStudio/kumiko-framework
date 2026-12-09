@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type {
   DashboardScreenDefinition,
   EntityEditScreenDefinition,
@@ -28,6 +28,8 @@ const { homeDashboardOf } = await import("../home-groups.ts");
 const { GapBoardContext } = await import("../shell-shared.ts");
 const { createGapBoard } = await import("../gaps.ts");
 const { ScreenHeaderContext } = await import("../screen-header.ts");
+const { Platform } = await import("react-native");
+const { finishModalCloseAnimation } = await import("./modal-animation.ts");
 
 afterEach(cleanup);
 
@@ -143,7 +145,12 @@ const dispatcher = createMockDispatcher({
 
 type Specs = { search?: { onChangeText: (text: string) => void }; buttons?: readonly unknown[] }[];
 
-function startPage(navigations: unknown[], specs: Specs, withDashboard: boolean): ReactElement {
+function startPage(
+  navigations: unknown[],
+  specs: Specs,
+  withDashboard: boolean,
+  menuNodes: readonly NavNode[] = nodes,
+): ReactElement {
   const nav: NavApi = {
     route: undefined,
     navigate: (target) => {
@@ -169,7 +176,7 @@ function startPage(navigations: unknown[], specs: Specs, withDashboard: boolean)
                 }}
               >
                 <HomeList
-                  nodes={nodes}
+                  nodes={menuNodes}
                   features={app.features}
                   homeDashboard={
                     withDashboard ? homeDashboardOf(nodes, app, (label) => label) : undefined
@@ -238,5 +245,75 @@ describe("HomeList start page", () => {
 
     specs.at(-1)?.search?.onChangeText("zzz");
     await waitFor(() => screen.getByTestId("home-search-empty"));
+  });
+});
+
+describe("HomeList start page on Android", () => {
+  const originalOs = Platform.OS;
+  beforeEach(() => {
+    Object.defineProperty(Platform, "OS", { value: "android", configurable: true });
+  });
+  afterEach(() => {
+    Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
+  });
+
+  test("the search is a pill above the cards, not a field in the header, and the plus leaves the bar", () => {
+    const specs: Specs = [];
+    render(startPage([], specs, false));
+    screen.getByTestId("sidebar-search");
+    expect(specs).toEqual([]);
+  });
+
+  test("the pill opens a full-page search with the menu below; a hit opens and closes it, back closes it", async () => {
+    const navigations: unknown[] = [];
+    render(startPage(navigations, [], false));
+    expect(screen.queryByTestId("android-page")).toBeNull();
+    fireEvent.click(screen.getByTestId("sidebar-search"));
+    screen.getByTestId("android-page");
+    // The menu entries stand on the page as well as on the start page behind it.
+    expect(screen.getAllByTestId("nav-ops:nav:tickets")).toHaveLength(2);
+
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "printer" } });
+    await waitFor(() => screen.getByTestId("search-hit-ops:nav:tickets-t-1"));
+    fireEvent.click(screen.getByTestId("search-hit-ops:nav:tickets-t-1"));
+    expect(navigations.at(-1)).toMatchObject({ entity: "ticket", id: "t-1" });
+    await finishModalCloseAnimation();
+    expect(screen.queryByTestId("android-page")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("sidebar-search"));
+    screen.getByTestId("android-page");
+    fireEvent.click(screen.getByTestId("android-page-back"));
+    await finishModalCloseAnimation();
+    expect(screen.queryByTestId("android-page")).toBeNull();
+  });
+
+  test("several create targets open a list of them from the floating button", () => {
+    const navigations: unknown[] = [];
+    render(startPage(navigations, [], false));
+    expect(screen.queryByTestId("fab-target-create:ticket-edit")).toBeNull();
+    fireEvent.click(screen.getByTestId("fab"));
+    expect(screen.getByTestId("fab-target-create:note-edit").textContent).toContain("New note");
+    fireEvent.click(screen.getByTestId("fab-target-create:ticket-edit"));
+    expect(navigations.at(-1)).toMatchObject({ screenId: "ticket-edit" });
+  });
+
+  test("with the floating button the scrolling menu keeps room below its last row", () => {
+    render(startPage([], [], false));
+    screen.getByTestId("fab");
+    const content = screen.getByTestId("nav-list").firstElementChild;
+    expect(content === null ? "" : getComputedStyle(content).paddingBottom).toBe("96px");
+  });
+
+  test("a single create target opens at once", () => {
+    const navigations: unknown[] = [];
+    render(
+      startPage(navigations, [], false, [
+        node("overview", "Overview", true),
+        node("tickets", "Tickets"),
+      ]),
+    );
+    fireEvent.click(screen.getByTestId("fab"));
+    expect(navigations.at(-1)).toMatchObject({ screenId: "ticket-edit" });
+    expect(screen.queryByTestId("fab-target-create:ticket-edit")).toBeNull();
   });
 });

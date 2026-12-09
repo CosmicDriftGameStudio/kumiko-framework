@@ -26,14 +26,17 @@ export const GroupToggleLookContext = createContext<
 /** Set around an action in the rows at the end of a form: a button there is a full-width text line. */
 export const ActionRowLookContext = createContext(false);
 
+/** Set on Android around an empty state: its buttons are Material 3 filled buttons with fully rounded ends. */
+export const PillButtonLookContext = createContext(false);
+
 export type FieldChrome = {
   readonly shape: FieldShape;
   readonly label: string;
   readonly labelId: string;
   readonly required: boolean;
   readonly hasError: boolean;
-  /** What an empty value reads when it inherits: the grey placeholder in the value area. */
-  readonly placeholder?: string;
+  /** Android: the control is a Material outlined text field instead of a grouped row. */
+  readonly outlined?: boolean;
   /** The row's name carries the "changed" marker, so a changed field keeps its row form. */
   readonly changed?: { readonly testId: string | undefined };
 };

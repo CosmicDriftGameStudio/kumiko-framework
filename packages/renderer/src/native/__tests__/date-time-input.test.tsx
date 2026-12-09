@@ -45,6 +45,11 @@ function FakePicker(props: FakePickerProps): ReactNode {
         aria-label={`pick ${props.mode}`}
         onClick={() => props.onChange(props.mode === "date" ? PICKED_DAY : PICKED_TIME)}
       />
+      <button
+        type="button"
+        aria-label={`keep ${props.mode}`}
+        onClick={() => props.onChange(props.value)}
+      />
     </fieldset>
   );
 }
@@ -269,6 +274,17 @@ describe("timestamp input with a system picker", () => {
     expect(new Date(emitted ?? "").getTime()).toBe(expected.getTime());
   });
 
+  test("confirming the shown day of a stored instant with seconds emits nothing", async () => {
+    const onChange = mock<Emit<string | undefined>>(() => {});
+    render(
+      <WithPicker>
+        <TimestampHarness initial="2026-12-09T06:26:41.512Z" onChange={onChange} />
+      </WithPicker>,
+    );
+    await userEvent.setup().click(screen.getByRole("button", { name: "keep date" }));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   test("a wall-clock value is emitted without an offset", async () => {
     const user = userEvent.setup();
     const onChange = mock<Emit<string | undefined>>(() => {});
@@ -357,6 +373,19 @@ describe("located timestamp input", () => {
     expect(screen.getByRole("combobox", { name: "Time zone" }).textContent).toContain(
       "Europe/Berlin",
     );
+  });
+  test("confirming the shown time of a located instant with seconds emits nothing", async () => {
+    const onChange = mock<Emit<{ readonly at: string; readonly tz: string } | undefined>>(() => {});
+    render(
+      <WithPicker>
+        <LocatedHarness
+          initial={{ at: "2026-06-08T10:00:41", tz: "Europe/Berlin" }}
+          onChange={onChange}
+        />
+      </WithPicker>,
+    );
+    await userEvent.setup().click(screen.getByRole("button", { name: "keep date" }));
+    expect(onChange).not.toHaveBeenCalled();
   });
 });
 

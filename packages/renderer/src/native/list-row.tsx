@@ -1,6 +1,6 @@
 import { cardColumnRoles, cardMetaLines } from "@cosmicdrift/kumiko-framework/ui-types";
 import { type ReactNode, useContext } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { resolveRowActions, resolveRowExpansion } from "../app/data-table-model.ts";
 import {
   EMPTY_VALUE_PLACEHOLDER,
@@ -14,6 +14,7 @@ import {
   detailText,
   isBareBoolean,
   rowStatusTone,
+  rowTitleText,
   statusToneOf,
   timeText,
 } from "./data-table-text.ts";
@@ -21,8 +22,10 @@ import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { useReportGap } from "./placeholders.tsx";
 import { offeredActions } from "./row-actions.ts";
 import { RowDetailContext, type RowDetailEntry } from "./row-detail-store.ts";
+import { initialsOf } from "./row-initials.ts";
 import { RowMenu } from "./row-menu.tsx";
 import { RowOpener } from "./row-opener.tsx";
+import { RowSelectionContext } from "./row-selection.ts";
 import { RowSwipe } from "./row-swipe.tsx";
 import { ScreenIconContext } from "./screen-icon-context.ts";
 import { useSystemControls } from "./system-controls.ts";
@@ -38,6 +41,8 @@ const rowStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
   return StyleSheet.create({
     row: { flexDirection: "row", alignItems: "center" },
+    rowSelected: { backgroundColor: colors.statusActiveSurface },
+    tileRound: { borderRadius: TILE_SIZE / 2 },
     opener: { flex: 1, flexDirection: "row", alignItems: "center", paddingVertical: 10 },
     tile: {
       width: TILE_SIZE,
@@ -47,6 +52,7 @@ const rowStyles = createThemedStyles((colors) => {
       alignItems: "center",
       justifyContent: "center",
     },
+    avatarText: { fontSize: 17, fontWeight: "600", color: "#ffffff", ...font },
     tileDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: "#ffffff" },
     body: { flex: 1, paddingLeft: TEXT_GAP, gap: 2 },
     bodyBare: { paddingLeft: ROW_INSET },
@@ -60,13 +66,14 @@ const rowStyles = createThemedStyles((colors) => {
     toggleText: { fontSize: 12, color: colors.mutedForeground, ...font },
     rule: {
       position: "absolute",
-      bottom: 0,
       left: ROW_INSET + TILE_SIZE + TEXT_GAP,
       right: 0,
       height: StyleSheet.hairlineWidth,
       backgroundColor: colors.borderStrong,
     },
     ruleBare: { left: ROW_INSET },
+    ruleAtBottom: { bottom: 0 },
+    ruleAtTop: { top: 0 },
     expansion: {
       backgroundColor: colors.secondary,
       padding: 12,
@@ -108,15 +115,52 @@ function useRowTile(
   return { tone, drawn: tone !== undefined || icon !== undefined };
 }
 
-function StatusTile({ tone }: { readonly tone: ReturnType<typeof statusToneOf> }): ReactNode {
+function InitialsAvatar({ initials }: { readonly initials: string }): ReactNode {
+  const styles = useThemedStyles(rowStyles);
+  const theme = useNativeTheme();
+  return (
+    <View
+      testID="row-avatar"
+      style={[styles.tile, styles.tileRound, { backgroundColor: toneFill(theme, "muted") }]}
+    >
+      <Text style={styles.avatarText}>{initials}</Text>
+    </View>
+  );
+}
+
+function StatusTile({
+  tone,
+  checked,
+}: {
+  readonly tone: ReturnType<typeof statusToneOf>;
+  readonly checked: boolean;
+}): ReactNode {
   const styles = useThemedStyles(rowStyles);
   const theme = useNativeTheme();
   const { Symbol: SymbolControl } = useSystemControls();
   const icon = useContext(ScreenIconContext);
-  const fill = toneFill(theme, tone ?? "muted");
+  const android = Platform.OS === "android";
+  const fill = checked
+    ? android
+      ? theme.onSecondaryContainer
+      : theme.primary
+    : toneFill(theme, tone ?? "muted");
   return (
-    <View style={[styles.tile, { backgroundColor: fill }]}>
-      {icon !== undefined && SymbolControl !== undefined ? (
+    <View
+      testID={checked ? "row-checked" : undefined}
+      style={[
+        styles.tile,
+        Platform.OS === "android" && styles.tileRound,
+        { backgroundColor: fill },
+      ]}
+    >
+      {checked ? (
+        <ControlSymbol
+          name="check"
+          size={22}
+          color={android ? theme.secondaryContainer : theme.primaryForeground}
+        />
+      ) : icon !== undefined && SymbolControl !== undefined ? (
         <ControlSymbol name={icon} size={22} color="#ffffff" />
       ) : (
         <View style={styles.tileDot} />
@@ -230,12 +274,14 @@ function RowContent({
   locale,
   opens,
   tile,
+  checked,
 }: {
   readonly props: DataTableProps;
   readonly row: ListRowViewModel;
   readonly locale: string | undefined;
   readonly opens: boolean;
-  readonly tile: ReturnType<typeof useRowTile>;
+  readonly tile: ReturnType<typeof useRowTile> & { readonly initials: string };
+  readonly checked: boolean;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
   const t = useTranslation();
@@ -243,9 +289,13 @@ function RowContent({
   const time = roles.time === undefined ? "" : timeText(row, roles.time, locale, t, Date.now());
   return (
     <>
-      {tile.drawn ? <StatusTile tone={tile.tone} /> : null}
+      {tile.initials !== "" && !checked ? (
+        <InitialsAvatar initials={tile.initials} />
+      ) : tile.drawn ? (
+        <StatusTile tone={tile.tone} checked={checked} />
+      ) : null}
       <RowText columns={props.columns} row={row} locale={locale} hasTile={tile.drawn} time={time} />
-      {opens ? (
+      {opens && Platform.OS !== "android" ? (
         <View style={styles.trailing}>
           <ControlSymbol name="chevron-right" size={20} />
         </View>
@@ -300,9 +350,7 @@ function useListRowParts(props: DataTableProps, row: ListRowViewModel) {
   const locale = useOptionalLocale();
   const { menuActions, rowOpener } = resolveRowActions(props);
   const { runnable: actions, hasUnrunnable } = offeredActions(menuActions, row);
-  const roles = cardColumnRoles(props.columns);
-  const titleColumn = roles.title ?? props.columns[0];
-  const title = titleColumn === undefined ? "" : cellText(row, titleColumn, locale, t);
+  const title = rowTitleText(props.columns, row, locale, t);
   const opener = rowOpener(row);
   const openDetailPage = useDetailPageOpener(props, row, title, opener);
   // Actions behind a row are reached on its detail page; the menu is only for lists outside a navigation.
@@ -317,30 +365,155 @@ function useListRowParts(props: DataTableProps, row: ListRowViewModel) {
   };
 }
 
+const noop = (): void => {};
+
+function useRowSelectionState(
+  row: ListRowViewModel,
+  actionCount: number,
+): {
+  readonly selecting: boolean;
+  readonly checked: boolean;
+  /** Absent when the row cannot join a selection. */
+  readonly toggle: (() => void) | undefined;
+} {
+  const selection = useContext(RowSelectionContext);
+  if (selection === undefined || actionCount === 0) {
+    return { selecting: false, checked: false, toggle: undefined };
+  }
+  return {
+    selecting: selection.selectedIds.size > 0,
+    checked: selection.selectedIds.has(row.id),
+    toggle: () => selection.toggle(row.id),
+  };
+}
+
+function RowBody({
+  testID,
+  open,
+  toggle,
+  selecting,
+  row,
+  actions,
+  children,
+}: {
+  readonly testID: string;
+  readonly open: (() => void) | undefined;
+  readonly toggle: (() => void) | undefined;
+  readonly selecting: boolean;
+  readonly row: ListRowViewModel;
+  readonly actions: readonly DataTableRowAction[];
+  readonly children: ReactNode;
+}): ReactNode {
+  const styles = useThemedStyles(rowStyles);
+  if (open === undefined && toggle === undefined) {
+    return <View style={styles.opener}>{children}</View>;
+  }
+  return (
+    <RowOpener
+      testID={testID}
+      style={styles.opener}
+      onPress={(selecting ? toggle : open) ?? noop}
+      onHold={toggle}
+      row={row}
+      actions={actions}
+    >
+      {children}
+    </RowOpener>
+  );
+}
+
+function RowTail({
+  rowTestId,
+  title,
+  row,
+  actions,
+  hasUnrunnable,
+  hasDetailOpener,
+  ruleAt,
+  tileDrawn,
+}: {
+  readonly rowTestId: string;
+  readonly title: string;
+  readonly row: ListRowViewModel;
+  readonly actions: readonly DataTableRowAction[];
+  readonly hasUnrunnable: boolean;
+  readonly hasDetailOpener: boolean;
+  readonly ruleAt: "top" | "bottom" | undefined;
+  readonly tileDrawn: boolean;
+}): ReactNode {
+  const styles = useThemedStyles(rowStyles);
+  return (
+    <>
+      {hasUnrunnable && <TypeToConfirmGap />}
+      {!hasDetailOpener && actions.length > 0 && (
+        <RowMenu title={title} row={row} actions={actions} testId={rowTestId} />
+      )}
+      {ruleAt === undefined ? null : (
+        <View
+          pointerEvents="none"
+          testID="row-rule"
+          style={[
+            styles.rule,
+            ruleAt === "top" ? styles.ruleAtTop : styles.ruleAtBottom,
+            tileDrawn ? undefined : styles.ruleBare,
+          ]}
+        />
+      )}
+    </>
+  );
+}
+
+// Android draws the line at the top of every row but the first: a line at the bottom of an early row can land under the next row's background and vanish.
+function ruleSideOf(first: boolean, last: boolean): "top" | "bottom" | undefined {
+  if (Platform.OS === "android") return first ? undefined : "top";
+  return last ? undefined : "bottom";
+}
+
 export function ListRow({
   props,
   row,
+  first = false,
   last = false,
 }: {
   readonly props: DataTableProps;
   readonly row: ListRowViewModel;
+  readonly first?: boolean;
   /** iOS lists draw no separator under their last row. */
   readonly last?: boolean;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
+  const theme = useNativeTheme();
   const rowTestId = props.getRowTestId?.(row) ?? `row-${row.id}`;
   const { locale, actions, hasUnrunnable, title, detailOpener, open } = useListRowParts(props, row);
   const expansion = resolveRowExpansion(props);
   const expanded = props.expandedRowIds?.has(row.id) === true;
-  const tile = useRowTile(props, row);
+  const baseTile = useRowTile(props, row);
+  const { selecting, checked, toggle } = useRowSelectionState(row, actions.length);
+  // Without a status or screen icon an iPhone row wears the initials of its title, like Contacts.
+  const initials = Platform.OS === "ios" && !baseTile.drawn ? initialsOf(title) : "";
+  const tile = { ...baseTile, initials, drawn: baseTile.drawn || checked || initials !== "" };
   const content = (
-    <RowContent props={props} row={row} locale={locale} opens={open !== undefined} tile={tile} />
+    <RowContent
+      props={props}
+      row={row}
+      locale={locale}
+      opens={open !== undefined}
+      tile={tile}
+      checked={checked}
+    />
   );
   // The menu and toggle sit beside the opener, not inside it, so their taps never reach onRowClick.
   return (
     <View>
-      <RowSwipe row={row} actions={actions}>
-        <View testID={rowTestId} style={styles.row}>
+      <RowSwipe row={row} actions={actions} suspended={selecting} rowTitle={title}>
+        <View
+          testID={rowTestId}
+          style={[
+            styles.row,
+            checked && styles.rowSelected,
+            checked && Platform.OS === "android" && { backgroundColor: theme.secondaryContainer },
+          ]}
+        >
           {expansion !== undefined && (
             <ExpansionToggle
               title={title}
@@ -349,29 +522,26 @@ export function ListRow({
               onToggle={() => expansion.onToggleRowExpanded(row.id)}
             />
           )}
-          {open !== undefined ? (
-            <RowOpener
-              testID={`${rowTestId}-open`}
-              style={styles.opener}
-              onPress={open}
-              row={row}
-              actions={detailOpener === undefined ? [] : actions}
-            >
-              {content}
-            </RowOpener>
-          ) : (
-            <View style={styles.opener}>{content}</View>
-          )}
-          {hasUnrunnable && <TypeToConfirmGap />}
-          {detailOpener === undefined && actions.length > 0 && (
-            <RowMenu title={title} row={row} actions={actions} testId={rowTestId} />
-          )}
-          {last ? null : (
-            <View
-              pointerEvents="none"
-              style={[styles.rule, tile.drawn ? undefined : styles.ruleBare]}
-            />
-          )}
+          <RowBody
+            testID={`${rowTestId}-open`}
+            open={open}
+            toggle={toggle}
+            selecting={selecting}
+            row={row}
+            actions={detailOpener === undefined ? [] : actions}
+          >
+            {content}
+          </RowBody>
+          <RowTail
+            rowTestId={rowTestId}
+            title={title}
+            row={row}
+            actions={actions}
+            hasUnrunnable={hasUnrunnable}
+            hasDetailOpener={detailOpener !== undefined}
+            ruleAt={ruleSideOf(first, last)}
+            tileDrawn={tile.drawn}
+          />
         </View>
       </RowSwipe>
       {expansion !== undefined && expanded && (

@@ -2,7 +2,7 @@
 status: in-progress
 verified: 2026-12-08
 issue: kumiko-framework#4480
-next: "F4: Android-Bindung native-android nach dieser Tabelle, erst die Platform.OS-Weichen lesen."
+next: "Gebaut 2026-12-08 (native-android, Weichen, Listen, Auswahl); Abnahme am Emulator offen."
 ---
 
 # Android-Entwurf für die native Kumiko-Hülle (Plan P5)

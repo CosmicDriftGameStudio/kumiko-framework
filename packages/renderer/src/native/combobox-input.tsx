@@ -6,6 +6,7 @@ import {
 } from "../hooks/reference-limits.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { InputProps } from "../primitives.tsx";
+import { AndroidPage, AndroidSearchBar } from "./android-page.tsx";
 import { ChoiceField } from "./choice-field.tsx";
 import {
   ChoiceList,
@@ -168,9 +169,110 @@ function useCreateOffer(
     : { addAction: undefined, createRow: <CreateRow label={label} onCreate={createAndClose} /> };
 }
 
-export function NativeComboboxInput(props: ComboboxProps): ReactNode {
+type PickerProps = {
+  readonly combobox: ComboboxProps;
+  readonly open: boolean;
+  readonly onClose: () => void;
+  readonly query: string;
+  readonly onQueryChange: (query: string) => void;
+  readonly showsSearch: boolean;
+  readonly shown: readonly ChoiceOption[];
+  readonly selected: readonly string[];
+  readonly onPick: (option: ChoiceOption) => void;
+  readonly createRow: ReactNode;
+  readonly addAction: SheetProps["addAction"];
+};
+
+function ComboboxList(picker: PickerProps): ReactNode {
+  const t = useTranslation();
+  const onAndroid = Platform.OS === "android";
+  return (
+    <>
+      <ListNote
+        loading={picker.combobox.loading === true}
+        empty={picker.shown.length === 0}
+        emptyText={picker.combobox.emptyText ?? t("kumiko.combobox.empty")}
+      />
+      <ChoiceList
+        options={picker.shown}
+        marker={onAndroid && picker.combobox.multiple === true ? "checkbox" : "check"}
+        highlight={onAndroid ? picker.query : ""}
+        isSelected={(option) => picker.selected.includes(option.value)}
+        onPick={picker.onPick}
+      />
+      {picker.createRow}
+    </>
+  );
+}
+
+function AndroidComboboxPicker(picker: PickerProps): ReactNode {
   const t = useTranslation();
   const fieldLabel = useContext(FieldLabelContext);
+  const searchPlaceholder =
+    picker.combobox.searchPlaceholder ?? t("kumiko.combobox.search-placeholder");
+  return (
+    <AndroidPage
+      visible={picker.open}
+      onClose={picker.onClose}
+      title={picker.showsSearch ? undefined : (fieldLabel ?? "")}
+      bar={
+        picker.showsSearch ? (
+          <AndroidSearchBar
+            value={picker.query}
+            onChangeText={picker.onQueryChange}
+            placeholder={searchPlaceholder}
+          />
+        ) : undefined
+      }
+    >
+      <ComboboxList {...picker} />
+    </AndroidPage>
+  );
+}
+
+function SheetComboboxPicker(picker: PickerProps): ReactNode {
+  const t = useTranslation();
+  const fieldLabel = useContext(FieldLabelContext);
+  const searchPlaceholder =
+    picker.combobox.searchPlaceholder ?? t("kumiko.combobox.search-placeholder");
+  // The iPhone sheet has the system search field in its bar; the drawn one keeps a field in the content.
+  const systemSearch = Platform.OS === "ios";
+  return (
+    <NativeSheet
+      visible={picker.open}
+      title={fieldLabel ?? ""}
+      onClose={picker.onClose}
+      dismiss="back"
+      addAction={picker.addAction}
+      search={
+        picker.showsSearch && systemSearch
+          ? { placeholder: searchHintOf(searchPlaceholder), onChangeText: picker.onQueryChange }
+          : undefined
+      }
+    >
+      {picker.showsSearch && !systemSearch && (
+        <SheetTextInput
+          value={picker.query}
+          onChangeText={picker.onQueryChange}
+          placeholder={searchPlaceholder}
+          accessibilityLabel={searchPlaceholder}
+        />
+      )}
+      <ComboboxList {...picker} />
+    </NativeSheet>
+  );
+}
+
+function ComboboxPicker(picker: PickerProps): ReactNode {
+  return Platform.OS === "android" ? (
+    <AndroidComboboxPicker {...picker} />
+  ) : (
+    <SheetComboboxPicker {...picker} />
+  );
+}
+
+export function NativeComboboxInput(props: ComboboxProps): ReactNode {
+  const t = useTranslation();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const isRemote = props.onSearchChange !== undefined;
@@ -204,11 +306,6 @@ export function NativeComboboxInput(props: ComboboxProps): ReactNode {
     query,
     loadsMore: mayHaveMore,
   });
-  const searchHint = searchHintOf(
-    props.searchPlaceholder ?? t("kumiko.combobox.search-placeholder"),
-  );
-  // The iPhone sheet has the system search field in its bar; the drawn one keeps a field in the content.
-  const systemSearch = Platform.OS === "ios";
   return (
     <>
       <ChoiceField
@@ -220,38 +317,19 @@ export function NativeComboboxInput(props: ComboboxProps): ReactNode {
         open={open}
         onPress={() => setOpen(true)}
       />
-      <NativeSheet
-        visible={open}
-        title={fieldLabel ?? ""}
+      <ComboboxPicker
+        combobox={props}
+        open={open}
         onClose={close}
-        dismiss="back"
+        query={query}
+        onQueryChange={setQuery}
+        showsSearch={showsSearch}
+        shown={shown}
+        selected={selected}
+        onPick={pick}
+        createRow={createRow}
         addAction={addAction}
-        search={
-          showsSearch && systemSearch
-            ? { placeholder: searchHint, onChangeText: setQuery }
-            : undefined
-        }
-      >
-        {showsSearch && !systemSearch && (
-          <SheetTextInput
-            value={query}
-            onChangeText={setQuery}
-            placeholder={props.searchPlaceholder ?? t("kumiko.combobox.search-placeholder")}
-            accessibilityLabel={props.searchPlaceholder ?? t("kumiko.combobox.search-placeholder")}
-          />
-        )}
-        <ListNote
-          loading={props.loading === true}
-          empty={shown.length === 0}
-          emptyText={props.emptyText ?? t("kumiko.combobox.empty")}
-        />
-        <ChoiceList
-          options={shown}
-          isSelected={(option) => selected.includes(option.value)}
-          onPick={pick}
-        />
-        {createRow}
-      </NativeSheet>
+      />
     </>
   );
 }

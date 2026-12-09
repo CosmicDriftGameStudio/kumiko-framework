@@ -1,14 +1,24 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useContext, useState } from "react";
+import { Platform } from "react-native";
 import type { ListRowViewModel } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { DataTableRowAction } from "../primitives.tsx";
 import { useInsetList } from "./detail-section-context.ts";
 import type { NativeTheme } from "./palette.ts";
-import { triggerWithConfirm, useReportRowFailure } from "./row-actions.ts";
+import {
+  isDeleteAction,
+  runRowAction,
+  triggerWithConfirm,
+  useReportRowFailure,
+} from "./row-actions.ts";
+import { RowHidingContext } from "./row-hiding.ts";
 import { type SystemSwipeAction, useSystemControls } from "./system-controls.ts";
 import { useNativeTheme } from "./theme.tsx";
+import { useNativeToast } from "./toast.tsx";
 
 const SWIPE_SYMBOL_SIZE = 14;
+
+const noop = (): void => {};
 
 /**
  * At most two actions fit a swipe: the primary one (else the first) and the destructive one (else the
@@ -37,16 +47,91 @@ function swipeLookOf(
   return { fill: theme.mutedForeground, text: theme.background };
 }
 
-/** Lets the row be swiped open when the binding brings a swipe row; otherwise the row is left as it is. */
-export function RowSwipe({
-  row,
-  actions,
-  children,
-}: {
+type RowSwipeProps = {
   readonly row: ListRowViewModel;
   readonly actions: readonly DataTableRowAction[];
   readonly children: ReactNode;
-}): ReactNode {
+  /** Android keeps the swipe wrapper during a multi-select so the row keeps its layout, but the swipe does nothing. */
+  readonly suspended?: boolean;
+  /** What the row shows as its title; names the row in the snackbar. */
+  readonly rowTitle?: string;
+};
+
+/**
+ * Android swipes only to delete, without a question. The row leaves at once; the delete runs when the
+ * snackbar ends without "undo", so a handler without a restore still has an undo.
+ */
+function AndroidRowSwipe({
+  row,
+  actions,
+  children,
+  suspended,
+  rowTitle,
+}: RowSwipeProps): ReactNode {
+  const { SwipeRow, Symbol: SymbolControl } = useSystemControls();
+  const t = useTranslation();
+  const theme = useNativeTheme();
+  const toast = useNativeToast();
+  const restFill = useInsetList() ? theme.card : theme.background;
+  const reportFailure = useReportRowFailure();
+  const hiding = useContext(RowHidingContext);
+  const [ownHidden, setOwnHidden] = useState(false);
+  const hidden = hiding === undefined ? ownHidden : hiding.isHidden(row.id);
+  const setHidden = (value: boolean): void =>
+    hiding === undefined ? setOwnHidden(value) : hiding.setHidden(row.id, value);
+  const deleteAction = actions.find(
+    (action) => isDeleteAction(action) && action.isDisabled?.(row) !== true,
+  );
+  if (hidden) return null;
+  if (SwipeRow === undefined || deleteAction === undefined) return children;
+  const deleteWithUndo = (): void => {
+    setHidden(true);
+    toast({
+      intent: "info",
+      title:
+        rowTitle === undefined || rowTitle === ""
+          ? t("kumiko.rowAction.deleted")
+          : t("kumiko.rowAction.deletedNamed", { label: rowTitle }),
+      action: { label: t("kumiko.rowAction.undo"), onPress: () => setHidden(false) },
+      onExpire: () =>
+        runRowAction(
+          deleteAction,
+          row,
+          (error) => {
+            setHidden(false);
+            reportFailure(error);
+          },
+          undefined,
+        ),
+    });
+  };
+  const look = swipeLookOf(deleteAction, false, theme);
+  return (
+    <SwipeRow
+      fill={{ rest: restFill, swiped: theme.borderStrong }}
+      actions={[
+        {
+          id: deleteAction.id,
+          label: deleteAction.label,
+          ...look,
+          ...(SymbolControl !== undefined && {
+            icon: <SymbolControl name="trash" size={SWIPE_SYMBOL_SIZE} color={look.text} />,
+          }),
+          run: suspended === true ? noop : deleteWithUndo,
+        },
+      ]}
+    >
+      {children}
+    </SwipeRow>
+  );
+}
+
+/** Lets the row be swiped open when the binding brings a swipe row; otherwise the row is left as it is. */
+export function RowSwipe(props: RowSwipeProps): ReactNode {
+  return Platform.OS === "android" ? <AndroidRowSwipe {...props} /> : <IosRowSwipe {...props} />;
+}
+
+function IosRowSwipe({ row, actions, children }: RowSwipeProps): ReactNode {
   const { SwipeRow, Symbol: SymbolControl } = useSystemControls();
   const t = useTranslation();
   const theme = useNativeTheme();

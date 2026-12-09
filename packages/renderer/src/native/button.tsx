@@ -1,7 +1,19 @@
 import { type ReactNode, useContext } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, type TextStyle } from "react-native";
+import {
+  ActivityIndicator,
+  Pressable,
+  type StyleProp,
+  StyleSheet,
+  Text,
+  type TextStyle,
+  type ViewStyle,
+} from "react-native";
 import type { ButtonProps } from "../primitives.tsx";
-import { ActionRowLookContext, GroupToggleLookContext } from "./field-context.ts";
+import {
+  ActionRowLookContext,
+  GroupToggleLookContext,
+  PillButtonLookContext,
+} from "./field-context.ts";
 import { FormSubmitContext } from "./form-submit-context.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { SheetHeaderContext } from "./sheet-header-context.ts";
@@ -22,6 +34,7 @@ const buttonStyles = createThemedStyles((colors) => {
     sm: { height: 32, paddingHorizontal: 12 },
     icon: { height: 36, width: 36 },
     full: { alignSelf: "stretch", width: "100%" },
+    pill: { borderRadius: 999 },
     dim: { opacity: 0.5 },
     groupToggle: {
       alignSelf: "stretch",
@@ -129,6 +142,56 @@ function useSurroundingLook(
   };
 }
 
+type ButtonTheme = ReturnType<(typeof buttonStyles)["create"]>;
+type SurroundingLook = ReturnType<typeof useSurroundingLook>;
+
+function ButtonContent({
+  children,
+  labelStyle,
+}: {
+  readonly children: ReactNode;
+  readonly labelStyle: TextStyle;
+}): ReactNode {
+  // No native icon set yet: icons are not rendered.
+  if (typeof children === "string" || typeof children === "number") {
+    return <Text style={labelStyle}>{children}</Text>;
+  }
+  return children;
+}
+
+function sizedStyleOf(
+  theme: ButtonTheme,
+  look: SurroundingLook,
+  size: keyof typeof VISIBLE_HEIGHT,
+): ViewStyle | undefined {
+  if (look.keepsOwnSize || look.variant === "link" || look.variant === "plain") return undefined;
+  return theme.styles[size];
+}
+
+function pressableStyleOf(
+  theme: ButtonTheme,
+  look: SurroundingLook,
+  sized: ViewStyle | undefined,
+  state: {
+    readonly pressed: boolean;
+    readonly pill: boolean;
+    readonly full: boolean;
+    readonly blocked: boolean;
+  },
+): StyleProp<ViewStyle> {
+  const { styles, variantStyle } = theme;
+  return [
+    styles.base,
+    sized,
+    variantStyle[look.variant],
+    state.pressed ? styles.pressedTint : undefined,
+    state.pill && sized !== undefined ? styles.pill : undefined,
+    state.full ? styles.full : undefined,
+    look.buttonStyle,
+    state.blocked ? styles.dim : undefined,
+  ];
+}
+
 function PlainButton({
   onClick,
   type,
@@ -143,11 +206,13 @@ function PlainButton({
   children,
   testId,
 }: ButtonProps): ReactNode {
-  const { styles, variantStyle, labelColor } = useThemedStyles(buttonStyles);
+  const theme = useThemedStyles(buttonStyles);
+  const { styles, labelColor } = theme;
   const colors = useNativeTheme();
   const look = useSurroundingLook(declaredVariant, styles);
   const { variant } = look;
   const submitForm = useContext(FormSubmitContext);
+  const pill = useContext(PillButtonLookContext);
   const blocked = disabled === true || loading === true;
   const press = (): void | Promise<void> => {
     const result = onClick?.();
@@ -160,15 +225,7 @@ function PlainButton({
     ...(variant === "link" ? styles.underline : {}),
     ...look.labelStyle,
   };
-  // No native icon set yet: icons are not rendered.
-  const content =
-    typeof children === "string" || typeof children === "number" ? (
-      <Text style={labelStyle}>{children}</Text>
-    ) : (
-      children
-    );
-  const sized =
-    look.keepsOwnSize || variant === "link" || variant === "plain" ? undefined : styles[size];
+  const sized = sizedStyleOf(theme, look, size);
   return (
     <Pressable
       role="button"
@@ -178,18 +235,15 @@ function PlainButton({
       accessibilityState={{ disabled: blocked, busy: loading === true, expanded, checked: pressed }}
       testID={testId}
       hitSlop={hitSlopFor(variant, size)}
-      style={[
-        styles.base,
-        sized,
-        variantStyle[variant],
-        pressed === true ? styles.pressedTint : undefined,
-        width === "full" ? styles.full : undefined,
-        look.buttonStyle,
-        blocked ? styles.dim : undefined,
-      ]}
+      style={pressableStyleOf(theme, look, sized, {
+        pressed: pressed === true,
+        pill,
+        full: width === "full",
+        blocked,
+      })}
     >
       {loading === true ? <ActivityIndicator size="small" color={labelColor[variant]} /> : null}
-      {content}
+      <ButtonContent labelStyle={labelStyle}>{children}</ButtonContent>
     </Pressable>
   );
 }

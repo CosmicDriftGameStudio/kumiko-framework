@@ -2,49 +2,32 @@ import type {
   NativeStackHeaderItem,
   NativeStackNavigationOptions,
 } from "@react-navigation/native-stack";
-import { useCallback, useMemo, useRef } from "react";
-import type { SFSymbol } from "sf-symbols-typescript";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Animated, Platform } from "react-native";
+import { androidBarOptionsOf } from "./android-header.tsx";
+import {
+  type CollapsingControl,
+  type HeaderButtonSpec,
+  type HeaderMenuEntrySpec,
+  type HeaderSpec,
+  LARGE_TITLE_HEIGHT,
+  SELECTION_DELETE_KEY,
+  SELECTION_END_KEY,
+} from "./header-spec.ts";
 import type { ScreenHeaderControl } from "./screen-header.ts";
 import type { SheetHeaderStore } from "./sheet-header-context.ts";
+import { surfaceContainerOf } from "./surface-container.ts";
+import { useNativeTheme } from "./theme.tsx";
 
-/** One entry of a button's system menu. */
-export type HeaderMenuEntrySpec = {
-  readonly key: string;
-  readonly label: string;
-  readonly symbol?: SFSymbol;
-  /** The neutral symbol key behind `symbol`, for menus the core draws through the system controls. */
-  readonly iconKey?: string;
-  /** Tells equal labels apart: shown beneath the label. */
-  readonly subtitle?: string;
-  /** Entries of one section stand together under this title, like an inline menu section. */
-  readonly section?: string;
-  readonly onPress: () => void;
-};
-
-/** One system button in the right of the navigation header. */
-export type HeaderButtonSpec = {
-  readonly key: string;
-  readonly label: string;
-  /** The button opens this menu instead of pressing; `onPress` is then unused. */
-  readonly menu?: readonly HeaderMenuEntrySpec[];
-  readonly symbol?: "plus" | "checkmark" | "info.circle";
-  readonly emphasis?: "prominent";
-  readonly disabled?: boolean;
-  readonly onPress: () => void;
-};
-
-/** The system search field of the navigation header. */
-export type HeaderSearchSpec = {
-  readonly placeholder: string | undefined;
-  readonly onChangeText: (text: string) => void;
-  /** "stacked" keeps the field below the large title, as a sidebar draws it; default lets the system place it. */
-  readonly placement?: "stacked";
-};
-
-export type HeaderSpec = {
-  readonly buttons?: readonly HeaderButtonSpec[];
-  readonly search?: HeaderSearchSpec;
-};
+export type {
+  CollapsingControl,
+  HeaderButtonSpec,
+  HeaderMenuEntrySpec,
+  HeaderSearchSpec,
+  HeaderSelectionSpec,
+  HeaderSpec,
+} from "./header-spec.ts";
+export { SELECTION_DELETE_KEY, SELECTION_END_KEY } from "./header-spec.ts";
 
 /** What changes how the header looks; handlers are not part of it, so a new closure per render leaves the header alone. */
 export function headerSignature(spec: HeaderSpec): string {
@@ -58,6 +41,16 @@ export function headerSignature(spec: HeaderSpec): string {
       menu?.map((entry) => [entry.key, entry.label, entry.symbol, entry.section, entry.subtitle]),
     ]),
     spec.search === undefined ? null : [spec.search.placeholder, spec.search.placement],
+    spec.selection === undefined
+      ? null
+      : [
+          spec.selection.title,
+          spec.selection.deleteAction?.label,
+          spec.selection.overflow.map((entry) => [entry.key, entry.label]),
+        ],
+    spec.collapse === undefined
+      ? null
+      : [spec.collapse.title, spec.collapse.barFill, spec.collapse.collapsed],
   ]);
 }
 
@@ -123,10 +116,12 @@ export function headerOptionsOf(
   latest: {
     readonly pressLatest: (key: string) => void;
     readonly searchLatest: (text: string) => void;
+    /** Leaves the page like Back does; Android's cross calls it. */
+    readonly closeLatest?: () => void;
   },
 ): NativeStackNavigationOptions {
   const buttons = spec.buttons ?? [];
-  return {
+  const shared: NativeStackNavigationOptions = {
     unstable_headerRightItems: () => buttons.map((button) => itemOf(button, latest.pressLatest)),
     // The field sits at the bottom on iOS 26 and in the bar below the title before.
     headerSearchBarOptions:
@@ -138,42 +133,92 @@ export function headerOptionsOf(
             onChangeText: (event) => latest.searchLatest(event.nativeEvent.text),
           },
   };
+  const { closeLatest } = latest;
+  if (Platform.OS !== "android" || closeLatest === undefined) return shared;
+  return {
+    ...shared,
+    ...androidBarOptionsOf(spec, { pressLatest: latest.pressLatest, closeLatest }),
+  };
 }
 
 type OptionsTarget = {
   readonly setOptions: (options: NativeStackNavigationOptions) => void;
+  readonly goBack?: () => void;
 };
 
 /** Control of one stack entry's header: options are set when the look changes, handlers stay current in a ref. */
 export function useHeaderBridge(
   navigation: OptionsTarget,
   extras: () => NativeStackNavigationOptions,
-): ScreenHeaderControl {
+  title = "",
+): ScreenHeaderControl & { readonly collapsing: CollapsingControl } {
+  const theme = useNativeTheme();
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
+  const titleRef = useRef(title);
+  titleRef.current = title;
+  const [scrollY] = useState(() => new Animated.Value(0));
+  const collapseState = useRef({ active: false, collapsed: false });
   const latestSpec = useRef<HeaderSpec>({});
   const extraButtons = useRef<readonly HeaderButtonSpec[]>([]);
   const shownSpec = useRef<HeaderSpec>({});
   const shownSignature = useRef<string>(headerSignature({}));
   const pressLatest = useCallback((key: string): void => {
-    const pressables = (shownSpec.current.buttons ?? []).flatMap((button) => [
-      button,
-      ...(button.menu ?? []),
-    ]);
+    const { buttons, selection } = shownSpec.current;
+    const selectionPressables =
+      selection === undefined
+        ? []
+        : [
+            { key: SELECTION_END_KEY, onPress: selection.onEnd },
+            ...(selection.deleteAction === undefined
+              ? []
+              : [{ key: SELECTION_DELETE_KEY, onPress: selection.deleteAction.onPress }]),
+            ...selection.overflow,
+          ];
+    const pressables = [
+      ...(buttons ?? []).flatMap((button) => [button, ...(button.menu ?? [])]),
+      ...selectionPressables,
+    ];
     pressables.find((candidate) => candidate.key === key)?.onPress();
   }, []);
   const searchLatest = useCallback((text: string): void => {
     latestSpec.current.search?.onChangeText(text);
   }, []);
   const show = useCallback((): void => {
+    const { active, collapsed } = collapseState.current;
     const spec: HeaderSpec = {
       ...latestSpec.current,
       buttons: [...(latestSpec.current.buttons ?? []), ...extraButtons.current],
+      ...(active && {
+        collapse: {
+          title: titleRef.current,
+          scrollY,
+          collapsed,
+          barFill: collapsed ? surfaceContainerOf(themeRef.current) : themeRef.current.background,
+        },
+      }),
     };
     shownSpec.current = spec;
     const signature = headerSignature(spec);
     if (signature === shownSignature.current) return;
     shownSignature.current = signature;
-    navigation.setOptions(headerOptionsOf(spec, { pressLatest, searchLatest }));
-  }, [navigation, pressLatest, searchLatest]);
+    navigation.setOptions(
+      headerOptionsOf(spec, {
+        pressLatest,
+        searchLatest,
+        closeLatest: () => navigation.goBack?.(),
+      }),
+    );
+  }, [navigation, pressLatest, searchLatest, scrollY]);
+  useEffect(() => {
+    const listener = scrollY.addListener(({ value }) => {
+      const collapsed = value >= LARGE_TITLE_HEIGHT;
+      if (collapsed === collapseState.current.collapsed) return;
+      collapseState.current.collapsed = collapsed;
+      if (collapseState.current.active) show();
+    });
+    return () => scrollY.removeListener(listener);
+  }, [scrollY, show]);
   const setSpec = useCallback(
     (spec: HeaderSpec): void => {
       latestSpec.current = spec;
@@ -188,14 +233,32 @@ export function useHeaderBridge(
     },
     [show],
   );
+  const collapsing = useMemo(
+    (): CollapsingControl => ({
+      scrollY,
+      title,
+      setActive: (active) => {
+        collapseState.current = { active, collapsed: false };
+        if (!active) scrollY.setValue(0);
+        show();
+      },
+    }),
+    [scrollY, title, show],
+  );
   return useMemo(
     () => ({
       setSpec,
       setExtraButtons,
-      enableLargeTitle: () => navigation.setOptions(extras()),
-      setTitle: (title: string) => navigation.setOptions({ title }),
+      enableLargeTitle: () => {
+        navigation.setOptions(extras());
+        if (!collapseState.current.active) return;
+        shownSignature.current = "";
+        show();
+      },
+      setTitle: (next: string) => navigation.setOptions({ title: next }),
+      collapsing,
     }),
-    [setSpec, setExtraButtons, navigation, extras],
+    [setSpec, setExtraButtons, navigation, extras, collapsing, show],
   );
 }
 

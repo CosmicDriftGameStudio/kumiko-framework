@@ -59,7 +59,7 @@ describe("placeholders", () => {
         <Missing />
       </GapCollectorProvider>,
     );
-    screen.getByText("Diese Maske gibt es in der App noch nicht.");
+    screen.getByText("Only available on the web");
     expect(collector.names()).toEqual(["custom:monitor-detail"]);
   });
 });

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import type { ListColumnViewModel, ListRowViewModel } from "../../headless/index.ts";
 
 await import("../test-setup/react-native-web-alias.ts");
@@ -115,5 +115,34 @@ describe("cellText of raw values", () => {
     const text = "2024-13-45T99:99:99";
     expect(cellText(rowOf(text), textColumn, "de-DE", translate)).toBe(text);
     expect(timeText(rowOf(text), textColumn, "de-DE", translate, Date.now())).toBe(text);
+  });
+});
+
+describe("timestamp formatter reuse", () => {
+  test("a list of timestamp rows builds its date formatters once, not per row", () => {
+    const started: ListColumnViewModel = {
+      field: "startedAt",
+      label: "Started",
+      type: "timestamp",
+      sortable: false,
+    };
+    const t = (key: string): string => key;
+    const nowMs = Date.parse("2026-12-09T10:00:00Z");
+    const formatSpy = spyOn(Intl, "DateTimeFormat");
+    try {
+      const texts = Array.from({ length: 20 }, (_, index) =>
+        timeText(
+          { id: String(index), values: { startedAt: `2026-11-${10 + (index % 9)}T08:00:00Z` } },
+          started,
+          "de-DE-x-reuse",
+          t,
+          nowMs,
+        ),
+      );
+      expect(texts[0]).toBe("10.11.26");
+      expect(formatSpy.mock.calls.length).toBeLessThanOrEqual(1);
+    } finally {
+      formatSpy.mockRestore();
+    }
   });
 });

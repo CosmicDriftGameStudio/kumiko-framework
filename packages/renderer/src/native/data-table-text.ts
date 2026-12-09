@@ -1,7 +1,8 @@
-import type { SelectOptionTone } from "@cosmicdrift/kumiko-framework/ui-types";
+import { cardColumnRoles, type SelectOptionTone } from "@cosmicdrift/kumiko-framework/ui-types";
 import { isPlainObject, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { defaultCellRender, ISO_DATETIME_RE, isEmptyCellValue } from "../headless/cell-text.ts";
 import { applyFormatSpec } from "../headless/format/index.ts";
+import { cachedDateTimeFormat } from "../headless/format/number-format-cache.ts";
 import type { ListColumnViewModel, ListRowViewModel } from "../headless/index.ts";
 import type { useTranslation } from "../i18n.tsx";
 import { statusToneForOption, statusToneForOptionTone } from "../status-tone.ts";
@@ -97,6 +98,17 @@ export function cellText(
   return defaultCellRender(value, col.type, col.optionLabels, locale, col.field);
 }
 
+/** The name of a row as its list shows it: the card title column, else the first column. */
+export function rowTitleText(
+  columns: readonly ListColumnViewModel[],
+  row: ListRowViewModel,
+  locale: string | undefined,
+  t: Translate,
+): string {
+  const titleColumn = cardColumnRoles(columns).title ?? columns[0];
+  return titleColumn === undefined ? "" : cellText(row, titleColumn, locale, t);
+}
+
 function timestampMsOf(row: ListRowViewModel, col: ListColumnViewModel): number {
   const value = row.values[col.field];
   const isTimestamp = col.type === "timestamp" || isIsoTimestampText(value, col);
@@ -104,18 +116,18 @@ function timestampMsOf(row: ListRowViewModel, col: ListColumnViewModel): number 
 }
 
 function isSameLocalDay(atMs: number, nowMs: number, locale: string | undefined): boolean {
-  const shortDate = new Intl.DateTimeFormat(locale, { dateStyle: "short" });
+  const shortDate = cachedDateTimeFormat(locale, { dateStyle: "short" });
   return shortDate.format(atMs) === shortDate.format(nowMs);
 }
 
 function clockTime(atMs: number, locale: string | undefined): string {
-  return new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(atMs);
+  return cachedDateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(atMs);
 }
 
 function shortTimestamp(atMs: number, locale: string | undefined, nowMs: number): string {
   return isSameLocalDay(atMs, nowMs, locale)
     ? clockTime(atMs, locale)
-    : new Intl.DateTimeFormat(locale, { dateStyle: "short" }).format(atMs);
+    : cachedDateTimeFormat(locale, { dateStyle: "short" }).format(atMs);
 }
 
 /** Today's timestamp shows its clock time, any other one a short date; non-timestamps keep the cell text. */

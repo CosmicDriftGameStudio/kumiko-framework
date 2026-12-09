@@ -14,6 +14,7 @@
   "exclude": [
     "./src/native/**",
     "./src/native-ios/**",
+    "./src/native-android/**",
     "**/__tests__/**",
     "**/*.test.ts",
     "**/*.test.tsx"

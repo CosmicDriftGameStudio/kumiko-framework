@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Platform, Pressable, Text, View } from "react-native";
 import { hasRowClickTarget } from "../app/app-boot.ts";
 import type { AppSchema } from "../app/feature-schema.ts";
 import { ScreenGates } from "../app/kumiko-screen.tsx";
@@ -13,6 +13,7 @@ import {
   ScreenMissingState,
   useTranslation,
 } from "../index.ts";
+import { AndroidDialogHost } from "./android-dialog.tsx";
 import { GapCollectorProvider } from "./placeholders.tsx";
 import { NativeProjectionDetail } from "./projection-detail.tsx";
 import { routeKey, useGapBoard } from "./shell-shared.ts";
@@ -75,6 +76,7 @@ export function ScreenEntry({
         )}
       >
         <SheetStackHost>
+          {Platform.OS === "android" ? <AndroidDialogHost /> : null}
           {screen.type === "projectionDetail" ? (
             <ScreenGates
               schema={owner}

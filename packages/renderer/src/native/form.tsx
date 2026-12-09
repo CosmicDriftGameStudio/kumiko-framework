@@ -1,5 +1,5 @@
 import { type ReactNode, useContext, useMemo } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { AllRequiredHintHiddenContext } from "../components/all-required-hint.tsx";
 import { useTranslation } from "../i18n.tsx";
 import type { FormProps, SectionProps } from "../primitives.tsx";
@@ -220,7 +220,9 @@ export function NativeForm({
       <ErrorFieldRegistryContext value={registry}>
         <ShownNamesContext value={shownNames}>
           <View testID={testId} style={styles.root}>
-            {placement.guardsLeave && <FormLeaveGuard dirty={placement.dirty} />}
+            {placement.guardsLeave && (
+              <FormLeaveGuard dirty={placement.dirty} onSave={mainAction?.onPress} />
+            )}
             <FormGaps sideRail={sideRail} sidebar={sidebar} />
             <ScrollView
               ref={scrollRef}
@@ -271,7 +273,7 @@ const sectionStyles = createThemedStyles((colors) => {
       ...headingFont,
     },
     subtitle: { fontSize: 13, color: colors.mutedForeground, ...font },
-    fields: { gap: 12 },
+    fields: { gap: Platform.OS === "android" ? 16 : 12 },
     fieldsDestructive: {
       borderWidth: 1,
       borderColor: colors.destructive,

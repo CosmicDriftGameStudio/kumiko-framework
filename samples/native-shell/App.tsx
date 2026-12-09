@@ -4,7 +4,6 @@ import { localeEsClient } from "@cosmicdrift/kumiko-locale-es/web";
 import { localeFrClient } from "@cosmicdrift/kumiko-locale-fr/web";
 import { localeItClient } from "@cosmicdrift/kumiko-locale-it/web";
 import { KumikoNativeRoot } from "@cosmicdrift/kumiko-renderer/native";
-import { iosSystemControls } from "@cosmicdrift/kumiko-renderer/native-ios";
 import type { ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { deviceControls } from "./device-controls.ts";
@@ -16,7 +15,7 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
 });
 
-const SYSTEM_CONTROLS = { ...iosSystemControls, ...deviceControls, Symbol: SystemSymbol };
+const SYSTEM_CONTROLS = { ...deviceControls, Symbol: SystemSymbol };
 
 // The renderer cannot import bundled features (they import it), so the shell hands in the framework's own sections.
 const CUSTOM_FIELDS = customFieldsClient();

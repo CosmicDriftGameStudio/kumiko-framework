@@ -7,28 +7,30 @@ import {
   useRef,
   useState,
 } from "react";
-import { type HostInstance, ScrollView, type ScrollViewInstance, View } from "react-native";
+import {
+  type HostInstance,
+  Platform,
+  ScrollView,
+  type ScrollViewInstance,
+  View,
+} from "react-native";
 import type { AppSchema, WorkspaceSchema } from "../app/feature-schema.ts";
 import { type NavApi, type NavRoute, type NavTarget, resolveTarget, useNav } from "../app/nav.tsx";
 import { navigateWithReturnTo } from "../app/return-to.tsx";
 import { workspaceLabel } from "../app/workspace-access.ts";
 import { useUserRoles } from "../context/user-roles-context.tsx";
 import type { NavNode } from "../headless/index.ts";
-import { lastSegment, useTranslation } from "../index.ts";
-import { NativeDashboardBody } from "./dashboard-body.tsx";
+import { useTranslation } from "../index.ts";
+import { useCollapsingTitle } from "./collapsing-title.tsx";
+import { FAB_CLEARANCE, NativeFab } from "./fab.tsx";
 import { type HeaderButtonSpec, searchHintOf } from "./header-bridge.ts";
-import { createMenuButtonOf } from "./home-create-menu.ts";
+import { createFabTargetsOf, createMenuButtonOf } from "./home-create-menu.ts";
 import { type HomeDashboard, homeGroupsOf, sidebarGroupsOf } from "./home-groups.ts";
 import { type HomeListTarget, homeListTargetOf } from "./home-lists.ts";
-import {
-  EntryGroup,
-  Group,
-  homeStyles,
-  RevealRowContext,
-  Row,
-  SidebarLookContext,
-} from "./home-parts.tsx";
+import { Group, homeStyles, RevealRowContext, Row, SidebarLookContext } from "./home-parts.tsx";
 import { SearchEmpty, SearchResults, useCrossListSearch } from "./home-search.tsx";
+import { HomeSearchPage, useSearchPageState } from "./home-search-page.tsx";
+import { HomeSections } from "./home-sections.tsx";
 import { GapCollectorProvider } from "./placeholders.tsx";
 import { ScreenHeaderContext } from "./screen-header.ts";
 import { HOME_SCREEN_ID, useGapBoard } from "./shell-shared.ts";
@@ -190,6 +192,29 @@ function SignOutGroup({
   );
 }
 
+/** Android: the start page's floating "new" button over the scrolling menu; iOS has the plus in its bar. */
+function HomeFrame({
+  createButton,
+  children,
+}: {
+  readonly createButton: HeaderButtonSpec | undefined;
+  readonly children: ReactNode;
+}): ReactNode {
+  if (Platform.OS !== "android") return children;
+  return (
+    <View style={homeFrameStyle}>
+      {children}
+      {createButton === undefined ? null : (
+        <NativeFab label={createButton.label} targets={createFabTargetsOf(createButton)} />
+      )}
+    </View>
+  );
+}
+
+const homeFrameStyle = { flex: 1 } as const;
+
+const belowFabStyle = { paddingBottom: FAB_CLEARANCE } as const;
+
 /** Opens a screen: pushed on the start page, picked in the sidebar. */
 function useOpeners(
   nav: NavApi,
@@ -211,6 +236,39 @@ function useOpeners(
     [nav, onSelect, features],
   );
   return { openScreen, openTarget };
+}
+
+function useHomeSearch(args: {
+  readonly nodes: readonly NavNode[];
+  readonly lists: ReturnType<typeof useMenuLists>["lists"];
+  readonly createButton: ReturnType<typeof createMenuButtonOf>;
+  readonly homeDashboard: HomeDashboard | undefined;
+  readonly hiddenQualifiedName: string | undefined;
+  readonly sidebar: SidebarSelection | undefined;
+}) {
+  const { nodes, lists, createButton, homeDashboard, hiddenQualifiedName, sidebar } = args;
+  const t = useTranslation();
+  const inSidebar = sidebar !== undefined;
+  // Android draws the search as a pill above the cards, like the system settings.
+  const searchInList = sidebar?.searchInList === true || Platform.OS === "android";
+  const headerQuery = useStartPageHeader(createButton, inSidebar, searchInList);
+  const [listQuery, setListQuery] = useState("");
+  const query = searchInList ? listQuery : headerQuery;
+  const searching = query.trim() !== "";
+  const groups = useMemo(
+    () =>
+      inSidebar
+        ? sidebarGroupsOf(nodes, t, query, homeDashboard)
+        : homeGroupsOf(nodes, t, query, hiddenQualifiedName),
+    [nodes, t, query, hiddenQualifiedName, inSidebar, homeDashboard],
+  );
+  const { pending, hits } = useCrossListSearch(lists, query);
+  const nothingFound = searching && !pending && hits.length === 0 && groups.length === 0;
+  return { searchInList, setListQuery, searching, groups, hits, nothingFound };
+}
+
+function belowFabStyleOf(createButton: unknown): typeof belowFabStyle | undefined {
+  return Platform.OS === "android" && createButton !== undefined ? belowFabStyle : undefined;
 }
 
 export function HomeList({
@@ -245,76 +303,72 @@ export function HomeList({
     () => createMenuButtonOf(lists, t, t("kumiko.native.home.create"), openScreen, sfSymbolFor),
     [lists, t, openScreen, sfSymbolFor],
   );
-  const searchInList = sidebar?.searchInList === true;
-  const headerQuery = useStartPageHeader(createButton, inSidebar, searchInList);
-  const [listQuery, setListQuery] = useState("");
-  const query = searchInList ? listQuery : headerQuery;
-  const searching = query.trim() !== "";
-  const groups = useMemo(
-    () =>
-      inSidebar
-        ? sidebarGroupsOf(nodes, t, query, homeDashboard)
-        : homeGroupsOf(nodes, t, query, hiddenQualifiedName),
-    [nodes, t, query, hiddenQualifiedName, inSidebar, homeDashboard],
-  );
-  const { pending, hits } = useCrossListSearch(lists, query);
+  const collapsingTitle = useCollapsingTitle(!inSidebar);
+  const { searchPageOpen, openSearchPage, closeSearchPage } = useSearchPageState(inSidebar);
+  const { searchInList, setListQuery, searching, groups, hits, nothingFound } = useHomeSearch({
+    nodes,
+    lists,
+    createButton,
+    homeDashboard,
+    hiddenQualifiedName,
+    sidebar,
+  });
   const { scrollRef, viewport, revealRow } = useScrollReveal();
-  const nothingFound = searching && !pending && hits.length === 0 && groups.length === 0;
   return (
     <GapCollectorProvider collector={useGapBoard().collectorFor(HOME_SCREEN_ID)}>
       <SidebarLookContext value={inSidebar}>
         <RevealRowContext value={revealRow}>
-          <ScrollView
-            ref={scrollRef}
-            scrollEventThrottle={16}
-            onScroll={(event) => {
-              viewport.current.offset = event.nativeEvent.contentOffset.y;
-            }}
-            onLayout={(event) => {
-              viewport.current.height = event.nativeEvent.layout.height;
-            }}
-            testID="nav-list"
-            style={inSidebar ? sidebarFill : styles.fill}
-            contentInsetAdjustmentBehavior="automatic"
-            keyboardShouldPersistTaps="handled"
-          >
-            {searchInList ? (
-              <SidebarSearchRow
-                placeholder={searchHintOf(t("kumiko.list.search-placeholder"))}
-                onChangeText={setListQuery}
-                createButton={createButton}
-              />
-            ) : null}
-            {workspaceChoice === undefined ? null : <WorkspaceSection {...workspaceChoice} />}
-            {homeDashboard === undefined || searching || inSidebar ? null : (
-              <NativeDashboardBody
-                embedded
-                asHome
-                featureName={homeDashboard.featureName}
-                screen={homeDashboard.screen}
-                translate={t}
-              />
-            )}
-            {groups.map((group) => (
-              <EntryGroup
-                key={group.title ?? group.entries[0]?.qualifiedName}
-                group={group}
+          <HomeFrame createButton={createButton}>
+            <ScrollView
+              ref={scrollRef}
+              scrollEventThrottle={16}
+              onScroll={(event) => {
+                viewport.current.offset = event.nativeEvent.contentOffset.y;
+                collapsingTitle.onScroll?.(event);
+              }}
+              onLayout={(event) => {
+                viewport.current.height = event.nativeEvent.layout.height;
+              }}
+              testID="nav-list"
+              style={inSidebar ? sidebarFill : styles.fill}
+              contentContainerStyle={belowFabStyleOf(createButton)}
+              contentInsetAdjustmentBehavior="automatic"
+              keyboardShouldPersistTaps="handled"
+            >
+              {collapsingTitle.largeTitle}
+              {searchInList ? (
+                <SidebarSearchRow
+                  placeholder={searchHintOf(t("kumiko.list.search-placeholder"))}
+                  onChangeText={setListQuery}
+                  createButton={createButton}
+                  onOpen={openSearchPage}
+                />
+              ) : null}
+              {workspaceChoice === undefined ? null : <WorkspaceSection {...workspaceChoice} />}
+              <HomeSections
+                dashboard={searching || inSidebar ? undefined : homeDashboard}
+                groups={groups}
                 targets={targets}
-                selectedScreenId={sidebar?.selectedScreenId}
-                onOpen={(screenQn) =>
-                  sidebar === undefined
-                    ? nav.navigate({ screenId: lastSegment(screenQn) })
-                    : sidebar.onSelect({ screenId: lastSegment(screenQn) })
-                }
+                sidebar={sidebar}
               />
-            ))}
-            {searching ? (
-              <SearchResults hits={hits} features={features} onOpen={openTarget} />
-            ) : null}
-            {nothingFound ? <SearchEmpty label={t("kumiko.native.home.searchEmpty")} /> : null}
-            <SignOutGroup hidden={searching && inSidebar} onSignOut={onSignOut} />
-            <View style={home.bottom} />
-          </ScrollView>
+              {searching ? (
+                <SearchResults hits={hits} features={features} onOpen={openTarget} />
+              ) : null}
+              {nothingFound ? <SearchEmpty label={t("kumiko.native.home.searchEmpty")} /> : null}
+              <SignOutGroup hidden={searching && inSidebar} onSignOut={onSignOut} />
+              <View style={home.bottom} />
+            </ScrollView>
+            <HomeSearchPage
+              open={searchPageOpen}
+              onClose={closeSearchPage}
+              nodes={nodes}
+              features={features}
+              lists={lists}
+              targets={targets}
+              hiddenQualifiedName={hiddenQualifiedName}
+              openTarget={openTarget}
+            />
+          </HomeFrame>
         </RevealRowContext>
       </SidebarLookContext>
     </GapCollectorProvider>

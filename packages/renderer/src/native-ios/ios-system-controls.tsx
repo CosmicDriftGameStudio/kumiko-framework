@@ -144,7 +144,11 @@ function IosSwipeRow({
         { backgroundColor: swiped ? fill.swiped : fill.rest },
       ]}
       renderRightActions={(_progress, _translation, swipeable) => (
-        <View style={styles.actions}>
+        <View
+          style={styles.actions}
+          aria-hidden={!swiped}
+          importantForAccessibility={swiped ? "auto" : "no-hide-descendants"}
+        >
           {actions.map((action) => (
             <Pressable
               key={action.id}

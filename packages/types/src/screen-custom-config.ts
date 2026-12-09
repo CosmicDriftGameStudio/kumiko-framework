@@ -24,6 +24,9 @@ export type CustomScreenDefinition = {
   readonly agent?: AgentScreenHints;
   readonly renderer: PlatformComponent;
   readonly routes?: readonly CustomScreenRoute[];
+  /** Native shell status of this hand-built screen. `kumiko check` warns for screens that declare neither;
+   *  `web-only` shows the "open in web" placeholder on purpose, `implemented` expects a native component. */
+  readonly native?: "web-only" | "implemented";
   /** Parent list screen for breadcrumb when this detail is not in nav. */
   readonly listScreenId?: string;
   readonly access?: AccessRule;

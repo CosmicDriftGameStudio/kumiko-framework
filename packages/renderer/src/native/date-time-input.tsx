@@ -1,9 +1,10 @@
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import { type ReactNode, useContext, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { type ReactNode, useContext, useRef, useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { TZ_OPTIONS } from "../headless/format/tz-options.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { InputProps } from "../primitives.tsx";
+import { AndroidOutlinedField, OutlineAwareTextInput } from "./android-outlined-field.tsx";
 import { NativeComboboxInput } from "./combobox-input.tsx";
 import {
   formatTypedDateTime,
@@ -39,7 +40,15 @@ const dateTimeStyles = createThemedStyles((colors) => {
       backgroundColor: colors.borderRow,
       justifyContent: "center",
     },
+    // In an outlined field the resting label is the invitation, so the whole field is the tap target.
+    outlinedControls: { flex: 1 },
+    outlinedPair: { gap: 16 },
+    startOutlined: { flex: 1, minHeight: 24 },
+    typedOutlined: { textAlign: "left" },
     clear: { minHeight: 44, minWidth: 32, alignItems: "center", justifyContent: "center" },
+    // The outlined box sets the height; a 44 high button would stretch it past the other fields.
+    clearOutlined: { minHeight: 24 },
+    calendar: { minHeight: 24, minWidth: 24, alignItems: "center", justifyContent: "center" },
     startText: { fontSize: FIELD_FONT_SIZE, color: colors.foreground, ...font },
     typed: {
       flex: 1,
@@ -81,6 +90,7 @@ function StartButton({
 }: Pick<DateTimeFieldProps, "withTime" | "disabled" | "onPick">): ReactNode {
   const styles = useThemedStyles(dateTimeStyles);
   const t = useTranslation();
+  const outlined = useFieldChrome()?.outlined === true;
   // A required field names itself through the placeholder ("Pflichtfeld"); others invite a choice.
   const text = useInputPlaceholder(undefined) ?? t("kumiko.field.choose");
   return (
@@ -90,22 +100,26 @@ function StartButton({
       disabled={disabled === true}
       accessibilityState={{ disabled: disabled === true }}
       onPress={() => onPick(startValueOf(withTime))}
-      style={styles.start}
+      style={outlined ? styles.startOutlined : styles.start}
     >
-      <Text style={styles.startText}>{text}</Text>
+      {outlined ? null : <Text style={styles.startText}>{text}</Text>}
     </Pressable>
   );
 }
 
+type OpenRef = { current: (() => void) | undefined };
+
 function ClearButton({ onClear }: { readonly onClear: () => void }): ReactNode {
   const styles = useThemedStyles(dateTimeStyles);
   const t = useTranslation();
+  const outlined = useFieldChrome()?.outlined === true;
   return (
     <Pressable
       role="button"
       accessibilityLabel={t("kumiko.field.file-upload.remove")}
       onPress={onClear}
-      style={styles.clear}
+      hitSlop={outlined ? 10 : undefined}
+      style={[styles.clear, outlined ? styles.clearOutlined : undefined]}
     >
       <ControlSymbol name="x" size={FIELD_FONT_SIZE - 3} />
     </Pressable>
@@ -122,29 +136,49 @@ function PickerPair({
   required,
   onPick,
   onClear,
-}: DateTimeFieldProps & { readonly value: PlainDateTime }): ReactNode {
+  dateOpenRef,
+}: DateTimeFieldProps & {
+  readonly value: PlainDateTime;
+  readonly dateOpenRef: OpenRef;
+}): ReactNode {
   const styles = useThemedStyles(dateTimeStyles);
   const t = useTranslation();
+  const timeOpenRef = useRef<(() => void) | undefined>(undefined);
+  // The time dialog opens in the same tick as the date lands, before this render sees it.
+  const latestValue = useRef(value);
+  latestValue.current = value;
   const label = useContext(FieldLabelContext) ?? "";
   const { DateTimePicker } = useSystemControls();
   if (DateTimePicker === undefined) return null;
+  // A stored instant may carry seconds the picker never shows; re-emitting the shown value would mark the field as changed.
+  const pick = (next: PlainDateTime): void => {
+    if (value.equals(next)) return;
+    onPick(next);
+  };
   const shared = { value, locale, ...(disabled !== undefined && { disabled }) };
   return (
     <View style={styles.pickers}>
       <DateTimePicker
         {...shared}
         mode="date"
+        openRef={dateOpenRef}
         accessibilityLabel={label}
         {...(minimumDate !== undefined && { minimumDate })}
         {...(maximumDate !== undefined && { maximumDate })}
-        onChange={(next) => onPick(withDateOf(value, next))}
+        onChange={(next) => {
+          const withDate = withDateOf(value, next);
+          latestValue.current = withDate;
+          pick(withDate);
+          if (withTime) timeOpenRef.current?.();
+        }}
       />
       {withTime ? (
         <DateTimePicker
           {...shared}
           mode="time"
+          openRef={timeOpenRef}
           accessibilityLabel={`${label} ${t("kumiko.field.time")}`.trim()}
-          onChange={(next) => onPick(withTimeOf(value, next))}
+          onChange={(next) => pick(withTimeOf(latestValue.current, next))}
         />
       ) : null}
       {disabled === true || required === true ? null : <ClearButton onClear={onClear} />}
@@ -167,6 +201,7 @@ function TypedDateTime({
   const colors = useNativeTheme();
   const label = useContext(FieldLabelContext);
   const placeholder = useInputPlaceholder(undefined);
+  const outlined = useFieldChrome()?.outlined === true;
   const [draft, setDraft] = useState<string | undefined>(undefined);
   const resting = value === undefined ? "" : formatTypedDateTime(value, locale, withTime);
   const unreadable =
@@ -180,7 +215,7 @@ function TypedDateTime({
     else if (parsed !== undefined) onPick(parsed);
   };
   return (
-    <TextInput
+    <OutlineAwareTextInput
       nativeID={id}
       value={draft ?? resting}
       onChangeText={changeText}
@@ -194,12 +229,18 @@ function TypedDateTime({
       autoComplete="off"
       selectionColor={colors.primary}
       keyboardAppearance={colors.dark ? "dark" : "light"}
-      style={[styles.typed, unreadable || hasError === true ? styles.typedInvalid : undefined]}
+      style={[
+        styles.typed,
+        outlined ? styles.typedOutlined : undefined,
+        unreadable || hasError === true ? styles.typedInvalid : undefined,
+      ]}
     />
   );
 }
 
-function DateTimeControls(props: DateTimeFieldProps): ReactNode {
+function DateTimeControls(
+  props: DateTimeFieldProps & { readonly dateOpenRef: OpenRef },
+): ReactNode {
   const { DateTimePicker } = useSystemControls();
   if (DateTimePicker === undefined) return <TypedDateTime {...props} />;
   if (props.value === undefined) {
@@ -210,11 +251,55 @@ function DateTimeControls(props: DateTimeFieldProps): ReactNode {
   return <PickerPair {...props} value={props.value} />;
 }
 
+// The symbol is a second way into the picker: it opens the date dialog like a tap on the date, or picks the start value of an empty field.
+function CalendarButton({
+  disabled,
+  opens,
+}: {
+  readonly disabled: boolean | undefined;
+  readonly opens: () => void;
+}): ReactNode {
+  const styles = useThemedStyles(dateTimeStyles);
+  const t = useTranslation();
+  return (
+    <Pressable
+      role="button"
+      accessibilityLabel={t("kumiko.field.choose")}
+      testID="date-time-calendar"
+      disabled={disabled === true}
+      accessibilityState={{ disabled: disabled === true }}
+      onPress={opens}
+      hitSlop={10}
+      style={styles.calendar}
+    >
+      <ControlSymbol name="calendar" size={FIELD_FONT_SIZE + 4} />
+    </Pressable>
+  );
+}
+
 function DateTimeField(props: DateTimeFieldProps): ReactNode {
   const chrome = useFieldChrome();
   const styles = useThemedStyles(dateTimeStyles);
   const box = useThemedStyles(fieldBoxStyles);
-  const controls = <DateTimeControls {...props} />;
+  const dateOpenRef = useRef<(() => void) | undefined>(undefined);
+  const controls = <DateTimeControls {...props} dateOpenRef={dateOpenRef} />;
+  const openDate = (): void => {
+    if (props.value === undefined) props.onPick(startValueOf(props.withTime));
+    else dateOpenRef.current?.();
+  };
+  if (chrome?.outlined === true) {
+    return (
+      <AndroidOutlinedField
+        chrome={chrome}
+        filled={props.value !== undefined}
+        hasError={props.hasError}
+        disabled={props.disabled}
+      >
+        <View style={styles.outlinedControls}>{controls}</View>
+        <CalendarButton disabled={props.disabled} opens={openDate} />
+      </AndroidOutlinedField>
+    );
+  }
   if (chrome?.shape === "line") return <FieldRow chrome={chrome}>{controls}</FieldRow>;
   return (
     <View
@@ -312,6 +397,7 @@ function ZoneRow(props: TzProps): ReactNode {
     labelId: `${props.id}-label`,
     required: chrome.required,
     hasError: chrome.hasError,
+    ...(chrome.outlined === true && { outlined: true }),
   };
   return (
     <FieldChromeContext.Provider value={zoneChrome}>
@@ -327,8 +413,10 @@ export function NativeLocatedTimestampInput(props: LocatedProps): ReactNode {
   const emit = (nextAt: string, nextTz: string): void => {
     props.onChange(nextAt === "" && nextTz === "" ? undefined : { at: nextAt, tz: nextTz });
   };
+  const styles = useThemedStyles(dateTimeStyles);
+  const outlined = useFieldChrome()?.outlined === true;
   return (
-    <>
+    <View style={outlined ? styles.outlinedPair : undefined}>
       <DateTimeField
         id={props.id}
         value={localDateFromTimestamp(at)}
@@ -352,6 +440,6 @@ export function NativeLocatedTimestampInput(props: LocatedProps): ReactNode {
         required={props.required}
         hasError={props.hasError}
       />
-    </>
+    </View>
   );
 }

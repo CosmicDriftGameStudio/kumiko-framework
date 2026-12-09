@@ -8,7 +8,7 @@ import {
   useLayoutEffect,
   useRef,
 } from "react";
-import { type HostInstance, StyleSheet, Text, View } from "react-native";
+import { type HostInstance, Platform, StyleSheet, Text, View } from "react-native";
 import {
   MultiSelectCheckboxes,
   ToggleInsideListContext,
@@ -17,7 +17,7 @@ import { ReferenceInput } from "../components/render-field-reference.tsx";
 import { fieldIssueTexts } from "../field-issue-text.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { FieldProps } from "../primitives.tsx";
-import { useWithoutInheritedNote } from "./cascade-placeholder.ts";
+import { useInheritedDefaultNote } from "./cascade-placeholder.ts";
 import {
   ErrorFieldRegistryContext,
   type FieldChrome,
@@ -74,6 +74,13 @@ const fieldStyles = createThemedStyles((colors) => {
     },
     description: { fontSize: 13, color: colors.mutedForeground, paddingHorizontal: 16, ...font },
     noteBelow: { paddingHorizontal: 16 },
+    defaultNote: { fontSize: 13, color: colors.mutedForeground, ...font },
+    // M3 supporting text: bodySmall, 4dp under the outline.
+    defaultNoteOutlined: { fontSize: 12, color: colors.mutedForeground, ...font },
+    fieldOutlined: { gap: 4 },
+    supportingRow: { flexDirection: "row", alignItems: "flex-start" },
+    supportingText: { flex: 1 },
+    changedOutlined: { paddingHorizontal: 16 },
     groupHeader: { paddingHorizontal: 16 },
     statusPill: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, marginLeft: "auto" },
     statusText: { fontSize: 12, fontWeight: "500", ...font },
@@ -104,6 +111,31 @@ type ShapeInputs = Pick<
   "children" | "labelAppendix" | "fieldAppendix" | "appendixPlacement" | "status" | "hideLabel"
 >;
 
+// A reference input is a combobox behind its own component, with its create dialog beside it.
+function findControl(children: ShapeInputs["children"]): ReactNode {
+  return flattenChildren(children).find(
+    (node) =>
+      isValidElement(node) &&
+      (node.type === NativeInput ||
+        node.type === ReferenceInput ||
+        node.type === MultiSelectCheckboxes),
+  );
+}
+
+// The month and range steppers are no text fields; they keep their grouped row.
+const KINDS_WITHOUT_OUTLINE: ReadonlySet<unknown> = new Set(["month", "range"]);
+const OUTLINED_SHAPES: readonly (FieldShape | undefined)[] = ["line", "area", "choice"];
+
+function isOutlinedOnAndroid(
+  shape: FieldShape | undefined,
+  children: ShapeInputs["children"],
+): boolean {
+  if (Platform.OS !== "android" || !OUTLINED_SHAPES.includes(shape)) return false;
+  const control = findControl(children);
+  if (!isValidElement<{ readonly kind?: unknown }>(control)) return false;
+  return !KINDS_WITHOUT_OUTLINE.has(control.props.kind);
+}
+
 // An appendix placed below the control reads as a note under the row, so the row keeps its shape.
 function hasNoteBelow({
   fieldAppendix,
@@ -128,14 +160,7 @@ function shapeOf({
     status !== undefined ||
     hideLabel === true;
   if (hasExtras) return undefined;
-  // A reference input is a combobox behind its own component, with its create dialog beside it.
-  const control = flattenChildren(children).find(
-    (node) =>
-      isValidElement(node) &&
-      (node.type === NativeInput ||
-        node.type === ReferenceInput ||
-        node.type === MultiSelectCheckboxes),
-  );
+  const control = findControl(children);
   if (!isValidElement<{ readonly kind?: unknown }>(control)) return undefined;
   if (control.type === ReferenceInput) return "choice";
   if (control.type === MultiSelectCheckboxes) return "group";
@@ -298,10 +323,10 @@ function chromeOf(
     hasError,
     changed,
     testId,
-    placeholder,
+    outlined,
   }: Pick<FieldProps, "id" | "label" | "required" | "changed" | "testId"> & {
     readonly hasError: boolean;
-    readonly placeholder: string | undefined;
+    readonly outlined: boolean;
   },
 ): FieldChrome | undefined {
   if (shape === undefined || shape === "group") return undefined;
@@ -311,7 +336,7 @@ function chromeOf(
     labelId: `${id}-label`,
     required: required === true,
     hasError,
-    ...(placeholder !== undefined && { placeholder }),
+    ...(outlined && { outlined }),
     ...(changed === true && {
       changed: { testId: testId !== undefined ? `${testId}-changed` : undefined },
     }),
@@ -391,18 +416,51 @@ function NotesBelow(props: {
   readonly field: FieldProps;
   readonly hasError: boolean;
   readonly noteBelow: boolean;
+  readonly appendixIsDefaultNote: boolean;
+  readonly outlined: boolean;
   readonly membership: ReturnType<typeof useGroupMembership>;
 }): ReactNode {
   const styles = useThemedStyles(fieldStyles);
+  const t = useTranslation();
   const { field, membership } = props;
   if (membership.position === "last") return <GroupNotes run={membership.run} />;
   if (membership.position !== "alone") return null;
+  const errors = props.hasError && (
+    <FieldErrors id={field.id} testId={field.testId} texts={membership.errorTexts} />
+  );
+  if (props.outlined) {
+    // M3 supporting text: an error replaces description and default hint, the changed marker stays on the right.
+    // Any other appendix (an own config override with its reset) must survive the error.
+    const supporting = props.hasError ? (
+      <>
+        {errors}
+        {props.noteBelow && !props.appendixIsDefaultNote && (
+          <View style={styles.noteBelow}>{field.fieldAppendix}</View>
+        )}
+      </>
+    ) : (
+      <>
+        {isRenderedNode(field.description) && asText(field.description, styles.description)}
+        {props.noteBelow && <View style={styles.noteBelow}>{field.fieldAppendix}</View>}
+      </>
+    );
+    if (field.changed !== true) return supporting;
+    return (
+      <View style={styles.supportingRow}>
+        <View style={styles.supportingText}>{supporting}</View>
+        <Text
+          testID={field.testId !== undefined ? `${field.testId}-changed` : undefined}
+          style={[styles.changed, styles.changedOutlined]}
+        >
+          {t("kumiko.form.changed")}
+        </Text>
+      </View>
+    );
+  }
   return (
     <>
       {isRenderedNode(field.description) && asText(field.description, styles.description)}
-      {props.hasError && (
-        <FieldErrors id={field.id} testId={field.testId} texts={membership.errorTexts} />
-      )}
+      {errors}
       {props.noteBelow && <View style={styles.noteBelow}>{field.fieldAppendix}</View>}
     </>
   );
@@ -436,12 +494,57 @@ function labelLookOf(shape: FieldShape | undefined): "plain" | "secondary" | "he
   return shape === "group" ? "heading" : "plain";
 }
 
-export function NativeField(fieldProps: FieldProps): ReactNode {
-  const { props, placeholder } = useWithoutInheritedNote(fieldProps);
-  const { id, label, required, issues, description, testId } = props;
+function FieldCard({
+  field,
+  outlined,
+  position,
+  children,
+}: {
+  readonly field: FieldProps;
+  readonly outlined: boolean;
+  readonly position: GroupPosition;
+  readonly children: ReactNode;
+}): ReactNode {
   const styles = useThemedStyles(fieldStyles);
+  const positionStyle = POSITION_STYLE[position];
+  const cardStyle = [
+    styles.group,
+    field.layout === "row" && field.accent === true && styles.accent,
+    positionStyle !== undefined && styles[positionStyle],
+  ];
+  return (
+    <View style={outlined ? undefined : cardStyle}>
+      {(position === "middle" || position === "last") && <HairlineRule inset={ROW_TEXT_INSET} />}
+      {children}
+    </View>
+  );
+}
+
+export function NativeField(fieldProps: FieldProps): ReactNode {
+  const styles = useThemedStyles(fieldStyles);
+  const defaultNote = useInheritedDefaultNote(fieldProps.fieldAppendix);
+  const props: FieldProps =
+    defaultNote === undefined
+      ? fieldProps
+      : {
+          ...fieldProps,
+          fieldAppendix: (
+            <Text
+              testID="config-cascade-default"
+              style={
+                isOutlinedOnAndroid(shapeOf(fieldProps), fieldProps.children)
+                  ? styles.defaultNoteOutlined
+                  : styles.defaultNote
+              }
+            >
+              {defaultNote}
+            </Text>
+          ),
+        };
+  const { id, label, required, issues, description, testId } = props;
   const hasError = issues !== undefined && issues.length > 0;
   const shape = shapeOf(props);
+  const outlined = isOutlinedOnAndroid(shape, props.children);
   const chrome = chromeOf(shape, {
     id,
     label,
@@ -449,14 +552,15 @@ export function NativeField(fieldProps: FieldProps): ReactNode {
     hasError,
     changed: props.changed,
     testId,
-    placeholder,
+    outlined,
   });
   const groupRef = useErrorRegistration(id, hasError);
   const noteBelow = shape !== undefined && hasNoteBelow(props);
   const membership = useGroupMembership({
     id,
     testId,
-    shape,
+    // An outlined field stands alone: no shared card, no rule between neighbours.
+    shape: outlined ? undefined : shape,
     description,
     issues,
     hasNote: noteBelow,
@@ -494,6 +598,8 @@ export function NativeField(fieldProps: FieldProps): ReactNode {
             field={props}
             hasError={hasError}
             noteBelow={noteBelow}
+            appendixIsDefaultNote={defaultNote !== undefined}
+            outlined={false}
             membership={membership}
           />
         </View>
@@ -501,32 +607,30 @@ export function NativeField(fieldProps: FieldProps): ReactNode {
     );
   }
 
-  const positionStyle = POSITION_STYLE[position];
   return (
     <FieldLabelContext value={label}>
       <FieldChromeContext value={chrome}>
-        <View ref={groupRef} testID={testId} role="group" {...labelProps} style={styles.field}>
-          <View
-            style={[
-              styles.group,
-              props.layout === "row" && props.accent === true && styles.accent,
-              positionStyle !== undefined && styles[positionStyle],
-            ]}
-          >
-            {(position === "middle" || position === "last") && (
-              <HairlineRule inset={ROW_TEXT_INSET} />
-            )}
+        <View
+          ref={groupRef}
+          testID={testId}
+          role="group"
+          {...labelProps}
+          style={[styles.field, outlined && styles.fieldOutlined]}
+        >
+          <FieldCard field={props} outlined={outlined} position={position}>
             <FieldBody
               field={props}
               drawnByInput={shape !== undefined}
-              areaLabel={shape === "area"}
+              areaLabel={shape === "area" && !outlined}
               labelElement={labelElement}
             />
-          </View>
+          </FieldCard>
           <NotesBelow
             field={props}
             hasError={hasError}
             noteBelow={noteBelow}
+            appendixIsDefaultNote={defaultNote !== undefined}
+            outlined={outlined}
             membership={membership}
           />
         </View>

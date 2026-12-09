@@ -26,9 +26,14 @@ import type {
   SubmitResult,
   Translate,
 } from "../headless/index.ts";
-import { buildOptionLabels, fieldOptionLabelKey } from "../headless/index.ts";
+import {
+  applyFormatSpec,
+  buildOptionLabels,
+  fieldOptionLabelKey,
+  formatMoney,
+} from "../headless/index.ts";
 import { useQuery } from "../hooks/use-query.ts";
-import { useTranslation } from "../i18n.tsx";
+import { useLocale, useTranslation } from "../i18n.tsx";
 import { usePrimitives } from "../primitives.tsx";
 import { screenFillsHeight } from "../screen-fills-height.ts";
 import { useClientActionRuntime } from "./client-actions.tsx";
@@ -40,7 +45,7 @@ import {
   synthesizeConfigEditScreen,
 } from "./config-edit-shim.ts";
 import { configEditWithoutSecretFields } from "./config-edit-without-secret-fields.ts";
-import { buildInitialValues } from "./entity-edit-prefill.ts";
+import { buildInitialValues, literalCurrencyOverrides } from "./entity-edit-prefill.ts";
 import type { FeatureSchema } from "./feature-schema.ts";
 import { layoutEditFields } from "./layout-fields.ts";
 import { qualifyScreenId } from "./qualify-screen-id.ts";
@@ -282,6 +287,7 @@ export function ConfigEditBody({
   const { ConfigCascadeView, FillContainer } = usePrimitives();
   const t = useTranslation();
   const effectiveTranslate = translate ?? t;
+  const locale = useLocale().locale();
   const dispatcher = useDispatcher();
   const { notify } = useClientActionRuntime();
 
@@ -538,6 +544,22 @@ export function ConfigEditBody({
     fieldName: string,
   ): ((value: string | number | boolean) => ReactNode) | undefined => {
     const fieldDef = screen.fields[fieldName];
+    // Same text the field shows for its own value; money is a bare minor amount in the field's declared literal
+    // currency. A tenant-sourced currency has no resolved value here, so it keeps the generic note.
+    if (fieldDef?.type === "money") {
+      const currency = literalCurrencyOverrides(screen.fields)[fieldName];
+      if (currency === undefined) return undefined;
+      return (value) =>
+        typeof value === "number" ? formatMoney(value, currency, { locale }) : String(value);
+    }
+    if (
+      fieldDef?.type === "number" ||
+      fieldDef?.type === "date" ||
+      fieldDef?.type === "timestamp"
+    ) {
+      const { type } = fieldDef;
+      return (value) => applyFormatSpec({ format: type, locale }, value);
+    }
     if (fieldDef?.type !== "select") return undefined;
     if (fieldDef.optionsQuery !== undefined) {
       const query = fieldDef.optionsQuery;

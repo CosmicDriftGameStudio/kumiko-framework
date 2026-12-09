@@ -1,5 +1,5 @@
 import { type ReactNode, useContext, useState } from "react";
-import { StyleSheet, TextInput } from "react-native";
+import { StyleSheet } from "react-native";
 import { parseLocaleNumber } from "../headless/format/locale-number.ts";
 import {
   currencyDecimals,
@@ -8,6 +8,7 @@ import {
   minorToMajor,
 } from "../headless/format/money.ts";
 import type { InputProps } from "../primitives.tsx";
+import { OutlineAwareTextInput } from "./android-outlined-field.tsx";
 import { fieldLocaleOf } from "./device-locale.ts";
 import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT } from "./field-box-styles.ts";
 import { FieldBlurContext, FieldLabelContext } from "./field-context.ts";
@@ -34,6 +35,7 @@ const moneyStyles = createThemedStyles((colors) =>
       ...fontFamilyStyle(colors.fontFamily),
     },
     fieldLine: { textAlign: "right", minHeight: 24, paddingVertical: 0 },
+    fieldOutlined: { minHeight: 24, paddingVertical: 0 },
   }),
 );
 
@@ -106,9 +108,10 @@ export function NativeMoneyField(props: MoneyProps): ReactNode {
     <Frame
       hasError={props.hasError === true || draft.unreadable}
       disabled={props.disabled}
+      filled={draft.shownText !== ""}
       suffix={draft.focused ? currency : undefined}
     >
-      <TextInput
+      <OutlineAwareTextInput
         nativeID={props.id}
         value={draft.shownText}
         onChangeText={draft.onChangeText}
@@ -126,7 +129,11 @@ export function NativeMoneyField(props: MoneyProps): ReactNode {
         autoComplete="off"
         selectionColor={colors.primary}
         keyboardAppearance={colors.dark ? "dark" : "light"}
-        style={[styles.field, chrome?.shape === "line" ? styles.fieldLine : undefined]}
+        style={[
+          styles.field,
+          chrome?.outlined === true ? styles.fieldOutlined : undefined,
+          chrome?.shape === "line" && chrome.outlined !== true ? styles.fieldLine : undefined,
+        ]}
       />
     </Frame>
   );

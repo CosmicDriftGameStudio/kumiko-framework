@@ -1,0 +1,264 @@
+import type { NativeStackNavigationOptions } from "@react-navigation/native-stack";
+import type { ReactNode } from "react";
+import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
+import { useTranslation } from "../i18n.tsx";
+import { NativeActionOverflowMenu } from "./action-overflow-menu.tsx";
+import {
+  type HeaderButtonSpec,
+  type HeaderCollapseSpec,
+  type HeaderSelectionSpec,
+  type HeaderSpec,
+  LARGE_TITLE_HEIGHT,
+  SELECTION_DELETE_KEY,
+  SELECTION_END_KEY,
+} from "./header-spec.ts";
+import { fontFamilyStyle } from "./palette.ts";
+import { ControlSymbol } from "./system-symbol.tsx";
+import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
+
+const MAIN_KEY = "main";
+const EDIT_KEY = "edit";
+const ICON_SIZE = 24;
+const TARGET_SIZE = 48;
+
+const barStyles = createThemedStyles((colors) =>
+  StyleSheet.create({
+    filled: {
+      minHeight: 40,
+      paddingHorizontal: 20,
+      borderRadius: 20,
+      marginRight: 8,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: colors.primary,
+    },
+    filledLabel: {
+      fontSize: 14,
+      fontWeight: "500",
+      color: colors.primaryForeground,
+      ...fontFamilyStyle(colors.fontFamily),
+    },
+    icon: {
+      width: TARGET_SIZE,
+      height: TARGET_SIZE,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    dim: { opacity: 0.4 },
+    actions: { flexDirection: "row", alignItems: "center" },
+    barTitle: {
+      fontSize: 22,
+      color: colors.foreground,
+      ...fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily),
+    },
+    selectionTitle: {
+      fontSize: 20,
+      color: colors.foreground,
+      ...fontFamilyStyle(colors.fontFamily),
+    },
+  }),
+);
+
+/** The form's main action as a filled text button at the right of the bar. */
+function SaveButton({
+  button,
+  onPress,
+}: {
+  readonly button: HeaderButtonSpec;
+  readonly onPress: () => void;
+}): ReactNode {
+  const styles = useThemedStyles(barStyles);
+  return (
+    <Pressable
+      role="button"
+      testID="bar-main"
+      accessibilityLabel={button.label}
+      accessibilityState={{ disabled: button.disabled === true }}
+      disabled={button.disabled === true}
+      onPress={onPress}
+      style={[styles.filled, button.disabled === true && styles.dim]}
+    >
+      <Text style={styles.filledLabel}>{button.label}</Text>
+    </Pressable>
+  );
+}
+
+/** The record's edit action as a pencil at the right of the bar. */
+function EditButton({
+  button,
+  onPress,
+}: {
+  readonly button: HeaderButtonSpec;
+  readonly onPress: () => void;
+}): ReactNode {
+  const styles = useThemedStyles(barStyles);
+  const theme = useNativeTheme();
+  return (
+    <Pressable
+      role="button"
+      testID="bar-edit"
+      accessibilityLabel={button.label}
+      accessibilityState={{ disabled: button.disabled === true }}
+      disabled={button.disabled === true}
+      onPress={onPress}
+      style={[styles.icon, button.disabled === true && styles.dim]}
+    >
+      <ControlSymbol name="pencil" size={ICON_SIZE} color={theme.foreground} />
+    </Pressable>
+  );
+}
+
+/** The cross at the left of a form's bar; leaving goes through the form's discard question. */
+function CloseButton({ onPress }: { readonly onPress: () => void }): ReactNode {
+  const styles = useThemedStyles(barStyles);
+  const theme = useNativeTheme();
+  const t = useTranslation();
+  return (
+    <Pressable
+      role="button"
+      testID="bar-close"
+      accessibilityLabel={t("kumiko.actions.cancel")}
+      onPress={onPress}
+      style={styles.icon}
+    >
+      <ControlSymbol name="x" size={ICON_SIZE} color={theme.foreground} />
+    </Pressable>
+  );
+}
+
+/** The small title of the bar fades in as the page's large title scrolls away. */
+function CollapsedBarTitle({ collapse }: { readonly collapse: HeaderCollapseSpec }): ReactNode {
+  const styles = useThemedStyles(barStyles);
+  const opacity = collapse.scrollY.interpolate({
+    inputRange: [LARGE_TITLE_HEIGHT / 2, LARGE_TITLE_HEIGHT],
+    outputRange: [0, 1],
+    extrapolate: "clamp",
+  });
+  return (
+    <Animated.Text
+      role="heading"
+      testID="bar-title"
+      numberOfLines={1}
+      style={[styles.barTitle, { opacity }]}
+    >
+      {collapse.title}
+    </Animated.Text>
+  );
+}
+
+function SelectionTitle({ title }: { readonly title: string }): ReactNode {
+  const styles = useThemedStyles(barStyles);
+  return (
+    <Text role="heading" testID="selection-count" style={styles.selectionTitle}>
+      {title}
+    </Text>
+  );
+}
+
+function SelectionEnd({
+  label,
+  onPress,
+}: {
+  readonly label: string;
+  readonly onPress: () => void;
+}): ReactNode {
+  const styles = useThemedStyles(barStyles);
+  const theme = useNativeTheme();
+  return (
+    <Pressable
+      role="button"
+      testID="selection-end"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={styles.icon}
+    >
+      <ControlSymbol name="x" size={ICON_SIZE} color={theme.foreground} />
+    </Pressable>
+  );
+}
+
+function SelectionActions({
+  selection,
+  pressLatest,
+}: {
+  readonly selection: HeaderSelectionSpec;
+  readonly pressLatest: (key: string) => void;
+}): ReactNode {
+  const styles = useThemedStyles(barStyles);
+  const theme = useNativeTheme();
+  const { deleteAction, overflow } = selection;
+  return (
+    <View style={styles.actions}>
+      {deleteAction === undefined ? null : (
+        <Pressable
+          role="button"
+          testID="selection-delete"
+          accessibilityLabel={deleteAction.label}
+          onPress={() => pressLatest(SELECTION_DELETE_KEY)}
+          style={styles.icon}
+        >
+          <ControlSymbol name="trash" size={ICON_SIZE} color={theme.foreground} />
+        </Pressable>
+      )}
+      {overflow.length === 0 ? null : (
+        <NativeActionOverflowMenu
+          items={overflow.map((entry) => ({
+            id: entry.key,
+            label: entry.label,
+            onSelect: () => pressLatest(entry.key),
+          }))}
+          label={selection.overflowLabel}
+          testId="selection-more"
+        />
+      )}
+    </View>
+  );
+}
+
+/**
+ * Android draws two bar items itself: a form's main action (cross at the left, filled text button at the
+ * right) and a record's edit pencil. Every other button keeps the system items.
+ */
+export function androidBarOptionsOf(
+  spec: HeaderSpec,
+  latest: {
+    readonly pressLatest: (key: string) => void;
+    readonly closeLatest: () => void;
+  },
+): NativeStackNavigationOptions {
+  const { selection, collapse } = spec;
+  const barFill =
+    collapse === undefined ? undefined : { headerStyle: { backgroundColor: collapse.barFill } };
+  if (selection !== undefined) {
+    return {
+      ...barFill,
+      headerBackVisible: false,
+      headerLeft: () => (
+        <SelectionEnd
+          label={selection.endLabel}
+          onPress={() => latest.pressLatest(SELECTION_END_KEY)}
+        />
+      ),
+      headerTitle: () => <SelectionTitle title={selection.title} />,
+      headerRight: () => (
+        <SelectionActions selection={selection} pressLatest={latest.pressLatest} />
+      ),
+    };
+  }
+  const buttons = spec.buttons ?? [];
+  const main = buttons.find((button) => button.key === MAIN_KEY);
+  const edit = buttons.find((button) => button.key === EDIT_KEY);
+  return {
+    ...barFill,
+    headerBackVisible: undefined,
+    headerTitle:
+      collapse === undefined ? undefined : () => <CollapsedBarTitle collapse={collapse} />,
+    headerLeft: main === undefined ? undefined : () => <CloseButton onPress={latest.closeLatest} />,
+    headerRight:
+      main !== undefined
+        ? () => <SaveButton button={main} onPress={() => latest.pressLatest(MAIN_KEY)} />
+        : edit !== undefined
+          ? () => <EditButton button={edit} onPress={() => latest.pressLatest(EDIT_KEY)} />
+          : undefined,
+  };
+}

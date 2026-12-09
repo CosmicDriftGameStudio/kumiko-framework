@@ -1,5 +1,5 @@
 import { createContext, type ReactNode, useContext } from "react";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import type { GridCellProps, GridProps } from "../primitives.tsx";
 import { FieldBlurContext } from "./field-context.ts";
 import { FieldGroupStack } from "./field-group.tsx";
@@ -19,7 +19,7 @@ type GridLayout = { readonly columns: number; readonly flow: boolean };
 const GridLayoutContext = createContext<GridLayout | undefined>(undefined);
 
 const COLUMN_GUTTER = 12;
-const STACK_GAP = 12;
+const STACK_GAP = Platform.OS === "android" ? 16 : 12;
 const FLOW_COLUMNS = 2;
 const FACTS_PHONE_COLUMNS_MAX = 2;
 const LEGEND_TERM_WIDTH = 160;
@@ -123,6 +123,10 @@ export function NativeGrid({
         </LegendRows>
       </View>
     );
+  } else if (list && Platform.OS === "android") {
+    // Outlined fields float their label above their own top edge and carry a note below: a clipped card with
+    // hairlines would cut the label and let the note run into the next field.
+    body = <FieldGroupStack gap={STACK_GAP}>{children}</FieldGroupStack>;
   } else if (list) {
     body = (
       <View style={styles.card}>

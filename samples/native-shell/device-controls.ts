@@ -3,7 +3,8 @@ import type {
   NativeAudioRecording,
   NativeSystemControls,
 } from "@cosmicdrift/kumiko-renderer/native";
-import { iosSplitControls } from "@cosmicdrift/kumiko-renderer/native-ios";
+import { androidSystemControls } from "@cosmicdrift/kumiko-renderer/native-android";
+import { iosSplitControls, iosSystemControls } from "@cosmicdrift/kumiko-renderer/native-ios";
 import {
   AudioModule,
   type RecordingOptions,
@@ -234,8 +235,11 @@ const push: NonNullable<NativeSystemControls["push"]> = {
   },
 };
 
+const platformControls: NativeSystemControls =
+  Platform.OS === "android" ? androidSystemControls : { ...iosSystemControls, ...iosSplitControls };
+
 export const deviceControls: NativeSystemControls = {
-  ...iosSplitControls,
+  ...platformControls,
   copyText: async (text) => {
     await Clipboard.setStringAsync(text);
   },

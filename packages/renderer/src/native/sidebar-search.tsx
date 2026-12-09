@@ -1,12 +1,13 @@
 import { type ReactNode, useMemo } from "react";
-import { Pressable, StyleSheet, TextInput, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import type { HeaderButtonSpec } from "./header-bridge.ts";
-import { fontFamilyStyle } from "./palette.ts";
+import { fontFamilyStyle, PRESS_RIPPLE } from "./palette.ts";
 import { type SystemMenuAction, useSystemControls } from "./system-controls.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 const FIELD_HEIGHT = 36;
+const PILL_HEIGHT = 48;
 // The system's translucent fill (iOS tertiary system fill): the field lets the sidebar glass through, like Settings.
 const SYSTEM_FILL = "rgba(120,120,128,0.16)";
 
@@ -29,6 +30,32 @@ const rowStyles = createThemedStyles((colors) =>
       backgroundColor: SYSTEM_FILL,
       ...fontFamilyStyle(colors.fontFamily),
     },
+    pill: {
+      flex: 1,
+      height: PILL_HEIGHT,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      paddingHorizontal: 16,
+      borderRadius: PILL_HEIGHT / 2,
+      backgroundColor: SYSTEM_FILL,
+      overflow: "hidden",
+    },
+    pillField: {
+      flex: 1,
+      // Android pads a TextInput itself; without this the placeholder is cut by the pill's height.
+      paddingVertical: 0,
+      textAlignVertical: "center",
+      fontSize: 16,
+      color: colors.foreground,
+      ...fontFamilyStyle(colors.fontFamily),
+    },
+    pillHint: {
+      flex: 1,
+      fontSize: 16,
+      color: colors.mutedForeground,
+      ...fontFamilyStyle(colors.fontFamily),
+    },
     plus: {
       width: FIELD_HEIGHT,
       height: FIELD_HEIGHT,
@@ -45,10 +72,13 @@ export function SidebarSearchRow({
   placeholder,
   onChangeText,
   createButton,
+  onOpen,
 }: {
   readonly placeholder: string;
   readonly onChangeText: (text: string) => void;
   readonly createButton: HeaderButtonSpec | undefined;
+  /** Android: the pill is a button that opens the full-page search instead of a field that filters in place. */
+  readonly onOpen?: (() => void) | undefined;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
   const theme = useNativeTheme();
@@ -68,17 +98,45 @@ export function SidebarSearchRow({
   const pick = (id: string): void => entries?.find((entry) => entry.key === id)?.onPress();
   return (
     <View style={styles.row} testID="sidebar-search-row">
-      <TextInput
-        testID="sidebar-search"
-        style={styles.field}
-        placeholder={placeholder}
-        placeholderTextColor={theme.mutedForeground}
-        onChangeText={onChangeText}
-        clearButtonMode="while-editing"
-        autoCorrect={false}
-        autoCapitalize="none"
-        returnKeyType="search"
-      />
+      {Platform.OS === "android" && onOpen !== undefined ? (
+        <Pressable
+          role="button"
+          testID="sidebar-search"
+          accessibilityLabel={placeholder}
+          onPress={onOpen}
+          android_ripple={PRESS_RIPPLE}
+          style={styles.pill}
+        >
+          <ControlSymbol name="search" size={20} color={theme.mutedForeground} />
+          <Text style={styles.pillHint}>{placeholder}</Text>
+        </Pressable>
+      ) : Platform.OS === "android" ? (
+        <View style={styles.pill}>
+          <ControlSymbol name="search" size={20} color={theme.mutedForeground} />
+          <TextInput
+            testID="sidebar-search"
+            style={styles.pillField}
+            placeholder={placeholder}
+            placeholderTextColor={theme.mutedForeground}
+            onChangeText={onChangeText}
+            autoCorrect={false}
+            autoCapitalize="none"
+            returnKeyType="search"
+          />
+        </View>
+      ) : (
+        <TextInput
+          testID="sidebar-search"
+          style={styles.field}
+          placeholder={placeholder}
+          placeholderTextColor={theme.mutedForeground}
+          onChangeText={onChangeText}
+          clearButtonMode="while-editing"
+          autoCorrect={false}
+          autoCapitalize="none"
+          returnKeyType="search"
+        />
+      )}
       {createButton === undefined || Menu === undefined ? null : (
         <Menu actions={actions} onPick={pick}>
           <Pressable role="button" accessibilityLabel={createButton.label} style={styles.plus}>

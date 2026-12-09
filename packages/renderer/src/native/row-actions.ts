@@ -1,8 +1,10 @@
-import { Alert } from "react-native";
+import { resolveActionIntent } from "@cosmicdrift/kumiko-types/action-intent";
+import { Alert, Platform } from "react-native";
 import { needsActionConfirm } from "../components/render-edit-action-button.tsx";
 import type { ListRowViewModel } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { DataTableRowAction } from "../primitives.tsx";
+import { showAndroidDialog } from "./android-dialog.tsx";
 import type { Translate } from "./data-table-text.ts";
 import { useNativeToast } from "./toast.tsx";
 
@@ -29,8 +31,12 @@ export function offeredActions(
 
 type ReportFailure = (error: unknown) => void;
 
+export function isDeleteAction(action: DataTableRowAction): boolean {
+  return resolveActionIntent(action) === "destructive";
+}
+
 // A swallowed write error looks like "nothing happened", so a failed action is reported.
-function runAction(
+export function runRowAction(
   action: DataTableRowAction,
   row: ListRowViewModel,
   reportFailure: ReportFailure,
@@ -52,21 +58,21 @@ export function triggerWithConfirm(
   onDone?: () => void,
 ): void {
   if (!needsActionConfirm(action)) {
-    runAction(action, row, reportFailure, onDone);
+    runRowAction(action, row, reportFailure, onDone);
     return;
   }
-  Alert.alert(
-    action.confirmTitle !== undefined ? textOf(action.confirmTitle, row) : action.label,
-    action.confirm !== undefined ? textOf(action.confirm, row) : undefined,
-    [
-      { text: t("kumiko.dialog.cancel"), style: "cancel" },
-      {
-        text: action.confirmLabel ?? action.label,
-        style: action.style === "danger" ? "destructive" : "default",
-        onPress: () => runAction(action, row, reportFailure, onDone),
-      },
-    ],
-  );
+  const title = action.confirmTitle !== undefined ? textOf(action.confirmTitle, row) : action.label;
+  const message = action.confirm !== undefined ? textOf(action.confirm, row) : undefined;
+  const buttons = [
+    { text: t("kumiko.dialog.cancel"), style: "cancel" },
+    {
+      text: action.confirmLabel ?? action.label,
+      style: action.style === "danger" ? "destructive" : "default",
+      onPress: () => runRowAction(action, row, reportFailure, onDone),
+    },
+  ] as const;
+  if (Platform.OS === "android") showAndroidDialog({ title, message, buttons });
+  else Alert.alert(title, message, [...buttons]);
 }
 
 export function useReportRowFailure(): ReportFailure {

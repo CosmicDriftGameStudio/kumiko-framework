@@ -1,5 +1,14 @@
 import { createContext, type ReactNode, useContext, useEffect, useRef } from "react";
-import { type HostInstance, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  type HostInstance,
+  Platform,
+  Pressable,
+  type StyleProp,
+  StyleSheet,
+  Text,
+  View,
+  type ViewStyle,
+} from "react-native";
 import { useListTotal } from "../app/use-list-total.ts";
 import { useQuery } from "../hooks/use-query.ts";
 import { lastSegment } from "../index.ts";
@@ -82,6 +91,61 @@ const SelectedRowContext = createContext(false);
 /** Set by a scrolling list: a selected row hands itself over so the list can bring it into view. */
 export const RevealRowContext = createContext<((row: HostInstance) => void) | undefined>(undefined);
 
+type HomeTheme = ReturnType<(typeof homeStyles)["create"]>;
+
+function rowStyleOf(
+  styles: HomeTheme,
+  state: { readonly sidebar: boolean; readonly ruled: boolean; readonly selected: boolean },
+): StyleProp<ViewStyle> {
+  const { sidebar, ruled, selected } = state;
+  return [
+    styles.row,
+    sidebar && styles.sidebarRow,
+    !sidebar && ruled && styles.rowRule,
+    selected && (sidebar ? styles.sidebarRowSelected : styles.rowSelected),
+  ];
+}
+
+function RowTile({
+  icon,
+  onAccent,
+}: {
+  readonly icon: string | undefined;
+  readonly onAccent: boolean;
+}): ReactNode {
+  const styles = useThemedStyles(homeStyles);
+  const { Symbol: SymbolControl } = useSystemControls();
+  const theme = useNativeTheme();
+  if (icon === undefined || SymbolControl === undefined) return null;
+  return (
+    <View style={[styles.tile, onAccent && styles.sidebarTileSelected]}>
+      <ControlSymbol name={icon} size={18} color={theme.primaryForeground} />
+    </View>
+  );
+}
+
+function RowLabel({
+  label,
+  singleLine,
+  selected,
+  onAccent,
+}: {
+  readonly label: string;
+  readonly singleLine: boolean;
+  readonly selected: boolean;
+  readonly onAccent: boolean;
+}): ReactNode {
+  const styles = useThemedStyles(homeStyles);
+  return (
+    <Text
+      {...(singleLine && { numberOfLines: 1, ellipsizeMode: "middle" as const })}
+      style={[styles.label, selected && styles.labelSelected, onAccent && styles.onAccent]}
+    >
+      {label}
+    </Text>
+  );
+}
+
 export function Row({
   label,
   icon,
@@ -91,6 +155,7 @@ export function Row({
   onPress,
   chevron = true,
   trailing,
+  singleLine = false,
 }: {
   readonly label: string;
   readonly icon?: string | undefined;
@@ -100,10 +165,10 @@ export function Row({
   readonly onPress: () => void;
   readonly chevron?: boolean;
   readonly trailing?: ReactNode;
+  /** One line cut off in the middle, for labels that are keys: both ends stay readable. */
+  readonly singleLine?: boolean;
 }): ReactNode {
   const styles = useThemedStyles(homeStyles);
-  const { Symbol: SymbolControl } = useSystemControls();
-  const theme = useNativeTheme();
   const reveal = useContext(RevealRowContext);
   const sidebar = useContext(SidebarLookContext);
   const onAccent = sidebar && selected === true;
@@ -117,30 +182,20 @@ export function Row({
       role="button"
       testID={testID}
       aria-selected={selected === true}
-      style={[
-        styles.row,
-        sidebar && styles.sidebarRow,
-        !sidebar && ruled && styles.rowRule,
-        selected === true && (sidebar ? styles.sidebarRowSelected : styles.rowSelected),
-      ]}
+      style={rowStyleOf(styles, { sidebar, ruled, selected: selected === true })}
       onPress={onPress}
     >
-      {icon === undefined || SymbolControl === undefined ? null : (
-        <View style={[styles.tile, onAccent && styles.sidebarTileSelected]}>
-          <ControlSymbol name={icon} size={18} color={theme.primaryForeground} />
-        </View>
-      )}
-      <Text
-        style={[
-          styles.label,
-          selected === true && styles.labelSelected,
-          onAccent && styles.onAccent,
-        ]}
-      >
-        {label}
-      </Text>
+      <RowTile icon={icon} onAccent={onAccent} />
+      <RowLabel
+        label={label}
+        singleLine={singleLine}
+        selected={selected === true}
+        onAccent={onAccent}
+      />
       <SelectedRowContext value={onAccent}>{trailing}</SelectedRowContext>
-      {chevron ? <ControlSymbol name="chevron-right" size={18} /> : null}
+      {chevron && Platform.OS !== "android" ? (
+        <ControlSymbol name="chevron-right" size={18} />
+      ) : null}
     </Pressable>
   );
 }

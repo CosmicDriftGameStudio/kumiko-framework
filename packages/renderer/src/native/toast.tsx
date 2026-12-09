@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import type { ToastIntent, ToastProps } from "../headless/contracts/index.ts";
 import { fontFamilyStyle } from "./palette.ts";
 import { useSystemControls } from "./system-controls.ts";
@@ -20,6 +20,10 @@ export type NativeToastRequest = {
   readonly intent: ToastIntent;
   readonly title: string;
   readonly description?: string;
+  /** Android draws a toast with an action as a snackbar; elsewhere the action is not offered. */
+  readonly action?: { readonly label: string; readonly onPress: () => void };
+  /** Runs once when the toast ends without its action being pressed (timeout, dismissal, replacement). */
+  readonly onExpire?: () => void;
 };
 
 type Notify = (toast: NativeToastRequest) => void;
@@ -28,11 +32,26 @@ type Notify = (toast: NativeToastRequest) => void;
 export type ToastScheduler = (run: () => void, delayMs: number) => () => void;
 
 const DEFAULT_DURATION_MS = 4000;
+// A snackbar with an action stays longer: the user has to read it and reach the action.
+const ACTION_DURATION_MS = 8000;
 const DEFAULT_BOTTOM_INSET = 0;
 // Clears the system search field or tab bar that sits at the bottom of a page.
 const BOTTOM_BAR_CLEARANCE = 60;
 
 const NotifyContext = createContext<Notify>(() => {});
+const ToastClearanceContext = createContext<number | undefined>(undefined);
+
+const FAB_GAP_ABOVE_TOAST = 8;
+
+/** Distance from the bottom edge above which something must sit to clear a toast of this height. */
+export function toastClearanceOf(bottomInset: number, toastHeight: number): number {
+  return bottomInset + BOTTOM_BAR_CLEARANCE + toastHeight + FAB_GAP_ABOVE_TOAST;
+}
+
+/** The bottom offset that clears the toast on screen; undefined without one. The floating action button steps up to it. */
+export function useToastClearance(): number | undefined {
+  return useContext(ToastClearanceContext);
+}
 
 const timeoutScheduler: ToastScheduler = (run, delayMs) => {
   const handle = setTimeout(run, delayMs);
@@ -61,6 +80,26 @@ const toastStyles = createThemedStyles((colors) => {
       maxWidth: "100%",
     },
     texts: { flexShrink: 1, gap: 2 },
+    snackbar: {
+      flexDirection: "row",
+      alignItems: "center",
+      alignSelf: "stretch",
+      gap: 12,
+      minHeight: 48,
+      borderRadius: 4,
+      paddingVertical: 4,
+      paddingLeft: 16,
+      paddingRight: 8,
+    },
+    snackbarText: { flex: 1, fontSize: 14, color: colors.background, ...font },
+    snackbarAction: { minHeight: 48, minWidth: 48, justifyContent: "center", paddingHorizontal: 8 },
+    snackbarActionText: {
+      fontSize: 14,
+      fontWeight: "600",
+      // The snackbar is inverted, so the accent is the surface tint, which contrasts with the dark (light page) or light (dark page) fill.
+      color: colors.statusActiveSurface,
+      ...font,
+    },
     title: { fontSize: 15, fontWeight: "600", color: colors.background, ...font },
     description: { fontSize: 13, color: colors.background, ...font },
   });
@@ -98,6 +137,42 @@ export function NativeToast({ intent, title, description, onDismiss }: ToastProp
   );
 }
 
+/** The Android snackbar: text at the left, the action at the right. */
+function NativeSnackbar({
+  title,
+  actionLabel,
+  onAction,
+  onDismiss,
+}: {
+  readonly title: string;
+  readonly actionLabel: string;
+  readonly onAction: () => void;
+  readonly onDismiss: () => void;
+}): ReactNode {
+  const styles = useThemedStyles(toastStyles);
+  const theme = useNativeTheme();
+  return (
+    <Pressable
+      testID="snackbar"
+      role="status"
+      aria-live="polite"
+      onPress={onDismiss}
+      style={[styles.snackbar, { backgroundColor: theme.foreground }]}
+    >
+      <Text style={styles.snackbarText}>{title}</Text>
+      <Pressable
+        role="button"
+        testID="snackbar-action"
+        accessibilityLabel={actionLabel}
+        onPress={onAction}
+        style={styles.snackbarAction}
+      >
+        <Text style={styles.snackbarActionText}>{actionLabel}</Text>
+      </Pressable>
+    </Pressable>
+  );
+}
+
 type Shown = { readonly id: number; readonly toast: NativeToastRequest };
 
 /** Shows the latest toast above its children; a new one replaces the current one. */
@@ -105,19 +180,32 @@ export function NativeToastHost({
   children,
   bottomInset = DEFAULT_BOTTOM_INSET,
   durationMs = DEFAULT_DURATION_MS,
+  actionDurationMs = ACTION_DURATION_MS,
   schedule = timeoutScheduler,
 }: {
   readonly children: ReactNode;
   /** Safe-area inset at the bottom (points); the capsule sits above it. */
   readonly bottomInset?: number;
   readonly durationMs?: number;
+  /** Lifetime of a snackbar (Android toast with an action). */
+  readonly actionDurationMs?: number;
   readonly schedule?: ToastScheduler;
 }): ReactNode {
   const { haptic } = useSystemControls();
   const [shown, setShown] = useState<Shown | undefined>(undefined);
+  const [toastHeight, setToastHeight] = useState(0);
   const nextId = useRef(0);
+  const pendingExpire = useRef<(() => void) | undefined>(undefined);
+  const settle = useCallback((): void => {
+    const run = pendingExpire.current;
+    pendingExpire.current = undefined;
+    run?.();
+  }, []);
+  useEffect(() => settle, [settle]);
   const notify = useCallback<Notify>(
     (toast) => {
+      settle();
+      pendingExpire.current = toast.onExpire;
       nextId.current += 1;
       setShown({ id: nextId.current, toast });
       if (toast.intent === "success") haptic?.("success");
@@ -126,26 +214,53 @@ export function NativeToastHost({
         toast.description === undefined ? toast.title : `${toast.title}. ${toast.description}`,
       );
     },
-    [haptic],
+    [haptic, settle],
   );
-  const dismiss = useCallback(() => setShown(undefined), []);
+  const dismiss = useCallback(() => {
+    settle();
+    setShown(undefined);
+  }, [settle]);
+  const pressAction = useCallback((press: () => void) => {
+    pendingExpire.current = undefined;
+    setShown(undefined);
+    press();
+  }, []);
   const shownId = shown?.id;
+  const lifetimeMs =
+    Platform.OS === "android" && shown?.toast.action !== undefined ? actionDurationMs : durationMs;
   useEffect(() => {
     if (shownId === undefined) return undefined;
-    return schedule(dismiss, durationMs);
-  }, [shownId, schedule, durationMs, dismiss]);
+    return schedule(dismiss, lifetimeMs);
+  }, [shownId, schedule, lifetimeMs, dismiss]);
   const laneStyle = useMemo(
     () => [hostStyles.lane, { bottom: bottomInset + BOTTOM_BAR_CLEARANCE }],
     [bottomInset],
   );
   return (
     <NotifyContext value={notify}>
-      <View style={hostStyles.fill}>
-        {children}
-        <View style={laneStyle}>
-          {shown === undefined ? null : <NativeToast {...shown.toast} onDismiss={dismiss} />}
+      <ToastClearanceContext
+        value={shown === undefined ? undefined : toastClearanceOf(bottomInset, toastHeight)}
+      >
+        <View style={hostStyles.fill}>
+          {children}
+          <View
+            style={laneStyle}
+            onLayout={(event) => setToastHeight(event.nativeEvent.layout.height)}
+          >
+            {shown === undefined ? null : Platform.OS === "android" &&
+              shown.toast.action !== undefined ? (
+              <NativeSnackbar
+                title={shown.toast.title}
+                actionLabel={shown.toast.action.label}
+                onAction={() => pressAction(shown.toast.action?.onPress ?? dismiss)}
+                onDismiss={dismiss}
+              />
+            ) : (
+              <NativeToast {...shown.toast} onDismiss={dismiss} />
+            )}
+          </View>
         </View>
-      </View>
+      </ToastClearanceContext>
     </NotifyContext>
   );
 }

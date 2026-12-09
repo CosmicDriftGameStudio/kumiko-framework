@@ -251,7 +251,7 @@ describe("settings fields that only inherit", () => {
     ],
   };
 
-  test("an inherited state is the grey placeholder of its row, only an override keeps a note", async () => {
+  test("an inherited field names its default under the row, an override keeps its own note", async () => {
     const { NativeConfigCascadeView } = await import("../config-display.tsx");
     const { NativeGrid, NativeGridCell } = await import("../grid.tsx");
     const cascadeOf = (cascade: typeof inherited | typeof overridden) => (
@@ -276,13 +276,9 @@ describe("settings fields that only inherit", () => {
         {field("c", "Link 2", overridden)}
       </NativeGrid>,
     );
-    expect(screen.getByRole("textbox", { name: "Text" }).getAttribute("placeholder")).toBe(
-      "Uses the default",
-    );
-    expect(screen.getByRole("textbox", { name: "Link 1" }).getAttribute("placeholder")).toBe(
-      "Uses the default",
-    );
-    // Only the overridden one keeps a note of its own.
+    expect(screen.getAllByText("Default: x")).toHaveLength(2);
+    expect(screen.getByRole("textbox", { name: "Text" }).getAttribute("placeholder")).toBeNull();
+    // Only the overridden one keeps the cascade view with its note and reset.
     expect(screen.getAllByTestId("config-cascade")).toHaveLength(1);
   });
 });

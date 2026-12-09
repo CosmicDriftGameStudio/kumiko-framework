@@ -9,7 +9,8 @@
     "runtime": "client",
     "workspaceOnlyExports": [
       "./native",
-      "./native-ios"
+      "./native-ios",
+      "./native-android"
     ]
   },
   "exports": {
@@ -52,6 +53,10 @@
     "./native-ios": {
       "types": "./src/native-ios/index.ts",
       "default": "./src/native-ios/index.ts"
+    },
+    "./native-android": {
+      "types": "./src/native-android/index.ts",
+      "default": "./src/native-android/index.ts"
     },
     "./web": {
       "types": "./src/web/index.ts",

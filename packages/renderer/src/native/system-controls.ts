@@ -133,6 +133,8 @@ export type NativeSystemControls = {
     readonly locale?: string;
     readonly disabled?: boolean;
     readonly accessibilityLabel: string;
+    /** A picker that opens a dialog fills this with its opener, so a symbol beside it can open it too. */
+    readonly openRef?: { current: (() => void) | undefined };
     readonly onChange: (next: Temporal.PlainDateTime) => void;
   }>;
   /** The system segmented control; the core draws its own segments when the binding has none. */
@@ -141,6 +143,14 @@ export type NativeSystemControls = {
     readonly selectedIndex: number;
     readonly onChange: (index: number) => void;
     readonly accessibilityLabel?: string;
+  }>;
+  /** A boolean toggle drawn by the binding; the core falls back to the React Native switch without it. */
+  readonly Switch?: ComponentType<{
+    readonly id?: string | undefined;
+    readonly value: boolean;
+    readonly onChange: (next: boolean) => void;
+    readonly disabled?: boolean | undefined;
+    readonly accessibilityLabel?: string | undefined;
   }>;
   readonly haptic?: (kind: SystemHapticKind) => void;
   readonly copyText?: (text: string) => Promise<void>;

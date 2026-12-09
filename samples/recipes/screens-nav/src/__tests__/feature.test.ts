@@ -47,6 +47,11 @@ describe("screens-nav showcase — registry state", () => {
     );
   });
 
+  test("a hand-built screen declares that it stays web-only in the native shell", () => {
+    const screen = registry.getScreen("bookshop-admin:screen:audit-log");
+    expect(screen?.type === "custom" ? screen.native : undefined).toBe("web-only");
+  });
+
   test("getScreensByEntity indexes entityList + entityEdit, excludes custom", () => {
     const byBook = registry.getScreensByEntity("book");
     expect(byBook.map((s) => s.id).sort()).toEqual([
