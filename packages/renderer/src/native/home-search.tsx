@@ -95,7 +95,8 @@ function hitColumnsOf(
   target: HomeListTarget,
   translate: Translate,
 ): HitColumns {
-  const titleField = cardColumnRoles(target.columns.map(normalizeListColumn)).title?.field;
+  const titleField = cardColumnRoles(target.columns.map((column) => normalizeListColumn(column)))
+    .title?.field;
   const owner = findOwnerFeature(features, target.entry.screen);
   const screen = owner?.screens.find(
     (candidate) => qualifyScreenId(owner.featureName, candidate.id) === target.entry.screen,
