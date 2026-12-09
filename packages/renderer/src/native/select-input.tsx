@@ -1,5 +1,6 @@
 import { type ReactNode, useContext, useState } from "react";
 import { Platform } from "react-native";
+import { withEmptyOption } from "../headless/with-empty-option.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { InputProps } from "../primitives.tsx";
 import { AndroidChoiceDialog } from "./android-dialog.tsx";
@@ -19,23 +20,17 @@ const ANDROID_DIALOG_MAX_OPTIONS = 5;
 
 type SelectProps = Extract<InputProps, { kind: "select" }>;
 
-function withEmptyChoice(
-  options: readonly ChoiceOption[],
-  emptyLabel: string | undefined,
-  required: boolean | undefined,
-): readonly ChoiceOption[] {
-  if (emptyLabel === undefined || required === true) return options;
-  if (options.some((option) => option.value === "")) return options;
-  return [{ value: "", label: emptyLabel }, ...options];
-}
-
 export function NativeSelectInput(props: SelectProps): ReactNode {
   const t = useTranslation();
   const fieldLabel = useContext(FieldLabelContext);
   const presentSheet = useContext(ActionSheetPresenterContext);
   const { Menu } = useSystemControls();
   const [open, setOpen] = useState(false);
-  const options = withEmptyChoice(toChoiceOptions(props.options), props.emptyLabel, props.required);
+  const options: readonly ChoiceOption[] = withEmptyOption(
+    toChoiceOptions(props.options),
+    props.emptyLabel,
+    props.required,
+  );
   const current = options.find((option) => option.value === props.value);
   const showsEmpty =
     current === undefined || (current.value === "" && props.emptyLabel !== undefined);

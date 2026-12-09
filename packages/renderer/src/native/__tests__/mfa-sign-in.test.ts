@@ -43,7 +43,8 @@ describe("verifyMfaCode", () => {
   test.each<[string, MfaVerifyOutcome["kind"]]>([
     ["invalid_totp_code", "wrong-code"],
     ["invalid_recovery_code", "wrong-code"],
-    ["challenge_expired", "challenge-expired"],
+    ["invalid_email_code", "wrong-code"],
+    ["email_code_expired", "challenge-expired"],
     ["invalid_challenge_token", "challenge-expired"],
     ["too_many_attempts", "too-many-attempts"],
     ["something_new", "unexpected"],

@@ -404,7 +404,8 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.list.sort-by": "Sort by",
   "kumiko.native.signIn.rateLimitedRetry": "Too many attempts. Try again in {seconds} seconds.",
   "kumiko.native.mfa.title": "Verification code",
-  "kumiko.native.mfa.hint": "Enter the code from your authenticator app.",
+  "kumiko.native.mfa.hint":
+    "Enter the code from your authenticator app or from the email we sent you.",
   "kumiko.native.mfa.code": "Code",
   "kumiko.native.mfa.submit": "Verify",
   "kumiko.native.mfa.useRecovery": "Use a recovery code",

@@ -1,7 +1,7 @@
 import { type ReactNode, useRef, useState } from "react";
 import { Linking, TextInput, View } from "react-native";
 import { useLocale, useTranslation } from "../index.ts";
-import { type MfaVerifyOutcome, mfaVerifyMessage, verifyMfaCode } from "./mfa-sign-in.ts";
+import { type MfaVerifyFailure, mfaVerifyMessage, verifyMfaCode } from "./mfa-sign-in.ts";
 import type { NativeSession } from "./native-session.ts";
 import {
   LinkButton,
@@ -32,9 +32,7 @@ export function MfaCodePage({
   const [code, setCode] = useState("");
   const [recovery, setRecovery] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<
-    Exclude<MfaVerifyOutcome, { kind: "signed-in" }> | undefined
-  >(undefined);
+  const [failure, setFailure] = useState<MfaVerifyFailure | undefined>(undefined);
   // A ref, because the keyboard's return key can fire twice before `busy` re-renders.
   const submitting = useRef(false);
   const incomplete = code.trim() === "";

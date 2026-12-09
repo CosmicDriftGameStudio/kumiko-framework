@@ -6,7 +6,8 @@ export type GermanAddress = "informal" | "formal";
 export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "kumiko.native.signIn.rateLimitedRetry":
     "Zu viele Versuche. Versuchen Sie es in {seconds} Sekunden erneut.",
-  "kumiko.native.mfa.hint": "Geben Sie den Code aus Ihrer Authenticator-App ein.",
+  "kumiko.native.mfa.hint":
+    "Geben Sie den Code aus Ihrer Authenticator-App oder aus der E-Mail ein, die wir Ihnen geschickt haben.",
   "kumiko.native.mfa.recoveryHint":
     "Geben Sie einen der Wiederherstellungscodes ein, die Sie beim Einrichten der Zwei-Faktor-Anmeldung gespeichert haben.",
   "kumiko.native.mfa.wrongCode": "Der Code stimmt nicht. Versuchen Sie es erneut.",

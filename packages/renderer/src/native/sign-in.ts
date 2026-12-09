@@ -89,14 +89,22 @@ export function signInMessageKey(failure: SignInFailure): string {
   return MESSAGE_KEY_BY_FAILURE[failure.kind];
 }
 
-/** The text of a failure; a rate limit names the wait when the server did. */
+/** The rate-limit text; it names the wait when the server did. */
+export function rateLimitedText(
+  retryAfterSeconds: number | undefined,
+  t: (key: string, params?: Readonly<Record<string, unknown>>) => string,
+): string {
+  return retryAfterSeconds === undefined
+    ? t("kumiko.native.signIn.rateLimited")
+    : t("kumiko.native.signIn.rateLimitedRetry", { seconds: retryAfterSeconds });
+}
+
+/** The text of a failure. */
 export function signInMessage(
   failure: SignInFailure,
   t: (key: string, params?: Readonly<Record<string, unknown>>) => string,
 ): string {
-  if (failure.kind === "rate-limited" && failure.retryAfterSeconds !== undefined) {
-    return t("kumiko.native.signIn.rateLimitedRetry", { seconds: failure.retryAfterSeconds });
-  }
+  if (failure.kind === "rate-limited") return rateLimitedText(failure.retryAfterSeconds, t);
   return t(signInMessageKey(failure));
 }
 

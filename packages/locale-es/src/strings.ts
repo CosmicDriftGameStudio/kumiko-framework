@@ -1197,7 +1197,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.native.signIn.rateLimitedRetry":
     "Demasiados intentos. Vuelve a intentarlo en {seconds} segundos.",
   "kumiko.native.mfa.title": "Código de verificación",
-  "kumiko.native.mfa.hint": "Introduce el código de tu app de autenticación.",
+  "kumiko.native.mfa.hint":
+    "Introduce el código de tu app de autenticación o del correo que te hemos enviado.",
   "kumiko.native.mfa.code": "Código",
   "kumiko.native.mfa.submit": "Verificar",
   "kumiko.native.mfa.useRecovery": "Usar un código de recuperación",

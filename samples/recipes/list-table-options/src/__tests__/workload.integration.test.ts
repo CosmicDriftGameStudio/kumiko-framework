@@ -3,6 +3,7 @@ import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seed
 import { MAX_BULK_SELECTION } from "@cosmicdrift/kumiko-framework/ui-types";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createTaskBoardFeature } from "../feature";
+import { TASK_STATUS_PREVIEW_OPTIONS } from "../screens";
 
 type ListAggregateResult = {
   readonly groups: readonly { key: unknown; count: number; measures: readonly unknown[] }[];
@@ -180,6 +181,29 @@ describe("form bulk action handler", () => {
         },
       ],
     });
+  });
+
+  test("every status the preview answers has an option in its select columns", async () => {
+    const created = await Promise.all(
+      ["open", "inProgress", "blocked", "done"].map((status) =>
+        stack.http.writeOk<{ data: { id: string } }>(
+          "task-board:write:task:create",
+          { title: `Select ${status}`, status },
+          user,
+        ),
+      ),
+    );
+    const preview = await stack.http.queryOk<{ tasks: { before: string; after: string }[] }>(
+      "task-board:query:task:set-status-preview",
+      { taskIds: created.map((task) => task.data.id), status: "done" },
+      user,
+    );
+    const optionValues = TASK_STATUS_PREVIEW_OPTIONS.map((option) => option.value);
+    expect(preview.tasks.map((row) => row.before).sort()).toEqual([...optionValues].sort());
+    for (const row of preview.tasks) {
+      expect(optionValues).toContain(row.before);
+      expect(optionValues).toContain(row.after);
+    }
   });
 
   test("an unknown id fails the whole write and a list above the cap is rejected", async () => {

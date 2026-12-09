@@ -1,6 +1,6 @@
 import { type FetchLike, LOCALE_HEADER_NAME } from "../live/index.ts";
 import type { NativeSession } from "./native-session.ts";
-import { isRecord, retryAfterSecondsOf, sessionOfReply } from "./sign-in.ts";
+import { isRecord, rateLimitedText, retryAfterSecondsOf, sessionOfReply } from "./sign-in.ts";
 
 export type MfaVerifyOutcome =
   | { readonly kind: "signed-in"; readonly session: NativeSession }
@@ -21,14 +21,11 @@ const MESSAGE_KEY_BY_FAILURE: Readonly<Record<MfaVerifyFailure["kind"], string>>
   unexpected: "kumiko.native.signIn.unexpected",
 };
 
-/** The text of a failure; a rate limit names the wait when the server did. */
 export function mfaVerifyMessage(
   failure: MfaVerifyFailure,
   t: (key: string, params?: Readonly<Record<string, unknown>>) => string,
 ): string {
-  if (failure.kind === "rate-limited" && failure.retryAfterSeconds !== undefined) {
-    return t("kumiko.native.signIn.rateLimitedRetry", { seconds: failure.retryAfterSeconds });
-  }
+  if (failure.kind === "rate-limited") return rateLimitedText(failure.retryAfterSeconds, t);
   return t(MESSAGE_KEY_BY_FAILURE[failure.kind]);
 }
 
@@ -46,9 +43,9 @@ function failureOfReason(reason: string | undefined): MfaVerifyFailure {
   switch (reason) {
     case "invalid_totp_code":
     case "invalid_recovery_code":
-    case "invalid_code":
+    case "invalid_email_code":
       return { kind: "wrong-code" };
-    case "challenge_expired":
+    case "email_code_expired":
     case "invalid_challenge_token":
       return { kind: "challenge-expired" };
     case "too_many_attempts":
