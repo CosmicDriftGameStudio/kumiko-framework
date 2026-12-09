@@ -276,3 +276,46 @@ describe("validateTransferGraph: multi-stream projections fed by a transferable 
     expect(() => validateMultiStream({ sourceTransferable: false, withTable: true })).not.toThrow();
   });
 });
+
+describe("validateTransferGraph: tenant-keyed personal fields", () => {
+  function validateWith(field: ReturnType<typeof createTextField>, transferable: boolean): void {
+    const feature = defineFeature("graph", (r) => {
+      r.entity(
+        createEntity({
+          name: "run",
+          table: "pii_runs",
+          ...(transferable && { transferable: true }),
+          fields: { contact: field },
+        }),
+      );
+    });
+    validateTransferGraph(feature, new Map([[feature.name, feature]]));
+  }
+
+  test('rejects personal "tenant" on a transferable entity', () => {
+    expect(() => validateWith(createTextField({ personal: "tenant", find: "none" }), true)).toThrow(
+      /field "contact" is encrypted under the tenant key/,
+    );
+  });
+
+  test('rejects an owner reference with whenAbsent "tenant" on a transferable entity', () => {
+    expect(() =>
+      validateWith(
+        createTextField({ personal: { of: "ownerId", whenAbsent: "tenant" }, find: "none" }),
+        true,
+      ),
+    ).toThrow(/transfer|tenant key/);
+  });
+
+  test('accepts personal "self" on a transferable entity', () => {
+    expect(() =>
+      validateWith(createTextField({ personal: "self", find: "none" }), true),
+    ).not.toThrow();
+  });
+
+  test('accepts personal "tenant" on an entity that is not transferable', () => {
+    expect(() =>
+      validateWith(createTextField({ personal: "tenant", find: "none" }), false),
+    ).not.toThrow();
+  });
+});

@@ -204,7 +204,9 @@ export function resolveEventSubject(
   const normalized = normalizeEventPiiSubject(spec);
 
   if (normalized.kind === "user") {
-    const userId = nonEmptyString(payload[normalized.ownerField]);
+    // usableOwnerId, like the entity path: a sentinel or ciphertext copied from an erased column
+    // would otherwise become a key user:[[erased]] that no forget ever deletes.
+    const userId = usableOwnerId(payload[normalized.ownerField]);
     if (userId !== null) return { kind: "user", userId };
     if (normalized.whenAbsent === "tenant") return resolveEnvelopeTenant(fieldName, envelope);
     if (normalized.whenAbsent === "self") return resolveEnvelopeRecordSubject(fieldName, envelope);

@@ -78,7 +78,11 @@ export const inspectionEntity = createEntity({
     measuringDevice: createTextField({ personal: false, reason: "is_business_data" }),
     checkpoints: createEmbeddedListField(
       {
-        label: { type: "text", required: true },
+        label: {
+          type: "text",
+          allowPlaintext: "styleguide example text, no personal data",
+          required: true,
+        },
         kind: { type: "select", options: ["check", "measurement"], required: true },
         min: { type: "number", visibleWhen: isMeasurement },
         max: { type: "number", visibleWhen: isMeasurement },
@@ -89,7 +93,12 @@ export const inspectionEntity = createEntity({
           display: "radio",
           optionTones: { ok: "ok", not_ok: "bad" },
         },
-        finding: { type: "text", visibleWhen: isNotOk, requiredWhen: isNotOk },
+        finding: {
+          type: "text",
+          allowPlaintext: "styleguide example text, no personal data",
+          visibleWhen: isNotOk,
+          requiredWhen: isNotOk,
+        },
         photos: {
           type: "images",
           capture: "environment",

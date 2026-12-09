@@ -5,6 +5,7 @@ import type { KumikoEventTypeMap } from "./event-type-map.ts";
 import type { Registry } from "./feature.ts";
 import type { FileContext } from "./file-handle-types.ts";
 import type { AppendEventFn, UnsafeAppendEventFn } from "./handlers.ts";
+import type { SearchAdapter } from "./search-adapter.ts";
 import type { SecretsContext } from "./secrets-types.ts";
 
 // Minimal, read+write surface handed to a MultiStreamProjection's apply()
@@ -50,6 +51,9 @@ export type MultiStreamApplyContext<TMap extends object = KumikoEventTypeMap> = 
   // Tenant-scoped secret reads for side-effect MSPs, audited via the read's own auditCtx.
   // Present when the app booted with the secrets feature; undefined otherwise.
   readonly secrets?: SecretsContext;
+  // The search index adapter of the app; undefined without one. Lets an apply remove documents
+  // that outlive their source rows (erased subjects).
+  readonly searchAdapter?: SearchAdapter;
   // Enqueue a job. Present when the app has a job runner; undefined otherwise.
   // Enqueue only, and an MSP apply is redelivered at-least-once: pass a stable
   // `jobId` so a redelivery does not enqueue a second run.

@@ -195,6 +195,7 @@ type FieldRuleInput = {
 const FIELD_RULES: readonly ((input: FieldRuleInput) => void)[] = [
   rejectMultipleSubjectAnnotations,
   rejectTextWithoutPersonalStance,
+  rejectPersonalEmbedded,
   rejectPlaintextUserReference,
   rejectInvalidLookupable,
   rejectSensitiveWithoutCiphertextAtRest,
@@ -256,6 +257,27 @@ function rejectTextWithoutPersonalStance(input: FieldRuleInput): void {
     throw bootRuleError(PII_RULES.textWithoutPersonalStance, {
       message: `${fieldLocation(input)} (type "${field.type}") declares no personal stance. Build it with createTextField / createLongTextField and { personal: "self" | "tenant" | "ref" | { of: "<ownerField>" } | false }; false additionally needs { reason: "..." } stating why the value is not personal data.`,
     });
+  }
+}
+
+// An embedded value is stored as plain jsonb: the engine encrypts text columns and
+// jsonb ciphertext strings, never the members of an object. A personal annotation on it
+// would promise a protection that is not there.
+function rejectPersonalEmbedded(input: FieldRuleInput): void {
+  const { field } = input;
+  // skip: only embedded fields carry sub-fields
+  if (field.type !== "embedded") return;
+  if (input.subjectAnnotationCount > 0) {
+    throw bootRuleError(PII_RULES.personalEmbedded, {
+      message: `${fieldLocation(input)} is embedded and carries a personal annotation, but embedded values are stored as plaintext jsonb and are never encrypted or erased by key. Move the personal data into its own entity or top-level text fields with a personal stance.`,
+    });
+  }
+  for (const [subName, subField] of Object.entries(field.schema)) {
+    if (subField.type === "text" && !subField.allowPlaintext) {
+      throw bootRuleError(PII_RULES.embeddedSubFieldWithoutPersonalStance, {
+        message: `${fieldLocation(input)} has text sub-field "${subName}" without a stance. Embedded values stay plaintext, so declare allowPlaintext: "<reason>" on the sub-field to state it holds no personal data, or move personal data into its own entity.`,
+      });
+    }
   }
 }
 
@@ -455,7 +477,7 @@ type RetentionRuleInput = {
 };
 
 const RETENTION_RULES: readonly ((input: RetentionRuleInput) => void)[] = [
-  warnOnInvalidKeepFor,
+  rejectInvalidKeepFor,
   rejectUnknownRetentionReference,
   warnOnBlockDeleteWithoutAnonymize,
 ];
@@ -479,17 +501,10 @@ function validateEntityRetention(
   collectBootRuleViolations(RETENTION_RULES, (rule) => rule(input));
 }
 
-function warnOnInvalidKeepFor({
-  warn,
-  featureName,
-  entityName,
-  retention,
-}: RetentionRuleInput): void {
+function rejectInvalidKeepFor({ featureName, entityName, retention }: RetentionRuleInput): void {
   if (!KEEP_FOR_PATTERN.test(retention.keepFor)) {
-    warn({
-      kind: "retention/invalid-keep-for",
-      feature: featureName,
-      message: `[Feature ${featureName}] Entity "${entityName}" retention.keepFor="${retention.keepFor}" has an invalid format. Expected: <number><h|d|w|m|y> (e.g. "30d", "10y", "6m"). The cleanup job cannot parse anything else; fix keepFor.`,
+    throw bootRuleError(PII_RULES.retentionInvalidKeepFor, {
+      message: `[Feature ${featureName}] Entity "${entityName}" retention.keepFor="${retention.keepFor}" has an invalid format. Expected: <number><h|d|w|m|y> (e.g. "30d", "10y", "6m"). The cleanup job cannot parse anything else, so the retention period would never run and the data would stay stored; fix keepFor.`,
     });
   }
 }

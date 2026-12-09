@@ -17,11 +17,12 @@
 // it (stronger consistency than an async projection). Reviewer judges.
 
 import { deleteMany, type WhereObject } from "../../db/query.ts";
-import { requireEntityTableMeta } from "../../db/table-introspection.ts";
+import { hasFieldProperty, requireEntityTableMeta } from "../../db/table-introspection.ts";
 import { withExecutorManagedWrites } from "../../db/tenant-db.ts";
 import { tenantDbWriteRunner } from "../../db/tenant-db-runner.ts";
 import { defineStep } from "../define-step.ts";
 import type { PipelineCtx, StepInstance, StepResolver } from "../types/step.ts";
+import { assertProjectionStepTarget } from "./_projection-target.ts";
 import { resolveRequired } from "./_resolver-utils.ts";
 
 // `where` is REQUIRED — table-wide DELETE without a clause is a TRUNCATE
@@ -37,7 +38,13 @@ type UnsafeProjectionDeleteArgs = {
 defineStep<UnsafeProjectionDeleteArgs, void>({
   kind: "unsafeProjectionDelete",
   run: async (args, ctx: PipelineCtx) => {
-    const where = resolveRequired(args.where, ctx);
+    assertProjectionStepTarget(args.table, "unsafeProjectionDelete");
+    const resolvedWhere = resolveRequired(args.where, ctx);
+    // Without RLS a where lacking tenantId would reach the rows of every tenant.
+    const where =
+      hasFieldProperty(args.table, "tenantId") && resolvedWhere["tenantId"] === undefined
+        ? { ...resolvedWhere, tenantId: ctx.db.tenantId }
+        : resolvedWhere;
     // The `unsafe*`-step IS the sanctioned direct projection write — it exists
     // to bypass the executor deliberately (boot-validated allowlist + reviewer
     // gate).

@@ -307,6 +307,7 @@ function buildMultiStreamProjectionConsumer(
           ...(mspOwner && { callerFeature: mspOwner }),
           ...(mspFiles && { files: mspFiles }),
           ...(context.secrets && { secrets: context.secrets }),
+          ...(context.searchAdapter && { searchAdapter: context.searchAdapter }),
           ...(mspJobs && { jobs: mspJobs }),
           ...(mspFiles && {
             derivatives: createDerivativesContext({

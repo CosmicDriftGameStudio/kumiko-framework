@@ -80,7 +80,7 @@ Generated from `packages/framework/presets/biome-rules.json`. Purpose is the fir
 | --- | --- | --- |
 | `admin-api` | Admin API (appendRaw/appendRawBatch) bypasses the pipeline and is only allowed in samples/*/migration/, scripts/migrations/ and the event-store admin-api itself. | `**/*.ts` |
 | `error-reasons` | Error reason must be snake_case ASCII with optional dot namespaces (^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$): clients key off it across wire, logs and i18n. | `**/src/**/*.ts`, `**/bin/**/*.ts`, `**/scripts/**/*.ts` |
-| `es-literal-writes` | Raw SQL write on an event-store table (kumiko_events, kumiko_snapshots, kumiko_archived_streams) or hand-written read_tenant_memberships DDL. | `**/src/**/*.ts`, `**/bin/**/*.ts`, `**/scripts/**/*.ts` |
+| `es-literal-writes` | Raw SQL write, TRUNCATE, DROP POLICY or ROW LEVEL SECURITY change on an event-store table (kumiko_events, kumiko_snapshots, kumiko_archived_streams) or hand-written read_tenant_memberships DDL. | `**/src/**/*.ts`, `**/bin/**/*.ts`, `**/scripts/**/*.ts`, `**/seeds/**/*.ts` |
 | `es-literal-writes-tests` | Raw INSERT/UPDATE on kumiko_events or hand-written read_tenant_memberships DDL in a test. | `**/__tests__/**/*.ts`, `**/*.test.ts`, `**/*.integration.ts` |
 | `i18n-locale-terminology-de` | German locale terminology: use Mandant instead of Tenant/Organisation (fw#2200). | `**/packages/locale-de/src/strings.ts` |
 | `i18n-locale-terminology-romance` | Locale terminology: use Organización (es), organisation (fr) or organizzazione (it) instead of the tenant loanword (fw#2200). | `**/packages/locale-es/src/strings.ts`, `**/packages/locale-fr/src/strings.ts`, `**/packages/locale-it/src/strings.ts` |
@@ -98,6 +98,7 @@ Generated from `packages/framework/presets/biome-rules.json`. Purpose is the fir
 | `no-temporal-polyfill-require` | temporal-polyfill loaded by require()/import(): import { Temporal } from "@cosmicdrift/kumiko-types/temporal" instead — it prefers the native global, so framework and consumer share one set of Temporal classes. | `**/*.ts`, `**/*.tsx` |
 | `raw-html-in-web` | Raw HTML element in web code: use the framework primitives (usePrimitives(): DataTable, Form, Button, DefaultDialog) instead of table/form/button/dialog. | `**/web/**/*.tsx`, `**/client/**/*.tsx`, `**/public/**/*.tsx` |
 | `raw-ui-in-app` | Raw form element in app code: use the framework primitives (usePrimitives(): Input via Field, ComboboxInput) instead of input/select/textarea/label. | `**/*.tsx` |
+| `restricted-event-store-appenders` | Raw event-store primitive (append, archiveStream, transferAggregateStreams) takes the tenant from its argument and skips registration, feature-ownership, schema and kumiko:system:* checks. | `**/src/**/*.ts`, `**/bin/**/*.ts`, `**/scripts/**/*.ts` |
 | `restricted-event-store-symbols` | Restricted event-store primitive. | `**/src/**/*.ts`, `**/bin/**/*.ts`, `**/scripts/**/*.ts` |
 | `test-title` | Test titles are English and state the behaviour, not an issue or PR number (the number belongs in the commit message). | `**/__tests__/**/*.ts`, `**/__tests__/**/*.tsx`, `**/*.test.ts`, `**/*.test.tsx`, `**/*.spec.ts`, `**/*.integration.ts`, `**/*.e2e.ts`, `**/e2e/**/*.ts` |
 | `unsafe-json-parse` | Unguarded JSON.parse throws a SyntaxError on corrupt external input. | `**/src/**/*.ts`, `**/bin/**/*.ts`, `**/scripts/**/*.ts` |

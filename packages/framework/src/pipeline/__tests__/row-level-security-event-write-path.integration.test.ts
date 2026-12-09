@@ -13,6 +13,7 @@ import {
   defineFeature,
   defineWriteHandler,
 } from "../../engine/index.ts";
+import { createSystemUser } from "../../engine/system-user.ts";
 import { rebuildProjection } from "../../pipeline/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 
@@ -79,6 +80,26 @@ const feature = defineFeature("wp", (r) => {
       },
     }),
   );
+
+  // The framework system user passes the executor tenant guard, so this write reaches the
+  // projection under the caller's tenant scope and only the Postgres policy can stop it.
+  r.writeHandler(
+    defineWriteHandler({
+      name: "create-for-tenant-as-system-user",
+      schema: crossTenantSchema,
+      access: { roles: ["Admin"] },
+      handler: async (event, ctx) => {
+        const result = await noteExecutor.create(
+          { label: event.payload.label, tenantId: event.payload.tenantId },
+          createSystemUser(ctx.user.tenantId),
+          ctx.db,
+        );
+        return result.isSuccess
+          ? { isSuccess: true as const, data: { id: result.data.id } }
+          : result;
+      },
+    }),
+  );
 });
 
 const systemFeature = defineFeature("wpsys", (r) => {
@@ -126,15 +147,25 @@ describe("event write path under row-level security", () => {
     expect(await labelsIn(admin.tenantId)).toContain("own");
   });
 
-  test("a projection write for another tenant under a tenant scope is rejected by Postgres", async () => {
+  test("a projection write for another tenant under a tenant scope is rejected by the executor tenant guard", async () => {
     const error = await stack.http.writeErr(
       "wp:write:create-for-tenant",
       { label: "leak", tenantId: other.tenantId },
       admin,
     );
+    expect(error.code).toBe("access_denied");
+    expect(await labelsIn(other.tenantId)).not.toContain("leak");
+  });
+
+  test("a write that passes the executor guard is still rejected by Postgres under a tenant scope", async () => {
+    const error = await stack.http.writeErr(
+      "wp:write:create-for-tenant-as-system-user",
+      { label: "leak-db", tenantId: other.tenantId },
+      admin,
+    );
     expect(error.code).toBe("internal_error");
     expect(JSON.stringify(error.details)).toMatch(/row-level security/);
-    expect(await labelsIn(other.tenantId)).not.toContain("leak");
+    expect(await labelsIn(other.tenantId)).not.toContain("leak-db");
   });
 
   test("the same write under an explicit system scope succeeds", async () => {

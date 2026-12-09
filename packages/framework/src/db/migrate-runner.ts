@@ -28,6 +28,7 @@ import {
   type RawClientWithBegin,
   type ReservedClient,
 } from "./query.ts";
+import { readRebuildMarker } from "./rebuild-marker.ts";
 import { systemRowLevelSecurityScope } from "./row-level-security-scope.ts";
 
 export type Migration = {
@@ -53,7 +54,17 @@ export type ApplyResult = {
 // table) fails instead of hanging the deploy; statement_timeout is 0 for the runner.
 export const DEFAULT_MIGRATION_LOCK_TIMEOUT_MS = 10_000;
 
-export type RunMigrationsOptions = { readonly lockTimeoutMs?: number };
+export type RunMigrationsOptions = {
+  readonly lockTimeoutMs?: number;
+  // Tables to queue for a projection rebuild together with the migration's tracking row, in the
+  // same transaction: a later failing file or a crash cannot separate "applied" from "queued".
+  readonly rebuildTablesFor?: (migrationId: string) => readonly string[];
+};
+
+// Mirrors pendingRebuildsTable (migrations/pending-rebuilds.ts); the runner cannot import it
+// (migrations/ depends on db/) and needs the queue inside the migration transaction.
+const PENDING_REBUILDS_DDL = `CREATE TABLE IF NOT EXISTS "kumiko_pending_rebuilds" ("table_name" text PRIMARY KEY, "migration_id" text NOT NULL, "queued_at" timestamptz(3) NOT NULL DEFAULT now())`;
+const QUEUE_PENDING_REBUILD_SQL = `INSERT INTO "kumiko_pending_rebuilds" ("table_name", "migration_id") VALUES ($1, $2) ON CONFLICT ("table_name") DO UPDATE SET "migration_id" = EXCLUDED."migration_id"`;
 
 export class MigrationLockTimeoutError extends Error {
   constructor(
@@ -330,9 +341,10 @@ export async function runMigrations(
   try {
     // Server pools cap statement_timeout; a migration (backfill, index build) must not hit it.
     await conn.unsafe("SET statement_timeout = 0");
-    await conn.unsafe(MIGRATIONS_TABLE_DDL);
+    // Lock first: CREATE TABLE IF NOT EXISTS is not race-safe, two first-time applies would trip pg_type_typname_nsp_index.
     await conn.unsafe(`SELECT pg_advisory_lock(${MIGRATION_ADVISORY_LOCK_KEY})`);
     try {
+      await conn.unsafe(MIGRATIONS_TABLE_DDL);
       const applied = new Map(
         (await fetchAppliedFrom(conn)).map((a) => [a.id, a.checksum] as const),
       );
@@ -364,6 +376,13 @@ export async function runMigrations(
             m.id,
             m.checksum,
           ]);
+          const rebuildTables = options.rebuildTablesFor?.(m.id) ?? [];
+          if (rebuildTables.length > 0) {
+            await conn.unsafe(PENDING_REBUILDS_DDL);
+            for (const tableName of rebuildTables) {
+              await conn.unsafe(QUEUE_PENDING_REBUILD_SQL, [tableName, m.id]);
+            }
+          }
           await conn.unsafe("COMMIT");
         } catch (e) {
           // A failed ROLLBACK means the session is gone (its lock and tx with it); keep the migration error.
@@ -391,7 +410,9 @@ export async function runMigrations(
 // `kumiko migrate apply` CLI command and by test setup helpers.
 export async function runMigrationsFromDir(db: DbConnection, dir: string): Promise<ApplyResult> {
   const migrations = loadMigrationsFromDir(dir);
-  return runMigrations(db, migrations);
+  return runMigrations(db, migrations, {
+    rebuildTablesFor: (migrationId) => readRebuildMarker(dir, migrationId),
+  });
 }
 
 export type BaselineResult = {

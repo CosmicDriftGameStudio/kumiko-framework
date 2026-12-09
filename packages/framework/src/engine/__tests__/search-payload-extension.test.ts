@@ -277,7 +277,13 @@ describe("buildSearchDocument — searchable embedded sub-fields", () => {
             lines: {
               type: "embedded",
               ...(multiple ? { multiple: true } : {}),
-              schema: { description: { type: "text", searchable: true } },
+              schema: {
+                description: {
+                  type: "text",
+                  allowPlaintext: "test fixture value, not personal data",
+                  searchable: true,
+                },
+              },
             },
           },
         }),

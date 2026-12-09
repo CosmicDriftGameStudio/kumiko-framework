@@ -21,6 +21,7 @@ import {
 } from "../../compliance-profiles/index.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
+import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { USER_STATUS, userEntity, userTable } from "../../user/index.ts";
 import { createUserDataRightsFeature } from "../feature.ts";
@@ -52,6 +53,7 @@ beforeAll(async () => {
   await unsafeCreateEntityTable(stack.db, userEntity);
   await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
   await unsafeCreateEntityTable(stack.db, downloadAttemptEntity);
+  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
 });
 
 afterAll(async () => {
@@ -64,9 +66,18 @@ beforeEach(async () => {
     userTable,
     tenantComplianceProfileTable,
     downloadAttemptsTable,
+    tenantMembershipsTable,
     eventsTable,
   ]);
 });
+
+async function seedMembership(userId: string, tenantId: string): Promise<void> {
+  await seedRowViaEventStore(stack.db, tenantMembershipsTable, {
+    tenantId,
+    userId,
+    roles: '["Member"]',
+  });
+}
 
 async function seedUser(u: typeof alice, email: string): Promise<void> {
   await seedRowViaEventStore(stack.db, userTable, {
@@ -103,6 +114,8 @@ async function seedEvent(
 
 describe("my-audit-log", () => {
   test("user sees only their own events (cross-user isolation)", async () => {
+    await seedMembership(alice.id, tenantA);
+    await seedMembership(bob.id, tenantA);
     await seedEvent(alice.id, tenantA, "user.requested-deletion", { foo: "alice" });
     await seedEvent(bob.id, tenantA, "user.requested-deletion", { foo: "bob" });
 
@@ -129,6 +142,8 @@ describe("my-audit-log", () => {
 
   test("Account-wide view: User sees events from other tenants (GDPR Art. 15)", async () => {
     const tenantB = testTenantId(2);
+    await seedMembership(alice.id, tenantA);
+    await seedMembership(alice.id, tenantB);
     await seedEvent(alice.id, tenantA, "user.x", { from: "tenantA" });
     await seedEvent(alice.id, tenantB, "user.y", { from: "tenantB" });
 
@@ -139,6 +154,25 @@ describe("my-audit-log", () => {
     expect(log.rows.length).toBe(2);
     const fromTenants = log.rows.map((r) => r.payload.from).sort();
     expect(fromTenants).toEqual(["tenantA", "tenantB"]);
+  });
+
+  test("a tenant the user is no longer a member of shows only type and time, no payload", async () => {
+    const formerTenant = testTenantId(2);
+    await seedMembership(alice.id, tenantA);
+    await seedEvent(alice.id, tenantA, "user.x", { from: "tenantA" });
+    await seedEvent(alice.id, formerTenant, "user.y", { secret: "former-tenant-data" });
+
+    const log = await stack.http.queryOk<{
+      rows: Array<{ type: string; createdAt: unknown; payload: { from: string } | null }>;
+    }>(MY_AUDIT, {}, alice);
+
+    expect(log.rows.length).toBe(2);
+    const active = log.rows.find((r) => r.type === "user.x");
+    const former = log.rows.find((r) => r.type === "user.y");
+    expect(active?.payload).toEqual({ from: "tenantA" });
+    expect(former?.payload).toBeNull();
+    expect(former?.createdAt).toBeDefined();
+    expect(JSON.stringify(log)).not.toContain("former-tenant-data");
   });
 
   test("filter by eventType + payload is included", async () => {

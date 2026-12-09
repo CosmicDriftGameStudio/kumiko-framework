@@ -28,7 +28,8 @@ import { type EntityDefinition, isDeclaredEntityVerb } from "@cosmicdrift/kumiko
 // Auto-verbs:
 //   <entity>.created   → INSERT
 //   <entity>.updated   → UPDATE WHERE id=aggregateId
-//   <entity>.deleted   → soft-delete-UPDATE if entity.softDelete, otherwise hard-DELETE
+//   <entity>.deleted   → hard-DELETE if the event says `hard: true`, otherwise soft-delete-UPDATE if
+//                        entity.softDelete, otherwise hard-DELETE (events written before `hard` existed)
 //   <entity>.restored  → undelete-UPDATE (meaningful only for softDelete)
 //   <entity>.forgotten → always hard-DELETE (Art.17 purge, including softDelete);
 //                        via executor.forget(). Rebuild replays created→forgotten
@@ -284,8 +285,8 @@ async function applyEntityEventInScope(
         await decryptFileReferenceCiphertext(entity, rawChanges),
       )) {
         const field = entity.fields[key];
-        // Historical events can carry fields since removed from the entity; the
-        // tolerance lives here (not in updateMany) so a live typo still throws.
+        // Historical events can carry fields since removed from the entity; the same filter
+        // runs live and on replay, and the executor drops unknown keys before they reach the event.
         // Base/soft-delete columns (insertedById, deletedAt, ...) are table
         // columns without an entity field and must still be applied.
         if (field === undefined && !(key in table)) continue;
@@ -308,7 +309,10 @@ async function applyEntityEventInScope(
     }
 
     case "deleted": {
-      if (softDelete) {
+      // The event records how the row was deleted; events written before that fall back to the
+      // entity's current softDelete. A trash row cannot be written for an entity without the columns.
+      const deletedHard = event.payload["hard"] === true;
+      if (softDelete && !deletedHard) {
         const rows = await updateMany<DbRow>(
           tx,
           table,

@@ -47,6 +47,7 @@ describe("findMissingConditionalRequirements", () => {
         result: { type: "select", options: ["ok", "not_ok"] },
         note: {
           type: "text",
+          allowPlaintext: "test fixture value, not personal data",
           visibleWhen: { field: "result", eq: "not_ok" },
           requiredWhen: { field: "result", eq: "not_ok" },
         },
@@ -56,7 +57,11 @@ describe("findMissingConditionalRequirements", () => {
       type: "embedded",
       schema: {
         flag: { type: "boolean" },
-        why: { type: "text", requiredWhen: { field: "flag", eq: true } },
+        why: {
+          type: "text",
+          allowPlaintext: "test fixture value, not personal data",
+          requiredWhen: { field: "flag", eq: true },
+        },
       },
     },
   };

@@ -48,7 +48,14 @@ function embeddedSearchableFeature(
         fields: {
           note: {
             type: "embedded",
-            schema: { body: { type: "text", searchable: true, ...subField } },
+            schema: {
+              body: {
+                type: "text",
+                allowPlaintext: "test fixture value, not personal data",
+                searchable: true,
+                ...subField,
+              },
+            },
             ...parent,
           } as never, // @cast-boundary test builds embedded variants dynamically
         },

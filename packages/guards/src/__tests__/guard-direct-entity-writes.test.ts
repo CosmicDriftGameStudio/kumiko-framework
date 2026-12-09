@@ -9,14 +9,20 @@
 // value of an `apply:` property in an `r.projection({apply: ...})` — else BLOCK.
 
 import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, relative } from "node:path";
 import { Project } from "ts-morph";
+import { scanFiles } from "../_lib/scan-scope";
 import {
   collectEntityProjectionTables,
   collectEsTables,
   collectProjectionTables,
   guard,
+  isExcludedFromDirectWriteScan,
   scanDirectWrites,
 } from "../guard-direct-entity-writes";
+import { fixtureRoot } from "./parent-workspace-fixture";
 
 function makeProject(files: Record<string, string>): Project {
   const project = new Project({
@@ -295,6 +301,102 @@ describe("scanDirectWrites :: function-form (bun-db helpers)", () => {
     });
     const sf = project.getSourceFileOrThrow("/repo/foo.ts");
     const hits = scanDirectWrites(sf, collectEntityProjectionTables(project.getSourceFiles()));
+    expect(hits).toHaveLength(0);
+  });
+});
+
+describe("scanDirectWrites :: helper reached through alias, namespace or method", () => {
+  const HELPERS_MODULE = `
+    export declare function updateMany(db: unknown, table: unknown, set: unknown, where: unknown): Promise<void>;
+    export declare function insertOne(db: unknown, table: unknown, row: unknown): Promise<void>;
+  `;
+  const TABLE_MODULE = `
+    declare const t: unknown;
+    declare function buildEntityTable(e: unknown, options?: unknown): unknown;
+    export const fooEntity = t;
+    export const fooTable = buildEntityTable(fooEntity);
+    export const crud = { entity: fooEntity };
+  `;
+
+  function hitsOf(body: string) {
+    const project = makeProject({
+      "/repo/q.ts": HELPERS_MODULE,
+      "/repo/foo.ts": `${ENTITY_PROJECTION_PRELUDE}
+        function setup(r: { entity: (n: string, e: unknown, o?: unknown) => void }) {
+          r.entity({ name: "foo", ...fooEntity });
+        }
+        ${body}
+      `,
+    });
+    const sf = project.getSourceFileOrThrow("/repo/foo.ts");
+    return scanDirectWrites(sf, collectEntityProjectionTables(project.getSourceFiles()));
+  }
+
+  test("BLOCK: import { updateMany as um }; um(db, fooTable, ...)", () => {
+    const project = makeProject({
+      "/repo/q.ts": HELPERS_MODULE,
+      "/repo/foo.ts": `${TABLE_MODULE.replace("export const crud = { entity: fooEntity };", "")}
+        import { updateMany as um } from "./q";
+        declare const ctx: { db: unknown };
+        export async function bad() { await um(ctx.db, fooTable, {}, {}); }
+        export function setup(r: { entity: (n: string, e: unknown, o?: unknown) => void }) {
+          r.entity({ name: "foo", ...fooEntity });
+        }
+      `,
+    });
+    const sf = project.getSourceFileOrThrow("/repo/foo.ts");
+    const hits = scanDirectWrites(sf, collectEntityProjectionTables(project.getSourceFiles()));
+    expect(hits.map((hit) => [hit.op, hit.table, hit.kind])).toEqual([
+      ["update", "fooTable", "non-tx-receiver"],
+    ]);
+  });
+
+  test("BLOCK: namespace call queries.updateMany(db, fooTable, ...) takes the table second", () => {
+    const hits = hitsOf(`
+      declare const queries: { updateMany: (db: unknown, table: unknown, s: unknown, w: unknown) => Promise<void> };
+      declare const ctx: { db: unknown };
+      async function bad() { await queries.updateMany(ctx.db, fooTable, {}, {}); }
+    `);
+    expect(hits.map((hit) => [hit.receiver, hit.op, hit.table])).toEqual([
+      ["ctx.db", "update", "fooTable"],
+    ]);
+  });
+
+  test("BLOCK: method form db.insertOne(fooTable, row) and ctx.db.updateMany(fooTable, ...)", () => {
+    const hits = hitsOf(`
+      declare const db: { insertOne: (table: unknown, row: unknown) => Promise<void> };
+      declare const ctx: { db: { updateMany: (table: unknown, set: unknown) => Promise<void> } };
+      async function bad() {
+        await db.insertOne(fooTable, {});
+        await ctx.db.updateMany(fooTable, {});
+      }
+    `);
+    expect(hits.map((hit) => [hit.receiver, hit.op])).toEqual([
+      ["db", "insert"],
+      ["ctx.db", "update"],
+    ]);
+  });
+
+  test("ALLOW: queries.insertOne(tx, fooTable, ...) inside an r.projection apply", () => {
+    const hits = hitsOf(`
+      declare const queries: { insertOne: (db: unknown, table: unknown, row: unknown) => Promise<void> };
+      function proj(r: { projection: (def: unknown) => void }) {
+        r.projection({
+          name: "foo-proj",
+          apply: async (event: { payload: unknown }, tx: unknown) => {
+            await queries.insertOne(tx, fooTable, event.payload);
+          },
+        });
+      }
+    `);
+    expect(hits).toHaveLength(0);
+  });
+
+  test("no hit for an unrelated helper-named method that names no ES table", () => {
+    const hits = hitsOf(`
+      declare const cache: { insertOne: (key: string, value: unknown) => void };
+      function ok() { cache.insertOne("fooTableKey", {}); }
+    `);
     expect(hits).toHaveLength(0);
   });
 });
@@ -898,5 +1000,48 @@ describe("r.projection tables", () => {
     const sf = project.getSourceFileOrThrow("/repo/foo.ts");
     const hits = scanDirectWrites(sf, collectProjectionTables(project.getSourceFiles()));
     expect(hits.map((hit) => hit.receiver)).toEqual(["db"]);
+  });
+});
+
+describe("scan scope", () => {
+  test("seeds/ is scanned although the manifest lists only src and bin", () => {
+    const dir = mkdtempSync(join(tmpdir(), "direct-writes-seeds-"));
+    try {
+      for (const rel of ["src/a.ts", "seeds/fix.ts", "seeds/_lib/runner.ts", "other/b.ts"]) {
+        mkdirSync(join(dir, rel.slice(0, rel.lastIndexOf("/"))), { recursive: true });
+        writeFileSync(join(dir, rel), "export const a = 1;\n");
+      }
+      const root = fixtureRoot("app-repo", dir, {
+        kind: "app",
+        sourceRoots: ["src", "bin"],
+        testGlobs: ["**/*.test.ts"],
+      });
+      const files = scanFiles(guard.scan, [root]).map((f) => relative(dir, f));
+      expect(files).toEqual(["seeds/_lib/runner.ts", "seeds/fix.ts", "src/a.ts"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test(".tsx files are scanned, and a .test.tsx is excluded like a .test.ts", () => {
+    const dir = mkdtempSync(join(tmpdir(), "direct-writes-tsx-"));
+    try {
+      for (const rel of ["src/view.tsx", "src/view.test.tsx", "seeds/s.tsx"]) {
+        mkdirSync(join(dir, rel.slice(0, rel.lastIndexOf("/"))), { recursive: true });
+        writeFileSync(join(dir, rel), "export const a = 1;\n");
+      }
+      const root = fixtureRoot("app-repo", dir, {
+        kind: "app",
+        sourceRoots: ["src"],
+        testGlobs: ["**/*.test.ts"],
+      });
+      const files = scanFiles(guard.scan, [root]).map((f) => relative(dir, f));
+      expect(files).toContain("src/view.tsx");
+      expect(files).toContain("seeds/s.tsx");
+      expect(isExcludedFromDirectWriteScan("/repo/src/view.test.tsx")).toBe(true);
+      expect(isExcludedFromDirectWriteScan("/repo/src/view.tsx")).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

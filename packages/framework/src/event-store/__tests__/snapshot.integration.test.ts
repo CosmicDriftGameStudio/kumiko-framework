@@ -14,7 +14,9 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { SnapshotReducer } from "@cosmicdrift/kumiko-types/snapshot-types";
+import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { type BunTestDb, createTestDb } from "../../db/__tests__/query/bun-test-db.ts";
+import { ensureSnapshotTenantPrimaryKey } from "../../db/queries/event-store.ts";
 import { asRawClient } from "../../db/query.ts";
 import type { TenantId } from "../../engine/types/index.ts";
 import { ensureTemporalPolyfill } from "../../time/polyfill.ts";
@@ -126,6 +128,55 @@ describe("snapshot-store — round-trip", () => {
     });
     const loaded = await loadLatestSnapshot<CounterState>(bun.db, aggId, tenant);
     expect(loaded?.state.label).toBe("v2-updated");
+  });
+
+  test("two tenants with the same aggregate id and version keep separate snapshots", async () => {
+    const otherTenant = uuid() as TenantId;
+    const aggId = uuid();
+    await saveSnapshot(bun.db, {
+      aggregateId: aggId,
+      tenantId: tenant,
+      aggregateType: "counter",
+      version: 10,
+      state: { count: 1, label: "tenant-a" },
+    });
+    await saveSnapshot(bun.db, {
+      aggregateId: aggId,
+      tenantId: otherTenant,
+      aggregateType: "counter",
+      version: 10,
+      state: { count: 2, label: "tenant-b" },
+    });
+    const first = await loadLatestSnapshot<CounterState>(bun.db, aggId, tenant);
+    const second = await loadLatestSnapshot<CounterState>(bun.db, aggId, otherTenant);
+    expect(first?.state.label).toBe("tenant-a");
+    expect(second?.state.label).toBe("tenant-b");
+  });
+
+  test("ensureSnapshotTenantPrimaryKey replaces the old two-column primary key", async () => {
+    const raw = asRawClient(bun.db);
+    // Earlier tests store the same aggregate id and version for two tenants, which the old
+    // two-column key cannot hold; the primary key's name is whatever table creation gave it.
+    await raw.unsafe(`DELETE FROM kumiko_snapshots`);
+    await raw.unsafe(
+      `DO $drop$ BEGIN
+         EXECUTE (SELECT format('ALTER TABLE kumiko_snapshots DROP CONSTRAINT %I', conname)
+                  FROM pg_constraint WHERE conrelid = 'kumiko_snapshots'::regclass AND contype = 'p');
+       END $drop$`,
+    );
+    await raw.unsafe(`ALTER TABLE kumiko_snapshots ADD PRIMARY KEY (aggregate_id, version)`);
+    await ensureSnapshotTenantPrimaryKey(bun.db);
+    await ensureSnapshotTenantPrimaryKey(bun.db);
+    const keyColumns = await raw.unsafe(
+      `SELECT a.attname AS name FROM pg_index i
+         JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey)
+         WHERE i.indrelid = 'kumiko_snapshots'::regclass AND i.indisprimary`,
+    );
+    expect(keyColumns.map((row) => propertyOf(row, "name")).sort()).toEqual([
+      "aggregate_id",
+      "tenant_id",
+      "version",
+    ]);
   });
 
   test("loadLatestSnapshot picks the highest version when multiple exist", async () => {

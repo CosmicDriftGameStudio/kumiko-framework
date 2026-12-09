@@ -1640,7 +1640,7 @@ describe("createApp", () => {
           table: "Docs",
           fields: {
             meta: createEmbeddedField({
-              label: { type: "text", required: true },
+              label: { type: "text", allowPlaintext: "fixture", required: true },
               count: { type: "number" },
               active: { type: "boolean" },
               created: { type: "date" },
@@ -1682,7 +1682,7 @@ describe("createApp", () => {
           table: "Docs",
           fields: {
             lines: createEmbeddedListField(
-              { accountId: { type: "text" } },
+              { accountId: { type: "text", allowPlaintext: "fixture" } },
               { minItems: 3, maxItems: 1 },
             ),
           },
@@ -1702,7 +1702,7 @@ describe("createApp", () => {
           table: "Docs",
           fields: {
             lines: createEmbeddedListField(
-              { accountId: { type: "text" } },
+              { accountId: { type: "text", allowPlaintext: "fixture" } },
               { required: true, minItems: 0 },
             ),
           },
@@ -1742,7 +1742,7 @@ describe("createApp", () => {
           table: "Docs",
           fields: {
             lines: createEmbeddedListField(
-              { label: { type: "text" }, amount: { type: "number" } },
+              { label: { type: "text", allowPlaintext: "fixture" }, amount: { type: "number" } },
               { totals: ["label"] },
             ),
           },

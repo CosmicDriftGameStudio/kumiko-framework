@@ -1,4 +1,4 @@
-import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
+import type { EntityDefinition, FieldDefinition } from "@cosmicdrift/kumiko-types/fields";
 import { buildEntityTable } from "../../db/table-builder.ts";
 import { tableNameOf } from "../ownership.ts";
 import { parseRefTargetEntityName } from "../parse-ref-target.ts";
@@ -62,6 +62,31 @@ function validateNoMultipleReferenceEdge(
         `cannot match rows on — those rows would stay behind in the source tenant. ` +
         `Fix: model the link as a single reference on the owning side, or drop transferable ` +
         `from "${entry.name}".`,
+    });
+  }
+}
+
+function isTenantKeyedField(field: FieldDefinition): boolean {
+  if ("tenantOwned" in field && field.tenantOwned === true) return true;
+  if ("userOwned" in field && field.userOwned?.whenAbsent === "tenant") return true;
+  return "personal" in field && field.personal === "tenant";
+}
+
+// Handover moves the event rows unchanged (event content stays immutable), so ciphertext under
+// tenant:<source> stays tied to the source key: destroying the source tenant makes the moved data
+// unreadable, and destroying the target tenant does not reach it.
+function validateNoTenantBoundPii(entry: EntityEntry, featureName: string): void {
+  if (entry.entity.transferable !== true) return;
+  for (const [fieldName, field] of Object.entries(entry.entity.fields)) {
+    if (!isTenantKeyedField(field)) continue;
+    throw bootRuleError(ENTITY_DECLARATION_RULES.transferTenantBoundPii, {
+      message:
+        `[Kumiko TransferGraph] entity "${entry.name}" declares transferable: true and the field ` +
+        `"${fieldName}" is encrypted under the tenant key (feature: "${featureName}"). The handover ` +
+        `moves events unchanged, so the value would stay tied to the source tenant's key: destroying ` +
+        `the source tenant would make it unreadable for the target, destroying the target would not ` +
+        `reach it. Fix: use personal: "self" or { of: "<ownerField>" }, or drop transferable from ` +
+        `"${entry.name}".`,
     });
   }
 }
@@ -149,6 +174,7 @@ export function validateTransferGraph(
   );
   for (const [name, entity] of Object.entries(feature.entities ?? {})) {
     validateNoMultipleReferenceEdge({ name, entity }, feature.name, transferable);
+    validateNoTenantBoundPii({ name, entity }, feature.name);
   }
 
   const adjacency = resolveTransferAdjacency(

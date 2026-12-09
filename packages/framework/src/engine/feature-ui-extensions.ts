@@ -702,6 +702,15 @@ export function buildUiExtensionsMethods<TName extends string>(
             `distinct prefix (e.g. "store_${tableName.slice("read_".length)}").`,
         });
       }
+      // `kumiko_` belongs to the framework's own tables (events, snapshots, cursors). defineUnmanagedTable
+      // rejects it, but a plain literal meta skips that factory.
+      if (tableName.startsWith("kumiko_")) {
+        throw bootRuleError(DEFINITION_UI_EXTENSION_RULES.storeTableFrameworkPrefixReserved, {
+          message:
+            `[Feature ${name}] r.storeTable("${tableName}"): the "kumiko_" prefix is reserved ` +
+            `for framework tables. Pick an unprefixed name or a distinct prefix (e.g. "store_").`,
+        });
+      }
       // meta.source must agree with the r.storeTable() escape hatch, or the
       // migrate-generator treats schema drift on this table as safe to
       // DROP+rebuild-from-events — wiping direct-write data with no events

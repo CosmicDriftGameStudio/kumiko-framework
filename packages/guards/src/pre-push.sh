@@ -252,7 +252,16 @@ is_kumiko_guards_repo() {
 }
 
 # Runs a guard bin from the worktree's or the parent's node_modules/.bin
-# (same guards consumer CI runs); an unresolvable bin is skipped, not fatal.
+# (same guards consumer CI runs). An unresolvable bin is fatal only when the repo declares the
+# guards package; a repo without that dependency never ran them.
+declares_guards_dependency() {
+  (cd / && bun -e '
+    const pkg = await Bun.file(process.argv[1]).json().catch(() => null);
+    const declared = { ...pkg?.dependencies, ...pkg?.devDependencies };
+    process.exit("@cosmicdrift/kumiko-guards" in declared ? 0 : 1);
+  ' "$REPO_ROOT/package.json") >/dev/null 2>&1
+}
+
 add_guard_step() {
   GUARD_LABEL="$1"
   GUARD_BIN="$2"
@@ -267,7 +276,14 @@ add_guard_step() {
       return 0
     fi
   done
-  echo "[pre-push] $GUARD_BIN: not resolvable in worktree/parent, skipped"
+  if ! declares_guards_dependency; then
+    echo "[pre-push] $GUARD_BIN: not a dependency of this repo, skipped"
+    return 0
+  fi
+  # A skipped guard would let the push report green without the guard having run; CI is then the
+  # first place the finding shows up.
+  echo "[pre-push] FATAL: $GUARD_BIN: not resolvable in worktree/parent — refusing push (run bun install)" >&2
+  exit 1
 }
 
 shell_quote() {

@@ -14,7 +14,7 @@
 // handlers targeted by the seeds; nothing is mocked.
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -494,6 +494,44 @@ describe("runPendingSeedMigrations (integration)", () => {
       // Only first has a marker — fails threw, and never was attempted.
       const markers = await selectMany<EsOperationRow>(testDb.db, esOperationsTable);
       expect(markers.map((m) => m.id)).toEqual(["2026-05-19-first"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("two runners booting in parallel: exactly one runs the seed, the other race-skips", async () => {
+    const dir = makeTempSeedsDir([]);
+    const counterFile = join(dir, "runs.log");
+    writeFileSync(
+      join(dir, "2026-05-22-slow.ts"),
+      `import { appendFileSync } from "node:fs";
+       export default {
+         description: "slow seed, long enough for the second runner to wait on the lock",
+         run: async () => {
+           appendFileSync(${JSON.stringify(counterFile)}, "run\\n");
+           await new Promise((resolve) => setTimeout(resolve, 400));
+         },
+       };`,
+    );
+    const logs: string[] = [];
+    const runOnce = () =>
+      runPendingSeedMigrations({
+        db: testDb.db,
+        seedsDir: dir,
+        appliedBy: "boot",
+        registry,
+        createContext: (dbRunner) => createSeedMigrationContext({ dispatcher, dbRunner }),
+        logger: (line) => logs.push(line),
+      });
+    try {
+      const [first, second] = await Promise.all([runOnce(), runOnce()]);
+
+      const runs = readFileSync(counterFile, "utf8").split("\n").filter(Boolean);
+      expect(runs).toHaveLength(1);
+      expect(first.appliedIds.length + second.appliedIds.length).toBe(1);
+      expect(logs.some((line) => line.includes("race-skip"))).toBe(true);
+      const markers = await selectMany<EsOperationRow>(testDb.db, esOperationsTable);
+      expect(markers.map((m) => m.id)).toEqual(["2026-05-22-slow"]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

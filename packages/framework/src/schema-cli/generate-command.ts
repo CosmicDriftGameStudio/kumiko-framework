@@ -112,6 +112,16 @@ function reportUnversionedEntityRenames(
   );
 }
 
+function reportRemovedSoftDeletes(out: SchemaCliOut, tableNames: readonly string[]): void {
+  out.err(`  ! softDelete removed from: ${tableNames.join(", ")}`);
+  out.err(
+    "    Old deleted events carry no `hard` flag, so the next rebuild turns every historical soft delete into a hard delete and skips the restores.",
+  );
+  out.err(
+    "    Keep softDelete, or archive the affected streams first; the migration is still generated.",
+  );
+}
+
 export async function runGenerateCommand(ctx: SchemaCliContext): Promise<number> {
   const { out, migrationsDir } = ctx;
   const parsed = parseGenerateName(ctx);
@@ -133,6 +143,9 @@ export async function runGenerateCommand(ctx: SchemaCliContext): Promise<number>
     reportUnversionedEntityRenames(out, result.unversionedEntityRenames);
     return 1;
   }
+
+  if (result.removedSoftDeletes.length > 0)
+    reportRemovedSoftDeletes(out, result.removedSoftDeletes);
 
   if (hasNoSchemaChanges(result)) {
     out.log("  No schema changes detected — no new migration file written.");

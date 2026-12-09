@@ -124,6 +124,12 @@ export const ENTITY_DECLARATION_RULES = {
       "A transferable entity declares no multiple reference field to another transferable entity, since the transfer graph cannot match jsonb array rows.",
     fix: "Model the link as a single reference on the owning side, or drop transferable from the entity.",
   },
+  transferTenantBoundPii: {
+    id: "transfer/tenant-bound-pii",
+    summary:
+      'A transferable entity declares no personal field under the tenant key (personal "tenant", whenAbsent "tenant", tenantOwned), since the handover moves events unchanged and the ciphertext would stay tied to the source tenant key.',
+    fix: 'Use personal: "self" or { of: "<ownerField>" } for the field, or drop transferable from the entity.',
+  },
   transferGraphTooDeep: {
     id: "transfer/graph-too-deep",
     summary: "The tenant-handover transfer graph is not deeper than the maximum depth.",

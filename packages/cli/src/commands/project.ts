@@ -4,7 +4,7 @@ import { loadAppConfigWithDatabaseUrl } from "./load-app-config";
 import type { CliCommand, CliCommandContext } from "./types";
 
 const PROJECTION_STATE_TABLE = "public.kumiko_projections";
-const PROJECT_SUBCOMMANDS = ["list", "status", "rebuild"] as const;
+const PROJECT_SUBCOMMANDS = ["list", "status", "rebuild", "dead-letters"] as const;
 type ProjectSubcommand = (typeof PROJECT_SUBCOMMANDS)[number];
 
 function isProjectSubcommand(value: string | undefined): value is ProjectSubcommand {
@@ -14,7 +14,7 @@ function isProjectSubcommand(value: string | undefined): value is ProjectSubcomm
 export const projectCommand: CliCommand = {
   id: "project",
   description: "Manage projections (list | status <name> | rebuild <name>)",
-  help: "Reads kumiko.config.ts in cwd, builds the registry, dispatches against the\nprojection-state table in DATABASE_URL.\n\nSubcommands:\n  list                 List all projections and their state\n  status <name>        Show detail state for one projection\n  rebuild <name> [--allow-plaintext-pii <reason>]\n                       Full rebuild + report; needs the crypto env for PII apps",
+  help: "Reads kumiko.config.ts in cwd, builds the registry, dispatches against the\nprojection-state table in DATABASE_URL.\n\nSubcommands:\n  list                 List all projections and their state\n  status <name>        Show detail state for one projection\n  rebuild <name> [--allow-plaintext-pii <reason>]\n                       Full rebuild + report; needs the crypto env for PII apps\n  dead-letters [<projection>]\n                       List events quarantined by a skipApplyErrors rebuild\n  dead-letters replay <id>\n                       Re-apply one quarantined event after the fix; the entry is removed on success",
   run: async (ctx) => {
     const sub = ctx.argv[0];
     const rest = parseArgs(ctx.argv.slice(1));
@@ -29,7 +29,9 @@ export const projectCommand: CliCommand = {
 
     if (!isProjectSubcommand(sub)) {
       ctx.out.err("");
-      ctx.out.err("  Usage: kumiko project <list | status <name> | rebuild <name>>");
+      ctx.out.err(
+        "  Usage: kumiko project <list | status <name> | rebuild <name> | dead-letters [<projection> | replay <id>]>",
+      );
       ctx.out.err("");
       return 1;
     }
@@ -86,6 +88,8 @@ export const projectCommand: CliCommand = {
               );
             case "rebuild":
               return await rebuildOne(ctx, db, arg, registry, rebuildProjection);
+            case "dead-letters":
+              return await deadLetters(ctx, db, registry, rest.positional);
           }
         },
       );
@@ -206,4 +210,51 @@ async function rebuildOne(
     ctx.out.err("");
     return 1;
   }
+}
+
+async function deadLetters(
+  ctx: CliCommandContext,
+  db: import("@cosmicdrift/kumiko-framework/db").DbConnection,
+  registry: ReturnType<typeof import("@cosmicdrift/kumiko-framework/engine").createRegistry>,
+  positional: readonly string[],
+): Promise<number> {
+  const { listRebuildDeadLetters, replayRebuildDeadLetter } = await import(
+    "@cosmicdrift/kumiko-framework/event-store"
+  );
+  if (positional[0] === "replay") {
+    const idArg = positional[1];
+    if (!idArg || !/^\d+$/.test(idArg)) {
+      ctx.out.err("");
+      ctx.out.err("  Usage: kumiko project dead-letters replay <id>");
+      ctx.out.err("");
+      return 1;
+    }
+    const result = await replayRebuildDeadLetter(db, registry, BigInt(idArg));
+    ctx.out.log("");
+    if (!result.ok) {
+      ctx.out.err(`  ✗ Replay of dead letter ${idArg} failed, entry kept: ${result.error}`);
+      ctx.out.err("");
+      return 1;
+    }
+    ctx.out.log(`  ✓ Dead letter ${idArg} replayed and removed`);
+    ctx.out.log("");
+    return 0;
+  }
+  const { tableExists } = await import("@cosmicdrift/kumiko-framework/db");
+  ctx.out.log("");
+  if (!(await tableExists(db, "public.kumiko_rebuild_dead_letters"))) {
+    ctx.out.log("  No dead letters: no rebuild has run with skipApplyErrors yet.");
+    ctx.out.log("");
+    return 0;
+  }
+  const rows = await listRebuildDeadLetters(db, { projectionName: positional[0] });
+  if (rows.length === 0) ctx.out.log("  No dead letters.");
+  for (const row of rows) {
+    ctx.out.log(
+      `    ${String(row.id).padEnd(6)} ${row.projectionName} event=${row.eventId} ${row.eventType} aggregate=${row.aggregateId}`,
+    );
+    ctx.out.log(`           ${row.errorMessage}`);
+  }
+  ctx.out.log("");
+  return 0;
 }

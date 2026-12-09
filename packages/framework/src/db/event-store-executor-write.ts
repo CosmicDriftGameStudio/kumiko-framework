@@ -4,7 +4,6 @@ import type {
   ExecutorUpdateOptions,
   ParentVisibilityOption,
 } from "@cosmicdrift/kumiko-types/event-store-executor-types";
-import { isDeclaredEntityVerb } from "@cosmicdrift/kumiko-types/fields";
 import type { EntityId } from "@cosmicdrift/kumiko-types/identifiers";
 import type { TenantDb } from "@cosmicdrift/kumiko-types/tenant-db-types";
 import type { ZodType } from "zod";
@@ -12,7 +11,6 @@ import {
   type ErasedSubjectHandling,
   ErasedSubjectHandlings,
 } from "../crypto/pii-field-encryption.ts";
-import { fieldsAwaitingApproval } from "../engine/field-approval.ts";
 import { instructionFieldNames } from "../engine/instruction-fields.ts";
 import { userCanWriteFieldRow } from "../engine/ownership.ts";
 import { buildInsertSchema, buildUpdateSchema } from "../engine/schema-builder.ts";
@@ -24,8 +22,6 @@ import {
   RecordLockedError,
 } from "../errors/classes.ts";
 import {
-  AccessDeniedError,
-  FrameworkReasons,
   VersionConflictError as FrameworkVersionConflict,
   InternalError,
   NotFoundError,
@@ -34,7 +30,6 @@ import {
   writeFailure,
 } from "../errors/index.ts";
 import { isSubjectErasedConflict } from "../errors/subject-erased.ts";
-import { buildInvalidTransitionDetails } from "../errors/transition-details.ts";
 import {
   ArchivedStreamError,
   IdempotentAppendConflictError as EventStoreIdempotentAppendConflict,
@@ -66,10 +61,10 @@ import {
   buildEventMetadata,
   type ExecutorContext,
   entityEventName,
-  isForeignTenantOnGlobalEntity,
   ownershipSubject,
   tryMapUniqueViolation,
 } from "./event-store-executor-context.ts";
+import { createWriteGuards } from "./event-store-executor-write-guards.ts";
 import {
   createBatchWriteVerbs,
   type PreparedCreate,
@@ -177,6 +172,14 @@ export function createWriteVerbs(
       Object.entries(row).filter(([key]) => !holdsCiphertextOrSecret(entity, key)),
     );
   }
+  const {
+    assertTenantAllowedOnGlobalEntity,
+    assertTenantKeyStaysInStreamTenant,
+    onlyEntityColumns,
+    resolveVerbChanges,
+    fieldApprovalFailure,
+    assertChangesKeepId,
+  } = createWriteGuards(ctx);
   const eventVersion = entity.eventVersion ?? 1;
   let insertSchema: ZodType | undefined;
   let updateSchema: ZodType | undefined;
@@ -309,28 +312,6 @@ export function createWriteVerbs(
       action,
       Object.keys(data),
       entityInstructionFieldNames,
-    );
-  }
-
-  function fieldApprovalFailure(
-    user: SessionUser,
-    data: DbRow,
-    previous: DbRow | undefined,
-  ): WriteFailure | undefined {
-    // Framework system writes (seeds, retention, forget) are trusted code, not a second person's decision.
-    if (isFrameworkSystemUser(user)) return undefined;
-    const fields = fieldsAwaitingApproval(entity, user, data, previous);
-    if (fields.length === 0) return undefined;
-    return writeFailure(
-      new AccessDeniedError({
-        message: `${entityName}: ${fields.join(", ")} change only through an approved field-approval request`,
-        i18nKey: "errors.access.fieldApprovalRequired",
-        details: {
-          reason: FrameworkReasons.fieldApprovalRequired,
-          entity: entityName,
-          fields,
-        },
-      }),
     );
   }
 
@@ -498,26 +479,23 @@ export function createWriteVerbs(
     });
   }
 
-  function assertTenantAllowedOnGlobalEntity(
-    verb: "create" | "update",
-    payloadField: string,
-    tenantId: unknown,
-  ): void {
-    if (isForeignTenantOnGlobalEntity(entity, tenantId)) {
-      throw new AccessDeniedError({
-        message: `${entityName}.${verb}: entity is tenancy: "global" — ${payloadField} must be SYSTEM_TENANT_ID or omitted.`,
-      });
-    }
-  }
-
   async function prepareCreate(
-    payload: Record<string, unknown>,
+    submittedPayload: Record<string, unknown>,
     user: SessionUser,
     db: TenantDb,
     options: ExecutorCreateOptions | undefined,
   ): Promise<WriteFailure | PreparedCreate> {
+    const payload = onlyEntityColumns(submittedPayload);
     assertTenantAllowedOnGlobalEntity("create", "payload.tenantId", payload["tenantId"]);
     const streamTenantId = options?.streamTenantId;
+    assertTenantKeyStaysInStreamTenant(
+      "create",
+      "payload.tenantId",
+      payload["tenantId"],
+      [streamTenantFor(user, streamTenantId), user.tenantId, db.tenantId],
+      user,
+      db,
+    );
     const streamTenantMismatch = streamTenantCreateFailure(db, payload, streamTenantId);
     if (streamTenantMismatch) return streamTenantMismatch;
     // Respect an explicit id in the payload (seed pattern, SCIM import). Without
@@ -605,11 +583,10 @@ export function createWriteVerbs(
     row: DbRow,
   ): Promise<ExecutorSaveContext> {
     const projection = await readProjectedRow(row);
-    // The echoed event is the one projections see (and the dispatcher later
-    // skips), so build it before projecting. The persisted event carries ciphertext by
-    // design; the caller-facing echo must be plaintext like every other response field.
+    // The persisted event carries ciphertext by design and is what projections see (live equals
+    // rebuild); the caller-facing echo for hooks and the response is plaintext like every other field.
     const echoEvent = { ...event, payload: stripSensitive(prepared.flatCreateData) };
-    await projectEntityEvent(db, runner, echoEvent);
+    await projectEntityEvent(db, runner, event, echoEvent);
     return {
       kind: "save",
       id: prepared.aggregateId,
@@ -621,40 +598,6 @@ export function createWriteVerbs(
       event: echoEvent,
       claimedFileRefIds: prepared.claimedFileRefIds,
     };
-  }
-
-  function resolveVerbChanges(
-    verbName: string | undefined,
-    changes: Record<string, unknown>,
-    previous: DbRow,
-  ): { readonly verbChanges: Record<string, unknown> } | { readonly failure: WriteFailure } {
-    if (verbName === undefined) return { verbChanges: changes };
-    const verbDef = entity.verbs?.[verbName];
-    if (verbDef === undefined || !isDeclaredEntityVerb(entity, verbName)) {
-      throw new InternalError({
-        message: `update: verb "${verbName}" is not declared in verbs of entity "${entityName}"`,
-      });
-    }
-    const transition = verbDef.transition;
-    if (transition === undefined) return { verbChanges: changes };
-    const submitted = changes[transition.field];
-    if (submitted !== undefined && submitted !== transition.to) {
-      throw new InternalError({
-        message: `update with verb "${verbName}" on "${entityName}": changes.${transition.field} is ${JSON.stringify(submitted)}, the verb sets "${transition.to}"`,
-      });
-    }
-    const current = previous[transition.field];
-    if (typeof current !== "string" || !transition.from.includes(current)) {
-      return {
-        failure: writeFailure(
-          new UnprocessableError(FrameworkReasons.invalidTransition, {
-            i18nKey: "errors.invalidTransition",
-            details: buildInvalidTransitionDetails(String(current ?? ""), transition.to, []),
-          }),
-        ),
-      };
-    }
-    return { verbChanges: { ...changes, [transition.field]: transition.to } };
   }
 
   function updateConcurrencyFailure(
@@ -684,6 +627,50 @@ export function createWriteVerbs(
     );
   }
 
+  function resolveAllowedVerbChanges(
+    db: TenantDb,
+    user: SessionUser,
+    verbName: string | undefined,
+    changes: Record<string, unknown>,
+    previous: DbRow,
+  ): { readonly verbChanges: Record<string, unknown> } | { readonly failure: WriteFailure } {
+    const resolved = resolveVerbChanges(verbName, changes, previous);
+    if ("failure" in resolved) return resolved;
+    assertFieldWritesAllowed(db, "update", resolved.verbChanges);
+    const approvalRequired = fieldApprovalFailure(user, resolved.verbChanges, previous);
+    return approvalRequired ? { failure: approvalRequired } : resolved;
+  }
+
+  function updateGuardFailure(args: {
+    readonly writeAccess: Parameters<typeof updateOwnershipFailure>[0]["writeAccess"];
+    readonly user: SessionUser;
+    readonly streamTenantId: TenantId | undefined;
+    readonly id: EntityId;
+    readonly submittedChanges: DbRow;
+    readonly previous: DbRow;
+    readonly verbChanges: Record<string, unknown>;
+    readonly mergedNew: Record<string, unknown>;
+    readonly updateOptions: ExecutorUpdateOptions | undefined;
+  }): WriteFailure | undefined {
+    const { user, id, previous, mergedNew, updateOptions } = args;
+    return (
+      updateOwnershipFailure({
+        writeAccess: args.writeAccess,
+        entity,
+        entityName,
+        user,
+        streamTenantId: args.streamTenantId,
+        id,
+        submittedChanges: args.submittedChanges,
+        previous,
+        changes: args.verbChanges,
+        mergedNew,
+      }) ??
+      recordLockedFailure(previous, id, user, updateOptions) ??
+      updateSelectOptionFailure(user, mergedNew, previous, updateOptions)
+    );
+  }
+
   async function prepareUpdate(
     payload: { id: EntityId; version?: number | undefined; changes: Record<string, unknown> },
     user: SessionUser,
@@ -697,6 +684,7 @@ export function createWriteVerbs(
     );
     const streamTenantId = updateOptions?.streamTenantId;
     const streamTenant = streamTenantFor(user, streamTenantId);
+    assertChangesKeepId(payload);
     const snapshot = await loadWriteSnapshot(db, payload.id, user, {
       includeDeleted: updateOptions?.includeDeleted === true,
       streamTenant,
@@ -706,7 +694,21 @@ export function createWriteVerbs(
     const previous = snapshot.row;
     const streamTenantMismatch = streamTenantOverrideFailure(db, previous, streamTenantId);
     if (streamTenantMismatch) return streamTenantMismatch;
-    const handles = await resolveFileHandles(entity, entityName, payload.changes, db, user);
+    assertTenantKeyStaysInStreamTenant(
+      "update",
+      "payload.changes.tenantId",
+      payload.changes["tenantId"],
+      [previous["tenantId"]],
+      user,
+      db,
+    );
+    const handles = await resolveFileHandles(
+      entity,
+      entityName,
+      onlyEntityColumns(payload.changes),
+      db,
+      user,
+    );
     if ("failure" in handles) return handles.failure;
     const kept = keepHiddenSubFields(entity, handles.values, previous, user, updateOptions);
     if ("failure" in kept) return kept.failure;
@@ -724,13 +726,9 @@ export function createWriteVerbs(
     const changes = preSaveResult.data;
 
     const verbName = updateOptions?.verb;
-    const resolvedVerb = resolveVerbChanges(verbName, changes, previous);
+    const resolvedVerb = resolveAllowedVerbChanges(db, user, verbName, changes, previous);
     if ("failure" in resolvedVerb) return resolvedVerb.failure;
     const { verbChanges } = resolvedVerb;
-
-    assertFieldWritesAllowed(db, "update", verbChanges);
-    const approvalRequired = fieldApprovalFailure(user, verbChanges, previous);
-    if (approvalRequired) return approvalRequired;
 
     const mergedNew: Record<string, unknown> = { ...previous, ...verbChanges };
     const writeAccess = await resolveWriteAccess(
@@ -740,21 +738,17 @@ export function createWriteVerbs(
       [previous, mergedNew],
       updateOptions?.parentVisibility,
     );
-    const guardFailure =
-      updateOwnershipFailure({
-        writeAccess,
-        entity,
-        entityName,
-        user,
-        streamTenantId,
-        id: payload.id,
-        submittedChanges,
-        previous,
-        changes: verbChanges,
-        mergedNew,
-      }) ??
-      recordLockedFailure(previous, payload.id, user, updateOptions) ??
-      updateSelectOptionFailure(user, mergedNew, previous, updateOptions);
+    const guardFailure = updateGuardFailure({
+      writeAccess,
+      user,
+      streamTenantId,
+      id: payload.id,
+      submittedChanges,
+      previous,
+      verbChanges,
+      mergedNew,
+      updateOptions,
+    });
     if (guardFailure) return guardFailure;
 
     const concurrencyFailure = updateConcurrencyFailure(
@@ -815,7 +809,7 @@ export function createWriteVerbs(
         previous: stripSensitive(prepared.changedPrevious),
       },
     };
-    await projectEntityEvent(db, runner, echoEvent);
+    await projectEntityEvent(db, runner, event, echoEvent);
     return {
       kind: "save",
       id: String(prepared.id),
@@ -954,7 +948,7 @@ export function createWriteVerbs(
             expectedVersion: currentVersion,
             type: entityEventName(entityName, "deleted"),
             eventVersion,
-            payload: { previous: deletedPrevious },
+            payload: { previous: deletedPrevious, hard: !softDelete },
             metadata: buildEventMetadata(user),
           }),
         );
@@ -978,7 +972,7 @@ export function createWriteVerbs(
       }
 
       const echoEvent = { ...event, payload: { previous: deletedPrevious } };
-      await projectEntityEvent(db, runner, echoEvent);
+      await projectEntityEvent(db, runner, event, echoEvent);
 
       return {
         isSuccess: true,
@@ -1082,7 +1076,7 @@ export function createWriteVerbs(
       }
 
       const echoEvent = { ...event, payload: { previous: forgottenPrevious } };
-      await projectEntityEvent(db, runner, echoEvent);
+      await projectEntityEvent(db, runner, event, echoEvent);
 
       return {
         isSuccess: true,
@@ -1179,8 +1173,11 @@ export function createWriteVerbs(
       // (db.fetchOne / applyEntityEvent), never decrypted before this point.
       const restoredHydrated = await readProjectedRow(projected.row);
 
-      const echoEvent = { ...event, payload: { previous: stripSensitive(previousPlain) } };
-      await projectEntityEvent(db, runner, echoEvent);
+      const echoEvent = {
+        ...event,
+        payload: { previous: stripSensitive(previousPlain) },
+      };
+      await projectEntityEvent(db, runner, event, echoEvent);
       return {
         isSuccess: true,
         data: {

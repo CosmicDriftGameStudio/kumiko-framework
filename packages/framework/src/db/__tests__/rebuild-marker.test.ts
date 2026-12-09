@@ -170,34 +170,34 @@ describe("write/read marker", () => {
     }
   });
 
-  test("corrupt marker file → [] (does not throw)", () => {
+  test("corrupt marker file throws", () => {
     const dir = tmpDir();
     try {
       writeFileSync(join(dir, "0004_broken.rebuild.json"), "{ not json");
-      expect(readRebuildMarker(dir, "0004_broken")).toEqual([]);
+      expect(() => readRebuildMarker(dir, "0004_broken")).toThrow(/unusable/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  test("version-mismatch marker → [] (graceful degradation, does not treat v2 as v1)", () => {
+  test("version-mismatch marker throws instead of treating v2 as v1", () => {
     const dir = tmpDir();
     try {
       writeFileSync(
         join(dir, "0005_future.rebuild.json"),
         JSON.stringify({ version: 2, tables: ["read_x"] }),
       );
-      expect(readRebuildMarker(dir, "0005_future")).toEqual([]);
+      expect(() => readRebuildMarker(dir, "0005_future")).toThrow(/unusable/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  test("missing version field → []", () => {
+  test("missing version field throws", () => {
     const dir = tmpDir();
     try {
       writeFileSync(join(dir, "0006_noversion.rebuild.json"), JSON.stringify({ tables: ["x"] }));
-      expect(readRebuildMarker(dir, "0006_noversion")).toEqual([]);
+      expect(() => readRebuildMarker(dir, "0006_noversion")).toThrow(/unusable/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -12,7 +12,11 @@ export const inspectionPlanEntity = createEntity({
     name: createTextField({ personal: false, reason: "is_business_data", required: true }),
     checkpoints: createEmbeddedListField(
       {
-        label: { type: "text", required: true },
+        label: {
+          type: "text",
+          allowPlaintext: "checklist wording of the sample, no personal data",
+          required: true,
+        },
         kind: { type: "select", options: ["check", "measurement"], required: true },
         min: { type: "number" },
         max: { type: "number" },

@@ -100,6 +100,20 @@ describe("r.storeTable — declaration", () => {
     ).toThrow(/the "read_" prefix is reserved/);
   });
 
+  test("r.storeTable rejects a plain literal meta with the framework kumiko_ prefix", () => {
+    const literalMeta = {
+      tableName: "kumiko_rt_probe",
+      columns: [{ name: "id", pgType: "text" as const, notNull: true, primaryKey: true }],
+      source: "unmanaged" as const,
+      indexes: [],
+    };
+    expect(() =>
+      defineFeature("probe", (r) => {
+        r.storeTable(literalMeta, { reason: "test" });
+      }),
+    ).toThrow(/the "kumiko_" prefix is reserved/);
+  });
+
   test("accepts valid registration and stores meta + reason", () => {
     const feature = defineFeature("probe", (r) => {
       r.storeTable(probeMeta, {

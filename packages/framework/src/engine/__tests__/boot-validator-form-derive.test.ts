@@ -14,7 +14,7 @@ const fields = {
   note: createTextField({ personal: false, reason: "test fixture" }),
   lines: createEmbeddedListField({
     amount: { type: "money", required: true },
-    label: { type: "text" },
+    label: { type: "text", allowPlaintext: "test fixture value, not personal data" },
   }),
   single: { type: "embedded", schema: { amount: { type: "money" } } },
   net: { type: "money", currency },

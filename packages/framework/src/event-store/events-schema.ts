@@ -12,6 +12,7 @@ import {
   uniqueIndex,
   uuid,
 } from "../db/dialect.ts";
+import { markExecutorManagedTable } from "../db/executor-managed-tables.ts";
 import { type DbConnection, tableExists } from "../db/index.ts";
 import {
   ensureIdempotencyKeyIndex,
@@ -73,6 +74,7 @@ export const eventsTable = pgTable(
     tenantTypeIdx: index("events_tenant_type_idx").on(t.tenantId, t.aggregateType, t.createdAt),
   }),
 );
+markExecutorManagedTable(eventsTable);
 
 // Convenience used by framework integration tests. Creates the table via
 // drizzle-kit diffing. Also materializes kumiko_archived_streams and

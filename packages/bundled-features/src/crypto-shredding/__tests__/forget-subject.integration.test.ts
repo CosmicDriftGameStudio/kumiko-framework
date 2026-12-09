@@ -409,6 +409,43 @@ describe("crypto-shredding :: forget-subject purges the derived search index", (
     });
     expect(after.some((h) => String(h.entityId) === id)).toBe(false);
   });
+
+  test("the key eraser removes a document indexed again between forget and key erase", async () => {
+    const ownerId = crypto.randomUUID();
+    const userNote = "UniqueWindowNote2012";
+    const created = await probeExecutor().create(
+      { ownerId, userNote, tenantNote: "irrelevant-window-note" },
+      admin,
+      probeTenantDb(),
+    );
+    if (!created.isSuccess) throw new Error("create failed");
+    const id = String(created.data.id);
+
+    await searchStack.http.writeOk(
+      FORGET,
+      { subject: { kind: "user", userId: ownerId }, reason: REASON },
+      dpoUser,
+    );
+    // A write while the key still lives re-indexes the plaintext; simulated by indexing directly.
+    await searchStack.search.index(admin.tenantId, {
+      entityType: "probe",
+      entityId: id,
+      weight: 1,
+      fields: { userNote },
+    });
+    expect(
+      (await searchStack.search.search(admin.tenantId, userNote, { filterType: "probe" })).some(
+        (h) => String(h.entityId) === id,
+      ),
+    ).toBe(true);
+
+    await drainEventConsumers(searchStack, [SUBJECT_KEY_ERASER_CONSUMER_NAME]);
+
+    const after = await searchStack.search.search(admin.tenantId, userNote, {
+      filterType: "probe",
+    });
+    expect(after.some((h) => String(h.entityId) === id)).toBe(false);
+  });
 });
 
 // Unreachable Meilisearch: the purge fails with a genuine connection error.

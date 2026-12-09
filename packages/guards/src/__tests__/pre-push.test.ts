@@ -789,14 +789,29 @@ describe("kumiko-pre-push", () => {
       expect(readFileSync(guardsLog, "utf-8")).toContain("comment-lang --touched");
     });
 
-    test("unresolvable guard bins are skipped with a hint, not fatal", () => {
+    test("a repo that declares the guards package but cannot resolve the bin refuses the push", () => {
+      const worktreeDir = setupWorktree({ test: WORKTREE_MARKER_SCRIPTS.test });
+      writeFileSync(
+        join(worktreeDir, "package.json"),
+        JSON.stringify({
+          scripts: WORKTREE_MARKER_SCRIPTS,
+          devDependencies: { "@cosmicdrift/kumiko-guards": "1.0.0" },
+        }),
+      );
+
+      const { output, exitCode } = runHook(worktreeDir, tmp);
+
+      expect(exitCode).toBe(1);
+      expect(output).toContain("FATAL: kumiko-guards: not resolvable in worktree/parent");
+    });
+
+    test("a repo without the guards dependency skips the guards", () => {
       const worktreeDir = setupWorktree({ test: WORKTREE_MARKER_SCRIPTS.test });
 
       const { output, exitCode } = runHook(worktreeDir, tmp);
 
       expect(exitCode).toBe(0);
-      expect(output).toContain("kumiko-guards: not resolvable in worktree/parent, skipped");
-      expect(output).not.toContain("FATAL");
+      expect(output).toContain("kumiko-guards: not a dependency of this repo, skipped");
     });
   });
 

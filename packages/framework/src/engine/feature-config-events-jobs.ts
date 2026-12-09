@@ -138,6 +138,7 @@ export function buildConfigEventsJobsMethods<TName extends string>(
     fromVersion: number,
     toVersion: number,
     transform: EventUpcastFn | DeclarativeEventMigration,
+    piiFieldNames: ReadonlySet<string>,
   ): void {
     if (toVersion !== fromVersion + 1) {
       throw bootRuleError(DEFINITION_CONFIG_EVENTS_JOBS_RULES.eventMigrationStepSize, {
@@ -159,7 +160,9 @@ export function buildConfigEventsJobsMethods<TName extends string>(
       });
     }
     const transformFn =
-      typeof transform === "function" ? transform : compileEventMigration(transform);
+      typeof transform === "function"
+        ? transform
+        : compileEventMigration(eventName, transform, piiFieldNames);
     list.push({ eventName: qualified, fromVersion, toVersion, transform: transformFn });
     state.eventMigrations[eventName] = list;
   }
@@ -286,8 +289,11 @@ export function buildConfigEventsJobsMethods<TName extends string>(
         ...(options?.version !== undefined ? { version: options.version } : {}),
       });
       state.events[eventName] = def;
+      const piiFieldNames = new Set(
+        options.piiFields === "none" ? [] : Object.keys(options.piiFields),
+      );
       for (const m of options.migrations ?? []) {
-        registerEventMigration(eventName, m.fromVersion, m.toVersion, m.transform);
+        registerEventMigration(eventName, m.fromVersion, m.toVersion, m.transform, piiFieldNames);
       }
       return def;
     },
@@ -399,7 +405,20 @@ export function buildConfigEventsJobsMethods<TName extends string>(
 
 // Compile the declarative {rename, default, map} migration spec into an
 // EventUpcastFn. Fixed order: rename → default → map.
-function compileEventMigration(spec: DeclarativeEventMigration): EventUpcastFn {
+function compileEventMigration(
+  eventName: string,
+  spec: DeclarativeEventMigration,
+  piiFieldNames: ReadonlySet<string>,
+): EventUpcastFn {
+  // A ciphertext is bound to its field name (AAD = subjectKey|field), and a migration has no
+  // KMS access to re-seal it, so renaming a personal field would make every old value unreadable.
+  for (const [from, to] of Object.entries(spec.rename ?? {})) {
+    if (piiFieldNames.has(from) || piiFieldNames.has(to)) {
+      throw bootRuleError(DEFINITION_CONFIG_EVENTS_JOBS_RULES.eventMigrationRenamePiiField, {
+        message: `Declarative event migration of "${eventName}": rename "${from}" -> "${to}" touches a piiFields entry. Its ciphertext is bound to the field name and cannot be moved by a migration, so every historical value would become unreadable. Keep the old name in the payload, or add the new field and let the app re-encrypt through a data job.`,
+      });
+    }
+  }
   // Registration-time (not replay-time) check: two rename sources mapping to
   // the same target would silently drop one value on every future replay —
   // event migrations run against the full production event history, so a

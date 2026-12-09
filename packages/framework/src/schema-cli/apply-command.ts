@@ -122,7 +122,9 @@ export async function runApplyCommand(ctx: SchemaCliContext): Promise<number> {
     // Projection-rebuild for tables a freshly applied migration changed
     // (marker NNNN_<name>.rebuild.json from `generate`). Needs the composed
     // feature set → only when the caller passed `features` (the app bin);
-    // the dev CLI omits it and applies migrations only. Runs unconditionally
+    // the dev CLI omits it and applies migrations only; runMigrationsFromDir already queued
+    // their markers in kumiko_pending_rebuilds, so a later apply with features drains them.
+    // Runs unconditionally
     // (not gated on result.applied.length > 0): a persistent queue
     // (kumiko_pending_rebuilds) survives a failed/crashed rebuild from an
     // earlier apply, so a later apply with zero new migrations still must

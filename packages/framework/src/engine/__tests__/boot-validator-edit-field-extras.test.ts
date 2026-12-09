@@ -22,7 +22,7 @@ function featureWith(
           inspector: createTextField({ personal: false, reason: "test_fixture" }),
           day: createDateField(),
           checkpoints: createEmbeddedListField({
-            text: { type: "text" },
+            text: { type: "text", allowPlaintext: "test fixture value, not personal data" },
             result: { type: "select", options: ["ok", "bad"], display: "radio" },
           }),
         },

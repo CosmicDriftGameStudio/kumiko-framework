@@ -4,22 +4,29 @@ import { defineCommand } from "./registry";
 export const eventsCommand = defineCommand({
   id: "events",
   label: "events",
-  description: "Manage the events table (prune --aggregate-types <a,b> [--older-than <days>] [--dry-run])",
-  help: "Subcommand:\n  prune --aggregate-types <a,b> [--older-than <days>] [--dry-run]\n    Default: 30 days. Pruning is destructive, so the aggregate types to delete must be named. Guards against consumer lag via ConsumerLagError.",
+  description: "Manage the events table (prune --aggregate-types <a,b> [--older-than <days>] [--apply])",
+  help: "Subcommand:\n  prune --aggregate-types <a,b> [--older-than <days>] [--apply]\n    Default: 30 days and a dry run; only --apply deletes (--dry-run restates the default). Pruning is destructive, so the aggregate types to delete must be named. Guards against consumer lag via ConsumerLagError.",
   category: "ops",
   roles: ["maintainer"],
   run: async (ctx) => {
     const sub = ctx.argv[0];
     if (sub !== "prune") {
       ctx.out.log("");
-      ctx.out.log("  Usage: kumiko events prune --aggregate-types <a,b> [--older-than <days>] [--dry-run]");
+      ctx.out.log("  Usage: kumiko events prune --aggregate-types <a,b> [--older-than <days>] [--apply]");
       ctx.out.log("");
       return 1;
     }
 
     const args = parseArgs(ctx.argv.slice(1));
     const olderThanDays = getNumberFlag(args, "older-than") ?? 30;
-    const dryRun = getFlag(args, "dry-run");
+    const apply = getFlag(args, "apply");
+    if (apply && getFlag(args, "dry-run")) {
+      ctx.out.err("");
+      ctx.out.err("  --apply and --dry-run exclude each other");
+      ctx.out.err("");
+      return 1;
+    }
+    const dryRun = !apply;
     if (!Number.isFinite(olderThanDays) || olderThanDays <= 0) {
       ctx.out.err("");
       ctx.out.err("  --older-than requires a positive number (days)");
@@ -61,7 +68,7 @@ export const eventsCommand = defineCommand({
           `(aggregateType=${result.aggregateTypes.join(",")})`,
       );
       if (result.dryRun) {
-        ctx.out.log("    Drop --dry-run to actually delete.");
+        ctx.out.log("    Nothing was deleted. Re-run with --apply to delete.");
       }
       ctx.out.log("");
       return 0;

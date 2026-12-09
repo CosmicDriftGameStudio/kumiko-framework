@@ -21,12 +21,20 @@ import {
   createReferenceField,
   createTextField,
 } from "../../engine/factories.ts";
-import { append } from "../../event-store/index.ts";
+import { append, loadAggregate } from "../../event-store/index.ts";
+import {
+  createRebuildDeadLetterTable,
+  recordRebuildDeadLetters,
+} from "../../event-store/rebuild-dead-letter.ts";
 import {
   createSnapshotsTable,
   loadLatestSnapshot,
   saveSnapshot,
 } from "../../event-store/snapshot.ts";
+import {
+  createUpcasterDeadLetterTable,
+  recordUpcasterDeadLetter,
+} from "../../event-store/upcaster-dead-letter.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import { scrubEventPayloadFields } from "../event-payload-scrub.ts";
 
@@ -320,6 +328,41 @@ describe("scrubEventPayloadFields", () => {
 
     expect(result.deletedSnapshots).toBe(1);
     expect(await loadLatestSnapshot(stack.db, contact.id, TestUsers.user.tenantId)).toBeNull();
+  });
+
+  test("drops the dead-letter copies of the scrubbed aggregate's payload", async () => {
+    const contact = await create("Kim", "leak: kim@example.com");
+    const [event] = await loadAggregate(stack.db, contact.id, TestUsers.user.tenantId);
+    if (event === undefined) throw new Error("expected the created event");
+    await createRebuildDeadLetterTable(stack.db);
+    await createUpcasterDeadLetterTable(stack.db);
+    await recordRebuildDeadLetters(stack.db, "p", [{ event, error: new Error("boom") }]);
+    await recordUpcasterDeadLetter(stack.db, {
+      event,
+      fromVersion: 1,
+      targetVersion: 2,
+      error: new Error("boom"),
+    });
+
+    await scrubEventPayloadFields(stack.db, stack.registry, {
+      eventType: "contact.created",
+      fields: ["note"],
+      reason: REASON,
+      shouldScrub: (_value, candidate) => candidate.aggregateId === contact.id,
+    });
+
+    expect(
+      await asRawClient(stack.db).unsafe(
+        `SELECT 1 FROM "kumiko_rebuild_dead_letters" WHERE "aggregate_id" = $1`,
+        [contact.id],
+      ),
+    ).toHaveLength(0);
+    expect(
+      await asRawClient(stack.db).unsafe(
+        `SELECT 1 FROM "kumiko_upcaster_dead_letters" WHERE "aggregate_id" = $1`,
+        [contact.id],
+      ),
+    ).toHaveLength(0);
   });
 
   test("an event type that is not a lifecycle event is scrubbed on the whole payload", async () => {

@@ -34,6 +34,11 @@ export {
 export { createEventsTable, eventsTable } from "./events-schema.ts";
 export { appendProvenanceEvent } from "./provenance-append.ts";
 export {
+  listRebuildDeadLetters,
+  type ReplayDeadLetterResult,
+  replayRebuildDeadLetter,
+} from "./rebuild-dead-letter.ts";
+export {
   assertSeedModeNotInProduction,
   isSeedModeEnabled,
   runSeedWritesAt,
@@ -41,6 +46,7 @@ export {
   SeedModeDisabledError,
 } from "./seed-clock.ts";
 export { snapshotsTable } from "./snapshot.ts";
+export { deleteSnapshotsReachingSubject } from "./subject-snapshot-cleanup.ts";
 export {
   appendEventInTenantDb,
   getStreamVersionInTenantDb,

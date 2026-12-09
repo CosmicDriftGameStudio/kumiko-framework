@@ -67,6 +67,22 @@ describe("unmanaged builders reject read_ prefix", () => {
     );
   });
 
+  test.each([
+    "kumiko_events",
+    "kumiko_snapshots",
+    "kumiko_archived_streams",
+    "kumiko_pending_rebuilds",
+    "kumiko_app_cache",
+    "_kumiko_migrations",
+  ])("defineUnmanagedTable rejects the framework name %s", (tableName) => {
+    expect(() =>
+      defineUnmanagedTable({
+        tableName,
+        columns: [{ name: "id", pgType: "uuid", notNull: true, primaryKey: true }],
+      }),
+    ).toThrow(/reserved for framework tables/);
+  });
+
   test("default toTableName (read_*) + unmanaged throws", () => {
     const noTable = createEntity({
       name: "source-probe",

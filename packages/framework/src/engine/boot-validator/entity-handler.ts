@@ -57,6 +57,9 @@ export const PII_DIRECT_NAME_HINTS: ReadonlySet<string> = new Set([
   "passport",
   "iban",
   "bic",
+  "ip",
+  "ipaddress",
+  "useragent",
 ]);
 
 // Field names that typically contain user-generated content —

@@ -21,6 +21,7 @@
 
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
+import { openUnboundedSiblingPool } from "../db/connection.ts";
 import type { DbConnection, DbRunner } from "../db/index.ts";
 import { acquireEsOpsAdvisoryLock, esOperationExists } from "../db/queries/es-ops.ts";
 import { insertOne, selectMany } from "../db/query.ts";
@@ -56,6 +57,8 @@ export type RunPendingSeedMigrationsResult = {
   readonly skippedIds: readonly string[];
 };
 
+const SIBLING_POOL_CLOSE_TIMEOUT_SECONDS = 5;
+
 const seedMigrationLog = createFallbackLogger("es-ops/seed-migration");
 const DEFAULT_LOGGER = (line: string): void => seedMigrationLog.info(line);
 
@@ -81,85 +84,127 @@ export async function runPendingSeedMigrations(
 
   const appliedIds: string[] = [];
   const skippedIds: string[] = [];
+  let raceSkipped = 0;
 
-  // Dry-run pass: before any migration, parse all handler QNs (systemWriteAs and
-  // systemQueryAs) from the seed files and check them against the registry. Fail fast before the first
-  // write, with a clear error containing the file and QN instead of a runtime
-  // "handler not found" error in the middle of the migration flow.
-  if (args.registry !== undefined) {
-    const unknownQns: Array<{ id: string; qn: string }> = [];
+  if (args.registry !== undefined) await assertSeedHandlersRegistered(args.registry, pending, log);
+
+  // The lock transaction idles while a seed runs, so it must not sit on the boot pool: that pool's
+  // statement_timeout cuts a second replica's wait for the lock after 60 s and its
+  // idle_in_transaction_session_timeout ends the lock session after 300 s.
+  const sibling = openUnboundedSiblingPool(args.db);
+  const lockDb = sibling?.client ?? args.db;
+  try {
     for (const entry of pending) {
-      const source = await readFile(entry.filePath, "utf-8");
-      for (const { kind, qn } of extractHandlerQns(source)) {
-        const known =
-          kind === "write" ? args.registry.getWriteHandler(qn) : args.registry.getQueryHandler(qn);
-        if (!known) unknownQns.push({ id: entry.id, qn });
+      const migration = await loadSeedModule(entry.filePath);
+
+      const envFlag = `KUMIKO_SKIP_ES_OPS_${sanitizeForEnv(entry.id)}`;
+      if (migration.skippable === true && process.env[envFlag] === "1") {
+        log(`skip "${entry.id}" — ${envFlag}=1`);
+        skippedIds.push(entry.id);
+        continue;
+      }
+
+      const start = Date.now();
+      try {
+        const ranSeed = await lockDb.begin((tx: DbRunner) =>
+          applyUnderLock(args, tx, sibling !== undefined, entry, migration, start, log),
+        );
+        if (!ranSeed) {
+          raceSkipped += 1;
+          continue;
+        }
+        const elapsed = Date.now() - start;
+        log(`✓ ${entry.id} (${elapsed}ms) — ${migration.description}`);
+        appliedIds.push(entry.id);
+      } catch (err) {
+        const elapsed = Date.now() - start;
+        log(`✗ ${entry.id} (${elapsed}ms) — ${stringifyError(err)}`);
+        log(
+          `ABORT — ${pending.length - appliedIds.length - skippedIds.length - raceSkipped - 1} pending migrations were NOT attempted`,
+        );
+        throw err;
       }
     }
-    if (unknownQns.length > 0) {
-      const lines = unknownQns.map((u) => `  - ${u.id}: "${u.qn}" not registered`);
-      throw new Error(
-        `[es-ops/seed-migration] dry-run found ${unknownQns.length} unknown handler-QN(s):\n${lines.join(
-          "\n",
-        )}\n  Check spelling against your TenantHandlers/AuthHandlers constants (kebab-case after the colon).`,
-      );
-    }
-    log(`dry-run ok — all referenced handler-QNs registered`);
-  }
-
-  for (const entry of pending) {
-    const migration = await loadSeedModule(entry.filePath);
-
-    const envFlag = `KUMIKO_SKIP_ES_OPS_${sanitizeForEnv(entry.id)}`;
-    if (migration.skippable === true && process.env[envFlag] === "1") {
-      log(`skip "${entry.id}" — ${envFlag}=1`);
-      skippedIds.push(entry.id);
-      continue;
-    }
-
-    const start = Date.now();
-    try {
-      await args.db.begin(async (tx: DbRunner) => {
-        // Advisory lock: serializes multi-replica boots. The second pod blocks until
-        // the first finishes, then rechecks its applied set in the next
-        // iteration and finds the marker, so it skips the migration. The lock
-        // is released automatically when the transaction commits (xact scope).
-        await acquireEsOpsAdvisoryLock(tx);
-
-        if (await esOperationExists(tx, entry.id)) {
-          log(`race-skip "${entry.id}" — applied by parallel boot`);
-          // skip: parallel boot won the advisory-lock and already applied
-          // this migration. Nothing more to do in this tx.
-          return;
-        }
-
-        const ctx = args.createContext(tx);
-        await migration.run(ctx);
-        await insertOne(tx, esOperationsTable, {
-          id: entry.id,
-          operationType: "seed-migration",
-          durationMs: Date.now() - start,
-          appliedBy: args.appliedBy,
-          notes: migration.description,
-        });
-      });
-      const elapsed = Date.now() - start;
-      log(`✓ ${entry.id} (${elapsed}ms) — ${migration.description}`);
-      appliedIds.push(entry.id);
-    } catch (err) {
-      const elapsed = Date.now() - start;
-      log(`✗ ${entry.id} (${elapsed}ms) — ${stringifyError(err)}`);
-      log(
-        `ABORT — ${pending.length - appliedIds.length - skippedIds.length - 1} pending migrations were NOT attempted`,
-      );
-      throw err;
-    }
+  } finally {
+    await sibling?.close(SIBLING_POOL_CLOSE_TIMEOUT_SECONDS);
   }
 
   return { appliedIds, skippedIds };
 }
 
 type SeedFileEntry = { readonly id: string; readonly filePath: string };
+
+type SeedLog = (line: string) => void;
+
+// Dry-run pass: before any migration, parse all handler QNs (systemWriteAs and systemQueryAs) from
+// the seed files and check them against the registry. Fail fast before the first write, with a
+// clear error containing the file and QN instead of a runtime "handler not found" error in the
+// middle of the migration flow.
+async function assertSeedHandlersRegistered(
+  registry: Registry,
+  pending: readonly SeedFileEntry[],
+  log: SeedLog,
+): Promise<void> {
+  const unknownQns: Array<{ id: string; qn: string }> = [];
+  for (const entry of pending) {
+    const source = await readFile(entry.filePath, "utf-8");
+    for (const { kind, qn } of extractHandlerQns(source)) {
+      const known = kind === "write" ? registry.getWriteHandler(qn) : registry.getQueryHandler(qn);
+      if (!known) unknownQns.push({ id: entry.id, qn });
+    }
+  }
+  if (unknownQns.length > 0) {
+    const lines = unknownQns.map((u) => `  - ${u.id}: "${u.qn}" not registered`);
+    throw new Error(
+      `[es-ops/seed-migration] dry-run found ${unknownQns.length} unknown handler-QN(s):\n${lines.join(
+        "\n",
+      )}\n  Check spelling against your TenantHandlers/AuthHandlers constants (kebab-case after the colon).`,
+    );
+  }
+  log(`dry-run ok — all referenced handler-QNs registered`);
+}
+
+type SeedMigrationRun = Awaited<ReturnType<typeof loadSeedModule>>;
+
+async function applyUnderLock(
+  args: RunPendingSeedMigrationsArgs,
+  tx: DbRunner,
+  lockOnSiblingPool: boolean,
+  entry: SeedFileEntry,
+  migration: SeedMigrationRun,
+  start: number,
+  log: SeedLog,
+): Promise<boolean> {
+  // Advisory lock: serializes multi-replica boots. The second pod blocks until
+  // the first finishes, then rechecks its applied set in the next
+  // iteration and finds the marker, so it skips the migration. The lock
+  // is released automatically when the transaction commits (xact scope).
+  await acquireEsOpsAdvisoryLock(tx);
+
+  if (await esOperationExists(tx, entry.id)) {
+    log(`race-skip "${entry.id}" — applied by parallel boot`);
+    // skip: parallel boot won the advisory-lock and already applied
+    // this migration. Nothing more to do in this tx.
+    return false;
+  }
+
+  // Seed writes and the marker share one transaction so a crash between them cannot leave a
+  // seed applied without its marker. On the sibling pool the lock transaction only holds the
+  // lock (it idles), so the work gets its own transaction on the app pool.
+  const runSeedWithMarker = async (work: DbRunner): Promise<void> => {
+    await migration.run(args.createContext(work));
+    await insertOne(work, esOperationsTable, {
+      id: entry.id,
+      operationType: "seed-migration",
+      durationMs: Date.now() - start,
+      appliedBy: args.appliedBy,
+      notes: migration.description,
+    });
+  };
+  if (lockOnSiblingPool) await args.db.begin(runSeedWithMarker);
+  else await runSeedWithMarker(tx);
+  return true;
+}
 
 async function listSeedFiles(seedsDir: string): Promise<readonly SeedFileEntry[]> {
   let entries: string[];

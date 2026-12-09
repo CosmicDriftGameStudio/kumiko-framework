@@ -14,6 +14,7 @@
  */
 import { existsSync, statSync } from "node:fs";
 import { type RepoRoot, sourceRootDirs } from "./roots";
+import { analyzeSqlSource } from "./sql-inventory-ast";
 
 /** POSIX path join without Node path module. */
 function joinPath(base: string, ...segments: string[]): string {
@@ -23,7 +24,12 @@ function joinPath(base: string, ...segments: string[]): string {
     .replace(/\/\.\//g, "/");
 }
 
-export type SqlInventoryKind = "unsafe" | "asRawClient" | "delete_from" | "execute";
+export type SqlInventoryKind =
+  | "unsafe"
+  | "asRawClient"
+  | "tagged_write"
+  | "delete_from"
+  | "execute";
 
 export type SqlInventoryHit = {
   readonly file: string;
@@ -83,6 +89,8 @@ export const RAW_SQL_ALLOWLIST: ReadonlyArray<RegExp> = [
   /\/bundled-features\/src\/sessions\/db\/queries\/cleanup\.ts$/,
   /\/bundled-features\/src\/shared\/stream-tenant-backfill\.ts$/,
   /\/packages\/framework\/src\/engine\/steps\/unsafe-projection-/,
+  // Own connection to the separate subject-keys database: kumiko_subject_keys is not event sourced.
+  /\/packages\/framework\/src\/crypto\/pg-kms-adapter\.ts$/,
   /(^|\/)samples\/(apps|recipes)\/[^/]+\/src\/db\/queries\//,
   /\/bin\/commands\//,
   /\/scripts\/codemod-/,
@@ -101,16 +109,43 @@ const PATTERNS: ReadonlyArray<{
   readonly kind: SqlInventoryKind;
   readonly re: RegExp;
 }> = [
-  { kind: "unsafe", re: /\.unsafe\s*[<(]/ },
-  { kind: "asRawClient", re: /asRawClient\s*\(/ },
   { kind: "delete_from", re: /DELETE\s+FROM/i },
   { kind: "execute", re: /\.execute\s*\(/ },
 ];
 
 /** Only these kinds fail CI; delete_from/execute stay inventory-only. */
-export const BLOCKING_SQL_KINDS: ReadonlyArray<SqlInventoryKind> = ["unsafe", "asRawClient"];
+export const BLOCKING_SQL_KINDS: ReadonlyArray<SqlInventoryKind> = [
+  "unsafe",
+  "asRawClient",
+  "tagged_write",
+];
+
+// A tagged template (`raw\`UPDATE ...\``) runs on a postgres.js runner without `.unsafe(`, so
+// the patterns above never see it. The verb may sit on the line after the opening backtick.
+const TAGGED_WRITE_RE =
+  /([\w$.]+)\s*`\s*(?:INSERT\s+INTO|UPDATE\s+[\w"]|DELETE\s+FROM|TRUNCATE\b)/i;
+// Keywords that precede an untagged template literal, not a tag function.
+const NOT_A_TAG = new Set([
+  "return",
+  "yield",
+  "await",
+  "case",
+  "throw",
+  "typeof",
+  "in",
+  "of",
+  "else",
+]);
+
+function hasTaggedWrite(line: string, nextLine: string): boolean {
+  const match = TAGGED_WRITE_RE.exec(`${line}\n${nextLine}`);
+  // skip: the match must start on this line, the next line gets its own turn
+  if (!match || match.index >= line.length) return false;
+  return !NOT_A_TAG.has((match[1] ?? "").toLowerCase());
+}
 
 const TS_GLOB = new Bun.Glob("**/*.{ts,tsx}");
+const SEEDS_DIR = "seeds";
 
 // kumiko-platform deliberately returns no scan dirs (0 files) — its docs-samples tree needs its own allowlist review before this guard scans it (follow-up issue).
 export function isSqlScanExcluded(root: RepoRoot): boolean {
@@ -119,7 +154,14 @@ export function isSqlScanExcluded(root: RepoRoot): boolean {
 
 export function sqlScanDirsFor(root: RepoRoot): readonly string[] {
   if (isSqlScanExcluded(root)) return [];
-  return sourceRootDirs(root).map((dir) => dir.slice(root.absPath.length).replace(/^\/+/, ""));
+  const dirs = sourceRootDirs(root).map((dir) =>
+    dir.slice(root.absPath.length).replace(/^\/+/, ""),
+  );
+  // Prod-boot seeds run with a raw runner in the system scope; a manifest must not leave them out.
+  if (!dirs.includes(SEEDS_DIR) && directoryExists(joinPath(root.absPath, SEEDS_DIR))) {
+    dirs.push(SEEDS_DIR);
+  }
+  return dirs;
 }
 
 function normalizePathForMatch(filePath: string): string {
@@ -195,31 +237,24 @@ function markerForLine(
   return { reason: aboveReason.trim(), line: i };
 }
 
-function isCommentOnlyLine(trimmed: string): boolean {
-  return (
-    trimmed.startsWith("//") ||
-    trimmed.startsWith("*") ||
-    trimmed.startsWith("/**") ||
-    trimmed.startsWith("/*")
-  );
-}
-
 function scanFileText(relPath: string, text: string, hits: SqlInventoryHit[]): void {
   const lines = text.split("\n");
+  const { codeLines, escapes } = analyzeSqlSource(relPath, text);
   const consumedMarkers = new Set<number>();
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i] ?? "";
-    const trimmed = line.trim();
+    const trimmed = (lines[i] ?? "").trim();
+    // Comments are blanked, so a comment-only line (or `/* x */ raw.unsafe(`) matches only code.
+    const code = codeLines[i] ?? "";
 
-    // Lookback happens independently of the comment-only-line skip below —
-    // a marker placed on its own comment line (the common case: the line
-    // ABOVE the offending call) must still be seen even though that line
-    // itself never reaches the pattern loop.
+    // The marker sits in a comment, which `code` no longer contains, so it is read from `lines`.
     const marker = markerForLine(lines, i, consumedMarkers);
 
-    if (isCommentOnlyLine(trimmed)) continue;
-    for (const { kind, re } of PATTERNS) {
-      if (!re.test(line)) continue;
+    const matchedKinds = new Set<SqlInventoryKind>(
+      escapes.filter((site) => site.line === i + 1).map((site) => site.kind),
+    );
+    for (const { kind, re } of PATTERNS) if (re.test(code)) matchedKinds.add(kind);
+    if (hasTaggedWrite(code, codeLines[i + 1] ?? "")) matchedKinds.add("tagged_write");
+    for (const kind of matchedKinds) {
       hits.push({
         file: relPath,
         line: i + 1,
@@ -249,6 +284,7 @@ export async function scanRepo(
   const byKind: Record<SqlInventoryKind, number> = {
     unsafe: 0,
     asRawClient: 0,
+    tagged_write: 0,
     delete_from: 0,
     execute: 0,
   };

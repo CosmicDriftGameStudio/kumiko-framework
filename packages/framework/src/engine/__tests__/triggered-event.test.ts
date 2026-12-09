@@ -112,6 +112,31 @@ describe("triggeredEventOf", () => {
     expect(result.payload.email).toBe(PII_ERASED_SENTINEL);
   });
 
+  test("an erased subject passes a field with a format check instead of failing the schema", async () => {
+    const strict = createEventDef({
+      feature: "shop",
+      name: "customer-mailed",
+      schema: z.object({ email: z.email(), ownerId: z.string() }),
+      piiFields: { email: { personal: { of: "ownerId" } } },
+    });
+    const kms = new InMemoryKmsAdapter();
+    configurePiiSubjectKms(kms);
+    const cipher = await encryptPiiValueForSubject(
+      kms,
+      subject,
+      "ada@example.com",
+      kmsCtx,
+      "email",
+    );
+    await kms.eraseKey(subject);
+    const result = await triggeredEventOf(
+      [strict],
+      { email: cipher, ownerId: "u-1" },
+      { triggerName: "shop:event:customer-mailed" },
+    );
+    expect(result.payload.email).toBe(PII_ERASED_SENTINEL);
+  });
+
   test("ciphertext without a subject KMS throws", async () => {
     const kms = new InMemoryKmsAdapter();
     const cipher = await encryptPiiValueForSubject(

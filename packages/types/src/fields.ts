@@ -624,7 +624,7 @@ type EmbeddedSubFieldBase = {
   readonly required?: boolean;
   readonly searchable?: boolean;
   readonly access?: FieldAccess;
-} & FieldStateConditions;
+} & Pick<PiiAndFieldState, keyof FieldStateConditions | "allowPlaintext">;
 
 /** `money` is a signed integer amount in minor units (cents); which currency
  *  it means is defined by the owning aggregate (a head-level field or tenant

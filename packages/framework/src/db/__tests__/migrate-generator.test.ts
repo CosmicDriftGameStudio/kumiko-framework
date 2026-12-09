@@ -582,6 +582,19 @@ describe("entity column rename guard", () => {
     expect(generate([prev], [next]).unversionedEntityRenames).toEqual([]);
   });
 
+  test("dropping the soft-delete columns of an entity table is reported", () => {
+    const withSoftDelete: EntityTableMeta = {
+      ...meta("read_a", { name: "is_deleted", pgType: "boolean", notNull: true }, "managed"),
+      entityEventVersion: 1,
+    };
+    const without: EntityTableMeta = {
+      ...meta("read_a", undefined, "managed"),
+      entityEventVersion: 1,
+    };
+    expect(generate([withSoftDelete], [without]).removedSoftDeletes).toEqual(["read_a"]);
+    expect(generate([without], [without]).removedSoftDeletes).toEqual([]);
+  });
+
   test("projection tables without entityEventVersion are not checked", () => {
     const result = generate([entityMeta("old_name")], [entityMeta("new_name")]);
     expect(result.unversionedEntityRenames).toEqual([]);

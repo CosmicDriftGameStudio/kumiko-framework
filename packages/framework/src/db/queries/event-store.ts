@@ -402,6 +402,22 @@ export async function selectEventRowsOfAggregatesByType(
   );
 }
 
+/** Aggregate ids of the tenant that also carry events of another aggregate type: such ids share one version sequence. */
+export async function selectAggregateIdsWithOtherTypes(
+  db: AnyDb,
+  tenantId: string,
+  aggregateIds: readonly string[],
+  aggregateType: string,
+): Promise<readonly string[]> {
+  if (aggregateIds.length === 0) return [];
+  const rows = await unsafeReadRetrying<{ aggregate_id: string }>(
+    db,
+    `SELECT DISTINCT "aggregate_id" FROM "kumiko_events" WHERE "tenant_id" = $1 AND "aggregate_id" = ANY($2::uuid[]) AND "aggregate_type" <> $3`,
+    [tenantId, toPostgresArrayLiteral(aggregateIds), aggregateType],
+  );
+  return rows.map((row) => row.aggregate_id);
+}
+
 export async function selectArchivedAggregateIdsOf(
   db: AnyDb,
   tenantId: string,
@@ -516,12 +532,30 @@ export async function ensureSnapshotVersionColumn(db: AnyDb): Promise<void> {
   );
 }
 
+// The PK was (aggregate_id, version): two tenants may share an aggregate_id, so one tenant's
+// snapshot overwrote or blocked the other's. Idempotent heal for installs with the old two-column PK.
+export async function ensureSnapshotTenantPrimaryKey(db: AnyDb): Promise<void> {
+  await asRawClient(db).unsafe(
+    `DO $heal$
+     DECLARE pk_name text;
+     BEGIN
+       SELECT conname INTO pk_name FROM pg_constraint
+         WHERE conrelid = '"kumiko_snapshots"'::regclass AND contype = 'p' AND cardinality(conkey) = 2;
+       IF pk_name IS NOT NULL THEN
+         EXECUTE format('ALTER TABLE "kumiko_snapshots" DROP CONSTRAINT %I', pk_name);
+         ALTER TABLE "kumiko_snapshots" ADD PRIMARY KEY ("tenant_id", "aggregate_id", "version");
+       END IF;
+     END
+     $heal$`,
+  );
+}
+
 export async function upsertSnapshot(db: AnyDb, params: SaveSnapshotParams): Promise<void> {
   await asRawClient(db).unsafe(
     `INSERT INTO "kumiko_snapshots"
        ("aggregate_id", "tenant_id", "aggregate_type", "version", "state", "snapshot_version")
      VALUES ($1, $2, $3, $4, $5::jsonb, $6)
-     ON CONFLICT ("aggregate_id", "version") DO UPDATE SET
+     ON CONFLICT ("tenant_id", "aggregate_id", "version") DO UPDATE SET
        "state" = $5::jsonb,
        "aggregate_type" = $3,
        "snapshot_version" = $6,

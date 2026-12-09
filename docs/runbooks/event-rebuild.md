@@ -87,15 +87,33 @@ stays as it was and `project status <name>` shows `failed` with the error. Two w
    Each failing apply is rolled back to a savepoint, written to `kumiko_rebuild_dead_letters` and
    skipped. The projection then knowingly lacks those events. Multi-stream projections ignore
    the flag and take `msp.errorMode.rebuild` from their declaration. Inspect and follow up in
-   [dead-letter](./dead-letter.md).
+   [dead-letter](./dead-letter.md). A KMS outage (`encryption_unavailable`) is not quarantined:
+   it aborts the rebuild so a healthy event is not dead-lettered. Skipped events are counted in
+   `kumiko_projection_rebuild_events_skipped_total` and logged as a warning; alert on any increase.
+   There is no CLI to list the rows or replay one of them yet: query `kumiko_rebuild_dead_letters`
+   directly and rebuild the projection again once the cause is fixed.
 
 ## 4. After the rebuild
 
 - `bun kumiko project status <name>` shows `idle` and a fresh `last rebuild`.
 - The run logs `columnDriftCount` rows (live rows whose columns differ from the replayed shadow)
   as a warning. It does not block the swap; replay wins. Look at the sample if it is unexpected.
+- On the migration path a recreate migration (`DROP` + `CREATE` of a managed table) commits
+  before this rebuild, so the table is empty until the rebuild swaps in its shadow. The swap
+  itself is atomic; the emptiness window is the time between the migration and the swap. Boot
+  refuses to start while `kumiko_pending_rebuilds` has open entries.
 - If events were pruned with `pruneEvents`, the replay cannot bring back what they carried. Prune
   only aggregate types whose projections you can afford to lose.
+
+## Ordering rules the rebuild relies on
+
+- A write that patches a projected entity row outside the entity's own events (`patchProjectedEntityRow`)
+  is last-writer-wins live. A rebuild replays the events by event id, so the patch is only kept
+  if an event carries it. Patch only fields that an event of the same aggregate also sets, or
+  treat the patched value as lost on rebuild.
+- `extendEntityProjection` applies run live through the multi-stream path and inline during the
+  entity's rebuild. They must be idempotent and must not depend on running before or after the
+  entity's own `created`/`updated` event of the same aggregate: live order and replay order differ.
 
 ## What has no tooling
 

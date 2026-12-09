@@ -47,6 +47,7 @@ const SECURITY_PLUGIN_NAMES: ReadonlySet<string> = new Set([
   "es-literal-writes",
   "es-literal-writes-tests",
   "restricted-event-store-symbols",
+  "restricted-event-store-appenders",
   "no-direct-fs",
   "no-direct-fetch",
 ]);

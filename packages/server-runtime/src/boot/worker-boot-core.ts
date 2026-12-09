@@ -31,6 +31,7 @@ import { maintenanceWindowFromEnv } from "@cosmicdrift/kumiko-framework/jobs";
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import {
   assertKumikoSchemaCurrent,
+  assertNoOpenPendingRebuilds,
   SchemaDriftError,
 } from "@cosmicdrift/kumiko-framework/migrations";
 import { createEventDedup, createIdempotencyGuard } from "@cosmicdrift/kumiko-framework/pipeline";
@@ -131,6 +132,7 @@ async function assertWorkerSchemaCurrent(
   migrationsDir: string | undefined,
   processName: string,
   bootedFeatures: readonly FeatureDefinition[],
+  registry: Registry,
 ): Promise<void> {
   const dir = migrationsDir ?? "./kumiko/migrations";
   // biome-ignore lint/suspicious/noConsole: boot-time progress hint
@@ -142,6 +144,15 @@ async function assertWorkerSchemaCurrent(
       // biome-ignore lint/suspicious/noConsole: terminal error message
       console.error(`\n[${processName}] BOOT ABORTED — ${err.message}\n`);
     }
+    throw err;
+  }
+  try {
+    await assertNoOpenPendingRebuilds(db, registry, createFallbackLogger(processName));
+  } catch (err) {
+    // biome-ignore lint/suspicious/noConsole: terminal error message
+    console.error(
+      `\n[${processName}] BOOT ABORTED — ${err instanceof Error ? err.message : err}\n`,
+    );
     throw err;
   }
 }
@@ -264,7 +275,7 @@ export async function bootWorkerProcess(
 
   if (options.migrations !== false) {
     try {
-      await assertWorkerSchemaCurrent(db, options.migrations?.dir, processName, features);
+      await assertWorkerSchemaCurrent(db, options.migrations?.dir, processName, features, registry);
     } catch (err) {
       await closeDb();
       await closeOutsideTransactionDb();

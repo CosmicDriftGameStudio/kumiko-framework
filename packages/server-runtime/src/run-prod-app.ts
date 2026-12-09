@@ -848,7 +848,7 @@ async function bootProdApp(
     registry,
     cacheSync: connections.cacheSync,
   });
-  await assertProdSchemaCurrent(connections.db, options.migrations, log, features);
+  await assertProdSchemaCurrent(connections.db, options.migrations, log, features, registry);
   await assertRowLevelSecurityBootState(
     connections.db,
     config.rowLevelSecurity,

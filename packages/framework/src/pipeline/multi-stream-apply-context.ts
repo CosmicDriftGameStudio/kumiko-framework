@@ -1,6 +1,7 @@
 import type { DerivativesContext } from "@cosmicdrift/kumiko-types/derivatives-types";
 import type { AppendEventArgs } from "@cosmicdrift/kumiko-types/handlers";
 import type { MultiStreamApplyContext } from "@cosmicdrift/kumiko-types/multi-stream-apply-context-types";
+import type { SearchAdapter } from "@cosmicdrift/kumiko-types/search-adapter";
 import type { SecretsContext } from "@cosmicdrift/kumiko-types/secrets-types";
 import type { DbRunner } from "../db/connection.ts";
 import type { Registry, TenantId } from "../engine/types/index.ts";
@@ -37,6 +38,7 @@ export type MultiStreamApplyContextDeps = {
   readonly derivatives?: DerivativesContext;
   // Same SecretsContext the outer AppContext carries, mirrors `files`.
   readonly secrets?: SecretsContext;
+  readonly searchAdapter?: SearchAdapter;
   readonly jobs?: MultiStreamApplyContext["jobs"];
 };
 
@@ -61,6 +63,7 @@ export function createMultiStreamApplyContext(
     ...(deps.files ? { files: deps.files } : {}),
     ...(deps.derivatives ? { derivatives: deps.derivatives } : {}),
     ...(deps.secrets ? { secrets: deps.secrets } : {}),
+    ...(deps.searchAdapter ? { searchAdapter: deps.searchAdapter } : {}),
     ...(deps.jobs ? { jobs: deps.jobs } : {}),
     appendEvent: asTypedAppendEventFn((args: AppendEventArgs) =>
       appendWithLabel("MSP-apply ctx.appendEvent", args),

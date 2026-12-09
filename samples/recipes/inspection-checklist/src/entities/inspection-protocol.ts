@@ -16,7 +16,11 @@ export const inspectionProtocolEntity = createEntity({
     measuringDevice: createTextField({ personal: false, reason: "is_business_data" }),
     checkpoints: createEmbeddedListField(
       {
-        label: { type: "text", required: true },
+        label: {
+          type: "text",
+          allowPlaintext: "checklist wording of the sample, no personal data",
+          required: true,
+        },
         kind: { type: "select", options: ["check", "measurement"], required: true },
         min: { type: "number", visibleWhen: isMeasurement },
         max: { type: "number", visibleWhen: isMeasurement },
@@ -27,7 +31,12 @@ export const inspectionProtocolEntity = createEntity({
           display: "radio",
           optionTones: { ok: "ok", not_ok: "bad" },
         },
-        finding: { type: "text", visibleWhen: isNotOk, requiredWhen: isNotOk },
+        finding: {
+          type: "text",
+          allowPlaintext: "checklist wording of the sample, no personal data",
+          visibleWhen: isNotOk,
+          requiredWhen: isNotOk,
+        },
         photos: {
           type: "images",
           capture: "environment",
@@ -37,7 +46,12 @@ export const inspectionProtocolEntity = createEntity({
           requiredWhen: isNotOk,
         },
         documents: { type: "files", maxCount: 3 },
-        approvedBy: { type: "text", access: { write: ["Admin"] } },
+        approvedBy: {
+          type: "text",
+          allowPlaintext:
+            "sample label of the approver; plaintext jsonb is never erased by key, a real app references the user instead",
+          access: { write: ["Admin"] },
+        },
       },
       {
         personal: false,

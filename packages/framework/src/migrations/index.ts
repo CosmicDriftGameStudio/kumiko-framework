@@ -19,6 +19,7 @@ export {
 } from "./kumiko-drift.ts";
 // Persistente Pending-Rebuild-Queue (survives Rebuild-Failures + Crashes).
 export {
+  assertNoOpenPendingRebuilds,
   enqueueProjectionRebuild,
   listPendingRebuilds,
   PROJECTION_REBUILD_JOB,

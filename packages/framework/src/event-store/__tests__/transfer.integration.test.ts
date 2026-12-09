@@ -232,4 +232,30 @@ describe("transferAggregateStreams", () => {
     expect(await isStreamArchived(bun.db, sourceTenant, sharedId)).toBe(true);
     expect(await isStreamArchived(bun.db, destinationTenant, sharedId)).toBe(false);
   });
+
+  test("refuses to split a stream whose id carries events of two aggregate types", async () => {
+    const mixedId = await seedAggregate(sourceTenant, "counter");
+    await append(bun.db, {
+      aggregateId: mixedId,
+      aggregateType: "widget",
+      tenantId: sourceTenant,
+      expectedVersion: 1,
+      type: "widget.touched",
+      payload: {},
+      metadata: { userId },
+    });
+
+    await expect(
+      transferAggregateStreams(bun.db, {
+        sourceTenantId: sourceTenant,
+        destinationTenantId: destinationTenant,
+        aggregateType: "counter",
+        aggregateIds: [mixedId],
+        transferredBy,
+      }),
+    ).rejects.toThrow(/another aggregate type/);
+
+    expect(await loadAggregate(bun.db, mixedId, sourceTenant)).toHaveLength(2);
+    expect(await loadAggregate(bun.db, mixedId, destinationTenant)).toHaveLength(0);
+  });
 });

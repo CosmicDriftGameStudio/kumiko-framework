@@ -20,6 +20,7 @@ import {
 import type { StoredEvent } from "../event-store/index.ts";
 import {
   hasLiveProjectionsForEvent,
+  markEventProjected,
   runProjectionsForEvent,
 } from "../pipeline/projections-runner.ts";
 import type { DbRow, DbRunner } from "./connection.ts";
@@ -29,17 +30,23 @@ import { runInSavepointIfSupported } from "./query.ts";
 // Custom projections for a write that did not go through the dispatcher (hook or
 // job writing a second aggregate). Savepoint like applyEntityEvent: a throwing
 // projection fails the write and the caller's transaction rolls it back.
+// Projections get the stored event (PII as ciphertext, sensitive fields present) so live equals
+// rebuild; the plaintext echo only goes to hooks and the response and is marked as projected.
 export async function projectEntityEvent(
   db: TenantDb,
   runner: DbRunner,
-  event: StoredEvent,
+  storedEvent: StoredEvent,
+  echoEvent: StoredEvent,
 ): Promise<void> {
   const registry = projectionRegistryOf(db);
   // skip: runner of a connection never bound to an app registry (CLI tools, a bare createTestDb connection): no custom projections to run
   if (!registry) return;
   // skip: no live projection listens — avoid a SAVEPOINT round trip on every plain write
-  if (!hasLiveProjectionsForEvent(event, registry)) return;
-  await runInSavepointIfSupported(runner, (sp) => runProjectionsForEvent(event, registry, sp));
+  if (!hasLiveProjectionsForEvent(storedEvent, registry)) return;
+  await runInSavepointIfSupported(runner, (sp) =>
+    runProjectionsForEvent(storedEvent, registry, sp),
+  );
+  markEventProjected(echoEvent);
 }
 
 export function selectOptionNotAvailableFailure(entries: readonly UnavailableSelectOption[]) {

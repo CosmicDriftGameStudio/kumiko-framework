@@ -16,6 +16,19 @@ describe("parseEventsPruneArgs", () => {
     });
   });
 
+  test("--aggregate-types takes a comma list and --dry-run restates the default", () => {
+    expect(parseEventsPruneArgs(["--aggregate-types", "a,b", "--dry-run"])).toEqual({
+      ok: true,
+      types: ["a", "b"],
+      apply: false,
+    });
+    expect(parseEventsPruneArgs(["--aggregate-types=a"])).toEqual({
+      ok: true,
+      types: ["a"],
+      apply: false,
+    });
+  });
+
   test("repeated types collapse to one", () => {
     expect(parseEventsPruneArgs(["--aggregate-type", "a", "--aggregate-type", "a"])).toEqual({
       ok: true,
@@ -31,7 +44,13 @@ describe("parseEventsPruneArgs", () => {
     ["flag followed by another flag", ["--aggregate-type", "--apply"], "needs a value"],
     ["empty value", ["--aggregate-type="], "must not be empty"],
     ["blank value", ["--aggregate-type", "  "], "must not be empty"],
-    ["unknown flag", ["--aggregate-type", "a", "--aggregate-types", "b"], "Unknown argument"],
+    ["unknown flag", ["--aggregate-type", "a", "--bogus"], "Unknown argument"],
+    [
+      "apply with dry-run",
+      ["--aggregate-types", "a", "--apply", "--dry-run"],
+      "exclude each other",
+    ],
+    ["list flag without value", ["--aggregate-types"], "needs a value"],
     ["stray positional", ["--aggregate-type", "a", "extra"], "Unknown argument"],
   ])("rejects %s", (_name, argv, message) => {
     const parsed = parseEventsPruneArgs(argv);

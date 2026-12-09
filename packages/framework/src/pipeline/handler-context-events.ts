@@ -30,6 +30,7 @@ import {
   loadAggregate,
   loadAggregateAsOf,
   loadAggregateForWriting,
+  loadEventsAfterVersion,
   loadEventsOfAggregatesByType,
   type StoredEvent,
 } from "../event-store/event-store.ts";
@@ -247,6 +248,27 @@ function buildSnapshotAggregate(scope: HandlerContextScope) {
     readonly snapshotVersion?: number;
   }): Promise<void> => {
     const dbSource = requireDbSource(ctx, tx, `ctx.events.snapshot("${snapshotArgs.aggregateId}")`);
+    // A version beyond the stream would pin later loads to it and conflict every append; a lower
+    // one would fold events twice. The event at that very version also names the stream's type.
+    const [atVersion] =
+      Number.isInteger(snapshotArgs.version) && snapshotArgs.version >= 1
+        ? await loadEventsAfterVersion(
+            dbSource,
+            snapshotArgs.aggregateId,
+            user.tenantId,
+            snapshotArgs.version - 1,
+          )
+        : [];
+    if (atVersion?.version !== snapshotArgs.version) {
+      throw new InternalError({
+        message: `ctx.events.snapshot("${snapshotArgs.aggregateId}"): version ${String(snapshotArgs.version)} is not an existing version of this stream.`,
+      });
+    }
+    if (atVersion.aggregateType !== snapshotArgs.aggregateType) {
+      throw new InternalError({
+        message: `ctx.events.snapshot("${snapshotArgs.aggregateId}"): aggregateType "${snapshotArgs.aggregateType}" differs from the stream's "${atVersion.aggregateType}".`,
+      });
+    }
     await saveSnapshot(dbSource, {
       aggregateId: snapshotArgs.aggregateId,
       tenantId: user.tenantId,

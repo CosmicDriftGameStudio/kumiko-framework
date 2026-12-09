@@ -9,6 +9,7 @@ or {
   $symbol <: or {
     "getUnscopedAggregateStreamMaxVersion",
     "getUnscopedAggregateStreamTenant",
+    "getUnscopedStreamMaxVersionForSeed",
     "appendEventInTenantDb",
     "getStreamVersionInTenantDb",
     "createTenantDataDestroyDb",

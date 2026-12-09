@@ -1,4 +1,5 @@
-import type { DbConnection, DbRunner, DbTx } from "../db/connection.ts";
+import { ENCRYPTION_UNAVAILABLE_CODE } from "../crypto/index.ts";
+import type { DbConnection, DbTx } from "../db/connection.ts";
 import {
   markConsumerRebuildFailed,
   resetConsumerForMspRebuild,
@@ -8,6 +9,7 @@ import {
   updateConsumerRebuildCursor,
 } from "../db/queries/event-consumer.ts";
 import { selectEventsForMultiStreamRebuild } from "../db/queries/projection-rebuild.ts";
+import { executeRawQueryRead } from "../db/queries/raw-sql.ts";
 import { assertRebuildableRowLevelSecurity } from "../db/queries/rebuild-rls-guard.ts";
 import {
   assertLiveColumnsMatchMeta,
@@ -25,28 +27,24 @@ import { extractTableInfo } from "../db/table-info.ts";
 import { withExecutorManagedWrites } from "../db/tenant-db.ts";
 import type { Registry, TenantId } from "../engine/types/index.ts";
 import { InternalError } from "../errors/index.ts";
-import {
-  type EventMetadata,
-  loadAggregate,
-  loadAggregateAsOf,
-} from "../event-store/event-store.ts";
+import type { EventMetadata } from "../event-store/event-store.ts";
 import { eventsTable, type StoredEvent, upcastStoredEvent } from "../event-store/index.ts";
 import {
   createRebuildDeadLetterTable,
   recordRebuildDeadLetters,
   type SkippedApply,
 } from "../event-store/rebuild-dead-letter.ts";
-import { upcastStoredEvents } from "../event-store/upcaster.ts";
+import { createFallbackLogger } from "../logging/utils.ts";
 import { emitProjectionRebuild } from "../observability/standard-metrics.ts";
 import type { Meter } from "../observability/types/metric.ts";
 import { SHARED_INSTANCE_SENTINEL } from "./event-consumer-state.ts";
-import type { MultiStreamApplyContext } from "./multi-stream-apply-context.ts";
 import {
   capPendingGapsBelowCursor,
   mergeContiguousGapRanges,
   subtractSortedIdsFromRanges,
 } from "./pending-gap-ranges.ts";
 import { REBUILD_BATCH_SIZE, type RebuildResult } from "./projection-rebuild.ts";
+import { createRebuildCtx } from "./rebuild-ctx.ts";
 
 // Rebuild a multi-stream projection (MSP) from the event log. Symmetric to
 // `rebuildProjection` for single-stream projections — same single-TX online
@@ -141,30 +139,6 @@ export type MspRebuildDeps = {
   readonly signal?: AbortSignal;
 };
 
-function createRebuildCtx(
-  registry: Registry,
-  db: DbRunner,
-  tenantId: TenantId,
-): MultiStreamApplyContext {
-  // Both surfaces throw — rebuild MUST NOT emit. We share one impl.
-  const refuseAppend = async (args: { readonly type: string }) => {
-    throw new InternalError({
-      message: `rebuildMultiStreamProjection: ctx.appendEvent("${args.type}") is not supported during rebuild. The events your saga would emit already live in the event log — rebuild only derives read-model state. If you need to retroactively emit events, do so via a dedicated write-handler, not via the apply path.`,
-    });
-  };
-  return {
-    registry,
-    appendEvent: refuseAppend as MultiStreamApplyContext["appendEvent"], // @cast-boundary engine-bridge
-    unsafeAppendEvent: refuseAppend,
-    loadAggregate: async (aggregateId, options) => {
-      const events = options?.asOf
-        ? await loadAggregateAsOf(db, aggregateId, tenantId, options.asOf)
-        : await loadAggregate(db, aggregateId, tenantId);
-      return upcastStoredEvents(events, registry.getEventUpcasters(), { db, tenantId });
-    },
-  };
-}
-
 export function rebuildMultiStreamProjection(
   mspName: string,
   deps: MspRebuildDeps,
@@ -214,6 +188,9 @@ async function replayMultiStreamProjectionIntoShadow(
     // inside the tx would roll the whole replay back.
     if (skipApplyErrors) await createRebuildDeadLetterTable(db);
     await db.begin(async (tx: DbTx) => {
+      // Same as projection-rebuild: a runner that kept the server pool's statement_timeout must not
+      // cut the full scans; transaction-local.
+      await executeRawQueryRead(tx, "SELECT set_config('statement_timeout', '0', true)", []);
       await assertRebuildableRowLevelSecurity(tx, meta);
       await resetConsumerForMspRebuild(tx, mspName, SHARED_INSTANCE_SENTINEL);
       await selectConsumerForUpdate(tx, mspName, SHARED_INSTANCE_SENTINEL);
@@ -281,6 +258,10 @@ async function replayMultiStreamProjectionIntoShadow(
                   await applyFn(storedEvent, sp, rebuildCtx);
                 });
               } catch (e) {
+                // Transient KMS outage, not a property of the event: abort instead of quarantining.
+                if (e instanceof Error && "code" in e && e.code === ENCRYPTION_UNAVAILABLE_CODE) {
+                  throw e;
+                }
                 skipped.push({ event: storedEvent, error: e });
               }
             } else {
@@ -361,6 +342,13 @@ async function replayMultiStreamProjectionIntoShadow(
       { projection: mspName, success: true },
       result.durationMs / 1000,
       eventsProcessed,
+      result.eventsSkipped,
+    );
+  }
+  if (result.eventsSkipped > 0) {
+    createFallbackLogger("kumiko:msp-rebuild").warn(
+      `multi-stream projection "${mspName}": ${result.eventsSkipped} event(s) quarantined into kumiko_rebuild_dead_letters`,
+      { projection: mspName, eventsSkipped: result.eventsSkipped },
     );
   }
   deps.onMetrics?.(result);

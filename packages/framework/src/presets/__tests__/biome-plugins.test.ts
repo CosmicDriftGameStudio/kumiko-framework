@@ -111,11 +111,14 @@ describe("admin-api plugin", () => {
       "await store.appendRaw(event);",
       "await admin.appendRawBatch(events);",
       "await store.append(event);",
+      'import { appendRaw as importLegacy } from "x";',
+      "await importLegacy(event);",
+      'import { appendRawBatch as batchLegacy } from "x";',
     ].join("\n"),
   });
 
-  test("flags appendRaw and appendRawBatch only", () => {
-    expect(lineNumbers(findings, "a.ts")).toEqual([1, 2]);
+  test("flags appendRaw and appendRawBatch, also through an import alias", () => {
+    expect(lineNumbers(findings, "a.ts")).toEqual([1, 2, 4, 6]);
   });
 });
 
@@ -130,11 +133,37 @@ describe("es-literal-writes plugin", () => {
       'const f = "CREATE TABLE read_tenant_memberships (id uuid)";',
       'const g = "INSERT INTO KUMIKO_EVENTS (id) VALUES (1)";',
       'const h = "WITH v AS (SELECT 1 FROM kumiko_events) UPDATE read_orders SET x = 1";',
+      'const i = "TRUNCATE TABLE kumiko_events";',
+      'const j = "ALTER TABLE kumiko_events NO FORCE ROW LEVEL SECURITY";',
+      'const k = "DROP POLICY tenant_isolation ON kumiko_snapshots";',
+      'const l = "ALTER TABLE kumiko_events ADD COLUMN x integer";',
+      'const m = "TRUNCATE read_orders";',
     ].join("\n"),
   });
 
   test("flags writes on event-store tables (any case) and hand-written membership DDL", () => {
-    expect(lineNumbers(findings, "a.ts")).toEqual([1, 2, 3, 6, 7]);
+    expect(lineNumbers(findings, "a.ts")).toEqual([1, 2, 3, 6, 7, 9, 10, 11]);
+  });
+});
+
+describe("restricted-event-store-appenders plugin", () => {
+  const findings = lintWithPlugin("restricted-event-store-appenders", {
+    "a.ts": [
+      "await append(db, args);",
+      "await archiveStream(db, args);",
+      "await transferAggregateStreams(db, args);",
+      "await ctx.events.append(args);",
+      "await ctx.events.unsafeAppend(args);",
+      "list.append(item);",
+      'import { append as sneakyAppend } from "x";',
+      "await sneakyAppend(db, args);",
+      'import { archiveStream as sneakyArchive } from "x";',
+      'import { getStreamVersion } from "x";',
+    ].join("\n"),
+  });
+
+  test("flags bare calls of the raw primitives and aliased imports, not ctx.events.append or member calls", () => {
+    expect(lineNumbers(findings, "a.ts")).toEqual([1, 2, 3, 7, 9]);
   });
 });
 
@@ -444,11 +473,12 @@ describe("restricted-event-store-symbols plugin", () => {
       "export const v = es.getUnscopedAggregateStreamTenant(1);",
       'import { getStreamVersion } from "x";',
       "export const ok = es.somethingElse(getStreamVersion);",
+      'import { getUnscopedStreamMaxVersionForSeed } from "x";',
     ].join("\n"),
   });
 
   test("flags imports, aliased imports, re-exports and namespace access", () => {
-    expect(lineNumbers(findings, "a.ts")).toEqual([1, 2, 3, 5]);
+    expect(lineNumbers(findings, "a.ts")).toEqual([1, 2, 3, 5, 8]);
   });
 });
 

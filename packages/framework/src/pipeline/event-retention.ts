@@ -1,12 +1,15 @@
 /// <reference types="temporal-polyfill/global" preserve="true" />
 
-import type { DbConnection } from "../db/connection.ts";
+import type { ExecutorManagedRunner } from "@cosmicdrift/kumiko-types/executor-brand";
+import type { DbConnection, DbTx } from "../db/connection.ts";
 import { lockEventConsumersShareMode } from "../db/queries/event-consumer.ts";
 import { selectExpiredStreamEventIds } from "../db/queries/event-store.ts";
 import { deleteMany, selectMany, transaction } from "../db/query.ts";
 import { runInSystemRowLevelSecurityScope } from "../db/row-level-security-scope.ts";
+import { tableExists } from "../db/schema-inspection.ts";
+import { withExecutorManagedWrites } from "../db/tenant-db.ts";
 import type { Registry } from "../engine/types/index.ts";
-import { eventsTable } from "../event-store/index.ts";
+import { archivedStreamsTable, eventsTable, snapshotsTable } from "../event-store/index.ts";
 import { createFallbackLogger } from "../logging/utils.ts";
 import { eventConsumerStateTable } from "./event-consumer-state.ts";
 import {
@@ -92,6 +95,34 @@ export class ConsumerLagError extends Error {
         `Pruning would silently drop deliveries. Catch up, disable, or skip the consumer first.`,
     );
     this.name = "ConsumerLagError";
+  }
+}
+
+// A snapshot holds the folded aggregate state (possibly PII) and would keep answering
+// loadWithSnapshot for a stream whose events are gone; an archive marker would block a reused id.
+async function deleteStreamSideStateOf(
+  tx: DbTx,
+  managed: ExecutorManagedRunner,
+  streams: ReadonlyArray<{ tenantId: string; aggregateType: string; aggregateId: string }>,
+): Promise<void> {
+  const idsByStream = new Map<string, { tenantId: string; aggregateType: string; ids: string[] }>();
+  for (const stream of streams) {
+    const key = `${stream.tenantId}\u0000${stream.aggregateType}`;
+    const group = idsByStream.get(key) ?? {
+      tenantId: stream.tenantId,
+      aggregateType: stream.aggregateType,
+      ids: [],
+    };
+    group.ids.push(stream.aggregateId);
+    idsByStream.set(key, group);
+  }
+  // Snapshot and archive tables are created lazily; a fresh database may not have them.
+  const snapshotsExist = await tableExists(tx, "kumiko_snapshots");
+  const archivedExist = await tableExists(tx, "kumiko_archived_streams");
+  for (const { tenantId, aggregateType, ids } of idsByStream.values()) {
+    const scope = { tenantId, aggregateType, aggregateId: ids };
+    if (snapshotsExist) await deleteMany(managed, snapshotsTable, scope);
+    if (archivedExist) await deleteMany(managed, archivedStreamsTable, scope);
   }
 }
 
@@ -213,7 +244,14 @@ export async function pruneEvents(
         }
 
         // Step 3 — actual delete, bounded to the candidate set.
-        await deleteMany(tx, eventsTable, { id: candidateIds });
+        const managed = withExecutorManagedWrites(tx);
+        const streams = await selectMany<{
+          tenantId: string;
+          aggregateType: string;
+          aggregateId: string;
+        }>(tx, eventsTable, { id: candidateIds });
+        await deleteMany(managed, eventsTable, { id: candidateIds });
+        await deleteStreamSideStateOf(tx, managed, streams);
 
         return { deletedCount: candidateIds.length, cutoff, aggregateTypes, dryRun: false };
       });

@@ -126,6 +126,11 @@ beforeEach(async () => {
   await asRawClient(testDb.db).unsafe(
     `TRUNCATE kumiko_events, read_apply_items, ${COUNTER_TABLE}, kumiko_projections RESTART IDENTITY CASCADE`,
   );
+  // The queue is persistent by design: the "without features" case leaves its entry open, and the
+  // next apply with features would drain it. The table only exists after the first apply.
+  await asRawClient(testDb.db).unsafe(
+    "DO $q$ BEGIN IF to_regclass('public.kumiko_pending_rebuilds') IS NOT NULL THEN DELETE FROM kumiko_pending_rebuilds; END IF; END $q$",
+  );
 });
 
 async function counterFor(groupId: string): Promise<number | undefined> {

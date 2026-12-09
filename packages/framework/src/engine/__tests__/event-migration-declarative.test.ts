@@ -53,6 +53,20 @@ describe("declarative eventMigration", () => {
     );
   });
 
+  test("renaming a piiFields entry fails loud at registration, a plain field still renames", () => {
+    const withPii = (rename: Record<string, string>) =>
+      defineFeature("billing", (r) => {
+        r.defineEvent("invoicePaid", z.object({ payerName: z.string(), amount: z.number() }), {
+          piiFields: { payerName: { personal: "self" } },
+          version: 2,
+          migrations: [{ fromVersion: 1, toVersion: 2, transform: { rename } }],
+        });
+      });
+    expect(() => withPii({ payerName: "payer" })).toThrow(/piiFields entry/);
+    expect(() => withPii({ amount: "payerName" })).toThrow(/piiFields entry/);
+    expect(() => withPii({ amount: "amountCents" })).not.toThrow();
+  });
+
   test("imperative function variant is stored untouched", () => {
     const fn = (payload: unknown) => payload;
     const feature = defineFeature("billing", (r) => {
