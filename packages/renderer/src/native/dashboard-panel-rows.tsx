@@ -274,8 +274,8 @@ export function ListPanel({
               <Text style={styles.title} numberOfLines={1}>
                 {first === undefined ? "" : panelCellText(first, row, locale, translate)}
               </Text>
-              {lines.map((line) => (
-                <Text key={line} style={styles.line} numberOfLines={2}>
+              {withOccurrenceKeys(lines, (line) => line).map(({ entry: line, key: lineKey }) => (
+                <Text key={lineKey} style={styles.line} numberOfLines={2}>
                   {line}
                 </Text>
               ))}
