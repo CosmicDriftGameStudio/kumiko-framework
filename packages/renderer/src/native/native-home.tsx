@@ -22,7 +22,7 @@ import { useUserRoles } from "../context/user-roles-context.tsx";
 import type { NavNode } from "../headless/index.ts";
 import { useTranslation } from "../index.ts";
 import { useCollapsingTitle } from "./collapsing-title.tsx";
-import { NativeFab } from "./fab.tsx";
+import { FAB_CLEARANCE, NativeFab } from "./fab.tsx";
 import { type HeaderButtonSpec, searchHintOf } from "./header-bridge.ts";
 import { createFabTargetsOf, createMenuButtonOf } from "./home-create-menu.ts";
 import { type HomeDashboard, homeGroupsOf, sidebarGroupsOf } from "./home-groups.ts";
@@ -213,6 +213,8 @@ function HomeFrame({
 
 const homeFrameStyle = { flex: 1 } as const;
 
+const belowFabStyle = { paddingBottom: FAB_CLEARANCE } as const;
+
 /** Opens a screen: pushed on the start page, picked in the sidebar. */
 function useOpeners(
   nav: NavApi,
@@ -303,6 +305,9 @@ export function HomeList({
               }}
               testID="nav-list"
               style={inSidebar ? sidebarFill : styles.fill}
+              contentContainerStyle={
+                Platform.OS === "android" && createButton !== undefined ? belowFabStyle : undefined
+              }
               contentInsetAdjustmentBehavior="automatic"
               keyboardShouldPersistTaps="handled"
             >

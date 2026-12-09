@@ -11,6 +11,7 @@ type OpenArgs = {
   readonly value: Date;
   readonly mode: string;
   readonly design?: string;
+  readonly is24Hour?: boolean;
   readonly minimumDate?: Date;
   readonly onValueChange: (event: { type: string }, date: Date) => void;
 };
@@ -64,10 +65,33 @@ describe("androidSystemControls DateTimePicker", () => {
     render(
       <DateTimePicker value={value} mode="time" accessibilityLabel="Uhrzeit" onChange={onChange} />,
     );
-    expect(screen.getByRole("button", { name: "Uhrzeit" }).textContent).toBe("14:05");
+    expect(screen.getByRole("button", { name: "Uhrzeit" }).textContent).toBe("2:05 PM");
     await userEvent.setup().click(screen.getByRole("button", { name: "Uhrzeit" }));
     open.mock.calls[0]?.[0].onValueChange({ type: "set" }, new Date(2026, 5, 8, 9, 30));
     expect(onChange.mock.calls[0]?.[0].toString()).toBe("2026-06-08T09:30:00");
+  });
+
+  test("the time follows the locale's clock, in the field and in the dialog", async () => {
+    const morning = Temporal.PlainDateTime.from("2026-12-09T06:29");
+    for (const [locale, shown, is24Hour] of [
+      ["en-US", "6:29 AM", false],
+      ["de", "06:29", true],
+    ] as const) {
+      render(
+        <DateTimePicker
+          value={morning}
+          mode="time"
+          locale={locale}
+          accessibilityLabel="Uhrzeit"
+          onChange={() => {}}
+        />,
+      );
+      const field = screen.getByRole("button", { name: "Uhrzeit" });
+      expect(field.textContent?.replace(/\s/g, " ")).toBe(shown);
+      await userEvent.setup().click(field);
+      expect(open.mock.calls.at(-1)?.[0].is24Hour).toBe(is24Hour);
+      cleanup();
+    }
   });
 
   test("a disabled field does not open the dialog", async () => {

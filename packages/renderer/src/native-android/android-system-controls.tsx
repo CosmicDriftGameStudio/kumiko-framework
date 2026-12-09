@@ -7,6 +7,7 @@ import ReanimatedSwipeable, {
   type SwipeableMethods,
 } from "react-native-gesture-handler/ReanimatedSwipeable";
 import HapticFeedback from "react-native-haptic-feedback";
+import { cachedDateTimeFormat } from "../headless/format/number-format-cache.ts";
 import { formatTypedDateTime } from "../native/date-time-value.ts";
 import { useFieldChrome } from "../native/field-row.tsx";
 import { fontFamilyStyle } from "../native/palette.ts";
@@ -70,14 +71,21 @@ function fromSystemDate(date: Date): Temporal.PlainDateTime {
   });
 }
 
-function pad(part: number): string {
-  return String(part).padStart(2, "0");
+function shownValueOf({ value, mode, locale }: DateTimePickerControlProps): string {
+  const tag = locale ?? FALLBACK_LOCALE;
+  return mode === "time"
+    ? cachedDateTimeFormat(tag, {
+        hour: uses24HourClock(locale) ? "2-digit" : "numeric",
+        minute: "2-digit",
+      }).format(toSystemDate(value))
+    : formatTypedDateTime(value, tag, false);
 }
 
-function shownValueOf({ value, mode, locale }: DateTimePickerControlProps): string {
-  return mode === "time"
-    ? `${pad(value.hour)}:${pad(value.minute)}`
-    : formatTypedDateTime(value, locale ?? FALLBACK_LOCALE, false);
+function uses24HourClock(locale: string | undefined): boolean {
+  const { hourCycle } = cachedDateTimeFormat(locale ?? FALLBACK_LOCALE, {
+    hour: "numeric",
+  }).resolvedOptions();
+  return hourCycle === "h23" || hourCycle === "h24";
 }
 
 // The field shows the value and opens the system dialog (Material clock or calendar) on a tap.
@@ -90,7 +98,7 @@ function AndroidDateTimePicker(props: DateTimePickerControlProps): ReactNode {
     DateTimePickerAndroid.open({
       value: toSystemDate(value),
       mode,
-      is24Hour: true,
+      is24Hour: uses24HourClock(props.locale),
       onValueChange: (_event, next) => onChange(fromSystemDate(next)),
       ...(minimumDate !== undefined && { minimumDate: toSystemDate(minimumDate) }),
       ...(maximumDate !== undefined && { maximumDate: toSystemDate(maximumDate) }),

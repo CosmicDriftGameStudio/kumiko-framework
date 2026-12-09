@@ -297,6 +297,13 @@ describe("HomeList start page on Android", () => {
     expect(navigations.at(-1)).toMatchObject({ screenId: "ticket-edit" });
   });
 
+  test("with the floating button the scrolling menu keeps room below its last row", () => {
+    render(startPage([], [], false));
+    screen.getByTestId("fab");
+    const content = screen.getByTestId("nav-list").firstElementChild;
+    expect(content === null ? "" : getComputedStyle(content).paddingBottom).toBe("96px");
+  });
+
   test("a single create target opens at once", () => {
     const navigations: unknown[] = [];
     render(

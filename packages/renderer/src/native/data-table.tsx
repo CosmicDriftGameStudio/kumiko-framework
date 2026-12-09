@@ -16,6 +16,7 @@ import type { DataTableProps } from "../primitives.tsx";
 import { useCollapsingTitle } from "./collapsing-title.tsx";
 import { useInsetList } from "./detail-section-context.ts";
 import { EmptyStateLayout } from "./empty-state.tsx";
+import { FAB_CLEARANCE } from "./fab.tsx";
 import type { HeaderSelectionSpec } from "./header-bridge.ts";
 import { CardSlice, rowEdgeOf } from "./list-card.tsx";
 import { ListFrame } from "./list-frame.tsx";
@@ -52,7 +53,7 @@ const tableStyles = createThemedStyles((colors) => {
     },
     // The slices carry the side margins and the card colour, so the large title above them stays on the page.
     sliced: { marginBottom: 32 },
-    belowFab: { marginBottom: 96 },
+    belowFab: { marginBottom: FAB_CLEARANCE },
     toolbar: { padding: 12, gap: 8 },
     toolbarHead: {
       flexDirection: "row",
