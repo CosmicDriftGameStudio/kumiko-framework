@@ -5,7 +5,7 @@ import type {
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { act } from "@testing-library/react";
 import { Children, isValidElement, type ReactElement, type ReactNode } from "react";
-import type { FeatureSchema } from "../../app/feature-schema.ts";
+import type { AppSchema, FeatureSchema } from "../../app/feature-schema.ts";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import {
   AppFeaturesProvider,
@@ -168,6 +168,8 @@ const dispatcher = createMockDispatcher({
 function shell(
   controls: NativeSystemControls = {},
   onSignOut: () => void = () => {},
+  appOf: AppSchema = { features: [feature] },
+  roles: readonly string[] = ["admin"],
 ): ReactElement {
   return (
     <LocaleProvider resolver={createStaticLocaleResolver()}>
@@ -179,10 +181,10 @@ function shell(
                 <SystemControlsContext value={controls}>
                   <DashboardBodyProvider value={NativeDashboardBody}>
                     <NativeShell
-                      app={{ features: [feature] }}
+                      app={appOf}
                       user={{
                         id: "u-1",
-                        roles: ["admin"],
+                        roles,
                         displayName: "Ada Lovelace",
                         email: "ada@example.test",
                       }}
@@ -315,6 +317,33 @@ describe("resizing", () => {
     setWindowWidth(WIDE);
     await waitFor(() => screen.getByTestId("split-drawn"));
     expect(isSelected("nav-ops:nav:notes")).toBe(true);
+  });
+});
+
+describe("one declared workspace", () => {
+  const adminOnly: AppSchema = {
+    features: [feature],
+    workspaces: [
+      {
+        definition: { id: "admin", label: "Admin", access: { roles: ["Admin"] } },
+        navMembers: ["ops:nav:tickets"],
+      },
+    ],
+  };
+
+  test("a user without access to it sees none of its entries", () => {
+    setWindowWidth(NARROW);
+    render(shell({}, undefined, adminOnly, ["driver"]));
+    expect(screen.queryByTestId("nav-ops:nav:tickets")).toBeNull();
+    expect(screen.queryByTestId("nav-ops:nav:notes")).toBeNull();
+    expect(screen.queryByTestId("nav-ops:nav:overview")).toBeNull();
+  });
+
+  test("a user with access sees only the entries the workspace lists", () => {
+    setWindowWidth(NARROW);
+    render(shell({}, undefined, adminOnly, ["Admin"]));
+    screen.getByTestId("nav-ops:nav:tickets");
+    expect(screen.queryByTestId("nav-ops:nav:notes")).toBeNull();
   });
 });
 
