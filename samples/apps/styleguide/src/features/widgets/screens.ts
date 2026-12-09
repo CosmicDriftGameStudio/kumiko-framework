@@ -88,7 +88,11 @@ export const widgetsDashboardScreen: ScreenDefinition = {
       query: "widgets:query:metrics:latest-items",
       columns: [
         { field: "name", label: "widgets:dashboard:col-name" },
-        { field: "status", label: "widgets:dashboard:col-status" },
+        {
+          field: "status",
+          label: "widgets:dashboard:col-status",
+          renderer: { format: "enumOption", keyPrefix: "widgets:dashboard:status:" },
+        },
       ],
     },
     {

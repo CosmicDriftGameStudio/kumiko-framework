@@ -23,6 +23,18 @@ describe("NativeField as a grouped row", () => {
     expect(screen.queryByText("*")).toBeNull();
   });
 
+  test("a required empty multi-line input shows the required placeholder and no star", () => {
+    render(
+      <NativeField id="body" label="Beschreibung" required>
+        <NativeInput kind="textarea" id="body" name="body" value="" onChange={noop} />
+      </NativeField>,
+    );
+    expect(screen.getByRole("textbox", { name: "Beschreibung" }).getAttribute("placeholder")).toBe(
+      "Required",
+    );
+    expect(screen.queryByText("*")).toBeNull();
+  });
+
   test("a changed line stays a row and carries the changed marker beside its name", () => {
     render(
       <NativeField id="title" label="Titel" testId="f-title" changed>

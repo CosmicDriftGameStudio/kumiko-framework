@@ -32,6 +32,7 @@ import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx
 
 // Matches the toolbar padding of the list card; the chip row bleeds to the card edge so a cut chip shows it scrolls.
 const TOOLBAR_INSET = 12;
+const PAGE_INSET = 16;
 
 const controlStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
@@ -53,6 +54,16 @@ const controlStyles = createThemedStyles((colors) => {
       borderColor: colors.borderStrong,
     },
     chipOn: { backgroundColor: colors.primary, borderColor: colors.primary },
+    chipScrollPage: { marginHorizontal: 0 },
+    chipRowPage: { paddingVertical: 8, paddingHorizontal: PAGE_INSET },
+    chipPageOn: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      backgroundColor: colors.secondaryContainer,
+      borderColor: colors.secondaryContainer,
+    },
+    chipLabelPageOn: { color: colors.onSecondaryContainer },
     chipLabel: { fontSize: 14, fontWeight: "500", color: colors.foreground, ...font },
     chipLabelOn: { color: colors.primaryForeground },
     picker: {
@@ -112,23 +123,27 @@ function DrawnChips({
   props,
   chips,
   pressed,
+  onPage,
 }: {
   readonly facet: ChipFacet;
   readonly props: DataTableProps;
   readonly chips: readonly DataTableFacetChip[];
   readonly pressed: DataTableFacetChip | undefined;
+  readonly onPage: boolean;
 }): ReactNode {
   const styles = useThemedStyles(controlStyles);
+  const theme = useNativeTheme();
   return (
     <ScrollView
       horizontal
-      style={styles.chipScroll}
+      style={[styles.chipScroll, onPage ? styles.chipScrollPage : undefined]}
       showsHorizontalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
     >
-      <View role="tablist" style={styles.chipRow}>
+      <View role="tablist" style={[styles.chipRow, onPage ? styles.chipRowPage : undefined]}>
         {chips.map((chip) => {
           const on = chip === pressed;
+          const tonal = on && onPage;
           return (
             <Pressable
               key={chip.id}
@@ -138,11 +153,22 @@ function DrawnChips({
               onPress={() =>
                 props.onFilterChange?.(facet.field, valuesAfterChipTap(facet, chip, pressed))
               }
-              style={[styles.chip, on ? styles.chipOn : undefined]}
+              style={[
+                styles.chip,
+                on && !onPage ? styles.chipOn : undefined,
+                tonal ? styles.chipPageOn : undefined,
+              ]}
             >
+              {tonal ? (
+                <ControlSymbol name="check" size={14} color={theme.onSecondaryContainer} />
+              ) : null}
               <Text
                 numberOfLines={1}
-                style={[styles.chipLabel, on ? styles.chipLabelOn : undefined]}
+                style={[
+                  styles.chipLabel,
+                  on && !onPage ? styles.chipLabelOn : undefined,
+                  tonal ? styles.chipLabelPageOn : undefined,
+                ]}
               >
                 {chipLabelOf(chip, facet.showCounts)}
               </Text>
@@ -157,9 +183,11 @@ function DrawnChips({
 function ChipFacetRow({
   facet,
   props,
+  onPage,
 }: {
   readonly facet: ChipFacet;
   readonly props: DataTableProps;
+  readonly onPage: boolean;
 }): ReactNode {
   const styles = useThemedStyles(controlStyles);
   const theme = useNativeTheme();
@@ -201,17 +229,26 @@ function ChipFacetRow({
       </Menu>
     );
   }
-  return <DrawnChips facet={facet} props={props} chips={visible} pressed={pressed} />;
+  return (
+    <DrawnChips facet={facet} props={props} chips={visible} pressed={pressed} onPage={onPage} />
+  );
 }
 
 /** Chip facets (named filters among them) under the title: segments, a menu or Material chips. */
-export function ListChipFacets({ props }: { readonly props: DataTableProps }): ReactNode {
+export function ListChipFacets({
+  props,
+  onPage = false,
+}: {
+  readonly props: DataTableProps;
+  /** Android draws the chips on the page background, outside the list card. */
+  readonly onPage?: boolean;
+}): ReactNode {
   const chipFacets = (props.filterFacets ?? []).filter(isChipFacet);
   if (chipFacets.length === 0) return null;
   return (
     <View testID="list-filter-chips">
       {chipFacets.map((facet) => (
-        <ChipFacetRow key={facet.field} facet={facet} props={props} />
+        <ChipFacetRow key={facet.field} facet={facet} props={props} onPage={onPage} />
       ))}
     </View>
   );

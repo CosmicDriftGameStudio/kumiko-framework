@@ -69,9 +69,9 @@ describe("formatAudioDuration", () => {
     expect(formatAudioDuration(754)).toBe("12:34");
   });
 
-  test("an unknown length reads as 0:00", () => {
-    expect(formatAudioDuration(undefined)).toBe("0:00");
-    expect(formatAudioDuration(Number.NaN)).toBe("0:00");
+  test("an unknown length reads as a dash", () => {
+    expect(formatAudioDuration(undefined)).toBe("–");
+    expect(formatAudioDuration(Number.NaN)).toBe("–");
   });
 });
 

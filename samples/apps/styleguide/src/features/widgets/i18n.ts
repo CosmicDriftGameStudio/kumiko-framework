@@ -34,6 +34,8 @@ export const WIDGETS_I18N = {
   "widgets:dashboard:latest": { de: "Neueste Ereignisse", en: "Latest events" },
   "widgets:dashboard:col-name": { de: "Name", en: "Name" },
   "widgets:dashboard:col-status": { de: "Status", en: "Status" },
+  "widgets:dashboard:status:resolved": { de: "Behoben", en: "Resolved" },
+  "widgets:dashboard:status:done": { de: "Erledigt", en: "Done" },
   "widgets:dashboard:upcoming": { de: "Nächste Termine", en: "Upcoming" },
   "widgets:dashboard:goal-progress": { de: "Tilgungsfortschritt", en: "Payoff progress" },
   "widgets:dashboard:demo-cap-users": { de: "Nutzer", en: "Users" },

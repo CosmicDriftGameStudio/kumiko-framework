@@ -75,6 +75,8 @@ const rowStyles = createThemedStyles((colors) => {
     meta: { fontSize: 14, color: colors.mutedForeground, ...font },
     trailing: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 8 },
     time: { fontSize: 13, marginLeft: "auto", color: colors.mutedForeground, ...font },
+    // M3 list items end 16dp before the card edge; iOS has its chevron there.
+    timeAndroid: { marginRight: 16 },
     toggle: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
     toggleText: { fontSize: 12, color: colors.mutedForeground, ...font },
     rule: {
@@ -218,7 +220,11 @@ function RowText({
         <Text numberOfLines={1} style={[styles.title, styles.titleText]}>
           {text(roles.title)}
         </Text>
-        {time === "" ? null : <Text style={styles.time}>{time}</Text>}
+        {time === "" ? null : (
+          <Text style={[styles.time, Platform.OS === "android" ? styles.timeAndroid : undefined]}>
+            {time}
+          </Text>
+        )}
       </View>
       <MetaLine parts={[...statusPart, ...metaColumns.map(metaPart)]} />
     </View>

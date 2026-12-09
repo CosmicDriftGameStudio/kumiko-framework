@@ -11,7 +11,9 @@ mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
 
 await import("../test-setup/react-native-web-alias.ts");
 const { AccountPage } = await import("../account-page.tsx");
+const { Platform } = await import("react-native");
 const { AccountContext } = await import("../account-context.ts");
+const { ActionSheetPresenterContext } = await import("../row-action-sheet.ts");
 type AccountEntry = import("../account-context.ts").AccountEntry;
 
 afterEach(cleanup);
@@ -99,6 +101,44 @@ describe("account page entries", () => {
     unmount();
     render(page(entries, [], ["Admin"]));
     screen.getByTestId("account-entry-admin-only");
+  });
+
+  test("on iOS sign-out asks through the action sheet first and signs out only on confirm", () => {
+    const originalOs = Platform.OS;
+    Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
+    try {
+      const signedOut: string[] = [];
+      const sheets: { options: string[]; onSelect: (index: number) => void }[] = [];
+      render(
+        <ActionSheetPresenterContext
+          value={(options, onSelect) => sheets.push({ options: options.options, onSelect })}
+        >
+          <AccountContext
+            value={{
+              user: { id: "u-1", roles: [] },
+              workspaceChoice: undefined,
+              entries: [],
+              onSignOut: () => signedOut.push("out"),
+            }}
+          >
+            <LocaleProvider resolver={createStaticLocaleResolver()}>
+              <UserRolesProvider roles={[]}>
+                <AccountPage />
+              </UserRolesProvider>
+            </LocaleProvider>
+          </AccountContext>
+        </ActionSheetPresenterContext>,
+      );
+      fireEvent.click(screen.getByTestId("sign-out"));
+      expect(signedOut).toEqual([]);
+      expect(sheets[0]?.options).toEqual(["kumiko.native.signOut", "kumiko.actions.cancel"]);
+      sheets[0]?.onSelect(1);
+      expect(signedOut).toEqual([]);
+      sheets[0]?.onSelect(0);
+      expect(signedOut).toEqual(["out"]);
+    } finally {
+      Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
+    }
   });
 
   test("without entries the page has no entry group", () => {

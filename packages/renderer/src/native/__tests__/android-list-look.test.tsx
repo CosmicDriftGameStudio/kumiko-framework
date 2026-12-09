@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { ReactNode } from "react";
+import type { DataTableFacet } from "../../data-table-facet-types.ts";
 import type { DataTableProps } from "../../primitives.tsx";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
@@ -42,6 +43,17 @@ const openableList: DataTableProps = {
   testId: "leases",
   toolbarTitle: LIST_TITLE,
   onRowClick: () => {},
+};
+
+const CHIP_FACET: DataTableFacet = {
+  field: "filter",
+  label: "View",
+  options: [],
+  chips: [
+    { id: "all", label: "All", values: [], count: 6 },
+    { id: "open", label: "Open", values: ["open"], count: 3 },
+  ],
+  showCounts: false,
 };
 
 function ScreenList({ props }: { readonly props: DataTableProps }): ReactNode {
@@ -90,6 +102,43 @@ describe("on Android", () => {
     screen.getByText("Leases");
     screen.getByText("12");
     expect(screen.queryByText(CHEVRON)).toBeNull();
+  });
+
+  test("the date at the end of a row keeps 16 dp from the card edge on Android only", () => {
+    const oldDay = new Intl.DateTimeFormat(undefined, { dateStyle: "short" }).format(
+      Date.parse("2020-01-05T10:00:00Z"),
+    );
+    render(
+      <ScreenList
+        props={{
+          ...openableList,
+          columns: [
+            { field: "tenant", label: "Mieter", type: "text", sortable: false },
+            { field: "at", label: "Zeit", type: "timestamp", sortable: false, cardTime: true },
+          ],
+          rows: [{ id: "a", values: { id: "a", tenant: "Anna", at: "2020-01-05T10:00:00Z" } }],
+        }}
+      />,
+    );
+    expect(getComputedStyle(screen.getByText(oldDay)).marginRight).toBe("16px");
+  });
+
+  test("filter chips stand on the page background, the selected one tonal with a check", () => {
+    render(
+      <ScreenList
+        props={{
+          ...openableList,
+          toolbarTitle: undefined,
+          filterFacets: [CHIP_FACET],
+          filterValues: { filter: ["open"] },
+        }}
+      />,
+    );
+    const open = screen.getByTestId("list-filter-chip-filter-open");
+    expect(sitsOnCard(open)).toBe(false);
+    expect(rgbOf(getComputedStyle(open).backgroundColor)).toBe(hexRgb(COLORS.secondaryContainer));
+    expect(open.textContent).toContain("✓");
+    expect(screen.getByTestId("list-filter-chip-filter-all").textContent).not.toContain("✓");
   });
 
   test("an empty list shows its text on the page, centred, light and in the variant colour", () => {

@@ -17,12 +17,16 @@ import {
 } from "./chart-model.ts";
 import { useNativeDashboardFormats } from "./dashboard-format.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { useSystemControls } from "./system-controls.ts";
+import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 const DEFAULT_PLOT_HEIGHT = 160;
 const BAR_PLOT_HEIGHT = 140;
 const LINE_THICKNESS = 2;
 const DOT_SIZE = 6;
+// A long series reads as one line; a dot per value would turn it into a string of beads.
+const MAX_DOT_POINTS = 12;
 // Before the first layout pass there is no measured width; the line is redrawn as soon as it arrives.
 const UNMEASURED_WIDTH = 300;
 
@@ -32,17 +36,32 @@ const chartStyles = createThemedStyles((colors) => {
     root: { gap: 12 },
     ranges: { flexDirection: "row", gap: 6, flexWrap: "wrap" },
     range: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
       paddingHorizontal: 12,
       paddingVertical: 6,
       borderRadius: radiusScale(colors.radius).lg,
-      backgroundColor: colors.secondary,
+      borderWidth: 1,
+      borderColor: colors.outline,
     },
-    rangeActive: { backgroundColor: colors.primary },
+    rangeActive: {
+      backgroundColor: colors.secondaryContainer,
+      borderColor: colors.secondaryContainer,
+    },
     rangeText: { fontSize: 13, color: colors.foreground, ...font },
-    rangeTextActive: { color: colors.primaryForeground },
+    rangeTextActive: { color: colors.onSecondaryContainer },
     plotRow: { flexDirection: "row", gap: 8 },
     yAxis: { justifyContent: "space-between", alignItems: "flex-end" },
     axisText: { fontSize: 11, color: colors.mutedForeground, ...font },
+    gridline: {
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.borderRow,
+    },
     plot: {
       flex: 1,
       borderBottomWidth: StyleSheet.hairlineWidth,
@@ -98,25 +117,14 @@ export function NativeChart({ spec, data, label, testId }: ChartProps): ReactNod
   return (
     <View style={styles.root} testID={testId}>
       {spec.ranges !== undefined && spec.chart !== "segment-bars" && (
-        <View style={styles.ranges} role="radiogroup" aria-label={label}>
-          {spec.ranges.options.map((option) => {
-            const active = option.value === rangeValue;
-            return (
-              <Pressable
-                key={option.value}
-                role="radio"
-                aria-checked={active}
-                testID={testId === undefined ? undefined : `${testId}-range-${option.value}`}
-                onPress={() => setRangeValue(option.value)}
-                style={[styles.range, active && styles.rangeActive]}
-              >
-                <Text style={[styles.rangeText, active && styles.rangeTextActive]}>
-                  {translate(option.label)}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        <RangeSelector
+          options={spec.ranges.options}
+          value={rangeValue}
+          label={label}
+          testId={testId}
+          styles={styles}
+          onChange={setRangeValue}
+        />
       )}
       <View
         accessible
@@ -178,6 +186,63 @@ type PlotCommon = {
   readonly formatValue: (value: number) => string;
 };
 
+type RangeOption = { readonly value: string; readonly label: string };
+
+function RangeSelector({
+  options,
+  value,
+  label,
+  testId,
+  styles,
+  onChange,
+}: {
+  readonly options: readonly RangeOption[];
+  readonly value: string | undefined;
+  readonly label: string;
+  readonly testId: string | undefined;
+  readonly styles: Styles;
+  readonly onChange: (value: string) => void;
+}): ReactNode {
+  const translate = useTranslation();
+  const theme = useNativeTheme();
+  const { SegmentedControl } = useSystemControls();
+  if (SegmentedControl !== undefined) {
+    return (
+      <SegmentedControl
+        accessibilityLabel={label}
+        values={options.map((option) => translate(option.label))}
+        selectedIndex={options.findIndex((option) => option.value === value)}
+        onChange={(index) => {
+          const picked = options[index];
+          if (picked !== undefined) onChange(picked.value);
+        }}
+      />
+    );
+  }
+  return (
+    <View style={styles.ranges} role="radiogroup" aria-label={label}>
+      {options.map((option) => {
+        const active = option.value === value;
+        return (
+          <Pressable
+            key={option.value}
+            role="radio"
+            aria-checked={active}
+            testID={testId === undefined ? undefined : `${testId}-range-${option.value}`}
+            onPress={() => onChange(option.value)}
+            style={[styles.range, active && styles.rangeActive]}
+          >
+            {active && <ControlSymbol name="check" size={14} color={theme.onSecondaryContainer} />}
+            <Text style={[styles.rangeText, active && styles.rangeTextActive]}>
+              {translate(option.label)}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 function AxisEnds({
   styles,
   start,
@@ -234,8 +299,13 @@ function LinePlot({
           style={[styles.plot, { height }]}
           onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
         >
+          <View
+            testID={testId === undefined ? undefined : `${testId}-gridline`}
+            style={styles.gridline}
+          />
           {series.map((s, seriesIndex) => {
             const color = colorOf(s.key, seriesIndex);
+            const showDots = s.points.length <= MAX_DOT_POINTS;
             return s.points.map((point, index) => {
               // A missing value is a gap: no dot, and no segment into or out of it.
               if (point.value === null) return null;
@@ -254,18 +324,20 @@ function LinePlot({
                       color={color}
                     />
                   )}
-                  <View
-                    testID={testId === undefined ? undefined : `${testId}-dot`}
-                    style={{
-                      position: "absolute",
-                      left: x - DOT_SIZE / 2,
-                      top: y - DOT_SIZE / 2,
-                      width: DOT_SIZE,
-                      height: DOT_SIZE,
-                      borderRadius: DOT_SIZE / 2,
-                      backgroundColor: color,
-                    }}
-                  />
+                  {showDots && (
+                    <View
+                      testID={testId === undefined ? undefined : `${testId}-dot`}
+                      style={{
+                        position: "absolute",
+                        left: x - DOT_SIZE / 2,
+                        top: y - DOT_SIZE / 2,
+                        width: DOT_SIZE,
+                        height: DOT_SIZE,
+                        borderRadius: DOT_SIZE / 2,
+                        backgroundColor: color,
+                      }}
+                    />
+                  )}
                 </View>
               );
             });

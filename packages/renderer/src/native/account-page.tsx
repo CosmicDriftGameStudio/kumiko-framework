@@ -10,6 +10,7 @@ import { useAccount, type WorkspaceChoice } from "./account-context.ts";
 import { AccountSummaryHeader } from "./account-row.tsx";
 import { Group, homeStyles, Row } from "./home-parts.tsx";
 import { shellStyles } from "./shell-styles.ts";
+import { useSignOutQuestion } from "./sign-out-question.ts";
 import { useThemedStyles } from "./theme.tsx";
 
 function WorkspaceSection({ workspaces, activeId, onSelect }: WorkspaceChoice): ReactNode {
@@ -45,6 +46,7 @@ export function AccountPage(): ReactNode {
   const nav = useNav();
   const features = useAppFeatures();
   const roles = useUserRoles();
+  const askSignOut = useSignOutQuestion();
   if (account === undefined) return null;
   const entries = account.entries.filter((entry) =>
     navigateTargetAllows({ screen: entry.screenId }, features, roles),
@@ -81,7 +83,7 @@ export function AccountPage(): ReactNode {
           ruled={false}
           chevron={false}
           destructive
-          onPress={account.onSignOut}
+          onPress={() => askSignOut(account.onSignOut)}
         />
       </Group>
       <View style={home.bottom} />

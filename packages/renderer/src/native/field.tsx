@@ -260,9 +260,12 @@ function FieldLabelRow({
   changed,
   testId,
   look,
+  starRequired,
   onLabelPress,
 }: Pick<FieldProps, "id" | "label" | "required" | "labelAppendix" | "status" | "changed"> & {
   readonly hasError: boolean;
+  /** False where the control itself says "Required" as its placeholder. */
+  readonly starRequired: boolean;
   readonly onLabelPress: () => void;
   readonly testId: string | undefined;
   readonly look: "plain" | "secondary" | "heading";
@@ -283,7 +286,7 @@ function FieldLabelRow({
       >
         {label}
       </Text>
-      {required === true && <Text style={styles.required}>*</Text>}
+      {required === true && starRequired && <Text style={styles.required}>*</Text>}
       {changed === true && (
         <Text
           testID={testId !== undefined ? `${testId}-changed` : undefined}
@@ -621,6 +624,7 @@ export function NativeField(fieldProps: FieldProps): ReactNode {
         changed={props.changed}
         testId={testId}
         look={labelLookOf(shape)}
+        starRequired={shape !== "area"}
         onLabelPress={() => controlFocus.current?.()}
       />
     );

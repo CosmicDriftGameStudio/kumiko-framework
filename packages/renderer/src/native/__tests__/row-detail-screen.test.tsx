@@ -8,6 +8,7 @@ const { NativeFileServerContext } = await import("../file-server.ts");
 const { SystemControlsContext } = await import("../system-controls.ts");
 const { RowDetailScreen } = await import("../row-detail-screen.tsx");
 const { createRowDetailStore } = await import("../row-detail-store.ts");
+const { COLORS } = await import("../palette.ts");
 
 afterEach(cleanup);
 
@@ -134,5 +135,85 @@ describe("opening a file from the detail page", () => {
     await waitFor(() => expect(button.querySelector('[role="progressbar"]')).toBeNull());
     await userEvent.click(button);
     expect(openFile).toHaveBeenCalledTimes(2);
+  });
+});
+
+function detailScreenProps(rowDetails: ReturnType<typeof createRowDetailStore>, detailKey: string) {
+  const navigation = { setOptions: () => {}, isFocused: () => true, goBack: () => {} };
+  return {
+    route: { key: "r", name: "rowDetail", params: { detailKey } },
+    navigation,
+    rowDetails,
+  } as unknown as ComponentProps<typeof RowDetailScreen>;
+}
+
+function colorOf(element: HTMLElement): string {
+  return (getComputedStyle(element).color.match(/\d+/g) ?? []).slice(0, 3).join(",");
+}
+
+function hexToRgb(hex: string): string {
+  return [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16)).join(",");
+}
+
+describe("the action rows of a row's detail page", () => {
+  test("a plain action is set in the theme accent, a destructive one stays red", () => {
+    const rowDetails = createRowDetailStore();
+    const detailKey = rowDetails.put({
+      title: "Wartung",
+      row: { id: "m1", values: {} },
+      entries: [],
+      actions: [
+        { id: "start", label: "Starten", onTrigger: () => {} },
+        { id: "cancel", label: "Absagen", style: "danger", onTrigger: () => {} },
+      ],
+    });
+    render(<RowDetailScreen {...detailScreenProps(rowDetails, detailKey)} />);
+    expect(colorOf(screen.getByText("Starten"))).toBe(hexToRgb(COLORS.primary));
+    expect(colorOf(screen.getByText("Absagen"))).toBe(hexToRgb(COLORS.destructive));
+  });
+});
+
+describe("an audio file on the detail page", () => {
+  test("has no chevron, shows a dash until the length is known and keeps its name on one line", async () => {
+    const server = {
+      upload: async () => "unused",
+      fileUrl: (fileId: string) => `https://srv.test/api/files/${fileId}`,
+      headers: () => ({}),
+      fileMeta: async () => ({
+        fileName: "Sprachnotiz-mit-langem-Namen.m4a",
+        mimeType: "audio/mp4",
+      }),
+    };
+    const player = {
+      play: () => {},
+      pause: () => {},
+      release: () => {},
+      subscribe: (
+        next: (state: { playing: boolean; durationSeconds: number | undefined }) => void,
+      ) => {
+        next({ playing: false, durationSeconds: undefined });
+        return () => {};
+      },
+    };
+    const rowDetails = createRowDetailStore();
+    const detailKey = rowDetails.put({
+      title: "Notiz",
+      row: { id: "a1", values: {} },
+      entries: [
+        { field: "file", label: "Audio", value: "-", tone: undefined, fileIds: ["audio-1"] },
+      ],
+      actions: [],
+    });
+    render(
+      <SystemControlsContext value={{ createAudioPlayer: () => player, openFile: async () => {} }}>
+        <NativeFileServerContext value={server}>
+          <RowDetailScreen {...detailScreenProps(rowDetails, detailKey)} />
+        </NativeFileServerContext>
+      </SystemControlsContext>,
+    );
+    const name = await screen.findByText("Sprachnotiz-mit-langem-Namen.m4a");
+    expect(screen.queryByText("›")).toBeNull();
+    expect(screen.getByTestId("row-detail-file-file-audio-1-duration").textContent).toBe("–");
+    expect(getComputedStyle(name).whiteSpace).toBe("nowrap");
   });
 });

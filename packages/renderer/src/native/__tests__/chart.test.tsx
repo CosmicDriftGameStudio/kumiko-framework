@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { DashboardChartSpec } from "@cosmicdrift/kumiko-framework/ui-types";
+import type { ReactElement } from "react";
 import { cleanup, fireEvent, render, screen } from "../../web/__tests__/test-utils.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
 const { NativeChart } = await import("../chart.tsx");
+const { SystemControlsContext } = await import("../system-controls.ts");
 
 afterEach(cleanup);
 
@@ -12,6 +14,24 @@ const START_MS = Date.UTC(2026, 0, 1);
 
 function point(day: number, value: number | null): { atMs: number; value: number | null } {
   return { atMs: START_MS + day * DAY_MS, value };
+}
+
+type SegmentedProps = {
+  readonly values: readonly string[];
+  readonly selectedIndex: number;
+  readonly onChange: (index: number) => void;
+};
+
+function StubSegments({ values, selectedIndex, onChange }: SegmentedProps): ReactElement {
+  return (
+    <div data-testid="system-segments" data-selected={selectedIndex}>
+      {values.map((value, index) => (
+        <button key={value} type="button" onClick={() => onChange(index)}>
+          {value}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 function renderChart(spec: DashboardChartSpec, data: unknown): void {
@@ -154,5 +174,79 @@ describe("Chart native", () => {
       Number.parseFloat((part as HTMLElement).style.flexGrow),
     );
     expect(grows.every((g) => g >= 0) && grows.some((g) => g > 0)).toBe(true);
+  });
+
+  test("a long line is drawn without dots", () => {
+    const points = Array.from({ length: 50 }, (_, i) => point(i, 10 + i));
+    renderChart({ chart: "timeseries" }, { points });
+    expect(screen.queryAllByTestId("chart-dot")).toHaveLength(0);
+    expect(screen.getAllByTestId("chart-segment")).toHaveLength(49);
+  });
+
+  test("a short line keeps a dot on every value", () => {
+    const points = Array.from({ length: 5 }, (_, i) => point(i, 10 + i));
+    renderChart({ chart: "timeseries" }, { points });
+    expect(screen.getAllByTestId("chart-dot")).toHaveLength(5);
+  });
+
+  test("a line chart draws a hairline guide at the top axis value", () => {
+    renderChart({ chart: "timeseries" }, { points: [point(0, 10), point(1, 30)] });
+    const guide = screen.getByTestId("chart-gridline");
+    const guideStyle = getComputedStyle(guide);
+    expect(guideStyle.position).toBe("absolute");
+    expect(guideStyle.top).toBe("0px");
+    expect(Number.parseFloat(guideStyle.height)).toBeLessThanOrEqual(1);
+  });
+
+  test("the system segmented control replaces the range pills", () => {
+    render(
+      <SystemControlsContext.Provider value={{ SegmentedControl: StubSegments }}>
+        <NativeChart
+          spec={{
+            chart: "stacked-bars",
+            ranges: {
+              default: "all",
+              options: [
+                { value: "all", label: "All" },
+                { value: "week", label: "7 days", days: 7 },
+              ],
+            },
+          }}
+          data={{ points: [point(0, 111), point(10, 222), point(12, 333)] }}
+          label="Revenue"
+          testId="chart"
+        />
+      </SystemControlsContext.Provider>,
+    );
+    expect(screen.queryByTestId("chart-range-week")).toBeNull();
+    expect(screen.getByTestId("system-segments").getAttribute("data-selected")).toBe("0");
+    fireEvent.click(screen.getByText("7 days"));
+    expect(summary()).not.toContain("111");
+    expect(screen.getByTestId("system-segments").getAttribute("data-selected")).toBe("1");
+  });
+
+  test("without a system control the chosen range is a tonal outlined chip, not a primary fill", () => {
+    renderChart(
+      {
+        chart: "stacked-bars",
+        ranges: {
+          default: "all",
+          options: [
+            { value: "all", label: "All" },
+            { value: "week", label: "7 days", days: 7 },
+          ],
+        },
+      },
+      { points: [point(0, 1), point(1, 2)] },
+    );
+    const chosen = screen.getByTestId("chart-range-all");
+    const other = screen.getByTestId("chart-range-week");
+    expect(chosen.getAttribute("aria-checked")).toBe("true");
+    expect(getComputedStyle(other).borderWidth).toBe("1px");
+    expect(getComputedStyle(chosen).backgroundColor).not.toBe(
+      getComputedStyle(other).backgroundColor,
+    );
+    expect(chosen.querySelector("[aria-hidden='true']")).not.toBeNull();
+    expect(other.querySelector("[aria-hidden='true']")).toBeNull();
   });
 });

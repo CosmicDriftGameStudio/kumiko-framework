@@ -189,6 +189,17 @@ function hasListToolbarControls(
     : hasListControls(props, menuActions);
 }
 
+function hasOwnToolbarChrome(args: {
+  readonly title: DataTableProps["toolbarTitle"];
+  readonly hasSearch: boolean;
+  readonly toolbarStart: ReactNode;
+  readonly hasEnd: boolean;
+}): boolean {
+  return (
+    args.title !== undefined || (!args.hasSearch && args.toolbarStart !== undefined) || args.hasEnd
+  );
+}
+
 // Only the list that is the screen itself takes over the navigation header; a list inside a form keeps its toolbar.
 function useScreenListHeader(
   props: DataTableProps,
@@ -202,6 +213,8 @@ function useScreenListHeader(
   readonly toolbarTitle: DataTableProps["toolbarTitle"];
   readonly end: ReactNode;
   readonly hasToolbar: boolean;
+  /** Whether anything but the chip facets wants the toolbar card. */
+  readonly hasToolbarBesidesChips: boolean;
   readonly startInList: ReactNode;
   readonly searchText: string;
   readonly create: CreateAction | undefined;
@@ -256,14 +269,18 @@ function useScreenListHeader(
     if (screenHeader === undefined) return;
     return () => screenHeader.setSpec({});
   }, [screenHeader]);
+  const hasOwnChrome = hasOwnToolbarChrome({
+    title: toolbarTitle,
+    hasSearch: search !== undefined,
+    toolbarStart,
+    hasEnd,
+  });
+  const ownsHeader = screenHeader !== undefined;
   return {
     toolbarTitle,
     end: screenHeader === undefined ? toolbarEnd : rest,
-    hasToolbar:
-      toolbarTitle !== undefined ||
-      (search === undefined && toolbarStart !== undefined) ||
-      hasEnd ||
-      hasListToolbarControls(props, menuActions, screenHeader !== undefined),
+    hasToolbar: hasOwnChrome || hasListToolbarControls(props, menuActions, ownsHeader),
+    hasToolbarBesidesChips: hasOwnChrome || (!ownsHeader && hasListControls(props, menuActions)),
     startInList: search === undefined ? toolbarStart : undefined,
     searchText: searchTextOf(toolbarStart),
     create,
@@ -323,12 +340,13 @@ function sharedListPropsOf(args: {
   };
   readonly collapsingTitle: CollapsingTitle;
   readonly toolbar: ReactNode;
+  readonly pageChips: ReactNode;
   readonly searchText: ListHeader["searchText"];
   readonly inset: boolean;
   readonly sliced: boolean;
   readonly emptyOnPage: boolean;
 }) {
-  const { props, styles, collapsingTitle, toolbar, sliced } = args;
+  const { props, styles, collapsingTitle, toolbar, pageChips, sliced } = args;
   const empty = <ListEmpty props={props} searchText={args.searchText} />;
   return {
     testID: props.testId,
@@ -341,6 +359,7 @@ function sharedListPropsOf(args: {
     ListHeaderComponent: (
       <>
         {collapsingTitle.largeTitle}
+        {pageChips}
         {toolbar}
       </>
     ),
@@ -560,6 +579,24 @@ function toolbarStartOf(props: DataTableProps, startInList: ReactNode): ReactNod
   );
 }
 
+// Material filter chips stand on the page background, not inside the list card.
+function toolbarPlanOf(args: {
+  readonly props: DataTableProps;
+  readonly sliced: boolean;
+  readonly startInList: ReactNode;
+  readonly hasToolbar: boolean;
+  readonly hasToolbarBesidesChips: boolean;
+}): { readonly chipsOnPage: boolean; readonly wantsCard: boolean; readonly start: ReactNode } {
+  const { props, sliced, startInList } = args;
+  const chipsOnPage =
+    Platform.OS === "android" && sliced && (props.filterFacets ?? []).some(isChipFacet);
+  return {
+    chipsOnPage,
+    wantsCard: chipsOnPage ? args.hasToolbarBesidesChips : args.hasToolbar,
+    start: chipsOnPage ? startInList : toolbarStartOf(props, startInList),
+  };
+}
+
 // Table-only props the native list does not draw are reported by ListGaps, not dropped silently.
 export function NativeDataTable(props: DataTableProps): ReactNode {
   const styles = useThemedStyles(tableStyles);
@@ -573,6 +610,7 @@ export function NativeDataTable(props: DataTableProps): ReactNode {
     end,
     startInList,
     hasToolbar,
+    hasToolbarBesidesChips,
     searchText,
     create,
     menuActions,
@@ -588,10 +626,17 @@ export function NativeDataTable(props: DataTableProps): ReactNode {
   // Android always draws the inset list from slices; on iOS only a sectioned list does, one card per section.
   const sliced = inset && (Platform.OS === "android" || hasSections);
   const emptyOnPage = Platform.OS === "android";
-  const toolbar = hasToolbar
+  const plan = toolbarPlanOf({
+    props,
+    sliced,
+    startInList,
+    hasToolbar,
+    hasToolbarBesidesChips,
+  });
+  const toolbar = plan.wantsCard
     ? toolbarOf({
         title: toolbarTitle,
-        start: toolbarStartOf(props, startInList),
+        start: plan.start,
         end: (
           <>
             {end}
@@ -609,6 +654,7 @@ export function NativeDataTable(props: DataTableProps): ReactNode {
     styles,
     collapsingTitle,
     toolbar,
+    pageChips: plan.chipsOnPage ? <ListChipFacets props={props} onPage /> : undefined,
     searchText,
     inset,
     sliced,

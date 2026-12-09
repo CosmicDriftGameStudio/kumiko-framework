@@ -145,6 +145,30 @@ function FileLeading({
   );
 }
 
+function RowTrail({
+  isOpening,
+  showsChevron,
+  testId,
+}: {
+  readonly isOpening: boolean;
+  readonly showsChevron: boolean;
+  readonly testId: string | undefined;
+}): ReactNode {
+  const colors = useNativeTheme();
+  if (isOpening) {
+    return (
+      <ActivityIndicator
+        size="small"
+        color={colors.mutedForeground}
+        testID={testId === undefined ? undefined : `${testId}-opening`}
+      />
+    );
+  }
+  return showsChevron ? (
+    <ControlSymbol name="chevron-right" size={16} color={colors.mutedForeground} />
+  ) : null;
+}
+
 /** One stored file as a form row: symbol or thumbnail, name, then the remove control or a chevron. */
 export function FileRow({
   fileId,
@@ -196,18 +220,14 @@ export function FileRow({
           hasPlayback={playback !== undefined}
           isAudio={isAudio}
         />
-        <Text numberOfLines={2} ellipsizeMode="middle" style={styles.name}>
+        <Text numberOfLines={1} ellipsizeMode="tail" style={styles.name}>
           {name}
         </Text>
-        {opener?.isOpening === true ? (
-          <ActivityIndicator
-            size="small"
-            color={colors.mutedForeground}
-            testID={testId === undefined ? undefined : `${testId}-opening`}
-          />
-        ) : showChevron && opener !== undefined ? (
-          <ControlSymbol name="chevron-right" size={16} color={colors.mutedForeground} />
-        ) : null}
+        <RowTrail
+          isOpening={opener?.isOpening === true}
+          showsChevron={showChevron && opener !== undefined && !isAudio}
+          testId={testId}
+        />
       </Pressable>
       {playback === undefined ? null : <AudioDuration playback={playback} testId={testId} />}
       {onRemove === undefined ? null : (

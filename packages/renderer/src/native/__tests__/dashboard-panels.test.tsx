@@ -23,6 +23,7 @@ mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 20 });
 await import("../test-setup/react-native-web-alias.ts");
 const { NativeDashboardBody } = await import("../dashboard-body.tsx");
 const { createGapCollector } = await import("../gaps.ts");
+const { panelCellText } = await import("../dashboard-cells.ts");
 const { GapCollectorProvider, WebOnlySection } = await import("../placeholders.tsx");
 const { ScreenHeaderContext } = await import("../screen-header.ts");
 
@@ -231,5 +232,68 @@ describe("iconKey on list and stat-group panels", () => {
     const mails = await waitFor(() => screen.getByTestId("dashboard-panel-mails"));
     expect(mails.textContent).toContain("Hi");
     expect(screen.getAllByTestId("group-heading-icon-row")).toHaveLength(2);
+  });
+});
+
+describe("stat tiles", () => {
+  const statPanel = (count: number): DashboardPanelDefinition => ({
+    kind: "stat-group",
+    id: "tiles",
+    stats: Array.from({ length: count }, (_, i) => ({
+      kind: "stat" as const,
+      id: `s${i}`,
+      label: `Label ${i}`,
+      query: `demo:query:s${i}`,
+      valueField: "count",
+    })),
+  });
+  const answersFor = (count: number): Readonly<Record<string, Answer>> =>
+    Object.fromEntries(
+      Array.from({ length: count }, (_, i) => [
+        `demo:query:s${i}`,
+        { isSuccess: true as const, data: { count: 40 + i } },
+      ]),
+    );
+
+  test("the figure and the label both start at the left edge", async () => {
+    render(inDashboard([statPanel(2)], { dispatcher: dispatcherAnswering(answersFor(2)) }));
+    const tile = await waitFor(() => screen.getByTestId("dashboard-stat-s0"));
+    await waitFor(() => expect(tile.textContent).toContain("40"));
+    const figure = screen.getByText("40");
+    expect(getComputedStyle(figure).textAlign).toBe("left");
+    expect(getComputedStyle(figure.parentElement as Element).justifyContent).toBe("flex-start");
+  });
+
+  test("a tile alone in its row takes the whole width, paired tiles half", async () => {
+    render(inDashboard([statPanel(3)], { dispatcher: dispatcherAnswering(answersFor(3)) }));
+    const cellOf = (id: string): HTMLElement | null =>
+      screen.getByTestId(id).closest<HTMLElement>("[data-testid='dashboard-stat-grid'] > div");
+    await waitFor(() =>
+      expect(screen.getByTestId("dashboard-stat-s2").textContent).toContain("42"),
+    );
+    expect(cellOf("dashboard-stat-s0")?.style.width).toBe("50%");
+    expect(cellOf("dashboard-stat-s1")?.style.width).toBe("50%");
+    expect(cellOf("dashboard-stat-s2")?.style.width).toBe("100%");
+  });
+});
+
+describe("status cell of a list panel", () => {
+  const labels: Readonly<Record<string, string>> = {
+    "demo:status:resolved": "Behoben",
+    "demo:status:done": "Erledigt",
+  };
+  const translate = (key: string): string => labels[key] ?? key;
+  const column = {
+    field: "status",
+    renderer: { format: "enumOption", keyPrefix: "demo:status:" },
+  } as const;
+
+  test("shows the translated option instead of the stored value", () => {
+    expect(panelCellText(column, { status: "resolved" }, "de", translate)).toBe("Behoben");
+    expect(panelCellText(column, { status: "done" }, "de", translate)).toBe("Erledigt");
+  });
+
+  test("keeps the stored value of an option without a label", () => {
+    expect(panelCellText(column, { status: "parked" }, "de", translate)).toBe("parked");
   });
 });
