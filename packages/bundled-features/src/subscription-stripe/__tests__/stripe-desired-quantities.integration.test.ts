@@ -352,6 +352,39 @@ describe("desiredQuantities", () => {
     expect(warnings).toHaveLength(0);
   });
 
+  test("desired quantities that can never be applied are answered and logged, not retried", async () => {
+    await createTenantRow(8108);
+    seedProvider(8108, 3);
+    desiredByTenant.set(testTenantId(8108), seats(3));
+    await postSubscriptionCreated(8108);
+    await stack.drainJobs();
+    const tenantId = testTenantId(8108);
+    const invalidCases: readonly {
+      readonly desired: readonly SubscriptionLineItem[];
+      readonly code: string;
+    }[] = [
+      { desired: seats(2.5), code: "invalid_quantity" },
+      { desired: seats(-1), code: "invalid_quantity" },
+      { desired: [...seats(5), ...seats(5)], code: "duplicate_quantity_price" },
+    ];
+
+    for (const { desired, code } of invalidCases) {
+      desiredByTenant.set(tenantId, desired);
+      warnings.length = 0;
+      hookCalls.length = 0;
+      updates.length = 0;
+      await runDailySync();
+      await stack.drainJobs();
+
+      expect(updates).toHaveLength(0);
+      expect(seatsAtProvider(8108)).toBe(3);
+      expect(hookCalls.filter((hooked) => hooked === tenantId)).toHaveLength(1);
+      expect(
+        warnings.filter((warning) => warning.includes(tenantId) && warning.includes(code)),
+      ).toHaveLength(1);
+    }
+  });
+
   test("an update that only changes quantities writes nothing at the provider, even when target and actual differ", async () => {
     seedProvider(8106, 3);
     desiredByTenant.set(testTenantId(8106), seats(3));
