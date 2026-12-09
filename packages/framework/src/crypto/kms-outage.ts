@@ -3,6 +3,10 @@ import { KeyAlreadyExistsError, KeyErasedError, KeyNotFoundError } from "./kms-a
 
 export const ENCRYPTION_UNAVAILABLE_CODE = "encryption_unavailable";
 
+export function isEncryptionUnavailable(e: unknown): boolean {
+  return e instanceof Error && "code" in e && e.code === ENCRYPTION_UNAVAILABLE_CODE;
+}
+
 // The key store failed (database, Key Manager, network), so nothing could be encrypted or decrypted.
 // A caller retries later: the outage says nothing about the record it was writing.
 export class EncryptionUnavailableError extends KumikoError {

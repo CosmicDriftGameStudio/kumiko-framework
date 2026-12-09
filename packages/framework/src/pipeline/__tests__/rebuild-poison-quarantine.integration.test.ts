@@ -114,6 +114,7 @@ const poisonProjection: ProjectionDefinition = {
     "poison-item.created": defineApply<ItemPayload>(async (event, tx) => {
       await applyOrPoison(tx, "read_poison_counter", event.payload, event.tenantId);
     }),
+    "poison-item.updated": defineApply<Record<string, unknown>>(async () => {}),
   },
 };
 
@@ -263,6 +264,36 @@ describe("rebuildProjection — quarantine mode", () => {
 
     const gone = await replayRebuildDeadLetter(stack.db, stack.registry, letter.id);
     expect(gone.ok).toBe(false);
+  });
+
+  test("replay of an old event is refused while later subscribed events exist, unless forced", async () => {
+    const created = await executor.create({ groupId: GROUP, name: POISON_JS }, admin, tdb);
+    if (!created.isSuccess) throw new Error("create failed");
+    await executor.update({ id: created.data.id, changes: { name: "renamed" } }, admin, tdb, {
+      skipOptimisticLock: true,
+    });
+    poisonArmed = true;
+    await rebuildProjection(PROJECTION, {
+      db: stack.db,
+      registry: stack.registry,
+      errorPolicy: { skipApplyErrors: true },
+    });
+    poisonArmed = false;
+    const [letter] = await listRebuildDeadLetters(stack.db, { projectionName: PROJECTION });
+    if (letter === undefined) throw new Error("expected one dead letter");
+
+    const refused = await replayRebuildDeadLetter(stack.db, stack.registry, letter.id);
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) {
+      expect(refused.error).toContain("Full rebuild needed");
+      expect(refused.error).toContain(PROJECTION);
+    }
+    expect(await listRebuildDeadLetters(stack.db)).toHaveLength(1);
+
+    expect(
+      await replayRebuildDeadLetter(stack.db, stack.registry, letter.id, { force: true }),
+    ).toEqual({ ok: true });
+    expect(await listRebuildDeadLetters(stack.db)).toHaveLength(0);
   });
 
   test("a KMS outage during apply aborts the rebuild instead of being quarantined", async () => {

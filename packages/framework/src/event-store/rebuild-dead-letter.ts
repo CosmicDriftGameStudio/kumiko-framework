@@ -117,10 +117,13 @@ export type ReplayDeadLetterResult =
 // the log (not from the payload copy, which a scrub may have dropped), upcast, and applied to the
 // live projection table inside one transaction together with the removal of its dead-letter row.
 // A failing apply rolls the transaction back, so the entry stays and the error is returned.
+// A single old event applied after newer events of the same aggregate would overwrite the newer
+// state (updated/deleted), so that case is refused unless `force` is set.
 export async function replayRebuildDeadLetter(
   db: DbConnection,
   registry: Registry,
   deadLetterId: bigint,
+  options: { readonly force?: boolean } = {},
 ): Promise<ReplayDeadLetterResult> {
   const { selectMany, deleteMany } = await import("../db/query.ts");
   const [letter] = await selectMany<RebuildDeadLetterRow>(db, rebuildDeadLetterTable, {
@@ -142,6 +145,9 @@ export async function replayRebuildDeadLetter(
             if (stored === undefined) {
               throw new Error(`event ${letter.eventId} no longer exists in the event log`);
             }
+            if (options.force !== true) {
+              assertNoNewerSubscribedEvents(registry, letter.projectionName, stream, stored);
+            }
             const event = await upcastStoredEvent(stored, registry.getEventUpcasters(), {
               db: tx,
               tenantId,
@@ -161,6 +167,23 @@ export async function replayRebuildDeadLetter(
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
+}
+
+function assertNoNewerSubscribedEvents(
+  registry: Registry,
+  projectionName: string,
+  stream: readonly StoredEvent[],
+  stored: StoredEvent,
+): void {
+  const applyMap =
+    registry.getAllProjections().get(projectionName)?.apply ??
+    registry.getAllMultiStreamProjections().get(projectionName)?.apply ??
+    {};
+  const newer = stream.filter((e) => e.version > stored.version && e.type in applyMap);
+  if (newer.length === 0) return;
+  throw new Error(
+    `aggregate ${stored.aggregateId} has ${newer.length} later event(s) that "${projectionName}" applies; replaying the old event alone would overwrite the newer state. Full rebuild needed: kumiko project rebuild ${projectionName} (or replay with --force to accept that)`,
+  );
 }
 
 async function applyToProjection(

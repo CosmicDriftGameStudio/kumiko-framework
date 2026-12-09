@@ -1,6 +1,6 @@
 /// <reference types="temporal-polyfill/global" preserve="true" />
 import type { ProjectionDefinition } from "@cosmicdrift/kumiko-types/projection";
-import { ENCRYPTION_UNAVAILABLE_CODE } from "../crypto/index.ts";
+import { isEncryptionUnavailable } from "../crypto/index.ts";
 import type { DbConnection, DbTx } from "../db/connection.ts";
 import { executorManagedEntitySourceOf } from "../db/executor-managed-tables.ts";
 import {
@@ -48,10 +48,6 @@ import type { Meter } from "../observability/types/metric.ts";
 import { projectionStateTable } from "./projection-state.ts";
 
 const log = createFallbackLogger("kumiko:projection-rebuild");
-
-function isEncryptionUnavailable(e: unknown): boolean {
-  return e instanceof Error && "code" in e && e.code === ENCRYPTION_UNAVAILABLE_CODE;
-}
 
 // Events replayed per catch-up batch. Each batch is a fresh READ COMMITTED
 // SELECT, so a batch shorter than this means the currently-committed tail is

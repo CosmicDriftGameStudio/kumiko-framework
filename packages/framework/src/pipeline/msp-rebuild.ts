@@ -1,4 +1,4 @@
-import { ENCRYPTION_UNAVAILABLE_CODE } from "../crypto/index.ts";
+import { isEncryptionUnavailable } from "../crypto/index.ts";
 import type { DbConnection, DbTx } from "../db/connection.ts";
 import {
   markConsumerRebuildFailed,
@@ -259,7 +259,7 @@ async function replayMultiStreamProjectionIntoShadow(
                 });
               } catch (e) {
                 // Transient KMS outage, not a property of the event: abort instead of quarantining.
-                if (e instanceof Error && "code" in e && e.code === ENCRYPTION_UNAVAILABLE_CODE) {
+                if (isEncryptionUnavailable(e)) {
                   throw e;
                 }
                 skipped.push({ event: storedEvent, error: e });

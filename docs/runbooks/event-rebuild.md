@@ -90,8 +90,12 @@ stays as it was and `project status <name>` shows `failed` with the error. Two w
    [dead-letter](./dead-letter.md). A KMS outage (`encryption_unavailable`) is not quarantined:
    it aborts the rebuild so a healthy event is not dead-lettered. Skipped events are counted in
    `kumiko_projection_rebuild_events_skipped_total` and logged as a warning; alert on any increase.
-   There is no CLI to list the rows or replay one of them yet: query `kumiko_rebuild_dead_letters`
-   directly and rebuild the projection again once the cause is fixed.
+   `bun kumiko project dead-letters [<projection>]` lists the rows. After fixing the apply,
+   `bun kumiko project dead-letters replay <id>` re-reads the event from the log and applies it to the
+   live table; the row is removed on success. A single old event overwrites newer state when the
+   aggregate has later events the projection applies, so the replay is refused with "full rebuild
+   needed" in that case: rebuild the projection instead, or pass `--force` to accept the overwrite.
+   A PII scrub blanks the payload copy in the row but keeps the row, so the entry stays replayable.
 
 ## 4. After the rebuild
 

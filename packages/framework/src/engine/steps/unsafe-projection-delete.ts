@@ -40,9 +40,13 @@ defineStep<UnsafeProjectionDeleteArgs, void>({
   run: async (args, ctx: PipelineCtx) => {
     assertProjectionStepTarget(args.table, "unsafeProjectionDelete");
     const resolvedWhere = resolveRequired(args.where, ctx);
-    // Without RLS a where lacking tenantId would reach the rows of every tenant.
+    // Without RLS a where lacking tenantId would reach the rows of every tenant. A system-mode
+    // connection keeps the tenant of its scope but may delete across tenants on purpose, so it is
+    // not narrowed.
     const where =
-      hasFieldProperty(args.table, "tenantId") && resolvedWhere["tenantId"] === undefined
+      ctx.db.mode !== "system" &&
+      hasFieldProperty(args.table, "tenantId") &&
+      resolvedWhere["tenantId"] === undefined
         ? { ...resolvedWhere, tenantId: ctx.db.tenantId }
         : resolvedWhere;
     // The `unsafe*`-step IS the sanctioned direct projection write — it exists

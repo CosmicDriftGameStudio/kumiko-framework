@@ -14,7 +14,7 @@ function isProjectSubcommand(value: string | undefined): value is ProjectSubcomm
 export const projectCommand: CliCommand = {
   id: "project",
   description: "Manage projections (list | status <name> | rebuild <name>)",
-  help: "Reads kumiko.config.ts in cwd, builds the registry, dispatches against the\nprojection-state table in DATABASE_URL.\n\nSubcommands:\n  list                 List all projections and their state\n  status <name>        Show detail state for one projection\n  rebuild <name> [--allow-plaintext-pii <reason>]\n                       Full rebuild + report; needs the crypto env for PII apps\n  dead-letters [<projection>]\n                       List events quarantined by a skipApplyErrors rebuild\n  dead-letters replay <id>\n                       Re-apply one quarantined event after the fix; the entry is removed on success",
+  help: "Reads kumiko.config.ts in cwd, builds the registry, dispatches against the\nprojection-state table in DATABASE_URL.\n\nSubcommands:\n  list                 List all projections and their state\n  status <name>        Show detail state for one projection\n  rebuild <name> [--allow-plaintext-pii <reason>]\n                       Full rebuild + report; needs the crypto env for PII apps\n  dead-letters [<projection>]\n                       List events quarantined by a skipApplyErrors rebuild\n  dead-letters replay <id> [--force]\n                       Re-apply one quarantined event after the fix; the entry is removed on success.\n                       Refused while the aggregate has later events this projection applies\n                       (full rebuild needed); --force overrides that",
   run: async (ctx) => {
     const sub = ctx.argv[0];
     const rest = parseArgs(ctx.argv.slice(1));
@@ -89,7 +89,7 @@ export const projectCommand: CliCommand = {
             case "rebuild":
               return await rebuildOne(ctx, db, arg, registry, rebuildProjection);
             case "dead-letters":
-              return await deadLetters(ctx, db, registry, rest.positional);
+              return await deadLetters(ctx, db, registry, rest.positional, rest.flags.has("force"));
           }
         },
       );
@@ -217,6 +217,7 @@ async function deadLetters(
   db: import("@cosmicdrift/kumiko-framework/db").DbConnection,
   registry: ReturnType<typeof import("@cosmicdrift/kumiko-framework/engine").createRegistry>,
   positional: readonly string[],
+  force: boolean,
 ): Promise<number> {
   const { listRebuildDeadLetters, replayRebuildDeadLetter } = await import(
     "@cosmicdrift/kumiko-framework/event-store"
@@ -225,11 +226,11 @@ async function deadLetters(
     const idArg = positional[1];
     if (!idArg || !/^\d+$/.test(idArg)) {
       ctx.out.err("");
-      ctx.out.err("  Usage: kumiko project dead-letters replay <id>");
+      ctx.out.err("  Usage: kumiko project dead-letters replay <id> [--force]");
       ctx.out.err("");
       return 1;
     }
-    const result = await replayRebuildDeadLetter(db, registry, BigInt(idArg));
+    const result = await replayRebuildDeadLetter(db, registry, BigInt(idArg), { force });
     ctx.out.log("");
     if (!result.ok) {
       ctx.out.err(`  ✗ Replay of dead letter ${idArg} failed, entry kept: ${result.error}`);

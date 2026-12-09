@@ -4,6 +4,7 @@ import {
   type TestStack,
   unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
+import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import {
   decryptPiiFieldValues,
   encryptPiiValueForSubject,
@@ -330,7 +331,7 @@ describe("scrubEventPayloadFields", () => {
     expect(await loadLatestSnapshot(stack.db, contact.id, TestUsers.user.tenantId)).toBeNull();
   });
 
-  test("drops the dead-letter copies of the scrubbed aggregate's payload", async () => {
+  test("blanks the dead-letter payload copies of the scrubbed aggregate and keeps the rows", async () => {
     const contact = await create("Kim", "leak: kim@example.com");
     const [event] = await loadAggregate(stack.db, contact.id, TestUsers.user.tenantId);
     if (event === undefined) throw new Error("expected the created event");
@@ -351,18 +352,19 @@ describe("scrubEventPayloadFields", () => {
       shouldScrub: (_value, candidate) => candidate.aggregateId === contact.id,
     });
 
-    expect(
-      await asRawClient(stack.db).unsafe(
-        `SELECT 1 FROM "kumiko_rebuild_dead_letters" WHERE "aggregate_id" = $1`,
-        [contact.id],
-      ),
-    ).toHaveLength(0);
-    expect(
-      await asRawClient(stack.db).unsafe(
-        `SELECT 1 FROM "kumiko_upcaster_dead_letters" WHERE "aggregate_id" = $1`,
-        [contact.id],
-      ),
-    ).toHaveLength(0);
+    const rebuildRows = await asRawClient(stack.db).unsafe(
+      `SELECT "payload", "event_id" FROM "kumiko_rebuild_dead_letters" WHERE "aggregate_id" = $1`,
+      [contact.id],
+    );
+    expect(rebuildRows).toHaveLength(1);
+    expect(propertyOf(rebuildRows[0], "payload")).toEqual({});
+    expect(propertyOf(rebuildRows[0], "event_id")).toBe(event.id);
+    const upcasterRows = await asRawClient(stack.db).unsafe(
+      `SELECT "original_payload" FROM "kumiko_upcaster_dead_letters" WHERE "aggregate_id" = $1`,
+      [contact.id],
+    );
+    expect(upcasterRows).toHaveLength(1);
+    expect(propertyOf(upcasterRows[0], "original_payload")).toEqual({});
   });
 
   test("an event type that is not a lifecycle event is scrubbed on the whole payload", async () => {

@@ -286,7 +286,7 @@ async function applyEntityEventInScope(
       )) {
         const field = entity.fields[key];
         // Historical events can carry fields since removed from the entity; the same filter
-        // runs live and on replay, and the executor drops unknown keys before they reach the event.
+        // runs live and on replay; the executor rejects unknown keys of a new write, so they never reach the event.
         // Base/soft-delete columns (insertedById, deletedAt, ...) are table
         // columns without an entity field and must still be applied.
         if (field === undefined && !(key in table)) continue;

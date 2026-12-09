@@ -79,6 +79,25 @@ describe("unsafeProjectionDelete run", () => {
     expect(params).toContain(testTenantId(1));
   });
 
+  it("leaves a where without tenantId untouched on a system-mode connection", async () => {
+    const stepDef = getStep("unsafeProjectionDelete");
+    const systemCtx = {
+      ...mockCtx,
+      db: createTenantDb({
+        db: rawDb,
+        tenantId: testTenantId(1),
+        mode: "system",
+        reason: "test: cross-tenant projection purge",
+      }),
+    } as unknown as PipelineCtx;
+
+    await stepDef!.run({ table: testTable, where: { label: "x" } }, systemCtx);
+
+    const [sqlText, params] = unsafeMock.mock.calls[0]!;
+    expect(sqlText).not.toMatch(/"tenant_id"/);
+    expect(params).toEqual(["x"]);
+  });
+
   it("rejects an r.entity table at run time", async () => {
     const stepDef = getStep("unsafeProjectionDelete");
     const entityTable = buildEntityTable(

@@ -26,6 +26,9 @@ import { perCommandNestedDenied } from "./handler-context-phase-denials.ts";
 import type { HandlerContextScope } from "./handler-context-scope.ts";
 import { createGatedIdentitySwitch } from "./system-identity-switch.ts";
 
+// Once per (handler, target): a hot post-commit handler would otherwise log on every call.
+const postCommitWriteWarned = new Set<string>();
+
 export type CommitSinks = {
   readonly bridgeSink: AfterCommitHook[];
   readonly hasLiveCommitSink: boolean;
@@ -138,10 +141,14 @@ export function buildDispatchFacet(
       // Post-commit writes have no retry or dead-letter: a failure or crash loses the follow-up
       // write while the first aggregate stays committed. Derived state belongs in inTransaction
       // hooks or an event-triggered job.
-      createFallbackLogger("dispatcher", ctx.appContext.log).warn(
-        "ctx.dispatch.write in a post-commit context can be lost on failure or crash",
-        { handler: type, target: targetType },
-      );
+      const warnKey = `${type}\u0000${targetType}`;
+      if (!postCommitWriteWarned.has(warnKey)) {
+        postCommitWriteWarned.add(warnKey);
+        createFallbackLogger("dispatcher", ctx.appContext.log).warn(
+          "ctx.dispatch.write in a post-commit context can be lost on failure or crash",
+          { handler: type, target: targetType },
+        );
+      }
     }
     return transactionScope === "inTransaction"
       ? executeNestedWriteInSavepoint(asUser, targetType, payload)

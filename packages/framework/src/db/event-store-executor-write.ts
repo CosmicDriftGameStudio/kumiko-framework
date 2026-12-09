@@ -175,7 +175,7 @@ export function createWriteVerbs(
   const {
     assertTenantAllowedOnGlobalEntity,
     assertTenantKeyStaysInStreamTenant,
-    onlyEntityColumns,
+    assertOnlyEntityColumns,
     resolveVerbChanges,
     fieldApprovalFailure,
     assertChangesKeepId,
@@ -485,7 +485,7 @@ export function createWriteVerbs(
     db: TenantDb,
     options: ExecutorCreateOptions | undefined,
   ): Promise<WriteFailure | PreparedCreate> {
-    const payload = onlyEntityColumns(submittedPayload);
+    const payload = assertOnlyEntityColumns("create", submittedPayload);
     assertTenantAllowedOnGlobalEntity("create", "payload.tenantId", payload["tenantId"]);
     const streamTenantId = options?.streamTenantId;
     assertTenantKeyStaysInStreamTenant(
@@ -705,7 +705,7 @@ export function createWriteVerbs(
     const handles = await resolveFileHandles(
       entity,
       entityName,
-      onlyEntityColumns(payload.changes),
+      assertOnlyEntityColumns("update", payload.changes),
       db,
       user,
     );

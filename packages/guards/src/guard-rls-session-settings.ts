@@ -237,6 +237,15 @@ const STORE_WRITE_RES = [
     String.raw`\bTRUNCATE\s+(?:TABLE\s+)?(?:ONLY\s+)?(?:${NAME}\s*,\s*)*${STORE_TABLE}`,
     "i",
   ),
+  new RegExp(
+    String.raw`\bDROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:${NAME}\s*,\s*)*${STORE_TABLE}`,
+    "i",
+  ),
+  new RegExp(String.raw`\bCOPY\s+${STORE_TABLE}[^;]*?\bFROM\b`, "i"),
+  new RegExp(
+    String.raw`\bALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?${STORE_TABLE}[^;]*?\b(?:DISABLE\s+TRIGGER|DROP\s+CONSTRAINT)\b`,
+    "i",
+  ),
 ];
 // Extra read grant of the framework (render-rls-ddl.ts SYSTEM_TENANT_READ_POLICY); dropping it only
 // narrows access, and generated migrations drop it for good when a table stops using it.
@@ -279,11 +288,14 @@ export function findMigrationHazards(sql: string, rel: string) {
       });
     }
   }
-  const created = new Set(
-    pairsOf(CREATE_POLICY_RE, statements).map((policy) => `${policy.first}@${policy.second}`),
-  );
+  const creates = pairsOf(CREATE_POLICY_RE, statements);
   for (const drop of pairsOf(DROP_POLICY_RE, statements)) {
-    if (drop.first === NARROWING_POLICY || created.has(`${drop.first}@${drop.second}`)) continue;
+    // The create must come after the drop; a create before it is dropped again.
+    const recreated = creates.some(
+      (create) =>
+        create.first === drop.first && create.second === drop.second && create.line > drop.line,
+    );
+    if (drop.first === NARROWING_POLICY || recreated) continue;
     found.push({
       line: drop.line,
       message: `[migration-rls-weakening] DROP POLICY ${drop.first} ON ${drop.second} without a CREATE POLICY of the same name in this migration`,

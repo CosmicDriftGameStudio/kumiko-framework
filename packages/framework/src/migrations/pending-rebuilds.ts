@@ -12,8 +12,8 @@
 // rebuilds through `runPendingRebuilds`.
 
 import { type DbConnection, type DbRunner, openUnboundedSiblingPool } from "../db/connection.ts";
-import { instant, table as pgTable, sql, text } from "../db/dialect.ts";
 import { MIGRATION_ADVISORY_LOCK_KEY } from "../db/migrate-runner.ts";
+import { pendingRebuildsTable } from "../db/pending-rebuilds-table.ts";
 import { acquireNamespacedAdvisoryLock } from "../db/queries/advisory-lock.ts";
 import { deleteMany, selectMany, upsertOnConflict } from "../db/query.ts";
 import { readRebuildMarker } from "../db/rebuild-marker.ts";
@@ -28,11 +28,7 @@ import type { RebuildResult } from "../pipeline/projection-rebuild.ts";
 
 import { buildProjectionTableIndex } from "./projection-table-index.ts";
 
-export const pendingRebuildsTable = pgTable("kumiko_pending_rebuilds", {
-  tableName: text("table_name").primaryKey(),
-  migrationId: text("migration_id").notNull(),
-  queuedAt: instant("queued_at", { precision: 3 }).notNull().default(sql`now()`),
-});
+export { pendingRebuildsTable };
 
 const PENDING_REBUILDS_DDL_LOCK_KEY = "kumiko_pending_rebuilds:ddl";
 const SIBLING_POOL_CLOSE_TIMEOUT_SECONDS = 5;

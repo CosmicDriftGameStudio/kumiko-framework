@@ -117,8 +117,20 @@ describe("admin-api plugin", () => {
     ].join("\n"),
   });
 
-  test("flags appendRaw and appendRawBatch, also through an import alias", () => {
-    expect(lineNumbers(findings, "a.ts")).toEqual([1, 2, 4, 6]);
+  test("flags appendRaw and appendRawBatch calls", () => {
+    expect(lineNumbers(findings, "a.ts")).toEqual([1, 2]);
+  });
+
+  test("flags the by-name import and re-export from the event-store module, not from other libraries", () => {
+    const imports = lintWithPlugin("admin-api", {
+      "b.ts": [
+        'import { appendRaw as viaAlias } from "@cosmicdrift/kumiko-framework/event-store/admin-api";',
+        'import { appendRawBatch as batch } from "../event-store/admin-api";',
+        'import { appendRaw } from "other-lib";',
+        'export { appendRaw } from "@cosmicdrift/kumiko-framework/event-store/admin-api";',
+      ].join("\n"),
+    });
+    expect(lineNumbers(imports, "b.ts")).toEqual([1, 2, 4]);
   });
 });
 
@@ -162,8 +174,35 @@ describe("restricted-event-store-appenders plugin", () => {
     ].join("\n"),
   });
 
-  test("flags bare calls of the raw primitives and aliased imports, not ctx.events.append or member calls", () => {
-    expect(lineNumbers(findings, "a.ts")).toEqual([1, 2, 3, 7, 9]);
+  test("flags bare calls of the raw primitives, not ctx.events.append or member calls", () => {
+    expect(lineNumbers(findings, "a.ts")).toEqual([1, 2, 3]);
+  });
+
+  test("flags by-name imports and re-exports from the event-store module, even aliased, not from other libraries", () => {
+    const imports = lintWithPlugin("restricted-event-store-appenders", {
+      "b.ts": [
+        'import { append as sneakyAppend } from "@cosmicdrift/kumiko-framework/event-store";',
+        'import { archiveStream as sneakyArchive } from "../event-store/index";',
+        'import { append } from "other-lib";',
+        'import { append as formAppend } from "form-data-helpers";',
+        'export { transferAggregateStreams } from "@cosmicdrift/kumiko-framework/event-store";',
+        'import { getStreamVersion } from "@cosmicdrift/kumiko-framework/event-store";',
+      ].join("\n"),
+    });
+    expect(lineNumbers(imports, "b.ts")).toEqual([1, 2, 5]);
+  });
+
+  test("flags a namespace import of the event-store module, which would hide es.append(...)", () => {
+    const imports = lintWithPlugin("restricted-event-store-appenders", {
+      "c.ts": [
+        'import * as es from "@cosmicdrift/kumiko-framework/event-store";',
+        'import * as store from "../event-store/index";',
+        'import * as fs from "node:fs";',
+        "await es.append(db, args);",
+        "form.append(key, value);",
+      ].join("\n"),
+    });
+    expect(lineNumbers(imports, "c.ts")).toEqual([1, 2]);
   });
 });
 

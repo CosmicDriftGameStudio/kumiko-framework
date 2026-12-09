@@ -265,6 +265,35 @@ describe("RLS-Session-Settings Guard: migration hazards", () => {
     expect(messagesOf(sql)).toHaveLength(1);
   });
 
+  test("a CREATE POLICY before the DROP does not restore it", () => {
+    const sql = ['CREATE POLICY "p" ON "t" FOR ALL USING (true);', 'DROP POLICY "p" ON "t";'].join(
+      "\n",
+    );
+    expect(findMigrationHazards(sql, MIGRATION).map((f) => f.line)).toEqual([2]);
+  });
+
+  test("flags DROP TABLE, COPY FROM and ALTER TABLE DISABLE TRIGGER / DROP CONSTRAINT on the store tables", () => {
+    const sql = [
+      "DROP TABLE IF EXISTS kumiko_events CASCADE;",
+      "COPY \"kumiko_snapshots\" (id) FROM '/tmp/x.csv';",
+      "ALTER TABLE kumiko_archived_streams DISABLE TRIGGER ALL;",
+      "ALTER TABLE ONLY public.kumiko_events DROP CONSTRAINT events_pkey;",
+    ].join("\n");
+    const found = findMigrationHazards(sql, MIGRATION);
+    expect(found.map((f) => f.line)).toEqual([1, 2, 3, 4]);
+    expect(found.every((f) => f.message.startsWith("[migration-store-write]"))).toBe(true);
+  });
+
+  test("other DDL on the store tables stays allowed", () => {
+    const sql = [
+      "ALTER TABLE kumiko_events ADD COLUMN extra integer;",
+      "DROP TABLE kumiko_events_old;",
+      "COPY kumiko_events TO '/tmp/x.csv';",
+      "DROP INDEX events_load_idx;",
+    ].join("\n");
+    expect(messagesOf(sql)).toEqual([]);
+  });
+
   test("dropping the extra system read policy for good only narrows access", () => {
     expect(messagesOf('DROP POLICY IF EXISTS "kumiko_system_tenant_read" ON "a";')).toEqual([]);
   });

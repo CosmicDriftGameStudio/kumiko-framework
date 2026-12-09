@@ -137,20 +137,22 @@ describe("executor keeps foreign tenant and unknown keys out of the event", () =
     expect((await rowOf(String(created.data.id)))?.tenantId).toBe(admin.tenantId);
   });
 
-  test("keys that are neither fields nor columns never reach the stored event", async () => {
-    const created = await crud.create({ title: "x", bogusKey: "y" }, admin, tdb);
+  test("keys that are neither fields nor columns are rejected and no event is written", async () => {
+    await expect(crud.create({ title: "x", bogusKey: "y" }, admin, tdb)).rejects.toThrow(
+      /bogusKey/,
+    );
+
+    const created = await crud.create({ title: "x" }, admin, tdb);
     if (!created.isSuccess) throw new Error("create failed");
     const id = String(created.data.id);
-    const updated = await crud.update(
-      { id: created.data.id, version: 1, changes: { title: "z", otherBogus: 1 } },
-      admin,
-      tdb,
-    );
-    expect(updated.isSuccess).toBe(true);
+    await expect(
+      crud.update(
+        { id: created.data.id, version: 1, changes: { title: "z", otherBogus: 1 } },
+        admin,
+        tdb,
+      ),
+    ).rejects.toThrow(/otherBogus/);
 
-    const [createdPayload] = await payloadsOf(id, "keyed-note.created");
-    const [updatedPayload] = await payloadsOf(id, "keyed-note.updated");
-    expect(createdPayload).not.toHaveProperty("bogusKey");
-    expect(updatedPayload?.["changes"]).not.toHaveProperty("otherBogus");
+    expect(await payloadsOf(id, "keyed-note.updated")).toHaveLength(0);
   });
 });

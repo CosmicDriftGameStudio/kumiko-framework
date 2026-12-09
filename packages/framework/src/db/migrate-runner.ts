@@ -19,6 +19,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import type { DbConnection, DbRunner } from "./connection.ts";
+import { pendingRebuildsCreateStatement } from "./pending-rebuilds-table.ts";
 import { isLockNotAvailable } from "./pg-error.ts";
 import { applyRowLevelSecurityScope } from "./queries/rls-scope.ts";
 import {
@@ -61,9 +62,6 @@ export type RunMigrationsOptions = {
   readonly rebuildTablesFor?: (migrationId: string) => readonly string[];
 };
 
-// Mirrors pendingRebuildsTable (migrations/pending-rebuilds.ts); the runner cannot import it
-// (migrations/ depends on db/) and needs the queue inside the migration transaction.
-const PENDING_REBUILDS_DDL = `CREATE TABLE IF NOT EXISTS "kumiko_pending_rebuilds" ("table_name" text PRIMARY KEY, "migration_id" text NOT NULL, "queued_at" timestamptz(3) NOT NULL DEFAULT now())`;
 const QUEUE_PENDING_REBUILD_SQL = `INSERT INTO "kumiko_pending_rebuilds" ("table_name", "migration_id") VALUES ($1, $2) ON CONFLICT ("table_name") DO UPDATE SET "migration_id" = EXCLUDED."migration_id"`;
 
 export class MigrationLockTimeoutError extends Error {
@@ -378,7 +376,7 @@ export async function runMigrations(
           ]);
           const rebuildTables = options.rebuildTablesFor?.(m.id) ?? [];
           if (rebuildTables.length > 0) {
-            await conn.unsafe(PENDING_REBUILDS_DDL);
+            await conn.unsafe(pendingRebuildsCreateStatement());
             for (const tableName of rebuildTables) {
               await conn.unsafe(QUEUE_PENDING_REBUILD_SQL, [tableName, m.id]);
             }

@@ -5,6 +5,7 @@ import { deleteMany } from "../db/query.ts";
 import { runInSystemRowLevelSecurityScope } from "../db/row-level-security-scope.ts";
 import { tableExists } from "../db/schema-inspection.ts";
 import { withExecutorManagedWrites } from "../db/tenant-db.ts";
+import { groupStreamIds } from "./group-stream-ids.ts";
 import { snapshotsTable } from "./snapshot.ts";
 
 // Snapshots are rebuildable copies of an aggregate's folded state and may hold the decrypted
@@ -29,22 +30,15 @@ export async function deleteSnapshotsReachingSubject(
            FROM kumiko_events WHERE payload::text LIKE $1`,
         [`%${subjectCiphertextLikePattern(subjectKey)}`],
       );
-      const idsByStream = new Map<
-        string,
-        { tenantId: string; aggregateType: string; aggregateId: string[] }
-      >();
-      for (const stream of streams) {
-        const key = `${stream.tenant_id}\u0000${stream.aggregate_type}`;
-        const group = idsByStream.get(key) ?? {
+      const managed = withExecutorManagedWrites(db);
+      const groups = groupStreamIds(
+        streams.map((stream) => ({
           tenantId: stream.tenant_id,
           aggregateType: stream.aggregate_type,
-          aggregateId: [],
-        };
-        group.aggregateId.push(stream.aggregate_id);
-        idsByStream.set(key, group);
-      }
-      const managed = withExecutorManagedWrites(db);
-      for (const scope of idsByStream.values()) {
+          aggregateId: stream.aggregate_id,
+        })),
+      );
+      for (const scope of groups) {
         await deleteMany(managed, snapshotsTable, scope);
       }
     },

@@ -62,12 +62,22 @@ export function createWriteGuards({
     });
   }
 
-  // Keys that are neither entity fields nor table columns would sit in the stored event, get
-  // dropped live and be applied on rebuild once a field of that name appears.
-  function onlyEntityColumns(values: Record<string, unknown>): Record<string, unknown> {
-    return Object.fromEntries(
-      Object.entries(values).filter(([key]) => key in entity.fields || key in table),
+  // A key that is neither entity field nor table column would sit in the stored event, be dropped
+  // by the live projection and applied on rebuild once a field of that name appears. Throwing keeps
+  // a typo in a hook or job loud instead of a silent success without the field.
+  function assertOnlyEntityColumns(
+    verb: "create" | "update",
+    values: Record<string, unknown>,
+  ): Record<string, unknown> {
+    const unknownKeys = Object.keys(values).filter(
+      (key) => !(key in entity.fields || key in table),
     );
+    if (unknownKeys.length > 0) {
+      throw new InternalError({
+        message: `${entityName}.${verb}: unknown keys [${unknownKeys.join(", ")}] are neither fields nor columns.`,
+      });
+    }
+    return values;
   }
 
   function resolveVerbChanges(
@@ -136,7 +146,7 @@ export function createWriteGuards({
   return {
     assertTenantAllowedOnGlobalEntity,
     assertTenantKeyStaysInStreamTenant,
-    onlyEntityColumns,
+    assertOnlyEntityColumns,
     resolveVerbChanges,
     fieldApprovalFailure,
     assertChangesKeepId,

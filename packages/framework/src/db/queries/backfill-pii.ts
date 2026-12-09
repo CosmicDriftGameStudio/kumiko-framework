@@ -99,7 +99,7 @@ import { tableExists } from "../schema-inspection.ts";
 import { quoteIdent } from "../sql-identifier.ts";
 import { withoutStatementTimeout } from "../statement-timeout.ts";
 import { projectionRowToCamel, resolveOwnerSubject } from "./backfill-pii-owner-resolution.ts";
-import { deleteDeadLetterCopiesOfAggregates } from "./event-store-payload-scrub.ts";
+import { blankDeadLetterPayloadsOfAggregates } from "./event-store-payload-scrub.ts";
 import { toPostgresArrayLiteral } from "./postgres-array-literal.ts";
 
 const LIFECYCLE_VERBS = ["created", "updated", "deleted", "restored", "forgotten"] as const;
@@ -406,7 +406,7 @@ export async function backfillEventPiiEncryptionBatch(
     );
     result.deletedSnapshots = deleted.length;
     // Dead letters hold copies of the plaintext payload too.
-    await deleteDeadLetterCopiesOfAggregates(db, [...touchedAggregates]);
+    await blankDeadLetterPayloadsOfAggregates(db, [...touchedAggregates]);
   }
 
   return {

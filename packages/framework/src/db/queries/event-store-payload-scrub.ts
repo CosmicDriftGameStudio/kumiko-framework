@@ -48,31 +48,34 @@ export async function deleteSnapshotsOfAggregates(
     `DELETE FROM "kumiko_snapshots" WHERE "aggregate_id" = ANY($1::uuid[]) RETURNING "aggregate_id"`,
     [toPostgresArrayLiteral([...aggregateIds])],
   );
-  await deleteDeadLetterCopiesOfAggregates(db, aggregateIds);
+  await blankDeadLetterPayloadsOfAggregates(db, aggregateIds);
   return deleted.length;
 }
 
 // Dead letters copy the event payload (rebuild.payload, upcaster.original_payload). After a
-// scrub or PII backfill they would keep the old plaintext, so they are dropped with the snapshots;
-// the event itself stays in kumiko_events and a replay re-reads it from there. Both tables are
-// created lazily.
-export async function deleteDeadLetterCopiesOfAggregates(
+// scrub or PII backfill they would keep the old plaintext, so the copy is blanked while the row
+// (event id, error, projection) stays as the quarantine record; a replay re-reads the event from
+// kumiko_events. Both tables are created lazily.
+export async function blankDeadLetterPayloadsOfAggregates(
   db: DbRunner,
   aggregateIds: readonly string[],
 ): Promise<number> {
-  let deleted = 0;
-  for (const tableName of DEAD_LETTER_TABLE_NAMES) {
+  let blanked = 0;
+  for (const { tableName, payloadColumn } of DEAD_LETTER_PAYLOAD_COLUMNS) {
     if (!(await tableExists(db, tableName))) continue;
     const rows = await asRawClient(db).unsafe(
-      `DELETE FROM "${tableName}" WHERE "aggregate_id" = ANY($1::text[]) RETURNING "id"`,
+      `UPDATE "${tableName}" SET "${payloadColumn}" = '{}'::jsonb WHERE "aggregate_id" = ANY($1::text[]) RETURNING "id"`,
       [toPostgresArrayLiteral([...aggregateIds])],
     );
-    deleted += rows.length;
+    blanked += rows.length;
   }
-  return deleted;
+  return blanked;
 }
 
-const DEAD_LETTER_TABLE_NAMES = ["kumiko_rebuild_dead_letters", "kumiko_upcaster_dead_letters"];
+const DEAD_LETTER_PAYLOAD_COLUMNS = [
+  { tableName: "kumiko_rebuild_dead_letters", payloadColumn: "payload" },
+  { tableName: "kumiko_upcaster_dead_letters", payloadColumn: "original_payload" },
+];
 
 // Returns the number of events whose header carried the key; with dryRun nothing is written.
 export async function removeEventHeaderKey(
