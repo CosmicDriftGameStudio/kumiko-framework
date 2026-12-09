@@ -101,6 +101,22 @@ export function isHttpOrSameOriginUrl(value: unknown): value is string {
   return isHttpUrl(value) || (typeof value === "string" && isSameOriginPath(value));
 }
 
+const FILE_ROUTE_PREFIX = "/api/files/";
+
+// An <img> fetch carries the viewer's cookies, so row data may only point it at the read-only file
+// routes of this origin, never at an arbitrary same-origin GET. Resolving first folds "/api/files/../x".
+export function isSameOriginFileUrl(value: string): boolean {
+  return (
+    isSameOriginPath(value) &&
+    new URL(value, SAME_ORIGIN_PROBE).pathname.startsWith(FILE_ROUTE_PREFIX)
+  );
+}
+
+/** True for an absolute http(s) URL or a same-origin file link; for image elements built from row data. */
+export function isHttpOrSameOriginFileUrl(value: unknown): value is string {
+  return isHttpUrl(value) || (typeof value === "string" && isSameOriginFileUrl(value));
+}
+
 export function isSafeHref(href: string): boolean {
   const trimmed = stripControlChars(decodeHtmlEntities(href)).toLowerCase();
   if (!/^[a-z][a-z0-9+.-]*:/.test(trimmed)) return true;

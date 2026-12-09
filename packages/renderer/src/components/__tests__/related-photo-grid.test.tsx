@@ -30,6 +30,11 @@ describe("RelatedPhotoGrid image URLs", () => {
     expect(container.querySelector("img")?.getAttribute("src")).toBe("/api/files/link/abc");
   });
 
+  test("a same-origin path outside the file routes does not reach an image element", () => {
+    const { container } = renderGrid(["/api/auth/logout"]);
+    expect(container.querySelector("img")).toBeNull();
+  });
+
   test("a protocol-relative URL does not reach an image element", () => {
     const { container } = renderGrid(["//evil.test/x.png"]);
     expect(container.querySelector("img")).toBeNull();
