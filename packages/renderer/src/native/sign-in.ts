@@ -1,5 +1,5 @@
 import { type FetchLike, LOCALE_HEADER_NAME } from "../live/index.ts";
-import type { NativeSession } from "./native-session.ts";
+import { identityOf, type NativeSession } from "./native-session.ts";
 
 export type SignInOutcome =
   | { readonly kind: "signed-in"; readonly session: NativeSession }
@@ -54,11 +54,24 @@ export function interpretSignInReply(status: number, body: unknown): SignInOutco
   const id = user["id"];
   const roles = user["roles"];
   if (typeof id !== "string" || !isStringArray(roles)) return { kind: "unexpected" };
-  return { kind: "signed-in", session: { token, user: { id, roles } } };
+  return { kind: "signed-in", session: { token, user: { id, roles, ...identityOf(user) } } };
 }
 
 export function signInMessageKey(failure: SignInFailure): string {
   return MESSAGE_KEY_BY_FAILURE[failure.kind];
+}
+
+// The login answer names no email; the one typed in stands in until the server sends it.
+function withTypedEmail(
+  outcome: Extract<SignInOutcome, { kind: "signed-in" }>,
+  typedEmail: string,
+): SignInOutcome {
+  const { user } = outcome.session;
+  if (user.email !== undefined || typedEmail.trim() === "") return outcome;
+  return {
+    kind: "signed-in",
+    session: { ...outcome.session, user: { ...user, email: typedEmail.trim() } },
+  };
 }
 
 export async function signIn(options: {
@@ -82,7 +95,8 @@ export async function signIn(options: {
       body: JSON.stringify({ email: options.email.trim(), password: options.password }),
     });
     const body: unknown = await response.json().catch(() => null);
-    return interpretSignInReply(response.status, body);
+    const outcome = interpretSignInReply(response.status, body);
+    return outcome.kind === "signed-in" ? withTypedEmail(outcome, options.email) : outcome;
   } catch {
     return { kind: "unexpected" };
   }

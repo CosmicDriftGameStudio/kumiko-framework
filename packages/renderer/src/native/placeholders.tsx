@@ -12,7 +12,9 @@ import {
 import { Linking, StyleSheet, Text, View } from "react-native";
 import type { ExtensionSectionProps } from "../app/extension-sections.tsx";
 import { useTranslation } from "../i18n.tsx";
+import { ActiveWorkspaceContext } from "./account-context.ts";
 import { NativeButton } from "./button.tsx";
+import { webAddressOf } from "./custom-screen-web.ts";
 import type { GapCollector } from "./gaps.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
@@ -128,12 +130,15 @@ const customPlaceholderStyles = createThemedStyles((colors) =>
 
 function CustomScreenPlaceholderFrame({
   screenId,
-  webUrl,
+  webBaseUrl,
 }: {
   readonly screenId: string;
-  readonly webUrl: string | undefined;
+  readonly webBaseUrl: string | undefined;
 }): ReactNode {
   useReportGap(`custom:${screenId}`);
+  const workspaceId = useContext(ActiveWorkspaceContext);
+  const webUrl =
+    webBaseUrl === undefined ? undefined : webAddressOf({ webBaseUrl, workspaceId, screenId });
   const styles = useThemedStyles(customPlaceholderStyles);
   const t = useTranslation();
   return (
@@ -157,10 +162,13 @@ function CustomScreenPlaceholderFrame({
   );
 }
 
-/** Stand-in for a hand-built (`custom`) screen without a native component; the button opens its web address. */
-export function createCustomScreenPlaceholder(screenId: string, webUrl?: string): ComponentType {
+/** Stand-in for a hand-built (`custom`) screen without a native component; the button opens its address under `webBaseUrl`. */
+export function createCustomScreenPlaceholder(
+  screenId: string,
+  webBaseUrl?: string,
+): ComponentType {
   const placeholder = (): ReactNode =>
-    createElement(CustomScreenPlaceholderFrame, { screenId, webUrl });
+    createElement(CustomScreenPlaceholderFrame, { screenId, webBaseUrl });
   placeholder.displayName = `NativeCustomScreenPlaceholder(${screenId})`;
   return placeholder;
 }

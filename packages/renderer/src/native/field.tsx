@@ -72,6 +72,14 @@ const fieldStyles = createThemedStyles((colors) => {
       color: colors.mutedForeground,
       ...fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily),
     },
+    rowSubtitle: {
+      marginTop: -4,
+      paddingBottom: 10,
+      paddingHorizontal: 16,
+      fontSize: 13,
+      color: colors.mutedForeground,
+      ...font,
+    },
     description: { fontSize: 13, color: colors.mutedForeground, paddingHorizontal: 16, ...font },
     noteBelow: { paddingHorizontal: 16 },
     defaultNote: { fontSize: 13, color: colors.mutedForeground, ...font },
@@ -169,7 +177,13 @@ function shapeOf({
 }
 
 /** Under a group of rows: every row's errors first, then every row's hint, each as its own paragraph. */
-function GroupNotes({ run }: { readonly run: readonly GroupEntry[] }): ReactNode {
+function GroupNotes({
+  run,
+  hintsInRows,
+}: {
+  readonly run: readonly GroupEntry[];
+  readonly hintsInRows: boolean;
+}): ReactNode {
   const styles = useThemedStyles(fieldStyles);
   return (
     <>
@@ -179,7 +193,7 @@ function GroupNotes({ run }: { readonly run: readonly GroupEntry[] }): ReactNode
           <FieldErrors key={entry.id} id={entry.id} testId={entry.testId} texts={entry.errors} />
         ))}
       {run.map((entry) =>
-        entry.hint === undefined ? null : (
+        entry.hint === undefined || hintsInRows ? null : (
           <Text key={entry.id} style={styles.description}>
             {entry.hint}
           </Text>
@@ -357,6 +371,8 @@ function useGroupMembership({
   readonly position: GroupPosition;
   readonly run: readonly GroupEntry[];
   readonly errorTexts: readonly string[];
+  /** The hint to draw as the row's subtitle inside the shared card; undefined when it stands under the card. */
+  readonly rowHint: string | undefined;
 } {
   const cell = useContext(FieldGroupCellContext);
   const t = useTranslation();
@@ -375,8 +391,13 @@ function useGroupMembership({
     report({ id, testId, cellIndex, errors, hint });
     return () => forget(id);
   }, [joins, report, forget, cellIndex, id, testId, errorsKey, hint]);
-  if (!joins) return { position: "alone", run: [], errorTexts };
-  return { position: cell.position, run: cell.run, errorTexts };
+  if (!joins) return { position: "alone", run: [], errorTexts, rowHint: undefined };
+  return {
+    position: cell.position,
+    run: cell.run,
+    errorTexts,
+    rowHint: cell.hintsInRows ? hint : undefined,
+  };
 }
 
 function FieldBody(props: {
@@ -423,7 +444,9 @@ function NotesBelow(props: {
   const styles = useThemedStyles(fieldStyles);
   const t = useTranslation();
   const { field, membership } = props;
-  if (membership.position === "last") return <GroupNotes run={membership.run} />;
+  if (membership.position === "last") {
+    return <GroupNotes run={membership.run} hintsInRows={membership.rowHint !== undefined} />;
+  }
   if (membership.position !== "alone") return null;
   const errors = props.hasError && (
     <FieldErrors id={field.id} testId={field.testId} texts={membership.errorTexts} />
@@ -498,11 +521,13 @@ function FieldCard({
   field,
   outlined,
   position,
+  subtitle,
   children,
 }: {
   readonly field: FieldProps;
   readonly outlined: boolean;
   readonly position: GroupPosition;
+  readonly subtitle?: string | undefined;
   readonly children: ReactNode;
 }): ReactNode {
   const styles = useThemedStyles(fieldStyles);
@@ -516,6 +541,14 @@ function FieldCard({
     <View style={outlined ? undefined : cardStyle}>
       {(position === "middle" || position === "last") && <HairlineRule inset={ROW_TEXT_INSET} />}
       {children}
+      {subtitle !== undefined && (
+        <Text
+          testID={field.testId !== undefined ? `${field.testId}-subtitle` : undefined}
+          style={styles.rowSubtitle}
+        >
+          {subtitle}
+        </Text>
+      )}
     </View>
   );
 }
@@ -617,7 +650,12 @@ export function NativeField(fieldProps: FieldProps): ReactNode {
           {...labelProps}
           style={[styles.field, outlined && styles.fieldOutlined]}
         >
-          <FieldCard field={props} outlined={outlined} position={position}>
+          <FieldCard
+            field={props}
+            outlined={outlined}
+            position={position}
+            subtitle={membership.rowHint}
+          >
             <FieldBody
               field={props}
               drawnByInput={shape !== undefined}

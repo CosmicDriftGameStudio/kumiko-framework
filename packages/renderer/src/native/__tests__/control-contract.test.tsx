@@ -107,7 +107,7 @@ function MockSwipeable(props: SwipeableProps): ReactNode {
     <div>
       {props.children}
       <div data-testid="swipe-actions">
-        {props.renderRightActions?.(undefined, undefined, { close: closeSwipeable })}
+        {props.renderRightActions?.(undefined, { value: 0 }, { close: closeSwipeable })}
       </div>
     </div>
   );

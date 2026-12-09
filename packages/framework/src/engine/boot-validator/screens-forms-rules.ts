@@ -118,6 +118,11 @@ export const FORM_FIELD_RULES = {
     summary: "aiAssist declares at least one chip or a prompt.",
     fix: "Add chips or prompt, or remove aiAssist.",
   },
+  emptyLabelFieldType: {
+    id: "form/empty-label-field-type",
+    summary: "emptyLabel targets a select or reference field.",
+    fix: "Remove emptyLabel or use a select or reference field.",
+  },
   valueChipsFieldType: {
     id: "form/value-chips-field-type",
     summary: "valueChips targets a number, decimal, bigInt or money field.",

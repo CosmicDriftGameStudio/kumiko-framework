@@ -187,7 +187,7 @@ describe("start page", () => {
     expect(groups.map((g) => g.entries.map((e) => e.label))).toEqual([["Verlauf"]]);
   });
 
-  test("shows the groups with an upper-case heading and sign-out as the last group", async () => {
+  test("shows the groups with an upper-case heading and no sign-out at the end of the menu", async () => {
     const navigate = mock((_target: unknown) => {});
     render(
       <GapBoardContext value={createGapBoard()}>
@@ -201,19 +201,13 @@ describe("start page", () => {
             setSearchParams: noop,
           }}
         >
-          <HomeList
-            nodes={NAV}
-            features={[]}
-            homeDashboard={undefined}
-            workspaceChoice={undefined}
-            onSignOut={noop}
-          />
+          <HomeList nodes={NAV} features={[]} homeDashboard={undefined} />
         </NavProvider>
       </GapBoardContext>,
     );
     screen.getByText("VORFÄLLE");
     const rows = screen.getAllByRole("button").map((row) => row.getAttribute("data-testid"));
-    expect(rows.at(-1)).toBe("sign-out");
+    expect(rows).not.toContain("sign-out");
     await userEvent.setup().click(screen.getByTestId("nav-f:nav:open"));
     expect(navigate).toHaveBeenCalledWith({ screenId: "open" });
   });

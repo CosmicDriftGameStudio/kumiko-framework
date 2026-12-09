@@ -1211,6 +1211,10 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.native.loadFailed":
     "L'application n'a pas pu être chargée. Vérifiez que le serveur est en marche.",
   "kumiko.native.signOut": "Se déconnecter",
+  "kumiko.native.home.inWeb": "Sur le web",
+  "kumiko.native.account": "Compte",
+  "kumiko.field.file-audio.play": "Lire",
+  "kumiko.field.file-audio.pause": "Pause",
   "kumiko.native.workspaces": "Espaces de travail",
   "kumiko.native.home.allClear": "Tout va bien",
   "kumiko.native.home.statusAsOf": "À jour à {time}",

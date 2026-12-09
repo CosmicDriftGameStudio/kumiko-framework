@@ -43,6 +43,7 @@ export function ControlSymbol({
   return (
     <Text
       aria-hidden
+      accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       style={[styles.glyph, { fontSize: size, color: tint }]}
     >

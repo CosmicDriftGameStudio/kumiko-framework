@@ -1,5 +1,6 @@
 import type {
   DeviceFile,
+  NativeAudioPlayer,
   NativeAudioRecording,
   NativeSystemControls,
 } from "@cosmicdrift/kumiko-renderer/native";
@@ -7,6 +8,7 @@ import { androidSystemControls } from "@cosmicdrift/kumiko-renderer/native-andro
 import { iosSplitControls, iosSystemControls } from "@cosmicdrift/kumiko-renderer/native-ios";
 import {
   AudioModule,
+  createAudioPlayer as createExpoAudioPlayer,
   type RecordingOptions,
   RecordingPresets,
   requestRecordingPermissionsAsync,
@@ -170,6 +172,36 @@ async function startAudioRecording(): Promise<NativeAudioRecording | undefined> 
   };
 }
 
+const createAudioPlayer: NonNullable<NativeSystemControls["createAudioPlayer"]> = ({
+  url,
+  headers,
+}): NativeAudioPlayer => {
+  const player = createExpoAudioPlayer({ uri: url, headers });
+  const stateOf = () => ({
+    playing: player.playing,
+    // The player reports 0 until the file has loaded.
+    durationSeconds: player.duration > 0 ? player.duration : undefined,
+  });
+  return {
+    play: () => {
+      void setAudioModeAsync({ playsInSilentMode: true }).then(() => player.play());
+    },
+    pause: () => player.pause(),
+    subscribe: (listener) => {
+      listener(stateOf());
+      const subscription = player.addListener("playbackStatusUpdate", (status) => {
+        if (status.didJustFinish) void player.seekTo(0);
+        listener({
+          playing: status.playing,
+          durationSeconds: status.duration > 0 ? status.duration : undefined,
+        });
+      });
+      return () => subscription.remove();
+    },
+    release: () => player.remove(),
+  };
+};
+
 const secureStorage: NonNullable<NativeSystemControls["secureStorage"]> = {
   getItem: async (key) => (await SecureStore.getItemAsync(key)) ?? undefined,
   setItem: (key, value) =>
@@ -247,6 +279,7 @@ export const deviceControls: NativeSystemControls = {
   pickImage,
   openFile,
   startAudioRecording,
+  createAudioPlayer,
   secureStorage,
   push,
 };

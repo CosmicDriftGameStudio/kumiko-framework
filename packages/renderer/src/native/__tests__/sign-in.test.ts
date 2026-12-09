@@ -27,6 +27,21 @@ describe("interpretSignInReply", () => {
     });
   });
 
+  test("name and email the server sends are kept", () => {
+    const outcome = interpretSignInReply(200, {
+      isSuccess: true,
+      token: "t",
+      user: { id: "u", roles: [], displayName: "Ada Lovelace", email: "ada@example.test" },
+    });
+    expect(outcome).toEqual({
+      kind: "signed-in",
+      session: {
+        token: "t",
+        user: { id: "u", roles: [], displayName: "Ada Lovelace", email: "ada@example.test" },
+      },
+    });
+  });
+
   test("401 is wrong credentials", () => {
     expect(interpretSignInReply(401, null)).toEqual({ kind: "wrong-credentials" });
   });
@@ -78,6 +93,24 @@ describe("signIn", () => {
     expect(call?.init?.credentials).toBe("omit");
     expect(new Headers(call?.init?.headers).get("x-locale")).toBe("de");
     expect(JSON.parse(String(call?.init?.body))).toEqual({ email: "a@b.de", password: "pw" });
+  });
+
+  test("the typed email stands in when the server names none", async () => {
+    const { send } = recordingFetch(200, {
+      isSuccess: true,
+      token: "t",
+      user: { id: "u", roles: [] },
+    });
+    const outcome = await signIn({
+      serverUrl: "http://srv",
+      email: " a@b.de ",
+      password: "pw",
+      send,
+    });
+    expect(outcome).toEqual({
+      kind: "signed-in",
+      session: { token: "t", user: { id: "u", roles: [], email: "a@b.de" } },
+    });
   });
 
   test("a network error is unexpected, not a throw", async () => {

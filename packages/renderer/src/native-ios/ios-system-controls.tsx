@@ -2,11 +2,22 @@ import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { type MenuAction, MenuView } from "@react-native-menu/menu";
 import SegmentedControl from "@react-native-segmented-control/segmented-control";
-import { type ComponentProps, type ReactNode, useState } from "react";
+import {
+  type ComponentProps,
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useRef,
+  useState,
+} from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import ReanimatedSwipeable from "react-native-gesture-handler/ReanimatedSwipeable";
+import ReanimatedSwipeable, {
+  type SwipeableMethods,
+} from "react-native-gesture-handler/ReanimatedSwipeable";
 import HapticFeedback from "react-native-haptic-feedback";
+import Animated, { useAnimatedReaction, useAnimatedStyle } from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
 import type {
   NativeSystemControls,
   SystemHapticKind,
@@ -24,6 +35,8 @@ type SegmentedControlProps = ComponentProps<NonNullable<NativeSystemControls["Se
 const SWIPE_ACTION_WIDTH = 96;
 const SWIPE_EDGE_GAP = 16;
 const SWIPE_CAPSULE_GAP = 8;
+// Like Mail: past this share of the row the outermost action takes the whole width and runs on release.
+const FULL_SWIPE_SHARE = 0.6;
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
@@ -43,7 +56,19 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  hidden: { opacity: 0 },
   capsuleLabel: { fontSize: 13, fontWeight: "500" },
+  // Wider than its parent on purpose: it grows with the drag over the actions behind it.
+  fullSwipeFill: {
+    position: "absolute",
+    right: 0,
+    top: 0,
+    bottom: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 24,
+  },
   restOfRow: { borderTopRightRadius: 20, borderBottomRightRadius: 20, overflow: "hidden" },
 });
 
@@ -51,6 +76,8 @@ const HAPTIC_TYPE: Readonly<Record<SystemHapticKind, "notificationSuccess" | "im
   success: "notificationSuccess",
   impact: "impactMedium",
 };
+
+const impactHaptic = (): void => HapticFeedback.trigger(HAPTIC_TYPE.impact);
 
 function menuActionOf(action: SystemMenuAction): MenuAction {
   const image = action.symbol === undefined ? undefined : sfSymbolFor(action.symbol);
@@ -121,6 +148,94 @@ function IosMenu({
   );
 }
 
+type DragValue = { readonly value: number };
+
+/** Reports each crossing of the threshold on the JS thread; the drag value only changes on the UI thread. */
+function useDragBeyond(
+  translation: DragValue,
+  threshold: number | undefined,
+  onChange: (beyond: boolean) => void,
+): void {
+  const latest = useRef(onChange);
+  latest.current = onChange;
+  const report = useCallback((beyond: boolean) => latest.current(beyond), []);
+  useAnimatedReaction(
+    () => threshold !== undefined && Math.abs(translation.value) >= threshold,
+    (beyond, was) => {
+      if (beyond !== was) scheduleOnRN(report, beyond);
+    },
+    [threshold],
+  );
+}
+
+/** Hidden actions must not be read by VoiceOver or TalkBack while the row is closed. */
+export function assistiveVisibilityProps(visible: boolean) {
+  return {
+    "aria-hidden": !visible,
+    accessibilityElementsHidden: !visible,
+    importantForAccessibility: visible ? "auto" : "no-hide-descendants",
+  } as const;
+}
+
+export function IosSwipeActions({
+  actions,
+  translation,
+  swiped,
+  armAt,
+  armedRef,
+  close,
+}: {
+  readonly actions: readonly SystemSwipeAction[];
+  readonly translation: DragValue;
+  readonly swiped: boolean;
+  readonly armAt: number | undefined;
+  readonly armedRef: RefObject<boolean>;
+  readonly close: () => void;
+}): ReactNode {
+  const [armed, setArmed] = useState(false);
+  useDragBeyond(translation, armAt, (beyond) => {
+    armedRef.current = beyond;
+    setArmed(beyond);
+    if (beyond) impactHaptic();
+  });
+  const fillStyle = useAnimatedStyle(() => ({ width: Math.abs(translation.value) }));
+  const outermost = actions[0];
+  return (
+    <View style={styles.actions} {...assistiveVisibilityProps(swiped)}>
+      {actions.map((action) => (
+        <Pressable
+          key={action.id}
+          role="button"
+          accessibilityLabel={action.label}
+          // The system closes the row on a tap; left open it would stay grey behind a sheet or alert.
+          onPress={() => {
+            close();
+            action.run();
+          }}
+          style={[styles.capsule, { backgroundColor: action.fill }, armed && styles.hidden]}
+        >
+          {action.icon}
+          <Text numberOfLines={1} style={[styles.capsuleLabel, { color: action.text }]}>
+            {action.label}
+          </Text>
+        </Pressable>
+      ))}
+      {armed && outermost !== undefined && (
+        <Animated.View
+          pointerEvents="none"
+          testID="swipe-full-fill"
+          style={[styles.fullSwipeFill, { backgroundColor: outermost.fill }, fillStyle]}
+        >
+          {outermost.icon}
+          <Text numberOfLines={1} style={[styles.capsuleLabel, { color: outermost.text }]}>
+            {outermost.label}
+          </Text>
+        </Animated.View>
+      )}
+    </View>
+  );
+}
+
 function IosSwipeRow({
   actions,
   fill,
@@ -131,47 +246,46 @@ function IosSwipeRow({
   readonly children: ReactNode;
 }): ReactNode {
   const [swiped, setSwiped] = useState(false);
-  // ponytail: no full-swipe shortcut; add it when a list needs one-gesture primary actions
+  const [rowWidth, setRowWidth] = useState(0);
+  const swipeable = useRef<SwipeableMethods>(null);
+  const armedRef = useRef(false);
+  const outermost = actions[0];
+  const armAt = rowWidth > 0 && outermost !== undefined ? rowWidth * FULL_SWIPE_SHARE : undefined;
   return (
-    <ReanimatedSwipeable
-      friction={1}
-      rightThreshold={SWIPE_ACTION_WIDTH / 2}
-      onSwipeableOpenStartDrag={() => setSwiped(true)}
-      onSwipeableWillOpen={() => setSwiped(true)}
-      onSwipeableWillClose={() => setSwiped(false)}
-      childrenContainerStyle={[
-        swiped && styles.restOfRow,
-        { backgroundColor: swiped ? fill.swiped : fill.rest },
-      ]}
-      renderRightActions={(_progress, _translation, swipeable) => (
-        <View
-          style={styles.actions}
-          aria-hidden={!swiped}
-          importantForAccessibility={swiped ? "auto" : "no-hide-descendants"}
-        >
-          {actions.map((action) => (
-            <Pressable
-              key={action.id}
-              role="button"
-              accessibilityLabel={action.label}
-              // The system closes the row on a tap; left open it would stay grey behind a sheet or alert.
-              onPress={() => {
-                swipeable.close();
-                action.run();
-              }}
-              style={[styles.capsule, { backgroundColor: action.fill }]}
-            >
-              {action.icon}
-              <Text numberOfLines={1} style={[styles.capsuleLabel, { color: action.text }]}>
-                {action.label}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-      )}
-    >
-      {children}
-    </ReanimatedSwipeable>
+    <View onLayout={(event) => setRowWidth(event.nativeEvent.layout.width)}>
+      <ReanimatedSwipeable
+        ref={swipeable}
+        friction={1}
+        rightThreshold={SWIPE_ACTION_WIDTH / 2}
+        onSwipeableOpenStartDrag={() => setSwiped(true)}
+        onSwipeableWillOpen={() => {
+          if (armedRef.current && outermost !== undefined) {
+            armedRef.current = false;
+            swipeable.current?.close();
+            outermost.run();
+            return;
+          }
+          setSwiped(true);
+        }}
+        onSwipeableWillClose={() => setSwiped(false)}
+        childrenContainerStyle={[
+          swiped && styles.restOfRow,
+          { backgroundColor: swiped ? fill.swiped : fill.rest },
+        ]}
+        renderRightActions={(_progress, translation, row) => (
+          <IosSwipeActions
+            actions={actions}
+            translation={translation}
+            swiped={swiped}
+            armAt={armAt}
+            armedRef={armedRef}
+            close={() => row.close()}
+          />
+        )}
+      >
+        {children}
+      </ReanimatedSwipeable>
+    </View>
   );
 }
 

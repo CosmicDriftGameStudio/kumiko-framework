@@ -138,6 +138,7 @@ export function QueryOptionsSelect({
       onChange={(v) => onChange(v)}
       options={options}
       display={display}
+      {...(field.emptyLabel !== undefined && { emptyLabel: field.emptyLabel })}
       {...(display === "radio" &&
         field.radioVariant !== undefined && { radioVariant: field.radioVariant })}
     />

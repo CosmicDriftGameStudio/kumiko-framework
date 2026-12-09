@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
 import { useAppFeatures } from "../app/app-features-context.tsx";
+import { UnregisteredSlotGap } from "../app/extension-sections.tsx";
 import { useIsStandInScreen } from "../app/locked-screen-header.tsx";
 import type { Translate } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";
@@ -232,6 +233,7 @@ export function RenderList(props: RenderListProps): ReactNode {
         menuActionError !== null &&
         renderMenuActionError(Banner, menuActionError)}
       {renderReferenceLookupBridges(referenceRequests, handleLookupMap)}
+      <UnregisteredSlotGap slot={screen.slots?.header} entityName={screen.entity} />
       <DataTable
         columns={enrichedVm.columns}
         rows={enrichedVm.rows}

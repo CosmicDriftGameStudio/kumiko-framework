@@ -1,6 +1,5 @@
-import type { EntityEditScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactNode } from "react";
-import { extensionSectionName, useExtensionSectionComponent } from "../app/extension-sections.tsx";
+import { UnregisteredSlotGap, useMountableSlot } from "../app/extension-sections.tsx";
 import type { FormValues } from "../headless/index.ts";
 import { renderEditLayout } from "./render-edit-layout.tsx";
 import { deriveFooterFlags, deriveLayoutFlags } from "./render-edit-layout-flags.ts";
@@ -32,11 +31,6 @@ export type {
   RenderEditControls,
   RenderEditProps,
 } from "./render-edit-types.ts";
-
-function footerSlotName(screen: EntityEditScreenDefinition): string | undefined {
-  const footerSlot = screen.slots?.footer;
-  return footerSlot !== undefined ? extensionSectionName(footerSlot) : undefined;
-}
 
 export function RenderEdit<TValues extends FormValues, TCtx = unknown>(
   rawProps: RenderEditProps<TValues, TCtx>,
@@ -83,7 +77,7 @@ export function RenderEdit<TValues extends FormValues, TCtx = unknown>(
   const layout = deriveLayoutFlags(engine);
   // An unregistered footer component renders null, so only a resolvable one may
   // count as an action (else read-only screens get an empty footer strip).
-  const footerSlotComponent = useExtensionSectionComponent(footerSlotName(props.screen));
+  const footerSlotComponent = useMountableSlot(props.screen.slots?.footer).Component;
   const footer = deriveFooterFlags(engine, layout, footerSlotComponent);
   const titles = deriveTitles(engine, layout, footer);
   const model: RenderEditModel<TValues, TCtx> = {
@@ -99,7 +93,10 @@ export function RenderEdit<TValues extends FormValues, TCtx = unknown>(
     ) => void,
   };
   return (
-    <FieldIdScopeProvider value={fieldIdScope}>{renderEditLayout(model)}</FieldIdScopeProvider>
+    <FieldIdScopeProvider value={fieldIdScope}>
+      {renderEditLayout(model)}
+      <UnregisteredSlotGap slot={props.screen.slots?.footer} entityName={props.screen.entity} />
+    </FieldIdScopeProvider>
   );
 }
 

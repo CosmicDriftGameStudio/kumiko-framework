@@ -372,6 +372,7 @@ function translateAffix(affix: FieldAffix, translate: Translate): FieldAffix {
 type FieldAffixHints = Pick<
   EditFieldViewModel,
   | "placeholder"
+  | "emptyLabel"
   | "prefix"
   | "suffix"
   | "fillAction"
@@ -436,6 +437,7 @@ function deriveFieldAffixHints(
 ): FieldAffixHints {
   return {
     ...(normalized.placeholder !== undefined && { placeholder: translate(normalized.placeholder) }),
+    ...(normalized.emptyLabel !== undefined && { emptyLabel: translate(normalized.emptyLabel) }),
     ...(normalized.prefix !== undefined && {
       prefix: translateAffix(normalized.prefix, translate),
     }),

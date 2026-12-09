@@ -50,6 +50,10 @@ export type EditFieldSpec =
       /** Input placeholder (i18n key, falls back to the literal). Only for
        *  single-line text, number and textarea inputs; other kinds ignore it. */
       readonly placeholder?: string;
+      /** Text for "nothing chosen" on a `select` or `reference` field (i18n key, falls back to the
+       *  literal), shown as the value and, on an optional single select, as the row that clears
+       *  it. Without it the renderer's own wording applies. Other field types are rejected at boot. */
+      readonly emptyLabel?: string;
       /** Static text shown before the input (i18n key, falls back to the
        *  literal), or `{ field }` for the current form value of another field
        *  (a hidden field carrying e.g. a base domain). Only for single-line

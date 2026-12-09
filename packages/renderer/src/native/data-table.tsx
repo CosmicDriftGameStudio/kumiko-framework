@@ -28,6 +28,12 @@ import {
   searchTextOf,
   splitCreateAction,
 } from "./list-header.tsx";
+import { ListLetterHeader } from "./list-letter-header.tsx";
+import {
+  isSortedAscendingByTitle,
+  type LetterSection,
+  letterSectionsOf,
+} from "./list-letter-sections.ts";
 import { needsPager, PagerFooter } from "./list-pager.tsx";
 import { ListRow } from "./list-row.tsx";
 import { ListSectionHeader, ListSectionMore, sectionsOf } from "./list-sections.tsx";
@@ -299,13 +305,12 @@ function toolbarOf(args: {
   readonly end: ListHeader["end"];
   readonly sliced: boolean;
   readonly emptyOnPage: boolean;
-  readonly grouped: RowGroups | undefined;
+  readonly sectionCount: number;
   readonly rows: DataTableProps["rows"];
 }): ReactNode {
   const content = <ListToolbar title={args.title} start={args.start} end={args.end} />;
   if (!args.sliced) return content;
-  const closesItsCard =
-    (args.grouped?.sections.length ?? 0) > 0 || (args.emptyOnPage && args.rows.length === 0);
+  const closesItsCard = args.sectionCount > 0 || (args.emptyOnPage && args.rows.length === 0);
   // A section heading follows the toolbar, so the toolbar's card ends there.
   return <CardSlice edge={closesItsCard ? "both" : "top"}>{content}</CardSlice>;
 }
@@ -389,6 +394,43 @@ function GroupedRowList({
   );
 }
 
+function LetterRowList({
+  props,
+  shared,
+  sections,
+  sliced,
+}: {
+  readonly props: DataTableProps;
+  readonly shared: SharedListProps;
+  readonly sections: LetterSection[];
+  readonly sliced: boolean;
+}): ReactNode {
+  return (
+    <SectionList
+      {...shared}
+      sections={sections}
+      stickySectionHeadersEnabled={Platform.OS === "ios"}
+      keyExtractor={(row) => row.id}
+      renderSectionHeader={({ section }) => <ListLetterHeader letter={section.letter} />}
+      renderItem={({ item, index, section }) => {
+        const row = (
+          <ListRow
+            props={props}
+            row={item}
+            first={index === 0}
+            last={index === section.data.length - 1}
+          />
+        );
+        return sliced ? (
+          <CardSlice edge={rowEdgeOf(index, section.data.length, false)}>{row}</CardSlice>
+        ) : (
+          row
+        );
+      }}
+    />
+  );
+}
+
 // Facets, date filters, bulk selection, cell editors, sorting, totals, export, pinning,
 // row tone/muted/struck/fill and the other table-only props are not part of the native row list
 export function NativeDataTable(props: DataTableProps): ReactNode {
@@ -409,8 +451,18 @@ export function NativeDataTable(props: DataTableProps): ReactNode {
         : { owner: serverGroups, sections: sectionsOf(props.rows, serverGroups, rows) },
     [serverGroups, props.rows, rows],
   );
-  // Android always draws the inset list from slices; on iOS only a grouped list does, one card per group.
-  const sliced = inset && (Platform.OS === "android" || grouped !== undefined);
+  const locale = useOptionalLocale();
+  const { columns, sort } = props;
+  const letterSections = useMemo(
+    () =>
+      serverGroups === undefined && isSortedAscendingByTitle(columns, sort)
+        ? letterSectionsOf(rows, columns, locale, t)
+        : undefined,
+    [serverGroups, columns, sort, rows, locale, t],
+  );
+  const hasSections = grouped !== undefined || letterSections !== undefined;
+  // Android always draws the inset list from slices; on iOS only a sectioned list does, one card per section.
+  const sliced = inset && (Platform.OS === "android" || hasSections);
   const emptyOnPage = Platform.OS === "android";
   const toolbar = hasToolbar
     ? toolbarOf({
@@ -419,7 +471,7 @@ export function NativeDataTable(props: DataTableProps): ReactNode {
         end,
         sliced,
         emptyOnPage,
-        grouped,
+        sectionCount: grouped?.sections.length ?? letterSections?.length ?? 0,
         rows,
       })
     : undefined;
@@ -434,8 +486,22 @@ export function NativeDataTable(props: DataTableProps): ReactNode {
     sliced,
     emptyOnPage,
   });
-  const list =
-    grouped === undefined ? (
+  let list: ReactNode;
+  if (grouped !== undefined) {
+    list = (
+      <GroupedRowList props={props} shared={sharedListProps} grouped={grouped} sliced={sliced} />
+    );
+  } else if (letterSections !== undefined) {
+    list = (
+      <LetterRowList
+        props={props}
+        shared={sharedListProps}
+        sections={letterSections}
+        sliced={sliced}
+      />
+    );
+  } else {
+    list = (
       <FlatRowList
         props={props}
         shared={sharedListProps}
@@ -443,9 +509,8 @@ export function NativeDataTable(props: DataTableProps): ReactNode {
         sliced={sliced}
         hasToolbar={toolbar !== undefined}
       />
-    ) : (
-      <GroupedRowList props={props} shared={sharedListProps} grouped={grouped} sliced={sliced} />
     );
+  }
   return (
     <RowHidingContext value={hiding}>
       <ListFrame

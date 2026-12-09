@@ -636,6 +636,9 @@ export type InputProps =
       readonly display?: "radio" | "dropdown";
       /** Tone per option value; the selected segment of a radio presentation takes its colors. */
       readonly optionTones?: Readonly<Partial<Record<string, SelectOptionTone>>>;
+      /** Ready text for "nothing chosen": the value shown while `value` is empty and, unless
+       *  `required`, the row that clears the choice. Omitted = the implementation's own wording. */
+      readonly emptyLabel?: string;
     }
   | ({
       // Combobox / searchable select. Single mode (`multiple` false or omitted)

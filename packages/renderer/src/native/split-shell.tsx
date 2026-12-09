@@ -6,7 +6,7 @@ import type { NavRoute } from "../app/nav.tsx";
 import type { NavNode } from "../headless/index.ts";
 import { useTranslation } from "../index.ts";
 import type { HomeDashboard } from "./home-groups.ts";
-import { HomeList, type WorkspaceChoice } from "./native-home.tsx";
+import { HomeList } from "./native-home.tsx";
 import { NativeNavigation } from "./navigation.tsx";
 import { HOME_SCREEN_ID } from "./shell-shared.ts";
 import { useSystemControls } from "./system-controls.ts";
@@ -70,8 +70,6 @@ export function SplitShell({
   features,
   nodes,
   homeDashboard,
-  workspaceChoice,
-  onSignOut,
   title,
   selection,
   markedScreenId,
@@ -81,8 +79,6 @@ export function SplitShell({
   readonly features: AppSchema["features"];
   readonly nodes: readonly NavNode[];
   readonly homeDashboard: HomeDashboard | undefined;
-  readonly workspaceChoice: WorkspaceChoice | undefined;
-  readonly onSignOut: () => void;
   readonly title: string;
   readonly selection: SplitSelection;
   /** The sidebar entry shown as selected: the detail stack's top page when it is a menu entry, else the picked one. */
@@ -103,8 +99,6 @@ export function SplitShell({
           nodes={nodes}
           features={features}
           homeDashboard={homeDashboard}
-          workspaceChoice={workspaceChoice}
-          onSignOut={onSignOut}
           sidebar={{
             selectedScreenId: markedScreenId,
             onSelect,

@@ -176,7 +176,12 @@ function shell(controls: NativeSystemControls = {}): ReactElement {
                   <DashboardBodyProvider value={NativeDashboardBody}>
                     <NativeShell
                       app={{ features: [feature] }}
-                      user={{ id: "u-1", roles: ["admin"] }}
+                      user={{
+                        id: "u-1",
+                        roles: ["admin"],
+                        displayName: "Ada Lovelace",
+                        email: "ada@example.test",
+                      }}
                       showGaps={false}
                       appName="Ops"
                       onSignOut={() => {}}
@@ -248,9 +253,19 @@ describe("wide window", () => {
     fireEvent.change(screen.getByTestId("sidebar-search"), { target: { value: "tick" } });
     expect(screen.queryByTestId("nav-ops:nav:notes")).toBeNull();
     screen.getByTestId("nav-ops:nav:tickets");
-    expect(screen.queryByTestId("sign-out")).toBeNull();
+    expect(screen.queryByTestId("account-row")).toBeNull();
     fireEvent.change(screen.getByTestId("sidebar-search"), { target: { value: "" } });
+    screen.getByTestId("account-row");
+  });
+
+  test("the account row in the sidebar opens the account page in the detail column", async () => {
+    setWindowWidth(WIDE);
+    render(shell());
+    expect(screen.queryByTestId("sign-out")).toBeNull();
+    fireEvent.click(screen.getByTestId("account-row"));
+    await waitFor(() => screen.getByTestId("account-page"));
     screen.getByTestId("sign-out");
+    screen.getByTestId("nav-ops:nav:tickets");
   });
 
   test("the drawn sidebar keeps the search in its navigation header", () => {

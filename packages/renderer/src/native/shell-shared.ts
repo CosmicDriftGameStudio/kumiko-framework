@@ -4,6 +4,9 @@ import type { GapBoard } from "./gaps.ts";
 
 export const HOME_SCREEN_ID = "__home";
 
+/** The account page: not a schema screen, the shell draws it itself. */
+export const ACCOUNT_SCREEN_ID = "__account";
+
 export const GapBoardContext = createContext<GapBoard | undefined>(undefined);
 
 export function useGapBoard(): GapBoard {

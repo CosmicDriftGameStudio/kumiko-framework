@@ -174,6 +174,7 @@ function pushEditFieldTextKeys(out: Set<string>, spec: EditFieldSpec, treatAsKey
   // skip: shorthand field name carries no texts
   if (typeof spec === "string") return;
   pushKey(out, spec.placeholder, treatAsKey);
+  pushKey(out, spec.emptyLabel, treatAsKey);
   for (const affix of [spec.prefix, spec.suffix]) {
     if (typeof affix === "string") pushKey(out, affix, treatAsKey);
   }

@@ -25,8 +25,16 @@ type HeaderOptions = {
   readonly unstable_headerRightItems?: () => readonly { readonly label: string }[];
   readonly headerShadowVisible?: boolean;
   readonly gestureEnabled?: boolean;
-  readonly unstable_headerLeftItems?: () => readonly { readonly onPress: () => void }[];
+  readonly unstable_headerLeftItems?: () => readonly FakeHeaderItem[];
 };
+type FakeMenuAction = {
+  readonly type: "action";
+  readonly destructive?: boolean;
+  readonly onPress: () => void;
+};
+type FakeHeaderItem =
+  | { readonly type: "button"; readonly onPress: () => void }
+  | { readonly type: "menu"; readonly menu: { readonly items: readonly FakeMenuAction[] } };
 const fake = {
   routes: [] as readonly FakeRoute[],
   dispatches: [] as (readonly FakeRoute[])[],
@@ -441,11 +449,24 @@ describe("a form in a system sheet with unsaved edits", () => {
     return { present, view: render(form(unsavedCount)) };
   }
 
+  function crossItem() {
+    return fake.headerOptions
+      .findLast((options) => options.unstable_headerLeftItems !== undefined)
+      ?.unstable_headerLeftItems?.()[0];
+  }
+
   function pressCross(): void {
-    const latest = fake.headerOptions.findLast(
-      (options) => options.unstable_headerLeftItems !== undefined,
-    );
-    act(() => latest?.unstable_headerLeftItems?.()[0]?.onPress());
+    const item = crossItem();
+    if (item?.type !== "button") throw new Error("the cross is no plain button");
+    act(() => item.onPress());
+  }
+
+  function discardEntry() {
+    const item = crossItem();
+    if (item?.type !== "menu") throw new Error("the cross is no menu");
+    const [entry] = item.menu.items;
+    if (entry?.type !== "action") throw new Error("no discard entry");
+    return entry;
   }
 
   function swipeAllowed(): boolean | undefined {
@@ -453,25 +474,24 @@ describe("a form in a system sheet with unsaved edits", () => {
       ?.gestureEnabled;
   }
 
-  test("the cross asks first, keeping the edits closes nothing, discarding closes", async () => {
+  test("the cross opens a menu with one discard entry; leaving it closes nothing, discarding closes", async () => {
     const onClose = mock(() => {});
     const { present } = renderFormSheet(2, onClose);
     await settle();
-    pressCross();
-    expect(present).toHaveBeenCalledTimes(1);
+    const entry = discardEntry();
+    expect(entry).toMatchObject({ destructive: true });
+    expect(present).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
-    act(() => present.mock.calls[0]?.[1](1));
-    expect(onClose).not.toHaveBeenCalled();
-    act(() => present.mock.calls[0]?.[1](0));
+    act(() => entry.onPress());
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  test("an action form, which has no unsaved count, asks too once it reports unsaved input", async () => {
+  test("an action form, which has no unsaved count, gets the menu too once it reports unsaved input", async () => {
     const onClose = mock(() => {});
     const { present } = renderFormSheet(1, onClose, "flag");
     await settle();
-    pressCross();
-    expect(present).toHaveBeenCalledTimes(1);
+    discardEntry();
+    expect(present).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
     expect(swipeAllowed()).toBe(false);
   });

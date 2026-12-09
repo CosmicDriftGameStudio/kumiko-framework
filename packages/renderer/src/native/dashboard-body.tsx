@@ -9,6 +9,7 @@ import { dashboardDescription } from "../app/dashboard-description.ts";
 import { panelsInNarrowOrder } from "../app/dashboard-narrow-order.ts";
 import type { ScreenParams } from "../app/dashboard-panel-payload.ts";
 import { resolveRefreshIntervalMs } from "../app/dashboard-refresh.ts";
+import { useMountableSlot } from "../app/extension-sections.tsx";
 import type { Translate } from "../headless/index.ts";
 import { lastSegment, useTranslation } from "../index.ts";
 import { type DashboardBlock, dashboardBlocksOf } from "./dashboard-blocks.ts";
@@ -58,13 +59,35 @@ const UNDRAWN_PANEL_GAP: Readonly<Partial<Record<DashboardPanelDefinition["kind"
   screen: "dashboard-screen",
 };
 
+// An app-owned panel: its registered component, a `native: { hint }` note, else nothing but a gap entry.
+function CustomPanelView({
+  panel,
+  screenId,
+}: {
+  readonly panel: Extract<DashboardPanelDefinition, { kind: "custom" }>;
+  readonly screenId: string;
+}): ReactNode {
+  const { Component, hint } = useMountableSlot(panel.component);
+  if (Component === undefined) return <ReportGap name={UNDRAWN_PANEL_GAP.custom ?? "custom"} />;
+  return (
+    <Component
+      entityName={screenId}
+      entityId={null}
+      screenId={screenId}
+      {...(hint !== undefined && { hint })}
+    />
+  );
+}
+
 function PanelView({
   panel,
+  screenId,
   screenParams,
   translate,
   narrow,
 }: {
   readonly panel: DashboardPanelDefinition;
+  readonly screenId: string;
   readonly screenParams: ScreenParams;
   readonly translate: Translate;
   readonly narrow: boolean;
@@ -86,9 +109,10 @@ function PanelView({
     case "stat":
     case "stat-group":
       return null;
+    case "custom":
+      return <CustomPanelView panel={panel} screenId={screenId} />;
     case "chart":
     case "progress-list":
-    case "custom":
     case "screen":
       return <ReportGap name={UNDRAWN_PANEL_GAP[panel.kind] ?? panel.kind} />;
   }
@@ -96,6 +120,7 @@ function PanelView({
 
 function BlockView({
   block,
+  screenId,
   withStatus,
   statusStats,
   screenParams,
@@ -103,6 +128,7 @@ function BlockView({
   narrow,
 }: {
   readonly block: DashboardBlock;
+  readonly screenId: string;
   readonly withStatus: boolean;
   readonly statusStats: readonly DashboardStatPanel[];
   readonly screenParams: ScreenParams;
@@ -114,6 +140,7 @@ function BlockView({
       <VisibleWhenGate panel={block.panel} screenParams={screenParams}>
         <PanelView
           panel={block.panel}
+          screenId={screenId}
           screenParams={screenParams}
           translate={translate}
           narrow={narrow}
@@ -208,6 +235,7 @@ export function NativeDashboardBody({
                 <BlockView
                   key={block.kind === "stats" ? block.id : block.panel.id}
                   block={block}
+                  screenId={screen.id}
                   withStatus={isHome && block === firstStatsBlock}
                   statusStats={statusStats}
                   screenParams={screenParams}

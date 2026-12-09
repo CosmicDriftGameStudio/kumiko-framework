@@ -2,6 +2,7 @@ import { type ReactNode, useState } from "react";
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import { FIELD_FONT_SIZE } from "./field-box-styles.ts";
+import { AudioDuration, AudioToggle, useAudioPlayback } from "./file-audio.tsx";
 import { useNativeFileMeta, useNativeFileServer } from "./file-server.ts";
 import { fontFamilyStyle } from "./palette.ts";
 import { useSystemControls } from "./system-controls.ts";
@@ -17,8 +18,8 @@ const ROW_GAP = 12;
 
 const AUDIO_FILE_NAME = /\.(m4a|mp3|wav|aac)$/i;
 
-function isAudioFileName(name: string): boolean {
-  return AUDIO_FILE_NAME.test(name);
+function isAudioFile(name: string, mimeType: string | undefined): boolean {
+  return AUDIO_FILE_NAME.test(name) || mimeType?.startsWith("audio/") === true;
 }
 
 /** Where the text of a row starts: after the leading symbol box and the gap. */
@@ -28,6 +29,7 @@ const fileRowStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
   return StyleSheet.create({
     row: { flexDirection: "row", alignItems: "center", minHeight: MIN_TAP_SIZE },
+    audioToggle: { marginRight: ROW_GAP },
     opener: {
       flex: 1,
       flexDirection: "row",
@@ -106,6 +108,8 @@ export function FileRow({
   const meta = useNativeFileMeta(fileId);
   const name = knownName ?? meta?.fileName ?? t("kumiko.field.file-upload.attached");
   const url = fileServer?.fileUrl(fileId);
+  const isAudio = isAudioFile(name, meta?.mimeType);
+  const playback = useAudioPlayback(fileId, isAudio);
   const open =
     openFile === undefined || fileServer === undefined || url === undefined
       ? undefined
@@ -119,6 +123,11 @@ export function FileRow({
         };
   return (
     <View testID={testId} style={styles.row}>
+      {playback === undefined ? null : (
+        <View style={styles.audioToggle}>
+          <AudioToggle playback={playback} testId={testId} />
+        </View>
+      )}
       <Pressable
         role={open === undefined ? undefined : "button"}
         disabled={open === undefined}
@@ -130,10 +139,10 @@ export function FileRow({
       >
         {isImage ? (
           <FileThumb fileId={fileId} variant={imageVariant} />
-        ) : (
+        ) : playback !== undefined ? null : (
           <View style={styles.symbolBox}>
             <ControlSymbol
-              name={isAudioFileName(name) ? "waveform" : "file"}
+              name={isAudio ? "waveform" : "file"}
               size={SYMBOL_SIZE}
               color={colors.mutedForeground}
             />
@@ -146,6 +155,7 @@ export function FileRow({
           <ControlSymbol name="chevron-right" size={16} color={colors.mutedForeground} />
         ) : null}
       </Pressable>
+      {playback === undefined ? null : <AudioDuration playback={playback} testId={testId} />}
       {onRemove === undefined ? null : (
         <Pressable
           role="button"

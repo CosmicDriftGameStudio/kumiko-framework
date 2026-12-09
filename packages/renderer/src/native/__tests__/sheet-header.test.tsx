@@ -27,3 +27,25 @@ describe("stackEntryOptions", () => {
     expect(stackEntryOptions({ ...base, asSheet: false }).unstable_headerLeftItems).toBeUndefined();
   });
 });
+
+describe("sheetLeftItemOptions with open edits", () => {
+  test("the cross becomes a menu with one destructive discard entry that closes", async () => {
+    const { sheetLeftItemOptions } = await import("../sheet-header.tsx");
+    const run = mock(() => {});
+    const [item] =
+      sheetLeftItemOptions({
+        dismiss: "close",
+        cancelLabel: "Abbrechen",
+        backLabel: "Zurück",
+        onClose: () => {},
+        discard: { label: "Verwerfen", run },
+      }).unstable_headerLeftItems?.({ tintColor: undefined, canGoBack: false }) ?? [];
+    if (item?.type !== "menu") throw new Error("no menu item");
+    expect(item.icon).toEqual({ type: "sfSymbol", name: "xmark" });
+    const [entry] = item.menu.items;
+    expect(entry).toMatchObject({ type: "action", label: "Verwerfen", destructive: true });
+    if (entry?.type !== "action") throw new Error("no action");
+    entry.onPress();
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+});

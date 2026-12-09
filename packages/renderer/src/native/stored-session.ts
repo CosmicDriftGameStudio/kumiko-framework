@@ -1,5 +1,5 @@
 import type { FetchLike } from "../live/index.ts";
-import type { NativeSession } from "./native-session.ts";
+import { identityOf, type NativeSession } from "./native-session.ts";
 import { createBearerFetch } from "./server-access.ts";
 import type { NativeSecureStorage } from "./system-controls.ts";
 
@@ -17,7 +17,7 @@ function userOf(body: unknown): NativeSession["user"] | undefined {
   const { id, roles } = body["user"];
   if (typeof id !== "string" || !Array.isArray(roles)) return undefined;
   if (!roles.every((role) => typeof role === "string")) return undefined;
-  return { id, roles };
+  return { id, roles, ...identityOf(body["user"]) };
 }
 
 /** Only the token is kept: the user and the roles come fresh from the server at every start. */

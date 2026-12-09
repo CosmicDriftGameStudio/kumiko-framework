@@ -210,6 +210,7 @@ function assertFillActionFieldRefs(
 const FILL_ACTION_FIELD_TYPES: readonly string[] = ["text", "number", "decimal", "bigInt", "date"];
 const AI_ASSIST_FIELD_TYPES: readonly string[] = ["text", "longText"];
 const VALUE_CHIPS_FIELD_TYPES: readonly string[] = ["number", "decimal", "bigInt", "money"];
+const EMPTY_LABEL_FIELD_TYPES: readonly string[] = ["select", "reference"];
 
 function validateAssistTargets(
   where: string,
@@ -234,6 +235,11 @@ function validateAssistTargets(
   if (valueChips !== undefined && !VALUE_CHIPS_FIELD_TYPES.includes(fieldDef.type)) {
     throw bootRuleError(FORM_FIELD_RULES.valueChipsFieldType, {
       message: `${where} valueChips needs a ${VALUE_CHIPS_FIELD_TYPES.join(", ")} field, not "${fieldDef.type}".`,
+    });
+  }
+  if (fieldSpec.emptyLabel !== undefined && !EMPTY_LABEL_FIELD_TYPES.includes(fieldDef.type)) {
+    throw bootRuleError(FORM_FIELD_RULES.emptyLabelFieldType, {
+      message: `${where} emptyLabel needs a ${EMPTY_LABEL_FIELD_TYPES.join(" or ")} field, not "${fieldDef.type}".`,
     });
   }
   if (aiAssist === undefined) return;

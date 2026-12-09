@@ -19,22 +19,34 @@ const ANDROID_DIALOG_MAX_OPTIONS = 5;
 
 type SelectProps = Extract<InputProps, { kind: "select" }>;
 
+function withEmptyChoice(
+  options: readonly ChoiceOption[],
+  emptyLabel: string | undefined,
+  required: boolean | undefined,
+): readonly ChoiceOption[] {
+  if (emptyLabel === undefined || required === true) return options;
+  if (options.some((option) => option.value === "")) return options;
+  return [{ value: "", label: emptyLabel }, ...options];
+}
+
 export function NativeSelectInput(props: SelectProps): ReactNode {
   const t = useTranslation();
   const fieldLabel = useContext(FieldLabelContext);
   const presentSheet = useContext(ActionSheetPresenterContext);
   const { Menu } = useSystemControls();
   const [open, setOpen] = useState(false);
-  const options = toChoiceOptions(props.options);
+  const options = withEmptyChoice(toChoiceOptions(props.options), props.emptyLabel, props.required);
   const current = options.find((option) => option.value === props.value);
+  const showsEmpty =
+    current === undefined || (current.value === "" && props.emptyLabel !== undefined);
   const opensMenu =
     Platform.OS !== "android" && Menu !== undefined && options.length <= SYSTEM_SHEET_MAX_OPTIONS;
   const field = (
     <ChoiceField
       opensMenu={opensMenu}
       id={props.id}
-      text={current?.label ?? t("kumiko.field.none")}
-      showsPlaceholder={current === undefined}
+      text={showsEmpty ? (props.emptyLabel ?? t("kumiko.field.none")) : current.label}
+      showsPlaceholder={showsEmpty}
       disabled={props.disabled}
       hasError={props.hasError}
       open={open}

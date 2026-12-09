@@ -10,11 +10,13 @@ import {
 } from "../app/workspace-access.ts";
 import { type NavNode, resolveNavigation } from "../headless/index.ts";
 import { lastSegment, useTranslation } from "../index.ts";
+import { AccountContext, ActiveWorkspaceContext, type WorkspaceChoice } from "./account-context.ts";
+import { AccountPage } from "./account-page.tsx";
 import { GapFooter } from "./gap-footer.tsx";
 import { homeDashboardOf, startEntryOf } from "./home-groups.ts";
 import { HomeDashboardContext } from "./home-screen-context.ts";
 import { useIsWideLayout } from "./layout-helpers.tsx";
-import { HomeList, type WorkspaceChoice } from "./native-home.tsx";
+import { HomeList } from "./native-home.tsx";
 import { ScreenEntry } from "./native-screen-entry.tsx";
 import type { NativeAppUser } from "./native-session.ts";
 import { collectScreenIcons } from "./nav-icons.ts";
@@ -25,7 +27,7 @@ import { screenTitle } from "./screen-title.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
 import { SheetChromeContext } from "./sheet-chrome-context.ts";
 import { presentationOf } from "./shell-presentation.ts";
-import { HOME_SCREEN_ID } from "./shell-shared.ts";
+import { ACCOUNT_SCREEN_ID, HOME_SCREEN_ID } from "./shell-shared.ts";
 import { type SplitSelection, SplitShell } from "./split-shell.tsx";
 import { useSystemControls } from "./system-controls.ts";
 import { SheetStackHost, SystemHeaderSheet } from "./system-sheet.tsx";
@@ -51,7 +53,12 @@ function declaresWorkspaceChoice(app: AppSchema): boolean {
 function useWorkspaceNavigation(
   app: AppSchema,
   user: NativeAppUser,
-): { readonly nodes: readonly NavNode[]; readonly choice: WorkspaceChoice | undefined } {
+): {
+  readonly nodes: readonly NavNode[];
+  readonly choice: WorkspaceChoice | undefined;
+  /** Undefined when the app declares no workspaces, so web addresses carry none. */
+  readonly activeWorkspaceId: string | undefined;
+} {
   const visible = useMemo(() => filterByAccess(app.workspaces ?? [], user.roles), [app, user]);
   const [chosenId, setChosenId] = useState<string | undefined>(undefined);
   const activeId = resolveActiveWorkspaceId(visible, chosenId, undefined);
@@ -67,7 +74,18 @@ function useWorkspaceNavigation(
   }, [app, user, visible, activeId]);
   const choice =
     visible.length > 1 ? { workspaces: visible, activeId, onSelect: setChosenId } : undefined;
-  return { nodes, choice };
+  const declared = (app.workspaces?.length ?? 0) > 0;
+  return { nodes, choice, activeWorkspaceId: declared ? activeId : undefined };
+}
+
+function accountOrScreenTitle(
+  route: NavRoute,
+  labels: ReadonlyMap<string, string>,
+  t: (key: string) => string,
+): string {
+  return route.screenId === ACCOUNT_SCREEN_ID
+    ? t("kumiko.native.account")
+    : screenTitle(route, labels, t);
 }
 
 export function NativeShell({
@@ -85,7 +103,11 @@ export function NativeShell({
   readonly onSignOut: () => void;
 }): ReactNode {
   const t = useTranslation();
-  const { nodes, choice } = useWorkspaceNavigation(app, user);
+  const { nodes, choice, activeWorkspaceId } = useWorkspaceNavigation(app, user);
+  const account = useMemo(
+    () => ({ user, workspaceChoice: choice, onSignOut }),
+    [user, choice, onSignOut],
+  );
   const labels = useMemo(() => {
     const byScreen = new Map<string, string>();
     collectScreenLabels(nodes, byScreen);
@@ -114,19 +136,15 @@ export function NativeShell({
       {...(wide && { onTopScreenChange: setTopScreenId })}
       features={app.features}
       titleFor={(route) =>
-        route.screenId === HOME_SCREEN_ID ? title : screenTitle(route, labels, t)
+        route.screenId === HOME_SCREEN_ID ? title : accountOrScreenTitle(route, labels, t)
       }
       largeTitleFor={(route) => route.screenId === HOME_SCREEN_ID}
       presentationFor={(route) => presentationOf(isActionFormScreen(app, route.screenId))}
       renderScreen={(route) =>
         route.screenId === HOME_SCREEN_ID ? (
-          <HomeList
-            nodes={nodes}
-            features={app.features}
-            homeDashboard={homeDashboard}
-            workspaceChoice={choice}
-            onSignOut={onSignOut}
-          />
+          <HomeList nodes={nodes} features={app.features} homeDashboard={homeDashboard} />
+        ) : route.screenId === ACCOUNT_SCREEN_ID ? (
+          <AccountPage />
         ) : (
           <ScreenTitleContext value={screenTitle(route, labels, t)}>
             <ScreenIconContext value={icons.get(route.screenId)}>
@@ -158,32 +176,34 @@ export function NativeShell({
       : { route: { screenId: lastSegment(startEntry.screen) }, serial: 0 });
   return (
     <SheetChromeContext value={Platform.OS === "ios" ? SystemHeaderSheet : undefined}>
-      <HomeDashboardContext
-        value={homeDashboard === undefined ? undefined : lastSegment(homeDashboard.screen.id)}
-      >
-        <SheetStackHost>
-          {wide && selection !== undefined ? (
-            <SplitShell
-              features={app.features}
-              nodes={nodes}
-              homeDashboard={homeDashboard}
-              workspaceChoice={choice}
-              onSignOut={onSignOut}
-              title={title}
-              selection={selection}
-              markedScreenId={
-                topScreenId !== undefined && labels.has(topScreenId)
-                  ? topScreenId
-                  : selection.route.screenId
-              }
-              onSelect={select}
-              renderDetail={navigationOf}
-            />
-          ) : (
-            navigationOf({ screenId: HOME_SCREEN_ID })
-          )}
-        </SheetStackHost>
-      </HomeDashboardContext>
+      <AccountContext value={account}>
+        <ActiveWorkspaceContext value={activeWorkspaceId}>
+          <HomeDashboardContext
+            value={homeDashboard === undefined ? undefined : lastSegment(homeDashboard.screen.id)}
+          >
+            <SheetStackHost>
+              {wide && selection !== undefined ? (
+                <SplitShell
+                  features={app.features}
+                  nodes={nodes}
+                  homeDashboard={homeDashboard}
+                  title={title}
+                  selection={selection}
+                  markedScreenId={
+                    topScreenId !== undefined && labels.has(topScreenId)
+                      ? topScreenId
+                      : selection.route.screenId
+                  }
+                  onSelect={select}
+                  renderDetail={navigationOf}
+                />
+              ) : (
+                navigationOf({ screenId: HOME_SCREEN_ID })
+              )}
+            </SheetStackHost>
+          </HomeDashboardContext>
+        </ActiveWorkspaceContext>
+      </AccountContext>
     </SheetChromeContext>
   );
 }

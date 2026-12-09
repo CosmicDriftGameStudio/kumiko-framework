@@ -237,11 +237,28 @@ describe("one-line fields in neighbouring cells", () => {
     render(
       <NativeGrid columns={1}>
         {line("a", "Eins", { description: "Hinweis eins" })}
-        {line("b", "Zwei", { description: "Hinweis zwei" })}
+        {line("b", "Zwei")}
       </NativeGrid>,
     );
     expect(
       before(screen.getByText("Hinweis eins"), screen.getByRole("textbox", { name: "Zwei" })),
+    ).toBe(true);
+  });
+
+  test("when every row has a hint they share one card and each hint is its row's subtitle", () => {
+    render(
+      <NativeGrid columns={1}>
+        {line("a", "Eins", { description: "Hinweis eins" })}
+        {line("b", "Zwei", { description: "Hinweis zwei" })}
+      </NativeGrid>,
+    );
+    const first = screen.getByTestId("field-a-subtitle");
+    expect(first.textContent).toBe("Hinweis eins");
+    expect(screen.getByTestId("field-b-subtitle").textContent).toBe("Hinweis zwei");
+    expect(screen.getAllByText("Hinweis eins")).toHaveLength(1);
+    expect(
+      before(screen.getByRole("textbox", { name: "Eins" }), first) &&
+        before(first, screen.getByRole("textbox", { name: "Zwei" })),
     ).toBe(true);
   });
 

@@ -5,6 +5,7 @@ import type { DialogProps } from "../primitives.tsx";
 import { NativeBanner } from "./banner.tsx";
 import { NativeButton } from "./button.tsx";
 import { fontFamilyStyle } from "./palette.ts";
+import { failureTextOf } from "./row-actions.ts";
 import { NativeSheet, SheetTextInput } from "./sheet.tsx";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
@@ -60,6 +61,7 @@ function useConfirmRun({
   onConfirm,
   onOpenChange,
 }: Pick<DialogProps, "open" | "onConfirm" | "onOpenChange">) {
+  const t = useTranslation();
   const [loading, setLoading] = useState(false);
   const [failure, setFailure] = useState<string | undefined>(undefined);
   const running = useRef(false);
@@ -75,7 +77,7 @@ function useConfirmRun({
       await onConfirm();
       onOpenChange(false);
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : String(error));
+      setFailure(failureTextOf(error, t));
     } finally {
       running.current = false;
       setLoading(false);
