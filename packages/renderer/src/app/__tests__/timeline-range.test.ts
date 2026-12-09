@@ -4,6 +4,7 @@ import {
   DAY_MS,
   placeInWindow,
   shiftTimelineWindow,
+  switchTimelineView,
   timelineWindow,
   utcPlainDate,
   viewSwitchAnchorMs,
@@ -114,6 +115,18 @@ describe("viewSwitchAnchorMs", () => {
     expect(timelineWindow("month", viewSwitchAnchorMs(quarter, "month", today)).from).toBe(
       "2026-12-01",
     );
+  });
+
+  test("picking the active view returns the same window, also for the rolling quarter", () => {
+    const year = timelineWindow("year", today);
+    const month = timelineWindow("month", today);
+    for (const window of [quarter, year, month]) {
+      expect(switchTimelineView(window, window.view, today)).toBe(window);
+    }
+  });
+
+  test("picking another view anchors like viewSwitchAnchorMs", () => {
+    expect(switchTimelineView(quarter, "year", today).from).toBe("2027-01-01");
   });
 
   test("zooming in on a window without today follows the middle", () => {

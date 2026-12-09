@@ -5,7 +5,9 @@ import {
   type TimelineLane,
   type TimelineView,
 } from "@cosmicdrift/kumiko-types/screen";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
+import { rendererWarn } from "../dev-console.ts";
 import { DAY_MS, overlapsWindow, placeInWindow, type TimelineWindow } from "./timeline-range.ts";
 
 const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -44,51 +46,86 @@ export function entryHasTarget(entry: TimelineEntry): boolean {
 // Offset-less date-times are rejected: Date.parse would read them in the browser's time zone.
 const instantText = z.union([z.iso.date(), z.iso.datetime({ offset: true })]);
 
-const entryRowSchema = z
-  .object({
-    id: z.string().min(1),
-    start: instantText,
-    end: instantText.optional(),
-    title: z.string(),
-    subtitle: z.string().optional(),
-    kind: z.enum(TIMELINE_ENTRY_KINDS),
-    tone: z.enum(SELECT_OPTION_TONES).optional(),
-    screen: z.string().min(1).optional(),
-    entityId: z.string().min(1).optional(),
-    params: z.record(z.string(), z.string()).optional(),
-    clientAction: z
-      .object({
-        action: z.string().min(1),
-        payload: z.record(z.string(), z.unknown()).optional(),
-      })
-      .optional(),
-  })
-  .transform(
-    (row): TimelineEntry => ({
-      id: row.id,
-      startMs: Date.parse(row.start),
-      endMs:
-        row.end === undefined
-          ? undefined
-          : Date.parse(row.end) + (DATE_ONLY_PATTERN.test(row.end) ? DAY_MS : 0),
-      title: row.title,
-      subtitle: row.subtitle,
-      kind: row.kind,
-      tone: row.tone,
-      screen: row.screen,
-      entityId: row.entityId,
-      params: row.params,
-      clientAction: row.clientAction,
-    }),
-  )
-  .refine((entry) => entry.endMs === undefined || entry.endMs > entry.startMs);
+// The axis is made of UTC midnights, so an instant lands on the calendar day and time of day it has
+// in the user's zone; Date.parse would put 00:30+01:00 on the previous axis day.
+function axisInstantMs(text: string, timeZone: string): number {
+  if (DATE_ONLY_PATTERN.test(text)) return Date.parse(text);
+  return Temporal.Instant.from(text)
+    .toZonedDateTimeISO(timeZone)
+    .toPlainDateTime()
+    .toZonedDateTime("UTC").epochMilliseconds;
+}
 
-const laneAnswerSchema = z.object({ rows: z.array(entryRowSchema) });
+function entryRowSchema(timeZone: string) {
+  return z
+    .object({
+      id: z.string().min(1),
+      start: instantText,
+      end: instantText.optional(),
+      title: z.string(),
+      subtitle: z.string().optional(),
+      kind: z.enum(TIMELINE_ENTRY_KINDS),
+      tone: z.enum(SELECT_OPTION_TONES).optional(),
+      screen: z.string().min(1).optional(),
+      entityId: z.string().min(1).optional(),
+      params: z.record(z.string(), z.string()).optional(),
+      clientAction: z
+        .object({
+          action: z.string().min(1),
+          payload: z.record(z.string(), z.unknown()).optional(),
+        })
+        .optional(),
+    })
+    .transform(
+      (row): TimelineEntry => ({
+        id: row.id,
+        startMs: axisInstantMs(row.start, timeZone),
+        endMs:
+          row.end === undefined
+            ? undefined
+            : axisInstantMs(row.end, timeZone) + (DATE_ONLY_PATTERN.test(row.end) ? DAY_MS : 0),
+        title: row.title,
+        subtitle: row.subtitle,
+        kind: row.kind,
+        tone: row.tone,
+        screen: row.screen,
+        entityId: row.entityId,
+        params: row.params,
+        clientAction: row.clientAction,
+      }),
+    )
+    .refine((entry) => entry.endMs === undefined || entry.endMs >= entry.startMs)
+    .transform(
+      (entry): TimelineEntry =>
+        entry.endMs === entry.startMs ? { ...entry, endMs: undefined } : entry,
+    );
+}
 
-/** Single place where a lane answer is trusted; `undefined` means the query broke its contract. */
-export function parseLaneAnswer(answer: unknown): readonly TimelineEntry[] | undefined {
-  const parsed = laneAnswerSchema.safeParse(answer);
-  return parsed.success ? parsed.data.rows : undefined;
+const laneEnvelopeSchema = z.object({ rows: z.array(z.unknown()) });
+
+export type LaneAnswer = {
+  readonly entries: readonly TimelineEntry[];
+  /** Rows that broke the row contract and were left out. */
+  readonly rejectedRowCount: number;
+};
+
+/** Single place where a lane answer is trusted; `undefined` means the query broke its envelope contract. Rows are checked one by one so one bad row does not hide the others. */
+export function parseLaneAnswer(answer: unknown, timeZone: string): LaneAnswer | undefined {
+  const envelope = laneEnvelopeSchema.safeParse(answer);
+  if (!envelope.success) return undefined;
+  const rowSchema = entryRowSchema(timeZone);
+  const entries: TimelineEntry[] = [];
+  let rejectedRowCount = 0;
+  envelope.data.rows.forEach((row, index) => {
+    const parsed = rowSchema.safeParse(row);
+    if (parsed.success) {
+      entries.push(parsed.data);
+      return;
+    }
+    rejectedRowCount += 1;
+    rendererWarn(`[kumiko] timeline lane row ${index} dropped`, parsed.error.issues);
+  });
+  return { entries, rejectedRowCount };
 }
 
 /** An entry without `end` is a flag whatever its `kind` says. */

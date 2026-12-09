@@ -1,8 +1,9 @@
 import type { TimelineLane } from "@cosmicdrift/kumiko-framework/ui-types";
 import { type ReactNode, useMemo } from "react";
+import { withOccurrenceKeys } from "../../app/occurrence-keys.ts";
 import { layoutLane, parseLaneAnswer, type TimelineEntry } from "../../app/timeline-entries.ts";
 import type { TimelineWindow } from "../../app/timeline-range.ts";
-import { usePrimitives, useQuery, useTranslation } from "../../index.ts";
+import { useLocale, usePrimitives, useQuery, useTranslation } from "../../index.ts";
 import { Icon } from "../icons.tsx";
 import { cn } from "../lib/cn.ts";
 import { ErrorState, LoadingState } from "../widgets/states.tsx";
@@ -35,23 +36,27 @@ function LaneTrack({
       style={{ height: `${rowCount * ROW_HEIGHT_REM}rem` }}
     >
       <TimelineGrid range={range} todayMs={todayMs} />
-      {rows.map((row, rowIndex) => (
-        <div
-          key={row[0]?.entry.id ?? rowIndex}
-          className="absolute inset-x-0 h-[3.25rem]"
-          style={{ top: `${rowIndex * ROW_HEIGHT_REM}rem` }}
-        >
-          {row.map(({ entry }) => (
-            <TimelineEntryMark
-              key={entry.id}
-              entry={entry}
-              range={range}
-              measure={measure}
-              onOpen={onOpen}
-            />
-          ))}
-        </div>
-      ))}
+      {withOccurrenceKeys(rows, (row) => row[0]?.entry.id ?? "").map(
+        ({ entry: row, key }, rowIndex) => (
+          <div
+            key={key}
+            className="absolute inset-x-0 h-[3.25rem]"
+            style={{ top: `${rowIndex * ROW_HEIGHT_REM}rem` }}
+          >
+            {withOccurrenceKeys(row, (occupied) => occupied.entry.id).map(
+              ({ entry: { entry }, key: entryKey }) => (
+                <TimelineEntryMark
+                  key={entryKey}
+                  entry={entry}
+                  range={range}
+                  measure={measure}
+                  onOpen={onOpen}
+                />
+              ),
+            )}
+          </div>
+        ),
+      )}
     </div>
   );
 }
@@ -78,11 +83,17 @@ export function TimelineLaneRow({
     from: range.from,
     to: range.to,
   });
-  const entries = useMemo(() => (data === null ? undefined : parseLaneAnswer(data)), [data]);
+  const timeZone = useLocale().timeZone();
+  const answer = useMemo(
+    () => (data === null ? undefined : parseLaneAnswer(data, timeZone)),
+    [data, timeZone],
+  );
   const laneEntries = useMemo(
     () =>
-      entries?.map((entry) => (entry.tone === undefined ? { ...entry, tone: lane.tone } : entry)),
-    [entries, lane.tone],
+      answer?.entries.map((entry) =>
+        entry.tone === undefined ? { ...entry, tone: lane.tone } : entry,
+      ),
+    [answer, lane.tone],
   );
 
   let body: ReactNode;
@@ -94,7 +105,12 @@ export function TimelineLaneRow({
     body = <LoadingState rows={1} />;
   } else {
     body = (
-      <LaneTrack entries={laneEntries ?? []} range={range} todayMs={todayMs} onOpen={onOpen} />
+      <>
+        {answer !== undefined && answer.rejectedRowCount > 0 && (
+          <Banner variant="error">{t("kumiko.timeline.lane.invalid")}</Banner>
+        )}
+        <LaneTrack entries={laneEntries ?? []} range={range} todayMs={todayMs} onOpen={onOpen} />
+      </>
     );
   }
 

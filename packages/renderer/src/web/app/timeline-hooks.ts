@@ -50,9 +50,10 @@ export function useTimelineHeaderActions(
     enabled: actionsQuery !== undefined && screen.actions !== undefined,
     live: true,
   });
-  // An error leaves the row empty and the buttons usable; only the wait for the row locks them.
-  const actionsRowLoading =
-    actionsQuery !== undefined && actionsRow.loading && actionsRow.data === null;
+  // While the answer for a new window or filter is pending, useQuery still returns the previous
+  // key's row, so any wait locks the buttons, not only the wait for a first row. An error for the
+  // current key leaves the row empty and the buttons usable.
+  const actionsRowLoading = actionsQuery !== undefined && actionsRow.loading;
   const builtActions = useRecordActions({
     actions: screen.actions,
     record: isRecord(actionsRow.data) ? actionsRow.data : NO_ROW,
