@@ -9,12 +9,8 @@ const base = {
 } as const;
 
 describe("resolveActionFormRecordId", () => {
-  test("reads the id under idParam from the prefill (drawer params)", () => {
+  test("reads the id under idParam from the prefill", () => {
     expect(resolveActionFormRecordId({ ...base, prefill: { leaseId: "L1" } })).toBe("L1");
-  });
-
-  test("reads the id under idParam from the prefill (in-app handoff)", () => {
-    expect(resolveActionFormRecordId({ ...base, prefill: { leaseId: "L2" } })).toBe("L2");
   });
 
   test("reads the id under idParam from the URL params", () => {
@@ -32,8 +28,15 @@ describe("resolveActionFormRecordId", () => {
     ).toBe("R");
   });
 
-  test("id wins over idParam in the same source, prefill wins over URL", () => {
-    expect(resolveActionFormRecordId({ ...base, prefill: { id: "D", leaseId: "L1" } })).toBe("D");
+  test("idParam wins over the generic id in the same source, id is the fallback", () => {
+    expect(resolveActionFormRecordId({ ...base, prefill: { id: "D", leaseId: "L1" } })).toBe("L1");
+    expect(resolveActionFormRecordId({ ...base, prefill: { id: "D" } })).toBe("D");
+    expect(resolveActionFormRecordId({ ...base, searchParams: { id: "U", leaseId: "L3" } })).toBe(
+      "L3",
+    );
+  });
+
+  test("prefill wins over URL", () => {
     expect(
       resolveActionFormRecordId({
         ...base,

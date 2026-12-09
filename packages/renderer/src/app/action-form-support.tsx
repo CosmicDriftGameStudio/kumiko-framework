@@ -27,22 +27,24 @@ function nonEmptyId(value: unknown): string | undefined {
 }
 
 /** Record id of a `load` form: the route path id, else the prefill (drawer
- *  params or in-app handoff) `id`, else the prefill value under `idParam` (an
- *  assistant or a mapped navigate action names it that way), else the same two
- *  keys in the URL params. Only the id is read from these sources, never
- *  another value. */
+ *  params or in-app handoff) value under `idParam` (an assistant or a mapped
+ *  navigate action names it that way) with the generic `id` as fallback, else
+ *  the same two keys in the URL params. The explicitly declared key wins so a
+ *  stray generic `id` (a clicked row or note) cannot redirect the load. Only
+ *  the id is read from these sources, never another value. */
 export function resolveActionFormRecordId(sources: {
   readonly routeEntityId: string | undefined;
   readonly prefill: Readonly<Record<string, unknown>> | undefined;
   readonly searchParams: Readonly<Record<string, string>>;
   readonly idParam: string | undefined;
 }): string | undefined {
+  const declaredKey = sources.idParam ?? DEFAULT_LOAD_ID_PARAM;
   return (
     nonEmptyId(sources.routeEntityId) ??
+    nonEmptyId(sources.prefill?.[declaredKey]) ??
     nonEmptyId(sources.prefill?.[DEFAULT_LOAD_ID_PARAM]) ??
-    nonEmptyId(sources.prefill?.[sources.idParam ?? DEFAULT_LOAD_ID_PARAM]) ??
-    nonEmptyId(sources.searchParams[DEFAULT_LOAD_ID_PARAM]) ??
-    nonEmptyId(sources.searchParams[sources.idParam ?? DEFAULT_LOAD_ID_PARAM])
+    nonEmptyId(sources.searchParams[declaredKey]) ??
+    nonEmptyId(sources.searchParams[DEFAULT_LOAD_ID_PARAM])
   );
 }
 
