@@ -60,37 +60,49 @@ function filterButtonOf({ props, t }: ListHeaderMenuInput): HeaderButtonSpec | u
   };
 }
 
+function sortEntriesOf({
+  props,
+  t,
+}: Pick<ListHeaderMenuInput, "props" | "t">): HeaderMenuEntrySpec[] {
+  const { sortOptions, sort, onSortChange } = props;
+  if (sortOptions === undefined || sortOptions.length === 0 || onSortChange === undefined) {
+    return [];
+  }
+  return sortMenuEntriesOf(sortOptions, sort, t("kumiko.list.sort-by")).map((entry) => ({
+    key: entry.id,
+    label: entry.title,
+    ...(entry.section !== undefined && { section: entry.section }),
+    ...(entry.checked !== undefined && { checked: entry.checked }),
+    onPress: () => {
+      const next = sortOfEntry(sortOptions, entry.id);
+      if (next !== undefined) onSortChange(next);
+    },
+  }));
+}
+
+function toolbarActionEntryOf(
+  action: ToolbarActionButton,
+  { t, reportFailure, sfSymbolFor }: ListHeaderMenuInput,
+): HeaderMenuEntrySpec {
+  const symbol = action.icon === undefined ? undefined : sfSymbolFor?.(action.icon);
+  return {
+    key: `action:${action.id}`,
+    label: action.label,
+    ...(symbol !== undefined && { symbol }),
+    ...(action.disabledReason !== undefined && { subtitle: action.disabledReason }),
+    ...(action.style === "danger" && { destructive: true }),
+    ...(action.disabled === true && { disabled: true }),
+    onPress: () => runToolbarAction(action, t, reportFailure),
+  };
+}
+
 /** The "..." button: sort order, the toolbar's other actions, and select mode. */
 function moreButtonOf(input: ListHeaderMenuInput): HeaderButtonSpec | undefined {
-  const { props, menuActions, t, reportFailure, sfSymbolFor, startSelect } = input;
-  const { sortOptions, sort, onSortChange } = props;
-  const entries: HeaderMenuEntrySpec[] = [];
-  if (sortOptions !== undefined && sortOptions.length > 0 && onSortChange !== undefined) {
-    for (const entry of sortMenuEntriesOf(sortOptions, sort, t("kumiko.list.sort-by"))) {
-      entries.push({
-        key: entry.id,
-        label: entry.title,
-        ...(entry.section !== undefined && { section: entry.section }),
-        ...(entry.checked !== undefined && { checked: entry.checked }),
-        onPress: () => {
-          const next = sortOfEntry(sortOptions, entry.id);
-          if (next !== undefined) onSortChange(next);
-        },
-      });
-    }
-  }
-  for (const action of menuActions) {
-    const symbol = action.icon === undefined ? undefined : sfSymbolFor?.(action.icon);
-    entries.push({
-      key: `action:${action.id}`,
-      label: action.label,
-      ...(symbol !== undefined && { symbol }),
-      ...(action.disabledReason !== undefined && { subtitle: action.disabledReason }),
-      ...(action.style === "danger" && { destructive: true }),
-      ...(action.disabled === true && { disabled: true }),
-      onPress: () => runToolbarAction(action, t, reportFailure),
-    });
-  }
+  const { menuActions, t, startSelect } = input;
+  const entries: HeaderMenuEntrySpec[] = [
+    ...sortEntriesOf(input),
+    ...menuActions.map((action) => toolbarActionEntryOf(action, input)),
+  ];
   if (startSelect !== undefined) {
     entries.push({
       key: "select",

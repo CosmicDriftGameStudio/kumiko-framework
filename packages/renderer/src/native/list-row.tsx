@@ -502,6 +502,19 @@ function ruleSideOf(first: boolean, last: boolean): "top" | "bottom" | undefined
   return last ? undefined : "bottom";
 }
 
+function checkedRowTileOf(
+  baseTile: ReturnType<typeof useRowTile>,
+  title: string,
+  checked: boolean,
+): { tile: ReturnType<typeof useRowTile> & { initials: string }; checkedTile: boolean } {
+  // Without a status or screen icon an iPhone row wears the initials of its title, like Contacts.
+  const initials = Platform.OS === "ios" && !baseTile.drawn ? initialsOf(title) : "";
+  // iPhone marks a chosen row with the circle at its left, Android with the check tile.
+  const checkedTile = checked && Platform.OS === "android";
+  const tile = { ...baseTile, initials, drawn: baseTile.drawn || checkedTile || initials !== "" };
+  return { tile, checkedTile };
+}
+
 export function ListRow({
   props,
   row,
@@ -522,11 +535,7 @@ export function ListRow({
   const expanded = props.expandedRowIds?.has(row.id) === true;
   const baseTile = useRowTile(props, row);
   const { selecting, checked, toggle } = useRowSelectionState(row, actions.length);
-  // Without a status or screen icon an iPhone row wears the initials of its title, like Contacts.
-  const initials = Platform.OS === "ios" && !baseTile.drawn ? initialsOf(title) : "";
-  // iPhone marks a chosen row with the circle at its left, Android with the check tile.
-  const checkedTile = checked && Platform.OS === "android";
-  const tile = { ...baseTile, initials, drawn: baseTile.drawn || checkedTile || initials !== "" };
+  const { tile, checkedTile } = checkedRowTileOf(baseTile, title, checked);
   const content = (
     <RowContent
       props={props}

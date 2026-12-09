@@ -158,7 +158,7 @@ describe("NativeDashboardBody", () => {
     expect(screen.queryByText("Only for the flagged tenant.")).toBeNull();
     expect(screen.queryByTestId("dashboard-home-status")).toBeNull();
     expect(gaps.names()).not.toContain("dashboard-chart");
-    await waitFor(() => expect(screen.getByTestId("dashboard-panel-trend")).toBeTruthy());
+    await waitFor(() => screen.getByTestId("dashboard-panel-trend"));
   });
 
   test("on the start page a status card names the alarming stat", async () => {

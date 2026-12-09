@@ -43,7 +43,7 @@ describe("the file entry of a row's detail page", () => {
         </NativeFileServerContext>
       </SystemControlsContext>,
     );
-    expect(await screen.findByText("Grundriss.pdf")).toBeTruthy();
+    expect((await screen.findByText("Grundriss.pdf")).textContent).toBe("Grundriss.pdf");
     expect(screen.queryByText("file-uuid-1")).toBeNull();
     await userEvent.click(screen.getByText("Grundriss.pdf"));
     expect(openFile).toHaveBeenCalledTimes(1);

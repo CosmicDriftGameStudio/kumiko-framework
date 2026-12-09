@@ -436,6 +436,16 @@ function deriveFieldAffixHints(
   translate: Translate,
 ): FieldAffixHints {
   return {
+    ...deriveTranslatedAffixHints(normalized, translate),
+    ...deriveFieldFlagHints(normalized),
+  };
+}
+
+function deriveTranslatedAffixHints(
+  normalized: NormalizedEditField,
+  translate: Translate,
+): FieldAffixHints {
+  return {
     ...(normalized.placeholder !== undefined && { placeholder: translate(normalized.placeholder) }),
     ...(normalized.emptyLabel !== undefined && { emptyLabel: translate(normalized.emptyLabel) }),
     ...(normalized.prefix !== undefined && {
@@ -450,12 +460,17 @@ function deriveFieldAffixHints(
     ...(normalized.aiAssist !== undefined && {
       aiAssist: translateAiAssist(normalized.aiAssist, translate),
     }),
-    ...(normalized.editor !== undefined && { editor: normalized.editor }),
-    ...(normalized.valueChips !== undefined && { valueChips: normalized.valueChips }),
-    ...(normalized.concealed === true && { concealed: true as const }),
     ...(normalized.badge !== undefined && {
       badge: translateBadge(normalized.badge, translate),
     }),
+  };
+}
+
+function deriveFieldFlagHints(normalized: NormalizedEditField): FieldAffixHints {
+  return {
+    ...(normalized.editor !== undefined && { editor: normalized.editor }),
+    ...(normalized.valueChips !== undefined && { valueChips: normalized.valueChips }),
+    ...(normalized.concealed === true && { concealed: true as const }),
     ...(normalized.hintField !== undefined && { hintField: normalized.hintField }),
     ...(normalized.hideOnNarrow === true && { hideOnNarrow: true as const }),
     ...(normalized.actions !== undefined && { actions: normalized.actions }),

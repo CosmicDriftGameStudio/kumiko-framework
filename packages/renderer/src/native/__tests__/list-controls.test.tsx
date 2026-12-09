@@ -377,7 +377,7 @@ describe("Material chips on Android", () => {
       ],
     };
     render(list({ filterFacets: [facet], filterValues: {} }));
-    expect(screen.getByText(`${longLabel} (1)`)).toBeTruthy();
+    expect(screen.getByText(`${longLabel} (1)`).textContent).toBe(`${longLabel} (1)`);
     expect(screen.getByTestId("list-filter-chip-filter-weg").getAttribute("aria-pressed")).toBe(
       "false",
     );

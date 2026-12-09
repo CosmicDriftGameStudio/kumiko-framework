@@ -102,6 +102,34 @@ function useFileOpener(
   };
 }
 
+function FileLeading({
+  fileId,
+  imageVariant,
+  showsThumb,
+  hasPlayback,
+  isAudio,
+}: {
+  readonly fileId: string;
+  readonly imageVariant: string | undefined;
+  readonly showsThumb: boolean;
+  readonly hasPlayback: boolean;
+  readonly isAudio: boolean;
+}): ReactNode {
+  const styles = useThemedStyles(fileRowStyles);
+  const colors = useNativeTheme();
+  if (showsThumb) return <FileThumb fileId={fileId} variant={imageVariant} />;
+  if (hasPlayback) return null;
+  return (
+    <View style={styles.symbolBox}>
+      <ControlSymbol
+        name={isAudio ? "waveform" : "file"}
+        size={SYMBOL_SIZE}
+        color={colors.mutedForeground}
+      />
+    </View>
+  );
+}
+
 /** One stored file as a form row: symbol or thumbnail, name, then the remove control or a chevron. */
 export function FileRow({
   fileId,
@@ -145,17 +173,13 @@ export function FileRow({
         }
         style={styles.opener}
       >
-        {showsThumb ? (
-          <FileThumb fileId={fileId} variant={imageVariant} />
-        ) : playback !== undefined ? null : (
-          <View style={styles.symbolBox}>
-            <ControlSymbol
-              name={isAudio ? "waveform" : "file"}
-              size={SYMBOL_SIZE}
-              color={colors.mutedForeground}
-            />
-          </View>
-        )}
+        <FileLeading
+          fileId={fileId}
+          imageVariant={imageVariant}
+          showsThumb={showsThumb}
+          hasPlayback={playback !== undefined}
+          isAudio={isAudio}
+        />
         <Text numberOfLines={2} ellipsizeMode="middle" style={styles.name}>
           {name}
         </Text>

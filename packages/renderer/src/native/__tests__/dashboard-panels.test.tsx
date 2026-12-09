@@ -195,7 +195,7 @@ describe("custom panel without a native component", () => {
         { withFallback: true },
       ),
     );
-    expect(screen.getByText("demo.hint")).toBeTruthy();
+    expect(screen.getByText("demo.hint").textContent).toBe("demo.hint");
   });
 });
 
@@ -228,7 +228,8 @@ describe("iconKey on list and stat-group panels", () => {
         },
       ),
     );
-    await waitFor(() => expect(screen.getByTestId("dashboard-panel-mails")).toBeTruthy());
+    const mails = await waitFor(() => screen.getByTestId("dashboard-panel-mails"));
+    expect(mails.textContent).toContain("Hi");
     expect(screen.getAllByTestId("group-heading-icon-row")).toHaveLength(2);
   });
 });

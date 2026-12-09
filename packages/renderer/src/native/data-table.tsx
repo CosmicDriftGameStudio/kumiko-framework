@@ -1,4 +1,4 @@
-import { type ReactNode, useContext, useEffect, useMemo } from "react";
+import { type ComponentProps, type ReactNode, useContext, useEffect, useMemo } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -14,10 +14,11 @@ import { pluralKey } from "../headless/plural-key.ts";
 import { useOptionalLocale, useTranslation } from "../i18n.tsx";
 import type { DataTableProps } from "../primitives.tsx";
 import { useCollapsingTitle } from "./collapsing-title.tsx";
+import type { Translate } from "./data-table-text.ts";
 import { useInsetList } from "./detail-section-context.ts";
 import { EmptyStateLayout } from "./empty-state.tsx";
 import { FAB_CLEARANCE } from "./fab.tsx";
-import type { HeaderSelectionSpec } from "./header-bridge.ts";
+import type { HeaderButtonSpec, HeaderSelectionSpec } from "./header-bridge.ts";
 import { CardSlice, rowEdgeOf } from "./list-card.tsx";
 import { hasListControls, ListChipFacets, ListControlButtons, ListGaps } from "./list-controls.tsx";
 import { isChipFacet } from "./list-controls-model.ts";
@@ -44,7 +45,7 @@ import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { useReportRowFailure } from "./row-actions.ts";
 import { RowHidingContext, useRowHiding } from "./row-hiding.ts";
 import { headerSelectionOf, type SelectionBarModel, useListSelection } from "./row-selection.ts";
-import { ScreenHeaderContext } from "./screen-header.ts";
+import { ScreenHeaderContext, type ScreenHeaderControl } from "./screen-header.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
 import { useSystemControls } from "./system-controls.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
@@ -125,6 +126,69 @@ function ListFooter({ props }: { readonly props: DataTableProps }): ReactNode {
   );
 }
 
+function useSelectionHeaderTitle(
+  screenHeader: ScreenHeaderControl | undefined,
+  iosSelectBar: SelectionBarModel | undefined,
+  headerTitle: string | undefined,
+): void {
+  const t = useTranslation();
+  const selectingTitle =
+    iosSelectBar === undefined
+      ? undefined
+      : t(pluralKey("kumiko.list.selection.count", iosSelectBar.count), {
+          count: iosSelectBar.count,
+        });
+  useEffect(() => {
+    if (screenHeader?.setTitle === undefined || selectingTitle === undefined) return;
+    screenHeader.setTitle(selectingTitle);
+    return () => {
+      if (headerTitle !== undefined) screenHeader.setTitle?.(headerTitle);
+    };
+  }, [screenHeader, selectingTitle, headerTitle]);
+}
+
+// Android reaches the create action through its floating button, and the selection replaces the bar.
+function headerButtonsOf({
+  iosSelectBar,
+  create,
+  listButtons,
+  t,
+  reportFailure,
+}: {
+  readonly iosSelectBar: SelectionBarModel | undefined;
+  readonly create: CreateAction | undefined;
+  readonly listButtons: readonly HeaderButtonSpec[];
+  readonly t: Translate;
+  readonly reportFailure: (error: unknown) => void;
+}): readonly HeaderButtonSpec[] {
+  if (iosSelectBar !== undefined) {
+    return [
+      {
+        key: "done",
+        label: t("kumiko.actions.done"),
+        symbol: "checkmark",
+        emphasis: "prominent",
+        onPress: iosSelectBar.onEnd,
+      },
+    ];
+  }
+  const createButton =
+    create === undefined || Platform.OS === "android"
+      ? []
+      : [createButtonSpec(create, reportFailure)];
+  return [...createButton, ...listButtons];
+}
+
+function hasListToolbarControls(
+  props: DataTableProps,
+  menuActions: ReturnType<typeof splitMenuActions>["menuActions"],
+  ownsHeader: boolean,
+): boolean {
+  return ownsHeader
+    ? (props.filterFacets ?? []).some(isChipFacet)
+    : hasListControls(props, menuActions);
+}
+
 // Only the list that is the screen itself takes over the navigation header; a list inside a form keeps its toolbar.
 function useScreenListHeader(
   props: DataTableProps,
@@ -178,39 +242,11 @@ function useScreenListHeader(
     startSelect,
   });
   const iosSelectBar = Platform.OS === "ios" ? bar : undefined;
-  const selectingTitle =
-    iosSelectBar === undefined
-      ? undefined
-      : t(pluralKey("kumiko.list.selection.count", iosSelectBar.count), {
-          count: iosSelectBar.count,
-        });
-  useEffect(() => {
-    if (screenHeader?.setTitle === undefined || selectingTitle === undefined) return;
-    screenHeader.setTitle(selectingTitle);
-    return () => {
-      if (headerTitle !== undefined) screenHeader.setTitle?.(headerTitle);
-    };
-  }, [screenHeader, selectingTitle, headerTitle]);
+  useSelectionHeaderTitle(screenHeader, iosSelectBar, headerTitle);
   useEffect(() => {
     screenHeader?.setSpec({
       // Android reaches the create action through its floating button, and the selection replaces the bar.
-      buttons:
-        iosSelectBar !== undefined
-          ? [
-              {
-                key: "done",
-                label: t("kumiko.actions.done"),
-                symbol: "checkmark",
-                emphasis: "prominent",
-                onPress: iosSelectBar.onEnd,
-              },
-            ]
-          : [
-              ...(create === undefined || Platform.OS === "android"
-                ? []
-                : [createButtonSpec(create, reportFailure)]),
-              ...listButtons,
-            ],
+      buttons: headerButtonsOf({ iosSelectBar, create, listButtons, t, reportFailure }),
       // The selection owns the bar: no search beside its actions.
       ...(search !== undefined && selecting === undefined && { search }),
       ...(selecting !== undefined && { selection: selecting }),
@@ -227,9 +263,7 @@ function useScreenListHeader(
       toolbarTitle !== undefined ||
       (search === undefined && toolbarStart !== undefined) ||
       hasEnd ||
-      (screenHeader === undefined
-        ? hasListControls(props, menuActions)
-        : (props.filterFacets ?? []).some(isChipFacet)),
+      hasListToolbarControls(props, menuActions, screenHeader !== undefined),
     startInList: search === undefined ? toolbarStart : undefined,
     searchText: searchTextOf(toolbarStart),
     create,
@@ -458,6 +492,74 @@ function LetterRowList({
   );
 }
 
+function useListSections(props: DataTableProps, rows: DataTableProps["rows"]) {
+  const locale = useOptionalLocale();
+  const t = useTranslation();
+  const { serverGroups, columns, sort } = props;
+  const grouped = useMemo(
+    () =>
+      serverGroups === undefined
+        ? undefined
+        : { owner: serverGroups, sections: sectionsOf(props.rows, serverGroups, rows) },
+    [serverGroups, props.rows, rows],
+  );
+  const letterSections = useMemo(
+    () =>
+      serverGroups === undefined && isSortedAscendingByTitle(columns, sort)
+        ? letterSectionsOf(rows, columns, locale, t)
+        : undefined,
+    [serverGroups, columns, sort, rows, locale, t],
+  );
+  return { grouped, letterSections };
+}
+
+function RowListBody({
+  props,
+  shared,
+  grouped,
+  letterSections,
+  rows,
+  sliced,
+  hasToolbar,
+}: {
+  readonly props: DataTableProps;
+  readonly shared: ComponentProps<typeof FlatRowList>["shared"];
+  readonly grouped: ComponentProps<typeof GroupedRowList>["grouped"] | undefined;
+  readonly letterSections: ComponentProps<typeof LetterRowList>["sections"] | undefined;
+  readonly rows: DataTableProps["rows"];
+  readonly sliced: boolean;
+  readonly hasToolbar: boolean;
+}): ReactNode {
+  if (grouped !== undefined) {
+    return <GroupedRowList props={props} shared={shared} grouped={grouped} sliced={sliced} />;
+  }
+  if (letterSections !== undefined) {
+    return (
+      <LetterRowList props={props} shared={shared} sections={letterSections} sliced={sliced} />
+    );
+  }
+  return (
+    <FlatRowList
+      props={props}
+      shared={shared}
+      rows={rows}
+      sliced={sliced}
+      hasToolbar={hasToolbar}
+    />
+  );
+}
+
+function toolbarStartOf(props: DataTableProps, startInList: ReactNode): ReactNode {
+  const hasChipFacets = (props.filterFacets ?? []).some(isChipFacet);
+  if (!hasChipFacets && startInList === undefined) return undefined;
+  return (
+    <>
+      {startInList}
+      <ListChipFacets props={props} />
+    </>
+  );
+}
+
 // Table-only props the native list does not draw are reported by ListGaps, not dropped silently.
 export function NativeDataTable(props: DataTableProps): ReactNode {
   const styles = useThemedStyles(tableStyles);
@@ -481,38 +583,15 @@ export function NativeDataTable(props: DataTableProps): ReactNode {
     start,
   });
   const collapsingTitle = useCollapsingTitle(ownsHeader);
-  const { serverGroups } = props;
-  const grouped = useMemo(
-    () =>
-      serverGroups === undefined
-        ? undefined
-        : { owner: serverGroups, sections: sectionsOf(props.rows, serverGroups, rows) },
-    [serverGroups, props.rows, rows],
-  );
-  const locale = useOptionalLocale();
-  const { columns, sort } = props;
-  const letterSections = useMemo(
-    () =>
-      serverGroups === undefined && isSortedAscendingByTitle(columns, sort)
-        ? letterSectionsOf(rows, columns, locale, t)
-        : undefined,
-    [serverGroups, columns, sort, rows, locale, t],
-  );
+  const { grouped, letterSections } = useListSections(props, rows);
   const hasSections = grouped !== undefined || letterSections !== undefined;
   // Android always draws the inset list from slices; on iOS only a sectioned list does, one card per section.
   const sliced = inset && (Platform.OS === "android" || hasSections);
   const emptyOnPage = Platform.OS === "android";
-  const hasChipFacets = (props.filterFacets ?? []).some(isChipFacet);
   const toolbar = hasToolbar
     ? toolbarOf({
         title: toolbarTitle,
-        start:
-          hasChipFacets || startInList !== undefined ? (
-            <>
-              {startInList}
-              <ListChipFacets props={props} />
-            </>
-          ) : undefined,
+        start: toolbarStartOf(props, startInList),
         end: (
           <>
             {end}
@@ -535,31 +614,17 @@ export function NativeDataTable(props: DataTableProps): ReactNode {
     sliced,
     emptyOnPage,
   });
-  let list: ReactNode;
-  if (grouped !== undefined) {
-    list = (
-      <GroupedRowList props={props} shared={sharedListProps} grouped={grouped} sliced={sliced} />
-    );
-  } else if (letterSections !== undefined) {
-    list = (
-      <LetterRowList
-        props={props}
-        shared={sharedListProps}
-        sections={letterSections}
-        sliced={sliced}
-      />
-    );
-  } else {
-    list = (
-      <FlatRowList
-        props={props}
-        shared={sharedListProps}
-        rows={rows}
-        sliced={sliced}
-        hasToolbar={toolbar !== undefined}
-      />
-    );
-  }
+  const list = (
+    <RowListBody
+      props={props}
+      shared={sharedListProps}
+      grouped={grouped}
+      letterSections={letterSections}
+      rows={rows}
+      sliced={sliced}
+      hasToolbar={toolbar !== undefined}
+    />
+  );
   return (
     <RowHidingContext value={hiding}>
       <ListFrame

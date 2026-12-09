@@ -60,10 +60,24 @@ function BlankSurface(): ReactNode {
   return <View testID="session-restoring" style={{ flex: 1, backgroundColor: background }} />;
 }
 
+function optionalAppPropsOf(props: KumikoNativeRootProps) {
+  const { appTheme, customScreens, extensionSections, locale, showGaps, onGapLine } = props;
+  return {
+    ...(appTheme !== undefined && { appTheme }),
+    ...(customScreens !== undefined && { customScreens }),
+    ...(extensionSections !== undefined && { extensionSections }),
+    ...(props.appName !== undefined && { appName: props.appName }),
+    ...(props.webUrl !== undefined && { webUrl: props.webUrl }),
+    ...(props.accountEntries !== undefined && { accountEntries: props.accountEntries }),
+    ...(locale !== undefined && { locale }),
+    ...(showGaps !== undefined && { showGaps }),
+    ...(onGapLine !== undefined && { onGapLine }),
+  };
+}
+
 /** Sign-in, then the app. The session lives in memory; with `secureStorage` it also survives a restart. */
 export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
-  const { serverUrl, appTheme, customScreens, extensionSections, locale, showGaps, onGapLine } =
-    props;
+  const { serverUrl, appTheme, locale } = props;
   const controls = props.systemControls ?? NO_SYSTEM_CONTROLS;
   const Root = controls.Root ?? Fragment;
   const translations = props.translations ?? NO_TRANSLATIONS;
@@ -149,18 +163,8 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
                 getToken={getToken}
                 user={session.user}
                 onSessionEnded={endSession}
-                {...(appTheme !== undefined && { appTheme })}
-                {...(customScreens !== undefined && { customScreens })}
-                {...(extensionSections !== undefined && { extensionSections })}
                 translations={translations}
-                {...(props.appName !== undefined && { appName: props.appName })}
-                {...(props.webUrl !== undefined && { webUrl: props.webUrl })}
-                {...(props.accountEntries !== undefined && {
-                  accountEntries: props.accountEntries,
-                })}
-                {...(locale !== undefined && { locale })}
-                {...(showGaps !== undefined && { showGaps })}
-                {...(onGapLine !== undefined && { onGapLine })}
+                {...optionalAppPropsOf(props)}
               />
             )}
           </NativeAppThemeScope>
