@@ -16,7 +16,7 @@ import { AudioRecorderSheet } from "./audio-recorder-sheet.tsx";
 import { formatTypedDateTime } from "./date-time-value.ts";
 import { FieldErrors } from "./field-errors.tsx";
 import { AddRow, FileRow, ROW_TEXT_INSET } from "./file-rows.tsx";
-import { useNativeFileServer } from "./file-server.ts";
+import { type NativeFileServer, useNativeFileServer } from "./file-server.ts";
 import { RuledRows } from "./layout-helpers.tsx";
 import { ReportGap } from "./placeholders.tsx";
 import { type DeviceFile, type SystemMenuAction, useSystemControls } from "./system-controls.ts";
@@ -107,12 +107,13 @@ function FieldRows({
 function FilePickRow({
   props,
   pickDocuments,
+  fileServer,
 }: {
   readonly props: FileKindProps;
   readonly pickDocuments: PickDocuments;
+  readonly fileServer: NativeFileServer;
 }): ReactNode {
   const t = useTranslation();
-  const fileServer = useNativeFileServer();
   const uploader = useUploader({ maxSize: props.maxSize });
   const [ownName, setOwnName] = useState<{ readonly id: string; readonly name: string }>();
   const { value } = props;
@@ -123,7 +124,7 @@ function FilePickRow({
         ...(props.accept !== undefined && { accept: props.accept }),
         multiple: false,
       });
-      if (file === undefined || fileServer === undefined) return;
+      if (file === undefined) return;
       assertPickedFileAllowed(file, { accept: props.accept, maxSize: props.maxSize });
       const id = await fileServer.upload(file, targetOf(props));
       setOwnName({ id, name: file.name });
@@ -173,15 +174,16 @@ function AudioPickRow({
   props,
   pickDocuments,
   startAudioRecording,
+  fileServer,
 }: {
   readonly props: FileKindProps;
   readonly pickDocuments: PickDocuments;
   readonly startAudioRecording: StartAudioRecording;
+  readonly fileServer: NativeFileServer;
 }): ReactNode {
   const t = useTranslation();
   const locale = useLocale().locale();
   const { Menu } = useSystemControls();
-  const fileServer = useNativeFileServer();
   const uploader = useUploader({ maxSize: props.maxSize });
   const [ownName, setOwnName] = useState<{ readonly id: string; readonly name: string }>();
   const [recorderOpen, setRecorderOpen] = useState(false);
@@ -195,7 +197,6 @@ function AudioPickRow({
         : "kumiko.field.file-upload.choose-file",
     );
   const store = async (file: DeviceFile): Promise<void> => {
-    if (fileServer === undefined) return;
     assertPickedFileAllowed(file, { accept: props.accept, maxSize: props.maxSize });
     const id = await fileServer.upload(file, targetOf(props));
     setOwnName({ id, name: file.name });
@@ -238,6 +239,15 @@ function AudioPickRow({
         onPress={() => pick(source)}
       />
     ));
+  } else if (uploader.busy) {
+    rows = [
+      <AddRow
+        key="add"
+        testId={`${testId}-add`}
+        label={props.pickLabel ?? t("kumiko.field.file-list.add")}
+        busy
+      />,
+    ];
   } else {
     rows = [
       <Menu
@@ -281,7 +291,8 @@ function AudioPickRow({
 
 function FileKindInput(props: FileKindProps): ReactNode {
   const { pickDocuments, startAudioRecording } = useSystemControls();
-  if (props.disabled === true || pickDocuments === undefined) {
+  const fileServer = useNativeFileServer();
+  if (props.disabled === true || pickDocuments === undefined || fileServer === undefined) {
     return props.value === null ? null : (
       <FieldRows
         rows={[
@@ -302,22 +313,24 @@ function FileKindInput(props: FileKindProps): ReactNode {
         props={props}
         pickDocuments={pickDocuments}
         startAudioRecording={startAudioRecording}
+        fileServer={fileServer}
       />
     );
   }
-  return <FilePickRow props={props} pickDocuments={pickDocuments} />;
+  return <FilePickRow props={props} pickDocuments={pickDocuments} fileServer={fileServer} />;
 }
 
 function ImagePickRow({
   props,
   pickImage,
+  fileServer,
 }: {
   readonly props: FileKindProps;
   readonly pickImage: PickImage;
+  readonly fileServer: NativeFileServer;
 }): ReactNode {
   const t = useTranslation();
   const { Menu } = useSystemControls();
-  const fileServer = useNativeFileServer();
   const uploader = useUploader({ maxSize: props.maxSize });
   const [ownName, setOwnName] = useState<{ readonly id: string; readonly name: string }>();
   const { value } = props;
@@ -333,8 +346,8 @@ function ImagePickRow({
   const pick = (source: PhotoSource): Promise<void> =>
     uploader.upload(async () => {
       const file = await pickImage({ source });
-      if (file === undefined || fileServer === undefined) return;
-      assertPickedFileAllowed(file, { maxSize: props.maxSize });
+      if (file === undefined) return;
+      assertPickedFileAllowed(file, { accept: props.accept, maxSize: props.maxSize });
       const id = await fileServer.upload(file, targetOf(props));
       setOwnName({ id, name: file.name });
       props.onChange(id);
@@ -367,6 +380,8 @@ function ImagePickRow({
         onPress={() => pick(source)}
       />
     ));
+  } else if (uploader.busy) {
+    rows = [<AddRow key="add" testId={`${testId}-add`} label={addLabel} busy />];
   } else {
     rows = [
       <Menu
@@ -387,7 +402,8 @@ function ImagePickRow({
 
 function ImageKindInput(props: FileKindProps): ReactNode {
   const { pickImage } = useSystemControls();
-  if (props.disabled === true || pickImage === undefined) {
+  const fileServer = useNativeFileServer();
+  if (props.disabled === true || pickImage === undefined || fileServer === undefined) {
     return props.value === null ? null : (
       <FieldRows
         rows={[
@@ -404,18 +420,19 @@ function ImageKindInput(props: FileKindProps): ReactNode {
       />
     );
   }
-  return <ImagePickRow props={props} pickImage={pickImage} />;
+  return <ImagePickRow props={props} pickImage={pickImage} fileServer={fileServer} />;
 }
 
 function DropzonePickRow({
   props,
   pickDocuments,
+  fileServer,
 }: {
   readonly props: DropzoneProps;
   readonly pickDocuments: PickDocuments;
+  readonly fileServer: NativeFileServer;
 }): ReactNode {
   const t = useTranslation();
-  const fileServer = useNativeFileServer();
   const uploader = useUploader({ maxCount: props.maxCount, maxSize: props.maxSize });
   const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map());
   const { maxCount } = props;
@@ -426,7 +443,6 @@ function DropzonePickRow({
         ...(props.accept !== undefined && { accept: props.accept }),
         multiple: true,
       });
-      if (fileServer === undefined) return;
       let ids = props.value;
       for (const file of files) {
         if (maxCount !== undefined && ids.length >= maxCount) throw new FileCountLimitError();
@@ -462,8 +478,9 @@ function DropzonePickRow({
 
 function FilesDropzoneKindInput(props: DropzoneProps): ReactNode {
   const { pickDocuments } = useSystemControls();
+  const fileServer = useNativeFileServer();
   const testId = props.testId ?? props.id;
-  if (props.disabled === true || pickDocuments === undefined) {
+  if (props.disabled === true || pickDocuments === undefined || fileServer === undefined) {
     return props.value.length === 0 ? null : (
       <FieldRows
         rows={props.value.map((fileId) => (
@@ -474,7 +491,7 @@ function FilesDropzoneKindInput(props: DropzoneProps): ReactNode {
       />
     );
   }
-  return <DropzonePickRow props={props} pickDocuments={pickDocuments} />;
+  return <DropzonePickRow props={props} pickDocuments={pickDocuments} fileServer={fileServer} />;
 }
 
 export function NativeFileKindInput(props: FileKindProps | DropzoneProps): ReactNode {

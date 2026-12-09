@@ -94,7 +94,10 @@ export function createNativeFileServer(options: {
       const res = await fetchWithToken(
         `${serverUrl}/api/files/meta?ids=${encodeURIComponent(fileId)}`,
       );
-      return res.ok ? metaOf(await res.json()) : null;
+      if (res.ok) return metaOf(await res.json());
+      // Only a 404 is a final answer; a 5xx or a 401 before the token refresh must be asked again.
+      if (res.status !== 404) metaCache.delete(fileId);
+      return null;
     } catch {
       metaCache.delete(fileId);
       return null;

@@ -176,6 +176,18 @@ function pickerHeaderTextColorXml() {
 `;
 }
 
+// The picker styles and the header colour list reference these roles; a missing one fails the resource linking.
+const PICKER_REQUIRED_ROLES = [
+  "colorPrimary",
+  "colorPrimaryContainer",
+  "colorOnPrimaryContainer",
+  "colorSurfaceContainerHighest",
+];
+
+function pickerStylesSupported(roleNames) {
+  return PICKER_REQUIRED_ROLES.every((roleName) => roleNames.includes(roleName));
+}
+
 function writePickerHeaderColorList(platformProjectRoot) {
   const dir = path.join(platformProjectRoot, "app", "src", "main", "res", "color");
   fs.mkdirSync(dir, { recursive: true });
@@ -280,7 +292,9 @@ function withMaterial3Theme(config) {
   const withHeaderColorList = withDangerousMod(withDark, [
     "android",
     (modConfig) => {
-      writePickerHeaderColorList(modConfig.modRequest.platformProjectRoot);
+      if (pickerStylesSupported(Object.keys(colorRolesForMode("light")))) {
+        writePickerHeaderColorList(modConfig.modRequest.platformProjectRoot);
+      }
       return modConfig;
     },
   ]);
@@ -294,7 +308,7 @@ function withMaterial3Theme(config) {
     setItem(appTheme, "android:alertDialogTheme", ALERT_OVERLAY);
     const roleNames = Object.keys(colorRolesForMode("light"));
     for (const roleName of roleNames) setItem(appTheme, roleName, colorRef(roleName));
-    if (roleNames.includes("colorPrimary")) {
+    if (pickerStylesSupported(roleNames)) {
       addPickerDialogStyle(stylesConfig.modResults, roleNames);
       setItem(appTheme, "android:datePickerDialogTheme", `@style/${PICKER_DIALOG_STYLE}`);
       setItem(appTheme, "android:timePickerDialogTheme", `@style/${PICKER_DIALOG_STYLE}`);
@@ -305,6 +319,7 @@ function withMaterial3Theme(config) {
 
 module.exports = withMaterial3Theme;
 module.exports.deriveColorRoles = deriveColorRoles;
+module.exports.pickerStylesSupported = pickerStylesSupported;
 module.exports.colorRolesForMode = colorRolesForMode;
 module.exports.writeColorResources = writeColorResources;
 module.exports.addPickerStyles = addPickerStyles;
