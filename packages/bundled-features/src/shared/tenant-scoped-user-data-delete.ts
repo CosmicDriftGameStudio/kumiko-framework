@@ -20,8 +20,8 @@ export function tenantScopedDelete(
     // skip: anonymize is a no-op — the rows carry no per-user PII to strip
     if (strategy === "anonymize") return;
     // Per-row via the executor (event -> rebuild-safe): a bulk deleteMany is
-    // eventless, so a projection rebuild resurrects the rows. Bounded — forget
-    // only fires for single-user tenants.
+    // eventless, so a projection rebuild resurrects the rows. One event per row and no deadline: forget
+    // only fires for single-user tenants, but a long-lived ledger can still hold many rows.
     const systemUser = createSystemUser(ctx.tenantId);
     const rows = await ctx.db.selectMany<{ id: string }>(table, { tenantId: ctx.tenantId });
     for (const row of rows) {

@@ -15,9 +15,15 @@
 // the mails through their record keys.
 
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import type { TenantDataHookCtx } from "@cosmicdrift/kumiko-framework/engine";
+import type {
+  TenantDataHookCtx,
+  TenantDestroyHookResult,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { archiveAndDeleteTenantRows } from "../tenant-lifecycle/index.ts";
+import {
+  archiveAndDeleteTenantRowsInBatches,
+  archiveOutcomeToHookResult,
+} from "../tenant-lifecycle/index.ts";
 import { seenMessageTable, syncCursorTable } from "./entities.ts";
 import { INBOUND_MESSAGE_AGGREGATE_TYPE, MAIL_ACCOUNT_AGGREGATE_TYPE } from "./events.ts";
 import { ingestFailureTable } from "./ingest-failures.ts";
@@ -30,20 +36,25 @@ import { quarantineTable } from "./quarantine-entities.ts";
 export const INBOUND_MAIL_TENANT_DESTROY_ARCHIVE_REASON =
   "tenant-destroy archives each inbound-mail entity's event-streams before the projection rows are deleted";
 
-export async function mailAccountTenantDestroyHook(ctx: TenantDataHookCtx): Promise<void> {
-  const accountIds = await archiveAndDeleteTenantRows(
+export async function mailAccountTenantDestroyHook(
+  ctx: TenantDataHookCtx,
+): Promise<TenantDestroyHookResult> {
+  const archived = await archiveAndDeleteTenantRowsInBatches(
     ctx,
     mailAccountsProjectionTable,
     MAIL_ACCOUNT_AGGREGATE_TYPE,
     INBOUND_MAIL_TENANT_DESTROY_ARCHIVE_REASON,
   );
-  for (const accountId of accountIds) {
+  for (const accountId of archived.ids) {
     await ctx.db.deleteMany(syncCursorTable, { accountId });
     await ctx.db.deleteMany(seenMessageTable, { accountId });
     await ctx.db.deleteMany(quarantineTable, { accountId });
     await ctx.db.deleteMany(ingestFailureTable, { accountId });
   }
+  // skip: the next tick resumes with the remaining accounts
+  if (!archived.done) return archiveOutcomeToHookResult(archived);
   await ctx.db.deleteMany(outboundMailSendsTable, { tenantId: ctx.tenantId });
+  return archiveOutcomeToHookResult(archived);
 }
 
 const MESSAGE_TENANT_DESTROY_ERASE_REASON = "inbound-mail-foundation:tenant-destroy";
@@ -84,12 +95,16 @@ async function eraseAllInboundMessageKeysOfTenant(ctx: TenantDataHookCtx): Promi
   }
 }
 
-export async function inboundMessageTenantDestroyHook(ctx: TenantDataHookCtx): Promise<void> {
+export async function inboundMessageTenantDestroyHook(
+  ctx: TenantDataHookCtx,
+): Promise<TenantDestroyHookResult> {
   await eraseAllInboundMessageKeysOfTenant(ctx);
-  await archiveAndDeleteTenantRows(
-    ctx,
-    inboundMessagesProjectionTable,
-    INBOUND_MESSAGE_AGGREGATE_TYPE,
-    INBOUND_MAIL_TENANT_DESTROY_ARCHIVE_REASON,
+  return archiveOutcomeToHookResult(
+    await archiveAndDeleteTenantRowsInBatches(
+      ctx,
+      inboundMessagesProjectionTable,
+      INBOUND_MESSAGE_AGGREGATE_TYPE,
+      INBOUND_MAIL_TENANT_DESTROY_ARCHIVE_REASON,
+    ),
   );
 }

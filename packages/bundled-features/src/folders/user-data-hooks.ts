@@ -5,10 +5,15 @@
 import {
   createEntityExecutor,
   type TenantDataHookCtx,
+  type TenantDestroyHookResult,
   type UserDataDeleteHook,
   type UserDataExportHook,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { archiveAndDeleteTenantRows, tenantScopedDelete } from "../shared/index.ts";
+import {
+  archiveAndDeleteTenantRowsInBatches,
+  archiveOutcomeToHookResult,
+  tenantScopedDelete,
+} from "../shared/index.ts";
 import { folderAssignmentEntity, folderEntity } from "./entity.ts";
 import { FOLDERS_FEATURE_NAME } from "./web/constants.ts";
 
@@ -47,24 +52,32 @@ export const FOLDERS_TENANT_DESTROY_ARCHIVE_REASON =
   "tenant-destroy archives each folders entity's event-streams before the projection rows are deleted";
 
 // Registered by tenant-lifecycle (folders cannot require it), so a tenant without folders must no-op.
-export async function folderTenantDestroyHook(ctx: TenantDataHookCtx): Promise<void> {
+export async function folderTenantDestroyHook(
+  ctx: TenantDataHookCtx,
+): Promise<TenantDestroyHookResult> {
   // skip: folders is optional for tenant-lifecycle, without it the tables do not exist
-  if (!ctx.registry.getFeature(FOLDERS_FEATURE_NAME)) return;
-  await archiveAndDeleteTenantRows(
-    ctx,
-    folderTable,
-    "folder",
-    FOLDERS_TENANT_DESTROY_ARCHIVE_REASON,
+  if (!ctx.registry.getFeature(FOLDERS_FEATURE_NAME)) return { done: true };
+  return archiveOutcomeToHookResult(
+    await archiveAndDeleteTenantRowsInBatches(
+      ctx,
+      folderTable,
+      "folder",
+      FOLDERS_TENANT_DESTROY_ARCHIVE_REASON,
+    ),
   );
 }
 
-export async function folderAssignmentTenantDestroyHook(ctx: TenantDataHookCtx): Promise<void> {
+export async function folderAssignmentTenantDestroyHook(
+  ctx: TenantDataHookCtx,
+): Promise<TenantDestroyHookResult> {
   // skip: folders is optional for tenant-lifecycle, without it the tables do not exist
-  if (!ctx.registry.getFeature(FOLDERS_FEATURE_NAME)) return;
-  await archiveAndDeleteTenantRows(
-    ctx,
-    folderAssignmentTable,
-    "folder-assignment",
-    FOLDERS_TENANT_DESTROY_ARCHIVE_REASON,
+  if (!ctx.registry.getFeature(FOLDERS_FEATURE_NAME)) return { done: true };
+  return archiveOutcomeToHookResult(
+    await archiveAndDeleteTenantRowsInBatches(
+      ctx,
+      folderAssignmentTable,
+      "folder-assignment",
+      FOLDERS_TENANT_DESTROY_ARCHIVE_REASON,
+    ),
   );
 }
