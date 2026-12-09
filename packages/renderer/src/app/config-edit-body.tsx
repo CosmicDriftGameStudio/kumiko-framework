@@ -45,7 +45,7 @@ import {
   synthesizeConfigEditScreen,
 } from "./config-edit-shim.ts";
 import { configEditWithoutSecretFields } from "./config-edit-without-secret-fields.ts";
-import { buildInitialValues } from "./entity-edit-prefill.ts";
+import { buildInitialValues, literalCurrencyOverrides } from "./entity-edit-prefill.ts";
 import type { FeatureSchema } from "./feature-schema.ts";
 import { layoutEditFields } from "./layout-fields.ts";
 import { qualifyScreenId } from "./qualify-screen-id.ts";
@@ -544,10 +544,13 @@ export function ConfigEditBody({
     fieldName: string,
   ): ((value: string | number | boolean) => ReactNode) | undefined => {
     const fieldDef = screen.fields[fieldName];
-    // Same text the field shows for its own value; money is a bare minor amount in the field's default currency.
+    // Same text the field shows for its own value; money is a bare minor amount in the field's declared literal
+    // currency. A tenant-sourced currency has no resolved value here, so it keeps the generic note.
     if (fieldDef?.type === "money") {
+      const currency = literalCurrencyOverrides(screen.fields)[fieldName];
+      if (currency === undefined) return undefined;
       return (value) =>
-        typeof value === "number" ? formatMoney(value, "EUR", { locale }) : String(value);
+        typeof value === "number" ? formatMoney(value, currency, { locale }) : String(value);
     }
     if (
       fieldDef?.type === "number" ||

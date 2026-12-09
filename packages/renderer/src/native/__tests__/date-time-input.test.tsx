@@ -374,6 +374,19 @@ describe("located timestamp input", () => {
       "Europe/Berlin",
     );
   });
+  test("confirming the shown time of a located instant with seconds emits nothing", async () => {
+    const onChange = mock<Emit<{ readonly at: string; readonly tz: string } | undefined>>(() => {});
+    render(
+      <WithPicker>
+        <LocatedHarness
+          initial={{ at: "2026-06-08T10:00:41", tz: "Europe/Berlin" }}
+          onChange={onChange}
+        />
+      </WithPicker>,
+    );
+    await userEvent.setup().click(screen.getByRole("button", { name: "keep date" }));
+    expect(onChange).not.toHaveBeenCalled();
+  });
 });
 
 describe("tz input", () => {

@@ -57,3 +57,10 @@ type: fix
 title: Readable search hits and named delete question
 detail: Search hits on the native start page show the same text as the list row (translated keys, option labels, formatted values) instead of raw values. A search without hits adds a hint line on Android, and deleting one selected entry names it.
 -->
+
+<!-- kumiko-changes
+feature: renderer
+type: fix
+title: Confirming a shown date or time no longer marks the field as changed
+detail: Confirming the date or time a native date, timestamp or located-timestamp field already shows (iOS and Android) emits nothing, so a stored instant with seconds is not rewritten. The Android selection mode ends when the selected row disappears after a refetch, and the default note of a money setting uses the field's own currency instead of EUR.
+-->

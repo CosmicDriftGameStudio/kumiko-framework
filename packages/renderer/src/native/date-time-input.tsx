@@ -150,6 +150,11 @@ function PickerPair({
   const label = useContext(FieldLabelContext) ?? "";
   const { DateTimePicker } = useSystemControls();
   if (DateTimePicker === undefined) return null;
+  // A stored instant may carry seconds the picker never shows; re-emitting the shown value would mark the field as changed.
+  const pick = (next: PlainDateTime): void => {
+    if (value.equals(next)) return;
+    onPick(next);
+  };
   const shared = { value, locale, ...(disabled !== undefined && { disabled }) };
   return (
     <View style={styles.pickers}>
@@ -163,7 +168,7 @@ function PickerPair({
         onChange={(next) => {
           const withDate = withDateOf(value, next);
           latestValue.current = withDate;
-          onPick(withDate);
+          pick(withDate);
           if (withTime) timeOpenRef.current?.();
         }}
       />
@@ -173,7 +178,7 @@ function PickerPair({
           mode="time"
           openRef={timeOpenRef}
           accessibilityLabel={`${label} ${t("kumiko.field.time")}`.trim()}
-          onChange={(next) => onPick(withTimeOf(latestValue.current, next))}
+          onChange={(next) => pick(withTimeOf(latestValue.current, next))}
         />
       ) : null}
       {disabled === true || required === true ? null : <ClearButton onClear={onClear} />}
@@ -352,11 +357,7 @@ export function NativeTimestampInput(props: TimestampProps): ReactNode {
       disabled={props.disabled}
       required={props.required}
       hasError={props.hasError}
-      onPick={(next) => {
-        // The stored instant may carry seconds the picker never shows; re-emitting the shown minute would mark the field as changed.
-        if (localDateFromTimestamp(props.value)?.equals(next) === true) return;
-        props.onChange(timestampOfDate(next, wallClock));
-      }}
+      onPick={(next) => props.onChange(timestampOfDate(next, wallClock))}
       onClear={() => props.onChange(undefined)}
     />
   );

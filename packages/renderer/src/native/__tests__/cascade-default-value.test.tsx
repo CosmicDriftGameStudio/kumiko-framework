@@ -44,7 +44,7 @@ const settingsScreen: ConfigEditScreenDefinition = {
     maxUploadMb: { type: "number" },
     currency: { type: "select", options: ["eur", "usd"] },
     notify: { type: "boolean" },
-    priceLimit: { type: "money" },
+    priceLimit: { type: "money", currency: { kind: "literal", code: "USD" } },
     // @cast-boundary inline schema-author shape, FieldDefinition union too narrow
   } as ConfigEditScreenDefinition["fields"],
   layout: {
@@ -148,7 +148,7 @@ describe("inherited config value in the settings screen", () => {
     screen.getByText("Default: 25");
     screen.getByText("Default: Euro");
     screen.getByText("Default: On");
-    screen.getByText("Default: €1,250.00");
+    screen.getByText("Default: $1,250.00");
     expect(screen.getByRole("switch", { name: "Notify" })).toHaveProperty("checked", true);
     expect(screen.queryByText("Uses the default")).toBeNull();
   });

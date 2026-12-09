@@ -71,7 +71,11 @@ export function useListSelection(props: DataTableProps): {
     return () => subscription.remove();
   }, [active, end]);
   if (!android) return { selection: undefined, bar: undefined };
-  const selection: RowSelection = { selectedIds: ids, toggle };
+  // Rows see only ids that still exist: a vanished selected row must not leave the others in selecting mode without a bar.
+  const selection: RowSelection = {
+    selectedIds: new Set(selectedRows.map((row) => row.id)),
+    toggle,
+  };
   if (!active) return { selection, bar: undefined };
 
   const count = selectedRows.length;

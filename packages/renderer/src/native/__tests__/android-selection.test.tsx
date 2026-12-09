@@ -132,6 +132,25 @@ describe("multi-select by long press on Android", () => {
     expect(screen.queryByTestId("row-checked")).toBeNull();
   });
 
+  test("a selected row that disappears leaves no row in selecting mode", async () => {
+    const table = tableWith(() => {});
+    const scheduler = manualScheduler();
+    const tree = (rows: DataTableProps["rows"]): ReactNode => (
+      <SystemControlsContext value={{ SwipeRow: StandInSwipeRow }}>
+        <NativeToastHost schedule={scheduler.schedule}>
+          <NativeDataTable {...table} rows={rows} />
+        </NativeToastHost>
+      </SystemControlsContext>
+    );
+    const view = render(tree(ROWS));
+    await longPress("row-l1-open");
+    view.rerender(tree(ROWS.slice(1)));
+    expect(screen.queryByTestId("selection-bar")).toBeNull();
+    expect(screen.queryByTestId("row-checked")).toBeNull();
+    fireEvent.click(screen.getByTestId("row-l2-open"));
+    expect(screen.queryByTestId("selection-count")).toBeNull();
+  });
+
   test("hardware back ends the selection first", async () => {
     let onBack: ((event: never) => boolean | null | undefined) | undefined;
     const subscription = spyOn(BackHandler, "addEventListener").mockImplementation(
