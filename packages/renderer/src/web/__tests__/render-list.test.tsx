@@ -160,6 +160,12 @@ const ListHeader = (props: ExtensionSectionProps) => (
   </div>
 );
 
+const seenToolbarEnds: ReactNode[] = [];
+const CapturingTable = (props: DataTableProps): ReactNode => {
+  seenToolbarEnds.push(props.toolbarEnd);
+  return null;
+};
+
 describe("RenderList — slots.header", () => {
   const screenWithHeader: EntityListScreenDefinition = {
     ...listScreen,
@@ -203,11 +209,7 @@ describe("RenderList — slots.header", () => {
 
   test("an unregistered header slot opens no toolbar end and still warns", () => {
     const warn = spyOn(console, "warn").mockImplementation(() => {});
-    const seenToolbarEnds: ReactNode[] = [];
-    const CapturingTable = (props: DataTableProps): ReactNode => {
-      seenToolbarEnds.push(props.toolbarEnd);
-      return null;
-    };
+    seenToolbarEnds.length = 0;
     render(
       <PrimitivesProvider value={createStubPrimitives({ DataTable: CapturingTable })}>
         <ExtensionSectionsProvider value={{}}>
