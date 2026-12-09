@@ -18,6 +18,7 @@ import {
   isDeleteAction,
   offeredActions,
   runRowAction,
+  textOf,
   useReportRowFailure,
 } from "./row-actions.ts";
 
@@ -155,13 +156,21 @@ export function useListSelection(props: DataTableProps): {
       count === 1 && onlyRow !== undefined ? rowTitleText(props.columns, onlyRow, locale, t) : "";
     // An empty name would read 'Delete “”?', so that entry takes the count form.
     const named = name.trim() !== "";
+    const [firstDelete] = deletes;
+    const authorConfirm =
+      firstDelete?.action?.confirm !== undefined
+        ? textOf(firstDelete.action.confirm, firstDelete.row)
+        : undefined;
     showConfirm(
       named
         ? t("kumiko.list.selection.delete.title.named", { label: name })
         : t(pluralKey("kumiko.list.selection.delete.title", count), { count }),
-      t(
-        count === 1 ? "kumiko.list.selection.delete.body.one" : "kumiko.list.selection.delete.body",
-      ),
+      authorConfirm ??
+        t(
+          count === 1
+            ? "kumiko.list.selection.delete.body.one"
+            : "kumiko.list.selection.delete.body",
+        ),
       [
         { text: t("kumiko.dialog.cancel"), style: "cancel" },
         {
