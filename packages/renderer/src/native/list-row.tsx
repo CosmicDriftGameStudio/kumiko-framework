@@ -34,6 +34,7 @@ import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx
 import { toneFill } from "./tone-colors.ts";
 
 const TILE_SIZE = 44;
+const CIRCLE_SIZE = 24;
 const ROW_INSET = 16;
 const TEXT_GAP = 12;
 
@@ -41,6 +42,17 @@ const rowStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
   return StyleSheet.create({
     row: { flexDirection: "row", alignItems: "center" },
+    selectCircle: {
+      width: CIRCLE_SIZE,
+      height: CIRCLE_SIZE,
+      marginLeft: ROW_INSET,
+      borderRadius: CIRCLE_SIZE / 2,
+      borderWidth: 1.5,
+      borderColor: colors.borderStrong,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    selectCircleOn: { backgroundColor: colors.primary, borderColor: colors.primary },
     rowSelected: { backgroundColor: colors.statusActiveSurface },
     tileRound: { borderRadius: TILE_SIZE / 2 },
     opener: { flex: 1, flexDirection: "row", alignItems: "center", paddingVertical: 10 },
@@ -381,10 +393,26 @@ function useRowSelectionState(
     return { selecting: false, checked: false, toggle: undefined };
   }
   return {
-    selecting: selection.selectedIds.size > 0,
+    selecting: selection.selecting,
     checked: selection.selectedIds.has(row.id),
-    toggle: () => selection.toggle(row.id),
+    // iPhone rows join a selection only while "Select" is on; a long press there is not a selection start.
+    toggle:
+      Platform.OS === "ios" && !selection.selecting ? undefined : () => selection.toggle(row.id),
   };
+}
+
+/** The empty or filled circle at the left of a row while an iPhone list is in select mode. */
+function SelectCircle({ checked }: { readonly checked: boolean }): ReactNode {
+  const styles = useThemedStyles(rowStyles);
+  const theme = useNativeTheme();
+  return (
+    <View
+      testID={checked ? "row-select-circle-on" : "row-select-circle"}
+      style={[styles.selectCircle, checked ? styles.selectCircleOn : undefined]}
+    >
+      {checked ? <ControlSymbol name="check" size={14} color={theme.primaryForeground} /> : null}
+    </View>
+  );
 }
 
 function RowBody({
@@ -491,7 +519,9 @@ export function ListRow({
   const { selecting, checked, toggle } = useRowSelectionState(row, actions.length);
   // Without a status or screen icon an iPhone row wears the initials of its title, like Contacts.
   const initials = Platform.OS === "ios" && !baseTile.drawn ? initialsOf(title) : "";
-  const tile = { ...baseTile, initials, drawn: baseTile.drawn || checked || initials !== "" };
+  // iPhone marks a chosen row with the circle at its left, Android with the check tile.
+  const checkedTile = checked && Platform.OS === "android";
+  const tile = { ...baseTile, initials, drawn: baseTile.drawn || checkedTile || initials !== "" };
   const content = (
     <RowContent
       props={props}
@@ -499,7 +529,7 @@ export function ListRow({
       locale={locale}
       opens={open !== undefined}
       tile={tile}
-      checked={checked}
+      checked={checkedTile}
     />
   );
   // The menu and toggle sit beside the opener, not inside it, so their taps never reach onRowClick.
@@ -514,6 +544,9 @@ export function ListRow({
             checked && Platform.OS === "android" && { backgroundColor: theme.secondaryContainer },
           ]}
         >
+          {selecting && Platform.OS === "ios" && toggle !== undefined && (
+            <SelectCircle checked={checked} />
+          )}
           {expansion !== undefined && (
             <ExpansionToggle
               title={title}

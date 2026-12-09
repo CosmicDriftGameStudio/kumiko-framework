@@ -551,6 +551,7 @@ type EditFieldSpec =
     submit?: false; // `false` keeps the field out of the submitted payload — for values that are shown or prefilled for display only (a label, a counter) and that the write handler's schema does not accept.
     icon?: FieldIconKey; // Prefix icon on the input — closed FieldIconKey vocabulary into the FIELD_ICONS registry (renderer/web), analogous to `ScreenNavSugar.icon` / NavIconKey.
     placeholder?: string; // Input placeholder (i18n key, falls back to the literal).
+    emptyLabel?: string; // Text for "nothing chosen" on a `select` or `reference` field (i18n key, falls back to the literal), shown as the value and, on an optional single select, as the row that clears it.
     prefix?: FieldAffix; // Static text shown before the input (i18n key, falls back to the literal), or `{ field }` for the current form value of another field (a hidden field carrying e.g. a base domain).
     suffix?: FieldAffix; // Same as `prefix`, shown after the input.
     fillAction?: FieldFillAction; // Button beside the input that runs a query and writes one scalar of its result into this field.

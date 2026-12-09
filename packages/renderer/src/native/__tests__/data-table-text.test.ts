@@ -146,3 +146,42 @@ describe("timestamp formatter reuse", () => {
     }
   });
 });
+
+describe("cellText with a column format", () => {
+  const t = (key: string): string => key;
+  const column = (
+    renderer: ListColumnViewModel["renderer"],
+    type = "text",
+  ): ListColumnViewModel => ({
+    field: "value",
+    label: "Value",
+    type,
+    sortable: false,
+    renderer,
+  });
+
+  test("a money format shows the amount, not the raw object", () => {
+    const text = cellText(
+      { id: "1", values: { value: { amount: 85000, currency: "EUR" } } },
+      column({ format: "money" }),
+      "en-US",
+      t,
+    );
+    expect(text).toContain("850");
+    expect(text).not.toContain("amount");
+  });
+
+  test("a date format uses the UI locale unless the spec names one", () => {
+    const row = { id: "1", values: { value: "2021-03-01" } };
+    expect(cellText(row, column({ format: "date" }), "de-DE", t)).toBe("01.03.2021");
+    expect(cellText(row, column({ format: "date", locale: "en-US" }), "de-DE", t)).toBe(
+      "03/01/2021",
+    );
+  });
+
+  test("an empty value stays empty under a format", () => {
+    expect(
+      cellText({ id: "1", values: { value: null } }, column({ format: "money" }), "en-US", t),
+    ).toBe("");
+  });
+});

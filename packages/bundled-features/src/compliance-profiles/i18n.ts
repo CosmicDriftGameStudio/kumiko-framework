@@ -27,5 +27,8 @@ export const COMPLIANCE_PROFILES_I18N: Readonly<Record<string, LocalizedString>>
   "compliance-profiles:entity:__action-form__:field:profileKey": { en: "Compliance profile" },
   "compliance-profiles:profile.actions.save": { en: "Save profile" },
   "compliance-profiles:profile.catalog.title": { en: "Available profiles" },
+  "compliance-profiles:profile.catalog.nativeHint": {
+    en: "You compare the available profiles on the web.",
+  },
   ...PROFILE_OPTION_KEYS,
 };

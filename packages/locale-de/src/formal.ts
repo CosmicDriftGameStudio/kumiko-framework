@@ -4,6 +4,17 @@ import { localeDeBundle } from "./strings";
 export type GermanAddress = "informal" | "formal";
 
 export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
+  "kumiko.native.signIn.rateLimitedRetry":
+    "Zu viele Versuche. Versuchen Sie es in {seconds} Sekunden erneut.",
+  "kumiko.native.mfa.hint": "Geben Sie den Code aus Ihrer Authenticator-App ein.",
+  "kumiko.native.mfa.recoveryHint":
+    "Geben Sie einen der Wiederherstellungscodes ein, die Sie beim Einrichten der Zwei-Faktor-Anmeldung gespeichert haben.",
+  "kumiko.native.mfa.wrongCode": "Der Code stimmt nicht. Versuchen Sie es erneut.",
+  "kumiko.native.mfa.challengeExpired":
+    "Die Anmeldung hat zu lange gedauert. Melden Sie sich erneut an.",
+  "kumiko.native.mfa.tooManyAttempts": "Zu viele falsche Codes. Melden Sie sich erneut an.",
+  "kumiko.native.mfa.setupHint":
+    "Ihr Konto braucht die Zwei-Faktor-Anmeldung. Richten Sie sie einmal im Web ein und melden Sie sich dann hier erneut an.",
   "admin-shell:overview.scope.notice":
     "Sie sehen Daten aller Mandanten. Mandantenübergreifende Abfragen werden im Ereignisprotokoll vermerkt.",
   "billing-foundation.errors.planSwitchWithQuantities":
@@ -504,6 +515,16 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "{code} ist Ihr Code zum Ausschalten der Bestätigung in zwei Schritten",
   "auth.mfa.mail.disableCode.intro":
     "Mit diesem Code schalten Sie die Bestätigung in zwei Schritten aus:",
+  "account-security:panel.passkeyAdd.nativeHint": "Passkeys richten Sie im Web ein.",
+  "billing-foundation.plans.nativeHint": "Tarif und Abrechnung verwalten Sie im Web.",
+  "cap-overview.cards.nativeHint": "Ihre Nutzungsübersicht sehen Sie im Web.",
+  "compliance-profiles:profile.catalog.nativeHint":
+    "Die verfügbaren Profile vergleichen Sie im Web.",
+  "helpdesk:detail.section.notes.nativeHint": "Notizen schreiben Sie im Web.",
+  "profile.email.nativeHint": "Ihre E-Mail-Adresse ändern Sie im Web.",
+  "profile.password.nativeHint": "Ihr Passwort ändern Sie im Web.",
+  "userDataRights.privacyCenter.export.nativeHint":
+    "Den Datenexport beantragen und laden Sie im Web herunter.",
 };
 
 export function germanBundleFor(address: GermanAddress): Readonly<Record<string, string>> {

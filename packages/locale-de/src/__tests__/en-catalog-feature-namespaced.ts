@@ -73,6 +73,8 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
     "Switzerland — Federal Act on Data Protection (rev. 2023)",
   "compliance-profiles:nav.profilePicker": "Compliance",
   "compliance-profiles:profile.actions.save": "Save profile",
+  "compliance-profiles:profile.catalog.nativeHint":
+    "You compare the available profiles on the web.",
   "compliance-profiles:profile.catalog.title": "Available profiles",
   "cap-counter:entity:cap-counter:field:capName": "Cap",
   "cap-counter:entity:cap-counter:field:lastSoftWarnedAt": "Last soft warning",
@@ -401,8 +403,7 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
   "helpdesk:report.summary":
     'The answer comes by email to your account address and appears under "My reports", usually the same working day.',
   "helpdesk:report.section": "Your report",
-  "helpdesk:report.section.description":
-    "We attach account, app version and browser automatically.",
+  "helpdesk:report.section.description": "We attach account, app version and device automatically.",
   "helpdesk:report.success": "Thanks, your report has arrived. The answer comes by email.",
   "helpdesk:report.field.kind": "Kind",
   "helpdesk:report.field.phone": "Phone",
@@ -439,6 +440,7 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
   "helpdesk:detail.section.origin": "Origin",
   "helpdesk:detail.section.delivery": "Delivery",
   "helpdesk:detail.delivery-log": "Delivery log",
+  "helpdesk:detail.section.notes.nativeHint": "You write notes on the web.",
   "helpdesk:detail.section.notes": "Notes",
   "helpdesk:entity:helpdesk-request:field:reporterTenantName": "Tenant",
   "helpdesk:entity:helpdesk-request:field:reporterTenantPlan": "Tenant plan",
@@ -1048,6 +1050,7 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
   "auth.signup.haveAccountPrompt": "Already have an account?",
   "auth.signup.haveAccountLink": "Sign in",
   "auth.signupComplete.welcome": "Welcome! Your account is active.",
+  "account-security:panel.passkeyAdd.nativeHint": "You set up passkeys on the web.",
   "account-security:panel.mfa.title": "Two-step verification",
   "account-security:panel.mfa.statusEmail": "On · code by e-mail",
   "account-security:panel.mfa.statusApp": "On · authenticator app",

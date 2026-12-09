@@ -14,6 +14,7 @@ import { ReportGap } from "./placeholders.tsx";
 import { isSameName, ShownNamesContext } from "./redundant-titles.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
 import { useScrollToFirstError } from "./scroll-to-first-error.ts";
+import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 const SCREEN_PADDING = 16;
@@ -162,13 +163,8 @@ function FormSummary({ summary }: Pick<FormProps, "summary">): ReactNode {
 }
 
 // `sectionNav` is left out on purpose: system forms have no jump list, their sections scroll.
-function FormGaps({ sideRail, sidebar }: Pick<FormProps, "sideRail" | "sidebar">): ReactNode {
-  return (
-    <>
-      {isRenderedNode(sideRail) && <ReportGap name="Form sideRail" />}
-      {isRenderedNode(sidebar) && <ReportGap name="Form sidebar" />}
-    </>
-  );
+function FormGaps({ sideRail }: Pick<FormProps, "sideRail">): ReactNode {
+  return isRenderedNode(sideRail) ? <ReportGap name="Form sideRail" /> : null;
 }
 
 export function NativeForm({
@@ -223,7 +219,7 @@ export function NativeForm({
             {placement.guardsLeave && (
               <FormLeaveGuard dirty={placement.dirty} onSave={mainAction?.onPress} />
             )}
-            <FormGaps sideRail={sideRail} sidebar={sidebar} />
+            <FormGaps sideRail={sideRail} />
             <ScrollView
               ref={scrollRef}
               style={styles.scroll}
@@ -237,6 +233,7 @@ export function NativeForm({
               {topBanner}
               <FormSummary summary={summary} />
               <AllRequiredHintHiddenContext value>{children}</AllRequiredHintHiddenContext>
+              {isRenderedNode(sidebar) && <View testID="form-sidebar">{sidebar}</View>}
               <FormFootnote subtitle={subtitle} />
               {sideActionRows !== undefined && <FormActionRows rows={sideActionRows} />}
               {!pinned && footer}
@@ -264,6 +261,7 @@ const sectionStyles = createThemedStyles((colors) => {
       paddingHorizontal: 16,
     },
     titles: { flexShrink: 1, gap: 2 },
+    heading: { flexDirection: "row", alignItems: "center", gap: 6 },
     titleLabel: {
       fontSize: 12,
       fontWeight: "600",
@@ -304,9 +302,10 @@ function SectionHint({
 function SectionTitleRow({
   title,
   showTitle,
+  icon,
   subtitle,
   actions,
-}: Pick<SectionProps, "title" | "subtitle" | "actions"> & {
+}: Pick<SectionProps, "title" | "subtitle" | "actions" | "icon"> & {
   readonly showTitle: boolean;
 }): ReactNode {
   const styles = useThemedStyles(sectionStyles);
@@ -314,7 +313,8 @@ function SectionTitleRow({
     <View style={styles.titleRow}>
       <View style={styles.titles}>
         {showTitle && (
-          <View role="heading">
+          <View role="heading" style={styles.heading}>
+            {icon !== undefined && <ControlSymbol name={icon} size={14} />}
             <Text style={styles.titleLabel}>{title}</Text>
           </View>
         )}
@@ -353,11 +353,11 @@ export function NativeSection({
       aria-label={title}
       style={[styles.section, hasTitleRow ? undefined : styles.sectionUntitled]}
     >
-      {icon !== undefined && showTitle && <ReportGap name="Section icon" />}
       {hasTitleRow && (
         <SectionTitleRow
           title={title}
           showTitle={showTitle}
+          icon={icon}
           subtitle={subtitle}
           actions={actions}
         />

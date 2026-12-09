@@ -48,8 +48,13 @@ The shell works from the schema, so a few declarations make the lists and the st
 | Select field | `optionIcons: { value: "icon-key" }` | Symbol beside the status |
 | List column | `cardTitle: true`, `cardTime: true`, `cardBadge: true` | Title, time and badge of a row card instead of the first fitting column |
 | Row action, bulk action | `intent` | Placement and color of the action: finishing actions green, destructive red; without it the id or `style: "danger"` decides (`resolveActionIntent`) |
-| Nav entry | `home: true` | Marks a start screen for native shells; the first visible entry in menu order wins |
-| Dashboard stat | `iconKey` | Symbol on the stat tile |
+| Nav entry | `home: true` | Start screen of the native shell; the first visible entry in menu order wins |
+| Dashboard stat, list panel, stat-group panel | `iconKey` | Symbol on the tile or panel |
+| `select` or `reference` form field | `emptyLabel` | Own text for "nothing chosen" (checked at boot, shown on web and native) |
+| Column of `actionForm.preview.list` | `type: "select"` with `options` (label and tone) | A raw status key shows as a translated label with a tone, e.g. a timeline of updates |
+| List column | `format` | Money, date, number and so on in the cell, as on the web |
+
+Lists also get sections per first letter when sorted ascending by the title column, named filters as a segmented control (iOS, up to three) or menu and chips (Android), and a filter and "..." menu in the navigation bar. None of this needs a declaration. A list feature the shell cannot draw (number-range facets, facet search, dimmed, struck-through or filled rows, cell editors) is reported as a gap.
 
 The sample `samples/recipes/list-table-options` shows `optionIcons`, `cardTitle`, `cardBadge` and `intent` in a tested feature; `samples/recipes/screens-nav` shows `home`.
 
@@ -72,7 +77,15 @@ r.screen({
 
 ### App-specific sections
 
-An extension section (an app's own part inside a declarative screen) needs a native component under its `__component` name in `extensionSections`. Without one the shell hides the section, with its heading. If the section only needs a note on the phone, set `native: { hint: "<i18nKey>" }` on its component pair: the shell then draws the section title and the translated text as a footnote.
+An app-specific part of a declarative screen needs a native component under its `__component` name in `extensionSections`. This covers form sections, the form footer, all form slots, a list header and dashboard panels. Without a component the shell hides the part, with its heading, and reports a gap. If the part only needs a note on the phone, set `native: { hint: "<i18nKey>" }` on its component pair: the shell then draws the translated text as a footnote.
+
+### Shell options
+
+- `accountEntries`: screens the account page lists above "Sign out", for example profile and privacy center. The account page also holds the workspace switch; the sign-in row at the top of the start page links to it.
+- `webUrl`: address of the web app, where "Open on the web" leads (default: `serverUrl`). The shell opens `<webUrl>/[workspace/]<short-id>`. If the web app is mounted under a path prefix, put the prefix into `webUrl`; the schema carries none.
+- Menu entries of web-only screens show a grey "On the web".
+- `createAudioPlayer` (optional, in `NativeSystemControls`): playback behind the audio file row (play, pause, duration). Without it the row has no play button. The Expo template implements it with `expo-audio`.
+- Two-factor sign-in: the shell asks for the code and offers the recovery code. Setting up the second factor is web only; the shell shows a page with "Set up on the web".
 
 ## iPhone, iPad, Android
 
@@ -101,7 +114,7 @@ For the framework itself, `.kumiko-native-parity-baseline.json` lists the web pr
 The open points are listed in section 7 of `docs/plans/native-app-aus-dem-schema.md`. The ones that matter when you plan an app:
 
 - Hand-built screens need your own native component or show the "open in the browser" page; many such pages are a risk in Apple's app review, and the browser asks for a second sign-in.
-- Sections of your own inside a form hide without a component; the same rule does not yet cover your own parts in a form footer, a list header or a dashboard.
+- Bulk actions that ask for a typed word are not offered in the iOS multi-select yet.
 - Photo capture, opening and sharing files are verified in unit tests only; audio level on a real device is not measured yet.
 - Slide Over and Split View on the iPad are not measured.
-- Android is checked against the system apps of an emulator (`docs/plans/native-app-entwurf-android.md`); the iPad design is in `docs/plans/native-app-entwurf-ipad.md`.
+- Android is bound and was accepted on 2026-12-09; it is checked against the system apps of an emulator (`docs/plans/native-app-entwurf-android.md`); the iPad design is in `docs/plans/native-app-entwurf-ipad.md`.

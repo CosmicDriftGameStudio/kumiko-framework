@@ -19,6 +19,7 @@ import {
   useNativeScreenParams,
   VisibleWhenGate,
 } from "./dashboard-queries.tsx";
+import { ScreenPanelRow } from "./dashboard-screen-panel.tsx";
 import { StatBoardProvider } from "./dashboard-stat-board.tsx";
 import { StatTileGrid } from "./dashboard-stat-tiles.tsx";
 import { HomeStatusCard } from "./dashboard-status-card.tsx";
@@ -56,7 +57,6 @@ const UNDRAWN_PANEL_GAP: Readonly<Partial<Record<DashboardPanelDefinition["kind"
   chart: "dashboard-chart",
   "progress-list": "dashboard-progress-list",
   custom: "dashboard-custom",
-  screen: "dashboard-screen",
 };
 
 // An app-owned panel: its registered component, a `native: { hint }` note, else nothing but a gap entry.
@@ -103,6 +103,7 @@ function PanelView({
           panel={panel}
           label={panel.label === undefined ? undefined : translate(panel.label)}
           narrow={narrow}
+          screenParams={screenParams}
           translate={translate}
         />
       );
@@ -111,9 +112,10 @@ function PanelView({
       return null;
     case "custom":
       return <CustomPanelView panel={panel} screenId={screenId} />;
+    case "screen":
+      return <ScreenPanelRow panel={panel} translate={translate} />;
     case "chart":
     case "progress-list":
-    case "screen":
       return <ReportGap name={UNDRAWN_PANEL_GAP[panel.kind] ?? panel.kind} />;
   }
 }
@@ -150,7 +152,9 @@ function BlockView({
   }
   const grid = (
     <View testID={`dashboard-panel-${block.id}`}>
-      {block.label === undefined ? null : <GroupHeading title={translate(block.label)} />}
+      {block.label === undefined ? null : (
+        <GroupHeading title={translate(block.label)} iconKey={block.iconKey} />
+      )}
       {withStatus ? <HomeStatusCard stats={statusStats} /> : null}
       <StatTileGrid
         stats={block.stats}

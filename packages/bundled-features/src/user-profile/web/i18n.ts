@@ -14,6 +14,7 @@ export const defaultTranslations: TranslationsByLocale = {
       "Change your password or email, or request account deletion.",
 
     "profile.email.title": "Email address",
+    "profile.email.nativeHint": "You change your email address on the web.",
     "profile.email.current": "Current email",
     "profile.email.new": "New email",
     "profile.email.currentPassword": "Current password",
@@ -21,6 +22,7 @@ export const defaultTranslations: TranslationsByLocale = {
     "profile.email.success": "Email changed. Please confirm your new address.",
 
     "profile.password.title": "Password",
+    "profile.password.nativeHint": "You change your password on the web.",
     "profile.password.old": "Current password",
     "profile.password.new": "New password",
     "profile.password.confirm": "Confirm new password",

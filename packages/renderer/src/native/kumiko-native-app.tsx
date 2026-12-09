@@ -36,6 +36,7 @@ import {
   withSessionEndedDetection,
 } from "../index.ts";
 import { createLiveDispatcher, type FetchLike } from "../live/index.ts";
+import type { AccountEntry } from "./account-context.ts";
 import { useAccountProfile } from "./account-profile.ts";
 import { NativeAppThemeScope } from "./app-theme-scope.tsx";
 import { WebOnlyScreensContext, webOnlyScreenIdsOf } from "./custom-screen-web.ts";
@@ -77,6 +78,8 @@ export type KumikoNativeAppProps = {
    * `<webUrl>/[workspace/]<screen short id>`. The schema has no base path, so the prefix can only come from here.
    */
   readonly webUrl?: string;
+  /** Screens the account page lists above signing out, like the items an app puts into the web's user menu (`UserMenu` children). The schema declares none: the web leaves the list to the app too. */
+  readonly accountEntries?: readonly AccountEntry[];
   /** Native implementations of extension sections by `__component` name. */
   readonly extensionSections?: ExtensionSectionsMap;
   /** Fixed language. Without it the device language applies where there are translations for it. */
@@ -342,6 +345,9 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
                                           showGaps={showGaps}
                                           {...(props.appName !== undefined && {
                                             appName: props.appName,
+                                          })}
+                                          {...(props.accountEntries !== undefined && {
+                                            accountEntries: props.accountEntries,
                                           })}
                                           onSignOut={signOut}
                                         />

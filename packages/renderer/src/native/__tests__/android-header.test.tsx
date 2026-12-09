@@ -153,3 +153,29 @@ describe("the large title on a list", () => {
     expect(screen.queryByTestId("large-title")).toBeNull();
   });
 });
+
+describe("a list's filter and more menus in the app bar", () => {
+  test("each menu button is drawn in the bar; without a menu binding its entries open as rows", () => {
+    const picked: string[] = [];
+    const options = androidBarOptionsOf(
+      {
+        buttons: [
+          {
+            key: "more",
+            label: "More",
+            iconKey: "more-horizontal",
+            onPress: () => {},
+            menu: [{ key: "sort:a", label: "A-Z", checked: true, onPress: () => {} }],
+          },
+        ],
+      },
+      { pressLatest: (key) => picked.push(key), closeLatest: () => {} },
+    );
+    const { headerRight } = options;
+    if (typeof headerRight !== "function") throw new Error("no bar actions");
+    render(<>{headerRight({ canGoBack: true })}</>);
+    fireEvent.click(screen.getByTestId("bar-more"));
+    fireEvent.click(screen.getByText("✓ A-Z"));
+    expect(picked).toEqual(["sort:a"]);
+  });
+});

@@ -3,14 +3,20 @@ import { identityOf, type NativeSession } from "./native-session.ts";
 
 export type SignInOutcome =
   | { readonly kind: "signed-in"; readonly session: NativeSession }
-  | { readonly kind: "mfa-required" }
+  /** The account has a second factor. The challenge token lives in component state only: never stored, never logged. */
+  | { readonly kind: "mfa-required"; readonly challengeToken: string }
+  /** The server demands a second factor the account has not set up; that happens on the web. */
+  | { readonly kind: "mfa-setup-required" }
   | { readonly kind: "wrong-credentials" }
   | { readonly kind: "no-membership" }
   | { readonly kind: "account-locked" }
-  | { readonly kind: "rate-limited" }
+  | { readonly kind: "rate-limited"; readonly retryAfterSeconds?: number }
   | { readonly kind: "unexpected" };
 
-export type SignInFailure = Exclude<SignInOutcome, { kind: "signed-in" }>;
+export type SignInFailure = Exclude<
+  SignInOutcome,
+  { kind: "signed-in" | "mfa-required" | "mfa-setup-required" }
+>;
 
 type SignInFailureKind = "wrong-credentials" | "no-membership" | "account-locked" | "rate-limited";
 
@@ -26,11 +32,10 @@ const MESSAGE_KEY_BY_FAILURE: Readonly<Record<SignInFailure["kind"], string>> = 
   "no-membership": "kumiko.native.signIn.noMembership",
   "account-locked": "kumiko.native.signIn.accountLocked",
   "rate-limited": "kumiko.native.signIn.rateLimited",
-  "mfa-required": "kumiko.native.signIn.mfaRequired",
   unexpected: "kumiko.native.signIn.unexpected",
 };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
@@ -38,40 +43,68 @@ function isStringArray(value: unknown): value is readonly string[] {
   return Array.isArray(value) && value.every((entry) => typeof entry === "string");
 }
 
+/** The session a successful login or verify answer (`{ isSuccess, token, user: { id, roles } }`) carries. */
+export function sessionOfReply(body: Record<string, unknown>): NativeSession | undefined {
+  const token = body["token"];
+  const user = body["user"];
+  if (typeof token !== "string" || token === "" || !isRecord(user)) return undefined;
+  const id = user["id"];
+  const roles = user["roles"];
+  if (typeof id !== "string" || !isStringArray(roles)) return undefined;
+  return { token, user: { id, roles, ...identityOf(user) } };
+}
+
+/** A whole number of seconds from the Retry-After header; anything else counts as absent. */
+export function retryAfterSecondsOf(response: Response): number | undefined {
+  const header = response.headers.get("retry-after");
+  return header !== null && /^\d+$/.test(header) ? Number(header) : undefined;
+}
+
 /** POST /api/auth/login answers `{ isSuccess, token, user: { id, roles } }`. */
-export function interpretSignInReply(status: number, body: unknown): SignInOutcome {
+export function interpretSignInReply(
+  status: number,
+  body: unknown,
+  retryAfterSeconds?: number,
+): SignInOutcome {
+  if (status === 429) {
+    return { kind: "rate-limited", ...(retryAfterSeconds !== undefined && { retryAfterSeconds }) };
+  }
   const failure = FAILURE_BY_STATUS[status];
   if (failure !== undefined) return { kind: failure };
   if (status < 200 || status >= 300 || !isRecord(body) || body["isSuccess"] !== true) {
     return { kind: "unexpected" };
   }
-  if (body["mfaRequired"] === true || body["mfaSetupRequired"] === true) {
-    return { kind: "mfa-required" };
+  if (body["mfaSetupRequired"] === true) return { kind: "mfa-setup-required" };
+  if (body["mfaRequired"] === true) {
+    const challengeToken = body["challengeToken"];
+    return typeof challengeToken === "string" && challengeToken !== ""
+      ? { kind: "mfa-required", challengeToken }
+      : { kind: "unexpected" };
   }
-  const token = body["token"];
-  const user = body["user"];
-  if (typeof token !== "string" || token === "" || !isRecord(user)) return { kind: "unexpected" };
-  const id = user["id"];
-  const roles = user["roles"];
-  if (typeof id !== "string" || !isStringArray(roles)) return { kind: "unexpected" };
-  return { kind: "signed-in", session: { token, user: { id, roles, ...identityOf(user) } } };
+  const session = sessionOfReply(body);
+  return session === undefined ? { kind: "unexpected" } : { kind: "signed-in", session };
 }
 
 export function signInMessageKey(failure: SignInFailure): string {
   return MESSAGE_KEY_BY_FAILURE[failure.kind];
 }
 
+/** The text of a failure; a rate limit names the wait when the server did. */
+export function signInMessage(
+  failure: SignInFailure,
+  t: (key: string, params?: Readonly<Record<string, unknown>>) => string,
+): string {
+  if (failure.kind === "rate-limited" && failure.retryAfterSeconds !== undefined) {
+    return t("kumiko.native.signIn.rateLimitedRetry", { seconds: failure.retryAfterSeconds });
+  }
+  return t(signInMessageKey(failure));
+}
+
 // The login answer names no email; the one typed in stands in until the server sends it.
-function withTypedEmail(
-  outcome: Extract<SignInOutcome, { kind: "signed-in" }>,
-  typedEmail: string,
-): SignInOutcome {
-  const { user } = outcome.session;
-  if (user.email !== undefined || typedEmail.trim() === "") return outcome;
-  return {
-    kind: "signed-in",
-    session: { ...outcome.session, user: { ...user, email: typedEmail.trim() } },
-  };
+export function withTypedEmail(session: NativeSession, typedEmail: string): NativeSession {
+  const typed = typedEmail.trim();
+  if (session.user.email !== undefined || typed === "") return session;
+  return { ...session, user: { ...session.user, email: typed } };
 }
 
 export async function signIn(options: {
@@ -95,8 +128,10 @@ export async function signIn(options: {
       body: JSON.stringify({ email: options.email.trim(), password: options.password }),
     });
     const body: unknown = await response.json().catch(() => null);
-    const outcome = interpretSignInReply(response.status, body);
-    return outcome.kind === "signed-in" ? withTypedEmail(outcome, options.email) : outcome;
+    const outcome = interpretSignInReply(response.status, body, retryAfterSecondsOf(response));
+    return outcome.kind === "signed-in"
+      ? { kind: "signed-in", session: withTypedEmail(outcome.session, options.email) }
+      : outcome;
   } catch {
     return { kind: "unexpected" };
   }

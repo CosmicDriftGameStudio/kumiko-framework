@@ -1,4 +1,5 @@
 export type { AppTheme, FrameworkColorName } from "../app/app-theme.ts";
+export type { AccountEntry } from "./account-context.ts";
 export { type NativeColorScheme, nativeThemeFromAppTheme } from "./app-theme.ts";
 export { NativeButton } from "./button.tsx";
 export { NativeDataTable } from "./data-table.tsx";

@@ -74,6 +74,38 @@ function i18nFallbackOf(row: ListRowViewModel, spec: TextFormatSpec): string | u
   return typeof fallback === "string" && fallback !== "" ? fallback : undefined;
 }
 
+const VALUE_TEXT_FORMATS: ReadonlySet<string> = new Set([
+  "money",
+  "currency",
+  "number",
+  "decimal",
+  "bigInt",
+  "unit",
+  "date",
+  "timestamp",
+  "month",
+  "relativeTime",
+  "phone",
+]);
+
+// The formats whose web cell is plain text; the UI locale fills in where the spec names none.
+function valueTextSpecOf(
+  col: ListColumnViewModel,
+  locale: string | undefined,
+): TextFormatSpec | undefined {
+  const { renderer } = col;
+  const format = propertyOf(renderer, "format");
+  if (!isPlainObject(renderer) || typeof format !== "string" || !VALUE_TEXT_FORMATS.has(format)) {
+    return undefined;
+  }
+  const declaredLocale = propertyOf(renderer, "locale");
+  return {
+    ...renderer,
+    format,
+    locale: typeof declaredLocale === "string" ? declaredLocale : locale,
+  };
+}
+
 export function cellText(
   row: ListRowViewModel,
   col: ListColumnViewModel,
@@ -91,6 +123,8 @@ export function cellText(
   const value = row.values[col.field];
   if (typeof value === "boolean") return booleanCellText(value, col, t);
   if (isEmptyCellValue(value)) return "";
+  const valueSpec = valueTextSpecOf(col, locale);
+  if (valueSpec !== undefined) return applyFormatSpec(valueSpec, value, t);
   if (Array.isArray(value) && !isSelectColumn(col)) return listCellText(value, col);
   // Projection lists type every column "text", so an ISO string is told by its shape.
   if (isIsoTimestampText(value, col)) return shortTimestamp(Date.parse(value), locale, Date.now());

@@ -358,6 +358,8 @@ export type DashboardListPanel = DashboardPanelQueryOptions &
     readonly rowToneMarker?: DashboardListRowToneMarker;
     /** Icon left of the one-line phone variant (`narrow.layout: "line"`); not drawn from `sm` up. Resolved like `DashboardStatGroupPanel.icon`. */
     readonly icon?: PlatformComponent;
+    /** Neutral icon key for the same place as `icon`; used when `icon` is not set, and the only icon a native shell draws (left of the panel heading). */
+    readonly iconKey?: NavIconKey;
     /** `false` drops the column header row; default true. */
     readonly showHeader?: boolean;
     /** i18n key, a muted note drawn below the table (like `ListFootnote` on lists). */
@@ -480,6 +482,8 @@ export type DashboardStatGroupPanel = DashboardPanelGate &
     readonly layout?: DashboardStatGroupLayout;
     /** Icon left of the one-line phone strip (below `sm`); not drawn on wider screens. Resolved like `DashboardStatPanel.icon`. */
     readonly icon?: PlatformComponent;
+    /** Neutral icon key for the same place as `icon`; used when `icon` is not set, and the only icon a native shell draws (left of the group heading). */
+    readonly iconKey?: NavIconKey;
     /** Link at the right edge of the panel (label + chevron). */
     readonly link?: DashboardStatGroupLink;
     /** Phone look of the one-line strip; needs a label and layout "strip". */

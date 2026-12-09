@@ -86,6 +86,8 @@ export const userDataRightsEnCatalog: Readonly<Record<string, string>> = {
   "userDataRights.privacyCenter.export.request": "Request data export",
   "userDataRights.privacyCenter.export.requestNew": "Request a new export",
   "userDataRights.privacyCenter.export.requesting": "Requesting …",
+  "userDataRights.privacyCenter.export.nativeHint":
+    "You request and download your data export on the web.",
   "userDataRights.privacyCenter.export.title": "Export your data (Art. 20)",
   "userDataRights.privacyCenter.field.gracePeriodEnd": "Scheduled deletion date",
   "userDataRights.privacyCenter.field.status": "Account status",

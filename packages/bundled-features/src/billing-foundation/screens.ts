@@ -11,7 +11,10 @@ export function billingPlansPanel(
     kind: "custom",
     id: "billing-plans",
     ...(options.visibleWhen !== undefined && { visibleWhen: options.visibleWhen }),
-    component: { react: { __component: BILLING_PLANS_PANEL_COMPONENT } },
+    component: {
+      react: { __component: BILLING_PLANS_PANEL_COMPONENT },
+      native: { hint: "billing-foundation.plans.nativeHint" },
+    },
   };
 }
 

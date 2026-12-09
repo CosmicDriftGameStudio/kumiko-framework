@@ -1,49 +1,37 @@
 import { type ReactNode, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { TextInput, View } from "react-native";
 import { useLocale, useTranslation } from "../index.ts";
-import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT } from "./field-box-styles.ts";
 import { HairlineRule } from "./layout-helpers.tsx";
 import type { NativeSession } from "./native-session.ts";
-import { fontFamilyStyle, radiusScale } from "./palette.ts";
-import { signIn, signInMessageKey } from "./sign-in.ts";
+import { signIn, signInMessage, withTypedEmail } from "./sign-in.ts";
+import { MfaCodePage, MfaSetupRequiredPage } from "./sign-in-mfa-pages.tsx";
+import {
+  ROW_INSET,
+  SignInFrame,
+  SubmitButton,
+  signInStyles,
+  useCardStyle,
+} from "./sign-in-parts.tsx";
 import { useNativeTheme } from "./theme.tsx";
 
-const ROW_INSET = 16;
-const SUBMIT_HEIGHT = 50;
+type Step =
+  | { readonly kind: "password" }
+  | { readonly kind: "mfa-code"; readonly challengeToken: string }
+  | { readonly kind: "mfa-setup" };
 
-const styles = StyleSheet.create({
-  page: { flex: 1, paddingHorizontal: 24, gap: 14 },
-  title: { fontSize: 28, fontWeight: "700" },
-  card: { overflow: "hidden" },
-  input: {
-    minHeight: FIELD_MIN_HEIGHT,
-    paddingHorizontal: ROW_INSET,
-    paddingVertical: 12,
-    fontSize: FIELD_FONT_SIZE,
-  },
-  // A capsule like the system's prominent buttons: the radius is half the height.
-  submit: {
-    height: SUBMIT_HEIGHT,
-    borderRadius: SUBMIT_HEIGHT / 2,
-    alignItems: "center",
-    justifyContent: "center",
-    alignSelf: "stretch",
-  },
-  submitDim: { opacity: 0.5 },
-  submitLabel: { fontSize: 17, fontWeight: "600" },
-  error: { fontSize: 14, lineHeight: 20 },
-  notice: { fontSize: 14, lineHeight: 20 },
-});
+const PASSWORD_STEP: Step = { kind: "password" };
 
 // The sign-in sits outside a NativeForm, so it uses the platform text input directly.
 export function SignInPage({
   serverUrl,
+  webUrl = serverUrl,
   appName,
   sessionExpired = false,
   onSignedIn,
 }: {
   readonly serverUrl: string;
+  /** Where "set up on the web" leads when the server demands a second factor the account lacks. Default: `serverUrl`. */
+  readonly webUrl?: string;
   readonly appName?: string | undefined;
   /** The last session ended because the server refused its token, not because the user left. */
   readonly sessionExpired?: boolean;
@@ -52,11 +40,12 @@ export function SignInPage({
   const colors = useNativeTheme();
   const t = useTranslation();
   const locale = useLocale().locale();
-  const insets = useSafeAreaInsets();
+  const card = useCardStyle();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
+  const [step, setStep] = useState<Step>(PASSWORD_STEP);
 
   // A ref, because the keyboard's return key can fire twice before `busy` re-renders.
   const submitting = useRef(false);
@@ -72,55 +61,46 @@ export function SignInPage({
       onSignedIn(outcome.session);
       return;
     }
-    setError(t(signInMessageKey(outcome)));
     submitting.current = false;
     setBusy(false);
+    if (outcome.kind === "mfa-required") {
+      setStep({ kind: "mfa-code", challengeToken: outcome.challengeToken });
+    } else if (outcome.kind === "mfa-setup-required") {
+      setStep({ kind: "mfa-setup" });
+    } else {
+      setError(signInMessage(outcome, t));
+    }
   };
 
-  // The same card as the grouped rows of the native forms.
-  const card = [
-    styles.card,
-    { backgroundColor: colors.card, borderRadius: radiusScale(colors.radius).xl + 6 },
-  ];
-  const inputStyle = [styles.input, { color: colors.foreground }];
+  const restart = (): void => {
+    setPassword("");
+    setStep(PASSWORD_STEP);
+  };
+
+  if (step.kind === "mfa-code") {
+    return (
+      <MfaCodePage
+        serverUrl={serverUrl}
+        challengeToken={step.challengeToken}
+        onSignedIn={(session) => onSignedIn(withTypedEmail(session, email))}
+        onRestart={restart}
+      />
+    );
+  }
+  if (step.kind === "mfa-setup")
+    return <MfaSetupRequiredPage webUrl={webUrl} onRestart={restart} />;
+
+  const inputStyle = [signInStyles.input, { color: colors.foreground }];
   return (
-    <View
-      style={[
-        styles.page,
-        {
-          backgroundColor: colors.background,
-          paddingTop: insets.top + 48,
-          paddingBottom: insets.bottom,
-        },
-      ]}
+    <SignInFrame
+      title={appName ?? t("kumiko.native.signIn.title")}
+      notice={
+        sessionExpired
+          ? { testId: "login-session-expired", text: t("kumiko.native.session-expired") }
+          : undefined
+      }
+      error={error}
     >
-      <Text
-        style={[
-          styles.title,
-          { color: colors.foreground },
-          fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily),
-        ]}
-        accessibilityRole="header"
-      >
-        {appName ?? t("kumiko.native.signIn.title")}
-      </Text>
-      {sessionExpired ? (
-        <Text
-          style={[styles.notice, { color: colors.mutedForeground }]}
-          testID="login-session-expired"
-        >
-          {t("kumiko.native.session-expired")}
-        </Text>
-      ) : null}
-      {error === undefined ? null : (
-        <Text
-          style={[styles.error, { color: colors.destructive }]}
-          testID="login-error"
-          accessibilityRole="alert"
-        >
-          {error}
-        </Text>
-      )}
       <View style={card}>
         <TextInput
           testID="login-email"
@@ -153,26 +133,13 @@ export function SignInPage({
           onSubmitEditing={() => void submit()}
         />
       </View>
-      <Pressable
-        role="button"
-        testID="login-submit"
-        disabled={incomplete || busy}
-        accessibilityState={{ disabled: incomplete || busy, busy }}
+      <SubmitButton
+        testId="login-submit"
+        label={t("kumiko.native.signIn.submit")}
+        disabled={incomplete}
+        busy={busy}
         onPress={() => void submit()}
-        style={[
-          styles.submit,
-          { backgroundColor: colors.primary },
-          (incomplete || busy) && styles.submitDim,
-        ]}
-      >
-        {busy ? (
-          <ActivityIndicator size="small" color={colors.primaryForeground} />
-        ) : (
-          <Text style={[styles.submitLabel, { color: colors.primaryForeground }]}>
-            {t("kumiko.native.signIn.submit")}
-          </Text>
-        )}
-      </Pressable>
-    </View>
+      />
+    </SignInFrame>
   );
 }

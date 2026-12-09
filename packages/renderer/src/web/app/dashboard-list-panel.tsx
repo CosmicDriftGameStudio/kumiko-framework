@@ -22,6 +22,7 @@ import {
   usePrimitives,
   useUserRoles,
 } from "../../index.ts";
+import { Icon as NavKeyIcon } from "../icons.tsx";
 import { ListFootnote } from "../primitives/data-table/list-footnote.tsx";
 import { CountPill } from "../primitives/data-table-cell.tsx";
 import { useIsBelowSmViewport } from "../primitives/use-narrow-viewport.ts";
@@ -213,14 +214,18 @@ function ListLine({
       testId={`dashboard-panel-${panel.id}`}
       className="flex items-center gap-2 rounded-lg border border-border bg-card px-4 py-3 text-sm text-card-foreground"
     >
-      {Icon !== undefined && (
+      {(Icon !== undefined || panel.iconKey !== undefined) && (
         <span className="flex shrink-0 items-center">
-          <Icon
-            entityName={screenId}
-            entityId={null}
-            screenId={screenId}
-            filterParams={screenParams.filterParams}
-          />
+          {Icon === undefined ? (
+            panel.iconKey !== undefined && <NavKeyIcon name={panel.iconKey} className="size-4" />
+          ) : (
+            <Icon
+              entityName={screenId}
+              entityId={null}
+              screenId={screenId}
+              filterParams={screenParams.filterParams}
+            />
+          )}
         </span>
       )}
       <span className="min-w-0 flex-1 truncate">

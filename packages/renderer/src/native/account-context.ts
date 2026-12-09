@@ -8,10 +8,18 @@ export type WorkspaceChoice = {
   readonly onSelect: (workspaceId: string) => void;
 };
 
+/** A screen listed on the account page, like the app's own items in the web's user menu. */
+export type AccountEntry = {
+  readonly screenId: string;
+  /** A translation key or plain text. */
+  readonly label: string;
+};
+
 export type AccountContextValue = {
   readonly user: NativeAppUser;
   /** Absent when there is nothing to choose between. */
   readonly workspaceChoice: WorkspaceChoice | undefined;
+  readonly entries: readonly AccountEntry[];
   readonly onSignOut: () => void;
 };
 

@@ -6,6 +6,7 @@ import type {
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
+import { panelPayload, type ScreenParams } from "../app/dashboard-panel-payload.ts";
 import { isDashboardI18nText, resolveDashboardText } from "../app/dashboard-text.ts";
 import { useNav } from "../app/nav.tsx";
 import { withOccurrenceKeys } from "../app/occurrence-keys.ts";
@@ -14,8 +15,9 @@ import { navigateTargetAllows } from "../app/screen-access.ts";
 import type { Translate } from "../headless/index.ts";
 import { useAppFeatures, usePrimitives, useUserRoles } from "../index.ts";
 import { useNativeDashboardFormats } from "./dashboard-format.ts";
+import { useDashboardQuery } from "./dashboard-queries.tsx";
+import { readQueryBlocks } from "./dashboard-text-query.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
-import { ReportGap } from "./placeholders.tsx";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { toneColors, toneNameOf } from "./tone-colors.ts";
@@ -144,33 +146,73 @@ function BlockView({
   }
 }
 
-/** Static blocks only: a query that sends blocks is reported as a gap and the declared blocks stay. */
-export function TextPanel({
+type TextPanelProps = {
+  readonly panel: DashboardTextPanel;
+  readonly label: string | undefined;
+  readonly narrow: boolean;
+  readonly screenParams: ScreenParams;
+  readonly translate: Translate;
+};
+
+function TextCard({
   panel,
   label,
-  narrow,
+  blocks,
   translate,
 }: {
   readonly panel: DashboardTextPanel;
   readonly label: string | undefined;
-  readonly narrow: boolean;
+  readonly blocks: readonly DashboardTextBlock[];
   readonly translate: Translate;
 }): ReactNode {
   const styles = useThemedStyles(textStyles);
   const formats = useNativeDashboardFormats();
-  const blocks = (narrow ? panel.narrowBlocks : undefined) ?? panel.blocks ?? [];
   const resolve = (text: DashboardText): string =>
     typeof text === "string"
       ? translate(text)
       : (resolveDashboardText(text, translate, formats) ?? "");
-  if (blocks.length === 0 && panel.query === undefined) return null;
+  if (blocks.length === 0) return null;
   return (
     <View testID={`dashboard-panel-${panel.id}`} style={styles.card}>
-      {panel.query === undefined ? null : <ReportGap name="dashboard-text-query" />}
       {label === undefined ? null : <Text style={styles.heading}>{label}</Text>}
       {withOccurrenceKeys(blocks, contentKeyOf).map(({ entry, key }) => (
         <BlockView key={key} block={entry} resolve={resolve} />
       ))}
     </View>
+  );
+}
+
+// The declared blocks are the fallback: they stay while the query loads, fails or answers empty, like the web.
+function QueryTextPanel({
+  panel,
+  query,
+  label,
+  narrow,
+  screenParams,
+  translate,
+}: TextPanelProps & { readonly query: string }): ReactNode {
+  const { data } = useDashboardQuery<unknown>(query, panelPayload(panel, screenParams), {
+    ...(panel.resultField !== undefined && { resultField: panel.resultField }),
+  });
+  const queriedNarrow = narrow ? readQueryBlocks(data, "narrowBlocks") : [];
+  const queried = queriedNarrow.length > 0 ? queriedNarrow : readQueryBlocks(data, "blocks");
+  const declared = (narrow ? panel.narrowBlocks : undefined) ?? panel.blocks ?? [];
+  return (
+    <TextCard
+      panel={panel}
+      label={label}
+      blocks={queried.length > 0 ? queried : declared}
+      translate={translate}
+    />
+  );
+}
+
+/** Declared blocks, or the blocks a `query` answers (`{ blocks, narrowBlocks }`) in their place. */
+export function TextPanel(props: TextPanelProps): ReactNode {
+  const { panel, narrow } = props;
+  if (panel.query !== undefined) return <QueryTextPanel {...props} query={panel.query} />;
+  const declared = (narrow ? panel.narrowBlocks : undefined) ?? panel.blocks ?? [];
+  return (
+    <TextCard panel={panel} label={props.label} blocks={declared} translate={props.translate} />
   );
 }

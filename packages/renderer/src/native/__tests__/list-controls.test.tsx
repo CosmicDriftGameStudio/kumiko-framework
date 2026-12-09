@@ -1,0 +1,349 @@
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { act, fireEvent } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ContextType, ReactElement } from "react";
+import type { DataTableFacet } from "../../data-table-facet-types.ts";
+import type { DataTableProps } from "../../primitives.tsx";
+import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
+
+await import("../test-setup/react-native-web-alias.ts");
+const { Alert, Platform } = await import("react-native");
+const { NativeDataTable } = await import("../data-table.tsx");
+const { NativeButton } = await import("../button.tsx");
+const { NativeDialog } = await import("../dialog.tsx");
+const { NativeBanner } = await import("../banner.tsx");
+const { ToolbarActionView } = await import("../../components/render-list-toolbar-action.tsx");
+const { ScreenHeaderContext } = await import("../screen-header.ts");
+const { ScreenTitleContext } = await import("../screen-title-context.ts");
+const { GapCollectorProvider } = await import("../placeholders.tsx");
+const { createGapCollector } = await import("../gaps.ts");
+const model = await import("../list-controls-model.ts");
+const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
+
+afterEach(cleanup);
+
+const STATUS_FACET: DataTableFacet = {
+  field: "filter",
+  label: "View",
+  options: [],
+  chips: [
+    { id: "all", label: "All", values: [], count: 4 },
+    { id: "open", label: "Open", values: ["open"], count: 3 },
+    { id: "closed", label: "Closed", values: ["closed"], count: 0 },
+  ],
+  showCounts: true,
+  hideEmpty: true,
+};
+
+const TYPE_FACET: DataTableFacet = {
+  field: "type",
+  label: "Type",
+  options: [
+    { value: "flat", label: "Flat" },
+    { value: "house", label: "House" },
+  ],
+};
+
+function list(overrides: Partial<DataTableProps>): ReactElement {
+  return <NativeDataTable columns={LEASE_COLUMNS} rows={LEASE_ROWS} {...overrides} />;
+}
+
+describe("chip facets (named filters)", () => {
+  test("chips show their counts, a chip without matches is hidden, a tap sets its values", async () => {
+    const onFilterChange = mock(() => {});
+    render(list({ filterFacets: [STATUS_FACET], filterValues: {}, onFilterChange }));
+    screen.getByText("All (4)");
+    expect(screen.queryByText("Closed (0)")).toBeNull();
+    await userEvent.setup().click(screen.getByTestId("list-filter-chip-filter-open"));
+    expect(onFilterChange).toHaveBeenCalledWith("filter", ["open"]);
+  });
+
+  test("the chip that matches the selection is the pressed one", () => {
+    render(list({ filterFacets: [STATUS_FACET], filterValues: { filter: ["open"] } }));
+    expect(screen.getByTestId("list-filter-chip-filter-open").getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+    expect(screen.getByTestId("list-filter-chip-filter-all").getAttribute("aria-pressed")).toBe(
+      "false",
+    );
+  });
+});
+
+describe("option facets", () => {
+  test("the filter button opens a sheet whose rows toggle values", async () => {
+    const onFilterChange = mock(() => {});
+    const user = userEvent.setup();
+    render(
+      list({
+        filterFacets: [TYPE_FACET],
+        filterValues: { type: ["flat"] },
+        onFilterChange,
+      }),
+    );
+    await user.click(screen.getByTestId("list-filter-button"));
+    expect(screen.getByTestId("list-filter-option-type-flat").getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    await user.click(screen.getByTestId("list-filter-option-type-house"));
+    expect(onFilterChange).toHaveBeenCalledWith("type", ["flat", "house"]);
+  });
+
+  test("reset shows only while the selection differs from the defaults", async () => {
+    const onFilterReset = mock(() => {});
+    const user = userEvent.setup();
+    render(
+      list({
+        filterFacets: [TYPE_FACET],
+        filterValues: { type: ["house"] },
+        defaultFilterValues: { type: ["flat"] },
+        onFilterReset,
+      }),
+    );
+    await user.click(screen.getByTestId("list-filter-button"));
+    await user.click(screen.getByTestId("list-filter-reset"));
+    expect(onFilterReset).toHaveBeenCalledTimes(1);
+  });
+
+  test("no reset while the selection is the default", async () => {
+    render(
+      list({
+        filterFacets: [TYPE_FACET],
+        filterValues: { type: ["flat"] },
+        defaultFilterValues: { type: ["flat"] },
+        onFilterReset: () => {},
+      }),
+    );
+    await userEvent.setup().click(screen.getByTestId("list-filter-button"));
+    expect(screen.queryByTestId("list-filter-reset")).toBeNull();
+  });
+});
+
+describe("sort order and toolbar actions in the more menu", () => {
+  const sortOptions = [
+    { field: "tenant", dir: "asc", label: "Tenant A-Z" },
+    { field: "tenant", dir: "desc", label: "Tenant Z-A" },
+  ] as const;
+
+  test("a sort entry checks the current order and picking another one changes it", async () => {
+    const onSortChange = mock(() => {});
+    const user = userEvent.setup();
+    render(list({ sortOptions, sort: { field: "tenant", dir: "asc" }, onSortChange }));
+    await user.click(screen.getByTestId("list-more-menu"));
+    expect(screen.getByTestId("list-more-sort:tenant:asc").getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    await user.click(screen.getByTestId("list-more-sort:tenant:desc"));
+    expect(onSortChange).toHaveBeenCalledWith({ field: "tenant", dir: "desc" });
+  });
+
+  test("a list without sort options or extra actions draws no more menu", () => {
+    render(list({}));
+    expect(screen.queryByTestId("list-more-menu")).toBeNull();
+  });
+});
+
+type HeaderSpec = Parameters<NonNullable<ContextType<typeof ScreenHeaderContext>>["setSpec"]>[0];
+
+function renderAsScreen(table: Partial<DataTableProps>): {
+  readonly latest: () => HeaderSpec | undefined;
+  readonly titles: string[];
+} {
+  const specs: HeaderSpec[] = [];
+  const titles: string[] = [];
+  render(
+    <ScreenTitleContext value="Leases">
+      <ScreenHeaderContext
+        value={{
+          setSpec: (spec) => specs.push(spec),
+          enableLargeTitle: () => {},
+          setTitle: (title) => titles.push(title),
+        }}
+      >
+        {list({ toolbarTitle: "Leases", ...table })}
+      </ScreenHeaderContext>
+    </ScreenTitleContext>,
+  );
+  return { latest: () => specs.at(-1), titles };
+}
+
+function menuOf(spec: HeaderSpec | undefined, key: string) {
+  return spec?.buttons?.find((button) => button.key === key)?.menu ?? [];
+}
+
+describe("a list that owns the navigation header", () => {
+  test("filter, sort and toolbar actions go into the bar's menus, not into the toolbar", () => {
+    const onTrigger = mock(() => {});
+    const onFilterChange = mock(() => {});
+    const onSortChange = mock(() => {});
+    const { latest } = renderAsScreen({
+      filterFacets: [TYPE_FACET],
+      filterValues: { type: ["flat"] },
+      onFilterChange,
+      sortOptions: [
+        { field: "tenant", dir: "asc", label: "Tenant A-Z" },
+        { field: "tenant", dir: "desc", label: "Tenant Z-A" },
+      ],
+      sort: { field: "tenant", dir: "asc" },
+      onSortChange,
+      toolbarEnd: (
+        <ToolbarActionView
+          action={{ id: "export", label: "Export all", onTrigger }}
+          Button={NativeButton}
+          Dialog={NativeDialog}
+          Banner={NativeBanner}
+        />
+      ),
+    });
+    expect(screen.queryByTestId("render-list-toolbar-action-export")).toBeNull();
+    expect(screen.queryByTestId("list-filter-button")).toBeNull();
+    expect(screen.queryByTestId("list-more-menu")).toBeNull();
+
+    const spec = latest();
+    const filter = spec?.buttons?.find((button) => button.key === "filter");
+    expect(filter?.symbol).toBe("line.3.horizontal.decrease.circle.fill");
+    const flat = menuOf(spec, "filter").find((entry) => entry.key === "filter:type:flat");
+    expect(flat?.checked).toBe(true);
+    flat?.onPress();
+    expect(onFilterChange).toHaveBeenCalledWith("type", []);
+
+    const more = menuOf(spec, "more");
+    expect(more.find((entry) => entry.key === "sort:tenant:asc")).toMatchObject({
+      section: expect.any(String),
+      checked: true,
+    });
+    more.find((entry) => entry.key === "sort:tenant:desc")?.onPress();
+    expect(onSortChange).toHaveBeenCalledWith({ field: "tenant", dir: "desc" });
+    more.find((entry) => entry.key === "action:export")?.onPress();
+    expect(onTrigger).toHaveBeenCalledTimes(1);
+  });
+
+  test("the segment control of a named filter stays under the title", () => {
+    renderAsScreen({ filterFacets: [STATUS_FACET], filterValues: {}, onFilterChange: () => {} });
+    screen.getByTestId("list-filter-chip-filter-open");
+  });
+});
+
+describe("select mode on iOS", () => {
+  const originalOs = Platform.OS;
+  beforeEach(() => {
+    Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
+  });
+  afterEach(() => {
+    Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
+  });
+
+  const rows = LEASE_ROWS.slice(0, 3);
+  const withDelete = (onDelete: (id: string) => void): Partial<DataTableProps> => ({
+    rows,
+    rowActions: [
+      { id: "delete", label: "Delete", style: "danger", onTrigger: (row) => onDelete(row.id) },
+    ],
+  });
+
+  test("Select enters the mode: circles, count title, Done and a toolbar with a red delete", () => {
+    const alert = spyOn(Alert, "alert").mockImplementation(() => {});
+    const deleted: string[] = [];
+    const { latest, titles } = renderAsScreen(withDelete((id) => deleted.push(id)));
+    expect(screen.queryByTestId("row-select-circle")).toBeNull();
+    act(() =>
+      menuOf(latest(), "more")
+        .find((entry) => entry.key === "select")
+        ?.onPress(),
+    );
+
+    expect(screen.getAllByTestId("row-select-circle")).toHaveLength(3);
+    expect(titles.at(-1)).toBe("0 selected");
+    expect(latest()?.buttons?.map((button) => button.key)).toEqual(["done"]);
+    expect(screen.getByTestId("selection-action-delete").getAttribute("aria-disabled")).toBe(
+      "true",
+    );
+
+    fireEvent.click(screen.getByTestId("row-l1-open"));
+    expect(screen.getAllByTestId("row-select-circle-on")).toHaveLength(1);
+    expect(titles.at(-1)).toBe("1 selected");
+    fireEvent.click(screen.getByTestId("selection-action-delete"));
+    expect(alert).toHaveBeenCalledTimes(1);
+    const buttons = alert.mock.calls[0]?.[2];
+    const confirm = buttons?.find((button) => button.style === "destructive");
+    act(() => confirm?.onPress?.());
+    expect(deleted).toEqual(["l1"]);
+    expect(screen.queryByTestId("selection-toolbar")).toBeNull();
+    expect(latest()?.buttons?.some((button) => button.key === "done")).toBe(false);
+    alert.mockRestore();
+  });
+
+  test("Done ends the mode without running anything", () => {
+    const { latest } = renderAsScreen(withDelete(() => {}));
+    act(() =>
+      menuOf(latest(), "more")
+        .find((entry) => entry.key === "select")
+        ?.onPress(),
+    );
+    fireEvent.click(screen.getByTestId("row-l1-open"));
+    act(() =>
+      latest()
+        ?.buttons?.find((button) => button.key === "done")
+        ?.onPress(),
+    );
+    expect(screen.queryByTestId("row-select-circle")).toBeNull();
+    expect(screen.queryByTestId("selection-toolbar")).toBeNull();
+  });
+
+  test("a list without anything to run on rows offers no Select", () => {
+    const { latest } = renderAsScreen({ rows });
+    expect(menuOf(latest(), "more").some((entry) => entry.key === "select")).toBe(false);
+  });
+});
+
+describe("what the native list cannot show is reported", () => {
+  test("date ranges, row fill and a cell editor land in the gap collector", () => {
+    const collector = createGapCollector();
+    render(
+      <GapCollectorProvider collector={collector}>
+        {list({
+          dateRangeFacets: [{ field: "start", label: "Start", from: "", to: "" }],
+          rowFill: () => true,
+          cellEditor: () => undefined,
+        })}
+      </GapCollectorProvider>,
+    );
+    expect(collector.names()).toEqual([
+      "DataTable cellEditor",
+      "DataTable dateRangeFacets",
+      "DataTable rowFill",
+    ]);
+  });
+});
+
+describe("list-controls-model", () => {
+  const chipFacet = STATUS_FACET;
+  const isChip = model.isChipFacet(chipFacet);
+
+  test("segments only for two or three chips with one pressed, on iOS", () => {
+    expect(isChip).toBe(true);
+    if (!model.isChipFacet(chipFacet)) return;
+    const pressed = chipFacet.chips[1];
+    const base = { facet: chipFacet, android: false } as const;
+    expect(model.chipLookOf({ ...base, visible: chipFacet.chips, pressed })).toBe("segment");
+    expect(model.chipLookOf({ ...base, visible: chipFacet.chips, pressed: undefined })).toBe(
+      "menu",
+    );
+    const four = [...chipFacet.chips, { id: "x", label: "X", values: ["x"] }];
+    expect(model.chipLookOf({ ...base, visible: four, pressed })).toBe("menu");
+    expect(model.chipLookOf({ ...base, android: true, visible: four, pressed })).toBe("chips");
+  });
+
+  test("a pressed chip clears the facet only without an all chip", () => {
+    if (!model.isChipFacet(chipFacet)) return;
+    const open = chipFacet.chips[1];
+    if (open === undefined) return;
+    expect(model.valuesAfterChipTap(chipFacet, open, open)).toEqual(["open"]);
+    const noAll = { ...chipFacet, chips: [open] };
+    expect(model.valuesAfterChipTap(noAll, open, open)).toEqual([]);
+  });
+
+  test("toggledValues adds and removes", () => {
+    expect(model.toggledValues(["a"], "b")).toEqual(["a", "b"]);
+    expect(model.toggledValues(["a", "b"], "a")).toEqual(["b"]);
+  });
+});

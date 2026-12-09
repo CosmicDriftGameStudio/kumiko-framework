@@ -24,12 +24,13 @@ export function splitSheetMainAction(
   const submits = nodes.filter((node) => isTextButton(node) && node.props.type === "submit");
   const [only] = submits;
   if (submits.length !== 1 || !isTextButton(only)) return undefined;
-  const { children, disabled, loading, onClick } = only.props;
+  const { children, disabled, loading, onClick, variant } = only.props;
   return {
     main: {
       label: String(children),
       disabled: disabled === true,
       loading: loading === true,
+      ...(variant === "danger" && { destructive: true }),
       onPress: () => {
         void onClick?.();
         onSubmit();

@@ -490,7 +490,10 @@ function createRequestDetailScreen(
         {
           kind: "extension",
           title: `${HELPDESK_FEATURE}:detail.section.notes`,
-          component: { react: { __component: "NotesSection" } },
+          component: {
+            react: { __component: "NotesSection" },
+            native: { hint: `${HELPDESK_FEATURE}:detail.section.notes.nativeHint` },
+          },
           entityName: "helpdesk-request",
         },
       ],

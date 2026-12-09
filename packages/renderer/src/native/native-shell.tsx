@@ -10,7 +10,12 @@ import {
 } from "../app/workspace-access.ts";
 import { type NavNode, resolveNavigation } from "../headless/index.ts";
 import { lastSegment, useTranslation } from "../index.ts";
-import { AccountContext, ActiveWorkspaceContext, type WorkspaceChoice } from "./account-context.ts";
+import {
+  AccountContext,
+  type AccountEntry,
+  ActiveWorkspaceContext,
+  type WorkspaceChoice,
+} from "./account-context.ts";
 import { AccountPage } from "./account-page.tsx";
 import { GapFooter } from "./gap-footer.tsx";
 import { homeDashboardOf, startEntryOf } from "./home-groups.ts";
@@ -88,11 +93,14 @@ function accountOrScreenTitle(
     : screenTitle(route, labels, t);
 }
 
+const NO_ACCOUNT_ENTRIES: readonly AccountEntry[] = [];
+
 export function NativeShell({
   app,
   user,
   showGaps,
   appName,
+  accountEntries = NO_ACCOUNT_ENTRIES,
   onSignOut,
 }: {
   readonly app: AppSchema;
@@ -100,13 +108,15 @@ export function NativeShell({
   readonly showGaps: boolean;
   /** The large title of the start page. */
   readonly appName?: string | undefined;
+  /** Screens the account page lists above signing out. */
+  readonly accountEntries?: readonly AccountEntry[];
   readonly onSignOut: () => void;
 }): ReactNode {
   const t = useTranslation();
   const { nodes, choice, activeWorkspaceId } = useWorkspaceNavigation(app, user);
   const account = useMemo(
-    () => ({ user, workspaceChoice: choice, onSignOut }),
-    [user, choice, onSignOut],
+    () => ({ user, workspaceChoice: choice, entries: accountEntries, onSignOut }),
+    [user, choice, accountEntries, onSignOut],
   );
   const labels = useMemo(() => {
     const byScreen = new Map<string, string>();

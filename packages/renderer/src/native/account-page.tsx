@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { ScrollView, View } from "react-native";
+import { useNav } from "../app/nav.tsx";
 import { workspaceLabel } from "../app/workspace-access.ts";
 import { useTranslation } from "../index.ts";
 import { useAccount, type WorkspaceChoice } from "./account-context.ts";
@@ -38,6 +39,7 @@ export function AccountPage(): ReactNode {
   const account = useAccount();
   const styles = useThemedStyles(shellStyles);
   const home = useThemedStyles(homeStyles);
+  const nav = useNav();
   if (account === undefined) return null;
   return (
     <ScrollView
@@ -48,6 +50,21 @@ export function AccountPage(): ReactNode {
       <AccountSummaryHeader />
       {account.workspaceChoice === undefined ? null : (
         <WorkspaceSection {...account.workspaceChoice} />
+      )}
+      {account.entries.length === 0 ? null : (
+        <View testID="account-entries">
+          <Group title={undefined}>
+            {account.entries.map((entry, index) => (
+              <Row
+                key={entry.screenId}
+                testID={`account-entry-${entry.screenId}`}
+                label={t(entry.label)}
+                ruled={index > 0}
+                onPress={() => nav.navigate({ screenId: entry.screenId })}
+              />
+            ))}
+          </Group>
+        </View>
       )}
       <Group title={undefined}>
         <Row

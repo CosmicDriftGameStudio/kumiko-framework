@@ -16,7 +16,6 @@ import {
 import { NativeKeyValueList } from "./key-value-list.tsx";
 import { RuledRows } from "./layout-helpers.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
-import { ReportGap } from "./placeholders.tsx";
 import { NativeSheet } from "./sheet.tsx";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
@@ -38,12 +37,6 @@ const listStyles = createThemedStyles((colors) => {
 
 const DEFAULT_CURRENCY = "EUR";
 const DEFAULT_LOCALE = "en";
-
-function UnsupportedPropGaps({ props }: { readonly props: EmbeddedListInputProps }): ReactNode {
-  return props.onPasteCells === undefined ? null : (
-    <ReportGap name="EmbeddedListInput onPasteCells" />
-  );
-}
 
 function ListIssues({
   issues,
@@ -232,7 +225,6 @@ export function NativeEmbeddedListInput(props: EmbeddedListInputProps): ReactNod
   const addId = props.testId === undefined ? undefined : `${props.testId}-add`;
   return (
     <View testID={props.testId} style={styles.root}>
-      <UnsupportedPropGaps props={props} />
       <View style={styles.group}>
         {isEmpty ? <Text style={styles.empty}>{props.emptyLabel}</Text> : null}
         <RowList

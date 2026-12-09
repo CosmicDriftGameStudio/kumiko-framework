@@ -16,6 +16,7 @@ export const BILLING_FOUNDATION_I18N: Readonly<Record<string, LocalizedString>> 
   "billing-foundation.plans.billingDisabled": {
     en: "Billing is not active yet. Your current plan stays in place.",
   },
+  "billing-foundation.plans.nativeHint": { en: "You manage your plan and billing on the web." },
   "billing-foundation.plans.currentPlan": { en: "Current plan" },
   "billing-foundation.plans.perInterval.day": { en: "/ day" },
   "billing-foundation.plans.perInterval.week": { en: "/ week" },

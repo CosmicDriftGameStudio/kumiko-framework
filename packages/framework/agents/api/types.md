@@ -2450,6 +2450,7 @@ type EditFieldViewModel = {
   capture?: "environment" | "user"; // Only for `type: "image"` — forwarded to the file input's `capture` attribute so a phone opens the camera instead of the file picker.
   icon?: FieldIconKey; // Closed FieldIconKey from EditFieldSpec.icon (FIELD_ICONS registry).
   placeholder?: string; // From EditFieldSpec.placeholder, already translated — hint shown while the input is empty.
+  emptyLabel?: string; // From EditFieldSpec.emptyLabel, already translated — text for "nothing chosen" on a select or reference field.
   prefix?: FieldAffix; // From EditFieldSpec.prefix / suffix.
   suffix?: FieldAffix;
   fillAction?: FieldFillAction; // From EditFieldSpec.fillAction, `label` already translated.

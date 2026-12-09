@@ -146,7 +146,10 @@ export function privacyCenterScreen(showDeletion: boolean): ProjectionDetailScre
         {
           kind: "extension",
           title: i18nKey("userDataRights.privacyCenter.export.title"),
-          component: { react: { __component: EXPORT_SECTION_EXTENSION_NAME } },
+          component: {
+            react: { __component: EXPORT_SECTION_EXTENSION_NAME },
+            native: { hint: "userDataRights.privacyCenter.export.nativeHint" },
+          },
           entityName: "export-job",
         },
         {

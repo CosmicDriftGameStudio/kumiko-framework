@@ -15,6 +15,7 @@ import {
   usePrimitives,
   useUserRoles,
 } from "../../index.ts";
+import { Icon as NavKeyIcon } from "../icons.tsx";
 import { cn } from "../lib/cn.ts";
 import { useIsBelowSmViewport } from "../primitives/use-narrow-viewport.ts";
 import "../react-css-custom-properties.ts";
@@ -181,15 +182,20 @@ function PhoneStripIcon({
   const Icon = useExtensionSectionComponent(
     panel.icon !== undefined ? extensionSectionName(panel.icon) : undefined,
   );
-  if (Icon === undefined) return null;
+  const { iconKey } = panel;
+  if (Icon === undefined && iconKey === undefined) return null;
   return (
     <span className="flex shrink-0 items-center self-center sm:hidden">
-      <Icon
-        entityName={screenId}
-        entityId={null}
-        screenId={screenId}
-        filterParams={screenParams.filterParams}
-      />
+      {Icon === undefined ? (
+        iconKey !== undefined && <NavKeyIcon name={iconKey} className="size-4" />
+      ) : (
+        <Icon
+          entityName={screenId}
+          entityId={null}
+          screenId={screenId}
+          filterParams={screenParams.filterParams}
+        />
+      )}
     </span>
   );
 }

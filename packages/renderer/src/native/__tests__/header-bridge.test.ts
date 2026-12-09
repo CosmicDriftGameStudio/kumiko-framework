@@ -14,6 +14,13 @@ describe("headerSignature", () => {
     expect(headerSignature({ buttons: [{ ...button, disabled: true }] })).not.toBe(same);
     expect(headerSignature({ buttons: [{ ...button, label: "Anlegen" }] })).not.toBe(same);
   });
+
+  test("the theme's destructive color changes it, so a light/dark switch resets the header", () => {
+    const spec = {
+      buttons: [{ key: "x", label: "Löschen", destructive: true, onPress: () => {} }],
+    };
+    expect(headerSignature(spec, "#ff453a")).not.toBe(headerSignature(spec, "#ff3b30"));
+  });
 });
 
 describe("headerOptionsOf", () => {
@@ -33,6 +40,56 @@ describe("headerOptionsOf", () => {
     if (item?.type !== "button") throw new Error("no button");
     item.onPress();
     expect(press).toHaveBeenCalledWith("create");
+  });
+
+  test("checked, destructive and disabled entries become menu states, a section an inline submenu", () => {
+    const options = headerOptionsOf(
+      {
+        buttons: [
+          {
+            key: "more",
+            label: "More",
+            symbol: "ellipsis.circle",
+            onPress: () => {},
+            menu: [
+              { key: "s:a", label: "A-Z", section: "Sort by", checked: true, onPress: () => {} },
+              { key: "s:b", label: "Z-A", section: "Sort by", checked: false, onPress: () => {} },
+              {
+                key: "x",
+                label: "Delete all",
+                destructive: true,
+                disabled: true,
+                onPress: () => {},
+              },
+            ],
+          },
+        ],
+      },
+      latest,
+    );
+    const [item] =
+      options.unstable_headerRightItems?.({ tintColor: undefined, canGoBack: false }) ?? [];
+    if (item?.type !== "menu") throw new Error("no menu");
+    expect(item.menu.items).toMatchObject([
+      {
+        type: "submenu",
+        label: "Sort by",
+        inline: true,
+        items: [
+          { label: "A-Z", state: "on" },
+          { label: "Z-A", state: "off" },
+        ],
+      },
+      { type: "action", label: "Delete all", destructive: true, disabled: true },
+    ]);
+  });
+
+  test("the check state is part of the header's look", () => {
+    const entry = { key: "s:a", label: "A-Z", onPress: () => {} };
+    const spec = (checked: boolean) => ({
+      buttons: [{ key: "more", label: "More", onPress: () => {}, menu: [{ ...entry, checked }] }],
+    });
+    expect(headerSignature(spec(true))).not.toBe(headerSignature(spec(false)));
   });
 
   test("a menu entry carries its symbol into the system menu", () => {

@@ -110,7 +110,7 @@ type ActionFormPreviewFooterRow = { // One footer row under the preview table, e
 };
 type ActionFormPreviewList = { // Rows of the preview panel, read from an array in the preview query's result.
   field: string; // Flat field name of an array in the query result; an entry that is no object is skipped.
-  columns: { field: string; label: string; type?: ActionFormValueType | "file"; emphasize?: boolean; hideZeroOnCard?: boolean; multiline?: true; }[];
+  columns: { field: string; label: string; type?: ActionFormValueType | "file" | "select"; options?: { value: string; label: string; tone?: SelectOptionTone; }[]; emphasize?: boolean; hideZeroOnCard?: boolean; multiline?: true; }[];
   footer?: ActionFormPreviewFooterRow[]; // Rows under the table body, e.g. sums.
   emptyText?: string | false; // Text shown while the list has no rows (i18n key or literal; default "No entries yet."); `false` hides the list at zero rows.
   showHeader?: false; // `false` drops the header row of the table; `display: "list"` has none anyway.
@@ -285,6 +285,7 @@ type DashboardListPanel = DashboardPanelQueryOptions & DashboardPanelEmptyState 
   rowToneField?: string; // Row field holding a SelectOptionTone; tints the row and is the default tone of `hint` columns.
   rowToneMarker?: DashboardListRowToneMarker; // How `rowToneField` marks a table row from `sm` up: "bar" (default) draws a stripe at the left edge, "dot" a small dot in front of the first cell.
   icon?: PlatformComponent; // Icon left of the one-line phone variant (`narrow.layout: "line"`); not drawn from `sm` up.
+  iconKey?: NavIconKey; // Neutral icon key for the same place as `icon`; used when `icon` is not set, and the only icon a native shell draws (left of the panel heading).
   showHeader?: boolean; // `false` drops the column header row; default true.
   footnote?: string; // i18n key, a muted note drawn below the table (like `ListFootnote` on lists).
   subtitle?: string; // i18n key, a line under `label`; with `showTotal` it stands before the count.
@@ -408,6 +409,7 @@ type DashboardStatGroupPanel = DashboardPanelGate & DashboardPanelNarrow & {
   framed?: false; // `false` draws the stats as separate cards side by side without the outer panel frame, title, subtitle or link.
   layout?: DashboardStatGroupLayout; // Default: "strip" without `label`, "cards" with.
   icon?: PlatformComponent; // Icon left of the one-line phone strip (below `sm`); not drawn on wider screens.
+  iconKey?: NavIconKey; // Neutral icon key for the same place as `icon`; used when `icon` is not set, and the only icon a native shell draws (left of the group heading).
   link?: DashboardStatGroupLink; // Link at the right edge of the panel (label + chevron).
   narrow?: DashboardStatGroupNarrow; // Phone look of the one-line strip; needs a label and layout "strip".
   columns?: 2 | 3 | 4; // Tiles per row from `md` up, only with `layout: "cards"`; one column below `sm`.

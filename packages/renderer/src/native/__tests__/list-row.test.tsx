@@ -345,7 +345,7 @@ describe("a list that is the screen", () => {
     expect(specs.at(-1)?.buttons?.[0]).toMatchObject({ label: "Neue Einladung", symbol: "plus" });
   });
 
-  test("a search without hits says so with the search text, an empty list offers the create action", () => {
+  test("a search without hits says so with the search text, an empty list leaves the create action to the bar", () => {
     renderInScreen(
       <NativeDataTable
         columns={LEASE_COLUMNS}
@@ -366,8 +366,8 @@ describe("a list that is the screen", () => {
         toolbarEnd={toolbarEnd}
       />,
     );
-    screen.getByTestId("list-empty-create").click();
-    expect(createAction.onTrigger).toHaveBeenCalled();
+    expect(screen.queryByTestId("list-empty-create")).toBeNull();
+    expect(screen.queryByText(createAction.label)).toBeNull();
   });
 
   test("an empty state that brings its own create button is not given a second one", () => {

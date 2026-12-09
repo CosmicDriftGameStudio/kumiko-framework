@@ -342,6 +342,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
     "Billing is not active yet. Your current plan stays in place.",
   "billing-foundation.plans.cancelScheduled": "Your subscription is scheduled to end on {date}.",
   "billing-foundation.plans.choose": "Choose {plan}",
+  "billing-foundation.plans.nativeHint": "You manage your plan and billing on the web.",
   "billing-foundation.plans.currentPlan": "Current plan",
   "billing-foundation.plans.everyInterval.day": "every {count} days",
   "billing-foundation.plans.everyInterval.month": "every {count} months",
@@ -364,6 +365,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "billing-foundation.plans.switch": "Switch to {plan}",
   "billing-foundation.plans.switchRequiresReactivation":
     "Reactivate your subscription before switching plans.",
+  "cap-overview.cards.nativeHint": "You see your usage overview on the web.",
   "cap-overview.cards.empty": "No caps configured for this tenant.",
   "cap-overview.cards.loading": "Loading usage…",
   "cap-overview.cards.noneLeft": "None left",
@@ -692,6 +694,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "profile.email.new": "New email",
   "profile.email.submit": "Change email",
   "profile.email.success": "Email changed. Please confirm your new address.",
+  "profile.email.nativeHint": "You change your email address on the web.",
   "profile.email.title": "Email address",
   "profile.errors.emailUnchanged": "That is already your email address.",
   "profile.errors.generic": "Something went wrong.",
@@ -701,6 +704,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "profile.password.old": "Current password",
   "profile.password.submit": "Change password",
   "profile.password.success": "Password changed.",
+  "profile.password.nativeHint": "You change your password on the web.",
   "profile.password.title": "Password",
   "rateLimiting.errors.bucketOutsideTenant":
     "You can only inspect rate-limit buckets that belong to your own tenant or user.",

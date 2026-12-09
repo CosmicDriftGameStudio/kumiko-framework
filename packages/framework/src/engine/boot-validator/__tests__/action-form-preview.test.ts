@@ -379,6 +379,26 @@ describe("actionForm preview extras", () => {
     ).toThrow(/emptyText is an empty or whitespace-only string/);
   });
 
+  test("a select column needs options, and options need a select column", () => {
+    const withColumn = (column: unknown) =>
+      featureWithPreview({
+        ...FULL_PREVIEW,
+        list: { field: "items", columns: [column], showHeader: false },
+      });
+    const options = [{ value: "open", label: "shop:status.open", tone: "warn" }];
+    expect(() =>
+      validateBoot([
+        withColumn({ field: "kind", label: "shop:preview.kind", type: "select", options }),
+      ]),
+    ).not.toThrow();
+    expect(() =>
+      validateBoot([withColumn({ field: "kind", label: "shop:preview.kind", type: "select" })]),
+    ).toThrow(/needs at least one/);
+    expect(() =>
+      validateBoot([withColumn({ field: "kind", label: "shop:preview.kind", options })]),
+    ).toThrow(/options belong to a select column/);
+  });
+
   test("lockedWhileIncomplete needs a reason key", () => {
     expect(() =>
       validateBoot([

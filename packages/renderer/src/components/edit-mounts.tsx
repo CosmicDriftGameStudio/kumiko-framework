@@ -2,6 +2,7 @@ import type { PlatformComponent } from "@cosmicdrift/kumiko-framework/ui-types";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import {
   extensionSectionName,
+  UnregisteredSlotGap,
   useExtensionSectionHint,
   useExtensionSectionOrFallback,
   useMountableSlot,
@@ -163,7 +164,7 @@ export function EditSlotMount({
       );
     }
   }, [name, Component, screenId, slotName]);
-  if (Component === undefined) return null;
+  if (Component === undefined) return <UnregisteredSlotGap slot={slot} entityName={entityName} />;
   return (
     <Component
       entityName={entityName}

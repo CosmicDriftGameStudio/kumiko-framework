@@ -102,7 +102,7 @@ describe("on Android", () => {
     expect(rgbOf(style.color)).toBe(hexRgb(COLORS.mutedForeground));
   });
 
-  test("an empty list offers its create action as a filled button, not bare text on the page", () => {
+  test("an empty list leaves its create action to the floating button instead of repeating it", () => {
     render(
       <ScreenList
         props={{
@@ -119,11 +119,9 @@ describe("on Android", () => {
         }}
       />,
     );
-    const button = screen.getByTestId("list-empty-create");
-    expect(rgbOf(getComputedStyle(button).backgroundColor)).toBe(hexRgb(COLORS.primary));
-    expect(rgbOf(getComputedStyle(screen.getByText("New lease")).color)).toBe(
-      hexRgb(COLORS.primaryForeground),
-    );
+    expect(screen.queryByTestId("list-empty-create")).toBeNull();
+    expect(screen.queryByText("New lease")).toBeNull();
+    expect(screen.getByTestId("fab").getAttribute("aria-label")).toBe("New lease");
   });
 
   test("an empty grouped list also leaves its text off the card", () => {

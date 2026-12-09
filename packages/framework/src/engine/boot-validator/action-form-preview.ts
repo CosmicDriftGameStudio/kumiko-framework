@@ -86,6 +86,16 @@ function validateCardOptions(where: string, list: NonNullable<ActionFormPreview[
   }
 }
 
+function validateSelectColumns(where: string, list: NonNullable<ActionFormPreview["list"]>): void {
+  for (const column of list.columns) {
+    const hasOptions = (column.options?.length ?? 0) > 0;
+    if ((column.type === "select") === hasOptions) continue;
+    throw bootRuleError(ACTION_FORM_PREVIEW_RULES.selectColumnOptions, {
+      message: `${where} list column "${column.field}" has type "${column.type ?? "text"}" and ${hasOptions ? "sets" : "no"} options; options belong to a select column and a select column needs at least one.`,
+    });
+  }
+}
+
 function validateList(where: string, list: NonNullable<ActionFormPreview["list"]>): void {
   if (isBlank(list.field) || list.columns.length === 0) {
     throw bootRuleError(ACTION_FORM_PREVIEW_RULES.listFieldMissing, {
@@ -98,6 +108,7 @@ function validateList(where: string, list: NonNullable<ActionFormPreview["list"]
       message: `${where} list column "${column.field}" needs label: the i18n key of its header.`,
     });
   }
+  validateSelectColumns(where, list);
   validateCardOptions(where, list);
   if (typeof list.emptyText === "string" && isBlank(list.emptyText)) {
     throw bootRuleError(ACTION_FORM_PREVIEW_RULES.emptyTextBlank, {

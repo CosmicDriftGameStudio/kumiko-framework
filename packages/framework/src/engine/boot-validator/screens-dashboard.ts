@@ -602,6 +602,7 @@ export function validateDashboardStatGroupPanel(
 ): void {
   const context = `[Feature ${featureName}] Screen "${screenId}" (dashboard) stat-group "${panel.id}"`;
   validateDashboardPanelLink(`${context} link`, panel.link, featureName, featureMap);
+  validateStatIconKey(featureName, screenId, panel.id, panel.iconKey, "stat-group");
   if (panel.stats.length === 0) {
     throw bootRuleError(DASHBOARD_RULES.statGroupEmpty, {
       message: `${context} has an empty stats list. Add at least one stat.`,
@@ -658,10 +659,11 @@ function validateStatIconKey(
   screenId: string,
   panelId: string,
   iconKey: unknown,
+  panelKind = "stat",
 ): void {
   if (iconKey === undefined || isOneOf(NAV_ICON_KEYS, iconKey)) return;
   throw bootRuleError(DASHBOARD_RULES.statIconKeyInvalid, {
-    message: `[Feature ${featureName}] Screen "${screenId}" (dashboard) stat "${panelId}" has iconKey "${String(iconKey)}" — expected a key of NAV_ICON_KEYS.`,
+    message: `[Feature ${featureName}] Screen "${screenId}" (dashboard) ${panelKind} "${panelId}" has iconKey "${String(iconKey)}" — expected a key of NAV_ICON_KEYS.`,
   });
 }
 
@@ -1090,6 +1092,7 @@ function validateDashboardQueryPanel(
   );
   if (panel.kind === "chart") validateDashboardChartDisplay(featureName, screenId, panel);
   if (panel.kind === "list") {
+    validateStatIconKey(featureName, screenId, panel.id, panel.iconKey, "list");
     validateDashboardPanelLink(
       `[Feature ${featureName}] Screen "${screenId}" (dashboard) list-panel "${panel.id}" footerLink`,
       panel.footerLink,

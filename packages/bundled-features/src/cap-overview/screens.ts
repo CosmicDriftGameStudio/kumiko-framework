@@ -73,6 +73,11 @@ export function createTenantCapListScreen(
   };
 }
 
+const CAP_CARDS_PANEL = {
+  react: { __component: CAP_CARDS_PANEL_COMPONENT },
+  native: { hint: "cap-overview.cards.nativeHint" },
+} as const;
+
 export function createMyCapsScreen(usageRoles: readonly string[]): ScreenDefinition {
   return {
     id: MY_CAPS_SCREEN_ID,
@@ -81,7 +86,7 @@ export function createMyCapsScreen(usageRoles: readonly string[]): ScreenDefinit
       {
         kind: "custom",
         id: "cap-cards",
-        component: { react: { __component: CAP_CARDS_PANEL_COMPONENT } },
+        component: CAP_CARDS_PANEL,
       },
     ],
     access: { roles: usageRoles },
@@ -98,7 +103,7 @@ export const platformTenantCapsScreen: ScreenDefinition = {
     {
       kind: "custom",
       id: "cap-cards",
-      component: { react: { __component: CAP_CARDS_PANEL_COMPONENT } },
+      component: CAP_CARDS_PANEL,
     },
   ],
   filter: {

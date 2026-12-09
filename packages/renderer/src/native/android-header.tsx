@@ -6,6 +6,7 @@ import { NativeActionOverflowMenu } from "./action-overflow-menu.tsx";
 import {
   type HeaderButtonSpec,
   type HeaderCollapseSpec,
+  type HeaderMenuEntrySpec,
   type HeaderSelectionSpec,
   type HeaderSpec,
   LARGE_TITLE_HEIGHT,
@@ -13,6 +14,7 @@ import {
   SELECTION_END_KEY,
 } from "./header-spec.ts";
 import { fontFamilyStyle } from "./palette.ts";
+import { useSystemControls } from "./system-controls.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
@@ -32,6 +34,7 @@ const barStyles = createThemedStyles((colors) =>
       justifyContent: "center",
       backgroundColor: colors.primary,
     },
+    filledDestructive: { backgroundColor: colors.destructive },
     filledLabel: {
       fontSize: 14,
       fontWeight: "500",
@@ -76,7 +79,11 @@ function SaveButton({
       accessibilityState={{ disabled: button.disabled === true }}
       disabled={button.disabled === true}
       onPress={onPress}
-      style={[styles.filled, button.disabled === true && styles.dim]}
+      style={[
+        styles.filled,
+        button.destructive === true && styles.filledDestructive,
+        button.disabled === true && styles.dim,
+      ]}
     >
       <Text style={styles.filledLabel}>{button.label}</Text>
     </Pressable>
@@ -105,6 +112,82 @@ function EditButton({
     >
       <ControlSymbol name="pencil" size={ICON_SIZE} color={theme.foreground} />
     </Pressable>
+  );
+}
+
+/** A list's filter or "more" menu in the app bar: the system menu with checks and sections, else a sheet of plain rows. */
+function BarMenu({
+  button,
+  menu,
+  pressLatest,
+}: {
+  readonly button: HeaderButtonSpec;
+  readonly menu: readonly HeaderMenuEntrySpec[];
+  readonly pressLatest: (key: string) => void;
+}): ReactNode {
+  const styles = useThemedStyles(barStyles);
+  const theme = useNativeTheme();
+  const { Menu } = useSystemControls();
+  if (Menu === undefined) {
+    return (
+      <NativeActionOverflowMenu
+        label={button.label}
+        testId={`bar-${button.key}`}
+        items={menu.map((entry) => ({
+          id: entry.key,
+          label: entry.checked === true ? `\u2713 ${entry.label}` : entry.label,
+          ...(entry.destructive === true && { variant: "danger" as const }),
+          ...(entry.disabled === true && { disabled: true }),
+          onSelect: () => pressLatest(entry.key),
+        }))}
+      />
+    );
+  }
+  return (
+    <Menu
+      actions={menu.map((entry) => ({
+        id: entry.key,
+        title: entry.label,
+        ...(entry.checked !== undefined && { checked: entry.checked }),
+        ...(entry.destructive === true && { destructive: true }),
+        ...(entry.disabled === true && { disabled: true }),
+        ...(entry.subtitle !== undefined && { subtitle: entry.subtitle }),
+        ...(entry.section !== undefined && { section: entry.section }),
+      }))}
+      onPick={pressLatest}
+    >
+      <View
+        role="button"
+        testID={`bar-${button.key}`}
+        accessibilityLabel={button.label}
+        style={styles.icon}
+      >
+        <ControlSymbol
+          name={button.iconKey ?? "more-horizontal"}
+          size={ICON_SIZE}
+          color={button.active === true ? theme.primary : theme.foreground}
+        />
+      </View>
+    </Menu>
+  );
+}
+
+function BarMenus({
+  buttons,
+  pressLatest,
+}: {
+  readonly buttons: readonly HeaderButtonSpec[];
+  readonly pressLatest: (key: string) => void;
+}): ReactNode {
+  const styles = useThemedStyles(barStyles);
+  return (
+    <View style={styles.actions}>
+      {buttons.map((button) =>
+        button.menu === undefined ? null : (
+          <BarMenu key={button.key} button={button} menu={button.menu} pressLatest={pressLatest} />
+        ),
+      )}
+    </View>
   );
 }
 
@@ -259,6 +342,8 @@ export function androidBarOptionsOf(
         ? () => <SaveButton button={main} onPress={() => latest.pressLatest(MAIN_KEY)} />
         : edit !== undefined
           ? () => <EditButton button={edit} onPress={() => latest.pressLatest(EDIT_KEY)} />
-          : undefined,
+          : buttons.some((button) => button.menu !== undefined)
+            ? () => <BarMenus buttons={buttons} pressLatest={latest.pressLatest} />
+            : undefined,
   };
 }

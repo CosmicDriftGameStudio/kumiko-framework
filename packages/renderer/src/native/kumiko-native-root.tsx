@@ -18,6 +18,7 @@ import {
   LocaleProvider,
   type TranslationsByLocale,
 } from "../index.ts";
+import type { AccountEntry } from "./account-context.ts";
 import { NativeAppThemeScope } from "./app-theme-scope.tsx";
 import { deviceLocaleTag, resolveNativeLocale } from "./device-locale.ts";
 import { KumikoNativeApp, type SessionEndReason } from "./kumiko-native-app.tsx";
@@ -38,6 +39,10 @@ export type KumikoNativeRootProps = {
   readonly locale?: string;
   /** Language packs the app brings, e.g. `localeDeClient().translations`; they count for the language choice. */
   readonly translations?: readonly TranslationsByLocale[];
+  /** Address of the web app (with its path prefix when it is mounted under one); where "open on the web" leads. Default: `serverUrl`. */
+  readonly webUrl?: string;
+  /** Screens the account page lists above signing out, e.g. `profile` and `privacy-center`; the web's user menu gets them from the app as well. */
+  readonly accountEntries?: readonly AccountEntry[];
   /** Shown above the sign-in title. */
   readonly appName?: string;
   /** Platform pieces from a binding package, e.g. `iosSystemControls`; missing ones fall back to drawn parts. */
@@ -130,6 +135,7 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
               <LocaleProvider resolver={resolver} fallbackBundles={signInBundles}>
                 <SignInPage
                   serverUrl={serverUrl}
+                  {...(props.webUrl !== undefined && { webUrl: props.webUrl })}
                   appName={props.appName}
                   sessionExpired={sessionExpired}
                   onSignedIn={startSession}
@@ -148,6 +154,10 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
                 {...(extensionSections !== undefined && { extensionSections })}
                 translations={translations}
                 {...(props.appName !== undefined && { appName: props.appName })}
+                {...(props.webUrl !== undefined && { webUrl: props.webUrl })}
+                {...(props.accountEntries !== undefined && {
+                  accountEntries: props.accountEntries,
+                })}
                 {...(locale !== undefined && { locale })}
                 {...(showGaps !== undefined && { showGaps })}
                 {...(onGapLine !== undefined && { onGapLine })}

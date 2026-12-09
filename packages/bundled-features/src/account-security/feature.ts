@@ -141,7 +141,10 @@ function passkeyPanels(hasPasskey: boolean): DashboardPanelDefinition[] {
     {
       kind: "custom",
       id: "passkey-add",
-      component: { react: { __component: PASSKEY_ADD_PANEL_COMPONENT } },
+      component: {
+        react: { __component: PASSKEY_ADD_PANEL_COMPONENT },
+        native: { hint: "account-security:panel.passkeyAdd.nativeHint" },
+      },
     },
   ];
 }
