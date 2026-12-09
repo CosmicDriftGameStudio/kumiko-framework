@@ -282,6 +282,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.combobox.placeholder": "—",
     "kumiko.field.none": "None",
     "kumiko.field.choose": "Choose",
+    "kumiko.field.clear": "Clear",
     "kumiko.field.month.previousYear": "Previous year",
     "kumiko.field.month.nextYear": "Next year",
     "kumiko.field.range.increase": "Increase",

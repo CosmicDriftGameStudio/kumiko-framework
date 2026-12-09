@@ -26,6 +26,7 @@ import {
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import { useDiscardQuestion } from "./discard-question.ts";
+import { FormSubmitContext } from "./form-submit-context.ts";
 import {
   type HeaderButtonSpec,
   type HeaderSearchSpec,
@@ -230,7 +231,7 @@ function SheetRoute({
       testID={entry.testID}
       onDirtyChange={setDirty}
     >
-      {entry.children}
+      <FormSubmitContext value={entry.formSubmit}>{entry.children}</FormSubmitContext>
     </SheetBody>
   );
 }
@@ -251,11 +252,11 @@ function ActiveSheetStackHost({ children }: { readonly children: ReactNode }): R
   // then, while the container resolves at render, and the two must come from the same module.
   const [Stack] = useState(() => createNativeStackNavigator<SheetRoutes>());
   const ready = useRef(false);
-  const waiting = useRef<readonly string[] | undefined>(undefined);
   const [stack] = useState(() =>
     createSheetStack((ids) => {
-      if (ready.current) navRef.dispatch(resetToSheets(ids));
-      else waiting.current = ids;
+      if (!ready.current) return false;
+      navRef.dispatch(resetToSheets(ids));
+      return true;
     }),
   );
   const cancelLabel = t("kumiko.actions.cancel");
@@ -305,8 +306,7 @@ function ActiveSheetStackHost({ children }: { readonly children: ReactNode }): R
             theme={navigationTheme}
             onReady={() => {
               ready.current = true;
-              if (waiting.current !== undefined) navRef.dispatch(resetToSheets(waiting.current));
-              waiting.current = undefined;
+              stack.applyPending();
             }}
             onStateChange={() => {
               const state = navRef.getRootState();
@@ -349,7 +349,8 @@ export function SheetStackHost({ children }: { readonly children: ReactNode }): 
 function StackedSheet({ stack, ...props }: SheetProps & { readonly stack: SheetStack }): ReactNode {
   const id = useId();
   const insideSheet = useContext(SheetHeaderContext) !== undefined;
-  const entry: SheetEntry = { ...props, insideSheet };
+  const formSubmit = useContext(FormSubmitContext);
+  const entry: SheetEntry = { ...props, insideSheet, formSubmit };
   const latest = useRef(entry);
   latest.current = entry;
   const { visible } = props;

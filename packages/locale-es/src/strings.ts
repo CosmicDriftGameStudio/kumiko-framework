@@ -851,6 +851,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.combobox.placeholder": "—",
   "kumiko.field.none": "Ninguno",
   "kumiko.field.choose": "Elegir",
+  "kumiko.field.clear": "Borrar",
   "kumiko.field.month.previousYear": "Año anterior",
   "kumiko.field.month.nextYear": "Año siguiente",
   "kumiko.field.range.increase": "Aumentar",
