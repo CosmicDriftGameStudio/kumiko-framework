@@ -1850,7 +1850,7 @@ type NamedFilterEmptyContent = {
     query: string;
     describe: (params: Readonly<Record<string, unknown>>) => string;
   }; // The description needs params from a query; it renders only once the query returned an object.
-  onReset: () => void;
+  onReset?: () => void; // Absent while only the screen default applies: removing it would bring it straight back.
 };
 ```
 
