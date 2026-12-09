@@ -81,6 +81,7 @@ export function CheckoutConsentDialog({
     if (result.isSuccess) {
       if (onOrdered !== undefined) {
         setSubmitting(false);
+        consentFields.reset();
         onOrdered();
       }
       return;
