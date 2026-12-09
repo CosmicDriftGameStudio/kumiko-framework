@@ -197,8 +197,8 @@ export function createHelpdeskI18n(): Readonly<Record<string, LocalizedString>> 
     },
     [`${REQUEST_FIELD}:origin:option:website`]: { en: "Website", de: "Website" },
     [`${REQUEST_FIELD}:origin:option:admin-report`]: {
-      en: "Admin, report a problem",
-      de: "Admin, Problem melden",
+      en: "Admin, contacted support",
+      de: "Admin, Support kontaktiert",
     },
     [`${DELIVERY_FIELD}:channel`]: { en: "Channel", de: "Kanal" },
     [`${DELIVERY_FIELD}:recipient`]: { en: "Recipient", de: "Empfänger" },

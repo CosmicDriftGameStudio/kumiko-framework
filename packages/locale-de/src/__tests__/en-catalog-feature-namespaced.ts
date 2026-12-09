@@ -478,7 +478,7 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
   "helpdesk:config.send-test.button": "Send test message",
   "helpdesk:config.send-test.success": "Test message sent.",
   "helpdesk:entity:helpdesk-request:field:origin:option:website": "Website",
-  "helpdesk:entity:helpdesk-request:field:origin:option:admin-report": "Admin, report a problem",
+  "helpdesk:entity:helpdesk-request:field:origin:option:admin-report": "Admin, contacted support",
   "helpdesk:entity:helpdesk-delivery:field:channel": "Channel",
   "helpdesk:entity:helpdesk-delivery:field:recipient": "Recipient",
   "helpdesk:entity:helpdesk-delivery:field:at": "Time",
