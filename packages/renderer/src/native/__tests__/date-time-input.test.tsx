@@ -45,6 +45,11 @@ function FakePicker(props: FakePickerProps): ReactNode {
         aria-label={`pick ${props.mode}`}
         onClick={() => props.onChange(props.mode === "date" ? PICKED_DAY : PICKED_TIME)}
       />
+      <button
+        type="button"
+        aria-label={`keep ${props.mode}`}
+        onClick={() => props.onChange(props.value)}
+      />
     </fieldset>
   );
 }
@@ -267,6 +272,17 @@ describe("timestamp input with a system picker", () => {
     const expected = new Date(shown.getFullYear(), shown.getMonth(), shown.getDate(), 21, 9);
     expect(emitted).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
     expect(new Date(emitted ?? "").getTime()).toBe(expected.getTime());
+  });
+
+  test("confirming the shown day of a stored instant with seconds emits nothing", async () => {
+    const onChange = mock<Emit<string | undefined>>(() => {});
+    render(
+      <WithPicker>
+        <TimestampHarness initial="2026-12-09T06:26:41.512Z" onChange={onChange} />
+      </WithPicker>,
+    );
+    await userEvent.setup().click(screen.getByRole("button", { name: "keep date" }));
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   test("a wall-clock value is emitted without an offset", async () => {

@@ -352,7 +352,11 @@ export function NativeTimestampInput(props: TimestampProps): ReactNode {
       disabled={props.disabled}
       required={props.required}
       hasError={props.hasError}
-      onPick={(next) => props.onChange(timestampOfDate(next, wallClock))}
+      onPick={(next) => {
+        // The stored instant may carry seconds the picker never shows; re-emitting the shown minute would mark the field as changed.
+        if (localDateFromTimestamp(props.value)?.equals(next) === true) return;
+        props.onChange(timestampOfDate(next, wallClock));
+      }}
       onClear={() => props.onChange(undefined)}
     />
   );
