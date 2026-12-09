@@ -3135,8 +3135,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "helpdesk:config.send-test.button": "Envoyer un message de test",
   "helpdesk:config.send-test.success": "Message de test envoyé.",
   "helpdesk:entity:helpdesk-request:field:origin:option:website": "Site web",
-  "helpdesk:entity:helpdesk-request:field:origin:option:admin-report":
-    "Admin, signaler un problème",
+  "helpdesk:entity:helpdesk-request:field:origin:option:admin-report": "Admin, support contacté",
   "helpdesk:entity:helpdesk-delivery:field:channel": "Canal",
   "helpdesk:entity:helpdesk-delivery:field:recipient": "Destinataire",
   "helpdesk:entity:helpdesk-delivery:field:at": "Heure",

@@ -139,6 +139,53 @@ describe("helpdesk my-requests", () => {
     expect(oldestOnly.rows.map((row) => row.subject)).toEqual(["First"]);
   });
 
+  test("the newest of several answers is the one shown, other requests keep their own", async () => {
+    await report(rita, "Two answers");
+    await report(rita, "One answer");
+    await report(rita, "No answer");
+    const stored = await loadRequests(ctx.stack);
+    const idOf = (subject: string) =>
+      String(stored.find((row) => row["subject"] === subject)?.["id"]);
+    for (const [subject, message] of [
+      ["Two answers", "First answer"],
+      ["Two answers", "Second answer"],
+      ["One answer", "Only answer"],
+    ] as const) {
+      await ctx.stack.http.writeOk(
+        HelpdeskHandlers.reply,
+        { requestId: idOf(subject), message },
+        admin,
+      );
+    }
+
+    const bySubject = new Map((await myRequests(rita)).map((row) => [row.subject, row]));
+    expect(bySubject.get("Two answers")?.replyMessage).toBe("Second answer");
+    expect(bySubject.get("One answer")?.replyMessage).toBe("Only answer");
+    expect(bySubject.get("No answer")?.replyMessage).toBeNull();
+  });
+
+  test("more reports than one page are reachable through the cursor", async () => {
+    await report(rita, "First");
+    await report(rita, "Second");
+    await report(rita, "Third");
+    type Page = { rows: readonly MyRequestRow[]; nextCursor: string | null };
+    const firstPage = await ctx.stack.http.queryOk<Page>(
+      HelpdeskQueries.myRequests,
+      { limit: 2 },
+      rita,
+    );
+    expect(firstPage.rows.map((row) => row.subject)).toEqual(["Third", "Second"]);
+    expect(firstPage.nextCursor).not.toBeNull();
+
+    const secondPage = await ctx.stack.http.queryOk<Page>(
+      HelpdeskQueries.myRequests,
+      { limit: 2, cursor: firstPage.nextCursor },
+      rita,
+    );
+    expect(secondPage.rows.map((row) => row.subject)).toEqual(["First"]);
+    expect(secondPage.nextCursor).toBeNull();
+  });
+
   test("a payload naming a user or tenant is rejected", async () => {
     const res = await ctx.stack.http.queryWithHeaders(
       HelpdeskQueries.myRequests,

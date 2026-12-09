@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { renderSafeMarkdown } from "../markdown.ts";
+import { createSafeMarkdownRenderer, renderSafeMarkdown } from "../markdown.ts";
 
 describe("renderSafeMarkdown — XSS protection", () => {
   test("block-level <script> is escaped as text, not passed through", () => {
@@ -97,5 +97,16 @@ describe("renderSafeMarkdown — options", () => {
       rewriteHref: (href) => href,
     });
     expect(html).not.toContain("<script>");
+  });
+});
+
+describe("createSafeMarkdownRenderer", () => {
+  test("one renderer rewrites and neutralizes hrefs on every call", () => {
+    const render = createSafeMarkdownRenderer({
+      rewriteHref: (href) => (href === "magic" ? "https://example.com/rewritten" : href),
+    });
+    expect(render("[a](magic)")).toContain('href="https://example.com/rewritten"');
+    expect(render("[b](javascript:alert(1))").toLowerCase()).not.toContain("javascript:");
+    expect(render("[c](magic)")).toContain('href="https://example.com/rewritten"');
   });
 });
