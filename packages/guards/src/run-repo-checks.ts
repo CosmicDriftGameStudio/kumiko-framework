@@ -15,6 +15,7 @@ import { check as docStatus } from "./guard-doc-status";
 import { check as featureIntegrationTests } from "./guard-feature-integration-tests";
 import { check as guardsDocDrift } from "./guard-guards-doc-drift";
 import { check as integrationMocks } from "./guard-integration-mocks";
+import { check as nativeControlContract } from "./guard-native-control-contract";
 import { check as nativeParity } from "./guard-native-parity";
 import { check as rawSql } from "./guard-raw-sql";
 import { check as rendererBoundaries } from "./guard-renderer-boundaries";
@@ -27,6 +28,7 @@ export const REPO_CHECKS = [
   rawSql,
   rendererBoundaries,
   nativeParity,
+  nativeControlContract,
   secretLiterals,
   featureIntegrationTests,
   testStackDrift,

@@ -1,10 +1,10 @@
-import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import type { ContextType, ReactNode } from "react";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
-const { Alert, Platform } = await import("react-native");
+const { Platform } = await import("react-native");
 const { act } = await import("react");
 const { NativeForm } = await import("../form.tsx");
 const { NativeButton } = await import("../button.tsx");
@@ -12,6 +12,8 @@ const { ScreenHeaderContext } = await import("../screen-header.ts");
 const { headerOptionsOf } = await import("../header-bridge.ts");
 const { presentationOf } = await import("../shell-presentation.ts");
 const { runAsAppInitiatedLeave } = await import("../app-initiated-leave.ts");
+const { AndroidDialogHost, showAndroidDialog } = await import("../android-dialog.tsx");
+const { finishModalCloseAnimation } = await import("./modal-animation.ts");
 const {
   NavigationContainer,
   StackRouter,
@@ -101,6 +103,10 @@ describe("a form on a pushed page on Android", () => {
   });
 });
 
+function Show({ node }: { readonly node: ReactNode }): ReactNode {
+  return node;
+}
+
 describe("the Android bar", () => {
   useAndroid();
   const press = mock((_key: string) => {});
@@ -113,12 +119,12 @@ describe("the Android bar", () => {
       { buttons: [{ key: "main", label: "Speichern", onPress: () => {} }] },
       latest,
     );
-    render(<>{options.headerRight?.(barProps)}</>);
+    render(<Show node={options.headerRight?.(barProps)} />);
     expect(screen.getByRole("button", { name: "Speichern" }).textContent).toBe("Speichern");
     await userEvent.setup().click(screen.getByRole("button", { name: "Speichern" }));
     expect(press).toHaveBeenCalledWith("main");
     cleanup();
-    render(<>{options.headerLeft?.(barProps)}</>);
+    render(<Show node={options.headerLeft?.(barProps)} />);
     await userEvent.setup().click(screen.getByRole("button", { name: "Cancel" }));
     expect(close).toHaveBeenCalledTimes(1);
   });
@@ -128,7 +134,7 @@ describe("the Android bar", () => {
       { buttons: [{ key: "main", label: "Speichern", disabled: true, onPress: () => {} }] },
       latest,
     );
-    render(<>{options.headerRight?.(barProps)}</>);
+    render(<Show node={options.headerRight?.(barProps)} />);
     expect(screen.getByRole("button", { name: "Speichern" }).getAttribute("aria-disabled")).toBe(
       "true",
     );
@@ -140,7 +146,7 @@ describe("the Android bar", () => {
       latest,
     );
     expect(options.headerLeft).toBeUndefined();
-    render(<>{options.headerRight?.(barProps)}</>);
+    render(<Show node={options.headerRight?.(barProps)} />);
     const pencil = screen.getByRole("button", { name: "Bearbeiten" });
     expect(pencil.textContent).toBe("✎");
     await userEvent.setup().click(pencil);
@@ -196,6 +202,7 @@ function FormScreen({ unsavedCount }: { readonly unsavedCount: number }) {
 function FormInStack({ unsavedCount }: { readonly unsavedCount: number }) {
   return (
     <NavigationContainer initialState={{ routes: [{ name: "home" }, { name: "form" }], index: 1 }}>
+      <AndroidDialogHost />
       <Stack.Navigator>
         <Stack.Screen name="home" component={Home} />
         <Stack.Screen name="form">{() => <FormScreen unsavedCount={unsavedCount} />}</Stack.Screen>
@@ -206,56 +213,118 @@ function FormInStack({ unsavedCount }: { readonly unsavedCount: number }) {
 
 describe("leaving an Android form with changes", () => {
   useAndroid();
-  let alert: ReturnType<typeof spyOn<typeof Alert, "alert">>;
-  beforeEach(() => {
-    onSubmit.mockClear();
-    alert = spyOn(Alert, "alert").mockImplementation(() => {});
-  });
-  afterEach(() => alert.mockRestore());
+  beforeEach(() => onSubmit.mockClear());
 
-  function askedButtons() {
-    return alert.mock.calls[0]?.[2] ?? [];
-  }
+  const tap = async (name: string): Promise<void> => {
+    await userEvent.setup().click(screen.getByRole("button", { name }));
+  };
 
-  test("the dialog is titled by the unsaved state, has no message, offers Cancel, Discard and Save, and a tap outside is allowed", () => {
+  test("the Material dialog is titled by the unsaved state, has no message, offers Cancel, Discard and Save", () => {
     render(<FormInStack unsavedCount={2} />);
     act(() => goBack());
-    expect(alert).toHaveBeenCalledTimes(1);
-    expect(alert.mock.calls[0]?.[0]).toBe("Changes not saved");
-    expect(alert.mock.calls[0]?.[1]).toBeUndefined();
-    expect(askedButtons().map((button) => [button.text, button.style])).toEqual([
-      ["Cancel", "cancel"],
-      ["Discard", "destructive"],
-      ["Save", undefined],
-    ]);
-    expect(alert.mock.calls[0]?.[3]).toEqual({ cancelable: true });
+    expect(screen.getByRole("heading", { name: "Changes not saved" }).textContent).toBe(
+      "Changes not saved",
+    );
+    for (const name of ["Cancel", "Discard", "Save"]) {
+      expect(screen.getByRole("button", { name }).textContent).toBe(name);
+    }
+    const surface = getComputedStyle(screen.getByTestId("android-dialog"));
+    expect(surface.borderRadius).toBe("28px");
+    expect(surface.padding).toBe("24px");
     screen.getByText("Inhalt");
   });
 
-  test("Discard drops the page", () => {
+  test("Discard drops the page", async () => {
     render(<FormInStack unsavedCount={2} />);
     act(() => goBack());
-    act(() => askedButtons()[1]?.onPress?.());
+    await tap("Discard");
     expect(screen.queryByText("Inhalt")).toBeNull();
   });
 
-  test("Save submits the form and keeps the page until the save itself leaves", () => {
+  test("Save submits the form and keeps the page until the save itself leaves", async () => {
     render(<FormInStack unsavedCount={2} />);
     act(() => goBack());
-    act(() => askedButtons()[2]?.onPress?.());
+    await tap("Save");
     expect(onSubmit).toHaveBeenCalledTimes(1);
+    screen.getByText("Inhalt");
+  });
+
+  test("Cancel and a tap on the scrim keep the page and close the dialog", async () => {
+    render(<FormInStack unsavedCount={2} />);
+    act(() => goBack());
+    await tap("Cancel");
+    await finishModalCloseAnimation();
+    expect(screen.queryByRole("heading", { name: "Changes not saved" })).toBeNull();
+    screen.getByText("Inhalt");
+    act(() => goBack());
+    await userEvent.setup().click(screen.getByTestId("android-dialog-scrim"));
+    await finishModalCloseAnimation();
+    expect(screen.queryByRole("heading", { name: "Changes not saved" })).toBeNull();
     screen.getByText("Inhalt");
   });
 
   test("without changes Back does not ask, and the app's own leave goes through", () => {
     render(<FormInStack unsavedCount={0} />);
     act(() => goBack());
-    expect(alert).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("android-dialog")).toBeNull();
     expect(screen.queryByText("Inhalt")).toBeNull();
     cleanup();
     render(<FormInStack unsavedCount={3} />);
     act(() => runAsAppInitiatedLeave(() => goBack()));
-    expect(alert).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("android-dialog")).toBeNull();
+  });
+});
+
+function Opener({ onDelete }: { readonly onDelete: () => void }): ReactNode {
+  return (
+    <>
+      <AndroidDialogHost />
+      <button
+        type="button"
+        onClick={() =>
+          showAndroidDialog({
+            title: "Delete?",
+            message: "This cannot be undone.",
+            buttons: [
+              { text: "Keep", style: "cancel" },
+              { text: "Delete", style: "destructive", onPress: onDelete },
+            ],
+          })
+        }
+      >
+        open
+      </button>
+    </>
+  );
+}
+
+describe("the Material dialog", () => {
+  useAndroid();
+
+  test("shows title, message and text buttons, cancel at the left, the destructive one in another color", async () => {
+    const user = userEvent.setup();
+    render(<Opener onDelete={() => {}} />);
+    await user.click(screen.getByText("open"));
+    expect(screen.getByRole("heading", { name: "Delete?" }).textContent).toBe("Delete?");
+    screen.getByText("This cannot be undone.");
+    const keepLabel = getComputedStyle(screen.getByText("Keep"));
+    const deleteLabel = getComputedStyle(screen.getByText("Delete", { selector: "div" }));
+    expect(keepLabel.color).not.toBe(deleteLabel.color);
+    expect(getComputedStyle(screen.getByRole("button", { name: "Keep" })).marginRight).toBe("auto");
+  });
+
+  test("the destructive button runs its handler and closes; the scrim cancels without it", async () => {
+    const user = userEvent.setup();
+    const onDelete = mock(() => {});
+    render(<Opener onDelete={onDelete} />);
+    await user.click(screen.getByText("open"));
+    await user.click(screen.getByTestId("android-dialog-scrim"));
+    await finishModalCloseAnimation();
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(screen.queryByRole("heading", { name: "Delete?" })).toBeNull();
+    await user.click(screen.getByText("open"));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    expect(onDelete).toHaveBeenCalledTimes(1);
   });
 });
 

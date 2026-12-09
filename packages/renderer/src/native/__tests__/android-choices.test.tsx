@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactNode, useState } from "react";
@@ -9,10 +9,11 @@ import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 
 mockSafeAreaContext({ top: 24, left: 0, right: 0, bottom: 0 });
 await import("../test-setup/react-native-web-alias.ts");
-const { Alert, Platform } = await import("react-native");
+const { Platform } = await import("react-native");
 const { NativeInput } = await import("../input.tsx");
 const { NativeField } = await import("../field.tsx");
 const { NativeDialog } = await import("../dialog.tsx");
+const { AndroidDialogHost } = await import("../android-dialog.tsx");
 const { ActionSheetPresenterContext } = await import("../row-action-sheet.ts");
 const { ToggleInsideListContext } = await import("../../components/multi-select-checkboxes.tsx");
 const { finishModalCloseAnimation } = await import("./modal-animation.ts");
@@ -46,7 +47,13 @@ const PEOPLE = [
   { value: "9", label: "Ida" },
 ];
 
-function SelectHarness({ onChange }: { readonly onChange: (next: string) => void }): ReactNode {
+function SelectHarness({
+  onChange,
+  options = TIMEOUTS,
+}: {
+  readonly onChange: (next: string) => void;
+  readonly options?: readonly { readonly value: string; readonly label: string }[];
+}): ReactNode {
   const [value, setValue] = useState("15");
   return (
     <NativeField id="timeout" label="Bildschirm-Timeout">
@@ -54,7 +61,7 @@ function SelectHarness({ onChange }: { readonly onChange: (next: string) => void
         kind="select"
         id="timeout"
         name="timeout"
-        options={TIMEOUTS}
+        options={options}
         value={value}
         onChange={(next) => {
           setValue(next);
@@ -109,7 +116,7 @@ function SearchHarness(props: Partial<ComboProps> = {}) {
 describe("a single choice on Android", () => {
   useAndroid();
 
-  test("opens its own page with the field name as title and radio rows", async () => {
+  test("opens a dialog with the field name as title and radio rows", async () => {
     const user = userEvent.setup();
     render(<SelectHarness onChange={() => {}} />);
     expect(screen.queryByRole("option")).toBeNull();
@@ -142,6 +149,39 @@ describe("a single choice on Android", () => {
     expect(screen.getByRole("combobox", { name: "Bildschirm-Timeout" }).textContent).toContain(
       "1 Minute",
     );
+  });
+});
+
+describe("the size of a single choice on Android", () => {
+  useAndroid();
+
+  test("up to five options sit in a dialog with rounded surface, not on a page", async () => {
+    const user = userEvent.setup();
+    render(<SelectHarness onChange={() => {}} options={PEOPLE.slice(0, 5)} />);
+    await user.click(screen.getByRole("combobox", { name: "Bildschirm-Timeout" }));
+    expect(screen.queryByTestId("android-page")).toBeNull();
+    expect(getComputedStyle(screen.getByTestId("android-dialog")).borderRadius).toBe("28px");
+    expect(screen.getAllByRole("option")).toHaveLength(5);
+  });
+
+  test("a tap on the scrim closes the dialog and keeps the value", async () => {
+    const user = userEvent.setup();
+    const onChange = mock((_next: string) => {});
+    render(<SelectHarness onChange={onChange} />);
+    await user.click(screen.getByRole("combobox", { name: "Bildschirm-Timeout" }));
+    await user.click(screen.getByTestId("android-dialog-scrim"));
+    await finishModalCloseAnimation();
+    expect(screen.queryByRole("option")).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  test("six options or more keep the page", async () => {
+    const user = userEvent.setup();
+    render(<SelectHarness onChange={() => {}} options={PEOPLE.slice(0, 6)} />);
+    await user.click(screen.getByRole("combobox", { name: "Bildschirm-Timeout" }));
+    screen.getByTestId("android-page");
+    expect(screen.queryByTestId("android-dialog")).toBeNull();
+    expect(screen.getAllByRole("option")).toHaveLength(6);
   });
 });
 
@@ -247,55 +287,56 @@ describe("a choice on iOS keeps the system action sheet", () => {
 
 describe("a delete question on Android", () => {
   useAndroid();
-  let alert: ReturnType<typeof spyOn<typeof Alert, "alert">>;
-  beforeEach(() => {
-    alert = spyOn(Alert, "alert").mockImplementation(() => {});
-  });
-  afterEach(() => alert.mockRestore());
-
-  function askedButtons() {
-    return alert.mock.calls[0]?.[2] ?? [];
-  }
 
   function deleteDialog(onConfirm: () => void, onOpenChange: (open: boolean) => void) {
     return (
-      <NativeDialog
-        open
-        onOpenChange={onOpenChange}
-        title="Vorfall löschen?"
-        description="Der Vorfall wird dauerhaft gelöscht."
-        confirmLabel="Löschen"
-        cancelLabel="Abbrechen"
-        variant="danger"
-        onConfirm={onConfirm}
-      />
+      <>
+        <AndroidDialogHost />
+        <NativeDialog
+          open
+          onOpenChange={onOpenChange}
+          title="Vorfall löschen?"
+          description="Der Vorfall wird dauerhaft gelöscht."
+          confirmLabel="Löschen"
+          cancelLabel="Abbrechen"
+          variant="danger"
+          onConfirm={onConfirm}
+        />
+      </>
     );
   }
 
-  test("is a dialog with title, explanation and the two buttons, and a tap outside cancels", () => {
+  test("is a Material dialog with title, explanation and the two buttons", () => {
     render(
       deleteDialog(
         () => {},
         () => {},
       ),
     );
-    expect(alert).toHaveBeenCalledTimes(1);
-    expect(alert.mock.calls[0]?.[0]).toBe("Vorfall löschen?");
-    expect(alert.mock.calls[0]?.[1]).toBe("Der Vorfall wird dauerhaft gelöscht.");
-    expect(askedButtons().map((button) => button.text)).toEqual(["Abbrechen", "Löschen"]);
-    expect(alert.mock.calls[0]?.[3]).toMatchObject({ cancelable: true });
+    expect(screen.getByRole("heading", { name: "Vorfall löschen?" }).textContent).toBe(
+      "Vorfall löschen?",
+    );
+    screen.getByText("Der Vorfall wird dauerhaft gelöscht.");
+    expect(screen.getByRole("button", { name: "Abbrechen" }).textContent).toBe("Abbrechen");
+    expect(screen.getByRole("button", { name: "Löschen" }).textContent).toBe("Löschen");
   });
 
-  test("Delete runs the handler and closes; Cancel only closes", async () => {
+  test("Delete runs the handler and closes; Cancel and a tap outside only close", async () => {
+    const user = userEvent.setup();
     const onConfirm = mock(() => {});
     const onOpenChange = mock((_open: boolean) => {});
     render(deleteDialog(onConfirm, onOpenChange));
-    askedButtons()[0]?.onPress?.();
+    await user.click(screen.getByRole("button", { name: "Abbrechen" }));
     expect(onConfirm).not.toHaveBeenCalled();
     expect(onOpenChange).toHaveBeenLastCalledWith(false);
-    askedButtons()[1]?.onPress?.();
-    await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(onOpenChange).toHaveBeenCalledTimes(2));
+    await finishModalCloseAnimation();
+    cleanup();
+    const confirmed = mock(() => {});
+    const changed = mock((_open: boolean) => {});
+    render(deleteDialog(confirmed, changed));
+    await user.click(screen.getByRole("button", { name: "Löschen" }));
+    await waitFor(() => expect(confirmed).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(changed).toHaveBeenCalledWith(false));
   });
 });
 
@@ -363,7 +404,7 @@ describe("the page of a choice on Android", () => {
 
   test("keeps clear of the status bar and goes back with an arrow symbol, not a text sign", async () => {
     const user = userEvent.setup();
-    render(<SelectHarness onChange={() => {}} />);
+    render(<SelectHarness onChange={() => {}} options={PEOPLE} />);
     await user.click(screen.getByRole("combobox", { name: "Bildschirm-Timeout" }));
     expect(getComputedStyle(screen.getByTestId("android-page")).paddingTop).toBe("24px");
     const back = screen.getByRole("button", { name: "Back" });

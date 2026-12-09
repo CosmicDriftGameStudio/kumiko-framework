@@ -20,22 +20,17 @@ import { navigateWithReturnTo } from "../app/return-to.tsx";
 import { workspaceLabel } from "../app/workspace-access.ts";
 import { useUserRoles } from "../context/user-roles-context.tsx";
 import type { NavNode } from "../headless/index.ts";
-import { lastSegment, useTranslation } from "../index.ts";
-import { NativeDashboardBody } from "./dashboard-body.tsx";
+import { useTranslation } from "../index.ts";
+import { useCollapsingTitle } from "./collapsing-title.tsx";
 import { NativeFab } from "./fab.tsx";
 import { type HeaderButtonSpec, searchHintOf } from "./header-bridge.ts";
 import { createFabTargetsOf, createMenuButtonOf } from "./home-create-menu.ts";
 import { type HomeDashboard, homeGroupsOf, sidebarGroupsOf } from "./home-groups.ts";
 import { type HomeListTarget, homeListTargetOf } from "./home-lists.ts";
-import {
-  EntryGroup,
-  Group,
-  homeStyles,
-  RevealRowContext,
-  Row,
-  SidebarLookContext,
-} from "./home-parts.tsx";
+import { Group, homeStyles, RevealRowContext, Row, SidebarLookContext } from "./home-parts.tsx";
 import { SearchEmpty, SearchResults, useCrossListSearch } from "./home-search.tsx";
+import { HomeSearchPage, useSearchPageState } from "./home-search-page.tsx";
+import { HomeSections } from "./home-sections.tsx";
 import { GapCollectorProvider } from "./placeholders.tsx";
 import { ScreenHeaderContext } from "./screen-header.ts";
 import { HOME_SCREEN_ID, useGapBoard } from "./shell-shared.ts";
@@ -241,48 +236,6 @@ function useOpeners(
   return { openScreen, openTarget };
 }
 
-/** The home dashboard card (when shown) above the menu groups. */
-function HomeSections({
-  dashboard,
-  groups,
-  targets,
-  sidebar,
-}: {
-  readonly dashboard: HomeDashboard | undefined;
-  readonly groups: ReturnType<typeof homeGroupsOf>;
-  readonly targets: ReadonlyMap<string, HomeListTarget>;
-  readonly sidebar: SidebarSelection | undefined;
-}): ReactNode {
-  const nav = useNav();
-  const t = useTranslation();
-  return (
-    <>
-      {dashboard === undefined ? null : (
-        <NativeDashboardBody
-          embedded
-          asHome
-          featureName={dashboard.featureName}
-          screen={dashboard.screen}
-          translate={t}
-        />
-      )}
-      {groups.map((group) => (
-        <EntryGroup
-          key={group.title ?? group.entries[0]?.qualifiedName}
-          group={group}
-          targets={targets}
-          selectedScreenId={sidebar?.selectedScreenId}
-          onOpen={(screenQn) =>
-            sidebar === undefined
-              ? nav.navigate({ screenId: lastSegment(screenQn) })
-              : sidebar.onSelect({ screenId: lastSegment(screenQn) })
-          }
-        />
-      ))}
-    </>
-  );
-}
-
 export function HomeList({
   nodes,
   features,
@@ -318,6 +271,8 @@ export function HomeList({
   // Android draws the search as a pill above the cards, like the system settings.
   const searchInList = sidebar?.searchInList === true || Platform.OS === "android";
   const headerQuery = useStartPageHeader(createButton, inSidebar, searchInList);
+  const collapsingTitle = useCollapsingTitle(!inSidebar);
+  const { searchPageOpen, openSearchPage, closeSearchPage } = useSearchPageState(inSidebar);
   const [listQuery, setListQuery] = useState("");
   const query = searchInList ? listQuery : headerQuery;
   const searching = query.trim() !== "";
@@ -341,6 +296,7 @@ export function HomeList({
               scrollEventThrottle={16}
               onScroll={(event) => {
                 viewport.current.offset = event.nativeEvent.contentOffset.y;
+                collapsingTitle.onScroll?.(event);
               }}
               onLayout={(event) => {
                 viewport.current.height = event.nativeEvent.layout.height;
@@ -350,11 +306,13 @@ export function HomeList({
               contentInsetAdjustmentBehavior="automatic"
               keyboardShouldPersistTaps="handled"
             >
+              {collapsingTitle.largeTitle}
               {searchInList ? (
                 <SidebarSearchRow
                   placeholder={searchHintOf(t("kumiko.list.search-placeholder"))}
                   onChangeText={setListQuery}
                   createButton={createButton}
+                  onOpen={openSearchPage}
                 />
               ) : null}
               {workspaceChoice === undefined ? null : <WorkspaceSection {...workspaceChoice} />}
@@ -371,6 +329,16 @@ export function HomeList({
               <SignOutGroup hidden={searching && inSidebar} onSignOut={onSignOut} />
               <View style={home.bottom} />
             </ScrollView>
+            <HomeSearchPage
+              open={searchPageOpen}
+              onClose={closeSearchPage}
+              nodes={nodes}
+              features={features}
+              lists={lists}
+              targets={targets}
+              hiddenQualifiedName={hiddenQualifiedName}
+              openTarget={openTarget}
+            />
           </HomeFrame>
         </RevealRowContext>
       </SidebarLookContext>

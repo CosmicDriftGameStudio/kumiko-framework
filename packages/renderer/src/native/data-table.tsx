@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import { useOptionalLocale, useTranslation } from "../i18n.tsx";
 import type { DataTableProps } from "../primitives.tsx";
+import { useCollapsingTitle } from "./collapsing-title.tsx";
 import { useInsetList } from "./detail-section-context.ts";
 import { EmptyStateLayout } from "./empty-state.tsx";
 import type { HeaderSelectionSpec } from "./header-bridge.ts";
@@ -26,6 +27,7 @@ import { needsPager, PagerFooter } from "./list-pager.tsx";
 import { ListRow } from "./list-row.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { useReportRowFailure } from "./row-actions.ts";
+import { RowHidingContext, useRowHiding } from "./row-hiding.ts";
 import { headerSelectionOf, useListSelection } from "./row-selection.ts";
 import { ScreenHeaderContext } from "./screen-header.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
@@ -163,24 +165,70 @@ function useScreenListHeader(
   };
 }
 
+function ListEmpty({
+  props,
+  searchText,
+  create,
+}: {
+  readonly props: DataTableProps;
+  readonly searchText: string;
+  readonly create: CreateAction | undefined;
+}): ReactNode {
+  const styles = useThemedStyles(tableStyles);
+  const t = useTranslation();
+  const reportFailure = useReportRowFailure();
+  if (searchText !== "") {
+    return (
+      <EmptyStateLayout
+        symbol="search"
+        title={t("kumiko.list.no-results", { query: searchText })}
+      />
+    );
+  }
+  return (
+    <EmptyStateLayout
+      symbol="inbox"
+      title={props.emptyState === undefined ? t("kumiko.list.no-entries") : undefined}
+    >
+      {props.emptyState}
+      {create === undefined || props.emptyState !== undefined ? null : (
+        <Pressable
+          role="button"
+          testID="list-empty-create"
+          onPress={() => runCreateAction(create, reportFailure)}
+        >
+          <Text style={styles.emptyCreate}>{create.label}</Text>
+        </Pressable>
+      )}
+    </EmptyStateLayout>
+  );
+}
+
 // Facets, date filters, bulk selection, cell editors, sorting, totals, groups, export, pinning,
 // row tone/muted/struck/fill and the other table-only props are not part of the native row list
 export function NativeDataTable(props: DataTableProps): ReactNode {
   const styles = useThemedStyles(tableStyles);
   const t = useTranslation();
-  const { rows, onReachEnd, loadingMore, hasMore } = props;
+  const { onReachEnd, loadingMore, hasMore } = props;
+  // A swiped row is gone from the list at once, so a list left with none shows its empty state while the delete waits.
+  const { hiding, visibleRows: rows } = useRowHiding(props.rows);
   const inset = useInsetList();
   const { selection, bar } = useListSelection(props);
   const { toolbarTitle, end, startInList, hasToolbar, searchText, create, ownsHeader } =
     useScreenListHeader(props, bar === undefined ? undefined : headerSelectionOf(bar, t));
-  const reportFailure = useReportRowFailure();
+  const collapsingTitle = useCollapsingTitle(ownsHeader);
   const reachesEnd = onReachEnd !== undefined && hasMore !== false && loadingMore !== true;
+  const toolbar = hasToolbar ? (
+    <ListToolbar title={toolbarTitle} start={startInList} end={end} />
+  ) : undefined;
   // The list is the only native child of the screen: the large title collapses only when the scroll view is the first view.
   const list = (
     <FlatList
       testID={props.testId}
       style={styles.list}
       data={rows}
+      onScroll={collapsingTitle.onScroll}
+      scrollEventThrottle={collapsingTitle.onScroll === undefined ? undefined : 16}
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={
         inset ? [styles.inset, Platform.OS === "android" && styles.belowFab] : undefined
@@ -191,44 +239,26 @@ export function NativeDataTable(props: DataTableProps): ReactNode {
         <ListRow props={props} row={item} last={index === rows.length - 1} />
       )}
       ListHeaderComponent={
-        hasToolbar ? <ListToolbar title={toolbarTitle} start={startInList} end={end} /> : undefined
+        <>
+          {collapsingTitle.largeTitle}
+          {toolbar}
+        </>
       }
-      ListEmptyComponent={
-        searchText === "" ? (
-          <EmptyStateLayout
-            symbol="inbox"
-            title={props.emptyState === undefined ? t("kumiko.list.no-entries") : undefined}
-          >
-            {props.emptyState}
-            {create === undefined || props.emptyState !== undefined ? null : (
-              <Pressable
-                role="button"
-                testID="list-empty-create"
-                onPress={() => runCreateAction(create, reportFailure)}
-              >
-                <Text style={styles.emptyCreate}>{create.label}</Text>
-              </Pressable>
-            )}
-          </EmptyStateLayout>
-        ) : (
-          <EmptyStateLayout
-            symbol="search"
-            title={t("kumiko.list.no-results", { query: searchText })}
-          />
-        )
-      }
+      ListEmptyComponent={<ListEmpty props={props} searchText={searchText} create={create} />}
       ListFooterComponent={<ListFooter props={props} />}
       onEndReached={reachesEnd ? onReachEnd : undefined}
     />
   );
   return (
-    <ListFrame
-      selection={selection}
-      inListBar={ownsHeader ? undefined : bar}
-      selecting={bar !== undefined}
-      create={ownsHeader ? create : undefined}
-    >
-      {list}
-    </ListFrame>
+    <RowHidingContext value={hiding}>
+      <ListFrame
+        selection={selection}
+        inListBar={ownsHeader ? undefined : bar}
+        selecting={bar !== undefined}
+        create={ownsHeader ? create : undefined}
+      >
+        {list}
+      </ListFrame>
+    </RowHidingContext>
   );
 }

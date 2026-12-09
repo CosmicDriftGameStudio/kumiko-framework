@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode, useState } from "react";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { AndroidSheetHandle } from "./android-sheet-handle.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
@@ -90,6 +91,7 @@ export function NativeFab({
       <Modal transparent visible={open} animationType="none" onRequestClose={() => setOpen(false)}>
         <Pressable style={styles.backdrop} onPress={() => setOpen(false)}>
           <View role="menu" style={styles.sheet}>
+            <AndroidSheetHandle />
             {targets.map((target, index) => (
               <Fragment key={target.key}>
                 {target.section !== undefined && targets[index - 1]?.section !== target.section ? (

@@ -1,5 +1,6 @@
 import { type ReactNode, type RefObject, useContext, useRef } from "react";
 import { type HostInstance, Pressable, StyleSheet, Text } from "react-native";
+import { AndroidOutlinedField } from "./android-outlined-field.tsx";
 import { FIELD_FONT_SIZE, fieldBoxStyles } from "./field-box-styles.ts";
 import { type FieldChrome, FieldLabelContext } from "./field-context.ts";
 import { FieldRowLabel, fieldRowStyles, useFieldChrome } from "./field-row.tsx";
@@ -49,10 +50,57 @@ type RowRef = { readonly rowRef: RefObject<HostInstance | null> };
 export function ChoiceField(props: ChoiceFieldProps): ReactNode {
   const chrome = useFieldChrome();
   const rowRef = useRef<HostInstance>(null);
+  if (chrome?.outlined === true) {
+    return <ChoiceFieldOutlined chrome={chrome} rowRef={rowRef} {...props} />;
+  }
   if (chrome?.shape === "choice") {
     return <ChoiceFieldRow chrome={chrome} rowRef={rowRef} {...props} />;
   }
   return <ChoiceFieldBox rowRef={rowRef} {...props} />;
+}
+
+function ChoiceFieldOutlined({
+  chrome,
+  id,
+  testId,
+  text,
+  showsPlaceholder,
+  disabled,
+  hasError,
+  open,
+  opensMenu,
+  onPress,
+  rowRef,
+}: ChoiceFieldProps & RowRef & { readonly chrome: FieldChrome }): ReactNode {
+  const styles = useThemedStyles(choiceFieldStyles);
+  const blocked = disabled === true;
+  return (
+    <AndroidOutlinedField
+      chrome={chrome}
+      filled={!showsPlaceholder}
+      hasError={hasError}
+      disabled={blocked}
+      active={open}
+      onPress={() => onPress(rowRef.current)}
+      pressRef={rowRef}
+      pressProps={{
+        role: "combobox",
+        nativeID: id,
+        testID: testId,
+        accessibilityLabel: chrome.label,
+        accessibilityValue: { text },
+        accessibilityState: { disabled: blocked, expanded: open },
+      }}
+    >
+      <Text numberOfLines={1} style={styles.text}>
+        {showsPlaceholder ? "" : text}
+      </Text>
+      <ControlSymbol
+        name={opensMenu === true ? "chevron-up-down" : "chevron-down"}
+        size={FIELD_FONT_SIZE + 4}
+      />
+    </AndroidOutlinedField>
+  );
 }
 
 function ChoiceFieldRow({

@@ -2,9 +2,10 @@ import { type ReactNode, useContext, useState } from "react";
 import { Platform } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import type { InputProps } from "../primitives.tsx";
+import { AndroidChoiceDialog } from "./android-dialog.tsx";
 import { AndroidPage } from "./android-page.tsx";
 import { ChoiceField } from "./choice-field.tsx";
-import { ChoiceList, toChoiceOptions } from "./choice-list.tsx";
+import { ChoiceList, type ChoiceOption, toChoiceOptions } from "./choice-list.tsx";
 import { FieldLabelContext } from "./field-context.ts";
 import { ActionSheetPresenterContext, choiceSheetOptions } from "./row-action-sheet.ts";
 import { NativeSheet } from "./sheet.tsx";
@@ -12,6 +13,9 @@ import { useSystemControls } from "./system-controls.ts";
 
 // Beyond this the system sheet gets long to scan and the list sheet takes over.
 const SYSTEM_SHEET_MAX_OPTIONS = 8;
+
+// Up to this many options a dialog with radio rows fits; more open a page.
+const ANDROID_DIALOG_MAX_OPTIONS = 5;
 
 type SelectProps = Extract<InputProps, { kind: "select" }>;
 
@@ -51,15 +55,16 @@ export function NativeSelectInput(props: SelectProps): ReactNode {
       }}
     />
   );
+  const pick = (option: ChoiceOption): void => {
+    props.onChange(option.value);
+    setOpen(false);
+  };
   const choices = (
     <ChoiceList
       options={options}
       marker={Platform.OS === "android" ? "radio" : "check"}
       isSelected={(option) => option.value === props.value}
-      onPick={(option) => {
-        props.onChange(option.value);
-        setOpen(false);
-      }}
+      onPick={pick}
     />
   );
   return (
@@ -79,7 +84,16 @@ export function NativeSelectInput(props: SelectProps): ReactNode {
       ) : (
         field
       )}
-      {Platform.OS === "android" ? (
+      {Platform.OS === "android" && options.length <= ANDROID_DIALOG_MAX_OPTIONS ? (
+        <AndroidChoiceDialog
+          visible={open}
+          title={fieldLabel ?? ""}
+          options={options}
+          isSelected={(option) => option.value === props.value}
+          onPick={pick}
+          onClose={() => setOpen(false)}
+        />
+      ) : Platform.OS === "android" ? (
         <AndroidPage visible={open} title={fieldLabel ?? ""} onClose={() => setOpen(false)}>
           {choices}
         </AndroidPage>

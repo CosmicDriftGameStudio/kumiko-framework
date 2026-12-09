@@ -1,11 +1,12 @@
 import { createContext, useCallback, useEffect, useState } from "react";
-import { Alert, BackHandler, Platform } from "react-native";
+import { BackHandler, Platform } from "react-native";
 import { resolveRowActions } from "../app/data-table-model.ts";
 import { bulkActionAppliesTo, isBulkFormAction } from "../data-table-bulk-types.ts";
 import type { ListRowViewModel } from "../headless/index.ts";
 import { pluralKey } from "../headless/plural-key.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { ActionMenuItemSpec, DataTableProps, DataTableRowAction } from "../primitives.tsx";
+import { showAndroidDialog } from "./android-dialog.tsx";
 import type { Translate } from "./data-table-text.ts";
 import type { HeaderSelectionSpec } from "./header-bridge.ts";
 import {
@@ -77,10 +78,10 @@ export function useListSelection(props: DataTableProps): {
   const deletes = selectedRows.map((row) => ({ row, action: deleteActionOf(menuActions, row) }));
   const canDelete = deletes.every((entry) => entry.action !== undefined);
   const deleteSelected = (): void => {
-    Alert.alert(
-      t(pluralKey("kumiko.list.selection.delete.title", count), { count }),
-      t("kumiko.list.selection.delete.body"),
-      [
+    showAndroidDialog({
+      title: t(pluralKey("kumiko.list.selection.delete.title", count), { count }),
+      message: t("kumiko.list.selection.delete.body"),
+      buttons: [
         { text: t("kumiko.dialog.cancel"), style: "cancel" },
         {
           text: t("kumiko.actions.delete"),
@@ -93,7 +94,7 @@ export function useListSelection(props: DataTableProps): {
           },
         },
       ],
-    );
+    });
   };
 
   const bulk = props.bulk;

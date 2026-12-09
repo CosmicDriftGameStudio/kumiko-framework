@@ -29,6 +29,7 @@ const { GapBoardContext } = await import("../shell-shared.ts");
 const { createGapBoard } = await import("../gaps.ts");
 const { ScreenHeaderContext } = await import("../screen-header.ts");
 const { Platform } = await import("react-native");
+const { finishModalCloseAnimation } = await import("./modal-animation.ts");
 
 afterEach(cleanup);
 
@@ -261,6 +262,29 @@ describe("HomeList start page on Android", () => {
     render(startPage([], specs, false));
     screen.getByTestId("sidebar-search");
     expect(specs).toEqual([]);
+  });
+
+  test("the pill opens a full-page search with the menu below; a hit opens and closes it, back closes it", async () => {
+    const navigations: unknown[] = [];
+    render(startPage(navigations, [], false));
+    expect(screen.queryByTestId("android-page")).toBeNull();
+    fireEvent.click(screen.getByTestId("sidebar-search"));
+    screen.getByTestId("android-page");
+    // The menu entries stand on the page as well as on the start page behind it.
+    expect(screen.getAllByTestId("nav-ops:nav:tickets")).toHaveLength(2);
+
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "printer" } });
+    await waitFor(() => screen.getByTestId("search-hit-ops:nav:tickets-t-1"));
+    fireEvent.click(screen.getByTestId("search-hit-ops:nav:tickets-t-1"));
+    expect(navigations.at(-1)).toMatchObject({ entity: "ticket", id: "t-1" });
+    await finishModalCloseAnimation();
+    expect(screen.queryByTestId("android-page")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("sidebar-search"));
+    screen.getByTestId("android-page");
+    fireEvent.click(screen.getByTestId("android-page-back"));
+    await finishModalCloseAnimation();
+    expect(screen.queryByTestId("android-page")).toBeNull();
   });
 
   test("several create targets open a list of them from the floating button", () => {

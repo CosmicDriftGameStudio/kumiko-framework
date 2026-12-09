@@ -22,6 +22,7 @@ import {
   resolveTarget,
 } from "../app/nav.tsx";
 import { useTranslation } from "../i18n.tsx";
+import { CollapsingTitleContext } from "./collapsing-title.tsx";
 import {
   type DetailSectionTarget,
   InsetListContext,
@@ -135,6 +136,7 @@ type EntryProps = NativeStackScreenProps<NativeStackParams, "screen"> & {
   readonly renderScreen: (route: NavRoute) => ReactNode;
   readonly presentationFor: ((route: NavRoute) => NativePresentation) | undefined;
   readonly rowDetails: RowDetailStore;
+  readonly titleFor: (route: NavRoute) => string;
 };
 
 type EntryNavigation = Dispatcher & {
@@ -221,11 +223,12 @@ function StackEntry({
   renderScreen,
   presentationFor,
   rowDetails,
+  titleFor,
 }: EntryProps): ReactNode {
   const params = route.params;
   const isSheet = presentationFor?.(routeOf(params)) === "sheet";
   const nav = useEntryNav(features, params, navigation, route.key, isSheet);
-  const header = useHeaderBridge(navigation, largeTitleOptions);
+  const header = useHeaderBridge(navigation, largeTitleOptions, titleFor(routeOf(params)));
   const sheetStore = useMemo(() => sheetStoreOf(header), [header]);
   const openRowDetail = useCallback(
     (detail: RowDetail) => navigation.navigate("rowDetail", { detailKey: rowDetails.put(detail) }),
@@ -239,11 +242,13 @@ function StackEntry({
     <NavOverrideProvider value={nav}>
       <SheetHeaderContext value={isSheet ? sheetStore : undefined}>
         <ScreenHeaderContext value={isSheet ? undefined : header}>
-          <RowDetailContext value={openRowDetail}>
-            <OpenDetailSectionContext value={openDetailSection}>
-              {renderScreen(routeOf(params))}
-            </OpenDetailSectionContext>
-          </RowDetailContext>
+          <CollapsingTitleContext value={isSheet ? undefined : header.collapsing}>
+            <RowDetailContext value={openRowDetail}>
+              <OpenDetailSectionContext value={openDetailSection}>
+                {renderScreen(routeOf(params))}
+              </OpenDetailSectionContext>
+            </RowDetailContext>
+          </CollapsingTitleContext>
         </ScreenHeaderContext>
       </SheetHeaderContext>
     </NavOverrideProvider>
@@ -365,6 +370,7 @@ export function NativeNavigation({
                       renderScreen={renderScreen}
                       presentationFor={presentationFor}
                       rowDetails={rowDetails}
+                      titleFor={titleFor}
                     />
                   </ScreenFrame>
                 )}

@@ -2,20 +2,25 @@ import type {
   NativeStackHeaderItem,
   NativeStackNavigationOptions,
 } from "@react-navigation/native-stack";
-import { useCallback, useMemo, useRef } from "react";
-import { Platform } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Animated, Platform } from "react-native";
 import { androidBarOptionsOf } from "./android-header.tsx";
 import {
+  type CollapsingControl,
   type HeaderButtonSpec,
   type HeaderMenuEntrySpec,
   type HeaderSpec,
+  LARGE_TITLE_HEIGHT,
   SELECTION_DELETE_KEY,
   SELECTION_END_KEY,
 } from "./header-spec.ts";
 import type { ScreenHeaderControl } from "./screen-header.ts";
 import type { SheetHeaderStore } from "./sheet-header-context.ts";
+import { surfaceContainerOf } from "./surface-container.ts";
+import { useNativeTheme } from "./theme.tsx";
 
 export type {
+  CollapsingControl,
   HeaderButtonSpec,
   HeaderMenuEntrySpec,
   HeaderSearchSpec,
@@ -43,6 +48,9 @@ export function headerSignature(spec: HeaderSpec): string {
           spec.selection.deleteAction?.label,
           spec.selection.overflow.map((entry) => [entry.key, entry.label]),
         ],
+    spec.collapse === undefined
+      ? null
+      : [spec.collapse.title, spec.collapse.barFill, spec.collapse.collapsed],
   ]);
 }
 
@@ -142,7 +150,15 @@ type OptionsTarget = {
 export function useHeaderBridge(
   navigation: OptionsTarget,
   extras: () => NativeStackNavigationOptions,
-): ScreenHeaderControl {
+  title = "",
+): ScreenHeaderControl & { readonly collapsing: CollapsingControl } {
+  const theme = useNativeTheme();
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
+  const titleRef = useRef(title);
+  titleRef.current = title;
+  const [scrollY] = useState(() => new Animated.Value(0));
+  const collapseState = useRef({ active: false, collapsed: false });
   const latestSpec = useRef<HeaderSpec>({});
   const extraButtons = useRef<readonly HeaderButtonSpec[]>([]);
   const shownSpec = useRef<HeaderSpec>({});
@@ -169,9 +185,18 @@ export function useHeaderBridge(
     latestSpec.current.search?.onChangeText(text);
   }, []);
   const show = useCallback((): void => {
+    const { active, collapsed } = collapseState.current;
     const spec: HeaderSpec = {
       ...latestSpec.current,
       buttons: [...(latestSpec.current.buttons ?? []), ...extraButtons.current],
+      ...(active && {
+        collapse: {
+          title: titleRef.current,
+          scrollY,
+          collapsed,
+          barFill: collapsed ? surfaceContainerOf(themeRef.current) : themeRef.current.background,
+        },
+      }),
     };
     shownSpec.current = spec;
     const signature = headerSignature(spec);
@@ -184,7 +209,16 @@ export function useHeaderBridge(
         closeLatest: () => navigation.goBack?.(),
       }),
     );
-  }, [navigation, pressLatest, searchLatest]);
+  }, [navigation, pressLatest, searchLatest, scrollY]);
+  useEffect(() => {
+    const listener = scrollY.addListener(({ value }) => {
+      const collapsed = value >= LARGE_TITLE_HEIGHT;
+      if (collapsed === collapseState.current.collapsed) return;
+      collapseState.current.collapsed = collapsed;
+      if (collapseState.current.active) show();
+    });
+    return () => scrollY.removeListener(listener);
+  }, [scrollY, show]);
   const setSpec = useCallback(
     (spec: HeaderSpec): void => {
       latestSpec.current = spec;
@@ -199,14 +233,32 @@ export function useHeaderBridge(
     },
     [show],
   );
+  const collapsing = useMemo(
+    (): CollapsingControl => ({
+      scrollY,
+      title,
+      setActive: (active) => {
+        collapseState.current = { active, collapsed: false };
+        if (!active) scrollY.setValue(0);
+        show();
+      },
+    }),
+    [scrollY, title, show],
+  );
   return useMemo(
     () => ({
       setSpec,
       setExtraButtons,
-      enableLargeTitle: () => navigation.setOptions(extras()),
-      setTitle: (title: string) => navigation.setOptions({ title }),
+      enableLargeTitle: () => {
+        navigation.setOptions(extras());
+        if (!collapseState.current.active) return;
+        shownSignature.current = "";
+        show();
+      },
+      setTitle: (next: string) => navigation.setOptions({ title: next }),
+      collapsing,
     }),
-    [setSpec, setExtraButtons, navigation, extras],
+    [setSpec, setExtraButtons, navigation, extras, collapsing, show],
   );
 }
 

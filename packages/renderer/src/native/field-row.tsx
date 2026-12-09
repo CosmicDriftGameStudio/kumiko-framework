@@ -87,10 +87,11 @@ export function FieldRow({
   );
 }
 
-/** A multi-line input has no name row, so its name is the placeholder; a required line shows "Required". */
+/** A multi-line input has no name row, so its name is the placeholder; a required line shows "Required" (an outlined field marks it with a star on the label instead). */
 export function useInputPlaceholder(explicit: string | undefined): string | undefined {
   const chrome = useFieldChrome();
   const t = useOptionalTranslation();
+  if (chrome?.outlined === true) return explicit ?? chrome.placeholder;
   if (chrome?.shape === "area") return explicit ?? chrome.placeholder;
   if (chrome?.shape === "line") {
     const required = chrome.required ? t?.("kumiko.field.required-placeholder") : undefined;

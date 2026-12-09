@@ -21,6 +21,7 @@ import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { useReportGap } from "./placeholders.tsx";
 import { offeredActions } from "./row-actions.ts";
 import { RowDetailContext, type RowDetailEntry } from "./row-detail-store.ts";
+import { initialsOf } from "./row-initials.ts";
 import { RowMenu } from "./row-menu.tsx";
 import { RowOpener } from "./row-opener.tsx";
 import { RowSelectionContext } from "./row-selection.ts";
@@ -50,6 +51,7 @@ const rowStyles = createThemedStyles((colors) => {
       alignItems: "center",
       justifyContent: "center",
     },
+    avatarText: { fontSize: 17, fontWeight: "600", color: "#ffffff", ...font },
     tileDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: "#ffffff" },
     body: { flex: 1, paddingLeft: TEXT_GAP, gap: 2 },
     bodyBare: { paddingLeft: ROW_INSET },
@@ -109,6 +111,19 @@ function useRowTile(
   const roles = cardColumnRoles(props.columns);
   const tone = rowStatusTone(props.columns, row, roles.status, props.rowTone);
   return { tone, drawn: tone !== undefined || icon !== undefined };
+}
+
+function InitialsAvatar({ initials }: { readonly initials: string }): ReactNode {
+  const styles = useThemedStyles(rowStyles);
+  const theme = useNativeTheme();
+  return (
+    <View
+      testID="row-avatar"
+      style={[styles.tile, styles.tileRound, { backgroundColor: toneFill(theme, "muted") }]}
+    >
+      <Text style={styles.avatarText}>{initials}</Text>
+    </View>
+  );
 }
 
 function StatusTile({
@@ -254,7 +269,7 @@ function RowContent({
   readonly row: ListRowViewModel;
   readonly locale: string | undefined;
   readonly opens: boolean;
-  readonly tile: ReturnType<typeof useRowTile>;
+  readonly tile: ReturnType<typeof useRowTile> & { readonly initials: string };
   readonly checked: boolean;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
@@ -263,7 +278,11 @@ function RowContent({
   const time = roles.time === undefined ? "" : timeText(row, roles.time, locale, t, Date.now());
   return (
     <>
-      {tile.drawn ? <StatusTile tone={tile.tone} checked={checked} /> : null}
+      {tile.initials !== "" && !checked ? (
+        <InitialsAvatar initials={tile.initials} />
+      ) : tile.drawn ? (
+        <StatusTile tone={tile.tone} checked={checked} />
+      ) : null}
       <RowText columns={props.columns} row={row} locale={locale} hasTile={tile.drawn} time={time} />
       {opens ? (
         <View style={styles.trailing}>
@@ -444,7 +463,9 @@ export function ListRow({
   const expanded = props.expandedRowIds?.has(row.id) === true;
   const baseTile = useRowTile(props, row);
   const { selecting, checked, toggle } = useRowSelectionState(row, actions.length);
-  const tile = { ...baseTile, drawn: baseTile.drawn || checked };
+  // Without a status or screen icon an iPhone row wears the initials of its title, like Contacts.
+  const initials = Platform.OS === "ios" && !baseTile.drawn ? initialsOf(title) : "";
+  const tile = { ...baseTile, initials, drawn: baseTile.drawn || checked || initials !== "" };
   const content = (
     <RowContent
       props={props}

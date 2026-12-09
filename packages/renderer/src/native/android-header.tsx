@@ -1,12 +1,14 @@
 import type { NativeStackNavigationOptions } from "@react-navigation/native-stack";
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import { NativeActionOverflowMenu } from "./action-overflow-menu.tsx";
 import {
   type HeaderButtonSpec,
+  type HeaderCollapseSpec,
   type HeaderSelectionSpec,
   type HeaderSpec,
+  LARGE_TITLE_HEIGHT,
   SELECTION_DELETE_KEY,
   SELECTION_END_KEY,
 } from "./header-spec.ts";
@@ -44,6 +46,11 @@ const barStyles = createThemedStyles((colors) =>
     },
     dim: { opacity: 0.4 },
     actions: { flexDirection: "row", alignItems: "center" },
+    barTitle: {
+      fontSize: 22,
+      color: colors.foreground,
+      ...fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily),
+    },
     selectionTitle: {
       fontSize: 20,
       color: colors.foreground,
@@ -116,6 +123,26 @@ function CloseButton({ onPress }: { readonly onPress: () => void }): ReactNode {
     >
       <ControlSymbol name="x" size={ICON_SIZE} color={theme.foreground} />
     </Pressable>
+  );
+}
+
+/** The small title of the bar fades in as the page's large title scrolls away. */
+function CollapsedBarTitle({ collapse }: { readonly collapse: HeaderCollapseSpec }): ReactNode {
+  const styles = useThemedStyles(barStyles);
+  const opacity = collapse.scrollY.interpolate({
+    inputRange: [LARGE_TITLE_HEIGHT / 2, LARGE_TITLE_HEIGHT],
+    outputRange: [0, 1],
+    extrapolate: "clamp",
+  });
+  return (
+    <Animated.Text
+      role="heading"
+      testID="bar-title"
+      numberOfLines={1}
+      style={[styles.barTitle, { opacity }]}
+    >
+      {collapse.title}
+    </Animated.Text>
   );
 }
 
@@ -199,9 +226,12 @@ export function androidBarOptionsOf(
     readonly closeLatest: () => void;
   },
 ): NativeStackNavigationOptions {
-  const { selection } = spec;
+  const { selection, collapse } = spec;
+  const barFill =
+    collapse === undefined ? undefined : { headerStyle: { backgroundColor: collapse.barFill } };
   if (selection !== undefined) {
     return {
+      ...barFill,
       headerBackVisible: false,
       headerLeft: () => (
         <SelectionEnd
@@ -219,8 +249,10 @@ export function androidBarOptionsOf(
   const main = buttons.find((button) => button.key === MAIN_KEY);
   const edit = buttons.find((button) => button.key === EDIT_KEY);
   return {
+    ...barFill,
     headerBackVisible: undefined,
-    headerTitle: undefined,
+    headerTitle:
+      collapse === undefined ? undefined : () => <CollapsedBarTitle collapse={collapse} />,
     headerLeft: main === undefined ? undefined : () => <CloseButton onPress={latest.closeLatest} />,
     headerRight:
       main !== undefined

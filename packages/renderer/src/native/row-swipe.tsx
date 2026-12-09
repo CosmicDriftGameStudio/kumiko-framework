@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useContext, useState } from "react";
 import { Platform } from "react-native";
 import type { ListRowViewModel } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";
@@ -11,6 +11,7 @@ import {
   triggerWithConfirm,
   useReportRowFailure,
 } from "./row-actions.ts";
+import { RowHidingContext } from "./row-hiding.ts";
 import { type SystemSwipeAction, useSystemControls } from "./system-controls.ts";
 import { useNativeTheme } from "./theme.tsx";
 import { useNativeToast } from "./toast.tsx";
@@ -73,7 +74,11 @@ function AndroidRowSwipe({
   const toast = useNativeToast();
   const restFill = useInsetList() ? theme.card : theme.background;
   const reportFailure = useReportRowFailure();
-  const [hidden, setHidden] = useState(false);
+  const hiding = useContext(RowHidingContext);
+  const [ownHidden, setOwnHidden] = useState(false);
+  const hidden = hiding === undefined ? ownHidden : hiding.isHidden(row.id);
+  const setHidden = (value: boolean): void =>
+    hiding === undefined ? setOwnHidden(value) : hiding.setHidden(row.id, value);
   const deleteAction = actions.find(
     (action) => isDeleteAction(action) && action.isDisabled?.(row) !== true,
   );

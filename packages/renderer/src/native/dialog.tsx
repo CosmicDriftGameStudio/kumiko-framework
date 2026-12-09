@@ -1,7 +1,8 @@
 import { type ReactNode, useEffect, useRef } from "react";
-import { Alert, type AlertButton } from "react-native";
+import { Alert, Platform } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import type { DialogProps } from "../primitives.tsx";
+import { type AndroidDialogButton, showAndroidDialog } from "./android-dialog.tsx";
 import { SheetDialog } from "./dialog-sheet.tsx";
 import { isRenderedNode } from "./layout-helpers.tsx";
 import { useNativeToast } from "./toast.tsx";
@@ -35,7 +36,7 @@ function SystemAlertDialog({
     }
   };
   const present = (): void => {
-    const cancelButtons: AlertButton[] = hideCancel
+    const cancelButtons: AndroidDialogButton[] = hideCancel
       ? []
       : [
           {
@@ -44,7 +45,7 @@ function SystemAlertDialog({
             onPress: () => onOpenChange(false),
           },
         ];
-    const buttons: AlertButton[] = [
+    const buttons: AndroidDialogButton[] = [
       ...cancelButtons,
       {
         text: confirmLabel ?? t("kumiko.dialog.confirm"),
@@ -52,6 +53,11 @@ function SystemAlertDialog({
         onPress: () => void confirm(),
       },
     ];
+    // A dialog without cancel must not close by a tap outside, which the Material dialog allows.
+    if (Platform.OS === "android" && !hideCancel) {
+      showAndroidDialog({ title, message: description, buttons });
+      return;
+    }
     Alert.alert(title, description, buttons, {
       cancelable: !hideCancel,
       onDismiss: () => onOpenChange(false),

@@ -1,0 +1,155 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import type { NativeStackNavigationOptions } from "@react-navigation/native-stack";
+import { act, fireEvent } from "@testing-library/react";
+import type { ReactElement, ReactNode } from "react";
+import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
+import type { CollapsingControl } from "../header-spec.ts";
+
+await import("../test-setup/react-native-web-alias.ts");
+const { Animated, Platform } = await import("react-native");
+const { androidBarOptionsOf } = await import("../android-header.tsx");
+const { CollapsingTitleContext } = await import("../collapsing-title.tsx");
+const { NativeDataTable } = await import("../data-table.tsx");
+const { useHeaderBridge } = await import("../header-bridge.ts");
+const { LARGE_TITLE_HEIGHT } = await import("../header-spec.ts");
+const { COLORS } = await import("../palette.ts");
+const { ScreenHeaderContext } = await import("../screen-header.ts");
+const { ScreenTitleContext } = await import("../screen-title-context.ts");
+const { surfaceContainerOf } = await import("../surface-container.ts");
+const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
+
+const originalOs = Platform.OS;
+beforeEach(() => {
+  Object.defineProperty(Platform, "OS", { value: "android", configurable: true });
+});
+afterEach(() => {
+  cleanup();
+  Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
+});
+
+const latest = { pressLatest: () => {}, closeLatest: () => {} };
+
+function barTitleOf(options: NativeStackNavigationOptions): ReactNode {
+  const { headerTitle } = options;
+  if (typeof headerTitle !== "function") throw new Error("no bar title");
+  return headerTitle({ children: "Titel" });
+}
+
+function BarTitle({ options }: { readonly options: NativeStackNavigationOptions }): ReactNode {
+  return barTitleOf(options);
+}
+
+type Bridge = ReturnType<typeof useHeaderBridge>;
+
+function BridgeHarness({
+  navigation,
+  onBridge,
+}: {
+  readonly navigation: { readonly setOptions: (options: NativeStackNavigationOptions) => void };
+  readonly onBridge: (bridge: Bridge) => void;
+}): ReactNode {
+  onBridge(useHeaderBridge(navigation, () => ({}), "Mietverträge"));
+  return null;
+}
+
+describe("the collapsing title in the bar", () => {
+  test("the bar's small title is hidden at the top and fully shown once the large title has scrolled away", () => {
+    const scrollY = new Animated.Value(0);
+    const options = androidBarOptionsOf(
+      {
+        collapse: { title: "Mietverträge", scrollY, barFill: COLORS.background, collapsed: false },
+      },
+      latest,
+    );
+    render(<BarTitle options={options} />);
+    const title = screen.getByTestId("bar-title");
+    expect(title.textContent).toBe("Mietverträge");
+    expect(title.style.opacity).toBe("0");
+    act(() => scrollY.setValue(LARGE_TITLE_HEIGHT + 10));
+    expect(title.style.opacity).toBe("1");
+  });
+
+  test("the bar takes the fill the spec names", () => {
+    const options = androidBarOptionsOf(
+      {
+        collapse: {
+          title: "Mietverträge",
+          scrollY: new Animated.Value(0),
+          barFill: "#abcdef",
+          collapsed: true,
+        },
+      },
+      latest,
+    );
+    expect(options.headerStyle).toEqual({ backgroundColor: "#abcdef" });
+  });
+
+  test("a bar without a large title keeps the system title and the page's fill", () => {
+    const options = androidBarOptionsOf({}, latest);
+    expect(options.headerTitle).toBeUndefined();
+    expect(options.headerStyle).toBeUndefined();
+  });
+});
+
+describe("the bridge follows the scroll offset", () => {
+  test("the bar changes to surfaceContainer once the large title has scrolled away, and back at the top", () => {
+    const calls: NativeStackNavigationOptions[] = [];
+    const navigation = {
+      setOptions: (options: NativeStackNavigationOptions) => calls.push(options),
+    };
+    let control: Bridge | undefined;
+    render(
+      <BridgeHarness
+        navigation={navigation}
+        onBridge={(bridge) => {
+          control = bridge;
+        }}
+      />,
+    );
+    const collapsing = control?.collapsing;
+    if (collapsing === undefined) throw new Error("no bridge");
+    act(() => collapsing.setActive(true));
+    expect(calls.at(-1)?.headerStyle).toEqual({ backgroundColor: COLORS.background });
+    act(() => collapsing.scrollY.setValue(LARGE_TITLE_HEIGHT + 1));
+    expect(calls.at(-1)?.headerStyle).toEqual({ backgroundColor: surfaceContainerOf(COLORS) });
+    expect(surfaceContainerOf(COLORS)).not.toBe(COLORS.background);
+    act(() => collapsing.scrollY.setValue(0));
+    expect(calls.at(-1)?.headerStyle).toEqual({ backgroundColor: COLORS.background });
+  });
+});
+
+describe("the large title on a list", () => {
+  function listWith(collapsing: CollapsingControl | undefined): ReactElement {
+    return (
+      <ScreenTitleContext value="Mietverträge">
+        <ScreenHeaderContext value={{ setSpec: () => {}, enableLargeTitle: () => {} }}>
+          <CollapsingTitleContext value={collapsing}>
+            <NativeDataTable
+              testId="lease-list"
+              columns={LEASE_COLUMNS}
+              rows={LEASE_ROWS}
+              toolbarTitle="Mietverträge"
+            />
+          </CollapsingTitleContext>
+        </ScreenHeaderContext>
+      </ScreenTitleContext>
+    );
+  }
+
+  test("the list opens with the large title, switches the collapse on and feeds the scroll offset", () => {
+    const scrollY = new Animated.Value(0);
+    const active: boolean[] = [];
+    render(listWith({ scrollY, title: "Mietverträge", setActive: (value) => active.push(value) }));
+    expect(screen.getByTestId("large-title").textContent).toBe("Mietverträge");
+    expect(active).toEqual([true]);
+    const seen: number[] = [];
+    scrollY.addListener(({ value }) => seen.push(value));
+    fireEvent.scroll(screen.getByTestId("lease-list"), { target: { scrollTop: 80 } });
+    expect(seen.at(-1)).toBe(80);
+  });
+
+  test("a stack entry without the collapse leaves the list without a large title", () => {
+    render(listWith(undefined));
+    expect(screen.queryByTestId("large-title")).toBeNull();
+  });
+});

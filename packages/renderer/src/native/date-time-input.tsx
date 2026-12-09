@@ -1,9 +1,10 @@
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { type ReactNode, useContext, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { TZ_OPTIONS } from "../headless/format/tz-options.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { InputProps } from "../primitives.tsx";
+import { AndroidOutlinedField, OutlineAwareTextInput } from "./android-outlined-field.tsx";
 import { NativeComboboxInput } from "./combobox-input.tsx";
 import {
   formatTypedDateTime,
@@ -39,6 +40,11 @@ const dateTimeStyles = createThemedStyles((colors) => {
       backgroundColor: colors.borderRow,
       justifyContent: "center",
     },
+    // In an outlined field the resting label is the invitation, so the whole field is the tap target.
+    outlinedControls: { flex: 1 },
+    outlinedPair: { gap: 16 },
+    startOutlined: { flex: 1, minHeight: 24 },
+    typedOutlined: { textAlign: "left" },
     clear: { minHeight: 44, minWidth: 32, alignItems: "center", justifyContent: "center" },
     startText: { fontSize: FIELD_FONT_SIZE, color: colors.foreground, ...font },
     typed: {
@@ -81,6 +87,7 @@ function StartButton({
 }: Pick<DateTimeFieldProps, "withTime" | "disabled" | "onPick">): ReactNode {
   const styles = useThemedStyles(dateTimeStyles);
   const t = useTranslation();
+  const outlined = useFieldChrome()?.outlined === true;
   // A required field names itself through the placeholder ("Pflichtfeld"); others invite a choice.
   const text = useInputPlaceholder(undefined) ?? t("kumiko.field.choose");
   return (
@@ -90,9 +97,9 @@ function StartButton({
       disabled={disabled === true}
       accessibilityState={{ disabled: disabled === true }}
       onPress={() => onPick(startValueOf(withTime))}
-      style={styles.start}
+      style={outlined ? styles.startOutlined : styles.start}
     >
-      <Text style={styles.startText}>{text}</Text>
+      {outlined ? null : <Text style={styles.startText}>{text}</Text>}
     </Pressable>
   );
 }
@@ -167,6 +174,7 @@ function TypedDateTime({
   const colors = useNativeTheme();
   const label = useContext(FieldLabelContext);
   const placeholder = useInputPlaceholder(undefined);
+  const outlined = useFieldChrome()?.outlined === true;
   const [draft, setDraft] = useState<string | undefined>(undefined);
   const resting = value === undefined ? "" : formatTypedDateTime(value, locale, withTime);
   const unreadable =
@@ -180,7 +188,7 @@ function TypedDateTime({
     else if (parsed !== undefined) onPick(parsed);
   };
   return (
-    <TextInput
+    <OutlineAwareTextInput
       nativeID={id}
       value={draft ?? resting}
       onChangeText={changeText}
@@ -194,7 +202,11 @@ function TypedDateTime({
       autoComplete="off"
       selectionColor={colors.primary}
       keyboardAppearance={colors.dark ? "dark" : "light"}
-      style={[styles.typed, unreadable || hasError === true ? styles.typedInvalid : undefined]}
+      style={[
+        styles.typed,
+        outlined ? styles.typedOutlined : undefined,
+        unreadable || hasError === true ? styles.typedInvalid : undefined,
+      ]}
     />
   );
 }
@@ -215,6 +227,19 @@ function DateTimeField(props: DateTimeFieldProps): ReactNode {
   const styles = useThemedStyles(dateTimeStyles);
   const box = useThemedStyles(fieldBoxStyles);
   const controls = <DateTimeControls {...props} />;
+  if (chrome?.outlined === true) {
+    return (
+      <AndroidOutlinedField
+        chrome={chrome}
+        filled={props.value !== undefined}
+        hasError={props.hasError}
+        disabled={props.disabled}
+      >
+        <View style={styles.outlinedControls}>{controls}</View>
+        <ControlSymbol name="calendar" size={FIELD_FONT_SIZE + 4} />
+      </AndroidOutlinedField>
+    );
+  }
   if (chrome?.shape === "line") return <FieldRow chrome={chrome}>{controls}</FieldRow>;
   return (
     <View
@@ -312,6 +337,7 @@ function ZoneRow(props: TzProps): ReactNode {
     labelId: `${props.id}-label`,
     required: chrome.required,
     hasError: chrome.hasError,
+    ...(chrome.outlined === true && { outlined: true }),
   };
   return (
     <FieldChromeContext.Provider value={zoneChrome}>
@@ -327,8 +353,10 @@ export function NativeLocatedTimestampInput(props: LocatedProps): ReactNode {
   const emit = (nextAt: string, nextTz: string): void => {
     props.onChange(nextAt === "" && nextTz === "" ? undefined : { at: nextAt, tz: nextTz });
   };
+  const styles = useThemedStyles(dateTimeStyles);
+  const outlined = useFieldChrome()?.outlined === true;
   return (
-    <>
+    <View style={outlined ? styles.outlinedPair : undefined}>
       <DateTimeField
         id={props.id}
         value={localDateFromTimestamp(at)}
@@ -352,6 +380,6 @@ export function NativeLocatedTimestampInput(props: LocatedProps): ReactNode {
         required={props.required}
         hasError={props.hasError}
       />
-    </>
+    </View>
   );
 }

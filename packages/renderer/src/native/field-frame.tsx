@@ -1,7 +1,9 @@
 import type { FieldIconKey } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
+import { AndroidOutlinedField } from "./android-outlined-field.tsx";
 import { FIELD_FONT_SIZE, fieldBoxStyles } from "./field-box-styles.ts";
+import type { FieldChrome } from "./field-context.ts";
 import { FieldRow, useFieldChrome } from "./field-row.tsx";
 import { fontFamilyStyle } from "./palette.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
@@ -24,6 +26,8 @@ type FrameProps = {
   readonly disabled?: boolean | undefined;
   readonly readOnly?: boolean | undefined;
   readonly multiline?: boolean;
+  /** Whether the control holds a value; an outlined field keeps its label up then. */
+  readonly filled?: boolean;
   readonly icon?: FieldIconKey | undefined;
   readonly prefix?: string | undefined;
   readonly suffix?: string | undefined;
@@ -36,8 +40,47 @@ function LeadingIcon({ icon }: { readonly icon: FieldIconKey | undefined }): Rea
   return icon === undefined ? null : <ControlSymbol name={icon} size={FIELD_FONT_SIZE} />;
 }
 
-/** A field's control inside its row (name left, value right) or, without a row, inside a bordered box. */
-export function Frame({
+/** A field's control inside its row (name left, value right), inside a Material outlined field on Android, or, without a row, inside a bordered box. */
+export function Frame(props: FrameProps): ReactNode {
+  const chrome = useFieldChrome();
+  if (chrome?.outlined === true) return <OutlinedFrame chrome={chrome} {...props} />;
+  return <RowOrBoxFrame {...props} />;
+}
+
+function OutlinedFrame({
+  chrome,
+  hasError,
+  disabled,
+  multiline,
+  filled,
+  icon,
+  prefix,
+  suffix,
+  trailing,
+  onLabelPress,
+  children,
+}: FrameProps & { readonly chrome: FieldChrome }): ReactNode {
+  const styles = useThemedStyles(frameStyles);
+  return (
+    <AndroidOutlinedField
+      chrome={chrome}
+      filled={filled === true}
+      hasError={hasError}
+      disabled={disabled}
+      multiline={multiline}
+      floatsAlways={prefix !== undefined || icon !== undefined}
+      onPress={onLabelPress}
+    >
+      <LeadingIcon icon={icon} />
+      {prefix === undefined ? null : <Text style={styles.addon}>{prefix}</Text>}
+      {children}
+      {suffix === undefined ? null : <Text style={styles.addon}>{suffix}</Text>}
+      {trailing}
+    </AndroidOutlinedField>
+  );
+}
+
+function RowOrBoxFrame({
   hasError,
   disabled,
   readOnly,

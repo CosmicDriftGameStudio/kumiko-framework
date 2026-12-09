@@ -1,6 +1,7 @@
 import { useContext } from "react";
 import { Alert, Platform } from "react-native";
 import { useTranslation } from "../i18n.tsx";
+import { showAndroidDialog } from "./android-dialog.tsx";
 import { ActionSheetPresenterContext } from "./row-action-sheet.ts";
 
 const DISCARD_INDEX = 0;
@@ -15,16 +16,14 @@ export function useDiscardQuestion(): (onDiscard: () => void, onSave?: () => voi
   const presentSheet = useContext(ActionSheetPresenterContext);
   return (onDiscard, onSave) => {
     if (Platform.OS === "android" && onSave !== undefined) {
-      Alert.alert(
-        t("kumiko.form.discard.unsaved"),
-        undefined,
-        [
+      showAndroidDialog({
+        title: t("kumiko.form.discard.unsaved"),
+        buttons: [
           { text: t("kumiko.actions.cancel"), style: "cancel" },
           { text: t("kumiko.form.discard"), style: "destructive", onPress: onDiscard },
           { text: t("kumiko.actions.save"), onPress: onSave },
         ],
-        { cancelable: true },
-      );
+      });
       return;
     }
     const title = t("kumiko.form.discard.title");

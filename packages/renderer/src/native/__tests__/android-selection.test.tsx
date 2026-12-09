@@ -236,6 +236,19 @@ describe("swipe to delete on Android", () => {
     expect(deleted).toEqual([]);
   });
 
+  test("the list shows its empty state once the last row is swiped away, and the row returns on undo", () => {
+    const deleted: string[] = [];
+    renderList(tableWith((id) => deleted.push(id), { rows: ROWS.slice(0, 1) }));
+    expect(screen.queryByText("No entries.")).toBeNull();
+    fireEvent.click(screen.getByTestId("swipe-delete"));
+    expect(screen.queryByTestId("row-l1")).toBeNull();
+    expect(screen.queryByText("No entries.")).not.toBeNull();
+    fireEvent.click(screen.getByTestId("snackbar-action"));
+    expect(screen.queryByTestId("row-l1")).not.toBeNull();
+    expect(screen.queryByText("No entries.")).toBeNull();
+    expect(deleted).toEqual([]);
+  });
+
   test("a second swipe commits the first delete at once", () => {
     const deleted: string[] = [];
     renderList(tableWith((id) => deleted.push(id)));

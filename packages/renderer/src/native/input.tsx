@@ -7,7 +7,7 @@ import {
   StyleSheet,
   Switch,
   Text,
-  TextInput,
+  type TextInput,
   type TextInputProps,
   View,
 } from "react-native";
@@ -16,6 +16,7 @@ import { formatLocaleNumber, localeSeparators } from "../headless/format/locale-
 import { resolveSafeLocale } from "../headless/format/safe-locale.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { InputFillAction, InputProps } from "../primitives.tsx";
+import { OutlineAwareTextInput } from "./android-outlined-field.tsx";
 import { SelectionMarker } from "./choice-list.tsx";
 import { NativeComboboxInput } from "./combobox-input.tsx";
 import {
@@ -60,6 +61,7 @@ const inputStyles = createThemedStyles((colors) =>
     },
     fieldTop: { textAlignVertical: "top" },
     fieldLine: { textAlign: "right", minHeight: 24, paddingVertical: 0 },
+    fieldOutlined: { textAlign: "left", minHeight: 24, paddingVertical: 0 },
     fieldArea: { paddingHorizontal: 16, paddingVertical: 14, textAlignVertical: "top" },
     action: {
       minHeight: MIN_TAP_SIZE,
@@ -179,6 +181,7 @@ function useShapedInput(explicitPlaceholder: string | undefined): {
   const styles = useThemedStyles(inputStyles);
   const chrome = useFieldChrome();
   const placeholder = useInputPlaceholder(explicitPlaceholder);
+  if (chrome?.outlined === true) return { placeholder, shapeStyle: styles.fieldOutlined };
   if (chrome?.shape === "line") return { placeholder, shapeStyle: styles.fieldLine };
   if (chrome?.shape === "area") return { placeholder, shapeStyle: styles.fieldArea };
   return { placeholder, shapeStyle: undefined };
@@ -187,7 +190,7 @@ function useShapedInput(explicitPlaceholder: string | undefined): {
 function NativeTextField(props: TextFieldProps): ReactNode {
   const chrome = useFieldChrome();
   const locked = props.disabled === true || props.readOnly === true;
-  if (chrome?.shape === "line" && locked && props.value !== "") {
+  if (chrome?.shape === "line" && chrome.outlined !== true && locked && props.value !== "") {
     return <LockedFieldRow chrome={chrome} text={props.value} />;
   }
   return <EditableTextField {...props} />;
@@ -202,9 +205,11 @@ function EditableTextField(props: TextFieldProps): ReactNode {
   const onFieldBlur = useContext(FieldBlurContext);
   const editable = props.disabled !== true && props.readOnly !== true;
   const input = useRef<ComponentRef<typeof TextInput>>(null);
+  const outlined = useFieldChrome()?.outlined === true;
   const multiline = props.multiline === true;
+  const textHeight = (props.rows ?? DEFAULT_TEXTAREA_ROWS) * TEXTAREA_LINE_HEIGHT;
   const minHeight = multiline
-    ? Math.max(MIN_TAP_SIZE, (props.rows ?? DEFAULT_TEXTAREA_ROWS) * TEXTAREA_LINE_HEIGHT + 20)
+    ? Math.max(MIN_TAP_SIZE, outlined ? textHeight : textHeight + 20)
     : undefined;
   return (
     <View style={styles.stack}>
@@ -213,6 +218,7 @@ function EditableTextField(props: TextFieldProps): ReactNode {
         disabled={props.disabled}
         readOnly={props.readOnly}
         multiline={multiline}
+        filled={props.value !== ""}
         icon={props.icon}
         prefix={props.prefix}
         suffix={props.suffix}
@@ -221,7 +227,7 @@ function EditableTextField(props: TextFieldProps): ReactNode {
         }
         onLabelPress={() => input.current?.focus()}
       >
-        <TextInput
+        <OutlineAwareTextInput
           ref={input}
           nativeID={props.id}
           testID={props.testId}
@@ -337,11 +343,12 @@ function NativeNumberField(props: NumberFieldProps): ReactNode {
       <Frame
         hasError={props.hasError === true || draft.showsError}
         disabled={props.disabled}
+        filled={draft.shownText !== ""}
         icon={props.icon}
         prefix={props.prefix}
         suffix={trailingText === "" ? undefined : trailingText}
       >
-        <TextInput
+        <OutlineAwareTextInput
           nativeID={props.id}
           testID={props.testId}
           value={draft.shownText}

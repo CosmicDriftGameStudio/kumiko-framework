@@ -39,5 +39,14 @@ export function ControlSymbol({
   if (SymbolControl !== undefined) return <SymbolControl name={name} size={size} color={tint} />;
   const glyph = FALLBACK_GLYPH[name];
   if (glyph === undefined) return null;
-  return <Text style={[styles.glyph, { fontSize: size, color: tint }]}>{glyph}</Text>;
+  // A row would otherwise read the glyph aloud before its title.
+  return (
+    <Text
+      aria-hidden
+      importantForAccessibility="no-hide-descendants"
+      style={[styles.glyph, { fontSize: size, color: tint }]}
+    >
+      {glyph}
+    </Text>
+  );
 }

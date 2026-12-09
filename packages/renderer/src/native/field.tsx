@@ -8,7 +8,7 @@ import {
   useLayoutEffect,
   useRef,
 } from "react";
-import { type HostInstance, StyleSheet, Text, View } from "react-native";
+import { type HostInstance, Platform, StyleSheet, Text, View } from "react-native";
 import {
   MultiSelectCheckboxes,
   ToggleInsideListContext,
@@ -104,6 +104,31 @@ type ShapeInputs = Pick<
   "children" | "labelAppendix" | "fieldAppendix" | "appendixPlacement" | "status" | "hideLabel"
 >;
 
+// A reference input is a combobox behind its own component, with its create dialog beside it.
+function findControl(children: ShapeInputs["children"]): ReactNode {
+  return flattenChildren(children).find(
+    (node) =>
+      isValidElement(node) &&
+      (node.type === NativeInput ||
+        node.type === ReferenceInput ||
+        node.type === MultiSelectCheckboxes),
+  );
+}
+
+// The month and range steppers are no text fields; they keep their grouped row.
+const KINDS_WITHOUT_OUTLINE: ReadonlySet<unknown> = new Set(["month", "range"]);
+const OUTLINED_SHAPES: readonly (FieldShape | undefined)[] = ["line", "area", "choice"];
+
+function isOutlinedOnAndroid(
+  shape: FieldShape | undefined,
+  children: ShapeInputs["children"],
+): boolean {
+  if (Platform.OS !== "android" || !OUTLINED_SHAPES.includes(shape)) return false;
+  const control = findControl(children);
+  if (!isValidElement<{ readonly kind?: unknown }>(control)) return false;
+  return !KINDS_WITHOUT_OUTLINE.has(control.props.kind);
+}
+
 // An appendix placed below the control reads as a note under the row, so the row keeps its shape.
 function hasNoteBelow({
   fieldAppendix,
@@ -128,14 +153,7 @@ function shapeOf({
     status !== undefined ||
     hideLabel === true;
   if (hasExtras) return undefined;
-  // A reference input is a combobox behind its own component, with its create dialog beside it.
-  const control = flattenChildren(children).find(
-    (node) =>
-      isValidElement(node) &&
-      (node.type === NativeInput ||
-        node.type === ReferenceInput ||
-        node.type === MultiSelectCheckboxes),
-  );
+  const control = findControl(children);
   if (!isValidElement<{ readonly kind?: unknown }>(control)) return undefined;
   if (control.type === ReferenceInput) return "choice";
   if (control.type === MultiSelectCheckboxes) return "group";
@@ -299,9 +317,11 @@ function chromeOf(
     changed,
     testId,
     placeholder,
+    outlined,
   }: Pick<FieldProps, "id" | "label" | "required" | "changed" | "testId"> & {
     readonly hasError: boolean;
     readonly placeholder: string | undefined;
+    readonly outlined: boolean;
   },
 ): FieldChrome | undefined {
   if (shape === undefined || shape === "group") return undefined;
@@ -311,6 +331,7 @@ function chromeOf(
     labelId: `${id}-label`,
     required: required === true,
     hasError,
+    ...(outlined && { outlined }),
     ...(placeholder !== undefined && { placeholder }),
     ...(changed === true && {
       changed: { testId: testId !== undefined ? `${testId}-changed` : undefined },
@@ -436,12 +457,39 @@ function labelLookOf(shape: FieldShape | undefined): "plain" | "secondary" | "he
   return shape === "group" ? "heading" : "plain";
 }
 
+function FieldCard({
+  field,
+  outlined,
+  position,
+  children,
+}: {
+  readonly field: FieldProps;
+  readonly outlined: boolean;
+  readonly position: GroupPosition;
+  readonly children: ReactNode;
+}): ReactNode {
+  const styles = useThemedStyles(fieldStyles);
+  const positionStyle = POSITION_STYLE[position];
+  const cardStyle = [
+    styles.group,
+    field.layout === "row" && field.accent === true && styles.accent,
+    positionStyle !== undefined && styles[positionStyle],
+  ];
+  return (
+    <View style={outlined ? undefined : cardStyle}>
+      {(position === "middle" || position === "last") && <HairlineRule inset={ROW_TEXT_INSET} />}
+      {children}
+    </View>
+  );
+}
+
 export function NativeField(fieldProps: FieldProps): ReactNode {
   const { props, placeholder } = useWithoutInheritedNote(fieldProps);
   const { id, label, required, issues, description, testId } = props;
   const styles = useThemedStyles(fieldStyles);
   const hasError = issues !== undefined && issues.length > 0;
   const shape = shapeOf(props);
+  const outlined = isOutlinedOnAndroid(shape, props.children);
   const chrome = chromeOf(shape, {
     id,
     label,
@@ -450,13 +498,15 @@ export function NativeField(fieldProps: FieldProps): ReactNode {
     changed: props.changed,
     testId,
     placeholder,
+    outlined,
   });
   const groupRef = useErrorRegistration(id, hasError);
   const noteBelow = shape !== undefined && hasNoteBelow(props);
   const membership = useGroupMembership({
     id,
     testId,
-    shape,
+    // An outlined field stands alone: no shared card, no rule between neighbours.
+    shape: outlined ? undefined : shape,
     description,
     issues,
     hasNote: noteBelow,
@@ -501,28 +551,18 @@ export function NativeField(fieldProps: FieldProps): ReactNode {
     );
   }
 
-  const positionStyle = POSITION_STYLE[position];
   return (
     <FieldLabelContext value={label}>
       <FieldChromeContext value={chrome}>
         <View ref={groupRef} testID={testId} role="group" {...labelProps} style={styles.field}>
-          <View
-            style={[
-              styles.group,
-              props.layout === "row" && props.accent === true && styles.accent,
-              positionStyle !== undefined && styles[positionStyle],
-            ]}
-          >
-            {(position === "middle" || position === "last") && (
-              <HairlineRule inset={ROW_TEXT_INSET} />
-            )}
+          <FieldCard field={props} outlined={outlined} position={position}>
             <FieldBody
               field={props}
               drawnByInput={shape !== undefined}
-              areaLabel={shape === "area"}
+              areaLabel={shape === "area" && !outlined}
               labelElement={labelElement}
             />
-          </View>
+          </FieldCard>
           <NotesBelow
             field={props}
             hasError={hasError}

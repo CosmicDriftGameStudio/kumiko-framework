@@ -9,6 +9,7 @@ import {
   View,
 } from "react-native";
 import { useTranslation } from "../i18n.tsx";
+import { AndroidSheetHandle } from "./android-sheet-handle.tsx";
 import { FIELD_FONT_SIZE, fieldBoxStyles } from "./field-box-styles.ts";
 import type { HeaderSearchSpec } from "./header-bridge.ts";
 import { fontFamilyStyle } from "./palette.ts";
@@ -103,6 +104,7 @@ function DrawnSheet({
       onRequestClose={onClose}
     >
       <View style={styles.root} testID={testID}>
+        <AndroidSheetHandle />
         <View style={styles.header}>
           <View style={styles.side}>
             {dismiss === "back" && <SheetBackButton onPress={onClose} />}

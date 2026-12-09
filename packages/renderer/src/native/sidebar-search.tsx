@@ -1,5 +1,5 @@
 import { type ReactNode, useMemo } from "react";
-import { Platform, Pressable, StyleSheet, TextInput, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import type { HeaderButtonSpec } from "./header-bridge.ts";
 import { fontFamilyStyle } from "./palette.ts";
 import { type SystemMenuAction, useSystemControls } from "./system-controls.ts";
@@ -49,6 +49,12 @@ const rowStyles = createThemedStyles((colors) =>
       color: colors.foreground,
       ...fontFamilyStyle(colors.fontFamily),
     },
+    pillHint: {
+      flex: 1,
+      fontSize: 16,
+      color: colors.mutedForeground,
+      ...fontFamilyStyle(colors.fontFamily),
+    },
     plus: {
       width: FIELD_HEIGHT,
       height: FIELD_HEIGHT,
@@ -65,10 +71,13 @@ export function SidebarSearchRow({
   placeholder,
   onChangeText,
   createButton,
+  onOpen,
 }: {
   readonly placeholder: string;
   readonly onChangeText: (text: string) => void;
   readonly createButton: HeaderButtonSpec | undefined;
+  /** Android: the pill is a button that opens the full-page search instead of a field that filters in place. */
+  readonly onOpen?: (() => void) | undefined;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
   const theme = useNativeTheme();
@@ -88,7 +97,18 @@ export function SidebarSearchRow({
   const pick = (id: string): void => entries?.find((entry) => entry.key === id)?.onPress();
   return (
     <View style={styles.row} testID="sidebar-search-row">
-      {Platform.OS === "android" ? (
+      {Platform.OS === "android" && onOpen !== undefined ? (
+        <Pressable
+          role="button"
+          testID="sidebar-search"
+          accessibilityLabel={placeholder}
+          onPress={onOpen}
+          style={styles.pill}
+        >
+          <ControlSymbol name="search" size={20} color={theme.mutedForeground} />
+          <Text style={styles.pillHint}>{placeholder}</Text>
+        </Pressable>
+      ) : Platform.OS === "android" ? (
         <View style={styles.pill}>
           <ControlSymbol name="search" size={20} color={theme.mutedForeground} />
           <TextInput
