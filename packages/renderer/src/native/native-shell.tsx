@@ -51,11 +51,6 @@ function isActionFormScreen(app: AppSchema, screenId: string): boolean {
   );
 }
 
-// One declared workspace is no choice: the nav stays unfiltered, as before workspaces existed here.
-function declaresWorkspaceChoice(app: AppSchema): boolean {
-  return (app.workspaces?.length ?? 0) > 1;
-}
-
 function useWorkspaceNavigation(
   app: AppSchema,
   user: NativeAppUser,
@@ -71,10 +66,7 @@ function useWorkspaceNavigation(
   const nodes = useMemo(() => {
     const active = visible.find((workspace) => workspace.definition.id === activeId);
     return resolveNavigation({
-      source: buildNavRegistrySliceForApp(
-        app,
-        declaresWorkspaceChoice(app) ? allowedNavQnsFor(app, active) : undefined,
-      ),
+      source: buildNavRegistrySliceForApp(app, allowedNavQnsFor(app, active)),
       user,
     });
   }, [app, user, visible, activeId]);
