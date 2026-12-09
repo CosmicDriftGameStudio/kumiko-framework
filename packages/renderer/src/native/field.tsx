@@ -75,6 +75,9 @@ const fieldStyles = createThemedStyles((colors) => {
     description: { fontSize: 13, color: colors.mutedForeground, paddingHorizontal: 16, ...font },
     noteBelow: { paddingHorizontal: 16 },
     defaultNote: { fontSize: 13, color: colors.mutedForeground, ...font },
+    // M3 supporting text: bodySmall, 4dp under the outline.
+    defaultNoteOutlined: { fontSize: 12, color: colors.mutedForeground, ...font },
+    fieldOutlined: { gap: 4 },
     groupHeader: { paddingHorizontal: 16 },
     statusPill: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, marginLeft: "auto" },
     statusText: { fontSize: 12, fontWeight: "500", ...font },
@@ -490,7 +493,14 @@ export function NativeField(fieldProps: FieldProps): ReactNode {
       : {
           ...fieldProps,
           fieldAppendix: (
-            <Text testID="config-cascade-default" style={styles.defaultNote}>
+            <Text
+              testID="config-cascade-default"
+              style={
+                isOutlinedOnAndroid(shapeOf(fieldProps), fieldProps.children)
+                  ? styles.defaultNoteOutlined
+                  : styles.defaultNote
+              }
+            >
               {defaultNote}
             </Text>
           ),
@@ -562,7 +572,13 @@ export function NativeField(fieldProps: FieldProps): ReactNode {
   return (
     <FieldLabelContext value={label}>
       <FieldChromeContext value={chrome}>
-        <View ref={groupRef} testID={testId} role="group" {...labelProps} style={styles.field}>
+        <View
+          ref={groupRef}
+          testID={testId}
+          role="group"
+          {...labelProps}
+          style={[styles.field, outlined && styles.fieldOutlined]}
+        >
           <FieldCard field={props} outlined={outlined} position={position}>
             <FieldBody
               field={props}

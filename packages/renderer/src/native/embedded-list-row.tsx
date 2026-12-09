@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { readOnlyCellText } from "../embedded-list-format.ts";
 import type { EmbeddedListColumn } from "../embedded-list-types.ts";
 import { fieldIssueText } from "../field-issue-text.ts";
@@ -110,7 +110,7 @@ export function ListRowButton({
         )}
         <RowIssueText issues={issues} />
       </View>
-      <ControlSymbol name="chevron-right" size={20} />
+      {Platform.OS === "android" ? null : <ControlSymbol name="chevron-right" size={20} />}
     </Pressable>
   );
 }

@@ -47,6 +47,7 @@ export function createFabTargetsOf(button: HeaderButtonSpec | undefined): readon
     key: entry.key,
     label: entry.label,
     subtitle: entry.subtitle,
+    iconKey: entry.iconKey,
     section: entry.section,
     onPress: entry.onPress,
   }));

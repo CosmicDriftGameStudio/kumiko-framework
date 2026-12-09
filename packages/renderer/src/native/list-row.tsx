@@ -285,7 +285,7 @@ function RowContent({
         <StatusTile tone={tile.tone} checked={checked} />
       ) : null}
       <RowText columns={props.columns} row={row} locale={locale} hasTile={tile.drawn} time={time} />
-      {opens ? (
+      {opens && Platform.OS !== "android" ? (
         <View style={styles.trailing}>
           <ControlSymbol name="chevron-right" size={20} />
         </View>

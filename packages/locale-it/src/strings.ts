@@ -1044,6 +1044,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.form.discard.keepEditing": "Continua a modificare",
   "kumiko.form.discard.confirm": "Ignora modifiche",
   "kumiko.form.discard.unsaved": "Modifiche non salvate",
+  "kumiko.form.discard.unsavedBody": "Le tue modifiche andranno perse.",
   "kumiko.field.audio-recorder.start-failed": "Impossibile avviare la registrazione.",
   "kumiko.form.draft.resume-multiple":
     "Sono state trovate più bozze aperte per questo modulo. Quale vuoi riprendere?",

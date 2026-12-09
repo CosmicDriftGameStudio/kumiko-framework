@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { ConfigCascadeLevel } from "@cosmicdrift/kumiko-framework/engine";
 import type { ConfigEditScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactNode } from "react";
@@ -22,6 +22,7 @@ import {
 
 await import("../test-setup/react-native-web-alias.ts");
 const { createNativePrimitives } = await import("../primitives.tsx");
+const { Platform } = await import("react-native");
 
 afterEach(cleanup);
 
@@ -175,5 +176,33 @@ describe("inherited config value in the settings screen", () => {
       "Set for this tenant. Default is Acme.",
       "Set for this tenant. Default is 25.",
     ]);
+  });
+});
+
+describe("inherited config value on Android", () => {
+  const originalOs = Platform.OS;
+  beforeEach(() => Object.defineProperty(Platform, "OS", { value: "android", configurable: true }));
+  afterEach(() => Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true }));
+
+  // The settings list used to wrap its rows in one clipped card with only hairlines between them: the floated
+  // label of an outlined field was cut off and the note under it ran into the next field.
+  test("the default note flows under its field, with no clipping card, absolute position or negative margin around", async () => {
+    render(<Screen dispatcher={dispatcherOf(DEFAULTS)} />);
+
+    const note = await waitFor(() => screen.getByText("Default: Acme"));
+    expect(getComputedStyle(note).fontSize).toBe("12px");
+    const outline = screen.getByTestId("kumiko-edit-siteName-label-outline");
+    for (let node: HTMLElement | null = note; node !== null; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      expect(style.position).not.toBe("absolute");
+      expect(style.overflow).not.toBe("hidden");
+      expect(Number.parseFloat(style.marginTop) || 0).toBeGreaterThanOrEqual(0);
+      expect(Number.parseFloat(style.marginBottom) || 0).toBeGreaterThanOrEqual(0);
+    }
+    // The outlined box ends before the note starts: same field group, box first.
+    expect(outline.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    for (const field of screen.getAllByRole("group")) {
+      expect(getComputedStyle(field).overflow).not.toBe("hidden");
+    }
   });
 });

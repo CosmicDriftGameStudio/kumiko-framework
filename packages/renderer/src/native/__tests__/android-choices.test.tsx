@@ -7,8 +7,9 @@ import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 
-mockSafeAreaContext({ top: 24, left: 0, right: 0, bottom: 0 });
 await import("../test-setup/react-native-web-alias.ts");
+// The alias installs a zero-inset mock itself, so the status-bar inset has to be set after it.
+mockSafeAreaContext({ top: 24, left: 0, right: 0, bottom: 0 });
 const { Platform } = await import("react-native");
 const { NativeInput } = await import("../input.tsx");
 const { NativeField } = await import("../field.tsx");

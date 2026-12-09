@@ -1040,6 +1040,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.form.discard.keepEditing": "Seguir editando",
   "kumiko.form.discard.confirm": "Descartar cambios",
   "kumiko.form.discard.unsaved": "Cambios sin guardar",
+  "kumiko.form.discard.unsavedBody": "Tus cambios se perderán.",
   "kumiko.field.audio-recorder.start-failed": "No se pudo iniciar la grabación.",
   "kumiko.form.draft.resume-multiple":
     "Se encontraron varios borradores abiertos para este formulario. ¿Cuál quieres continuar?",

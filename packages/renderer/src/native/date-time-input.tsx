@@ -143,6 +143,10 @@ function PickerPair({
 }): ReactNode {
   const styles = useThemedStyles(dateTimeStyles);
   const t = useTranslation();
+  const timeOpenRef = useRef<(() => void) | undefined>(undefined);
+  // The time dialog opens in the same tick as the date lands, before this render sees it.
+  const latestValue = useRef(value);
+  latestValue.current = value;
   const label = useContext(FieldLabelContext) ?? "";
   const { DateTimePicker } = useSystemControls();
   if (DateTimePicker === undefined) return null;
@@ -156,14 +160,20 @@ function PickerPair({
         accessibilityLabel={label}
         {...(minimumDate !== undefined && { minimumDate })}
         {...(maximumDate !== undefined && { maximumDate })}
-        onChange={(next) => onPick(withDateOf(value, next))}
+        onChange={(next) => {
+          const withDate = withDateOf(value, next);
+          latestValue.current = withDate;
+          onPick(withDate);
+          if (withTime) timeOpenRef.current?.();
+        }}
       />
       {withTime ? (
         <DateTimePicker
           {...shared}
           mode="time"
+          openRef={timeOpenRef}
           accessibilityLabel={`${label} ${t("kumiko.field.time")}`.trim()}
-          onChange={(next) => onPick(withTimeOf(value, next))}
+          onChange={(next) => onPick(withTimeOf(latestValue.current, next))}
         />
       ) : null}
       {disabled === true || required === true ? null : <ClearButton onClear={onClear} />}

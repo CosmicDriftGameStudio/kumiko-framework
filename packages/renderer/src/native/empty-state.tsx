@@ -19,6 +19,12 @@ const emptyStateStyles = createThemedStyles((colors) => {
       color: colors.foreground,
       ...fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily),
     },
+    titleAndroid: {
+      fontSize: 16,
+      lineHeight: 24,
+      fontWeight: "400",
+      color: colors.mutedForeground,
+    },
     description: { fontSize: 15, textAlign: "center", color: colors.mutedForeground, ...font },
     actions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 8 },
   });
@@ -39,6 +45,7 @@ export function EmptyStateLayout({
   readonly testId?: string | undefined;
 }): ReactNode {
   const styles = useThemedStyles(emptyStateStyles);
+  const android = Platform.OS === "android";
   return (
     <View testID={testId} style={styles.box}>
       <ControlSymbol name={symbol} size={44} />
@@ -46,14 +53,14 @@ export function EmptyStateLayout({
         <Text
           role="heading"
           aria-level={2}
-          style={styles.title}
+          style={[styles.title, android && styles.titleAndroid]}
           testID={testId === undefined ? undefined : `${testId}-title`}
         >
           {title}
         </Text>
       )}
       {description === undefined ? null : asText(description, styles.description)}
-      <PillButtonLookContext value={Platform.OS === "android"}>{children}</PillButtonLookContext>
+      <PillButtonLookContext value={android}>{children}</PillButtonLookContext>
     </View>
   );
 }

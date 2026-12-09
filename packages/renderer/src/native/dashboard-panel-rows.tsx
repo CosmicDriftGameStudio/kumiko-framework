@@ -3,7 +3,7 @@ import type {
   DashboardListPanel,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { dashboardNavigationParts } from "../app/dashboard-navigation-target.ts";
 import {
   labelParamsFrom,
@@ -124,7 +124,7 @@ function GroupRow({
       onPress={onPress}
     >
       {children}
-      <ControlSymbol name="chevron-right" size={18} />
+      {Platform.OS === "android" ? null : <ControlSymbol name="chevron-right" size={18} />}
     </Pressable>
   );
 }

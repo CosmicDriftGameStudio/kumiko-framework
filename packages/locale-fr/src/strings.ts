@@ -1059,6 +1059,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.form.discard.keepEditing": "Continuer à modifier",
   "kumiko.form.discard.confirm": "Ignorer les modifications",
   "kumiko.form.discard.unsaved": "Modifications non enregistrées",
+  "kumiko.form.discard.unsavedBody": "Vos modifications seront perdues.",
   "kumiko.field.audio-recorder.start-failed": "Impossible de démarrer l'enregistrement.",
   "kumiko.form.draft.resume-multiple":
     "Plusieurs brouillons ouverts ont été trouvés pour ce formulaire. Lequel voulez-vous reprendre ?",

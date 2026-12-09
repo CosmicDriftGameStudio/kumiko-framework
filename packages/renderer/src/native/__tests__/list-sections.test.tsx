@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, jest, mock, test } from "bun:test";
 import { act, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
@@ -36,6 +36,12 @@ function sitsOnCard(element: HTMLElement): boolean {
     if (rgbOf(getComputedStyle(node).backgroundColor) === card) return true;
   }
   return false;
+}
+
+function renderedOrder(): string[] {
+  return [...document.querySelectorAll("[data-testid]")]
+    .map((element) => element.getAttribute("data-testid") ?? "")
+    .filter((id) => /^(list-section-[a-z]+|row-l\d)$/.test(id));
 }
 
 const baseProps: DataTableProps = {
@@ -93,10 +99,7 @@ describe("a grouped native list", () => {
       />,
     );
     // The list renders only a window of items, so the fixture stays below it.
-    const order = [...document.querySelectorAll("[data-testid]")]
-      .map((element) => element.getAttribute("data-testid") ?? "")
-      .filter((id) => /^(list-section-[a-z]+|row-l\d)$/.test(id));
-    expect(order).toEqual([
+    expect(renderedOrder()).toEqual([
       "list-section-active",
       "row-l1",
       "row-l2",
@@ -176,8 +179,12 @@ describe("a grouped native list", () => {
     };
     render(<NativeDataTable {...baseProps} columns={[flagColumn]} serverGroups={groups} />);
     expect(within(screen.getByTestId("list-section-yes")).queryByText("true")).toBeNull();
-    within(screen.getByTestId("list-section-yes")).getByText(/Yes/);
-    within(screen.getByTestId("list-section-no")).getByText(/No/);
+    expect(within(screen.getByTestId("list-section-yes")).getByText(/Yes/).textContent).toBe(
+      "Bezahlt: Yes",
+    );
+    expect(within(screen.getByTestId("list-section-no")).getByText(/No/).textContent).toBe(
+      "Bezahlt: No",
+    );
   });
 
   test("a group value its column cannot name falls back to the raw value", () => {
@@ -192,6 +199,31 @@ describe("a grouped native list", () => {
   test("on Android each section is its own card and the headings stay on the page", async () => {
     const original = Platform.OS;
     Object.defineProperty(Platform, "OS", { value: "android", configurable: true });
+    try {
+      const { InsetListContext } = await import("../detail-section-context.ts");
+      render(
+        <InsetListContext value>
+          <NativeDataTable
+            {...groupedProps(
+              owner([
+                group("active", 2, { label: "Laufend" }),
+                group("rest", 4, { label: "Übrige" }),
+              ]),
+            )}
+          />
+        </InsetListContext>,
+      );
+      expect(sitsOnCard(screen.getByTestId("row-l1"))).toBe(true);
+      expect(sitsOnCard(screen.getByTestId("row-l3"))).toBe(true);
+      expect(sitsOnCard(screen.getByTestId("list-section-rest"))).toBe(false);
+    } finally {
+      Object.defineProperty(Platform, "OS", { value: original, configurable: true });
+    }
+  });
+
+  test("on iOS a section's rows sit on a card and its heading does not", async () => {
+    const original = Platform.OS;
+    Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
     try {
       const { InsetListContext } = await import("../detail-section-context.ts");
       render(
@@ -273,9 +305,15 @@ describe("a grouped native list with row actions", () => {
         </SystemControlsContext>,
       );
       fireEvent.click(screen.getAllByTestId("swipe-delete-delete")[0] as HTMLElement);
-      expect(screen.queryByTestId("row-l1")).toBeNull();
-      screen.getByTestId("row-l2");
-      screen.getByTestId("row-l3");
+      expect(renderedOrder()).toEqual([
+        "list-section-active",
+        "row-l2",
+        "list-section-rest",
+        "row-l3",
+        "row-l4",
+        "row-l5",
+        "row-l6",
+      ]);
     });
   });
 
@@ -298,11 +336,16 @@ describe("a grouped native list with row actions", () => {
       );
       expect(screen.queryByTestId("selection-bar")).toBeNull();
       const target = screen.getByTestId("row-l1-open");
-      fireEvent.mouseDown(target);
-      // Pressable's own hold delay is 500 ms.
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 550));
-      });
+      jest.useFakeTimers();
+      try {
+        fireEvent.mouseDown(target);
+        // Pressable's own hold delay is 500 ms.
+        act(() => {
+          jest.advanceTimersByTime(550);
+        });
+      } finally {
+        jest.useRealTimers();
+      }
       fireEvent.mouseUp(target);
       expect(screen.getByTestId("selection-count").textContent).toBe("1 selected");
     });

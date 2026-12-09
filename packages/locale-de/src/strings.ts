@@ -1059,6 +1059,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.form.discard.keepEditing": "Weiter bearbeiten",
   "kumiko.form.discard.confirm": "Änderungen verwerfen",
   "kumiko.form.discard.unsaved": "Änderungen nicht gespeichert",
+  "kumiko.form.discard.unsavedBody": "Deine Änderungen gehen verloren.",
   "kumiko.form.noUnsavedChanges": "Keine ungespeicherten Änderungen",
   "kumiko.form.saved": "Gespeichert",
   "kumiko.form.on-this-page": "Auf dieser Seite",

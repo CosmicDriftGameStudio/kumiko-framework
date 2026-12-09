@@ -70,6 +70,20 @@ const tableStyles = createThemedStyles((colors) => {
     },
     toolbarTitle: { fontSize: 15, fontWeight: "600", color: colors.foreground, ...font },
     emptyCreate: { fontSize: 17, color: colors.primary, ...font },
+    // Without the card around it, a bare label on the page reads as text; Material 3 uses a filled button.
+    emptyCreatePill: {
+      minHeight: 40,
+      paddingHorizontal: 24,
+      borderRadius: 20,
+      justifyContent: "center",
+      backgroundColor: colors.primary,
+    },
+    emptyCreatePillLabel: {
+      fontSize: 14,
+      fontWeight: "500",
+      color: colors.primaryForeground,
+      ...font,
+    },
     note: { fontSize: 13, color: colors.mutedForeground, textAlign: "center", ...font },
   });
 });
@@ -203,8 +217,13 @@ function ListEmpty({
           role="button"
           testID="list-empty-create"
           onPress={() => runCreateAction(create, reportFailure)}
+          style={Platform.OS === "android" ? styles.emptyCreatePill : undefined}
         >
-          <Text style={styles.emptyCreate}>{create.label}</Text>
+          <Text
+            style={Platform.OS === "android" ? styles.emptyCreatePillLabel : styles.emptyCreate}
+          >
+            {create.label}
+          </Text>
         </Pressable>
       )}
     </EmptyStateLayout>
@@ -248,12 +267,14 @@ export function NativeDataTable(props: DataTableProps): ReactNode {
   const toolbarContent = hasToolbar ? (
     <ListToolbar title={toolbarTitle} start={startInList} end={end} />
   ) : undefined;
+  // Android's empty state stands on the page, not on a card, so a toolbar with no rows closes its own card.
+  const emptyOnPage = Platform.OS === "android";
+  const toolbarEdge =
+    (grouped?.sections.length ?? 0) > 0 || (emptyOnPage && rows.length === 0) ? "both" : "top";
   const toolbar =
     sliced && toolbarContent !== undefined ? (
       // A section heading follows the toolbar, so the toolbar's card ends there.
-      <CardSlice edge={(grouped?.sections.length ?? 0) > 0 ? "both" : "top"}>
-        {toolbarContent}
-      </CardSlice>
+      <CardSlice edge={toolbarEdge}>{toolbarContent}</CardSlice>
     ) : (
       toolbarContent
     );
@@ -272,11 +293,12 @@ export function NativeDataTable(props: DataTableProps): ReactNode {
         {toolbar}
       </>
     ),
-    ListEmptyComponent: sliced ? (
-      <CardSlice edge={toolbar === undefined ? "both" : "bottom"}>{empty}</CardSlice>
-    ) : (
-      empty
-    ),
+    ListEmptyComponent:
+      sliced && !emptyOnPage ? (
+        <CardSlice edge={toolbar === undefined ? "both" : "bottom"}>{empty}</CardSlice>
+      ) : (
+        empty
+      ),
     ListFooterComponent: <ListFooter props={props} />,
     onEndReached: reachesEnd ? onReachEnd : undefined,
   } as const;

@@ -258,6 +258,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.form.discard.keepEditing": "Keep Editing",
     "kumiko.form.discard.confirm": "Discard Changes",
     "kumiko.form.discard.unsaved": "Changes not saved",
+    "kumiko.form.discard.unsavedBody": "Your changes will be lost.",
     "kumiko.form.noUnsavedChanges": "No unsaved changes",
     "kumiko.form.saved": "Saved",
     "kumiko.form.discard": "Discard",

@@ -1,6 +1,6 @@
 import type { DashboardStatPanel } from "@cosmicdrift/kumiko-framework/ui-types";
 import { type ReactNode, useEffect } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { countedLabelOf } from "../app/counted-label.ts";
 import { dashboardNavigationParts } from "../app/dashboard-navigation-target.ts";
 import type { ScreenParams } from "../app/dashboard-panel-payload.ts";
@@ -156,7 +156,9 @@ function StatCard({
           <Text style={styles.label} numberOfLines={2}>
             {label}
           </Text>
-          {linked ? <ControlSymbol name="chevron-right" size={13} /> : null}
+          {linked && Platform.OS !== "android" ? (
+            <ControlSymbol name="chevron-right" size={13} />
+          ) : null}
         </View>
         {subText === undefined ? null : <Text style={styles.sub}>{subText}</Text>}
       </View>

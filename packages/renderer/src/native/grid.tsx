@@ -123,6 +123,10 @@ export function NativeGrid({
         </LegendRows>
       </View>
     );
+  } else if (list && Platform.OS === "android") {
+    // Outlined fields float their label above their own top edge and carry a note below: a clipped card with
+    // hairlines would cut the label and let the note run into the next field.
+    body = <FieldGroupStack gap={STACK_GAP}>{children}</FieldGroupStack>;
   } else if (list) {
     body = (
       <View style={styles.card}>

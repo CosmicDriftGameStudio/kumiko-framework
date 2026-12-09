@@ -18,6 +18,7 @@ export function useDiscardQuestion(): (onDiscard: () => void, onSave?: () => voi
     if (Platform.OS === "android" && onSave !== undefined) {
       showAndroidDialog({
         title: t("kumiko.form.discard.unsaved"),
+        message: t("kumiko.form.discard.unsavedBody"),
         buttons: [
           { text: t("kumiko.actions.cancel"), style: "cancel" },
           { text: t("kumiko.form.discard"), style: "destructive", onPress: onDiscard },

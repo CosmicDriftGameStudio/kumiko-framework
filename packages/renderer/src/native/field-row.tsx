@@ -91,11 +91,11 @@ export function FieldRow({
 export function useInputPlaceholder(explicit: string | undefined): string | undefined {
   const chrome = useFieldChrome();
   const t = useOptionalTranslation();
-  if (chrome?.outlined === true) return explicit ?? chrome.placeholder;
-  if (chrome?.shape === "area") return explicit ?? chrome.placeholder;
+  if (chrome?.outlined === true) return explicit;
+  if (chrome?.shape === "area") return explicit;
   if (chrome?.shape === "line") {
     const required = chrome.required ? t?.("kumiko.field.required-placeholder") : undefined;
-    return explicit ?? chrome.placeholder ?? required;
+    return explicit ?? required;
   }
   return explicit;
 }

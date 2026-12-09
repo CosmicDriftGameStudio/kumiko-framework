@@ -37,8 +37,6 @@ export type FieldChrome = {
   readonly hasError: boolean;
   /** Android: the control is a Material outlined text field instead of a grouped row. */
   readonly outlined?: boolean;
-  /** What an empty value reads when it inherits: the grey placeholder in the value area. */
-  readonly placeholder?: string;
   /** The row's name carries the "changed" marker, so a changed field keeps its row form. */
   readonly changed?: { readonly testId: string | undefined };
 };

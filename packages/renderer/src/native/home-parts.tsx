@@ -1,5 +1,5 @@
 import { createContext, type ReactNode, useContext, useEffect, useRef } from "react";
-import { type HostInstance, Pressable, StyleSheet, Text, View } from "react-native";
+import { type HostInstance, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useListTotal } from "../app/use-list-total.ts";
 import { useQuery } from "../hooks/use-query.ts";
 import { lastSegment } from "../index.ts";
@@ -144,7 +144,9 @@ export function Row({
         {label}
       </Text>
       <SelectedRowContext value={onAccent}>{trailing}</SelectedRowContext>
-      {chevron ? <ControlSymbol name="chevron-right" size={18} /> : null}
+      {chevron && Platform.OS !== "android" ? (
+        <ControlSymbol name="chevron-right" size={18} />
+      ) : null}
     </Pressable>
   );
 }
