@@ -66,8 +66,36 @@ describe("CheckoutConsentDialog for a charge without redirect", () => {
       consentTextVersion: "v-en",
       locale: "en",
     });
-    expect((screen.getByTestId("checkout-consent-order") as HTMLButtonElement).disabled).toBe(
-      false,
+  });
+
+  test("clears both consent boxes after a successful charge, so a second charge needs a fresh consent", async () => {
+    const onOrder = mock(async (_consent: CheckoutConsentPayload | undefined) => ({
+      isSuccess: true as const,
+      data: { consentId: "c-1" },
+    }));
+    const onOrdered = mock(() => {});
+    render(
+      <Wrapper>
+        <CheckoutConsentDialog
+          open
+          onOpenChange={() => {}}
+          planName="Additional app"
+          price={{ amount: "$5.00" }}
+          consumerProtection={consumerProtection}
+          onOrder={onOrder}
+          onOrdered={onOrdered}
+          onConsentTextOutdated={() => {}}
+        />
+      </Wrapper>,
     );
+
+    fireEvent.click(screen.getByLabelText("EN early"));
+    fireEvent.click(screen.getByLabelText("EN loss"));
+    fireEvent.click(screen.getByTestId("checkout-consent-order"));
+    await waitFor(() => expect(onOrdered).toHaveBeenCalledTimes(1));
+
+    expect(screen.getByLabelText("EN early").getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByLabelText("EN loss").getAttribute("aria-checked")).toBe("false");
+    expect((screen.getByTestId("checkout-consent-order") as HTMLButtonElement).disabled).toBe(true);
   });
 });

@@ -2,7 +2,8 @@ import type { TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import type { CapLimitContext } from "../cap-counter/index.ts";
 
-// "cents" are EUR minor units and render as a euro amount (e.g. "12,34 €").
+/** "cents" are EUR minor units and always render as a euro amount (e.g. "12,34 €"); caps in another
+ *  currency are not supported. */
 export type CapUnit = "count" | "mb" | "tokens" | "cents";
 
 // Closed vocabulary for the dashboard cards' icon chip — cap-cards-panel.tsx

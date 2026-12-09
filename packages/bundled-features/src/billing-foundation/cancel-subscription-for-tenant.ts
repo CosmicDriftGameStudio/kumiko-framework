@@ -1,15 +1,19 @@
+/// <reference types="temporal-polyfill/global" preserve="true" />
+
 import type { HandlerContext } from "@cosmicdrift/kumiko-framework/engine";
 import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
 import { assertBillingEnabled, findProviderPlugin } from "./checkout-core.ts";
 import { withProviderCallTimeout } from "./consumer-protection/termination-provider-timeout.ts";
 import { getSubscriptionForTenant, subscriptionReaderFor } from "./get-subscription-for-tenant.ts";
-import { isTerminalSubscriptionStatus, type SubscriptionCancelTiming } from "./web/constants.ts";
+import { isSubscriptionBlockingCheckout, type SubscriptionCancelTiming } from "./web/constants.ts";
 
 export type CancelSubscriptionForTenantInput = {
   /** The tenant whose subscription ends. A foreign tenant only works in a handler whose feature
    *  calls `r.systemScope()`; elsewhere it throws. That handler's access rule decides who may do it. */
   readonly tenantId: string;
   readonly when: SubscriptionCancelTiming;
+  /** Clock for the stale-`incomplete` cutoff; defaults to the current time. */
+  readonly now?: Temporal.Instant;
 };
 
 export type CancelSubscriptionForTenantResult =
@@ -29,7 +33,8 @@ export async function cancelSubscriptionForTenant(
     input.tenantId,
   );
   if (!subscription) return { cancelled: false, reason: "no_subscription" };
-  if (isTerminalSubscriptionStatus(subscription.status)) {
+  // A stale `incomplete` row is already expired at the provider, like a canceled one.
+  if (!isSubscriptionBlockingCheckout(subscription, input.now ?? Temporal.Now.instant())) {
     return { cancelled: false, reason: "already_canceled" };
   }
   const provider = findProviderPlugin(ctx, subscription.providerName);
@@ -39,11 +44,20 @@ export async function cancelSubscriptionForTenant(
     });
   }
   await assertBillingEnabled(ctx, provider.plugin, "cancel-subscription-for-tenant");
-  await withProviderCallTimeout(
-    provider.plugin.cancelSubscription(ctx, {
-      providerSubscriptionId: subscription.providerSubscriptionId,
-      when: input.when,
-    }),
-  );
+  try {
+    await withProviderCallTimeout(
+      provider.plugin.cancelSubscription(ctx, {
+        providerSubscriptionId: subscription.providerSubscriptionId,
+        when: input.when,
+      }),
+    );
+  } catch (error) {
+    ctx.obs.log.warn(
+      `[billing-foundation:cancel-subscription-for-tenant] provider cancel failed for tenant ${input.tenantId}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    throw new UnprocessableError("provider_cancel_failed", {
+      message: `subscription-foundation: provider "${subscription.providerName}" could not cancel the subscription`,
+    });
+  }
   return { cancelled: true };
 }

@@ -26,6 +26,7 @@ import {
   unsafeCreateEntityTable,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import Stripe from "stripe";
 import * as z from "zod";
 import {
@@ -61,6 +62,7 @@ type RecordedRequest = {
   readonly form: Record<string, string>;
 };
 const recorded: RecordedRequest[] = [];
+const failingCancelTenants = new Set<number>();
 
 const subscriptionIdOf = (tenantNumber: number) => `sub_quantities_${tenantNumber}`;
 
@@ -80,6 +82,15 @@ const fixtureApi = Bun.serve({
     if (request.method !== "GET")
       recorded.push({ method: request.method, path: url.pathname, form });
     const subscriptionId = SUBSCRIPTION_PATH.exec(url.pathname)?.[1];
+    const failsCancel = [...failingCancelTenants].some(
+      (tenantNumber) => subscriptionId === subscriptionIdOf(tenantNumber),
+    );
+    if (failsCancel && request.method === "DELETE") {
+      return Response.json(
+        { error: { type: "api_error", message: "cancel failed" } },
+        { status: 500 },
+      );
+    }
     if (subscriptionId) {
       return Response.json({
         id: subscriptionId,
@@ -153,12 +164,21 @@ const systemAppFeature = defineFeature("quantities-system-app", (r) => {
 function cancelForTenantHandler(roles: readonly string[]) {
   return defineWriteHandler({
     name: "cancel-for-tenant",
-    schema: z.object({ tenantId: z.string() }),
+    schema: z.object({
+      tenantId: z.string(),
+      when: z
+        .enum([SubscriptionCancelTimings.immediately, SubscriptionCancelTimings.periodEnd])
+        .optional(),
+      hoursFromNow: z.number().optional(),
+    }),
     access: { roles },
     handler: async (event, ctx) => {
       const result = await cancelSubscriptionForTenant(ctx, {
         tenantId: event.payload.tenantId,
-        when: SubscriptionCancelTimings.immediately,
+        when: event.payload.when ?? SubscriptionCancelTimings.immediately,
+        ...(event.payload.hoursFromNow !== undefined && {
+          now: Temporal.Now.instant().add({ hours: event.payload.hoursFromNow }),
+        }),
       });
       return { isSuccess: true as const, data: result };
     },
@@ -467,6 +487,87 @@ describe("quantity positions on a Stripe subscription", () => {
     expect(recorded).toHaveLength(0);
   });
 
+  test("cancelSubscriptionForTenant with period-end updates the subscription to cancel at period end instead of deleting it", async () => {
+    await postSubscriptionCreated(7015);
+    recorded.length = 0;
+    const result = await stack.http.writeOk(
+      "cancel-system-app:write:cancel-for-tenant",
+      { tenantId: testTenantId(7015), when: SubscriptionCancelTimings.periodEnd },
+      createTestUser({ id: 9006, tenantId: SYSTEM_TENANT_ID, roles: ["SystemAdmin"] }),
+    );
+    expect(result).toEqual({ cancelled: true });
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]?.method).toBe("POST");
+    expect(recorded[0]?.path).toBe(`/v1/subscriptions/${subscriptionIdOf(7015)}`);
+    expect(recorded[0]?.form).toEqual({ cancel_at_period_end: "true" });
+  });
+
+  test("a tenant admin cancels the own tenant's subscription through a handler without system scope", async () => {
+    await postSubscriptionCreated(7016);
+    recorded.length = 0;
+    const result = await stack.http.writeOk(
+      "cancel-app:write:cancel-for-tenant",
+      { tenantId: testTenantId(7016) },
+      admin(7016),
+    );
+    expect(result).toEqual({ cancelled: true });
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]?.method).toBe("DELETE");
+    expect(recorded[0]?.path).toBe(`/v1/subscriptions/${subscriptionIdOf(7016)}`);
+  });
+
+  test("a fresh incomplete subscription is still cancelled at the provider, a stale one counts as already canceled without a provider call", async () => {
+    await openSubscriptionCheckout(ledgerWriteAs(stack, testTenantId(7017)), {
+      providerName: "stripe",
+      providerSubscriptionId: subscriptionIdOf(7017),
+      priceId: PLAN_PRICE,
+    });
+    const posted = await postSubscriptionEvent(7017, {
+      type: "customer.subscription.created",
+      status: "incomplete",
+    });
+    expect(posted.status).toBe(200);
+    expect((await subscriptionRowOf(7017))?.["status"]).toBe("incomplete");
+    const systemAdmin = createTestUser({
+      id: 9007,
+      tenantId: SYSTEM_TENANT_ID,
+      roles: ["SystemAdmin"],
+    });
+
+    recorded.length = 0;
+    const stale = await stack.http.writeOk(
+      "cancel-system-app:write:cancel-for-tenant",
+      { tenantId: testTenantId(7017), hoursFromNow: 48 },
+      systemAdmin,
+    );
+    expect(stale).toEqual({ cancelled: false, reason: "already_canceled" });
+    expect(recorded).toHaveLength(0);
+
+    const fresh = await stack.http.writeOk(
+      "cancel-system-app:write:cancel-for-tenant",
+      { tenantId: testTenantId(7017) },
+      systemAdmin,
+    );
+    expect(fresh).toEqual({ cancelled: true });
+    expect(recorded).toHaveLength(1);
+  });
+
+  test("a provider failure while cancelling answers 422 provider_cancel_failed instead of an untyped 500", async () => {
+    await postSubscriptionCreated(7018);
+    failingCancelTenants.add(7018);
+    try {
+      const error = await stack.http.writeErr(
+        "cancel-system-app:write:cancel-for-tenant",
+        { tenantId: testTenantId(7018) },
+        createTestUser({ id: 9008, tenantId: SYSTEM_TENANT_ID, roles: ["SystemAdmin"] }),
+      );
+      expect(error.httpStatus).toBe(422);
+      expect(error.details).toMatchObject({ reason: "provider_cancel_failed" });
+    } finally {
+      failingCancelTenants.delete(7018);
+    }
+  });
+
   test("cancelSubscriptionForTenant for a foreign tenant from a handler without system scope is refused", async () => {
     await postSubscriptionCreated(7013);
     recorded.length = 0;
@@ -505,5 +606,24 @@ describe("quantity positions on a Stripe subscription", () => {
       "automatic_tax[enabled]": "true",
       "tax_id_collection[enabled]": "true",
     });
+  });
+
+  test("checkout with more lineItems than fit next to the plan position answers 422 without a Stripe call", async () => {
+    recorded.length = 0;
+    const lineItems = Array.from({ length: 20 }, () => ({ priceId: SEAT_PRICE, quantity: 1 }));
+    const error = await stack.http.writeErr(
+      "billing-foundation:write:create-checkout-session",
+      {
+        providerName: "stripe",
+        priceId: PLAN_PRICE,
+        successUrl: `${BASE_URL}/ok`,
+        cancelUrl: `${BASE_URL}/cancel`,
+        lineItems,
+      },
+      admin(7019),
+    );
+    expect(error.httpStatus).toBe(422);
+    expect(error.details).toMatchObject({ reason: "too_many_line_items" });
+    expect(recorded).toHaveLength(0);
   });
 });
