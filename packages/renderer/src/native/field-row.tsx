@@ -24,6 +24,13 @@ export const fieldRowStyles = createThemedStyles((colors) => {
       color: colors.foreground,
       ...font,
     },
+    labelWithSymbol: {
+      flexDirection: "row",
+      alignItems: "center",
+      flexShrink: 0,
+      maxWidth: "55%",
+      gap: 8,
+    },
     labelError: { color: colors.destructive },
     changed: { fontSize: 12, color: colors.statusActive, ...font },
     locked: { flex: 1, fontSize: FIELD_FONT_SIZE, color: colors.mutedForeground, ...font },
@@ -71,9 +78,12 @@ export function FieldRowLabel({
 export function FieldRow({
   chrome,
   onLabelPress,
+  leading,
   children,
 }: {
   readonly chrome: FieldChrome;
+  /** Symbol before the name, as in the iOS Settings rows. */
+  readonly leading?: ReactNode;
   /** A tap on the name acts on the control, like a system form row. */
   readonly onLabelPress?: (() => void) | undefined;
   readonly children: ReactNode;
@@ -81,7 +91,14 @@ export function FieldRow({
   const styles = useThemedStyles(fieldRowStyles);
   return (
     <View style={styles.row}>
-      <FieldRowLabel chrome={chrome} onPress={onLabelPress} />
+      {leading === null || leading === undefined ? (
+        <FieldRowLabel chrome={chrome} onPress={onLabelPress} />
+      ) : (
+        <View style={styles.labelWithSymbol}>
+          {leading}
+          <FieldRowLabel chrome={chrome} onPress={onLabelPress} />
+        </View>
+      )}
       <View style={styles.value}>{children}</View>
     </View>
   );

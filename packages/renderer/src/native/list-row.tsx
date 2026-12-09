@@ -461,6 +461,12 @@ function RowBody({
   );
 }
 
+// Android has no hold menu (a long press starts the selection), so its "⋮" also sits on rows that open a detail page; it hides while selecting.
+function showsRowMenu(hasDetailOpener: boolean, selecting: boolean): boolean {
+  if (Platform.OS === "android") return !selecting;
+  return !hasDetailOpener;
+}
+
 function RowTail({
   rowTestId,
   title,
@@ -468,6 +474,7 @@ function RowTail({
   actions,
   hasUnrunnable,
   hasDetailOpener,
+  selecting,
   ruleAt,
   tileDrawn,
 }: {
@@ -477,6 +484,7 @@ function RowTail({
   readonly actions: readonly DataTableRowAction[];
   readonly hasUnrunnable: boolean;
   readonly hasDetailOpener: boolean;
+  readonly selecting: boolean;
   readonly ruleAt: "top" | "bottom" | undefined;
   readonly tileDrawn: boolean;
 }): ReactNode {
@@ -484,7 +492,7 @@ function RowTail({
   return (
     <>
       {hasUnrunnable && <TypeToConfirmGap />}
-      {!hasDetailOpener && actions.length > 0 && (
+      {actions.length > 0 && showsRowMenu(hasDetailOpener, selecting) && (
         <RowMenu title={title} row={row} actions={actions} testId={rowTestId} />
       )}
       {ruleAt === undefined ? null : (
@@ -592,6 +600,7 @@ export function ListRow({
             actions={actions}
             hasUnrunnable={hasUnrunnable}
             hasDetailOpener={detailOpener !== undefined}
+            selecting={selecting}
             ruleAt={ruleSideOf(first, last)}
             tileDrawn={tile.drawn}
           />

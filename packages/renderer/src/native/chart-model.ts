@@ -1,5 +1,6 @@
 import type { DashboardChartSpec } from "@cosmicdrift/kumiko-framework/ui-types";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
+import { pointsWithin, rangeWindow } from "../app/chart-window.ts";
 import type { NativeTheme } from "./palette.ts";
 import { type NativeToneName, toneFill } from "./tone-colors.ts";
 
@@ -33,6 +34,7 @@ export type ChartData = {
   readonly rows: readonly ChartRow[];
   readonly windowStartMs: number | undefined;
   readonly windowEndMs: number | undefined;
+  readonly todayMs: number | undefined;
 };
 
 function isChartPoint(value: unknown): value is ChartPoint {
@@ -92,7 +94,13 @@ export type Translate = (key: string) => string;
 
 export function readChartData(data: unknown, panelLabel: string, translate: Translate): ChartData {
   if (!isPlainObject(data)) {
-    return { series: [], rows: [], windowStartMs: undefined, windowEndMs: undefined };
+    return {
+      series: [],
+      rows: [],
+      windowStartMs: undefined,
+      windowEndMs: undefined,
+      todayMs: undefined,
+    };
   }
   const listed = seriesOf(data["series"], panelLabel, translate);
   // A plain bar or line chart ships `points` without `series`.
@@ -110,6 +118,7 @@ export function readChartData(data: unknown, panelLabel: string, translate: Tran
     rows: rowsOf(data["rows"], translate),
     windowStartMs: typeof data["windowStartMs"] === "number" ? data["windowStartMs"] : undefined,
     windowEndMs: typeof data["windowEndMs"] === "number" ? data["windowEndMs"] : undefined,
+    todayMs: typeof data["todayMs"] === "number" ? data["todayMs"] : undefined,
   };
 }
 
@@ -130,6 +139,20 @@ export function withinDays(
   if (times.length === 0) return [...series];
   const earliestExcludedMs = Math.max(...times) - days * DAY_MS;
   return series.map((s) => ({ ...s, points: s.points.filter((p) => p.atMs > earliestExcludedMs) }));
+}
+
+/** Same window as the web stacked-area range: `months` anchored at today (or the last point), pulled back to the data. */
+export function withinMonths(
+  series: readonly ChartSeries[],
+  months: number,
+  todayMs: number | undefined,
+): ChartSeries[] {
+  const times = series.flatMap((s) => s.points.map((p) => p.atMs));
+  if (times.length === 0) return [...series];
+  const firstMs = Math.min(...times);
+  const lastMs = Math.max(...times);
+  const window = rangeWindow(months, todayMs ?? lastMs, firstMs, lastMs);
+  return series.map((s) => ({ ...s, points: pointsWithin(s.points, window) }));
 }
 
 export type Bucket = {

@@ -14,6 +14,7 @@ import {
   readChartData,
   seriesColorOf,
   withinDays,
+  withinMonths,
 } from "./chart-model.ts";
 import { useNativeDashboardFormats } from "./dashboard-format.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
@@ -98,11 +99,19 @@ export function NativeChart({ spec, data, label, testId }: ChartProps): ReactNod
   const formats = useNativeDashboardFormats();
   const [rangeValue, setRangeValue] = useState(spec.ranges?.default);
   const readData = readChartData(data, label, translate);
-  const rangeDays = spec.ranges?.options.find((option) => option.value === rangeValue)?.days;
-  const visible: ChartData = { ...readData, series: withinDays(readData.series, rangeDays) };
+  const rangeOption = spec.ranges?.options.find((option) => option.value === rangeValue);
+  const rangeDays = rangeOption?.days;
+  const rangeMonths = rangeOption?.months;
+  const visible: ChartData = {
+    ...readData,
+    series:
+      rangeMonths === undefined
+        ? withinDays(readData.series, rangeDays)
+        : withinMonths(readData.series, rangeMonths, readData.todayMs),
+  };
   const formatValue = (value: number): string => formats.formatStatValue(value, spec.valueFormat);
 
-  if (isChartEmpty(spec, visible) && rangeDays === undefined) {
+  if (isChartEmpty(spec, visible) && rangeDays === undefined && rangeMonths === undefined) {
     return <Text style={styles.empty}>{translate("kumiko.list.no-entries")}</Text>;
   }
   const summary = chartSummary(spec, visible, label, formatValue, formats.formatMedium);

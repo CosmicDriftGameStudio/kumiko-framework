@@ -1659,6 +1659,33 @@ type SystemReferenceLabel = {
 };
 ```
 
+## packages/renderer/src/app/chart-window.ts
+
+```ts
+type StackedAreaDateFormat = "day" | "month";
+type StackedAreaInitialWindow = "default-range" | "from-today";
+type StackedAreaRangeOption = {
+  value: string;
+  label: string; // Translated by the caller.
+  months?: number; // Window length in months; omitted shows the full window.
+  days?: number; // Timeseries only: window length in days ending at the last point.
+};
+type StackedAreaWindowSelection =
+  | {
+    kind: "range";
+    value: string;
+  }
+  | {
+    kind: "brush";
+    startMs: number;
+    endMs: number;
+  }
+  | {
+    kind: "from-today";
+  }
+;
+```
+
 ## packages/renderer/src/app/client-actions.tsx
 
 ```ts
@@ -3161,33 +3188,6 @@ interface AiTextFieldBaseProps {
 type ChartTone = "positive" | "negative" | "active" | "neutral";
 type ColorMap = Readonly<Record<string, string>>; // Key -> raw CSS color; wins over the tone map.
 type ToneMap = Readonly<Record<string, ChartTone>>;
-```
-
-## packages/renderer/src/web/widgets/chart-window.ts
-
-```ts
-type StackedAreaDateFormat = "day" | "month";
-type StackedAreaInitialWindow = "default-range" | "from-today";
-type StackedAreaRangeOption = {
-  value: string;
-  label: string; // Translated by the caller.
-  months?: number; // Window length in months; omitted shows the full window.
-  days?: number; // Timeseries only: window length in days ending at the last point.
-};
-type StackedAreaWindowSelection =
-  | {
-    kind: "range";
-    value: string;
-  }
-  | {
-    kind: "brush";
-    startMs: number;
-    endMs: number;
-  }
-  | {
-    kind: "from-today";
-  }
-;
 ```
 
 ## packages/renderer/src/web/widgets/charts.tsx

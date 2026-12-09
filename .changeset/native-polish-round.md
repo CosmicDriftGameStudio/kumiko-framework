@@ -21,3 +21,10 @@ type: fix
 title: Native lists, files, forms and account polish
 detail: Android list rows keep end padding and filter chips sit on the page with tonal selection. Audio rows show "–" until the duration is known and drop the chevron; opening a file shows a spinner. Multi-line required fields use the same placeholder as single-line ones. Signing out asks first ("Sign out?" in all bundled languages); Android outlined fields with a leading icon float their label correctly and drawn sheets keep clear of the status bar. Navigating with a qualified screen id opens the screen natively, as on the web.
 -->
+
+<!-- kumiko-changes
+feature: renderer
+type: fix
+title: Native list rows offer their actions on both platforms
+detail: iOS lists no longer show a floating create button under the bottom search; New stays in the navigation bar. Android rows with actions get a trailing more-actions button that opens the row menu, while long press keeps starting selection. Chart range buttons apply month windows like the web, and iOS field symbols sit before the label.
+-->

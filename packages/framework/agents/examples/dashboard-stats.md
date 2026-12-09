@@ -150,6 +150,21 @@ describe("ticket:stats", () => {
   });
 });
 
+describe("panel icon keys", () => {
+  test("the stat-group and the list panel carry an icon key, and the list panel's query answers over HTTP", async () => {
+    const screen = ticketFeature.screens["ticket-dashboard"];
+    if (screen?.type !== "dashboard") throw new Error("ticket-dashboard is not a dashboard screen");
+    const group = screen.panels.find((panel) => panel.kind === "stat-group");
+    const recent = screen.panels.find((panel) => panel.kind === "list");
+    if (group?.kind !== "stat-group" || recent?.kind !== "list") throw new Error("panels missing");
+    expect(group.iconKey).toBe("clipboard-list");
+    expect(recent.iconKey).toBe("list");
+
+    const result = await stack.http.queryOk<{ rows: unknown[] }>(recent.query, {}, admin);
+    expect(Array.isArray(result.rows)).toBe(true);
+  });
+});
+
 describe("overview dashboard", () => {
   test("overview: every panel's resultField is a field of the one overview answer over HTTP", async () => {
     const screen = ticketFeature.screens["ticket-overview"];
@@ -363,6 +378,8 @@ export const ticketFeature = defineFeature("tickets", (r) => {
         kind: "stat-group",
         id: "by-status",
         label: "tickets.dashboard.group",
+        // Neutral icon key: the web strip draws it on the phone, a native shell beside the heading.
+        iconKey: "clipboard-list",
         stats: [
           {
             kind: "stat",
@@ -405,6 +422,7 @@ export const ticketFeature = defineFeature("tickets", (r) => {
         id: "recent",
         // The title takes its total from the query answer, like the quota panel's month.
         label: "tickets.dashboard.recent-total",
+        iconKey: "list",
         labelParams: { total: "total" },
         query: "tickets:query:ticket:recent",
         // `badgeIcon: "sparkles"` draws an AI-prepared value as the soft blue AI pill with an icon.

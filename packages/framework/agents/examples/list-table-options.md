@@ -659,6 +659,32 @@ describe("list-table-options recipe", () => {
     ).toThrow(/sends field "owner"/);
   });
 
+  test("the set-status form words its empty status choice and shows the statuses as select columns", () => {
+    const feature = createTaskBoardFeature();
+    const screen = createRegistry([feature]).getScreen("task-board:screen:task-set-status");
+    if (screen?.type !== "actionForm") throw new Error("expected actionForm");
+    const section = screen.layout.sections[0];
+    const statusSpec =
+      section && "fields" in section
+        ? section.fields.find((spec) => typeof spec !== "string" && spec.field === "status")
+        : undefined;
+    expect(statusSpec).toEqual({
+      field: "status",
+      emptyLabel: "task-board:set-status.status-empty",
+    });
+    const columns = screen.preview?.list?.columns ?? [];
+    for (const field of ["before", "after"]) {
+      const column = columns.find((candidate) => candidate.field === field);
+      expect(column?.type).toBe("select");
+      expect(column?.options?.map((option) => option.value)).toEqual([
+        "open",
+        "inProgress",
+        "blocked",
+        "done",
+      ]);
+    }
+  });
+
   test("the status link form keeps its link prefill and i18n-key fact on the registered screen", () => {
     const feature = createTaskBoardFeature();
     expect(() => validateBoot([feature])).not.toThrow();
@@ -881,6 +907,7 @@ import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seed
 import { MAX_BULK_SELECTION } from "@cosmicdrift/kumiko-framework/ui-types";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createTaskBoardFeature } from "../feature";
+import { TASK_STATUS_PREVIEW_OPTIONS } from "../screens";
 
 type ListAggregateResult = {
   readonly groups: readonly { key: unknown; count: number; measures: readonly unknown[] }[];
@@ -1060,6 +1087,29 @@ describe("form bulk action handler", () => {
     });
   });
 
+  test("every status the preview answers has an option in its select columns", async () => {
+    const created = await Promise.all(
+      ["open", "inProgress", "blocked", "done"].map((status) =>
+        stack.http.writeOk<{ data: { id: string } }>(
+          "task-board:write:task:create",
+          { title: `Select ${status}`, status },
+          user,
+        ),
+      ),
+    );
+    const preview = await stack.http.queryOk<{ tasks: { before: string; after: string }[] }>(
+      "task-board:query:task:set-status-preview",
+      { taskIds: created.map((task) => task.data.id), status: "done" },
+      user,
+    );
+    const optionValues = TASK_STATUS_PREVIEW_OPTIONS.map((option) => option.value);
+    expect(preview.tasks.map((row) => row.before).sort()).toEqual([...optionValues].sort());
+    for (const row of preview.tasks) {
+      expect(optionValues).toContain(row.before);
+      expect(optionValues).toContain(row.after);
+    }
+  });
+
   test("an unknown id fails the whole write and a list above the cap is rejected", async () => {
     const unknown = await stack.http.write(
       "task-board:write:task:set-status",
@@ -1212,6 +1262,7 @@ export function createTaskBoardFeature(
         "screen:task-workload.title": { en: "Workload" },
         "screen:task-edit.title": { en: "Task" },
         "screen:task-set-status.title": { en: "Set status" },
+        "task-board:set-status.status-empty": { en: "Choose a status" },
         "screen:task-status-link.title": { en: "Set status" },
         "task-board:bulk.delete.confirm": {
           en: "Delete the selected tasks? They move to the trash.",
@@ -1629,6 +1680,17 @@ export const taskWorkloadScreen: ScreenDefinition = {
   },
 };
 
+export const TASK_STATUS_PREVIEW_OPTIONS = [
+  { value: "open", label: "task-board:entity:task:field:status:option:open", tone: "neutral" },
+  {
+    value: "inProgress",
+    label: "task-board:entity:task:field:status:option:inProgress",
+    tone: "accent",
+  },
+  { value: "blocked", label: "task-board:entity:task:field:status:option:blocked", tone: "warn" },
+  { value: "done", label: "task-board:entity:task:field:status:option:done", tone: "ok" },
+] as const;
+
 export const taskSetStatusScreen: ScreenDefinition = {
   id: "task-set-status",
   type: "actionForm",
@@ -1645,7 +1707,18 @@ export const taskSetStatusScreen: ScreenDefinition = {
     }),
     note: createTextField({ personal: false, reason: "is_business_data" }),
   },
-  layout: { sections: [{ fields: ["taskIds", "status", "note"] }] },
+  // `emptyLabel` words the empty choice ("nothing chosen yet") instead of the renderer's default.
+  layout: {
+    sections: [
+      {
+        fields: [
+          "taskIds",
+          { field: "status", emptyLabel: "task-board:set-status.status-empty" },
+          "note",
+        ],
+      },
+    ],
+  },
   // Which tasks change and from what to what, shown before the user submits.
   preview: {
     query: "task-board:query:task:set-status-preview",
@@ -1656,8 +1729,15 @@ export const taskSetStatusScreen: ScreenDefinition = {
       field: "tasks",
       columns: [
         { field: "title", label: "Task" },
-        { field: "before", label: "Now" },
-        { field: "after", label: "New" },
+        // A `select` column shows the raw status key as its translated label, with a tone pill
+        // where the surface has one (the query answers the keys, not the labels).
+        {
+          field: "before",
+          label: "Now",
+          type: "select",
+          options: TASK_STATUS_PREVIEW_OPTIONS,
+        },
+        { field: "after", label: "New", type: "select", options: TASK_STATUS_PREVIEW_OPTIONS },
         // Phone card: the estimate is the card's key figure (bold, rule above) and drops out at 0 h;
         // the table keeps every value so its columns stay aligned.
         {

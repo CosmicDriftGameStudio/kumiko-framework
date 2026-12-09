@@ -3,6 +3,13 @@
 // Catalog: docs.kumiko.rocks → Guides → Widgets; visual overview in the
 // styleguide sample.
 
+export type {
+  StackedAreaDateFormat,
+  StackedAreaInitialWindow,
+  StackedAreaRangeOption,
+  StackedAreaRanges,
+  StackedAreaWindowSelection,
+} from "../../app/chart-window.ts";
 export type { AiTextEndAction } from "./ai-text-end-action.tsx";
 export {
   AiTextArea,
@@ -13,13 +20,6 @@ export {
 export { AttachmentCard } from "./attachment-card.tsx";
 export { AttachmentChip } from "./attachment-chip.tsx";
 export { niceTicks } from "./chart-scale.ts";
-export type {
-  StackedAreaDateFormat,
-  StackedAreaInitialWindow,
-  StackedAreaRangeOption,
-  StackedAreaRanges,
-  StackedAreaWindowSelection,
-} from "./chart-window.ts";
 export {
   type ChartLine,
   type ChartMarker,

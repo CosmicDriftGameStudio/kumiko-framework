@@ -1,8 +1,8 @@
 import type { PointerEvent, ReactNode } from "react";
+import { bucketIndexAtFraction } from "../../app/chart-window.ts";
 import { cn } from "../lib/cn.ts";
 import { chartColor, percent, valueAt } from "./chart-data.ts";
 import { ChartSwatch, type ChartSwatchKind } from "./chart-parts.tsx";
-import { bucketIndexAtFraction } from "./chart-window.ts";
 import { STACKED_AREA_PLOT_HEIGHT_CLASS } from "./stacked-area-geometry.ts";
 import type { StackedAreaModel } from "./stacked-area-model.ts";
 

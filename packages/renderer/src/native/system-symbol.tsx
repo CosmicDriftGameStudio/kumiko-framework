@@ -19,6 +19,7 @@ const FALLBACK_GLYPH: Readonly<Record<string, string>> = {
   waveform: "∿",
   "sidebar-left": "▯",
   "more-horizontal": "…",
+  "more-vertical": "⋮",
 };
 
 const styles = StyleSheet.create({ glyph: { textAlign: "center" } });

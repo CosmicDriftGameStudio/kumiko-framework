@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import type { ReactNode } from "react";
+import type { ContextType, ReactNode } from "react";
 import type { DataTableFacet } from "../../data-table-facet-types.ts";
 import type { DataTableProps } from "../../primitives.tsx";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
@@ -21,6 +21,8 @@ const { ScreenHeaderContext } = await import("../screen-header.ts");
 const { InsetListContext } = await import("../detail-section-context.ts");
 const { COLORS } = await import("../palette.ts");
 const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
+
+type HeaderSpec = Parameters<NonNullable<ContextType<typeof ScreenHeaderContext>>["setSpec"]>[0];
 
 afterEach(cleanup);
 
@@ -205,5 +207,42 @@ describe("on iOS", () => {
       </>,
     );
     expect(screen.getAllByText(CHEVRON).length).toBe(LEASE_ROWS.length + 1);
+  });
+
+  test("a list with a create action offers it once, in the navigation bar, with no floating button", () => {
+    const specs: HeaderSpec[] = [];
+    render(
+      <InsetListContext value>
+        <ScreenTitleContext value={LIST_TITLE}>
+          <ScreenHeaderContext
+            value={{ setSpec: (spec) => specs.push(spec), enableLargeTitle: () => {} }}
+          >
+            <CollapsingTitleContext
+              value={{ scrollY: new Animated.Value(0), title: LIST_TITLE, setActive: () => {} }}
+            >
+              <NativeDataTable
+                {...openableList}
+                toolbarEnd={
+                  <ToolbarActionView
+                    action={{
+                      id: "create",
+                      label: "New lease",
+                      style: "primary",
+                      onTrigger: () => {},
+                    }}
+                    Button={NativeButton}
+                    Dialog={NativeDialog}
+                    Banner={NativeBanner}
+                  />
+                }
+              />
+            </CollapsingTitleContext>
+          </ScreenHeaderContext>
+        </ScreenTitleContext>
+      </InsetListContext>,
+    );
+    const createButtons = specs.at(-1)?.buttons?.filter((button) => button.key === "create");
+    expect(createButtons?.map((button) => button.label)).toEqual(["New lease"]);
+    expect(screen.queryByTestId("fab")).toBeNull();
   });
 });

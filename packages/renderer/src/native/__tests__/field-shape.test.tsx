@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
+import type { ReactElement } from "react";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
@@ -8,7 +9,13 @@ const { NativeInput } = await import("../input.tsx");
 
 afterEach(cleanup);
 
+const { SystemControlsContext } = await import("../system-controls.ts");
+
 const noop = (): void => {};
+
+function StubSymbol({ name }: { readonly name: string }): ReactElement {
+  return <span data-testid="field-symbol">{name}</span>;
+}
 
 describe("NativeField as a grouped row", () => {
   test("a required empty line shows the required placeholder and no star", () => {
@@ -140,6 +147,23 @@ describe("NativeField as a grouped row", () => {
     expect(row.textContent).toContain("None");
     await userEvent.setup().click(screen.getByText("Betroffene Komponenten"));
     await screen.findByText("Router");
+  });
+});
+
+describe("NativeField with a field symbol", () => {
+  test("the symbol stands before the name, and a tap on the name still focuses the line", async () => {
+    render(
+      <SystemControlsContext.Provider value={{ Symbol: StubSymbol }}>
+        <NativeField id="name" label="Name">
+          <NativeInput kind="text" id="name" name="name" icon="building" value="" onChange={noop} />
+        </NativeField>
+      </SystemControlsContext.Provider>,
+    );
+    const symbol = screen.getByTestId("field-symbol");
+    const label = screen.getByText("Name");
+    expect(symbol.compareDocumentPosition(label) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await userEvent.click(label);
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Name" }));
   });
 });
 

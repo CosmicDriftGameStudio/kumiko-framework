@@ -121,6 +121,35 @@ describe("Chart native", () => {
     expect(summary()).toContain("333");
   });
 
+  test("a months range cuts the window like the web chart: months ahead of today, and the axis follows", () => {
+    const monthlyPoints = Array.from({ length: 61 }, (_, month) => ({
+      atMs: Date.UTC(2026 + Math.floor(month / 12), month % 12, 1),
+      value: 100 + month,
+    }));
+    renderChart(
+      {
+        chart: "stacked-area",
+        ranges: {
+          default: "all",
+          options: [
+            { value: "all", label: "All" },
+            { value: "three", label: "3 years", months: 36 },
+          ],
+        },
+      },
+      { points: monthlyPoints, todayMs: Date.UTC(2027, 0, 1) },
+    );
+    const fullAxis = screen.getByTestId("chart-plot").textContent ?? "";
+    fireEvent.click(screen.getByTestId("chart-range-three"));
+    expect(summary()).toContain("137");
+    expect(summary()).not.toContain("160");
+    expect(summary()).not.toContain("111");
+    const cutAxis = screen.getByTestId("chart-plot").textContent ?? "";
+    expect(cutAxis).not.toBe(fullAxis);
+    expect(cutAxis).toContain("2030");
+    expect(cutAxis).not.toContain("2031");
+  });
+
   test("malformed data renders the empty text instead of throwing", () => {
     renderChart({ chart: "stacked-bars" }, "nope");
     expect(screen.queryByTestId("chart-plot")).toBeNull();

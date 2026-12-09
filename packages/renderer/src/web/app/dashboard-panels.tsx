@@ -10,6 +10,15 @@ import type {
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { DashboardChartThresholdTone } from "@cosmicdrift/kumiko-types/screen";
 import { type ReactNode, useEffect, useState } from "react";
+import {
+  initialWindowSelection,
+  pointsWithin,
+  type StackedAreaDateFormat,
+  type StackedAreaRanges,
+  timeseriesAxisFormatFor,
+  timeseriesAxisTicks,
+  trailingDaysWindow,
+} from "../../app/chart-window.ts";
 import { countedLabelOf } from "../../app/counted-label.ts";
 import { readStatTone as readTone, statToneOf } from "../../app/dashboard-stat-tone.ts";
 import { resolveDashboardText } from "../../app/dashboard-text.ts";
@@ -28,15 +37,6 @@ import {
 import { cn } from "../lib/cn.ts";
 import { useIsBelowSmViewport } from "../primitives/use-narrow-viewport.ts";
 import { chartColor } from "../widgets/chart-data.ts";
-import {
-  initialWindowSelection,
-  pointsWithin,
-  type StackedAreaDateFormat,
-  type StackedAreaRanges,
-  timeseriesAxisFormatFor,
-  timeseriesAxisTicks,
-  trailingDaysWindow,
-} from "../widgets/chart-window.ts";
 import {
   type ChartLine,
   type ChartMarker,

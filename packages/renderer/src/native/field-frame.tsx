@@ -106,8 +106,7 @@ function RowOrBoxFrame({
         {chrome.shape === "area" ? (
           children
         ) : (
-          <FieldRow chrome={chrome} onLabelPress={onLabelPress}>
-            {leadingIcon}
+          <FieldRow chrome={chrome} onLabelPress={onLabelPress} leading={leadingIcon}>
             {prefix === undefined ? null : <Text style={styles.addon}>{prefix}</Text>}
             {children}
             {suffix === undefined ? null : <Text style={styles.addon}>{suffix}</Text>}

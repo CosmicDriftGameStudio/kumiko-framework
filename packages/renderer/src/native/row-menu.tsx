@@ -8,13 +8,16 @@ import { ActionSheetPresenterContext, actionSheetOptions } from "./row-action-sh
 import { triggerWithConfirm, useReportRowFailure } from "./row-actions.ts";
 import { systemMenuActionsOf } from "./row-opener.tsx";
 import { useSystemControls } from "./system-controls.ts";
-import { createThemedStyles, useThemedStyles } from "./theme.tsx";
+import { ControlSymbol } from "./system-symbol.tsx";
+import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 const menuStyles = createThemedStyles((colors) => {
   const radii = radiusScale(colors.radius);
   const font = fontFamilyStyle(colors.fontFamily);
   return StyleSheet.create({
     iconButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+    // Material touch target.
+    iconButtonAndroid: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
     dots: { fontSize: 12, color: colors.mutedForeground, ...font },
     backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.3)", justifyContent: "flex-end" },
     sheet: {
@@ -50,6 +53,7 @@ export function RowMenu({
   readonly testId: string;
 }): ReactNode {
   const styles = useThemedStyles(menuStyles);
+  const theme = useNativeTheme();
   const t = useTranslation();
   const [open, setOpen] = useState(false);
   const reportFailure = useReportRowFailure();
@@ -72,10 +76,14 @@ export function RowMenu({
       role="button"
       accessibilityLabel={t("kumiko.list.row-actions.more")}
       testID={`${testId}-menu`}
-      style={styles.iconButton}
+      style={Platform.OS === "android" ? styles.iconButtonAndroid : styles.iconButton}
       onPress={Menu === undefined ? openMenu : undefined}
     >
-      <Text style={styles.dots}>•••</Text>
+      {Platform.OS === "android" ? (
+        <ControlSymbol name="more-vertical" size={24} color={theme.foreground} />
+      ) : (
+        <Text style={styles.dots}>•••</Text>
+      )}
     </Pressable>
   );
   if (Menu !== undefined) {
