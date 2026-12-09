@@ -255,7 +255,7 @@ export type RenderEditProps<TValues extends FormValues, TCtx = unknown> = {
   readonly leadContent?: ReactNode;
   /** Rendered before the sections, right after `leadContent`, with the live form values. Why: `leadContent` is static and gets no values; `afterSection` fails for a section whose fields are all hidden. */
   readonly aboveSections?: (values: Readonly<Record<string, unknown>>) => ReactNode;
-  /** Card beside the form from `xl` up (below it on narrower screens), drawn from the live form values. Replaces `screen.slots.sidebar`. */
+  /** Card beside the form from `xl` up (below it on narrower screens), drawn from the live form values. Rendered above `screen.slots.sidebar` when both are set. */
   readonly sidebarContent?: (values: Readonly<Record<string, unknown>>) => ReactNode;
   /** Rendered after the sections, above the form actions, with the live form values. */
   readonly belowSections?: (values: Readonly<Record<string, unknown>>) => ReactNode;

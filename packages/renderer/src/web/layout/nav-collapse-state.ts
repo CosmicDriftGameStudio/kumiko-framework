@@ -28,23 +28,30 @@ function writeStoredCollapsed(collapsed: ReadonlySet<string>): void {
   }
 }
 
+// Mirrors the storage so a blocked sessionStorage cannot re-close a group the user opened.
+const defaultedNamesInMemory = new Set<string>();
+
 // Containers whose collapsedByDefault already took effect; from then on only the user's state counts.
 function readDefaultedNames(): ReadonlySet<string> {
   try {
     const raw = window.sessionStorage.getItem(DEFAULTED_KEY);
     const parsed: unknown = raw === null ? [] : JSON.parse(raw);
-    if (!Array.isArray(parsed)) return new Set();
-    return new Set(parsed.filter((entry): entry is string => typeof entry === "string"));
+    if (!Array.isArray(parsed)) return new Set(defaultedNamesInMemory);
+    return new Set([
+      ...defaultedNamesInMemory,
+      ...parsed.filter((entry): entry is string => typeof entry === "string"),
+    ]);
   } catch {
-    return new Set();
+    return new Set(defaultedNamesInMemory);
   }
 }
 
 function writeDefaultedNames(names: ReadonlySet<string>): void {
+  for (const name of names) defaultedNamesInMemory.add(name);
   try {
     window.sessionStorage.setItem(DEFAULTED_KEY, JSON.stringify([...names]));
   } catch {
-    // storage unavailable: the default may apply once more after a remount
+    // storage unavailable: the in-memory set still keeps the default from applying twice
   }
 }
 
@@ -66,6 +73,7 @@ function writeRevealedScreen(screenId: string): void {
 
 /** Forgets the collapsed containers and the revealed screen; logout calls it so the next user starts expanded. */
 export function clearNavCollapseState(): void {
+  defaultedNamesInMemory.clear();
   try {
     window.sessionStorage.removeItem(STORAGE_KEY);
     window.sessionStorage.removeItem(REVEALED_SCREEN_KEY);
@@ -97,7 +105,7 @@ function union(base: ReadonlySet<string>, extra: readonly string[]): ReadonlySet
   return extra.every((qn) => base.has(qn)) ? base : new Set([...base, ...extra]);
 }
 
-export function usePersistedNavCollapse(initialDefaults?: CollapsedByDefault): {
+export function usePersistedNavCollapse(initialDefaults?: () => CollapsedByDefault): {
   readonly collapsed: ReadonlySet<string>;
   readonly toggle: (qualifiedName: string) => void;
   readonly revealOnScreenChange: (screenId: string, qualifiedNames: readonly string[]) => void;
@@ -109,9 +117,9 @@ export function usePersistedNavCollapse(initialDefaults?: CollapsedByDefault): {
   // Defaults go into the initial value so the first paint is already closed.
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => {
     const stored = readStoredCollapsed();
-    return initialDefaults === undefined
-      ? stored
-      : union(stored, closedByDefault(initialDefaults.qualifiedNames, initialDefaults.keepOpen));
+    if (initialDefaults === undefined) return stored;
+    const { qualifiedNames, keepOpen } = initialDefaults();
+    return union(stored, closedByDefault(qualifiedNames, keepOpen));
   });
   useEffect(() => writeStoredCollapsed(collapsed), [collapsed]);
   const toggle = useCallback((qualifiedName: string) => {
