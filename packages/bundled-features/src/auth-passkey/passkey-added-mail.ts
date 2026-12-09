@@ -15,7 +15,7 @@ import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import {
   buildLoginCodeMailBody,
   createMailLocaleTemplates,
-  EMAIL_LOGIN_CODE_TTL_SECONDS,
+  formatLoginCodeValidFor,
   groupMailCode,
   mailHeading,
   mailParagraph,
@@ -154,16 +154,6 @@ export async function sendPasskeyAddedMail(
   });
 }
 
-function formatValidFor(locale: string): string {
-  const minutes = EMAIL_LOGIN_CODE_TTL_SECONDS / 60;
-  const options: Intl.NumberFormatOptions = { style: "unit", unit: "minute", unitDisplay: "long" };
-  try {
-    return new Intl.NumberFormat(locale, options).format(minutes);
-  } catch {
-    return new Intl.NumberFormat("en", options).format(minutes);
-  }
-}
-
 export async function sendPasskeyConfirmCode(
   ctx: Pick<HandlerContext, "notify" | "locale">,
   params: { readonly email: string; readonly code: string; readonly userLocale?: string | null },
@@ -177,7 +167,7 @@ export async function sendPasskeyConfirmCode(
     data: {
       code: params.code,
       codeGrouped: groupMailCode(params.code),
-      validFor: formatValidFor(locale),
+      validFor: formatLoginCodeValidFor(locale),
     },
     locale,
     priority: "critical",
