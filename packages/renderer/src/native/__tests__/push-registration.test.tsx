@@ -119,6 +119,42 @@ describe("push registration", () => {
     await act(async () => {});
   });
 
+  test("a token the OS issues while the app runs is registered again, and listening stops on unmount", async () => {
+    let listener: ((device: { platform: "ios" | "android"; token: string }) => void) | undefined;
+    let unsubscribed = false;
+    const { writes, mount } = registered(
+      pushBinding({
+        subscribeTokenChanged: (next) => {
+          listener = next;
+          return () => {
+            unsubscribed = true;
+          };
+        },
+      }),
+    );
+    mount();
+    await waitFor(() => expect(writes).toHaveLength(1));
+    await waitFor(() => expect(listener).toBeDefined());
+    await act(async () => listener?.({ platform: "ios", token: "rotated-token" }));
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1]).toEqual({
+      type: REGISTER_DEVICE_HANDLER,
+      payload: { platform: "ios", token: "rotated-token" },
+    });
+    cleanup();
+    expect(unsubscribed).toBe(true);
+  });
+
+  test("a refused permission does not listen for token changes", async () => {
+    const subscribeTokenChanged = mock(() => () => {});
+    const { mount } = registered(
+      pushBinding({ requestPermission: async () => false, subscribeTokenChanged }),
+    );
+    mount();
+    await act(async () => {});
+    expect(subscribeTokenChanged).not.toHaveBeenCalled();
+  });
+
   test("without a push binding nothing is written", async () => {
     const writes: string[] = [];
     const dispatcher = createMockDispatcher({

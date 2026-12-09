@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import { fontFamilyStyle } from "./palette.ts";
@@ -183,13 +183,13 @@ export function AudioRecorderSheet({
   // Bumped whenever the sheet closes, so a start that resolves later can tell it was abandoned.
   const sheetEpoch = useRef(0);
 
-  const reset = (): void => {
+  const reset = useCallback((): void => {
     recordingRef.current = undefined;
     setPhase("idle");
     setElapsedMs(0);
     setLevels(silentBars());
     setProblem(undefined);
-  };
+  }, []);
 
   useEffect(() => {
     if (phase !== "recording") return;
@@ -215,8 +215,13 @@ export function AudioRecorderSheet({
     [],
   );
   useEffect(() => {
-    if (!visible) sheetEpoch.current += 1;
-  }, [visible]);
+    if (visible) return;
+    sheetEpoch.current += 1;
+    const recording = recordingRef.current;
+    if (recording === undefined) return;
+    reset();
+    void recording.cancel().catch(() => {});
+  }, [visible, reset]);
 
   const start = async (): Promise<void> => {
     const openingEpoch = sheetEpoch.current;

@@ -13,6 +13,8 @@ type PluginModule = {
   ) => unknown;
   readonly addPickerDialogStyle: (resources: Resources, roleNames: string[]) => void;
   readonly pickerHeaderTextColorXml: () => string;
+  readonly colorRolesForMode: (mode: "light" | "dark", tokens?: unknown) => Record<string, string>;
+  readonly pickerStylesSupported: (roleNames: string[]) => boolean;
 };
 const plugin: PluginModule = createRequire(import.meta.url)("../with-material3-theme.js");
 // The checked-in example; app-tokens.json itself is local to each checkout.
@@ -91,5 +93,16 @@ describe("with-material3-theme plugin output", () => {
     expect(xml).toContain('android:state_activated="true"');
     expect(xml).toContain("@color/m3_colorOnPrimaryContainer");
     expect(xml).toContain("android:alpha=");
+  });
+
+  test("picker styles and the header colour list are only written when every colour they reference exists", () => {
+    const supported = (tokens: unknown): boolean =>
+      plugin.pickerStylesSupported(Object.keys(plugin.colorRolesForMode("light", tokens)));
+    expect(supported(exampleTokens)).toBe(true);
+    expect(supported(undefined)).toBe(false);
+    expect(supported({ color: { light: { primary: "#336699" } } })).toBe(false);
+    expect(
+      supported({ color: { light: { primary: "#336699", bg: "#ffffff", fg: "#111111" } } }),
+    ).toBe(true);
   });
 });
