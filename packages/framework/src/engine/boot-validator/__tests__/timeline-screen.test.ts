@@ -58,6 +58,40 @@ describe("timeline screen boot validation", () => {
     ).toThrow(/filter/i);
   });
 
+  test("a filter option with an empty value is rejected, as it would collide with the All chip", () => {
+    const options = [
+      { value: "de", label: "DE" },
+      { value: "", label: "None" },
+    ];
+    expect(boot(makeFeature([goodLane], { payloadKey: "market", label: "m", options }))).toThrow(
+      /\(timeline\) filter option "None" has an empty value/,
+    );
+  });
+
+  test("a filter option with a duplicate value is rejected, distinct values boot", () => {
+    const dup = [
+      { value: "de", label: "DE" },
+      { value: "de", label: "Germany" },
+    ];
+    expect(
+      boot(makeFeature([goodLane], { payloadKey: "market", label: "m", options: dup })),
+    ).toThrow(/filter option "Germany" has the duplicate value "de"/);
+    const distinct = [
+      { value: "de", label: "DE" },
+      { value: "at", label: "AT" },
+    ];
+    expect(
+      boot(makeFeature([goodLane], { payloadKey: "market", label: "m", options: distinct })),
+    ).not.toThrow();
+  });
+
+  test("a stat-group error names the timeline, not a dashboard", () => {
+    const emptyGroup = { kind: "stat-group", id: "kpis", stats: [] } as const;
+    expect(boot(makeFeature([goodLane], undefined, { panels: [emptyGroup] }))).toThrow(
+      /Screen "schedule" \(timeline\) stat-group "kpis" has an empty stats list/,
+    );
+  });
+
   const statPanel = (query: string) =>
     ({
       kind: "stat-group",

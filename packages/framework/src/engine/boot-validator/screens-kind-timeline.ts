@@ -18,6 +18,17 @@ function validateTimelineFilter(
         `payloadKey and at least one option.`,
     });
   }
+  const seenValues = new Set<string>();
+  for (const option of filter.options) {
+    if (option.value === "" || seenValues.has(option.value)) {
+      throw bootRuleError(SCREEN_KIND_RULES.timelineFilterOptionValueInvalid, {
+        message:
+          `[Feature ${featureName}] Screen "${screenId}" (timeline) filter option "${option.label}" has ` +
+          `${option.value === "" ? "an empty" : `the duplicate`} value "${option.value}" — "" is the built-in "All" chip and values must be unique. Give each option a distinct, non-empty value.`,
+      });
+    }
+    seenValues.add(option.value);
+  }
   if (WINDOW_PAYLOAD_KEYS.includes(filter.payloadKey)) {
     throw bootRuleError(SCREEN_KIND_RULES.timelineFilterPayloadKeyReserved, {
       message:
@@ -83,6 +94,13 @@ function validateTimelinePanels(
   };
   for (const panel of screen.panels ?? []) {
     addPanelId(panel.id, panel.kind);
-    validateDashboardStatGroupPanel(featureName, screenId, panel, addPanelId, ctx.featureMap);
+    validateDashboardStatGroupPanel(
+      featureName,
+      screenId,
+      panel,
+      addPanelId,
+      ctx.featureMap,
+      "timeline",
+    );
   }
 }

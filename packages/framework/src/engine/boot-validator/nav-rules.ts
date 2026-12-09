@@ -22,6 +22,11 @@ export const NAV_RULES = {
       "A collapsible nav entry is a pure group: it sets neither screen, target nor provider.",
     fix: "Remove collapsible, or remove screen/target/provider from the entry.",
   },
+  collapsibleNotTopLevel: {
+    id: "nav/collapsible-not-top-level",
+    summary: "A collapsible nav entry sits at the top level: it sets no parent.",
+    fix: "Remove collapsible, or remove parent so the entry becomes a top-level group.",
+  },
   collapsedByDefaultWithoutCollapsible: {
     id: "nav/collapsed-by-default-without-collapsible",
     summary: "collapsedByDefault only applies to a collapsible nav entry.",

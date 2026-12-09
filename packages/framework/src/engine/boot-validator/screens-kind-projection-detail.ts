@@ -109,6 +109,17 @@ function validateProjectionDetailTabs(
   screenId: string,
   screen: ProjectionDetailScreenDefinition,
 ): void {
+  if (screen.layout.mode !== "tabs") {
+    const aboveTabs = screen.layout.sections.find(isAboveTabsStepList);
+    if (aboveTabs !== undefined) {
+      throw bootRuleError(PROJECTION_DETAIL_RULES.presentationOptionInvalid, {
+        message:
+          `[Feature ${featureName}] Screen "${screenId}" (projectionDetail) stepList ` +
+          `"${aboveTabs.id ?? aboveTabs.field}" sets placement "above-tabs" without layout.mode "tabs" — ` +
+          `there is no tab strip to sit above. Set layout.mode "tabs" or drop the placement.`,
+      });
+    }
+  }
   if (screen.layout.mode === "tabs") {
     // An above-tabs step list sits outside the tab strip, so it needs no title, id or tab slot.
     validateTabSections(
@@ -321,14 +332,22 @@ function validateProjectionDetailMetricNavigate(
 ): void {
   const featureName = ctx.feature.name;
   if (navigate.screen === undefined && navigate.entity === undefined) {
-    if (
-      navigate.tab !== undefined &&
-      !screen.layout.sections.some((section) => section.id === navigate.tab)
-    ) {
+    const tabTarget =
+      navigate.tab === undefined
+        ? undefined
+        : screen.layout.sections.find((section) => section.id === navigate.tab);
+    if (navigate.tab !== undefined && tabTarget === undefined) {
       throw bootRuleError(PROJECTION_DETAIL_RULES.metricNavigateTabUnknown, {
         message:
           `[Feature ${featureName}] Screen "${screenId}" (projectionDetail) metric "${field}" ` +
           `navigates to tab "${navigate.tab}", which is not a section id on this screen. Navigate to an existing section id or remove navigate.tab.`,
+      });
+    }
+    if (tabTarget !== undefined && isAboveTabsStepList(tabTarget)) {
+      throw bootRuleError(PROJECTION_DETAIL_RULES.metricNavigateTabUnknown, {
+        message:
+          `[Feature ${featureName}] Screen "${screenId}" (projectionDetail) metric "${field}" ` +
+          `navigates to "${navigate.tab}", a stepList with placement "above-tabs" that is no tab. Navigate to a tab section id or remove navigate.tab.`,
       });
     }
   } else {

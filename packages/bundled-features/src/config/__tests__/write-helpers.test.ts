@@ -194,6 +194,13 @@ describe("validateFormat", () => {
     expect(validateFormat("anything", createTenantConfig("text", {}))).toBeNull();
   });
 
+  test("rejects a whitespace-only value instead of storing blank spaces", () => {
+    expect(fieldCode(validateFormat("   ", ibanKey))).toBe("invalid_format");
+    expect(fieldCode(validateFormat("  ", createTenantConfig("text", { format: "email" })))).toBe(
+      "invalid_format",
+    );
+  });
+
   test("rejects a bad check digit with invalid_format and the violated variant", () => {
     const err = validateFormat("DE89 3704 0044 0532 0130 01", ibanKey);
     expect(fieldCode(err)).toBe("invalid_format");

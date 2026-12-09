@@ -201,4 +201,10 @@ export const SCREEN_KIND_RULES = {
     summary: "A timeline filter declares at least one option and a payloadKey.",
     fix: "Add options and a payloadKey, or drop the filter.",
   },
+  timelineFilterOptionValueInvalid: {
+    id: "timeline/filter-option-value-invalid",
+    summary:
+      'A timeline filter option value is non-empty (the built-in "All" chip already owns "") and unique within the filter.',
+    fix: "Give each option a distinct, non-empty value, or remove the duplicate option.",
+  },
 } as const satisfies BootRuleTable;

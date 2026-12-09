@@ -96,7 +96,14 @@ export function validateDashboardScreen(
     addPanelId(panel.id, panel.kind);
     validateDashboardPanelNarrow(featureName, screenId, panel);
     if (panel.kind === "stat-group") {
-      validateDashboardStatGroupPanel(featureName, screenId, panel, addPanelId, featureMap);
+      validateDashboardStatGroupPanel(
+        featureName,
+        screenId,
+        panel,
+        addPanelId,
+        featureMap,
+        "dashboard",
+      );
     } else if (panel.kind === "custom") {
       validateDashboardCustomPanel(featureName, screenId, panel);
     } else if (panel.kind === "screen") {
@@ -201,7 +208,7 @@ export function validateDashboardActions(
 export function validateHeaderRowActions(args: {
   readonly featureName: string;
   readonly screenId: string;
-  readonly screenKind: "dashboard" | "timeline";
+  readonly screenKind: DashboardHostScreenKind;
   readonly detailFor: string | undefined;
   readonly actions: readonly RowAction[] | undefined;
   readonly allWriteHandlerQns: ReadonlySet<string>;
@@ -581,14 +588,17 @@ const DASHBOARD_PANEL_SPANS: readonly unknown[] = [
   "two-thirds",
 ] satisfies readonly DashboardPanelSpan[];
 
+export type DashboardHostScreenKind = "dashboard" | "timeline";
+
 function validateDashboardPanelSpan(
   featureName: string,
   screenId: string,
   panel: { readonly id: string; readonly span?: unknown },
+  screenKind: DashboardHostScreenKind = "dashboard",
 ): void {
   if (panel.span !== undefined && !DASHBOARD_PANEL_SPANS.includes(panel.span)) {
     throw bootRuleError(DASHBOARD_RULES.panelSpanInvalid, {
-      message: `[Feature ${featureName}] Screen "${screenId}" (dashboard) panel "${panel.id}" has span "${String(panel.span)}" — expected "half", "full", "third" or "two-thirds".`,
+      message: `[Feature ${featureName}] Screen "${screenId}" (${screenKind}) panel "${panel.id}" has span "${String(panel.span)}" — expected "half", "full", "third" or "two-thirds".`,
     });
   }
 }
@@ -599,10 +609,11 @@ export function validateDashboardStatGroupPanel(
   panel: DashboardStatGroupPanel,
   addPanelId: (id: string, context: string) => void,
   featureMap: ReadonlyMap<string, FeatureDefinition>,
+  screenKind: DashboardHostScreenKind,
 ): void {
-  const context = `[Feature ${featureName}] Screen "${screenId}" (dashboard) stat-group "${panel.id}"`;
+  const context = `[Feature ${featureName}] Screen "${screenId}" (${screenKind}) stat-group "${panel.id}"`;
   validateDashboardPanelLink(`${context} link`, panel.link, featureName, featureMap);
-  validateStatIconKey(featureName, screenId, panel.id, panel.iconKey, "stat-group");
+  validateStatIconKey(featureName, screenId, panel.id, panel.iconKey, "stat-group", screenKind);
   if (panel.stats.length === 0) {
     throw bootRuleError(DASHBOARD_RULES.statGroupEmpty, {
       message: `${context} has an empty stats list. Add at least one stat.`,
@@ -624,7 +635,7 @@ export function validateDashboardStatGroupPanel(
       message: `${context} sets framed: false — it needs layout "cards" and no label, subtitle or link, which an unframed group has no place to draw. Adjust them or remove framed.`,
     });
   }
-  validateDashboardPanelSpan(featureName, screenId, panel);
+  validateDashboardPanelSpan(featureName, screenId, panel, screenKind);
   validateDashboardPanelVisibleWhen(context, panel.visibleWhen);
   for (const stat of panel.stats) {
     addPanelId(stat.id, "stat-group child");
@@ -635,21 +646,22 @@ export function validateDashboardStatGroupPanel(
     }
     if (!stat.query || typeof stat.query !== "string") {
       throw bootRuleError(DASHBOARD_RULES.panelQueryEmpty, {
-        message: `[Feature ${featureName}] Screen "${screenId}" (dashboard) stat-group "${panel.id}" child "${stat.id}" has empty or non-string query. Set query to a registered query name.`,
+        message: `[Feature ${featureName}] Screen "${screenId}" (${screenKind}) stat-group "${panel.id}" child "${stat.id}" has empty or non-string query. Set query to a registered query name.`,
       });
     }
     if (stat.valueField.length === 0) {
       throw bootRuleError(DASHBOARD_RULES.statValueFieldEmpty, {
-        message: `[Feature ${featureName}] Screen "${screenId}" (dashboard) stat-group "${panel.id}" child "${stat.id}" has empty valueField. Set valueField to a field of the query result.`,
+        message: `[Feature ${featureName}] Screen "${screenId}" (${screenKind}) stat-group "${panel.id}" child "${stat.id}" has empty valueField. Set valueField to a field of the query result.`,
       });
     }
-    validateStatIconKey(featureName, screenId, stat.id, stat.iconKey);
+    validateStatIconKey(featureName, screenId, stat.id, stat.iconKey, "stat", screenKind);
     validateDashboardValueFormat(
       featureName,
       screenId,
       stat.id,
       stat.valueFormat,
       STAT_VALUE_FORMATS,
+      screenKind,
     );
   }
 }
@@ -660,10 +672,11 @@ function validateStatIconKey(
   panelId: string,
   iconKey: unknown,
   panelKind = "stat",
+  screenKind: DashboardHostScreenKind = "dashboard",
 ): void {
   if (iconKey === undefined || isOneOf(NAV_ICON_KEYS, iconKey)) return;
   throw bootRuleError(DASHBOARD_RULES.statIconKeyInvalid, {
-    message: `[Feature ${featureName}] Screen "${screenId}" (dashboard) ${panelKind} "${panelId}" has iconKey "${String(iconKey)}" — expected a key of NAV_ICON_KEYS.`,
+    message: `[Feature ${featureName}] Screen "${screenId}" (${screenKind}) ${panelKind} "${panelId}" has iconKey "${String(iconKey)}" — expected a key of NAV_ICON_KEYS.`,
   });
 }
 
@@ -1010,10 +1023,11 @@ function validateDashboardValueFormat(
   panelId: string,
   valueFormat: DashboardValueFormat | undefined,
   allowedKinds: readonly DashboardValueFormat["kind"][],
+  screenKind: DashboardHostScreenKind = "dashboard",
 ): void {
   // skip: valueFormat is optional, nothing to validate without it
   if (valueFormat === undefined) return;
-  const where = `[Feature ${featureName}] Screen "${screenId}" (dashboard) panel "${panelId}" valueFormat`;
+  const where = `[Feature ${featureName}] Screen "${screenId}" (${screenKind}) panel "${panelId}" valueFormat`;
   if (!allowedKinds.includes(valueFormat.kind)) {
     throw bootRuleError(DASHBOARD_CHART_RULES.valueFormatKind, {
       message: `${where}.kind "${String(valueFormat.kind)}" must be ${allowedKinds.map((kind) => `"${kind}"`).join(" or ")}.`,

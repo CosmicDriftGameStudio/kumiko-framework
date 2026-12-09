@@ -1259,6 +1259,44 @@ describe("buildUpdateSchema", () => {
     expect(schema.safeParse({ email: "not-email" }).success).toBe(false);
   });
 
+  test("an optional email or url field accepts empty, rejects blank and malformed values", () => {
+    const entity = createEntity({
+      name: "entity",
+      table: "Users",
+      fields: {
+        email: createTextField({ format: "email", personal: false, reason: "test_fixture" }),
+        site: createTextField({ format: "url", personal: false, reason: "test_fixture" }),
+      },
+    });
+    const schema = buildInsertSchema(entity);
+
+    expect(schema.safeParse({ email: "", site: "" }).success).toBe(true);
+    expect(schema.safeParse({ email: "a@b.de", site: "https://b.de" }).success).toBe(true);
+    expect(schema.safeParse({ email: "   " }).success).toBe(false);
+    expect(schema.safeParse({ email: "not-email" }).success).toBe(false);
+    expect(schema.safeParse({ site: "b.de" }).success).toBe(false);
+  });
+
+  test("a checked format stores the value without surrounding whitespace", () => {
+    const entity = createEntity({
+      name: "entity",
+      table: "Users",
+      fields: {
+        email: createTextField({ format: "email", personal: false, reason: "test_fixture" }),
+        iban: createTextField({ format: "iban", personal: false, reason: "test_fixture" }),
+      },
+    });
+    const parsed = buildInsertSchema(entity).safeParse({
+      email: " a@b.de ",
+      iban: " DE89370400440532013000 ",
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data["email"]).toBe("a@b.de");
+      expect(parsed.data["iban"]).toBe("DE89370400440532013000");
+    }
+  });
+
   // Clearing a previously-set optional select back to "unset" must
   // work through the update path too — "" from an untouched <select> maps to
   // an explicit `null`, not `undefined` (which would be dropped from the

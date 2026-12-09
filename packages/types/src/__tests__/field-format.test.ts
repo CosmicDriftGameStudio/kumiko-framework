@@ -5,7 +5,12 @@ describe("fieldFormatViolation", () => {
   test("empty is valid for every format", () => {
     for (const format of ["email", "url", "website", "iban", "bic", "vatId"] as const) {
       expect(fieldFormatViolation(format, "")).toBeUndefined();
-      expect(fieldFormatViolation(format, "  ")).toBeUndefined();
+    }
+  });
+
+  test("whitespace-only is a violation, not an empty value", () => {
+    for (const format of ["email", "url", "website", "iban", "bic", "vatId"] as const) {
+      expect(fieldFormatViolation(format, "  ")).toBe(format);
     }
   });
 

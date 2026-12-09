@@ -12,6 +12,7 @@ function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
 function buildFeature(options: {
   readonly detailTabs: boolean;
   readonly tab: string;
+  readonly aboveTabsFlow?: boolean;
   readonly via: "entityEditSection" | "entityListRowAction";
 }) {
   return defineFeature("app", (r) => {
@@ -35,6 +36,17 @@ function buildFeature(options: {
         ? {
             mode: "tabs",
             sections: [
+              ...(options.aboveTabsFlow === true
+                ? [
+                    {
+                      id: "flow",
+                      title: "Flow",
+                      kind: "stepList" as const,
+                      field: "name",
+                      placement: "above-tabs" as const,
+                    },
+                  ]
+                : []),
               { id: "overview", title: "Overview", fields: ["name"] },
               { id: "channels", title: "Channels", fields: ["name"] },
             ],
@@ -106,5 +118,18 @@ describe("validateBoot — RowActionNavigate.tab", () => {
     expect(() => validateBoot([feature])).toThrow(
       /navigates to tab "unknown", which is not a section id on target screen/,
     );
+  });
+
+  test("navigating to an above-tabs stepList throws, a real tab on the same screen boots", () => {
+    for (const via of ["entityEditSection", "entityListRowAction"] as const) {
+      expect(() =>
+        validateBoot([buildFeature({ detailTabs: true, tab: "flow", via, aboveTabsFlow: true })]),
+      ).toThrow(/a stepList with placement "above-tabs" on target screen .* that is no tab/);
+      expect(() =>
+        validateBoot([
+          buildFeature({ detailTabs: true, tab: "channels", via, aboveTabsFlow: true }),
+        ]),
+      ).not.toThrow();
+    }
   });
 });
