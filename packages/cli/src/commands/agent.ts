@@ -1,5 +1,6 @@
 import { allAppFeatures } from "@cosmicdrift/kumiko-framework/config";
 import { findAppConfigPath, loadAppConfig } from "./load-app-config";
+import { warnUndeclaredNativeScreens } from "./native-screen-gaps";
 import type { CliCommand } from "./types";
 
 const LINT_SUBCOMMAND = "lint";
@@ -26,6 +27,7 @@ export const agentCommand: CliCommand = {
     );
 
     const features = allAppFeatures(config);
+    warnUndeclaredNativeScreens(features, ctx.out);
     const gaps = findAgentDocGaps(features);
     const translationGaps = findHandlerTranslationGaps(features);
 

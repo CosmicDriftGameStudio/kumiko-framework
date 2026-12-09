@@ -176,6 +176,7 @@ type CustomScreenDefinition = {
   agent?: AgentScreenHints;
   renderer: PlatformComponent;
   routes?: CustomScreenRoute[];
+  native?: "web-only" | "implemented"; // Native shell status of this hand-built screen.
   listScreenId?: string; // Parent list screen for breadcrumb when this detail is not in nav.
   access?: AccessRule;
   dormant?: boolean; // This screen is registered without a self-owned `r.nav()` entry by design — an app opts in by navving it explicitly (e.g. a settings-area self-service screen).

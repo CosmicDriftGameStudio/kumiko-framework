@@ -9,9 +9,10 @@ import {
   useEffect,
   useSyncExternalStore,
 } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Linking, StyleSheet, Text, View } from "react-native";
 import type { ExtensionSectionProps } from "../app/extension-sections.tsx";
 import { useTranslation } from "../i18n.tsx";
+import { NativeButton } from "./button.tsx";
 import type { GapCollector } from "./gaps.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
@@ -120,24 +121,46 @@ const customPlaceholderStyles = createThemedStyles((colors) =>
       color: colors.foreground,
       ...fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily),
     },
-    id: { fontSize: 12, color: colors.mutedForeground, ...fontFamilyStyle(colors.fontFamily) },
+    body: { fontSize: 14, color: colors.mutedForeground, ...fontFamilyStyle(colors.fontFamily) },
+    action: { alignItems: "flex-start", marginTop: 10 },
   }),
 );
 
-function CustomScreenPlaceholderFrame({ screenId }: { readonly screenId: string }): ReactNode {
+function CustomScreenPlaceholderFrame({
+  screenId,
+  webUrl,
+}: {
+  readonly screenId: string;
+  readonly webUrl: string | undefined;
+}): ReactNode {
   useReportGap(`custom:${screenId}`);
   const styles = useThemedStyles(customPlaceholderStyles);
+  const t = useTranslation();
   return (
     <View testID={`placeholder-custom-${screenId}`} style={styles.box}>
-      <Text style={styles.title}>Diese Maske gibt es in der App noch nicht.</Text>
-      <Text style={styles.id}>{screenId}</Text>
+      <Text style={styles.title}>{t("kumiko.native.webOnly.title")}</Text>
+      <Text style={styles.body}>{t("kumiko.native.webOnly.body")}</Text>
+      {webUrl !== undefined && (
+        <View style={styles.action}>
+          <NativeButton
+            variant="primary"
+            testId={`open-in-web-${screenId}`}
+            onClick={() => {
+              Linking.openURL(webUrl).catch(() => {});
+            }}
+          >
+            {t("kumiko.native.webOnly.open")}
+          </NativeButton>
+        </View>
+      )}
     </View>
   );
 }
 
-/** Stand-in for a hand-built (`custom`) screen the app has not implemented natively. */
-export function createCustomScreenPlaceholder(screenId: string): ComponentType {
-  const placeholder = (): ReactNode => createElement(CustomScreenPlaceholderFrame, { screenId });
+/** Stand-in for a hand-built (`custom`) screen without a native component; the button opens its web address. */
+export function createCustomScreenPlaceholder(screenId: string, webUrl?: string): ComponentType {
+  const placeholder = (): ReactNode =>
+    createElement(CustomScreenPlaceholderFrame, { screenId, webUrl });
   placeholder.displayName = `NativeCustomScreenPlaceholder(${screenId})`;
   return placeholder;
 }

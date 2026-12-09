@@ -3,6 +3,7 @@ import { NativeActionOverflowMenu } from "./action-overflow-menu.tsx";
 import { NativeBanner } from "./banner.tsx";
 import { NativeButton } from "./button.tsx";
 import { NativeCard } from "./card.tsx";
+import { NativeChart } from "./chart.tsx";
 import { NativeConfigCascadeView, NativeConfigSourceBadge } from "./config-display.tsx";
 import { NativeCopyButton, NativeShareButton } from "./copy-share.tsx";
 import { NativeDataTable } from "./data-table.tsx";
@@ -18,12 +19,12 @@ import { NativeInput } from "./input.tsx";
 import { NativeJsonView } from "./json-view.tsx";
 import { NativeKeyValueList } from "./key-value-list.tsx";
 import { NativeFillContainer, NativeStickyActionBar } from "./layout-containers.tsx";
+import { NativeLightbox } from "./lightbox.tsx";
 import { NativeLink } from "./link.tsx";
 import { NativeMetric } from "./metric.tsx";
 import { NativeMetricBand } from "./metric-band.tsx";
 import { NativeModal } from "./modal.tsx";
 import { NativePageHeader } from "./page-header.tsx";
-import { createPlaceholder } from "./placeholders.tsx";
 import { NativeProgress } from "./progress.tsx";
 import { NativeRecordBreadcrumb, NativeRecordSummary } from "./record-guidance.tsx";
 import { NativePromoPanel, NativeSecretReveal } from "./share-panels.tsx";
@@ -37,8 +38,7 @@ import {
 import { NativeTabs } from "./tabs.tsx";
 import { NativeHeading, NativeText } from "./text.tsx";
 
-// `Chart` is optional in the contract: without it chart sections simply do not render.
-// Every other entry without a native implementation is a visible placeholder that reports itself.
+// Every entry without a native implementation is a visible placeholder that reports itself.
 export function createNativePrimitives(): PrimitivesRegistry {
   return {
     Button: NativeButton,
@@ -58,7 +58,8 @@ export function createNativePrimitives(): PrimitivesRegistry {
     Dialog: NativeDialog,
     Modal: NativeModal,
     Drawer: NativeDrawer,
-    Lightbox: createPlaceholder("Lightbox"),
+    Lightbox: NativeLightbox,
+    Chart: NativeChart,
     ConfigSourceBadge: NativeConfigSourceBadge,
     ConfigCascadeView: NativeConfigCascadeView,
     Link: NativeLink,

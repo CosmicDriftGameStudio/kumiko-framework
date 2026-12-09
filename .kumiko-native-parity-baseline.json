@@ -1,7 +1,4 @@
 {
   "format": 1,
-  "perFile": {
-    "Chart": 1,
-    "Lightbox": 1
-  }
+  "perFile": {}
 }

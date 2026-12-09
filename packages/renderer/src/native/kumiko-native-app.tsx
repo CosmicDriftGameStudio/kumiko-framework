@@ -18,8 +18,10 @@ import {
   ExtensionSectionsProvider,
 } from "../app/extension-sections.tsx";
 import type { FeatureSchema } from "../app/feature-schema.ts";
+import { formatPath } from "../app/nav.tsx";
 import { DispatcherProvider } from "../context/dispatcher-context.tsx";
 import { UserRolesProvider } from "../context/user-roles-context.tsx";
+import { rendererWarn } from "../dev-console.ts";
 import {
   AppFeaturesProvider,
   createSessionEndedSignal,
@@ -67,6 +69,8 @@ export type KumikoNativeAppProps = {
   readonly appTheme?: AppTheme;
   /** Native implementations of hand-built (`custom`) screens by screen id. */
   readonly customScreens?: Readonly<Record<string, ComponentType>>;
+  /** Address of the web app, where the "open on the web" page of a hand-built screen leads. Default: `serverUrl`. */
+  readonly webUrl?: string;
   /** Native implementations of extension sections by `__component` name. */
   readonly extensionSections?: ExtensionSectionsMap;
   /** Fixed language. Without it the device language applies where there are translations for it. */
@@ -89,15 +93,56 @@ const NO_EXTENSION_SECTIONS: ExtensionSectionsMap = {};
 function customScreenMap(
   features: readonly FeatureSchema[],
   provided: Readonly<Record<string, ComponentType>> | undefined,
+  webBaseUrl: string,
 ): Readonly<Record<string, ComponentType>> {
   const map: Record<string, ComponentType> = {};
   for (const feature of features) {
     for (const screen of feature.screens) {
       if (screen.type !== "custom") continue;
-      map[screen.id] = provided?.[screen.id] ?? createCustomScreenPlaceholder(screen.id);
+      map[screen.id] =
+        provided?.[screen.id] ??
+        createCustomScreenPlaceholder(
+          screen.id,
+          `${webBaseUrl.replace(/\/+$/, "")}${formatPath({ screenId: screen.id })}`,
+        );
     }
   }
   return map;
+}
+
+/** Hand-built screens that would show the web-only placeholder and did not declare `native: "web-only"`. */
+function undeclaredWebOnlyScreens(
+  features: readonly FeatureSchema[],
+  provided: Readonly<Record<string, ComponentType>> | undefined,
+): readonly string[] {
+  return features.flatMap((feature) =>
+    feature.screens
+      .filter(
+        (screen) =>
+          screen.type === "custom" &&
+          screen.dormant !== true &&
+          screen.native !== "web-only" &&
+          provided?.[screen.id] === undefined,
+      )
+      .map((screen) => `${feature.featureName}:${screen.id}`),
+  );
+}
+
+function useWarnWebOnlyScreens(
+  features: readonly FeatureSchema[],
+  provided: Readonly<Record<string, ComponentType>> | undefined,
+): void {
+  const warned = useRef(false);
+  useEffect(() => {
+    if (warned.current || features.length === 0) return;
+    warned.current = true;
+    if (typeof process !== "undefined" && process.env.NODE_ENV === "production") return;
+    const names = undeclaredWebOnlyScreens(features, provided);
+    if (names.length === 0) return;
+    rendererWarn(
+      `[kumiko] ${names.length} hand-built screen(s) have no native component and show the "open on the web" page: ${names.join(", ")}. Register them in customScreens or declare native: "web-only".`,
+    );
+  }, [features, provided]);
 }
 
 function schemaTranslationsOf(features: readonly FeatureSchema[]): TranslationsByLocale {
@@ -254,9 +299,10 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
     [locale],
   );
   const customScreenComponents = useMemo(
-    () => customScreenMap(features, customScreens),
-    [features, customScreens],
+    () => customScreenMap(features, customScreens, props.webUrl ?? serverUrl),
+    [features, customScreens, props.webUrl, serverUrl],
   );
+  useWarnWebOnlyScreens(features, customScreens);
   const signOut = (): void => {
     // The token is read synchronously inside the call, so ending the session right after cannot drop it.
     void revokeServerSession({ serverUrl, fetchWithToken });
