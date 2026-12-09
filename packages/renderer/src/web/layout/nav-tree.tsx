@@ -52,7 +52,11 @@ import {
   useSidebar,
 } from "../ui/sidebar.tsx";
 import { EMPTY_BADGES, NavBadge, NavBadgesContext } from "./nav-badge.tsx";
-import { collapsedByDefaultNames, usePersistedNavCollapse } from "./nav-collapse-state.ts";
+import {
+  type CollapsedByDefault,
+  collapsedByDefaultNames,
+  usePersistedNavCollapse,
+} from "./nav-collapse-state.ts";
 import { NAV_ICON_LOOKUP, NavLeadingIcon } from "./nav-leading-icon.tsx";
 import { useShellNavStyle } from "./shell-style.tsx";
 import { useDispatchTarget } from "./target-resolver-stub.tsx";
@@ -120,6 +124,17 @@ function containerPathToScreen(
   return undefined;
 }
 
+function collapseDefaultsFor(
+  tree: readonly NavNode[],
+  revealScreenId: string | undefined,
+): CollapsedByDefault {
+  return {
+    qualifiedNames: collapsedByDefaultNames(tree),
+    keepOpen:
+      revealScreenId === undefined ? [] : (containerPathToScreen(tree, revealScreenId) ?? []),
+  };
+}
+
 // A node survives filtering when it or a descendant matches.
 // Provider children are already materialized during filtering (provider nodes
 // are default-expanded → eagerly loaded), so static children recursion is
@@ -177,11 +192,7 @@ export function NavTree({
     toggle: onToggle,
     revealOnScreenChange,
     applyCollapsedByDefault,
-  } = usePersistedNavCollapse({
-    qualifiedNames: collapsedByDefaultNames(tree),
-    keepOpen:
-      revealScreenId === undefined ? [] : (containerPathToScreen(tree, revealScreenId) ?? []),
-  });
+  } = usePersistedNavCollapse(() => collapseDefaultsFor(tree, revealScreenId));
   const treeRef = useRef(tree);
   treeRef.current = tree;
   useEffect(() => {
@@ -191,11 +202,9 @@ export function NavTree({
   }, [revealScreenId, revealOnScreenChange]);
 
   useEffect(() => {
-    const names = collapsedByDefaultNames(tree);
-    if (names.length === 0) return;
-    const holdsActive =
-      revealScreenId === undefined ? [] : (containerPathToScreen(tree, revealScreenId) ?? []);
-    applyCollapsedByDefault(names, holdsActive);
+    const { qualifiedNames, keepOpen } = collapseDefaultsFor(tree, revealScreenId);
+    if (qualifiedNames.length === 0) return;
+    applyCollapsedByDefault(qualifiedNames, keepOpen);
   }, [tree, revealScreenId, applyCollapsedByDefault]);
 
   // Runs after every commit because the reveal above only renders a collapsed path's entry in the

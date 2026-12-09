@@ -86,7 +86,12 @@ export function useScrollEdgeFade(
     const childObserver =
       typeof MutationObserver === "undefined"
         ? null
-        : new MutationObserver(() => {
+        : new MutationObserver((records) => {
+            for (const record of records) {
+              for (const removed of Array.from(record.removedNodes)) {
+                if (removed instanceof Element) resizeObserver.unobserve(removed);
+              }
+            }
             observeChildren();
             update();
           });

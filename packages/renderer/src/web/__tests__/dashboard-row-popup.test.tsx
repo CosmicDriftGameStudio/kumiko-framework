@@ -61,7 +61,9 @@ const dashboard = (
   return { id: "home", type: "dashboard", panels: [panel] } satisfies DashboardScreenDefinition;
 };
 
-const ROWS = [{ id: "t0", title: "Task 0", target: { entityId: "e0" }, taskId: "e0" }];
+const ROWS = [
+  { id: "t0", title: "Task 0", target: { entityId: "e0" }, taskId: "e0", numericId: 7, noId: null },
+];
 
 function renderPopupDashboard(
   presentation: "page" | "popup",
@@ -155,6 +157,23 @@ describe("dashboard list row popup", () => {
     const link = screen.getByRole("link", { name: "Open" });
     expect(link.getAttribute("href")).toContain("task-detail");
     expect(link.getAttribute("href")).toContain("e0");
+  });
+
+  test("a numeric paramField value becomes the record id of the link", async () => {
+    setViewportWidth(1280);
+    renderPopupDashboard("page", "numericId");
+    await waitFor(() => screen.getByText("Task 0"));
+    const href = screen.getByRole("link", { name: "Open" }).getAttribute("href") ?? "";
+    expect(href).toContain("task-detail");
+    expect(href).toContain("7");
+  });
+
+  test("a null paramField value opens the screen without an id", async () => {
+    setViewportWidth(1280);
+    renderPopupDashboard("page", "noId");
+    await waitFor(() => screen.getByText("Task 0"));
+    const href = screen.getByRole("link", { name: "Open" }).getAttribute("href") ?? "";
+    expect(href).not.toContain("null");
   });
 
   test("without presentation popup the row click navigates and no popup opens", async () => {

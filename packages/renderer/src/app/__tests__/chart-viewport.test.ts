@@ -246,6 +246,15 @@ describe("timeseriesAxisTicks", () => {
     expect(Math.min(...gaps)).toBe(3 * HOUR);
   });
 
+  test("a long window with a narrow budget still labels the right end of the axis", () => {
+    const window = { startMs: Date.UTC(2025, 0, 1), endMs: Date.UTC(2026, 0, 1) };
+    const ticks = timeseriesAxisTicks(window, 4, "day", BERLIN);
+    expect(ticks.length).toBeGreaterThan(1);
+    expect(ticks.length).toBeLessThanOrEqual(4);
+    const last = ticks[ticks.length - 1] ?? 0;
+    expect(last).toBeGreaterThan(window.startMs + 0.75 * (window.endMs - window.startMs));
+  });
+
   test("ticks keep clear of the window edges and an empty window has none", () => {
     const window = { startMs: Date.UTC(2026, 0, 1, 0, 30), endMs: Date.UTC(2026, 0, 2, 0, 30) };
     for (const atMs of timeseriesAxisTicks(window, 24, "hour")) {

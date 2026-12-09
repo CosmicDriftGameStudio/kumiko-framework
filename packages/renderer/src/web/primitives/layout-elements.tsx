@@ -3,7 +3,7 @@ import {
   type CSSProperties,
   type MouseEvent,
   type ReactNode,
-  type RefObject,
+  useCallback,
   useContext,
   useEffect,
   useRef,
@@ -399,32 +399,36 @@ export function DefaultGrid({
   );
 }
 
+// Radio and checkbox inputs, and inputs driving a popup (combobox search), only end the field when focus leaves the cell.
+function isTextControl(target: EventTarget | null): boolean {
+  if (target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true;
+  if (!(target instanceof HTMLInputElement)) return false;
+  if (target.type === "radio" || target.type === "checkbox") return false;
+  return target.getAttribute("role") !== "combobox" && !target.hasAttribute("aria-controls");
+}
+
 // A native focusout listener instead of onBlur: the cell is a plain layout div, and a JSX handler would make it an interactive element for a11y lint.
-function useFocusLeave(onLeave: (() => void) | undefined): RefObject<HTMLDivElement | null> {
-  const ref = useRef<HTMLDivElement | null>(null);
+// A callback ref keeps the listener on the live node when the cell swaps its <div> branch.
+function useFocusLeave(onLeave: (() => void) | undefined): (node: HTMLDivElement | null) => void {
   const onLeaveRef = useRef(onLeave);
   onLeaveRef.current = onLeave;
-  const listens = onLeave !== undefined;
-  useEffect(() => {
-    const cell = ref.current;
-    if (cell === null || !listens) return;
+  const detachRef = useRef<(() => void) | null>(null);
+  return useCallback((cell: HTMLDivElement | null) => {
+    detachRef.current?.();
+    detachRef.current = null;
+    if (cell === null) return;
     // The field counts as left when its input loses focus, also to a neighbour in the same
     // cell (info or reset icon): tabbing on from the input must not wait for the next stop.
     // Button-based controls (switch, combobox trigger) only count once focus leaves the cell,
     // otherwise opening their popup or moving to the sibling icon would end the field early.
     const handle = (event: globalThis.FocusEvent): void => {
       const { target, relatedTarget } = event;
-      const textControlLeft =
-        target instanceof HTMLInputElement ||
-        target instanceof HTMLTextAreaElement ||
-        target instanceof HTMLSelectElement;
       const cellLeft = !(relatedTarget instanceof Node && cell.contains(relatedTarget));
-      if (textControlLeft || cellLeft) onLeaveRef.current?.();
+      if (isTextControl(target) || cellLeft) onLeaveRef.current?.();
     };
     cell.addEventListener("focusout", handle);
-    return () => cell.removeEventListener("focusout", handle);
-  }, [listens]);
-  return ref;
+    detachRef.current = () => cell.removeEventListener("focusout", handle);
+  }, []);
 }
 
 export function DefaultGridCell({
