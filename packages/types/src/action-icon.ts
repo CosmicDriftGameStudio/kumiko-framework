@@ -1,3 +1,4 @@
+import { lookupByActionId } from "./action-id-lookup.ts";
 import type { IconKey } from "./nav-icon.ts";
 
 // Part B (fw-ui-defaults): id-derived default icon for actions that never
@@ -31,27 +32,10 @@ export const ACTION_ICON_BY_ID: Readonly<Partial<Record<string, IconKey>>> = {
   send: "send",
 };
 
-// Ids are kebab-case (RowAction.id doc): aggregate-object-verb
-// ("order-ship") or verb-prefix ("add-item").
-function kebabLastSegment(id: string): string {
-  const idx = id.lastIndexOf("-");
-  return idx === -1 ? id : id.slice(idx + 1);
-}
-
-function kebabFirstSegment(id: string): string {
-  const idx = id.indexOf("-");
-  return idx === -1 ? id : id.slice(0, idx);
-}
-
-// Resolution order: author-declared `icon` wins, then the id-derived
-// default (full id, then its last kebab segment, then its first kebab
-// segment). `declared` is `undefined` when the action declares no `icon`.
+// Resolution order: author-declared `icon` wins, then the id-derived default.
+// `declared` is `undefined` when the action declares no `icon`.
 export function resolveActionIcon(id: string, declared?: IconKey | false): IconKey | undefined {
   if (declared === false) return undefined;
   if (declared !== undefined) return declared;
-  return (
-    ACTION_ICON_BY_ID[id] ??
-    ACTION_ICON_BY_ID[kebabLastSegment(id)] ??
-    ACTION_ICON_BY_ID[kebabFirstSegment(id)]
-  );
+  return lookupByActionId(ACTION_ICON_BY_ID, id);
 }

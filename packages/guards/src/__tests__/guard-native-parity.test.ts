@@ -56,6 +56,17 @@ describe("parsing", () => {
   test("nativeNames skips placeholders", () => {
     expect([...nativeNames(nativeSource(TEXT_PLACEHOLDER))]).toEqual(["Button"]);
   });
+
+  test("nativeNames skips a placeholder created with a type argument", () => {
+    const entries = '    Button: NativeButton,\n    Text: createPlaceholder<TextProps>("Text"),';
+    expect([...nativeNames(nativeSource(entries))]).toEqual(["Button"]);
+  });
+
+  test("nativeNames skips a placeholder bound to a variable first", () => {
+    const source = `const textPlaceholder = createPlaceholder("Text");
+${nativeSource("    Button: NativeButton,\n    Text: textPlaceholder,")}`;
+    expect([...nativeNames(source)]).toEqual(["Button"]);
+  });
 });
 
 describe("check.run", () => {

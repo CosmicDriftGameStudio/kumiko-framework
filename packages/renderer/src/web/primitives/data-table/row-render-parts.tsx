@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { ListRowViewModel } from "../../../headless/index.ts";
+import type { ListColumnViewModel, ListRowViewModel } from "../../../headless/index.ts";
 import { TableCell, TableRow } from "../../ui/table.tsx";
 import { cellTitle } from "../data-table-cell.tsx";
 import { type DataTableBandItem, GroupBand } from "./group-band.tsx";
@@ -7,14 +7,17 @@ import { EXPANSION_CELL_CLASS, EXPANSION_CONTENT_CLASS, RowExpandToggle } from "
 import type { DataTableModel } from "./use-data-table-state.ts";
 
 // The expand toggle of a row, shared by table and card layout. Named after
-// the first data column, the one a user recognizes the row by.
-export function renderExpandToggle(m: DataTableModel, row: ListRowViewModel): ReactNode {
-  const { expansion, expandedRowIds, columns, tableTranslate } = m;
+// the first data column, the one a user recognizes the row by; a card is named after the column it shows as its title.
+export function renderExpandToggle(
+  m: DataTableModel,
+  row: ListRowViewModel,
+  titleColumn: ListColumnViewModel | undefined = m.columns[0],
+): ReactNode {
+  const { expansion, expandedRowIds, tableTranslate } = m;
   if (expansion === undefined) return null;
   const expanded = expandedRowIds?.has(row.id) === true;
-  const firstColumn = columns[0];
   const title =
-    (firstColumn !== undefined ? cellTitle(row.values[firstColumn.field]) : undefined) ?? "";
+    (titleColumn !== undefined ? cellTitle(row.values[titleColumn.field]) : undefined) ?? "";
   const labelKey = expanded ? "kumiko.list.row.collapse" : "kumiko.list.row.expand";
   return (
     <RowExpandToggle

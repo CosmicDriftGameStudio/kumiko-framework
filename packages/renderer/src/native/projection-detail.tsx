@@ -3,6 +3,7 @@ import { ScrollView } from "react-native";
 import type { ErrorNotice } from "../app/error-reference.tsx";
 import type { FeatureSchema } from "../app/feature-schema.ts";
 import type { ProjectionDetailScreenWithTarget } from "../app/projection-detail-states.tsx";
+import { RecordNotFoundState } from "../app/screen-shared.tsx";
 import { RelatedListSection } from "../components/related-list-section.tsx";
 import type { RenderEditAction } from "../components/render-edit.tsx";
 import { RenderEditActionButton } from "../components/render-edit-action-button.tsx";
@@ -12,7 +13,11 @@ import { PrimitivesProvider, usePrimitives } from "../primitives.tsx";
 import { type DetailSectionTarget, OpenDetailSectionContext } from "./detail-section-context.ts";
 import { isNavBarEditAction } from "./nav-bar-edit-action.ts";
 import { ReportGap } from "./placeholders.tsx";
-import { type NativeDetailModel, useNativeDetailModel } from "./projection-detail-model.tsx";
+import {
+  type NativeDetailModel,
+  relatedListKeyOf,
+  useNativeDetailModel,
+} from "./projection-detail-model.tsx";
 import {
   DetailHeaderBlock,
   FieldGroup,
@@ -41,7 +46,6 @@ function rowActionOf(action: RenderEditAction): DataTableRowAction {
     ...(action.confirmRequired !== undefined && { confirmRequired: action.confirmRequired }),
     ...(action.icon !== undefined && { icon: action.icon }),
     ...(action.disabled === true && { isDisabled: () => true }),
-    ...(action.typeToConfirm !== undefined && { typeToConfirm: () => action.typeToConfirm ?? "" }),
   };
 }
 
@@ -114,9 +118,9 @@ function sectionRowsOf(
   screenId: string,
   open: ((target: DetailSectionTarget) => void) | undefined,
 ): readonly SectionRowModel[] {
-  return model.sections.flatMap((section, index): SectionRowModel[] => {
+  return model.sections.flatMap((section): SectionRowModel[] => {
     if (section.kind !== "relatedList") return [];
-    const key = String(index);
+    const key = relatedListKeyOf(section);
     return [
       {
         key,
@@ -263,10 +267,13 @@ function SectionPage({
   const primitives = usePrimitives();
   const { Banner, Button, Dialog } = primitives;
   const [actionError, setActionError] = useState<ErrorNotice | null>(null);
-  const section = model.sections[Number(sectionId)];
+  const section = model.sections.find(
+    (candidate) => candidate.kind === "relatedList" && relatedListKeyOf(candidate) === sectionId,
+  );
   const recordId = record["id"];
   const parentId = model.entityId ?? (typeof recordId === "string" ? recordId : undefined);
-  if (section?.kind !== "relatedList" || parentId === undefined) return null;
+  if (section?.kind !== "relatedList") return <RecordNotFoundState translate={model.translate} />;
+  if (parentId === undefined) return null;
   const actions = sectionActionButtons(section, model, { Button, Dialog }, setActionError);
   return (
     <>

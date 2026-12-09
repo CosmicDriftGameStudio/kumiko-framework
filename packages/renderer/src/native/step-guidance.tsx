@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { withOccurrenceKeys } from "../app/occurrence-keys.ts";
 import type { StepBarProps, WizardStepGroupProps } from "../primitives.tsx";
 import type { RecordStepsProps, StepListProps } from "../primitives-record-guidance.ts";
 import { FieldGroupStack } from "./field-group.tsx";
@@ -199,9 +200,9 @@ export function NativeStepBar(props: StepBarProps): ReactNode {
       </View>
       {onStepSelect === undefined ? null : (
         <RuledGroup>
-          {steps.map((label, index) => (
+          {withOccurrenceKeys(steps, (step) => step).map(({ entry: label, key }, index) => (
             <StepRow
-              key={label}
+              key={key}
               title={label}
               subtitle={props.subtitles?.[index]}
               state={stepStateAt(props, index)}
