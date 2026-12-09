@@ -1,14 +1,8 @@
 appId: rocks.kumiko.nativeshell
 ---
 - runFlow: login.yaml
-- takeScreenshot: 01-menue
-- runFlow:
-    file: open-menu-item.yaml
-    env:
-      ITEM: ".*Übersicht.*"
-- takeScreenshot: 02-uebersicht
-- tapOn:
-    point: 9%,9%
+# The start page is the status overview itself, there is no separate menu entry for it.
+- takeScreenshot: 01-uebersicht
 - runFlow:
     file: open-menu-item.yaml
     env:

@@ -105,4 +105,54 @@ describe("Chart native", () => {
     renderChart({ chart: "stacked-bars" }, "nope");
     expect(screen.queryByTestId("chart-plot")).toBeNull();
   });
+
+  test("a one-day line chart labels its axis by time of day, not by 1970 dates", () => {
+    const halfHourMs = 30 * 60 * 1000;
+    const points = Array.from({ length: 48 }, (_, i) => ({ atMs: i * halfHourMs, value: 100 + i }));
+    renderChart({ chart: "timeseries" }, { points });
+    const plot = screen.getByTestId("chart-plot");
+    expect(plot.textContent).not.toContain("1970");
+    expect(plot.textContent).toMatch(/\d{1,2}:\d{2}.*\d{1,2}:\d{2}/);
+  });
+
+  test("a line chart spanning months keeps date labels", () => {
+    renderChart({ chart: "timeseries" }, { points: [point(0, 1), point(40, 2)] });
+    expect(screen.getByTestId("chart-plot").textContent).toContain("2026");
+  });
+
+  test("a missing value leaves a gap in the line instead of dropping to zero", () => {
+    renderChart(
+      { chart: "timeseries" },
+      { points: [point(0, 10), point(1, 20), point(2, null), point(3, 30), point(4, 40)] },
+    );
+    expect(screen.getAllByTestId("chart-dot")).toHaveLength(4);
+    expect(screen.getAllByTestId("chart-segment")).toHaveLength(2);
+  });
+
+  test("a stacked area with hundreds of buckets still draws columns with height", () => {
+    const months = 241;
+    const series = [
+      { key: "remaining", label: "Remaining", points: [] as { atMs: number; value: number }[] },
+      { key: "interest", label: "Interest", points: [] as { atMs: number; value: number }[] },
+    ];
+    for (let i = 0; i < months; i++) {
+      const atMs = Date.UTC(2020, i, 1);
+      series[0]?.points.push({ atMs, value: 25_000_000 - i * 100_000 });
+      series[1]?.points.push({ atMs, value: i * 33_000 });
+    }
+    renderChart({ chart: "stacked-area" }, { series });
+    const columns = screen.getAllByTestId("chart-column");
+    expect(columns).toHaveLength(months);
+    const plot = columns[0]?.parentElement;
+    expect(plot).toBeTruthy();
+    // A gap wider than the column share of ~300px would leave every column zero wide.
+    const gap = Number.parseFloat(plot?.style.gap ?? "");
+    expect(gap * (months - 1)).toBeLessThan(300);
+    const firstHeight = Number.parseFloat(columns[0]?.style.height ?? "0");
+    expect(firstHeight).toBeGreaterThan(0);
+    const grows = Array.from(columns[0]?.children ?? []).map((part) =>
+      Number.parseFloat((part as HTMLElement).style.flexGrow),
+    );
+    expect(grows.every((g) => g >= 0) && grows.some((g) => g > 0)).toBe(true);
+  });
 });

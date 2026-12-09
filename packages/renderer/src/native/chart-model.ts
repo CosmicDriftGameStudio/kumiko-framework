@@ -4,6 +4,11 @@ import type { NativeTheme } from "./palette.ts";
 import { type NativeToneName, toneFill } from "./tone-colors.ts";
 
 const DAY_MS = 86_400_000;
+// Same cut-over as the web axis: a window of up to two days is labelled by time of day.
+const CLOCK_AXIS_MAX_SPAN_MS = 2 * DAY_MS;
+// Narrower columns than a gap would leave no width at all (a 20-year monthly loan is 241 columns).
+const COLUMN_GAP_MAX_BUCKETS = 60;
+const COLUMN_GAP = 3;
 
 export type ChartPoint = { readonly atMs: number; readonly value: number | null };
 export type ChartSeries = {
@@ -145,6 +150,22 @@ export function bucketsOf(series: readonly ChartSeries[]): Bucket[] {
     }));
     return { atMs, total: parts.reduce((sum, part) => sum + Math.max(part.value, 0), 0), parts };
   });
+}
+
+export function axisLabelFormatterOf(
+  series: readonly ChartSeries[],
+  formatClock: (atMs: number) => string,
+  formatDate: (atMs: number) => string,
+): (atMs: number) => string {
+  const times = series.flatMap((s) => s.points.map((p) => p.atMs));
+  if (times.length === 0) return formatDate;
+  return Math.max(...times) - Math.min(...times) <= CLOCK_AXIS_MAX_SPAN_MS
+    ? formatClock
+    : formatDate;
+}
+
+export function columnGapOf(bucketCount: number): number {
+  return bucketCount <= COLUMN_GAP_MAX_BUCKETS ? COLUMN_GAP : 0;
 }
 
 type DashboardChartTone = NonNullable<DashboardChartSpec["singleTone"]>;

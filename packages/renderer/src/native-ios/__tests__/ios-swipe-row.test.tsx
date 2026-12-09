@@ -16,7 +16,9 @@ mock.module("react-native-gesture-handler/ReanimatedSwipeable", () => ({
 
 await import("../../native/test-setup/react-native-web-alias.ts");
 const { runReactions } = await import("../../native/test-setup/reanimated-mock.tsx");
-const { IosSwipeActions, assistiveVisibilityProps } = await import("../ios-system-controls.tsx");
+const { IosSwipeActions, assistiveVisibilityProps, fullSwipeArmThreshold } = await import(
+  "../ios-system-controls.tsx"
+);
 
 afterEach(() => {
   cleanup();
@@ -93,5 +95,24 @@ describe("the iOS full swipe", () => {
     drag(translation, -190);
     expect(armedRef.current).toBe(true);
     expect(trigger).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("fullSwipeArmThreshold", () => {
+  test("arms at 60 % of the row while the finger is down", () => {
+    expect(fullSwipeArmThreshold(400, 100, true, true)).toBe(240);
+  });
+
+  test("keeps clear of a wide open state: 280 open on 400 arms at 328, not 240", () => {
+    expect(fullSwipeArmThreshold(400, 280, true, true)).toBe(328);
+  });
+
+  test("never arms during the release spring, even when the open width exceeds 60 %", () => {
+    expect(fullSwipeArmThreshold(400, 280, false, true)).toBeUndefined();
+  });
+
+  test("never arms without an action or a measured row", () => {
+    expect(fullSwipeArmThreshold(400, 280, true, false)).toBeUndefined();
+    expect(fullSwipeArmThreshold(0, 280, true, true)).toBeUndefined();
   });
 });

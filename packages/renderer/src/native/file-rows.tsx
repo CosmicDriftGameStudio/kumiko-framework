@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import { FIELD_FONT_SIZE } from "./field-box-styles.ts";
@@ -82,24 +82,39 @@ function FileThumb({
   );
 }
 
+type FileOpener = { readonly open: () => void; readonly isOpening: boolean };
+
 /** Undefined when the app has no file server or system viewer, so the row is not tappable. */
 function useFileOpener(
   fileId: string,
   name: string,
   mimeType: string | undefined,
-): (() => void) | undefined {
+): FileOpener | undefined {
   const fileServer = useNativeFileServer();
   const { openFile } = useSystemControls();
+  const [isOpening, setIsOpening] = useState(false);
+  // A ref, not the state: two taps in the same frame both see the stale state.
+  const isOpeningRef = useRef(false);
   const url = fileServer?.fileUrl(fileId);
   if (openFile === undefined || fileServer === undefined || url === undefined) return undefined;
-  return () => {
+  const open = () => {
+    if (isOpeningRef.current) return;
+    isOpeningRef.current = true;
+    setIsOpening(true);
+    // The system sheet only opens after the download, which takes seconds on a slow link.
     void openFile({
       url,
       headers: fileServer.headers(),
       name,
       ...(mimeType !== undefined && { mimeType }),
-    }).catch(() => {});
+    })
+      .catch(() => {})
+      .finally(() => {
+        isOpeningRef.current = false;
+        setIsOpening(false);
+      });
   };
+  return { open, isOpening };
 }
 
 function FileLeading({
@@ -155,7 +170,7 @@ export function FileRow({
   const name = knownName ?? meta?.fileName ?? t("kumiko.field.file-upload.attached");
   const isAudio = isAudioFile(name, meta?.mimeType);
   const playback = useAudioPlayback(fileId, isAudio);
-  const open = useFileOpener(fileId, name, meta?.mimeType);
+  const opener = useFileOpener(fileId, name, meta?.mimeType);
   const showsThumb = isImage || meta?.mimeType?.startsWith("image/") === true;
   return (
     <View testID={testId} style={styles.row}>
@@ -165,11 +180,12 @@ export function FileRow({
         </View>
       )}
       <Pressable
-        role={open === undefined ? undefined : "button"}
-        disabled={open === undefined}
-        onPress={open}
+        role={opener === undefined ? undefined : "button"}
+        disabled={opener === undefined}
+        onPress={opener?.open}
+        accessibilityState={{ busy: opener?.isOpening === true }}
         accessibilityLabel={
-          open === undefined ? undefined : `${t("kumiko.field.file-list.download")}: ${name}`
+          opener === undefined ? undefined : `${t("kumiko.field.file-list.download")}: ${name}`
         }
         style={styles.opener}
       >
@@ -183,7 +199,13 @@ export function FileRow({
         <Text numberOfLines={2} ellipsizeMode="middle" style={styles.name}>
           {name}
         </Text>
-        {showChevron && open !== undefined ? (
+        {opener?.isOpening === true ? (
+          <ActivityIndicator
+            size="small"
+            color={colors.mutedForeground}
+            testID={testId === undefined ? undefined : `${testId}-opening`}
+          />
+        ) : showChevron && opener !== undefined ? (
           <ControlSymbol name="chevron-right" size={16} color={colors.mutedForeground} />
         ) : null}
       </Pressable>

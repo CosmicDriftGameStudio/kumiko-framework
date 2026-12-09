@@ -3,11 +3,13 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import type { ChartProps } from "../primitives.tsx";
 import {
+  axisLabelFormatterOf,
   type Bucket,
   bucketsOf,
   type ChartData,
   type ChartSeries,
   chartSummary,
+  columnGapOf,
   isChartEmpty,
   readChartData,
   seriesColorOf,
@@ -47,7 +49,7 @@ const chartStyles = createThemedStyles((colors) => {
       borderBottomColor: colors.borderStrong,
     },
     xAxis: { flexDirection: "row", justifyContent: "space-between" },
-    columns: { flexDirection: "row", alignItems: "flex-end", gap: 3 },
+    columns: { flexDirection: "row", alignItems: "flex-end" },
     column: { flex: 1, justifyContent: "flex-end", overflow: "hidden", borderRadius: 2 },
     legend: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
     legendItem: { flexDirection: "row", alignItems: "center", gap: 6 },
@@ -86,6 +88,11 @@ export function NativeChart({ spec, data, label, testId }: ChartProps): ReactNod
   }
   const summary = chartSummary(spec, visible, label, formatValue, formats.formatMedium);
   const colorOf = (key: string, index: number): string => seriesColorOf(spec, theme, key, index);
+  const formatAxisDate = axisLabelFormatterOf(
+    visible.series,
+    formats.formatClock,
+    formats.formatMedium,
+  );
   const hideLegend = spec.hideLegend === true || visible.series.length < 2;
 
   return (
@@ -126,21 +133,23 @@ export function NativeChart({ spec, data, label, testId }: ChartProps): ReactNod
           />
         ) : spec.chart === "timeseries" ? (
           <LinePlot
+            testId={testId}
             series={visible.series}
             height={spec.plotHeight ?? DEFAULT_PLOT_HEIGHT}
             yMax={spec.yMax}
             styles={styles}
             formatValue={formatValue}
-            formatDate={formats.formatMedium}
+            formatDate={formatAxisDate}
             colorOf={colorOf}
           />
         ) : (
           // ponytail: stacked-area draws as stacked columns; no forecast shading, markers, brush or lines
           <StackedColumns
             buckets={bucketsOf(visible.series)}
+            testId={testId}
             styles={styles}
             formatValue={formatValue}
-            formatDate={formats.formatMedium}
+            formatDate={formatAxisDate}
             colorOf={(key) =>
               colorOf(
                 key,
@@ -194,7 +203,9 @@ function LinePlot({
   formatValue,
   formatDate,
   colorOf,
+  testId,
 }: PlotCommon & {
+  readonly testId: string | undefined;
   readonly series: readonly ChartSeries[];
   readonly height: number;
   readonly yMax: number | undefined;
@@ -209,9 +220,8 @@ function LinePlot({
   const top = yMax ?? Math.max(1, ...points.map((p) => p.value ?? 0));
   const xOf = (atMs: number): number =>
     endMs === startMs ? width / 2 : ((atMs - startMs) / (endMs - startMs)) * width;
-  // A missing value drops to the baseline so an outage stays visible.
-  const yOf = (value: number | null): number =>
-    height - (Math.min(Math.max(value ?? 0, 0), top) / top) * height;
+  const yOf = (value: number): number =>
+    height - (Math.min(Math.max(value, 0), top) / top) * height;
 
   return (
     <View style={styles.root}>
@@ -227,13 +237,16 @@ function LinePlot({
           {series.map((s, seriesIndex) => {
             const color = colorOf(s.key, seriesIndex);
             return s.points.map((point, index) => {
+              // A missing value is a gap: no dot, and no segment into or out of it.
+              if (point.value === null) return null;
               const x = xOf(point.atMs);
               const y = yOf(point.value);
               const previous = s.points[index - 1];
               return (
                 <View key={`${s.key}-${point.atMs}`}>
-                  {previous !== undefined && (
+                  {previous !== undefined && previous.value !== null && (
                     <LineSegment
+                      testId={testId === undefined ? undefined : `${testId}-segment`}
                       fromX={xOf(previous.atMs)}
                       fromY={yOf(previous.value)}
                       toX={x}
@@ -242,6 +255,7 @@ function LinePlot({
                     />
                   )}
                   <View
+                    testID={testId === undefined ? undefined : `${testId}-dot`}
                     style={{
                       position: "absolute",
                       left: x - DOT_SIZE / 2,
@@ -269,7 +283,9 @@ function LineSegment({
   toX,
   toY,
   color,
+  testId,
 }: {
+  readonly testId: string | undefined;
   readonly fromX: number;
   readonly fromY: number;
   readonly toX: number;
@@ -280,6 +296,7 @@ function LineSegment({
   const angle = Math.atan2(toY - fromY, toX - fromX);
   return (
     <View
+      testID={testId}
       style={{
         position: "absolute",
         left: (fromX + toX) / 2 - length / 2,
@@ -299,7 +316,9 @@ function StackedColumns({
   formatValue,
   formatDate,
   colorOf,
+  testId,
 }: PlotCommon & {
+  readonly testId: string | undefined;
   readonly buckets: readonly Bucket[];
   readonly formatDate: (atMs: number) => string;
   readonly colorOf: (key: string) => string;
@@ -314,10 +333,17 @@ function StackedColumns({
           <Text style={styles.axisText}>{formatValue(top)}</Text>
           <Text style={styles.axisText}>{formatValue(0)}</Text>
         </View>
-        <View style={[styles.plot, styles.columns, { height: BAR_PLOT_HEIGHT }]}>
+        <View
+          style={[
+            styles.plot,
+            styles.columns,
+            { height: BAR_PLOT_HEIGHT, gap: columnGapOf(buckets.length) },
+          ]}
+        >
           {buckets.map((bucket) => (
             <View
               key={bucket.atMs}
+              testID={testId === undefined ? undefined : `${testId}-column`}
               style={[styles.column, { height: `${(bucket.total / top) * 100}%` }]}
             >
               {bucket.parts.map((part) => (

@@ -37,6 +37,8 @@ const SWIPE_EDGE_GAP = 16;
 const SWIPE_CAPSULE_GAP = 8;
 // Like Mail: past this share of the row the outermost action takes the whole width and runs on release.
 const FULL_SWIPE_SHARE = 0.6;
+// Keeps the arm point clear of the open width, so pulling the row fully open never arms the full swipe.
+const FULL_SWIPE_ARM_CLEARANCE = 48;
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
@@ -150,6 +152,17 @@ function IosMenu({
 
 type DragValue = { readonly value: number };
 
+// The release spring runs past this share when the open width is wide; only the finger may arm the full swipe.
+export function fullSwipeArmThreshold(
+  rowWidth: number,
+  openWidth: number,
+  fingerDown: boolean,
+  hasOutermostAction: boolean,
+): number | undefined {
+  if (!fingerDown || rowWidth <= 0 || !hasOutermostAction) return undefined;
+  return Math.max(rowWidth * FULL_SWIPE_SHARE, openWidth + FULL_SWIPE_ARM_CLEARANCE);
+}
+
 /** Reports each crossing of the threshold on the JS thread; the drag value only changes on the UI thread. */
 function useDragBeyond(
   translation: DragValue,
@@ -184,6 +197,7 @@ export function IosSwipeActions({
   armAt,
   armedRef,
   close,
+  onOpenWidth,
 }: {
   readonly actions: readonly SystemSwipeAction[];
   readonly translation: DragValue;
@@ -191,6 +205,7 @@ export function IosSwipeActions({
   readonly armAt: number | undefined;
   readonly armedRef: RefObject<boolean>;
   readonly close: () => void;
+  readonly onOpenWidth?: (width: number) => void;
 }): ReactNode {
   const [armed, setArmed] = useState(false);
   useDragBeyond(translation, armAt, (beyond) => {
@@ -201,7 +216,11 @@ export function IosSwipeActions({
   const fillStyle = useAnimatedStyle(() => ({ width: Math.abs(translation.value) }));
   const outermost = actions[0];
   return (
-    <View style={styles.actions} {...assistiveVisibilityProps(swiped)}>
+    <View
+      style={styles.actions}
+      onLayout={(event) => onOpenWidth?.(event.nativeEvent.layout.width)}
+      {...assistiveVisibilityProps(swiped)}
+    >
       {actions.map((action) => (
         <Pressable
           key={action.id}
@@ -250,15 +269,22 @@ function IosSwipeRow({
   const swipeable = useRef<SwipeableMethods>(null);
   const armedRef = useRef(false);
   const outermost = actions[0];
-  const armAt = rowWidth > 0 && outermost !== undefined ? rowWidth * FULL_SWIPE_SHARE : undefined;
+  const [openWidth, setOpenWidth] = useState(0);
+  const [fingerDown, setFingerDown] = useState(false);
+  const armAt = fullSwipeArmThreshold(rowWidth, openWidth, fingerDown, outermost !== undefined);
   return (
     <View onLayout={(event) => setRowWidth(event.nativeEvent.layout.width)}>
       <ReanimatedSwipeable
         ref={swipeable}
         friction={1}
         rightThreshold={SWIPE_ACTION_WIDTH / 2}
-        onSwipeableOpenStartDrag={() => setSwiped(true)}
+        onSwipeableOpenStartDrag={() => {
+          setFingerDown(true);
+          setSwiped(true);
+        }}
+        onSwipeableCloseStartDrag={() => setFingerDown(true)}
         onSwipeableWillOpen={() => {
+          setFingerDown(false);
           if (armedRef.current && outermost !== undefined) {
             armedRef.current = false;
             swipeable.current?.close();
@@ -267,7 +293,10 @@ function IosSwipeRow({
           }
           setSwiped(true);
         }}
-        onSwipeableWillClose={() => setSwiped(false)}
+        onSwipeableWillClose={() => {
+          setFingerDown(false);
+          setSwiped(false);
+        }}
         childrenContainerStyle={[
           swiped && styles.restOfRow,
           { backgroundColor: swiped ? fill.swiped : fill.rest },
@@ -280,6 +309,7 @@ function IosSwipeRow({
             armAt={armAt}
             armedRef={armedRef}
             close={() => row.close()}
+            onOpenWidth={setOpenWidth}
           />
         )}
       >

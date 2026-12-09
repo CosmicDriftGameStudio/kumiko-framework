@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
-import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
+import { cleanup, render, screen, waitFor } from "../../web/__tests__/test-utils.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
 const { NativeFileServerContext } = await import("../file-server.ts");
@@ -81,5 +81,58 @@ describe("the stack route of a row's detail page", () => {
       .filter((factory) => typeof factory === "function");
     const shown = (items.at(-1) as () => { label: string }[])();
     expect(shown.map((item) => item.label)).toEqual(["Edit"]);
+  });
+});
+
+describe("opening a file from the detail page", () => {
+  test("shows a spinner instead of the chevron and ignores taps until the viewer call settles", async () => {
+    let finishOpening: () => void = () => {};
+    const openFile = mock(
+      (_file: unknown) =>
+        new Promise<void>((resolve) => {
+          finishOpening = resolve;
+        }),
+    );
+    const server = {
+      upload: async () => "unused",
+      fileUrl: (fileId: string) => `https://srv.test/api/files/${fileId}`,
+      headers: () => ({}),
+      fileMeta: async () => ({ fileName: "Plan.pdf", mimeType: "application/pdf" }),
+    };
+    const rowDetails = createRowDetailStore();
+    const detailKey = rowDetails.put({
+      title: "Plan",
+      row: { id: "d2", values: {} },
+      entries: [
+        { field: "file", label: "Datei", value: "-", tone: undefined, fileIds: ["file-uuid-2"] },
+      ],
+      actions: [],
+    });
+    const navigation = { setOptions: () => {}, isFocused: () => true, goBack: () => {} };
+    render(
+      <SystemControlsContext value={{ openFile }}>
+        <NativeFileServerContext value={server}>
+          <RowDetailScreen
+            {...({
+              route: { key: "r", name: "rowDetail", params: { detailKey } },
+              navigation,
+              rowDetails,
+            } as unknown as ComponentProps<typeof RowDetailScreen>)}
+          />
+        </NativeFileServerContext>
+      </SystemControlsContext>,
+    );
+    const button = await screen.findByRole("button", { name: /Plan\.pdf/ });
+    expect(button.querySelector('[role="progressbar"]')).toBeNull();
+
+    await userEvent.click(button);
+    await userEvent.click(button);
+    expect(openFile).toHaveBeenCalledTimes(1);
+    expect(button.querySelector('[role="progressbar"]')).not.toBeNull();
+
+    finishOpening();
+    await waitFor(() => expect(button.querySelector('[role="progressbar"]')).toBeNull());
+    await userEvent.click(button);
+    expect(openFile).toHaveBeenCalledTimes(2);
   });
 });

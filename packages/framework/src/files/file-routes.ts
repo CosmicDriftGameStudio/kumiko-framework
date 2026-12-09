@@ -40,6 +40,7 @@ import {
 
 import { createFailOpenReporter, respondRateLimited } from "../rate-limit/middleware.ts";
 import { listActionFormFileFields, mayUseActionForm } from "./action-form-upload.ts";
+import { parseByteRange, sliceByteStream } from "./byte-range.ts";
 import { buildContentDispositionHeader } from "./content-disposition.ts";
 import {
   DEFAULT_MAX_UPLOAD_SIZE,
@@ -558,6 +559,7 @@ export function createFileRoutes(options: FileRoutesOptions): Hono {
 
   async function streamFileRef(
     fileRef: FileRef,
+    rangeHeader: string | undefined,
     extraHeaders: Readonly<Record<string, string>> = {},
   ): Promise<Response> {
     const storageProvider = await options.resolveProvider(fileRef.tenantId);
@@ -572,14 +574,33 @@ export function createFileRoutes(options: FileRoutesOptions): Hono {
     // instead; anything that isn't a known-safe binary signature
     // (including svg/html, which have none) goes out as application/octet-stream.
     const contentType = resolveServedContentType(prefix, fileRef.mimeType);
+    const baseHeaders = {
+      "Content-Type": contentType,
+      "Content-Disposition": buildContentDispositionHeader(await resolveFileName(fileRef)),
+      "Accept-Ranges": "bytes",
+      "X-Content-Type-Options": "nosniff",
+      ...extraHeaders,
+    };
+    const range = parseByteRange(rangeHeader, fileRef.size);
+    if (range.kind === "unsatisfiable") {
+      await body.cancel();
+      return new Response(null, {
+        status: 416,
+        headers: { ...baseHeaders, "Content-Range": `bytes */${fileRef.size}` },
+      });
+    }
+    if (range.kind === "partial") {
+      return new Response(sliceByteStream(body, range.start, range.end), {
+        status: 206,
+        headers: {
+          ...baseHeaders,
+          "Content-Range": `bytes ${range.start}-${range.end}/${fileRef.size}`,
+          "Content-Length": String(range.end - range.start + 1),
+        },
+      });
+    }
     return new Response(body, {
-      headers: {
-        "Content-Type": contentType,
-        "Content-Disposition": buildContentDispositionHeader(await resolveFileName(fileRef)),
-        "Content-Length": String(fileRef.size),
-        "X-Content-Type-Options": "nosniff",
-        ...extraHeaders,
-      },
+      headers: { ...baseHeaders, "Content-Length": String(fileRef.size) },
     });
   }
 
@@ -595,7 +616,7 @@ export function createFileRoutes(options: FileRoutesOptions): Hono {
       return runInRowLevelSecurityScope(tenantRowLevelSecurityScope(link.tenantId), async () => {
         const fileRef = await loadFileForTenant(link.fileRefId, link.tenantId);
         if (!fileRef) return c.json({ error: "not_found" }, 404);
-        return streamFileRef(fileRef, {
+        return streamFileRef(fileRef, c.req.header("Range"), {
           "Cache-Control": "private, no-store",
           "Referrer-Policy": "no-referrer",
         });
@@ -625,7 +646,7 @@ export function createFileRoutes(options: FileRoutesOptions): Hono {
       return c.json({ error: "not_found" }, 404);
     }
 
-    return streamFileRef(fileRef);
+    return streamFileRef(fileRef, c.req.header("Range"));
   });
 
   // GET /files/:id/variant/:name — a named derived version of the file.
