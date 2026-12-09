@@ -1,8 +1,5 @@
-import type {
-  EditStepListSection,
-  ProjectionDetailScreenDefinition,
-} from "@cosmicdrift/kumiko-framework/ui-types";
-import { evalFieldCondition } from "@cosmicdrift/kumiko-framework/ui-types";
+import type { ProjectionDetailScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
+import { evalFieldCondition, isAboveTabsStepList } from "@cosmicdrift/kumiko-framework/ui-types";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { rendererError } from "../dev-console.ts";
 import { useQuery } from "../hooks/use-query.ts";
@@ -142,12 +139,6 @@ export function useProjectionDetailData(input: DetailDataInput) {
     reloadNonce,
     reloadDetail,
   };
-}
-
-function isAboveTabsStepList(
-  section: ProjectionDetailScreenDefinition["layout"]["sections"][number],
-): section is EditStepListSection {
-  return "kind" in section && section.kind === "stepList" && section.placement === "above-tabs";
 }
 
 function initialTabId(

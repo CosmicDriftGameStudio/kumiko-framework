@@ -204,6 +204,18 @@ describe("createLiveEventChannel", () => {
     expect(streams).toHaveLength(1);
   });
 
+  test("a stream that ends as an ordinary close after the session-ended frame does not reconnect", () => {
+    let ended = 0;
+    const { subscribe, streams, timers } = setup({ onSessionEnded: () => (ended += 1) });
+    subscribe("invoice", () => {});
+    streams[0]?.handlers.onOpen();
+    streams[0]?.handlers.onFrame("session-ended", JSON.stringify({ code: "session_invalid" }));
+    streams[0]?.handlers.onClosed({ sessionEnded: false });
+    expect(ended).toBe(1);
+    expect(timers.scheduled).toHaveLength(0);
+    expect(streams).toHaveLength(1);
+  });
+
   test("a session end reported by the transport is reported once and does not reconnect", () => {
     let ended = 0;
     const { subscribe, streams, timers } = setup({ onSessionEnded: () => (ended += 1) });

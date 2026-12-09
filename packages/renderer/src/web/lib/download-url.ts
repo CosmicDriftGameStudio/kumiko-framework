@@ -3,6 +3,8 @@ export function downloadUrlAsFile(fileName: string, url: string): void {
   anchor.href = url;
   anchor.download = fileName;
   anchor.rel = "noopener";
+  // Browsers ignore `download` on a foreign origin and navigate the tab instead.
+  if (new URL(anchor.href).origin !== window.location.origin) anchor.target = "_blank";
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();

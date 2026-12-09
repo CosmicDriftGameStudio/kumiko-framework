@@ -110,8 +110,6 @@ export function splitHeaderBarActions(options: HeaderButtonOptions): SplitHeader
   return { buttons: split.buttons, menu: [...split.menu, ...menuOnly] };
 }
 
-// The disabled reasons of the actions shown as text buttons, each distinct sentence once. An
-// icon-only button (phone header) has no room for a line, its tooltip and aria text stay.
 // The phone header's single button: a menu-only action is never it.
 export function compactHeaderButton(
   options: HeaderButtonOptions,
@@ -122,6 +120,8 @@ export function compactHeaderButton(
   );
 }
 
+// The disabled reasons of the actions shown as text buttons, each distinct sentence once. An
+// icon-only button (phone header) has no room for a line, its tooltip and aria text stay.
 export function headerButtonReasons(
   options: HeaderButtonOptions & { readonly compact: boolean },
 ): readonly string[] {

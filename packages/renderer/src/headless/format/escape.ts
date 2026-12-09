@@ -87,7 +87,7 @@ const SAME_ORIGIN_PROBE = "https://same-origin.invalid";
 
 // Browsers read a backslash as a slash, so a path is resolved against a probe
 // origin instead of prefix-checked: "//evil.test" and "/\evil.test" leave it.
-function isSameOriginPath(value: string): boolean {
+export function isSameOriginPath(value: string): boolean {
   if (!value.startsWith("/")) return false;
   try {
     return new URL(value, SAME_ORIGIN_PROBE).origin === SAME_ORIGIN_PROBE;

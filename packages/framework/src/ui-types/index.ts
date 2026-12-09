@@ -50,6 +50,7 @@ export {
   evalFieldCondition,
   findUnavailableSelectOptions,
   instantSortKey,
+  isAboveTabsStepList,
   isExtensionEditSection,
   isFieldsEditSection,
   isFooterWriteForm,

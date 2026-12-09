@@ -180,6 +180,13 @@ describe("native file server reads", () => {
     expect(server.headers()).toEqual({ Authorization: "Bearer tok" });
   });
 
+  test("only a same-origin path resolves against the server url", () => {
+    const { server } = setup();
+    expect(server.serverUrl("/api/files/link/abc")).toBe("https://srv.test/api/files/link/abc");
+    expect(server.serverUrl("//evil.test/x")).toBeUndefined();
+    expect(server.serverUrl("https://evil.test/x")).toBeUndefined();
+  });
+
   test("a stored value that is no FileRef id gets no url and no meta request", async () => {
     const { metaCalls, server } = setup();
     expect(server.fileUrl("../users/me")).toBeUndefined();

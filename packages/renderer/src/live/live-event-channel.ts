@@ -210,7 +210,8 @@ export function createLiveEventChannel(options: LiveEventChannelOptions): LiveEv
         // skip: closeIfEmpty or a newer connection took over meanwhile
         if (active !== connection) return;
         disarmStallWatchdog();
-        if (sessionEnded) {
+        // A transport that ends the stream after the frame reports it as an ordinary close.
+        if (sessionEnded || sessionEndedSignalled) {
           signalSessionEnded();
           // skip: the session ended, reconnecting would only be refused again
           return;

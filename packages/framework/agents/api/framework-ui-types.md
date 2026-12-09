@@ -18,6 +18,7 @@ function findMissingConditionalRequirements(fields: Readonly<Record<string, Fiel
 function findUnavailableSelectOptions(fields: Readonly<Record<string, FieldDefinition>>, values: Record<string, unknown>, previous?: Record<string, unknown>): UnavailableSelectOption[]; // Select values that violate a `conditionalOptions` rule.
 function formalLocaleTag<Locale extends string>(locale: Locale): `${Locale}-x-formal`;
 function instantSortKey(value: string): string | undefined; // Fixed-width text of an ISO instant, undefined for any other string.
+function isAboveTabsStepList(section: ProjectionDetailScreenDefinition["layout"]["sections"][number]): section is EditStepListSection;
 function isExtensionEditSection(section: EditSectionSpec): section is EditExtensionSection;
 function isFieldRequired(def: RequiredState, values: Record<string, unknown>): boolean;
 function isFieldVisible(def: FieldStateConditions, values: Record<string, unknown>): boolean;
