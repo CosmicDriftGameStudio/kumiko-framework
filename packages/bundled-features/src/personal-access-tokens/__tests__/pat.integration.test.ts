@@ -347,6 +347,7 @@ describe("PAT create: re-auth (#security)", () => {
 describe("PAT create: MFA re-auth gate", () => {
   let mfaStack: TestStack;
   let mfaH: ReturnType<typeof makeSessionHelpers>;
+  let stubbedMfaMethod: "totp" | "email" | undefined;
 
   beforeAll(async () => {
     const encryption = createTestEnvelopeCipher(encryptionKey);
@@ -363,7 +364,7 @@ describe("PAT create: MFA re-auth gate", () => {
           // Stub verifier: always enrolled, code never accepted — exercises
           // the real gate over HTTP without depending on auth-mfa's TOTP
           // machinery (same shape as sessions' massRevokeSpy tests).
-          mfaVerifier: async () => ({ enrolled: true, ok: false }),
+          mfaVerifier: async () => ({ enrolled: true, ok: false, method: stubbedMfaMethod }),
         }),
         createAuthFoundationFeature(),
       ],
@@ -386,6 +387,34 @@ describe("PAT create: MFA re-auth gate", () => {
 
   afterAll(async () => {
     await mfaStack.cleanup();
+  });
+
+  test("a mail-code second factor with the right password gets its own refusal, no token minted", async () => {
+    stubbedMfaMethod = "email";
+    try {
+      const { userId } = await mfaH.seedUser("mfa-mail-factor@example.com", "pw");
+      const actor: SessionUser = { id: userId, tenantId: TENANT, roles: ["User"] };
+      const err = await mfaStack.http.writeErr(
+        PatHandlers.create,
+        { name: "test", scopes: ["tokens:read"], currentPassword: "pw" },
+        actor,
+      );
+      expect(err.details).toMatchObject({ reason: PatErrors.reauthCodeUnsupported });
+      const wrongPassword = await mfaStack.http.writeErr(
+        PatHandlers.create,
+        { name: "test", scopes: ["tokens:read"], currentPassword: "nope" },
+        actor,
+      );
+      expect(wrongPassword.details).toMatchObject({ reason: PatErrors.reauthRequired });
+      const { rows } = await mfaStack.http.queryOk<PatRowsEnvelope<{ id: string }>>(
+        PatQueries.mine,
+        {},
+        actor,
+      );
+      expect(rows).toHaveLength(0);
+    } finally {
+      stubbedMfaMethod = undefined;
+    }
   });
 
   test("MFA-enrolled user without mfaCode → rejected, no token minted", async () => {
