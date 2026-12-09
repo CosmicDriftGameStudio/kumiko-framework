@@ -9,9 +9,7 @@
       "supportsTablet": true,
       "infoPlist": {
         "CFBundleDevelopmentRegion": "de",
-        "CFBundleLocalizations": [
-          "de"
-        ]
+        "CFBundleLocalizations": ["de"]
       }
     },
     "plugins": [

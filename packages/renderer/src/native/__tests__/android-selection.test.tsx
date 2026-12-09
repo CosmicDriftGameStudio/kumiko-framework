@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { act, fireEvent } from "@testing-library/react";
-import type { ContextType, ReactNode } from "react";
+import type { ContextType, ReactElement, ReactNode } from "react";
 import type { DataTableProps } from "../../primitives.tsx";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 
@@ -135,7 +135,7 @@ describe("multi-select by long press on Android", () => {
   test("a selected row that disappears leaves no row in selecting mode", async () => {
     const table = tableWith(() => {});
     const scheduler = manualScheduler();
-    const tree = (rows: DataTableProps["rows"]): ReactNode => (
+    const tree = (rows: DataTableProps["rows"]): ReactElement => (
       <SystemControlsContext value={{ SwipeRow: StandInSwipeRow }}>
         <NativeToastHost schedule={scheduler.schedule}>
           <NativeDataTable {...table} rows={rows} />

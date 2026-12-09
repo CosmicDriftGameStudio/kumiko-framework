@@ -101,13 +101,13 @@ describe("Material 3 colour roles of the native theme", () => {
       },
       "light",
     );
-    expect(roles.colorPrimaryContainer).toBe(rendered.primaryContainer);
-    expect(roles.colorOnPrimaryContainer).toBe(rendered.onPrimaryContainer);
-    expect(roles.colorSecondaryContainer).toBe(rendered.secondaryContainer);
-    expect(roles.colorOnSecondaryContainer).toBe(rendered.onSecondaryContainer);
-    expect(roles.colorSurfaceContainerHighest).toBe(rendered.surfaceContainerHighest);
-    expect(roles.colorOutline).toBe(rendered.outline);
-    expect(roles.colorSurfaceContainerHigh).toMatch(/^#[0-9a-f]{6}$/);
+    expect(roles["colorPrimaryContainer"]).toBe(rendered.primaryContainer);
+    expect(roles["colorOnPrimaryContainer"]).toBe(rendered.onPrimaryContainer);
+    expect(roles["colorSecondaryContainer"]).toBe(rendered.secondaryContainer);
+    expect(roles["colorOnSecondaryContainer"]).toBe(rendered.onSecondaryContainer);
+    expect(roles["colorSurfaceContainerHighest"]).toBe(rendered.surfaceContainerHighest);
+    expect(roles["colorOutline"]).toBe(rendered.outline);
+    expect(roles["colorSurfaceContainerHigh"]).toMatch(/^#[0-9a-f]{6}$/);
   });
 });
 
@@ -127,18 +127,18 @@ describe("the Expo plugin's colour resources", () => {
         },
         mode,
       );
-      expect(roles.colorPrimaryContainer).toBe(rendered.primaryContainer);
-      expect(roles.colorOnPrimaryContainer).toBe(rendered.onPrimaryContainer);
-      expect(roles.colorSecondaryContainer).toBe(rendered.secondaryContainer);
-      expect(roles.colorOnSecondaryContainer).toBe(rendered.onSecondaryContainer);
-      expect(roles.colorSurfaceContainerHighest).toBe(rendered.surfaceContainerHighest);
-      expect(roles.colorOutline).toBe(rendered.outline);
+      expect(roles["colorPrimaryContainer"]).toBe(rendered.primaryContainer);
+      expect(roles["colorOnPrimaryContainer"]).toBe(rendered.onPrimaryContainer);
+      expect(roles["colorSecondaryContainer"]).toBe(rendered.secondaryContainer);
+      expect(roles["colorOnSecondaryContainer"]).toBe(rendered.onSecondaryContainer);
+      expect(roles["colorSurfaceContainerHighest"]).toBe(rendered.surfaceContainerHighest);
+      expect(roles["colorOutline"]).toBe(rendered.outline);
     });
   }
 
   test("dark roles differ from light ones, so values-night is not a copy", () => {
-    expect(plugin.colorRolesForMode("dark").colorSecondaryContainer).not.toBe(
-      plugin.colorRolesForMode("light").colorSecondaryContainer,
+    expect(plugin.colorRolesForMode("dark")["colorSecondaryContainer"]).not.toBe(
+      plugin.colorRolesForMode("light")["colorSecondaryContainer"],
     );
   });
 });
