@@ -1256,7 +1256,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.native.signIn.accountLocked": "Das Konto ist gesperrt. Versuche es später noch einmal.",
   "kumiko.native.signIn.rateLimited": "Zu viele Versuche. Warte kurz und versuche es noch einmal.",
   "kumiko.native.signIn.mfaRequired":
-    "Dieses Konto braucht einen zweiten Faktor (MFA). Die Hülle kann den noch nicht abfragen.",
+    "Dieses Konto verlangt eine Bestätigung in zwei Schritten. Die Hülle kann den Code noch nicht abfragen.",
   "kumiko.native.signIn.unexpected":
     "Die Anmeldung hat nicht geklappt. Prüfe, ob der Server läuft.",
   "kumiko.notifications.label": "Benachrichtigungen",

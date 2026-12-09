@@ -346,10 +346,6 @@ export function createJobRunner(options: JobRunnerOptions): JobRunner {
     if (slot.kind === "deferred") {
       throw new DelayedError();
     }
-    if (slot.kind === "requeued") {
-      // skip: lock taken, work re-enqueued with delay, current invocation done
-      return;
-    }
     try {
       const run = await startJobRun(scope, jobDef, bullJob, token);
       const deferral = await executeJobInSpan(scope, run);

@@ -28,7 +28,7 @@ const dbName = `kumiko_prod_boot_${port}`;
 await dropTestDb(baseUrl, dbName);
 // Production refuses a superuser or BYPASSRLS role while row level security is on, so the
 // migrations and the server run as the non-bypass application role that owns the database.
-await createEmptyDatabase(baseUrl, dbName, { applicationRole: true });
+await createEmptyDatabase(baseUrl, dbName);
 
 const dbUrl = applicationRoleUrlOf(baseUrl, dbName);
 const bootEnv = {

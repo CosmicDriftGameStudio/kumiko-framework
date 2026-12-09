@@ -1248,7 +1248,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.native.signIn.rateLimited":
     "Demasiados intentos. Espera un momento y vuelve a intentarlo.",
   "kumiko.native.signIn.mfaRequired":
-    "Esta cuenta necesita un segundo factor (MFA). La shell aún no puede solicitarlo.",
+    "Esta cuenta exige verificación en dos pasos. La shell aún no puede solicitar el código.",
   "kumiko.native.signIn.unexpected":
     "No se pudo iniciar sesión. Comprueba que el servidor esté en marcha.",
   "kumiko.notifications.label": "Notificaciones",

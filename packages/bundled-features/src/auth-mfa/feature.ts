@@ -77,7 +77,7 @@ export function createAuthMfaFeature(
       "TOTP-based two-factor authentication: enable/disable flow with QR-code setup, 8 single-use recovery codes, and (once wired into a login flow) a second login step after password verification. Secrets are envelope-encrypted at rest via the same MasterKeyProvider as `secrets`/`config`.",
     );
     r.uiHints({
-      displayLabel: "2FA / TOTP",
+      displayLabel: "Two-step verification (TOTP)",
       category: "identity",
       recommended: true,
     });

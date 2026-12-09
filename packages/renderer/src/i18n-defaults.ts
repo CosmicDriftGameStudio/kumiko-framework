@@ -490,7 +490,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.native.signIn.accountLocked": "The account is locked. Try again later.",
     "kumiko.native.signIn.rateLimited": "Too many attempts. Wait a moment and try again.",
     "kumiko.native.signIn.mfaRequired":
-      "This account needs a second factor (MFA). The shell cannot ask for it yet.",
+      "This account requires two-step verification. The shell cannot ask for the code yet.",
     "kumiko.native.signIn.unexpected": "Signing in failed. Check that the server is running.",
     "kumiko.notifications.label": "Notifications",
     "kumiko.notifications.labelUnread": "Notifications, {count} unread",
