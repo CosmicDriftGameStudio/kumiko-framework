@@ -33,6 +33,10 @@ function reauthFailed() {
   return unprocessable(PatErrors.reauthRequired, "errors.reauthRequired");
 }
 
+function reauthCodeUnsupported() {
+  return unprocessable(PatErrors.reauthCodeUnsupported, "pat.errors.reauthCodeUnsupported");
+}
+
 // Mint a PAT for the calling user in their active tenant. The plaintext token
 // is returned ONCE (data.token) and never again — only the hash is stored.
 // `scopes` are granted scope names; unknown names simply grant nothing at
@@ -86,6 +90,8 @@ export function createPatCreateHandler(opts: CreatePatOptions = {}) {
         input: event.payload,
         mfaVerifier: opts.mfaVerifier,
       });
+      // No mail-code verifier is passed, so "code" means the account's second factor is the mailed code.
+      if (failure === "code") return reauthCodeUnsupported();
       if (failure !== null) return reauthFailed();
 
       const { raw, hash, prefix } = mintPatToken();
