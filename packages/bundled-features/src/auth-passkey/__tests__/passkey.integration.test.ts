@@ -4,7 +4,7 @@ import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-feature
 import { configureEntityFieldEncryption } from "@cosmicdrift/kumiko-framework/db";
 import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import type { WriteErrorInfo } from "@cosmicdrift/kumiko-framework/errors";
-import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
+import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import {
   createTestEnvelopeCipher,
   expectErrorIncludes,
@@ -420,6 +420,40 @@ describe("adding a passkey needs a fresh confirmation", () => {
 
     await registerPasskeyFor(user, createSoftAuthenticator(RP_ID), "Laptop", nextStepCode(secret));
     const list = await stack.http.queryOk<PasskeyListData>(AuthPasskeyQueries.list, {}, user);
+    expect(list.rows).toHaveLength(1);
+  });
+
+  test("a second factor enrolled in another tenant of the user still confirms the registration", async () => {
+    const userInA = await seedLoginableUser(790);
+    const secret = await enableTotp(userInA, "passkey-790@example.com");
+    const tenantB = testTenantId(790);
+    await seedRowViaEventStore(stack.db, tenantMembershipsTable, {
+      userId: userInA.id,
+      tenantId: tenantB,
+      roles: JSON.stringify(["User"]),
+    });
+    const userInB = createTestUser({ id: userInA.id, tenantId: tenantB, roles: ["User"] });
+    passwordByUserId.set(userInB.id, passwordOf(userInA));
+
+    const asked = await stack.http.queryOk<{ mfa: boolean }>(
+      AuthPasskeyQueries.registerConfirmation,
+      {},
+      userInB,
+    );
+    expect(asked.mfa).toBe(true);
+
+    const withoutCode = await registerAttempt(userInB, createSoftAuthenticator(RP_ID), {
+      currentPassword: passwordOf(userInB),
+    });
+    expectErrorIncludes(withoutCode, "passkey_reauth_required");
+
+    await registerPasskeyFor(
+      userInB,
+      createSoftAuthenticator(RP_ID),
+      "Laptop",
+      nextStepCode(secret),
+    );
+    const list = await stack.http.queryOk<PasskeyListData>(AuthPasskeyQueries.list, {}, userInA);
     expect(list.rows).toHaveLength(1);
   });
 
