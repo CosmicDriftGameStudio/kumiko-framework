@@ -1,6 +1,6 @@
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { DateTimePickerAndroid } from "@react-native-community/datetimepicker";
-import { type ComponentProps, type ReactNode, useRef } from "react";
+import { type ComponentProps, type ReactNode, useEffect, useRef } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import ReanimatedSwipeable, {
@@ -8,6 +8,7 @@ import ReanimatedSwipeable, {
 } from "react-native-gesture-handler/ReanimatedSwipeable";
 import HapticFeedback from "react-native-haptic-feedback";
 import { formatTypedDateTime } from "../native/date-time-value.ts";
+import { useFieldChrome } from "../native/field-row.tsx";
 import { fontFamilyStyle } from "../native/palette.ts";
 import type {
   NativeSystemControls,
@@ -43,6 +44,8 @@ const fieldStyles = createThemedStyles((colors) =>
       justifyContent: "center",
     },
     text: { fontSize: 16, color: colors.foreground, ...fontFamilyStyle(colors.fontFamily) },
+    // Inside an outlined field the box supplies the inset and the height.
+    fieldOutlined: { minHeight: 24, minWidth: 0, paddingHorizontal: 0 },
     dim: { opacity: 0.5 },
   }),
 );
@@ -80,7 +83,9 @@ function shownValueOf({ value, mode, locale }: DateTimePickerControlProps): stri
 // The field shows the value and opens the system dialog (Material clock or calendar) on a tap.
 function AndroidDateTimePicker(props: DateTimePickerControlProps): ReactNode {
   const { value, mode, minimumDate, maximumDate, disabled, accessibilityLabel, onChange } = props;
+  const { openRef } = props;
   const themed = useThemedStyles(fieldStyles);
+  const outlined = useFieldChrome()?.outlined === true;
   const open = (): void =>
     DateTimePickerAndroid.open({
       value: toSystemDate(value),
@@ -90,6 +95,13 @@ function AndroidDateTimePicker(props: DateTimePickerControlProps): ReactNode {
       ...(minimumDate !== undefined && { minimumDate: toSystemDate(minimumDate) }),
       ...(maximumDate !== undefined && { maximumDate: toSystemDate(maximumDate) }),
     });
+  useEffect(() => {
+    if (openRef === undefined) return;
+    openRef.current = disabled === true ? undefined : open;
+    return () => {
+      openRef.current = undefined;
+    };
+  });
   return (
     <Pressable
       role="button"
@@ -97,7 +109,7 @@ function AndroidDateTimePicker(props: DateTimePickerControlProps): ReactNode {
       accessibilityState={{ disabled: disabled === true }}
       disabled={disabled === true}
       onPress={open}
-      style={[themed.field, disabled === true && themed.dim]}
+      style={[themed.field, outlined && themed.fieldOutlined, disabled === true && themed.dim]}
     >
       <Text style={themed.text}>{shownValueOf(props)}</Text>
     </Pressable>

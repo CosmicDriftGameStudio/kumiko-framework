@@ -3,8 +3,11 @@ import type {
   EntityDefinition,
   EntityListScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
+import type { ReactNode } from "react";
 import type { ExtensionSectionProps } from "../../index.ts";
 import { ExtensionSectionsProvider, RenderList } from "../../index.ts";
+import { type DataTableProps, PrimitivesProvider } from "../../primitives.tsx";
+import { createStubPrimitives } from "../../testing.ts";
 import { fireEvent, render, screen } from "./test-utils.tsx";
 
 const taskEntity = {
@@ -196,6 +199,24 @@ describe("RenderList — slots.header", () => {
       </ExtensionSectionsProvider>,
     );
     expect(screen.queryByTestId("list-header-slot")).toBeNull();
+  });
+
+  test("an unregistered header slot opens no toolbar end and still warns", () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const seenToolbarEnds: ReactNode[] = [];
+    const CapturingTable = (props: DataTableProps): ReactNode => {
+      seenToolbarEnds.push(props.toolbarEnd);
+      return null;
+    };
+    render(
+      <PrimitivesProvider value={createStubPrimitives({ DataTable: CapturingTable })}>
+        <ExtensionSectionsProvider value={{}}>
+          <RenderList screen={screenWithHeader} entity={taskEntity} rows={[]} featureName="tasks" />
+        </ExtensionSectionsProvider>
+      </PrimitivesProvider>,
+    );
+    expect(seenToolbarEnds.at(-1)).toBeUndefined();
+    expect(String(warn.mock.calls[0]?.[0])).toContain('"list-cap-header"');
   });
 });
 

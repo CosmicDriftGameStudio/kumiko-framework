@@ -1,3 +1,5 @@
+import { cardColumnRoles } from "@cosmicdrift/kumiko-framework/ui-types";
+import type { ListColumnSpec } from "@cosmicdrift/kumiko-types/screen";
 import { type ReactNode, useEffect, useState } from "react";
 import { StyleSheet, Text } from "react-native";
 import type { FeatureSchema } from "../app/feature-schema.ts";
@@ -45,7 +47,9 @@ export function useCrossListSearch(
               { ...target.basePayload, search: wanted, limit: HITS_PER_LIST },
               { signal: controller.signal },
             )
-            .then((result) => (result.isSuccess ? (result.data?.rows ?? []) : [])),
+            .then((result) => (result.isSuccess ? (result.data?.rows ?? []) : []))
+            // A failing list must not keep the search pending forever.
+            .catch(() => []),
         ),
       ).then((answers) => {
         // skip: unmounted or superseded while the queries were in flight
@@ -72,12 +76,37 @@ function textOf(value: unknown): string | undefined {
   return typeof value === "number" ? String(value) : undefined;
 }
 
-/** Title and one muted line of a hit, read from the list's first columns that hold text. */
+/** The list's declared title column first, then the columns that hold text; a hit shows the first two. */
 function hitTexts(target: HomeListTarget, row: HitRow): readonly string[] {
-  return target.columns
-    .map((column) => textOf(row[columnFieldOf(column)]))
+  const titleField = cardColumnRoles(target.columns.map(columnRoleOf)).title?.field;
+  const fields = target.columns.map(columnFieldOf);
+  const ordered =
+    titleField === undefined ? fields : [titleField, ...fields.filter((f) => f !== titleField)];
+  return ordered
+    .map((field) => textOf(row[field]))
     .filter((value) => value !== undefined)
     .slice(0, 2);
+}
+
+type RoleColumn = Parameters<typeof cardColumnRoles>[0][number];
+
+function columnRoleOf(column: ListColumnSpec): RoleColumn {
+  return typeof column === "string" ? { field: column } : column;
+}
+
+type HitGroup = {
+  readonly title: string;
+  readonly entries: readonly SearchHits[];
+};
+
+/** Lists that carry the same menu label are one section: two headings of one name read as a mistake. */
+function groupByLabel(hits: readonly SearchHits[]): readonly HitGroup[] {
+  const groups = new Map<string, SearchHits[]>();
+  for (const hit of hits) {
+    const title = hit.target.entry.label;
+    groups.set(title, [...(groups.get(title) ?? []), hit]);
+  }
+  return [...groups].map(([title, entries]) => ({ title, entries }));
 }
 
 /** Where a hit opens, as a tap on the row in its list does: the detail page, else the edit screen. */
@@ -118,21 +147,24 @@ export function SearchResults({
     const destination = hitTargetOf(features, target, row);
     if (destination !== undefined) onOpen(destination);
   };
-  return hits.map(({ target, rows }) => (
-    <Group key={target.entry.qualifiedName} title={target.entry.label}>
-      {rows.map((row, index) => {
-        const [title, detail] = hitTexts(target, row);
-        const id = textOf(row["id"]) ?? String(index);
-        return (
-          <Row
-            key={id}
-            testID={`search-hit-${target.entry.qualifiedName}-${id}`}
-            label={detail === undefined ? (title ?? id) : `${title ?? id} · ${detail}`}
-            ruled={index > 0}
-            onPress={() => open(target, row)}
-          />
-        );
-      })}
+  return groupByLabel(hits).map(({ title: groupTitle, entries }) => (
+    <Group key={groupTitle} title={groupTitle}>
+      {entries.flatMap(({ target, rows }, entryIndex) =>
+        rows.map((row, index) => {
+          const [title, detail] = hitTexts(target, row);
+          const id = textOf(row["id"]) ?? String(index);
+          return (
+            <Row
+              key={`${target.entry.qualifiedName}-${id}`}
+              testID={`search-hit-${target.entry.qualifiedName}-${id}`}
+              label={detail === undefined ? (title ?? id) : `${title ?? id} · ${detail}`}
+              singleLine
+              ruled={entryIndex > 0 || index > 0}
+              onPress={() => open(target, row)}
+            />
+          );
+        }),
+      )}
     </Group>
   ));
 }

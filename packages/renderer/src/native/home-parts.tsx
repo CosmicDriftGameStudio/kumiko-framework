@@ -91,6 +91,7 @@ export function Row({
   onPress,
   chevron = true,
   trailing,
+  singleLine = false,
 }: {
   readonly label: string;
   readonly icon?: string | undefined;
@@ -100,6 +101,8 @@ export function Row({
   readonly onPress: () => void;
   readonly chevron?: boolean;
   readonly trailing?: ReactNode;
+  /** One line cut off in the middle, for labels that are keys: both ends stay readable. */
+  readonly singleLine?: boolean;
 }): ReactNode {
   const styles = useThemedStyles(homeStyles);
   const { Symbol: SymbolControl } = useSystemControls();
@@ -131,6 +134,7 @@ export function Row({
         </View>
       )}
       <Text
+        {...(singleLine && { numberOfLines: 1, ellipsizeMode: "middle" as const })}
         style={[
           styles.label,
           selected === true && styles.labelSelected,

@@ -1,5 +1,5 @@
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import { type ReactNode, useContext, useState } from "react";
+import { type ReactNode, useContext, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { TZ_OPTIONS } from "../headless/format/tz-options.ts";
 import { useTranslation } from "../i18n.tsx";
@@ -46,6 +46,9 @@ const dateTimeStyles = createThemedStyles((colors) => {
     startOutlined: { flex: 1, minHeight: 24 },
     typedOutlined: { textAlign: "left" },
     clear: { minHeight: 44, minWidth: 32, alignItems: "center", justifyContent: "center" },
+    // The outlined box sets the height; a 44 high button would stretch it past the other fields.
+    clearOutlined: { minHeight: 24 },
+    calendar: { minHeight: 24, minWidth: 24, alignItems: "center", justifyContent: "center" },
     startText: { fontSize: FIELD_FONT_SIZE, color: colors.foreground, ...font },
     typed: {
       flex: 1,
@@ -104,15 +107,19 @@ function StartButton({
   );
 }
 
+type OpenRef = { current: (() => void) | undefined };
+
 function ClearButton({ onClear }: { readonly onClear: () => void }): ReactNode {
   const styles = useThemedStyles(dateTimeStyles);
   const t = useTranslation();
+  const outlined = useFieldChrome()?.outlined === true;
   return (
     <Pressable
       role="button"
       accessibilityLabel={t("kumiko.field.file-upload.remove")}
       onPress={onClear}
-      style={styles.clear}
+      hitSlop={outlined ? 10 : undefined}
+      style={[styles.clear, outlined ? styles.clearOutlined : undefined]}
     >
       <ControlSymbol name="x" size={FIELD_FONT_SIZE - 3} />
     </Pressable>
@@ -129,7 +136,11 @@ function PickerPair({
   required,
   onPick,
   onClear,
-}: DateTimeFieldProps & { readonly value: PlainDateTime }): ReactNode {
+  dateOpenRef,
+}: DateTimeFieldProps & {
+  readonly value: PlainDateTime;
+  readonly dateOpenRef: OpenRef;
+}): ReactNode {
   const styles = useThemedStyles(dateTimeStyles);
   const t = useTranslation();
   const label = useContext(FieldLabelContext) ?? "";
@@ -141,6 +152,7 @@ function PickerPair({
       <DateTimePicker
         {...shared}
         mode="date"
+        openRef={dateOpenRef}
         accessibilityLabel={label}
         {...(minimumDate !== undefined && { minimumDate })}
         {...(maximumDate !== undefined && { maximumDate })}
@@ -211,7 +223,9 @@ function TypedDateTime({
   );
 }
 
-function DateTimeControls(props: DateTimeFieldProps): ReactNode {
+function DateTimeControls(
+  props: DateTimeFieldProps & { readonly dateOpenRef: OpenRef },
+): ReactNode {
   const { DateTimePicker } = useSystemControls();
   if (DateTimePicker === undefined) return <TypedDateTime {...props} />;
   if (props.value === undefined) {
@@ -222,11 +236,42 @@ function DateTimeControls(props: DateTimeFieldProps): ReactNode {
   return <PickerPair {...props} value={props.value} />;
 }
 
+// The symbol is a second way into the picker: it opens the date dialog like a tap on the date, or picks the start value of an empty field.
+function CalendarButton({
+  disabled,
+  opens,
+}: {
+  readonly disabled: boolean | undefined;
+  readonly opens: () => void;
+}): ReactNode {
+  const styles = useThemedStyles(dateTimeStyles);
+  const t = useTranslation();
+  return (
+    <Pressable
+      role="button"
+      accessibilityLabel={t("kumiko.field.choose")}
+      testID="date-time-calendar"
+      disabled={disabled === true}
+      accessibilityState={{ disabled: disabled === true }}
+      onPress={opens}
+      hitSlop={10}
+      style={styles.calendar}
+    >
+      <ControlSymbol name="calendar" size={FIELD_FONT_SIZE + 4} />
+    </Pressable>
+  );
+}
+
 function DateTimeField(props: DateTimeFieldProps): ReactNode {
   const chrome = useFieldChrome();
   const styles = useThemedStyles(dateTimeStyles);
   const box = useThemedStyles(fieldBoxStyles);
-  const controls = <DateTimeControls {...props} />;
+  const dateOpenRef = useRef<(() => void) | undefined>(undefined);
+  const controls = <DateTimeControls {...props} dateOpenRef={dateOpenRef} />;
+  const openDate = (): void => {
+    if (props.value === undefined) props.onPick(startValueOf(props.withTime));
+    else dateOpenRef.current?.();
+  };
   if (chrome?.outlined === true) {
     return (
       <AndroidOutlinedField
@@ -236,7 +281,7 @@ function DateTimeField(props: DateTimeFieldProps): ReactNode {
         disabled={props.disabled}
       >
         <View style={styles.outlinedControls}>{controls}</View>
-        <ControlSymbol name="calendar" size={FIELD_FONT_SIZE + 4} />
+        <CalendarButton disabled={props.disabled} opens={openDate} />
       </AndroidOutlinedField>
     );
   }

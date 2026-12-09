@@ -65,13 +65,14 @@ const rowStyles = createThemedStyles((colors) => {
     toggleText: { fontSize: 12, color: colors.mutedForeground, ...font },
     rule: {
       position: "absolute",
-      bottom: 0,
       left: ROW_INSET + TILE_SIZE + TEXT_GAP,
       right: 0,
       height: StyleSheet.hairlineWidth,
       backgroundColor: colors.borderStrong,
     },
     ruleBare: { left: ROW_INSET },
+    ruleAtBottom: { bottom: 0 },
+    ruleAtTop: { top: 0 },
     expansion: {
       backgroundColor: colors.secondary,
       padding: 12,
@@ -420,7 +421,7 @@ function RowTail({
   actions,
   hasUnrunnable,
   hasDetailOpener,
-  last,
+  ruleAt,
   tileDrawn,
 }: {
   readonly rowTestId: string;
@@ -429,7 +430,7 @@ function RowTail({
   readonly actions: readonly DataTableRowAction[];
   readonly hasUnrunnable: boolean;
   readonly hasDetailOpener: boolean;
-  readonly last: boolean;
+  readonly ruleAt: "top" | "bottom" | undefined;
   readonly tileDrawn: boolean;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
@@ -439,20 +440,36 @@ function RowTail({
       {!hasDetailOpener && actions.length > 0 && (
         <RowMenu title={title} row={row} actions={actions} testId={rowTestId} />
       )}
-      {last ? null : (
-        <View pointerEvents="none" style={[styles.rule, tileDrawn ? undefined : styles.ruleBare]} />
+      {ruleAt === undefined ? null : (
+        <View
+          pointerEvents="none"
+          testID="row-rule"
+          style={[
+            styles.rule,
+            ruleAt === "top" ? styles.ruleAtTop : styles.ruleAtBottom,
+            tileDrawn ? undefined : styles.ruleBare,
+          ]}
+        />
       )}
     </>
   );
 }
 
+// Android draws the line at the top of every row but the first: a line at the bottom of an early row can land under the next row's background and vanish.
+function ruleSideOf(first: boolean, last: boolean): "top" | "bottom" | undefined {
+  if (Platform.OS === "android") return first ? undefined : "top";
+  return last ? undefined : "bottom";
+}
+
 export function ListRow({
   props,
   row,
+  first = false,
   last = false,
 }: {
   readonly props: DataTableProps;
   readonly row: ListRowViewModel;
+  readonly first?: boolean;
   /** iOS lists draw no separator under their last row. */
   readonly last?: boolean;
 }): ReactNode {
@@ -506,7 +523,7 @@ export function ListRow({
             actions={actions}
             hasUnrunnable={hasUnrunnable}
             hasDetailOpener={detailOpener !== undefined}
-            last={last}
+            ruleAt={ruleSideOf(first, last)}
             tileDrawn={tile.drawn}
           />
         </View>

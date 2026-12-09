@@ -1,7 +1,11 @@
 import { type ReactNode, useContext } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, type TextStyle } from "react-native";
 import type { ButtonProps } from "../primitives.tsx";
-import { ActionRowLookContext, GroupToggleLookContext } from "./field-context.ts";
+import {
+  ActionRowLookContext,
+  GroupToggleLookContext,
+  PillButtonLookContext,
+} from "./field-context.ts";
 import { FormSubmitContext } from "./form-submit-context.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { SheetHeaderContext } from "./sheet-header-context.ts";
@@ -22,6 +26,7 @@ const buttonStyles = createThemedStyles((colors) => {
     sm: { height: 32, paddingHorizontal: 12 },
     icon: { height: 36, width: 36 },
     full: { alignSelf: "stretch", width: "100%" },
+    pill: { borderRadius: 999 },
     dim: { opacity: 0.5 },
     groupToggle: {
       alignSelf: "stretch",
@@ -148,6 +153,7 @@ function PlainButton({
   const look = useSurroundingLook(declaredVariant, styles);
   const { variant } = look;
   const submitForm = useContext(FormSubmitContext);
+  const pill = useContext(PillButtonLookContext);
   const blocked = disabled === true || loading === true;
   const press = (): void | Promise<void> => {
     const result = onClick?.();
@@ -183,6 +189,7 @@ function PlainButton({
         sized,
         variantStyle[variant],
         pressed === true ? styles.pressedTint : undefined,
+        pill && sized !== undefined ? styles.pill : undefined,
         width === "full" ? styles.full : undefined,
         look.buttonStyle,
         blocked ? styles.dim : undefined,

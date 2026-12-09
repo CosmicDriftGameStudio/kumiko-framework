@@ -75,7 +75,9 @@ export function HomeSearchPage({
             }}
           />
         ) : null}
-        {nothingFound ? <SearchEmpty label={t("kumiko.native.home.searchEmpty")} /> : null}
+        {nothingFound ? (
+          <SearchEmpty label={t("kumiko.list.no-results", { query: query.trim() })} />
+        ) : null}
       </RevealRowContext>
     </AndroidPage>
   );

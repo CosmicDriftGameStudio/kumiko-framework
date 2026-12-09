@@ -15,7 +15,7 @@ import { useNativeDashboardFormats } from "./dashboard-format.ts";
 import { useDashboardQuery, VisibleWhenGate } from "./dashboard-queries.tsx";
 import { useStatBoard } from "./dashboard-stat-board.tsx";
 import { useIsWideLayout } from "./layout-helpers.tsx";
-import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { fontFamilyStyle, PRESS_RIPPLE, radiusScale } from "./palette.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { type NativeToneName, toneFill } from "./tone-colors.ts";
@@ -31,7 +31,8 @@ const tileStyles = createThemedStyles((colors) => {
     grid: { flexDirection: "row", flexWrap: "wrap", marginHorizontal: 16 - TILE_GAP / 2 },
     // The cell stretches to the tallest tile of its row; the tile fills it.
     cell: { padding: TILE_GAP / 2, flexDirection: "column" },
-    pressFill: { flexGrow: 1 },
+    // Clipped to the card's rounding so the pressed fill does not poke out of the corners.
+    pressFill: { flexGrow: 1, borderRadius: radiusScale(colors.radius).xl + 6, overflow: "hidden" },
     card: {
       flexGrow: 1,
       minHeight: 96,
@@ -216,7 +217,7 @@ function StatTile({
     else if (target !== undefined) openStatTarget(nav, target);
   };
   return (
-    <Pressable role="button" onPress={press} style={styles.pressFill}>
+    <Pressable role="button" onPress={press} android_ripple={PRESS_RIPPLE} style={styles.pressFill}>
       {body}
     </Pressable>
   );

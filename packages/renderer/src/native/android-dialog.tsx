@@ -29,6 +29,7 @@ const dialogStyles = createThemedStyles((colors) => {
       alignItems: "center",
       justifyContent: "center",
       paddingHorizontal: DIALOG_PADDING,
+      paddingVertical: DIALOG_PADDING,
     },
     surface: {
       width: "100%",
@@ -55,10 +56,10 @@ const dialogStyles = createThemedStyles((colors) => {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "flex-end",
+      flexWrap: "wrap",
       gap: 8,
       marginTop: 24,
     },
-    cancelButton: { marginRight: "auto" },
     button: {
       minHeight: 40,
       justifyContent: "center",
@@ -93,6 +94,7 @@ function DialogFrame({
     <Modal
       transparent
       statusBarTranslucent
+      navigationBarTranslucent
       visible={visible}
       animationType="fade"
       onRequestClose={onCancel}
@@ -125,7 +127,7 @@ function DialogTextButton({
       role="button"
       accessibilityLabel={button.text}
       onPress={onPress}
-      style={[styles.button, button.style === "cancel" ? styles.cancelButton : undefined]}
+      style={styles.button}
     >
       <Text
         style={[

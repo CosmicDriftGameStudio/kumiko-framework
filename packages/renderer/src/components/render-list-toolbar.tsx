@@ -23,6 +23,7 @@ export type ListToolbarModel = {
   readonly pageHeaderCompact: boolean;
   readonly effectiveCreateLabel: string;
   readonly split: ToolbarActionSplit;
+  readonly headerSlotRegistered: boolean;
 };
 
 export function createIconOf(screen: Pick<EntityListScreenDefinition, "createIcon">): IconKey {
@@ -83,7 +84,7 @@ export function renderToolbarEnd(model: ListToolbarModel, createButton: ReactNod
   const { screen, Button, Dialog, Banner, onCreate, createInPageHeader, split } = model;
   const { toolbarActionsInToolbar, hasToolbarActionsInToolbar, toolbarIconOnly, actionsInToolbar } =
     split;
-  const hasHeaderSlot = screen.slots?.header !== undefined;
+  const hasHeaderSlot = model.headerSlotRegistered;
   const createButtonFirst = actionsInToolbar && !createInPageHeader;
   return hasHeaderSlot ||
     hasToolbarActionsInToolbar ||

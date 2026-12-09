@@ -4,9 +4,11 @@ import {
   FlatList,
   Platform,
   Pressable,
+  type StyleProp,
   StyleSheet,
   Text,
   View,
+  type ViewStyle,
 } from "react-native";
 import { useOptionalLocale, useTranslation } from "../i18n.tsx";
 import type { DataTableProps } from "../primitives.tsx";
@@ -14,6 +16,7 @@ import { useCollapsingTitle } from "./collapsing-title.tsx";
 import { useInsetList } from "./detail-section-context.ts";
 import { EmptyStateLayout } from "./empty-state.tsx";
 import type { HeaderSelectionSpec } from "./header-bridge.ts";
+import { CardSlice, rowEdgeOf } from "./list-card.tsx";
 import { ListFrame } from "./list-frame.tsx";
 import {
   type CreateAction,
@@ -45,6 +48,8 @@ const tableStyles = createThemedStyles((colors) => {
       borderRadius: radiusScale(colors.radius).xl + 6,
       overflow: "hidden",
     },
+    // The slices carry the side margins and the card colour, so the large title above them stays on the page.
+    sliced: { marginBottom: 32 },
     belowFab: { marginBottom: 96 },
     toolbar: { padding: 12, gap: 8 },
     toolbarHead: {
@@ -204,6 +209,16 @@ function ListEmpty({
   );
 }
 
+function contentStyleOf(
+  styles: { readonly inset: object; readonly sliced: object; readonly belowFab: object },
+  inset: boolean,
+  sliced: boolean,
+): StyleProp<ViewStyle> {
+  if (!inset) return undefined;
+  if (sliced) return [styles.sliced, styles.belowFab];
+  return [styles.inset, Platform.OS === "android" && styles.belowFab];
+}
+
 // Facets, date filters, bulk selection, cell editors, sorting, totals, groups, export, pinning,
 // row tone/muted/struck/fill and the other table-only props are not part of the native row list
 export function NativeDataTable(props: DataTableProps): ReactNode {
@@ -218,9 +233,17 @@ export function NativeDataTable(props: DataTableProps): ReactNode {
     useScreenListHeader(props, bar === undefined ? undefined : headerSelectionOf(bar, t));
   const collapsingTitle = useCollapsingTitle(ownsHeader);
   const reachesEnd = onReachEnd !== undefined && hasMore !== false && loadingMore !== true;
-  const toolbar = hasToolbar ? (
+  const sliced = inset && Platform.OS === "android";
+  const toolbarContent = hasToolbar ? (
     <ListToolbar title={toolbarTitle} start={startInList} end={end} />
   ) : undefined;
+  const toolbar =
+    sliced && toolbarContent !== undefined ? (
+      <CardSlice edge="top">{toolbarContent}</CardSlice>
+    ) : (
+      toolbarContent
+    );
+  const empty = <ListEmpty props={props} searchText={searchText} create={create} />;
   // The list is the only native child of the screen: the large title collapses only when the scroll view is the first view.
   const list = (
     <FlatList
@@ -230,21 +253,32 @@ export function NativeDataTable(props: DataTableProps): ReactNode {
       onScroll={collapsingTitle.onScroll}
       scrollEventThrottle={collapsingTitle.onScroll === undefined ? undefined : 16}
       contentInsetAdjustmentBehavior="automatic"
-      contentContainerStyle={
-        inset ? [styles.inset, Platform.OS === "android" && styles.belowFab] : undefined
-      }
+      contentContainerStyle={contentStyleOf(styles, inset, sliced)}
       keyboardShouldPersistTaps="handled"
       keyExtractor={(row) => row.id}
-      renderItem={({ item, index }) => (
-        <ListRow props={props} row={item} last={index === rows.length - 1} />
-      )}
+      renderItem={({ item, index }) => {
+        const row = (
+          <ListRow props={props} row={item} first={index === 0} last={index === rows.length - 1} />
+        );
+        return sliced ? (
+          <CardSlice edge={rowEdgeOf(index, rows.length, toolbar !== undefined)}>{row}</CardSlice>
+        ) : (
+          row
+        );
+      }}
       ListHeaderComponent={
         <>
           {collapsingTitle.largeTitle}
           {toolbar}
         </>
       }
-      ListEmptyComponent={<ListEmpty props={props} searchText={searchText} create={create} />}
+      ListEmptyComponent={
+        sliced ? (
+          <CardSlice edge={toolbar === undefined ? "both" : "bottom"}>{empty}</CardSlice>
+        ) : (
+          empty
+        )
+      }
       ListFooterComponent={<ListFooter props={props} />}
       onEndReached={reachesEnd ? onReachEnd : undefined}
     />

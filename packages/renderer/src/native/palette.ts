@@ -38,6 +38,9 @@ export type NativeTheme = { readonly [Field in NativeColorField]: string } & {
 // 0.5rem, the web default radius, at 16 points per rem.
 export const DEFAULT_RADIUS = 8;
 
+// Neutral grey that reads on both the light and the dark card.
+export const PRESS_RIPPLE = { color: "rgba(120,120,128,0.24)", foreground: true } as const;
+
 /** Default light palette; the native components read their colors from the theme context, with this as its default. */
 export const COLORS: NativeTheme = { ...LIGHT_COLORS, dark: false, radius: DEFAULT_RADIUS };
 

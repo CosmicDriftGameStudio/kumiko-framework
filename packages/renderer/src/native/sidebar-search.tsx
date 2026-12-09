@@ -1,7 +1,7 @@
 import { type ReactNode, useMemo } from "react";
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import type { HeaderButtonSpec } from "./header-bridge.ts";
-import { fontFamilyStyle } from "./palette.ts";
+import { fontFamilyStyle, PRESS_RIPPLE } from "./palette.ts";
 import { type SystemMenuAction, useSystemControls } from "./system-controls.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
@@ -39,6 +39,7 @@ const rowStyles = createThemedStyles((colors) =>
       paddingHorizontal: 16,
       borderRadius: PILL_HEIGHT / 2,
       backgroundColor: SYSTEM_FILL,
+      overflow: "hidden",
     },
     pillField: {
       flex: 1,
@@ -103,6 +104,7 @@ export function SidebarSearchRow({
           testID="sidebar-search"
           accessibilityLabel={placeholder}
           onPress={onOpen}
+          android_ripple={PRESS_RIPPLE}
           style={styles.pill}
         >
           <ControlSymbol name="search" size={20} color={theme.mutedForeground} />

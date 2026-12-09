@@ -61,7 +61,8 @@ const inputStyles = createThemedStyles((colors) =>
     },
     fieldTop: { textAlignVertical: "top" },
     fieldLine: { textAlign: "right", minHeight: 24, paddingVertical: 0 },
-    fieldOutlined: { textAlign: "left", minHeight: 24, paddingVertical: 0 },
+    // Android pads a TextInput sideways itself; the box already insets the text by 16.
+    fieldOutlined: { textAlign: "left", minHeight: 24, paddingVertical: 0, paddingHorizontal: 0 },
     fieldArea: { paddingHorizontal: 16, paddingVertical: 14, textAlignVertical: "top" },
     action: {
       minHeight: MIN_TAP_SIZE,

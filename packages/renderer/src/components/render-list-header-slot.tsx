@@ -10,18 +10,16 @@ import { rendererWarn } from "../dev-console.ts";
 // loads its own data (for example, a cap counter from a usage query). A
 // separate component is required by the Rules of Hooks because
 // useExtensionSectionComponent must not run conditionally in RenderList.
-export function ListHeaderSlotMount({
-  screen,
-}: {
-  readonly screen: EntityListScreenDefinition;
-}): ReactNode {
+/**
+ * Whether the screen's header slot has a component on this platform: a slot registered only for the web
+ * renders nothing natively and must not open an empty toolbar.
+ */
+export function useListHeaderSlotRegistered(screen: EntityListScreenDefinition): boolean {
   const header = screen.slots?.header;
   const name = header !== undefined ? extensionSectionName(header) : undefined;
   const Component = useExtensionSectionComponent(name);
-  // A declared-but-unregistered header slot renders nothing; warn so the author
-  // finds the typo / missing clientFeatures.extensionSectionComponents entry,
-  // mirroring the diagnostic banner in render-edit's ExtensionSectionMount
-  // (the toolbar has no room for a banner, so a dev-warn it is).
+  // A declared-but-unregistered header slot renders nothing; warn so the author finds the typo or the
+  // missing clientFeatures.extensionSectionComponents entry (the toolbar has no room for a banner).
   useEffect(() => {
     if (name !== undefined && Component === undefined) {
       rendererWarn(
@@ -29,6 +27,18 @@ export function ListHeaderSlotMount({
       );
     }
   }, [name, Component, screen.id]);
+  return Component !== undefined;
+}
+
+export function ListHeaderSlotMount({
+  screen,
+}: {
+  readonly screen: EntityListScreenDefinition;
+}): ReactNode {
+  const header = screen.slots?.header;
+  const Component = useExtensionSectionComponent(
+    header !== undefined ? extensionSectionName(header) : undefined,
+  );
   if (Component === undefined) return null;
   // screenId lets a header control drive this list's URL-filter state
   // (useListUrlState) — e.g. a tag filter narrowing the list to an id-set.

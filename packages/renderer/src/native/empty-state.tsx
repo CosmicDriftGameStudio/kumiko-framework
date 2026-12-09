@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Platform, StyleSheet, Text, View } from "react-native";
 import type { EmptyStateProps } from "../primitives.tsx";
+import { PillButtonLookContext } from "./field-context.ts";
 import { asText } from "./layout-helpers.tsx";
 import { fontFamilyStyle } from "./palette.ts";
 import { ReportGap } from "./placeholders.tsx";
@@ -52,7 +53,7 @@ export function EmptyStateLayout({
         </Text>
       )}
       {description === undefined ? null : asText(description, styles.description)}
-      {children}
+      <PillButtonLookContext value={Platform.OS === "android"}>{children}</PillButtonLookContext>
     </View>
   );
 }

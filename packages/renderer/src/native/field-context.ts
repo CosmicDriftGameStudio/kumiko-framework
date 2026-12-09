@@ -26,6 +26,9 @@ export const GroupToggleLookContext = createContext<
 /** Set around an action in the rows at the end of a form: a button there is a full-width text line. */
 export const ActionRowLookContext = createContext(false);
 
+/** Set on Android around an empty state: its buttons are Material 3 filled buttons with fully rounded ends. */
+export const PillButtonLookContext = createContext(false);
+
 export type FieldChrome = {
   readonly shape: FieldShape;
   readonly label: string;

@@ -301,7 +301,7 @@ function Opener({ onDelete }: { readonly onDelete: () => void }): ReactNode {
 describe("the Material dialog", () => {
   useAndroid();
 
-  test("shows title, message and text buttons, cancel at the left, the destructive one in another color", async () => {
+  test("shows title, message and text buttons in one right-aligned row, the destructive one in another color", async () => {
     const user = userEvent.setup();
     render(<Opener onDelete={() => {}} />);
     await user.click(screen.getByText("open"));
@@ -310,7 +310,10 @@ describe("the Material dialog", () => {
     const keepLabel = getComputedStyle(screen.getByText("Keep"));
     const deleteLabel = getComputedStyle(screen.getByText("Delete", { selector: "div" }));
     expect(keepLabel.color).not.toBe(deleteLabel.color);
-    expect(getComputedStyle(screen.getByRole("button", { name: "Keep" })).marginRight).toBe("auto");
+    const keep = screen.getByRole("button", { name: "Keep" });
+    expect(getComputedStyle(keep).marginRight).not.toBe("auto");
+    expect(getComputedStyle(keep.parentElement ?? keep).justifyContent).toBe("flex-end");
+    expect(keep.parentElement).toBe(screen.getByRole("button", { name: "Delete" }).parentElement);
   });
 
   test("the destructive button runs its handler and closes; the scrim cancels without it", async () => {
