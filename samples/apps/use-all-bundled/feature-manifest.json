@@ -291,7 +291,7 @@
         "auth-mfa:write:verify"
       ],
       "uiHints": {
-        "displayLabel": "2FA / TOTP",
+        "displayLabel": "Two-step verification (TOTP)",
         "category": "identity",
         "recommended": true
       }

@@ -1,7 +1,7 @@
 /// <reference types="temporal-polyfill/global" preserve="true" />
 import type { JobDefinition } from "@cosmicdrift/kumiko-types/config";
-
 import { SYSTEM_TENANT_ID, type TenantId } from "../engine/types/index.ts";
+import { InternalError } from "../errors/index.ts";
 import { scrubLogText } from "../logging/index.ts";
 import { type JobRun, prepareJobRun } from "./job-runner-context.ts";
 import {
@@ -11,12 +11,10 @@ import {
   deferDelayMs,
   isFinalAttempt,
   isQueuedRun,
-  priorAttemptsOf,
   priorDeferCountOf,
 } from "./job-runner-helpers.ts";
 import { ACTIVE_TENANT_IDS_QUERY_NAME, perTenantChildJobId } from "./job-runner-schedulers.ts";
 import {
-  announceDropped,
   announceQueued,
   isOverPerTenantLimit,
   type JobRunnerScope,
@@ -235,39 +233,16 @@ export async function deferOverTenantLimit(
 
 export type SequentialSlot =
   | { readonly kind: "run"; readonly lockToken: string | null }
-  | { readonly kind: "deferred" }
-  | { readonly kind: "requeued" };
-
-async function requeueBehindSequentialLock(
-  scope: JobRunnerScope,
-  jobDef: JobDefinition,
-  bullJob: JobInvocation,
-): Promise<void> {
-  // Re-enqueue onto the job's own lane-queue. In practice that's the
-  // same queue the worker just picked from (since only the consuming
-  // lane runs handleJob at all), but route explicitly — no implicit
-  // coupling to "whichever queue the caller happened to be on".
-  // Attempts already spent travel in _priorAttempts so a lock conflict
-  // on a retry cannot hand out a fresh budget and exceed `retries`.
-  const priorAttempts = priorAttemptsOf(bullJob.data) + bullJob.attemptsMade;
-  const requeuedData = { ...bullJob.data, _priorAttempts: priorAttempts };
-  const requeued = await scope.queues[laneForJob(jobDef)].add(bullJob.name, requeuedData, {
-    delay: SEQUENTIAL_RETRY_DELAY_MS,
-    ...buildRetryBullOpts(jobDef, priorAttempts),
-  });
-  if (bullJob.id !== undefined && bullJob.id !== requeued.id) {
-    await announceDropped(scope, bullJob.name, jobDef, bullJob.id, bullJob.data);
-  }
-  await announceQueued(scope, bullJob.name, jobDef, requeued, requeuedData);
-}
+  | { readonly kind: "deferred" };
 
 // Sequential gate: try to claim the per-name lock. If another worker
-// (or this worker on a different bullJob) holds it, a queue run is moved
-// to delayed in place (caller throws DelayedError): no attempt is spent
+// (or this worker on a different bullJob) holds it, the run is moved to
+// delayed in place (caller throws DelayedError): no attempt is spent
 // and no new job is created. Re-enqueueing a fresh job per 200 ms try
 // left one completed handoff job (kept 24 h) per try, which filled Redis
-// when a lock was held for hours. Only a run without a queue token
-// (inline boot gate) falls back to the re-enqueue path.
+// when a lock was held for hours. Inline boot-gate runs have no queue
+// token, and the registry rejects bootGate + sequential, so they never
+// reach this gate.
 export async function claimSequentialSlot(
   scope: JobRunnerScope,
   jobDef: JobDefinition,
@@ -281,12 +256,13 @@ export async function claimSequentialSlot(
   const ttlSec = jobDef.timeout ? Math.ceil(jobDef.timeout / 1000) + 5 : SEQUENTIAL_DEFAULT_TTL_SEC;
   const lockToken = await sequentialLock.acquire(bullJob.name, { ttlSeconds: ttlSec });
   if (lockToken) return { kind: "run", lockToken };
-  if (isQueuedRun(bullJob, token)) {
-    await bullJob.moveToDelayed(Date.now() + SEQUENTIAL_RETRY_DELAY_MS, token);
-    return { kind: "deferred" };
+  if (!isQueuedRun(bullJob, token)) {
+    throw new InternalError({
+      message: `[jobs] sequential job "${bullJob.name}" ran without a queue token; bootGate cannot combine with concurrency "sequential"`,
+    });
   }
-  await requeueBehindSequentialLock(scope, jobDef, bullJob);
-  return { kind: "requeued" };
+  await bullJob.moveToDelayed(Date.now() + SEQUENTIAL_RETRY_DELAY_MS, token);
+  return { kind: "deferred" };
 }
 
 // Release the sequential lock value-matched (Lua compare-and-delete

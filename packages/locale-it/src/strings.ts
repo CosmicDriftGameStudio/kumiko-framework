@@ -1249,7 +1249,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.native.signIn.accountLocked": "L'account è bloccato. Riprova più tardi.",
   "kumiko.native.signIn.rateLimited": "Troppi tentativi. Attendi un momento e riprova.",
   "kumiko.native.signIn.mfaRequired":
-    "Questo account richiede un secondo fattore (MFA). La shell non può ancora richiederlo.",
+    "Questo account richiede la verifica in due passaggi. La shell non può ancora richiedere il codice.",
   "kumiko.native.signIn.unexpected":
     "Accesso non riuscito. Controlla che il server sia in esecuzione.",
   "kumiko.notifications.label": "Notifiche",
