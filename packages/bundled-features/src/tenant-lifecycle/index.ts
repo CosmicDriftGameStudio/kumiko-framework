@@ -1,5 +1,8 @@
 export {
+  type ArchiveAndDeleteOutcome,
   archiveAndDeleteTenantRows,
+  archiveAndDeleteTenantRowsInBatches,
+  archiveOutcomeToHookResult,
   archiveTenantStreamsOfTypes,
   TENANT_DESTROY_ARCHIVE_REASON,
   TENANT_DESTROY_ARCHIVED_BY,

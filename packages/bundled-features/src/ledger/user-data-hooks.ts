@@ -7,9 +7,14 @@ import {
   type AccessRule,
   hasAccess,
   type TenantDataHookCtx,
+  type TenantDestroyHookResult,
   type UserDataExportHook,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { archiveAndDeleteTenantRows, tenantScopedDelete } from "../shared/index.ts";
+import {
+  archiveAndDeleteTenantRowsInBatches,
+  archiveOutcomeToHookResult,
+  tenantScopedDelete,
+} from "../shared/index.ts";
 import { resolveLiveTenantRoles } from "../tenant/index.ts";
 import {
   accountExecutor,
@@ -41,10 +46,17 @@ function tenantExportHook(
 }
 
 function tenantDestroyHook(table: EntityTableMeta, entity: string) {
-  return async (ctx: TenantDataHookCtx): Promise<void> => {
+  return async (ctx: TenantDataHookCtx): Promise<TenantDestroyHookResult> => {
     // skip: ledger is optional for tenant-lifecycle, without it the tables do not exist
-    if (!ctx.registry.getFeature(LEDGER_FEATURE_NAME)) return;
-    await archiveAndDeleteTenantRows(ctx, table, entity, LEDGER_TENANT_DESTROY_ARCHIVE_REASON);
+    if (!ctx.registry.getFeature(LEDGER_FEATURE_NAME)) return { done: true };
+    return archiveOutcomeToHookResult(
+      await archiveAndDeleteTenantRowsInBatches(
+        ctx,
+        table,
+        entity,
+        LEDGER_TENANT_DESTROY_ARCHIVE_REASON,
+      ),
+    );
   };
 }
 

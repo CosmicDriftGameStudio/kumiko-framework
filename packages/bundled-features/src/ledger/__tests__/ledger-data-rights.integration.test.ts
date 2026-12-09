@@ -5,7 +5,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { buildEntityTable, createTenantDb, selectMany } from "@cosmicdrift/kumiko-framework/db";
-import type { TenantId, UserDataHookCtx } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  EXT_USER_DATA,
+  type TenantId,
+  type UserDataDeleteHook,
+  type UserDataHookCtx,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { rebuildProjection } from "@cosmicdrift/kumiko-framework/pipeline";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
@@ -275,13 +280,25 @@ describe("ledger EXT_USER_DATA export", () => {
 });
 
 describe("ledger EXT_USER_DATA delete", () => {
+  const deleteHookByEntity: Readonly<Record<string, UserDataDeleteHook>> = {
+    account: accountDeleteHook,
+    transaction: transactionDeleteHook,
+    schedule: scheduleDeleteHook,
+  };
+
+  // The forget orchestrator runs the hooks in registration order, so accounts go before their postings.
   async function runDeleteHooks(
     ctx: UserDataHookCtx,
     strategy: "delete" | "anonymize",
   ): Promise<void> {
-    await transactionDeleteHook(ctx, strategy);
-    await scheduleDeleteHook(ctx, strategy);
-    await accountDeleteHook(ctx, strategy);
+    const registeredEntities = stack.registry
+      .getExtensionUsages(EXT_USER_DATA)
+      .map((usage) => usage.entityName)
+      .filter((entityName) => entityName in deleteHookByEntity);
+    expect(registeredEntities).toEqual(["account", "transaction", "schedule"]);
+    for (const entityName of registeredEntities) {
+      await deleteHookByEntity[entityName]?.(ctx, strategy);
+    }
   }
 
   test("single-user tenant: deletes the rows and a rebuild does not bring them back", async () => {
