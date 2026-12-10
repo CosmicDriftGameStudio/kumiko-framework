@@ -183,6 +183,8 @@ describe("native file server reads", () => {
   test("only a same-origin path resolves against the server url", () => {
     const { server } = setup();
     expect(server.serverUrl("/api/files/link/abc")).toBe("https://srv.test/api/files/link/abc");
+    expect(server.serverUrl("/api/admin/x")).toBeUndefined();
+    expect(server.serverUrl("/\\evil.test/x")).toBeUndefined();
     expect(server.serverUrl("//evil.test/x")).toBeUndefined();
     expect(server.serverUrl("https://evil.test/x")).toBeUndefined();
   });

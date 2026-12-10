@@ -112,9 +112,14 @@ export function isSameOriginFileUrl(value: string): boolean {
   );
 }
 
-/** True for an absolute http(s) URL or a same-origin file link; for image elements built from row data. */
-export function isHttpOrSameOriginFileUrl(value: unknown): value is string {
-  return isHttpUrl(value) || (typeof value === "string" && isSameOriginFileUrl(value));
+/** True for an absolute http(s) URL or a same-origin file link; for image elements built from row data.
+ *  An absolute URL on `appOrigin` is held to the file routes like a relative path. */
+export function isHttpOrSameOriginFileUrl(value: unknown, appOrigin?: string): value is string {
+  if (typeof value !== "string") return false;
+  if (isSameOriginFileUrl(value)) return true;
+  if (!isHttpUrl(value)) return false;
+  const url = new URL(value);
+  return url.origin !== appOrigin || isSameOriginFileUrl(url.pathname);
 }
 
 export function isSafeHref(href: string): boolean {

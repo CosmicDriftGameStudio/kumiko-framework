@@ -451,13 +451,15 @@ describe("date and timestamp without a system picker", () => {
     );
   });
 
-  test("text that is no date marks the field and drops the stored date", () => {
+  test("text that is no date marks the field and emits nothing; clearing emits undefined", () => {
     const onChange = mock<Emit<string | undefined>>(() => {});
     render(<DateHarness initial="2026-06-08" locale="de-DE" onChange={onChange} />);
     const field = screen.getByRole("textbox", { name: "Due" });
     fireEvent.change(field, { target: { value: "31.02.2026" } });
-    expect(onChange).toHaveBeenLastCalledWith(undefined);
+    expect(onChange).not.toHaveBeenCalled();
     expect(field.getAttribute("aria-invalid")).toBe("true");
+    fireEvent.change(field, { target: { value: "" } });
+    expect(onChange).toHaveBeenCalledWith(undefined);
   });
 
   test("a year that is still being typed is not taken for a date", () => {

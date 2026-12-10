@@ -53,6 +53,17 @@ describe("isHttpOrSameOriginFileUrl", () => {
     expect(isHttpOrSameOriginFileUrl(value)).toBe(false);
   });
 
+  test("holds an absolute url on the app origin to the file routes", () => {
+    const origin = "https://app.example.com";
+    expect(isHttpOrSameOriginFileUrl(`${origin}/api/files/1`, origin)).toBe(true);
+    expect(isHttpOrSameOriginFileUrl("/api/files/1", origin)).toBe(true);
+    expect(isHttpOrSameOriginFileUrl("https://cdn.example.com/api/admin/x", origin)).toBe(true);
+    expect(isHttpOrSameOriginFileUrl(`${origin}/api/admin/x`, origin)).toBe(false);
+    expect(isHttpOrSameOriginFileUrl(`${origin}/api/files/../admin/x`, origin)).toBe(false);
+    expect(isHttpOrSameOriginFileUrl("/\\evil.com", origin)).toBe(false);
+    expect(isHttpOrSameOriginFileUrl("//evil.com", origin)).toBe(false);
+  });
+
   test("rejects a non-string", () => {
     expect(isHttpOrSameOriginFileUrl(undefined)).toBe(false);
   });

@@ -3,6 +3,7 @@ import { DownloadIcon, ImageIcon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { fileIdsOf } from "../../file-ids-of.ts";
 import { fileOriginalPath, fileVariantPath } from "../../file-urls.ts";
+import { isHttpOrSameOriginFileUrl } from "../../headless/format/escape.ts";
 import type { ListColumnFileDisplay } from "../../headless/index.ts";
 import { useTranslation } from "../../i18n.tsx";
 import { cn } from "../lib/cn.ts";
@@ -94,7 +95,7 @@ export function UrlThumbnail({
   return (
     <ThumbnailChain
       key={url}
-      sources={[url]}
+      sources={isHttpOrSameOriginFileUrl(url, window.location.origin) ? [url] : []}
       className={className}
       testId={undefined}
       imageFit={imageFit}
