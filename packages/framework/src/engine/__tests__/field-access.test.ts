@@ -48,8 +48,12 @@ describe("filterReadFields", () => {
           type: "embedded",
           multiple: true,
           schema: {
-            accountId: { type: "text" },
-            internalNote: { type: "text", access: { read: { admin: "all" } } },
+            accountId: { type: "text", allowPlaintext: "test fixture value, not personal data" },
+            internalNote: {
+              type: "text",
+              allowPlaintext: "test fixture value, not personal data",
+              access: { read: { admin: "all" } },
+            },
           },
         },
       },
@@ -87,8 +91,12 @@ describe("checkWriteFieldOwnership embedded sub-fields", () => {
         type: "embedded",
         multiple: true,
         schema: {
-          label: { type: "text" },
-          approvedBy: { type: "text", access: { write: { admin: "all" } } },
+          label: { type: "text", allowPlaintext: "test fixture value, not personal data" },
+          approvedBy: {
+            type: "text",
+            allowPlaintext: "test fixture value, not personal data",
+            access: { write: { admin: "all" } },
+          },
         },
       },
     },
@@ -117,8 +125,12 @@ describe("keepHiddenEmbeddedSubFields", () => {
         type: "embedded",
         multiple: true,
         schema: {
-          note: { type: "text" },
-          internalNote: { type: "text", access: { read: { admin: "all" } } },
+          note: { type: "text", allowPlaintext: "test fixture value, not personal data" },
+          internalNote: {
+            type: "text",
+            allowPlaintext: "test fixture value, not personal data",
+            access: { read: { admin: "all" } },
+          },
         },
       },
     },

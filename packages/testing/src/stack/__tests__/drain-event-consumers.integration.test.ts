@@ -4,9 +4,8 @@
 // diagnostics when a consumer is stuck.
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { insertOne } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
+import { append } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { drainEventConsumers } from "../drain-event-consumers.ts";
 import { resetEventStore } from "../table-helpers.ts";
@@ -38,16 +37,15 @@ const drainTestFeature = defineFeature("drain-test", (r) => {
         // drainEventConsumers snapshots the target once, so this write must
         // never be waited on.
         if (name === CASCADE_TRIGGER_NAME) {
-          await insertOne(tx, eventsTable, {
+          await append(tx, {
             aggregateId: crypto.randomUUID(),
             aggregateType: "drain-test-source",
             tenantId: admin.tenantId,
-            version: 1,
+            expectedVersion: 0,
             type: "drain-test.tick",
             eventVersion: 1,
             payload: { name: CASCADE_POISON_NAME },
             metadata: { userId: admin.id },
-            createdBy: admin.id,
           });
         }
       },
@@ -67,16 +65,15 @@ const drainTestFeature = defineFeature("drain-test", (r) => {
 });
 
 async function appendTick(name: string): Promise<void> {
-  await insertOne(stack.db, eventsTable, {
+  await append(stack.db, {
     aggregateId: crypto.randomUUID(),
     aggregateType: "drain-test-source",
     tenantId: admin.tenantId,
-    version: 1,
+    expectedVersion: 0,
     type: "drain-test.tick",
     eventVersion: 1,
     payload: { name },
     metadata: { userId: admin.id },
-    createdBy: admin.id,
   });
 }
 

@@ -2,7 +2,7 @@
 // the queue persists the affected tables so a later run can rebuild them.
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -13,6 +13,7 @@ import {
 } from "@cosmicdrift/kumiko-testing/stack";
 import { integer, table as pgTable, text, uuid } from "../../db/dialect.ts";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
+import { runMigrationsFromDir } from "../../db/migrate-runner.ts";
 import { asRawClient, selectMany } from "../../db/query.ts";
 import { writeRebuildMarker } from "../../db/rebuild-marker.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
@@ -33,6 +34,7 @@ import {
 } from "../../pipeline/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import {
+  assertNoOpenPendingRebuilds,
   clearPendingRebuilds,
   enqueueProjectionRebuild,
   listPendingRebuildRows,
@@ -191,6 +193,45 @@ describe("pending-rebuilds queue", () => {
     expect(await getCount()).toBe(2);
   });
 
+  test("a recreate migration is queued with its tracking row: a later failing migration cannot lose the rebuild", async () => {
+    await executor.create({ groupId: GROUP, name: "a" }, admin, tdb);
+    await executor.create({ groupId: GROUP, name: "b" }, admin, tdb);
+
+    const migrationsDir = mkdtempSync(join(tmpdir(), "pending-rebuilds-migrations-"));
+    try {
+      writeFileSync(
+        join(migrationsDir, "0901_recreate_counts.sql"),
+        `DROP TABLE IF EXISTS "read_pending_counts";
+CREATE TABLE "read_pending_counts" ("group_id" uuid PRIMARY KEY, "tenant_id" uuid NOT NULL, "item_count" integer NOT NULL DEFAULT 0);`,
+      );
+      writeRebuildMarker(migrationsDir, "0901_recreate_counts.sql", ["read_pending_counts"]);
+      writeFileSync(join(migrationsDir, "0902_fails.sql"), `SELECT 1 / 0;`);
+
+      await expect(runMigrationsFromDir(testDb.db, migrationsDir)).rejects.toThrow();
+      expect(await getCount()).toBeUndefined();
+      expect(await listPendingRebuilds(testDb.db)).toEqual(["read_pending_counts"]);
+
+      const run = await runPendingRebuilds(testDb.db, registry);
+      expect(run.failed).toEqual([]);
+      expect(await getCount()).toBe(2);
+    } finally {
+      rmSync(migrationsDir, { recursive: true, force: true });
+      await asRawClient(testDb.db).unsafe(`DELETE FROM "_kumiko_migrations" WHERE id LIKE '090%'`);
+    }
+  });
+
+  test("a migration without a marker file queues nothing", async () => {
+    const migrationsDir = mkdtempSync(join(tmpdir(), "pending-rebuilds-migrations-"));
+    try {
+      writeFileSync(join(migrationsDir, "0903_noop.sql"), `SELECT 1;`);
+      await runMigrationsFromDir(testDb.db, migrationsDir);
+      expect(await listPendingRebuilds(testDb.db)).toEqual([]);
+    } finally {
+      rmSync(migrationsDir, { recursive: true, force: true });
+      await asRawClient(testDb.db).unsafe(`DELETE FROM "_kumiko_migrations" WHERE id LIKE '090%'`);
+    }
+  });
+
   test("a queued multi-stream projection table is rebuilt through the multi-stream path", async () => {
     await executor.create({ groupId: GROUP, name: "a" }, admin, tdb);
     await executor.create({ groupId: GROUP, name: "b" }, admin, tdb);
@@ -317,6 +358,34 @@ describe("pending-rebuilds queue", () => {
   test("no markers, no queue → noop", async () => {
     const run = await runPendingRebuilds(testDb.db, registry);
     expect(run).toEqual({ rebuilt: [], failed: [], unmapped: [], unresolvedManaged: [] });
+  });
+
+  test("boot gate: an open entry for a registry table aborts, one for an unknown table only warns", async () => {
+    const warnings: string[] = [];
+    const logger = { warn: (message: string) => void warnings.push(message) };
+    await assertNoOpenPendingRebuilds(testDb.db, registry, logger);
+
+    writeRebuildMarker(markerDir, "0001_gate_unknown.sql", ["read_orphan_projection"]);
+    await queueRebuildsFromMarkers(testDb.db, {
+      migrationsDir: markerDir,
+      appliedIds: ["0001_gate_unknown"],
+    });
+    await assertNoOpenPendingRebuilds(testDb.db, registry, logger);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("read_orphan_projection");
+    expect(warnings[0]).toContain("0001_gate_unknown");
+
+    writeRebuildMarker(markerDir, "0002_gate_known.sql", ["read_pending_counts"]);
+    await queueRebuildsFromMarkers(testDb.db, {
+      migrationsDir: markerDir,
+      appliedIds: ["0002_gate_known"],
+    });
+    await expect(assertNoOpenPendingRebuilds(testDb.db, registry, logger)).rejects.toThrow(
+      /read_pending_counts/,
+    );
+
+    await runPendingRebuilds(testDb.db, registry);
+    await assertNoOpenPendingRebuilds(testDb.db, registry, logger);
   });
 
   // Multiple applied migrations affecting the same table must queue it only ONCE

@@ -12,6 +12,10 @@
  *    with a dynamic setting name is flagged because it cannot be proven to leave `kumiko.*` alone.
  *
  * `.sql` files (consumer migrations) are checked statement by statement under the same rules.
+ * Files under a `migrations/` directory also fail on a write to an event-store table
+ * (`kumiko_events`, `kumiko_snapshots`, `kumiko_archived_streams`) and on RLS-weakening DDL
+ * (`DISABLE` / `NO FORCE ROW LEVEL SECURITY`, `DROP POLICY`) that the same file does not undo:
+ * migrations run as the table owner, so neither the runtime lock nor RLS stops them.
  *
  * Usage:
  *   bun guards/guard-rls-session-settings.ts
@@ -199,18 +203,120 @@ function quotedSpanEnd(sql: string, from: number): number | undefined {
   return tag === undefined ? undefined : closingIndex(sql, tag, from + tag.length);
 }
 
+type SqlStatement = { readonly text: string; readonly line: number };
+
+function numberedStatements(sql: string): SqlStatement[] {
+  let line = 1;
+  return sqlStatements(sql).map((text) => {
+    const startLine = line + countNewlines(text.slice(0, text.length - text.trimStart().length));
+    line += countNewlines(text);
+    return { text, line: startLine };
+  });
+}
+
 export function findSqlSessionSettings(sql: string, rel: string) {
   const found: Array<{ line: number; message: string }> = [];
-  let line = 1;
-  for (const statement of sqlStatements(sql)) {
-    const startLine =
-      line + countNewlines(statement.slice(0, statement.length - statement.trimStart().length));
-    for (const message of violationsInText(statement, rel)) {
-      found.push({ line: startLine, message: `[rls-session-setting] ${message}` });
+  for (const { text, line } of numberedStatements(sql)) {
+    for (const message of violationsInText(text, rel)) {
+      found.push({ line, message: `[rls-session-setting] ${message}` });
     }
-    line += countNewlines(statement);
   }
   return found;
+}
+
+const MIGRATION_PATH_RE = /(^|\/)migrations\//;
+// Optional schema prefix and identifier quotes around a table or policy name.
+const NAME = String.raw`(?:"?\w+"?\.)?"?(\w+)"?`;
+const STORE_TABLE = String.raw`(?:"?\w+"?\.)?"?(?:kumiko_events|kumiko_snapshots|kumiko_archived_streams)"?(?![\w$])`;
+const STORE_WRITE_RES = [
+  new RegExp(String.raw`\bINSERT\s+INTO\s+(?:ONLY\s+)?${STORE_TABLE}`, "i"),
+  new RegExp(String.raw`\bMERGE\s+INTO\s+(?:ONLY\s+)?${STORE_TABLE}`, "i"),
+  new RegExp(String.raw`\bUPDATE\s+(?:ONLY\s+)?${STORE_TABLE}`, "i"),
+  new RegExp(String.raw`\bDELETE\s+FROM\s+(?:ONLY\s+)?${STORE_TABLE}`, "i"),
+  new RegExp(
+    String.raw`\bTRUNCATE\s+(?:TABLE\s+)?(?:ONLY\s+)?(?:${NAME}\s*,\s*)*${STORE_TABLE}`,
+    "i",
+  ),
+  new RegExp(
+    String.raw`\bDROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:${NAME}\s*,\s*)*${STORE_TABLE}`,
+    "i",
+  ),
+  new RegExp(String.raw`\bCOPY\s+${STORE_TABLE}[^;]*?\bFROM\b`, "i"),
+  new RegExp(
+    String.raw`\bALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?${STORE_TABLE}[^;]*?\b(?:DISABLE\s+TRIGGER|DROP\s+CONSTRAINT)\b`,
+    "i",
+  ),
+];
+// Extra read grant of the framework (render-rls-ddl.ts SYSTEM_TENANT_READ_POLICY); dropping it only
+// narrows access, and generated migrations drop it for good when a table stops using it.
+const NARROWING_POLICY = "kumiko_system_tenant_read";
+const DROP_POLICY_RE = new RegExp(
+  String.raw`\bDROP\s+POLICY\s+(?:IF\s+EXISTS\s+)?${NAME}\s+ON\s+(?:ONLY\s+)?${NAME}`,
+  "gi",
+);
+const CREATE_POLICY_RE = new RegExp(
+  String.raw`\bCREATE\s+POLICY\s+${NAME}\s+ON\s+(?:ONLY\s+)?${NAME}`,
+  "gi",
+);
+const RLS_ALTER_RE = new RegExp(
+  String.raw`\bALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?${NAME}\s+(DISABLE|NO\s+FORCE|ENABLE|FORCE)\s+ROW\s+LEVEL\s+SECURITY`,
+  "gi",
+);
+
+function pairsOf(re: RegExp, statements: readonly SqlStatement[]) {
+  return statements.flatMap(({ text, line }) =>
+    [...text.matchAll(re)].map((m) => ({
+      first: (m[1] ?? "").toLowerCase(),
+      second: (m[2] ?? "").toLowerCase(),
+      line,
+    })),
+  );
+}
+
+// Weakening DDL is fine inside the regenerate pattern (drop the policy, create it again; turn RLS
+// off, turn it back on), so it fails only when the same file does not restore it.
+export function findMigrationHazards(sql: string, rel: string) {
+  const found: Array<{ line: number; message: string }> = [];
+  if (!MIGRATION_PATH_RE.test(rel)) return found;
+  const statements = numberedStatements(sql);
+  for (const { text, line } of statements) {
+    if (STORE_WRITE_RES.some((re) => re.test(text))) {
+      found.push({
+        line,
+        message:
+          "[migration-store-write] a migration must not write kumiko_events, kumiko_snapshots or kumiko_archived_streams; the event store changes only through the framework",
+      });
+    }
+  }
+  const creates = pairsOf(CREATE_POLICY_RE, statements);
+  for (const drop of pairsOf(DROP_POLICY_RE, statements)) {
+    // The create must come after the drop; a create before it is dropped again.
+    const recreated = creates.some(
+      (create) =>
+        create.first === drop.first && create.second === drop.second && create.line > drop.line,
+    );
+    if (drop.first === NARROWING_POLICY || recreated) continue;
+    found.push({
+      line: drop.line,
+      message: `[migration-rls-weakening] DROP POLICY ${drop.first} ON ${drop.second} without a CREATE POLICY of the same name in this migration`,
+    });
+  }
+  const alters = pairsOf(RLS_ALTER_RE, statements);
+  for (const alter of alters) {
+    const verb = alter.second.replace(/\s+/g, " ");
+    const restoring = verb === "disable" ? "enable" : "force";
+    if (verb !== "disable" && verb !== "no force") continue;
+    const restored = alters.some(
+      (other) =>
+        other.first === alter.first && other.second === restoring && other.line > alter.line,
+    );
+    if (restored) continue;
+    found.push({
+      line: alter.line,
+      message: `[migration-rls-weakening] ALTER TABLE ${alter.first} ${verb.toUpperCase()} ROW LEVEL SECURITY without ${restoring.toUpperCase()} again in this migration`,
+    });
+  }
+  return found.sort((a, b) => a.line - b.line);
 }
 
 function countNewlines(text: string): number {
@@ -228,7 +334,7 @@ function sqlFilesOf(rootDir: string): string[] {
 export const guard: AstGuard = {
   name: "RLS-Session-Settings Guard",
   scan: SCAN,
-  hint: "Row-level-security settings must be transaction-local: use SET LOCAL or pass true as the third set_config argument. Only packages/framework/src/db/queries/rls-scope.ts writes the kumiko.* scope; tests may use SET LOCAL.",
+  hint: "Row-level-security settings must be transaction-local: use SET LOCAL or pass true as the third set_config argument. Only packages/framework/src/db/queries/rls-scope.ts writes the kumiko.* scope; tests may use SET LOCAL. SQL migrations must not write kumiko_events/kumiko_snapshots/kumiko_archived_streams or drop RLS protection (DISABLE / NO FORCE ROW LEVEL SECURITY, DROP POLICY) without restoring it in the same file.",
   run(files, roots = resolveRepoRoots()) {
     const violations: Array<{ file: string; line: number; message: string }> = [];
     for (const sf of files) {
@@ -238,7 +344,12 @@ export const guard: AstGuard = {
     for (const root of roots) {
       for (const file of sqlFilesOf(root.absPath)) {
         const sql = readFileSync(`${root.absPath}/${file}`, "utf8");
-        for (const f of findSqlSessionSettings(sql, file)) violations.push({ file, ...f });
+        for (const f of [
+          ...findSqlSessionSettings(sql, file),
+          ...findMigrationHazards(sql, file),
+        ]) {
+          violations.push({ file, ...f });
+        }
       }
     }
     return { violations };

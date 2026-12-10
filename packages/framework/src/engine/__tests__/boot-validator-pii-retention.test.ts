@@ -808,22 +808,44 @@ describe("validateBoot — PII annotations", () => {
     expect(() => validateBoot([feature])).not.toThrow();
   });
 
-  test("pii: true on embedded field passes (z.B. customerAddress)", () => {
+  test("a personal annotation on an embedded field fails the boot", () => {
     const feature = defineFeature("test", (r) => {
       r.entity(
         createEntity({
           name: "order",
           fields: {
             customerAddress: createEmbeddedField(
-              {
-                street: { type: "text" },
-                city: { type: "text" },
-                postalCode: { type: "text" },
-              },
-              {
-                personal: "self",
-              },
+              { street: { type: "text", allowPlaintext: "test_fixture" } },
+              { personal: "self" },
             ),
+          },
+        }),
+      );
+    });
+    expect(() => validateBoot([feature])).toThrow(/embedded and carries a personal annotation/);
+  });
+
+  test("a text sub-field of an embedded field without a stance fails the boot", () => {
+    const feature = defineFeature("test", (r) => {
+      r.entity(
+        createEntity({
+          name: "order",
+          fields: { customerAddress: createEmbeddedField({ street: { type: "text" } }) },
+        }),
+      );
+    });
+    expect(() => validateBoot([feature])).toThrow(/text sub-field "street" without a stance/);
+  });
+
+  test("an embedded field whose text sub-fields state a plaintext stance boots", () => {
+    const feature = defineFeature("test", (r) => {
+      r.entity(
+        createEntity({
+          name: "order",
+          fields: {
+            customerAddress: createEmbeddedField({
+              street: { type: "text", allowPlaintext: "is_business_data" },
+            }),
           },
         }),
       );
@@ -1055,7 +1077,7 @@ describe("validateBoot — retention", () => {
     },
   );
 
-  test('retention.keepFor with invalid format "30days" warns', () => {
+  test('retention.keepFor with invalid format "30days" fails the boot', () => {
     const feature = defineFeature("test", (r) => {
       r.entity(
         createEntity({
@@ -1070,11 +1092,7 @@ describe("validateBoot — retention", () => {
         }),
       );
     });
-    validateBoot([feature]);
-    const matchingWarn = warnSpy.mock.calls.find((args: unknown[]) =>
-      String(args[0]).includes('keepFor="30days" has an invalid format'),
-    );
-    expect(matchingWarn).toBeDefined();
+    expect(() => validateBoot([feature])).toThrow(/keepFor="30days" has an invalid format/);
   });
 
   test('retention.keepFor with valid format "30d" / "10y" / "6m" / "1w" / "24h" passes silently', () => {

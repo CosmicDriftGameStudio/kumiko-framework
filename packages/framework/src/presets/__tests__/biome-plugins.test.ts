@@ -111,11 +111,26 @@ describe("admin-api plugin", () => {
       "await store.appendRaw(event);",
       "await admin.appendRawBatch(events);",
       "await store.append(event);",
+      'import { appendRaw as importLegacy } from "x";',
+      "await importLegacy(event);",
+      'import { appendRawBatch as batchLegacy } from "x";',
     ].join("\n"),
   });
 
-  test("flags appendRaw and appendRawBatch only", () => {
+  test("flags appendRaw and appendRawBatch calls", () => {
     expect(lineNumbers(findings, "a.ts")).toEqual([1, 2]);
+  });
+
+  test("flags the by-name import and re-export from the event-store module, not from other libraries", () => {
+    const imports = lintWithPlugin("admin-api", {
+      "b.ts": [
+        'import { appendRaw as viaAlias } from "@cosmicdrift/kumiko-framework/event-store/admin-api";',
+        'import { appendRawBatch as batch } from "../event-store/admin-api";',
+        'import { appendRaw } from "other-lib";',
+        'export { appendRaw } from "@cosmicdrift/kumiko-framework/event-store/admin-api";',
+      ].join("\n"),
+    });
+    expect(lineNumbers(imports, "b.ts")).toEqual([1, 2, 4]);
   });
 });
 
@@ -130,11 +145,64 @@ describe("es-literal-writes plugin", () => {
       'const f = "CREATE TABLE read_tenant_memberships (id uuid)";',
       'const g = "INSERT INTO KUMIKO_EVENTS (id) VALUES (1)";',
       'const h = "WITH v AS (SELECT 1 FROM kumiko_events) UPDATE read_orders SET x = 1";',
+      'const i = "TRUNCATE TABLE kumiko_events";',
+      'const j = "ALTER TABLE kumiko_events NO FORCE ROW LEVEL SECURITY";',
+      'const k = "DROP POLICY tenant_isolation ON kumiko_snapshots";',
+      'const l = "ALTER TABLE kumiko_events ADD COLUMN x integer";',
+      'const m = "TRUNCATE read_orders";',
     ].join("\n"),
   });
 
   test("flags writes on event-store tables (any case) and hand-written membership DDL", () => {
-    expect(lineNumbers(findings, "a.ts")).toEqual([1, 2, 3, 6, 7]);
+    expect(lineNumbers(findings, "a.ts")).toEqual([1, 2, 3, 6, 7, 9, 10, 11]);
+  });
+});
+
+describe("restricted-event-store-appenders plugin", () => {
+  const findings = lintWithPlugin("restricted-event-store-appenders", {
+    "a.ts": [
+      "await append(db, args);",
+      "await archiveStream(db, args);",
+      "await transferAggregateStreams(db, args);",
+      "await ctx.events.append(args);",
+      "await ctx.events.unsafeAppend(args);",
+      "list.append(item);",
+      'import { append as sneakyAppend } from "x";',
+      "await sneakyAppend(db, args);",
+      'import { archiveStream as sneakyArchive } from "x";',
+      'import { getStreamVersion } from "x";',
+    ].join("\n"),
+  });
+
+  test("flags bare calls of the raw primitives, not ctx.events.append or member calls", () => {
+    expect(lineNumbers(findings, "a.ts")).toEqual([1, 2, 3]);
+  });
+
+  test("flags by-name imports and re-exports from the event-store module, even aliased, not from other libraries", () => {
+    const imports = lintWithPlugin("restricted-event-store-appenders", {
+      "b.ts": [
+        'import { append as sneakyAppend } from "@cosmicdrift/kumiko-framework/event-store";',
+        'import { archiveStream as sneakyArchive } from "../event-store/index";',
+        'import { append } from "other-lib";',
+        'import { append as formAppend } from "form-data-helpers";',
+        'export { transferAggregateStreams } from "@cosmicdrift/kumiko-framework/event-store";',
+        'import { getStreamVersion } from "@cosmicdrift/kumiko-framework/event-store";',
+      ].join("\n"),
+    });
+    expect(lineNumbers(imports, "b.ts")).toEqual([1, 2, 5]);
+  });
+
+  test("flags a namespace import of the event-store module, which would hide es.append(...)", () => {
+    const imports = lintWithPlugin("restricted-event-store-appenders", {
+      "c.ts": [
+        'import * as es from "@cosmicdrift/kumiko-framework/event-store";',
+        'import * as store from "../event-store/index";',
+        'import * as fs from "node:fs";',
+        "await es.append(db, args);",
+        "form.append(key, value);",
+      ].join("\n"),
+    });
+    expect(lineNumbers(imports, "c.ts")).toEqual([1, 2]);
   });
 });
 
@@ -444,11 +512,12 @@ describe("restricted-event-store-symbols plugin", () => {
       "export const v = es.getUnscopedAggregateStreamTenant(1);",
       'import { getStreamVersion } from "x";',
       "export const ok = es.somethingElse(getStreamVersion);",
+      'import { getUnscopedStreamMaxVersionForSeed } from "x";',
     ].join("\n"),
   });
 
   test("flags imports, aliased imports, re-exports and namespace access", () => {
-    expect(lineNumbers(findings, "a.ts")).toEqual([1, 2, 3, 5]);
+    expect(lineNumbers(findings, "a.ts")).toEqual([1, 2, 3, 5, 8]);
   });
 });
 

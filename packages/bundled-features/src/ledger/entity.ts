@@ -90,7 +90,12 @@ export const transactionEntity = createEntity({
     // createTransactionPayloadSchema.
     lines: createEmbeddedListField(
       {
-        accountId: { type: "text", required: true },
+        accountId: {
+          type: "text",
+          allowPlaintext:
+            "ledger account id, a technical reference to an account of the same tenant",
+          required: true,
+        },
         amount: { type: "money", required: true },
       },
       { required: true },

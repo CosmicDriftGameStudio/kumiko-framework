@@ -457,6 +457,7 @@ async function processJob(args: {
             version: existingToken.version,
             changes: {
               tokenHash,
+              ownerUserId: job.userId,
               issuedAt: now,
               expiresAt,
               useCount: 0,
@@ -472,6 +473,7 @@ async function processJob(args: {
           {
             jobId: job.id,
             tokenHash,
+            ownerUserId: job.userId,
             issuedAt: now,
             expiresAt,
             // Set useCount explicitly to 0 so verification can increment it with

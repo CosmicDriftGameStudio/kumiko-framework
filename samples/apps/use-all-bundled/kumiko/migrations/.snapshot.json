@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-02T22:06:48.713Z",
+  "generatedAt": "2026-12-10T00:00:56.309Z",
   "tables": [
     {
       "tableName": "file_refs",
@@ -1117,6 +1117,11 @@
           "bigintJsMode": "number"
         },
         {
+          "name": "owner_user_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
           "name": "last_used_from_ip",
           "pgType": "text",
           "notNull": false
@@ -1139,6 +1144,7 @@
         }
       ],
       "source": "managed",
+      "piiSubjectFields": ["lastUsedFromIp", "lastUsedUserAgent"],
       "entityEventVersion": 1
     },
     {

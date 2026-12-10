@@ -4,6 +4,7 @@ import {
   type OwnedRecordSubject,
   recordSubjectsOwnedByUser,
 } from "@cosmicdrift/kumiko-framework/db";
+import { deleteSnapshotsReachingSubject } from "@cosmicdrift/kumiko-framework/event-store";
 import {
   purgeSearchDocumentsForSubject,
   type SearchAdapter,
@@ -12,6 +13,7 @@ import { purgeFilesReachingSubject } from "./purge-files-reaching-subject.ts";
 
 // The one erasure order both Art.-17 entries share (forget-subject, user-data-rights cleanup).
 // Search and file purge first: both find their targets through entity rows that eraseRows deletes.
+// Snapshots hold rebuildable, possibly decrypted state and go with the rows.
 // Key erase is not here — each entry erases at the point its own crash recovery needs.
 // Returns the record subjects of rows the user owns, each with its row's tenant; each entry erases those keys alongside the subject key.
 export async function eraseSubjectData(
@@ -43,5 +45,7 @@ export async function eraseSubjectData(
   await eraseRows();
   // The deterministic HMAC would stay equality-matchable until the next rebuild.
   await nullBlindIndexesForSubject(args.db, args.registry.features, subjectKey);
+  // After eraseRows: its erasure events belong to streams whose snapshots must go too.
+  await deleteSnapshotsReachingSubject(args.db, subjectKey);
   return ownedRecordSubjects;
 }

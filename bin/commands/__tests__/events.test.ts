@@ -45,6 +45,21 @@ describe("events command", () => {
     expect(spy.errs.join("\n")).toMatch(/--aggregate-types <a,b> is required/);
   });
 
+  test("prune --apply together with --dry-run is rejected", async () => {
+    const t = makeTempCwd();
+    cleanups.push(t.cleanup);
+    const spy = makeSpyOutput();
+    const exit = await eventsCommand.run(
+      makeContext({
+        cwd: t.cwd,
+        argv: ["prune", "--aggregate-types", "task", "--apply", "--dry-run"],
+        out: spy.out,
+      }),
+    );
+    expect(exit).toBe(1);
+    expect(spy.errs.join("\n")).toMatch(/exclude each other/);
+  });
+
   test("prune without DATABASE_URL emits error", async () => {
     const t = makeTempCwd();
     cleanups.push(t.cleanup);

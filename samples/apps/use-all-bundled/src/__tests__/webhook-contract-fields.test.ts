@@ -38,7 +38,8 @@ const RELEASABLE_FIELDS: Readonly<Record<string, string>> = {
   "data-retention/tenant-retention-override": "id entityName config reason",
   "user-data-rights/export-job":
     "id userId requestedFromTenantId status requestedAt startedAt completedAt expiresAt errorMessage bytesWritten",
-  "user-data-rights/export-download-token": "id jobId issuedAt expiresAt lastUsedAt useCount",
+  "user-data-rights/export-download-token":
+    "id jobId issuedAt expiresAt lastUsedAt useCount ownerUserId",
   "user-data-rights/download-attempt": "id result via jobId attemptedByUserId attemptedAt",
   "waitlist/waitlistEntry":
     "id company portfolio locale status submittedAt invitedAt invitedBy provisionedAt linkedTenantId",

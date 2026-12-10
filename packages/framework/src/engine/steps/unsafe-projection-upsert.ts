@@ -18,6 +18,7 @@ import { columnSqlNameOf } from "../../db/table-introspection.ts";
 import { tenantDbWriteRunner } from "../../db/tenant-db-runner.ts";
 import { defineStep } from "../define-step.ts";
 import type { PipelineCtx, StepInstance, StepResolver } from "../types/step.ts";
+import { assertProjectionStepTarget } from "./_projection-target.ts";
 import { resolveRequired } from "./_resolver-utils.ts";
 
 type UnsafeProjectionUpsertArgs = {
@@ -26,6 +27,8 @@ type UnsafeProjectionUpsertArgs = {
   readonly row: StepResolver<Record<string, unknown>>;
 };
 
+const TENANT_ID_COLUMN = "tenantId";
+
 function resolveColumnName(table: unknown, field: string): string {
   return columnSqlNameOf(table, field) ?? field;
 }
@@ -33,12 +36,23 @@ function resolveColumnName(table: unknown, field: string): string {
 defineStep<UnsafeProjectionUpsertArgs, void>({
   kind: "unsafeProjectionUpsert",
   run: async (args, ctx: PipelineCtx) => {
+    assertProjectionStepTarget(args.table, "unsafeProjectionUpsert");
     const resolvedRow = resolveRequired(args.row, ctx);
 
     // Validate conflict-key columns exist in the row.
     for (const key of args.on) {
       if (!(key in resolvedRow)) {
         throw new Error(`unsafeProjectionUpsert: column "${key}" not found in row`);
+      }
+    }
+
+    // Without tenantId in the conflict key, a table with row-level security off lets ON CONFLICT
+    // overwrite another tenant's row; relying on RLS alone makes that a silent cross-tenant write.
+    if (columnSqlNameOf(args.table, TENANT_ID_COLUMN) !== undefined) {
+      if (!args.on.includes(TENANT_ID_COLUMN)) {
+        throw new Error(
+          `unsafeProjectionUpsert: table has a tenantId column, so "tenantId" must be part of the conflict key \`on\``,
+        );
       }
     }
 

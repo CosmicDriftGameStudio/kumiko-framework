@@ -1,10 +1,13 @@
 import type { EventDef, JobContext } from "@cosmicdrift/kumiko-types/handlers";
+import * as z from "zod";
 import {
   configuredPiiSubjectKms,
   decryptPiiFieldValues,
   isPiiCiphertext,
+  PII_ERASED_SENTINEL,
 } from "../crypto/index.ts";
 import { InternalError } from "../errors/index.ts";
+import { storedEventPayloadSchema } from "./stored-event-payload-schema.ts";
 
 export type TriggeredEvent<TEvents extends readonly EventDef[]> = {
   [K in keyof TEvents]: TEvents[K] extends EventDef<infer TPayload, infer TName>
@@ -35,7 +38,17 @@ export async function triggeredEventOf(
     event.piiFields === "none"
       ? payload
       : await decryptTriggeredPayload(event.name, payload, Object.keys(event.piiFields));
-  const parsed = event.schema.safeParse(plainPayload);
+  // A subject forgotten while the job waited decrypts to the erased sentinel, which format or
+  // length checks of the write schema reject; the job then retries into the dead state instead of
+  // running with the sentinel. The relaxed stored schema accepts it.
+  const erasedFieldPresent =
+    event.piiFields !== "none" &&
+    Object.keys(event.piiFields).some((name) => plainPayload[name] === PII_ERASED_SENTINEL);
+  const schema =
+    erasedFieldPresent && event.schema instanceof z.ZodObject
+      ? storedEventPayloadSchema(event.schema, event.piiFields)
+      : event.schema;
+  const parsed = schema.safeParse(plainPayload);
   if (!parsed.success) {
     throw new InternalError({
       message: `triggeredEventOf: payload of "${event.name}" does not match its schema`,

@@ -57,6 +57,7 @@ import {
   Node,
   type ObjectLiteralExpression,
   type Project,
+  type PropertyAccessExpression,
   type SourceFile,
   SyntaxKind,
 } from "ts-morph";
@@ -73,14 +74,20 @@ const ROOT = process.cwd();
 const SCAN: ScanSpec = {
   kinds: ALL_REPO_KINDS,
   scope: "source",
-  extensions: ["ts"],
+  extensions: ["ts", "tsx"],
   frameworkWithin: ["packages/*/src/**", "samples/**"],
+  // Prod-boot seeds run in the system scope, whatever the manifest lists as sourceRoots.
+  extraGlobs: ["seeds/**/*.{ts,tsx}"],
 };
 
 // Files that are NOT checked. Tests + testing helpers + the event-store
 // executor itself + dist.
 const EXCLUDE =
-  /(^|\/)(dist|node_modules)\/|__tests__\/|\.test\.ts$|\.integration\.ts$|\/testing(\.ts|\/)|\/event-store-executor\.ts$|scripts\/guard-direct-entity-writes\.ts$/;
+  /(^|\/)(dist|node_modules)\/|__tests__\/|\.test\.tsx?$|\.integration\.tsx?$|\/testing(\.ts|\/)|\/event-store-executor\.ts$|scripts\/guard-direct-entity-writes\.ts$/;
+
+export function isExcludedFromDirectWriteScan(filePath: string): boolean {
+  return EXCLUDE.test(filePath);
+}
 
 // Receivers that are *context-dependent* allowed for direct writes.
 // `tx` / `trx` / `handle` are the tx parameters from
@@ -393,30 +400,64 @@ function tableIdentifierOf(node: Node | undefined): Identifier | undefined {
   return undefined;
 }
 
-function resolveWrite(
-  call: CallExpression,
-): { tableArg: Identifier; receiver: Node; op: "insert" | "update" | "delete" } | undefined {
+type ResolvedWrite = {
+  tableArg: Identifier;
+  receiver: Node;
+  op: "insert" | "update" | "delete";
+};
+
+// The db/query export a call name stands for: the bare name, or for `import { updateMany as um }`
+// the imported (original) name. A local function that happens to share a helper name still counts,
+// as before; the table-declaration check keeps unrelated calls out.
+function helperOpOf(callee: Identifier): "insert" | "update" | "delete" | undefined {
+  const direct = FN_WRITE_HELPERS.get(callee.getText());
+  if (direct) return direct;
+  for (const declaration of callee.getSymbol()?.getDeclarations() ?? []) {
+    if (!Node.isImportSpecifier(declaration)) continue;
+    const op = FN_WRITE_HELPERS.get(declaration.getName());
+    if (op) return op;
+  }
+  return undefined;
+}
+
+// `queries.updateMany(db, table)` (namespace import) takes the table second, `db.updateMany(table)`
+// / `ctx.db.insertOne(table, row)` first. The call alone does not say which one it is, so both
+// readings are candidates and the table lookup decides.
+function resolveHelperMethodWrites(
+  pa: PropertyAccessExpression,
+  op: "insert" | "update" | "delete",
+  args: readonly Node[],
+): ResolvedWrite[] {
+  const out: ResolvedWrite[] = [];
+  const namespaced = tableIdentifierOf(args[1]);
+  if (args[0] && namespaced) out.push({ tableArg: namespaced, receiver: args[0], op });
+  const method = tableIdentifierOf(args[0]);
+  if (method) out.push({ tableArg: method, receiver: pa.getExpression(), op });
+  return out;
+}
+
+function resolveWrites(call: CallExpression): ResolvedWrite[] {
   const expr = call.getExpression();
   const args = call.getArguments();
 
-  if (expr.getKind() === SyntaxKind.PropertyAccessExpression) {
-    const pa = expr.asKindOrThrow(SyntaxKind.PropertyAccessExpression);
-    const m = pa.getName();
-    if (m !== "insert" && m !== "update" && m !== "delete") return undefined;
-    const tableArg = tableIdentifierOf(args[0]);
-    if (!tableArg) return undefined;
-    return { tableArg, receiver: pa.getExpression(), op: m };
+  if (Node.isPropertyAccessExpression(expr)) {
+    const m = expr.getName();
+    if (m === "insert" || m === "update" || m === "delete") {
+      const tableArg = tableIdentifierOf(args[0]);
+      return tableArg ? [{ tableArg, receiver: expr.getExpression(), op: m }] : [];
+    }
+    const helperOp = FN_WRITE_HELPERS.get(m);
+    return helperOp ? resolveHelperMethodWrites(expr, helperOp, args) : [];
   }
 
-  if (expr.getKind() === SyntaxKind.Identifier) {
-    const op = FN_WRITE_HELPERS.get(expr.getText());
-    if (!op) return undefined;
+  if (Node.isIdentifier(expr)) {
+    const op = helperOpOf(expr);
     const tableArg = tableIdentifierOf(args[1]);
-    if (!args[0] || !tableArg) return undefined;
-    return { tableArg, receiver: args[0], op };
+    if (!op || !args[0] || !tableArg) return [];
+    return [{ tableArg, receiver: args[0], op }];
   }
 
-  return undefined;
+  return [];
 }
 
 // Callee names whose result is a table definition: `const xTable = <builder>(...)`.
@@ -447,11 +488,8 @@ function isTableDeclaration(identifier: Identifier): boolean {
 // A write whose table argument resolves to a real table declaration — keeps
 // `map.delete(key)` / `set.delete(id)` from counting as table writes.
 function isTableWriteCall(call: CallExpression): boolean {
-  const write = resolveWrite(call);
-  return (
-    write !== undefined &&
-    declIdOf(write.tableArg) !== undefined &&
-    isTableDeclaration(write.tableArg)
+  return resolveWrites(call).some(
+    (write) => declIdOf(write.tableArg) !== undefined && isTableDeclaration(write.tableArg),
   );
 }
 
@@ -726,6 +764,46 @@ function compactReceiverText(node: Node): string {
   return node.getText().replace(/\s+/g, "").slice(0, MAX_RECEIVER_TEXT_LENGTH);
 }
 
+function directWriteOf(
+  call: CallExpression,
+  w: ResolvedWrite,
+  esTables: ReadonlySet<TableId>,
+  externalEsTables: ExternalEsTables,
+  candidateNames: ReadonlySet<string>,
+): Omit<Violation, "file"> | undefined {
+  if (!candidateNames.has(w.tableArg.getText())) return undefined;
+
+  // Walk the receiver chain down to its leftmost identifier. For `db.insert`
+  // that's `db`; for `ctx.db.raw` (function-form arg0) that's `ctx`; for
+  // `tx` that's `tx`. Checked against the TX-receiver-Set.
+  let receiver: Node = w.receiver;
+  while (receiver.getKind() === SyntaxKind.PropertyAccessExpression) {
+    receiver = receiver.asKindOrThrow(SyntaxKind.PropertyAccessExpression).getExpression();
+  }
+  const receiverName = receiver.getText();
+
+  const did = declIdOf(w.tableArg);
+  if (!did) return undefined;
+  if (!esTables.has(did)) {
+    if (!isExternalSourcePath(tableIdFilePath(did)) || !externalEsTables.has(did)) return undefined;
+  }
+
+  const hit = {
+    line: call.getStartLineNumber(),
+    receiver: compactReceiverText(w.receiver),
+    op: w.op,
+    table: w.tableArg.getText(),
+    snippet: call.getText().slice(0, 120),
+  };
+  if (!TX_RECEIVER_NAMES.has(receiverName)) return { ...hit, kind: "non-tx-receiver" };
+  // A tx receiver is only legitimate when the write actually sits
+  // inside a projection-apply callback. A sub-tx pattern like
+  // `db.transaction(async (tx) => { tx.update(esTable)...})` falls
+  // through here because there's no apply-property/defineApply wrapper.
+  if (isInsideProjectionApply(call)) return undefined;
+  return { ...hit, kind: "tx-outside-apply" };
+}
+
 export function scanDirectWrites(
   sf: SourceFile,
   esTables: ReadonlySet<TableId>,
@@ -735,50 +813,10 @@ export function scanDirectWrites(
   // Superset of every name a write may use for an ES table: definition names plus import bindings.
   const candidateNames = new Set([...tableNamesOf(esTables), ...importedBindingNames(sf)]);
   for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
-    const w = resolveWrite(call);
-    if (!w) continue;
-    if (!candidateNames.has(w.tableArg.getText())) continue;
-
-    // Walk the receiver chain down to its leftmost identifier. For `db.insert`
-    // that's `db`; for `ctx.db.raw` (function-form arg0) that's `ctx`; for
-    // `tx` that's `tx`. Checked against the TX-receiver-Set.
-    let receiver: Node = w.receiver;
-    while (receiver.getKind() === SyntaxKind.PropertyAccessExpression) {
-      receiver = receiver.asKindOrThrow(SyntaxKind.PropertyAccessExpression).getExpression();
+    for (const w of resolveWrites(call)) {
+      const hit = directWriteOf(call, w, esTables, externalEsTables, candidateNames);
+      if (hit) out.push(hit);
     }
-    const receiverName = receiver.getText();
-
-    const did = declIdOf(w.tableArg);
-    if (!did) continue;
-    if (!esTables.has(did)) {
-      if (!isExternalSourcePath(tableIdFilePath(did)) || !externalEsTables.has(did)) continue;
-    }
-
-    if (TX_RECEIVER_NAMES.has(receiverName)) {
-      // A tx receiver is only legitimate when the write actually sits
-      // inside a projection-apply callback. A sub-tx pattern like
-      // `db.transaction(async (tx) => { tx.update(esTable)...})` falls
-      // through here because there's no apply-property/defineApply wrapper.
-      if (isInsideProjectionApply(call)) continue;
-      out.push({
-        line: call.getStartLineNumber(),
-        receiver: compactReceiverText(w.receiver),
-        op: w.op,
-        table: w.tableArg.getText(),
-        snippet: call.getText().slice(0, 120),
-        kind: "tx-outside-apply",
-      });
-      continue;
-    }
-
-    out.push({
-      line: call.getStartLineNumber(),
-      receiver: compactReceiverText(w.receiver),
-      op: w.op,
-      table: w.tableArg.getText(),
-      snippet: call.getText().slice(0, 120),
-      kind: "non-tx-receiver",
-    });
   }
   return out;
 }

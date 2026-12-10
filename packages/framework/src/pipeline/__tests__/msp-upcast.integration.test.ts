@@ -73,7 +73,9 @@ describe("live MSP delivery and event versions", () => {
     expect(observed).toEqual([{ label: "a", source: "upcast" }]);
   });
 
-  test("live MSP delivery halts on an event above the known version", async () => {
+  // An old pod meets an event of the new release during a rolling deploy: the projection waits and
+  // retries on every pass instead of dying, and the held event stays visible in lastError.
+  test("live MSP delivery waits on an event above the known version without dying", async () => {
     await append(stack.db, {
       aggregateId: "00000000-0000-4000-8000-000000005002",
       aggregateType: "mspup-order",
@@ -91,7 +93,9 @@ describe("live MSP delivery and event versions", () => {
 
     expect(observed).toEqual([]);
     const state = await getConsumerState(stack.db, CONSUMER_NAME);
-    expect(state?.status).toBe("dead");
+    expect(state?.status).toBe("idle");
+    expect(state?.attempts).toBe(0);
     expect(state?.lastError).toMatch(/eventVersion 3/);
+    expect(state?.lastProcessedEventId).toBe(0n);
   });
 });

@@ -556,6 +556,7 @@ type GenerateMigrationOutput = {
   retiredDrops: RetiredFrameworkTable[];
   rowLevelSecurityChanges: RowLevelSecurityChange[];
   unversionedEntityRenames: UnversionedEntityRename[];
+  removedSoftDeletes: string[];
 };
 const SNAPSHOT_VERSION: 1;
 type SchemaDiff = {
@@ -1250,6 +1251,23 @@ type ProvenanceEventInput = {
   type: string;
   payload: Record<string, unknown>;
   metadata: EventMetadata;
+};
+```
+
+## packages/framework/src/event-store/rebuild-dead-letter.ts
+
+```ts
+type RebuildDeadLetterRow = {
+  id: bigint;
+  projectionName: string;
+  eventId: string;
+  tenantId: string;
+  aggregateId: string;
+  aggregateType: string;
+  eventType: string;
+  errorMessage: string;
+  payload: Record<string, unknown>;
+  createdAt: Date;
 };
 ```
 
@@ -4219,7 +4237,7 @@ type EmbeddedFieldDef = PiiAndFieldState & {
   totals?: EmbeddedTotalDef[]; // Renderer metadata: footer totals.
   totalsMatch?: Readonly<Record<string, string>>; // Maps an embedded-list subfield name to a sibling top-level money field name — the sum of that subfield across all rows must equal the sibling field's amount.
 };
-type EmbeddedSubFieldBase = FieldStateConditions & {
+type EmbeddedSubFieldBase = Pick<PiiAndFieldState, keyof FieldStateConditions | "allowPlaintext"> & {
   required?: boolean;
   searchable?: boolean;
   access?: FieldAccess;
@@ -5025,6 +5043,7 @@ type MultiStreamApplyContext<TMap extends object = KumikoEventTypeMap> = {
   files?: FileContext;
   derivatives?: DerivativesContext;
   secrets?: SecretsContext;
+  searchAdapter?: SearchAdapter;
   jobs?: {
     dispatch(jobName: string, payload: Record<string, unknown>, options?: { jobId?: string; }): Promise<void>;
   };

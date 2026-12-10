@@ -76,6 +76,13 @@ export async function appendDomainEventCore(
   args: AppendEventArgs,
 ): Promise<StoredEvent> {
   const isSystemEvent = args.type.startsWith(SYSTEM_EVENT_PREFIX);
+  // System events skip the registration, ownership and schema checks below, so a feature caller
+  // could forge e.g. aggregate.transferred; framework paths append them without a callerFeature.
+  if (isSystemEvent && deps.callerFeature) {
+    throw new InternalError({
+      message: `${deps.callSiteLabel}("${args.type}") — the "${SYSTEM_EVENT_PREFIX}" namespace is framework-internal; feature "${toKebab(deps.callerFeature)}" cannot append it.`,
+    });
+  }
   const eventDef = deps.registry.getEvent(args.type);
   if (!eventDef && !isSystemEvent) {
     throw new InternalError({
@@ -147,6 +154,11 @@ export async function appendDomainEventCore(
       ...(args.headers ? { headers: args.headers } : {}),
     },
   });
+
+  // Re-check after the insert: an archive committing after this probe still slips through, as the append path takes no lock shared with archiveStream.
+  if (await isStreamArchived(deps.db, deps.tenantId, args.aggregateId)) {
+    throw new ArchivedStreamError(deps.tenantId, args.aggregateId);
+  }
 
   // Inline projections fire in the same tx — a throw rolls everything back
   // together. Same semantics regardless of which call-site triggered the

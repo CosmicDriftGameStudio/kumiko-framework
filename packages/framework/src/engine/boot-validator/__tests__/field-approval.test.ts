@@ -115,7 +115,7 @@ describe("validateFieldApproval", () => {
 
   test("rejects approve on an embedded sub-field", () => {
     const embedded = createEmbeddedField({
-      iban: { type: "text", access: { approve: ["Accountant"] } },
+      iban: { type: "text", allowPlaintext: "test_fixture", access: { approve: ["Accountant"] } },
     });
     expect(ruleIdOfThrown(() => check(embedded))).toBe("field-approval/embedded-sub-field");
   });

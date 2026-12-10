@@ -1,6 +1,6 @@
 ---
 status: reference
-verified: 2026-10-19
+verified: 2026-12-09
 evidence: "event-store/events-schema.ts, snapshot.ts, archive.ts, pipeline/event-consumer-state.ts, projection-state.ts, migrations/kumiko-drift.ts, server-runtime/src/run-prod-app.ts (schema-drift gate), schema-cli.ts, framework/presets/biome-plugins/es-literal-writes.grit; backup side checked against infra docs/runbooks/restore.md (2026-10-19)"
 ---
 
@@ -32,17 +32,38 @@ These tables belong together and live in the app database:
 
 PII fields are stored as ciphertext. The keys that open them live in a second Postgres cluster
 (`subject-keys`). Restoring the app database without its keys yields data nobody can read, so
-both clusters are restored to the same point in time (see the infra restore runbook).
+both clusters are restored together, but not to the same time: the app database to the target
+time T, `subject-keys` always to the end of its WAL (no recovery target). Keys are never deleted,
+erasure writes a tombstone, so the newer key state fits any older app state and erased subjects
+stay erased (see the infra restore runbook).
 
 Not covered by this restore: files in object storage, the search index and Redis (idempotency
 and cache entries, job queue state). Check job runs afterwards in `jobs:query:list`.
 
 ## Order
 
-1. Restore the app database and `subject-keys` to one target time, following the infra runbook.
-   Restore the whole database. Do not restore single event-store tables into a running database:
+1. Restore the app database to the target time T and `subject-keys` to the end of its WAL,
+   following the infra runbook. Never restore `subject-keys` to T: every subject erased after T
+   would get its key back. Restore the whole database. Do not restore single event-store tables into a running database:
    events, cursors and projections must all come from the same moment.
-2. Before starting the app, check the cursors against the events (read-only):
+2. Note the erasures made after T and re-run them once the app is up (step 5; mandatory, Art. 17). The app database at T lacks every
+   `forget-subject` made after T: rows removed by the forget, blind-index columns and search
+   documents of erased people are back, only their keys stay gone. List the tombstones newer
+   than T in `subject-keys` (read-only):
+
+   ```sql
+   SELECT subject_id, erased_at FROM kumiko_subject_keys WHERE erased_at > 'T' ORDER BY erased_at;
+   ```
+
+   Run `crypto-shredding:write:forget-subject` again for each `subject_id` as `SystemAdmin`
+   (payload `{ "subject": <subject>, "reason": "<at least 10 characters>" }`), where `subject`
+   is the object form of the `subject_id` key: `user:<uuid>` becomes
+   `{ "kind": "user", "userId": "<uuid>" }`, `tenant:<uuid>` becomes
+   `{ "kind": "tenant", "tenantId": "<uuid>" }`, `record:<entity>:<uuid>` becomes
+   `{ "kind": "record", "entity": "<entity>", "id": "<uuid>" }`. Then reindex search for the affected entities (step 6). Do this before the app
+   receives user traffic, because the handler needs the running app. There is no command that
+   does it in one go.
+3. Before starting the app, check the cursors against the events (read-only):
 
    ```sql
    SELECT (SELECT coalesce(max(id), 0) FROM kumiko_events) AS max_event_id,
@@ -54,14 +75,14 @@ and cache entries, job queue state). Check job runs afterwards in `jobs:query:li
    Zero rows is the expected result. A cursor above `max(id)` means the tables come from different
    points in time. Consumers read `id > cursor`, so such a consumer would miss new events until
    the ids catch up. Go back to step 1 and restore consistently instead of editing the cursor.
-3. If the restore point is older than the migrations in the deployed code, run
+4. If the restore point is older than the migrations in the deployed code, run
    `bunx kumiko-schema status` and then `bunx kumiko-schema apply`. The app refuses to boot on a
    schema drift (`SchemaDriftError` in `run-prod-app.ts`, no auto-heal). `apply` also drains
    `kumiko_pending_rebuilds`.
-4. Start the app. Check `bun kumiko consumer list` (nothing `dead`) and `bun kumiko project list`
+5. Start the app. Check `bun kumiko consumer list` (nothing `dead`) and `bun kumiko project list`
    (nothing `failed`). Consumers continue from their restored cursor and process the events after
    it again.
-5. Search: the search consumer is a normal cursor consumer (`system:consumer:search`). For an
+6. Search: the search consumer is a normal cursor consumer (`system:consumer:search`). For an
    entity whose index looks wrong, run the manual job `jobs:job:reindex-entity` with
    `{ "entity": "<name>" }` through `jobs:write:trigger` as `SystemAdmin`. Whether documents
    written after the restore point are removed from an external index was not checked.
@@ -83,7 +104,7 @@ rebuild every projection, one at a time. The replay needs the full log: events r
   `kumiko_archived_streams`. The Biome plugin `es-literal-writes` blocks it in code, and a
   hand-written row skips the version-unique index, archive markers and tenant boundary.
 - Do not use `event-store/admin-api` to refill a restored store. It is the import path for legacy
-  data from other systems and is blocked in app code by the `restricted-event-store-symbols` plugin.
+  data from other systems and is blocked in app code by the `admin-api` Biome plugin (`presets/biome-plugins/admin-api.grit`).
 - Do not move a consumer cursor by hand. `consumer skip` and `consumer restart` are the supported
   ways.
 - `restore` in the code (`restoreStream`, the `<entity>:restore` handler) means undeleting a
@@ -94,5 +115,6 @@ rebuild every projection, one at a time. The replay needs the full log: events r
 - No framework command to back up, export, import or verify the event store; use the infra runbook.
 - No command that checks cursors against `max(id)`; the query above is the check.
 - No command that rebuilds all projections at once.
-- No check that the app database and `subject-keys` are at the same time; the infra runbook
-  prescribes the same `targetTime` and a decrypt round trip.
+- No check that the app database and `subject-keys` match; the infra runbook prescribes the
+  decrypt round trip.
+- No command that repeats the erasures made after T; step 2 is manual.

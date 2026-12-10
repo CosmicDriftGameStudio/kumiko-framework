@@ -10,12 +10,14 @@
 
 import { AGGREGATE_TRANSFERRED_EVENT_TYPE } from "../crypto/system-event-pii.ts";
 import type { DbRunner } from "../db/index.ts";
+import { selectAggregateIdsWithOtherTypes } from "../db/queries/event-store.ts";
 import {
   deleteSnapshotsForAggregates,
   transferArchivedStreamRows,
   transferEventRows,
 } from "../db/queries/event-store-transfer.ts";
 import type { TenantId } from "../engine/types/index.ts";
+import { InternalError } from "../errors/index.ts";
 import { generateId } from "../utils/ids.ts";
 import { append } from "./event-store.ts";
 
@@ -40,6 +42,20 @@ export async function transferAggregateStreams(
   args: TransferAggregateStreamsArgs,
 ): Promise<number> {
   if (args.aggregateIds.length === 0) return 0;
+
+  // Streams of different aggregate types on one id share one version sequence; moving only one
+  // type would leave version gaps in the destination and a headless remainder in the source.
+  const mixedIds = await selectAggregateIdsWithOtherTypes(
+    db,
+    args.sourceTenantId,
+    args.aggregateIds,
+    args.aggregateType,
+  );
+  if (mixedIds.length > 0) {
+    throw new InternalError({
+      message: `transferAggregateStreams: aggregate ${mixedIds.join(", ")} carries events of another aggregate type than "${args.aggregateType}" and shares its version sequence with them. Moving one type would split the stream; resolve the foreign-type events first.`,
+    });
+  }
 
   const movedAggregateIds = await transferEventRows(db, {
     sourceTenantId: args.sourceTenantId,

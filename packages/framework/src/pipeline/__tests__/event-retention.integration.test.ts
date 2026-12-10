@@ -24,7 +24,16 @@ import { insertConsumerIfAbsent } from "../../db/queries/event-consumer.ts";
 import { selectMany, updateMany } from "../../db/query.ts";
 import { createTenantDb, type TenantDb } from "../../db/tenant-db.ts";
 import { defineFeature } from "../../engine/index.ts";
-import { append, eventsTable, runSeedWritesAt, SEED_MODE_ENV } from "../../event-store/index.ts";
+import {
+  append,
+  archivedStreamsTable,
+  archiveStream,
+  eventsTable,
+  runSeedWritesAt,
+  SEED_MODE_ENV,
+  snapshotsTable,
+} from "../../event-store/index.ts";
+import { saveSnapshot } from "../../event-store/snapshot.ts";
 import {
   ConsumerLagError,
   disableConsumer,
@@ -459,5 +468,52 @@ describe("E.2 — empty sets and input validation", () => {
     await expect(
       pruneEvents(stack.db, { olderThanDays: 7 } as unknown as Parameters<typeof pruneEvents>[1]),
     ).rejects.toThrow(/aggregateTypes/);
+  });
+});
+
+describe("stream side state follows the events", () => {
+  test("a pruned stream loses its snapshot and archive marker, a kept stream keeps them", async () => {
+    const old = Temporal.Now.instant().subtract({ hours: 240 });
+    const keptAt = Temporal.Now.instant();
+    const prunedId = generateId();
+    const keptId = generateId();
+    for (const [aggregateId, createdAt] of [
+      [prunedId, old],
+      [keptId, keptAt],
+    ] as const) {
+      await runSeedWritesAt(createdAt, () =>
+        append(stack.db, {
+          aggregateId,
+          aggregateType: "widget",
+          tenantId: admin.tenantId,
+          expectedVersion: 0,
+          type: "widget.legacy",
+          payload: {},
+          metadata: { userId: admin.id },
+        }),
+      );
+      await saveSnapshot(stack.db, {
+        aggregateId,
+        tenantId: admin.tenantId,
+        aggregateType: "widget",
+        version: 1,
+        state: { name: "x" },
+        snapshotVersion: 1,
+      });
+      await archiveStream(stack.db, {
+        tenantId: admin.tenantId,
+        aggregateId,
+        aggregateType: "widget",
+        archivedBy: "ops",
+      });
+    }
+    await disableConsumer(stack.db, observerQn);
+
+    await pruneEvents(stack.db, { olderThanDays: 7, aggregateTypes: ["widget"] });
+
+    const snapshots = await selectMany<{ aggregateId: string }>(stack.db, snapshotsTable, {});
+    const archived = await selectMany<{ aggregateId: string }>(stack.db, archivedStreamsTable, {});
+    expect(snapshots.map((row) => row.aggregateId)).toEqual([keptId]);
+    expect(archived.map((row) => row.aggregateId)).toEqual([keptId]);
   });
 });

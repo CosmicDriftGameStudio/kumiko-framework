@@ -17,6 +17,7 @@ function backfillEventPiiEncryptionBatch(db: DbRunner, registry: Registry, optio
 function createArchivedStreamsTable(db: DbConnection): Promise<void>;
 function createEventsTable(db: DbConnection): Promise<void>;
 function deleteRowsWithoutReplayableStream(db: AnyDb, args: DeleteRowsWithoutReplayableStreamArgs): Promise<string[]>;
+function deleteSnapshotsReachingSubject(db: DbRunner, subjectKey: string): Promise<void>;
 function getEventsHighWaterMark(db: DbRunner): Promise<bigint>;
 function getStreamVersion(db: DbRunner, aggregateId: string, tenantId: TenantId): Promise<number>;
 function getStreamVersionInTenantDb(tenantDb: TenantDb, aggregateId: string): Promise<number>;
@@ -25,8 +26,10 @@ function getUnscopedAggregateStreamMaxVersion(db: DbRunner, aggregateId: string)
 function getUnscopedStreamMaxVersionForSeed(...args: Parameters<typeof getUnscopedAggregateStreamMaxVersion>): ReturnType<typeof getUnscopedAggregateStreamMaxVersion>; // Seed/orphan helper — prefer this over importing the restricted existence-oracle by name.
 function isSeedModeEnabled(env?: Readonly<Record<string, string | undefined>>): boolean;
 function isStreamArchived(db: DbRunner, tenantId: TenantId, aggregateId: string): Promise<boolean>;
+function listRebuildDeadLetters(db: DbConnection, options?: { projectionName?: string; limit?: number; }): Promise<RebuildDeadLetterRow[]>;
 function loadAggregate(db: DbRunner, aggregateId: string, tenantId: TenantId, options?: { includeArchived?: boolean; aggregateType?: string; atVersion?: number; }): Promise<StoredEvent[]>;
 function makeUpcastCtx(db: DbRunner, tenantId: TenantId): UpcastBaseCtx;
+function replayRebuildDeadLetter(db: DbConnection, registry: Registry, deadLetterId: bigint, options?: { force?: boolean; }): Promise<ReplayDeadLetterResult>;
 function runSeedWritesAt<T>(createdAt: Temporal.Instant, fn: () => Promise<T>): Promise<T>; // Runs `fn` so that every event appended inside it (through the normal write path: handlers, validation, projections) is stored with `createdAt` instead of the database `now()`.
 function selectOpenStreamsStartedBefore(db: DbRunner, args: OpenStreamsArgs): Promise<OpenStream[]>;
 function streamAllEventsByType(db: DbRunner, aggregateType: string, batchSize?, signal?: AbortSignal): AsyncIterable<StoredEvent>;
@@ -97,6 +100,15 @@ type OpenStreamsArgs = {
   limit: number;
   afterId?: string;
 };
+type ReplayDeadLetterResult =
+  | {
+    ok: true;
+  }
+  | {
+    ok: false;
+    error: string;
+  }
+;
 type StoredEvent<TPayload = Record<string, unknown>> = {
   id: string;
   aggregateId: string;

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Project, type SourceFile } from "ts-morph";
 import type { RepoRoot } from "../_lib/roots";
-import { findSqlSessionSettings, guard } from "../guard-rls-session-settings";
+import { findMigrationHazards, findSqlSessionSettings, guard } from "../guard-rls-session-settings";
 
 const frameworkRoot: RepoRoot = {
   name: "kumiko-framework",
@@ -190,5 +190,115 @@ describe("RLS-Session-Settings Guard: unrelated settings and SQL noise", () => {
       `${SET_SESSION} kumiko.tenant_id = 'z';`,
     ].join("\n");
     expect(findSqlSessionSettings(sql, "m.sql").map((f) => f.line)).toEqual([3]);
+  });
+});
+
+describe("RLS-Session-Settings Guard: migration hazards", () => {
+  const MIGRATION = "kumiko/migrations/0042_fix.sql";
+  const messagesOf = (sql: string, rel = MIGRATION) =>
+    findMigrationHazards(sql, rel).map((f) => f.message);
+
+  test("flags INSERT, UPDATE, DELETE and TRUNCATE on every event-store table, with the statement line", () => {
+    const sql = [
+      "SELECT 1;",
+      "INSERT INTO kumiko_events (id) VALUES (1);",
+      'UPDATE "public"."kumiko_snapshots" SET state = \'{}\';',
+      "delete from only kumiko_archived_streams;",
+      "TRUNCATE TABLE audit_log, kumiko_events;",
+    ].join("\n");
+    const found = findMigrationHazards(sql, MIGRATION);
+    expect(found.map((f) => f.line)).toEqual([2, 3, 4, 5]);
+    expect(found.every((f) => f.message.startsWith("[migration-store-write]"))).toBe(true);
+  });
+
+  test("flags a write hidden in a DO block or a CTE", () => {
+    expect(
+      messagesOf("DO $$ BEGIN UPDATE kumiko_events SET version = version + 1; END $$;"),
+    ).toHaveLength(1);
+    expect(
+      messagesOf(
+        "WITH gone AS (DELETE FROM kumiko_events RETURNING id) SELECT count(*) FROM gone;",
+      ),
+    ).toHaveLength(1);
+  });
+
+  test("ignores reads, comments, other tables and look-alike names", () => {
+    const sql = [
+      "SELECT * FROM kumiko_events;",
+      "-- DELETE FROM kumiko_events;",
+      "/* TRUNCATE kumiko_snapshots */ SELECT 1;",
+      "UPDATE kumiko_events_archive SET a = 1;",
+      "INSERT INTO read_orders (id) VALUES (1);",
+      "CREATE INDEX events_idx ON kumiko_events (aggregate_id);",
+    ].join("\n");
+    expect(messagesOf(sql)).toEqual([]);
+  });
+
+  test("flags DISABLE / NO FORCE ROW LEVEL SECURITY and DROP POLICY the file does not undo", () => {
+    const sql = [
+      'ALTER TABLE "read_orders" DISABLE ROW LEVEL SECURITY;',
+      "ALTER TABLE read_items NO FORCE ROW LEVEL SECURITY;",
+      'DROP POLICY IF EXISTS "kumiko_tenant_isolation" ON "read_orders";',
+    ].join("\n");
+    const found = findMigrationHazards(sql, MIGRATION);
+    expect(found.map((f) => f.line)).toEqual([1, 2, 3]);
+    expect(found.every((f) => f.message.startsWith("[migration-rls-weakening]"))).toBe(true);
+  });
+
+  test("the generated drop-and-recreate pattern passes", () => {
+    const sql = [
+      'DROP POLICY IF EXISTS "kumiko_tenant_isolation" ON "file_refs";',
+      'CREATE POLICY "kumiko_tenant_isolation" ON "file_refs" AS PERMISSIVE FOR ALL TO PUBLIC USING (true);',
+      'ALTER TABLE "file_refs" ENABLE ROW LEVEL SECURITY;',
+      'ALTER TABLE "file_refs" FORCE ROW LEVEL SECURITY;',
+      'ALTER TABLE "file_refs" NO FORCE ROW LEVEL SECURITY;',
+      'ALTER TABLE "file_refs" FORCE ROW LEVEL SECURITY;',
+    ].join("\n");
+    expect(messagesOf(sql)).toEqual([]);
+  });
+
+  test("a policy recreated on another table does not excuse the drop", () => {
+    const sql = [
+      'DROP POLICY "kumiko_tenant_isolation" ON "a";',
+      'CREATE POLICY "kumiko_tenant_isolation" ON "b" FOR ALL USING (true);',
+    ].join("\n");
+    expect(messagesOf(sql)).toHaveLength(1);
+  });
+
+  test("a CREATE POLICY before the DROP does not restore it", () => {
+    const sql = ['CREATE POLICY "p" ON "t" FOR ALL USING (true);', 'DROP POLICY "p" ON "t";'].join(
+      "\n",
+    );
+    expect(findMigrationHazards(sql, MIGRATION).map((f) => f.line)).toEqual([2]);
+  });
+
+  test("flags DROP TABLE, COPY FROM and ALTER TABLE DISABLE TRIGGER / DROP CONSTRAINT on the store tables", () => {
+    const sql = [
+      "DROP TABLE IF EXISTS kumiko_events CASCADE;",
+      "COPY \"kumiko_snapshots\" (id) FROM '/tmp/x.csv';",
+      "ALTER TABLE kumiko_archived_streams DISABLE TRIGGER ALL;",
+      "ALTER TABLE ONLY public.kumiko_events DROP CONSTRAINT events_pkey;",
+    ].join("\n");
+    const found = findMigrationHazards(sql, MIGRATION);
+    expect(found.map((f) => f.line)).toEqual([1, 2, 3, 4]);
+    expect(found.every((f) => f.message.startsWith("[migration-store-write]"))).toBe(true);
+  });
+
+  test("other DDL on the store tables stays allowed", () => {
+    const sql = [
+      "ALTER TABLE kumiko_events ADD COLUMN extra integer;",
+      "DROP TABLE kumiko_events_old;",
+      "COPY kumiko_events TO '/tmp/x.csv';",
+      "DROP INDEX events_load_idx;",
+    ].join("\n");
+    expect(messagesOf(sql)).toEqual([]);
+  });
+
+  test("dropping the extra system read policy for good only narrows access", () => {
+    expect(messagesOf('DROP POLICY IF EXISTS "kumiko_system_tenant_read" ON "a";')).toEqual([]);
+  });
+
+  test("only files under migrations/ are checked", () => {
+    expect(messagesOf("DELETE FROM kumiko_events;", "docs/reference/benchmark.sql")).toEqual([]);
   });
 });

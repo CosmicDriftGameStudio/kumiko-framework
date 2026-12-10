@@ -76,6 +76,12 @@ function entityProjectionsVersionedBy(event: StoredEvent, registry: Registry) {
   return own === undefined ? extended : [own, ...extended];
 }
 
+// The executor projects the stored event (ciphertext, like a rebuild) but hands the plaintext echo to
+// hooks and the response; marking the echo keeps the dispatcher from projecting it a second time.
+export function markEventProjected(event: StoredEvent): void {
+  projectedEvents.add(event);
+}
+
 export function hasLiveProjectionsForEvent(event: StoredEvent, registry: Registry): boolean {
   return liveProjectionsForEvent(event, registry).length > 0;
 }

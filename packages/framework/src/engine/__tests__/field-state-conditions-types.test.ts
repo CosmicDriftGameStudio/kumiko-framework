@@ -12,7 +12,14 @@ describe("visibleWhen / requiredWhen pass through the field factories", () => {
     });
     const select = createSelectField({ options: ["a", "b"], visibleWhen: condition });
     const list = createEmbeddedListField(
-      { note: { type: "text", visibleWhen: condition, requiredWhen: condition } },
+      {
+        note: {
+          type: "text",
+          allowPlaintext: "test fixture value, not personal data",
+          visibleWhen: condition,
+          requiredWhen: condition,
+        },
+      },
       { personal: false, reason: "type_test_fixture", visibleWhen: condition },
     );
     expect(text.visibleWhen).toEqual(condition);

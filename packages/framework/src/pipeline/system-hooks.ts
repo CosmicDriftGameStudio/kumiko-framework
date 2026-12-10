@@ -162,6 +162,9 @@ async function resolveTransferredAggregate(
     });
   }
   const { aggregateType, aggregateId, sourceTenantId, destinationTenantId } = event.payload;
+  // skip: transferAggregateStreams appends the marker in the destination tenant; any other
+  // tenant on the event is a forged marker and must not drop documents of sourceTenantId.
+  if (event.tenantId !== destinationTenantId) return [];
   const destinationOp = await indexOperationFromProjectionRow(
     aggregateType,
     aggregateId,

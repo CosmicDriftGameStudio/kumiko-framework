@@ -525,7 +525,11 @@ const EUR = { kind: "literal", code: "EUR" } as const;
 
 export const receiveInvoiceLines = createEmbeddedListField(
   {
-    description: { type: "text", required: true },
+    description: {
+      type: "text",
+      allowPlaintext: "invoice line description of the walkthrough, no personal data",
+      required: true,
+    },
     amount: { type: "money", required: true },
     vatRate: { type: "decimal", scale: 2, required: true },
     vatAmount: { type: "money" },

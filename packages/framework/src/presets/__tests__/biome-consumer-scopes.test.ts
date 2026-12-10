@@ -80,6 +80,8 @@ describe("biome-rules preset in an app-shaped repo", () => {
     "src/__tests__/skipped.test.ts": 'test.skip("skipped", () => {});',
     "src/seed.integration.ts": "const d = createTestDispatcher(app);",
     "src/__tests__/seed.test.ts": 'export const sql = "INSERT INTO kumiko_events (id) VALUES (1)";',
+    "seeds/dev-data.ts": 'export const sql = "INSERT INTO kumiko_events (id) VALUES (1)";',
+    "app/seeds/nested/dev-data.ts": 'export const sql = "DELETE FROM kumiko_snapshots";',
   });
 
   const findings = lintFixture({ extends: [presetPath("biome-rules.json")] }, files);
@@ -90,6 +92,11 @@ describe("biome-rules preset in an app-shaped repo", () => {
         expect(findingsFor(findings, `${dir}/${rule}.ts`), `${dir}/${rule}.ts`).toEqual([1]);
       }
     }
+  });
+
+  test("es-literal-writes also covers seed folders outside src", () => {
+    expect(findingsFor(findings, "seeds/dev-data.ts")).toEqual([1]);
+    expect(findingsFor(findings, "app/seeds/nested/dev-data.ts")).toEqual([1]);
   });
 
   test("tests, allowlisted files and tooling folders stay quiet", () => {

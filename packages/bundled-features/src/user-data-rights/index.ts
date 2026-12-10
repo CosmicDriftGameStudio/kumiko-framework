@@ -28,6 +28,7 @@ export { policyToStrategy, runForgetCleanup } from "./run-forget-cleanup.ts";
 export type { UserExportBundle } from "./run-user-export.ts";
 export { runUserExport } from "./run-user-export.ts";
 export { downloadAttemptEntity, downloadAttemptsTable } from "./schema/download-attempt.ts";
+export { exportDownloadTokenEntity, exportDownloadTokensTable } from "./schema/download-token.ts";
 export {
   ACTIVE_JOB_CONSTRAINT,
   EXPORT_JOB_STATUS,

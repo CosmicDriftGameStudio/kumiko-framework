@@ -4,11 +4,13 @@ import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { redactPiiCiphertext } from "../../shared/index.ts";
+import { tenantMembershipsTable } from "../../tenant/index.ts";
 
 // GDPR Art. 15 self-disclosure: users may read only their own audit log.
 // `createdBy = ctx.user.id` is hard-coded to prevent cross-user snooping;
 // no `tenantId` filter is applied because the user is entitled to an
-// account-wide view across all memberships, as in the forget path.
+// account-wide view across all tenants, as in the forget path. Payloads are
+// only returned for tenants the user is still a member of.
 const MAX_LIMIT = 100;
 
 const MY_AUDIT_LOG_REASON =
@@ -59,26 +61,54 @@ export const myAuditLogQuery = defineQueryHandler({
 
     const rows = await selectMany<{
       id: bigint;
-      aggregate_id: string;
-      aggregate_type: string;
+      tenantId: string;
+      aggregateId: string;
+      aggregateType: string;
       version: number;
       type: string;
       payload: Record<string, unknown>;
-      created_at: unknown;
+      createdAt: unknown;
     }>(ctx.db.unsafeRawAllTenants(), eventsTable, where, {
       orderBy: { col: "id", direction: "desc" },
       limit: p.limit,
     });
 
-    const serialised = rows.map((r) => ({
-      id: String(r["id"]),
-      aggregateId: r["aggregate_id"],
-      aggregateType: r["aggregate_type"],
-      version: r["version"],
-      type: r["type"],
-      payload: redactPiiCiphertext(r["payload"]),
-      createdAt: r["created_at"],
-    }));
+    // The payload of an event can hold business data of its tenant (previous states of other
+    // people, settings), which a user who left that tenant must no longer read. For former
+    // tenants only type and time stay visible.
+    const activeTenantIds = new Set(
+      (
+        await selectMany<{ tenantId: string }>(
+          ctx.db.unsafeRawAllTenants(),
+          tenantMembershipsTable,
+          {
+            userId: query.user.id,
+          },
+        )
+      ).map((membership) => membership.tenantId),
+    );
+
+    const serialised = rows.map((r) =>
+      activeTenantIds.has(r["tenantId"])
+        ? {
+            id: String(r["id"]),
+            aggregateId: r["aggregateId"],
+            aggregateType: r["aggregateType"],
+            version: r["version"],
+            type: r["type"],
+            payload: redactPiiCiphertext(r["payload"]),
+            createdAt: r["createdAt"],
+          }
+        : {
+            id: String(r["id"]),
+            aggregateId: null,
+            aggregateType: r["aggregateType"],
+            version: null,
+            type: r["type"],
+            payload: null,
+            createdAt: r["createdAt"],
+          },
+    );
     const last = serialised[serialised.length - 1];
     return {
       rows: serialised,

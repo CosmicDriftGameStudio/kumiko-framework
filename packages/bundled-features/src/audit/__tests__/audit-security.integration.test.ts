@@ -84,11 +84,23 @@ const memoEntity = createEntity({
     }),
     pin: createTextField({ personal: "tenant", find: "secret", writeOnly: true }),
     bonus: createEmbeddedField(
-      { amount: { type: "text", access: { read: ["HR"] } } },
+      {
+        amount: {
+          type: "text",
+          allowPlaintext: "test fixture value, not personal data",
+          access: { read: ["HR"] },
+        },
+      },
       { personal: false, reason: "technical_reference" },
     ),
     reviews: createEmbeddedListField(
-      { note: { type: "text", access: { read: ["HR"] } } },
+      {
+        note: {
+          type: "text",
+          allowPlaintext: "test fixture value, not personal data",
+          access: { read: ["HR"] },
+        },
+      },
       { personal: false, reason: "technical_reference" },
     ),
   },

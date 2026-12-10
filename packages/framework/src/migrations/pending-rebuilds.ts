@@ -11,8 +11,10 @@
 // succeeds. A subsequent apply, even without new migrations, processes open
 // rebuilds through `runPendingRebuilds`.
 
-import type { DbConnection } from "../db/connection.ts";
-import { instant, table as pgTable, sql, text } from "../db/dialect.ts";
+import { type DbConnection, type DbRunner, openUnboundedSiblingPool } from "../db/connection.ts";
+import { MIGRATION_ADVISORY_LOCK_KEY } from "../db/migrate-runner.ts";
+import { pendingRebuildsTable } from "../db/pending-rebuilds-table.ts";
+import { acquireNamespacedAdvisoryLock } from "../db/queries/advisory-lock.ts";
 import { deleteMany, selectMany, upsertOnConflict } from "../db/query.ts";
 import { readRebuildMarker } from "../db/rebuild-marker.ts";
 import { tableExists } from "../db/schema-inspection.ts";
@@ -26,16 +28,33 @@ import type { RebuildResult } from "../pipeline/projection-rebuild.ts";
 
 import { buildProjectionTableIndex } from "./projection-table-index.ts";
 
-export const pendingRebuildsTable = pgTable("kumiko_pending_rebuilds", {
-  tableName: text("table_name").primaryKey(),
-  migrationId: text("migration_id").notNull(),
-  queuedAt: instant("queued_at", { precision: 3 }).notNull().default(sql`now()`),
-});
+export { pendingRebuildsTable };
 
+const PENDING_REBUILDS_DDL_LOCK_KEY = "kumiko_pending_rebuilds:ddl";
+const SIBLING_POOL_CLOSE_TIMEOUT_SECONDS = 5;
+
+// Two concurrent `schema apply` runs would race on CREATE TABLE (pg_type unique violation). Same
+// shape as createEsOperationsTable: the lock transaction pins a connection, so the DDL runs on a
+// sibling pool.
 export async function createPendingRebuildsTable(db: DbConnection): Promise<void> {
-  await pushTableIfMissing(db, "public.kumiko_pending_rebuilds", {
-    kumikoPendingRebuilds: pendingRebuildsTable,
-  });
+  // skip: the table exists, no lock needed on the common path.
+  if (await tableExists(db, "public.kumiko_pending_rebuilds")) return;
+  const sibling = openUnboundedSiblingPool(db);
+  const ddlDb = sibling?.client ?? db;
+  try {
+    await db.begin(async (lockTx: DbRunner) => {
+      await acquireNamespacedAdvisoryLock(
+        lockTx,
+        MIGRATION_ADVISORY_LOCK_KEY,
+        PENDING_REBUILDS_DDL_LOCK_KEY,
+      );
+      await pushTableIfMissing(ddlDb, "public.kumiko_pending_rebuilds", {
+        kumikoPendingRebuilds: pendingRebuildsTable,
+      });
+    });
+  } finally {
+    await sibling?.close(SIBLING_POOL_CLOSE_TIMEOUT_SECONDS);
+  }
 }
 
 /** Reads rebuild markers from freshly applied migrations and queues the
@@ -72,6 +91,36 @@ export async function listPendingRebuildRows(
     orderBy: [{ col: "queuedAt" }, { col: "tableName" }],
   });
   return rows.map((row) => ({ tableName: row.tableName, migrationId: row.migrationId }));
+}
+
+/** Boot gate: an open queue entry for a table the registry knows means a recreate migration
+ *  emptied a managed projection table and its rebuild never finished, so the app would serve an
+ *  empty or partial read model. Entries for tables no projection owns anymore are only logged:
+ *  `schema apply` drains them as unmapped, and they must not keep the app from booting.
+ *  Read-only: a database without the queue table has nothing pending. */
+export async function assertNoOpenPendingRebuilds(
+  db: DbConnection,
+  registry: Registry,
+  logger: Pick<Logger, "warn">,
+): Promise<void> {
+  if (!(await tableExists(db, "public.kumiko_pending_rebuilds"))) return;
+  const rows = await selectMany<PendingRebuildRow>(db, pendingRebuildsTable);
+  const knownTables = buildProjectionTableIndex(registry);
+  const open = rows.filter((row) => knownTables.has(row.tableName));
+  for (const row of rows) {
+    if (knownTables.has(row.tableName)) continue;
+    logger.warn(
+      `kumiko_pending_rebuilds holds "${row.tableName}" (migration ${row.migrationId}), a table no projection owns; \`kumiko schema apply\` drains it`,
+      { table: row.tableName, migrationId: row.migrationId },
+    );
+  }
+  if (open.length === 0) return;
+  const named = open.map((row) => `${row.tableName} (migration ${row.migrationId})`).join(", ");
+  throw new Error(
+    `${open.length} projection rebuild(s) still open in kumiko_pending_rebuilds: ${named}. ` +
+      `The read model of these tables is empty or incomplete. Run \`kumiko schema apply\` with the app's ` +
+      `features (it drains the queue) and read the failure it reports.`,
+  );
 }
 
 export async function listPendingRebuilds(db: DbConnection): Promise<readonly string[]> {

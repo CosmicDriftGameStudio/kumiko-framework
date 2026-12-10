@@ -18,8 +18,13 @@ import {
   text,
   uuid,
 } from "../db/dialect.ts";
-import { ensureSnapshotVersionColumn, upsertSnapshot } from "../db/queries/event-store.ts";
-import { selectMany } from "../db/query.ts";
+import { markExecutorManagedTable } from "../db/executor-managed-tables.ts";
+import {
+  ensureSnapshotTenantPrimaryKey,
+  ensureSnapshotVersionColumn,
+  upsertSnapshot,
+} from "../db/queries/event-store.ts";
+import { runInSavepointIfSupported, selectMany } from "../db/query.ts";
 import { tableExists } from "../db/schema-inspection.ts";
 import { ensureTableRowLevelSecurity, unsafePushTables } from "../db/table-push.ts";
 import type { TenantId } from "../engine/types/index.ts";
@@ -75,13 +80,14 @@ export const snapshotsTable = pgTable(
     createdAt: instant("created_at", { precision: 3 }).notNull().default(sql`now()`),
   },
   (t) => ({
-    pk: primaryKey({ columns: [t.aggregateId, t.version] }),
+    pk: primaryKey({ columns: [t.tenantId, t.aggregateId, t.version] }),
     // Latest-snapshot lookup: WHERE aggregate_id = ? ORDER BY version DESC
     // LIMIT 1. With this index the planner does one seek + backward scan
     // instead of sort-and-limit.
     latestIdx: index("kumiko_snapshots_latest_idx").on(t.aggregateId, t.tenantId, t.version),
   }),
 );
+markExecutorManagedTable(snapshotsTable);
 
 export async function createSnapshotsTable(db: DbConnection): Promise<void> {
   // skip: table already exists — idempotent boot + test-setup call
@@ -89,6 +95,7 @@ export async function createSnapshotsTable(db: DbConnection): Promise<void> {
     // Installs that predate snapshot_version get healed by the same
     // idempotent ensure that `kumiko schema apply` / test-setup already runs.
     await ensureSnapshotVersionColumn(db);
+    await ensureSnapshotTenantPrimaryKey(db);
     await ensureTableRowLevelSecurity(db, snapshotsTable);
     // skip: table already ensured — only the column heal above was needed
     return;
@@ -233,14 +240,18 @@ export async function loadAggregateWithSnapshot<TState extends Record<string, un
   const latestVersion = lastDelta ? lastDelta.version : afterVersion;
   if (options?.snapshotEvery !== undefined && lastDelta && delta.length >= options.snapshotEvery) {
     try {
-      await saveSnapshot(db, {
-        aggregateId,
-        tenantId,
-        aggregateType: lastDelta.aggregateType,
-        version: latestVersion,
-        state,
-        snapshotVersion: generationFor(lastDelta.aggregateType),
-      });
+      // The savepoint confines a failed upsert: without it Postgres aborts the surrounding
+      // handler transaction (25P02) even though the error is swallowed below.
+      await runInSavepointIfSupported(db, (sp) =>
+        saveSnapshot(sp, {
+          aggregateId,
+          tenantId,
+          aggregateType: lastDelta.aggregateType,
+          version: latestVersion,
+          state,
+          snapshotVersion: generationFor(lastDelta.aggregateType),
+        }),
+      );
     } catch (err) {
       // Best-effort cache write — losing it only costs the next load a replay.
       createFallbackLogger("snapshot").warn("snapshot save failed", {

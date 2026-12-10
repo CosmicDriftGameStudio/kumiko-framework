@@ -1,5 +1,6 @@
 /// <reference types="temporal-polyfill/global" preserve="true" />
 import type { ProjectionDefinition } from "@cosmicdrift/kumiko-types/projection";
+import { isEncryptionUnavailable } from "../crypto/index.ts";
 import type { DbConnection, DbTx } from "../db/connection.ts";
 import { executorManagedEntitySourceOf } from "../db/executor-managed-tables.ts";
 import {
@@ -9,6 +10,7 @@ import {
   markProjectionRebuilding,
   selectEventsForProjectionRebuildBatch,
 } from "../db/queries/projection-rebuild.ts";
+import { executeRawQueryRead } from "../db/queries/raw-sql.ts";
 import { assertRebuildableRowLevelSecurity } from "../db/queries/rebuild-rls-guard.ts";
 import {
   alignShadowRowVersionsWithStreams,
@@ -86,7 +88,9 @@ const DEFAULT_FENCE_LOCK_TIMEOUT_MS = 5_000;
 // throws partway through, Postgres rolls back everything — the shadow is
 // discarded, the live table was never touched (the swap is the last step),
 // status is recorded "failed" via the outer catch with lastError. A
-// partial/empty projection is never observable.
+// partial/empty projection is never observable from THIS rebuild. A recreate
+// migration (DROP + CREATE of the live table) is a separate, earlier step: the
+// table stays empty from that migration until this rebuild swaps in the shadow.
 //
 // Cutover semantics: the fence blocks concurrent synchronous applies for the
 // final-drain + swap window only (not the whole replay). A live write blocked
@@ -309,6 +313,9 @@ async function replayProjectionIntoShadow(
               await applyFn(storedEvent, sp, projection.table);
             });
           } catch (e) {
+            // A KMS outage is transient and says nothing about the event: quarantining it would
+            // bake an empty/partial row into the swap and a dead letter for a healthy event.
+            if (isEncryptionUnavailable(e)) throw e;
             skipped.push({ event: storedEvent, error: e });
           }
         } else {
@@ -327,6 +334,9 @@ async function replayProjectionIntoShadow(
     // inside the tx would roll the whole replay back.
     if (skipApplyErrors) await createRebuildDeadLetterTable(db);
     await db.begin(async (tx: DbTx) => {
+      // A caller whose runner kept the server pool's statement_timeout (the rebuild job) must not
+      // cut the full scans of a large rebuild; transaction-local, so it ends with this transaction.
+      await executeRawQueryRead(tx, "SELECT set_config('statement_timeout', '0', true)", []);
       await assertRebuildableRowLevelSecurity(tx, meta);
       await markProjectionRebuilding(tx, projectionName);
       await assertLiveColumnsMatchMeta(tx, meta, projectionName);
@@ -369,6 +379,15 @@ async function replayProjectionIntoShadow(
         // and the full-replay cost is paid only on this rare detected path.
         const expectedEvents = await countSubscribedEvents(tx, sourcesList, subscribedList);
         if (expectedEvents > BigInt(eventsProcessed)) {
+          log.warn(
+            `projection "${projectionName}": an event committed late below the cursor, replaying the whole log under the ACCESS EXCLUSIVE fence of "${meta.tableName}"`,
+            {
+              projection: projectionName,
+              table: meta.tableName,
+              expectedEvents: Number(expectedEvents),
+              eventsProcessed,
+            },
+          );
           await buildShadowTable(tx, meta);
           deps.__test_onBuildShadowTable?.();
           lastProcessedEventId = 0n;
@@ -465,6 +484,13 @@ async function replayProjectionIntoShadow(
       { projection: projectionName, success: true },
       result.durationMs / 1000,
       eventsProcessed,
+      result.eventsSkipped,
+    );
+  }
+  if (result.eventsSkipped > 0) {
+    log.warn(
+      `projection "${projectionName}": ${result.eventsSkipped} event(s) quarantined into kumiko_rebuild_dead_letters; the projection is missing their effect until they are fixed and replayed`,
+      { projection: projectionName, eventsSkipped: result.eventsSkipped },
     );
   }
   deps.onMetrics?.(result);

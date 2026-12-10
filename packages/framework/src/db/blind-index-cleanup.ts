@@ -1,15 +1,15 @@
 // Immediate blind-index nulling after a subject erase.
 //
-// After kms.eraseKey the ciphertext is unreadable, but the deterministic
-// bidx column would stay matchable until the next write/rebuild — a
-// linkage window ("does any row hold value X"). This sweep closes it right
-// away: the ciphertext names its subject inline
-// (kumiko-pii:v1:<subjectKey>:...), so a LIKE-prefix match finds exactly
-// the erased subject's rows — one UPDATE per lookupable field.
+// The deterministic bidx column would stay matchable after the subject is erased — a linkage window
+// ("does any row hold value X"). This sweep closes it: the ciphertext names its subject inline
+// (kumiko-pii:v1:<subjectKey>:...), so a LIKE-prefix match finds exactly the erased subject's
+// rows — one UPDATE per lookupable field.
 //
-// Rows the forget run deletes/anonymizes via the executor anyway get their
-// bidx recomputed automatically there; this sweep covers the rows left
-// behind (foreign entities with userOwned fields).
+// It runs twice: in the forget transaction (eraseSubjectData), and again after the key erase
+// (subject-key-eraser), because every write on a row with a userOwned field recomputes its index
+// while the key still lives. The sweep is idempotent. Rows the forget run deletes/anonymizes via
+// the executor get their bidx recomputed there; this sweep covers the rows left behind (foreign
+// entities with userOwned fields).
 
 import { parseTenantId, type TenantId } from "@cosmicdrift/kumiko-types/identifiers";
 import { collectLookupableFields } from "../crypto/blind-index.ts";

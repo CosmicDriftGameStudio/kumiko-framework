@@ -181,6 +181,11 @@ export const DEFINITION_UI_EXTENSION_RULES = {
     summary: "Store table names do not use the read_ prefix.",
     fix: "Pick an unprefixed name or a distinct prefix such as store_.",
   },
+  storeTableFrameworkPrefixReserved: {
+    id: "store-table/framework-prefix-reserved",
+    summary: "Store table names do not use the framework-owned kumiko_ prefix.",
+    fix: "Pick an unprefixed name or a distinct prefix such as store_.",
+  },
   storeTableMetaNotUnmanaged: {
     id: "store-table/meta-not-unmanaged",
     summary: "r.storeTable() receives table meta with source unmanaged.",

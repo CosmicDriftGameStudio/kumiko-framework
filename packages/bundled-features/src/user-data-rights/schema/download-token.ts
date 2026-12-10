@@ -80,23 +80,26 @@ export const exportDownloadTokenEntity = createEntity({
     // loops, such as those caused by a broken sync tool.
     useCount: createBigIntField({}),
 
+    // The user whose export the token opens; keys the audit IP and user agent below. NULL on tokens
+    // issued before the field existed, whose audit values then sit under the tenant key.
+    ownerUserId: createTextField({ personal: false, reason: "pseudonymous_fk" }),
+
     // Audit: source IP of the last download. Helps the DPO investigate
-    // unusual activity ("token was used from 5 different IPs"). Plain
-    // IPv4/IPv6, no hash — DPO needs it directly readable.
-    // `reason: "is_business_data"` because token-audit data isn't user
-    // PII (it belongs to the tenant operator).
+    // unusual activity ("token was used from 5 different IPs"). IPv4/IPv6, no hash.
+    // An IP is personal data (Art. 4 GDPR, Breyer): sealed like download-attempt.ip, read back
+    // decrypted for the DPO.
     lastUsedFromIp: createTextField({
       maxLength: 45,
-      personal: false,
-      reason: "is_business_data",
+      personal: { of: "ownerUserId", whenAbsent: "tenant" },
+      find: "none",
     }),
 
     // Audit: user agent of the last download (distinguishes email
-    // client vs browser vs CLI tool). Same `reason` as above.
+    // client vs browser vs CLI tool). Same stance as the IP.
     lastUsedUserAgent: createTextField({
       maxLength: 500,
-      personal: false,
-      reason: "is_business_data",
+      personal: { of: "ownerUserId", whenAbsent: "tenant" },
+      find: "none",
     }),
   },
 

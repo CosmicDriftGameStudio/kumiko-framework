@@ -7,9 +7,12 @@ evidence: "kumiko-framework#3530; pipeline/event-retention.ts (pruneEvents), bun
 # Measuring and reclaiming `kumiko_events` bloat
 
 When `kumiko_events` is much larger than the data it holds, the file carries dead space from
-deleted rows. This runbook measures that, gives the space back and shows how to limit growth. It never deletes rows: only
+deleted rows. This runbook measures that, gives the space back and shows how to limit growth. It never deletes rows itself: only
 `pruneEvents` removes events, called by the audit feature's retention job
-(`audit:job:escape-hatch-retention`) and by an app's own retention jobs.
+(`audit:job:escape-hatch-retention`), by an app's own retention jobs and by
+`kumiko events prune --aggregate-types <a,b> [--older-than <days>] [--apply]` (default 30
+days and a dry run; only `--apply` deletes). The production bundle's `events prune` takes the same
+`--aggregate-types` and `--apply` but removes whole aggregate types, not events by age.
 
 ## 1. Measure (read-only)
 

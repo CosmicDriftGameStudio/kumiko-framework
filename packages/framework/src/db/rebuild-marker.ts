@@ -16,7 +16,7 @@
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-
+import { compareByCodepoint } from "../utils/compare.ts";
 import {
   managedChangeRequiresRecreate,
   type SchemaDiff,
@@ -83,7 +83,7 @@ export function rebuildTablesFromDiff(diff: SchemaDiff): readonly string[] {
   for (const t of diff.newTables) {
     if (t.source === "managed") names.add(t.tableName);
   }
-  return [...names].sort();
+  return [...names].sort(compareByCodepoint);
 }
 
 // Writes `<sqlFilename without .sql>.rebuild.json`. An empty table list writes no
@@ -101,21 +101,24 @@ export function writeRebuildMarker(
   writeFileSync(markerPathFor(migrationsDir, migrationId), `${JSON.stringify(marker, null, 2)}\n`);
 }
 
-// Reads the table list for an applied migration. A missing or malformed file
-// yields an empty list (the migration has no projection impact).
+// Reads the table list for an applied migration. A missing file means the migration has no
+// projection impact; a file that exists but cannot be read as a v1 marker throws, because
+// skipping it would leave the emptied projection table without its rebuild.
 export function readRebuildMarker(migrationsDir: string, migrationId: string): readonly string[] {
   const path = markerPathFor(migrationsDir, migrationId);
   if (!existsSync(path)) return [];
+  const unreadable = (reason: string): Error =>
+    new Error(`Rebuild marker ${path} is unusable (${reason}); fix or regenerate it.`);
   let parsed: unknown;
   try {
     parsed = JSON.parse(readFileSync(path, "utf8"));
   } catch {
-    return [];
+    throw unreadable("not valid JSON");
   }
-  if (typeof parsed !== "object" || parsed === null) return [];
-  if (!("version" in parsed) || parsed.version !== MARKER_VERSION) return [];
-  if (!("tables" in parsed)) return [];
-  const { tables } = parsed;
-  if (!Array.isArray(tables)) return [];
-  return tables.filter((t): t is string => typeof t === "string");
+  if (typeof parsed !== "object" || parsed === null) throw unreadable("not an object");
+  if (!("version" in parsed) || parsed.version !== MARKER_VERSION) {
+    throw unreadable(`expected version ${MARKER_VERSION}`);
+  }
+  if (!("tables" in parsed) || !Array.isArray(parsed.tables)) throw unreadable("tables missing");
+  return parsed.tables.filter((t): t is string => typeof t === "string");
 }

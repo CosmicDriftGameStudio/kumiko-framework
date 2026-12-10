@@ -1,8 +1,8 @@
 // Purge derived search documents for an erased PII subject.
 //
-// After kms.eraseKey the projection/event ciphertext is unreadable, but Meili
-// still holds the plaintext that createSearchEventConsumer decrypted into the
-// index. Discovery is dual-path:
+// Meili holds the plaintext that createSearchEventConsumer decrypted into the index, and erasing
+// the key does not touch it. The erasure runs in the forget transaction before the key is erased
+// (eraseSubjectData), while the ciphertext still names its subject. Discovery is dual-path:
 //   1. Ownership: pii self-id / userOwned.ownerField / tenantOwned.tenantId
 //      (survives anonymize hooks that overwrite ciphertext with plaintext).
 //   2. Ciphertext LIKE prefix (same as nullBlindIndexesForSubject) for rows

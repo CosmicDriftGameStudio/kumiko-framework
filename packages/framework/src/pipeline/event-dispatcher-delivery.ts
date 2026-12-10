@@ -24,6 +24,7 @@ import { coerceRow } from "../db/query.ts";
 import { extractTableInfo } from "../db/table-info.ts";
 import { qnScope } from "../engine/qualified-name.ts";
 import type { AppContext } from "../engine/types/index.ts";
+import { EventVersionAheadError } from "../event-store/errors.ts";
 import { eventsTable, type StoredEvent } from "../event-store/index.ts";
 import { toStoredEvent as rowToStoredEvent } from "../event-store/row-to-stored-event.ts";
 import { getFallbackMeter } from "../observability/fallback.ts";
@@ -387,7 +388,9 @@ export async function deliverEvents(
       }
       lastError = errMessage;
       failedEventId = row.id;
-      if (consumer.errorPolicy?.isTransientError?.(e)) break;
+      // A newer-schema event on a pod still running the old release: dead-lettering would park
+      // the consumer for a rollout that fixes itself, so it waits without burning attempts.
+      if (isHeldWithoutAttempt(consumer, row.id, e, context)) break;
       attempts += 1;
       if (attempts >= effectiveMaxAttempts) deadLettered = true;
       break;
@@ -667,6 +670,28 @@ function reportSkippedEvent(
   context.log?.warn(
     `event-dispatcher: ${consumer.name} skipped event ${eventId} (${errorClass}): ${errMessage}`,
   );
+}
+
+// A transient failure retries on the next pass without burning attempts. A newer-schema event on a
+// pod still running the old release is reported on every retry (log, error counter, lastError), so
+// a version that never arrives does not hold the projection silently.
+function isHeldWithoutAttempt(
+  consumer: EventConsumer,
+  eventId: bigint,
+  e: unknown,
+  context: AppContext,
+): boolean {
+  if (!(e instanceof EventVersionAheadError)) {
+    return consumer.errorPolicy?.isTransientError?.(e) === true;
+  }
+  emitDispatcherError(context.meter ?? getFallbackMeter(), {
+    handler: consumer.name,
+    errorClass: e.constructor.name,
+  });
+  context.log?.warn(
+    `event-dispatcher: ${consumer.name} waits on event ${eventId}, it is newer than this release knows (retrying): ${e.message}`,
+  );
+  return true;
 }
 
 export type PersistedConsumerOutcome = DeliveryOutcome & {

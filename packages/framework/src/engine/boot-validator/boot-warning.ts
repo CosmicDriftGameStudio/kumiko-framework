@@ -10,7 +10,6 @@ export type BootWarningKind =
   | "gdpr/s3-env-unset"
   | "pii/owner-not-user-reference"
   | "pii/unannotated-personal-name"
-  | "retention/invalid-keep-for"
   | "retention/block-delete-without-anonymize";
 
 export type BootWarning = {

@@ -1,6 +1,8 @@
 /// <reference types="temporal-polyfill/global" preserve="true" />
 import {
   configuredPiiSubjectKms,
+  isRecordKeyedField,
+  isSelfPiiField,
   type SubjectId,
   subjectIdToKey,
 } from "@cosmicdrift/kumiko-framework/crypto";
@@ -13,6 +15,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
+  type EntityDefinition,
   type EscapeHatchAuditSink,
   EXT_EXTERNAL_RESOURCE,
   EXT_INFRA_RESOURCE,
@@ -29,6 +32,7 @@ import {
   type TenantId,
   type TenantResourceExtensionName,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import type { FileProviderResolver } from "@cosmicdrift/kumiko-framework/files";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { createFallbackLogger, type Logger } from "@cosmicdrift/kumiko-framework/logging";
@@ -45,6 +49,7 @@ import {
   type DestructionHold,
   holdBlockDeleteRowsForDestruction,
 } from "../data-retention/index.ts";
+import { entitiesOf } from "../shared/index.ts";
 import {
   type TenantLifecycleStatus,
   tenantEntity,
@@ -238,6 +243,63 @@ async function userIdsWithoutOtherLiveTenant(
   return userIds.filter((userId) => !retainedUserIds.has(userId));
 }
 
+const AGGREGATE_ID_CHUNK_SIZE = 1000;
+
+type EntityKeyShape = { readonly selfUserKeyed: boolean; readonly recordKeyed: boolean };
+
+function entityKeyShape(entity: EntityDefinition): EntityKeyShape {
+  const fields = Object.values(entity.fields);
+  return {
+    selfUserKeyed: fields.some((field) => isSelfPiiField(field)),
+    recordKeyed: fields.some((field) => isRecordKeyedField(field)),
+  };
+}
+
+// Self-PII fields of a tenant's entities sit under user:<rowId>, record-owned and whenAbsent "self"
+// fields under record:<entity>:<rowId>. None of them is reachable through the tenant key or a member,
+// yet their ciphertext stays in kumiko_events, so the keys have to go with the tenant.
+async function selfAndRecordSubjectsOfTenant(
+  ctx: DestructionStageCtx,
+): Promise<{ users: readonly string[]; records: readonly SubjectId[] }> {
+  const userIds = new Set<string>();
+  const records: SubjectId[] = [];
+  for (const feature of ctx.registry.features.values()) {
+    for (const [entityName, entity] of entitiesOf(feature)) {
+      const shape = entityKeyShape(entity);
+      if (!shape.selfUserKeyed && !shape.recordKeyed) continue;
+      const created = await selectMany<{ aggregateId: string }>(
+        ctx.db,
+        eventsTable,
+        { tenantId: ctx.tenantId, aggregateType: entityName, version: 1 },
+        { fields: ["aggregateId"] },
+      );
+      for (const { aggregateId } of created) {
+        if (shape.selfUserKeyed) userIds.add(aggregateId);
+        if (shape.recordKeyed) {
+          records.push({ kind: "record", entity: entityName, id: aggregateId });
+        }
+      }
+    }
+  }
+  return { users: [...userIds], records };
+}
+
+async function userIdsWithoutOtherLiveTenantChunked(
+  ctx: DestructionStageCtx,
+  userIds: readonly string[],
+): Promise<readonly string[]> {
+  const erasable: string[] = [];
+  for (let start = 0; start < userIds.length; start += AGGREGATE_ID_CHUNK_SIZE) {
+    erasable.push(
+      ...(await userIdsWithoutOtherLiveTenant(
+        ctx,
+        userIds.slice(start, start + AGGREGATE_ID_CHUNK_SIZE),
+      )),
+    );
+  }
+  return erasable;
+}
+
 async function eraseSubjectKeys(ctx: DestructionStageCtx): Promise<StageRunOutcome> {
   const kms = configuredPiiSubjectKms();
   if (!kms) {
@@ -249,15 +311,17 @@ async function eraseSubjectKeys(ctx: DestructionStageCtx): Promise<StageRunOutco
     tenantId: ctx.tenantId,
   });
   const tenantRecordSubject: SubjectId = { kind: "record", entity: "tenant", id: ctx.tenantId };
+  const owned = await selfAndRecordSubjectsOfTenant(ctx);
+  const userIds = new Set(
+    await userIdsWithoutOtherLiveTenantChunked(ctx, [
+      ...new Set([...memberships.map((m) => m.userId), ...owned.users]),
+    ]),
+  );
   const subjects: SubjectId[] = [
     { kind: "tenant", tenantId: ctx.tenantId },
     tenantRecordSubject,
-    ...(
-      await userIdsWithoutOtherLiveTenant(
-        ctx,
-        memberships.map((m) => m.userId),
-      )
-    ).map((userId) => ({ kind: "user" as const, userId })),
+    ...[...userIds].map((userId) => ({ kind: "user" as const, userId })),
+    ...owned.records,
   ];
   for (const subject of subjects) {
     await kms.eraseKey(subject, {

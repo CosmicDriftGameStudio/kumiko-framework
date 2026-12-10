@@ -388,7 +388,18 @@ export function defineUnmanagedTable<const T extends EntityTenancy = "tenant">(
   } as EntityTableMeta & TenancyBrand<T>);
 }
 
+const FRAMEWORK_TABLE_PREFIX = "kumiko_";
+
 function assertUnmanagedTableName(tableName: string, via: string): void {
+  // kumiko_events/_snapshots/_archived_streams are locked by name; an app table under the same
+  // prefix would collide with them and with framework state tables (kumiko_pending_rebuilds, …).
+  if (tableName.startsWith(FRAMEWORK_TABLE_PREFIX) || tableName === "_kumiko_migrations") {
+    throw new Error(
+      `${via}("${tableName}"): the "${FRAMEWORK_TABLE_PREFIX}" prefix is reserved for framework ` +
+        "tables (event store, rebuild and migration state). Pick another name " +
+        '(convention: "store_<name>").',
+    );
+  }
   if (tableName.startsWith("read_")) {
     throw new Error(
       `${via}("${tableName}"): the "read_" prefix is reserved for managed ` +

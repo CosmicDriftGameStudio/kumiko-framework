@@ -2,10 +2,12 @@
 
 import type { DbConnection, DbRunner } from "../db/connection.ts";
 import { instant, table as pgTable, sql, text, uniqueIndex, uuid } from "../db/dialect.ts";
+import { markExecutorManagedTable } from "../db/executor-managed-tables.ts";
 import { selectArchivedAggregateIdsOf, upsertArchivedStream } from "../db/queries/event-store.ts";
 import { deleteMany, fetchOne } from "../db/query.ts";
 import { tableExists } from "../db/schema-inspection.ts";
 import { ensureTableRowLevelSecurity, unsafePushTables } from "../db/table-push.ts";
+import { withExecutorManagedWrites } from "../db/tenant-db.ts";
 import type { TenantId } from "../engine/types/index.ts";
 
 // Marten-aligned stream archival. Archived streams become read-only: fresh
@@ -30,6 +32,7 @@ export const archivedStreamsTable = pgTable(
     pk: uniqueIndex("kumiko_archived_streams_pk").on(t.tenantId, t.aggregateId),
   }),
 );
+markExecutorManagedTable(archivedStreamsTable);
 
 // guard:dup-ok — intentionale Parallele zu createSnapshotsTable; verschiedene Tabellen-Schemas by design
 export async function createArchivedStreamsTable(db: DbConnection): Promise<void> {
@@ -91,5 +94,5 @@ export async function restoreStream(
   tenantId: TenantId,
   aggregateId: string,
 ): Promise<void> {
-  await deleteMany(db, archivedStreamsTable, { tenantId, aggregateId });
+  await deleteMany(withExecutorManagedWrites(db), archivedStreamsTable, { tenantId, aggregateId });
 }

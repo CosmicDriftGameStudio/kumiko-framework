@@ -343,6 +343,28 @@ describe("resolveEventSubject", () => {
     ).toThrow(/carries no id and the event declares no whenAbsent fallback/);
   });
 
+  test("an owner value that is the erased sentinel or a ciphertext is no user id", () => {
+    const envelope = { tenantId: EVENT_TENANT, aggregateType: "note", aggregateId: UUID_B };
+    for (const owner of [PII_ERASED_SENTINEL, `${PII_CIPHERTEXT_PREFIX}user:x:abc`]) {
+      expect(() =>
+        resolveEventSubject(
+          "note",
+          { personal: { of: "authorId" } },
+          { authorId: owner },
+          envelope,
+        ),
+      ).toThrow(/carries no id/);
+      expect(
+        resolveEventSubject(
+          "note",
+          { personal: { of: "authorId", whenAbsent: "tenant" } },
+          { authorId: owner },
+          envelope,
+        ),
+      ).toEqual({ kind: "tenant", tenantId: EVENT_TENANT });
+    }
+  });
+
   test('personal: { of, whenAbsent: "plaintext" } with a missing owner → null', () => {
     const subject = resolveEventSubject(
       "note",

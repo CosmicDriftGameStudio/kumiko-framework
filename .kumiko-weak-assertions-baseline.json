@@ -35,7 +35,7 @@
     "packages/framework/src/db/__tests__/table-builder-meta-lockstep.test.ts": 1,
     "packages/framework/src/db/__tests__/tenant-db.integration.test.ts": 1,
     "packages/framework/src/engine/__tests__/boot-validator-api-exposure.test.ts": 1,
-    "packages/framework/src/engine/__tests__/boot-validator-pii-retention.test.ts": 3,
+    "packages/framework/src/engine/__tests__/boot-validator-pii-retention.test.ts": 2,
     "packages/framework/src/engine/__tests__/build-target.test.ts": 1,
     "packages/framework/src/engine/__tests__/field-stance-types.test.ts": 1,
     "packages/framework/src/engine/__tests__/nav.test.ts": 1,

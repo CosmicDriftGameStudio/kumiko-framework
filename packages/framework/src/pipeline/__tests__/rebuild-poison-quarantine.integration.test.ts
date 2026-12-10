@@ -23,15 +23,19 @@ import {
 } from "@cosmicdrift/kumiko-testing/stack";
 import type { ProjectionDefinition } from "@cosmicdrift/kumiko-types/projection";
 import * as z from "zod";
+import { EncryptionUnavailableError } from "../../crypto/index.ts";
 import { integer as pgInteger, table as pgTable, uuid as pgUuid } from "../../db/dialect.ts";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { asRawClient } from "../../db/query.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
 import { createTenantDb, type TenantDb } from "../../db/tenant-db.ts";
 import { createEntity, createTextField, defineApply, defineFeature } from "../../engine/index.ts";
-
+import { appendMany } from "../../event-store/append-many.ts";
 import { append } from "../../event-store/index.ts";
-import { listRebuildDeadLetters } from "../../event-store/rebuild-dead-letter.ts";
+import {
+  listRebuildDeadLetters,
+  replayRebuildDeadLetter,
+} from "../../event-store/rebuild-dead-letter.ts";
 import {
   createProjectionStateTable,
   getConsumerState,
@@ -45,6 +49,7 @@ import { TestUsers } from "../../seeding/seed-users.ts";
 
 const POISON_JS = "poison-js";
 const POISON_SQL = "poison-sql";
+const POISON_KMS = "poison-kms";
 
 const itemEntity = createEntity({
   name: "poison-item",
@@ -88,6 +93,7 @@ async function applyOrPoison(
   tenantId: string,
 ): Promise<void> {
   if (poisonArmed && payload.name === POISON_JS) throw new Error("intentional js poison");
+  if (poisonArmed && payload.name === POISON_KMS) throw new EncryptionUnavailableError();
   if (poisonArmed && payload.name === POISON_SQL) {
     await asRawClient(tx).unsafe(
       `INSERT INTO "${tableName}" (group_id, tenant_id, item_count) VALUES ('not-a-uuid', $1::uuid, 1)`,
@@ -108,6 +114,7 @@ const poisonProjection: ProjectionDefinition = {
     "poison-item.created": defineApply<ItemPayload>(async (event, tx) => {
       await applyOrPoison(tx, "read_poison_counter", event.payload, event.tenantId);
     }),
+    "poison-item.updated": defineApply<Record<string, unknown>>(async () => {}),
   },
 };
 
@@ -229,6 +236,111 @@ describe("rebuildProjection — quarantine mode", () => {
     expect(messages[0]).toContain("poison");
     expect(deadLetters.every((d) => d.eventType === "poison-item.created")).toBe(true);
     expect(deadLetters.every((d) => d.aggregateType === "poison-item")).toBe(true);
+  });
+
+  test("replaying one dead letter keeps it on failure and removes it after the fix", async () => {
+    await createItem("good-1");
+    await createItem(POISON_JS);
+    poisonArmed = true;
+    await rebuildProjection(PROJECTION, {
+      db: stack.db,
+      registry: stack.registry,
+      errorPolicy: { skipApplyErrors: true },
+    });
+    const [letter] = await listRebuildDeadLetters(stack.db, { projectionName: PROJECTION });
+    if (letter === undefined) throw new Error("expected one dead letter");
+    expect(await getCount("read_poison_counter")).toBe(1);
+
+    const stillBroken = await replayRebuildDeadLetter(stack.db, stack.registry, letter.id);
+    expect(stillBroken).toEqual({ ok: false, error: "intentional js poison" });
+    expect(await listRebuildDeadLetters(stack.db)).toHaveLength(1);
+
+    poisonArmed = false;
+    expect(await replayRebuildDeadLetter(stack.db, stack.registry, letter.id)).toEqual({
+      ok: true,
+    });
+    expect(await listRebuildDeadLetters(stack.db)).toHaveLength(0);
+    expect(await getCount("read_poison_counter")).toBe(2);
+
+    const gone = await replayRebuildDeadLetter(stack.db, stack.registry, letter.id);
+    expect(gone.ok).toBe(false);
+  });
+
+  test("replay of an old event is refused while later subscribed events exist, unless forced", async () => {
+    const created = await executor.create({ groupId: GROUP, name: POISON_JS }, admin, tdb);
+    if (!created.isSuccess) throw new Error("create failed");
+    await executor.update({ id: created.data.id, changes: { name: "renamed" } }, admin, tdb, {
+      skipOptimisticLock: true,
+    });
+    poisonArmed = true;
+    await rebuildProjection(PROJECTION, {
+      db: stack.db,
+      registry: stack.registry,
+      errorPolicy: { skipApplyErrors: true },
+    });
+    poisonArmed = false;
+    const [letter] = await listRebuildDeadLetters(stack.db, { projectionName: PROJECTION });
+    if (letter === undefined) throw new Error("expected one dead letter");
+
+    const refused = await replayRebuildDeadLetter(stack.db, stack.registry, letter.id);
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) {
+      expect(refused.error).toContain("Full rebuild needed");
+      expect(refused.error).toContain(PROJECTION);
+    }
+    expect(await listRebuildDeadLetters(stack.db)).toHaveLength(1);
+
+    expect(
+      await replayRebuildDeadLetter(stack.db, stack.registry, letter.id, { force: true }),
+    ).toEqual({ ok: true });
+    expect(await listRebuildDeadLetters(stack.db)).toHaveLength(0);
+  });
+
+  test("a KMS outage during apply aborts the rebuild instead of being quarantined", async () => {
+    await createItem("good-1");
+    await createItem(POISON_KMS);
+    poisonArmed = true;
+
+    await expect(
+      rebuildProjection(PROJECTION, {
+        db: stack.db,
+        registry: stack.registry,
+        errorPolicy: { skipApplyErrors: true },
+      }),
+    ).rejects.toThrow("the PII key store is unavailable");
+
+    expect((await getProjectionState(stack.db, PROJECTION))?.status).toBe("failed");
+    expect(await listRebuildDeadLetters(stack.db, { projectionName: PROJECTION })).toHaveLength(0);
+  });
+
+  test("thousands of quarantined events are recorded in full", async () => {
+    const poisonCount = 2500;
+    await appendMany(
+      stack.db,
+      Array.from({ length: poisonCount }, () => ({
+        aggregateId: crypto.randomUUID(),
+        aggregateType: "poison-item",
+        tenantId: admin.tenantId,
+        expectedVersion: 0,
+        type: "poison-item.created",
+        payload: { groupId: GROUP, name: POISON_JS },
+        metadata: { userId: admin.id },
+      })),
+    );
+    poisonArmed = true;
+
+    const result = await rebuildProjection(PROJECTION, {
+      db: stack.db,
+      registry: stack.registry,
+      errorPolicy: { skipApplyErrors: true },
+    });
+
+    expect(result.eventsSkipped).toBe(poisonCount);
+    const rows = (await asRawClient(stack.db).unsafe(
+      `SELECT count(*)::int AS n FROM kumiko_rebuild_dead_letters WHERE projection_name = $1`,
+      [PROJECTION],
+    )) as ReadonlyArray<{ n: number }>;
+    expect(rows[0]?.n).toBe(poisonCount);
   });
 
   test("clean run in quarantine mode: zero skipped, no dead letters", async () => {

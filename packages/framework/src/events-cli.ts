@@ -26,30 +26,63 @@ export type ParsedEventsPruneArgs =
   | { readonly ok: false; readonly error: string };
 
 const AGGREGATE_TYPE_FLAG = "--aggregate-type";
+// Same spelling as `kumiko events prune` in the dev CLI: a comma-separated list.
+const AGGREGATE_TYPES_FLAG = "--aggregate-types";
 
-// Accepts "--aggregate-type <t>" and "--aggregate-type=<t>", repeatable. An unknown flag is an
-// error rather than ignored: a typo such as "--aggregate-types" must not turn into "delete nothing"
-// or, worse, into a partial selection.
+// Accepts "--aggregate-type <t>" (repeatable) and "--aggregate-types a,b", each also as "=value".
+// The default is the dry run; only --apply deletes, and --dry-run restates the default. An unknown
+// flag is an error rather than ignored: a typo must not turn into "delete nothing" or, worse, into
+// a partial selection.
+type PruneArgState = { types: string[]; apply: boolean; dryRun: boolean };
+
+function splitFlagTypes(flag: string, value: string): string[] {
+  return flag === AGGREGATE_TYPES_FLAG ? value.split(",") : [value];
+}
+
+// Returns how many extra argv slots the argument consumed, or the error to report.
+function readPruneArg(
+  argv: readonly string[],
+  index: number,
+  arg: string,
+  state: PruneArgState,
+): { readonly consumed: number } | { readonly error: string } {
+  if (arg === "--apply") {
+    state.apply = true;
+    return { consumed: 0 };
+  }
+  if (arg === "--dry-run") {
+    state.dryRun = true;
+    return { consumed: 0 };
+  }
+  for (const flag of [AGGREGATE_TYPES_FLAG, AGGREGATE_TYPE_FLAG]) {
+    if (arg === flag) {
+      const value = argv[index + 1];
+      if (value === undefined || value.startsWith("--")) {
+        return { error: `${flag} needs a value.` };
+      }
+      state.types.push(...splitFlagTypes(flag, value));
+      return { consumed: 1 };
+    }
+    if (arg.startsWith(`${flag}=`)) {
+      state.types.push(...splitFlagTypes(flag, arg.slice(flag.length + 1)));
+      return { consumed: 0 };
+    }
+  }
+  return { error: `Unknown argument: ${arg}` };
+}
+
 export function parseEventsPruneArgs(argv: readonly string[]): ParsedEventsPruneArgs {
-  const types: string[] = [];
-  let apply = false;
+  const state: PruneArgState = { types: [], apply: false, dryRun: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === undefined) continue;
-    if (arg === "--apply") {
-      apply = true;
-    } else if (arg === AGGREGATE_TYPE_FLAG) {
-      const value = argv[i + 1];
-      if (value === undefined || value.startsWith("--")) {
-        return { ok: false, error: `${AGGREGATE_TYPE_FLAG} needs a value.` };
-      }
-      types.push(value);
-      i++;
-    } else if (arg.startsWith(`${AGGREGATE_TYPE_FLAG}=`)) {
-      types.push(arg.slice(AGGREGATE_TYPE_FLAG.length + 1));
-    } else {
-      return { ok: false, error: `Unknown argument: ${arg}` };
-    }
+    const read = readPruneArg(argv, i, arg, state);
+    if ("error" in read) return { ok: false, error: read.error };
+    i += read.consumed;
+  }
+  const { types, apply, dryRun } = state;
+  if (apply && dryRun) {
+    return { ok: false, error: "--apply and --dry-run exclude each other." };
   }
   if (types.length === 0) {
     return { ok: false, error: `At least one ${AGGREGATE_TYPE_FLAG} is required.` };
@@ -63,7 +96,7 @@ export function parseEventsPruneArgs(argv: readonly string[]): ParsedEventsPrune
 function printHelp(write: (line: string) => void): void {
   write("");
   write("  Subcommands:");
-  write("    prune --aggregate-type <type> [--aggregate-type <type> ...] [--apply]");
+  write("    prune --aggregate-types <a,b> | --aggregate-type <type> ... [--apply]");
   write("      Removes every event, snapshot, archive marker and dead letter of the given");
   write("      aggregate types, and empties the projections fed only by them.");
   write("      Without --apply it only reports counts.");

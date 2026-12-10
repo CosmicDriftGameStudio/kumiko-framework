@@ -57,6 +57,12 @@ export const DEFINITION_CONFIG_EVENTS_JOBS_RULES = {
     summary: "A declarative migration maps at most one source to each rename target.",
     fix: "Rename only one source field to the target.",
   },
+  eventMigrationRenamePiiField: {
+    id: "event/migration-rename-pii-field",
+    summary:
+      "A declarative migration does not rename a piiFields entry, its ciphertext is bound to the field name.",
+    fix: "Keep the field name, or add a new field and re-encrypt through a data job.",
+  },
   metricDuplicate: {
     id: "metric/name-duplicate",
     summary: "Metric names are unique per feature.",

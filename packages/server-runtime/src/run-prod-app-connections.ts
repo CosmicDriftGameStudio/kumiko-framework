@@ -3,6 +3,7 @@ import type { FeatureDefinition, Registry } from "@cosmicdrift/kumiko-framework/
 import type { Logger } from "@cosmicdrift/kumiko-framework/logging";
 import {
   assertKumikoSchemaCurrent,
+  assertNoOpenPendingRebuilds,
   SchemaDriftError,
 } from "@cosmicdrift/kumiko-framework/migrations";
 import {
@@ -92,6 +93,7 @@ export async function assertProdSchemaCurrent(
   migrations: RunProdAppOptions["migrations"],
   log: Logger,
   bootedFeatures: readonly FeatureDefinition[],
+  registry: Registry,
 ): Promise<void> {
   if (migrations !== false) {
     const migrationsDir = migrations?.dir ?? "./kumiko/migrations";
@@ -102,6 +104,12 @@ export async function assertProdSchemaCurrent(
       if (err instanceof SchemaDriftError) {
         log.error(`BOOT ABORTED — ${err.message}`);
       }
+      throw err;
+    }
+    try {
+      await assertNoOpenPendingRebuilds(db, registry, log);
+    } catch (err) {
+      log.error(`BOOT ABORTED — ${err instanceof Error ? err.message : String(err)}`);
       throw err;
     }
   }

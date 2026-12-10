@@ -51,8 +51,15 @@ import {
 import { createSessionsFeature, userSessionEntity } from "../../sessions/index.ts";
 import { createTenantFeature, tenantInvitationEntity } from "../../tenant/index.ts";
 import { createUserFeature, USER_STATUS, userEntity, userTable } from "../../user/index.ts";
-import { createUserDataRightsFeature } from "../../user-data-rights/index.ts";
+import {
+  createUserDataRightsFeature,
+  exportDownloadTokenEntity,
+} from "../../user-data-rights/index.ts";
 import { createUserDataRightsDefaultsFeature } from "../feature.ts";
+import {
+  exportDownloadTokenDeleteHook,
+  exportDownloadTokenExportHook,
+} from "../hooks/export-download-token.userdata-hook.ts";
 import {
   apiTokenDeleteHook,
   apiTokenExportHook,
@@ -103,6 +110,7 @@ beforeAll(async () => {
   await unsafeCreateEntityTable(full.db, tenantInvitationEntity);
   await unsafeCreateEntityTable(full.db, notificationPreferenceEntity);
   await unsafeCreateEntityTable(full.db, configValueEntity);
+  await unsafeCreateEntityTable(full.db, exportDownloadTokenEntity);
   await unsafePushTables(full.db, { inAppMessagesTable, jobRunsTable, jobRunLogsTable });
 
   minimal = await setupTestStack({
@@ -539,5 +547,50 @@ describe("Presence gating: Source feature not mounted → null/no-op instead of 
     await expect(tenantInvitationDeleteHook(minCtx, "delete")).resolves.toBeUndefined();
     await expect(notificationPreferenceDeleteHook(minCtx, "delete")).resolves.toBeUndefined();
     await expect(configValueDeleteHook(minCtx, "delete")).resolves.toBeUndefined();
+  });
+});
+
+describe("export-download-token userData-hooks", () => {
+  async function seedToken(id: string, ownerUserId: string): Promise<void> {
+    await seedRowViaEventStore(full.db, buildEntityTable(exportDownloadTokenEntity), {
+      id,
+      tenantId: TENANT_A,
+      jobId: `job-${id}`,
+      tokenHash: `hash-${id}`,
+      issuedAt: getTemporal().Now.instant(),
+      expiresAt: getTemporal().Now.instant().add({ hours: 24 }),
+      ownerUserId,
+    });
+  }
+
+  test("export returns the owner's token metadata and never the token hash", async () => {
+    await seedToken(uuid(901), uuid(30));
+    await seedToken(uuid(902), uuid(31));
+
+    const result = await exportDownloadTokenExportHook(ctx(uuid(30)));
+
+    expect(result?.entity).toBe("export-download-token");
+    expect(result?.rows).toHaveLength(1);
+    expect(Object.keys(result?.rows[0] ?? {})).not.toContain("tokenHash");
+  });
+
+  test("export is null for a user without tokens", async () => {
+    expect(await exportDownloadTokenExportHook(ctx(uuid(32)))).toBeNull();
+  });
+
+  test("forget removes the owner's rows and leaves other users' rows", async () => {
+    await seedToken(uuid(903), uuid(33));
+    await seedToken(uuid(904), uuid(34));
+
+    await exportDownloadTokenDeleteHook(ctx(uuid(33)), "delete");
+
+    const gone = await rawSelect("SELECT * FROM read_export_download_tokens WHERE id = $1", [
+      uuid(903),
+    ]);
+    const kept = await rawSelect("SELECT * FROM read_export_download_tokens WHERE id = $1", [
+      uuid(904),
+    ]);
+    expect(gone).toHaveLength(0);
+    expect(kept).toHaveLength(1);
   });
 });

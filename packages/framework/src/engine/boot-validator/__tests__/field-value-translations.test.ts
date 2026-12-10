@@ -21,7 +21,7 @@ function shopWith(translationKeys: readonly string[]) {
           status: createSelectField({ options: ["open", "done"] as const }),
           tags: createMultiSelectField({ options: ["a", "b"] as const }),
           lines: createEmbeddedListField({
-            label: { type: "text" },
+            label: { type: "text", allowPlaintext: "test_fixture" },
             kind: { type: "select", options: ["goods", "service"] },
           }),
         },

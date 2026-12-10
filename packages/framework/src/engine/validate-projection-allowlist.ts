@@ -90,7 +90,12 @@ export function validateProjectionAllowlist(features: readonly FeatureDefinition
   const aggregateTables = new Map<string, string>();
   for (const f of features) {
     for (const [entityName, entity] of Object.entries(f.entities ?? {})) {
-      const tableName = resolveTableName(entityName, entity, undefined);
+      // r.entity strips backingTable from the stored entity, so its physical name lives in entityTables only.
+      const backingTable = f.entityTables?.[entityName];
+      const tableName =
+        backingTable !== undefined
+          ? resolveTableNameFromStep(backingTable)
+          : resolveTableName(entityName, entity, undefined);
       const existing = aggregateTables.get(tableName);
       if (existing && existing !== f.name) {
         throw new Error(

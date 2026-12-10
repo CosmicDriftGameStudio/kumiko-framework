@@ -1,0 +1,28 @@
+language js
+
+or {
+  or {
+    `append($...)`,
+    `archiveStream($...)`,
+    `transferAggregateStreams($...)`
+  } as $call where {
+    register_diagnostic(span=$call, message="Raw event-store primitive (append, archiveStream, transferAggregateStreams) takes the tenant from its argument and skips registration, feature-ownership, schema and kumiko:system:* checks. Application code goes through ctx.events.append or a write handler; only the allowlisted framework-internal call sites in presets/biome-rules.json may use the raw primitive.", severity="error")
+  },
+  JsLiteralExportName() as $imported where {
+    $imported <: or {
+      "append",
+      "archiveStream",
+      "transferAggregateStreams"
+    },
+    $imported <: within or {
+      `import $_ from $source`,
+      JsExportNamedFromClause(source=$source)
+    },
+    $source <: r".*event-store.*",
+    register_diagnostic(span=$imported, message="Raw event-store primitive (append, archiveStream, transferAggregateStreams) imported or re-exported by name. An import alias (import { append as x }) would hide the call from this rule, so the import itself is reported. Application code goes through ctx.events.append or a write handler; only the allowlisted framework-internal files in presets/biome-rules.json may import the raw primitive.", severity="error")
+  },
+  `import * as $ns from $source` as $namespaceImport where {
+    $source <: r".*event-store.*",
+    register_diagnostic(span=$namespaceImport, message="Namespace import of the event-store module. `es.append(...)` would reach the raw primitives (append, archiveStream, transferAggregateStreams) without this rule seeing the call, so the import itself is reported. Import only what you need by name; application code goes through ctx.events.append or a write handler.", severity="error")
+  }
+}

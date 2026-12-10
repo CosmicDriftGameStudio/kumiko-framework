@@ -102,6 +102,22 @@ export const PII_RULES = {
     summary: "An optional owner field of personal: { of } declares a whenAbsent fallback.",
     fix: 'Set whenAbsent to "tenant" or "self", or make the owner field required.',
   },
+  retentionInvalidKeepFor: {
+    id: "retention/invalid-keep-for",
+    summary: "retention.keepFor has the form <number><h|d|w|m|y>.",
+    fix: 'Use a duration such as "30d", "10y" or "6m".',
+  },
+  personalEmbedded: {
+    id: "pii/personal-embedded",
+    summary:
+      "An embedded field cannot carry a personal annotation, the engine does not encrypt objects.",
+    fix: "Move the personal data into text sub-entities or top-level text fields with a personal stance.",
+  },
+  embeddedSubFieldWithoutPersonalStance: {
+    id: "pii/embedded-sub-field-without-personal-stance",
+    summary: "Every text sub-field of an embedded field declares a plaintext stance.",
+    fix: 'Declare allowPlaintext: "<reason>" on the sub-field, or store the personal data in its own entity.',
+  },
   retentionUnknownReference: {
     id: "retention/unknown-reference",
     summary: "retention.reference names an existing field or a framework timestamp.",

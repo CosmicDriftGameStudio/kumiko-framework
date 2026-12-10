@@ -1,10 +1,24 @@
 language js
 
 or {
-  `$target.appendRaw($...)`,
-  `$target.appendRawBatch($...)`,
-  `appendRaw($...)`,
-  `appendRawBatch($...)`
-} as $call where {
-  register_diagnostic(span=$call, message="Admin API (appendRaw/appendRawBatch) bypasses the pipeline and is only allowed in samples/*/migration/, scripts/migrations/ and the event-store admin-api itself. For domain events use ctx.events.append or a write handler.", severity="error")
+  or {
+    `$target.appendRaw($...)`,
+    `$target.appendRawBatch($...)`,
+    `appendRaw($...)`,
+    `appendRawBatch($...)`
+  } as $call where {
+    register_diagnostic(span=$call, message="Admin API (appendRaw/appendRawBatch) bypasses the pipeline and is only allowed in samples/*/migration/, scripts/migrations/ and the event-store admin-api itself. For domain events use ctx.events.append or a write handler.", severity="error")
+  },
+  JsLiteralExportName() as $imported where {
+    $imported <: or {
+      "appendRaw",
+      "appendRawBatch"
+    },
+    $imported <: within or {
+      `import $_ from $source`,
+      JsExportNamedFromClause(source=$source)
+    },
+    $source <: r".*event-store.*",
+    register_diagnostic(span=$imported, message="Admin API (appendRaw/appendRawBatch) imported or re-exported by name. An import alias (import { appendRaw as x }) would hide the call from this rule, so the import itself is reported. Only samples/*/migration/, scripts/migrations/ and the event-store admin-api itself may use it.", severity="error")
+  }
 }

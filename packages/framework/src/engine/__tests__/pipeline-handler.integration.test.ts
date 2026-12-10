@@ -52,7 +52,7 @@ import {
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
-import { table, text, timestamp, uuid } from "../../db/dialect.ts";
+import { table, text, timestamp, uniqueIndex, uuid } from "../../db/dialect.ts";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { asRawClient, selectMany } from "../../db/query.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
@@ -130,13 +130,24 @@ const compoundHandler = defineWriteHandler({
 
 // Read-side projection-table for the unsafeProjectionUpsert handler.
 // Plain pgTable (not r.entity) — it's a read-side log, not an aggregate.
-const pipelineDemoLogTable = table("pipeline_demo_log", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  tenantId: uuid("tenant_id").notNull(),
-  correlationId: text("correlation_id").notNull().unique(),
-  message: text("message").notNull(),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+// The conflict key carries tenantId: a key without it would let one tenant's upsert overwrite
+// another tenant's row.
+const pipelineDemoLogTable = table(
+  "pipeline_demo_log",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id").notNull(),
+    correlationId: text("correlation_id").notNull(),
+    message: text("message").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    tenantCorrelationIdx: uniqueIndex("pipeline_demo_log_tenant_correlation_idx").on(
+      t.tenantId,
+      t.correlationId,
+    ),
+  }),
+);
 
 // Fourth handler exercises r.step.unsafeProjectionUpsert: writes a row
 // to the demo-log table after the pipeline runs. Idempotent on
@@ -151,7 +162,7 @@ const logHandler = defineWriteHandler({
   perform: stepsPipeline<z.infer<typeof logSchema>, { correlationId: string }>(({ event, r }) => [
     r.step.unsafeProjectionUpsert({
       table: pipelineDemoLogTable,
-      on: ["correlationId"],
+      on: ["tenantId", "correlationId"],
       row: () => ({
         tenantId: event.user.tenantId,
         correlationId: event.payload.correlationId,
@@ -413,7 +424,7 @@ const conditionalLogHandler = defineWriteHandler({
       onTrue: [
         r.step.unsafeProjectionUpsert({
           table: pipelineDemoLogTable,
-          on: ["correlationId"],
+          on: ["tenantId", "correlationId"],
           row: () => ({
             tenantId: event.user.tenantId,
             correlationId: event.payload.correlationId,
@@ -439,7 +450,7 @@ const bulkLogHandler = defineWriteHandler({
       do: [
         r.step.unsafeProjectionUpsert({
           table: pipelineDemoLogTable,
-          on: ["correlationId"],
+          on: ["tenantId", "correlationId"],
           row: ({ scope }) => ({
             tenantId: event.user.tenantId,
             correlationId: scope["correlationId"] as string,

@@ -130,6 +130,19 @@ export function findUnversionedEntityRenames(
   });
 }
 
+// An entity that loses softDelete drops its is_deleted column. Old `<entity>.deleted` events carry
+// no `hard` flag and fall back to the entity's current setting, so a rebuild turns every historical
+// soft delete into a hard delete and the restore events of those rows are skipped.
+export function findRemovedSoftDeletes(diff: SchemaDiff): readonly string[] {
+  return diff.changedTables
+    .filter(
+      (tableDiff) =>
+        tableDiff.nextMeta.entityEventVersion !== undefined &&
+        tableDiff.droppedColumns.includes("is_deleted"),
+    )
+    .map((tableDiff) => tableDiff.tableName);
+}
+
 // A bare eventVersion bump changes no column, so generate writes no migration; the snapshot must
 // still record the version, or a later unversioned rename compares against the old one and passes.
 export function hasEntityEventVersionChanges(prev: Snapshot | null, next: Snapshot): boolean {
@@ -460,7 +473,7 @@ function renderRecreatedTable(td: TableDiff): string[] {
   return [
     "-- managed projection — recreated + rebuilt from events (see .rebuild.json)",
     `-- WARN: destructive change (${describeRecreateReasons(td).join("; ")}) forces DROP+CREATE + full event replay.`,
-    "-- Consider an Expand/Contract split across two releases to avoid the rebuild — see docs/guides/expand-contract-managed-projections.md.",
+    "-- Consider an Expand/Contract split across two releases to avoid the rebuild (the table stays empty until the rebuild finishes, so still-running old pods read empty lists) — see docs/guides/expand-contract-managed-projections.md.",
     `DROP TABLE IF EXISTS ${quoteIdent(td.tableName)};`,
     ...renderTableDdl(td.nextMeta),
     "",
@@ -608,6 +621,7 @@ export type GenerateMigrationOutput = {
   readonly retiredDrops: readonly RetiredFrameworkTable[];
   readonly rowLevelSecurityChanges: readonly RowLevelSecurityChange[];
   readonly unversionedEntityRenames: readonly UnversionedEntityRename[];
+  readonly removedSoftDeletes: readonly string[];
 };
 
 // Shared allowlist for migration names — used by the CLI and by
@@ -669,5 +683,6 @@ export function generateMigration(input: GenerateMigrationInput): GenerateMigrat
     retiredDrops,
     rowLevelSecurityChanges,
     unversionedEntityRenames: findUnversionedEntityRenames(input.prevSnapshot, diff),
+    removedSoftDeletes: findRemovedSoftDeletes(diff),
   };
 }

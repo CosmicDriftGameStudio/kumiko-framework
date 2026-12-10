@@ -94,7 +94,7 @@ for (let i = 0; i < 5; i++) {
 
 ### Multi-replica boot
 
-`pg_advisory_xact_lock` serializes parallel pod boots. The lock key is global (`0x65736f70` / “esop”), not migration-specific → with N pending migrations, they run sequentially N times, not in parallel. For the typical seed migration workload, this is fast enough; for very long migrations (>30s) on a multi-replica stack: roll out one replica first and scale up once it has applied them.
+`pg_advisory_xact_lock` serializes parallel pod boots. The lock and the applied marker live in a transaction on a sibling pool without statement and idle-in-transaction timeouts, so a second replica waits as long as a seed runs and a seed over 5 minutes still gets its marker; the seed itself writes through the app pool (no surrounding transaction). A connection that has no sibling pool (a bare test connection) keeps the old single transaction. The lock key is global (`0x65736f70` / “esop”), not migration-specific → with N pending migrations, they run sequentially N times, not in parallel. For the typical seed migration workload, this is fast enough; for very long migrations (>30s) on a multi-replica stack: roll out one replica first and scale up once it has applied them.
 
 ### Local smoke test before pushing
 

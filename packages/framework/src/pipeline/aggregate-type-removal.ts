@@ -1,6 +1,6 @@
 import type { DbTx } from "@cosmicdrift/kumiko-types/db-connection";
 import type { EntityTableMeta } from "@cosmicdrift/kumiko-types/entity-table-meta-types";
-import type { WritableTable } from "@cosmicdrift/kumiko-types/executor-brand";
+import type { ExecutorManagedRunner } from "@cosmicdrift/kumiko-types/executor-brand";
 import { toKebab } from "@cosmicdrift/kumiko-types/kebab-case";
 import type { DbConnection } from "../db/connection.ts";
 import { lockEventConsumersShareMode } from "../db/queries/event-consumer.ts";
@@ -15,6 +15,7 @@ import { eventsTable } from "../event-store/events-schema.ts";
 import { rebuildDeadLetterTable } from "../event-store/rebuild-dead-letter.ts";
 import { snapshotsTable } from "../event-store/snapshot.ts";
 import { upcasterDeadLetterTable } from "../event-store/upcaster-dead-letter.ts";
+import { compareByCodepoint } from "../utils/compare.ts";
 
 // Whole-type removal for aggregate types that must not survive in the event log, e.g. old events
 // that no longer replay into their projection (a column became NOT NULL) and block
@@ -136,7 +137,8 @@ function planProjections(
   const refused: string[] = [];
   const consider = (name: string, involved: Set<string>, table: unknown) => {
     const feed = classifyFeed(involved, removed);
-    if (feed === "mixed") refused.push(`${name} (${[...involved].sort().join(", ")})`);
+    if (feed === "mixed")
+      refused.push(`${name} (${[...involved].sort(compareByCodepoint).join(", ")})`);
     if (feed === "wipe") wiped.push({ projection: name, table: tableMetaOrThrow(table, name) });
   };
 
@@ -201,13 +203,14 @@ async function planRemoval(
 
 async function deleteIfPresent(
   tx: DbTx,
-  table: WritableTable,
+  managed: ExecutorManagedRunner,
+  table: EntityTableMeta,
   tableName: string,
   types: readonly string[],
 ): Promise<number> {
   // Dead-letter and archive tables are created lazily, so a fresh database may not have them.
   if (!(await tableExists(tx, tableName))) return 0;
-  return deleteMany(tx, table, { aggregateType: [...types] });
+  return deleteMany(managed, table, { aggregateType: [...types] });
 }
 
 async function applyRemoval(
@@ -221,22 +224,25 @@ async function applyRemoval(
     projectionRows[projection] = await deleteMany(managed, table, {});
   }
   return {
-    events: await deleteMany(tx, eventsTable, { aggregateType: [...types] }),
-    snapshots: await deleteIfPresent(tx, snapshotsTable, "kumiko_snapshots", types),
+    events: await deleteMany(managed, eventsTable, { aggregateType: [...types] }),
+    snapshots: await deleteIfPresent(tx, managed, snapshotsTable, "kumiko_snapshots", types),
     archivedStreams: await deleteIfPresent(
       tx,
+      managed,
       archivedStreamsTable,
       "kumiko_archived_streams",
       types,
     ),
     upcasterDeadLetters: await deleteIfPresent(
       tx,
+      managed,
       upcasterDeadLetterTable,
       "kumiko_upcaster_dead_letters",
       types,
     ),
     rebuildDeadLetters: await deleteIfPresent(
       tx,
+      managed,
       rebuildDeadLetterTable,
       "kumiko_rebuild_dead_letters",
       types,

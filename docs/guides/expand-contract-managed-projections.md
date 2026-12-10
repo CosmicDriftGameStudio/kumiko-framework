@@ -18,11 +18,15 @@ type change. The generated migration `DROP+CREATE`s the table and queues a
 rebuild — the generator itself now warns on this in the generated SQL,
 naming the trigger(s) and pointing here.
 
-That rebuild is **not free of risk today**: online-rebuild via shadow-schema
-swap (kumiko-framework#401) plus live-tail catch-up (kumiko-framework#404)
-close the empty-read-window for a single Postgres reader, but it is **not**
-multi-pod zero-downtime — a still-running old-version pod mid rolling-deploy
-cannot read a shape it doesn't know about. And if the change is a `NOT NULL`
+That rebuild is **not free of risk today**: the shadow-schema swap
+(kumiko-framework#401) and live-tail catch-up (kumiko-framework#404) only
+protect the rebuild itself, not the time before it. On the migration path the
+`DROP+CREATE` commits first and the table is filled only afterwards by the
+rebuild in the same `schema apply`, so every reader (including still-running
+old-version pods mid rolling-deploy) sees an empty table, empty lists and 404s
+on details, for the whole rebuild duration (minutes to hours on large streams).
+It is therefore **not** zero-downtime, and an old pod also cannot read a shape
+it doesn't know about. And if the change is a `NOT NULL`
 column whose value isn't yet on every event in the stream, the replay-insert
 fails outright (see "Scope limit" below) — that's not a maintenance-window
 problem, it's a broken rebuild.
@@ -91,6 +95,8 @@ mid-replay, and the shadow-swap mechanism keeps the cutover to a short
 `ACCESS EXCLUSIVE` fence instead of a long lock.
 
 `kumiko-schema generate` refuses a single diff that drops and adds columns on an entity table while the entity's `eventVersion` is not higher than in the last `snapshot.json`: a rebuild skips payload keys that are no longer fields, so a rename without an `eventMigrations` step would lose every historical value. Do the rename in one release by raising `eventVersion` with a step that maps the old field to the new one, or split it as above. An unrelated drop and add go into two migrations. A pure drop is accepted, because the values stay in the events.
+
+A rename in an `eventMigrations` step must not target a pii field: that is a boot error, because the step would move a plaintext value onto a field the framework encrypts. Add a new pii field and copy the value over in a separate step or write handler instead.
 
 ## Scope limit
 

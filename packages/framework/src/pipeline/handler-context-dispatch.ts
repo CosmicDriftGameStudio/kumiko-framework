@@ -6,6 +6,7 @@ import { runInSavepoint } from "../db/query.ts";
 import type { HandlerDispatch, SessionUser } from "../engine/types/index.ts";
 
 import { writeFailure } from "../errors/index.ts";
+import { createFallbackLogger } from "../logging/utils.ts";
 import {
   type AfterRollbackHook,
   afterRollbackHooksOf,
@@ -24,6 +25,9 @@ import {
 import { perCommandNestedDenied } from "./handler-context-phase-denials.ts";
 import type { HandlerContextScope } from "./handler-context-scope.ts";
 import { createGatedIdentitySwitch } from "./system-identity-switch.ts";
+
+// Once per (handler, target): a hot post-commit handler would otherwise log on every call.
+const postCommitWriteWarned = new Set<string>();
 
 export type CommitSinks = {
   readonly bridgeSink: AfterCommitHook[];
@@ -132,12 +136,26 @@ export function buildDispatchFacet(
   // executeWrite would auto-commit event append, projections and inTransaction hooks separately and its
   // afterCommit hooks would land in a sink nobody flushes. A batch-of-one gives the write its own
   // transaction and its own flush.
-  const writeAsUser = async (asUser: SessionUser, targetType: string, payload: unknown) =>
-    transactionScope === "inTransaction"
+  const writeAsUser = async (asUser: SessionUser, targetType: string, payload: unknown) => {
+    if (transactionScope === "postCommit") {
+      // Post-commit writes have no retry or dead-letter: a failure or crash loses the follow-up
+      // write while the first aggregate stays committed. Derived state belongs in inTransaction
+      // hooks or an event-triggered job.
+      const warnKey = `${type}\u0000${targetType}`;
+      if (!postCommitWriteWarned.has(warnKey)) {
+        postCommitWriteWarned.add(warnKey);
+        createFallbackLogger("dispatcher", ctx.appContext.log).warn(
+          "ctx.dispatch.write in a post-commit context can be lost on failure or crash",
+          { handler: type, target: targetType },
+        );
+      }
+    }
+    return transactionScope === "inTransaction"
       ? executeNestedWriteInSavepoint(asUser, targetType, payload)
       : unwrapSingle(
           await runBatch(ctx, [{ type: targetType, payload }], asUser, undefined, origin),
         );
+  };
   const identitySwitch = createGatedIdentitySwitch(
     `handler "${type}"`,
     user,

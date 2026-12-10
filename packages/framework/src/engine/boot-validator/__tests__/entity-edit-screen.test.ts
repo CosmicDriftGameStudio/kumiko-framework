@@ -255,7 +255,10 @@ describe("no-widget field types + required", () => {
           createEntity({
             name: "order",
             fields: {
-              lines: createEmbeddedField({ note: { type: "text" } }, { required: true }),
+              lines: createEmbeddedField(
+                { note: { type: "text", allowPlaintext: "test_fixture" } },
+                { required: true },
+              ),
             },
           }),
         );
@@ -279,7 +282,10 @@ describe("no-widget field types + required", () => {
           createEntity({
             name: "order",
             fields: {
-              lines: createEmbeddedField({ note: { type: "text" } }, { required: true }),
+              lines: createEmbeddedField(
+                { note: { type: "text", allowPlaintext: "test_fixture" } },
+                { required: true },
+              ),
             },
           }),
         );
@@ -301,7 +307,10 @@ describe("no-widget field types + required", () => {
           createEntity({
             name: "order",
             fields: {
-              lines: createEmbeddedField({ note: { type: "text" } }, { required: true }),
+              lines: createEmbeddedField(
+                { note: { type: "text", allowPlaintext: "test_fixture" } },
+                { required: true },
+              ),
             },
           }),
         );
@@ -324,7 +333,10 @@ describe("no-widget field types + required", () => {
             name: "order",
             fields: {
               kind: createTextField({ personal: false, reason: "test_fixture" }),
-              lines: createEmbeddedField({ note: { type: "text" } }, { required: true }),
+              lines: createEmbeddedField(
+                { note: { type: "text", allowPlaintext: "test_fixture" } },
+                { required: true },
+              ),
             },
           }),
         );
@@ -420,7 +432,10 @@ describe("no-widget field types + required", () => {
           createEntity({
             name: "invoice",
             fields: {
-              lines: createEmbeddedListField({ note: { type: "text" } }, { required: true }),
+              lines: createEmbeddedListField(
+                { note: { type: "text", allowPlaintext: "test_fixture" } },
+                { required: true },
+              ),
             },
           }),
         );
