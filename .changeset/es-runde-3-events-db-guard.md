@@ -7,7 +7,7 @@
 The database now refuses UPDATE, DELETE and TRUNCATE on the event-store tables outside the framework's own maintenance primitives.
 
 <!-- kumiko-changes
-feature: event-store
+feature: framework
 type: breaking
 title: Event-store tables are append-only in the database
 detail: A trigger on kumiko_events (UPDATE, DELETE, TRUNCATE), kumiko_snapshots (DELETE, TRUNCATE) and kumiko_archived_streams (DELETE, TRUNCATE) rejects those statements unless the transaction sets kumiko.es_maintenance. INSERT is never blocked; snapshots and archived streams stay updatable because they are upserted. Retention, forget, scrub, stream transfer, PII backfill, aggregate-type removal, restoreStream and the test reset set the exception themselves. It is a second lock against accidental or injected raw SQL, not a security boundary: the app role owns the tables and can drop the trigger. The trigger is installed by `kumiko schema apply` (createEventsTable); until then nothing is blocked.
