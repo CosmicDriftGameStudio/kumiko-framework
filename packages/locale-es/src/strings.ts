@@ -1463,6 +1463,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "notesHistory.section.shortcutHint": "Ctrl+Intro guarda",
   "notesHistory.section.working": "Guardando…",
   "pat.create.reauth": "Confirma tu identidad",
+  "pat.errors.reauthCodeUnsupported":
+    "No se pueden crear tokens para una cuenta cuyo segundo factor es un código por correo. Usa una aplicación de autenticación en su lugar.",
   "pat.create.submit": "Crear token",
   "pat.create.title": "Crear un token nuevo",
   "pat.created.dismiss": "Listo",

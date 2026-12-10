@@ -752,7 +752,7 @@ type FormProps = { // Submit wrapper.
   chromeless?: boolean; // Drops the surrounding card (bg/border/rounded, title/subtitle block, footer border) so sections+footer render as siblings of `headerRegion` on the page background instead of inside a nested card — a tabbed projectionDetail's tab content is a sibling of the head card, not its child (bedienkonzept A1), so it must look like a standalone screen instead of a form embedded in another card.
   screenForm?: boolean; // Set by RenderEdit for entityEdit/actionForm screens that fill the shell height: the form renders without a surrounding card, in a padded scroll surface with a fixed-width form column.
   unsavedCount?: number; // Unsaved changes shown in the pinned footer (0: quiet status); omitted in create mode.
-  hasUnsavedChanges?: boolean; // Open input without a count (create mode, action forms): the native form asks before it drops it; draws no footer status.
+  hasUnsavedChanges?: boolean;
   summary?: {
     title: string;
     subtitle?: string;

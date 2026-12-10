@@ -166,7 +166,8 @@ describe("timeline screen", () => {
       });
       await screen.findByText("Fine");
       expect(screen.queryByText("Broken")).toBeNull();
-      expect(await screen.findByText("This lane answered in an unexpected shape.")).toBeTruthy();
+      const banner = await screen.findByText("This lane answered in an unexpected shape.");
+      expect(banner.textContent).toBe("This lane answered in an unexpected shape.");
     } finally {
       warn.mockRestore();
     }

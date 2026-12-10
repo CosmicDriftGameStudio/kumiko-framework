@@ -1464,6 +1464,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "notesHistory.section.shortcutHint": "Ctrl+Invio per salvare",
   "notesHistory.section.working": "Salvataggio…",
   "pat.create.reauth": "Conferma la tua identità",
+  "pat.errors.reauthCodeUnsupported":
+    "Non è possibile creare token per un account il cui secondo fattore è un codice via e-mail. Usa invece un'app di autenticazione.",
   "pat.create.submit": "Crea token",
   "pat.create.title": "Crea un nuovo token",
   "pat.created.dismiss": "Fatto",
