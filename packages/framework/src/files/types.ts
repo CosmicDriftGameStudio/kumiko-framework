@@ -306,6 +306,10 @@ export function normalizeMimeType(mimeType: string): string {
 // would mismatch its own sniffed type and get needlessly downgraded.
 const DECLARED_MIME_ALIASES: Readonly<Record<string, string>> = {
   "image/jpg": "image/jpeg",
+  // Bun's formData() names a part's type after its file extension, so every .m4a upload arrives
+  // as audio/x-m4a, whatever the client declared.
+  "audio/x-m4a": AUDIO_MP4_MIME_TYPE,
+  "audio/m4a": AUDIO_MP4_MIME_TYPE,
 };
 
 const MEDIA_MIME_TYPE = /^(audio|video)\/[a-z0-9][a-z0-9.+-]*$/;

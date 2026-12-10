@@ -190,6 +190,16 @@ describe("m4a voice recordings", () => {
     expect(resolveServedContentType(HTML_BYTES, "audio/mp4")).toBe("application/octet-stream");
   });
 
+  test.each(["audio/x-m4a", "audio/m4a"])("%s is the same type under another name", (alias) => {
+    expect(resolveServedContentType(FFMPEG_M4A, alias)).toBe("audio/mp4");
+    expect(resolveServedContentType(HTML_BYTES, alias)).toBe("application/octet-stream");
+    expect(verifyDeclaredMimeType(alias, FFMPEG_M4A, accept)).toEqual({ kind: "unchanged" });
+    expect(verifyDeclaredMimeType(alias, HTML_BYTES, accept)).toEqual({
+      kind: "replaced",
+      mimeType: "application/octet-stream",
+    });
+  });
+
   test("declared audio/mp4 over foreign bytes is downgraded", () => {
     expect(verifyDeclaredMimeType("audio/mp4", HTML_BYTES, accept)).toEqual({
       kind: "replaced",
