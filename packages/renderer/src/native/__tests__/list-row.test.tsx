@@ -324,7 +324,7 @@ describe("a list that is the screen", () => {
     expect(onChange).toHaveBeenCalledWith("api");
   });
 
-  test("a primary toolbar action without a create intent stays in the toolbar", () => {
+  test("a primary toolbar action without a create intent goes to the more menu, not the plus button", () => {
     const invite = { ...createAction, id: "invite", label: "Neue Einladung" };
     const { specs } = renderInScreen(
       <NativeDataTable
@@ -341,8 +341,11 @@ describe("a list that is the screen", () => {
         }
       />,
     );
-    expect(screen.getByText("Neue Einladung").textContent).toBe("Neue Einladung");
-    expect(specs.at(-1)?.buttons?.some((button) => button.symbol === "plus")).toBeFalsy();
+    const buttons = specs.at(-1)?.buttons ?? [];
+    expect(buttons.some((button) => button.symbol === "plus")).toBeFalsy();
+    expect(
+      buttons.some((button) => button.menu?.some((entry) => entry.label === "Neue Einladung")),
+    ).toBe(true);
   });
 
   test("a toolbar action declared with the create intent becomes the plus button", () => {
