@@ -1,4 +1,5 @@
 import type { TenantId } from "../engine/types/identifiers.ts";
+import { hasOnlySoundTracks } from "./iso-bmff-tracks.ts";
 import { readZipEntryNames } from "./zip-entry-names.ts";
 
 // Defined next to the field types so the renderer can derive the same picker list.
@@ -244,6 +245,15 @@ function sniffIsoBmffIsAudio(bytes: Uint8Array): boolean {
   return readIsoBmffBrands(bytes).some((brand) => AUDIO_BRANDS.has(brand));
 }
 
+// Android's recorder writes the generic mp4 brands, so a recording there is told apart from a
+// video only by its tracks. Reads the whole file, hence not part of MAGIC_BYTE_SIGNATURES, which
+// the serve path runs on a prefix.
+function sniffUploadMimeType(bytes: Uint8Array): string | null {
+  const sniffed = sniffMimeType(bytes);
+  if (sniffed !== null || readIsoBmffBrands(bytes).length === 0) return sniffed;
+  return hasOnlySoundTracks(bytes) ? AUDIO_MP4_MIME_TYPE : null;
+}
+
 // ZIP entry names are stored uncompressed in the local and central headers,
 // so a byte search finds the docx part directory without unzipping. The main
 // part is resolved via _rels/.rels and may be named e.g. word/document2.xml.
@@ -306,6 +316,10 @@ export function normalizeMimeType(mimeType: string): string {
 // would mismatch its own sniffed type and get needlessly downgraded.
 const DECLARED_MIME_ALIASES: Readonly<Record<string, string>> = {
   "image/jpg": "image/jpeg",
+  // Bun's formData() names a part's type after its file extension, so every .m4a upload arrives
+  // as audio/x-m4a, whatever the client declared.
+  "audio/x-m4a": AUDIO_MP4_MIME_TYPE,
+  "audio/m4a": AUDIO_MP4_MIME_TYPE,
 };
 
 const MEDIA_MIME_TYPE = /^(audio|video)\/[a-z0-9][a-z0-9.+-]*$/;
@@ -319,19 +333,16 @@ const MEDIA_MIME_TYPE = /^(audio|video)\/[a-z0-9][a-z0-9.+-]*$/;
 // spoofing signal and is never trusted enough to pick a Content-Type from,
 // even one that would otherwise be harmless.
 export function resolveServedContentType(bytes: Uint8Array, declaredMimeType: string): string {
+  const normalizedDeclared = normalizeMimeType(declaredMimeType);
+  const declared = DECLARED_MIME_ALIASES[normalizedDeclared] ?? normalizedDeclared;
   const sniffed = sniffMimeType(bytes);
   if (!sniffed) {
     // Audio/video containers (mp3, wav, ogg, mp4 video) have no signature in the table, but
     // players such as AVPlayer refuse octet-stream; they are not active content under nosniff.
     // Bytes that open like markup stay octet-stream so a relabelled HTML/SVG never goes out as media.
-    const declaredMedia = normalizeMimeType(declaredMimeType);
     const isMarkup = new TextDecoder().decode(bytes.subarray(0, 64)).trimStart().startsWith("<");
-    return MEDIA_MIME_TYPE.test(declaredMedia) && !isMarkup
-      ? declaredMedia
-      : "application/octet-stream";
+    return MEDIA_MIME_TYPE.test(declared) && !isMarkup ? declared : "application/octet-stream";
   }
-  const normalizedDeclared = normalizeMimeType(declaredMimeType);
-  const declared = DECLARED_MIME_ALIASES[normalizedDeclared] ?? normalizedDeclared;
   return sniffed === declared ? sniffed : "application/octet-stream";
 }
 
@@ -423,7 +434,7 @@ export function validateFileContent(
   }
   const signatureMimeTypes = signatureMimeTypesForExtension(ext);
   if (signatureMimeTypes.length === 0) return { kind: "ok" };
-  const sniffed = sniffMimeType(content);
+  const sniffed = sniffUploadMimeType(content);
   // sniffMimeType only sees the ZIP container; any .xlsx/.pptx/.zip shares it.
   if (sniffed === DOCX_MIME_TYPE && options.headOnly === true) {
     // The entry names sit in the central directory at the end of the ZIP; a head cannot show them.
@@ -508,7 +519,7 @@ export function verifyDeclaredMimeType(
       ? { kind: "replaced", mimeType: "application/octet-stream" }
       : { kind: "unchanged" };
   }
-  const sniffed = sniffMimeType(content);
+  const sniffed = sniffUploadMimeType(content);
   if (sniffed === canonical) return { kind: "unchanged" };
   if (sniffed !== null && VERIFIABLE_DECLARED_MIME_TYPES.has(sniffed)) {
     const extension = pickExtensionForMimeType(sniffed, accept);
