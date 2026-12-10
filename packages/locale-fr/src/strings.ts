@@ -3545,8 +3545,6 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "custom-fields:write:clear-custom-field:field:entityId": "Enregistrement",
   "custom-fields:write:clear-custom-field:field:fieldKey": "Clé du champ",
   "custom-fields:write:define-system-field:title": "Définir un champ système",
-  "custom-fields:write:define-system-field:description":
-    "Ne pas saisir de données personnelles. Les valeurs sont enregistrées sans chiffrement.",
   "custom-fields:write:define-system-field:field:entityName": "Entité",
   "custom-fields:write:define-system-field:field:fieldKey": "Clé du champ",
   "custom-fields:write:define-system-field:field:serializedField": "Définition du champ",
@@ -3555,8 +3553,6 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "custom-fields:write:define-system-field:field:displayOrder": "Ordre d'affichage",
   "custom-fields:write:define-system-field:field:label": "Libellé",
   "custom-fields:write:define-tenant-field:title": "Définir un champ personnalisé",
-  "custom-fields:write:define-tenant-field:description":
-    "Ne pas saisir de données personnelles. Les valeurs sont enregistrées sans chiffrement.",
   "custom-fields:write:define-tenant-field:field:entityName": "Entité",
   "custom-fields:write:define-tenant-field:field:fieldKey": "Clé du champ",
   "custom-fields:write:define-tenant-field:field:serializedField": "Définition du champ",
@@ -3576,8 +3572,6 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "custom-fields:write:set-custom-field:field:fieldKey": "Clé du champ",
   "custom-fields:write:set-custom-field:field:value": "Valeur",
   "custom-fields:write:update-tenant-field:title": "Mettre à jour le champ personnalisé",
-  "custom-fields:write:update-tenant-field:description":
-    "Ne pas saisir de données personnelles. Les valeurs sont enregistrées sans chiffrement.",
   "custom-fields:write:update-tenant-field:field:entityName": "Entité",
   "custom-fields:write:update-tenant-field:field:fieldKey": "Clé du champ",
   "custom-fields:write:update-tenant-field:field:serializedField": "Définition du champ",

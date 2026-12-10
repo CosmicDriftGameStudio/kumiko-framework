@@ -3504,8 +3504,6 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "custom-fields:write:clear-custom-field:field:entityId": "Registro",
   "custom-fields:write:clear-custom-field:field:fieldKey": "Clave del campo",
   "custom-fields:write:define-system-field:title": "Definir campo del sistema",
-  "custom-fields:write:define-system-field:description":
-    "No introducir datos personales. Los valores se guardan sin cifrar.",
   "custom-fields:write:define-system-field:field:entityName": "Entidad",
   "custom-fields:write:define-system-field:field:fieldKey": "Clave del campo",
   "custom-fields:write:define-system-field:field:serializedField": "Definición del campo",
@@ -3514,8 +3512,6 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "custom-fields:write:define-system-field:field:displayOrder": "Orden de visualización",
   "custom-fields:write:define-system-field:field:label": "Etiqueta",
   "custom-fields:write:define-tenant-field:title": "Definir campo personalizado",
-  "custom-fields:write:define-tenant-field:description":
-    "No introducir datos personales. Los valores se guardan sin cifrar.",
   "custom-fields:write:define-tenant-field:field:entityName": "Entidad",
   "custom-fields:write:define-tenant-field:field:fieldKey": "Clave del campo",
   "custom-fields:write:define-tenant-field:field:serializedField": "Definición del campo",
@@ -3535,8 +3531,6 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "custom-fields:write:set-custom-field:field:fieldKey": "Clave del campo",
   "custom-fields:write:set-custom-field:field:value": "Valor",
   "custom-fields:write:update-tenant-field:title": "Actualizar campo personalizado",
-  "custom-fields:write:update-tenant-field:description":
-    "No introducir datos personales. Los valores se guardan sin cifrar.",
   "custom-fields:write:update-tenant-field:field:entityName": "Entidad",
   "custom-fields:write:update-tenant-field:field:fieldKey": "Clave del campo",
   "custom-fields:write:update-tenant-field:field:serializedField": "Definición del campo",

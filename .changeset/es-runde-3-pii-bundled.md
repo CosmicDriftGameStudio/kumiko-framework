@@ -1,9 +1,5 @@
 ---
 "@cosmicdrift/kumiko-bundled-features": patch
-"@cosmicdrift/kumiko-locale-de": patch
-"@cosmicdrift/kumiko-locale-es": patch
-"@cosmicdrift/kumiko-locale-fr": patch
-"@cosmicdrift/kumiko-locale-it": patch
 ---
 
 In-app message texts are stored encrypted under the user's key and deleted after 12 months, waitlist entries and tenant invitations get a 12-month default retention, the pairing request keeps only the IPv4 /24, and custom fields and ledger narrations carry a no-personal-data notice.
@@ -44,7 +40,7 @@ migration: Existing invitations not changed for 12 months are deleted by the nex
 feature: custom-fields
 type: improvement
 title: Notice that custom field values are stored unencrypted
-detail: The define and update handlers for custom field definitions carry the description "Keine Personendaten eintragen. Die Werte werden unverschlüsselt gespeichert." in en, de, es, fr and it, and the feature description says values are plaintext in the event log. Values remain plaintext.
+detail: The feature description says that custom field values are stored unencrypted in the event and the jsonb column and must not hold personal data.
 -->
 
 <!-- kumiko-changes
