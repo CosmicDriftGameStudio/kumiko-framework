@@ -9,7 +9,7 @@ export type StackedAreaRangeOption = {
   readonly value: string;
   /** Translated by the caller. */
   readonly label: string;
-  /** Window length in months; omitted shows the full window. */
+  /** Window length in months; omitted shows all data. */
   readonly months?: number;
   /** Timeseries only: window length in days ending at the last point. */
   readonly days?: number;
@@ -31,8 +31,8 @@ export type StackedAreaDateFormat = "day" | "month";
 
 const MONTH_FORMAT_MIN_SPAN_MONTHS = 18;
 
-export function stackedAreaDateFormatFor(window: ChartWindow): StackedAreaDateFormat {
-  return window.endMs >= addUtcMonths(window.startMs, MONTH_FORMAT_MIN_SPAN_MONTHS)
+export function stackedAreaDateFormatFor(viewport: ChartWindow): StackedAreaDateFormat {
+  return viewport.endMs >= addUtcMonths(viewport.startMs, MONTH_FORMAT_MIN_SPAN_MONTHS)
     ? "month"
     : "day";
 }
@@ -64,9 +64,9 @@ export function trailingDaysWindow(days: number, full: ChartWindow): ChartWindow
 
 export function pointsWithin<T extends { readonly atMs: number }>(
   points: readonly T[],
-  window: ChartWindow,
+  viewport: ChartWindow,
 ): readonly T[] {
-  return points.filter((p) => p.atMs >= window.startMs && p.atMs <= window.endMs);
+  return points.filter((p) => p.atMs >= viewport.startMs && p.atMs <= viewport.endMs);
 }
 
 export function initialWindowSelection(
@@ -127,14 +127,14 @@ export function resolveStackedAreaWindow({
   return fullWindow;
 }
 
-/** Bucket closest to a horizontal position given as a 0..1 fraction of the window. */
+/** Bucket closest to a horizontal position given as a 0..1 fraction of the visible range. */
 export function bucketIndexAtFraction(
   times: readonly number[],
-  window: ChartWindow,
+  viewport: ChartWindow,
   fraction: number,
 ): number {
   const clamped = Math.max(0, Math.min(1, fraction));
-  return nearestIndex(times, window.startMs + clamped * (window.endMs - window.startMs));
+  return nearestIndex(times, viewport.startMs + clamped * (viewport.endMs - viewport.startMs));
 }
 
 export function nearestIndex(times: readonly number[], atMs: number): number {
@@ -198,16 +198,16 @@ const MONTH_TICK_STEPS = [1, 2, 3, 6, 12, 24, 36, 60, 120] as const;
 const DAY_TICK_STEPS = [1, 2, 7, 14] as const;
 const DAY_MS = 86_400_000;
 
-function monthTicks(window: ChartWindow, step: number, timeZone: string): readonly number[] {
-  const startOfMonth = Temporal.Instant.fromEpochMilliseconds(window.startMs)
+function monthTicks(viewport: ChartWindow, step: number, timeZone: string): readonly number[] {
+  const startOfMonth = Temporal.Instant.fromEpochMilliseconds(viewport.startMs)
     .toZonedDateTimeISO(timeZone)
     .startOfDay()
     .with({ day: 1 });
   const ticks: number[] = [];
   for (let cursor = startOfMonth; ; cursor = cursor.add({ months: 1 })) {
     const atMs = cursor.epochMilliseconds;
-    if (atMs >= window.endMs) break;
-    if (atMs > window.startMs && (cursor.year * 12 + cursor.month - 1) % step === 0) {
+    if (atMs >= viewport.endMs) break;
+    if (atMs > viewport.startMs && (cursor.year * 12 + cursor.month - 1) % step === 0) {
       ticks.push(atMs);
     }
   }
@@ -216,20 +216,20 @@ function monthTicks(window: ChartWindow, step: number, timeZone: string): readon
 
 // Local day starts: DST days are not 24h, so the cursor advances by calendar
 // day. The step phase uses the local day number, not epoch-ms modulo.
-function dayTicks(window: ChartWindow, step: number, timeZone: string): readonly number[] {
+function dayTicks(viewport: ChartWindow, step: number, timeZone: string): readonly number[] {
   const ticks: number[] = [];
   const localDayNumberOf = (day: Temporal.ZonedDateTime): number =>
     Math.round((day.epochMilliseconds + day.offsetNanoseconds / 1e6) / DAY_MS);
-  let cursor = Temporal.Instant.fromEpochMilliseconds(window.startMs)
+  let cursor = Temporal.Instant.fromEpochMilliseconds(viewport.startMs)
     .toZonedDateTimeISO(timeZone)
     .startOfDay();
   while (localDayNumberOf(cursor) % step !== 0) cursor = cursor.add({ days: 1 }).startOfDay();
   for (
     ;
-    cursor.epochMilliseconds < window.endMs;
+    cursor.epochMilliseconds < viewport.endMs;
     cursor = cursor.add({ days: step }).startOfDay()
   ) {
-    if (cursor.epochMilliseconds > window.startMs) ticks.push(cursor.epochMilliseconds);
+    if (cursor.epochMilliseconds > viewport.startMs) ticks.push(cursor.epochMilliseconds);
   }
   return ticks;
 }
@@ -242,21 +242,21 @@ const AXIS_HOUR_STEPS = [1, 2, 3, 4, 6, 12] as const;
 // A centred label this close to an edge would overflow the plot.
 const AXIS_EDGE_FRACTION = 0.06;
 
-export function timeseriesAxisFormatFor(window: ChartWindow): TimeseriesAxisFormat {
-  return window.endMs - window.startMs <= HOUR_FORMAT_MAX_SPAN_MS ? "hour" : "day";
+export function timeseriesAxisFormatFor(viewport: ChartWindow): TimeseriesAxisFormat {
+  return viewport.endMs - viewport.startMs <= HOUR_FORMAT_MAX_SPAN_MS ? "hour" : "day";
 }
 
 // Hour by hour so a DST gap or overlap never shifts a tick off its local hour.
-function hourTicks(window: ChartWindow, step: number, timeZone: string): readonly number[] {
+function hourTicks(viewport: ChartWindow, step: number, timeZone: string): readonly number[] {
   const ticks: number[] = [];
   for (
-    let cursor = Temporal.Instant.fromEpochMilliseconds(window.startMs)
+    let cursor = Temporal.Instant.fromEpochMilliseconds(viewport.startMs)
       .toZonedDateTimeISO(timeZone)
       .round({ smallestUnit: "hour", roundingMode: "ceil" });
-    cursor.epochMilliseconds < window.endMs;
+    cursor.epochMilliseconds < viewport.endMs;
     cursor = cursor.add({ hours: 1 })
   ) {
-    if (cursor.epochMilliseconds > window.startMs && cursor.hour % step === 0) {
+    if (cursor.epochMilliseconds > viewport.startMs && cursor.hour % step === 0) {
       ticks.push(cursor.epochMilliseconds);
     }
   }
@@ -267,43 +267,43 @@ function hourTicks(window: ChartWindow, step: number, timeZone: string): readonl
  *  window: the smallest step from a fixed list that yields at most `maxTicks`
  *  labels, none within a label half-width of an edge. */
 export function timeseriesAxisTicks(
-  window: ChartWindow,
+  viewport: ChartWindow,
   maxTicks: number,
   format: TimeseriesAxisFormat,
   timeZone = "UTC",
 ): readonly number[] {
-  const span = window.endMs - window.startMs;
+  const span = viewport.endMs - viewport.startMs;
   if (span <= 0 || maxTicks < 1) return [];
   const steps = format === "hour" ? AXIS_HOUR_STEPS : AXIS_DAY_STEPS;
   const margin = span * AXIS_EDGE_FRACTION;
   let ticks: readonly number[] = [];
   for (const step of steps) {
     ticks = (
-      format === "hour" ? hourTicks(window, step, timeZone) : dayTicks(window, step, timeZone)
-    ).filter((atMs) => atMs - window.startMs >= margin && window.endMs - atMs >= margin);
+      format === "hour" ? hourTicks(viewport, step, timeZone) : dayTicks(viewport, step, timeZone)
+    ).filter((atMs) => atMs - viewport.startMs >= margin && viewport.endMs - atMs >= margin);
     if (ticks.length <= maxTicks) return ticks;
   }
   return ticks.slice(0, maxTicks);
 }
 
 function hasRoomBetweenLabels(
-  window: ChartWindow,
+  viewport: ChartWindow,
   ticks: readonly number[],
   slotMs: number,
 ): boolean {
-  const positions = [window.startMs, ...ticks, window.endMs];
+  const positions = [viewport.startMs, ...ticks, viewport.endMs];
   return positions.every((atMs, i) => i === 0 || atMs - (positions[i - 1] ?? atMs) >= slotMs);
 }
 
 function thinToSlots(
-  window: ChartWindow,
+  viewport: ChartWindow,
   ticks: readonly number[],
   slotMs: number,
 ): readonly number[] {
   const kept: number[] = [];
-  let previous = window.startMs;
+  let previous = viewport.startMs;
   for (const atMs of ticks) {
-    if (atMs - previous >= slotMs && window.endMs - atMs >= slotMs) {
+    if (atMs - previous >= slotMs && viewport.endMs - atMs >= slotMs) {
       kept.push(atMs);
       previous = atMs;
     }
@@ -321,28 +321,28 @@ const EDGE_GAP_SLOTS = 1.5;
  *  (`span / maxLabels`) between inner neighbours and `EDGE_GAP_SLOTS` to the
  *  start/end labels. If no step fits, the coarsest one is thinned greedily. */
 export function stackedAreaAxisTicks(
-  window: ChartWindow,
+  viewport: ChartWindow,
   maxLabels: number,
   format: StackedAreaDateFormat,
   timeZone = "UTC",
 ): readonly number[] {
-  const span = window.endMs - window.startMs;
+  const span = viewport.endMs - viewport.startMs;
   if (span <= 0) return [];
   const slotMs = span / maxLabels;
   const edgeGapMs = slotMs * EDGE_GAP_SLOTS;
   const innerBudget = Math.max(0, maxLabels - 2);
   const candidates: readonly (() => readonly number[])[] = [
     ...(format === "day"
-      ? DAY_TICK_STEPS.map((step) => () => dayTicks(window, step, timeZone))
+      ? DAY_TICK_STEPS.map((step) => () => dayTicks(viewport, step, timeZone))
       : []),
-    ...MONTH_TICK_STEPS.map((step) => () => monthTicks(window, step, timeZone)),
+    ...MONTH_TICK_STEPS.map((step) => () => monthTicks(viewport, step, timeZone)),
   ];
   let ticks: readonly number[] = [];
   for (const candidate of candidates) {
     ticks = candidate().filter(
-      (atMs) => atMs - window.startMs >= edgeGapMs && window.endMs - atMs >= edgeGapMs,
+      (atMs) => atMs - viewport.startMs >= edgeGapMs && viewport.endMs - atMs >= edgeGapMs,
     );
-    if (ticks.length <= innerBudget && hasRoomBetweenLabels(window, ticks, slotMs)) return ticks;
+    if (ticks.length <= innerBudget && hasRoomBetweenLabels(viewport, ticks, slotMs)) return ticks;
   }
-  return thinToSlots(window, ticks, slotMs).slice(0, innerBudget);
+  return thinToSlots(viewport, ticks, slotMs).slice(0, innerBudget);
 }

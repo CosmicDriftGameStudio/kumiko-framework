@@ -9,7 +9,7 @@ export type {
   StackedAreaRangeOption,
   StackedAreaRanges,
   StackedAreaWindowSelection,
-} from "../../app/chart-window.ts";
+} from "../../app/chart-viewport.ts";
 export type { AiTextEndAction } from "./ai-text-end-action.tsx";
 export {
   AiTextArea,

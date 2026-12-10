@@ -1,5 +1,5 @@
 import type { PointerEvent, ReactNode } from "react";
-import { bucketIndexAtFraction } from "../../app/chart-window.ts";
+import { bucketIndexAtFraction } from "../../app/chart-viewport.ts";
 import { cn } from "../lib/cn.ts";
 import { chartColor, percent, valueAt } from "./chart-data.ts";
 import { ChartSwatch, type ChartSwatchKind } from "./chart-parts.tsx";

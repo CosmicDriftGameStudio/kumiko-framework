@@ -4,7 +4,7 @@ import type {
   StackedAreaInitialWindow,
   StackedAreaRanges,
   StackedAreaWindowSelection,
-} from "../../app/chart-window.ts";
+} from "../../app/chart-viewport.ts";
 import type { ChartLine, ChartMarker, ChartSeries, ColorMap, ToneMap } from "./chart-data.ts";
 
 const DEFAULT_BRUSH_LABELS = { start: "Window start", end: "Window end" } as const;

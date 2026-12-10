@@ -1,6 +1,6 @@
 import type { DashboardChartSpec } from "@cosmicdrift/kumiko-framework/ui-types";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
-import { pointsWithin, rangeWindow } from "../app/chart-window.ts";
+import { pointsWithin, rangeWindow } from "../app/chart-viewport.ts";
 import type { NativeTheme } from "./palette.ts";
 import { type NativeToneName, toneFill } from "./tone-colors.ts";
 

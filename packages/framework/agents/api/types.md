@@ -1659,7 +1659,7 @@ type SystemReferenceLabel = {
 };
 ```
 
-## packages/renderer/src/app/chart-window.ts
+## packages/renderer/src/app/chart-viewport.ts
 
 ```ts
 type StackedAreaDateFormat = "day" | "month";
@@ -1667,7 +1667,7 @@ type StackedAreaInitialWindow = "default-range" | "from-today";
 type StackedAreaRangeOption = {
   value: string;
   label: string; // Translated by the caller.
-  months?: number; // Window length in months; omitted shows the full window.
+  months?: number; // Window length in months; omitted shows all data.
   days?: number; // Timeseries only: window length in days ending at the last point.
 };
 type StackedAreaWindowSelection =

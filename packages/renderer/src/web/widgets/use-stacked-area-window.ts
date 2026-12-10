@@ -7,7 +7,7 @@ import {
   type StackedAreaWindowSelection,
   stackedAreaAxisTicks,
   stackedAreaDateFormatFor,
-} from "../../app/chart-window.ts";
+} from "../../app/chart-viewport.ts";
 import { bucketTimes } from "./chart-data.ts";
 import { AXIS_TIERS } from "./stacked-area-geometry.ts";
 import type { ResolvedStackedAreaProps } from "./stacked-area-props.ts";

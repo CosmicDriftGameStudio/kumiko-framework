@@ -4,7 +4,7 @@ import {
   nearestIndex,
   snapBrushWindow,
   snapMovedBrushWindow,
-} from "../../app/chart-window.ts";
+} from "../../app/chart-viewport.ts";
 import { percent } from "./chart-data.ts";
 
 const BRUSH_OVERVIEW_WIDTH = 100;

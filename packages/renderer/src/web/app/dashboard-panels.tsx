@@ -18,7 +18,7 @@ import {
   timeseriesAxisFormatFor,
   timeseriesAxisTicks,
   trailingDaysWindow,
-} from "../../app/chart-window.ts";
+} from "../../app/chart-viewport.ts";
 import { countedLabelOf } from "../../app/counted-label.ts";
 import { readStatTone as readTone, statToneOf } from "../../app/dashboard-stat-tone.ts";
 import { resolveDashboardText } from "../../app/dashboard-text.ts";
