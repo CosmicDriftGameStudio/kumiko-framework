@@ -34,7 +34,7 @@ type Subcommand = (typeof SUBCOMMANDS)[number];
 const SUBCOMMAND_FLAGS: Record<Subcommand, readonly string[]> = {
   guards: [...GUARD_FLAGS, "--only=<name>[,<name>]"],
   ui: UI_GUARD_FLAGS,
-  checks: REPO_CHECK_FLAGS,
+  checks: [...REPO_CHECK_FLAGS, "--only=<name>[,<name>]"],
   "comment-lang": [...COMMENT_LANG_FLAGS, "--base=<ref>"],
   "public-exports-changelog": [...PUBLIC_EXPORTS_CHANGELOG_FLAGS, "--base=<ref>"],
   licenses: DEPENDENCY_CHECK_FLAGS,

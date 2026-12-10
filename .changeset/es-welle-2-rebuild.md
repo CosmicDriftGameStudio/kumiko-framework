@@ -18,5 +18,5 @@ type: breaking
 title: kumiko events prune defaults to a dry run
 detail: `kumiko events prune` no longer deletes unless `--apply` is given; `--dry-run` stays accepted and restates the default. The production bundle's events command also accepts `--aggregate-types a,b` and `--dry-run`. `schema generate` warns when an entity loses softDelete, because a rebuild then turns old soft deletes into hard deletes.
 migration: Add `--apply` to every scripted `kumiko events prune` call that is meant to delete.
-affects: kumiko events prune
+affects: events prune
 -->

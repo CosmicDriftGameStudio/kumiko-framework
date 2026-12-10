@@ -19,7 +19,7 @@ type: breaking
 title: Text sub-fields of embedded fields need allowPlaintext with a reason
 detail: Boot rejects a text sub-field of an embedded field without allowPlaintext (pii/embedded-sub-field-without-personal-stance). Plaintext jsonb is never erased by key, so personal values belong in personal text fields.
 migration: Add allowPlaintext with a truthful reason to every text sub-field of embedded fields, for example allowPlaintext: "checklist wording, no personal data".
-affects: embedded fields with text sub-fields
+affects: embedded
 -->
 
 <!-- kumiko-changes
@@ -28,7 +28,7 @@ type: breaking
 title: Transferable entities reject tenant-keyed personal fields
 detail: Boot fails with transfer/tenant-bound-pii for a transferable entity with personal "tenant", whenAbsent "tenant" or tenantOwned, because the handover moves events unchanged and the ciphertext stays tied to the source tenant key.
 migration: Use personal "self" or { of } for these fields, or drop transferable from the entity.
-affects: transferable entities with tenant-keyed personal fields
+affects: transferable
 -->
 
 <!-- kumiko-changes
@@ -51,7 +51,7 @@ type: breaking
 title: pre-push refuses the push when the kumiko-guards binary cannot be resolved
 detail: The worktree branch used to skip an unresolvable guard binary and report green.
 migration: Run bun install so node_modules/.bin/kumiko-guards exists.
-affects: pre-push hook
+affects: kumiko-guards, pre-push
 -->
 
 <!-- kumiko-changes

@@ -26,7 +26,7 @@ type: breaking
 title: Lint covers aliased imports of the raw event-store primitives, seed folders, and getUnscopedStreamMaxVersionForSeed
 detail: restricted-event-store-appenders and admin-api now report the import or re-export of append, archiveStream, transferAggregateStreams, appendRaw and appendRawBatch, so import { append as x } cannot hide the call. es-literal-writes also applies to seeds folders outside src. restricted-event-store-symbols lists getUnscopedStreamMaxVersionForSeed. ctx.dispatch.write in a post-commit context logs a warning because such a write has no retry.
 migration: Move raw primitive imports out of application code, or allowlist the file in the biome config.
-affects: restricted-event-store-appenders, admin-api, es-literal-writes, restricted-event-store-symbols
+affects: archiveStream, appendRaw, appendRawBatch, transferAggregateStreams, getUnscopedStreamMaxVersionForSeed
 -->
 
 - Payload scrub and PII backfill now blank the payload copy in the dead letters (`kumiko_rebuild_dead_letters`, `kumiko_upcaster_dead_letters`) of the affected aggregates; the quarantine row stays.

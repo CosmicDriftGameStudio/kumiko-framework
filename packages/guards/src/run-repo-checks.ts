@@ -1,5 +1,12 @@
 #!/usr/bin/env bun
-import { cliFlagsError, printGuardKitBanner, reportResults, runRepoChecks } from "./_lib/guard-kit";
+import {
+  cliFlagsError,
+  ONLY_PREFIX,
+  printGuardKitBanner,
+  reportResults,
+  runRepoChecks,
+  selectOnlyByName,
+} from "./_lib/guard-kit";
 import { type RepoRoot, resolveRepoRoots } from "./_lib/roots";
 import { check as realProviderIsolation } from "./check-real-provider-isolation";
 // Standalone-`main()` guards ported as RepoCheck — run in-process, no
@@ -58,13 +65,25 @@ export async function runRepoChecksCli(
   roots?: readonly RepoRoot[],
 ): Promise<number> {
   const guardNameArg = argv.find((arg) => arg.startsWith(GUARD_NAME_PREFIX));
-  const flags = guardNameArg === undefined ? argv : argv.filter((arg) => arg !== guardNameArg);
+  const onlyArg = argv.find((arg) => arg.startsWith(ONLY_PREFIX));
+  const flags = argv.filter((arg) => arg !== guardNameArg && arg !== onlyArg);
   const flagsError = cliFlagsError("checks", flags, REPO_CHECK_FLAGS);
   if (flagsError !== undefined) {
     console.error(flagsError);
     return 1;
   }
+  const only = onlyArg === undefined ? undefined : selectOnlyByName(onlyArg, REPO_CHECKS, "check");
+  if (typeof only === "string") {
+    console.error(only);
+    return 1;
+  }
   const writeBaseline = flags.includes("--write-baseline");
+  if (only !== undefined && writeBaseline) {
+    console.error(
+      "--only=<name> selects checks to run; it cannot be combined with --write-baseline",
+    );
+    return 1;
+  }
   if (guardNameArg !== undefined && !writeBaseline) {
     console.error("--guard=<name> is only valid with --write-baseline");
     return 1;
@@ -94,8 +113,9 @@ export async function runRepoChecksCli(
   }
   // No shared ts-morph Project here — RepoCheck.run() does its own file
   // walk per check, so the banner omits the "Project: N files" line.
-  printGuardKitBanner(REPO_CHECKS.length);
-  return reportResults(await runRepoChecks(REPO_CHECKS, roots));
+  const selected = only ?? REPO_CHECKS;
+  printGuardKitBanner(selected.length);
+  return reportResults(await runRepoChecks(selected, roots));
 }
 
 if (import.meta.main) {

@@ -629,6 +629,28 @@ export function guardKitPreflightError(guardCount: number, rootCount: number): s
   return undefined;
 }
 
+export const ONLY_PREFIX = "--only=";
+
+// A string result is the error message.
+export function selectOnlyByName<T extends { readonly name: string }>(
+  onlyArg: string,
+  all: readonly T[],
+  kind: "guard" | "check",
+): readonly T[] | string {
+  const known = `Known ${kind} names: ${all.map((item) => item.name).join(", ")}`;
+  const names = onlyArg
+    .slice(ONLY_PREFIX.length)
+    .split(",")
+    .map((name) => name.trim())
+    .filter((name) => name !== "");
+  if (names.length === 0) return `--only needs at least one ${kind} name. ${known}`;
+  const unknown = names.filter((name) => !all.some((item) => item.name === name));
+  if (unknown.length > 0) {
+    return `Unknown ${kind}${unknown.length > 1 ? "s" : ""} ${unknown.map((n) => `"${n}"`).join(", ")} in --only. ${known}`;
+  }
+  return all.filter((item) => names.includes(item.name));
+}
+
 // Exact match, not a `--` prefix check: single-dash typos and positionals must not slip through.
 export function cliFlagsError(
   subcommand: string,

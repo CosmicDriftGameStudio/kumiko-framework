@@ -15,9 +15,11 @@ import {
   explainGuards,
   filesForGuard,
   isSecurityGuard,
+  ONLY_PREFIX,
   printGuardKitBanner,
   reportResults,
   runGuards,
+  selectOnlyByName,
 } from "./_lib/guard-kit";
 import type { RepoRoot } from "./_lib/roots";
 import { acquireGuardRunSlot } from "./_lib/run-slots";
@@ -94,7 +96,6 @@ export const GUARD_FLAGS = [
 ] as const;
 
 const GUARD_NAME_PREFIX = "--guard=";
-const ONLY_PREFIX = "--only=";
 const WRITE_FLAGS = ["--write-security-baseline", "--write-baseline"] as const;
 
 export type RunGuardsCliDeps = {
@@ -119,7 +120,7 @@ export function runGuardsCli(argv: readonly string[], deps: RunGuardsCliDeps = {
     console.error("--guard=<name> is only valid with --write-baseline");
     return 1;
   }
-  const only = onlyArg === undefined ? undefined : selectOnlyGuards(onlyArg);
+  const only = onlyArg === undefined ? undefined : selectOnlyByName(onlyArg, GUARDS, "guard");
   if (typeof only === "string") {
     console.error(only);
     return 1;
@@ -183,23 +184,6 @@ function writeGuardBaseline(guardNameArg: string | undefined, deps: RunGuardsCli
     deps.writeBaselineRoots,
   );
   return 0;
-}
-
-// A string result is the error message.
-function selectOnlyGuards(onlyArg: string): readonly (typeof GUARDS)[number][] | string {
-  const names = onlyArg
-    .slice(ONLY_PREFIX.length)
-    .split(",")
-    .map((name) => name.trim())
-    .filter((name) => name !== "");
-  if (names.length === 0) {
-    return `--only needs at least one guard name. Known guard names: ${GUARDS.map((g) => g.name).join(", ")}`;
-  }
-  const unknown = names.filter((name) => !GUARDS.some((g) => g.name === name));
-  if (unknown.length > 0) {
-    return `Unknown guard${unknown.length > 1 ? "s" : ""} ${unknown.map((n) => `"${n}"`).join(", ")} in --only. Known guard names: ${GUARDS.map((g) => g.name).join(", ")}`;
-  }
-  return GUARDS.filter((g) => names.includes(g.name));
 }
 
 function runAllGuards(

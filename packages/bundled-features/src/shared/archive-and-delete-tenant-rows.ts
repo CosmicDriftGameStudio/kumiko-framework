@@ -1,6 +1,6 @@
 import type { EntityTableMeta } from "@cosmicdrift/kumiko-framework/db";
 import { declareEscapeHatch, type TenantDataHookCtx } from "@cosmicdrift/kumiko-framework/engine";
-import { archiveStream } from "@cosmicdrift/kumiko-framework/event-store";
+import { archiveStream, eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 
 export const TENANT_DESTROY_ARCHIVED_BY = "tenant-lifecycle:destroy";
 export const TENANT_DESTROY_ARCHIVE_REASON = "tenant_destroy";
@@ -25,4 +25,34 @@ export async function archiveAndDeleteTenantRows(
   }
   await ctx.db.deleteMany(table, { tenantId: ctx.tenantId });
   return rows.map((row) => row.id);
+}
+
+// For streams without an entity row (event-only aggregates); archiving is an upsert, so a re-run is harmless.
+export async function archiveTenantStreamsOfTypes(
+  ctx: TenantDataHookCtx,
+  aggregateTypes: readonly string[],
+  escapeHatchReason: string,
+): Promise<readonly string[]> {
+  if (aggregateTypes.length === 0) return [];
+  declareEscapeHatch({ reason: escapeHatchReason, grants: ["unsafeRaw"] });
+  const raw = ctx.db.unsafeRawAllTenants();
+  const archivedIds: string[] = [];
+  for (const aggregateType of aggregateTypes) {
+    const events = await ctx.db.selectMany<{ readonly aggregateId: string }>(
+      eventsTable,
+      { aggregateType },
+      { fields: ["aggregateId"], distinctOn: ["aggregateId"] },
+    );
+    for (const { aggregateId } of events) {
+      await archiveStream(raw, {
+        tenantId: ctx.tenantId,
+        aggregateId,
+        aggregateType,
+        archivedBy: TENANT_DESTROY_ARCHIVED_BY,
+        reason: TENANT_DESTROY_ARCHIVE_REASON,
+      });
+      archivedIds.push(aggregateId);
+    }
+  }
+  return archivedIds;
 }
