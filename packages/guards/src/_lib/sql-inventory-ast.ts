@@ -106,10 +106,21 @@ function escapeOfIdentifier(node: ts.Identifier): EscapeName | undefined {
   return { kind: "asRawClient", at: node };
 }
 
+// `typeof raw.unsafe === "function"` asks whether the runner exists; the value never leaves the check.
+function isTypeofOperand(node: ts.Node): boolean {
+  const parent = node.parent;
+  if (ts.isParenthesizedExpression(parent)) return isTypeofOperand(parent);
+  return ts.isTypeOfExpression(parent);
+}
+
 /** The token that names the escape hatch at this node, if the node reaches one. */
 function escapeNameOf(node: ts.Node): EscapeName | undefined {
-  if (ts.isPropertyAccessExpression(node)) return escapeOfPropertyAccess(node);
-  if (ts.isElementAccessExpression(node)) return escapeOfElementAccess(node);
+  if (ts.isPropertyAccessExpression(node)) {
+    return isTypeofOperand(node) ? undefined : escapeOfPropertyAccess(node);
+  }
+  if (ts.isElementAccessExpression(node)) {
+    return isTypeofOperand(node) ? undefined : escapeOfElementAccess(node);
+  }
   if (ts.isBindingElement(node)) return escapeOfBindingElement(node);
   if (ts.isShorthandPropertyAssignment(node) || ts.isPropertyAssignment(node)) {
     return escapeOfAssignmentTarget(node);

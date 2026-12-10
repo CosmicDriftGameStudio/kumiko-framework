@@ -96,6 +96,8 @@ describe("escape hatch is found in every spelling, not only `.unsafe(`", () => {
     parenOnNextLine: 'await raw.unsafe\n  ("UPDATE read_x SET a = 1");\n',
     afterBlockComment: '/* reviewed */ await raw.unsafe("UPDATE read_x SET a = 1");\n',
     optionalCall: 'await raw?.unsafe("UPDATE read_x SET a = 1");\n',
+    typeofThenCall:
+      'if (typeof raw.unsafe === "function") await raw.unsafe("UPDATE read_x SET a = 1");\n',
     aliasedAsRawClient: 'import { asRawClient as arc } from "./x";\nconst c = arc(db);\n',
     asRawClientReference: "const arc = asRawClient;\n",
     namespaceAsRawClient: "const c = db.asRawClient(ctx.db);\n",
@@ -130,7 +132,9 @@ describe("escape hatch is found in every spelling, not only `.unsafe(`", () => {
         "// raw.unsafe(sql)\n" +
         "/*\n * raw.unsafe(sql)\n */\n" +
         'const doc = "call raw.unsafe(sql) here";\n' +
-        "const o = { unsafe: 1 };\n",
+        "const o = { unsafe: 1 };\n" +
+        'const isRunner = "unsafe" in raw && typeof raw.unsafe === "function";\n' +
+        'const isKeyed = typeof (raw["unsafe"]) === "function";\n',
       "src/glob.ts": 'const g = "src/**/*.ts";\nawait raw.unsafe("UPDATE read_x SET a = 1");\n',
     });
     try {
