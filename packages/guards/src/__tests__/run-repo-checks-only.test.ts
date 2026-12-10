@@ -33,6 +33,13 @@ describe("runRepoChecksCli --only", () => {
     expect(out).toContain("cannot be combined");
   });
 
+  test("--only with --guard but without --write-baseline names the --guard rule", async () => {
+    const name = REPO_CHECKS[0]?.name ?? "";
+    const { code, out } = await runWithErrors([`--only=${name}`, `--guard=${name}`]);
+    expect(code).toBe(1);
+    expect(out).toContain("only valid with --write-baseline");
+  });
+
   test("selection keeps only the named checks", () => {
     const [first, second] = REPO_CHECKS;
     if (first === undefined || second === undefined) throw new Error("need two checks");

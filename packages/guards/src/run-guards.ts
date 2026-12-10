@@ -120,7 +120,7 @@ export function runGuardsCli(argv: readonly string[], deps: RunGuardsCliDeps = {
     console.error("--guard=<name> is only valid with --write-baseline");
     return 1;
   }
-  const only = onlyArg === undefined ? undefined : selectOnlyGuards(onlyArg);
+  const only = onlyArg === undefined ? undefined : selectOnlyByName(onlyArg, GUARDS, "guard");
   if (typeof only === "string") {
     console.error(only);
     return 1;
@@ -184,10 +184,6 @@ function writeGuardBaseline(guardNameArg: string | undefined, deps: RunGuardsCli
     deps.writeBaselineRoots,
   );
   return 0;
-}
-
-function selectOnlyGuards(onlyArg: string): readonly (typeof GUARDS)[number][] | string {
-  return selectOnlyByName(onlyArg, GUARDS, "guard");
 }
 
 function runAllGuards(

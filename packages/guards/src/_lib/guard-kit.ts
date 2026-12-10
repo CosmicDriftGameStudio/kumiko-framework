@@ -631,11 +631,11 @@ export function guardKitPreflightError(guardCount: number, rootCount: number): s
 
 export const ONLY_PREFIX = "--only=";
 
-// A string result is the error message; `kind` is "guard" or "check".
+// A string result is the error message.
 export function selectOnlyByName<T extends { readonly name: string }>(
   onlyArg: string,
   all: readonly T[],
-  kind: string,
+  kind: "guard" | "check",
 ): readonly T[] | string {
   const known = `Known ${kind} names: ${all.map((item) => item.name).join(", ")}`;
   const names = onlyArg

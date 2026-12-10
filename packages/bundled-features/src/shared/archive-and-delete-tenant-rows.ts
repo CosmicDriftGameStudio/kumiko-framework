@@ -1,4 +1,4 @@
-import { type EntityTableMeta, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import type { EntityTableMeta } from "@cosmicdrift/kumiko-framework/db";
 import { declareEscapeHatch, type TenantDataHookCtx } from "@cosmicdrift/kumiko-framework/engine";
 import { archiveStream, eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 
@@ -38,14 +38,12 @@ export async function archiveTenantStreamsOfTypes(
   const raw = ctx.db.unsafeRawAllTenants();
   const archivedIds: string[] = [];
   for (const aggregateType of aggregateTypes) {
-    // The raw runner does not filter by tenant itself.
-    const events = await selectMany<{ readonly aggregateId: string }>(
-      raw,
+    const events = await ctx.db.selectMany<{ readonly aggregateId: string }>(
       eventsTable,
-      { tenantId: ctx.tenantId, aggregateType },
-      { fields: ["aggregateId"] },
+      { aggregateType },
+      { fields: ["aggregateId"], distinctOn: ["aggregateId"] },
     );
-    for (const aggregateId of new Set(events.map((event) => event.aggregateId))) {
+    for (const { aggregateId } of events) {
       await archiveStream(raw, {
         tenantId: ctx.tenantId,
         aggregateId,

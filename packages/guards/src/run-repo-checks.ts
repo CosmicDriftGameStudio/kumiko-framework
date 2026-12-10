@@ -78,7 +78,7 @@ export async function runRepoChecksCli(
     return 1;
   }
   const writeBaseline = flags.includes("--write-baseline");
-  if (only !== undefined && (writeBaseline || guardNameArg !== undefined)) {
+  if (only !== undefined && writeBaseline) {
     console.error(
       "--only=<name> selects checks to run; it cannot be combined with --write-baseline",
     );
