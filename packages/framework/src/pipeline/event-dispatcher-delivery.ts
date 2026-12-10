@@ -381,7 +381,8 @@ export async function deliverEvents(
     } catch (e) {
       const errMessage = e instanceof Error ? e.message : String(e);
       failed += 1;
-      if (consumer.errorPolicy?.skipApplyErrors) {
+      // A newer-schema event must be held even by a skipping consumer, else it is lost until a rebuild.
+      if (consumer.errorPolicy?.skipApplyErrors && !(e instanceof EventVersionAheadError)) {
         reportSkippedEvent(consumer, row.id, e, errMessage, context);
         resolve(row.id);
         continue;

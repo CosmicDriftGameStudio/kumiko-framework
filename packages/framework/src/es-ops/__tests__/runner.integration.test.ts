@@ -17,12 +17,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { testDatabaseUrl } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   createTestDb,
   type TestDb,
   unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
+import { createDbConnection, type DbConnectionOptions } from "../../db/connection.ts";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { asRawClient, insertOne, selectMany } from "../../db/query.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
@@ -535,5 +537,66 @@ describe("runPendingSeedMigrations (integration)", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("runPendingSeedMigrations on a capped app pool (integration)", () => {
+  const BUSY_SEED = `
+    export default {
+      description: "keeps the app transaction busy for longer than the idle timeout",
+      run: async (ctx) => {
+        for (let i = 0; i < 6; i++) await ctx.findUserByEmail("nobody@example.test");
+      },
+    };`;
+
+  async function runBusySeedOnPool(poolOptions: DbConnectionOptions): Promise<readonly string[]> {
+    const capped = createDbConnection({
+      url: testDatabaseUrl().replace(/\/[^/]+$/, `/${testDb.dbName}`),
+      ...poolOptions,
+    });
+    const dir = makeTempSeedsDir([{ name: "2026-06-01-busy.ts", content: BUSY_SEED }]);
+    try {
+      const base = (dbRunner: Parameters<typeof createSeedMigrationContext>[0]["dbRunner"]) =>
+        createSeedMigrationContext({ dispatcher, dbRunner });
+      const result = await runPendingSeedMigrations({
+        db: capped.db,
+        seedsDir: dir,
+        appliedBy: "boot",
+        registry,
+        createContext: (dbRunner) => ({
+          ...base(dbRunner),
+          findUserByEmail: async () => {
+            await asRawClient(dbRunner).unsafe("SELECT pg_sleep(0.15)");
+            return null;
+          },
+        }),
+        logger: () => {},
+      });
+      return result.appliedIds;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      await capped.close();
+    }
+  }
+
+  test("a seed running longer than idle_in_transaction_session_timeout keeps its lock and writes the marker", async () => {
+    const applied = await runBusySeedOnPool({
+      maxConnections: 2,
+      idleInTransactionSessionTimeoutMs: 400,
+    });
+
+    expect(applied).toEqual(["2026-06-01-busy"]);
+    const markers = await selectMany<EsOperationRow>(testDb.db, esOperationsTable);
+    expect(markers.map((m) => m.id)).toEqual(["2026-06-01-busy"]);
+  });
+
+  test("a single-connection app pool (DATABASE_POOL_MAX=1) does not deadlock the lock transaction", async () => {
+    const applied = await runBusySeedOnPool({
+      maxConnections: 1,
+      statementTimeoutMs: 60_000,
+      idleInTransactionSessionTimeoutMs: 300_000,
+    });
+
+    expect(applied).toEqual(["2026-06-01-busy"]);
   });
 });

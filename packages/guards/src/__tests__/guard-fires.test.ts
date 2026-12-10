@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { Project, type SourceFile } from "ts-morph";
 import type { AstGuard, GuardOutcome } from "../_lib/guard-kit";
 import { guard as featureImportCyclesGuard } from "../guard-feature-import-cycles";
+import { createGuard as createMigrationDmlGuard } from "../guard-migration-dml";
 import { createGuard as createTailwindScanSurfaceGuard } from "../guard-tailwind-scan-surface";
 import { GUARDS } from "../run-guards";
 import { UI_GUARDS } from "../run-ui-guards";
@@ -105,6 +106,19 @@ function runFeatureCycleFixture(sf: SourceFile): GuardOutcome {
 }
 const APP = `${CWD}/packages/app/src`;
 
+function runMigrationDmlFixture(sf: SourceFile): GuardOutcome {
+  return withTmpDir("fires-migration-dml-", (dir) => {
+    mkdirSync(join(dir, "migrations"), { recursive: true });
+    writeFileSync(join(dir, "migrations/0001_fix.sql"), "UPDATE read_orders SET total = 0;\n");
+    const root = fixtureRoot("app-fixture", dir, {
+      kind: "app",
+      sourceRoots: ["src"],
+      testGlobs: ["src/**/*.test.ts"],
+    });
+    return createMigrationDmlGuard({ baselineFile: join(dir, "baseline.json") }).run([sf], [root]);
+  });
+}
+
 const ENFORCING: Record<string, Violating> = {
   "Direct-Entity-Writes Guard": {
     path: `${PKG}/features/x/handler.ts`,
@@ -154,6 +168,12 @@ const ENFORCING: Record<string, Violating> = {
     path: `${PKG}/features/x/scope.ts`,
     code: `export const q = "${["SET", "SESSION", "kumiko.tenant_id", "=", "'t'"].join(" ")}";`,
     expectedMessage: /\[rls-session-setting\] SET \/ SET SESSION/,
+  },
+  "Migration-DML Guard": {
+    path: `${PKG}/features/x/noop.ts`,
+    code: "export const noop = 1;",
+    expectedMessage: /migration DML statement\(s\) without a baseline file/,
+    execute: runMigrationDmlFixture,
   },
   "Fake-Test Guard": {
     path: `${PKG}/features/x/thing.test.ts`,

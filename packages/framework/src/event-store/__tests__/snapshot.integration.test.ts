@@ -16,6 +16,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import type { SnapshotReducer } from "@cosmicdrift/kumiko-types/snapshot-types";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { type BunTestDb, createTestDb } from "../../db/__tests__/query/bun-test-db.ts";
+import type { DbTx } from "../../db/connection.ts";
 import { ensureSnapshotTenantPrimaryKey } from "../../db/queries/event-store.ts";
 import { asRawClient } from "../../db/query.ts";
 import type { TenantId } from "../../engine/types/index.ts";
@@ -359,6 +360,41 @@ describe("snapshot-store — auto-snapshot policy (snapshotEvery)", () => {
       { snapshotEvery: 100, snapshotVersion: 2 },
     );
     expect(third.snapshotHit).toBe(true);
+  });
+
+  test("a failing auto-save is swallowed and leaves the surrounding transaction usable", async () => {
+    const aggId = await seedAggregate(120);
+    const raw = asRawClient(bun.db);
+    await raw.unsafe(
+      `CREATE FUNCTION kumiko_test_reject_snapshot() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'snapshot rejected'; END $$`,
+    );
+    await raw.unsafe(
+      `CREATE TRIGGER kumiko_test_reject_snapshot BEFORE INSERT OR UPDATE ON kumiko_snapshots
+         FOR EACH ROW EXECUTE FUNCTION kumiko_test_reject_snapshot()`,
+    );
+    try {
+      const outcome = await bun.db.begin(async (tx: DbTx) => {
+        const loaded = await loadAggregateWithSnapshot<CounterState>(
+          tx,
+          aggId,
+          tenant,
+          reducer,
+          initial,
+          { snapshotEvery: 100 },
+        );
+        // Without the savepoint Postgres answers this with 25P02 (transaction aborted).
+        const probe = await asRawClient(tx).unsafe<{ n: number }>("SELECT 1 AS n");
+        return { loaded, probeValue: probe[0]?.n };
+      });
+
+      expect(outcome.probeValue).toBe(1);
+      expect(outcome.loaded.version).toBe(120);
+      expect(outcome.loaded.state).toEqual(await loadFullState(aggId));
+      expect(await loadLatestSnapshot(bun.db, aggId, tenant)).toBeNull();
+    } finally {
+      await raw.unsafe(`DROP TRIGGER kumiko_test_reject_snapshot ON kumiko_snapshots`);
+      await raw.unsafe(`DROP FUNCTION kumiko_test_reject_snapshot()`);
+    }
   });
 
   test("invalid snapshotEvery fails loud", async () => {

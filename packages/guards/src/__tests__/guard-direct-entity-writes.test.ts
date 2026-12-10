@@ -591,6 +591,61 @@ describe("scanDirectWrites :: tx-Receiver context-aware", () => {
   });
 });
 
+describe("scanDirectWrites :: apply must belong to a projection registration", () => {
+  function hitsOfSetup(body: string) {
+    const project = makeProject({
+      "/repo/foo.ts": `${SINGLE_FILE_PRELUDE}
+        declare const r: {
+          projection: (def: unknown) => void;
+          multiStreamProjection: (def: unknown) => void;
+          extendEntityProjection: (entity: string, def: unknown) => void;
+        };
+        declare const other: { register: (def: unknown) => void };
+        ${body}
+      `,
+    });
+    return scanDirectWrites(
+      project.getSourceFileOrThrow("/repo/foo.ts"),
+      collectEsTables(project.getSourceFiles()),
+    );
+  }
+  const APPLY = `async (event: unknown, tx: { insert: (t: unknown) => unknown }) => { tx.insert(fooTable); }`;
+
+  test("BLOCK: an apply property of any other object is no projection apply", () => {
+    const hits = hitsOfSetup(`other.register({ apply: ${APPLY} });`);
+    expect(hits.map((hit) => hit.kind)).toEqual(["tx-outside-apply"]);
+  });
+
+  test("BLOCK: a nested apply map of any other object is no projection apply", () => {
+    const hits = hitsOfSetup(`other.register({ apply: { "foo.created": ${APPLY} } });`);
+    expect(hits.map((hit) => hit.kind)).toEqual(["tx-outside-apply"]);
+  });
+
+  test("BLOCK: a bare object with apply that is never registered as a projection", () => {
+    const hits = hitsOfSetup(`export const def = { apply: ${APPLY} };`);
+    expect(hits.map((hit) => hit.kind)).toEqual(["tx-outside-apply"]);
+  });
+
+  test("ALLOW: multiStreamProjection and extendEntityProjection definitions", () => {
+    expect(hitsOfSetup(`r.multiStreamProjection({ name: "m", apply: ${APPLY} });`)).toEqual([]);
+    expect(
+      hitsOfSetup(`r.extendEntityProjection("foo", { apply: { "foo.x": ${APPLY} } });`),
+    ).toEqual([]);
+  });
+
+  test("ALLOW: a definition hoisted into a variable that is passed to r.projection", () => {
+    expect(
+      hitsOfSetup(`const def = { name: "p", apply: ${APPLY} } as const; r.projection(def);`),
+    ).toEqual([]);
+  });
+
+  test("ALLOW: a cast-wrapped definition object passed to r.projection", () => {
+    expect(hitsOfSetup(`r.projection({ name: "p", apply: ${APPLY} } satisfies unknown);`)).toEqual(
+      [],
+    );
+  });
+});
+
 describe("scanDirectWrites :: table argument wrapped in casts", () => {
   const SETUP = `
     function setup(r: { entity: (n: string, e: unknown, o?: unknown) => void }) {
@@ -1003,7 +1058,73 @@ describe("r.projection tables", () => {
   });
 });
 
+describe("testing helper exclusion", () => {
+  test("framework package testing helpers are excluded", () => {
+    for (const file of [
+      "/repo/packages/testing/src/seed.ts",
+      "/repo/packages/bundled-features/src/user/testing.ts",
+      "/repo/packages/framework/src/testing/db.ts",
+      "/repo/packages/bundled-features/src/user/testing/fixtures.ts",
+    ]) {
+      expect(isExcludedFromDirectWriteScan(file)).toBe(true);
+    }
+  });
+
+  test("a testing folder or testing.ts in app code is scanned", () => {
+    for (const file of [
+      "/repo/src/testing/seed.ts",
+      "/repo/src/features/orders/testing.ts",
+      "/repo/apps/web/src/testing/helpers.ts",
+      "/repo/src/features/orders/not-testing.ts",
+      "/repo/packages/bundled-features/src/user/contesting.ts",
+    ]) {
+      expect(isExcludedFromDirectWriteScan(file)).toBe(false);
+    }
+  });
+});
+
 describe("scan scope", () => {
+  function scannedRelFiles(kind: "app" | "framework", rels: readonly string[]): string[] {
+    const dir = mkdtempSync(join(tmpdir(), "direct-writes-ops-"));
+    try {
+      for (const rel of rels) {
+        mkdirSync(join(dir, rel.slice(0, rel.lastIndexOf("/"))), { recursive: true });
+        writeFileSync(join(dir, rel), "export const a = 1;\n");
+      }
+      const root = fixtureRoot("repo", dir, {
+        kind,
+        sourceRoots: kind === "framework" ? ["packages/*/src"] : ["src"],
+        testGlobs: ["**/*.test.ts"],
+      });
+      return scanFiles(guard.scan, [root]).map((f) => relative(dir, f));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  test("scripts/ and bin/ are scanned in an app repo whose manifest lists only src", () => {
+    expect(
+      scannedRelFiles("app", ["src/a.ts", "scripts/backfill.ts", "bin/cli.ts", "other/b.ts"]),
+    ).toEqual(["bin/cli.ts", "scripts/backfill.ts", "src/a.ts"]);
+  });
+
+  test("scripts/, bin/ and packages/*/bin are scanned in the framework repo", () => {
+    expect(
+      scannedRelFiles("framework", [
+        "packages/x/src/a.ts",
+        "packages/x/bin/cli.ts",
+        "scripts/build.ts",
+        "bin/kumiko.ts",
+        "docs/d.ts",
+      ]),
+    ).toEqual([
+      "bin/kumiko.ts",
+      "packages/x/bin/cli.ts",
+      "packages/x/src/a.ts",
+      "scripts/build.ts",
+    ]);
+  });
+
   test("seeds/ is scanned although the manifest lists only src and bin", () => {
     const dir = mkdtempSync(join(tmpdir(), "direct-writes-seeds-"));
     try {

@@ -43,7 +43,10 @@ import {
 import { toStoredEvent } from "../event-store/row-to-stored-event.ts";
 import { inEventStreamScope } from "../event-store/stream-scope.ts";
 import { createFallbackLogger } from "../logging/utils.ts";
-import { emitProjectionRebuild } from "../observability/standard-metrics.ts";
+import {
+  emitProjectionRebuild,
+  emitProjectionRebuildRereplay,
+} from "../observability/standard-metrics.ts";
 import type { Meter } from "../observability/types/metric.ts";
 import { projectionStateTable } from "./projection-state.ts";
 
@@ -388,6 +391,7 @@ async function replayProjectionIntoShadow(
               eventsProcessed,
             },
           );
+          if (deps.meter) emitProjectionRebuildRereplay(deps.meter, projectionName);
           await buildShadowTable(tx, meta);
           deps.__test_onBuildShadowTable?.();
           lastProcessedEventId = 0n;

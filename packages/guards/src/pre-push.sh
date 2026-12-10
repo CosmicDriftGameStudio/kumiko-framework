@@ -360,5 +360,23 @@ else
     echo "Add a \"test\" script to package.json." >&2
     exit 1
   fi
-  cd "$REPO_ROOT" && bun run test
+  cd "$REPO_ROOT" || exit 1
+  bun run test || exit $?
+  # CI runs the guards in every repo, so a standalone push that declares them must not go green without them.
+  add_guard_step guards kumiko-guards "guards"
+  if has_ui_roots; then
+    add_guard_step ui kumiko-guards "ui"
+  else
+    echo "[pre-push] ui: no uiRoots in kumiko.json, skipped"
+  fi
+  add_guard_step checks kumiko-guards "checks"
+  if [ -n "$STEP_ARGS" ]; then
+    RUNNER="$(resolve_script_dir "$0")/run-steps-parallel.ts"
+    if [ ! -f "$RUNNER" ]; then
+      echo "[pre-push] FATAL: run-steps-parallel.ts not found next to the resolved hook — refusing push" >&2
+      exit 1
+    fi
+    eval "set -- $STEP_ARGS"
+    exec bun "$RUNNER" --fail-prefix "[pre-push] guard check failed:" "$@"
+  fi
 fi

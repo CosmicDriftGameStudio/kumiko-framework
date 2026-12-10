@@ -80,7 +80,7 @@ side effects. Use `consumer skip` or `consumer restart` for those, see
 ## 3. A poison event blocks the rebuild
 
 By default the first throwing apply aborts the rebuild and rolls it back. The projection then
-stays as it was and `project status <name>` shows `failed` with the error. Two ways out:
+stays as it was and `project status <name>` shows `failed` with the error. Three ways out:
 
 1. Fix the cause (apply code or an `r.eventMigration` upcaster) and rebuild again. Preferred.
 2. Quarantine run: payload `{ "projection": "<name>", "skipApplyErrors": true }` on the job.
@@ -89,13 +89,20 @@ stays as it was and `project status <name>` shows `failed` with the error. Two w
    the flag and take `msp.errorMode.rebuild` from their declaration. Inspect and follow up in
    [dead-letter](./dead-letter.md). A KMS outage (`encryption_unavailable`) is not quarantined:
    it aborts the rebuild so a healthy event is not dead-lettered. Skipped events are counted in
-   `kumiko_projection_rebuild_events_skipped_total` and logged as a warning; alert on any increase.
+   `kumiko_projection_rebuild_events_skipped_total` (label `projection`) and logged as a warning.
+   Alert on any increase, for example the Prometheus rule
+   `increase(kumiko_projection_rebuild_events_skipped_total[1h]) > 0`.
    `bun kumiko project dead-letters [<projection>]` lists the rows. After fixing the apply,
    `bun kumiko project dead-letters replay <id>` re-reads the event from the log and applies it to the
    live table; the row is removed on success. A single old event overwrites newer state when the
    aggregate has later events the projection applies, so the replay is refused with "full rebuild
    needed" in that case: rebuild the projection instead, or pass `--force` to accept the overwrite.
    A PII scrub blanks the payload copy in the row but keeps the row, so the entry stays replayable.
+3. The poison event belongs to an aggregate type that was retired for good: remove the whole type
+   from the log with `kumiko events prune --aggregate-types <type>` (production bundle). It is a
+   dry run by default and prints what it would delete; only `--apply` deletes. It also wipes the
+   projections fed by that type, so rebuild them afterwards. The dev CLI's `kumiko events prune`
+   is age-bound (`--older-than`, default 30 days), so recent events of the type stay.
 
 ## 4. After the rebuild
 
@@ -118,6 +125,13 @@ stays as it was and `project status <name>` shows `failed` with the error. Two w
 - `extendEntityProjection` applies run live through the multi-stream path and inline during the
   entity's rebuild. They must be idempotent and must not depend on running before or after the
   entity's own `created`/`updated` event of the same aggregate: live order and replay order differ.
+- A rebuild orders events by event id; live, the order is the commit order of the transactions.
+  Two concurrent streams can commit in the opposite order of their ids, so a read model fed by both
+  can look different after a rebuild than it did live. A projection that is fed by more than one
+  stream must give the same result for any order of events from different streams: write only
+  keys of its own (an upsert per source aggregate), or merge with a rule that does not depend on
+  arrival order (max of a version or timestamp, set union). Do not let a later event from stream B
+  overwrite a field of stream A by position alone.
 
 ## What has no tooling
 

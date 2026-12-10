@@ -69,6 +69,13 @@ export const STANDARD_METRIC_DEFS: readonly MetricDefinition[] = [
       "Events quarantined into kumiko_rebuild_dead_letters during a rebuild; alert on any increase.",
     labels: ["projection"],
   },
+  {
+    name: "kumiko_projection_rebuild_rereplays_total",
+    type: "counter",
+    description:
+      "Rebuilds that found an event committed late below the cursor and re-replayed the whole log under the fence; frequent increases mean long-running writers on the source events.",
+    labels: ["projection"],
+  },
   // Event-dispatcher per-consumer metrics. Lag is the primary ops signal:
   // how many events sit between the consumer's cursor and events-head.
   // A growing lag means the consumer can't keep up; zero means fully caught up.
@@ -261,6 +268,10 @@ export function emitProjectionRebuild(
   meter
     .counter("kumiko_projection_rebuild_events_skipped_total")
     .inc(eventsSkipped, { projection: labels.projection });
+}
+
+export function emitProjectionRebuildRereplay(meter: Meter, projection: string): void {
+  meter.counter("kumiko_projection_rebuild_rereplays_total").inc(1, { projection });
 }
 
 // Per-shard consumer labels. `instance_id` is the reserved sentinel

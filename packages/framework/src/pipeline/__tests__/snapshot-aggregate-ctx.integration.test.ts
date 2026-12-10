@@ -74,6 +74,26 @@ const snapshotFeature = defineFeature("snaptest", (r) => {
     access: { roles: ["Admin"] },
   });
 
+  // Snapshots at a caller-chosen version and aggregate type, to exercise the version guards.
+  r.writeHandler({
+    name: "counter:snapshot-at",
+    schema: z.object({ id: z.uuid(), version: z.number(), aggregateType: z.string() }),
+    handler: async (event, ctx) => {
+      const events = await ctx.events.load(event.payload.id);
+      const state = events
+        .filter((evt) => evt.version <= event.payload.version)
+        .reduce((acc, evt) => foldTick(acc, evt.payload), INITIAL_STATE);
+      await ctx.events.snapshot({
+        aggregateId: event.payload.id,
+        aggregateType: event.payload.aggregateType,
+        version: event.payload.version,
+        state,
+      });
+      return { isSuccess: true as const, data: { version: event.payload.version } };
+    },
+    access: { roles: ["Admin"] },
+  });
+
   r.queryHandler({
     name: "counter:state",
     schema: z.object({ id: z.uuid() }),
@@ -170,5 +190,52 @@ describe("ctx.events.snapshot + ctx.events.loadWithSnapshot", () => {
     expect(foreign.snapshotHit).toBe(false);
     expect(foreign.version).toBe(0);
     expect(foreign.state).toEqual(INITIAL_STATE);
+  });
+
+  async function snapshotAt(version: number, aggregateType = AGGREGATE_TYPE): Promise<number> {
+    const res = await stack.http.write(
+      "snaptest:write:counter:snapshot-at",
+      { id: counterId, version, aggregateType },
+      admin,
+    );
+    return res.status;
+  }
+
+  test("a snapshot at an earlier version of the stream is accepted and later events fold on top once", async () => {
+    await tick(100);
+    await tick(250);
+
+    expect(await snapshotAt(1)).toBe(200);
+
+    const result = await queryState(admin);
+    expect(result.snapshotHit).toBe(true);
+    expect(result.version).toBe(2);
+    expect(result.state).toEqual({ totalCents: 350, ticks: 2 });
+  });
+
+  test("a snapshot beyond the end of the stream is rejected and stores nothing", async () => {
+    await tick(100);
+
+    expect(await snapshotAt(2)).toBe(500);
+
+    const result = await queryState(admin);
+    expect(result.snapshotHit).toBe(false);
+    expect(result.state).toEqual({ totalCents: 100, ticks: 1 });
+  });
+
+  test("a snapshot at version 0 is rejected and stores nothing", async () => {
+    await tick(100);
+
+    expect(await snapshotAt(0)).toBe(500);
+
+    expect((await queryState(admin)).snapshotHit).toBe(false);
+  });
+
+  test("a snapshot naming another aggregate type than the stream is rejected and stores nothing", async () => {
+    await tick(100);
+
+    expect(await snapshotAt(1, "some-other-type")).toBe(500);
+
+    expect((await queryState(admin)).snapshotHit).toBe(false);
   });
 });

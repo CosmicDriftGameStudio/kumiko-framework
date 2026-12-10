@@ -833,9 +833,20 @@ describe("rebuildProjection — live-tail catch-up", () => {
     // Aggregate Y commits AFTER X grabbed its id → Y carries the HIGHER id.
     await appendCreatedEvent(groupY, "y");
 
+    const { RecordingMeter } = await import("../../observability/recording-meter.ts");
+    const { registerStandardMetrics } = await import("../../observability/standard-metrics.ts");
+    const rereplays: Array<{ value: number; projection: unknown }> = [];
+    const meter = new RecordingMeter((e) => {
+      if (e.name === "kumiko_projection_rebuild_rereplays_total") {
+        rereplays.push({ value: e.value, projection: e.labels?.["projection"] });
+      }
+    });
+    registerStandardMetrics(meter);
+
     await rebuildProjection(qualifiedProjectionName, {
       db: testDb.db,
       registry,
+      meter,
       __test_onBeforeFence: async () => {
         // X commits now: its low id becomes visible, but below the cursor that
         // already advanced past Y's higher id.
@@ -846,6 +857,7 @@ describe("rebuildProjection — live-tail catch-up", () => {
 
     expect(await getCount(groupY)).toBe(1);
     expect(await getCount(groupX)).toBe(1); // Fenced count re-check re-replayed the missed low-id event
+    expect(rereplays).toEqual([{ value: 1, projection: qualifiedProjectionName }]);
   });
 
   test("a clean rebuild with no concurrency does not trigger the recompute", async () => {

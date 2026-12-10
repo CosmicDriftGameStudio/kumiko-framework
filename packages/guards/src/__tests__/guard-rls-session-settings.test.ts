@@ -227,11 +227,19 @@ describe("RLS-Session-Settings Guard: migration hazards", () => {
       "SELECT * FROM kumiko_events;",
       "-- DELETE FROM kumiko_events;",
       "/* TRUNCATE kumiko_snapshots */ SELECT 1;",
-      "UPDATE kumiko_events_archive SET a = 1;",
-      "INSERT INTO read_orders (id) VALUES (1);",
+      "UPDATE store_orders SET a = 1;",
       "CREATE INDEX events_idx ON kumiko_events (aggregate_id);",
+      "SELECT * FROM read_orders FOR UPDATE;",
+      "INSERT INTO store_x SELECT * FROM read_orders ON CONFLICT (id) DO UPDATE SET a = 1;",
+      'UPDATE "_kumiko_migrations" SET a = 1;',
     ].join("\n");
     expect(messagesOf(sql)).toEqual([]);
+  });
+
+  test("leaves DML on read_* and other kumiko_* tables to the Migration-DML Guard", () => {
+    expect(
+      messagesOf("UPDATE read_orders SET a = 1;\nDELETE FROM kumiko_pending_rebuilds;"),
+    ).toEqual([]);
   });
 
   test("flags DISABLE / NO FORCE ROW LEVEL SECURITY and DROP POLICY the file does not undo", () => {

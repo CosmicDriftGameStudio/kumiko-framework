@@ -341,6 +341,77 @@ describe("kumiko-pre-push", () => {
     });
   });
 
+  describe("standalone clone runs the guards when the repo declares them", () => {
+    function writeStandaloneWithGuards(dir: string, guardsExitCode: number | undefined): string {
+      writeStandaloneRepo(dir);
+      writeFileSync(
+        join(dir, "package.json"),
+        JSON.stringify({
+          name: "standalone",
+          scripts: { test: "sh fixture-test.sh" },
+          devDependencies: { "@cosmicdrift/kumiko-guards": "1.0.0" },
+        }),
+      );
+      if (guardsExitCode !== undefined) {
+        writeUntrackedExecutable(
+          dir,
+          "node_modules/.bin/kumiko-guards",
+          [
+            "#!/usr/bin/env sh",
+            'echo "$*" >> "$PWD/kumiko-guards.log"',
+            `exit ${guardsExitCode}`,
+            "",
+          ].join("\n"),
+        );
+      }
+      return join(dir, "kumiko-guards.log");
+    }
+
+    test("guards and checks run after the tests", () => {
+      const standaloneDir = join(tmp, "standalone-guards");
+      const guardsLog = writeStandaloneWithGuards(standaloneDir, 0);
+
+      const { exitCode } = runHook(standaloneDir, tmp);
+
+      expect(exitCode).toBe(0);
+      expect(readFileSync(join(standaloneDir, "marker-a.txt"), "utf-8")).toContain("MARKER_A");
+      expect(readFileSync(guardsLog, "utf-8").trim().split("\n").sort()).toEqual([
+        "checks",
+        "guards",
+      ]);
+    });
+
+    test("a failing guard refuses the push", () => {
+      const standaloneDir = join(tmp, "standalone-guards-fail");
+      writeStandaloneWithGuards(standaloneDir, 1);
+
+      const { output, exitCode } = runHook(standaloneDir, tmp);
+
+      expect(exitCode).toBe(1);
+      expect(output).toContain("[pre-push] guard check failed:");
+    });
+
+    test("a declared but unresolvable guards bin refuses the push", () => {
+      const standaloneDir = join(tmp, "standalone-guards-missing");
+      writeStandaloneWithGuards(standaloneDir, undefined);
+
+      const { output, exitCode } = runHook(standaloneDir, tmp);
+
+      expect(exitCode).toBe(1);
+      expect(output).toContain("FATAL: kumiko-guards: not resolvable in worktree/parent");
+    });
+
+    test("a repo without the guards dependency skips them", () => {
+      const standaloneDir = join(tmp, "standalone-no-guards");
+      writeStandaloneRepo(standaloneDir);
+
+      const { output, exitCode } = runHook(standaloneDir, tmp);
+
+      expect(exitCode).toBe(0);
+      expect(output).toContain("kumiko-guards: not a dependency of this repo, skipped");
+    });
+  });
+
   describe("standalone clone without a usable test script refuses the push", () => {
     test("package.json without scripts.test", () => {
       const standaloneDir = join(tmp, "standalone-no-test-script");

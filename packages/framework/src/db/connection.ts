@@ -114,7 +114,12 @@ export function createDbConnection({
     const sibling = new Bun.SQL(url, {
       ...sqlOptions,
       max: 4,
-      connection: { ...sqlOptions.connection, statement_timeout: 0 },
+      // A lock transaction idles while its work runs on another connection, so the idle limit is lifted too.
+      connection: {
+        ...sqlOptions.connection,
+        statement_timeout: 0,
+        idle_in_transaction_session_timeout: 0,
+      },
     });
     openSiblings.add(sibling);
     return {
