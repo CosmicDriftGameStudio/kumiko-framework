@@ -97,6 +97,42 @@ function ListBody({ rows }: { readonly rows: readonly { id: string; status: stri
   );
 }
 
+describe("empty state create button", () => {
+  function renderEmpty(createInToolbar: boolean | undefined) {
+    render(
+      <PrimitivesProvider value={primitives}>
+        {composeEmptyState({
+          Button: primitives.Button,
+          emptyState: undefined,
+          onCreate: () => {},
+          emptyContent: { title: "Keine Einheiten", description: "Lege die erste an." },
+          narrowed: false,
+          namedFilterEmpty: undefined,
+          defaultFilterActive: false,
+          onShowAll: undefined,
+          translate: (key) => key,
+          createInPageHeader: false,
+          ...(createInToolbar !== undefined && { createInToolbar }),
+          effectiveCreateLabel: "Neu",
+          createIcon: "plus",
+        })}
+      </PrimitivesProvider>,
+    );
+  }
+
+  test("is shown by default", () => {
+    renderEmpty(undefined);
+    expect(screen.getByTestId("render-list-empty-create").textContent).toBe("Neu");
+  });
+
+  test("is left out when the toolbar offers the same action, the texts stay", () => {
+    renderEmpty(true);
+    expect(screen.queryByTestId("render-list-empty-create")).toBeNull();
+    screen.getByText("Keine Einheiten");
+    screen.getByText("Lege die erste an.");
+  });
+});
+
 describe("empty state Show all with default filters", () => {
   test("Show all lists the rows the defaults hid", () => {
     render(

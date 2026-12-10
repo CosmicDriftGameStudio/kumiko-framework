@@ -18,6 +18,8 @@ export type FieldGroupCell = {
   readonly position: GroupPosition;
   /** The whole run this cell belongs to, in field order; its last member draws the notes under it. */
   readonly run: readonly GroupEntry[];
+  /** Every row of the grid has its own hint: the card holds them as subtitles of their rows, none stands under it. */
+  readonly hintsInRows: boolean;
   readonly report: (entry: GroupEntry) => void;
   readonly forget: (id: string) => void;
 };
@@ -62,9 +64,15 @@ export function FieldGroupStack({
     );
   }, []);
   const byCell = new Map(Object.values(entries).map((entry) => [entry.cellIndex, entry]));
-  // A hint belongs to its own row, so that row ends the card: the note under a card never mixes two rows.
+  const entryList = Object.values(entries);
+  const everyRowHinted =
+    entryList.length > 1 && entryList.every((entry) => entry.hint !== undefined);
+  // A lone hint belongs to its own row, so that row ends the card: the note under a card never mixes two
+  // rows. When every row has one, they all sit in their rows and the card stays whole.
   const joinsNext = (index: number): boolean =>
-    byCell.has(index + 1) && byCell.get(index)?.hint === undefined && byCell.has(index);
+    byCell.has(index + 1) &&
+    byCell.has(index) &&
+    (everyRowHinted || byCell.get(index)?.hint === undefined);
   const runAround = (index: number): readonly GroupEntry[] => {
     let start = index;
     while (joinsNext(start - 1)) start -= 1;
@@ -85,6 +93,7 @@ export function FieldGroupStack({
           cellIndex: index,
           position,
           run: position === "alone" ? [] : runAround(index),
+          hintsInRows: everyRowHinted && position !== "alone",
           report,
           forget,
         };

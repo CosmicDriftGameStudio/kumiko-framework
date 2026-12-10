@@ -797,6 +797,33 @@ describe("validateBoot — dashboard timeRange, scope and new panel fields", () 
     ).not.toThrow();
   });
 
+  test("dashboard/stat-icon-key-invalid on a list and a stat-group panel", () => {
+    const iconKey = "no-such-icon" as never;
+    const list = {
+      kind: "list" as const,
+      id: "recent",
+      label: "demo:dashboard:panel:latest",
+      query: "demo:query:incident:latest",
+      columns: ["title"],
+    };
+    expect(() => validateBoot([dashboardFeature([{ ...list, iconKey }])])).toThrow(
+      /list "recent" has iconKey "no-such-icon"/,
+    );
+    expect(() =>
+      validateBoot([
+        dashboardFeature([{ kind: "stat-group", id: "kpis", iconKey, stats: [STAT_PANEL] }]),
+      ]),
+    ).toThrow(/stat-group "kpis" has iconKey "no-such-icon"/);
+    expect(() => validateBoot([dashboardFeature([{ ...list, iconKey: "mail" }])])).not.toThrow();
+    expect(() =>
+      validateBoot([
+        dashboardFeature([
+          { kind: "stat-group", id: "kpis", iconKey: "calendar", stats: [STAT_PANEL] },
+        ]),
+      ]),
+    ).not.toThrow();
+  });
+
   test("rejects scrollable on every chart kind except stacked-area", () => {
     for (const chart of ["timeseries", "stacked-bars", "segment-bars"] as const) {
       const feature = dashboardFeature([

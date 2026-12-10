@@ -137,6 +137,7 @@ type EmptyStateModel = {
   readonly onShowAll: (() => void) | undefined;
   readonly translate: Translate;
   readonly createInPageHeader: boolean;
+  readonly createInToolbar?: boolean;
   readonly effectiveCreateLabel: string;
   readonly createIcon: IconKey;
 };
@@ -157,6 +158,7 @@ export function composeEmptyState(model: EmptyStateModel): ReactNode {
     onShowAll,
     translate,
     createInPageHeader,
+    createInToolbar = false,
     effectiveCreateLabel,
     createIcon,
   } = model;
@@ -171,7 +173,11 @@ export function composeEmptyState(model: EmptyStateModel): ReactNode {
         {...(onShowAll !== undefined && { onShowAll })}
         translate={translate}
         createButton={
-          onCreate !== undefined && !narrowed && !defaultFilterActive && !createInPageHeader ? (
+          onCreate !== undefined &&
+          !narrowed &&
+          !defaultFilterActive &&
+          !createInPageHeader &&
+          !createInToolbar ? (
             <Button
               variant="primary"
               icon={createIcon}

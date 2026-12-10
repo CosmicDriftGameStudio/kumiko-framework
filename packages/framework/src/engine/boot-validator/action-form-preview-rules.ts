@@ -43,6 +43,11 @@ export const ACTION_FORM_PREVIEW_RULES = {
       "preview.list columns that become the phone card title take no emphasize or hideZeroOnCard.",
     fix: "Move the option to a later column, or drop it from the card title column (the first text column).",
   },
+  selectColumnOptions: {
+    id: "action-form-preview/select-column-options",
+    summary: 'A preview.list column of type "select" lists its options, and only it does.',
+    fix: "Give the select column options: [{ value, label }], or set another type, or drop options.",
+  },
   emptyTextBlank: {
     id: "action-form-preview/empty-text-blank",
     summary: "preview.list.emptyText is a non-empty text or false.",

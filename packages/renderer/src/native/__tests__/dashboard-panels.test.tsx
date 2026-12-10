@@ -1,0 +1,299 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import type {
+  DashboardPanelDefinition,
+  DashboardScreenDefinition,
+} from "@cosmicdrift/kumiko-framework/ui-types";
+import type { ReactElement } from "react";
+import { ExtensionSectionFallbackContext } from "../../app/extension-sections.tsx";
+import type { Dispatcher, DispatcherError } from "../../headless/index.ts";
+import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
+import { DispatcherProvider, type NavApi, NavProvider } from "../../index.ts";
+import {
+  cleanup,
+  createMockDispatcher,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "../../web/__tests__/test-utils.tsx";
+import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
+
+mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 20 });
+
+await import("../test-setup/react-native-web-alias.ts");
+const { NativeDashboardBody } = await import("../dashboard-body.tsx");
+const { createGapCollector } = await import("../gaps.ts");
+const { panelCellText } = await import("../dashboard-cells.ts");
+const { GapCollectorProvider, WebOnlySection } = await import("../placeholders.tsx");
+const { ScreenHeaderContext } = await import("../screen-header.ts");
+
+afterEach(cleanup);
+
+type Answer = { readonly isSuccess: true; readonly data: unknown } | { readonly isSuccess: false };
+
+const QUERY_ERROR: DispatcherError = {
+  code: "failed",
+  httpStatus: 500,
+  i18nKey: "error.failed",
+  message: "query failed",
+};
+
+function dispatcherAnswering(answers: Readonly<Record<string, Answer>>): Dispatcher {
+  return createMockDispatcher({
+    query: async (qn: string) => {
+      const answer = answers[qn];
+      return answer === undefined
+        ? { isSuccess: false, error: QUERY_ERROR }
+        : answer.isSuccess
+          ? answer
+          : { isSuccess: false, error: QUERY_ERROR };
+    },
+  });
+}
+
+function inDashboard(
+  panels: readonly DashboardPanelDefinition[],
+  options: {
+    readonly dispatcher?: Dispatcher;
+    readonly navigations?: unknown[];
+    readonly gaps?: ReturnType<typeof createGapCollector>;
+    readonly withFallback?: boolean;
+  } = {},
+): ReactElement {
+  const nav: NavApi = {
+    route: undefined,
+    navigate: (target) => {
+      options.navigations?.push(target);
+    },
+    replace: () => {},
+    hrefFor: () => "",
+    searchParams: {},
+    setSearchParams: () => {},
+  };
+  const screenDefinition: DashboardScreenDefinition = {
+    id: "panels",
+    type: "dashboard",
+    panels,
+  };
+  const body = (
+    <NativeDashboardBody
+      featureName="demo"
+      screen={screenDefinition}
+      translate={(key) => key}
+      asHome={false}
+    />
+  );
+  return (
+    <LocaleProvider resolver={createStaticLocaleResolver()}>
+      <NavProvider value={nav}>
+        <DispatcherProvider dispatcher={options.dispatcher ?? dispatcherAnswering({})}>
+          <GapCollectorProvider collector={options.gaps ?? createGapCollector()}>
+            <ScreenHeaderContext
+              value={{ setSpec: () => {}, enableLargeTitle: () => {}, setTitle: () => {} }}
+            >
+              {options.withFallback === true ? (
+                <ExtensionSectionFallbackContext value={WebOnlySection}>
+                  {body}
+                </ExtensionSectionFallbackContext>
+              ) : (
+                body
+              )}
+            </ScreenHeaderContext>
+          </GapCollectorProvider>
+        </DispatcherProvider>
+      </NavProvider>
+    </LocaleProvider>
+  );
+}
+
+const textPanel: DashboardPanelDefinition = {
+  kind: "text",
+  id: "tips",
+  query: "demo:query:tips",
+  blocks: [{ kind: "paragraph", text: "Declared tip" }],
+};
+
+describe("text panel with a query", () => {
+  test("draws the blocks the query answers instead of the declared ones", async () => {
+    render(
+      inDashboard([textPanel], {
+        dispatcher: dispatcherAnswering({
+          "demo:query:tips": {
+            isSuccess: true,
+            data: {
+              blocks: [
+                { kind: "heading", text: "Fresh" },
+                { kind: "paragraph", text: "Queried tip" },
+                { kind: "paragraph" },
+                { kind: "unknown", text: "dropped" },
+              ],
+            },
+          },
+        }),
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("dashboard-panel-tips").textContent).toContain("Queried tip"),
+    );
+    const text = screen.getByTestId("dashboard-panel-tips").textContent;
+    expect(text).toContain("Fresh");
+    expect(text).not.toContain("Declared tip");
+    expect(text).not.toContain("dropped");
+  });
+
+  test("keeps the declared blocks when the query answers no block", async () => {
+    render(
+      inDashboard([textPanel], {
+        dispatcher: dispatcherAnswering({
+          "demo:query:tips": { isSuccess: true, data: { blocks: [] } },
+        }),
+      }),
+    );
+    expect(screen.getByTestId("dashboard-panel-tips").textContent).toContain("Declared tip");
+  });
+
+  test("keeps the declared blocks when the query fails", async () => {
+    render(inDashboard([textPanel], { dispatcher: dispatcherAnswering({}) }));
+    expect(screen.getByTestId("dashboard-panel-tips").textContent).toContain("Declared tip");
+  });
+});
+
+describe("screen panel", () => {
+  test("is a row that opens the screen", async () => {
+    const navigations: unknown[] = [];
+    render(
+      inDashboard(
+        [{ kind: "screen", id: "profile", screen: "demo:screen:profile", label: "Profile" }],
+        { navigations },
+      ),
+    );
+    const row = screen.getByTestId("dashboard-panel-profile");
+    expect(row.textContent).toContain("Profile");
+    fireEvent.click(row);
+    expect(navigations).toEqual([{ screenId: "profile" }]);
+  });
+});
+
+describe("custom panel without a native component", () => {
+  const custom: DashboardPanelDefinition = {
+    kind: "custom",
+    id: "new-entry",
+    component: { react: { __component: "NotRegisteredHere" } },
+  };
+
+  test("draws nothing and reports the gap", () => {
+    const gaps = createGapCollector();
+    render(inDashboard([custom], { gaps, withFallback: true }));
+    expect(screen.queryByTestId("dashboard-panel-new-entry")).toBeNull();
+    expect(screen.queryByTestId("placeholder-dashboard-custom")).toBeNull();
+    expect(gaps.names()).toContain("dashboard-custom");
+  });
+
+  test("shows the native hint as a note", () => {
+    render(
+      inDashboard(
+        [{ ...custom, component: { react: { __component: "X" }, native: { hint: "demo.hint" } } }],
+        { withFallback: true },
+      ),
+    );
+    expect(screen.getByText("demo.hint").textContent).toBe("demo.hint");
+  });
+});
+
+describe("iconKey on list and stat-group panels", () => {
+  test("a list panel and a stat-group draw the symbol left of the heading", async () => {
+    render(
+      inDashboard(
+        [
+          {
+            kind: "list",
+            id: "mails",
+            label: "Mails",
+            query: "demo:query:mails",
+            columns: ["subject"],
+            iconKey: "mail",
+          },
+          {
+            kind: "stat-group",
+            id: "kpis",
+            label: "Figures",
+            iconKey: "calendar",
+            stats: [{ kind: "stat", id: "n", label: "N", query: "demo:query:n", valueField: "v" }],
+          },
+        ],
+        {
+          dispatcher: dispatcherAnswering({
+            "demo:query:mails": { isSuccess: true, data: { rows: [{ id: "1", subject: "Hi" }] } },
+            "demo:query:n": { isSuccess: true, data: { v: 1 } },
+          }),
+        },
+      ),
+    );
+    const mails = await waitFor(() => screen.getByTestId("dashboard-panel-mails"));
+    expect(mails.textContent).toContain("Hi");
+    expect(screen.getAllByTestId("group-heading-icon-row")).toHaveLength(2);
+  });
+});
+
+describe("stat tiles", () => {
+  const statPanel = (count: number): DashboardPanelDefinition => ({
+    kind: "stat-group",
+    id: "tiles",
+    stats: Array.from({ length: count }, (_, i) => ({
+      kind: "stat" as const,
+      id: `s${i}`,
+      label: `Label ${i}`,
+      query: `demo:query:s${i}`,
+      valueField: "count",
+    })),
+  });
+  const answersFor = (count: number): Readonly<Record<string, Answer>> =>
+    Object.fromEntries(
+      Array.from({ length: count }, (_, i) => [
+        `demo:query:s${i}`,
+        { isSuccess: true as const, data: { count: 40 + i } },
+      ]),
+    );
+
+  test("the figure and the label both start at the left edge", async () => {
+    render(inDashboard([statPanel(2)], { dispatcher: dispatcherAnswering(answersFor(2)) }));
+    const tile = await waitFor(() => screen.getByTestId("dashboard-stat-s0"));
+    await waitFor(() => expect(tile.textContent).toContain("40"));
+    const figure = screen.getByText("40");
+    expect(getComputedStyle(figure).textAlign).toBe("left");
+    expect(getComputedStyle(figure.parentElement as Element).justifyContent).toBe("flex-start");
+  });
+
+  test("a tile alone in its row takes the whole width, paired tiles half", async () => {
+    render(inDashboard([statPanel(3)], { dispatcher: dispatcherAnswering(answersFor(3)) }));
+    const cellOf = (id: string): HTMLElement | null =>
+      screen.getByTestId(id).closest<HTMLElement>("[data-testid='dashboard-stat-grid'] > div");
+    await waitFor(() =>
+      expect(screen.getByTestId("dashboard-stat-s2").textContent).toContain("42"),
+    );
+    expect(cellOf("dashboard-stat-s0")?.style.width).toBe("50%");
+    expect(cellOf("dashboard-stat-s1")?.style.width).toBe("50%");
+    expect(cellOf("dashboard-stat-s2")?.style.width).toBe("100%");
+  });
+});
+
+describe("status cell of a list panel", () => {
+  const labels: Readonly<Record<string, string>> = {
+    "demo:status:resolved": "Behoben",
+    "demo:status:done": "Erledigt",
+  };
+  const translate = (key: string): string => labels[key] ?? key;
+  const column = {
+    field: "status",
+    renderer: { format: "enumOption", keyPrefix: "demo:status:" },
+  } as const;
+
+  test("shows the translated option instead of the stored value", () => {
+    expect(panelCellText(column, { status: "resolved" }, "de", translate)).toBe("Behoben");
+    expect(panelCellText(column, { status: "done" }, "de", translate)).toBe("Erledigt");
+  });
+
+  test("keeps the stored value of an option without a label", () => {
+    expect(panelCellText(column, { status: "parked" }, "de", translate)).toBe("parked");
+  });
+});

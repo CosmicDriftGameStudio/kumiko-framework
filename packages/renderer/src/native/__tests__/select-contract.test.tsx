@@ -72,6 +72,16 @@ describe("Select native", () => {
     expect(field.textContent).toContain("Alpha");
   });
 
+  test("an empty select shows the custom emptyLabel instead of None, and offers it to clear", async () => {
+    const user = userEvent.setup();
+    render(<SelectHarness initial="a" emptyLabel="Kein Plan" />);
+    await user.click(screen.getByRole("combobox", { name: "Status" }));
+    await user.click(screen.getByRole("option", { name: "Kein Plan" }));
+    const field = screen.getByRole("combobox", { name: "Status" });
+    expect(field.textContent).toContain("Kein Plan");
+    expect(field.textContent).not.toContain("None");
+  });
+
   test("tapping opens the list; choosing reports the value and closes", async () => {
     const user = userEvent.setup();
     const onChange = mock((_next: string) => {});

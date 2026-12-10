@@ -198,6 +198,7 @@ export const connectorConfirmScreen: ActionFormScreenDefinition = {
 export const connectorFilesScreen: CustomScreenDefinition = {
   id: ConnectorScreens.files,
   type: "custom",
+  native: "web-only",
   renderer: { react: { __component: ConnectorScreens.files } },
   description:
     "The files the connectors delivered as a folder tree: breadcrumb, folders with file count and size, the files of the open folder, storage used against the quota, and delete for files and folders.",

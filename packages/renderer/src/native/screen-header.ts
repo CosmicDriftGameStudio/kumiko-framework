@@ -23,11 +23,19 @@ export function pageLookOptions(background: string): NativeStackNavigationOption
   };
 }
 
+// The system cuts a large title off instead of shrinking it; German compounds run past a phone's width.
+const LONG_TITLE_LENGTH = 20;
+const LONG_TITLE_STYLE = { fontSize: 28, fontWeight: "bold" } as const;
+
 /**
  * The system's large title in the navigation bar. An explicit header background makes the large title invisible
  * (native-stack leaves the bar transparent only without one), so the page look's colour is dropped here and the
  * transparent bar shows the page background.
  */
-export function largeTitleOptions(): NativeStackNavigationOptions {
-  return { headerLargeTitleEnabled: true, headerStyle: {} };
+export function largeTitleOptions(title = ""): NativeStackNavigationOptions {
+  return {
+    headerLargeTitleEnabled: true,
+    headerStyle: {},
+    ...(title.length > LONG_TITLE_LENGTH && { headerLargeTitleStyle: LONG_TITLE_STYLE }),
+  };
 }

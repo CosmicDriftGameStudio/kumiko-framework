@@ -57,6 +57,8 @@ const apexTranslations: TranslationsByLocale = {
     "userDataRights.privacyCenter.field.status.option.deleted": "Deleted",
 
     "userDataRights.privacyCenter.export.title": "Export your data (Art. 20)",
+    "userDataRights.privacyCenter.export.nativeHint":
+      "You request and download your data export on the web.",
     "userDataRights.privacyCenter.export.intro":
       "Request a copy of your data. It is prepared in the background; once ready you can download it here.",
     "userDataRights.privacyCenter.export.request": "Request data export",

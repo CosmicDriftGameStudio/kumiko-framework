@@ -10,8 +10,8 @@ import { useStatBoard } from "./dashboard-stat-board.tsx";
 import { SYMBOL_ON_FILL } from "./dashboard-stat-tiles.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
-import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
-import { toneFill } from "./tone-colors.ts";
+import { createThemedStyles, useThemedStyles } from "./theme.tsx";
+import { toneCardFill } from "./tone-colors.ts";
 
 const statusStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
@@ -27,7 +27,7 @@ const statusStyles = createThemedStyles((colors) => {
     },
     text: { flex: 1, gap: 2 },
     headline: { fontSize: 19, fontWeight: "700", color: SYMBOL_ON_FILL, ...font },
-    asOf: { fontSize: 13, color: SYMBOL_ON_FILL, opacity: 0.85, ...font },
+    asOf: { fontSize: 13, color: SYMBOL_ON_FILL, ...font },
   });
 });
 
@@ -38,7 +38,6 @@ export function HomeStatusCard({
   readonly stats: readonly DashboardStatPanel[];
 }): ReactNode {
   const styles = useThemedStyles(statusStyles);
-  const theme = useNativeTheme();
   const t = useTranslation();
   const nav = useNav();
   const formats = useNativeDashboardFormats();
@@ -63,7 +62,7 @@ export function HomeStatusCard({
   const card = (
     <View
       testID="dashboard-home-status"
-      style={[styles.card, { backgroundColor: toneFill(theme, status.tone) }]}
+      style={[styles.card, { backgroundColor: toneCardFill(status.tone) }]}
     >
       <ControlSymbol
         name={status.tone === "ok" ? "check-circle" : "alert-triangle"}

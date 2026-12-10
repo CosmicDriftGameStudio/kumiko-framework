@@ -1,5 +1,6 @@
 import { type ReactNode, useContext, useState } from "react";
 import { Platform } from "react-native";
+import { withEmptyOption } from "../headless/with-empty-option.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { InputProps } from "../primitives.tsx";
 import { AndroidChoiceDialog } from "./android-dialog.tsx";
@@ -19,22 +20,72 @@ const ANDROID_DIALOG_MAX_OPTIONS = 5;
 
 type SelectProps = Extract<InputProps, { kind: "select" }>;
 
+function ChoiceOverlay({
+  open,
+  title,
+  options,
+  isSelected,
+  onPick,
+  onClose,
+  children,
+}: {
+  readonly open: boolean;
+  readonly title: string;
+  readonly options: readonly ChoiceOption[];
+  readonly isSelected: (option: ChoiceOption) => boolean;
+  readonly onPick: (option: ChoiceOption) => void;
+  readonly onClose: () => void;
+  readonly children: ReactNode;
+}): ReactNode {
+  if (Platform.OS !== "android") {
+    return (
+      /* ponytail: the picker is a second sheet, not a page pushed inside the same sheet; rebuild once sheets get their own stack */
+      <NativeSheet visible={open} title={title} onClose={onClose} dismiss="back">
+        {children}
+      </NativeSheet>
+    );
+  }
+  if (options.length <= ANDROID_DIALOG_MAX_OPTIONS) {
+    return (
+      <AndroidChoiceDialog
+        visible={open}
+        title={title}
+        options={options}
+        isSelected={isSelected}
+        onPick={onPick}
+        onClose={onClose}
+      />
+    );
+  }
+  return (
+    <AndroidPage visible={open} title={title} onClose={onClose}>
+      {children}
+    </AndroidPage>
+  );
+}
+
 export function NativeSelectInput(props: SelectProps): ReactNode {
   const t = useTranslation();
   const fieldLabel = useContext(FieldLabelContext);
   const presentSheet = useContext(ActionSheetPresenterContext);
   const { Menu } = useSystemControls();
   const [open, setOpen] = useState(false);
-  const options = toChoiceOptions(props.options);
+  const options: readonly ChoiceOption[] = withEmptyOption(
+    toChoiceOptions(props.options),
+    props.emptyLabel,
+    props.required,
+  );
   const current = options.find((option) => option.value === props.value);
+  const showsEmpty =
+    current === undefined || (current.value === "" && props.emptyLabel !== undefined);
   const opensMenu =
     Platform.OS !== "android" && Menu !== undefined && options.length <= SYSTEM_SHEET_MAX_OPTIONS;
   const field = (
     <ChoiceField
       opensMenu={opensMenu}
       id={props.id}
-      text={current?.label ?? t("kumiko.field.none")}
-      showsPlaceholder={current === undefined}
+      text={showsEmpty ? (props.emptyLabel ?? t("kumiko.field.none")) : current.label}
+      showsPlaceholder={showsEmpty}
       disabled={props.disabled}
       hasError={props.hasError}
       open={open}
@@ -84,30 +135,16 @@ export function NativeSelectInput(props: SelectProps): ReactNode {
       ) : (
         field
       )}
-      {Platform.OS === "android" && options.length <= ANDROID_DIALOG_MAX_OPTIONS ? (
-        <AndroidChoiceDialog
-          visible={open}
-          title={fieldLabel ?? ""}
-          options={options}
-          isSelected={(option) => option.value === props.value}
-          onPick={pick}
-          onClose={() => setOpen(false)}
-        />
-      ) : Platform.OS === "android" ? (
-        <AndroidPage visible={open} title={fieldLabel ?? ""} onClose={() => setOpen(false)}>
-          {choices}
-        </AndroidPage>
-      ) : (
-        /* ponytail: the picker is a second sheet, not a page pushed inside the same sheet; rebuild once sheets get their own stack */
-        <NativeSheet
-          visible={open}
-          title={fieldLabel ?? ""}
-          onClose={() => setOpen(false)}
-          dismiss="back"
-        >
-          {choices}
-        </NativeSheet>
-      )}
+      <ChoiceOverlay
+        open={open}
+        title={fieldLabel ?? ""}
+        options={options}
+        isSelected={(option) => option.value === props.value}
+        onPick={pick}
+        onClose={() => setOpen(false)}
+      >
+        {choices}
+      </ChoiceOverlay>
     </>
   );
 }

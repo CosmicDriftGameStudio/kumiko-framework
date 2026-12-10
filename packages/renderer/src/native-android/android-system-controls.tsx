@@ -1,12 +1,14 @@
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { DateTimePickerAndroid } from "@react-native-community/datetimepicker";
-import { type ComponentProps, type ReactNode, useEffect, useRef } from "react";
+import { type ComponentProps, type ReactNode, useCallback, useEffect, useRef } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import ReanimatedSwipeable, {
   type SwipeableMethods,
 } from "react-native-gesture-handler/ReanimatedSwipeable";
 import HapticFeedback from "react-native-haptic-feedback";
+import { useAnimatedReaction } from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
 import { cachedDateTimeFormat } from "../headless/format/number-format-cache.ts";
 import { formatTypedDateTime } from "../native/date-time-value.ts";
 import { useFieldChrome } from "../native/field-row.tsx";
@@ -56,6 +58,8 @@ const HAPTIC_TYPE: Readonly<Record<SystemHapticKind, "notificationSuccess" | "im
   success: "notificationSuccess",
   impact: "impactMedium",
 };
+
+const impactHaptic = (): void => HapticFeedback.trigger(HAPTIC_TYPE.impact);
 
 // The system picker speaks JS Date; only local parts cross over, so the day never shifts with the UTC offset.
 function toSystemDate(value: Temporal.PlainDateTime): Date {
@@ -125,6 +129,22 @@ function AndroidDateTimePicker(props: DateTimePickerControlProps): ReactNode {
   );
 }
 
+/** Renders nothing; reacts on the UI thread, where the drag value changes, and gives one impact per crossing. */
+function SwipeTriggerHaptic({
+  translation,
+}: {
+  readonly translation: { readonly value: number };
+}): ReactNode {
+  const impact = useCallback(() => impactHaptic(), []);
+  useAnimatedReaction(
+    () => Math.abs(translation.value) >= SWIPE_TRIGGER_DISTANCE,
+    (beyond, was) => {
+      if (beyond && !was) scheduleOnRN(impact);
+    },
+  );
+  return null;
+}
+
 /** A swipe to the left past the threshold runs the one action; there is no revealed capsule to tap. */
 function AndroidSwipeRow({
   actions,
@@ -145,8 +165,11 @@ function AndroidSwipeRow({
       overshootRight={false}
       rightThreshold={SWIPE_TRIGGER_DISTANCE}
       childrenContainerStyle={{ backgroundColor: fill.rest }}
-      renderRightActions={() => (
-        <View style={[styles.swipeBackdrop, { backgroundColor: action.fill }]}>{action.icon}</View>
+      renderRightActions={(_progress, translation) => (
+        <View style={[styles.swipeBackdrop, { backgroundColor: action.fill }]}>
+          <SwipeTriggerHaptic translation={translation} />
+          {action.icon}
+        </View>
       )}
       onSwipeableOpen={() => {
         swipeable.current?.close();

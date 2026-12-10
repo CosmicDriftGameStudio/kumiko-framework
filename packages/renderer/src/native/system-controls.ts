@@ -56,6 +56,21 @@ export type DeviceFileToOpen = {
   readonly mimeType?: string;
 };
 
+export type NativeAudioPlayerState = {
+  readonly playing: boolean;
+  /** Undefined until the audio has loaded far enough to know its length. */
+  readonly durationSeconds: number | undefined;
+};
+
+/** One audio file ready to play. `release` frees the device player; the object is unusable after. */
+export type NativeAudioPlayer = {
+  readonly play: () => void;
+  readonly pause: () => void;
+  /** Calls the listener at once with the current state and then on every change. Returns the unsubscribe. */
+  readonly subscribe: (listener: (state: NativeAudioPlayerState) => void) => () => void;
+  readonly release: () => void;
+};
+
 /** A running voice recording. Exactly one of `stop` or `cancel` ends it. */
 export type NativeAudioRecording = {
   /** Current input level, 0 (silence) to 1. */
@@ -167,6 +182,11 @@ export type NativeSystemControls = {
   readonly openFile?: (file: DeviceFileToOpen) => Promise<void>;
   /** Undefined means the microphone was denied. */
   readonly startAudioRecording?: () => Promise<NativeAudioRecording | undefined>;
+  /** Prepares playback of an audio file behind a URL; a finished file is back at its start. Without it the file row has no play button. */
+  readonly createAudioPlayer?: (source: {
+    readonly url: string;
+    readonly headers: Record<string, string>;
+  }) => NativeAudioPlayer;
   /** Keychain-like storage for the session token. Without it the session lives in memory only. */
   readonly secureStorage?: NativeSecureStorage;
   readonly push?: NativePush;

@@ -39,6 +39,56 @@ function mixHex(from, to, share) {
   return `#${channels.join("")}`;
 }
 
+// Same rule and values as accentOverride in packages/renderer/src/native/app-theme.ts, for Android.
+const MIN_BRAND_CHANNEL_SPREAD = 32;
+const WHITE = "#ffffff";
+const DARK_INK = "#1a1c1e";
+const ANDROID_ACCENT = {
+  light: { primary: "#0B57D0", onPrimary: WHITE },
+  dark: { primary: "#A8C7FA", onPrimary: "#062E6F" },
+};
+
+function relativeLuminance(color) {
+  const match = SIX_DIGIT_HEX.exec(color);
+  if (match === null) return undefined;
+  const [red, green, blue] = [1, 2, 3].map((index) => {
+    const share = Number.parseInt(match[index], 16) / 255;
+    return share <= 0.03928 ? share / 12.92 : ((share + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
+function contrastRatio(first, second) {
+  return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
+}
+
+function readableInkOn(color) {
+  const luminance = relativeLuminance(color);
+  const darkInk = relativeLuminance(DARK_INK);
+  if (luminance === undefined) return WHITE;
+  return contrastRatio(luminance, 1) >= contrastRatio(luminance, darkInk) ? WHITE : DARK_INK;
+}
+
+function isBrandColor(color) {
+  const match = SIX_DIGIT_HEX.exec(color);
+  if (match === null) return true;
+  const channels = [1, 2, 3].map((index) => Number.parseInt(match[index], 16));
+  return Math.max(...channels) - Math.min(...channels) >= MIN_BRAND_CHANNEL_SPREAD;
+}
+
+// The app's tint, else a brand-coloured primary as it is, else the Material system blue.
+function resolveAccent(tokens, mode, primary, onPrimary) {
+  const tint = tokenColor(tokens, mode, "tint");
+  if (tint !== undefined) {
+    return { primary: tint, onPrimary: tokenColor(tokens, mode, "tintFg") ?? readableInkOn(tint) };
+  }
+  const brand = ["light", "dark"].some((candidate) => {
+    const value = tokenColor(tokens, candidate, "primary");
+    return value !== undefined && isBrandColor(value);
+  });
+  return brand ? { primary, onPrimary } : ANDROID_ACCENT[mode];
+}
+
 function deriveColorRoles({ primary, background, foreground }) {
   const roles = {
     colorPrimaryContainer: mixHex(background, primary, SHARES.primaryContainer),
@@ -68,8 +118,12 @@ function tokenColor(tokens, mode, key) {
 
 // Roles become colour resources so values-night can swap them; theme items with literal hex would stay light in dark mode.
 function colorRolesForMode(mode, tokens = readAppTokens()) {
-  const primary = tokenColor(tokens, mode, "primary");
-  const onPrimary = tokenColor(tokens, mode, "primaryFg");
+  const tokenPrimary = tokenColor(tokens, mode, "primary");
+  const tokenOnPrimary = tokenColor(tokens, mode, "primaryFg");
+  const hasAccent = tokenPrimary !== undefined || tokenColor(tokens, mode, "tint") !== undefined;
+  const { primary, onPrimary } = hasAccent
+    ? resolveAccent(tokens, mode, tokenPrimary, tokenOnPrimary)
+    : { primary: undefined, onPrimary: tokenOnPrimary };
   const background = tokenColor(tokens, mode, "bg");
   const foreground = tokenColor(tokens, mode, "fg");
   const roles =

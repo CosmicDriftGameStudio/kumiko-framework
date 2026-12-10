@@ -4,6 +4,7 @@ import type { CardProps } from "../primitives.tsx";
 import { asText, isRenderedNode, useIsWideLayout } from "./layout-helpers.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { ReportGap } from "./placeholders.tsx";
+import { androidSectionHeading, sectionHeadingStyle } from "./section-heading.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 const CARD_PADDING = 16;
@@ -52,6 +53,7 @@ const cardStyles = createThemedStyles((colors) => {
       color: colors.mutedForeground,
       ...headingFont,
     },
+    titleLabelAndroid: androidSectionHeading(colors),
     subtitle: { fontSize: 14, color: colors.mutedForeground, ...font },
     footer: {
       flexDirection: "row",
@@ -85,7 +87,10 @@ function DefaultCardHeader({
   const { title, subtitle, headerActions, headerContent } = slots;
   const inline = options?.headerLayout === "inline";
   const hasTitleRow = showTitle || subtitle !== undefined || headerActions !== undefined;
-  const titleStyle = options?.titleStyle === "label" ? styles.titleLabel : styles.titleHeading;
+  const titleStyle =
+    options?.titleStyle === "label"
+      ? sectionHeadingStyle(styles.titleLabel, styles.titleLabelAndroid)
+      : styles.titleHeading;
   return (
     <View
       style={[

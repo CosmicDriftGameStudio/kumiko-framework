@@ -22,6 +22,7 @@ import {
   usePrimitives,
   useUserRoles,
 } from "../../index.ts";
+import { Icon as NavKeyIcon } from "../icons.tsx";
 import { ListFootnote } from "../primitives/data-table/list-footnote.tsx";
 import { CountPill } from "../primitives/data-table-cell.tsx";
 import { useIsBelowSmViewport } from "../primitives/use-narrow-viewport.ts";
@@ -159,6 +160,62 @@ function isNumericColumn(column: ReturnType<typeof normalizeListColumn>): boolea
   return column.valueType !== undefined;
 }
 
+function useFirstLineText(
+  panel: DashboardListPanel,
+  rows: readonly Record<string, unknown>[],
+  translate: Translate,
+): string | undefined {
+  const firstRow = rows[0];
+  const columns = panel.columns.map((column) => normalizeListColumn(column));
+  const lineField =
+    panel.narrow?.field ??
+    columns.find(
+      (column) => column.display === undefined && typeof firstRow?.[column.field] === "string",
+    )?.field;
+  const formats = useDashboardFormats();
+  const locale = useLocale().locale();
+  const lineColumn = columns.find((column) => column.field === lineField);
+  if (lineField === undefined || firstRow === undefined) return undefined;
+  return dashboardListCellText(
+    lineColumn === undefined
+      ? {}
+      : { ...lineColumn, ...formatSpecCell(lineColumn, locale, translate) },
+    firstRow,
+    lineField,
+    formats,
+    translate,
+  );
+}
+
+function ListLineIcon({
+  panel,
+  screenId,
+  screenParams,
+}: {
+  readonly panel: DashboardListPanel;
+  readonly screenId: string;
+  readonly screenParams: ScreenParams;
+}): ReactNode {
+  const Icon = useExtensionSectionComponent(
+    panel.icon !== undefined ? extensionSectionName(panel.icon) : undefined,
+  );
+  if (Icon === undefined && panel.iconKey === undefined) return null;
+  return (
+    <span className="flex shrink-0 items-center">
+      {Icon === undefined ? (
+        panel.iconKey !== undefined && <NavKeyIcon name={panel.iconKey} className="size-4" />
+      ) : (
+        <Icon
+          entityName={screenId}
+          entityId={null}
+          screenId={screenId}
+          filterParams={screenParams.filterParams}
+        />
+      )}
+    </span>
+  );
+}
+
 function ListLine({
   panel,
   label,
@@ -178,32 +235,8 @@ function ListLine({
 }): ReactNode {
   const { Link } = usePrimitives();
   const nav = useNav();
-  const Icon = useExtensionSectionComponent(
-    panel.icon !== undefined ? extensionSectionName(panel.icon) : undefined,
-  );
   const rows = data.rows ?? [];
-  const firstRow = rows[0];
-  const columns = panel.columns.map((column) => normalizeListColumn(column));
-  const lineField =
-    panel.narrow?.field ??
-    columns.find(
-      (column) => column.display === undefined && typeof firstRow?.[column.field] === "string",
-    )?.field;
-  const formats = useDashboardFormats();
-  const locale = useLocale().locale();
-  const lineColumn = columns.find((column) => column.field === lineField);
-  const firstText =
-    lineField === undefined || firstRow === undefined
-      ? undefined
-      : dashboardListCellText(
-          lineColumn === undefined
-            ? {}
-            : { ...lineColumn, ...formatSpecCell(lineColumn, locale, translate) },
-          firstRow,
-          lineField,
-          formats,
-          translate,
-        );
+  const firstText = useFirstLineText(panel, rows, translate);
   const more = (knownTotal(data) ?? rows.length) - 1;
   const target = dashboardNavigationLink(nav, link);
   return (
@@ -213,16 +246,7 @@ function ListLine({
       testId={`dashboard-panel-${panel.id}`}
       className="flex items-center gap-2 rounded-lg border border-border bg-card px-4 py-3 text-sm text-card-foreground"
     >
-      {Icon !== undefined && (
-        <span className="flex shrink-0 items-center">
-          <Icon
-            entityName={screenId}
-            entityId={null}
-            screenId={screenId}
-            filterParams={screenParams.filterParams}
-          />
-        </span>
-      )}
+      <ListLineIcon panel={panel} screenId={screenId} screenParams={screenParams} />
       <span className="min-w-0 flex-1 truncate">
         <span className="font-semibold">{label}</span>
         {firstText !== undefined && ` · ${firstText}`}

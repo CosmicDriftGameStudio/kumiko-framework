@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
+import type { ReactElement } from "react";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
@@ -8,7 +9,13 @@ const { NativeInput } = await import("../input.tsx");
 
 afterEach(cleanup);
 
+const { SystemControlsContext } = await import("../system-controls.ts");
+
 const noop = (): void => {};
+
+function StubSymbol({ name }: { readonly name: string }): ReactElement {
+  return <span data-testid="field-symbol">{name}</span>;
+}
 
 describe("NativeField as a grouped row", () => {
   test("a required empty line shows the required placeholder and no star", () => {
@@ -18,6 +25,18 @@ describe("NativeField as a grouped row", () => {
       </NativeField>,
     );
     expect(screen.getByRole("textbox", { name: "Titel" }).getAttribute("placeholder")).toBe(
+      "Required",
+    );
+    expect(screen.queryByText("*")).toBeNull();
+  });
+
+  test("a required empty multi-line input shows the required placeholder and no star", () => {
+    render(
+      <NativeField id="body" label="Beschreibung" required>
+        <NativeInput kind="textarea" id="body" name="body" value="" onChange={noop} />
+      </NativeField>,
+    );
+    expect(screen.getByRole("textbox", { name: "Beschreibung" }).getAttribute("placeholder")).toBe(
       "Required",
     );
     expect(screen.queryByText("*")).toBeNull();
@@ -128,6 +147,37 @@ describe("NativeField as a grouped row", () => {
     expect(row.textContent).toContain("None");
     await userEvent.setup().click(screen.getByText("Betroffene Komponenten"));
     await screen.findByText("Router");
+  });
+});
+
+describe("NativeField with a field symbol", () => {
+  test("a row draws no symbol, so all names of a card line up, and a tap on the name focuses the line", async () => {
+    render(
+      <SystemControlsContext.Provider value={{ Symbol: StubSymbol }}>
+        <NativeField id="name" label="Name">
+          <NativeInput kind="text" id="name" name="name" icon="building" value="" onChange={noop} />
+        </NativeField>
+      </SystemControlsContext.Provider>,
+    );
+    const label = screen.getByText("Name");
+    expect(screen.queryByTestId("field-symbol")).toBeNull();
+    await userEvent.click(label);
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Name" }));
+  });
+
+  test("the name has no percentage width limit of its own, only the box around it has", () => {
+    render(
+      <SystemControlsContext.Provider value={{ Symbol: StubSymbol }}>
+        <NativeField id="name" label="Name">
+          <NativeInput kind="text" id="name" name="name" icon="building" value="" onChange={noop} />
+        </NativeField>
+      </SystemControlsContext.Provider>,
+    );
+    const label = screen.getByText("Name");
+    expect(getComputedStyle(label).maxWidth).not.toMatch(/%/);
+    const box = label.parentElement;
+    expect(box).not.toBeNull();
+    expect(getComputedStyle(box as HTMLElement).maxWidth).toMatch(/%/);
   });
 });
 
@@ -280,5 +330,17 @@ describe("settings fields that only inherit", () => {
     expect(screen.getByRole("textbox", { name: "Text" }).getAttribute("placeholder")).toBeNull();
     // Only the overridden one keeps the cascade view with its note and reset.
     expect(screen.getAllByTestId("config-cascade")).toHaveLength(1);
+  });
+});
+
+describe("NativeField label tap", () => {
+  test("tapping the label of a multi-line input focuses the input", async () => {
+    render(
+      <NativeField id="body" label="Beschreibung">
+        <NativeInput kind="textarea" id="body" name="body" value="" onChange={noop} />
+      </NativeField>,
+    );
+    await userEvent.click(screen.getByText("Beschreibung"));
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Beschreibung" }));
   });
 });

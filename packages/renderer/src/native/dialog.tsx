@@ -5,6 +5,7 @@ import type { DialogProps } from "../primitives.tsx";
 import { type AndroidDialogButton, showAndroidDialog } from "./android-dialog.tsx";
 import { SheetDialog } from "./dialog-sheet.tsx";
 import { isRenderedNode } from "./layout-helpers.tsx";
+import { failureTextOf } from "./row-actions.ts";
 import { useNativeToast } from "./toast.tsx";
 
 function SystemAlertDialog({
@@ -29,7 +30,7 @@ function SystemAlertDialog({
       toast({
         intent: "error",
         title: t("kumiko.rowAction.failed"),
-        description: error instanceof Error ? error.message : String(error),
+        description: failureTextOf(error, t),
       });
     } finally {
       onOpenChange(false);

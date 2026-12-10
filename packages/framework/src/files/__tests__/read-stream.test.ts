@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInMemoryFileProvider } from "../in-memory-provider.ts";
 import { createLocalProvider } from "../local-provider.ts";
+import type { FileStorageProvider } from "../types.ts";
 
 async function collect(stream: AsyncIterable<Uint8Array>): Promise<Uint8Array> {
   const chunks: Uint8Array[] = [];
@@ -101,5 +102,42 @@ describe("FileStorageProvider.readStream — local", () => {
     const stream = provider.readStream("does/not/exist.bin");
     expect(stream).toBeDefined();
     await expect(collect(stream)).rejects.toThrow(/ENOENT|no such file/);
+  });
+});
+
+describe("FileStorageProvider.readStream — range", () => {
+  const data = Uint8Array.from({ length: 200_000 }, (_, index) => index % 251);
+
+  async function expectRanges(provider: FileStorageProvider) {
+    await provider.write("range/data.bin", data);
+    const inclusive = (start: number, end: number) => Array.from(data.subarray(start, end + 1));
+    expect(
+      Array.from(await collect(provider.readStream("range/data.bin", { start: 3, end: 9 }))),
+    ).toEqual(inclusive(3, 9));
+    expect(
+      Array.from(await collect(provider.readStream("range/data.bin", { start: 0, end: 0 }))),
+    ).toEqual(inclusive(0, 0));
+    const last = data.length - 1;
+    expect(
+      Array.from(await collect(provider.readStream("range/data.bin", { start: last, end: last }))),
+    ).toEqual(inclusive(last, last));
+    const spanning = await collect(
+      provider.readStream("range/data.bin", { start: 65_000, end: 140_000 }),
+    );
+    expect(spanning.byteLength).toBe(75_001);
+    expect(Array.from(spanning.subarray(0, 5))).toEqual(inclusive(65_000, 65_004));
+  }
+
+  test("in-memory provider returns only the requested bytes", async () => {
+    await expectRanges(createInMemoryFileProvider());
+  });
+
+  test("local provider returns only the requested bytes", async () => {
+    const basePath = await mkdtemp(join(tmpdir(), "kumiko-readstream-range-"));
+    try {
+      await expectRanges(createLocalProvider(basePath));
+    } finally {
+      await rm(basePath, { recursive: true, force: true });
+    }
   });
 });

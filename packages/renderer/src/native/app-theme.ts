@@ -6,7 +6,7 @@ import {
   type NativeColorField,
   type NativeTheme,
 } from "./palette.ts";
-import { withColorRoles } from "./surface-container.ts";
+import { channelsOf, withColorRoles } from "./surface-container.ts";
 
 export type NativeColorScheme = "light" | "dark";
 
@@ -37,6 +37,27 @@ const FRAMEWORK_COLOR_BY_FIELD: Record<NativeColorField, FrameworkColorName> = {
 };
 
 const PX_PER_REM = 16;
+// A base colour whose channels differ less than this reads as grey: it is a text colour, not a brand.
+const MIN_BRAND_CHANNEL_SPREAD = 32;
+const WHITE = "#ffffff";
+const DARK_INK = "#1a1c1e";
+
+type PlatformAccent = { readonly primary: string; readonly primaryForeground: string };
+
+// `accent` is the web's hover surface, and an app's neutral base colour makes a dull accent,
+// so native main actions take the platform's system colour unless the app names its own tint.
+const PLATFORM_ACCENTS: Readonly<
+  Record<"ios" | "android", Readonly<Record<NativeColorScheme, PlatformAccent>>>
+> = {
+  ios: {
+    light: { primary: "#007AFF", primaryForeground: WHITE },
+    dark: { primary: "#0A84FF", primaryForeground: WHITE },
+  },
+  android: {
+    light: { primary: "#0B57D0", primaryForeground: WHITE },
+    dark: { primary: "#A8C7FA", primaryForeground: "#062E6F" },
+  },
+};
 const HEX_COLOR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 const FUNCTIONAL_COLOR = /^(?:rgb|rgba|hsl|hsla)\(([^()]*)\)$/i;
 const COLOR_COMPONENT = /^[\d.]+(?:%|deg)?$/;
@@ -97,10 +118,77 @@ function firstFontFamily(stack: string | undefined): string | undefined {
   return GENERIC_FAMILIES.has(first.toLowerCase()) ? undefined : first;
 }
 
+export function relativeLuminance(color: string): number | undefined {
+  const channels = channelsOf(color);
+  if (channels === undefined) return undefined;
+  const [red = 0, green = 0, blue = 0] = channels.map((channel) => {
+    const share = channel / 255;
+    return share <= 0.03928 ? share / 12.92 : ((share + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
+export function contrastRatio(first: number, second: number): number {
+  return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
+}
+
+function readableInkOn(color: string): string {
+  const luminance = relativeLuminance(color);
+  const darkInk = relativeLuminance(DARK_INK);
+  if (luminance === undefined || darkInk === undefined) return WHITE;
+  return contrastRatio(luminance, 1) >= contrastRatio(luminance, darkInk) ? WHITE : DARK_INK;
+}
+
+function isBrandColor(color: string): boolean {
+  const channels = channelsOf(color);
+  return (
+    channels === undefined ||
+    Math.max(...channels) - Math.min(...channels) >= MIN_BRAND_CHANNEL_SPREAD
+  );
+}
+
+function appPrimaryIsBrand(primary: ThemeColorValue | undefined): boolean {
+  const values =
+    primary === undefined
+      ? [COLORS.primary, DARK_COLORS.primary]
+      : typeof primary === "string"
+        ? [primary]
+        : [primary.light, primary.dark ?? primary.light];
+  return values.some(isBrandColor);
+}
+
+function nativeColorOf(
+  value: ThemeColorValue | undefined,
+  scheme: NativeColorScheme,
+): string | undefined {
+  const color = colorForScheme(value, scheme);
+  return color !== undefined && isNativeColor(color) ? color : undefined;
+}
+
+/** The main-action colours: the app's tint, else its own brand primary (kept as mapped), else the platform's system colour. */
+function accentOverride(
+  colors: AppTheme["colors"],
+  scheme: NativeColorScheme,
+  platform: string | undefined,
+): PlatformAccent | undefined {
+  const tint = nativeColorOf(colors?.tint, scheme);
+  if (tint !== undefined) {
+    return {
+      primary: tint,
+      primaryForeground: nativeColorOf(colors?.["tint-foreground"], scheme) ?? readableInkOn(tint),
+    };
+  }
+  if (appPrimaryIsBrand(colors?.primary)) return undefined;
+  return platform === "ios" || platform === "android"
+    ? PLATFORM_ACCENTS[platform][scheme]
+    : undefined;
+}
+
 /** Callers must memoize the result: styles are cached per theme object. */
 export function nativeThemeFromAppTheme(
   appTheme: AppTheme | undefined,
   scheme: NativeColorScheme,
+  platform?: string,
 ): NativeTheme {
   const base = scheme === "dark" ? DARK_COLORS : COLORS;
   const colors = appTheme?.colors ?? {};
@@ -114,6 +202,7 @@ export function nativeThemeFromAppTheme(
   return withColorRoles({
     ...base,
     ...mapped,
+    ...accentOverride(appTheme?.colors, scheme, platform),
     radius: radiusInPoints(appTheme?.radius),
     ...(fontFamily === undefined ? {} : { fontFamily }),
     ...(headingFontFamily === undefined ? {} : { headingFontFamily }),

@@ -72,7 +72,9 @@ export function createUserProfileFeature(options?: UserProfileFeatureOptions): F
           en: "Change your password or email, or request account deletion.",
         },
         "profile.email.title": { en: "Email address" },
+        "profile.email.nativeHint": { en: "You change your email address on the web." },
         "profile.password.title": { en: "Password" },
+        "profile.password.nativeHint": { en: "You change your password on the web." },
         "profile.danger.title": { en: "Delete account" },
         "profile.danger.explainer": {
           en: "Your account will be permanently deleted after a grace period. Until then you can cancel the deletion at any time.",
@@ -123,7 +125,10 @@ export function createUserProfileFeature(options?: UserProfileFeatureOptions): F
                 {
                   kind: "extension" as const,
                   title: i18nKey("profile.email.title"),
-                  component: { react: { __component: CHANGE_EMAIL_SECTION_EXTENSION_NAME } },
+                  component: {
+                    react: { __component: CHANGE_EMAIL_SECTION_EXTENSION_NAME },
+                    native: { hint: "profile.email.nativeHint" },
+                  },
                   entityName: "user",
                 },
               ]
@@ -131,7 +136,10 @@ export function createUserProfileFeature(options?: UserProfileFeatureOptions): F
           {
             kind: "extension",
             title: i18nKey("profile.password.title"),
-            component: { react: { __component: CHANGE_PASSWORD_SECTION_EXTENSION_NAME } },
+            component: {
+              react: { __component: CHANGE_PASSWORD_SECTION_EXTENSION_NAME },
+              native: { hint: "profile.password.nativeHint" },
+            },
             entityName: "user",
           },
           {

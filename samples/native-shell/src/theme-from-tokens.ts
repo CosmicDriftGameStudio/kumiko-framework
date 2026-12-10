@@ -12,6 +12,8 @@ const TOKEN_BY_FRAMEWORK_COLOR: Partial<Record<FrameworkColorName, string>> = {
   "muted-foreground": "fgMuted",
   primary: "primary",
   "primary-foreground": "primaryFg",
+  tint: "tint",
+  "tint-foreground": "tintFg",
   "border-strong": "lineStrong",
   "border-row": "lineSoft",
 };

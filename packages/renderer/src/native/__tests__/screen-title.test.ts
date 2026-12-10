@@ -25,4 +25,8 @@ describe("screenTitle", () => {
     expect(screenTitle({ screenId: "task-edit" }, new Map(), t)).toBe("Aufgabe");
     expect(screenTitle({ screenId: "other" }, new Map(), t)).toBe("other");
   });
+
+  test("a qualified route id finds the title under the short id", () => {
+    expect(screenTitle({ screenId: "tasks:screen:task-edit" }, new Map(), t)).toBe("Aufgabe");
+  });
 });

@@ -10,6 +10,7 @@ import type {
 import { NativeButton } from "./button.tsx";
 import { CopyIconButton } from "./copy-share.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { androidSectionHeading, sectionHeadingStyle } from "./section-heading.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 const MASK = "••••••••";
@@ -43,6 +44,7 @@ const sharePanelStyles = createThemedStyles((colors) => {
       color: colors.primary,
       ...font,
     },
+    eyebrowAndroid: androidSectionHeading(colors),
     promoTitle: { fontSize: 17, fontWeight: "600", color: colors.foreground, ...font },
     promoBody: { gap: 4 },
     promoAction: { alignSelf: "flex-start", paddingTop: 4 },
@@ -137,7 +139,9 @@ export function NativePromoPanel({
   const styles = useThemedStyles(sharePanelStyles);
   return (
     <View testID={testId} style={styles.promo}>
-      {eyebrow === undefined ? null : <Text style={styles.eyebrow}>{eyebrow}</Text>}
+      {eyebrow === undefined ? null : (
+        <Text style={sectionHeadingStyle(styles.eyebrow, styles.eyebrowAndroid)}>{eyebrow}</Text>
+      )}
       <Text role="heading" style={styles.promoTitle}>
         {title}
       </Text>

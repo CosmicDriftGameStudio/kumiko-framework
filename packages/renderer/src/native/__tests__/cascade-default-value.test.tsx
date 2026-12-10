@@ -206,3 +206,37 @@ describe("inherited config value on Android", () => {
     }
   });
 });
+
+describe("inherited value that renders as a node", () => {
+  test("a select label resolved through a query still names the default", async () => {
+    const { NativeField } = await import("../field.tsx");
+    const { NativeConfigCascadeView } = await import("../config-display.tsx");
+    const { Text } = await import("react-native");
+    const levels: ConfigCascadeLevel[] = [
+      { label: "default", source: "default", value: "eur", isActive: true, hasValue: true },
+    ];
+    render(
+      <LocaleProvider
+        resolver={createStaticLocaleResolver()}
+        fallbackBundles={[kumikoDefaultTranslations]}
+      >
+        <NativeField
+          id="currency"
+          label="Currency"
+          fieldAppendix={
+            <NativeConfigCascadeView
+              cascade={{ value: "eur", source: "default", levels }}
+              screenScope="tenant"
+              renderValue={(value) => <Text>{`Label ${String(value)}`}</Text>}
+            />
+          }
+        >
+          <span>x</span>
+        </NativeField>
+      </LocaleProvider>,
+    );
+    await waitFor(() => screen.getByTestId("config-cascade-default"));
+    expect(screen.getByTestId("config-cascade-default").textContent).toBe("Default: Label eur");
+    expect(screen.queryByText("Uses the default")).toBeNull();
+  });
+});

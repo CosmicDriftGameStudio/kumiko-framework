@@ -7,6 +7,11 @@ export const FieldBlurContext = createContext<(() => void) | undefined>(undefine
 /** Set by NativeField: the label of the field, for the control inside it. */
 export const FieldLabelContext = createContext<string | undefined>(undefined);
 
+/** Set by NativeField: the text control inside stores its focus callback here so a tap on the stacked label can reach it. */
+export const FieldFocusRefContext = createContext<RefObject<(() => void) | null> | undefined>(
+  undefined,
+);
+
 export type ErrorFieldRegistry = {
   readonly add: (id: string, ref: RefObject<HostInstance | null>) => void;
   readonly remove: (id: string) => void;

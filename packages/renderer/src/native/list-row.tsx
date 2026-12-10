@@ -2,6 +2,7 @@ import { cardColumnRoles, cardMetaLines } from "@cosmicdrift/kumiko-framework/ui
 import { type ReactNode, useContext } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { resolveRowActions, resolveRowExpansion } from "../app/data-table-model.ts";
+import { fileIdsOf } from "../file-ids-of.ts";
 import {
   EMPTY_VALUE_PLACEHOLDER,
   type ListColumnViewModel,
@@ -18,6 +19,7 @@ import {
   statusToneOf,
   timeText,
 } from "./data-table-text.ts";
+import { useEmbeddedRows } from "./embedded-rows-context.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { useReportGap } from "./placeholders.tsx";
 import { offeredActions } from "./row-actions.ts";
@@ -34,6 +36,7 @@ import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx
 import { toneFill } from "./tone-colors.ts";
 
 const TILE_SIZE = 44;
+const CIRCLE_SIZE = 24;
 const ROW_INSET = 16;
 const TEXT_GAP = 12;
 
@@ -41,9 +44,22 @@ const rowStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
   return StyleSheet.create({
     row: { flexDirection: "row", alignItems: "center" },
+    selectCircle: {
+      width: CIRCLE_SIZE,
+      height: CIRCLE_SIZE,
+      marginLeft: ROW_INSET,
+      borderRadius: CIRCLE_SIZE / 2,
+      borderWidth: 1.5,
+      borderColor: colors.borderStrong,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    selectCircleOn: { backgroundColor: colors.primary, borderColor: colors.primary },
     rowSelected: { backgroundColor: colors.statusActiveSurface },
     tileRound: { borderRadius: TILE_SIZE / 2 },
     opener: { flex: 1, flexDirection: "row", alignItems: "center", paddingVertical: 10 },
+    // Several lines of text: the tile stays at the first line, not beside the middle.
+    openerEmbedded: { alignItems: "flex-start" },
     tile: {
       width: TILE_SIZE,
       height: TILE_SIZE,
@@ -60,8 +76,17 @@ const rowStyles = createThemedStyles((colors) => {
     titleLine: { flexDirection: "row", alignItems: "baseline", gap: 8 },
     titleText: { flexShrink: 1 },
     meta: { fontSize: 14, color: colors.mutedForeground, ...font },
-    trailing: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 8 },
+    trailing: {
+      flexDirection: "row",
+      alignItems: "center",
+      alignSelf: "center",
+      gap: 6,
+      paddingHorizontal: 8,
+    },
+    paragraph: { fontSize: 15, color: colors.foreground, paddingTop: 4, ...font },
     time: { fontSize: 13, marginLeft: "auto", color: colors.mutedForeground, ...font },
+    // Rows end before the edge of the card; a row that opens something ends with its chevron on iOS.
+    bodyAtEdge: { paddingRight: ROW_INSET },
     toggle: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
     toggleText: { fontSize: 12, color: colors.mutedForeground, ...font },
     rule: {
@@ -175,12 +200,14 @@ function RowText({
   locale,
   hasTile,
   time,
+  atEdge,
 }: {
   readonly columns: readonly ListColumnViewModel[];
   readonly row: ListRowViewModel;
   readonly locale: string | undefined;
   readonly hasTile: boolean;
   readonly time: string;
+  readonly atEdge: boolean;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
   const t = useTranslation();
@@ -195,12 +222,22 @@ function RowText({
         : text(col),
   });
   // One subtitle line like the system apps: every meta line is folded into it and cut off at the edge.
-  const metaColumns = cardMetaLines(roles.meta.filter((col) => col !== roles.time)).flat();
+  const embedded = useEmbeddedRows();
+  const lineColumns = cardMetaLines(roles.meta.filter((col) => col !== roles.time)).flat();
+  const isParagraph = (col: ListColumnViewModel): boolean => embedded && col.multiline === true;
+  const metaColumns = lineColumns.filter((col) => !isParagraph(col));
+  const paragraphs = lineColumns.filter(isParagraph).filter((col) => text(col) !== "");
   // The card's lead sentence and leading image are not drawn
   const statusPart =
     roles.status === undefined ? [] : [{ key: roles.status.field, text: text(roles.status) }];
   return (
-    <View style={[styles.body, hasTile ? undefined : styles.bodyBare]}>
+    <View
+      style={[
+        styles.body,
+        hasTile ? undefined : styles.bodyBare,
+        atEdge ? styles.bodyAtEdge : undefined,
+      ]}
+    >
       <View style={styles.titleLine}>
         <Text numberOfLines={1} style={[styles.title, styles.titleText]}>
           {text(roles.title)}
@@ -208,6 +245,11 @@ function RowText({
         {time === "" ? null : <Text style={styles.time}>{time}</Text>}
       </View>
       <MetaLine parts={[...statusPart, ...metaColumns.map(metaPart)]} />
+      {paragraphs.map((col) => (
+        <Text key={col.field} style={styles.paragraph}>
+          {text(col)}
+        </Text>
+      ))}
     </View>
   );
 }
@@ -228,15 +270,19 @@ export function detailEntriesOf(
   // The title is the page's large title, so it gets no line of its own.
   return props.columns
     .filter((col) => col.field !== titleField)
-    .map((col) => ({
-      field: col.field,
-      label: col.label,
-      value: detailText(row, col, locale, t, nowMs) || EMPTY_VALUE_PLACEHOLDER,
-      tone:
-        col.type === "select" || col.badgeToneField !== undefined
-          ? statusToneOf(row, col)
-          : undefined,
-    }));
+    .map((col) => {
+      const fileIds = col.fileDisplay === undefined ? [] : fileIdsOf(row.values[col.field]);
+      return {
+        field: col.field,
+        label: col.label,
+        value: detailText(row, col, locale, t, nowMs) || EMPTY_VALUE_PLACEHOLDER,
+        tone:
+          col.type === "select" || col.badgeToneField !== undefined
+            ? statusToneOf(row, col)
+            : undefined,
+        ...(fileIds.length > 0 && { fileIds }),
+      };
+    });
 }
 
 function ExpansionToggle({
@@ -287,6 +333,7 @@ function RowContent({
   const t = useTranslation();
   const roles = cardColumnRoles(props.columns);
   const time = roles.time === undefined ? "" : timeText(row, roles.time, locale, t, Date.now());
+  const hasChevron = opens && Platform.OS !== "android";
   return (
     <>
       {tile.initials !== "" && !checked ? (
@@ -294,8 +341,15 @@ function RowContent({
       ) : tile.drawn ? (
         <StatusTile tone={tile.tone} checked={checked} />
       ) : null}
-      <RowText columns={props.columns} row={row} locale={locale} hasTile={tile.drawn} time={time} />
-      {opens && Platform.OS !== "android" ? (
+      <RowText
+        columns={props.columns}
+        row={row}
+        locale={locale}
+        hasTile={tile.drawn}
+        time={time}
+        atEdge={!hasChevron}
+      />
+      {hasChevron ? (
         <View style={styles.trailing}>
           <ControlSymbol name="chevron-right" size={20} />
         </View>
@@ -381,10 +435,26 @@ function useRowSelectionState(
     return { selecting: false, checked: false, toggle: undefined };
   }
   return {
-    selecting: selection.selectedIds.size > 0,
+    selecting: selection.selecting,
     checked: selection.selectedIds.has(row.id),
-    toggle: () => selection.toggle(row.id),
+    // iPhone rows join a selection only while "Select" is on; a long press there is not a selection start.
+    toggle:
+      Platform.OS === "ios" && !selection.selecting ? undefined : () => selection.toggle(row.id),
   };
+}
+
+/** The empty or filled circle at the left of a row while an iPhone list is in select mode. */
+function SelectCircle({ checked }: { readonly checked: boolean }): ReactNode {
+  const styles = useThemedStyles(rowStyles);
+  const theme = useNativeTheme();
+  return (
+    <View
+      testID={checked ? "row-select-circle-on" : "row-select-circle"}
+      style={[styles.selectCircle, checked ? styles.selectCircleOn : undefined]}
+    >
+      {checked ? <ControlSymbol name="check" size={14} color={theme.primaryForeground} /> : null}
+    </View>
+  );
 }
 
 function RowBody({
@@ -405,13 +475,14 @@ function RowBody({
   readonly children: ReactNode;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
+  const openerStyle = useEmbeddedRows() ? [styles.opener, styles.openerEmbedded] : styles.opener;
   if (open === undefined && toggle === undefined) {
-    return <View style={styles.opener}>{children}</View>;
+    return <View style={openerStyle}>{children}</View>;
   }
   return (
     <RowOpener
       testID={testID}
-      style={styles.opener}
+      style={openerStyle}
       onPress={(selecting ? toggle : open) ?? noop}
       onHold={toggle}
       row={row}
@@ -422,6 +493,12 @@ function RowBody({
   );
 }
 
+// Android has no hold menu (a long press starts the selection), so its "⋮" also sits on rows that open a detail page; it hides while selecting.
+function showsRowMenu(hasDetailOpener: boolean, selecting: boolean): boolean {
+  if (Platform.OS === "android") return !selecting;
+  return !hasDetailOpener;
+}
+
 function RowTail({
   rowTestId,
   title,
@@ -429,6 +506,7 @@ function RowTail({
   actions,
   hasUnrunnable,
   hasDetailOpener,
+  selecting,
   ruleAt,
   tileDrawn,
 }: {
@@ -438,6 +516,7 @@ function RowTail({
   readonly actions: readonly DataTableRowAction[];
   readonly hasUnrunnable: boolean;
   readonly hasDetailOpener: boolean;
+  readonly selecting: boolean;
   readonly ruleAt: "top" | "bottom" | undefined;
   readonly tileDrawn: boolean;
 }): ReactNode {
@@ -445,7 +524,7 @@ function RowTail({
   return (
     <>
       {hasUnrunnable && <TypeToConfirmGap />}
-      {!hasDetailOpener && actions.length > 0 && (
+      {actions.length > 0 && showsRowMenu(hasDetailOpener, selecting) && (
         <RowMenu title={title} row={row} actions={actions} testId={rowTestId} />
       )}
       {ruleAt === undefined ? null : (
@@ -469,6 +548,19 @@ function ruleSideOf(first: boolean, last: boolean): "top" | "bottom" | undefined
   return last ? undefined : "bottom";
 }
 
+function checkedRowTileOf(
+  baseTile: ReturnType<typeof useRowTile>,
+  title: string,
+  checked: boolean,
+): { tile: ReturnType<typeof useRowTile> & { initials: string }; checkedTile: boolean } {
+  // Without a status or screen icon an iPhone row wears the initials of its title, like Contacts.
+  const initials = Platform.OS === "ios" && !baseTile.drawn ? initialsOf(title) : "";
+  // iPhone marks a chosen row with the circle at its left, Android with the check tile.
+  const checkedTile = checked && Platform.OS === "android";
+  const tile = { ...baseTile, initials, drawn: baseTile.drawn || checkedTile || initials !== "" };
+  return { tile, checkedTile };
+}
+
 export function ListRow({
   props,
   row,
@@ -489,9 +581,7 @@ export function ListRow({
   const expanded = props.expandedRowIds?.has(row.id) === true;
   const baseTile = useRowTile(props, row);
   const { selecting, checked, toggle } = useRowSelectionState(row, actions.length);
-  // Without a status or screen icon an iPhone row wears the initials of its title, like Contacts.
-  const initials = Platform.OS === "ios" && !baseTile.drawn ? initialsOf(title) : "";
-  const tile = { ...baseTile, initials, drawn: baseTile.drawn || checked || initials !== "" };
+  const { tile, checkedTile } = checkedRowTileOf(baseTile, title, checked);
   const content = (
     <RowContent
       props={props}
@@ -499,7 +589,7 @@ export function ListRow({
       locale={locale}
       opens={open !== undefined}
       tile={tile}
-      checked={checked}
+      checked={checkedTile}
     />
   );
   // The menu and toggle sit beside the opener, not inside it, so their taps never reach onRowClick.
@@ -514,6 +604,9 @@ export function ListRow({
             checked && Platform.OS === "android" && { backgroundColor: theme.secondaryContainer },
           ]}
         >
+          {selecting && Platform.OS === "ios" && toggle !== undefined && (
+            <SelectCircle checked={checked} />
+          )}
           {expansion !== undefined && (
             <ExpansionToggle
               title={title}
@@ -539,6 +632,7 @@ export function ListRow({
             actions={actions}
             hasUnrunnable={hasUnrunnable}
             hasDetailOpener={detailOpener !== undefined}
+            selecting={selecting}
             ruleAt={ruleSideOf(first, last)}
             tileDrawn={tile.drawn}
           />

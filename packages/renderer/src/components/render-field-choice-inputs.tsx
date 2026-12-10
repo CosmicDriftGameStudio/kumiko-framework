@@ -108,6 +108,7 @@ export function renderSelectInput(
       {...(display === "radio" &&
         field.radioVariant !== undefined && { radioVariant: field.radioVariant })}
       {...(field.optionTones !== undefined && { optionTones: field.optionTones })}
+      {...(field.emptyLabel !== undefined && { emptyLabel: field.emptyLabel })}
     />
   );
 }

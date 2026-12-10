@@ -174,6 +174,7 @@ function pushEditFieldTextKeys(out: Set<string>, spec: EditFieldSpec, treatAsKey
   // skip: shorthand field name carries no texts
   if (typeof spec === "string") return;
   pushKey(out, spec.placeholder, treatAsKey);
+  pushKey(out, spec.emptyLabel, treatAsKey);
   for (const affix of [spec.prefix, spec.suffix]) {
     if (typeof affix === "string") pushKey(out, affix, treatAsKey);
   }
@@ -527,7 +528,10 @@ function pushPreviewKeys(
 ): void {
   pushKey(ctx.out, preview?.title);
   for (const fact of preview?.facts ?? []) pushKey(ctx.out, fact.label);
-  for (const column of preview?.list?.columns ?? []) pushKey(ctx.out, column.label);
+  for (const column of preview?.list?.columns ?? []) {
+    pushKey(ctx.out, column.label);
+    for (const option of column.options ?? []) pushKey(ctx.out, option.label);
+  }
   pushKey(ctx.out, preview?.bannerAction?.label);
   const locked = preview?.lockedWhileIncomplete;
   if (typeof locked === "object") pushKey(ctx.out, locked.reasonI18nKey);

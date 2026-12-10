@@ -1659,6 +1659,33 @@ type SystemReferenceLabel = {
 };
 ```
 
+## packages/renderer/src/app/chart-viewport.ts
+
+```ts
+type StackedAreaDateFormat = "day" | "month";
+type StackedAreaInitialWindow = "default-range" | "from-today";
+type StackedAreaRangeOption = {
+  value: string;
+  label: string; // Translated by the caller.
+  months?: number; // Window length in months; omitted shows all data.
+  days?: number; // Timeseries only: window length in days ending at the last point.
+};
+type StackedAreaWindowSelection =
+  | {
+    kind: "range";
+    value: string;
+  }
+  | {
+    kind: "brush";
+    startMs: number;
+    endMs: number;
+  }
+  | {
+    kind: "from-today";
+  }
+;
+```
+
 ## packages/renderer/src/app/client-actions.tsx
 
 ```ts
@@ -2450,6 +2477,7 @@ type EditFieldViewModel = {
   capture?: "environment" | "user"; // Only for `type: "image"` — forwarded to the file input's `capture` attribute so a phone opens the camera instead of the file picker.
   icon?: FieldIconKey; // Closed FieldIconKey from EditFieldSpec.icon (FIELD_ICONS registry).
   placeholder?: string; // From EditFieldSpec.placeholder, already translated — hint shown while the input is empty.
+  emptyLabel?: string; // From EditFieldSpec.emptyLabel, already translated — text for "nothing chosen" on a select or reference field.
   prefix?: FieldAffix; // From EditFieldSpec.prefix / suffix.
   suffix?: FieldAffix;
   fillAction?: FieldFillAction; // From EditFieldSpec.fillAction, `label` already translated.
@@ -3160,33 +3188,6 @@ interface AiTextFieldBaseProps {
 type ChartTone = "positive" | "negative" | "active" | "neutral";
 type ColorMap = Readonly<Record<string, string>>; // Key -> raw CSS color; wins over the tone map.
 type ToneMap = Readonly<Record<string, ChartTone>>;
-```
-
-## packages/renderer/src/web/widgets/chart-window.ts
-
-```ts
-type StackedAreaDateFormat = "day" | "month";
-type StackedAreaInitialWindow = "default-range" | "from-today";
-type StackedAreaRangeOption = {
-  value: string;
-  label: string; // Translated by the caller.
-  months?: number; // Window length in months; omitted shows the full window.
-  days?: number; // Timeseries only: window length in days ending at the last point.
-};
-type StackedAreaWindowSelection =
-  | {
-    kind: "range";
-    value: string;
-  }
-  | {
-    kind: "brush";
-    startMs: number;
-    endMs: number;
-  }
-  | {
-    kind: "from-today";
-  }
-;
 ```
 
 ## packages/renderer/src/web/widgets/charts.tsx
@@ -4521,11 +4522,16 @@ type FileStorageProvider = {
   write(key: string, data: Uint8Array, mimeType?: string): Promise<void>;
   writeStream(key: string, source: AsyncIterable<Uint8Array>, options?: WriteStreamOptions): Promise<void>;
   read(key: string): Promise<Uint8Array>;
-  readStream(key: string): AsyncIterable<Uint8Array>;
+  readsByteRanges?: true;
+  readStream(key: string, range?: ReadStreamRange): AsyncIterable<Uint8Array>;
   delete(key: string): Promise<void>;
   exists(key: string): Promise<boolean>;
   list(prefix: string): Promise<string[]>;
   getSignedUrl?(key: string, expiresInSeconds: number, options?: SignedUrlOptions): Promise<string>;
+};
+type ReadStreamRange = {
+  start: number;
+  end: number;
 };
 type SignedUrlOptions = {
   contentDisposition?: string;

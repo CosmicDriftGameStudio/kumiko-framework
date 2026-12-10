@@ -1,0 +1,8 @@
+appId: rocks.kumiko.nativeshell
+---
+# The start page is the dashboard and the menu sits below it. Rows carry their count in the label,
+# as "Title, 3" or "3, Title", so ITEM is a regex such as ".*Geplante Wartung.*".
+- scrollUntilVisible:
+    element: ${ITEM}
+    timeout: 20000
+- tapOn: ${ITEM}

@@ -63,6 +63,7 @@ export function ReferenceInput({
     disabled: field.readOnly || (state.loading && options.length === 0),
     required: field.required,
     hasError,
+    ...(field.emptyLabel !== undefined && { placeholder: field.emptyLabel }),
     options,
     onSearchChange: state.handleSearchChange,
     loading: state.loading,

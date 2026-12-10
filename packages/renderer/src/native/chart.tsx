@@ -3,24 +3,31 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import type { ChartProps } from "../primitives.tsx";
 import {
+  axisLabelFormatterOf,
   type Bucket,
   bucketsOf,
   type ChartData,
   type ChartSeries,
   chartSummary,
+  columnGapOf,
   isChartEmpty,
   readChartData,
   seriesColorOf,
   withinDays,
+  withinMonths,
 } from "./chart-model.ts";
 import { useNativeDashboardFormats } from "./dashboard-format.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { useSystemControls } from "./system-controls.ts";
+import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 const DEFAULT_PLOT_HEIGHT = 160;
 const BAR_PLOT_HEIGHT = 140;
 const LINE_THICKNESS = 2;
 const DOT_SIZE = 6;
+// A long series reads as one line; a dot per value would turn it into a string of beads.
+const MAX_DOT_POINTS = 12;
 // Before the first layout pass there is no measured width; the line is redrawn as soon as it arrives.
 const UNMEASURED_WIDTH = 300;
 
@@ -30,24 +37,39 @@ const chartStyles = createThemedStyles((colors) => {
     root: { gap: 12 },
     ranges: { flexDirection: "row", gap: 6, flexWrap: "wrap" },
     range: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
       paddingHorizontal: 12,
       paddingVertical: 6,
       borderRadius: radiusScale(colors.radius).lg,
-      backgroundColor: colors.secondary,
+      borderWidth: 1,
+      borderColor: colors.outline,
     },
-    rangeActive: { backgroundColor: colors.primary },
+    rangeActive: {
+      backgroundColor: colors.secondaryContainer,
+      borderColor: colors.secondaryContainer,
+    },
     rangeText: { fontSize: 13, color: colors.foreground, ...font },
-    rangeTextActive: { color: colors.primaryForeground },
+    rangeTextActive: { color: colors.onSecondaryContainer },
     plotRow: { flexDirection: "row", gap: 8 },
     yAxis: { justifyContent: "space-between", alignItems: "flex-end" },
     axisText: { fontSize: 11, color: colors.mutedForeground, ...font },
+    gridline: {
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.borderRow,
+    },
     plot: {
       flex: 1,
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: colors.borderStrong,
     },
     xAxis: { flexDirection: "row", justifyContent: "space-between" },
-    columns: { flexDirection: "row", alignItems: "flex-end", gap: 3 },
+    columns: { flexDirection: "row", alignItems: "flex-end" },
     column: { flex: 1, justifyContent: "flex-end", overflow: "hidden", borderRadius: 2 },
     legend: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
     legendItem: { flexDirection: "row", alignItems: "center", gap: 6 },
@@ -77,39 +99,41 @@ export function NativeChart({ spec, data, label, testId }: ChartProps): ReactNod
   const formats = useNativeDashboardFormats();
   const [rangeValue, setRangeValue] = useState(spec.ranges?.default);
   const readData = readChartData(data, label, translate);
-  const rangeDays = spec.ranges?.options.find((option) => option.value === rangeValue)?.days;
-  const visible: ChartData = { ...readData, series: withinDays(readData.series, rangeDays) };
+  const rangeOption = spec.ranges?.options.find((option) => option.value === rangeValue);
+  const rangeDays = rangeOption?.days;
+  const rangeMonths = rangeOption?.months;
+  const visible: ChartData = {
+    ...readData,
+    series:
+      rangeMonths === undefined
+        ? withinDays(readData.series, rangeDays)
+        : withinMonths(readData.series, rangeMonths, readData.todayMs),
+  };
   const formatValue = (value: number): string => formats.formatStatValue(value, spec.valueFormat);
 
-  if (isChartEmpty(spec, visible) && rangeDays === undefined) {
+  if (isChartEmpty(spec, visible) && rangeDays === undefined && rangeMonths === undefined) {
     return <Text style={styles.empty}>{translate("kumiko.list.no-entries")}</Text>;
   }
   const summary = chartSummary(spec, visible, label, formatValue, formats.formatMedium);
   const colorOf = (key: string, index: number): string => seriesColorOf(spec, theme, key, index);
+  const formatAxisDate = axisLabelFormatterOf(
+    visible.series,
+    formats.formatClock,
+    formats.formatMedium,
+  );
   const hideLegend = spec.hideLegend === true || visible.series.length < 2;
 
   return (
     <View style={styles.root} testID={testId}>
       {spec.ranges !== undefined && spec.chart !== "segment-bars" && (
-        <View style={styles.ranges} role="radiogroup" aria-label={label}>
-          {spec.ranges.options.map((option) => {
-            const active = option.value === rangeValue;
-            return (
-              <Pressable
-                key={option.value}
-                role="radio"
-                aria-checked={active}
-                testID={testId === undefined ? undefined : `${testId}-range-${option.value}`}
-                onPress={() => setRangeValue(option.value)}
-                style={[styles.range, active && styles.rangeActive]}
-              >
-                <Text style={[styles.rangeText, active && styles.rangeTextActive]}>
-                  {translate(option.label)}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        <RangeSelector
+          options={spec.ranges.options}
+          value={rangeValue}
+          label={label}
+          testId={testId}
+          styles={styles}
+          onChange={setRangeValue}
+        />
       )}
       <View
         accessible
@@ -126,21 +150,23 @@ export function NativeChart({ spec, data, label, testId }: ChartProps): ReactNod
           />
         ) : spec.chart === "timeseries" ? (
           <LinePlot
+            testId={testId}
             series={visible.series}
             height={spec.plotHeight ?? DEFAULT_PLOT_HEIGHT}
             yMax={spec.yMax}
             styles={styles}
             formatValue={formatValue}
-            formatDate={formats.formatMedium}
+            formatDate={formatAxisDate}
             colorOf={colorOf}
           />
         ) : (
           // ponytail: stacked-area draws as stacked columns; no forecast shading, markers, brush or lines
           <StackedColumns
             buckets={bucketsOf(visible.series)}
+            testId={testId}
             styles={styles}
             formatValue={formatValue}
-            formatDate={formats.formatMedium}
+            formatDate={formatAxisDate}
             colorOf={(key) =>
               colorOf(
                 key,
@@ -169,6 +195,63 @@ type PlotCommon = {
   readonly formatValue: (value: number) => string;
 };
 
+type RangeOption = { readonly value: string; readonly label: string };
+
+function RangeSelector({
+  options,
+  value,
+  label,
+  testId,
+  styles,
+  onChange,
+}: {
+  readonly options: readonly RangeOption[];
+  readonly value: string | undefined;
+  readonly label: string;
+  readonly testId: string | undefined;
+  readonly styles: Styles;
+  readonly onChange: (value: string) => void;
+}): ReactNode {
+  const translate = useTranslation();
+  const theme = useNativeTheme();
+  const { SegmentedControl } = useSystemControls();
+  if (SegmentedControl !== undefined) {
+    return (
+      <SegmentedControl
+        accessibilityLabel={label}
+        values={options.map((option) => translate(option.label))}
+        selectedIndex={options.findIndex((option) => option.value === value)}
+        onChange={(index) => {
+          const picked = options[index];
+          if (picked !== undefined) onChange(picked.value);
+        }}
+      />
+    );
+  }
+  return (
+    <View style={styles.ranges} role="radiogroup" aria-label={label}>
+      {options.map((option) => {
+        const active = option.value === value;
+        return (
+          <Pressable
+            key={option.value}
+            role="radio"
+            aria-checked={active}
+            testID={testId === undefined ? undefined : `${testId}-range-${option.value}`}
+            onPress={() => onChange(option.value)}
+            style={[styles.range, active && styles.rangeActive]}
+          >
+            {active && <ControlSymbol name="check" size={14} color={theme.onSecondaryContainer} />}
+            <Text style={[styles.rangeText, active && styles.rangeTextActive]}>
+              {translate(option.label)}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 function AxisEnds({
   styles,
   start,
@@ -194,7 +277,9 @@ function LinePlot({
   formatValue,
   formatDate,
   colorOf,
+  testId,
 }: PlotCommon & {
+  readonly testId: string | undefined;
   readonly series: readonly ChartSeries[];
   readonly height: number;
   readonly yMax: number | undefined;
@@ -209,9 +294,8 @@ function LinePlot({
   const top = yMax ?? Math.max(1, ...points.map((p) => p.value ?? 0));
   const xOf = (atMs: number): number =>
     endMs === startMs ? width / 2 : ((atMs - startMs) / (endMs - startMs)) * width;
-  // A missing value drops to the baseline so an outage stays visible.
-  const yOf = (value: number | null): number =>
-    height - (Math.min(Math.max(value ?? 0, 0), top) / top) * height;
+  const yOf = (value: number): number =>
+    height - (Math.min(Math.max(value, 0), top) / top) * height;
 
   return (
     <View style={styles.root}>
@@ -224,16 +308,24 @@ function LinePlot({
           style={[styles.plot, { height }]}
           onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
         >
+          <View
+            testID={testId === undefined ? undefined : `${testId}-gridline`}
+            style={styles.gridline}
+          />
           {series.map((s, seriesIndex) => {
             const color = colorOf(s.key, seriesIndex);
+            const showDots = s.points.length <= MAX_DOT_POINTS;
             return s.points.map((point, index) => {
+              // A missing value is a gap: no dot, and no segment into or out of it.
+              if (point.value === null) return null;
               const x = xOf(point.atMs);
               const y = yOf(point.value);
               const previous = s.points[index - 1];
               return (
                 <View key={`${s.key}-${point.atMs}`}>
-                  {previous !== undefined && (
+                  {previous !== undefined && previous.value !== null && (
                     <LineSegment
+                      testId={testId === undefined ? undefined : `${testId}-segment`}
                       fromX={xOf(previous.atMs)}
                       fromY={yOf(previous.value)}
                       toX={x}
@@ -241,17 +333,20 @@ function LinePlot({
                       color={color}
                     />
                   )}
-                  <View
-                    style={{
-                      position: "absolute",
-                      left: x - DOT_SIZE / 2,
-                      top: y - DOT_SIZE / 2,
-                      width: DOT_SIZE,
-                      height: DOT_SIZE,
-                      borderRadius: DOT_SIZE / 2,
-                      backgroundColor: color,
-                    }}
-                  />
+                  {showDots && (
+                    <View
+                      testID={testId === undefined ? undefined : `${testId}-dot`}
+                      style={{
+                        position: "absolute",
+                        left: x - DOT_SIZE / 2,
+                        top: y - DOT_SIZE / 2,
+                        width: DOT_SIZE,
+                        height: DOT_SIZE,
+                        borderRadius: DOT_SIZE / 2,
+                        backgroundColor: color,
+                      }}
+                    />
+                  )}
                 </View>
               );
             });
@@ -269,7 +364,9 @@ function LineSegment({
   toX,
   toY,
   color,
+  testId,
 }: {
+  readonly testId: string | undefined;
   readonly fromX: number;
   readonly fromY: number;
   readonly toX: number;
@@ -280,6 +377,7 @@ function LineSegment({
   const angle = Math.atan2(toY - fromY, toX - fromX);
   return (
     <View
+      testID={testId}
       style={{
         position: "absolute",
         left: (fromX + toX) / 2 - length / 2,
@@ -299,7 +397,9 @@ function StackedColumns({
   formatValue,
   formatDate,
   colorOf,
+  testId,
 }: PlotCommon & {
+  readonly testId: string | undefined;
   readonly buckets: readonly Bucket[];
   readonly formatDate: (atMs: number) => string;
   readonly colorOf: (key: string) => string;
@@ -314,10 +414,17 @@ function StackedColumns({
           <Text style={styles.axisText}>{formatValue(top)}</Text>
           <Text style={styles.axisText}>{formatValue(0)}</Text>
         </View>
-        <View style={[styles.plot, styles.columns, { height: BAR_PLOT_HEIGHT }]}>
+        <View
+          style={[
+            styles.plot,
+            styles.columns,
+            { height: BAR_PLOT_HEIGHT, gap: columnGapOf(buckets.length) },
+          ]}
+        >
           {buckets.map((bucket) => (
             <View
               key={bucket.atMs}
+              testID={testId === undefined ? undefined : `${testId}-column`}
               style={[styles.column, { height: `${(bucket.total / top) * 100}%` }]}
             >
               {bucket.parts.map((part) => (

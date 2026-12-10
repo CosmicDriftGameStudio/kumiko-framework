@@ -84,6 +84,8 @@ export const ticketFeature = defineFeature("tickets", (r) => {
         kind: "stat-group",
         id: "by-status",
         label: "tickets.dashboard.group",
+        // Neutral icon key: the web strip draws it on the phone, a native shell beside the heading.
+        iconKey: "clipboard-list",
         stats: [
           {
             kind: "stat",
@@ -126,6 +128,7 @@ export const ticketFeature = defineFeature("tickets", (r) => {
         id: "recent",
         // The title takes its total from the query answer, like the quota panel's month.
         label: "tickets.dashboard.recent-total",
+        iconKey: "list",
         labelParams: { total: "total" },
         query: "tickets:query:ticket:recent",
         // `badgeIcon: "sparkles"` draws an AI-prepared value as the soft blue AI pill with an icon.

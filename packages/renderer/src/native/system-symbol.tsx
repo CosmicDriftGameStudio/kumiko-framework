@@ -19,6 +19,7 @@ const FALLBACK_GLYPH: Readonly<Record<string, string>> = {
   waveform: "∿",
   "sidebar-left": "▯",
   "more-horizontal": "…",
+  "more-vertical": "⋮",
 };
 
 const styles = StyleSheet.create({ glyph: { textAlign: "center" } });
@@ -43,6 +44,7 @@ export function ControlSymbol({
   return (
     <Text
       aria-hidden
+      accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       style={[styles.glyph, { fontSize: size, color: tint }]}
     >

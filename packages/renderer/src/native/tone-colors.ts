@@ -96,6 +96,14 @@ const FILLS = {
   dark: { ok: "#3DD47F", warn: "#E5A50A", bad: "#F97066", active: "#A9B6D6", neutral: "#7B8392" },
 } as const;
 
+// Deep enough in both schemes for small white text (4.5:1), which the bright tile fills are not.
+const CARD_FILLS = { ok: "#157F43", warn: "#A35A00", negative: "#D92D20" } as const;
+
+/** The fill of a whole card that carries white text. */
+export function toneCardFill(tone: keyof typeof CARD_FILLS): string {
+  return CARD_FILLS[tone];
+}
+
 /** The strong fill color of a tone; brand tones take the theme's primary. */
 export function toneFill(theme: NativeTheme, tone: NativeToneName): string {
   const group = FILL_GROUP[tone];

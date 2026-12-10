@@ -15,6 +15,12 @@ export type WriteStreamOptions = {
   readonly contentLength?: number;
 };
 
+// Inclusive byte bounds, already validated against the object size by the caller.
+export type ReadStreamRange = {
+  readonly start: number;
+  readonly end: number;
+};
+
 // Primitive storage contract: key+bytes in, bytes out. Metadata (fileName,
 // mimeType, size) lives on the FileRef row — the provider only needs to
 // shuttle bytes. `mimeType` on write() is a hint for providers that need a
@@ -43,7 +49,10 @@ export type FileStorageProvider = {
     options?: WriteStreamOptions,
   ): Promise<void>;
   read(key: string): Promise<Uint8Array>;
-  readStream(key: string): AsyncIterable<Uint8Array>;
+  // Declares that readStream honors `range`. Callers pass a range only to providers that set this
+  // and otherwise slice the full stream, because an ignored range would serve wrong bytes.
+  readonly readsByteRanges?: true;
+  readStream(key: string, range?: ReadStreamRange): AsyncIterable<Uint8Array>;
   delete(key: string): Promise<void>;
   exists(key: string): Promise<boolean>;
   // Keys currently stored under `prefix` (prefix-match, not glob). Paginates

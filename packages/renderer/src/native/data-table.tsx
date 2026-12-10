@@ -1,9 +1,8 @@
-import { type ReactNode, useContext, useEffect, useMemo } from "react";
+import { type ComponentProps, type ReactNode, useContext, useEffect, useMemo } from "react";
 import {
   ActivityIndicator,
   FlatList,
   Platform,
-  Pressable,
   SectionList,
   type StyleProp,
   StyleSheet,
@@ -11,32 +10,47 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
+import { pluralKey } from "../headless/plural-key.ts";
 import { useOptionalLocale, useTranslation } from "../i18n.tsx";
 import type { DataTableProps } from "../primitives.tsx";
 import { useCollapsingTitle } from "./collapsing-title.tsx";
+import type { Translate } from "./data-table-text.ts";
 import { useInsetList } from "./detail-section-context.ts";
+import { EmbeddedRows } from "./embedded-rows.tsx";
+import { useEmbeddedRows } from "./embedded-rows-context.ts";
 import { EmptyStateLayout } from "./empty-state.tsx";
 import { FAB_CLEARANCE } from "./fab.tsx";
-import type { HeaderSelectionSpec } from "./header-bridge.ts";
+import type { HeaderButtonSpec, HeaderSelectionSpec } from "./header-bridge.ts";
+import { isRenderedNode } from "./layout-helpers.tsx";
 import { CardSlice, rowEdgeOf } from "./list-card.tsx";
+import { hasListControls, ListChipFacets, ListControlButtons, ListGaps } from "./list-controls.tsx";
+import { isChipFacet } from "./list-controls-model.ts";
 import { ListFrame } from "./list-frame.tsx";
 import {
   type CreateAction,
   createButtonSpec,
-  runCreateAction,
   searchSpecOf,
   searchTextOf,
   splitCreateAction,
+  splitMenuActions,
 } from "./list-header.tsx";
+import { listHeaderButtonsOf } from "./list-header-menus.ts";
+import { ListLetterHeader } from "./list-letter-header.tsx";
+import {
+  isSortedAscendingByTitle,
+  type LetterSection,
+  letterSectionsOf,
+} from "./list-letter-sections.ts";
 import { needsPager, PagerFooter } from "./list-pager.tsx";
 import { ListRow } from "./list-row.tsx";
 import { ListSectionHeader, ListSectionMore, sectionsOf } from "./list-sections.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { useReportRowFailure } from "./row-actions.ts";
 import { RowHidingContext, useRowHiding } from "./row-hiding.ts";
-import { headerSelectionOf, useListSelection } from "./row-selection.ts";
-import { ScreenHeaderContext } from "./screen-header.ts";
+import { headerSelectionOf, type SelectionBarModel, useListSelection } from "./row-selection.ts";
+import { ScreenHeaderContext, type ScreenHeaderControl } from "./screen-header.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
+import { useSystemControls } from "./system-controls.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 const tableStyles = createThemedStyles((colors) => {
@@ -63,6 +77,7 @@ const tableStyles = createThemedStyles((colors) => {
       gap: 12,
     },
     toolbarEnd: {
+      marginLeft: "auto",
       flexDirection: "row",
       flexWrap: "wrap",
       alignItems: "center",
@@ -70,21 +85,6 @@ const tableStyles = createThemedStyles((colors) => {
       gap: 8,
     },
     toolbarTitle: { fontSize: 15, fontWeight: "600", color: colors.foreground, ...font },
-    emptyCreate: { fontSize: 17, color: colors.primary, ...font },
-    // Without the card around it, a bare label on the page reads as text; Material 3 uses a filled button.
-    emptyCreatePill: {
-      minHeight: 40,
-      paddingHorizontal: 24,
-      borderRadius: 20,
-      justifyContent: "center",
-      backgroundColor: colors.primary,
-    },
-    emptyCreatePillLabel: {
-      fontSize: 14,
-      fontWeight: "500",
-      color: colors.primaryForeground,
-      ...font,
-    },
     note: { fontSize: 13, color: colors.mutedForeground, textAlign: "center", ...font },
   });
 });
@@ -129,20 +129,106 @@ function ListFooter({ props }: { readonly props: DataTableProps }): ReactNode {
   );
 }
 
+function useSelectionHeaderTitle(
+  screenHeader: ScreenHeaderControl | undefined,
+  iosSelectBar: SelectionBarModel | undefined,
+  headerTitle: string | undefined,
+): void {
+  const t = useTranslation();
+  const selectingTitle =
+    iosSelectBar === undefined
+      ? undefined
+      : t(pluralKey("kumiko.list.selection.count", iosSelectBar.count), {
+          count: iosSelectBar.count,
+        });
+  useEffect(() => {
+    if (screenHeader?.setTitle === undefined || selectingTitle === undefined) return;
+    screenHeader.setTitle(selectingTitle);
+    return () => {
+      if (headerTitle !== undefined) screenHeader.setTitle?.(headerTitle);
+    };
+  }, [screenHeader, selectingTitle, headerTitle]);
+}
+
+// Android reaches the create action through its floating button, and the selection replaces the bar.
+function headerButtonsOf({
+  iosSelectBar,
+  create,
+  listButtons,
+  t,
+  reportFailure,
+}: {
+  readonly iosSelectBar: SelectionBarModel | undefined;
+  readonly create: CreateAction | undefined;
+  readonly listButtons: readonly HeaderButtonSpec[];
+  readonly t: Translate;
+  readonly reportFailure: (error: unknown) => void;
+}): readonly HeaderButtonSpec[] {
+  if (iosSelectBar !== undefined) {
+    return [
+      {
+        key: "done",
+        label: t("kumiko.actions.done"),
+        symbol: "checkmark",
+        emphasis: "prominent",
+        onPress: iosSelectBar.onEnd,
+      },
+    ];
+  }
+  const createButton =
+    create === undefined || Platform.OS === "android"
+      ? []
+      : [createButtonSpec(create, reportFailure)];
+  return [...createButton, ...listButtons];
+}
+
+function hasListToolbarControls(
+  props: DataTableProps,
+  menuActions: ReturnType<typeof splitMenuActions>["menuActions"],
+  ownsHeader: boolean,
+): boolean {
+  return ownsHeader
+    ? (props.filterFacets ?? []).some(isChipFacet)
+    : hasListControls(props, menuActions);
+}
+
+function hasOwnToolbarChrome(args: {
+  readonly title: DataTableProps["toolbarTitle"];
+  readonly hasSearch: boolean;
+  readonly toolbarStart: ReactNode;
+  readonly hasEnd: boolean;
+}): boolean {
+  return (
+    args.title !== undefined || (!args.hasSearch && args.toolbarStart !== undefined) || args.hasEnd
+  );
+}
+
 // Only the list that is the screen itself takes over the navigation header; a list inside a form keeps its toolbar.
 function useScreenListHeader(
   props: DataTableProps,
-  selecting: HeaderSelectionSpec | undefined,
+  selection: {
+    readonly spec: HeaderSelectionSpec | undefined;
+    /** iPhone select mode: the bar whose count titles the page and whose end is the "Done" button. */
+    readonly bar: SelectionBarModel | undefined;
+    readonly start: (() => void) | undefined;
+  },
 ): {
   readonly toolbarTitle: DataTableProps["toolbarTitle"];
   readonly end: ReactNode;
   readonly hasToolbar: boolean;
+  /** Whether anything but the chip facets wants the toolbar card. */
+  readonly hasToolbarBesidesChips: boolean;
   readonly startInList: ReactNode;
   readonly searchText: string;
   readonly create: CreateAction | undefined;
+  /** The toolbar's other actions, moved into the "more" menu while the list owns the header. */
+  readonly menuActions: ReturnType<typeof splitMenuActions>["menuActions"];
   /** The navigation header is this list's: it holds the selection bar and the create action. */
   readonly ownsHeader: boolean;
 } {
+  const t = useTranslation();
+  const { sfSymbolFor } = useSystemControls();
+  const { spec: selecting, bar, start: startSelect } = selection;
   const headerTitle = useContext(ScreenTitleContext);
   const header = useContext(ScreenHeaderContext);
   const { toolbarStart, toolbarEnd } = props;
@@ -150,22 +236,33 @@ function useScreenListHeader(
     headerTitle !== undefined && props.toolbarTitle === headerTitle ? header : undefined;
   // The header already names the screen.
   const toolbarTitle = props.toolbarTitle === headerTitle ? undefined : props.toolbarTitle;
-  const { create, rest } =
+  const { create, rest: afterCreate } =
     screenHeader === undefined
       ? { create: undefined, rest: [toolbarEnd] }
       : splitCreateAction(toolbarEnd);
+  const { menuActions, rest } =
+    screenHeader === undefined
+      ? { menuActions: [], rest: afterCreate }
+      : splitMenuActions(afterCreate);
   const hasEnd = rest.some((node) => node !== undefined && node !== null && node !== false);
   useEffect(() => screenHeader?.enableLargeTitle(), [screenHeader]);
   const reportFailure = useReportRowFailure();
   const search = screenHeader === undefined ? undefined : searchSpecOf(toolbarStart);
   // Runs every render like the form's header action: the bridge only touches the navigator when the look changes.
+  const listButtons = listHeaderButtonsOf({
+    props,
+    menuActions,
+    t,
+    reportFailure,
+    sfSymbolFor,
+    startSelect,
+  });
+  const iosSelectBar = Platform.OS === "ios" ? bar : undefined;
+  useSelectionHeaderTitle(screenHeader, iosSelectBar, headerTitle);
   useEffect(() => {
     screenHeader?.setSpec({
       // Android reaches the create action through its floating button, and the selection replaces the bar.
-      buttons:
-        create === undefined || Platform.OS === "android"
-          ? []
-          : [createButtonSpec(create, reportFailure)],
+      buttons: headerButtonsOf({ iosSelectBar, create, listButtons, t, reportFailure }),
       // The selection owns the bar: no search beside its actions.
       ...(search !== undefined && selecting === undefined && { search }),
       ...(selecting !== undefined && { selection: selecting }),
@@ -175,30 +272,35 @@ function useScreenListHeader(
     if (screenHeader === undefined) return;
     return () => screenHeader.setSpec({});
   }, [screenHeader]);
+  const hasOwnChrome = hasOwnToolbarChrome({
+    title: toolbarTitle,
+    hasSearch: search !== undefined,
+    toolbarStart,
+    hasEnd,
+  });
+  const ownsHeader = screenHeader !== undefined;
   return {
     toolbarTitle,
     end: screenHeader === undefined ? toolbarEnd : rest,
-    hasToolbar:
-      toolbarTitle !== undefined || (search === undefined && toolbarStart !== undefined) || hasEnd,
+    hasToolbar: hasOwnChrome || hasListToolbarControls(props, menuActions, ownsHeader),
+    hasToolbarBesidesChips: hasOwnChrome || (!ownsHeader && hasListControls(props, menuActions)),
     startInList: search === undefined ? toolbarStart : undefined,
     searchText: searchTextOf(toolbarStart),
     create,
+    menuActions,
     ownsHeader: screenHeader !== undefined,
   };
 }
 
+// A create action is lifted out of the list only into the bar (plus or floating button), so the empty state does not repeat it.
 function ListEmpty({
   props,
   searchText,
-  create,
 }: {
   readonly props: DataTableProps;
   readonly searchText: string;
-  readonly create: CreateAction | undefined;
 }): ReactNode {
-  const styles = useThemedStyles(tableStyles);
   const t = useTranslation();
-  const reportFailure = useReportRowFailure();
   if (searchText !== "") {
     return (
       <EmptyStateLayout
@@ -214,20 +316,6 @@ function ListEmpty({
       title={props.emptyState === undefined ? t("kumiko.list.no-entries") : undefined}
     >
       {props.emptyState}
-      {create === undefined || props.emptyState !== undefined ? null : (
-        <Pressable
-          role="button"
-          testID="list-empty-create"
-          onPress={() => runCreateAction(create, reportFailure)}
-          style={Platform.OS === "android" ? styles.emptyCreatePill : undefined}
-        >
-          <Text
-            style={Platform.OS === "android" ? styles.emptyCreatePillLabel : styles.emptyCreate}
-          >
-            {create.label}
-          </Text>
-        </Pressable>
-      )}
     </EmptyStateLayout>
   );
 }
@@ -255,14 +343,14 @@ function sharedListPropsOf(args: {
   };
   readonly collapsingTitle: CollapsingTitle;
   readonly toolbar: ReactNode;
+  readonly pageChips: ReactNode;
   readonly searchText: ListHeader["searchText"];
-  readonly create: ListHeader["create"];
   readonly inset: boolean;
   readonly sliced: boolean;
   readonly emptyOnPage: boolean;
 }) {
-  const { props, styles, collapsingTitle, toolbar, sliced } = args;
-  const empty = <ListEmpty props={props} searchText={args.searchText} create={args.create} />;
+  const { props, styles, collapsingTitle, toolbar, pageChips, sliced } = args;
+  const empty = <ListEmpty props={props} searchText={args.searchText} />;
   return {
     testID: props.testId,
     style: styles.list,
@@ -274,6 +362,7 @@ function sharedListPropsOf(args: {
     ListHeaderComponent: (
       <>
         {collapsingTitle.largeTitle}
+        {pageChips}
         {toolbar}
       </>
     ),
@@ -299,13 +388,12 @@ function toolbarOf(args: {
   readonly end: ListHeader["end"];
   readonly sliced: boolean;
   readonly emptyOnPage: boolean;
-  readonly grouped: RowGroups | undefined;
+  readonly sectionCount: number;
   readonly rows: DataTableProps["rows"];
 }): ReactNode {
   const content = <ListToolbar title={args.title} start={args.start} end={args.end} />;
   if (!args.sliced) return content;
-  const closesItsCard =
-    (args.grouped?.sections.length ?? 0) > 0 || (args.emptyOnPage && args.rows.length === 0);
+  const closesItsCard = args.sectionCount > 0 || (args.emptyOnPage && args.rows.length === 0);
   // A section heading follows the toolbar, so the toolbar's card ends there.
   return <CardSlice edge={closesItsCard ? "both" : "top"}>{content}</CardSlice>;
 }
@@ -389,19 +477,47 @@ function GroupedRowList({
   );
 }
 
-// Facets, date filters, bulk selection, cell editors, sorting, totals, export, pinning,
-// row tone/muted/struck/fill and the other table-only props are not part of the native row list
-export function NativeDataTable(props: DataTableProps): ReactNode {
-  const styles = useThemedStyles(tableStyles);
+function LetterRowList({
+  props,
+  shared,
+  sections,
+  sliced,
+}: {
+  readonly props: DataTableProps;
+  readonly shared: SharedListProps;
+  readonly sections: LetterSection[];
+  readonly sliced: boolean;
+}): ReactNode {
+  return (
+    <SectionList
+      {...shared}
+      sections={sections}
+      stickySectionHeadersEnabled={Platform.OS === "ios"}
+      keyExtractor={(row) => row.id}
+      renderSectionHeader={({ section }) => <ListLetterHeader letter={section.letter} />}
+      renderItem={({ item, index, section }) => {
+        const row = (
+          <ListRow
+            props={props}
+            row={item}
+            first={index === 0}
+            last={index === section.data.length - 1}
+          />
+        );
+        return sliced ? (
+          <CardSlice edge={rowEdgeOf(index, section.data.length, false)}>{row}</CardSlice>
+        ) : (
+          row
+        );
+      }}
+    />
+  );
+}
+
+function useListSections(props: DataTableProps, rows: DataTableProps["rows"]) {
+  const locale = useOptionalLocale();
   const t = useTranslation();
-  // A swiped row is gone from the list at once, so a list left with none shows its empty state while the delete waits.
-  const { hiding, visibleRows: rows } = useRowHiding(props.rows);
-  const inset = useInsetList();
-  const { selection, bar } = useListSelection(props);
-  const { toolbarTitle, end, startInList, hasToolbar, searchText, create, ownsHeader } =
-    useScreenListHeader(props, bar === undefined ? undefined : headerSelectionOf(bar, t));
-  const collapsingTitle = useCollapsingTitle(ownsHeader);
-  const { serverGroups } = props;
+  const { serverGroups, columns, sort } = props;
   const grouped = useMemo(
     () =>
       serverGroups === undefined
@@ -409,17 +525,158 @@ export function NativeDataTable(props: DataTableProps): ReactNode {
         : { owner: serverGroups, sections: sectionsOf(props.rows, serverGroups, rows) },
     [serverGroups, props.rows, rows],
   );
-  // Android always draws the inset list from slices; on iOS only a grouped list does, one card per group.
-  const sliced = inset && (Platform.OS === "android" || grouped !== undefined);
+  const letterSections = useMemo(
+    () =>
+      serverGroups === undefined && isSortedAscendingByTitle(columns, sort)
+        ? letterSectionsOf(rows, columns, locale, t)
+        : undefined,
+    [serverGroups, columns, sort, rows, locale, t],
+  );
+  return { grouped, letterSections };
+}
+
+function RowListBody({
+  props,
+  shared,
+  grouped,
+  letterSections,
+  rows,
+  sliced,
+  hasToolbar,
+}: {
+  readonly props: DataTableProps;
+  readonly shared: ComponentProps<typeof FlatRowList>["shared"];
+  readonly grouped: ComponentProps<typeof GroupedRowList>["grouped"] | undefined;
+  readonly letterSections: ComponentProps<typeof LetterRowList>["sections"] | undefined;
+  readonly rows: DataTableProps["rows"];
+  readonly sliced: boolean;
+  readonly hasToolbar: boolean;
+}): ReactNode {
+  if (grouped !== undefined) {
+    return <GroupedRowList props={props} shared={shared} grouped={grouped} sliced={sliced} />;
+  }
+  if (letterSections !== undefined) {
+    return (
+      <LetterRowList props={props} shared={shared} sections={letterSections} sliced={sliced} />
+    );
+  }
+  return (
+    <FlatRowList
+      props={props}
+      shared={shared}
+      rows={rows}
+      sliced={sliced}
+      hasToolbar={hasToolbar}
+    />
+  );
+}
+
+function toolbarStartOf(props: DataTableProps, startInList: ReactNode): ReactNode {
+  const hasChipFacets = (props.filterFacets ?? []).some(isChipFacet);
+  if (!hasChipFacets && startInList === undefined) return undefined;
+  return (
+    <>
+      {startInList}
+      <ListChipFacets props={props} />
+    </>
+  );
+}
+
+// Material filter chips stand on the page background, not inside the list card.
+function toolbarPlanOf(args: {
+  readonly props: DataTableProps;
+  readonly sliced: boolean;
+  readonly startInList: ReactNode;
+  readonly hasToolbar: boolean;
+  readonly hasToolbarBesidesChips: boolean;
+}): { readonly chipsOnPage: boolean; readonly wantsCard: boolean; readonly start: ReactNode } {
+  const { props, sliced, startInList } = args;
+  const chipsOnPage =
+    Platform.OS === "android" && sliced && (props.filterFacets ?? []).some(isChipFacet);
+  return {
+    chipsOnPage,
+    wantsCard: chipsOnPage ? args.hasToolbarBesidesChips : args.hasToolbar,
+    start: chipsOnPage ? startInList : toolbarStartOf(props, startInList),
+  };
+}
+
+// Table-only props the native list does not draw are reported by ListGaps, not dropped silently.
+export function NativeDataTable(props: DataTableProps): ReactNode {
+  return useEmbeddedRows() ? (
+    <EmbeddedDataTable props={props} />
+  ) : (
+    <StandaloneDataTable {...props} />
+  );
+}
+
+function EmbeddedDataTable({ props }: { readonly props: DataTableProps }): ReactNode {
+  const { toolbarTitle, toolbarStart, toolbarEnd } = props;
+  const controls = hasListControls(props, []);
+  const hasToolbar =
+    controls || [toolbarTitle, toolbarStart, toolbarEnd].some((node) => isRenderedNode(node));
+  const toolbar = hasToolbar ? (
+    <ListToolbar
+      title={toolbarTitle}
+      start={toolbarStart}
+      end={
+        <>
+          {toolbarEnd}
+          <ListControlButtons props={props} menuActions={[]} />
+        </>
+      }
+    />
+  ) : undefined;
+  return <EmbeddedRows props={props} toolbar={toolbar} footer={<ListFooter props={props} />} />;
+}
+
+function StandaloneDataTable(props: DataTableProps): ReactNode {
+  const styles = useThemedStyles(tableStyles);
+  const t = useTranslation();
+  // A swiped row is gone from the list at once, so a list left with none shows its empty state while the delete waits.
+  const { hiding, visibleRows: rows } = useRowHiding(props.rows);
+  const inset = useInsetList();
+  const { selection, bar, start } = useListSelection(props);
+  const {
+    toolbarTitle,
+    end,
+    startInList,
+    hasToolbar,
+    hasToolbarBesidesChips,
+    searchText,
+    create,
+    menuActions,
+    ownsHeader,
+  } = useScreenListHeader(props, {
+    spec: bar === undefined ? undefined : headerSelectionOf(bar, t),
+    bar,
+    start,
+  });
+  const collapsingTitle = useCollapsingTitle(ownsHeader);
+  const { grouped, letterSections } = useListSections(props, rows);
+  const hasSections = grouped !== undefined || letterSections !== undefined;
+  // Android always draws the inset list from slices; on iOS only a sectioned list does, one card per section.
+  const sliced = inset && (Platform.OS === "android" || hasSections);
   const emptyOnPage = Platform.OS === "android";
-  const toolbar = hasToolbar
+  const plan = toolbarPlanOf({
+    props,
+    sliced,
+    startInList,
+    hasToolbar,
+    hasToolbarBesidesChips,
+  });
+  const toolbar = plan.wantsCard
     ? toolbarOf({
         title: toolbarTitle,
-        start: startInList,
-        end,
+        start: plan.start,
+        end: (
+          <>
+            {end}
+            {ownsHeader ? null : <ListControlButtons props={props} menuActions={menuActions} />}
+          </>
+        ),
         sliced,
         emptyOnPage,
-        grouped,
+        sectionCount: grouped?.sections.length ?? letterSections?.length ?? 0,
         rows,
       })
     : undefined;
@@ -428,33 +685,34 @@ export function NativeDataTable(props: DataTableProps): ReactNode {
     styles,
     collapsingTitle,
     toolbar,
+    pageChips: plan.chipsOnPage ? <ListChipFacets props={props} onPage /> : undefined,
     searchText,
-    create,
     inset,
     sliced,
     emptyOnPage,
   });
-  const list =
-    grouped === undefined ? (
-      <FlatRowList
-        props={props}
-        shared={sharedListProps}
-        rows={rows}
-        sliced={sliced}
-        hasToolbar={toolbar !== undefined}
-      />
-    ) : (
-      <GroupedRowList props={props} shared={sharedListProps} grouped={grouped} sliced={sliced} />
-    );
+  const list = (
+    <RowListBody
+      props={props}
+      shared={sharedListProps}
+      grouped={grouped}
+      letterSections={letterSections}
+      rows={rows}
+      sliced={sliced}
+      hasToolbar={toolbar !== undefined}
+    />
+  );
   return (
     <RowHidingContext value={hiding}>
       <ListFrame
         selection={selection}
-        inListBar={ownsHeader ? undefined : bar}
+        inListBar={ownsHeader || Platform.OS !== "android" ? undefined : bar}
+        toolbar={Platform.OS === "ios" ? bar : undefined}
         selecting={bar !== undefined}
         create={ownsHeader ? create : undefined}
       >
         {list}
+        <ListGaps props={props} />
       </ListFrame>
     </RowHidingContext>
   );

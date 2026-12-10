@@ -106,7 +106,7 @@ type OutlinedFieldProps = {
   readonly multiline?: boolean | undefined;
   /** Held up while something beside the field (a picker, a sheet) is open on it. */
   readonly active?: boolean | undefined;
-  /** A prefix or icon in front of the text leaves no room for a resting label. */
+  /** A prefix in front of the text leaves no room for a resting label. */
   readonly floatsAlways?: boolean | undefined;
   readonly onPress?: (() => void) | undefined;
   readonly pressRef?: RefObject<HostInstance | null> | undefined;
@@ -196,7 +196,7 @@ export function AndroidOutlinedField({
   );
   const failed = chrome.hasError || hasError === true;
   const width = highlighted ? OUTLINE_WIDTH_ACTIVE : OUTLINE_WIDTH;
-  let borderColor = colors.borderStrong;
+  let borderColor = colors.mutedForeground;
   if (failed) borderColor = colors.destructive;
   else if (highlighted) borderColor = colors.primary;
   let labelColor = colors.mutedForeground;

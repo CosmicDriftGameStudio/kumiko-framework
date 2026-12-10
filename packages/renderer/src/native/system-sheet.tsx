@@ -164,6 +164,8 @@ function AnchorScreen(): ReactNode {
 
 type SheetLook = Pick<SheetEntry, "title" | "dismiss" | "onClose" | "insideSheet" | "compact"> & {
   readonly dirty?: boolean;
+  /** Closes without asking; set while edits are open, so the cross itself offers it as a menu. */
+  readonly discard?: () => void;
 };
 
 type SheetStackValue = {
@@ -206,9 +208,17 @@ function SheetRoute({
   useEffect(() => {
     if (title === undefined || closeOrAsk === undefined || insideSheet === undefined) return;
     navigation.setOptions(
-      optionsOf({ title, dismiss, onClose: closeOrAsk, insideSheet, compact, dirty }),
+      optionsOf({
+        title,
+        dismiss,
+        onClose: closeOrAsk,
+        insideSheet,
+        compact,
+        dirty,
+        ...(dirty && onClose !== undefined && { discard: onClose }),
+      }),
     );
-  }, [navigation, optionsOf, title, dismiss, closeOrAsk, insideSheet, compact, dirty]);
+  }, [navigation, optionsOf, title, dismiss, closeOrAsk, onClose, insideSheet, compact, dirty]);
   useEffect(() => () => stack.release(id), [stack, id]);
   if (entry === undefined) return null;
   return (
@@ -250,11 +260,20 @@ function ActiveSheetStackHost({ children }: { readonly children: ReactNode }): R
   );
   const cancelLabel = t("kumiko.actions.cancel");
   const backLabel = t("kumiko.actions.back");
+  const discardLabel = t("kumiko.form.discard.confirm");
   const background = theme.background;
   const optionsOf = useCallback(
     (look: SheetLook | undefined): NativeStackNavigationOptions => {
       if (look === undefined) return {};
-      const { title, onClose, insideSheet, compact = false, dismiss = "close", dirty } = look;
+      const {
+        title,
+        onClose,
+        insideSheet,
+        compact = false,
+        dismiss = "close",
+        dirty,
+        discard,
+      } = look;
       return {
         ...sheetPresentationOf(insideSheet, dismiss, compact),
         gestureEnabled: dirty !== true,
@@ -264,10 +283,16 @@ function ActiveSheetStackHost({ children }: { readonly children: ReactNode }): R
         // No rule under the bar: it shares the sheet's background, like the system sheets.
         headerShadowVisible: false,
         headerStyle: { backgroundColor: background },
-        ...sheetLeftItemOptions({ dismiss, cancelLabel, backLabel, onClose }),
+        ...sheetLeftItemOptions({
+          dismiss,
+          cancelLabel,
+          backLabel,
+          onClose,
+          ...(discard !== undefined && { discard: { label: discardLabel, run: discard } }),
+        }),
       };
     },
-    [background, cancelLabel, backLabel],
+    [background, cancelLabel, backLabel, discardLabel],
   );
   const value = useMemo(() => ({ stack, optionsOf }), [stack, optionsOf]);
   return (

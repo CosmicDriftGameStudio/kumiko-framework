@@ -64,6 +64,7 @@ export const pageListScreen: EntityListScreenDefinition = {
 export const pageEditScreen: CustomScreenDefinition = {
   id: PAGE_EDIT_SCREEN_ID,
   type: "custom",
+  native: "web-only",
   renderer: { react: { __component: PAGE_EDIT_SCREEN_ID } },
   description:
     "Edit or create one managed page: body with live preview as visitors see it (desktop and mobile width) beside the page settings, saved in one step.",

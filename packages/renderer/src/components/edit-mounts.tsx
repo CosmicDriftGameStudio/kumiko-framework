@@ -2,9 +2,10 @@ import type { PlatformComponent } from "@cosmicdrift/kumiko-framework/ui-types";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import {
   extensionSectionName,
-  useExtensionSectionComponent,
+  UnregisteredSlotGap,
   useExtensionSectionHint,
   useExtensionSectionOrFallback,
+  useMountableSlot,
 } from "../app/extension-sections.tsx";
 import { rendererWarn } from "../dev-console.ts";
 import type { EditExtensionSectionViewModel, EditSectionViewModel } from "../headless/index.ts";
@@ -127,7 +128,7 @@ export function ExtensionSectionMount({
 // `{ react: { __component: "X" } }` marker via the same ExtensionSectionsProvider
 // registry as ExtensionSectionMount / ListHeaderSlotMount and mounts it. One
 // component for both slots — header passes no hasUnsavedChanges/wizardStep,
-// footer does. Own component for rules-of-hooks (useExtensionSectionComponent
+// footer does. Own component for rules-of-hooks (useMountableSlot
 // must not run conditionally inside RenderEdit's render body).
 export function EditSlotMount({
   slot,
@@ -155,7 +156,7 @@ export function EditSlotMount({
   readonly activeTabId?: string;
 } & StickyPrimaryActionMarker): ReactNode {
   const name = extensionSectionName(slot);
-  const Component = useExtensionSectionComponent(name);
+  const { Component, hint } = useMountableSlot(slot);
   useEffect(() => {
     if (name !== undefined && Component === undefined) {
       rendererWarn(
@@ -163,12 +164,13 @@ export function EditSlotMount({
       );
     }
   }, [name, Component, screenId, slotName]);
-  if (Component === undefined) return null;
+  if (Component === undefined) return <UnregisteredSlotGap slot={slot} entityName={entityName} />;
   return (
     <Component
       entityName={entityName}
       entityId={entityId}
       values={values}
+      {...(hint !== undefined && { hint })}
       {...(markSaved !== undefined && { markSaved })}
       {...(reloadHost !== undefined && { reloadHost })}
       {...(hasUnsavedChanges !== undefined && { hasUnsavedChanges })}

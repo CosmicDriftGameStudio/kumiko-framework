@@ -18,9 +18,9 @@ import {
   ExtensionSectionsProvider,
 } from "../app/extension-sections.tsx";
 import type { FeatureSchema } from "../app/feature-schema.ts";
-import { formatPath } from "../app/nav.tsx";
 import { DispatcherProvider } from "../context/dispatcher-context.tsx";
 import { UserRolesProvider } from "../context/user-roles-context.tsx";
+import { CurrentUserProvider } from "../current-user.tsx";
 import { rendererWarn } from "../dev-console.ts";
 import {
   AppFeaturesProvider,
@@ -36,7 +36,11 @@ import {
   withSessionEndedDetection,
 } from "../index.ts";
 import { createLiveDispatcher, type FetchLike } from "../live/index.ts";
+import { ListCreateInToolbarProvider } from "../page-header-slot.ts";
+import type { AccountEntry } from "./account-context.ts";
+import { useAccountProfile } from "./account-profile.ts";
 import { NativeAppThemeScope } from "./app-theme-scope.tsx";
+import { WebOnlyScreensContext, webOnlyScreenIdsOf } from "./custom-screen-web.ts";
 import { NativeDashboardBody } from "./dashboard-body.tsx";
 import { deviceLocaleTag, resolveNativeLocale } from "./device-locale.ts";
 import { createNativeFileServer, NativeFileServerContext } from "./file-server.ts";
@@ -69,8 +73,14 @@ export type KumikoNativeAppProps = {
   readonly appTheme?: AppTheme;
   /** Native implementations of hand-built (`custom`) screens by screen id. */
   readonly customScreens?: Readonly<Record<string, ComponentType>>;
-  /** Address of the web app, where the "open on the web" page of a hand-built screen leads. Default: `serverUrl`. */
+  /**
+   * Address of the web app where the "open on the web" page of a hand-built screen leads; default `serverUrl`.
+   * It carries the app's path prefix when the web app is mounted under one (`https://x.test/app`): the screen opens at
+   * `<webUrl>/[workspace/]<screen short id>`. The schema has no base path, so the prefix can only come from here.
+   */
   readonly webUrl?: string;
+  /** Screens the account page lists above signing out, like the items an app puts into the web's user menu (`UserMenu` children). The schema declares none: the web leaves the list to the app too. */
+  readonly accountEntries?: readonly AccountEntry[];
   /** Native implementations of extension sections by `__component` name. */
   readonly extensionSections?: ExtensionSectionsMap;
   /** Fixed language. Without it the device language applies where there are translations for it. */
@@ -100,11 +110,7 @@ function customScreenMap(
     for (const screen of feature.screens) {
       if (screen.type !== "custom") continue;
       map[screen.id] =
-        provided?.[screen.id] ??
-        createCustomScreenPlaceholder(
-          screen.id,
-          `${webBaseUrl.replace(/\/+$/, "")}${formatPath({ screenId: screen.id })}`,
-        );
+        provided?.[screen.id] ?? createCustomScreenPlaceholder(screen.id, webBaseUrl);
     }
   }
   return map;
@@ -302,7 +308,12 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
     () => customScreenMap(features, customScreens, props.webUrl ?? serverUrl),
     [features, customScreens, props.webUrl, serverUrl],
   );
+  const webOnlyScreenIds = useMemo(
+    () => webOnlyScreenIdsOf(features, customScreens),
+    [features, customScreens],
+  );
   useWarnWebOnlyScreens(features, customScreens);
+  const account = useAccountProfile(dispatcher, user);
   const signOut = (): void => {
     // The token is read synchronously inside the call, so ending the session right after cannot drop it.
     void revokeServerSession({ serverUrl, fetchWithToken });
@@ -325,25 +336,34 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
                           <ExtensionSectionsProvider value={extensionSections}>
                             <ExtensionSectionFallbackContext value={WebOnlySection}>
                               <CustomScreensProvider value={customScreenComponents}>
-                                <NativeActionNotifier>
-                                  {schema.kind === "loaded" ? (
-                                    <NativeShell
-                                      app={schema.app}
-                                      user={user}
-                                      showGaps={showGaps}
-                                      {...(props.appName !== undefined && {
-                                        appName: props.appName,
-                                      })}
-                                      onSignOut={signOut}
-                                    />
-                                  ) : (
-                                    <SchemaStatus
-                                      state={schema}
-                                      onRetry={reload}
-                                      onSignOut={signOut}
-                                    />
-                                  )}
-                                </NativeActionNotifier>
+                                <WebOnlyScreensContext value={webOnlyScreenIds}>
+                                  <CurrentUserProvider user={account.currentUser}>
+                                    <NativeActionNotifier>
+                                      <ListCreateInToolbarProvider value>
+                                        {schema.kind === "loaded" ? (
+                                          <NativeShell
+                                            app={schema.app}
+                                            user={account.user}
+                                            showGaps={showGaps}
+                                            {...(props.appName !== undefined && {
+                                              appName: props.appName,
+                                            })}
+                                            {...(props.accountEntries !== undefined && {
+                                              accountEntries: props.accountEntries,
+                                            })}
+                                            onSignOut={signOut}
+                                          />
+                                        ) : (
+                                          <SchemaStatus
+                                            state={schema}
+                                            onRetry={reload}
+                                            onSignOut={signOut}
+                                          />
+                                        )}
+                                      </ListCreateInToolbarProvider>
+                                    </NativeActionNotifier>
+                                  </CurrentUserProvider>
+                                </WebOnlyScreensContext>
                               </CustomScreensProvider>
                             </ExtensionSectionFallbackContext>
                           </ExtensionSectionsProvider>

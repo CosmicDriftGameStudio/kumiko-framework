@@ -313,7 +313,8 @@ export const DASHBOARD_RULES = {
   },
   statIconKeyInvalid: {
     id: "dashboard/stat-icon-key-invalid",
-    summary: "A stat panel and stat-group child iconKey is a registered icon key.",
+    summary:
+      "A stat, stat-group and list panel and a stat-group child iconKey is a registered icon key.",
     fix: "Use a key of NAV_ICON_KEYS.",
   },
   customPanelNoComponent: {

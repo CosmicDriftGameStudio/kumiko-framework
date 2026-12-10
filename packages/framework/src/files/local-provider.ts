@@ -3,7 +3,12 @@ import { mkdir, readdir, readFile, rename, rm, stat, unlink, writeFile } from "n
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { errorCodeOf } from "@cosmicdrift/kumiko-types/type-guards";
-import { assertSafeStorageKey, FileObjectMissingError, type FileStorageProvider } from "./types.ts";
+import {
+  assertSafeStorageKey,
+  FileObjectMissingError,
+  type FileStorageProvider,
+  type ReadStreamRange,
+} from "./types.ts";
 
 // Local-filesystem backend — intended for dev + tests. Production deploys
 // pick an object-store provider (S3/R2/…). mimeType is ignored here; the
@@ -29,6 +34,7 @@ export function createLocalProvider(basePath: string): FileStorageProvider {
     return filePath;
   }
   return {
+    readsByteRanges: true,
     async write(key: string, data: Uint8Array, _mimeType?: string): Promise<void> {
       const filePath = resolveContainedPath(key);
       await mkdir(dirname(filePath), { recursive: true });
@@ -66,7 +72,7 @@ export function createLocalProvider(basePath: string): FileStorageProvider {
       }
     },
 
-    readStream(key: string): AsyncIterable<Uint8Array> {
+    readStream(key: string, range?: ReadStreamRange): AsyncIterable<Uint8Array> {
       // node:fs createReadStream is an AsyncIterable<Buffer>; Buffer extends Uint8Array. This
       // adapter preserves a Uint8Array surface because @types/node types the async iterator as
       // AsyncIterableIterator<any>. The default highWaterMark produces 64KB chunks, which suits ZIP
@@ -74,7 +80,7 @@ export function createLocalProvider(basePath: string): FileStorageProvider {
       // raises ENOENT on the first chunk pull rather than when readStream is called, matching the
       // lazy behavior of in-memory and S3 providers.
       const filePath = resolveContainedPath(key);
-      const stream = createReadStream(filePath);
+      const stream = createReadStream(filePath, range);
       return {
         async *[Symbol.asyncIterator]() {
           for await (const chunk of stream) {

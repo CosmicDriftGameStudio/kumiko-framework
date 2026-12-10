@@ -305,8 +305,15 @@ export type ActionFormPreviewList = {
     readonly field: string;
     /** Column header (i18n key). */
     readonly label: string;
-    /** Value format of the column; default `text`. `file`: a FileRef id, shown with name and download link. */
-    readonly type?: ActionFormValueType | "file";
+    /** Value format of the column; default `text`. `file`: a FileRef id, shown with name and download link. `select`: the value is one of `options` and shows as its label, as a tone pill where the surface has one; needs `options`. */
+    readonly type?: ActionFormValueType | "file" | "select";
+    /** Labels (and optional tones) of the raw values of a `select` column. A value without an entry shows as it is. Why: a status the query returns as a raw key (e.g. a timeline of updates) reads as a translated status. */
+    readonly options?: readonly {
+      readonly value: string;
+      /** i18n key. */
+      readonly label: string;
+      readonly tone?: SelectOptionTone;
+    }[];
     /** The row's result, e.g. the open amount after rent minus payments: on a phone card it is
      *  bold with a rule above it, like a total. The table is unchanged. */
     readonly emphasize?: boolean;

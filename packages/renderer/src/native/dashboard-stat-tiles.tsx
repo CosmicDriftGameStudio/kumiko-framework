@@ -42,7 +42,7 @@ const tileStyles = createThemedStyles((colors) => {
       backgroundColor: colors.card,
       borderRadius: radiusScale(colors.radius).xl + 6,
     },
-    top: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between" },
+    top: { flexDirection: "row", alignItems: "center", justifyContent: "flex-start", gap: 10 },
     symbol: {
       width: 32,
       height: 32,
@@ -50,7 +50,14 @@ const tileStyles = createThemedStyles((colors) => {
       alignItems: "center",
       justifyContent: "center",
     },
-    number: { flexShrink: 1, fontSize: 32, fontWeight: "700", color: colors.foreground, ...font },
+    number: {
+      flexShrink: 1,
+      fontSize: 32,
+      fontWeight: "700",
+      textAlign: "left",
+      color: colors.foreground,
+      ...font,
+    },
     labelRow: { flexDirection: "row", alignItems: "center", gap: 2 },
     label: { flexShrink: 1, fontSize: 13, color: colors.mutedForeground, ...font },
     sub: { fontSize: 12, color: colors.mutedForeground, ...font },
@@ -121,6 +128,11 @@ function openStatTarget(nav: NavApi, target: NonNullable<DashboardStatPanel["nav
   nav.navigate(screenTarget, options);
 }
 
+/** "Title, figure": the order the iOS system lists read a counted row in. */
+export function statAccessibilityLabelOf(label: string, valueText: string): string {
+  return valueText === "" ? label : `${label}, ${valueText}`;
+}
+
 function StatCard({
   stat,
   fill,
@@ -138,11 +150,14 @@ function StatCard({
 }): ReactNode {
   const styles = useThemedStyles(tileStyles);
   return (
-    <View testID={`dashboard-stat-${stat.id}`} style={styles.card}>
+    <View
+      testID={`dashboard-stat-${stat.id}`}
+      accessible
+      accessibilityLabel={statAccessibilityLabelOf(label, valueText)}
+      style={styles.card}
+    >
       <View style={styles.top}>
-        {stat.iconKey === undefined ? (
-          <View />
-        ) : (
+        {stat.iconKey === undefined ? null : (
           <View style={[styles.symbol, { backgroundColor: fill }]}>
             <ControlSymbol name={stat.iconKey} size={18} color={SYMBOL_ON_FILL} />
           </View>
@@ -219,10 +234,23 @@ function StatTile({
     else if (target !== undefined) openStatTarget(nav, target);
   };
   return (
-    <Pressable role="button" onPress={press} android_ripple={PRESS_RIPPLE} style={styles.pressFill}>
+    <Pressable
+      role="button"
+      accessibilityLabel={statAccessibilityLabelOf(label, valueText)}
+      onPress={press}
+      android_ripple={PRESS_RIPPLE}
+      style={styles.pressFill}
+    >
       {body}
     </Pressable>
   );
+}
+
+// On a phone a tile alone in its row takes the whole row instead of half of it.
+function tileWidthOf(index: number, count: number, perRow: number, wide: boolean): `${number}%` {
+  const columns = Math.max(perRow, 1);
+  const aloneInRow = !wide && index === count - 1 && index % columns === 0;
+  return `${aloneInRow ? 100 : 100 / columns}%`;
 }
 
 export function StatTileGrid({
@@ -245,8 +273,11 @@ export function StatTileGrid({
   const perRow = wide ? (columns ?? Math.min(shown.length, MAX_WIDE_COLUMNS)) : PHONE_COLUMNS;
   return (
     <View style={styles.grid} testID="dashboard-stat-grid">
-      {shown.map((stat) => (
-        <View key={stat.id} style={[styles.cell, { width: `${100 / Math.max(perRow, 1)}%` }]}>
+      {shown.map((stat, index) => (
+        <View
+          key={stat.id}
+          style={[styles.cell, { width: tileWidthOf(index, shown.length, perRow, wide) }]}
+        >
           <VisibleWhenGate panel={stat} screenParams={screenParams}>
             <StatTile stat={stat} screenParams={screenParams} translate={translate} wide={wide} />
           </VisibleWhenGate>

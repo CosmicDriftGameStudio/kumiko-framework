@@ -11,6 +11,8 @@ export const FRAMEWORK_COLOR_NAMES = [
   "popover-foreground",
   "primary",
   "primary-foreground",
+  "tint",
+  "tint-foreground",
   "secondary",
   "secondary-foreground",
   "muted",

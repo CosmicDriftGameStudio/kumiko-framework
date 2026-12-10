@@ -432,6 +432,8 @@ export type EditFieldViewModel = {
   readonly icon?: FieldIconKey;
   /** From EditFieldSpec.placeholder, already translated — hint shown while the input is empty. */
   readonly placeholder?: string;
+  /** From EditFieldSpec.emptyLabel, already translated — text for "nothing chosen" on a select or reference field. */
+  readonly emptyLabel?: string;
   /** From EditFieldSpec.prefix / suffix. A string affix is already translated;
    *  a `{ field }` affix stays a reference, the renderer reads it from the live form values. */
   readonly prefix?: FieldAffix;

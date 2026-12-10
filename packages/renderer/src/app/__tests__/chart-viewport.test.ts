@@ -11,7 +11,7 @@ import {
   stackedAreaDateFormatFor,
   timeseriesAxisFormatFor,
   timeseriesAxisTicks,
-} from "../chart-window.ts";
+} from "../chart-viewport.ts";
 
 const monthAt = (index: number): number => Date.UTC(2026, index, 1);
 const buckets = Array.from({ length: 60 }, (_, i) => monthAt(i));

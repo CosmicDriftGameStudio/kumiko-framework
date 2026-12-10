@@ -9,7 +9,7 @@ const OUTLINE_SHARE = 0.5;
 const PRIMARY_CONTAINER_SHARE = 0.18;
 const ON_PRIMARY_CONTAINER_INK_SHARE = 0.7;
 
-function channelsOf(color: string): readonly number[] | undefined {
+export function channelsOf(color: string): readonly number[] | undefined {
   const match = HEX_COLOR.exec(color);
   return match === null ? undefined : match.slice(1).map((channel) => Number.parseInt(channel, 16));
 }

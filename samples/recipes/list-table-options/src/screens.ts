@@ -172,6 +172,17 @@ export const taskWorkloadScreen: ScreenDefinition = {
   },
 };
 
+export const TASK_STATUS_PREVIEW_OPTIONS = [
+  { value: "open", label: "task-board:entity:task:field:status:option:open", tone: "neutral" },
+  {
+    value: "inProgress",
+    label: "task-board:entity:task:field:status:option:inProgress",
+    tone: "accent",
+  },
+  { value: "blocked", label: "task-board:entity:task:field:status:option:blocked", tone: "warn" },
+  { value: "done", label: "task-board:entity:task:field:status:option:done", tone: "ok" },
+] as const;
+
 export const taskSetStatusScreen: ScreenDefinition = {
   id: "task-set-status",
   type: "actionForm",
@@ -188,7 +199,18 @@ export const taskSetStatusScreen: ScreenDefinition = {
     }),
     note: createTextField({ personal: false, reason: "is_business_data" }),
   },
-  layout: { sections: [{ fields: ["taskIds", "status", "note"] }] },
+  // `emptyLabel` words the empty choice ("nothing chosen yet") instead of the renderer's default.
+  layout: {
+    sections: [
+      {
+        fields: [
+          "taskIds",
+          { field: "status", emptyLabel: "task-board:set-status.status-empty" },
+          "note",
+        ],
+      },
+    ],
+  },
   // Which tasks change and from what to what, shown before the user submits.
   preview: {
     query: "task-board:query:task:set-status-preview",
@@ -199,8 +221,15 @@ export const taskSetStatusScreen: ScreenDefinition = {
       field: "tasks",
       columns: [
         { field: "title", label: "Task" },
-        { field: "before", label: "Now" },
-        { field: "after", label: "New" },
+        // A `select` column shows the raw status key as its translated label, with a tone pill
+        // where the surface has one (the query answers the keys, not the labels).
+        {
+          field: "before",
+          label: "Now",
+          type: "select",
+          options: TASK_STATUS_PREVIEW_OPTIONS,
+        },
+        { field: "after", label: "New", type: "select", options: TASK_STATUS_PREVIEW_OPTIONS },
         // Phone card: the estimate is the card's key figure (bold, rule above) and drops out at 0 h;
         // the table keeps every value so its columns stay aligned.
         {

@@ -624,9 +624,8 @@ export type InputProps =
       readonly disabled?: boolean;
       readonly required?: boolean;
       readonly hasError?: boolean;
-      /** `"card"` renders the radio group as bordered cards with label plus
-       *  optional description per option and always uses the radio group,
-       *  regardless of option count or `display`. Default `"list"`. */
+      /** `"card"` renders the radio group as bordered cards with label plus optional
+       *  description per option, always as radio group regardless of `display`. Default `"list"`. */
       readonly radioVariant?: "list" | "card";
       /** Requested presentation. `"radio"` renders the options as a visible
        *  radio group (WAI-ARIA radiogroup, one click per choice),
@@ -636,6 +635,7 @@ export type InputProps =
       readonly display?: "radio" | "dropdown";
       /** Tone per option value; the selected segment of a radio presentation takes its colors. */
       readonly optionTones?: Readonly<Partial<Record<string, SelectOptionTone>>>;
+      readonly emptyLabel?: string;
     }
   | ({
       // Combobox / searchable select. Single mode (`multiple` false or omitted)

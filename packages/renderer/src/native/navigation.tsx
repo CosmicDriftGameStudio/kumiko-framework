@@ -21,6 +21,7 @@ import {
   type NavTarget,
   resolveTarget,
 } from "../app/nav.tsx";
+import { lastSegment } from "../app/qn.ts";
 import { useTranslation } from "../i18n.tsx";
 import { CollapsingTitleContext } from "./collapsing-title.tsx";
 import {
@@ -100,14 +101,20 @@ type NavApiActions = {
   readonly setParams: (params: Partial<ScreenParams>) => void;
 };
 
-function buildNavApi(
+export function buildNavApi(
   features: readonly FeatureSchema[],
   current: ScreenParams,
   actions: NavApiActions,
 ): NavApi {
   const searchParams = current.searchParams ?? NO_SEARCH_PARAMS;
-  const toParams = (target: NavTarget, options?: NavigateOptions): ScreenParams =>
-    paramsOf(resolveTarget(features, target), options?.searchParams);
+  // Toolbar actions declare qualified ids; the stack and ScreenEntry key screens by the short id, as web paths do.
+  const toParams = (target: NavTarget, options?: NavigateOptions): ScreenParams => {
+    const resolved = resolveTarget(features, target);
+    return paramsOf(
+      { ...resolved, screenId: lastSegment(resolved.screenId) },
+      options?.searchParams,
+    );
+  };
   return {
     route: routeOf(current),
     navigate: (target, options) => actions.buffer.queue("push", toParams(target, options)),
@@ -353,7 +360,8 @@ export function NativeNavigation({
                 name="screen"
                 initialParams={paramsOf(initialRoute)}
                 options={({ route, navigation }) => ({
-                  ...(largeTitleFor?.(routeOf(route.params)) === true && largeTitleOptions()),
+                  ...(largeTitleFor?.(routeOf(route.params)) === true &&
+                    largeTitleOptions(titleFor(routeOf(route.params)))),
                   ...stackEntryOptions({
                     title: titleFor(routeOf(route.params)),
                     asSheet: presentationFor?.(routeOf(route.params)) === "sheet",

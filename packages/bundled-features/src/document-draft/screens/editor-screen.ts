@@ -8,6 +8,7 @@ export function createDocumentDraftEditorScreen(access: AccessRule): CustomScree
   return {
     id: DOCUMENT_DRAFT_EDITOR_SCREEN_ID,
     type: "custom",
+    native: "web-only",
     renderer: { react: { __component: DOCUMENT_DRAFT_EDITOR_SCREEN_ID } },
     description:
       "Edit one document draft: the text of the template copy with its placeholders and the deviations from the template beside it, then save, finalize to a PDF or discard.",

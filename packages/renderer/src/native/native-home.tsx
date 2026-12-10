@@ -14,26 +14,26 @@ import {
   type ScrollViewInstance,
   View,
 } from "react-native";
-import type { AppSchema, WorkspaceSchema } from "../app/feature-schema.ts";
+import type { AppSchema } from "../app/feature-schema.ts";
 import { type NavApi, type NavRoute, type NavTarget, resolveTarget, useNav } from "../app/nav.tsx";
 import { navigateWithReturnTo } from "../app/return-to.tsx";
-import { workspaceLabel } from "../app/workspace-access.ts";
 import { useUserRoles } from "../context/user-roles-context.tsx";
 import type { NavNode } from "../headless/index.ts";
 import { useTranslation } from "../index.ts";
+import { AccountRow } from "./account-row.tsx";
 import { useCollapsingTitle } from "./collapsing-title.tsx";
 import { FAB_CLEARANCE, NativeFab } from "./fab.tsx";
 import { type HeaderButtonSpec, searchHintOf } from "./header-bridge.ts";
 import { createFabTargetsOf, createMenuButtonOf } from "./home-create-menu.ts";
 import { type HomeDashboard, homeGroupsOf, sidebarGroupsOf } from "./home-groups.ts";
 import { type HomeListTarget, homeListTargetOf } from "./home-lists.ts";
-import { Group, homeStyles, RevealRowContext, Row, SidebarLookContext } from "./home-parts.tsx";
+import { homeStyles, RevealRowContext, SidebarLookContext } from "./home-parts.tsx";
 import { SearchEmpty, SearchResults, useCrossListSearch } from "./home-search.tsx";
 import { HomeSearchPage, useSearchPageState } from "./home-search-page.tsx";
 import { HomeSections } from "./home-sections.tsx";
 import { GapCollectorProvider } from "./placeholders.tsx";
 import { ScreenHeaderContext } from "./screen-header.ts";
-import { HOME_SCREEN_ID, useGapBoard } from "./shell-shared.ts";
+import { ACCOUNT_SCREEN_ID, HOME_SCREEN_ID, useGapBoard } from "./shell-shared.ts";
 import { shellStyles } from "./shell-styles.ts";
 import { SidebarSearchRow } from "./sidebar-search.tsx";
 import { useSystemControls } from "./system-controls.ts";
@@ -41,44 +41,6 @@ import { useThemedStyles } from "./theme.tsx";
 
 // The sidebar column shows what lies behind it (system glass or the drawn column tone), so its list paints no page background.
 const sidebarFill = { flex: 1 } as const;
-
-function WorkspaceSection({
-  workspaces,
-  activeId,
-  onSelect,
-}: {
-  readonly workspaces: readonly WorkspaceSchema[];
-  readonly activeId: string | undefined;
-  readonly onSelect: (workspaceId: string) => void;
-}): ReactNode {
-  const t = useTranslation();
-  return (
-    <View testID="workspace-list">
-      <Group title={t("kumiko.native.workspaces")}>
-        {workspaces.map((workspace, index) => {
-          const { id } = workspace.definition;
-          return (
-            <Row
-              key={id}
-              testID={`workspace-${id}`}
-              label={workspaceLabel(t, workspace)}
-              selected={id === activeId}
-              ruled={index > 0}
-              chevron={false}
-              onPress={() => onSelect(id)}
-            />
-          );
-        })}
-      </Group>
-    </View>
-  );
-}
-
-export type WorkspaceChoice = {
-  readonly workspaces: readonly WorkspaceSchema[];
-  readonly activeId: string | undefined;
-  readonly onSelect: (workspaceId: string) => void;
-};
 
 // The system search field and the plus belong to the navigation header, so the screen hands them over like a list does.
 // With `inList` the sidebar draws both itself and the header only keeps its large title.
@@ -170,28 +132,6 @@ function useScrollReveal() {
   return { scrollRef, viewport, revealRow };
 }
 
-function SignOutGroup({
-  hidden,
-  onSignOut,
-}: {
-  readonly hidden: boolean;
-  readonly onSignOut: () => void;
-}): ReactNode {
-  const t = useTranslation();
-  if (hidden) return null;
-  return (
-    <Group title={undefined}>
-      <Row
-        testID="sign-out"
-        label={t("kumiko.native.signOut")}
-        ruled={false}
-        chevron={false}
-        onPress={onSignOut}
-      />
-    </Group>
-  );
-}
-
 /** Android: the start page's floating "new" button over the scrolling menu; iOS has the plus in its bar. */
 function HomeFrame({
   createButton,
@@ -275,17 +215,12 @@ export function HomeList({
   nodes,
   features,
   homeDashboard,
-  workspaceChoice,
-  onSignOut,
   sidebar,
 }: {
   readonly nodes: readonly NavNode[];
   readonly features: AppSchema["features"];
   /** Set when the start page is a dashboard: drawn above the menu, its entry left out of the groups. */
   readonly homeDashboard: HomeDashboard | undefined;
-  /** Absent when there is nothing to choose between. */
-  readonly workspaceChoice: WorkspaceChoice | undefined;
-  readonly onSignOut: () => void;
   /** Set in the sidebar: the home dashboard is the first entry instead of a card above the menu. */
   readonly sidebar?: SidebarSelection | undefined;
 }): ReactNode {
@@ -344,7 +279,9 @@ export function HomeList({
                   onOpen={openSearchPage}
                 />
               ) : null}
-              {workspaceChoice === undefined ? null : <WorkspaceSection {...workspaceChoice} />}
+              {searching && inSidebar ? null : (
+                <AccountRow onPress={() => openScreen(ACCOUNT_SCREEN_ID)} />
+              )}
               <HomeSections
                 dashboard={searching || inSidebar ? undefined : homeDashboard}
                 groups={groups}
@@ -355,7 +292,6 @@ export function HomeList({
                 <SearchResults hits={hits} features={features} onOpen={openTarget} />
               ) : null}
               {nothingFound ? <SearchEmpty label={t("kumiko.native.home.searchEmpty")} /> : null}
-              <SignOutGroup hidden={searching && inSidebar} onSignOut={onSignOut} />
               <View style={home.bottom} />
             </ScrollView>
             <HomeSearchPage

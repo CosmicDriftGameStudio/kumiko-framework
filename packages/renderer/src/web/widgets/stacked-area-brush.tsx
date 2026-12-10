@@ -1,11 +1,11 @@
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useRef } from "react";
-import { percent } from "./chart-data.ts";
 import {
   type ChartWindow,
   nearestIndex,
   snapBrushWindow,
   snapMovedBrushWindow,
-} from "./chart-window.ts";
+} from "../../app/chart-viewport.ts";
+import { percent } from "./chart-data.ts";
 
 const BRUSH_OVERVIEW_WIDTH = 100;
 const BRUSH_OVERVIEW_HEIGHT = 24;

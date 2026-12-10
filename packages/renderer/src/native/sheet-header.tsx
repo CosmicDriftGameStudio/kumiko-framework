@@ -49,7 +49,9 @@ function HeaderCapsule({
       onPress={onPress}
       style={styles.capsule}
     >
-      <Text style={glyph === true ? styles.back : styles.label}>{label}</Text>
+      <Text numberOfLines={1} style={glyph === true ? styles.back : styles.label}>
+        {label}
+      </Text>
     </Pressable>
   );
 }
@@ -115,7 +117,23 @@ export function sheetLeftItemOptions(args: {
   readonly cancelLabel: string;
   readonly backLabel: string;
   readonly onClose: () => void;
+  /**
+   * Edits are open: the cross opens a menu from the button itself, with one destructive entry, instead of a
+   * sheet at the screen's bottom. Dismissing the menu keeps editing.
+   */
+  readonly discard?: { readonly label: string; readonly run: () => void };
 }): NativeStackNavigationOptions {
+  if (args.dismiss === "close" && args.discard !== undefined) {
+    const { label, run } = args.discard;
+    const menuItem: NativeStackHeaderItem = {
+      type: "menu",
+      label: args.cancelLabel,
+      accessibilityLabel: args.cancelLabel,
+      icon: { type: "sfSymbol", name: "xmark" },
+      menu: { items: [{ type: "action", label, destructive: true, onPress: run }] },
+    };
+    return { unstable_headerLeftItems: () => [menuItem] };
+  }
   const item =
     args.dismiss === "back"
       ? {

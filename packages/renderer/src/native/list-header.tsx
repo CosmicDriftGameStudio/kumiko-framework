@@ -1,8 +1,14 @@
 import { resolveActionIntent } from "@cosmicdrift/kumiko-types/action-intent";
 import { type ComponentProps, isValidElement, type ReactNode } from "react";
+import { Alert, Platform } from "react-native";
 import { needsActionConfirm } from "../components/render-edit-action-button.tsx";
-import { ToolbarActionView } from "../components/render-list-toolbar-action.tsx";
+import {
+  type ToolbarActionButton,
+  ToolbarActionView,
+} from "../components/render-list-toolbar-action.tsx";
 import type { ButtonProps, InputProps } from "../primitives.tsx";
+import { showAndroidDialog } from "./android-dialog.tsx";
+import type { Translate } from "./data-table-text.ts";
 import { type HeaderButtonSpec, type HeaderSearchSpec, searchHintOf } from "./header-bridge.ts";
 import { flattenChildren } from "./layout-helpers.tsx";
 
@@ -60,6 +66,57 @@ export function splitCreateAction(toolbarEnd: ReactNode): {
     else create = lifted;
   }
   return { create, rest };
+}
+
+/** Takes the toolbar's other actions out for the "more" menu; one that needs a typed confirmation stays in the list. */
+export function splitMenuActions(nodes: readonly ReactNode[]): {
+  readonly menuActions: readonly ToolbarActionButton[];
+  readonly rest: readonly ReactNode[];
+} {
+  const menuActions: ToolbarActionButton[] = [];
+  const rest: ReactNode[] = [];
+  for (const node of nodes) {
+    if (
+      isValidElement<ToolbarActionProps>(node) &&
+      node.type === ToolbarActionView &&
+      node.props.action.typeToConfirm === undefined
+    ) {
+      menuActions.push(node.props.action);
+    } else {
+      rest.push(node);
+    }
+  }
+  return { menuActions, rest };
+}
+
+/** Runs a toolbar action like a row action: a confirm dialog first where the action asks for one. */
+export function runToolbarAction(
+  action: ToolbarActionButton,
+  t: Translate,
+  reportFailure: (error: unknown) => void,
+): void {
+  const run = (): void => {
+    try {
+      void Promise.resolve(action.onTrigger()).catch(reportFailure);
+    } catch (error) {
+      reportFailure(error);
+    }
+  };
+  if (!needsActionConfirm(action)) {
+    run();
+    return;
+  }
+  const buttons = [
+    { text: t("kumiko.dialog.cancel"), style: "cancel" },
+    {
+      text: action.confirmLabel ?? action.label,
+      style: action.style === "danger" ? "destructive" : "default",
+      onPress: run,
+    },
+  ] as const;
+  const title = action.confirmTitle ?? action.label;
+  if (Platform.OS === "android") showAndroidDialog({ title, message: action.confirm, buttons });
+  else Alert.alert(title, action.confirm, [...buttons]);
 }
 
 export function runCreateAction(

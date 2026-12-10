@@ -8,7 +8,7 @@ function recordingFetch(status: number, body: unknown): { send: FetchLike; calls
   const calls: Call[] = [];
   const send: FetchLike = async (url, init) => {
     calls.push({ url, init });
-    return { status, json: async () => body } as unknown as Response;
+    return { status, headers: new Headers(), json: async () => body } as unknown as Response;
   };
   return { send, calls };
 }
@@ -27,6 +27,21 @@ describe("interpretSignInReply", () => {
     });
   });
 
+  test("name and email the server sends are kept", () => {
+    const outcome = interpretSignInReply(200, {
+      isSuccess: true,
+      token: "t",
+      user: { id: "u", roles: [], displayName: "Ada Lovelace", email: "ada@example.test" },
+    });
+    expect(outcome).toEqual({
+      kind: "signed-in",
+      session: {
+        token: "t",
+        user: { id: "u", roles: [], displayName: "Ada Lovelace", email: "ada@example.test" },
+      },
+    });
+  });
+
   test("401 is wrong credentials", () => {
     expect(interpretSignInReply(401, null)).toEqual({ kind: "wrong-credentials" });
   });
@@ -37,10 +52,34 @@ describe("interpretSignInReply", () => {
     });
   });
 
-  test("MFA is reported, not treated as a sign-in", () => {
+  test("a second factor is asked for with the challenge from the answer", () => {
+    expect(
+      interpretSignInReply(200, { isSuccess: true, mfaRequired: true, challengeToken: "c-1" }),
+    ).toEqual({ kind: "mfa-required", challengeToken: "c-1" });
+  });
+
+  test("a second factor without a challenge is unexpected", () => {
     expect(interpretSignInReply(200, { isSuccess: true, mfaRequired: true })).toEqual({
-      kind: "mfa-required",
+      kind: "unexpected",
     });
+  });
+
+  test("a missing second factor is reported without a token", () => {
+    expect(
+      interpretSignInReply(200, {
+        isSuccess: true,
+        mfaSetupRequired: true,
+        preauthSetupToken: "never-kept",
+      }),
+    ).toEqual({ kind: "mfa-setup-required" });
+  });
+
+  test("a rate limit keeps the wait the server names", () => {
+    expect(interpretSignInReply(429, null, 30)).toEqual({
+      kind: "rate-limited",
+      retryAfterSeconds: 30,
+    });
+    expect(interpretSignInReply(429, null)).toEqual({ kind: "rate-limited" });
   });
 
   test("every failure has its own message key", () => {
@@ -49,7 +88,6 @@ describe("interpretSignInReply", () => {
       { kind: "no-membership" },
       { kind: "account-locked" },
       { kind: "rate-limited" },
-      { kind: "mfa-required" },
       { kind: "unexpected" },
     ] as const;
     expect(new Set(keys.map(signInMessageKey)).size).toBe(keys.length);
@@ -78,6 +116,24 @@ describe("signIn", () => {
     expect(call?.init?.credentials).toBe("omit");
     expect(new Headers(call?.init?.headers).get("x-locale")).toBe("de");
     expect(JSON.parse(String(call?.init?.body))).toEqual({ email: "a@b.de", password: "pw" });
+  });
+
+  test("the typed email stands in when the server names none", async () => {
+    const { send } = recordingFetch(200, {
+      isSuccess: true,
+      token: "t",
+      user: { id: "u", roles: [] },
+    });
+    const outcome = await signIn({
+      serverUrl: "http://srv",
+      email: " a@b.de ",
+      password: "pw",
+      send,
+    });
+    expect(outcome).toEqual({
+      kind: "signed-in",
+      session: { token: "t", user: { id: "u", roles: [], email: "a@b.de" } },
+    });
   });
 
   test("a network error is unexpected, not a throw", async () => {

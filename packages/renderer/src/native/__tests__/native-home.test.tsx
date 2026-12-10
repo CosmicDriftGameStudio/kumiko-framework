@@ -181,8 +181,6 @@ function startPage(
                   homeDashboard={
                     withDashboard ? homeDashboardOf(nodes, app, (label) => label) : undefined
                   }
-                  workspaceChoice={undefined}
-                  onSignOut={() => {}}
                 />
               </ScreenHeaderContext>
             </GapBoardContext>

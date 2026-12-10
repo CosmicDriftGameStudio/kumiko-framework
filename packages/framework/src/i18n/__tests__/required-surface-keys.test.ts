@@ -185,6 +185,24 @@ describe("requiredKeysFromScreen — list emptyState and description", () => {
   });
 });
 
+describe("requiredKeysFromScreen — emptyLabel", () => {
+  const screenWith = (emptyLabel: string) =>
+    ({
+      id: "pick-plan",
+      type: "actionForm",
+      handler: "shop:write:pick",
+      fields: { plan: { type: "select", options: ["a", "b"] } },
+      layout: { sections: [{ fields: [{ field: "plan", emptyLabel }] }] },
+    }) as unknown as Parameters<typeof requiredKeysFromScreen>[1];
+
+  test("an i18n key is required, a literal is not", () => {
+    expect(requiredKeysFromScreen("shop", screenWith("shop:plan:none"))).toContain(
+      "shop:plan:none",
+    );
+    expect(requiredKeysFromScreen("shop", screenWith("No plan"))).not.toContain("No plan");
+  });
+});
+
 describe("requiredKeysFromScreen — field texts and success links", () => {
   const fieldSpec = {
     field: "slug",

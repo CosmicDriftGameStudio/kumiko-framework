@@ -18,11 +18,18 @@ export const fieldRowStyles = createThemedStyles((colors) => {
       gap: 12,
     },
     label: {
-      flexShrink: 0,
-      maxWidth: "55%",
+      flexShrink: 1,
       fontSize: FIELD_FONT_SIZE,
       color: colors.foreground,
       ...font,
+    },
+    // The only width limit of the name: a second percentage on the text would count from this box and break words.
+    labelBox: {
+      flexDirection: "row",
+      alignItems: "center",
+      flexShrink: 0,
+      maxWidth: "55%",
+      gap: 8,
     },
     labelError: { color: colors.destructive },
     changed: { fontSize: 12, color: colors.statusActive, ...font },
@@ -52,18 +59,20 @@ export function FieldRowLabel({
   const styles = useThemedStyles(fieldRowStyles);
   const t = useOptionalTranslation();
   return (
-    <Text
-      nativeID={chrome.labelId}
-      onPress={onPress}
-      style={[styles.label, chrome.hasError && styles.labelError]}
-    >
-      {chrome.label}
-      {chrome.changed !== undefined && (
-        <Text testID={chrome.changed.testId} style={styles.changed}>
-          {` ${t?.("kumiko.form.changed") ?? ""}`}
-        </Text>
-      )}
-    </Text>
+    <View style={styles.labelBox}>
+      <Text
+        nativeID={chrome.labelId}
+        onPress={onPress}
+        style={[styles.label, chrome.hasError && styles.labelError]}
+      >
+        {chrome.label}
+        {chrome.changed !== undefined && (
+          <Text testID={chrome.changed.testId} style={styles.changed}>
+            {` ${t?.("kumiko.form.changed") ?? ""}`}
+          </Text>
+        )}
+      </Text>
+    </View>
   );
 }
 
@@ -87,13 +96,12 @@ export function FieldRow({
   );
 }
 
-/** A multi-line input has no name row, so its name is the placeholder; a required line shows "Required" (an outlined field marks it with a star on the label instead). */
+/** A required line or multi-line input shows "Required" as its placeholder (an outlined field marks it with a star on the label instead). */
 export function useInputPlaceholder(explicit: string | undefined): string | undefined {
   const chrome = useFieldChrome();
   const t = useOptionalTranslation();
   if (chrome?.outlined === true) return explicit;
-  if (chrome?.shape === "area") return explicit;
-  if (chrome?.shape === "line") {
+  if (chrome?.shape === "line" || chrome?.shape === "area") {
     const required = chrome.required ? t?.("kumiko.field.required-placeholder") : undefined;
     return explicit ?? required;
   }

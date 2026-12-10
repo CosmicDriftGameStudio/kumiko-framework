@@ -2,6 +2,7 @@ import { type ReactNode, useContext, useEffect } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import type { DataTableRowAction } from "../primitives.tsx";
+import { FileRow } from "./file-rows.tsx";
 import { RuledRows } from "./layout-helpers.tsx";
 import { isNavBarEditAction } from "./nav-bar-edit-action.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
@@ -49,6 +50,12 @@ export const detailStyles = createThemedStyles((colors) => {
       ...font,
     },
     dot: { width: 8, height: 8, borderRadius: 4 },
+    fileEntry: {
+      flexDirection: "column",
+      alignItems: "stretch",
+      justifyContent: "flex-start",
+      gap: 4,
+    },
     actionRow: { justifyContent: "flex-start", gap: 12 },
     action: { fontSize: 17, color: colors.primary, ...font },
     actionDanger: { color: colors.destructive },
@@ -59,6 +66,21 @@ export const detailStyles = createThemedStyles((colors) => {
 function EntryRow({ entry }: { readonly entry: RowDetailEntry }): ReactNode {
   const styles = useThemedStyles(detailStyles);
   const theme = useNativeTheme();
+  if (entry.fileIds !== undefined) {
+    return (
+      <View testID={`row-detail-entry-${entry.field}`} style={[styles.row, styles.fileEntry]}>
+        <Text style={styles.label}>{entry.label}</Text>
+        {entry.fileIds.map((fileId) => (
+          <FileRow
+            key={fileId}
+            fileId={fileId}
+            showChevron
+            testId={`row-detail-file-${entry.field}-${fileId}`}
+          />
+        ))}
+      </View>
+    );
+  }
   return (
     <View testID={`row-detail-entry-${entry.field}`} style={styles.row}>
       <Text style={styles.label}>{entry.label}</Text>

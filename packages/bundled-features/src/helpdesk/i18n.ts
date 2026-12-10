@@ -81,8 +81,8 @@ export function createHelpdeskI18n(): Readonly<Record<string, LocalizedString>> 
     },
     "helpdesk:report.section": { en: "Your report", de: "Deine Meldung" },
     "helpdesk:report.section.description": {
-      en: "We attach account, app version and browser automatically.",
-      de: "Konto, App-Version und Browser hängen wir automatisch an.",
+      en: "We attach account, app version and device automatically.",
+      de: "Konto, App-Version und Gerät hängen wir automatisch an.",
     },
     "helpdesk:report.success": {
       en: "Thanks, your report has arrived. The answer comes by email.",
@@ -142,6 +142,10 @@ export function createHelpdeskI18n(): Readonly<Record<string, LocalizedString>> 
     "helpdesk:detail.section.delivery": { en: "Delivery", de: "Zustellung" },
     "helpdesk:detail.delivery-log": { en: "Delivery log", de: "Zustellprotokoll" },
     "helpdesk:detail.section.notes": { en: "Notes", de: "Notizen" },
+    "helpdesk:detail.section.notes.nativeHint": {
+      en: "You write notes on the web.",
+      de: "Notizen schreibst du im Web.",
+    },
     [`${REQUEST_FIELD}:reporterTenantName`]: { en: "Tenant", de: "Mandant" },
     [`${REQUEST_FIELD}:reporterTenantPlan`]: { en: "Tenant plan", de: "Plan des Mandanten" },
     [`${REQUEST_FIELD}:fileCount`]: { en: "Files", de: "Dateien" },

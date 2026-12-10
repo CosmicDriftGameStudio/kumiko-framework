@@ -28,6 +28,7 @@ export function createInMemoryFileProvider(): InMemoryFileProvider {
   const store = new Map<string, StoredEntry>();
 
   return {
+    readsByteRanges: true,
     async write(key, data, mimeType) {
       // Copy the buffer so the caller can reuse/mutate theirs without
       // aliasing the stored bytes. Cheap for tests, predictable semantics.
@@ -58,7 +59,7 @@ export function createInMemoryFileProvider(): InMemoryFileProvider {
       return new Uint8Array(entry.data);
     },
 
-    readStream(key) {
+    readStream(key, range) {
       // In-memory storage has no chunks, but the surface must match real
       // streamers (Local/S3) so test code exercises the same path. Yield the
       // bytes as a single chunk.
@@ -66,7 +67,9 @@ export function createInMemoryFileProvider(): InMemoryFileProvider {
       // Errors are thrown on the first chunk pull, matching S3's lazy pattern
       // (the request starts on the first iterator step).
       const entry = store.get(key);
-      const captured = entry ? new Uint8Array(entry.data) : null;
+      const captured = entry
+        ? new Uint8Array(range ? entry.data.subarray(range.start, range.end + 1) : entry.data)
+        : null;
       return {
         async *[Symbol.asyncIterator]() {
           if (captured === null) {

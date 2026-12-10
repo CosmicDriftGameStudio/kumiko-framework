@@ -26,6 +26,11 @@ import { useNativeDashboardFormats } from "./dashboard-format.ts";
 import { useDashboardQuery } from "./dashboard-queries.tsx";
 import { SYMBOL_ON_FILL } from "./dashboard-stat-tiles.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import {
+  androidSectionHeading,
+  sectionHeadingStyle,
+  sectionHeadingText,
+} from "./section-heading.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { toneFill, toneNameOf } from "./tone-colors.ts";
@@ -42,6 +47,10 @@ const rowStyles = createThemedStyles((colors) => {
       paddingBottom: 6,
       ...font,
     },
+    headingAndroid: androidSectionHeading(colors),
+    headingRow: { flexDirection: "row", alignItems: "flex-end" },
+    headingAfterIcon: { paddingLeft: 6 },
+    headingIcon: { paddingLeft: 32, paddingBottom: 6 },
     group: {
       marginHorizontal: 16,
       backgroundColor: colors.card,
@@ -74,24 +83,45 @@ const rowStyles = createThemedStyles((colors) => {
   });
 });
 
-export function GroupHeading({ title }: { readonly title: string }): ReactNode {
+export function GroupHeading({
+  title,
+  iconKey,
+}: {
+  readonly title: string;
+  readonly iconKey?: string | undefined;
+}): ReactNode {
   const styles = useThemedStyles(rowStyles);
-  return <Text style={styles.heading}>{title.toLocaleUpperCase()}</Text>;
+  const theme = useNativeTheme();
+  const headingStyle = sectionHeadingStyle(styles.heading, styles.headingAndroid);
+  const headingText = sectionHeadingText(title);
+  if (iconKey === undefined) return <Text style={headingStyle}>{headingText}</Text>;
+  return (
+    <View testID="group-heading-icon-row" style={styles.headingRow}>
+      <View style={styles.headingIcon}>
+        <ControlSymbol name={iconKey} size={14} color={theme.mutedForeground} />
+      </View>
+      <Text style={[headingStyle, styles.headingAfterIcon]}>{headingText}</Text>
+    </View>
+  );
 }
 
 export function DashboardGroup({
   title,
+  iconKey,
   testId,
   children,
 }: {
   readonly title: string | undefined;
+  readonly iconKey?: string | undefined;
   readonly testId: string;
   readonly children: ReactNode;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
   return (
     <View testID={testId}>
-      {title === undefined || title === "" ? null : <GroupHeading title={title} />}
+      {title === undefined || title === "" ? null : (
+        <GroupHeading title={title} iconKey={iconKey} />
+      )}
       <View style={[styles.group, title === undefined && { marginTop: 20 }]}>{children}</View>
     </View>
   );
@@ -129,7 +159,7 @@ function GroupRow({
   );
 }
 
-function PanelError({
+export function PanelError({
   panelId,
   label,
   error,
@@ -205,7 +235,7 @@ export function ListPanel({
   if (rows.length === 0) {
     if (panel.emptyLabel === undefined) return null;
     return (
-      <DashboardGroup title={title} testId={`dashboard-panel-${panel.id}`}>
+      <DashboardGroup title={title} iconKey={panel.iconKey} testId={`dashboard-panel-${panel.id}`}>
         <GroupRow ruled={false} onPress={undefined} testId={`dashboard-panel-${panel.id}-empty`}>
           <Text style={styles.line}>{translate(panel.emptyLabel)}</Text>
         </GroupRow>
@@ -216,7 +246,7 @@ export function ListPanel({
     panel.rowLink === undefined ? undefined : rowLinkResolverOf(panel.rowLink, resolveScreenLink);
   const nowMs = serverNowMs();
   return (
-    <DashboardGroup title={title} testId={`dashboard-panel-${panel.id}`}>
+    <DashboardGroup title={title} iconKey={panel.iconKey} testId={`dashboard-panel-${panel.id}`}>
       {withOccurrenceKeys(rows, (row) => JSON.stringify(row)).map(({ entry: row, key }, index) => {
         const timeColumn = others.find(
           (column) => panelTimeText(column, row, locale, translate, nowMs) !== undefined,

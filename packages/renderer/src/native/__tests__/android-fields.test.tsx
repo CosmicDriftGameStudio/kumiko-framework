@@ -11,6 +11,9 @@ const { Platform } = await import("react-native");
 const { NativeField } = await import("../field.tsx");
 const { NativeInput } = await import("../input.tsx");
 const { COLORS } = await import("../palette.ts");
+const { SystemControlsContext } = await import("../system-controls.ts");
+const { NativeHeading } = await import("../text.tsx");
+const { Group } = await import("../home-parts.tsx");
 
 afterEach(cleanup);
 
@@ -97,7 +100,28 @@ describe("Android outlined fields", () => {
         <NativeInput kind="text" id="title" name="title" value="" onChange={noop} />
       </NativeField>,
     );
-    expect(outlineColor("title")).toBe(hexRgb(COLORS.borderStrong));
+    expect(outlineColor("title")).toBe(hexRgb(COLORS.mutedForeground));
+  });
+
+  test("a field with an icon rests its label at the same place as one without and floats it like any other", async () => {
+    render(
+      <NativeField id="plain" label="Hausnummer">
+        <NativeInput kind="text" id="plain" name="plain" value="" onChange={noop} />
+      </NativeField>,
+    );
+    render(
+      <NativeField id="named" label="Name">
+        <NativeInput kind="text" id="named" name="named" icon="building" value="" onChange={noop} />
+      </NativeField>,
+    );
+    expect(labelOf("named").textContent).toBe("Name");
+    expect(labelSize("named")).toBe("16px");
+    expect(labelSize("plain")).toBe("16px");
+    const leftOf = (id: string): number => Number.parseFloat(getComputedStyle(labelOf(id)).left);
+    expect(leftOf("named")).toBe(leftOf("plain"));
+    await userEvent.click(screen.getByRole("textbox", { name: "Name" }));
+    await waitFor(() => expect(labelSize("named")).toBe("12px"));
+    expect(labelOf("named").textContent).toBe("Name");
   });
 
   test("a date is the same outlined field, filled, with its label up", () => {
@@ -124,6 +148,77 @@ describe("Android outlined fields", () => {
     );
     expect(labelSize("size")).toBe("12px");
     expect(screen.getByRole("combobox", { name: "Größe" }).textContent).toContain("Klein");
+  });
+});
+
+function SymbolProbe({ name }: { readonly name: string }) {
+  return <span data-testid={`symbol-${name}`} />;
+}
+const probeControls = { Symbol: SymbolProbe };
+
+function renderSelect(disabled: boolean): void {
+  render(
+    <SystemControlsContext.Provider value={probeControls}>
+      <NativeField id="size" label="Größe">
+        <NativeInput
+          kind="select"
+          id="size"
+          name="size"
+          options={[{ value: "s", label: "Klein" }]}
+          value="s"
+          disabled={disabled}
+          onChange={noop}
+        />
+      </NativeField>
+    </SystemControlsContext.Provider>,
+  );
+}
+
+describe("Android select field arrow", () => {
+  beforeEach(() => setPlatform("android"));
+  afterEach(() => setPlatform(originalOs as "android" | "ios"));
+
+  test("an open field shows the arrow, a blocked one does not", () => {
+    renderSelect(false);
+    screen.getByTestId("symbol-chevron-down");
+    cleanup();
+    renderSelect(true);
+    expect(screen.queryByTestId("symbol-chevron-down")).toBeNull();
+  });
+});
+
+describe("Android section headings", () => {
+  beforeEach(() => setPlatform("android"));
+  afterEach(() => setPlatform(originalOs as "android" | "ios"));
+
+  test("a section heading is sentence case in the primary colour without tracking", () => {
+    render(<NativeHeading variant="section">Konto Einstellungen</NativeHeading>);
+    const style = getComputedStyle(screen.getByText("Konto Einstellungen"));
+    expect(style.textTransform).toBe("none");
+    expect(style.fontSize).toBe("14px");
+    expect(rgbOf(style.color)).toBe(hexRgb(COLORS.primary));
+  });
+
+  test("a home group title keeps its case", () => {
+    render(<Group title="Konto">{null}</Group>);
+    screen.getByText("Konto");
+  });
+});
+
+describe("section headings off Android", () => {
+  beforeEach(() => setPlatform("ios"));
+  afterEach(() => setPlatform(originalOs as "android" | "ios"));
+
+  test("a section heading stays upper case and grey", () => {
+    render(<NativeHeading variant="section">Konto Einstellungen</NativeHeading>);
+    const style = getComputedStyle(screen.getByText("Konto Einstellungen"));
+    expect(style.textTransform).toBe("uppercase");
+    expect(rgbOf(style.color)).toBe(hexRgb(COLORS.mutedForeground));
+  });
+
+  test("a home group title is written in capitals", () => {
+    render(<Group title="Konto">{null}</Group>);
+    screen.getByText("KONTO");
   });
 });
 

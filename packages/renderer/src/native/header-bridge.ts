@@ -29,17 +29,32 @@ export type {
 } from "./header-spec.ts";
 export { SELECTION_DELETE_KEY, SELECTION_END_KEY } from "./header-spec.ts";
 
-/** What changes how the header looks; handlers are not part of it, so a new closure per render leaves the header alone. */
-export function headerSignature(spec: HeaderSpec): string {
+/** What changes how the header looks; handlers are not part of it, so a new closure per render leaves the header alone. `destructiveColor` is the theme tint of destructive buttons: a light/dark switch must reset the header. */
+export function headerSignature(spec: HeaderSpec, destructiveColor?: string): string {
   return JSON.stringify([
-    (spec.buttons ?? []).map(({ key, label, symbol, emphasis, disabled, menu }) => [
-      key,
-      label,
-      symbol,
-      emphasis,
-      disabled,
-      menu?.map((entry) => [entry.key, entry.label, entry.symbol, entry.section, entry.subtitle]),
-    ]),
+    destructiveColor,
+    (spec.buttons ?? []).map(
+      ({ key, label, symbol, iconKey, active, emphasis, destructive, disabled, menu }) => [
+        key,
+        label,
+        symbol,
+        iconKey,
+        active,
+        emphasis,
+        destructive,
+        disabled,
+        menu?.map((entry) => [
+          entry.key,
+          entry.label,
+          entry.symbol,
+          entry.section,
+          entry.subtitle,
+          entry.checked,
+          entry.destructive,
+          entry.disabled,
+        ]),
+      ],
+    ),
     spec.search === undefined ? null : [spec.search.placeholder, spec.search.placement],
     spec.selection === undefined
       ? null
@@ -57,12 +72,15 @@ export function headerSignature(spec: HeaderSpec): string {
 function itemOf(
   button: HeaderButtonSpec,
   pressLatest: (key: string) => void,
+  destructiveColor: string | undefined,
 ): NativeStackHeaderItem {
   const shared = {
     label: button.label,
     accessibilityLabel: button.label,
     ...(button.disabled === true && { disabled: true }),
     ...(button.emphasis !== undefined && { variant: button.emphasis }),
+    ...(button.destructive === true &&
+      destructiveColor !== undefined && { tintColor: destructiveColor }),
     ...(button.symbol !== undefined && {
       icon: { type: "sfSymbol" as const, name: button.symbol },
     }),
@@ -93,6 +111,11 @@ function menuItemsOf(
       type: "action" as const,
       label: entry.label,
       ...(entry.subtitle !== undefined && { description: entry.subtitle }),
+      ...(entry.checked !== undefined && {
+        state: entry.checked ? ("on" as const) : ("off" as const),
+      }),
+      ...(entry.destructive === true && { destructive: true }),
+      ...(entry.disabled === true && { disabled: true }),
       ...(entry.symbol !== undefined && {
         icon: { type: "sfSymbol" as const, name: entry.symbol },
       }),
@@ -118,11 +141,14 @@ export function headerOptionsOf(
     readonly searchLatest: (text: string) => void;
     /** Leaves the page like Back does; Android's cross calls it. */
     readonly closeLatest?: () => void;
+    /** Theme color (light/dark) of a destructive button's tint; without it the button keeps the default tint. */
+    readonly destructiveColor?: string;
   },
 ): NativeStackNavigationOptions {
   const buttons = spec.buttons ?? [];
   const shared: NativeStackNavigationOptions = {
-    unstable_headerRightItems: () => buttons.map((button) => itemOf(button, latest.pressLatest)),
+    unstable_headerRightItems: () =>
+      buttons.map((button) => itemOf(button, latest.pressLatest, latest.destructiveColor)),
     // The field sits at the bottom on iOS 26 and in the bar below the title before.
     headerSearchBarOptions:
       spec.search === undefined
@@ -149,12 +175,14 @@ type OptionsTarget = {
 /** Control of one stack entry's header: options are set when the look changes, handlers stay current in a ref. */
 export function useHeaderBridge(
   navigation: OptionsTarget,
-  extras: () => NativeStackNavigationOptions,
+  extras: (title: string) => NativeStackNavigationOptions,
   title = "",
 ): ScreenHeaderControl & { readonly collapsing: CollapsingControl } {
   const theme = useNativeTheme();
   const themeRef = useRef(theme);
   themeRef.current = theme;
+  // Part of `show`'s identity: a light/dark switch re-runs it (effect below) and the new tint reaches the bar.
+  const destructiveColor = theme.destructive;
   const titleRef = useRef(title);
   titleRef.current = title;
   const [scrollY] = useState(() => new Animated.Value(0));
@@ -199,7 +227,7 @@ export function useHeaderBridge(
       }),
     };
     shownSpec.current = spec;
-    const signature = headerSignature(spec);
+    const signature = headerSignature(spec, destructiveColor);
     if (signature === shownSignature.current) return;
     shownSignature.current = signature;
     navigation.setOptions(
@@ -207,9 +235,13 @@ export function useHeaderBridge(
         pressLatest,
         searchLatest,
         closeLatest: () => navigation.goBack?.(),
+        destructiveColor,
       }),
     );
-  }, [navigation, pressLatest, searchLatest, scrollY]);
+  }, [navigation, pressLatest, searchLatest, scrollY, destructiveColor]);
+  useEffect(() => {
+    show();
+  }, [show]);
   useEffect(() => {
     const listener = scrollY.addListener(({ value }) => {
       const collapsed = value >= LARGE_TITLE_HEIGHT;
@@ -250,7 +282,7 @@ export function useHeaderBridge(
       setSpec,
       setExtraButtons,
       enableLargeTitle: () => {
-        navigation.setOptions(extras());
+        navigation.setOptions(extras(titleRef.current));
         if (!collapseState.current.active) return;
         shownSignature.current = "";
         show();
@@ -276,6 +308,7 @@ export function sheetStoreOf(control: Pick<ScreenHeaderControl, "setSpec">): She
                   label: action.label,
                   symbol: "checkmark",
                   emphasis: "prominent",
+                  ...(action.destructive === true && { destructive: true }),
                   disabled: action.disabled || action.loading,
                   onPress: action.onPress,
                 },

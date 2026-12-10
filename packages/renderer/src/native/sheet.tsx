@@ -1,6 +1,7 @@
 import { type ReactNode, useContext } from "react";
 import {
   Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -8,6 +9,7 @@ import {
   type TextInputProps,
   View,
 } from "react-native";
+import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { useTranslation } from "../i18n.tsx";
 import { AndroidSheetHandle } from "./android-sheet-handle.tsx";
 import { FIELD_FONT_SIZE, fieldBoxStyles } from "./field-box-styles.ts";
@@ -18,6 +20,9 @@ import { SheetChromeContext } from "./sheet-chrome-context.ts";
 import { SheetBackButton, SheetCloseButton } from "./sheet-header.tsx";
 import { SheetHeaderContext } from "./sheet-header-context.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
+
+// Wide enough for a localized "Close" so the capsule never wraps.
+const SHEET_SIDE_MIN_WIDTH = 104;
 
 const sheetStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
@@ -32,10 +37,10 @@ const sheetStyles = createThemedStyles((colors) => {
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: colors.borderStrong,
     },
-    side: { flex: 1, flexDirection: "row" },
+    side: { flexGrow: 1, flexBasis: 0, minWidth: SHEET_SIDE_MIN_WIDTH, flexDirection: "row" },
     sideEnd: { justifyContent: "flex-end" },
     title: {
-      flex: 2,
+      flex: 1,
       textAlign: "center",
       fontSize: 17,
       fontWeight: "600",
@@ -95,6 +100,10 @@ function DrawnSheet({
 }: SheetProps): ReactNode {
   const styles = useThemedStyles(sheetStyles);
   const t = useTranslation();
+  // The full-height Android modal draws under the status bar; the context read tolerates a missing provider.
+  const statusBarInset = useContext(SafeAreaInsetsContext)?.top ?? 0;
+  const rootStyle =
+    Platform.OS === "android" ? [styles.root, { paddingTop: statusBarInset }] : styles.root;
   return (
     <Modal
       visible={visible}
@@ -103,7 +112,7 @@ function DrawnSheet({
       presentationStyle="pageSheet"
       onRequestClose={onClose}
     >
-      <View style={styles.root} testID={testID}>
+      <View style={rootStyle} testID={testID}>
         <AndroidSheetHandle />
         <View style={styles.header}>
           <View style={styles.side}>

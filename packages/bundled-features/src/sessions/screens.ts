@@ -14,7 +14,10 @@ import {
 } from "./constants.ts";
 import { SESSION_DEVICE_CELL_COMPONENT } from "./web/constants.ts";
 
-const DEVICE_RENDERER = { react: { __component: SESSION_DEVICE_CELL_COMPONENT } } as const;
+const DEVICE_RENDERER = {
+  react: { __component: SESSION_DEVICE_CELL_COMPONENT },
+  native: { format: "i18nText" },
+} as const;
 
 export const createSessionListScreen = (
   adminRoles: readonly string[] = access.admin,

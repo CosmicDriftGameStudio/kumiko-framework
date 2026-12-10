@@ -19,6 +19,7 @@ export type FileMetadata = {
 
 export type {
   FileStorageProvider,
+  ReadStreamRange,
   SignedUrlOptions,
   WriteStreamOptions,
 } from "@cosmicdrift/kumiko-types/file-storage-provider-types";
@@ -307,6 +308,8 @@ const DECLARED_MIME_ALIASES: Readonly<Record<string, string>> = {
   "image/jpg": "image/jpeg",
 };
 
+const MEDIA_MIME_TYPE = /^(audio|video)\/[a-z0-9][a-z0-9.+-]*$/;
+
 // The Content-Type a served file's bytes are safe to go out with. Bytes that
 // don't sniff as one of the known-safe binary signatures (including
 // svg/html/text formats, which have no reliable magic bytes) always
@@ -317,7 +320,16 @@ const DECLARED_MIME_ALIASES: Readonly<Record<string, string>> = {
 // even one that would otherwise be harmless.
 export function resolveServedContentType(bytes: Uint8Array, declaredMimeType: string): string {
   const sniffed = sniffMimeType(bytes);
-  if (!sniffed) return "application/octet-stream";
+  if (!sniffed) {
+    // Audio/video containers (mp3, wav, ogg, mp4 video) have no signature in the table, but
+    // players such as AVPlayer refuse octet-stream; they are not active content under nosniff.
+    // Bytes that open like markup stay octet-stream so a relabelled HTML/SVG never goes out as media.
+    const declaredMedia = normalizeMimeType(declaredMimeType);
+    const isMarkup = new TextDecoder().decode(bytes.subarray(0, 64)).trimStart().startsWith("<");
+    return MEDIA_MIME_TYPE.test(declaredMedia) && !isMarkup
+      ? declaredMedia
+      : "application/octet-stream";
+  }
   const normalizedDeclared = normalizeMimeType(declaredMimeType);
   const declared = DECLARED_MIME_ALIASES[normalizedDeclared] ?? normalizedDeclared;
   return sniffed === declared ? sniffed : "application/octet-stream";

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import type { ReactNode } from "react";
+import type { ContextType, ReactNode } from "react";
+import type { DataTableFacet } from "../../data-table-facet-types.ts";
 import type { DataTableProps } from "../../primitives.tsx";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
@@ -20,6 +21,8 @@ const { ScreenHeaderContext } = await import("../screen-header.ts");
 const { InsetListContext } = await import("../detail-section-context.ts");
 const { COLORS } = await import("../palette.ts");
 const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
+
+type HeaderSpec = Parameters<NonNullable<ContextType<typeof ScreenHeaderContext>>["setSpec"]>[0];
 
 afterEach(cleanup);
 
@@ -42,6 +45,17 @@ const openableList: DataTableProps = {
   testId: "leases",
   toolbarTitle: LIST_TITLE,
   onRowClick: () => {},
+};
+
+const CHIP_FACET: DataTableFacet = {
+  field: "filter",
+  label: "View",
+  options: [],
+  chips: [
+    { id: "all", label: "All", values: [], count: 6 },
+    { id: "open", label: "Open", values: ["open"], count: 3 },
+  ],
+  showCounts: false,
 };
 
 function ScreenList({ props }: { readonly props: DataTableProps }): ReactNode {
@@ -92,6 +106,44 @@ describe("on Android", () => {
     expect(screen.queryByText(CHEVRON)).toBeNull();
   });
 
+  test("the date at the end of a row keeps 16 dp from the card edge", () => {
+    const oldDay = new Intl.DateTimeFormat(undefined, { dateStyle: "short" }).format(
+      Date.parse("2020-01-05T10:00:00Z"),
+    );
+    render(
+      <ScreenList
+        props={{
+          ...openableList,
+          columns: [
+            { field: "tenant", label: "Mieter", type: "text", sortable: false },
+            { field: "at", label: "Zeit", type: "timestamp", sortable: false, cardTime: true },
+          ],
+          rows: [{ id: "a", values: { id: "a", tenant: "Anna", at: "2020-01-05T10:00:00Z" } }],
+        }}
+      />,
+    );
+    const body = screen.getByText(oldDay).parentElement?.parentElement;
+    expect(getComputedStyle(body as HTMLElement).paddingRight).toBe("16px");
+  });
+
+  test("filter chips stand on the page background, the selected one tonal with a check", () => {
+    render(
+      <ScreenList
+        props={{
+          ...openableList,
+          toolbarTitle: undefined,
+          filterFacets: [CHIP_FACET],
+          filterValues: { filter: ["open"] },
+        }}
+      />,
+    );
+    const open = screen.getByTestId("list-filter-chip-filter-open");
+    expect(sitsOnCard(open)).toBe(false);
+    expect(rgbOf(getComputedStyle(open).backgroundColor)).toBe(hexRgb(COLORS.secondaryContainer));
+    expect(open.textContent).toContain("✓");
+    expect(screen.getByTestId("list-filter-chip-filter-all").textContent).not.toContain("✓");
+  });
+
   test("an empty list shows its text on the page, centred, light and in the variant colour", () => {
     render(<ScreenList props={{ ...openableList, rows: [] }} />);
     const text = screen.getByText("No entries.");
@@ -102,7 +154,7 @@ describe("on Android", () => {
     expect(rgbOf(style.color)).toBe(hexRgb(COLORS.mutedForeground));
   });
 
-  test("an empty list offers its create action as a filled button, not bare text on the page", () => {
+  test("an empty list leaves its create action to the floating button instead of repeating it", () => {
     render(
       <ScreenList
         props={{
@@ -119,11 +171,9 @@ describe("on Android", () => {
         }}
       />,
     );
-    const button = screen.getByTestId("list-empty-create");
-    expect(rgbOf(getComputedStyle(button).backgroundColor)).toBe(hexRgb(COLORS.primary));
-    expect(rgbOf(getComputedStyle(screen.getByText("New lease")).color)).toBe(
-      hexRgb(COLORS.primaryForeground),
-    );
+    expect(screen.queryByTestId("list-empty-create")).toBeNull();
+    expect(screen.queryByText("New lease")).toBeNull();
+    expect(screen.getByTestId("fab").getAttribute("aria-label")).toBe("New lease");
   });
 
   test("an empty grouped list also leaves its text off the card", () => {
@@ -158,5 +208,42 @@ describe("on iOS", () => {
       </>,
     );
     expect(screen.getAllByText(CHEVRON).length).toBe(LEASE_ROWS.length + 1);
+  });
+
+  test("a list with a create action offers it once, in the navigation bar, with no floating button", () => {
+    const specs: HeaderSpec[] = [];
+    render(
+      <InsetListContext value>
+        <ScreenTitleContext value={LIST_TITLE}>
+          <ScreenHeaderContext
+            value={{ setSpec: (spec) => specs.push(spec), enableLargeTitle: () => {} }}
+          >
+            <CollapsingTitleContext
+              value={{ scrollY: new Animated.Value(0), title: LIST_TITLE, setActive: () => {} }}
+            >
+              <NativeDataTable
+                {...openableList}
+                toolbarEnd={
+                  <ToolbarActionView
+                    action={{
+                      id: "create",
+                      label: "New lease",
+                      style: "primary",
+                      onTrigger: () => {},
+                    }}
+                    Button={NativeButton}
+                    Dialog={NativeDialog}
+                    Banner={NativeBanner}
+                  />
+                }
+              />
+            </CollapsingTitleContext>
+          </ScreenHeaderContext>
+        </ScreenTitleContext>
+      </InsetListContext>,
+    );
+    const createButtons = specs.at(-1)?.buttons?.filter((button) => button.key === "create");
+    expect(createButtons?.map((button) => button.label)).toEqual(["New lease"]);
+    expect(screen.queryByTestId("fab")).toBeNull();
   });
 });

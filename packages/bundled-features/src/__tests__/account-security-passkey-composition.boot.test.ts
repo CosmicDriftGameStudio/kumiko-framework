@@ -75,6 +75,7 @@ describe("account-security passkey panels", () => {
     const add = screen.panels.find((panel) => panel.id === "passkey-add");
     expect(add?.kind === "custom" && add.component).toEqual({
       react: { __component: PASSKEY_ADD_PANEL_COMPONENT },
+      native: { hint: "account-security:panel.passkeyAdd.nativeHint" },
     });
     expect(() => validateBoot([...baseFeatures(), authPasskey, feature])).not.toThrow();
   });

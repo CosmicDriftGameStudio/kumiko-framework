@@ -20,12 +20,12 @@ appId: rocks.kumiko.nativeshell
 - takeScreenshot: 21-vorfall-von-selbst
 - tapOn:
     point: 9%,9%
-- scrollUntilVisible:
-    element: Abmelden
-    timeout: 30000
-    speed: 80
-- takeScreenshot: 21b-menue-ende-abmelden
-- tapOn: Abmelden
+# Signing out lives on the account page, opened from the first row of the start page.
+- tapOn:
+    id: account-row
+- takeScreenshot: 21b-konto-seite
+- tapOn:
+    id: sign-out
 - extendedWaitUntil:
     visible: Anmelden
     timeout: 10000

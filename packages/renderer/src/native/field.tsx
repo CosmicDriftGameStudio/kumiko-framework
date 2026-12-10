@@ -22,6 +22,7 @@ import {
   ErrorFieldRegistryContext,
   type FieldChrome,
   FieldChromeContext,
+  FieldFocusRefContext,
   FieldLabelContext,
   type FieldShape,
   GroupToggleLookContext,
@@ -31,6 +32,7 @@ import { FieldGroupCellContext, type GroupEntry, type GroupPosition } from "./fi
 import { NativeInput } from "./input.tsx";
 import { asText, flattenChildren, HairlineRule, isRenderedNode } from "./layout-helpers.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { androidSectionHeading } from "./section-heading.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { toneColors } from "./tone-colors.ts";
 
@@ -71,6 +73,15 @@ const fieldStyles = createThemedStyles((colors) => {
       textTransform: "uppercase",
       color: colors.mutedForeground,
       ...fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily),
+    },
+    labelHeadingAndroid: androidSectionHeading(colors),
+    rowSubtitle: {
+      marginTop: -4,
+      paddingBottom: 10,
+      paddingHorizontal: 16,
+      fontSize: 13,
+      color: colors.mutedForeground,
+      ...font,
     },
     description: { fontSize: 13, color: colors.mutedForeground, paddingHorizontal: 16, ...font },
     noteBelow: { paddingHorizontal: 16 },
@@ -169,7 +180,13 @@ function shapeOf({
 }
 
 /** Under a group of rows: every row's errors first, then every row's hint, each as its own paragraph. */
-function GroupNotes({ run }: { readonly run: readonly GroupEntry[] }): ReactNode {
+function GroupNotes({
+  run,
+  hintsInRows,
+}: {
+  readonly run: readonly GroupEntry[];
+  readonly hintsInRows: boolean;
+}): ReactNode {
   const styles = useThemedStyles(fieldStyles);
   return (
     <>
@@ -179,7 +196,7 @@ function GroupNotes({ run }: { readonly run: readonly GroupEntry[] }): ReactNode
           <FieldErrors key={entry.id} id={entry.id} testId={entry.testId} texts={entry.errors} />
         ))}
       {run.map((entry) =>
-        entry.hint === undefined ? null : (
+        entry.hint === undefined || hintsInRows ? null : (
           <Text key={entry.id} style={styles.description}>
             {entry.hint}
           </Text>
@@ -245,8 +262,13 @@ function FieldLabelRow({
   changed,
   testId,
   look,
+  starRequired,
+  onLabelPress,
 }: Pick<FieldProps, "id" | "label" | "required" | "labelAppendix" | "status" | "changed"> & {
   readonly hasError: boolean;
+  /** False where the control itself says "Required" as its placeholder. */
+  readonly starRequired: boolean;
+  readonly onLabelPress: () => void;
   readonly testId: string | undefined;
   readonly look: "plain" | "secondary" | "heading";
 }): ReactNode {
@@ -257,15 +279,17 @@ function FieldLabelRow({
     <View style={styles.labelRow}>
       <Text
         nativeID={`${id}-label`}
+        onPress={onLabelPress}
         style={[
           styles.label,
           lookStyle !== undefined && styles[lookStyle],
+          look === "heading" && Platform.OS === "android" && styles.labelHeadingAndroid,
           hasError && styles.labelError,
         ]}
       >
         {label}
       </Text>
-      {required === true && <Text style={styles.required}>*</Text>}
+      {required === true && starRequired && <Text style={styles.required}>*</Text>}
       {changed === true && (
         <Text
           testID={testId !== undefined ? `${testId}-changed` : undefined}
@@ -357,6 +381,8 @@ function useGroupMembership({
   readonly position: GroupPosition;
   readonly run: readonly GroupEntry[];
   readonly errorTexts: readonly string[];
+  /** The hint to draw as the row's subtitle inside the shared card; undefined when it stands under the card. */
+  readonly rowHint: string | undefined;
 } {
   const cell = useContext(FieldGroupCellContext);
   const t = useTranslation();
@@ -375,8 +401,13 @@ function useGroupMembership({
     report({ id, testId, cellIndex, errors, hint });
     return () => forget(id);
   }, [joins, report, forget, cellIndex, id, testId, errorsKey, hint]);
-  if (!joins) return { position: "alone", run: [], errorTexts };
-  return { position: cell.position, run: cell.run, errorTexts };
+  if (!joins) return { position: "alone", run: [], errorTexts, rowHint: undefined };
+  return {
+    position: cell.position,
+    run: cell.run,
+    errorTexts,
+    rowHint: cell.hintsInRows ? hint : undefined,
+  };
 }
 
 function FieldBody(props: {
@@ -423,7 +454,9 @@ function NotesBelow(props: {
   const styles = useThemedStyles(fieldStyles);
   const t = useTranslation();
   const { field, membership } = props;
-  if (membership.position === "last") return <GroupNotes run={membership.run} />;
+  if (membership.position === "last") {
+    return <GroupNotes run={membership.run} hintsInRows={membership.rowHint !== undefined} />;
+  }
   if (membership.position !== "alone") return null;
   const errors = props.hasError && (
     <FieldErrors id={field.id} testId={field.testId} texts={membership.errorTexts} />
@@ -498,11 +531,13 @@ function FieldCard({
   field,
   outlined,
   position,
+  subtitle,
   children,
 }: {
   readonly field: FieldProps;
   readonly outlined: boolean;
   readonly position: GroupPosition;
+  readonly subtitle?: string | undefined;
   readonly children: ReactNode;
 }): ReactNode {
   const styles = useThemedStyles(fieldStyles);
@@ -516,6 +551,14 @@ function FieldCard({
     <View style={outlined ? undefined : cardStyle}>
       {(position === "middle" || position === "last") && <HairlineRule inset={ROW_TEXT_INSET} />}
       {children}
+      {subtitle !== undefined && (
+        <Text
+          testID={field.testId !== undefined ? `${field.testId}-subtitle` : undefined}
+          style={styles.rowSubtitle}
+        >
+          {subtitle}
+        </Text>
+      )}
     </View>
   );
 }
@@ -555,6 +598,7 @@ export function NativeField(fieldProps: FieldProps): ReactNode {
     outlined,
   });
   const groupRef = useErrorRegistration(id, hasError);
+  const controlFocus = useRef<(() => void) | null>(null);
   const noteBelow = shape !== undefined && hasNoteBelow(props);
   const membership = useGroupMembership({
     id,
@@ -583,6 +627,8 @@ export function NativeField(fieldProps: FieldProps): ReactNode {
         changed={props.changed}
         testId={testId}
         look={labelLookOf(shape)}
+        starRequired={shape !== "area"}
+        onLabelPress={() => controlFocus.current?.()}
       />
     );
 
@@ -609,32 +655,39 @@ export function NativeField(fieldProps: FieldProps): ReactNode {
 
   return (
     <FieldLabelContext value={label}>
-      <FieldChromeContext value={chrome}>
-        <View
-          ref={groupRef}
-          testID={testId}
-          role="group"
-          {...labelProps}
-          style={[styles.field, outlined && styles.fieldOutlined]}
-        >
-          <FieldCard field={props} outlined={outlined} position={position}>
-            <FieldBody
+      <FieldFocusRefContext value={controlFocus}>
+        <FieldChromeContext value={chrome}>
+          <View
+            ref={groupRef}
+            testID={testId}
+            role="group"
+            {...labelProps}
+            style={[styles.field, outlined && styles.fieldOutlined]}
+          >
+            <FieldCard
               field={props}
-              drawnByInput={shape !== undefined}
-              areaLabel={shape === "area" && !outlined}
-              labelElement={labelElement}
+              outlined={outlined}
+              position={position}
+              subtitle={membership.rowHint}
+            >
+              <FieldBody
+                field={props}
+                drawnByInput={shape !== undefined}
+                areaLabel={shape === "area" && !outlined}
+                labelElement={labelElement}
+              />
+            </FieldCard>
+            <NotesBelow
+              field={props}
+              hasError={hasError}
+              noteBelow={noteBelow}
+              appendixIsDefaultNote={defaultNote !== undefined}
+              outlined={outlined}
+              membership={membership}
             />
-          </FieldCard>
-          <NotesBelow
-            field={props}
-            hasError={hasError}
-            noteBelow={noteBelow}
-            appendixIsDefaultNote={defaultNote !== undefined}
-            outlined={outlined}
-            membership={membership}
-          />
-        </View>
-      </FieldChromeContext>
+          </View>
+        </FieldChromeContext>
+      </FieldFocusRefContext>
     </FieldLabelContext>
   );
 }

@@ -12,7 +12,13 @@
 // mount the provider directly.
 
 import type { PlatformComponent } from "@cosmicdrift/kumiko-framework/ui-types";
-import { type ComponentType, createContext, type ReactNode, useContext } from "react";
+import {
+  type ComponentType,
+  createContext,
+  createElement,
+  type ReactNode,
+  useContext,
+} from "react";
 
 /** Extracts the `__component` name from a PlatformComponent. Reads the
  *  react and native branches (the app author registers both under the same
@@ -159,4 +165,35 @@ export function useExtensionSectionOrFallback(
   const registered = useExtensionSectionComponent(name);
   const fallback = useContext(ExtensionSectionFallbackContext);
   return registered ?? fallback;
+}
+
+/**
+ * The component a slot or panel mounts: the registered one, else the shell's fallback while the slot declares
+ * `native: { hint }`. A slot without either stays unmounted so it draws no chrome; {@link UnregisteredSlotGap}
+ * reports it instead.
+ */
+export function useMountableSlot(component: PlatformComponent | undefined): {
+  readonly Component: ExtensionSectionComponent | undefined;
+  readonly hint: string | undefined;
+} {
+  const name = component === undefined ? undefined : extensionSectionName(component);
+  const registered = useExtensionSectionComponent(name);
+  const fallback = useContext(ExtensionSectionFallbackContext);
+  const hint =
+    registered === undefined && component !== undefined ? nativeHintOf(component) : undefined;
+  return { Component: registered ?? (hint === undefined ? undefined : fallback), hint };
+}
+
+/** Mounts the shell's fallback for a declared slot nothing can show, so the shell notes the gap without drawing anything. */
+export function UnregisteredSlotGap({
+  slot,
+  entityName,
+}: {
+  readonly slot: PlatformComponent | undefined;
+  readonly entityName: string;
+}): ReactNode {
+  const { Component } = useMountableSlot(slot);
+  const fallback = useContext(ExtensionSectionFallbackContext);
+  if (slot === undefined || Component !== undefined || fallback === undefined) return null;
+  return createElement(fallback, { entityName, entityId: null });
 }

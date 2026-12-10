@@ -10,6 +10,7 @@ export const CAP_OVERVIEW_I18N: Readonly<Record<string, LocalizedString>> = {
   "cap-overview.list.filter.tier": { en: "Tier" },
   "cap-overview.list.action.open": { en: "Open dashboard" },
   "cap-overview.platform.filter.tenant": { en: "Tenant" },
+  "cap-overview.cards.nativeHint": { en: "You see your usage overview on the web." },
   "cap-overview.cards.empty": { en: "No caps configured for this tenant." },
   "cap-overview.cards.loading": { en: "Loading usage…" },
   "cap-overview.cards.remaining": { en: "{amount} left" },

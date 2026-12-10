@@ -112,6 +112,7 @@ export function createTaskBoardFeature(
         "screen:task-workload.title": { en: "Workload" },
         "screen:task-edit.title": { en: "Task" },
         "screen:task-set-status.title": { en: "Set status" },
+        "task-board:set-status.status-empty": { en: "Choose a status" },
         "screen:task-status-link.title": { en: "Set status" },
         "task-board:bulk.delete.confirm": {
           en: "Delete the selected tasks? They move to the trash.",

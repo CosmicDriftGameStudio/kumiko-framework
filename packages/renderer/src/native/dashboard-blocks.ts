@@ -1,6 +1,7 @@
 import type {
   DashboardPanelDefinition,
   DashboardStatPanel,
+  NavIconKey,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 
 /** Loose `stat` panels that follow each other share one tile grid, like the children of a stat-group. */
@@ -9,6 +10,7 @@ export type DashboardBlock =
       readonly kind: "stats";
       readonly id: string;
       readonly label: string | undefined;
+      readonly iconKey: NavIconKey | undefined;
       readonly columns: number | undefined;
       readonly stats: readonly DashboardStatPanel[];
       readonly gate: DashboardPanelDefinition | undefined;
@@ -25,6 +27,7 @@ export function dashboardBlocksOf(
         kind: "stats",
         id: panel.id,
         label: panel.label,
+        iconKey: panel.iconKey,
         columns: panel.columns,
         stats: panel.stats,
         gate: panel,
@@ -44,6 +47,7 @@ export function dashboardBlocksOf(
       kind: "stats",
       id: panel.id,
       label: undefined,
+      iconKey: undefined,
       columns: undefined,
       stats: [panel],
       gate: undefined,

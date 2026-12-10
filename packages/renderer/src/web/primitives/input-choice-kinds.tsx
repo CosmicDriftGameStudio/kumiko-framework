@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { withEmptyOption } from "../../headless/with-empty-option.ts";
 import { useTranslation } from "../../index.ts";
 import { Checkbox } from "../ui/checkbox.tsx";
 import { Switch } from "../ui/switch.tsx";
@@ -76,6 +77,7 @@ function normalizeSelectOptions(options: PropsOfKind<"select">["options"]) {
 // multi) became unmanageable. With the merge the combobox is the only
 // implementation: the search input is present even for 4-item status
 // selects, a deliberately accepted UX consequence for style consistency.
+// The clearing row is offered on a dropdown only: a radio group cannot show "nothing chosen" as a segment.
 export const renderSelectKind: KindRenderer<"select"> = (props) => {
   const comboOptions = normalizeSelectOptions(props.options);
   // The radio group can't render the unselected placeholder as its own
@@ -120,7 +122,10 @@ export const renderSelectKind: KindRenderer<"select"> = (props) => {
       name={props.name}
       value={props.value}
       onChange={props.onChange}
-      options={comboOptions.map(withInlineDisabledHint)}
+      options={withEmptyOption(comboOptions, props.emptyLabel, props.required).map((option) =>
+        withInlineDisabledHint(option),
+      )}
+      {...(props.emptyLabel !== undefined && { placeholder: props.emptyLabel })}
       {...stateProps(props)}
     />
   );

@@ -1,18 +1,21 @@
 import type { NativeStackNavigationOptions } from "@react-navigation/native-stack";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import { NativeActionOverflowMenu } from "./action-overflow-menu.tsx";
 import {
   type HeaderButtonSpec,
   type HeaderCollapseSpec,
+  type HeaderMenuEntrySpec,
   type HeaderSelectionSpec,
   type HeaderSpec,
   LARGE_TITLE_HEIGHT,
   SELECTION_DELETE_KEY,
   SELECTION_END_KEY,
 } from "./header-spec.ts";
+import { SectionedMenuSheet } from "./list-controls.tsx";
 import { fontFamilyStyle } from "./palette.ts";
+import { type SystemMenuAction, useSystemControls } from "./system-controls.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
@@ -32,6 +35,7 @@ const barStyles = createThemedStyles((colors) =>
       justifyContent: "center",
       backgroundColor: colors.primary,
     },
+    filledDestructive: { backgroundColor: colors.destructive },
     filledLabel: {
       fontSize: 14,
       fontWeight: "500",
@@ -76,7 +80,11 @@ function SaveButton({
       accessibilityState={{ disabled: button.disabled === true }}
       disabled={button.disabled === true}
       onPress={onPress}
-      style={[styles.filled, button.disabled === true && styles.dim]}
+      style={[
+        styles.filled,
+        button.destructive === true && styles.filledDestructive,
+        button.disabled === true && styles.dim,
+      ]}
     >
       <Text style={styles.filledLabel}>{button.label}</Text>
     </Pressable>
@@ -105,6 +113,96 @@ function EditButton({
     >
       <ControlSymbol name="pencil" size={ICON_SIZE} color={theme.foreground} />
     </Pressable>
+  );
+}
+
+function menuActionsOf(menu: readonly HeaderMenuEntrySpec[]): readonly SystemMenuAction[] {
+  return menu.map((entry) => ({
+    id: entry.key,
+    title: entry.label,
+    ...(entry.checked !== undefined && { checked: entry.checked }),
+    ...(entry.destructive === true && { destructive: true }),
+    ...(entry.disabled === true && { disabled: true }),
+    ...(entry.subtitle !== undefined && { subtitle: entry.subtitle }),
+    ...(entry.section !== undefined && { section: entry.section }),
+  }));
+}
+
+/** A list's filter or "more" menu in the app bar: the system menu with checks and sections, else a sheet with the same groups. */
+function BarMenu({
+  button,
+  menu,
+  pressLatest,
+}: {
+  readonly button: HeaderButtonSpec;
+  readonly menu: readonly HeaderMenuEntrySpec[];
+  readonly pressLatest: (key: string) => void;
+}): ReactNode {
+  const styles = useThemedStyles(barStyles);
+  const theme = useNativeTheme();
+  const { Menu } = useSystemControls();
+  const [open, setOpen] = useState(false);
+  const actions = menuActionsOf(menu);
+  const symbol = (
+    <ControlSymbol
+      name={button.iconKey ?? "more-horizontal"}
+      size={ICON_SIZE}
+      color={button.active === true ? theme.primary : theme.foreground}
+    />
+  );
+  if (Menu === undefined) {
+    return (
+      <>
+        <Pressable
+          role="button"
+          testID={`bar-${button.key}`}
+          accessibilityLabel={button.label}
+          onPress={() => setOpen(true)}
+          style={styles.icon}
+        >
+          {symbol}
+        </Pressable>
+        {open ? (
+          <SectionedMenuSheet
+            title={button.label}
+            entries={actions}
+            onPick={pressLatest}
+            onClose={() => setOpen(false)}
+          />
+        ) : null}
+      </>
+    );
+  }
+  return (
+    <Menu actions={actions} onPick={pressLatest}>
+      <View
+        role="button"
+        testID={`bar-${button.key}`}
+        accessibilityLabel={button.label}
+        style={styles.icon}
+      >
+        {symbol}
+      </View>
+    </Menu>
+  );
+}
+
+function BarMenus({
+  buttons,
+  pressLatest,
+}: {
+  readonly buttons: readonly HeaderButtonSpec[];
+  readonly pressLatest: (key: string) => void;
+}): ReactNode {
+  const styles = useThemedStyles(barStyles);
+  return (
+    <View style={styles.actions}>
+      {buttons.map((button) =>
+        button.menu === undefined ? null : (
+          <BarMenu key={button.key} button={button} menu={button.menu} pressLatest={pressLatest} />
+        ),
+      )}
+    </View>
   );
 }
 
@@ -259,6 +357,8 @@ export function androidBarOptionsOf(
         ? () => <SaveButton button={main} onPress={() => latest.pressLatest(MAIN_KEY)} />
         : edit !== undefined
           ? () => <EditButton button={edit} onPress={() => latest.pressLatest(EDIT_KEY)} />
-          : undefined,
+          : buttons.some((button) => button.menu !== undefined)
+            ? () => <BarMenus buttons={buttons} pressLatest={latest.pressLatest} />
+            : undefined,
   };
 }

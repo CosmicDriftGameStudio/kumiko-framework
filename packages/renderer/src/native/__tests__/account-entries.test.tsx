@@ -1,0 +1,186 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import type { ReactElement } from "react";
+import type { FeatureSchema } from "../../app/feature-schema.ts";
+import type { NavApi, NavTarget } from "../../app/nav.tsx";
+import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
+import { AppFeaturesProvider, NavProvider, UserRolesProvider } from "../../index.ts";
+import { cleanup, fireEvent, render, screen } from "../../web/__tests__/test-utils.tsx";
+import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
+
+mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
+
+await import("../test-setup/react-native-web-alias.ts");
+const { AccountPage } = await import("../account-page.tsx");
+const { Platform } = await import("react-native");
+const { AndroidDialogHost } = await import("../android-dialog.tsx");
+const { AccountContext } = await import("../account-context.ts");
+const { ActionSheetPresenterContext } = await import("../row-action-sheet.ts");
+type AccountEntry = import("../account-context.ts").AccountEntry;
+
+afterEach(cleanup);
+
+const gated: FeatureSchema = {
+  featureName: "demo",
+  entities: {},
+  screens: [
+    { id: "demo:screen:profile", type: "dashboard", panels: [] },
+    { id: "demo:screen:privacy-center", type: "dashboard", panels: [] },
+    {
+      id: "demo:screen:admin-only",
+      type: "dashboard",
+      panels: [],
+      access: { roles: ["Admin"] },
+    },
+  ],
+  navs: [],
+};
+
+function page(
+  entries: readonly AccountEntry[],
+  navigations: NavTarget[],
+  roles: readonly string[] = [],
+): ReactElement {
+  const nav: NavApi = {
+    route: undefined,
+    navigate: (target) => {
+      navigations.push(target);
+    },
+    replace: () => {},
+    hrefFor: () => "",
+    searchParams: {},
+    setSearchParams: () => {},
+  };
+  return (
+    <LocaleProvider resolver={createStaticLocaleResolver()}>
+      <NavProvider value={nav}>
+        <AccountContext
+          value={{
+            user: { id: "u-1", roles: [] },
+            workspaceChoice: undefined,
+            entries,
+            onSignOut: () => {},
+          }}
+        >
+          <AppFeaturesProvider features={[gated]}>
+            <UserRolesProvider roles={roles}>
+              <AccountPage />
+            </UserRolesProvider>
+          </AppFeaturesProvider>
+        </AccountContext>
+      </NavProvider>
+    </LocaleProvider>
+  );
+}
+
+describe("account page entries", () => {
+  test("the entries the app names sit above sign-out and open their screen", () => {
+    const navigations: NavTarget[] = [];
+    render(
+      page(
+        [
+          { screenId: "profile", label: "Profile" },
+          { screenId: "privacy-center", label: "Privacy" },
+        ],
+        navigations,
+      ),
+    );
+    screen.getByText("Profile");
+    screen.getByText("Privacy");
+    fireEvent.click(screen.getByTestId("account-entry-privacy-center"));
+    expect(navigations).toEqual([{ screenId: "privacy-center" }]);
+    screen.getByTestId("sign-out");
+  });
+
+  test("an entry whose screen the user may not open is left out", () => {
+    const entries = [
+      { screenId: "profile", label: "Profile" },
+      { screenId: "admin-only", label: "Admin" },
+    ];
+    const { unmount } = render(page(entries, [], ["User"]));
+    screen.getByTestId("account-entry-profile");
+    expect(screen.queryByTestId("account-entry-admin-only")).toBeNull();
+    unmount();
+    render(page(entries, [], ["Admin"]));
+    screen.getByTestId("account-entry-admin-only");
+  });
+
+  test("on iOS sign-out asks through the action sheet first and signs out only on confirm", () => {
+    const originalOs = Platform.OS;
+    Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
+    try {
+      const signedOut: string[] = [];
+      const sheets: { title?: string; options: string[]; onSelect: (index: number) => void }[] = [];
+      render(
+        <ActionSheetPresenterContext
+          value={(options, onSelect) =>
+            sheets.push({ title: options.title, options: options.options, onSelect })
+          }
+        >
+          <AccountContext
+            value={{
+              user: { id: "u-1", roles: [] },
+              workspaceChoice: undefined,
+              entries: [],
+              onSignOut: () => signedOut.push("out"),
+            }}
+          >
+            <LocaleProvider resolver={createStaticLocaleResolver()}>
+              <UserRolesProvider roles={[]}>
+                <AccountPage />
+              </UserRolesProvider>
+            </LocaleProvider>
+          </AccountContext>
+        </ActionSheetPresenterContext>,
+      );
+      fireEvent.click(screen.getByTestId("sign-out"));
+      expect(signedOut).toEqual([]);
+      expect(sheets[0]?.title).toBe("kumiko.native.signOut.question");
+      expect(sheets[0]?.options).toEqual(["kumiko.native.signOut", "kumiko.actions.cancel"]);
+      sheets[0]?.onSelect(1);
+      expect(signedOut).toEqual([]);
+      sheets[0]?.onSelect(0);
+      expect(signedOut).toEqual(["out"]);
+    } finally {
+      Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
+    }
+  });
+
+  test("on Android sign-out opens a Material dialog titled as a question, without a message line", () => {
+    const originalOs = Platform.OS;
+    Object.defineProperty(Platform, "OS", { value: "android", configurable: true });
+    try {
+      const signedOut: string[] = [];
+      render(
+        <AccountContext
+          value={{
+            user: { id: "u-1", roles: [] },
+            workspaceChoice: undefined,
+            entries: [],
+            onSignOut: () => signedOut.push("out"),
+          }}
+        >
+          <LocaleProvider resolver={createStaticLocaleResolver()}>
+            <UserRolesProvider roles={[]}>
+              <AccountPage />
+              <AndroidDialogHost />
+            </UserRolesProvider>
+          </LocaleProvider>
+        </AccountContext>,
+      );
+      fireEvent.click(screen.getByTestId("sign-out"));
+      const dialog = screen.getByTestId("android-dialog");
+      expect(dialog.textContent).toBe(
+        "kumiko.native.signOut.questionkumiko.actions.cancelkumiko.native.signOut",
+      );
+      expect(signedOut).toEqual([]);
+    } finally {
+      Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
+    }
+  });
+
+  test("without entries the page has no entry group", () => {
+    render(page([], []));
+    expect(screen.queryByTestId("account-entries")).toBeNull();
+    screen.getByTestId("sign-out");
+  });
+});

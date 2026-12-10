@@ -38,7 +38,7 @@ const overflowStyles = createThemedStyles((colors) => {
   });
 });
 
-function OverflowTrigger({
+export function OverflowTrigger({
   label,
   testId,
   onPress,

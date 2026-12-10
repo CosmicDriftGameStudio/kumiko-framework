@@ -52,6 +52,20 @@ describe("cellText of raw values", () => {
     );
   });
 
+  test("a reference column reads the label its lookup closure resolves, not the id", () => {
+    const reference: ListColumnViewModel = {
+      ...textColumn,
+      type: "reference",
+      renderer: (value) => (value === "id-1" ? "Musterstrasse 1" : "?"),
+    };
+    expect(cellText(rowOf("id-1"), reference, "de-DE", t)).toBe("Musterstrasse 1");
+  });
+
+  test("a file column shows no file id as text", () => {
+    const file: ListColumnViewModel = { ...textColumn, fileDisplay: { kind: "file" } };
+    expect(cellText(rowOf("01a25b6c-2659-7022-81ed-c7386f8f4e8f"), file, "de-DE", t)).toBe("");
+  });
+
   test("an ISO string in a text column reads as the short date", () => {
     expect(cellText(rowOf("2020-01-05T10:00:00.000Z"), textColumn, "de-DE", t)).toBe("05.01.20");
   });
@@ -144,5 +158,44 @@ describe("timestamp formatter reuse", () => {
     } finally {
       formatSpy.mockRestore();
     }
+  });
+});
+
+describe("cellText with a column format", () => {
+  const t = (key: string): string => key;
+  const column = (
+    renderer: ListColumnViewModel["renderer"],
+    type = "text",
+  ): ListColumnViewModel => ({
+    field: "value",
+    label: "Value",
+    type,
+    sortable: false,
+    renderer,
+  });
+
+  test("a money format shows the amount, not the raw object", () => {
+    const text = cellText(
+      { id: "1", values: { value: { amount: 85000, currency: "EUR" } } },
+      column({ format: "money" }),
+      "en-US",
+      t,
+    );
+    expect(text).toContain("850");
+    expect(text).not.toContain("amount");
+  });
+
+  test("a date format uses the UI locale unless the spec names one", () => {
+    const row = { id: "1", values: { value: "2021-03-01" } };
+    expect(cellText(row, column({ format: "date" }), "de-DE", t)).toBe("01.03.2021");
+    expect(cellText(row, column({ format: "date", locale: "en-US" }), "de-DE", t)).toBe(
+      "03/01/2021",
+    );
+  });
+
+  test("an empty value stays empty under a format", () => {
+    expect(
+      cellText({ id: "1", values: { value: null } }, column({ format: "money" }), "en-US", t),
+    ).toBe("");
   });
 });

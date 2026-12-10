@@ -12,6 +12,10 @@ export type HeaderMenuEntrySpec = {
   readonly subtitle?: string;
   /** Entries of one section stand together under this title, like an inline menu section. */
   readonly section?: string;
+  /** Drawn with a check mark: the option is chosen. */
+  readonly checked?: boolean;
+  readonly destructive?: boolean;
+  readonly disabled?: boolean;
   readonly onPress: () => void;
 };
 
@@ -21,8 +25,20 @@ export type HeaderButtonSpec = {
   readonly label: string;
   /** The button opens this menu instead of pressing; `onPress` is then unused. */
   readonly menu?: readonly HeaderMenuEntrySpec[];
-  readonly symbol?: "plus" | "checkmark" | "info.circle";
+  readonly symbol?:
+    | "plus"
+    | "checkmark"
+    | "info.circle"
+    | "ellipsis.circle"
+    | "line.3.horizontal.decrease.circle"
+    | "line.3.horizontal.decrease.circle.fill";
+  /** The neutral symbol key behind `symbol`, for the bar Android draws itself. */
+  readonly iconKey?: string;
+  /** Android tints the button: a filter is in effect. */
+  readonly active?: boolean;
   readonly emphasis?: "prominent";
+  /** Drawn red: the action cannot be undone. */
+  readonly destructive?: boolean;
   readonly disabled?: boolean;
   readonly onPress: () => void;
 };

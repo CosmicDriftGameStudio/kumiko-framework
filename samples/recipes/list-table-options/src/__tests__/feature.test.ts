@@ -137,6 +137,32 @@ describe("list-table-options recipe", () => {
     ).toThrow(/sends field "owner"/);
   });
 
+  test("the set-status form words its empty status choice and shows the statuses as select columns", () => {
+    const feature = createTaskBoardFeature();
+    const screen = createRegistry([feature]).getScreen("task-board:screen:task-set-status");
+    if (screen?.type !== "actionForm") throw new Error("expected actionForm");
+    const section = screen.layout.sections[0];
+    const statusSpec =
+      section && "fields" in section
+        ? section.fields.find((spec) => typeof spec !== "string" && spec.field === "status")
+        : undefined;
+    expect(statusSpec).toEqual({
+      field: "status",
+      emptyLabel: "task-board:set-status.status-empty",
+    });
+    const columns = screen.preview?.list?.columns ?? [];
+    for (const field of ["before", "after"]) {
+      const column = columns.find((candidate) => candidate.field === field);
+      expect(column?.type).toBe("select");
+      expect(column?.options?.map((option) => option.value)).toEqual([
+        "open",
+        "inProgress",
+        "blocked",
+        "done",
+      ]);
+    }
+  });
+
   test("the status link form keeps its link prefill and i18n-key fact on the registered screen", () => {
     const feature = createTaskBoardFeature();
     expect(() => validateBoot([feature])).not.toThrow();

@@ -1,5 +1,4 @@
 import { useMemo, useState } from "react";
-import { bucketTimes } from "./chart-data.ts";
 import {
   type ChartWindow,
   initialWindowSelection,
@@ -8,7 +7,8 @@ import {
   type StackedAreaWindowSelection,
   stackedAreaAxisTicks,
   stackedAreaDateFormatFor,
-} from "./chart-window.ts";
+} from "../../app/chart-viewport.ts";
+import { bucketTimes } from "./chart-data.ts";
 import { AXIS_TIERS } from "./stacked-area-geometry.ts";
 import type { ResolvedStackedAreaProps } from "./stacked-area-props.ts";
 

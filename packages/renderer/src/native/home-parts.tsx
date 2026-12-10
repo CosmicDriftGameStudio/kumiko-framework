@@ -11,10 +11,16 @@ import {
 } from "react-native";
 import { useListTotal } from "../app/use-list-total.ts";
 import { useQuery } from "../hooks/use-query.ts";
-import { lastSegment } from "../index.ts";
+import { lastSegment, useTranslation } from "../index.ts";
+import { WebOnlyScreensContext } from "./custom-screen-web.ts";
 import type { HomeEntry, HomeGroup } from "./home-groups.ts";
 import type { HomeListTarget } from "./home-lists.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import {
+  androidSectionHeading,
+  sectionHeadingStyle,
+  sectionHeadingText,
+} from "./section-heading.ts";
 import { useSystemControls } from "./system-controls.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
@@ -34,6 +40,7 @@ export const homeStyles = createThemedStyles((colors) => {
       paddingBottom: 6,
       ...font,
     },
+    headingAndroid: androidSectionHeading(colors),
     group: {
       marginHorizontal: 16,
       marginTop: 20,
@@ -62,6 +69,7 @@ export const homeStyles = createThemedStyles((colors) => {
     },
     label: { flex: 1, fontSize: 17, color: colors.foreground, ...font },
     labelSelected: { fontWeight: "600" },
+    labelDestructive: { color: colors.destructive },
     count: { fontSize: 17, color: colors.mutedForeground, ...font },
     pill: {
       minWidth: 22,
@@ -129,17 +137,24 @@ function RowLabel({
   singleLine,
   selected,
   onAccent,
+  destructive,
 }: {
   readonly label: string;
   readonly singleLine: boolean;
   readonly selected: boolean;
   readonly onAccent: boolean;
+  readonly destructive: boolean;
 }): ReactNode {
   const styles = useThemedStyles(homeStyles);
   return (
     <Text
       {...(singleLine && { numberOfLines: 1, ellipsizeMode: "middle" as const })}
-      style={[styles.label, selected && styles.labelSelected, onAccent && styles.onAccent]}
+      style={[
+        styles.label,
+        selected && styles.labelSelected,
+        destructive && styles.labelDestructive,
+        onAccent && styles.onAccent,
+      ]}
     >
       {label}
     </Text>
@@ -156,6 +171,7 @@ export function Row({
   chevron = true,
   trailing,
   singleLine = false,
+  destructive = false,
 }: {
   readonly label: string;
   readonly icon?: string | undefined;
@@ -167,6 +183,8 @@ export function Row({
   readonly trailing?: ReactNode;
   /** One line cut off in the middle, for labels that are keys: both ends stay readable. */
   readonly singleLine?: boolean;
+  /** A red label, for the action that ends something (signing out). */
+  readonly destructive?: boolean;
 }): ReactNode {
   const styles = useThemedStyles(homeStyles);
   const reveal = useContext(RevealRowContext);
@@ -191,6 +209,7 @@ export function Row({
         singleLine={singleLine}
         selected={selected === true}
         onAccent={onAccent}
+        destructive={destructive}
       />
       <SelectedRowContext value={onAccent}>{trailing}</SelectedRowContext>
       {chevron && Platform.OS !== "android" ? (
@@ -212,8 +231,13 @@ export function Group({
   return (
     <>
       {title === undefined ? null : (
-        <Text style={[styles.heading, sidebar && styles.sidebarHeading]}>
-          {title.toLocaleUpperCase()}
+        <Text
+          style={[
+            sectionHeadingStyle(styles.heading, styles.headingAndroid),
+            sidebar && styles.sidebarHeading,
+          ]}
+        >
+          {sectionHeadingText(title)}
         </Text>
       )}
       <View
@@ -268,7 +292,18 @@ function ListCount({ target }: { readonly target: HomeListTarget }): ReactNode {
   );
 }
 
-// A declared badge outranks the plain list count.
+function InWebHint(): ReactNode {
+  const styles = useThemedStyles(homeStyles);
+  const onAccent = useContext(SelectedRowContext);
+  const t = useTranslation();
+  return (
+    <Text testID="home-in-web" style={[styles.count, onAccent && styles.onAccent]}>
+      {t("kumiko.native.home.inWeb")}
+    </Text>
+  );
+}
+
+// A hand-built screen without a native page says so; otherwise a declared badge outranks the plain list count.
 function EntryTrailing({
   entry,
   target,
@@ -276,6 +311,8 @@ function EntryTrailing({
   readonly entry: HomeEntry;
   readonly target: HomeListTarget | undefined;
 }): ReactNode {
+  const webOnlyScreens = useContext(WebOnlyScreensContext);
+  if (webOnlyScreens.has(lastSegment(entry.screen))) return <InWebHint />;
   if (entry.badge !== undefined) return <BadgePill badge={entry.badge} />;
   return target === undefined ? null : <ListCount target={target} />;
 }

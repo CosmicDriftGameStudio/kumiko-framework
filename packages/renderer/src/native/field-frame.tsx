@@ -9,6 +9,8 @@ import { fontFamilyStyle } from "./palette.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
+// Icon width plus the row gap: where a resting label starts beside the icon.
+
 const frameStyles = createThemedStyles((colors) =>
   StyleSheet.create({
     row: { flexDirection: "row", alignItems: "center", paddingHorizontal: 12, gap: 8 },
@@ -36,6 +38,7 @@ type FrameProps = {
   readonly children: ReactNode;
 };
 
+// Only for a bare box: in a form just some fields have a symbol, so the field names would not line up.
 function LeadingIcon({ icon }: { readonly icon: FieldIconKey | undefined }): ReactNode {
   return icon === undefined ? null : <ControlSymbol name={icon} size={FIELD_FONT_SIZE} />;
 }
@@ -53,7 +56,6 @@ function OutlinedFrame({
   disabled,
   multiline,
   filled,
-  icon,
   prefix,
   suffix,
   trailing,
@@ -68,10 +70,9 @@ function OutlinedFrame({
       hasError={hasError}
       disabled={disabled}
       multiline={multiline}
-      floatsAlways={prefix !== undefined || icon !== undefined}
+      floatsAlways={prefix !== undefined}
       onPress={onLabelPress}
     >
-      <LeadingIcon icon={icon} />
       {prefix === undefined ? null : <Text style={styles.addon}>{prefix}</Text>}
       {children}
       {suffix === undefined ? null : <Text style={styles.addon}>{suffix}</Text>}
@@ -95,7 +96,6 @@ function RowOrBoxFrame({
   const styles = useThemedStyles(frameStyles);
   const box = useThemedStyles(fieldBoxStyles);
   const chrome = useFieldChrome();
-  const leadingIcon = <LeadingIcon icon={icon} />;
   if (chrome?.shape === "line" || chrome?.shape === "area") {
     return (
       <View style={disabled === true ? box.boxDim : undefined}>
@@ -103,7 +103,6 @@ function RowOrBoxFrame({
           children
         ) : (
           <FieldRow chrome={chrome} onLabelPress={onLabelPress}>
-            {leadingIcon}
             {prefix === undefined ? null : <Text style={styles.addon}>{prefix}</Text>}
             {children}
             {suffix === undefined ? null : <Text style={styles.addon}>{suffix}</Text>}
@@ -124,7 +123,7 @@ function RowOrBoxFrame({
         disabled === true ? box.boxDim : undefined,
       ]}
     >
-      {leadingIcon}
+      <LeadingIcon icon={icon} />
       {prefix === undefined ? null : <Text style={styles.addon}>{prefix}</Text>}
       {children}
       {suffix === undefined ? null : <Text style={styles.addon}>{suffix}</Text>}

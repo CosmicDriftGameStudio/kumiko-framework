@@ -1,9 +1,15 @@
 import type { DashboardChartSpec } from "@cosmicdrift/kumiko-framework/ui-types";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
+import { pointsWithin, rangeWindow } from "../app/chart-viewport.ts";
 import type { NativeTheme } from "./palette.ts";
 import { type NativeToneName, toneFill } from "./tone-colors.ts";
 
 const DAY_MS = 86_400_000;
+// Same cut-over as the web axis: a window of up to two days is labelled by time of day.
+const CLOCK_AXIS_MAX_SPAN_MS = 2 * DAY_MS;
+// Narrower columns than a gap would leave no width at all (a 20-year monthly loan is 241 columns).
+const COLUMN_GAP_MAX_BUCKETS = 60;
+const COLUMN_GAP = 3;
 
 export type ChartPoint = { readonly atMs: number; readonly value: number | null };
 export type ChartSeries = {
@@ -28,6 +34,7 @@ export type ChartData = {
   readonly rows: readonly ChartRow[];
   readonly windowStartMs: number | undefined;
   readonly windowEndMs: number | undefined;
+  readonly todayMs: number | undefined;
 };
 
 function isChartPoint(value: unknown): value is ChartPoint {
@@ -87,7 +94,13 @@ export type Translate = (key: string) => string;
 
 export function readChartData(data: unknown, panelLabel: string, translate: Translate): ChartData {
   if (!isPlainObject(data)) {
-    return { series: [], rows: [], windowStartMs: undefined, windowEndMs: undefined };
+    return {
+      series: [],
+      rows: [],
+      windowStartMs: undefined,
+      windowEndMs: undefined,
+      todayMs: undefined,
+    };
   }
   const listed = seriesOf(data["series"], panelLabel, translate);
   // A plain bar or line chart ships `points` without `series`.
@@ -105,6 +118,7 @@ export function readChartData(data: unknown, panelLabel: string, translate: Tran
     rows: rowsOf(data["rows"], translate),
     windowStartMs: typeof data["windowStartMs"] === "number" ? data["windowStartMs"] : undefined,
     windowEndMs: typeof data["windowEndMs"] === "number" ? data["windowEndMs"] : undefined,
+    todayMs: typeof data["todayMs"] === "number" ? data["todayMs"] : undefined,
   };
 }
 
@@ -115,16 +129,44 @@ export function isChartEmpty(spec: DashboardChartSpec, data: ChartData): boolean
   return values.length === 0;
 }
 
+type TimeBounds = { readonly firstMs: number; readonly lastMs: number };
+
+// A loop instead of Math.min(...times): spreading 100k+ points overflows the argument limit.
+function timeBoundsOf(series: readonly ChartSeries[]): TimeBounds | undefined {
+  let firstMs = Number.POSITIVE_INFINITY;
+  let lastMs = Number.NEGATIVE_INFINITY;
+  for (const s of series) {
+    for (const point of s.points) {
+      if (point.atMs < firstMs) firstMs = point.atMs;
+      if (point.atMs > lastMs) lastMs = point.atMs;
+    }
+  }
+  return firstMs > lastMs ? undefined : { firstMs, lastMs };
+}
+
 /** Keeps the points of the last `days` days, counted back from the newest point. */
 export function withinDays(
   series: readonly ChartSeries[],
   days: number | undefined,
 ): ChartSeries[] {
   if (days === undefined) return [...series];
-  const times = series.flatMap((s) => s.points.map((p) => p.atMs));
-  if (times.length === 0) return [...series];
-  const earliestExcludedMs = Math.max(...times) - days * DAY_MS;
+  const bounds = timeBoundsOf(series);
+  if (bounds === undefined) return [...series];
+  const earliestExcludedMs = bounds.lastMs - days * DAY_MS;
   return series.map((s) => ({ ...s, points: s.points.filter((p) => p.atMs > earliestExcludedMs) }));
+}
+
+/** Same window as the web stacked-area range: `months` anchored at today (or the last point), pulled back to the data. */
+export function withinMonths(
+  series: readonly ChartSeries[],
+  months: number,
+  todayMs: number | undefined,
+): ChartSeries[] {
+  const bounds = timeBoundsOf(series);
+  if (bounds === undefined) return [...series];
+  const { firstMs, lastMs } = bounds;
+  const window = rangeWindow(months, todayMs ?? lastMs, firstMs, lastMs);
+  return series.map((s) => ({ ...s, points: pointsWithin(s.points, window) }));
 }
 
 export type Bucket = {
@@ -145,6 +187,20 @@ export function bucketsOf(series: readonly ChartSeries[]): Bucket[] {
     }));
     return { atMs, total: parts.reduce((sum, part) => sum + Math.max(part.value, 0), 0), parts };
   });
+}
+
+export function axisLabelFormatterOf(
+  series: readonly ChartSeries[],
+  formatClock: (atMs: number) => string,
+  formatDate: (atMs: number) => string,
+): (atMs: number) => string {
+  const bounds = timeBoundsOf(series);
+  if (bounds === undefined) return formatDate;
+  return bounds.lastMs - bounds.firstMs <= CLOCK_AXIS_MAX_SPAN_MS ? formatClock : formatDate;
+}
+
+export function columnGapOf(bucketCount: number): number {
+  return bucketCount <= COLUMN_GAP_MAX_BUCKETS ? COLUMN_GAP : 0;
 }
 
 type DashboardChartTone = NonNullable<DashboardChartSpec["singleTone"]>;

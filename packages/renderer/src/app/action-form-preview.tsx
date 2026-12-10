@@ -153,6 +153,23 @@ function previewRows(data: unknown, listField: string): readonly ListRowViewMode
   );
 }
 
+type ActionFormPreviewListColumn = NonNullable<ActionFormPreview["list"]>["columns"][number];
+
+function selectOptionMaps(
+  options: NonNullable<ActionFormPreviewListColumn["options"]>,
+  translate: Translate,
+): Pick<ListColumnViewModel, "optionLabels" | "optionTones"> {
+  const tones = options.flatMap((option) =>
+    option.tone === undefined ? [] : [[option.value, option.tone] as const],
+  );
+  return {
+    optionLabels: Object.fromEntries(
+      options.map((option) => [option.value, translate(option.label)]),
+    ),
+    ...(tones.length > 0 && { optionTones: Object.fromEntries(tones) }),
+  };
+}
+
 function previewColumns(
   preview: ActionFormPreview,
   translate: Translate,
@@ -163,6 +180,7 @@ function previewColumns(
     ...(column.type === "file"
       ? { type: "text", fileDisplay: { kind: "file" } }
       : { type: column.type ?? "text" }),
+    ...(column.options !== undefined && selectOptionMaps(column.options, translate)),
     sortable: false,
     // A preview has no column header on a phone card; a bare amount there says nothing.
     cardLabel: true,

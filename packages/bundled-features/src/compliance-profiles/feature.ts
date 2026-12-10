@@ -101,7 +101,10 @@ export function createComplianceProfilesFeature(
           {
             kind: "extension",
             title: "compliance-profiles:profile.catalog.title",
-            component: { react: { __component: COMPLIANCE_PROFILE_CATALOG_EXTENSION_NAME } },
+            component: {
+              react: { __component: COMPLIANCE_PROFILE_CATALOG_EXTENSION_NAME },
+              native: { hint: "compliance-profiles:profile.catalog.nativeHint" },
+            },
           },
         ],
       },

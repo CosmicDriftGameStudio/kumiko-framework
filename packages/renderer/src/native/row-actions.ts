@@ -1,5 +1,6 @@
 import { resolveActionIntent } from "@cosmicdrift/kumiko-types/action-intent";
 import { Alert, Platform } from "react-native";
+import { dispatcherErrorText, WriteFailedError } from "../app/write-failed-error.ts";
 import { needsActionConfirm } from "../components/render-edit-action-button.tsx";
 import type { ListRowViewModel } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";
@@ -75,6 +76,12 @@ export function triggerWithConfirm(
   else Alert.alert(title, message, [...buttons]);
 }
 
+/** A server refusal reads like the web shows it (translated reason, else the generic text), never as its raw code. */
+export function failureTextOf(error: unknown, t: Translate): string {
+  if (error instanceof WriteFailedError) return dispatcherErrorText(error.dispatcherError, t);
+  return error instanceof Error ? error.message : String(error);
+}
+
 export function useReportRowFailure(): ReportFailure {
   const t = useTranslation();
   const toast = useNativeToast();
@@ -82,6 +89,6 @@ export function useReportRowFailure(): ReportFailure {
     toast({
       intent: "error",
       title: t("kumiko.rowAction.failed"),
-      description: error instanceof Error ? error.message : String(error),
+      description: failureTextOf(error, t),
     });
 }
