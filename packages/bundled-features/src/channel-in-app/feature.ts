@@ -7,7 +7,7 @@ import { readStateByKeysQuery } from "./handlers/read-state-by-keys.query.ts";
 import { unreadCountQuery } from "./handlers/unread-count.query.ts";
 import { CHANNEL_IN_APP_I18N } from "./i18n.ts";
 import { inAppChannel } from "./in-app-channel.ts";
-import { deleteExpiredInAppMessagesJob } from "./retention.job.ts";
+import { deleteExpiredInAppMessages } from "./retention.job.ts";
 import { inAppMessagesTableMeta } from "./tables.ts";
 
 export function createChannelInAppFeature(): FeatureDefinition {
@@ -41,7 +41,7 @@ export function createChannelInAppFeature(): FeatureDefinition {
       trigger: { cron: "23 3 * * *" },
       perTenant: true,
       concurrency: "skip",
-      handler: deleteExpiredInAppMessagesJob,
+      handler: (_payload, ctx) => deleteExpiredInAppMessages(ctx.db, ctx.tz.now()),
     });
 
     const handlers = {
