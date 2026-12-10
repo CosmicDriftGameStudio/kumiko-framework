@@ -22,6 +22,7 @@ function serverFor(fileName: string, mimeType: string): FileServer {
     upload: async () => "unused",
     fileUrl: (fileId) => `https://srv.test/api/files/${fileId}`,
     headers: () => AUTH_HEADERS,
+    serverUrl: () => undefined,
     fileMeta: async () => ({ fileName, mimeType }),
   };
 }

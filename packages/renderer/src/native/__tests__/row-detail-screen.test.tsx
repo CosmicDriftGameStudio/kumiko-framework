@@ -23,6 +23,7 @@ describe("the file entry of a row's detail page", () => {
       upload: async () => "unused",
       fileUrl: (fileId: string) => `https://srv.test/api/files/${fileId}`,
       headers: () => ({ Authorization: "Bearer secret" }),
+      serverUrl: () => undefined,
       fileMeta: async () => ({ fileName: "Grundriss.pdf", mimeType: "application/pdf" }),
     };
     const rowDetails = createRowDetailStore();
@@ -131,6 +132,7 @@ describe("opening a file from the detail page", () => {
       upload: async () => "unused",
       fileUrl: (fileId: string) => `https://srv.test/api/files/${fileId}`,
       headers: () => ({}),
+      serverUrl: () => undefined,
       fileMeta: async () => ({ fileName: "Plan.pdf", mimeType: "application/pdf" }),
     };
     const rowDetails = createRowDetailStore();
@@ -212,6 +214,7 @@ describe("an audio file on the detail page", () => {
       upload: async () => "unused",
       fileUrl: (fileId: string) => `https://srv.test/api/files/${fileId}`,
       headers: () => ({}),
+      serverUrl: () => undefined,
       fileMeta: async () => ({
         fileName: "Sprachnotiz-mit-langem-Namen.m4a",
         mimeType: "audio/mp4",
