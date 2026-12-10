@@ -310,8 +310,10 @@ const noopLogger: JobContext["obs"]["log"] = {
 
 describe("projection-rebuild job under a server statement_timeout", () => {
   async function runJobOnCappedPool(projection: string): Promise<void> {
+    const dbUrl = new URL(testDatabaseUrl());
+    dbUrl.pathname = `/${testDb.dbName}`;
     const capped = createDbConnection({
-      url: testDatabaseUrl().replace(/\/[^/]+$/, `/${testDb.dbName}`),
+      url: dbUrl.toString(),
       maxConnections: 2,
       statementTimeoutMs: SERVER_STATEMENT_TIMEOUT_MS,
     });

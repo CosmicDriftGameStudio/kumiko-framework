@@ -11,12 +11,12 @@ import {
 } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import type { DbTx } from "../../db/connection.ts";
-import { selectMany, updateMany, upsertByPk } from "../../db/query.ts";
+import { selectMany, upsertByPk } from "../../db/query.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
 import { brandWritable } from "../../db/table-introspection.ts";
 import { createEntity, createTextField, defineFeature } from "../../engine/index.ts";
 import type { StoredEvent } from "../../event-store/index.ts";
-import { eventConsumerStateTable, rebuildProjection } from "../../pipeline/index.ts";
+import { rebuildProjection } from "../../pipeline/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 
 const RUN_AGGREGATE_TYPE = "ext-idem-run";
@@ -34,8 +34,12 @@ const viewTable = buildEntityTable(viewEntity);
 // The apply writes the entity table the way the replay does; the brand only guards ad-hoc writes.
 const writableViewTable = brandWritable(viewTable);
 
+const appliedTimes = new Map<string, number>();
+
 // Upsert keyed by the run id: applying the same event again leaves the row unchanged.
 async function applyRunMarked(event: StoredEvent, tx: DbTx): Promise<void> {
+  const eventKey = String(event.id);
+  appliedTimes.set(eventKey, (appliedTimes.get(eventKey) ?? 0) + 1);
   const { status } = z.object({ status: z.string() }).parse(event.payload);
   await upsertByPk(
     tx,
@@ -114,28 +118,24 @@ async function mark(runId: string, status: string): Promise<void> {
 }
 
 describe("r.extendEntityProjection apply after a rebuild", () => {
-  test("the live consumer applying the same events again leaves the rebuilt rows unchanged", async () => {
+  test("a live consumer behind the swap applies the events a second time over rebuilt rows", async () => {
+    appliedTimes.clear();
     const runA = crypto.randomUUID();
     const runB = crypto.randomUUID();
     await mark(runA, "queued");
     await mark(runA, "done");
     await mark(runB, "queued");
-    await drainEventConsumers(stack, [LIVE_MSP]);
 
+    // The live consumer has not run yet: its cursor sits behind the events the rebuild replays.
     await rebuildProjection(ENTITY_PROJECTION, { db: stack.db, registry: stack.registry });
     const afterRebuild = await viewRows();
-    expect(afterRebuild).toHaveLength(2);
     expect(afterRebuild.map((row) => row["status"]).sort()).toEqual(["done", "queued"]);
+    expect([...appliedTimes.values()]).toEqual([1, 1, 1]);
 
-    // The live consumer lags behind the swap: it replays every event over the rebuilt rows.
-    await updateMany(
-      stack.db,
-      eventConsumerStateTable,
-      { lastProcessedEventId: 0n },
-      { name: LIVE_MSP },
-    );
     await drainEventConsumers(stack, [LIVE_MSP]);
 
+    // Every event was applied by the rebuild and again by the live consumer.
+    expect([...appliedTimes.values()]).toEqual([2, 2, 2]);
     expect(await viewRows()).toEqual(afterRebuild);
   });
 });

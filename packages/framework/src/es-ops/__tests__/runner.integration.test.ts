@@ -550,8 +550,10 @@ describe("runPendingSeedMigrations on a capped app pool (integration)", () => {
     };`;
 
   async function runBusySeedOnPool(poolOptions: DbConnectionOptions): Promise<readonly string[]> {
+    const dbUrl = new URL(testDatabaseUrl());
+    dbUrl.pathname = `/${testDb.dbName}`;
     const capped = createDbConnection({
-      url: testDatabaseUrl().replace(/\/[^/]+$/, `/${testDb.dbName}`),
+      url: dbUrl.toString(),
       ...poolOptions,
     });
     const dir = makeTempSeedsDir([{ name: "2026-06-01-busy.ts", content: BUSY_SEED }]);

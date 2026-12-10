@@ -50,6 +50,7 @@ const NAME = String.raw`(?:"?\w+"?\.)?"?(\w+)"?`;
 const PROJECTION_TABLE = String.raw`(?:"?\w+"?\.)?"?(?:read_|kumiko_)\w+"?(?![\w$])`;
 const PROJECTION_WRITE_RES = [
   new RegExp(String.raw`\bINSERT\s+INTO\s+(?:ONLY\s+)?${PROJECTION_TABLE}`, "i"),
+  new RegExp(String.raw`\bMERGE\s+INTO\s+(?:ONLY\s+)?${PROJECTION_TABLE}`, "i"),
   new RegExp(String.raw`\bUPDATE\s+(?:ONLY\s+)?${PROJECTION_TABLE}`, "i"),
   new RegExp(String.raw`\bDELETE\s+FROM\s+(?:ONLY\s+)?${PROJECTION_TABLE}`, "i"),
   new RegExp(

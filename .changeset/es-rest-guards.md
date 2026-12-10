@@ -1,5 +1,5 @@
 ---
-"@cosmicdrift/kumiko-guards": patch
+"@cosmicdrift/kumiko-guards": minor
 ---
 
 Guards rest of the event-sourcing round: migrations are checked for DML on projection tables, testing folders in app code, scripts and bin are scanned, and a standalone push runs the guards.

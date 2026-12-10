@@ -16,8 +16,9 @@ describe("findMigrationDml", () => {
       "delete from only kumiko_pending_rebuilds;",
       "TRUNCATE TABLE audit_log, read_orders;",
       "WITH gone AS (DELETE FROM read_orders RETURNING id) SELECT count(*) FROM gone;",
+      "MERGE INTO read_orders AS t USING src ON t.id = src.id WHEN MATCHED THEN DELETE;",
     ].join("\n");
-    expect(findMigrationDml(sql, MIGRATION).map((f) => f.line)).toEqual([1, 2, 3, 4, 5]);
+    expect(findMigrationDml(sql, MIGRATION).map((f) => f.line)).toEqual([1, 2, 3, 4, 5, 6]);
   });
 
   test("ignores reads, other tables, store tables and files outside migrations/", () => {
