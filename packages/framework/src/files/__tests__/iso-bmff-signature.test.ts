@@ -169,6 +169,72 @@ describe("m4a voice recordings", () => {
     expect(verifyDeclaredMimeType("audio/mp4", FFMPEG_M4A, accept)).toEqual({ kind: "unchanged" });
   });
 
+  describe("recorded on Android, with the generic mp4 brands", () => {
+    const box = (type: string, ...parts: readonly Uint8Array[]): Uint8Array => {
+      const body = Buffer.concat([Buffer.from(type, "latin1"), ...parts]);
+      const size = Buffer.alloc(4);
+      size.writeUInt32BE(body.length + 4);
+      return Uint8Array.from(Buffer.concat([size, body]));
+    };
+    const track = (handler: string): Uint8Array =>
+      box(
+        "trak",
+        box("tkhd", new Uint8Array(20)),
+        box("mdia", box("hdlr", new Uint8Array(8), encoder.encode(handler), new Uint8Array(13))),
+      );
+    const FTYP = ftypBox("mp42", ["isom", "mp42"]);
+    const MDAT = box("mdat", new Uint8Array(2000));
+    const join = (...parts: readonly Uint8Array[]) => Uint8Array.from(Buffer.concat(parts));
+    const recording = join(FTYP, MDAT, box("moov", track("soun")));
+
+    test("is accepted and served as audio/mp4", () => {
+      expect(validateFileContent("memo.m4a", recording, accept)).toEqual({ kind: "ok" });
+      expect(verifyDeclaredMimeType("audio/x-m4a", recording, accept)).toEqual({
+        kind: "unchanged",
+      });
+      const prefix = recording.subarray(0, SNIFF_PREFIX_BYTE_COUNT);
+      expect(resolveServedContentType(prefix, "audio/x-m4a")).toBe("audio/mp4");
+    });
+
+    test("is found with the index before the sound data too", () => {
+      const indexFirst = join(FTYP, box("moov", track("soun")), MDAT);
+      expect(validateFileContent("memo.m4a", indexFirst, accept)).toEqual({ kind: "ok" });
+    });
+
+    const sizeOf = (bytes: Uint8Array, size: number): Uint8Array => {
+      const copy = Uint8Array.from(bytes);
+      new DataView(copy.buffer).setUint32(0, size);
+      return copy;
+    };
+    const largeMdat = join(
+      fromHex("00000001"),
+      encoder.encode("mdat"),
+      fromHex("0000000000000018"),
+      new Uint8Array(8),
+    );
+    test.each([
+      [
+        "a movie box that runs to the end of the file",
+        join(FTYP, sizeOf(box("moov", track("soun")), 0)),
+      ],
+      ["a 64-bit box size", join(FTYP, largeMdat, box("moov", track("soun")))],
+    ])("reads %s", (_name, bytes) => {
+      expect(validateFileContent("memo.m4a", bytes, accept)).toEqual({ kind: "ok" });
+    });
+
+    test.each([
+      ["a sound and a picture track", join(FTYP, box("moov", track("soun"), track("vide")))],
+      ["only a picture track", join(FTYP, box("moov", track("vide")))],
+      ["no track", join(FTYP, box("moov"))],
+      ["no index", join(FTYP, MDAT)],
+      ["a broken box size", join(FTYP, sizeOf(MDAT, 3), box("moov", track("soun")))],
+      ["no ftyp box", box("moov", track("soun"))],
+      ["an index cut off in the middle", recording.subarray(0, recording.length - 30)],
+    ])("is rejected with %s", (_name, bytes) => {
+      expect(validateFileContent("memo.m4a", bytes, accept).kind).toBe("rejected");
+    });
+  });
+
   test("a video or html named .m4a is rejected", () => {
     expect(validateFileContent("memo.m4a", FFMPEG_MP4, accept).kind).toBe("rejected");
     expect(validateFileContent("memo.m4a", HTML_BYTES, accept).kind).toBe("rejected");
