@@ -99,6 +99,24 @@ describe("GET /api/files/:id byte ranges", () => {
     expect(probe.headers.get("Content-Type")).toBe("audio/mp4");
   });
 
+  test("an Android recording, its track index behind the sound data, uploads and is served as audio/mp4", async () => {
+    const box = (type: string, body: Uint8Array): Buffer => {
+      const size = Buffer.alloc(4);
+      size.writeUInt32BE(8 + body.length);
+      return Buffer.concat([size, Buffer.from(type, "latin1"), body]);
+    };
+    const handler = box("hdlr", Buffer.concat([Buffer.alloc(8), Buffer.from("soun")]));
+    const recording = Buffer.concat([
+      Buffer.from("00000018667479706d7034320000000069736f6d6d703432", "hex"),
+      box("mdat", new Uint8Array(100_000)),
+      box("moov", box("trak", box("mdia", handler))),
+    ]);
+    const voiceId = await upload("memo.m4a", "audio/mp4", recording);
+    const probe = await download(voiceId, "bytes=0-1");
+    expect(probe.status).toBe(206);
+    expect(probe.headers.get("Content-Type")).toBe("audio/mp4");
+  });
+
   test("a range does not bypass the access check", async () => {
     const res = await stack.app.request(`/api/files/${id}`, { headers: { Range: "bytes=0-1" } });
     expect(res.status).toBe(401);
