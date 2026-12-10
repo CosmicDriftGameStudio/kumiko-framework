@@ -59,7 +59,12 @@ function MockDateTimePicker(props: {
     </div>
   );
 }
-mock.module("@react-native-community/datetimepicker", () => ({ default: MockDateTimePicker }));
+// The module mock outlives this file when test files share a process, so it also carries the
+// Android export the Android control tests import.
+mock.module("@react-native-community/datetimepicker", () => ({
+  default: MockDateTimePicker,
+  DateTimePickerAndroid: { open: () => {} },
+}));
 function PassThrough({ children }: { readonly children: ReactNode }): ReactNode {
   return children;
 }
