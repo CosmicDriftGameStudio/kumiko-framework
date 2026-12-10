@@ -130,7 +130,10 @@ describe("the Expo plugin's colour resources", () => {
           },
         },
         mode,
+        "android",
       );
+      expect(roles["colorPrimary"]).toBe(rendered.primary);
+      expect(roles["colorOnPrimary"]).toBe(rendered.primaryForeground);
       expect(roles["colorPrimaryContainer"]).toBe(rendered.primaryContainer);
       expect(roles["colorOnPrimaryContainer"]).toBe(rendered.onPrimaryContainer);
       expect(roles["colorSecondaryContainer"]).toBe(rendered.secondaryContainer);
@@ -144,5 +147,101 @@ describe("the Expo plugin's colour resources", () => {
     expect(plugin.colorRolesForMode("dark", exampleTokens)["colorSecondaryContainer"]).not.toBe(
       plugin.colorRolesForMode("light", exampleTokens)["colorSecondaryContainer"],
     );
+  });
+});
+
+const NEUTRAL: AppTheme = { colors: { primary: { light: "#1a1c1e", dark: "#ecebe7" } } };
+const SYSTEM_ACCENT = {
+  ios: { light: "#007AFF", dark: "#0A84FF" },
+  android: { light: "#0B57D0", dark: "#A8C7FA" },
+} as const;
+
+describe("the native accent colour", () => {
+  for (const platform of ["ios", "android"] as const) {
+    for (const mode of ["light", "dark"] as const) {
+      test(`${platform} ${mode}: a neutral base colour gives way to the system colour`, () => {
+        const themed = nativeThemeFromAppTheme(NEUTRAL, mode, platform);
+        expect(themed.primary).toBe(SYSTEM_ACCENT[platform][mode]);
+        expect(nativeThemeFromAppTheme(undefined, mode, platform).primary).toBe(
+          SYSTEM_ACCENT[platform][mode],
+        );
+      });
+    }
+  }
+
+  for (const mode of ["light", "dark"] as const) {
+    test(`android ${mode}: container roles stay readable on the system colour`, () => {
+      const themed = nativeThemeFromAppTheme(NEUTRAL, mode, "android");
+      expect(contrast(themed.onPrimaryContainer, themed.primaryContainer)).toBeGreaterThanOrEqual(
+        4.5,
+      );
+    });
+  }
+
+  for (const mode of ["light", "dark"] as const) {
+    test(`android ${mode}: the label stays readable on the system colour`, () => {
+      const themed = nativeThemeFromAppTheme(NEUTRAL, mode, "android");
+      expect(contrast(themed.primaryForeground, themed.primary)).toBeGreaterThanOrEqual(4.5);
+    });
+  }
+
+  test("a coloured base colour stays the accent", () => {
+    const themed = nativeThemeFromAppTheme({ colors: { primary: "#d32f2f" } }, "light", "ios");
+    expect(themed.primary).toBe("#d32f2f");
+  });
+
+  test("a coloured dark value alone counts the base colour as a brand", () => {
+    const themed = nativeThemeFromAppTheme(
+      { colors: { primary: { light: "#1a1c1e", dark: "#d32f2f" } } },
+      "light",
+      "android",
+    );
+    expect(themed.primary).toBe("#1a1c1e");
+  });
+
+  test("a tint wins over a coloured base colour", () => {
+    const themed = nativeThemeFromAppTheme(
+      { colors: { primary: "#d32f2f", tint: "#1565c0", "tint-foreground": "#fafafa" } },
+      "light",
+      "ios",
+    );
+    expect(themed.primary).toBe("#1565c0");
+    expect(themed.primaryForeground).toBe("#fafafa");
+  });
+
+  for (const tint of ["#ffb300", "#1565c0"]) {
+    test(`a tint ${tint} without its own foreground gets readable text`, () => {
+      const themed = nativeThemeFromAppTheme({ colors: { tint } }, "light", "android");
+      expect(themed.primary).toBe(tint);
+      expect(contrast(themed.primaryForeground, tint)).toBeGreaterThanOrEqual(4.5);
+    });
+  }
+
+  test("without a platform the base colour stays as it is", () => {
+    expect(nativeThemeFromAppTheme(NEUTRAL, "light").primary).toBe("#1a1c1e");
+    expect(nativeThemeFromAppTheme(NEUTRAL, "light", "web").primary).toBe("#1a1c1e");
+    expect(nativeThemeFromAppTheme(undefined, "dark").primary).toBe(DARK_COLORS.primary);
+  });
+
+  test("the Expo plugin follows a tint with its own foreground rule", () => {
+    const tokens = {
+      color: { light: { primary: "#d32f2f", bg: "#ffffff", fg: "#111111", tint: "#ffb300" } },
+    };
+    const roles = plugin.colorRolesForMode("light", tokens);
+    const rendered = nativeThemeFromAppTheme(
+      {
+        colors: {
+          primary: "#d32f2f",
+          background: "#ffffff",
+          foreground: "#111111",
+          tint: "#ffb300",
+        },
+      },
+      "light",
+      "android",
+    );
+    expect(roles["colorPrimary"]).toBe("#ffb300");
+    expect(roles["colorOnPrimary"]).toBe(rendered.primaryForeground);
+    expect(roles["colorPrimaryContainer"]).toBe(rendered.primaryContainer);
   });
 });

@@ -17,6 +17,7 @@ import {
   type WorkspaceChoice,
 } from "./account-context.ts";
 import { AccountPage } from "./account-page.tsx";
+import { AndroidDialogHost } from "./android-dialog.tsx";
 import { GapFooter } from "./gap-footer.tsx";
 import { homeDashboardOf, startEntryOf } from "./home-groups.ts";
 import { HomeDashboardContext } from "./home-screen-context.ts";
@@ -192,6 +193,8 @@ export function NativeShell({
             value={homeDashboard === undefined ? undefined : lastSegment(homeDashboard.screen.id)}
           >
             <SheetStackHost>
+              {/* Home and account pages run outside NativeScreenEntry, which has its own host. */}
+              {Platform.OS === "android" ? <AndroidDialogHost /> : null}
               {wide && selection !== undefined ? (
                 <SplitShell
                   features={app.features}

@@ -28,3 +28,10 @@ type: fix
 title: Native list rows offer their actions on both platforms
 detail: iOS lists no longer show a floating create button under the bottom search; New stays in the navigation bar. Android rows with actions get a trailing more-actions button that opens the row menu, while long press keeps starting selection. Chart range buttons apply month windows like the web, and iOS field symbols sit before the label.
 -->
+
+<!-- kumiko-changes
+feature: renderer
+type: improvement
+title: Native accent colour is its own theme role, tint
+detail: The theme roles tint and tint-foreground set the colour of native main actions, the Android switch and the navigation tint; the web ignores them. A neutral base colour (black or white style) no longer makes native actions black, native apps now show iOS system blue or Material blue instead. A coloured primary stays the accent.
+-->

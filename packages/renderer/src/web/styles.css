@@ -80,6 +80,9 @@
   --color-popover-foreground: #ecebe7;
   --color-primary: #ecebe7;
   --color-primary-foreground: #1a1a19;
+  /* Native accent role; the web draws accents from primary. */
+  --color-tint: #ecebe7;
+  --color-tint-foreground: #1a1a19;
   --color-secondary: #232321;
   --color-secondary-foreground: #ecebe7;
   --color-muted: #232321;
@@ -375,6 +378,8 @@
     --color-popover-foreground: #1a1c1e;
     --color-primary: #1a1c1e;
     --color-primary-foreground: #ffffff;
+    --color-tint: #1a1c1e;
+    --color-tint-foreground: #ffffff;
     --color-secondary: #f6f5f1;
     --color-secondary-foreground: #1a1c1e;
     --color-muted: #f6f5f1;

@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import type {
   DashboardScreenDefinition,
   ProjectionListScreenDefinition,
@@ -81,6 +81,7 @@ function RecordingSplit({
 }
 
 await import("../test-setup/react-native-web-alias.ts");
+const { Alert, Platform } = await import("react-native");
 const { NativeShell } = await import("../native-shell.tsx");
 const { GapBoardContext } = await import("../shell-shared.ts");
 const { createGapBoard } = await import("../gaps.ts");
@@ -164,7 +165,10 @@ const dispatcher = createMockDispatcher({
       : { isSuccess: true, data: { rows: [], nextCursor: null, total: 0 } },
 });
 
-function shell(controls: NativeSystemControls = {}): ReactElement {
+function shell(
+  controls: NativeSystemControls = {},
+  onSignOut: () => void = () => {},
+): ReactElement {
   return (
     <LocaleProvider resolver={createStaticLocaleResolver()}>
       <PrimitivesProvider value={createNativePrimitives()}>
@@ -184,7 +188,7 @@ function shell(controls: NativeSystemControls = {}): ReactElement {
                       }}
                       showGaps={false}
                       appName="Ops"
-                      onSignOut={() => {}}
+                      onSignOut={onSignOut}
                     />
                   </DashboardBodyProvider>
                 </SystemControlsContext>
@@ -266,6 +270,32 @@ describe("wide window", () => {
     await waitFor(() => screen.getByTestId("account-page"));
     screen.getByTestId("sign-out");
     screen.getByTestId("nav-ops:nav:tickets");
+  });
+
+  test("on Android the account page asks before signing out in the Material dialog, not the system alert", async () => {
+    const originalOs = Platform.OS;
+    Object.defineProperty(Platform, "OS", { value: "android", configurable: true });
+    const systemAlert = spyOn(Alert, "alert").mockImplementation(() => {});
+    try {
+      const signedOut: string[] = [];
+      setWindowWidth(WIDE);
+      render(shell({}, () => signedOut.push("out")));
+      fireEvent.click(screen.getByTestId("account-row"));
+      await waitFor(() => screen.getByTestId("account-page"));
+      fireEvent.click(screen.getByTestId("sign-out"));
+      const dialog = screen.getByTestId("android-dialog");
+      expect(systemAlert).not.toHaveBeenCalled();
+      expect(signedOut).toEqual([]);
+      const confirm = [...dialog.querySelectorAll("[role='button'], button")].find(
+        (button) => button.textContent === "kumiko.native.signOut",
+      );
+      expect(confirm).toBeDefined();
+      if (confirm !== undefined) fireEvent.click(confirm);
+      expect(signedOut).toEqual(["out"]);
+    } finally {
+      systemAlert.mockRestore();
+      Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
+    }
   });
 
   test("the drawn sidebar keeps the search in its navigation header", () => {
