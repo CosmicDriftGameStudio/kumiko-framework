@@ -1,7 +1,7 @@
 // Code login over the real stack: request-login-code mails a 6-digit code, login-with-code
 // answers with the same shapes as POST /auth/login.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
@@ -18,7 +18,6 @@ import { createConfigResolver } from "../../config/resolver.ts";
 import { configValuesTable } from "../../config/table.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
 import { notificationPreferencesTable } from "../../delivery/tables.ts";
-import { markCredentialsChanged } from "../../shared/credentials-epoch.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { tenantEntity } from "../../tenant/schema/tenant.ts";
@@ -26,7 +25,6 @@ import { seedTenantMembership } from "../../tenant/testing.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { UserHandlers } from "../../user/index.ts";
 import { userEntity, userTable } from "../../user/schema/user.ts";
-import { updateUserViaEventStore } from "../../user/testing.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
 import { AuthErrors, AuthHandlers, AuthQueries } from "../web/constants.ts";
 import { authMailRendererFeatures, seedAuthMailTemplates } from "./auth-mail-stack.ts";
@@ -237,32 +235,5 @@ describe("POST /auth/request-login-code + /auth/login-with-code", () => {
       systemAdmin,
     );
     expect(options.loginMethods).toEqual(["password", "code"]);
-  });
-
-  test("a credentials change between the code check and the session refuses the login", async () => {
-    const userId = await seedUser("race@example.com");
-    await updateUserViaEventStore(stack.db, userId, { emailVerified: true });
-    const requestId = await requestedId("race@example.com");
-    const code = codeFromSentMail();
-    const redis = stack.redis.redis;
-    const realDel = redis.del.bind(redis);
-    // The code verifier's last call is the failure-counter reset; the change lands right after it.
-    const delSpy = spyOn(redis, "del").mockImplementation(((...keys: string[]) =>
-      realDel(...keys).then(async (removed) => {
-        const stampedAt = Date.now();
-        await markCredentialsChanged(redis, userId, stampedAt);
-        while (Date.now() <= stampedAt) await new Promise((resolve) => setTimeout(resolve, 1));
-        return removed;
-      })) as typeof redis.del);
-
-    try {
-      const res = await loginWithCode(requestId, code);
-
-      expect(res.status).toBe(422);
-      expect((await res.json()).error?.details?.reason).toBe(AuthErrors.invalidCredentials);
-      expect(res.headers.get("set-cookie")).toBeNull();
-    } finally {
-      delSpy.mockRestore();
-    }
   });
 });

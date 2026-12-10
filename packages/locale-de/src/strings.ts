@@ -1470,6 +1470,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "notesHistory.section.shortcutHint": "Strg+Enter speichert",
   "notesHistory.section.working": "Speichert…",
   "pat.create.reauth": "Identität bestätigen",
+  "pat.errors.reauthCodeUnsupported":
+    "Für ein Konto, dessen zweiter Faktor ein Code per E-Mail ist, können keine Tokens erstellt werden. Verwende stattdessen eine Authenticator-App.",
   "pat.create.submit": "Token erstellen",
   "pat.create.title": "Neuen Token erstellen",
   "pat.created.dismiss": "Fertig",

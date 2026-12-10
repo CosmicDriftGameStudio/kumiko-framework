@@ -22,32 +22,24 @@ const noop = (): void => {};
 
 type SelectProps = Extract<InputProps, { kind: "select" }>;
 
-function ChoiceOverlay({
-  open,
-  title,
-  options,
-  isSelected,
-  onPick,
-  onClose,
-  children,
-}: {
+type ChoicePickerSurfaceProps = {
   readonly open: boolean;
   readonly title: string;
   readonly options: readonly ChoiceOption[];
   readonly isSelected: (option: ChoiceOption) => boolean;
   readonly onPick: (option: ChoiceOption) => void;
   readonly onClose: () => void;
-  readonly children: ReactNode;
-}): ReactNode {
-  if (Platform.OS !== "android") {
-    return (
-      /* ponytail: the picker is a second sheet, not a page pushed inside the same sheet; rebuild once sheets get their own stack */
-      <NativeSheet visible={open} title={title} onClose={onClose} dismiss="back">
-        {children}
-      </NativeSheet>
-    );
-  }
-  if (options.length <= ANDROID_DIALOG_MAX_OPTIONS) {
+};
+
+function ChoicePickerSurface({
+  open,
+  title,
+  options,
+  isSelected,
+  onPick,
+  onClose,
+}: ChoicePickerSurfaceProps): ReactNode {
+  if (Platform.OS === "android" && options.length <= ANDROID_DIALOG_MAX_OPTIONS) {
     return (
       <AndroidChoiceDialog
         visible={open}
@@ -59,10 +51,26 @@ function ChoiceOverlay({
       />
     );
   }
+  const choices = (
+    <ChoiceList
+      options={options}
+      marker={Platform.OS === "android" ? "radio" : "check"}
+      isSelected={isSelected}
+      onPick={onPick}
+    />
+  );
+  if (Platform.OS === "android") {
+    return (
+      <AndroidPage visible={open} title={title} onClose={onClose}>
+        {choices}
+      </AndroidPage>
+    );
+  }
   return (
-    <AndroidPage visible={open} title={title} onClose={onClose}>
-      {children}
-    </AndroidPage>
+    /* ponytail: the picker is a second sheet, not a page pushed inside the same sheet; rebuild once sheets get their own stack */
+    <NativeSheet visible={open} title={title} onClose={onClose} dismiss="back">
+      {choices}
+    </NativeSheet>
   );
 }
 
@@ -117,14 +125,6 @@ export function NativeSelectInput(props: SelectProps): ReactNode {
     props.onChange(option.value);
     setOpen(false);
   };
-  const choices = (
-    <ChoiceList
-      options={options}
-      marker={Platform.OS === "android" ? "radio" : "check"}
-      isSelected={(option) => option.value === props.value}
-      onPick={pick}
-    />
-  );
   return (
     <>
       {Menu !== undefined && opensMenu && props.disabled !== true ? (
@@ -142,16 +142,14 @@ export function NativeSelectInput(props: SelectProps): ReactNode {
       ) : (
         field
       )}
-      <ChoiceOverlay
+      <ChoicePickerSurface
         open={open}
         title={fieldLabel ?? ""}
         options={options}
         isSelected={(option) => option.value === props.value}
         onPick={pick}
         onClose={() => setOpen(false)}
-      >
-        {choices}
-      </ChoiceOverlay>
+      />
     </>
   );
 }

@@ -1,4 +1,3 @@
-import type { WriteContract } from "@cosmicdrift/kumiko-types/handler-contract";
 import type { Context } from "hono";
 import * as z from "zod";
 import { createAnonymousUser } from "../engine/system-user.ts";
@@ -7,12 +6,7 @@ import { SYSTEM_TENANT_ID } from "../engine/types/index.ts";
 import { Routes } from "./api-constants.ts";
 import { inMemoryLoginRateLimiterFallback } from "./auth-rate-limiters.ts";
 import type { AuthRouteContext } from "./auth-routes-context.ts";
-import {
-  handlerFailureResponse,
-  type PendingMfaStep,
-  runAnonymousWrite,
-} from "./auth-routes-shared.ts";
-import type { LoginRateLimiter } from "./auth-routes-types.ts";
+import { handlerFailureResponse, type PendingMfaStep } from "./auth-routes-shared.ts";
 
 // Body schema for POST /auth/login. Enforced BEFORE rate-limit so that a
 // malformed body (`email: 42`, missing password, …) returns 400 instead of
@@ -79,34 +73,6 @@ export async function loginOutcomeResponse(
       roles: outcome.session.roles,
     },
     ...landingPath,
-  });
-}
-
-type LoginOutcomeRoute = {
-  readonly path: string;
-  readonly bodySchema: z.ZodType;
-  readonly rateLimitKeySuffix: string;
-  readonly contract: WriteContract<unknown, LoginOutcome>;
-  readonly rateLimiter: LoginRateLimiter | null;
-};
-
-// Public route whose handler answers a LoginOutcome. Rate-limited by client IP only: the handlers
-// bound their own attempts per challenge/request id, this bounds id spraying.
-export function mountLoginOutcomeRoute(ctx: AuthRouteContext, route: LoginOutcomeRoute): void {
-  const { api, dispatcher, config, getClientIp } = ctx;
-  const statusMap = config.loginErrorStatusMap ?? {};
-  api.post(route.path, async (c) => {
-    const parsed = route.bodySchema.safeParse(await c.req.json().catch(() => null));
-    if (!parsed.success) return c.json({ isSuccess: false, error: "invalid_body" }, 400);
-
-    const rateLimitKey = `${getClientIp(c)}|${route.rateLimitKeySuffix}`;
-    if (route.rateLimiter && !(await route.rateLimiter.check(rateLimitKey))) {
-      return c.json({ isSuccess: false, error: "rate_limited" }, 429);
-    }
-
-    const outcome = await runAnonymousWrite(c, dispatcher, route.contract, parsed.data, statusMap);
-    if (!outcome.ok) return outcome.response;
-    return loginOutcomeResponse(ctx, c, outcome.data);
   });
 }
 

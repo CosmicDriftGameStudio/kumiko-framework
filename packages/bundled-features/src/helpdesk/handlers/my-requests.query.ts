@@ -15,6 +15,58 @@ const LATEST_REPLY_CONCURRENCY = 4;
 
 type ReplyRow = Awaited<ReturnType<typeof replyExecutor.list>>["rows"][number];
 
+type HelpdeskDb = ReturnType<typeof helpdeskDb>;
+
+async function latestRepliesOf(
+  answeredRequestIds: readonly string[],
+  db: HelpdeskDb,
+): Promise<Map<string, ReplyRow>> {
+  const latestReplyByRequest = new Map<string, ReplyRow>();
+  const batch =
+    answeredRequestIds.length === 0
+      ? undefined
+      : await replyExecutor.list(
+          {
+            filters: [{ field: "requestId", op: "in", value: answeredRequestIds }],
+            sort: "sentAt",
+            sortDirection: "desc",
+            limit: MAX_LIST_LIMIT,
+          },
+          platformActor(),
+          db,
+        );
+  for (const reply of batch?.rows ?? []) {
+    if (!latestReplyByRequest.has(reply.requestId))
+      latestReplyByRequest.set(reply.requestId, reply);
+  }
+  // A truncated batch can miss a request whose replies all sort below the cut.
+  const missingRequestIds =
+    batch !== undefined && batch.rows.length >= MAX_LIST_LIMIT
+      ? answeredRequestIds.filter((requestId) => !latestReplyByRequest.has(requestId))
+      : [];
+  const fallbackReplies = await mapWithConcurrency(
+    missingRequestIds,
+    LATEST_REPLY_CONCURRENCY,
+    async (requestId) => {
+      const latest = await replyExecutor.list(
+        {
+          filter: { field: "requestId", op: "eq", value: requestId },
+          sort: "sentAt",
+          sortDirection: "desc",
+          limit: 1,
+        },
+        platformActor(),
+        db,
+      );
+      return [requestId, latest.rows[0]] as const;
+    },
+  );
+  for (const [requestId, reply] of fallbackReplies) {
+    if (reply !== undefined) latestReplyByRequest.set(requestId, reply);
+  }
+  return latestReplyByRequest;
+}
+
 export const myRequestsQuery = defineQueryHandler({
   name: "my-requests",
   schema: HelpdeskMyRequestsSchema,
@@ -38,49 +90,7 @@ export const myRequestsQuery = defineQueryHandler({
     const answeredRequestIds = requests.rows
       .filter((request) => request.answeredAt !== null && request.answeredAt !== undefined)
       .map((request) => request.id);
-    const latestReplyByRequest = new Map<string, ReplyRow>();
-    const batch =
-      answeredRequestIds.length === 0
-        ? undefined
-        : await replyExecutor.list(
-            {
-              filters: [{ field: "requestId", op: "in", value: answeredRequestIds }],
-              sort: "sentAt",
-              sortDirection: "desc",
-              limit: MAX_LIST_LIMIT,
-            },
-            platformActor(),
-            db,
-          );
-    for (const reply of batch?.rows ?? []) {
-      if (!latestReplyByRequest.has(reply.requestId))
-        latestReplyByRequest.set(reply.requestId, reply);
-    }
-    // A truncated batch can miss a request whose replies all sort below the cut.
-    const missingRequestIds =
-      batch !== undefined && batch.rows.length >= MAX_LIST_LIMIT
-        ? answeredRequestIds.filter((requestId) => !latestReplyByRequest.has(requestId))
-        : [];
-    const fallbackReplies = await mapWithConcurrency(
-      missingRequestIds,
-      LATEST_REPLY_CONCURRENCY,
-      async (requestId) => {
-        const latest = await replyExecutor.list(
-          {
-            filter: { field: "requestId", op: "eq", value: requestId },
-            sort: "sentAt",
-            sortDirection: "desc",
-            limit: 1,
-          },
-          platformActor(),
-          db,
-        );
-        return [requestId, latest.rows[0]] as const;
-      },
-    );
-    for (const [requestId, reply] of fallbackReplies) {
-      if (reply !== undefined) latestReplyByRequest.set(requestId, reply);
-    }
+    const latestReplyByRequest = await latestRepliesOf(answeredRequestIds, db);
     return {
       rows: requests.rows.map((request) => {
         const reply = latestReplyByRequest.get(request.id);

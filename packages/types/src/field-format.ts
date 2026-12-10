@@ -62,15 +62,7 @@ function violatesVatId(value: string): string | undefined {
   return undefined;
 }
 
-// Returns the name of the violated variant (the format itself, or a more specific one such as
-// "vatIdDe"), which is the last segment of its error text key; undefined when the value is
-// acceptable. Only "" counts as empty (whether a value is required is a separate rule); a
-// whitespace-only value is a set value that looks blank, so it violates every format.
-export function fieldFormatViolation(format: CheckedTextFormat, value: string): string | undefined {
-  if (value === "") return undefined;
-  const trimmed = value.trim();
-  if (trimmed === "") return format;
-  if (trimmed.length > (format === "url" ? MAX_URL_LENGTH : MAX_CHECKED_LENGTH)) return format;
+function violatesShape(format: CheckedTextFormat, trimmed: string): string | undefined {
   switch (format) {
     case "email":
       return EMAIL_PATTERN.test(trimmed) ? undefined : format;
@@ -85,6 +77,21 @@ export function fieldFormatViolation(format: CheckedTextFormat, value: string): 
     case "vatId":
       return violatesVatId(trimmed);
   }
+}
+
+function exceedsMaxLength(format: CheckedTextFormat, trimmed: string): boolean {
+  return trimmed.length > (format === "url" ? MAX_URL_LENGTH : MAX_CHECKED_LENGTH);
+}
+
+// Returns the name of the violated variant (the format itself, or a more specific one such as
+// "vatIdDe"), which is the last segment of its error text key; undefined when the value is
+// acceptable. Only "" counts as empty (whether a value is required is a separate rule); a
+// whitespace-only value is a set value that looks blank, so it violates every format.
+export function fieldFormatViolation(format: CheckedTextFormat, value: string): string | undefined {
+  if (value === "") return undefined;
+  const trimmed = value.trim();
+  if (trimmed === "" || exceedsMaxLength(format, trimmed)) return format;
+  return violatesShape(format, trimmed);
 }
 
 export function isCheckedTextFormat(format: string | undefined): format is CheckedTextFormat {

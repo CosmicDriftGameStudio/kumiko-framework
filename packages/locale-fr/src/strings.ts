@@ -1481,6 +1481,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "notesHistory.section.shortcutHint": "Ctrl+Entrée pour enregistrer",
   "notesHistory.section.working": "Enregistrement…",
   "pat.create.reauth": "Confirmez votre identité",
+  "pat.errors.reauthCodeUnsupported":
+    "Il est impossible de créer des jetons pour un compte dont le second facteur est un code par e-mail. Utilisez plutôt une application d'authentification.",
   "pat.create.submit": "Créer le jeton",
   "pat.create.title": "Créer un nouveau jeton",
   "pat.created.dismiss": "Terminé",
