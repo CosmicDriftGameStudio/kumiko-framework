@@ -19,7 +19,7 @@ type: breaking
 title: Application code cannot call the raw append, archiveStream and transferAggregateStreams
 detail: The new Biome plugin restricted-event-store-appenders reports a direct call of append, archiveStream or transferAggregateStreams outside the framework and the allowlisted bundled-feature files. Tests are excluded. ctx.events.append and ctx.events.unsafeAppend (and the multi-stream apply context) reject every kumiko:system:* type when a feature is the caller, and the search consumer ignores an aggregate.transferred marker whose tenant is not its destinationTenantId.
 migration: Use ctx.events.append or a write handler. A consumer that needs the raw primitive needs an entry in the plugin includes of its own biome config.
-affects: restricted-event-store-appenders, append, archiveStream, transferAggregateStreams
+affects: archiveStream, transferAggregateStreams, appendRaw, appendRawBatch, event-store
 -->
 
 <!-- kumiko-changes

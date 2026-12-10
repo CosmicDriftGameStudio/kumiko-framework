@@ -17,6 +17,7 @@ export {
 export { acknowledgedSystemDb, requireSystemDb } from "./acknowledged-system-db.ts";
 export {
   archiveAndDeleteTenantRows,
+  archiveTenantStreamsOfTypes,
   TENANT_DESTROY_ARCHIVE_REASON,
   TENANT_DESTROY_ARCHIVED_BY,
 } from "./archive-and-delete-tenant-rows.ts";
