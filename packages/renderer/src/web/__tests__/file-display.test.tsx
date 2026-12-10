@@ -10,6 +10,7 @@ import {
   FileThumbnail,
   fileOriginalUrl,
   fileVariantUrl,
+  UrlThumbnail,
 } from "../primitives/file-thumbnail.tsx";
 import { FileUploadInput } from "../primitives/file-upload.tsx";
 import { render } from "./test-utils.tsx";
@@ -31,6 +32,26 @@ function stubMeta(fileName: string): void {
 beforeEach(() => stubMeta("floorplan.pdf"));
 afterEach(() => {
   globalThis.fetch = realFetch;
+});
+
+describe("UrlThumbnail origin check", () => {
+  const sameOrigin = window.location.origin;
+
+  test.each([`${sameOrigin}/api/files/1`, "/api/files/1", "https://cdn.example.com/a.png"])(
+    "loads %s",
+    (url) => {
+      const { container } = render(<UrlThumbnail url={url} className="size-8" />);
+      expect(container.querySelector("img")?.getAttribute("src")).toBe(url);
+    },
+  );
+
+  test.each([`${sameOrigin}/api/admin/x`, "/api/admin/x", "//evil.com", "/\\evil.com"])(
+    "does not request %s",
+    (url) => {
+      const { container } = render(<UrlThumbnail url={url} className="size-8" />);
+      expect(container.querySelector("img")).toBeNull();
+    },
+  );
 });
 
 describe("FileThumbnail fallback chain", () => {

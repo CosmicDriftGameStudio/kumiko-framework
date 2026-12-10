@@ -207,7 +207,7 @@ function PickerPair({
   );
 }
 
-// Without a system picker the person types `date` or `date hh:mm`; text that does not read as one reports no value.
+// Without a system picker the person types `date` or `date hh:mm`; nothing is emitted until it reads as one.
 function TypedDateTime({
   id,
   value,
@@ -232,9 +232,8 @@ function TypedDateTime({
   const changeText = (raw: string): void => {
     setDraft(raw);
     const parsed = parseTypedDateTime(raw, locale, withTime);
-    // Unreadable text reports no value, or the form would keep submitting the last readable one.
-    if (parsed === undefined) onClear();
-    else onPick(parsed);
+    if (raw.trim() === "") onClear();
+    else if (parsed !== undefined) onPick(parsed);
   };
   return (
     <OutlineAwareTextInput

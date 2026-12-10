@@ -859,7 +859,7 @@ function DataTableCellBody({
     });
     return <ReferenceFileCell fileId={referenceFileId} label={label} />;
   }
-  if (fileDisplay?.kind === "image" && isHttpOrSameOriginFileUrl(value)) {
+  if (fileDisplay?.kind === "image" && isHttpOrSameOriginFileUrl(value, window.location.origin)) {
     return <UrlThumbnail url={value} className="size-8" />;
   }
   if (fileDisplay !== undefined) {

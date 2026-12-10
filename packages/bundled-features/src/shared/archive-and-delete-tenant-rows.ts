@@ -65,17 +65,14 @@ export async function archiveAndDeleteTenantRows(
   aggregateType: string,
   escapeHatchReason: string,
 ): Promise<readonly string[]> {
-  const ids: string[] = [];
-  for (;;) {
-    const outcome = await archiveAndDeleteTenantRowsInBatches(
+  return (
+    await archiveAndDeleteTenantRowsInBatches(
       { ...ctx, deadlineAt: undefined },
       table,
       aggregateType,
       escapeHatchReason,
-    );
-    ids.push(...outcome.ids);
-    if (outcome.done) return ids;
-  }
+    )
+  ).ids;
 }
 
 // For streams without an entity row (event-only aggregates); archiving is an upsert, so a re-run is harmless.

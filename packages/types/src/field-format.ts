@@ -6,10 +6,10 @@ export type CheckedTextFormat = (typeof CHECKED_TEXT_FORMATS)[number];
 
 /** "password" is a pure render hint (masked input) — no storage semantics.
  *  "month" stores `YYYY-MM`: month picker in the form, format enforced on write.
- *  "iban" is checked on write (shape plus mod-97); the value is stored as typed.
+ *  "iban" is checked on write (shape plus mod-97); surrounding whitespace is trimmed on write.
  *  "website" (http(s):// or www.), "bic" and "vatId" (country code plus 2 to 12 characters,
  *  German: DE plus 9 digits) are checked on write and in config forms; spaces are allowed
- *  and the value is stored as typed. */
+ *  and surrounding whitespace is trimmed on write. */
 export type TextFieldFormat =
   | "email"
   | "url"
@@ -26,6 +26,7 @@ const MOD_97_RESIDUE = 1;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 // Operator input reaches these patterns, so anything longer than a valid address is rejected before matching.
 const MAX_CHECKED_LENGTH = 254;
+const MAX_URL_LENGTH = 2048;
 const URL_PATTERN = /^https?:\/\/\S+$/i;
 const WEBSITE_PATTERN =
   /^(?:https?:\/\/)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}(?::\d{1,5})?(?:[/?#]\S*)?$/i;
@@ -69,7 +70,7 @@ export function fieldFormatViolation(format: CheckedTextFormat, value: string): 
   if (value === "") return undefined;
   const trimmed = value.trim();
   if (trimmed === "") return format;
-  if (trimmed.length > MAX_CHECKED_LENGTH) return format;
+  if (trimmed.length > (format === "url" ? MAX_URL_LENGTH : MAX_CHECKED_LENGTH)) return format;
   switch (format) {
     case "email":
       return EMAIL_PATTERN.test(trimmed) ? undefined : format;

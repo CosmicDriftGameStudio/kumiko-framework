@@ -34,6 +34,13 @@ describe("fieldFormatViolation", () => {
     expect(fieldFormatViolation("website", `${"a.".repeat(200)}de`)).toBe("website");
   });
 
+  test("a url may exceed the 254 character limit of the other formats up to 2048", () => {
+    const url = (length: number) => `https://firma.de/${"a".repeat(length - 17)}`;
+    expect(fieldFormatViolation("url", url(300))).toBeUndefined();
+    expect(fieldFormatViolation("url", url(2048))).toBeUndefined();
+    expect(fieldFormatViolation("url", url(2049))).toBe("url");
+  });
+
   test("email, url, website, BIC", () => {
     expect(fieldFormatViolation("email", "info@firma.de")).toBeUndefined();
     expect(fieldFormatViolation("email", "info@firma")).toBe("email");

@@ -1277,6 +1277,24 @@ describe("buildUpdateSchema", () => {
     expect(schema.safeParse({ site: "b.de" }).success).toBe(false);
   });
 
+  test("a url field accepts 300 characters and rejects more than 2048", () => {
+    const entity = createEntity({
+      name: "entity",
+      table: "Users",
+      fields: {
+        site: createTextField({
+          format: "url",
+          maxLength: 5000,
+          personal: false,
+          reason: "test_fixture",
+        }),
+      },
+    });
+    const schema = buildInsertSchema(entity);
+    expect(schema.safeParse({ site: `https://b.de/${"a".repeat(287)}` }).success).toBe(true);
+    expect(schema.safeParse({ site: `https://b.de/${"a".repeat(2040)}` }).success).toBe(false);
+  });
+
   test("a checked format stores the value without surrounding whitespace", () => {
     const entity = createEntity({
       name: "entity",
