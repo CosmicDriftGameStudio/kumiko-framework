@@ -70,6 +70,11 @@ rewrite, rebuild them without blocking writes:
 REINDEX TABLE CONCURRENTLY kumiko_events;
 ```
 
+`VACUUM (FULL)`, `pg_repack` and `REINDEX` do not fire the append-only trigger on `kumiko_events`. A manual
+`DELETE` or `TRUNCATE` of events, snapshots or archived streams does and fails; if one is truly needed,
+run it in one transaction after `SELECT set_config('kumiko.es_maintenance', 'on', true)`, and prefer
+`pruneEvents` (retention) because it keeps streams consistent.
+
 Afterwards, run the queries from step 1 again and compare.
 
 ## 3. Limit growth

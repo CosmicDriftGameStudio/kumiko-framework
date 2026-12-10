@@ -3,7 +3,7 @@
 // the in-memory email transport after the job cascade drained.
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { asRawClient } from "@cosmicdrift/kumiko-framework/db";
+import { asRawClient, withEsMaintenance } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
@@ -161,7 +161,9 @@ afterAll(async () => {
 
 beforeEach(async () => {
   emailTransport.sent.length = 0;
-  await asRawClient(stack.db).unsafe(`TRUNCATE kumiko_events, read_subscriptions CASCADE`);
+  await withEsMaintenance(stack.db, (tx) =>
+    asRawClient(tx).unsafe(`TRUNCATE kumiko_events, read_subscriptions CASCADE`),
+  );
   await resetTestTables(stack.db, [userTable, templateResourcesTable]);
   await seedRowViaEventStore(stack.db, templateResourcesTable, {
     tenantId: SYSTEM_TENANT_ID,

@@ -99,6 +99,7 @@ import { tableExists } from "../schema-inspection.ts";
 import { quoteIdent } from "../sql-identifier.ts";
 import { withoutStatementTimeout } from "../statement-timeout.ts";
 import { projectionRowToCamel, resolveOwnerSubject } from "./backfill-pii-owner-resolution.ts";
+import { withEsMaintenance } from "./es-maintenance.ts";
 import { blankDeadLetterPayloadsOfAggregates } from "./event-store-payload-scrub.ts";
 import { toPostgresArrayLiteral } from "./postgres-array-literal.ts";
 
@@ -383,10 +384,12 @@ export async function backfillEventPiiEncryptionBatch(
       result.ownerFromProjection += outcome.ownerFromProjection;
       result.erasedUnresolvable += outcome.erasedUnresolvable;
       if (!options.dryRun) {
-        await raw.unsafe(`UPDATE "kumiko_events" SET "payload" = $1::jsonb WHERE "id" = $2`, [
-          outcome.payload,
-          row.id,
-        ]);
+        await withEsMaintenance(db, (tx) =>
+          asRawClient(tx).unsafe(
+            `UPDATE "kumiko_events" SET "payload" = $1::jsonb WHERE "id" = $2`,
+            [outcome.payload, row.id],
+          ),
+        );
       }
       result.updatedEvents++;
       touchedAggregates.add(row.aggregate_id);
@@ -400,9 +403,11 @@ export async function backfillEventPiiEncryptionBatch(
 
   // Snapshots may cache the plaintext state of touched aggregates.
   if (!options.dryRun && touchedAggregates.size > 0) {
-    const deleted = await raw.unsafe(
-      `DELETE FROM "kumiko_snapshots" WHERE "aggregate_id" = ANY($1::uuid[]) RETURNING "aggregate_id"`,
-      [toPostgresArrayLiteral([...touchedAggregates])],
+    const deleted = await withEsMaintenance(db, (tx) =>
+      asRawClient(tx).unsafe(
+        `DELETE FROM "kumiko_snapshots" WHERE "aggregate_id" = ANY($1::uuid[]) RETURNING "aggregate_id"`,
+        [toPostgresArrayLiteral([...touchedAggregates])],
+      ),
     );
     result.deletedSnapshots = deleted.length;
     // Dead letters hold copies of the plaintext payload too.

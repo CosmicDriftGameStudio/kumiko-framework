@@ -12,6 +12,7 @@ const frameworkRoot: RepoRoot = {
 };
 const roots = [frameworkRoot];
 
+const ES_MAINTENANCE = "/fx/fw/packages/framework/src/db/queries/es-maintenance.ts";
 const RLS_SCOPE = "/fx/fw/packages/framework/src/db/queries/rls-scope.ts";
 const SOURCE = "/fx/fw/packages/x/src/a.ts";
 const TEST = "/fx/fw/packages/x/src/__tests__/a.integration.test.ts";
@@ -116,6 +117,28 @@ describe("RLS-Session-Settings Guard: scope writer", () => {
     expect(violations).toHaveLength(1);
     expect(violations[0]?.message).toContain("literal true as is_local");
     expect(run(RLS_SCOPE, call("$1", "$2", OFF)).length).toBeGreaterThan(0);
+  });
+});
+
+describe("RLS-Session-Settings Guard: es_maintenance writer", () => {
+  const set = call("'kumiko.es_maintenance'", "'on'", "true");
+  const local = sql("SET", "LOCAL", "kumiko.es_maintenance", "=", "'on'");
+
+  test("flags the setting outside es-maintenance.ts, in sources, tests and rls-scope.ts", () => {
+    for (const path of [SOURCE, TEST, RLS_SCOPE]) {
+      for (const statement of [set, local]) {
+        const messages = run(path, statement).map((v) => v.message);
+        expect(messages.some((m) => m.includes("only es-maintenance.ts"))).toBe(true);
+      }
+    }
+  });
+
+  test("allows es-maintenance.ts to write it", () => {
+    expect(run(ES_MAINTENANCE, set)).toHaveLength(0);
+  });
+
+  test("reading the setting is not a write", () => {
+    expect(run(TEST, "SELECT current_setting('kumiko.es_maintenance', true)")).toHaveLength(0);
   });
 });
 

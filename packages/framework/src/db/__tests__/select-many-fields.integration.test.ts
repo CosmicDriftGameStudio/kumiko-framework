@@ -13,6 +13,7 @@ import { createEntity, createTextField } from "../../engine/factories.ts";
 import { createProjectionStateTable } from "../../pipeline/projection-state.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import { createEventStoreExecutor } from "../event-store-executor.ts";
+import { withEsMaintenance } from "../queries/es-maintenance.ts";
 import { asRawClient } from "../query.ts";
 import { buildEntityTable } from "../table-builder.ts";
 import { createTenantDb, type TenantDb } from "../tenant-db.ts";
@@ -43,8 +44,10 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await asRawClient(testDb.db).unsafe(
-    `TRUNCATE kumiko_events, read_select_fields_contacts, kumiko_projections RESTART IDENTITY CASCADE`,
+  await withEsMaintenance(testDb.db, (tx) =>
+    asRawClient(tx).unsafe(
+      `TRUNCATE kumiko_events, read_select_fields_contacts, kumiko_projections RESTART IDENTITY CASCADE`,
+    ),
   );
   configurePiiSubjectKms(new InMemoryKmsAdapter());
 });

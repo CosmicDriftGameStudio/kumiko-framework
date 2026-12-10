@@ -18,6 +18,7 @@ import {
 import { integer, table as pgTable, uuid } from "../../db/dialect.ts";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { applyTableRowLevelSecurity } from "../../db/queries/ddl.ts";
+import { withEsMaintenance } from "../../db/queries/es-maintenance.ts";
 import { readRowLevelSecurityState } from "../../db/queries/rls-catalog.ts";
 import { asRawClient } from "../../db/query.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
@@ -118,8 +119,10 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await asRawClient(testDb.db).unsafe(
-    `TRUNCATE kumiko_events, read_rebuild_rls_items, ${LIVE_TABLE}, kumiko_projections, kumiko_archived_streams RESTART IDENTITY CASCADE`,
+  await withEsMaintenance(testDb.db, (tx) =>
+    asRawClient(tx).unsafe(
+      `TRUNCATE kumiko_events, read_rebuild_rls_items, ${LIVE_TABLE}, kumiko_projections, kumiko_archived_streams RESTART IDENTITY CASCADE`,
+    ),
   );
   await executor.create({ groupId: group, name: "item1" }, admin, tdb);
 });

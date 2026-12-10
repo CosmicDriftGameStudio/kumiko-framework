@@ -19,6 +19,7 @@ import {
   uuid,
 } from "../db/dialect.ts";
 import { markExecutorManagedTable } from "../db/executor-managed-tables.ts";
+import { ensureEventStoreAppendOnlyGuard } from "../db/queries/es-maintenance.ts";
 import {
   ensureSnapshotTenantPrimaryKey,
   ensureSnapshotVersionColumn,
@@ -97,10 +98,12 @@ export async function createSnapshotsTable(db: DbConnection): Promise<void> {
     await ensureSnapshotVersionColumn(db);
     await ensureSnapshotTenantPrimaryKey(db);
     await ensureTableRowLevelSecurity(db, snapshotsTable);
+    await ensureEventStoreAppendOnlyGuard(db, "kumiko_snapshots");
     // skip: table already ensured — only the column heal above was needed
     return;
   }
   await unsafePushTables(db, { kumikoSnapshots: snapshotsTable });
+  await ensureEventStoreAppendOnlyGuard(db, "kumiko_snapshots");
 }
 
 const ENTITY_EVENT_VERSION_RADIX = 1000;

@@ -48,7 +48,7 @@ export type WaitlistOptions = {
   /** Deletes entries older than `keepFor` (from creation, any status) through the data-retention
    *  cleanup job, which forgets each row and shreds its key; the app must mount the data-retention
    *  feature.
-   *  Default "12m"; without the data-retention feature entries stay until purged or erased by hand. */
+   *  Default "1y"; without the data-retention feature entries stay until purged or erased by hand. */
   readonly retention?: WaitlistRetention;
   /** Shown in the confirmation mail; omitted when unset. */
   readonly appName?: string;

@@ -17,6 +17,7 @@ import {
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
+import { withEsMaintenance } from "../../db/queries/es-maintenance.ts";
 import { asRawClient, selectMany } from "../../db/query.ts";
 import { createTenantDb } from "../../db/tenant-db.ts";
 import type { SessionUser } from "../../engine/index.ts";
@@ -69,8 +70,10 @@ beforeEach(async () => {
   // each test starts from zero. kumiko_event_consumers registration is
   // re-asserted below; truncating it forces ensureRegistered to seed the
   // cursor at event.id = 0.
-  await asRawClient(stack.db).unsafe(
-    `TRUNCATE kumiko_events, kumiko_event_consumers, file_refs, read_tenant_storage_usage RESTART IDENTITY CASCADE`,
+  await withEsMaintenance(stack.db, (tx) =>
+    asRawClient(tx).unsafe(
+      `TRUNCATE kumiko_events, kumiko_event_consumers, file_refs, read_tenant_storage_usage RESTART IDENTITY CASCADE`,
+    ),
   );
   await stack.eventDispatcher?.ensureRegistered();
 });

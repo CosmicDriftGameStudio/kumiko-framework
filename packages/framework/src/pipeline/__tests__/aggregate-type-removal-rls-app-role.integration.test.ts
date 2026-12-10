@@ -10,6 +10,7 @@ import {
   unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
+import { withEsMaintenance } from "../../db/queries/es-maintenance.ts";
 import { readRowLevelSecurityState } from "../../db/queries/rls-catalog.ts";
 import { asRawClient } from "../../db/query.ts";
 import { runInSystemRowLevelSecurityScope } from "../../db/row-level-security-scope.ts";
@@ -92,8 +93,12 @@ async function seedTenant(tenantId: typeof tenantA, userNumber: number): Promise
 }
 
 async function reseed(): Promise<void> {
-  await sql(
-    `TRUNCATE kumiko_events, kumiko_snapshots, ${TABLE_GONE_A}, ${TABLE_GONE_B}, ${TABLE_KEPT} RESTART IDENTITY CASCADE`,
+  await system(() =>
+    withEsMaintenance(testDb.db, (tx) =>
+      asRawClient(tx).unsafe(
+        `TRUNCATE kumiko_events, kumiko_snapshots, ${TABLE_GONE_A}, ${TABLE_GONE_B}, ${TABLE_KEPT} RESTART IDENTITY CASCADE`,
+      ),
+    ),
   );
   await seedTenant(tenantA, 251);
   await seedTenant(tenantB, 252);

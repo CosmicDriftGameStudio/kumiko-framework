@@ -24,6 +24,7 @@
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import {
   asRawClient,
+  enableEsMaintenance,
   toPostgresArrayLiteral,
   transaction,
   unsafeReadRetrying,
@@ -174,6 +175,7 @@ async function migrateAggregate(
 ): Promise<number> {
   const { aggregateId, targetTenantId } = candidate;
   return transaction(db, async (tx) => {
+    await enableEsMaintenance(tx);
     const raw = asRawClient(tx);
     // Global id order = commit-adjacent replay order; merges a split stream
     // into one consistent version sequence.

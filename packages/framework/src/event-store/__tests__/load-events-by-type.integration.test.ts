@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { type BunTestDb, createTestDb } from "../../db/__tests__/query/bun-test-db.ts";
+import { withEsMaintenance } from "../../db/queries/es-maintenance.ts";
 import { asRawClient } from "../../db/query.ts";
 import { ensureTemporalPolyfill } from "../../time/polyfill.ts";
 import { generateId as uuid } from "../../utils/index.ts";
@@ -22,7 +23,9 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await asRawClient(testDb.db).unsafe(`TRUNCATE kumiko_events RESTART IDENTITY`);
+  await withEsMaintenance(testDb.db, (tx) =>
+    asRawClient(tx).unsafe(`TRUNCATE kumiko_events RESTART IDENTITY`),
+  );
 });
 
 async function appendTypes(

@@ -23,6 +23,7 @@ import {
 } from "../../crypto/index.ts";
 import { PII_CIPHERTEXT_PREFIX_JSON } from "../../crypto/pii-ciphertext-format.ts";
 import { backfillEventPiiEncryption } from "../../db/queries/backfill-pii.ts";
+import { withEsMaintenance } from "../../db/queries/es-maintenance.ts";
 import { asRawClient } from "../../db/query.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
 import { defineFeature } from "../../engine/define-feature.ts";
@@ -81,8 +82,8 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await asRawClient(testDb.db).unsafe(
-    `TRUNCATE "kumiko_events", "${memoTable.tableName}" RESTART IDENTITY`,
+  await withEsMaintenance(testDb.db, (tx) =>
+    asRawClient(tx).unsafe(`TRUNCATE "kumiko_events", "${memoTable.tableName}" RESTART IDENTITY`),
   );
   // Plaintext era: NO KMS while the legacy events are appended.
   resetPiiSubjectKmsForTests();

@@ -1,5 +1,6 @@
 import { subjectCiphertextLikePattern } from "../crypto/ciphertext-pattern.ts";
 import type { DbRunner } from "../db/connection.ts";
+import { withEsMaintenance } from "../db/queries/es-maintenance.ts";
 import { executeRawQueryRead } from "../db/queries/raw-sql.ts";
 import { deleteMany } from "../db/query.ts";
 import { runInSystemRowLevelSecurityScope } from "../db/row-level-security-scope.ts";
@@ -30,7 +31,6 @@ export async function deleteSnapshotsReachingSubject(
            FROM kumiko_events WHERE payload::text LIKE $1`,
         [`%${subjectCiphertextLikePattern(subjectKey)}`],
       );
-      const managed = withExecutorManagedWrites(db);
       const groups = groupStreamIds(
         streams.map((stream) => ({
           tenantId: stream.tenant_id,
@@ -38,9 +38,12 @@ export async function deleteSnapshotsReachingSubject(
           aggregateId: stream.aggregate_id,
         })),
       );
-      for (const scope of groups) {
-        await deleteMany(managed, snapshotsTable, scope);
-      }
+      await withEsMaintenance(db, async (tx) => {
+        const managed = withExecutorManagedWrites(tx);
+        for (const scope of groups) {
+          await deleteMany(managed, snapshotsTable, scope);
+        }
+      });
     },
   );
 }

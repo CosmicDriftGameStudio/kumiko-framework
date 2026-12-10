@@ -4,6 +4,7 @@
 import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
+import { withEsMaintenance } from "../../db/queries/es-maintenance.ts";
 import { asRawClient } from "../../db/query.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
 import { createTenantDb } from "../../db/tenant-db.ts";
@@ -144,9 +145,10 @@ async function appendLegacyReleaseWithoutAppId(stack: TestStack): Promise<void> 
 
 // 6 events: 2 releases, 2 files, 2 kept; 3 snapshots plus 1 for the legacy release; 1 archived file.
 export async function seedFixture(stack: TestStack): Promise<void> {
-  await sql(
-    stack,
-    `TRUNCATE kumiko_events, kumiko_snapshots, kumiko_archived_streams, kumiko_upcaster_dead_letters, kumiko_rebuild_dead_letters, kumiko_projections, read_evprune_release, read_evprune_file, read_evprune_kept RESTART IDENTITY CASCADE`,
+  await withEsMaintenance(stack.db, (tx) =>
+    asRawClient(tx).unsafe(
+      `TRUNCATE kumiko_events, kumiko_snapshots, kumiko_archived_streams, kumiko_upcaster_dead_letters, kumiko_rebuild_dead_letters, kumiko_projections, read_evprune_release, read_evprune_file, read_evprune_kept RESTART IDENTITY CASCADE`,
+    ),
   );
   const tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
   const releases = createEventStoreExecutor(releaseTable, releaseEntity, { entityName: RELEASE });

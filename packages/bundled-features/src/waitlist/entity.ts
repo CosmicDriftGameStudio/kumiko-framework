@@ -36,7 +36,8 @@ export type WaitlistRetention = {
 // search alive; sortable stays off, the boot validator rejects it on subject fields.
 // tenancy "global" + systemStream: entries are platform-wide and live on
 // SYSTEM_TENANT_ID, which also lets the per-tenant GDPR hooks read them.
-export const DEFAULT_WAITLIST_KEEP_FOR = "12m";
+// "1y" is 365 days; "12m" would be 12 x 30 = 360.
+export const DEFAULT_WAITLIST_KEEP_FOR = "1y";
 
 export function createWaitlistEntryEntity(
   retention: WaitlistRetention = { keepFor: DEFAULT_WAITLIST_KEEP_FOR },

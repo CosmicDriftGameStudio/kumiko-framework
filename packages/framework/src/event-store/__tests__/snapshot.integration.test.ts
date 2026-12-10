@@ -17,6 +17,7 @@ import type { SnapshotReducer } from "@cosmicdrift/kumiko-types/snapshot-types";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { type BunTestDb, createTestDb } from "../../db/__tests__/query/bun-test-db.ts";
 import type { DbTx } from "../../db/connection.ts";
+import { withEsMaintenance } from "../../db/queries/es-maintenance.ts";
 import { ensureSnapshotTenantPrimaryKey } from "../../db/queries/event-store.ts";
 import { asRawClient } from "../../db/query.ts";
 import type { TenantId } from "../../engine/types/index.ts";
@@ -58,8 +59,10 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await asRawClient(bun.db).unsafe(
-    `TRUNCATE kumiko_events, kumiko_snapshots, kumiko_archived_streams RESTART IDENTITY`,
+  await withEsMaintenance(bun.db, (tx) =>
+    asRawClient(tx).unsafe(
+      `TRUNCATE kumiko_events, kumiko_snapshots, kumiko_archived_streams RESTART IDENTITY`,
+    ),
   );
 });
 
@@ -158,7 +161,7 @@ describe("snapshot-store — round-trip", () => {
     const raw = asRawClient(bun.db);
     // Earlier tests store the same aggregate id and version for two tenants, which the old
     // two-column key cannot hold; the primary key's name is whatever table creation gave it.
-    await raw.unsafe(`DELETE FROM kumiko_snapshots`);
+    await withEsMaintenance(bun.db, (tx) => asRawClient(tx).unsafe(`DELETE FROM kumiko_snapshots`));
     await raw.unsafe(
       `DO $drop$ BEGIN
          EXECUTE (SELECT format('ALTER TABLE kumiko_snapshots DROP CONSTRAINT %I', conname)

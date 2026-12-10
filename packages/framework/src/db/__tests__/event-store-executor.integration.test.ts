@@ -13,15 +13,14 @@ import {
 } from "../../crypto/index.ts";
 import { asRawClient } from "../../db/query.ts";
 import { createBooleanField, createEntity, createTextField } from "../../engine/index.ts";
-
 import { FrameworkReasons } from "../../errors/index.ts";
 import { loadEventsAfterVersion } from "../../event-store/event-store.ts";
-
 import { TestUsers, testTenantId } from "../../seeding/seed-users.ts";
 import { applyEntityEvent } from "../apply-entity-event.ts";
 import { resetEntityFieldEncryptionCacheForTests } from "../entity-field-encryption.ts";
 import { createEventStoreExecutor, WritePurposes } from "../event-store-executor.ts";
 import { buildExecutorContext } from "../event-store-executor-context.ts";
+import { withEsMaintenance } from "../queries/es-maintenance.ts";
 import { buildEntityTable } from "../table-builder.ts";
 import { createTenantDb, type TenantDb, withExecutorManagedWrites } from "../tenant-db.ts";
 
@@ -57,8 +56,8 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await asRawClient(testDb.db).unsafe(
-    `TRUNCATE kumiko_events, read_es_exec_users RESTART IDENTITY CASCADE`,
+  await withEsMaintenance(testDb.db, (tx) =>
+    asRawClient(tx).unsafe(`TRUNCATE kumiko_events, read_es_exec_users RESTART IDENTITY CASCADE`),
   );
 });
 
@@ -177,8 +176,10 @@ describe("event-store-executor — sensitive fields", () => {
   });
 
   beforeEach(async () => {
-    await asRawClient(testDb.db).unsafe(
-      `TRUNCATE kumiko_events, read_es_exec_sensitive RESTART IDENTITY CASCADE`,
+    await withEsMaintenance(testDb.db, (tx) =>
+      asRawClient(tx).unsafe(
+        `TRUNCATE kumiko_events, read_es_exec_sensitive RESTART IDENTITY CASCADE`,
+      ),
     );
   });
 
@@ -490,8 +491,10 @@ describe("event-store-executor — encrypted fields", () => {
   });
 
   beforeEach(async () => {
-    await asRawClient(testDb.db).unsafe(
-      `TRUNCATE kumiko_events, read_es_exec_encrypted, read_es_exec_enc_soft RESTART IDENTITY CASCADE`,
+    await withEsMaintenance(testDb.db, (tx) =>
+      asRawClient(tx).unsafe(
+        `TRUNCATE kumiko_events, read_es_exec_encrypted, read_es_exec_enc_soft RESTART IDENTITY CASCADE`,
+      ),
     );
   });
 
@@ -750,8 +753,8 @@ describe("event-store-executor — pii subject encryption", () => {
   });
 
   beforeEach(async () => {
-    await asRawClient(testDb.db).unsafe(
-      `TRUNCATE kumiko_events, read_es_exec_pii RESTART IDENTITY CASCADE`,
+    await withEsMaintenance(testDb.db, (tx) =>
+      asRawClient(tx).unsafe(`TRUNCATE kumiko_events, read_es_exec_pii RESTART IDENTITY CASCADE`),
     );
   });
 
@@ -908,8 +911,10 @@ describe("event-store-executor — restore re-encrypts pii in previous", () => {
   });
 
   beforeEach(async () => {
-    await asRawClient(testDb.db).unsafe(
-      `TRUNCATE kumiko_events, read_es_exec_pii_soft RESTART IDENTITY CASCADE`,
+    await withEsMaintenance(testDb.db, (tx) =>
+      asRawClient(tx).unsafe(
+        `TRUNCATE kumiko_events, read_es_exec_pii_soft RESTART IDENTITY CASCADE`,
+      ),
     );
   });
 

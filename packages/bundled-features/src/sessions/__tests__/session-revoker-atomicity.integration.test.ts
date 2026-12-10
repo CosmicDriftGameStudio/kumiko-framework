@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { asRawClient } from "@cosmicdrift/kumiko-framework/db";
+import { asRawClient, withEsMaintenance } from "@cosmicdrift/kumiko-framework/db";
 import type { Registry, TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { seedRow } from "@cosmicdrift/kumiko-testing/helpers";
@@ -35,8 +35,8 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await asRawClient(testDb.db).unsafe(
-    "TRUNCATE store_user_sessions, kumiko_events RESTART IDENTITY CASCADE",
+  await withEsMaintenance(testDb.db, (tx) =>
+    asRawClient(tx).unsafe("TRUNCATE store_user_sessions, kumiko_events RESTART IDENTITY CASCADE"),
   );
   const now = Temporal.Now.instant();
   await seedRow(testDb.db, userSessionTable, {

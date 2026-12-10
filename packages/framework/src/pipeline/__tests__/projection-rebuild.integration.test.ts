@@ -22,6 +22,7 @@ import type { ProjectionDefinition } from "@cosmicdrift/kumiko-types/projection"
 import type { DbConnection, DbTx } from "../../db/connection.ts";
 import { integer, table as pgTable, text, uuid } from "../../db/dialect.ts";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
+import { withEsMaintenance } from "../../db/queries/es-maintenance.ts";
 import { fenceLiveTable, swapShadowIntoLive } from "../../db/queries/shadow-swap.ts";
 import { asRawClient, insertOne, selectMany } from "../../db/query.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
@@ -194,8 +195,10 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await asRawClient(testDb.db).unsafe(
-    `TRUNCATE kumiko_events, read_rebuild_items, read_rebuild_items_per_group, read_rebuild_dw_primary, read_rebuild_dw_side, read_rebuild_last_writer, kumiko_projections, kumiko_archived_streams RESTART IDENTITY CASCADE`,
+  await withEsMaintenance(testDb.db, (tx) =>
+    asRawClient(tx).unsafe(
+      `TRUNCATE kumiko_events, read_rebuild_items, read_rebuild_items_per_group, read_rebuild_dw_primary, read_rebuild_dw_side, read_rebuild_last_writer, kumiko_projections, kumiko_archived_streams RESTART IDENTITY CASCADE`,
+    ),
   );
 });
 

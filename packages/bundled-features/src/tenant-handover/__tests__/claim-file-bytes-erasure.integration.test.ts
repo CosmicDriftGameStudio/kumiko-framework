@@ -7,6 +7,7 @@ import {
   asRawClient,
   buildEntityTable,
   createEventStoreExecutor,
+  withEsMaintenance,
 } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
@@ -95,8 +96,10 @@ afterAll(async () => {
 
 beforeEach(async () => {
   stack.events.reset();
-  await asRawClient(stack.db).unsafe(
-    `TRUNCATE kumiko_events, kumiko_snapshots, kumiko_event_consumers, handover_erasure_car, file_refs RESTART IDENTITY CASCADE`,
+  await withEsMaintenance(stack.db, (tx) =>
+    asRawClient(tx).unsafe(
+      `TRUNCATE kumiko_events, kumiko_snapshots, kumiko_event_consumers, handover_erasure_car, file_refs RESTART IDENTITY CASCADE`,
+    ),
   );
   await stack.eventDispatcher?.ensureRegistered();
 });

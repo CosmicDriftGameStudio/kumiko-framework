@@ -47,6 +47,7 @@ const SCAN: ScanSpec = {
 };
 
 const SCOPE_WRITER = [/^packages\/framework\/src\/db\/queries\/rls-scope\.ts$/];
+const ES_MAINTENANCE_WRITER = [/^packages\/framework\/src\/db\/queries\/es-maintenance\.ts$/];
 
 // The assignment tail separates SQL from prose such as "Set kumiko.deploy.infraRef to an infra tag".
 const ASSIGNMENT = String.raw`"?kumiko\.[\w.]+"?\s*(?:=|TO\s+['"$\d])`;
@@ -121,10 +122,28 @@ function setConfigMessages(text: string, isScopeWriter: boolean, isTest: boolean
   return messages;
 }
 
+const ES_MAINTENANCE_SETTING_RE = /^['"`]kumiko\.es_maintenance['"`]$/;
+const ES_MAINTENANCE_LOCAL_SET_RE = /\bSET\s+(?:LOCAL\s+)?"?kumiko\.es_maintenance"?\s*(?:=|TO\s)/i;
+
+// The database lets the event-store tables change only while this setting is on, so who may switch
+// it on is part of the lock: tests and migrations included.
+function writesEsMaintenance(text: string): boolean {
+  return (
+    ES_MAINTENANCE_LOCAL_SET_RE.test(text) ||
+    setConfigCalls(text).some((args) => ES_MAINTENANCE_SETTING_RE.test(args[0] ?? ""))
+  );
+}
+
 function violationsInText(text: string, rel: string): string[] {
-  const isScopeWriter = isAllowlisted(rel, SCOPE_WRITER);
+  const isEsMaintenanceWriter = isAllowlisted(rel, ES_MAINTENANCE_WRITER);
+  const isScopeWriter = isAllowlisted(rel, SCOPE_WRITER) || isEsMaintenanceWriter;
   const isTest = isTestFilePath(rel);
   const messages: string[] = [];
+  if (!isEsMaintenanceWriter && writesEsMaintenance(text)) {
+    messages.push(
+      "only es-maintenance.ts may write kumiko.es_maintenance; wrap the write in withEsMaintenance",
+    );
+  }
   if (SESSION_SET_RE.test(text)) {
     messages.push("SET / SET SESSION on a kumiko.* setting is session-level; use SET LOCAL");
   }
@@ -335,7 +354,7 @@ export function sqlFilesOf(rootDir: string): string[] {
 export const guard: AstGuard = {
   name: "RLS-Session-Settings Guard",
   scan: SCAN,
-  hint: "Row-level-security settings must be transaction-local: use SET LOCAL or pass true as the third set_config argument. Only packages/framework/src/db/queries/rls-scope.ts writes the kumiko.* scope; tests may use SET LOCAL. SQL migrations must not write kumiko_events/kumiko_snapshots/kumiko_archived_streams or drop RLS protection (DISABLE / NO FORCE ROW LEVEL SECURITY, DROP POLICY) without restoring it in the same file.",
+  hint: "Row-level-security settings must be transaction-local: use SET LOCAL or pass true as the third set_config argument. Only packages/framework/src/db/queries/rls-scope.ts writes the kumiko.* scope and only es-maintenance.ts writes kumiko.es_maintenance (use withEsMaintenance); tests may use SET LOCAL. SQL migrations must not write kumiko_events/kumiko_snapshots/kumiko_archived_streams or drop RLS protection (DISABLE / NO FORCE ROW LEVEL SECURITY, DROP POLICY) without restoring it in the same file.",
   run(files, roots = resolveRepoRoots()) {
     const violations: Array<{ file: string; line: number; message: string }> = [];
     for (const sf of files) {

@@ -7,8 +7,11 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-
-import { createEventStoreExecutor, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import {
+  createEventStoreExecutor,
+  selectMany,
+  withEsMaintenance,
+} from "@cosmicdrift/kumiko-framework/db";
 import type { JobContext, TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { bridgeStub } from "@cosmicdrift/kumiko-framework/engine";
 import {
@@ -144,7 +147,10 @@ afterAll(async () => {
 beforeEach(async () => {
   provider.clear();
   await resetTestTables(stack.db, [tenantTable]);
-  await stack.db.unsafe?.(`TRUNCATE kumiko_events, file_refs RESTART IDENTITY CASCADE`);
+  await withEsMaintenance(
+    stack.db,
+    async (tx) => await tx.unsafe?.(`TRUNCATE kumiko_events, file_refs RESTART IDENTITY CASCADE`),
+  );
 });
 
 describe("sweepOrphanedDerivativesJob", () => {

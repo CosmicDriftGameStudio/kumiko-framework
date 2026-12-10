@@ -11,7 +11,7 @@ import {
   PII_ERASED_SENTINEL,
 } from "@cosmicdrift/kumiko-framework/crypto";
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
-import { insertOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { insertOne, selectMany, withEsMaintenance } from "@cosmicdrift/kumiko-framework/db";
 import { createSystemUser, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable, isStreamArchived } from "@cosmicdrift/kumiko-framework/event-store";
 import { createDistributedLock } from "@cosmicdrift/kumiko-framework/pipeline";
@@ -110,7 +110,11 @@ afterAll(async () => {
 beforeEach(async () => {
   stack.events.reset();
   await resetTestTables(db, [tenantTable, tenantComplianceProfileTable]);
-  await stack.db.unsafe?.(`TRUNCATE kumiko_events, read_mail_accounts RESTART IDENTITY CASCADE`);
+  await withEsMaintenance(
+    stack.db,
+    async (tx) =>
+      await tx.unsafe?.(`TRUNCATE kumiko_events, read_mail_accounts RESTART IDENTITY CASCADE`),
+  );
   resetInboundInMemory();
 });
 

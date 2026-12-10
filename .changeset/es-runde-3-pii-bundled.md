@@ -24,16 +24,16 @@ migration: Pending requests created before the upgrade keep their full IPv4 addr
 feature: waitlist
 type: fix
 title: Waitlist entries are deleted after 12 months by default
-detail: Without the retention option, createWaitlistFeature now declares keepFor "12m" counted from createdAt with hardDelete (was: no retention). Pass retention: { keepFor } to change it. The data-retention feature must be mounted for the cleanup job to run.
+detail: Without the retention option, createWaitlistFeature now declares keepFor "1y" counted from createdAt with hardDelete (was: no retention). Pass retention: { keepFor } to change it. The data-retention feature must be mounted for the cleanup job to run.
 migration: Existing entries older than 12 months are deleted by the next data-retention run once the app is upgraded. Export or purge entries you still need first, or set retention: { keepFor } to a longer period.
 -->
 
 <!-- kumiko-changes
 feature: tenant
 type: fix
-title: Tenant invitations are deleted 12 months after their last change
-detail: The tenant-invitation entity declares retention keepFor "12m", strategy hardDelete, reference updatedAt, so cancelled, expired and accepted invitations and their encrypted email address no longer stay forever. Tenant or preset overrides of the data-retention feature apply as for any entity.
-migration: Existing invitations not changed for 12 months are deleted by the next data-retention run after the upgrade. Mount the data-retention feature to run the cleanup.
+title: Tenant invitations are deleted 12 months after they were created
+detail: The tenant-invitation entity declares retention keepFor "1y", strategy hardDelete, reference createdAt, so cancelled, expired and accepted invitations and their encrypted email address no longer stay forever. Tenant or preset overrides of the data-retention feature apply as for any entity.
+migration: Existing invitations older than 12 months are deleted by the next data-retention run after the upgrade. Mount the data-retention feature to run the cleanup.
 -->
 
 <!-- kumiko-changes

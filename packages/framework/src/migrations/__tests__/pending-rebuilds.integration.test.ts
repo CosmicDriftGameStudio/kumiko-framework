@@ -14,6 +14,7 @@ import {
 import { integer, table as pgTable, text, uuid } from "../../db/dialect.ts";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { runMigrationsFromDir } from "../../db/migrate-runner.ts";
+import { withEsMaintenance } from "../../db/queries/es-maintenance.ts";
 import { asRawClient, selectMany } from "../../db/query.ts";
 import { writeRebuildMarker } from "../../db/rebuild-marker.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
@@ -145,8 +146,10 @@ afterAll(async () => {
 beforeEach(async () => {
   failApply = false;
   failMspApply = false;
-  await asRawClient(testDb.db).unsafe(
-    `TRUNCATE kumiko_events, read_pending_items, read_pending_counts, read_orphan_projection, read_pending_msp_names, kumiko_projections RESTART IDENTITY CASCADE`,
+  await withEsMaintenance(testDb.db, (tx) =>
+    asRawClient(tx).unsafe(
+      `TRUNCATE kumiko_events, read_pending_items, read_pending_counts, read_orphan_projection, read_pending_msp_names, kumiko_projections RESTART IDENTITY CASCADE`,
+    ),
   );
   await asRawClient(testDb.db).unsafe(`DROP TABLE IF EXISTS kumiko_pending_rebuilds`);
 });

@@ -3,6 +3,7 @@ import type { EntityTableMeta } from "@cosmicdrift/kumiko-types/entity-table-met
 import type { ExecutorManagedRunner } from "@cosmicdrift/kumiko-types/executor-brand";
 import { toKebab } from "@cosmicdrift/kumiko-types/kebab-case";
 import type { DbConnection } from "../db/connection.ts";
+import { enableEsMaintenance } from "../db/queries/es-maintenance.ts";
 import { lockEventConsumersShareMode } from "../db/queries/event-consumer.ts";
 import { aggregateWhere, deleteMany, transaction } from "../db/query.ts";
 import { runInSystemRowLevelSecurityScope } from "../db/row-level-security-scope.ts";
@@ -219,6 +220,7 @@ async function applyRemoval(
   types: readonly string[],
 ): Promise<AggregateTypeRemovalDeleted> {
   const projectionRows: Record<string, number> = {};
+  await enableEsMaintenance(tx);
   const managed = withExecutorManagedWrites(tx);
   for (const { projection, table } of plan.wipedProjections) {
     projectionRows[projection] = await deleteMany(managed, table, {});

@@ -84,8 +84,9 @@ describe("audio in a file row", () => {
         <NativeFileValueList fileIds={["a1"]} testId="files" />
       </Wrapped>,
     );
-    await waitFor(() => screen.getByTestId("files-a1-play"));
-    expect(screen.getByTestId("files-a1-duration").textContent).toBe("1:23");
+    // The player reports its length from an effect, one render after the button appears.
+    await waitFor(() => expect(screen.getByTestId("files-a1-duration").textContent).toBe("1:23"));
+    expect(screen.queryByTestId("files-a1-play")).not.toBeNull();
     expect(createAudioPlayer).toHaveBeenCalledWith({
       url: "https://srv.test/api/files/a1",
       headers: AUTH_HEADERS,

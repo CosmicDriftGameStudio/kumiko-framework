@@ -12,7 +12,6 @@ import {
   dispatchToolCall,
   toolNameForQn,
 } from "@cosmicdrift/kumiko-bundled-features/agent-tools";
-
 import {
   configurePiiSubjectKms,
   decryptPiiValueForSubject,
@@ -25,6 +24,7 @@ import {
   createEventStoreExecutor,
   createTenantDb,
   selectMany,
+  withEsMaintenance,
 } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
@@ -276,8 +276,10 @@ beforeEach(async () => {
   providerBProcessed.length = 0;
   stack.events.reset();
   // No RESTART IDENTITY: event-triggered job ids embed the event id, and a reused id would dedupe the next test's job.
-  await asRawClient(stack.db).unsafe(
-    `TRUNCATE kumiko_events, kumiko_event_consumers, file_refs, read_document_extracts CASCADE`,
+  await withEsMaintenance(stack.db, (tx) =>
+    asRawClient(tx).unsafe(
+      `TRUNCATE kumiko_events, kumiko_event_consumers, file_refs, read_document_extracts CASCADE`,
+    ),
   );
   await stack.eventDispatcher?.ensureRegistered();
 });

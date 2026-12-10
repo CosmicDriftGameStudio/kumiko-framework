@@ -3,6 +3,7 @@ import type { AnyDb } from "../query.ts";
 import { asRawClient } from "../query.ts";
 import { outsideRowLevelSecurityScope } from "../row-level-security-scope.ts";
 import { quoteIdent, quoteLiteral } from "../sql-identifier.ts";
+import { withEsMaintenance } from "./es-maintenance.ts";
 import { toPostgresArrayLiteral } from "./postgres-array-literal.ts";
 import { PROJECTION_REBUILD_SCHEMA } from "./shadow-swap.ts";
 
@@ -16,7 +17,9 @@ export async function truncateTablesRestartIdentity(
   tableNames: readonly string[],
 ): Promise<void> {
   const quoted = tableNames.map((name) => quoteIdent(name)).join(", ");
-  await asRawClient(db).unsafe(`TRUNCATE ${quoted} RESTART IDENTITY CASCADE`);
+  await withEsMaintenance(db, (tx) =>
+    asRawClient(tx).unsafe(`TRUNCATE ${quoted} RESTART IDENTITY CASCADE`),
+  );
 }
 
 export async function databaseExists(db: AnyDb, dbName: string): Promise<boolean> {

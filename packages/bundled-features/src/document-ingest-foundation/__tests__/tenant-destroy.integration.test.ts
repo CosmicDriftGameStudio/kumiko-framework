@@ -2,7 +2,6 @@
 // hides the TenantDb shape the "app-data" stage actually passes.
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-
 import {
   configurePiiSubjectKms,
   decryptPiiValueForSubject,
@@ -15,6 +14,7 @@ import {
   createEventStoreExecutor,
   createTenantDb,
   selectMany,
+  withEsMaintenance,
 } from "@cosmicdrift/kumiko-framework/db";
 import { createSystemUser, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable, loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
@@ -81,8 +81,10 @@ afterAll(async () => {
 beforeEach(async () => {
   stack.events.reset();
   await resetTestTables(db, [tenantTable, tenantComplianceProfileTable]);
-  await asRawClient(stack.db).unsafe(
-    `TRUNCATE kumiko_events, read_document_extracts RESTART IDENTITY CASCADE`,
+  await withEsMaintenance(stack.db, (tx) =>
+    asRawClient(tx).unsafe(
+      `TRUNCATE kumiko_events, read_document_extracts RESTART IDENTITY CASCADE`,
+    ),
   );
 });
 

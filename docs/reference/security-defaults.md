@@ -174,3 +174,24 @@ A system scope always names a reason (`runInSystemRowLevelSecurityScope(reason, 
 `kumiko-schema generate`, `validate` and `apply` read the value through the managed `kumiko/schema.ts`; pass `appConfig.rowLevelSecurity` to `runProdApp` (the scaffolded server entry does). The schema apply, in production the migrate init container, creates the policies; there is no manual step. To go back, set `"off"` and run `kumiko-schema generate`: the migration disables row level security and drops the policies. With `"on"`, boot fails when the database role has SUPERUSER or BYPASSRLS, because Postgres then skips every policy, and when a tenant table lacks ENABLE, FORCE or one of the two policies. The framework does not change owners or grants in production: create the app role with NOSUPERUSER NOBYPASSRLS as part of the database setup. FORCE makes the policies apply to the table owner as well.
 
 Check it on a database: `SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = '<table>'` shows the flags, `SELECT policyname, permissive, cmd FROM pg_policies WHERE tablename = '<table>'` the policies, and `SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user` the role.
+
+## Event store is append-only in the database
+
+A trigger on `kumiko_events` (UPDATE, DELETE, TRUNCATE), `kumiko_snapshots` and `kumiko_archived_streams` (DELETE, TRUNCATE) raises an error unless the transaction sets `kumiko.es_maintenance`. INSERT is never blocked, and snapshots and archived streams stay updatable because the framework upserts them. The framework primitives that legitimately change these tables (event retention, forget and scrub, stream transfer, PII backfill, aggregate-type removal, `restoreStream`, the test reset) set it through `withEsMaintenance` in `packages/framework/src/db/queries/es-maintenance.ts`; the guard `RLS-Session-Settings` allows writing that setting nowhere else. An app's own maintenance script wraps its statements in `withEsMaintenance(db, (tx) => ...)`.
+
+This is not a hard security boundary: the app role owns the tables and can drop the trigger or set the setting itself. It is a second lock against accidental or injected raw writes. `createEventsTable` installs it, so `kumiko schema apply` brings it to existing databases; check it with `SELECT tgname FROM pg_trigger WHERE tgrelid = 'kumiko_events'::regclass AND NOT tgisinternal`.
+
+### Rolling back, rolling deploys and manual fixes
+
+To go back to a framework version without the trigger after `kumiko schema apply`, remove the six triggers first, otherwise retention, forget, cleanup and PII re-encryption fail on the old code:
+
+```sql
+DROP TRIGGER IF EXISTS kumiko_events_guard_rows ON kumiko_events;
+DROP TRIGGER IF EXISTS kumiko_events_guard_truncate ON kumiko_events;
+DROP TRIGGER IF EXISTS kumiko_snapshots_guard_rows ON kumiko_snapshots;
+DROP TRIGGER IF EXISTS kumiko_snapshots_guard_truncate ON kumiko_snapshots;
+DROP TRIGGER IF EXISTS kumiko_archived_streams_guard_rows ON kumiko_archived_streams;
+DROP TRIGGER IF EXISTS kumiko_archived_streams_guard_truncate ON kumiko_archived_streams;
+```
+
+During a rolling deploy, pods still on the old code can have a maintenance writer abort briefly with "is blocked: the event store is append-only"; it runs again after the rollout. A manual correction in psql sets the exception in the same transaction: `BEGIN; SET LOCAL kumiko.es_maintenance = 'on'; <statement>; COMMIT;`.

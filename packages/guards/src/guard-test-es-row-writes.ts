@@ -57,6 +57,8 @@ const ALLOWLIST: readonly RegExp[] = [
   /^packages\/bundled-features\/src\/files-tenant-data\/__tests__\/hooks\.integration\.test\.ts$/,
   // Corrupts ciphertext on the projection to exercise the skip path.
   /^packages\/bundled-features\/src\/inbound-mail-foundation\/__tests__\/watch-supervisor\.integration\.test\.ts$/,
+  // Proves the database rejects raw event-store writes, so it has to issue them.
+  /^packages\/framework\/src\/db\/__tests__\/es-maintenance\.integration\.test\.ts$/,
   // Primitive test of the TenantDb where-merge.
   /^packages\/framework\/src\/db\/__tests__\/tenant-db-where-merge\.integration\.test\.ts$/,
   // The entity cache is invalidated on the helper path, so only a projection-only write leaves it stale.

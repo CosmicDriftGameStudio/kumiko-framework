@@ -1,6 +1,7 @@
 import type { DbRunner } from "../connection.ts";
 import { asRawClient } from "../query.ts";
 import { tableExists } from "../schema-inspection.ts";
+import { withEsMaintenance } from "./es-maintenance.ts";
 import { toPostgresArrayLiteral } from "./postgres-array-literal.ts";
 
 export type ScrubEventRow = {
@@ -33,10 +34,12 @@ export async function replaceEventPayload(
   eventId: bigint | string,
   payload: Record<string, unknown>,
 ): Promise<void> {
-  await asRawClient(db).unsafe(`UPDATE "kumiko_events" SET "payload" = $1::jsonb WHERE "id" = $2`, [
-    payload,
-    eventId,
-  ]);
+  await withEsMaintenance(db, (tx) =>
+    asRawClient(tx).unsafe(`UPDATE "kumiko_events" SET "payload" = $1::jsonb WHERE "id" = $2`, [
+      payload,
+      eventId,
+    ]),
+  );
 }
 
 // Snapshots may cache the replaced values of the streams; the next snapshotting load recreates them.
@@ -44,9 +47,11 @@ export async function deleteSnapshotsOfAggregates(
   db: DbRunner,
   aggregateIds: readonly string[],
 ): Promise<number> {
-  const deleted = await asRawClient(db).unsafe(
-    `DELETE FROM "kumiko_snapshots" WHERE "aggregate_id" = ANY($1::uuid[]) RETURNING "aggregate_id"`,
-    [toPostgresArrayLiteral([...aggregateIds])],
+  const deleted = await withEsMaintenance(db, (tx) =>
+    asRawClient(tx).unsafe(
+      `DELETE FROM "kumiko_snapshots" WHERE "aggregate_id" = ANY($1::uuid[]) RETURNING "aggregate_id"`,
+      [toPostgresArrayLiteral([...aggregateIds])],
+    ),
   );
   await blankDeadLetterPayloadsOfAggregates(db, aggregateIds);
   return deleted.length;
@@ -89,11 +94,13 @@ export async function removeEventHeaderKey(
           WHERE "type" = ANY($1::text[]) AND "metadata"->'headers' ? $2`,
         [types, args.key],
       )
-    : await asRawClient(db).unsafe(
-        `UPDATE "kumiko_events" SET "metadata" = "metadata" #- ARRAY['headers', $2]::text[]
+    : await withEsMaintenance(db, (tx) =>
+        asRawClient(tx).unsafe(
+          `UPDATE "kumiko_events" SET "metadata" = "metadata" #- ARRAY['headers', $2]::text[]
           WHERE "type" = ANY($1::text[]) AND "metadata"->'headers' ? $2
           RETURNING "id"`,
-        [types, args.key],
+          [types, args.key],
+        ),
       );
   return rows.length;
 }

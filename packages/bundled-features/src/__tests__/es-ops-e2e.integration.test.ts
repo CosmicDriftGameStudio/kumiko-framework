@@ -20,7 +20,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { asRawClient, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { asRawClient, selectMany, withEsMaintenance } from "@cosmicdrift/kumiko-framework/db";
 import { createRegistry, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import {
   createEsOperationsTable,
@@ -79,9 +79,11 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await asRawClient(testDb.db).unsafe(`
+  await withEsMaintenance(testDb.db, (tx) =>
+    asRawClient(tx).unsafe(`
     TRUNCATE kumiko_es_operations, kumiko_events, read_tenants, read_tenant_memberships
-  `);
+  `),
+  );
 });
 
 function makeTempSeedsDir(files: readonly { name: string; content: string }[]): string {

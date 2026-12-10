@@ -11,6 +11,7 @@ import {
   createEventStoreExecutor,
   executeRawQuery,
   toPostgresArrayLiteral,
+  withEsMaintenance,
 } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
@@ -315,8 +316,12 @@ afterAll(async () => {
 
 beforeEach(async () => {
   stack.events.reset();
-  await stack.db.unsafe?.(
-    `TRUNCATE kumiko_events, kumiko_snapshots, kumiko_event_consumers, handover_run, handover_photo, handover_note, handover_bundle, handover_campaign, handover_channel_text, handover_link_a, handover_link_b, handover_memo, handover_stay_memo, handover_prefixed_child, handover_prefixed_grandchild, file_refs RESTART IDENTITY CASCADE`,
+  await withEsMaintenance(
+    stack.db,
+    async (tx) =>
+      await tx.unsafe?.(
+        `TRUNCATE kumiko_events, kumiko_snapshots, kumiko_event_consumers, handover_run, handover_photo, handover_note, handover_bundle, handover_campaign, handover_channel_text, handover_link_a, handover_link_b, handover_memo, handover_stay_memo, handover_prefixed_child, handover_prefixed_grandchild, file_refs RESTART IDENTITY CASCADE`,
+      ),
   );
   await stack.eventDispatcher?.ensureRegistered();
 });
@@ -881,8 +886,12 @@ describe("tenant-handover :: claim", () => {
       if (finalTenant === undefined) throw new Error("run row disappeared after the race");
       expect([destA.tenantId, destB.tenantId]).toContain(finalTenant);
 
-      await stack.db.unsafe?.(
-        `TRUNCATE kumiko_events, kumiko_snapshots, handover_run RESTART IDENTITY CASCADE`,
+      await withEsMaintenance(
+        stack.db,
+        async (tx) =>
+          await tx.unsafe?.(
+            `TRUNCATE kumiko_events, kumiko_snapshots, handover_run RESTART IDENTITY CASCADE`,
+          ),
       );
     }
   });

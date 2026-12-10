@@ -2,6 +2,7 @@
 
 export { isClosedConnectionError } from "../db/closed-connection.ts";
 export { createDbConnection } from "../db/connection.ts";
+export { isEventStoreTableName } from "../db/queries/es-maintenance.ts";
 export {
   acquireSessionAdvisoryLock,
   createApplicationRole,

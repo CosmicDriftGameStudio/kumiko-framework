@@ -16,7 +16,6 @@ import { asRawClient, transaction } from "../../db/query.ts";
 import { createEntity, createTextField } from "../../engine/index.ts";
 import { from } from "../../engine/ownership.ts";
 import { createSystemUser } from "../../engine/system-user.ts";
-
 import { append } from "../../event-store/index.ts";
 import { createTestUser, TestUsers, testTenantId } from "../../seeding/seed-users.ts";
 import {
@@ -25,6 +24,7 @@ import {
 } from "../entity-field-encryption.ts";
 import { createEventStoreExecutor } from "../event-store-executor.ts";
 import { buildEventMetadata } from "../event-store-executor-context.ts";
+import { withEsMaintenance } from "../queries/es-maintenance.ts";
 import { buildEntityTable } from "../table-builder.ts";
 import { createTenantDb, type TenantDb } from "../tenant-db.ts";
 
@@ -67,8 +67,10 @@ describe("event-store-executor write-verbs — entity-level ownership_denied", (
   });
 
   beforeEach(async () => {
-    await asRawClient(testDb.db).unsafe(
-      `TRUNCATE kumiko_events, read_es_write_restricted RESTART IDENTITY CASCADE`,
+    await withEsMaintenance(testDb.db, (tx) =>
+      asRawClient(tx).unsafe(
+        `TRUNCATE kumiko_events, read_es_write_restricted RESTART IDENTITY CASCADE`,
+      ),
     );
   });
 
@@ -211,8 +213,8 @@ describe("event-store-executor write-verbs — restore without softDelete", () =
   });
 
   beforeEach(async () => {
-    await asRawClient(testDb.db).unsafe(
-      `TRUNCATE kumiko_events, read_es_write_hard RESTART IDENTITY CASCADE`,
+    await withEsMaintenance(testDb.db, (tx) =>
+      asRawClient(tx).unsafe(`TRUNCATE kumiko_events, read_es_write_hard RESTART IDENTITY CASCADE`),
     );
   });
 
@@ -264,8 +266,10 @@ describe("event-store-executor write-verbs — update on soft-deleted rows", () 
   });
 
   beforeEach(async () => {
-    await asRawClient(testDb.db).unsafe(
-      `TRUNCATE kumiko_events, read_es_write_team_row RESTART IDENTITY CASCADE`,
+    await withEsMaintenance(testDb.db, (tx) =>
+      asRawClient(tx).unsafe(
+        `TRUNCATE kumiko_events, read_es_write_team_row RESTART IDENTITY CASCADE`,
+      ),
     );
   });
 
@@ -372,8 +376,10 @@ describe("event-store-executor write-verbs — field-level ownership_denied", ()
   });
 
   beforeEach(async () => {
-    await asRawClient(testDb.db).unsafe(
-      `TRUNCATE kumiko_events, read_es_write_owned_field RESTART IDENTITY CASCADE`,
+    await withEsMaintenance(testDb.db, (tx) =>
+      asRawClient(tx).unsafe(
+        `TRUNCATE kumiko_events, read_es_write_owned_field RESTART IDENTITY CASCADE`,
+      ),
     );
   });
 
@@ -483,8 +489,10 @@ describe("event-store-executor write-verbs — version_conflict edge cases", () 
   });
 
   beforeEach(async () => {
-    await asRawClient(testDb.db).unsafe(
-      `TRUNCATE kumiko_events, read_es_write_version RESTART IDENTITY CASCADE`,
+    await withEsMaintenance(testDb.db, (tx) =>
+      asRawClient(tx).unsafe(
+        `TRUNCATE kumiko_events, read_es_write_version RESTART IDENTITY CASCADE`,
+      ),
     );
   });
 
@@ -551,8 +559,10 @@ describe("event-store-executor write-verbs — expect precondition", () => {
   });
 
   beforeEach(async () => {
-    await asRawClient(testDb.db).unsafe(
-      `TRUNCATE kumiko_events, read_es_write_expect RESTART IDENTITY CASCADE`,
+    await withEsMaintenance(testDb.db, (tx) =>
+      asRawClient(tx).unsafe(
+        `TRUNCATE kumiko_events, read_es_write_expect RESTART IDENTITY CASCADE`,
+      ),
     );
   });
 
@@ -753,8 +763,10 @@ describe("event-store-executor write-verbs — explicit-id tenant isolation + so
   });
 
   beforeEach(async () => {
-    await asRawClient(testDb.db).unsafe(
-      `TRUNCATE kumiko_events, read_es_write_deleted_id RESTART IDENTITY CASCADE`,
+    await withEsMaintenance(testDb.db, (tx) =>
+      asRawClient(tx).unsafe(
+        `TRUNCATE kumiko_events, read_es_write_deleted_id RESTART IDENTITY CASCADE`,
+      ),
     );
   });
 
@@ -829,8 +841,8 @@ describe("event-store-executor write-verbs — concurrent version race", () => {
   });
 
   beforeEach(async () => {
-    await asRawClient(testDb.db).unsafe(
-      `TRUNCATE kumiko_events, read_es_write_race RESTART IDENTITY CASCADE`,
+    await withEsMaintenance(testDb.db, (tx) =>
+      asRawClient(tx).unsafe(`TRUNCATE kumiko_events, read_es_write_race RESTART IDENTITY CASCADE`),
     );
   });
 
@@ -959,8 +971,10 @@ describe("event-store-executor write-verbs — version_conflict reports the real
 
   beforeEach(async () => {
     competingAppend = undefined;
-    await asRawClient(testDb.db).unsafe(
-      `TRUNCATE kumiko_events, read_es_write_stale_version RESTART IDENTITY CASCADE`,
+    await withEsMaintenance(testDb.db, (tx) =>
+      asRawClient(tx).unsafe(
+        `TRUNCATE kumiko_events, read_es_write_stale_version RESTART IDENTITY CASCADE`,
+      ),
     );
   });
 

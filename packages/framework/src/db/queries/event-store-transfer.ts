@@ -6,6 +6,7 @@
 
 import type { AnyDb } from "../query.ts";
 import { asRawClient } from "../query.ts";
+import { withEsMaintenance } from "./es-maintenance.ts";
 import { toPostgresArrayLiteral } from "./postgres-array-literal.ts";
 
 export type TransferEventRowsParams = {
@@ -21,16 +22,18 @@ export async function transferEventRows(
   db: AnyDb,
   params: TransferEventRowsParams,
 ): Promise<readonly string[]> {
-  const rows = await asRawClient(db).unsafe<{ id: string }>(
-    `UPDATE "kumiko_events" SET "tenant_id" = $1 ` +
-      `WHERE "tenant_id" = $2 AND "aggregate_type" = $3 AND "aggregate_id" = ANY($4::uuid[]) ` +
-      `RETURNING "aggregate_id" AS id`,
-    [
-      params.destinationTenantId,
-      params.sourceTenantId,
-      params.aggregateType,
-      toPostgresArrayLiteral(params.aggregateIds),
-    ],
+  const rows = await withEsMaintenance(db, (tx) =>
+    asRawClient(tx).unsafe<{ id: string }>(
+      `UPDATE "kumiko_events" SET "tenant_id" = $1 ` +
+        `WHERE "tenant_id" = $2 AND "aggregate_type" = $3 AND "aggregate_id" = ANY($4::uuid[]) ` +
+        `RETURNING "aggregate_id" AS id`,
+      [
+        params.destinationTenantId,
+        params.sourceTenantId,
+        params.aggregateType,
+        toPostgresArrayLiteral(params.aggregateIds),
+      ],
+    ),
   );
   return [...new Set(rows.map((row) => row.id))];
 }
@@ -48,9 +51,11 @@ export async function deleteSnapshotsForAggregates(
   db: AnyDb,
   params: DeleteSnapshotsForAggregatesParams,
 ): Promise<void> {
-  await asRawClient(db).unsafe(
-    `DELETE FROM "kumiko_snapshots" WHERE "tenant_id" = $1 AND "aggregate_id" = ANY($2::uuid[])`,
-    [params.tenantId, toPostgresArrayLiteral(params.aggregateIds)],
+  await withEsMaintenance(db, (tx) =>
+    asRawClient(tx).unsafe(
+      `DELETE FROM "kumiko_snapshots" WHERE "tenant_id" = $1 AND "aggregate_id" = ANY($2::uuid[])`,
+      [params.tenantId, toPostgresArrayLiteral(params.aggregateIds)],
+    ),
   );
 }
 

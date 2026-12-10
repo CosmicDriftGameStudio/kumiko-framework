@@ -19,6 +19,7 @@ import { resetPiiSubjectKmsForTests } from "../../crypto/pii-field-encryption.ts
 import { type BunTestDb, createTestDb } from "../../db/__tests__/query/bun-test-db.ts";
 import type { EntityTableMeta, PgType } from "../../db/entity-table-meta.ts";
 import { buildEntityTable } from "../../db/index.ts";
+import { withEsMaintenance } from "../../db/queries/es-maintenance.ts";
 import { asRawClient, insertOne, selectMany } from "../../db/query.ts";
 import { unsafeCreateEntityTable } from "../../db/table-push.ts";
 import {
@@ -130,10 +131,12 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await asRawClient(testDb.db).unsafe(`
+  await withEsMaintenance(testDb.db, (tx) =>
+    asRawClient(tx).unsafe(`
     TRUNCATE kumiko_es_operations, kumiko_events, read_users, read_tenant_memberships, read_tenants
     RESTART IDENTITY CASCADE
-  `);
+  `),
+  );
 });
 
 // Helper: simulate `seedTenantMembership` writing both the read-row and
