@@ -564,6 +564,16 @@ export function createFileRoutes(options: FileRoutesOptions): Hono {
   ): Promise<Response> {
     const storageProvider = await options.resolveProvider(fileRef.tenantId);
     const range = parseByteRange(rangeHeader, fileRef.size);
+    if (range.kind === "unsatisfiable") {
+      return new Response(null, {
+        status: 416,
+        headers: {
+          ...extraHeaders,
+          "Accept-Ranges": "bytes",
+          "Content-Range": `bytes */${fileRef.size}`,
+        },
+      });
+    }
     // Ranged requests sniff from a separate prefix read so the provider never streams the bytes
     // before `range.start`; an empty object has no valid range to ask for.
     const sniffRange =
@@ -588,13 +598,6 @@ export function createFileRoutes(options: FileRoutesOptions): Hono {
       "X-Content-Type-Options": "nosniff",
       ...extraHeaders,
     };
-    if (range.kind === "unsatisfiable") {
-      await body.cancel();
-      return new Response(null, {
-        status: 416,
-        headers: { ...baseHeaders, "Content-Range": `bytes */${fileRef.size}` },
-      });
-    }
     if (range.kind === "partial") {
       let rangeBody: ReadableStream<Uint8Array>;
       if (storageProvider.readsByteRanges === true) {

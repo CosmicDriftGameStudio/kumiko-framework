@@ -1,3 +1,4 @@
+import { isRecord } from "../headless/is-record.ts";
 import { type FetchLike, LOCALE_HEADER_NAME } from "../live/index.ts";
 import { identityOf, type NativeSession } from "./native-session.ts";
 
@@ -35,16 +36,12 @@ const MESSAGE_KEY_BY_FAILURE: Readonly<Record<SignInFailure["kind"], string>> = 
   unexpected: "kumiko.native.signIn.unexpected",
 };
 
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
 function isStringArray(value: unknown): value is readonly string[] {
   return Array.isArray(value) && value.every((entry) => typeof entry === "string");
 }
 
 /** The session a successful login or verify answer (`{ isSuccess, token, user: { id, roles } }`) carries. */
-export function sessionOfReply(body: Record<string, unknown>): NativeSession | undefined {
+export function sessionOfReply(body: Readonly<Record<string, unknown>>): NativeSession | undefined {
   const token = body["token"];
   const user = body["user"];
   if (typeof token !== "string" || token === "" || !isRecord(user)) return undefined;

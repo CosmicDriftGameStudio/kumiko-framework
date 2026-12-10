@@ -1,6 +1,7 @@
+import { isRecord } from "../headless/is-record.ts";
 import { type FetchLike, LOCALE_HEADER_NAME } from "../live/index.ts";
 import type { NativeSession } from "./native-session.ts";
-import { isRecord, rateLimitedText, retryAfterSecondsOf, sessionOfReply } from "./sign-in.ts";
+import { rateLimitedText, retryAfterSecondsOf, sessionOfReply } from "./sign-in.ts";
 
 export type MfaVerifyOutcome =
   | { readonly kind: "signed-in"; readonly session: NativeSession }
