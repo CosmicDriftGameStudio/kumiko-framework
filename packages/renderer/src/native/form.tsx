@@ -3,6 +3,7 @@ import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { AllRequiredHintHiddenContext } from "../components/all-required-hint.tsx";
 import { useTranslation } from "../i18n.tsx";
 import type { FormProps, SectionProps } from "../primitives.tsx";
+import { EmbeddedRowsContext } from "./embedded-rows-context.ts";
 import { ErrorFieldRegistryContext } from "./field-context.ts";
 import { FormActionRows } from "./form-action-rows.tsx";
 import { useFormBarPlacement } from "./form-bar-placement.ts";
@@ -228,15 +229,17 @@ export function NativeForm({
               keyboardDismissMode="on-drag"
               automaticallyAdjustKeyboardInsets
             >
-              {headerRegion}
-              <FormHeader title={title} titleAction={titleAction} />
-              {topBanner}
-              <FormSummary summary={summary} />
-              <AllRequiredHintHiddenContext value>{children}</AllRequiredHintHiddenContext>
-              {isRenderedNode(sidebar) && <View testID="form-sidebar">{sidebar}</View>}
-              <FormFootnote subtitle={subtitle} />
-              {sideActionRows !== undefined && <FormActionRows rows={sideActionRows} />}
-              {!pinned && footer}
+              <EmbeddedRowsContext value>
+                {headerRegion}
+                <FormHeader title={title} titleAction={titleAction} />
+                {topBanner}
+                <FormSummary summary={summary} />
+                <AllRequiredHintHiddenContext value>{children}</AllRequiredHintHiddenContext>
+                {isRenderedNode(sidebar) && <View testID="form-sidebar">{sidebar}</View>}
+                <FormFootnote subtitle={subtitle} />
+                {sideActionRows !== undefined && <FormActionRows rows={sideActionRows} />}
+                {!pinned && footer}
+              </EmbeddedRowsContext>
             </ScrollView>
             {pinned && footer}
           </View>

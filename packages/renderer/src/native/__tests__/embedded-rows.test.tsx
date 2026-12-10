@@ -1,0 +1,120 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import type { ListColumnViewModel } from "../../headless/index.ts";
+import type { DataTableProps } from "../../primitives.tsx";
+import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
+import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
+
+mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
+
+await import("../test-setup/react-native-web-alias.ts");
+const { NativeDataTable } = await import("../data-table.tsx");
+const { NativeForm } = await import("../form.tsx");
+const { EmbeddedRowsContext } = await import("../embedded-rows-context.ts");
+const { COLORS } = await import("../palette.ts");
+
+afterEach(cleanup);
+
+const LONG_BODY = "Anmeldung dauert bis zu einer Minute, wir arbeiten an der Ursache.";
+
+const columns: readonly ListColumnViewModel[] = [
+  { field: "who", label: "Von", type: "text", sortable: false },
+  { field: "status", label: "Status", type: "text", sortable: false, cardLabel: true },
+  {
+    field: "body",
+    label: "Update",
+    type: "text",
+    sortable: false,
+    cardLabel: true,
+    multiline: true,
+  },
+];
+
+const rows: DataTableProps["rows"] = [
+  { id: "u1", values: { id: "u1", who: "Anna", status: "Offen", body: LONG_BODY } },
+  { id: "u2", values: { id: "u2", who: "Jonas", status: "Gelöst", body: "Behoben." } },
+];
+
+const props: DataTableProps = { columns, rows, testId: "history", showHeader: false };
+
+function scrollingElements(root: HTMLElement): HTMLElement[] {
+  return [root, ...root.querySelectorAll<HTMLElement>("*")].filter((element) =>
+    ["auto", "scroll"].includes(getComputedStyle(element).overflowY),
+  );
+}
+
+function isSingleLine(element: HTMLElement): boolean {
+  return getComputedStyle(element).whiteSpace === "nowrap";
+}
+
+function rgbOf(css: string): string {
+  return (css.match(/\d+(\.\d+)?/g) ?? []).slice(0, 3).join(",");
+}
+
+function cardRgb(): string {
+  return [0, 2, 4]
+    .map((at) => Number.parseInt(COLORS.card.replace("#", "").slice(at, at + 2), 16))
+    .join(",");
+}
+
+function sitsOnCard(element: HTMLElement): boolean {
+  for (let node = element.parentElement; node !== null; node = node.parentElement) {
+    if (rgbOf(getComputedStyle(node).backgroundColor) === cardRgb()) return true;
+  }
+  return false;
+}
+
+describe("a list inside a plain scroll view", () => {
+  test("outside the context the list is virtualized as before", () => {
+    render(<NativeDataTable {...props} />);
+    expect(scrollingElements(screen.getByTestId("history")).length).toBeGreaterThan(0);
+  });
+
+  test("draws its rows in a card without a virtualized list", () => {
+    render(
+      <EmbeddedRowsContext value>
+        <NativeDataTable {...props} />
+      </EmbeddedRowsContext>,
+    );
+    expect(scrollingElements(screen.getByTestId("history"))).toEqual([]);
+    screen.getByTestId("row-u1");
+    screen.getByTestId("row-u2");
+    expect(sitsOnCard(screen.getByTestId("row-u1"))).toBe(true);
+    expect(screen.queryByText("›")).toBeNull();
+  });
+
+  test("shows a multiline column in full, as its own paragraph without the column label", () => {
+    render(
+      <EmbeddedRowsContext value>
+        <NativeDataTable {...props} />
+      </EmbeddedRowsContext>,
+    );
+    expect(isSingleLine(screen.getByText(LONG_BODY))).toBe(false);
+    expect(isSingleLine(screen.getByText("Status: Offen"))).toBe(true);
+    expect(screen.queryByText(/Update:/)).toBeNull();
+  });
+
+  test("outside the context a multiline column stays on the one subtitle line", () => {
+    render(<NativeDataTable {...props} />);
+    expect(isSingleLine(screen.getByText(/Update: Anmeldung/))).toBe(true);
+  });
+
+  test("an empty list shows just its text", () => {
+    render(
+      <EmbeddedRowsContext value>
+        <NativeDataTable {...props} rows={[]} emptyState="Noch keine Updates" />
+      </EmbeddedRowsContext>,
+    );
+    screen.getByText("Noch keine Updates");
+    expect(scrollingElements(screen.getByTestId("history"))).toEqual([]);
+  });
+
+  test("inside the real form the list is a card of rows, not a list in the scroll view", () => {
+    render(
+      <NativeForm onSubmit={() => {}} testId="form">
+        <NativeDataTable {...props} />
+      </NativeForm>,
+    );
+    expect(scrollingElements(screen.getByTestId("history"))).toEqual([]);
+    expect(isSingleLine(screen.getByText(LONG_BODY))).toBe(false);
+  });
+});

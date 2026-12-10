@@ -18,13 +18,13 @@ export const fieldRowStyles = createThemedStyles((colors) => {
       gap: 12,
     },
     label: {
-      flexShrink: 0,
-      maxWidth: "55%",
+      flexShrink: 1,
       fontSize: FIELD_FONT_SIZE,
       color: colors.foreground,
       ...font,
     },
-    labelWithSymbol: {
+    // The only width limit of the name: a second percentage on the text would count from this box and break words.
+    labelBox: {
       flexDirection: "row",
       alignItems: "center",
       flexShrink: 0,
@@ -51,26 +51,32 @@ export function useFieldChrome(): FieldChrome | undefined {
 
 export function FieldRowLabel({
   chrome,
+  leading,
   onPress,
 }: {
   readonly chrome: FieldChrome;
+  /** Symbol before the name, as in the iOS Settings rows. */
+  readonly leading?: ReactNode;
   readonly onPress?: (() => void) | undefined;
 }): ReactNode {
   const styles = useThemedStyles(fieldRowStyles);
   const t = useOptionalTranslation();
   return (
-    <Text
-      nativeID={chrome.labelId}
-      onPress={onPress}
-      style={[styles.label, chrome.hasError && styles.labelError]}
-    >
-      {chrome.label}
-      {chrome.changed !== undefined && (
-        <Text testID={chrome.changed.testId} style={styles.changed}>
-          {` ${t?.("kumiko.form.changed") ?? ""}`}
-        </Text>
-      )}
-    </Text>
+    <View style={styles.labelBox}>
+      {leading}
+      <Text
+        nativeID={chrome.labelId}
+        onPress={onPress}
+        style={[styles.label, chrome.hasError && styles.labelError]}
+      >
+        {chrome.label}
+        {chrome.changed !== undefined && (
+          <Text testID={chrome.changed.testId} style={styles.changed}>
+            {` ${t?.("kumiko.form.changed") ?? ""}`}
+          </Text>
+        )}
+      </Text>
+    </View>
   );
 }
 
@@ -91,14 +97,7 @@ export function FieldRow({
   const styles = useThemedStyles(fieldRowStyles);
   return (
     <View style={styles.row}>
-      {leading === null || leading === undefined ? (
-        <FieldRowLabel chrome={chrome} onPress={onLabelPress} />
-      ) : (
-        <View style={styles.labelWithSymbol}>
-          {leading}
-          <FieldRowLabel chrome={chrome} onPress={onLabelPress} />
-        </View>
-      )}
+      <FieldRowLabel chrome={chrome} leading={leading} onPress={onLabelPress} />
       <View style={styles.value}>{children}</View>
     </View>
   );

@@ -165,6 +165,22 @@ describe("NativeField with a field symbol", () => {
     await userEvent.click(label);
     expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Name" }));
   });
+
+  test("the name has no percentage width limit of its own, only the box around symbol and name has", () => {
+    render(
+      <SystemControlsContext.Provider value={{ Symbol: StubSymbol }}>
+        <NativeField id="name" label="Name">
+          <NativeInput kind="text" id="name" name="name" icon="building" value="" onChange={noop} />
+        </NativeField>
+      </SystemControlsContext.Provider>,
+    );
+    const label = screen.getByText("Name");
+    expect(getComputedStyle(label).maxWidth).not.toMatch(/%/);
+    const box = label.parentElement;
+    expect(box).not.toBeNull();
+    expect(box?.contains(screen.getByTestId("field-symbol"))).toBe(true);
+    expect(getComputedStyle(box as HTMLElement).maxWidth).toMatch(/%/);
+  });
 });
 
 describe("NativeField notes, errors and groups", () => {

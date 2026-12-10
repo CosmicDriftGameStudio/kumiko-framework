@@ -19,6 +19,7 @@ import {
   statusToneOf,
   timeText,
 } from "./data-table-text.ts";
+import { useEmbeddedRows } from "./embedded-rows-context.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { useReportGap } from "./placeholders.tsx";
 import { offeredActions } from "./row-actions.ts";
@@ -74,6 +75,7 @@ const rowStyles = createThemedStyles((colors) => {
     titleText: { flexShrink: 1 },
     meta: { fontSize: 14, color: colors.mutedForeground, ...font },
     trailing: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 8 },
+    paragraph: { fontSize: 15, color: colors.foreground, paddingTop: 4, paddingRight: 8, ...font },
     time: { fontSize: 13, marginLeft: "auto", color: colors.mutedForeground, ...font },
     // M3 list items end 16dp before the card edge; iOS has its chevron there.
     timeAndroid: { marginRight: 16 },
@@ -210,7 +212,11 @@ function RowText({
         : text(col),
   });
   // One subtitle line like the system apps: every meta line is folded into it and cut off at the edge.
-  const metaColumns = cardMetaLines(roles.meta.filter((col) => col !== roles.time)).flat();
+  const embedded = useEmbeddedRows();
+  const lineColumns = cardMetaLines(roles.meta.filter((col) => col !== roles.time)).flat();
+  const isParagraph = (col: ListColumnViewModel): boolean => embedded && col.multiline === true;
+  const metaColumns = lineColumns.filter((col) => !isParagraph(col));
+  const paragraphs = lineColumns.filter(isParagraph).filter((col) => text(col) !== "");
   // The card's lead sentence and leading image are not drawn
   const statusPart =
     roles.status === undefined ? [] : [{ key: roles.status.field, text: text(roles.status) }];
@@ -227,6 +233,11 @@ function RowText({
         )}
       </View>
       <MetaLine parts={[...statusPart, ...metaColumns.map(metaPart)]} />
+      {paragraphs.map((col) => (
+        <Text key={col.field} style={styles.paragraph}>
+          {text(col)}
+        </Text>
+      ))}
     </View>
   );
 }

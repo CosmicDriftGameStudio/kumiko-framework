@@ -16,9 +16,12 @@ import type { DataTableProps } from "../primitives.tsx";
 import { useCollapsingTitle } from "./collapsing-title.tsx";
 import type { Translate } from "./data-table-text.ts";
 import { useInsetList } from "./detail-section-context.ts";
+import { EmbeddedRows } from "./embedded-rows.tsx";
+import { useEmbeddedRows } from "./embedded-rows-context.ts";
 import { EmptyStateLayout } from "./empty-state.tsx";
 import { FAB_CLEARANCE } from "./fab.tsx";
 import type { HeaderButtonSpec, HeaderSelectionSpec } from "./header-bridge.ts";
+import { isRenderedNode } from "./layout-helpers.tsx";
 import { CardSlice, rowEdgeOf } from "./list-card.tsx";
 import { hasListControls, ListChipFacets, ListControlButtons, ListGaps } from "./list-controls.tsx";
 import { isChipFacet } from "./list-controls-model.ts";
@@ -599,6 +602,34 @@ function toolbarPlanOf(args: {
 
 // Table-only props the native list does not draw are reported by ListGaps, not dropped silently.
 export function NativeDataTable(props: DataTableProps): ReactNode {
+  return useEmbeddedRows() ? (
+    <EmbeddedDataTable props={props} />
+  ) : (
+    <StandaloneDataTable {...props} />
+  );
+}
+
+function EmbeddedDataTable({ props }: { readonly props: DataTableProps }): ReactNode {
+  const { toolbarTitle, toolbarStart, toolbarEnd } = props;
+  const controls = hasListControls(props, []);
+  const hasToolbar =
+    controls || [toolbarTitle, toolbarStart, toolbarEnd].some((node) => isRenderedNode(node));
+  const toolbar = hasToolbar ? (
+    <ListToolbar
+      title={toolbarTitle}
+      start={toolbarStart}
+      end={
+        <>
+          {toolbarEnd}
+          <ListControlButtons props={props} menuActions={[]} />
+        </>
+      }
+    />
+  ) : undefined;
+  return <EmbeddedRows props={props} toolbar={toolbar} footer={<ListFooter props={props} />} />;
+}
+
+function StandaloneDataTable(props: DataTableProps): ReactNode {
   const styles = useThemedStyles(tableStyles);
   const t = useTranslation();
   // A swiped row is gone from the list at once, so a list left with none shows its empty state while the delete waits.
