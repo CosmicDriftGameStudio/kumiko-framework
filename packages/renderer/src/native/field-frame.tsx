@@ -10,7 +10,6 @@ import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 // Icon width plus the row gap: where a resting label starts beside the icon.
-const LEADING_ICON_INSET = FIELD_FONT_SIZE + 8;
 
 const frameStyles = createThemedStyles((colors) =>
   StyleSheet.create({
@@ -39,6 +38,7 @@ type FrameProps = {
   readonly children: ReactNode;
 };
 
+// Only for a bare box: in a form just some fields have a symbol, so the field names would not line up.
 function LeadingIcon({ icon }: { readonly icon: FieldIconKey | undefined }): ReactNode {
   return icon === undefined ? null : <ControlSymbol name={icon} size={FIELD_FONT_SIZE} />;
 }
@@ -56,7 +56,6 @@ function OutlinedFrame({
   disabled,
   multiline,
   filled,
-  icon,
   prefix,
   suffix,
   trailing,
@@ -72,10 +71,8 @@ function OutlinedFrame({
       disabled={disabled}
       multiline={multiline}
       floatsAlways={prefix !== undefined}
-      restInset={icon === undefined ? 0 : LEADING_ICON_INSET}
       onPress={onLabelPress}
     >
-      <LeadingIcon icon={icon} />
       {prefix === undefined ? null : <Text style={styles.addon}>{prefix}</Text>}
       {children}
       {suffix === undefined ? null : <Text style={styles.addon}>{suffix}</Text>}
@@ -105,7 +102,6 @@ function RowOrBoxFrame({
         {chrome.shape === "area" ? (
           children
         ) : (
-          // No symbol here: only some fields have one, so the names of a card would not line up.
           <FieldRow chrome={chrome} onLabelPress={onLabelPress}>
             {prefix === undefined ? null : <Text style={styles.addon}>{prefix}</Text>}
             {children}

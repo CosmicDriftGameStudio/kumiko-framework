@@ -108,8 +108,6 @@ type OutlinedFieldProps = {
   readonly active?: boolean | undefined;
   /** A prefix in front of the text leaves no room for a resting label. */
   readonly floatsAlways?: boolean | undefined;
-  /** Width of a leading icon; the resting label starts after it and slides to the edge when it floats. */
-  readonly restInset?: number | undefined;
   readonly onPress?: (() => void) | undefined;
   readonly pressRef?: RefObject<HostInstance | null> | undefined;
   readonly pressProps?: Omit<PressableProps, "style" | "children" | "onPress" | "disabled">;
@@ -135,13 +133,11 @@ function OutlinedLabel({
   floated,
   progress,
   color,
-  restInset,
 }: {
   readonly chrome: FieldChrome;
   readonly floated: boolean;
   readonly progress: Animated.Value;
   readonly color: string;
-  readonly restInset: number;
 }): ReactNode {
   const styles = useThemedStyles(outlinedStyles);
   return (
@@ -157,10 +153,6 @@ function OutlinedLabel({
           fontSize: progress.interpolate({
             inputRange: [0, 1],
             outputRange: [FIELD_FONT_SIZE, LABEL_FLOATED_SIZE],
-          }),
-          left: progress.interpolate({
-            inputRange: [0, 1],
-            outputRange: [LABEL_SIDE + restInset, LABEL_SIDE],
           }),
           top: progress.interpolate({
             inputRange: [0, 1],
@@ -183,7 +175,6 @@ export function AndroidOutlinedField({
   multiline,
   active,
   floatsAlways,
-  restInset = 0,
   onPress,
   pressRef,
   pressProps,
@@ -220,13 +211,7 @@ export function AndroidOutlinedField({
   const body = (
     <>
       <View style={styles.content}>{children}</View>
-      <OutlinedLabel
-        chrome={chrome}
-        floated={floated}
-        progress={progress}
-        color={labelColor}
-        restInset={restInset}
-      />
+      <OutlinedLabel chrome={chrome} floated={floated} progress={progress} color={labelColor} />
     </>
   );
   return (

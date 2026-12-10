@@ -100,7 +100,7 @@ describe("Android outlined fields", () => {
     expect(outlineColor("title")).toBe(hexRgb(COLORS.borderStrong));
   });
 
-  test("a field with an icon rests its label inside beside the icon and floats it like any other", async () => {
+  test("a field with an icon rests its label at the same place as one without and floats it like any other", async () => {
     render(
       <NativeField id="plain" label="Hausnummer">
         <NativeInput kind="text" id="plain" name="plain" value="" onChange={noop} />
@@ -115,7 +115,7 @@ describe("Android outlined fields", () => {
     expect(labelSize("named")).toBe("16px");
     expect(labelSize("plain")).toBe("16px");
     const leftOf = (id: string): number => Number.parseFloat(getComputedStyle(labelOf(id)).left);
-    expect(leftOf("named")).toBeGreaterThan(leftOf("plain"));
+    expect(leftOf("named")).toBe(leftOf("plain"));
     await userEvent.click(screen.getByRole("textbox", { name: "Name" }));
     await waitFor(() => expect(labelSize("named")).toBe("12px"));
     expect(labelOf("named").textContent).toBe("Name");

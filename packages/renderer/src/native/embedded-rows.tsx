@@ -12,7 +12,8 @@ import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 const embeddedStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
   return StyleSheet.create({
-    root: { gap: 8 },
+    // The floating label of an outlined field below reaches over its top edge.
+    root: { gap: 8, marginBottom: 8 },
     card: {
       backgroundColor: colors.card,
       borderRadius: radiusScale(colors.radius).xl + 6,
