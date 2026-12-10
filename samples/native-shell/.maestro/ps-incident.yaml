@@ -11,13 +11,15 @@ appId: rocks.kumiko.nativeshell
 - runFlow:
     file: open-menu-item.yaml
     env:
-      ITEM: ".*Offene Vorfälle.*"
+      ITEM: ".*Alle offenen Vorfälle.*"
 - extendedWaitUntil:
     visible: ".*Langsame API-Antworten.*"
     timeout: 15000
 - takeScreenshot: 60-offene-vorfaelle
 # Holding a row opens the system menu with the row's actions; a tap outside closes it.
-- longPressOn: ".*Langsame API-Antworten.*"
+# The row text is a label inside the pressable, so the hold is aimed at the row itself.
+- longPressOn:
+    id: "row-.*-open"
 - waitForAnimationToEnd
 - assertVisible: Update posten
 - takeScreenshot: 61-zeile-halten
@@ -65,6 +67,8 @@ appId: rocks.kumiko.nativeshell
 - inputText: ${output.incidentTitle}
 - tapOn: Beschreibung
 - inputText: Anmeldung dauert bis zu 20 Sekunden.
+# The multiline description keeps the keyboard up and it covers the picker row below it.
+- hideKeyboard
 # The picker is a page inside the same sheet, not a second sheet on top.
 - tapOn: Betroffene Komponenten
 - waitForAnimationToEnd
@@ -133,10 +137,12 @@ appId: rocks.kumiko.nativeshell
 - takeScreenshot: 71-offene-liste-nach-beheben
 - tapOn:
     point: 9%,9%
-- runFlow:
-    file: open-menu-item.yaml
-    env:
-      ITEM: ".*Vorfall-Historie.*"
+# The entry sits far down the menu; the tap has to wait until the scroll momentum has settled.
+- scrollUntilVisible:
+    element: ".*Vorfall-Historie.*"
+    timeout: 20000
+- waitForAnimationToEnd
+- tapOn: ".*Vorfall-Historie.*"
 - extendedWaitUntil:
     visible: ".*${output.incidentTitle}.*"
     timeout: 15000

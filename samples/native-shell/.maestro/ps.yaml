@@ -28,7 +28,7 @@ appId: rocks.kumiko.nativeshell
 - runFlow:
     file: open-menu-item.yaml
     env:
-      ITEM: ".*Offene Vorfälle.*"
+      ITEM: ".*Alle offenen Vorfälle.*"
 - takeScreenshot: 06-offene-vorfaelle
 - tapOn: ".*Langsame API-Antworten.*"
 - waitForAnimationToEnd
