@@ -12,4 +12,12 @@ describe("page look and large title", () => {
     expect(merged.headerShadowVisible).toBe(false);
     expect(merged.contentStyle).toEqual({ backgroundColor: "#f2f2f7" });
   });
+
+  test("a title too long for a phone is set smaller, a short one keeps the system size", () => {
+    expect(largeTitleOptions("Dienstleistungsverträge").headerLargeTitleStyle).toEqual({
+      fontSize: 28,
+      fontWeight: "bold",
+    });
+    expect(largeTitleOptions("Offene Vorfälle")).not.toHaveProperty("headerLargeTitleStyle");
+  });
 });

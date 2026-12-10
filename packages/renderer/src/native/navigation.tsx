@@ -360,7 +360,8 @@ export function NativeNavigation({
                 name="screen"
                 initialParams={paramsOf(initialRoute)}
                 options={({ route, navigation }) => ({
-                  ...(largeTitleFor?.(routeOf(route.params)) === true && largeTitleOptions()),
+                  ...(largeTitleFor?.(routeOf(route.params)) === true &&
+                    largeTitleOptions(titleFor(routeOf(route.params)))),
                   ...stackEntryOptions({
                     title: titleFor(routeOf(route.params)),
                     asSheet: presentationFor?.(routeOf(route.params)) === "sheet",

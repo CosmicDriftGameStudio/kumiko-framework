@@ -99,14 +99,14 @@ function RowOrBoxFrame({
   const styles = useThemedStyles(frameStyles);
   const box = useThemedStyles(fieldBoxStyles);
   const chrome = useFieldChrome();
-  const leadingIcon = <LeadingIcon icon={icon} />;
   if (chrome?.shape === "line" || chrome?.shape === "area") {
     return (
       <View style={disabled === true ? box.boxDim : undefined}>
         {chrome.shape === "area" ? (
           children
         ) : (
-          <FieldRow chrome={chrome} onLabelPress={onLabelPress} leading={leadingIcon}>
+          // No symbol here: only some fields have one, so the names of a card would not line up.
+          <FieldRow chrome={chrome} onLabelPress={onLabelPress}>
             {prefix === undefined ? null : <Text style={styles.addon}>{prefix}</Text>}
             {children}
             {suffix === undefined ? null : <Text style={styles.addon}>{suffix}</Text>}
@@ -127,7 +127,7 @@ function RowOrBoxFrame({
         disabled === true ? box.boxDim : undefined,
       ]}
     >
-      {leadingIcon}
+      <LeadingIcon icon={icon} />
       {prefix === undefined ? null : <Text style={styles.addon}>{prefix}</Text>}
       {children}
       {suffix === undefined ? null : <Text style={styles.addon}>{suffix}</Text>}

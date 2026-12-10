@@ -118,7 +118,7 @@ function firstFontFamily(stack: string | undefined): string | undefined {
   return GENERIC_FAMILIES.has(first.toLowerCase()) ? undefined : first;
 }
 
-function relativeLuminance(color: string): number | undefined {
+export function relativeLuminance(color: string): number | undefined {
   const channels = channelsOf(color);
   if (channels === undefined) return undefined;
   const [red = 0, green = 0, blue = 0] = channels.map((channel) => {
@@ -128,7 +128,7 @@ function relativeLuminance(color: string): number | undefined {
   return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
 }
 
-function contrastRatio(first: number, second: number): number {
+export function contrastRatio(first: number, second: number): number {
   return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
 }
 

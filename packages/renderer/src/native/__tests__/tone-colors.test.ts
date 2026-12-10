@@ -2,8 +2,9 @@ import { describe, expect, test } from "bun:test";
 import type { ToastIntent } from "../../headless/contracts/index.ts";
 import type { BannerProps, ProgressTone } from "../../primitives.tsx";
 import type { StatusBadgeOptionTone } from "../../status-tone.ts";
+import { contrastRatio, relativeLuminance } from "../app-theme.ts";
 import { COLORS, DARK_COLORS } from "../palette.ts";
-import { type NativeToneName, TONE_FIELDS, toneColors } from "../tone-colors.ts";
+import { type NativeToneName, TONE_FIELDS, toneCardFill, toneColors } from "../tone-colors.ts";
 
 // Record types make the lists exhaustive: a tone added to a contract fails the typecheck here.
 const BADGE_TONES: Record<StatusBadgeOptionTone, true> = {
@@ -72,4 +73,15 @@ describe("toneColors", () => {
     expect(toneColors(DARK_COLORS, "bad").surface).toBe(DARK_COLORS.statusBadSurface);
     expect(toneColors(COLORS, "warning")).toEqual(toneColors(COLORS, "warn"));
   });
+});
+
+describe("toneCardFill", () => {
+  test.each(["ok", "warn", "negative"] as const)(
+    "small white text is readable on a %s card",
+    (tone) => {
+      const fill = relativeLuminance(toneCardFill(tone));
+      if (fill === undefined) throw new Error("not a hex color");
+      expect(contrastRatio(fill, 1)).toBeGreaterThanOrEqual(4.5);
+    },
+  );
 });

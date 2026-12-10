@@ -175,7 +175,7 @@ type OptionsTarget = {
 /** Control of one stack entry's header: options are set when the look changes, handlers stay current in a ref. */
 export function useHeaderBridge(
   navigation: OptionsTarget,
-  extras: () => NativeStackNavigationOptions,
+  extras: (title: string) => NativeStackNavigationOptions,
   title = "",
 ): ScreenHeaderControl & { readonly collapsing: CollapsingControl } {
   const theme = useNativeTheme();
@@ -282,7 +282,7 @@ export function useHeaderBridge(
       setSpec,
       setExtraButtons,
       enableLargeTitle: () => {
-        navigation.setOptions(extras());
+        navigation.setOptions(extras(titleRef.current));
         if (!collapseState.current.active) return;
         shownSignature.current = "";
         show();

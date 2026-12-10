@@ -26,7 +26,7 @@ detail: Android list rows keep end padding and filter chips sit on the page with
 feature: renderer
 type: fix
 title: Native list rows offer their actions on both platforms
-detail: iOS lists no longer show a floating create button under the bottom search; New stays in the navigation bar. Android rows with actions get a trailing more-actions button that opens the row menu, while long press keeps starting selection. Chart range buttons apply month windows like the web, and iOS field symbols sit before the label. A list inside a native form is drawn as a card of rows with its multi-line columns shown in full, instead of a nested virtualized list.
+detail: iOS lists no longer show a floating create button under the bottom search; New stays in the navigation bar. Android rows with actions get a trailing more-actions button that opens the row menu, while long press keeps starting selection. Chart range buttons apply month windows like the web, and iOS form rows draw no field symbols, so their names line up. Long large titles are set smaller instead of being cut off, and the start page's status card keeps readable text in dark mode. A list inside a native form is drawn as a card of rows with its multi-line columns shown in full, instead of a nested virtualized list.
 -->
 
 <!-- kumiko-changes

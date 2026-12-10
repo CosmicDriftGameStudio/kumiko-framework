@@ -98,6 +98,16 @@ describe("a list inside a plain scroll view", () => {
     expect(isSingleLine(screen.getByText(/Update: Anmeldung/))).toBe(true);
   });
 
+  test("the text of a row that opens nothing ends before the card edge", () => {
+    render(
+      <EmbeddedRowsContext value>
+        <NativeDataTable {...props} />
+      </EmbeddedRowsContext>,
+    );
+    const body = screen.getByText(LONG_BODY).parentElement;
+    expect(getComputedStyle(body as HTMLElement).paddingRight).toBe("16px");
+  });
+
   test("an empty list shows just its text", () => {
     render(
       <EmbeddedRowsContext value>

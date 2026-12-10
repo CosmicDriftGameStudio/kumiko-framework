@@ -23,10 +23,10 @@ export function RowDetailScreen({
 }): ReactNode {
   const detail = rowDetails.get(route.params.detailKey);
   const title = detail?.title;
-  const header = useHeaderBridge(navigation, largeTitleOptions);
+  const header = useHeaderBridge(navigation, largeTitleOptions, title);
   // Like a list screen: the large title is switched on after the screen is up, which is when the system shows it.
   useEffect(() => {
-    if (title !== undefined) navigation.setOptions({ title, ...largeTitleOptions() });
+    if (title !== undefined) navigation.setOptions({ title, ...largeTitleOptions(title) });
   }, [navigation, title]);
   if (detail === undefined) return null;
   // An action that navigated has left this page on its own; only one that stayed puts it back.

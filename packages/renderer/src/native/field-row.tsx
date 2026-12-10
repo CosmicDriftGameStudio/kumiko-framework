@@ -51,19 +51,15 @@ export function useFieldChrome(): FieldChrome | undefined {
 
 export function FieldRowLabel({
   chrome,
-  leading,
   onPress,
 }: {
   readonly chrome: FieldChrome;
-  /** Symbol before the name, as in the iOS Settings rows. */
-  readonly leading?: ReactNode;
   readonly onPress?: (() => void) | undefined;
 }): ReactNode {
   const styles = useThemedStyles(fieldRowStyles);
   const t = useOptionalTranslation();
   return (
     <View style={styles.labelBox}>
-      {leading}
       <Text
         nativeID={chrome.labelId}
         onPress={onPress}
@@ -84,12 +80,9 @@ export function FieldRowLabel({
 export function FieldRow({
   chrome,
   onLabelPress,
-  leading,
   children,
 }: {
   readonly chrome: FieldChrome;
-  /** Symbol before the name, as in the iOS Settings rows. */
-  readonly leading?: ReactNode;
   /** A tap on the name acts on the control, like a system form row. */
   readonly onLabelPress?: (() => void) | undefined;
   readonly children: ReactNode;
@@ -97,7 +90,7 @@ export function FieldRow({
   const styles = useThemedStyles(fieldRowStyles);
   return (
     <View style={styles.row}>
-      <FieldRowLabel chrome={chrome} leading={leading} onPress={onLabelPress} />
+      <FieldRowLabel chrome={chrome} onPress={onLabelPress} />
       <View style={styles.value}>{children}</View>
     </View>
   );

@@ -106,7 +106,7 @@ describe("on Android", () => {
     expect(screen.queryByText(CHEVRON)).toBeNull();
   });
 
-  test("the date at the end of a row keeps 16 dp from the card edge on Android only", () => {
+  test("the date at the end of a row keeps 16 dp from the card edge", () => {
     const oldDay = new Intl.DateTimeFormat(undefined, { dateStyle: "short" }).format(
       Date.parse("2020-01-05T10:00:00Z"),
     );
@@ -122,7 +122,8 @@ describe("on Android", () => {
         }}
       />,
     );
-    expect(getComputedStyle(screen.getByText(oldDay)).marginRight).toBe("16px");
+    const body = screen.getByText(oldDay).parentElement?.parentElement;
+    expect(getComputedStyle(body as HTMLElement).paddingRight).toBe("16px");
   });
 
   test("filter chips stand on the page background, the selected one tonal with a check", () => {

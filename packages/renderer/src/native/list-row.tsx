@@ -75,10 +75,10 @@ const rowStyles = createThemedStyles((colors) => {
     titleText: { flexShrink: 1 },
     meta: { fontSize: 14, color: colors.mutedForeground, ...font },
     trailing: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 8 },
-    paragraph: { fontSize: 15, color: colors.foreground, paddingTop: 4, paddingRight: 8, ...font },
+    paragraph: { fontSize: 15, color: colors.foreground, paddingTop: 4, ...font },
     time: { fontSize: 13, marginLeft: "auto", color: colors.mutedForeground, ...font },
-    // M3 list items end 16dp before the card edge; iOS has its chevron there.
-    timeAndroid: { marginRight: 16 },
+    // Rows end before the edge of the card; a row that opens something ends with its chevron on iOS.
+    bodyAtEdge: { paddingRight: ROW_INSET },
     toggle: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
     toggleText: { fontSize: 12, color: colors.mutedForeground, ...font },
     rule: {
@@ -192,12 +192,14 @@ function RowText({
   locale,
   hasTile,
   time,
+  atEdge,
 }: {
   readonly columns: readonly ListColumnViewModel[];
   readonly row: ListRowViewModel;
   readonly locale: string | undefined;
   readonly hasTile: boolean;
   readonly time: string;
+  readonly atEdge: boolean;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
   const t = useTranslation();
@@ -221,16 +223,18 @@ function RowText({
   const statusPart =
     roles.status === undefined ? [] : [{ key: roles.status.field, text: text(roles.status) }];
   return (
-    <View style={[styles.body, hasTile ? undefined : styles.bodyBare]}>
+    <View
+      style={[
+        styles.body,
+        hasTile ? undefined : styles.bodyBare,
+        atEdge ? styles.bodyAtEdge : undefined,
+      ]}
+    >
       <View style={styles.titleLine}>
         <Text numberOfLines={1} style={[styles.title, styles.titleText]}>
           {text(roles.title)}
         </Text>
-        {time === "" ? null : (
-          <Text style={[styles.time, Platform.OS === "android" ? styles.timeAndroid : undefined]}>
-            {time}
-          </Text>
-        )}
+        {time === "" ? null : <Text style={styles.time}>{time}</Text>}
       </View>
       <MetaLine parts={[...statusPart, ...metaColumns.map(metaPart)]} />
       {paragraphs.map((col) => (
@@ -321,6 +325,7 @@ function RowContent({
   const t = useTranslation();
   const roles = cardColumnRoles(props.columns);
   const time = roles.time === undefined ? "" : timeText(row, roles.time, locale, t, Date.now());
+  const hasChevron = opens && Platform.OS !== "android";
   return (
     <>
       {tile.initials !== "" && !checked ? (
@@ -328,8 +333,15 @@ function RowContent({
       ) : tile.drawn ? (
         <StatusTile tone={tile.tone} checked={checked} />
       ) : null}
-      <RowText columns={props.columns} row={row} locale={locale} hasTile={tile.drawn} time={time} />
-      {opens && Platform.OS !== "android" ? (
+      <RowText
+        columns={props.columns}
+        row={row}
+        locale={locale}
+        hasTile={tile.drawn}
+        time={time}
+        atEdge={!hasChevron}
+      />
+      {hasChevron ? (
         <View style={styles.trailing}>
           <ControlSymbol name="chevron-right" size={20} />
         </View>

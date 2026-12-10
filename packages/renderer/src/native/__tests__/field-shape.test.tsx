@@ -151,7 +151,7 @@ describe("NativeField as a grouped row", () => {
 });
 
 describe("NativeField with a field symbol", () => {
-  test("the symbol stands before the name, and a tap on the name still focuses the line", async () => {
+  test("a row draws no symbol, so all names of a card line up, and a tap on the name focuses the line", async () => {
     render(
       <SystemControlsContext.Provider value={{ Symbol: StubSymbol }}>
         <NativeField id="name" label="Name">
@@ -159,14 +159,13 @@ describe("NativeField with a field symbol", () => {
         </NativeField>
       </SystemControlsContext.Provider>,
     );
-    const symbol = screen.getByTestId("field-symbol");
     const label = screen.getByText("Name");
-    expect(symbol.compareDocumentPosition(label) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByTestId("field-symbol")).toBeNull();
     await userEvent.click(label);
     expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Name" }));
   });
 
-  test("the name has no percentage width limit of its own, only the box around symbol and name has", () => {
+  test("the name has no percentage width limit of its own, only the box around it has", () => {
     render(
       <SystemControlsContext.Provider value={{ Symbol: StubSymbol }}>
         <NativeField id="name" label="Name">
@@ -178,7 +177,6 @@ describe("NativeField with a field symbol", () => {
     expect(getComputedStyle(label).maxWidth).not.toMatch(/%/);
     const box = label.parentElement;
     expect(box).not.toBeNull();
-    expect(box?.contains(screen.getByTestId("field-symbol"))).toBe(true);
     expect(getComputedStyle(box as HTMLElement).maxWidth).toMatch(/%/);
   });
 });
