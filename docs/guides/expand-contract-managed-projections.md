@@ -96,7 +96,7 @@ mid-replay, and the shadow-swap mechanism keeps the cutover to a short
 
 `kumiko-schema generate` refuses a single diff that drops and adds columns on an entity table while the entity's `eventVersion` is not higher than in the last `snapshot.json`: a rebuild skips payload keys that are no longer fields, so a rename without an `eventMigrations` step would lose every historical value. Do the rename in one release by raising `eventVersion` with a step that maps the old field to the new one, or split it as above. An unrelated drop and add go into two migrations. A pure drop is accepted, because the values stay in the events.
 
-A rename in an `eventMigrations` step must not target a pii field: that is a boot error, because the step would move a plaintext value onto a field the framework encrypts. Add a new pii field and copy the value over in a separate step or write handler instead.
+A rename of a pii field must not happen in a migration, because the ciphertext is bound to the field name and a migration cannot re-seal it: every old value would become unreadable. The boot checks only the declarative form of `r.defineEvent` migrations (`rename: { old: "new" }` naming a `piiFields` entry is a boot error). The `eventMigrations` of an entity are plain functions, so nothing checks them: there it is a rule for you. A step must pass `pii` and `encrypted` fields through under the same key and never rename or derive from them. To change a pii field, add a new pii field and let a write handler or data job re-encrypt the value into it.
 
 ## Scope limit
 

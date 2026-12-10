@@ -15,7 +15,8 @@
  * Files under a `migrations/` directory also fail on a write to an event-store table
  * (`kumiko_events`, `kumiko_snapshots`, `kumiko_archived_streams`) and on RLS-weakening DDL
  * (`DISABLE` / `NO FORCE ROW LEVEL SECURITY`, `DROP POLICY`) that the same file does not undo:
- * migrations run as the table owner, so neither the runtime lock nor RLS stops them.
+ * migrations run as the table owner, so neither the runtime lock nor RLS stops them. DML on
+ * `read_*` / `kumiko_*` tables has its own guard (guard-migration-dml.ts).
  *
  * Usage:
  *   bun guards/guard-rls-session-settings.ts
@@ -205,7 +206,7 @@ function quotedSpanEnd(sql: string, from: number): number | undefined {
 
 type SqlStatement = { readonly text: string; readonly line: number };
 
-function numberedStatements(sql: string): SqlStatement[] {
+export function numberedStatements(sql: string): SqlStatement[] {
   let line = 1;
   return sqlStatements(sql).map((text) => {
     const startLine = line + countNewlines(text.slice(0, text.length - text.trimStart().length));
@@ -224,11 +225,11 @@ export function findSqlSessionSettings(sql: string, rel: string) {
   return found;
 }
 
-const MIGRATION_PATH_RE = /(^|\/)migrations\//;
+export const MIGRATION_PATH_RE = /(^|\/)migrations\//;
 // Optional schema prefix and identifier quotes around a table or policy name.
 const NAME = String.raw`(?:"?\w+"?\.)?"?(\w+)"?`;
 const STORE_TABLE = String.raw`(?:"?\w+"?\.)?"?(?:kumiko_events|kumiko_snapshots|kumiko_archived_streams)"?(?![\w$])`;
-const STORE_WRITE_RES = [
+export const STORE_WRITE_RES = [
   new RegExp(String.raw`\bINSERT\s+INTO\s+(?:ONLY\s+)?${STORE_TABLE}`, "i"),
   new RegExp(String.raw`\bMERGE\s+INTO\s+(?:ONLY\s+)?${STORE_TABLE}`, "i"),
   new RegExp(String.raw`\bUPDATE\s+(?:ONLY\s+)?${STORE_TABLE}`, "i"),
@@ -323,7 +324,7 @@ function countNewlines(text: string): number {
   return text.split("\n").length - 1;
 }
 
-function sqlFilesOf(rootDir: string): string[] {
+export function sqlFilesOf(rootDir: string): string[] {
   // skip: in-memory roots of guard tests have no directory
   if (!existsSync(rootDir)) return [];
   return [...new Glob("**/*.sql").scanSync({ cwd: rootDir })].filter(

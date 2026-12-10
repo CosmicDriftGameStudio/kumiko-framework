@@ -42,6 +42,7 @@ import { guard as ignoreTagReason } from "./guard-ignore-tag-reason";
 import { guard as importExtensions } from "./guard-import-extensions";
 import { guard as internalSubpathImports } from "./guard-internal-subpath-imports";
 import { guard as libTestCoverage } from "./guard-lib-test-coverage";
+import { guard as migrationDml } from "./guard-migration-dml";
 import { guard as noLogicInViews } from "./guard-no-logic-in-views";
 import { guard as rlsSessionSettings } from "./guard-rls-session-settings";
 import { guard as screenConventions } from "./guard-screen-conventions";
@@ -63,6 +64,7 @@ export const GUARDS = [
   crossFeatureImports,
   internalSubpathImports,
   rlsSessionSettings,
+  migrationDml,
   fakeTests,
   noLogicInViews,
   i18nKeys,

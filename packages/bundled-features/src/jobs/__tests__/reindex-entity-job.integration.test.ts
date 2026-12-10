@@ -322,8 +322,10 @@ describe("reindexEntityJob under a server statement_timeout", () => {
       "SELECT current_database() AS db_name",
     );
     const dbName = String(dbNameRows[0]?.db_name);
+    const dbUrl = new URL(testDatabaseUrl());
+    dbUrl.pathname = `/${dbName}`;
     const capped = createDbConnection({
-      url: testDatabaseUrl().replace(/\/[^/]+$/, `/${dbName}`),
+      url: dbUrl.toString(),
       maxConnections: 2,
       statementTimeoutMs: STATEMENT_TIMEOUT_MS,
     });

@@ -7,12 +7,15 @@ evidence: "kumiko-framework#3530; pipeline/event-retention.ts (pruneEvents), bun
 # Measuring and reclaiming `kumiko_events` bloat
 
 When `kumiko_events` is much larger than the data it holds, the file carries dead space from
-deleted rows. This runbook measures that, gives the space back and shows how to limit growth. It never deletes rows itself: only
-`pruneEvents` removes events, called by the audit feature's retention job
-(`audit:job:escape-hatch-retention`), by an app's own retention jobs and by
+deleted rows. This runbook measures that, gives the space back and shows how to limit growth. It never deletes rows itself.
+Events leave the log in two ways only. `pruneEvents` removes them by age, called by the audit
+feature's retention job (`audit:job:escape-hatch-retention`), by an app's own retention jobs and by
 `kumiko events prune --aggregate-types <a,b> [--older-than <days>] [--apply]` (default 30
-days and a dry run; only `--apply` deletes). The production bundle's `events prune` takes the same
-`--aggregate-types` and `--apply` but removes whole aggregate types, not events by age.
+days and a dry run; only `--apply` deletes). The whole-type removal (`aggregate-type-removal.ts`)
+deletes every event of the named aggregate types, plus their snapshots, archived-stream marks and
+dead letters, and wipes the projections fed by them; the production bundle's `events prune` takes the
+same `--aggregate-types` and `--apply` but runs this removal, not the age-bound prune. Archiving a
+stream does not delete its events.
 
 ## 1. Measure (read-only)
 

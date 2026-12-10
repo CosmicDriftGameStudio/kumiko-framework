@@ -115,6 +115,24 @@ describe("unused-ignore-tags", () => {
     expect(unusedResult(results)?.outcome?.violations).toHaveLength(0);
   });
 
+  test("a run limited to some guards leaves the markers of the guards that did not run alone", () => {
+    const otherGuard: AstGuard = {
+      name: "other",
+      ignoreTag: "kumiko-lint-ignore other-slug",
+      scan: SOURCE_SPEC,
+      run: () => ({ violations: [] }),
+    };
+    const sources = {
+      "/repo/src/a.ts":
+        "// kumiko-lint-ignore other-slug a reason with several words\nexport const x = 1;\n",
+    };
+
+    expect(unusedResult(runWith([demoGuard], sources))?.outcome?.violations).toHaveLength(0);
+    expect(
+      unusedResult(runWith([demoGuard, otherGuard], sources))?.outcome?.violations,
+    ).toHaveLength(1);
+  });
+
   test("a placeholder marker in a doc comment is skipped", () => {
     const results = runWith([demoGuard], {
       "/repo/src/a.ts":

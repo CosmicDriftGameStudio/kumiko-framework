@@ -8,7 +8,9 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   asRawClient,
   buildEntityTable,
+  createDbConnection,
   createEventStoreExecutor,
+  createSystemDbView,
   createTenantDb,
   type DbConnection,
   integer,
@@ -19,14 +21,17 @@ import {
   uuid,
 } from "@cosmicdrift/kumiko-framework/db";
 import {
+  bridgeStub,
   createEntity,
   createRegistry,
   createTextField,
   defineApply,
   defineFeature,
   defineMspApply,
+  type JobContext,
   type ProjectionDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { createTenantDb as createInternalTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { createJobRunner, type JobRunner } from "@cosmicdrift/kumiko-framework/jobs";
 import {
   enqueueProjectionRebuild,
@@ -37,7 +42,7 @@ import {
   createProjectionStateTable,
 } from "@cosmicdrift/kumiko-framework/pipeline";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { waitFor } from "@cosmicdrift/kumiko-testing/helpers";
+import { testDatabaseUrl, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   createTestDb,
   createTestRedis,
@@ -48,6 +53,7 @@ import {
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { createJobsFeature } from "../feature.ts";
+import { projectionRebuildJob } from "../handlers/projection-rebuild.job.ts";
 import { createJobRunLogger } from "../job-run-logger.ts";
 import { jobRunLogsTable, jobRunsTable } from "../job-run-table.ts";
 
@@ -92,13 +98,59 @@ const itemNamesTable = pgTable("read_rebuild_msp_names", {
   name: text("name").notNull(),
 });
 
+const slowCountsTable = pgTable("read_rebuild_slow_counts", {
+  groupId: uuid("group_id").primaryKey(),
+  tenantId: uuid("tenant_id").notNull(),
+  itemCount: integer("item_count").notNull().default(0),
+});
+const slowNamesTable = pgTable("read_rebuild_slow_names", {
+  id: uuid("id").primaryKey(),
+  tenantId: uuid("tenant_id").notNull(),
+  name: text("name").notNull(),
+});
+
+const APPLY_SLEEP_SECONDS = 0.4;
+const SERVER_STATEMENT_TIMEOUT_MS = 150;
+
 const PROJECTION = "rebuildtest:projection:rebuild-counts";
+const SLOW_PROJECTION = "rebuildtest:projection:rebuild-slow-counts";
+const SLOW_MSP_PROJECTION = "rebuildtest:projection:rebuild-slow-names";
 const MSP_PROJECTION = "rebuildtest:projection:rebuild-item-names";
 const GROUP = "00000000-0000-4000-8000-000000000001";
 
 const appFeature = defineFeature("rebuildtest", (r) => {
   r.entity(itemEntity);
   r.projection(countsProjection);
+  // Every apply is one statement longer than the pool's statement_timeout in the job test below.
+  r.projection({
+    name: "rebuild-slow-counts",
+    source: "rebuild-item",
+    table: slowCountsTable,
+    apply: {
+      "rebuild-item.created": defineApply<{ groupId: string }>(async (event, tx) => {
+        await asRawClient(tx).unsafe(`SELECT pg_sleep(${APPLY_SLEEP_SECONDS})`);
+        await asRawClient(tx).unsafe(
+          `INSERT INTO "read_rebuild_slow_counts" (group_id, tenant_id, item_count) VALUES ($1::uuid, $2::uuid, 1)
+           ON CONFLICT (group_id) DO UPDATE SET item_count = read_rebuild_slow_counts.item_count + 1`,
+          [event.payload.groupId, event.tenantId],
+        );
+      }),
+    },
+  });
+  r.multiStreamProjection({
+    name: "rebuild-slow-names",
+    table: slowNamesTable,
+    apply: {
+      "rebuild-item.created": defineMspApply<{ name: string }>(async (event, tx) => {
+        await asRawClient(tx).unsafe(`SELECT pg_sleep(${APPLY_SLEEP_SECONDS})`);
+        await asRawClient(tx).unsafe(
+          `INSERT INTO "read_rebuild_slow_names" (id, tenant_id, name) VALUES ($1::uuid, $2::uuid, $3)
+           ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name`,
+          [event.aggregateId, event.tenantId, event.payload.name],
+        );
+      }),
+    },
+  });
   r.multiStreamProjection({
     name: "rebuild-item-names",
     table: itemNamesTable,
@@ -134,6 +186,8 @@ beforeAll(async () => {
   await unsafePushTables(db, {
     readRebuildCounts: countsTable,
     readRebuildMspNames: itemNamesTable,
+    readRebuildSlowCounts: slowCountsTable,
+    readRebuildSlowNames: slowNamesTable,
     jobRunsTable,
     jobRunLogsTable,
   });
@@ -241,5 +295,76 @@ describe("projection-rebuild job (jobs feature composed)", () => {
     expect(outcome.result.eventsProcessed).toBeGreaterThan(0);
     const names = (await selectMany<{ name: string }>(db, itemNamesTable)).map((r) => r.name);
     expect(names).toContain("msp-inline");
+  });
+});
+
+const noopLogger: JobContext["obs"]["log"] = {
+  info() {},
+  warn() {},
+  error() {},
+  debug() {},
+  child() {
+    return noopLogger;
+  },
+};
+
+describe("projection-rebuild job under a server statement_timeout", () => {
+  async function runJobOnCappedPool(projection: string): Promise<void> {
+    const dbUrl = new URL(testDatabaseUrl());
+    dbUrl.pathname = `/${testDb.dbName}`;
+    const capped = createDbConnection({
+      url: dbUrl.toString(),
+      maxConnections: 2,
+      statementTimeoutMs: SERVER_STATEMENT_TIMEOUT_MS,
+    });
+    try {
+      const ctx: JobContext = {
+        db: createTenantDb({ db: capped.db, tenantId: admin.tenantId }),
+        registry,
+        systemUser: admin,
+        systemDb: createSystemDbView(
+          createInternalTenantDb({
+            db: capped.db,
+            tenantId: admin.tenantId,
+            mode: "system",
+            reason: "test runs the global projection rebuild job on a pool with a server timeout",
+            grants: {
+              unsafeRaw: {
+                reason: "test: job context mirrors systemScope() grant",
+                grants: ["unsafeRaw"],
+              },
+              projectionRegistry: registry,
+            },
+          }),
+        ),
+        triggeredBy: null,
+        attempt: 1,
+        finalAttempt: true,
+        defer: (delayMs) => ({ kind: "job-deferral", delayMs }),
+        canDefer: false,
+        ...bridgeStub({ services: {}, log: noopLogger }),
+      };
+      await projectionRebuildJob({ projection }, ctx);
+    } finally {
+      await capped.close();
+    }
+  }
+
+  test("an explicit projection whose replay statements outlast the pool timeout still rebuilds", async () => {
+    await executor.create({ groupId: GROUP, name: "slow-a" }, admin, tdb);
+
+    await runJobOnCappedPool(SLOW_PROJECTION);
+
+    const rows = await selectMany<{ itemCount: number }>(db, slowCountsTable, { groupId: GROUP });
+    expect(rows[0]?.itemCount ?? 0).toBeGreaterThanOrEqual(1);
+  });
+
+  test("a multi-stream projection whose replay statements outlast the pool timeout still rebuilds", async () => {
+    await executor.create({ groupId: GROUP, name: "slow-msp" }, admin, tdb);
+
+    await runJobOnCappedPool(SLOW_MSP_PROJECTION);
+
+    const names = (await selectMany<{ name: string }>(db, slowNamesTable)).map((r) => r.name);
+    expect(names).toContain("slow-msp");
   });
 });

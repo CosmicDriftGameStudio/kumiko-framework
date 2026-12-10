@@ -1,0 +1,139 @@
+#!/usr/bin/env bun
+/**
+ * Guard: SQL migrations do not write `read_*` projection tables or other `kumiko_*` tables.
+ *
+ * A projection is rebuilt from events, so DML (INSERT / UPDATE / DELETE / TRUNCATE) in a migration
+ * is either redundant or silently diverges from the rebuild. Writes to the event-store tables are
+ * the RLS-Session-Settings Guard's `[migration-store-write]` rule and are not counted here.
+ *
+ * Migrations that already ran are pinned by checksum and cannot be edited, so existing hits are
+ * counted per file in `.kumiko-migration-dml-baseline.json` and may not grow. A new migration
+ * either avoids the DML or carries `-- kumiko-lint-ignore migration-dml <reason>` on the
+ * statement's first line or the line above (one statement per marker); marked statements do not
+ * count. A missing baseline file counts as empty, so every hit fails until it is frozen with
+ * `--write-baseline`.
+ *
+ * Usage:
+ *   bun guards/guard-migration-dml.ts
+ * Consumer (via the published `kumiko-guards` CLI):
+ *   kumiko-guards guards --guard="Migration-DML Guard"
+ */
+
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import {
+  ALL_REPO_KINDS,
+  type AstGuard,
+  baselineRatchet,
+  buildSharedProject,
+  filesForGuard,
+  runStandalone,
+  type ScanSpec,
+} from "./_lib/guard-kit";
+import { resolveRepoRoots } from "./_lib/roots";
+import {
+  MIGRATION_PATH_RE,
+  numberedStatements,
+  STORE_WRITE_RES,
+  sqlFilesOf,
+} from "./guard-rls-session-settings";
+
+// The SQL files are read from the repo roots; the scan only keeps this guard in the shared project.
+const SCAN: ScanSpec = {
+  kinds: ALL_REPO_KINDS,
+  scope: "source+tests",
+  extensions: ["ts", "tsx"],
+  frameworkWithin: ["packages/*/src/**", "samples/**"],
+};
+
+const NAME = String.raw`(?:"?\w+"?\.)?"?(\w+)"?`;
+const PROJECTION_TABLE = String.raw`(?:"?\w+"?\.)?"?(?:read_|kumiko_)\w+"?(?![\w$])`;
+const PROJECTION_WRITE_RES = [
+  new RegExp(String.raw`\bINSERT\s+INTO\s+(?:ONLY\s+)?${PROJECTION_TABLE}`, "i"),
+  new RegExp(String.raw`\bMERGE\s+INTO\s+(?:ONLY\s+)?${PROJECTION_TABLE}`, "i"),
+  new RegExp(String.raw`\bUPDATE\s+(?:ONLY\s+)?${PROJECTION_TABLE}`, "i"),
+  new RegExp(String.raw`\bDELETE\s+FROM\s+(?:ONLY\s+)?${PROJECTION_TABLE}`, "i"),
+  new RegExp(
+    String.raw`\bTRUNCATE\s+(?:TABLE\s+)?(?:ONLY\s+)?(?:${NAME}\s*,\s*)*${PROJECTION_TABLE}`,
+    "i",
+  ),
+];
+const MARKER_RE = /(?:^|\s)--\s*kumiko-lint-ignore\s+migration-dml\s+\S/;
+
+function markerLinesOf(sql: string): number[] {
+  return sql.split("\n").flatMap((text, i) => (MARKER_RE.test(text) ? [i + 1] : []));
+}
+
+export function findMigrationDml(sql: string, rel: string): Array<{ line: number }> {
+  if (!MIGRATION_PATH_RE.test(rel)) return [];
+  const unusedMarkers = new Set(markerLinesOf(sql));
+  const found: Array<{ line: number }> = [];
+  for (const { text, line } of numberedStatements(sql)) {
+    if (STORE_WRITE_RES.some((re) => re.test(text))) continue;
+    if (!PROJECTION_WRITE_RES.some((re) => re.test(text))) continue;
+    const marker = [line, line - 1].find((candidate) => unusedMarkers.has(candidate));
+    if (marker !== undefined) {
+      unusedMarkers.delete(marker);
+      continue;
+    }
+    found.push({ line });
+  }
+  return found;
+}
+
+type Hits = { counts: Record<string, number>; firstLine: Record<string, number> };
+
+function collectHits(roots: ReturnType<typeof resolveRepoRoots>): Hits {
+  const hits: Hits = { counts: {}, firstLine: {} };
+  for (const root of roots) {
+    for (const file of sqlFilesOf(root.absPath)) {
+      const found = findMigrationDml(readFileSync(`${root.absPath}/${file}`, "utf8"), file);
+      const first = found[0];
+      if (first === undefined) continue;
+      hits.counts[file] = found.length;
+      hits.firstLine[file] = first.line;
+    }
+  }
+  return hits;
+}
+
+const REMEDIATION =
+  "Let the projection rebuild from events instead; for a deliberate backfill add `-- kumiko-lint-ignore migration-dml <reason>` above the statement. Do not edit a migration that already ran (checksum).";
+
+export function createGuard(args: { readonly baselineFile: string }): AstGuard {
+  const baseline = baselineRatchet({
+    file: args.baselineFile,
+    formatVersion: 1,
+    unit: "migration DML statement(s)",
+  });
+  return {
+    name: "Migration-DML Guard",
+    scan: SCAN,
+    hint: 'after freezing existing migrations once: `kumiko-guards guards --write-baseline --guard="Migration-DML Guard"`; a new migration needs `-- kumiko-lint-ignore migration-dml <reason>` on a deliberate backfill',
+    run: (_files, roots = resolveRepoRoots()) => {
+      const { counts, firstLine } = collectHits(roots);
+      return {
+        violations: baseline.check(counts, REMEDIATION, {
+          formatDriftRemediation: `Run \`kumiko-guards guards --write-baseline --guard="Migration-DML Guard"\` once.`,
+          resolveLine: (file) => firstLine[file] ?? 1,
+        }),
+      };
+    },
+    writeBaseline: (_files, roots = resolveRepoRoots()) => {
+      baseline.write(collectHits(roots).counts);
+    },
+  };
+}
+
+export const guard = createGuard({
+  baselineFile: path.join(process.cwd(), ".kumiko-migration-dml-baseline.json"),
+});
+
+if (import.meta.main) {
+  if (process.argv.slice(2).includes("--write-baseline")) {
+    const project = buildSharedProject([guard]);
+    guard.writeBaseline?.(filesForGuard(project, guard));
+    process.exit(0);
+  }
+  runStandalone(guard);
+}

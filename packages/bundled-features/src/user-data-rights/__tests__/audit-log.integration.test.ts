@@ -22,6 +22,7 @@ import {
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
 import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/index.ts";
+import { deleteMembershipViaEventStore } from "../../tenant/testing.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { USER_STATUS, userEntity, userTable } from "../../user/index.ts";
 import { createUserDataRightsFeature } from "../feature.ts";
@@ -173,6 +174,27 @@ describe("my-audit-log", () => {
     expect(former?.payload).toBeNull();
     expect(former?.createdAt).toBeDefined();
     expect(JSON.stringify(log)).not.toContain("former-tenant-data");
+  });
+
+  test("a membership removed after the event hides that tenant's payload, an active one shows it", async () => {
+    const otherTenant = testTenantId(2);
+    await seedMembership(alice.id, tenantA);
+    await seedMembership(alice.id, otherTenant);
+    await seedEvent(alice.id, tenantA, "user.x", { from: "tenantA" });
+    await seedEvent(alice.id, otherTenant, "user.y", { secret: "other-tenant-data" });
+
+    type Log = { rows: Array<{ type: string; payload: unknown }> };
+    const before = await stack.http.queryOk<Log>(MY_AUDIT, {}, alice);
+    expect(before.rows.find((r) => r.type === "user.y")?.payload).toEqual({
+      secret: "other-tenant-data",
+    });
+
+    await deleteMembershipViaEventStore(stack.db, { userId: alice.id, tenantId: otherTenant });
+
+    const after = await stack.http.queryOk<Log>(MY_AUDIT, {}, alice);
+    expect(after.rows.find((r) => r.type === "user.x")?.payload).toEqual({ from: "tenantA" });
+    expect(after.rows.find((r) => r.type === "user.y")?.payload).toBeNull();
+    expect(JSON.stringify(after)).not.toContain("other-tenant-data");
   });
 
   test("filter by eventType + payload is included", async () => {

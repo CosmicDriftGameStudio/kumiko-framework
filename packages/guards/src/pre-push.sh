@@ -298,6 +298,27 @@ add_step() {
   done
 }
 
+add_standard_guard_steps() {
+  add_guard_step guards kumiko-guards "guards"
+  if has_ui_roots; then
+    add_guard_step ui kumiko-guards "ui"
+  else
+    echo "[pre-push] ui: no uiRoots in kumiko.json, skipped"
+  fi
+  add_guard_step checks kumiko-guards "checks"
+}
+
+run_collected_steps() {
+  RUNNER="$(resolve_script_dir "$0")/run-steps-parallel.ts"
+  if [ ! -f "$RUNNER" ]; then
+    echo "[pre-push] FATAL: run-steps-parallel.ts not found next to the resolved hook — refusing push" >&2
+    exit 1
+  fi
+  STEP_FAIL_PREFIX="$1"
+  eval "set -- $STEP_ARGS"
+  exec bun "$RUNNER" --fail-prefix "$STEP_FAIL_PREFIX" "$@"
+}
+
 # infra#899: no tracked scripts/check-wt.sh — the parent-scoped `bun check`
 # branch below would check the main checkout, not this worktree. Run the
 # worktree's own package.json scripts directly instead (only when nested
@@ -312,11 +333,6 @@ if [ "$(git rev-parse --path-format=absolute --git-dir)" != "$GIT_COMMON_DIR" ] 
     echo "Add a \"test\" script to package.json." >&2
     exit 1
   fi
-  RUNNER="$(resolve_script_dir "$0")/run-steps-parallel.ts"
-  if [ ! -f "$RUNNER" ]; then
-    echo "[pre-push] FATAL: run-steps-parallel.ts not found next to the resolved hook — refusing push" >&2
-    exit 1
-  fi
   # test:dom and test:lib-coverage stay behind test (always declared, see above)
   # in one lane: all are bun test runs over the same repo and must not share the
   # CPU with test.
@@ -329,17 +345,10 @@ if [ "$(git rev-parse --path-format=absolute --git-dir)" != "$GIT_COMMON_DIR" ] 
       echo "[pre-push] $SCRIPT_NAME: no script, skipped"
     fi
   done
-  add_guard_step guards kumiko-guards "guards"
-  if has_ui_roots; then
-    add_guard_step ui kumiko-guards "ui"
-  else
-    echo "[pre-push] ui: no uiRoots in kumiko.json, skipped"
-  fi
-  add_guard_step checks kumiko-guards "checks"
+  add_standard_guard_steps
   add_guard_step comment-lang kumiko-guards "comment-lang --touched --base=origin/main"
   add_guard_step public-exports-changelog kumiko-guards "public-exports-changelog --base=origin/main"
-  eval "set -- $STEP_ARGS"
-  exec bun "$RUNNER" --fail-prefix "[pre-push] worktree check failed:" "$@"
+  run_collected_steps "[pre-push] worktree check failed:"
 fi
 
 if [ -n "$PARENT_DIR" ]; then
@@ -360,5 +369,11 @@ else
     echo "Add a \"test\" script to package.json." >&2
     exit 1
   fi
-  cd "$REPO_ROOT" && bun run test
+  cd "$REPO_ROOT" || exit 1
+  bun run test || exit $?
+  # CI runs the guards in every repo, so a standalone push that declares them must not go green without them.
+  add_standard_guard_steps
+  if [ -n "$STEP_ARGS" ]; then
+    run_collected_steps "[pre-push] guard check failed:"
+  fi
 fi

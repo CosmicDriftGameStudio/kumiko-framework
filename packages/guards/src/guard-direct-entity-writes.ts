@@ -75,15 +75,21 @@ const SCAN: ScanSpec = {
   kinds: ALL_REPO_KINDS,
   scope: "source",
   extensions: ["ts", "tsx"],
-  frameworkWithin: ["packages/*/src/**", "samples/**"],
-  // Prod-boot seeds run in the system scope, whatever the manifest lists as sourceRoots.
-  extraGlobs: ["seeds/**/*.{ts,tsx}"],
+  frameworkWithin: ["packages/*/src/**", "samples/**", "scripts/**", "bin/**", "packages/*/bin/**"],
+  // Prod-boot seeds run in the system scope, whatever the manifest lists as sourceRoots; scripts and bin are operational code.
+  extraGlobs: [
+    "seeds/**/*.{ts,tsx}",
+    "scripts/**/*.{ts,tsx}",
+    "bin/**/*.{ts,tsx}",
+    "packages/*/bin/**/*.{ts,tsx}",
+  ],
 };
 
-// Files that are NOT checked. Tests + testing helpers + the event-store
-// executor itself + dist.
+// Files that are NOT checked. Tests + the testing helpers of the framework packages
+// (`packages/testing`, `packages/<pkg>/src/**/testing(.ts|/)`, only imported by tests) + the
+// event-store executor itself + dist. A `testing/` folder in app code is scanned.
 const EXCLUDE =
-  /(^|\/)(dist|node_modules)\/|__tests__\/|\.test\.tsx?$|\.integration\.tsx?$|\/testing(\.ts|\/)|\/event-store-executor\.ts$|scripts\/guard-direct-entity-writes\.ts$/;
+  /(^|\/)(dist|node_modules)\/|__tests__\/|\.test\.tsx?$|\.integration\.tsx?$|\/packages\/(testing\/|[^/]+\/src\/(.*\/)?testing(\.ts|\/))|\/event-store-executor\.ts$|scripts\/guard-direct-entity-writes\.ts$/;
 
 export function isExcludedFromDirectWriteScan(filePath: string): boolean {
   return EXCLUDE.test(filePath);
@@ -345,6 +351,57 @@ type Violation = {
   kind: "non-tx-receiver" | "tx-outside-apply";
 };
 
+// Registrar verbs whose definition object carries an apply that writes with the event's tx.
+const PROJECTION_REGISTRATION_CALLS: ReadonlySet<string> = new Set([
+  "projection",
+  "multiStreamProjection",
+  "extendEntityProjection",
+]);
+
+function isProjectionRegistrationArgument(call: Node | undefined, argument: Node): boolean {
+  if (!call || !Node.isCallExpression(call)) return false;
+  const callee = call.getExpression();
+  const name = Node.isPropertyAccessExpression(callee) ? callee.getName() : callee.getText();
+  return PROJECTION_REGISTRATION_CALLS.has(name) && call.getArguments().includes(argument);
+}
+
+// `const def = { table, apply }; r.projection(def)`: the definition object is hoisted into a variable.
+function isHoistedProjectionDefinition(declaration: Node | undefined): boolean {
+  if (!declaration || !Node.isVariableDeclaration(declaration)) return false;
+  const name = declaration.getNameNode();
+  if (!Node.isIdentifier(name)) return false;
+  return name
+    .findReferencesAsNodes()
+    .some((reference) => isProjectionRegistrationArgument(reference.getParent(), reference));
+}
+
+// An `apply` is a projection apply only when its object is the definition passed to a projection verb.
+function isProjectionDefinition(definition: Node | undefined): boolean {
+  if (!definition) return false;
+  const wrapped = wrappedExpressionRoot(definition);
+  const parent = wrapped.getParent();
+  return isProjectionRegistrationArgument(parent, wrapped) || isHoistedProjectionDefinition(parent);
+}
+
+function wrappedExpressionRoot(node: Node): Node {
+  let current = node;
+  for (;;) {
+    const parent = current.getParent();
+    if (
+      parent &&
+      (Node.isAsExpression(parent) ||
+        Node.isSatisfiesExpression(parent) ||
+        Node.isParenthesizedExpression(parent) ||
+        Node.isNonNullExpression(parent) ||
+        Node.isTypeAssertion(parent))
+    ) {
+      current = parent;
+    } else {
+      return current;
+    }
+  }
+}
+
 /**
  * A tx receiver is legitimate only inside an inline projection apply —
  * `r.projection({ apply: (event, tx) => ... })` (incl. a nested per-event apply) or `defineApply((event, tx) => ...)` — never a bare `db.transaction(...)`.
@@ -369,15 +426,17 @@ function isInsideProjectionApply(callNode: Node): boolean {
       // Pattern 1+2: PropertyAssignment in Object-Literal
       if (parent.getKind() === SyntaxKind.PropertyAssignment) {
         const propAssign = parent.asKindOrThrow(SyntaxKind.PropertyAssignment);
-        // Direct: { apply: <this fn> }
-        if (propAssign.getName() === "apply") return true;
-        // Nested: { apply: { [EVENT]: <this fn> } }
         const objLit = propAssign.getParent();
+        // Direct: { apply: <this fn> }
+        if (propAssign.getName() === "apply" && isProjectionDefinition(objLit)) return true;
+        // Nested: { apply: { [EVENT]: <this fn> } }
         if (objLit?.getKind() === SyntaxKind.ObjectLiteralExpression) {
           const objParent = objLit.getParent();
           if (objParent?.getKind() === SyntaxKind.PropertyAssignment) {
             const outer = objParent.asKindOrThrow(SyntaxKind.PropertyAssignment);
-            if (outer.getName() === "apply") return true;
+            if (outer.getName() === "apply" && isProjectionDefinition(outer.getParent())) {
+              return true;
+            }
           }
         }
       }
