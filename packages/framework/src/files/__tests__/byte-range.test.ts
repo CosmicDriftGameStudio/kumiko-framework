@@ -77,6 +77,13 @@ describe("parseByteRange", () => {
     expect(parseByteRange("bytes=10-999", 30)).toEqual({ kind: "partial", start: 10, end: 29 });
   });
 
+  test.each(["bytes=abc", "bytes=1-2-3", "bytes=5-2", "bytes=-"])(
+    "the malformed range %s is ignored",
+    (header) => {
+      expect(parseByteRange(header, 30)).toEqual({ kind: "full" });
+    },
+  );
+
   test("a start past the size is unsatisfiable", () => {
     expect(parseByteRange("bytes=30-", 30)).toEqual({ kind: "unsatisfiable" });
   });

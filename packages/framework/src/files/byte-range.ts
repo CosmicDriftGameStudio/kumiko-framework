@@ -11,17 +11,19 @@ export function parseByteRange(header: string | undefined, size: number): ByteRa
   if (header === undefined || !header.startsWith("bytes=")) return { kind: "full" };
   if (header.includes(",")) return { kind: "full" };
   const match = SINGLE_RANGE.exec(header.trim());
-  if (match === null) return { kind: "unsatisfiable" };
+  // RFC 9110 14.2: a malformed range is ignored, only a well-formed one can be unsatisfiable.
+  if (match === null) return { kind: "full" };
   const [, rawStart = "", rawEnd = ""] = match;
-  if (rawStart === "" && rawEnd === "") return { kind: "unsatisfiable" };
+  if (rawStart === "" && rawEnd === "") return { kind: "full" };
   if (rawStart === "") {
     const suffixLength = Number(rawEnd);
     if (suffixLength === 0 || size === 0) return { kind: "unsatisfiable" };
     return { kind: "partial", start: Math.max(0, size - suffixLength), end: size - 1 };
   }
   const start = Number(rawStart);
+  if (rawEnd !== "" && Number(rawEnd) < start) return { kind: "full" };
   const end = rawEnd === "" ? size - 1 : Math.min(Number(rawEnd), size - 1);
-  if (start >= size || start > end) return { kind: "unsatisfiable" };
+  if (start >= size) return { kind: "unsatisfiable" };
   return { kind: "partial", start, end };
 }
 

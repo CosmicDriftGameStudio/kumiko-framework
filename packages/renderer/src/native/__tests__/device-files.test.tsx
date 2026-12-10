@@ -7,6 +7,7 @@ import { cleanup, render, screen, waitFor } from "../../web/__tests__/test-utils
 await import("../test-setup/react-native-web-alias.ts");
 const { NativeInput } = await import("../input.tsx");
 const { NativeFileValueList, NativePhotoGrid } = await import("../file-display.tsx");
+const { NativeToastHost } = await import("../toast.tsx");
 const { NativeFileServerContext } = await import("../file-server.ts");
 const { SystemControlsContext } = await import("../system-controls.ts");
 type Controls = import("../system-controls.ts").NativeSystemControls;
@@ -389,6 +390,25 @@ describe("file display", () => {
       name: "f1.pdf",
       mimeType: "application/pdf",
     });
+  });
+
+  test("a file that fails to open says so", async () => {
+    const user = userEvent.setup();
+    const openFile = async (): Promise<void> => {
+      throw new Error("offline");
+    };
+    render(
+      <NativeToastHost>
+        <Wrapped controls={{ openFile }} server={fakeServer()}>
+          <NativeFileValueList fileIds={["f1"]} />
+        </Wrapped>
+      </NativeToastHost>,
+    );
+    await screen.findByText("f1.pdf");
+    await user.click(screen.getByRole("button", { name: /Download/ }));
+    await screen.findByText("Action failed");
+    // Once in the row, once in the toast.
+    expect(screen.getAllByText("f1.pdf")).toHaveLength(2);
   });
 
   test("without an open binding the names show and nothing is tappable", async () => {

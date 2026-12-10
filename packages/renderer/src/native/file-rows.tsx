@@ -8,6 +8,7 @@ import { fontFamilyStyle } from "./palette.ts";
 import { useSystemControls } from "./system-controls.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
+import { useNativeToast } from "./toast.tsx";
 import { toneFill } from "./tone-colors.ts";
 
 const MIN_TAP_SIZE = 44;
@@ -92,6 +93,8 @@ function useFileOpener(
 ): FileOpener | undefined {
   const fileServer = useNativeFileServer();
   const { openFile } = useSystemControls();
+  const t = useTranslation();
+  const toast = useNativeToast();
   const [isOpening, setIsOpening] = useState(false);
   // A ref, not the state: two taps in the same frame both see the stale state.
   const isOpeningRef = useRef(false);
@@ -108,7 +111,9 @@ function useFileOpener(
       name,
       ...(mimeType !== undefined && { mimeType }),
     })
-      .catch(() => {})
+      .catch(() =>
+        toast({ intent: "error", title: t("kumiko.rowAction.failed"), description: name }),
+      )
       .finally(() => {
         isOpeningRef.current = false;
         setIsOpening(false);

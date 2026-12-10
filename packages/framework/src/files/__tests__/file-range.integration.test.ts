@@ -69,7 +69,7 @@ describe("GET /api/files/:id byte ranges", () => {
     expect(body).toEqual(bytes.slice(start, end + 1));
   });
 
-  test.each(["bytes=100-", "bytes=200-300", "bytes=50-10", "bytes=-0", "bytes=abc"])(
+  test.each(["bytes=100-", "bytes=200-300", "bytes=-0"])(
     "%s: 416 with Content-Range bytes */size",
     async (range) => {
       const res = await download(id, range);
@@ -78,11 +78,14 @@ describe("GET /api/files/:id byte ranges", () => {
     },
   );
 
-  test("multiple ranges are not supported and answer with the full body", async () => {
-    const res = await download(id, "bytes=0-1,5-6");
-    expect(res.status).toBe(200);
-    expect(new Uint8Array(await res.arrayBuffer())).toEqual(bytes);
-  });
+  test.each(["bytes=0-1,5-6", "bytes=50-10", "bytes=abc"])(
+    "%s: multiple or malformed ranges answer with the full body",
+    async (range) => {
+      const res = await download(id, range);
+      expect(res.status).toBe(200);
+      expect(new Uint8Array(await res.arrayBuffer())).toEqual(bytes);
+    },
+  );
 
   test("a range does not bypass the access check", async () => {
     const res = await stack.app.request(`/api/files/${id}`, { headers: { Range: "bytes=0-1" } });

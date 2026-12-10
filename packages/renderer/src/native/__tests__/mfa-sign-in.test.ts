@@ -17,10 +17,10 @@ function reply(
   return { send, calls };
 }
 
-const base = { serverUrl: "http://srv", challengeToken: "c-1", code: " 123456 " };
+const base = { serverUrl: "http://srv", challengeToken: "c-1", code: " 123 456 " };
 
 describe("verifyMfaCode", () => {
-  test("posts challenge and trimmed code without cookies and returns the session", async () => {
+  test("posts challenge and the code without spaces without cookies and returns the session", async () => {
     const { send, calls } = reply(200, {
       isSuccess: true,
       token: "t-1",
@@ -44,6 +44,7 @@ describe("verifyMfaCode", () => {
     ["invalid_totp_code", "wrong-code"],
     ["invalid_recovery_code", "wrong-code"],
     ["invalid_email_code", "wrong-code"],
+    ["invalid_body", "wrong-code"],
     ["email_code_expired", "challenge-expired"],
     ["invalid_challenge_token", "challenge-expired"],
     ["too_many_attempts", "too-many-attempts"],

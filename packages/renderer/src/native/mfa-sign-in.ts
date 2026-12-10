@@ -45,6 +45,8 @@ function failureOfReason(reason: string | undefined): MfaVerifyFailure {
     case "invalid_totp_code":
     case "invalid_recovery_code":
     case "invalid_email_code":
+    // The server refuses a code of the wrong length before it checks it.
+    case "invalid_body":
       return { kind: "wrong-code" };
     case "email_code_expired":
     case "invalid_challenge_token":
@@ -75,7 +77,10 @@ export async function verifyMfaCode(options: {
         accept: "application/json",
         ...(options.locale !== undefined && { [LOCALE_HEADER_NAME]: options.locale }),
       },
-      body: JSON.stringify({ challengeToken: options.challengeToken, code: options.code.trim() }),
+      body: JSON.stringify({
+        challengeToken: options.challengeToken,
+        code: options.code.replace(/\s+/g, ""),
+      }),
     });
     if (response.status === 429) {
       const retryAfterSeconds = retryAfterSecondsOf(response);
