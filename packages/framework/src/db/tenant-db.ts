@@ -556,7 +556,13 @@ function createTenantDbReads(
   checks: TenantDbChecks,
 ): Pick<
   TenantDb,
-  "selectMany" | "fetchOne" | "count" | "advisoryXactLock" | "databaseNow" | "aggregate"
+  | "selectMany"
+  | "fetchOne"
+  | "count"
+  | "advisoryXactLock"
+  | "advisoryXactLockByKey"
+  | "databaseNow"
+  | "aggregate"
 > {
   const { db, tenantId, withDbSpan } = scope;
   const { readWhere } = checks;
@@ -585,6 +591,10 @@ function createTenantDbReads(
 
     advisoryXactLock(namespace: number, key: string): Promise<void> {
       return acquireNamespacedAdvisoryLock(db, namespace, `${tenantId}:${key}`);
+    },
+
+    advisoryXactLockByKey(namespace: number, key: string): Promise<void> {
+      return acquireNamespacedAdvisoryLock(db, namespace, key);
     },
 
     databaseNow(): Promise<Date> {

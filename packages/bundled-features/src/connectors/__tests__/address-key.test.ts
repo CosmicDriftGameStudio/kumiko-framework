@@ -2,8 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { pairingAddressDisplay, pairingAddressKey } from "../address-key.ts";
 
 describe("pairingAddressKey", () => {
-  test("keeps an IPv4 address and a non-IP value as they are", () => {
-    expect(pairingAddressKey("203.0.113.7")).toBe("203.0.113.7");
+  test("cuts an IPv4 address to its /24, keeps loopback and a non-IP value", () => {
+    expect(pairingAddressKey("203.0.113.7")).toBe("203.0.113.0/24");
+    expect(pairingAddressKey("127.0.0.1")).toBe("127.0.0.1");
     expect(pairingAddressKey("unknown")).toBe("unknown");
   });
 
@@ -30,8 +31,8 @@ describe("pairingAddressKey", () => {
   });
 
   test("treats an IPv4-mapped IPv6 address as the IPv4 address", () => {
-    expect(pairingAddressKey("::ffff:203.0.113.7")).toBe("203.0.113.7");
-    expect(pairingAddressKey("::ffff:cb00:7107")).toBe("203.0.113.7");
+    expect(pairingAddressKey("::ffff:203.0.113.7")).toBe("203.0.113.0/24");
+    expect(pairingAddressKey("::ffff:cb00:7107")).toBe("203.0.113.0/24");
   });
 
   test("ignores a zone id", () => {

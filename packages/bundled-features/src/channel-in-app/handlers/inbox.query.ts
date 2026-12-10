@@ -2,6 +2,7 @@ import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
 import { parseStoredNotificationData, targetOfNotificationData } from "../in-app-target.ts";
+import { decryptStoredText } from "../message-pii.ts";
 import { inAppMessagesTable } from "../tables.ts";
 
 const SERIAL_ID_PATTERN = /^\d{1,15}$/;
@@ -44,11 +45,17 @@ export const inboxQuery = defineQueryHandler({
       ownMessages,
     );
 
-    const rows = page.map((row) => {
-      const storedData = row["data"];
-      const data = parseStoredNotificationData(typeof storedData === "string" ? storedData : null);
-      return { ...row, target: targetOfNotificationData(data) };
-    });
+    const rows = await Promise.all(
+      page.map(async (row) => {
+        const [title, body, storedData] = await Promise.all([
+          decryptStoredText("title", row["title"]),
+          decryptStoredText("body", row["body"]),
+          decryptStoredText("data", row["data"]),
+        ]);
+        const data = parseStoredNotificationData(storedData);
+        return { ...row, title, body, data: storedData, target: targetOfNotificationData(data) };
+      }),
+    );
     return { rows, nextCursor, total: totalRow?.value ?? 0 };
   },
 });

@@ -98,6 +98,37 @@ describe("TenantDb.advisoryXactLock", () => {
   });
 });
 
+describe("TenantDb.advisoryXactLockByKey", () => {
+  test("locks the verbatim key regardless of the handle's tenant", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let signalAcquired: () => void = () => {};
+    const acquired = new Promise<void>((resolve) => {
+      signalAcquired = resolve;
+    });
+
+    const holder = transaction(testDb.db, async (tx) => {
+      await createTenantDb({ db: tx, tenantId: tenantB }).advisoryXactLockByKey(
+        NAMESPACE,
+        `${tenantA}:${KEY}`,
+      );
+      signalAcquired();
+      await gate;
+    });
+
+    await acquired;
+    // A tenant-A handle's own-tenant lock on KEY collides with the key taken from tenant B's handle.
+    expect(await isHeldByAnotherTransaction(tenantA)).toBe(true);
+    expect(await isHeldByAnotherTransaction(tenantB)).toBe(false);
+
+    release();
+    await holder;
+    expect(await isHeldByAnotherTransaction(tenantA)).toBe(false);
+  });
+});
+
 async function waitForAdvisoryWaiter(): Promise<void> {
   await waitFor(async () => {
     const rows = await asRawClient(testDb.db).unsafe(

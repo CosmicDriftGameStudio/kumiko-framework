@@ -55,6 +55,7 @@ const GRANT_SIGNALS: Readonly<Record<EscapeHatchGrant, (text: string) => boolean
     /\bunsafeRaw(AllTenants)?\(/.test(text) ||
     /\.read\.find(?:One|Many)\([^)]*\bunsafeAllTenants\b/.test(text),
   crossTenantReads: (text) => text.includes("crossTenantReads"),
+  streamArchive: (text) => /\bevents\.(archive|restore)\(/.test(text),
 };
 
 type EscapeHatchProperty = PropertyAssignment | ShorthandPropertyAssignment;

@@ -1,0 +1,69 @@
+import { describe, expect, test } from "bun:test";
+import * as z from "zod";
+import { defineFeature } from "../../engine/define-feature.ts";
+import {
+  eventSchemaFingerprintsOf,
+  findUnversionedEventSchemaChanges,
+} from "../event-schema-fingerprint.ts";
+import { generateMigration, snapshotFromMetas } from "../migrate-generator.ts";
+
+function featureWithPayload(payload: z.ZodType) {
+  return defineFeature("fp", (r) => {
+    r.defineEvent("thing-happened", payload, { piiFields: "none" });
+  });
+}
+
+const EVENT = "fp:event:thing-happened";
+
+function fingerprintsFor(payload: z.ZodType) {
+  return eventSchemaFingerprintsOf([featureWithPayload(payload)]);
+}
+
+describe("event schema fingerprints", () => {
+  test("the same schema yields the same fingerprint, labels do not count", () => {
+    const base = fingerprintsFor(z.object({ id: z.string() }));
+    expect(fingerprintsFor(z.object({ id: z.string() }))).toEqual(base);
+    expect(fingerprintsFor(z.object({ id: z.string().describe("the id") }))).toEqual(base);
+  });
+
+  test("a changed schema at the same version is reported", () => {
+    const recorded = fingerprintsFor(z.object({ id: z.string() }));
+    const changed = fingerprintsFor(z.object({ id: z.string(), note: z.string().optional() }));
+    expect(findUnversionedEventSchemaChanges(recorded, changed)).toEqual([
+      { eventName: EVENT, version: 1 },
+    ]);
+  });
+
+  test("a changed schema with a raised version, a new event, or no recorded fingerprints passes", () => {
+    const recorded = fingerprintsFor(z.object({ id: z.string() }));
+    const changed = fingerprintsFor(z.object({ id: z.number() }));
+    const entry = changed[EVENT];
+    if (entry === undefined) throw new Error("expected a fingerprint");
+    expect(
+      findUnversionedEventSchemaChanges(recorded, { [EVENT]: { ...entry, version: 2 } }),
+    ).toEqual([]);
+    expect(findUnversionedEventSchemaChanges({}, changed)).toEqual([]);
+    expect(findUnversionedEventSchemaChanges(undefined, changed)).toEqual([]);
+  });
+
+  test("generateMigration records fingerprints and flags an unversioned change against the snapshot", () => {
+    const first = generateMigration({
+      metas: [],
+      prevSnapshot: null,
+      name: "init",
+      sequenceNumber: 1,
+      eventSchemas: fingerprintsFor(z.object({ id: z.string() })),
+    });
+    expect(first.snapshot.eventSchemas).toBeDefined();
+    expect(first.unversionedEventSchemaChanges).toEqual([]);
+
+    const second = generateMigration({
+      metas: [],
+      prevSnapshot: snapshotFromMetas([], { eventSchemas: first.snapshot.eventSchemas }),
+      name: "next",
+      sequenceNumber: 2,
+      eventSchemas: fingerprintsFor(z.object({ id: z.string(), count: z.number() })),
+    });
+    expect(second.unversionedEventSchemaChanges).toEqual([{ eventName: EVENT, version: 1 }]);
+  });
+});

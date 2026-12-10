@@ -227,7 +227,7 @@ describe("event-store-executor — sensitive fields", () => {
     expect(result.data.event.payload["apiToken"]).toBeUndefined();
   });
 
-  test("update event carries ciphertext in changes and in previous for the changed keys", async () => {
+  test("update event carries ciphertext in changes; previous holds changed plain keys but no sensitive one", async () => {
     const created = await crud.create(
       { email: "u@test.de", passwordHash: "old-hash", apiToken: "old-tok" },
       adminUser,
@@ -255,10 +255,9 @@ describe("event-store-executor — sensitive fields", () => {
     expect(event.payload.changes.email).toBe("u2@test.de");
     expect(event.payload.changes.passwordHash).toBeDefined();
     expect(event.payload.changes.passwordHash).not.toBe("new-hash");
-    // Previous: the old values of the changed keys only — email plaintext, passwordHash ciphertext.
+    // Previous: the old value of the changed plain key only; the replaced secret does not survive.
     expect(event.payload.previous.email).toBe("u@test.de");
-    expect(event.payload.previous.passwordHash).toBeDefined();
-    expect(event.payload.previous.passwordHash).not.toBe("old-hash");
+    expect(event.payload.previous).not.toHaveProperty("passwordHash");
     expect(event.payload.previous).not.toHaveProperty("apiToken");
 
     // Caller-facing event echo stays stripped.
@@ -338,7 +337,7 @@ describe("event-store-executor — sensitive fields", () => {
     expect(event.payload.previous).toMatchObject({ id: created.data.id });
   });
 
-  test("restore event carries ciphertext in previous", async () => {
+  test("restore event keeps the row in previous but drops sensitive fields", async () => {
     const created = await crud.create(
       { email: "r@test.de", passwordHash: "pw", apiToken: "tk" },
       adminUser,
@@ -355,10 +354,8 @@ describe("event-store-executor — sensitive fields", () => {
     const event = await lastEvent<SensitivePrevious>();
     expect(event.type).toBe("esExecSensitive.restored");
     expect(event.payload.previous.email).toBe("r@test.de");
-    expect(event.payload.previous.passwordHash).toBeDefined();
-    expect(event.payload.previous.passwordHash).not.toBe("pw");
-    expect(event.payload.previous.apiToken).toBeDefined();
-    expect(event.payload.previous.apiToken).not.toBe("tk");
+    expect(event.payload.previous).not.toHaveProperty("passwordHash");
+    expect(event.payload.previous).not.toHaveProperty("apiToken");
   });
 });
 

@@ -126,6 +126,7 @@ Each declared escape hatch also decides the Postgres scope:
 | `escapeHatch: { reason, grants: ["crossTenantReads"] }` → `ctx.crossTenantReads` | system, with the reason | every tenant, through `selectMany`, `fetchOne` and `count` | none |
 | `escapeHatch: { reason, grants: ["unsafeRaw"] }` → `ctx.db.unsafeRaw()` | scope of the TenantDb (tenant of the call in tenant mode) | own tenant; system tenant rows only on `systemRowsReadable` tables | own tenant only |
 | same grant → `ctx.db.unsafeRawAllTenants()` | system, with the reason | every tenant | every tenant |
+| `escapeHatch: { reason, grants: ["streamArchive"] }` → `ctx.events.archive` / `restore` | unchanged | none | archives or restores a stream of the own tenant; archive takes `expectedVersion` or `blindArchiveReason`, each use lands in the escape-hatch audit log |
 | `r.systemScope()` → `ctx.systemDb` | system | every tenant | every tenant |
 
 ### Statement path

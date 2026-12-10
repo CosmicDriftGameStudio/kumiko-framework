@@ -1,5 +1,11 @@
-import { handlerFieldLabelKey, handlerTitleKey } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  handlerDescriptionKey,
+  handlerFieldLabelKey,
+  handlerTitleKey,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { CUSTOM_FIELDS_FEATURE_NAME, CustomFieldsHandlers as H } from "./web/constants.ts";
+
+const PERSONAL_DATA_NOTICE = "Do not enter personal data. The values are stored unencrypted.";
 
 const UPDATE_TENANT_FIELD = `${CUSTOM_FIELDS_FEATURE_NAME}:write:update-tenant-field`;
 
@@ -11,6 +17,7 @@ export const CUSTOM_FIELDS_I18N: Readonly<Record<string, { readonly en: string }
   [handlerFieldLabelKey(H.clearCustomField, "entityId")]: { en: "Record" },
   [handlerFieldLabelKey(H.clearCustomField, "fieldKey")]: { en: "Field key" },
 
+  [handlerDescriptionKey(H.defineSystemField)]: { en: PERSONAL_DATA_NOTICE },
   [handlerTitleKey(H.defineSystemField)]: { en: "Define system field" },
   [handlerFieldLabelKey(H.defineSystemField, "entityName")]: { en: "Entity" },
   [handlerFieldLabelKey(H.defineSystemField, "fieldKey")]: { en: "Field key" },
@@ -20,6 +27,7 @@ export const CUSTOM_FIELDS_I18N: Readonly<Record<string, { readonly en: string }
   [handlerFieldLabelKey(H.defineSystemField, "displayOrder")]: { en: "Display order" },
   [handlerFieldLabelKey(H.defineSystemField, "label")]: { en: "Label" },
 
+  [handlerDescriptionKey(H.defineTenantField)]: { en: PERSONAL_DATA_NOTICE },
   [handlerTitleKey(H.defineTenantField)]: { en: "Define custom field" },
   [handlerFieldLabelKey(H.defineTenantField, "entityName")]: { en: "Entity" },
   [handlerFieldLabelKey(H.defineTenantField, "fieldKey")]: { en: "Field key" },
@@ -43,6 +51,7 @@ export const CUSTOM_FIELDS_I18N: Readonly<Record<string, { readonly en: string }
   [handlerFieldLabelKey(H.setCustomField, "fieldKey")]: { en: "Field key" },
   [handlerFieldLabelKey(H.setCustomField, "value")]: { en: "Value" },
 
+  [handlerDescriptionKey(UPDATE_TENANT_FIELD)]: { en: PERSONAL_DATA_NOTICE },
   [handlerTitleKey(UPDATE_TENANT_FIELD)]: { en: "Update custom field" },
   [handlerFieldLabelKey(UPDATE_TENANT_FIELD, "entityName")]: { en: "Entity" },
   [handlerFieldLabelKey(UPDATE_TENANT_FIELD, "fieldKey")]: { en: "Field key" },

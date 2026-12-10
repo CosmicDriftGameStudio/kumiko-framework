@@ -14,6 +14,7 @@ const empty: KumikoDriftReport = {
   missingTables: [],
   missingColumns: [],
   tablesMissingFromSnapshot: [],
+  unversionedEventSchemas: [],
   migrationsDirMissing: false,
 };
 
@@ -115,5 +116,16 @@ describe("formatKumikoDriftReport", () => {
     expect(out).toContain("user_account");
     expect(out).toContain("includeBundled/feature list differs from the boot");
     expect(out).toContain("kumiko schema generate");
+  });
+
+  test("event schema changed without a version bump → names the event and the fix", () => {
+    const out = formatKumikoDriftReport({
+      ...empty,
+      ok: false,
+      unversionedEventSchemas: [{ eventName: "fp:event:thing-happened", version: 1 }],
+    });
+    expect(out).toContain("fp:event:thing-happened");
+    expect(out).toContain("Raise the event version");
+    expect(out).toContain("upcaster");
   });
 });

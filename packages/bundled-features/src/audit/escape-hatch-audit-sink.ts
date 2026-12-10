@@ -16,6 +16,8 @@ const escapeHatchKinds = [
   "identity-switch",
   "unsafe-all-tenants",
   "cross-tenant-read",
+  "stream-archive",
+  "stream-restore",
 ] as const satisfies readonly EscapeHatchKind[];
 
 export const escapeHatchUsedSchema = z.object({

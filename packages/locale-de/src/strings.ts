@@ -3513,6 +3513,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "custom-fields:write:clear-custom-field:field:entityId": "Datensatz",
   "custom-fields:write:clear-custom-field:field:fieldKey": "Feldschlüssel",
   "custom-fields:write:define-system-field:title": "Systemfeld definieren",
+  "custom-fields:write:define-system-field:description":
+    "Keine Personendaten eintragen. Die Werte werden unverschlüsselt gespeichert.",
   "custom-fields:write:define-system-field:field:entityName": "Entität",
   "custom-fields:write:define-system-field:field:fieldKey": "Feldschlüssel",
   "custom-fields:write:define-system-field:field:serializedField": "Felddefinition",
@@ -3521,6 +3523,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "custom-fields:write:define-system-field:field:displayOrder": "Reihenfolge",
   "custom-fields:write:define-system-field:field:label": "Bezeichnung",
   "custom-fields:write:define-tenant-field:title": "Custom-Feld definieren",
+  "custom-fields:write:define-tenant-field:description":
+    "Keine Personendaten eintragen. Die Werte werden unverschlüsselt gespeichert.",
   "custom-fields:write:define-tenant-field:field:entityName": "Entität",
   "custom-fields:write:define-tenant-field:field:fieldKey": "Feldschlüssel",
   "custom-fields:write:define-tenant-field:field:serializedField": "Felddefinition",
@@ -3540,6 +3544,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "custom-fields:write:set-custom-field:field:fieldKey": "Feldschlüssel",
   "custom-fields:write:set-custom-field:field:value": "Wert",
   "custom-fields:write:update-tenant-field:title": "Custom-Feld aktualisieren",
+  "custom-fields:write:update-tenant-field:description":
+    "Keine Personendaten eintragen. Die Werte werden unverschlüsselt gespeichert.",
   "custom-fields:write:update-tenant-field:field:entityName": "Entität",
   "custom-fields:write:update-tenant-field:field:fieldKey": "Feldschlüssel",
   "custom-fields:write:update-tenant-field:field:serializedField": "Felddefinition",

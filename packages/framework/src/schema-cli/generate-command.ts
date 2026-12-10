@@ -1,5 +1,10 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+  describeUnversionedEventSchemaChanges,
+  eventSchemaFingerprintsOf,
+  hasEventSchemaChanges,
+} from "../db/event-schema-fingerprint.ts";
 import { generateMigration, writeSnapshotJson } from "../db/index.ts";
 import {
   assertValidMigrationName,
@@ -18,6 +23,7 @@ import {
   type SchemaCliOut,
   SNAPSHOT_FILENAME,
 } from "./shared.ts";
+import { featureDefinitionsOf } from "./validate-boot-input.ts";
 
 const GENERATE_USAGE = "  Usage: schema generate <name>";
 
@@ -130,7 +136,9 @@ export async function runGenerateCommand(ctx: SchemaCliContext): Promise<number>
   if (schemaMod === undefined) return 1;
   const snapshotPath = join(migrationsDir, SNAPSHOT_FILENAME);
   const prevSnapshot = loadPreviousSnapshot(snapshotPath);
+  const features = featureDefinitionsOf(schemaMod.features);
   const result = generateMigration({
+    ...(features !== undefined && { eventSchemas: eventSchemaFingerprintsOf(features) }),
     metas: schemaMod.entityMetas,
     rowLevelSecurity: schemaMod.rowLevelSecurity,
     prevSnapshot,
@@ -144,6 +152,18 @@ export async function runGenerateCommand(ctx: SchemaCliContext): Promise<number>
     return 1;
   }
 
+  if (result.unversionedEventSchemaChanges.length > 0) {
+    out.err(
+      "  ✗ event payload schemas changed without a raised event version; no migration file written.",
+    );
+    for (const line of describeUnversionedEventSchemaChanges(
+      result.unversionedEventSchemaChanges,
+    )) {
+      out.err(line);
+    }
+    return 1;
+  }
+
   if (result.removedSoftDeletes.length > 0)
     reportRemovedSoftDeletes(out, result.removedSoftDeletes);
 
@@ -152,6 +172,12 @@ export async function runGenerateCommand(ctx: SchemaCliContext): Promise<number>
     if (hasEntityEventVersionChanges(prevSnapshot, result.snapshot)) {
       writeSnapshotJson(snapshotPath, result.snapshot);
       out.log("  Entity eventVersion changed — .snapshot.json updated, commit it.");
+    } else if (
+      prevSnapshot !== null &&
+      hasEventSchemaChanges(prevSnapshot.eventSchemas, result.snapshot.eventSchemas)
+    ) {
+      writeSnapshotJson(snapshotPath, result.snapshot);
+      out.log("  Event schema fingerprints changed — .snapshot.json updated, commit it.");
     }
     return 0;
   }

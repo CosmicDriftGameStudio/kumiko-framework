@@ -20,6 +20,11 @@ import { compareByCodepoint } from "../utils/compare.ts";
 
 import type { ColumnMeta, EntityTableMeta, IndexMeta } from "./entity-table-meta.ts";
 import {
+  type EventSchemaFingerprints,
+  findUnversionedEventSchemaChanges,
+  type UnversionedEventSchemaChange,
+} from "./event-schema-fingerprint.ts";
+import {
   type ColumnChange,
   describeIndexChange,
   type IndexChange,
@@ -58,6 +63,8 @@ export type Snapshot = {
   readonly tables: readonly EntityTableMeta[];
   // Only written with rowLevelSecurity "on"; absent means the app does not use RLS.
   readonly rowLevelSecurity?: Readonly<Record<string, TableRowLevelSecurity>>;
+  // Payload-schema fingerprint per event at its version; absent in snapshots that predate it.
+  readonly eventSchemas?: EventSchemaFingerprints;
 };
 
 function isSnapshot(value: unknown): value is Snapshot {
@@ -67,7 +74,8 @@ function isSnapshot(value: unknown): value is Snapshot {
     (value["generatedAt"] === undefined || typeof value["generatedAt"] === "string") &&
     Array.isArray(value["tables"]) &&
     (value["rowLevelSecurity"] === undefined ||
-      isTableRowLevelSecurityRecord(value["rowLevelSecurity"]))
+      isTableRowLevelSecurityRecord(value["rowLevelSecurity"])) &&
+    (value["eventSchemas"] === undefined || isPlainObject(value["eventSchemas"]))
   );
 }
 
@@ -157,7 +165,10 @@ export function hasEntityEventVersionChanges(prev: Snapshot | null, next: Snapsh
 
 export function snapshotFromMetas(
   metas: readonly EntityTableMeta[],
-  options: { readonly rowLevelSecurity?: RowLevelSecurityMode } = {},
+  options: {
+    readonly rowLevelSecurity?: RowLevelSecurityMode;
+    readonly eventSchemas?: EventSchemaFingerprints;
+  } = {},
 ): Snapshot {
   // Stable ordering by tableName so the snapshot.json diff in PRs is
   // meaningful (table-add isn't a noisy re-sort of everything). Codepoint, not
@@ -172,6 +183,7 @@ export function snapshotFromMetas(
     ...(options.rowLevelSecurity === "on" && {
       rowLevelSecurity: rowLevelSecurityByTable(sorted),
     }),
+    ...(options.eventSchemas !== undefined && { eventSchemas: options.eventSchemas }),
   };
 }
 
@@ -611,6 +623,8 @@ export type GenerateMigrationInput = {
    *  whether a retired framework table still needs its executable drop. */
   readonly priorMigrationsSql?: readonly string[];
   readonly rowLevelSecurity?: RowLevelSecurityMode;
+  /** Fingerprints of the composed events; omitted when the app exports no FEATURES (the previous ones stay). */
+  readonly eventSchemas?: EventSchemaFingerprints;
 };
 
 export type GenerateMigrationOutput = {
@@ -622,6 +636,7 @@ export type GenerateMigrationOutput = {
   readonly rowLevelSecurityChanges: readonly RowLevelSecurityChange[];
   readonly unversionedEntityRenames: readonly UnversionedEntityRename[];
   readonly removedSoftDeletes: readonly string[];
+  readonly unversionedEventSchemaChanges: readonly UnversionedEventSchemaChange[];
 };
 
 // Shared allowlist for migration names — used by the CLI and by
@@ -657,7 +672,11 @@ export function assertUniqueTableNames(metas: readonly EntityTableMeta[]): void 
 export function generateMigration(input: GenerateMigrationInput): GenerateMigrationOutput {
   assertValidMigrationName(input.name);
   assertUniqueTableNames(input.metas);
-  const nextSnapshot = snapshotFromMetas(input.metas, { rowLevelSecurity: input.rowLevelSecurity });
+  const eventSchemas = input.eventSchemas ?? input.prevSnapshot?.eventSchemas;
+  const nextSnapshot = snapshotFromMetas(input.metas, {
+    rowLevelSecurity: input.rowLevelSecurity,
+    eventSchemas,
+  });
   const diff = diffSnapshots(input.prevSnapshot, nextSnapshot);
   const recreatedTables = new Set(
     diff.changedTables.filter(isRecreatedManagedTable).map((td) => td.tableName),
@@ -684,5 +703,9 @@ export function generateMigration(input: GenerateMigrationInput): GenerateMigrat
     rowLevelSecurityChanges,
     unversionedEntityRenames: findUnversionedEntityRenames(input.prevSnapshot, diff),
     removedSoftDeletes: findRemovedSoftDeletes(diff),
+    unversionedEventSchemaChanges:
+      input.eventSchemas === undefined
+        ? []
+        : findUnversionedEventSchemaChanges(input.prevSnapshot?.eventSchemas, input.eventSchemas),
   };
 }

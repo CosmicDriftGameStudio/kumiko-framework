@@ -3514,6 +3514,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "custom-fields:write:clear-custom-field:field:entityId": "Record",
   "custom-fields:write:clear-custom-field:field:fieldKey": "Chiave del campo",
   "custom-fields:write:define-system-field:title": "Definisci campo di sistema",
+  "custom-fields:write:define-system-field:description":
+    "Non inserire dati personali. I valori vengono salvati senza cifratura.",
   "custom-fields:write:define-system-field:field:entityName": "Entità",
   "custom-fields:write:define-system-field:field:fieldKey": "Chiave del campo",
   "custom-fields:write:define-system-field:field:serializedField": "Definizione del campo",
@@ -3522,6 +3524,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "custom-fields:write:define-system-field:field:displayOrder": "Ordine di visualizzazione",
   "custom-fields:write:define-system-field:field:label": "Etichetta",
   "custom-fields:write:define-tenant-field:title": "Definisci campo personalizzato",
+  "custom-fields:write:define-tenant-field:description":
+    "Non inserire dati personali. I valori vengono salvati senza cifratura.",
   "custom-fields:write:define-tenant-field:field:entityName": "Entità",
   "custom-fields:write:define-tenant-field:field:fieldKey": "Chiave del campo",
   "custom-fields:write:define-tenant-field:field:serializedField": "Definizione del campo",
@@ -3541,6 +3545,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "custom-fields:write:set-custom-field:field:fieldKey": "Chiave del campo",
   "custom-fields:write:set-custom-field:field:value": "Valore",
   "custom-fields:write:update-tenant-field:title": "Aggiorna campo personalizzato",
+  "custom-fields:write:update-tenant-field:description":
+    "Non inserire dati personali. I valori vengono salvati senza cifratura.",
   "custom-fields:write:update-tenant-field:field:entityName": "Entità",
   "custom-fields:write:update-tenant-field:field:fieldKey": "Chiave del campo",
   "custom-fields:write:update-tenant-field:field:serializedField": "Definizione del campo",

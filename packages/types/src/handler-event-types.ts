@@ -143,6 +143,12 @@ export type AppendConcurrency =
   | { readonly expectedVersion: number; readonly blindAppendReason?: never }
   | { readonly blindAppendReason: string; readonly expectedVersion?: never };
 
+// Archiving states the same expectation as appending: expectedVersion is checked against the stream in
+// the same transaction; blindArchiveReason says why archiving is valid whatever was appended meanwhile.
+export type ArchiveConcurrency =
+  | { readonly expectedVersion: number; readonly blindArchiveReason?: never }
+  | { readonly blindArchiveReason: string; readonly expectedVersion?: never };
+
 // Args for ctx.events.append — explicit aggregate target, Marten-style.
 // `type` must match a name returned by r.defineEvent in any registered
 // feature; payload is validated against that event's Zod schema before

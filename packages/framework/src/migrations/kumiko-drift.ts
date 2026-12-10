@@ -23,6 +23,12 @@ import { join } from "node:path";
 import { collectTableMetas } from "../db/collect-table-metas.ts";
 import type { DbConnection } from "../db/connection.ts";
 import type { EntityTableMeta } from "../db/entity-table-meta.ts";
+import {
+  describeUnversionedEventSchemaChanges,
+  eventSchemaFingerprintsOf,
+  findUnversionedEventSchemaChanges,
+  type UnversionedEventSchemaChange,
+} from "../db/event-schema-fingerprint.ts";
 import { loadSnapshotJson } from "../db/migrate-generator.ts";
 import { fetchAppliedMigrations, loadMigrationsFromDir } from "../db/migrate-runner.ts";
 import { PRODUCTION_SCHEMA_COMMAND_HINT } from "../db/production-schema-command-hint.ts";
@@ -51,6 +57,8 @@ export type KumikoDriftReport = {
   readonly missingColumns: readonly MissingColumns[];
   /** Tables the booted features declare that the snapshot lacks. */
   readonly tablesMissingFromSnapshot: readonly string[];
+  /** Events whose payload schema changed since the snapshot without a raised version. */
+  readonly unversionedEventSchemas: readonly UnversionedEventSchemaChange[];
 };
 
 export class SchemaDriftError extends Error {
@@ -79,6 +87,7 @@ export async function detectKumikoDrift(
       missingTables: [],
       missingColumns: [],
       tablesMissingFromSnapshot: [],
+      unversionedEventSchemas: [],
     };
   }
   const local = loadMigrationsFromDir(migrationsDir);
@@ -108,7 +117,14 @@ export async function detectKumikoDrift(
   const missingTables: string[] = [];
   const missingColumns: MissingColumns[] = [];
   let tablesMissingFromSnapshot: readonly string[] = [];
+  let unversionedEventSchemas: readonly UnversionedEventSchemaChange[] = [];
   if (snapshot) {
+    if (bootedFeatures !== undefined) {
+      unversionedEventSchemas = findUnversionedEventSchemaChanges(
+        snapshot.eventSchemas,
+        eventSchemaFingerprintsOf(bootedFeatures),
+      );
+    }
     if (bootedFeatures !== undefined) {
       const inSnapshot = new Set(snapshot.tables.map((t) => t.tableName));
       tablesMissingFromSnapshot = collectTableMetas(bootedFeatures)
@@ -142,12 +158,14 @@ export async function detectKumikoDrift(
       checksumMismatches.length === 0 &&
       missingTables.length === 0 &&
       missingColumns.length === 0 &&
-      tablesMissingFromSnapshot.length === 0,
+      tablesMissingFromSnapshot.length === 0 &&
+      unversionedEventSchemas.length === 0,
     pending,
     checksumMismatches,
     missingTables,
     missingColumns,
     tablesMissingFromSnapshot,
+    unversionedEventSchemas,
   };
 }
 
@@ -183,6 +201,9 @@ export function formatKumikoDriftReport(report: KumikoDriftReport): string {
       `  ${report.tablesMissingFromSnapshot.length} booted table(s) missing from the snapshot:`,
     );
     for (const t of report.tablesMissingFromSnapshot) lines.push(`    - ${t}`);
+  }
+  if (report.unversionedEventSchemas.length > 0) {
+    lines.push(...describeUnversionedEventSchemaChanges(report.unversionedEventSchemas));
   }
   return [...lines, "", ...driftRemediationLines(report)].join("\n");
 }

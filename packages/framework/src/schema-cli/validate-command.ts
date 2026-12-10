@@ -1,6 +1,11 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import {
+  describeUnversionedEventSchemaChanges,
+  eventSchemaFingerprintsOf,
+  findUnversionedEventSchemaChanges,
+} from "../db/event-schema-fingerprint.ts";
+import {
   assertRowLevelSecurityTableState,
   createDbConnection,
   generateMigration,
@@ -64,6 +69,34 @@ function checkSchemaDrift(
   );
   out.err(`    tables: ${pendingTables.join(", ")}`);
   out.err("    Fix: `bun kumiko-schema generate <name>`, then commit the migration.");
+  return false;
+}
+
+// Event payload schemas against the fingerprints in .snapshot.json; apps without FEATURES or
+// without recorded fingerprints skip, the next generate records them.
+function checkEventSchemas(
+  out: SchemaCliOut,
+  schemaMod: SchemaMod,
+  prevSnapshot: PreviousSnapshot,
+): boolean {
+  let features: ReturnType<typeof featureDefinitionsOf>;
+  try {
+    features = featureDefinitionsOf(schemaMod.features);
+  } catch {
+    // skip: checkBootValidity reports the malformed FEATURES entry
+    return true;
+  }
+  if (features === undefined || prevSnapshot?.eventSchemas === undefined) return true;
+  const changes = findUnversionedEventSchemaChanges(
+    prevSnapshot.eventSchemas,
+    eventSchemaFingerprintsOf(features),
+  );
+  if (changes.length === 0) {
+    out.log("  ✓ events: payload schemas match their recorded versions");
+    return true;
+  }
+  out.err("  ✗ event schema drift: payload schemas changed without a raised event version.");
+  for (const line of describeUnversionedEventSchemaChanges(changes)) out.err(line);
   return false;
 }
 
@@ -315,7 +348,9 @@ export async function runValidateCommand(ctx: SchemaCliContext): Promise<number>
   }
   const { schemaMod } = loaded;
   const prevSnapshot = loadPreviousSnapshot(join(ctx.migrationsDir, SNAPSHOT_FILENAME));
-  const schemaOk = checkSchemaDrift(humanCtx, schemaMod, prevSnapshot);
+  const schemaOk =
+    checkSchemaDrift(humanCtx, schemaMod, prevSnapshot) &&
+    checkEventSchemas(out, schemaMod, prevSnapshot);
   const boot = checkBootValidity(out, schemaMod);
   const migrationsOk = checkMigrationContentDrift(humanCtx, prevSnapshot);
   const rowLevelSecurityOk = await checkLiveRowLevelSecurity(out, schemaMod);

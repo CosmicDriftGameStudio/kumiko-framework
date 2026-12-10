@@ -118,7 +118,7 @@ async function mark(runId: string, status: string): Promise<void> {
 }
 
 describe("r.extendEntityProjection apply after a rebuild", () => {
-  test("a live consumer behind the swap applies the events a second time over rebuilt rows", async () => {
+  test("a rebuild replays the events and the extension's own consumer delivers them again afterwards; the replayed range ends in the same state", async () => {
     appliedTimes.clear();
     const runA = crypto.randomUUID();
     const runB = crypto.randomUUID();

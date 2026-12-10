@@ -106,6 +106,7 @@ export const ESCAPE_HATCH_GRANTS = [
   "globalWrites",
   "unsafeRaw",
   "crossTenantReads",
+  "streamArchive",
 ] as const;
 
 export type EscapeHatchGrant = (typeof ESCAPE_HATCH_GRANTS)[number];
@@ -544,7 +545,9 @@ export type EscapeHatchKind =
   | "global-write"
   | "identity-switch"
   | "unsafe-all-tenants"
-  | "cross-tenant-read";
+  | "cross-tenant-read"
+  | "stream-archive"
+  | "stream-restore";
 export type EscapeHatchTarget = { readonly id: string; readonly tenantId: TenantId };
 export type EscapeHatchUseEvent = {
   readonly handler: string;
@@ -884,6 +887,7 @@ export type {
   AppendConcurrency,
   AppendEventArgs,
   AppendEventFn,
+  ArchiveConcurrency,
   CamelToKebab,
   DeclarativeEventMigration,
   EventDef,

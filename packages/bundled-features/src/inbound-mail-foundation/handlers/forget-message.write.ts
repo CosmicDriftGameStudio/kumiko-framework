@@ -22,6 +22,10 @@ export function createForgetMessageHandler({ memberRoles, adminRoles }: InboundM
     schema: forgetMessageSchema,
     access: { roles: [...memberRoles] },
     agent: { risk: "high" },
+    escapeHatch: {
+      reason: "Forgetting a mail archives its event stream so the original can no longer be read",
+      grants: ["streamArchive"],
+    },
     description:
       "Permanently removes one imported mail: the read row, the stored original and its attachment files; the mail cannot be restored and a later sync does not import it again. The owner of a personal mailbox or, for a shared one, an admin may call it; a mail of someone else's personal mailbox is reported as not found.",
     handler: async (event, ctx) => {
@@ -54,6 +58,7 @@ export function createForgetMessageHandler({ memberRoles, adminRoles }: InboundM
           ctx.events.archive(id, {
             aggregateType: INBOUND_MESSAGE_AGGREGATE_TYPE,
             reason: FORGET_REASON,
+            blindArchiveReason: "forgetting is final, whatever was appended to the mail meanwhile",
           }),
         deleteBodyObject: files
           ? (bodyRef) => files.refFromFileRef({ storageKey: bodyRef }).delete()
