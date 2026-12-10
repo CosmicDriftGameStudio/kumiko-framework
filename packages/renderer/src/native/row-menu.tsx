@@ -1,8 +1,10 @@
 import { type ReactNode, useContext, useState } from "react";
 import { Modal, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import type { ListRowViewModel } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { DataTableRowAction } from "../primitives.tsx";
+import { AndroidSheetHandle } from "./android-sheet-handle.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { ActionSheetPresenterContext, actionSheetOptions } from "./row-action-sheet.ts";
 import { triggerWithConfirm, useReportRowFailure } from "./row-actions.ts";
@@ -34,7 +36,11 @@ const menuStyles = createThemedStyles((colors) => {
       color: colors.mutedForeground,
       ...font,
     },
+    // Material 3 bottom sheet: 28 top corners, the bottom inset is added at render time.
+    sheetAndroid: { borderTopLeftRadius: 28, borderTopRightRadius: 28 },
     menuItem: { padding: 16 },
+    menuItemWithSymbol: { flexDirection: "row", alignItems: "center", gap: 16 },
+    symbolSlot: { width: 24, alignItems: "center" },
     menuCancel: { padding: 16, marginTop: 8, borderTopWidth: 1, borderTopColor: colors.borderRow },
     menuItemText: { fontSize: 16, color: colors.foreground, ...font },
     danger: { color: colors.destructive },
@@ -59,6 +65,9 @@ export function RowMenu({
   const reportFailure = useReportRowFailure();
   const presentSheet = useContext(ActionSheetPresenterContext);
   const { Menu } = useSystemControls();
+  const bottomInset = useContext(SafeAreaInsetsContext)?.bottom ?? 0;
+  const android = Platform.OS === "android";
+  const anySymbol = android && actions.some((action) => action.icon !== undefined);
   // iOS shows the system action sheet; the drawn menu stays for every other platform.
   const openMenu = (): void => {
     if (Platform.OS !== "ios") {
@@ -104,7 +113,15 @@ export function RowMenu({
       {dots}
       <Modal transparent visible={open} animationType="none" onRequestClose={() => setOpen(false)}>
         <Pressable style={styles.backdrop} onPress={() => setOpen(false)}>
-          <View role="menu" style={styles.sheet}>
+          <View
+            role="menu"
+            style={[
+              styles.sheet,
+              android && styles.sheetAndroid,
+              android && { paddingBottom: 8 + bottomInset },
+            ]}
+          >
+            <AndroidSheetHandle />
             <Text role="heading" style={styles.menuTitle}>
               {title}
             </Text>
@@ -116,25 +133,34 @@ export function RowMenu({
                 accessibilityState={{ disabled: action.isDisabled?.(row) === true }}
                 disabled={action.isDisabled?.(row) === true}
                 testID={`${testId}-action-${action.id}`}
-                style={styles.menuItem}
+                style={[styles.menuItem, anySymbol && styles.menuItemWithSymbol]}
                 onPress={() => {
                   setOpen(false);
                   triggerWithConfirm(action, row, t, reportFailure);
                 }}
               >
+                {anySymbol && (
+                  <View style={styles.symbolSlot}>
+                    {action.icon !== undefined && (
+                      <ControlSymbol name={action.icon} size={24} color={theme.mutedForeground} />
+                    )}
+                  </View>
+                )}
                 <Text style={[styles.menuItemText, action.style === "danger" && styles.danger]}>
                   {action.label}
                 </Text>
               </Pressable>
             ))}
-            <Pressable
-              role="menuitem"
-              testID={`${testId}-cancel`}
-              style={styles.menuCancel}
-              onPress={() => setOpen(false)}
-            >
-              <Text style={styles.menuItemText}>{t("kumiko.actions.cancel")}</Text>
-            </Pressable>
+            {!android && (
+              <Pressable
+                role="menuitem"
+                testID={`${testId}-cancel`}
+                style={styles.menuCancel}
+                onPress={() => setOpen(false)}
+              >
+                <Text style={styles.menuItemText}>{t("kumiko.actions.cancel")}</Text>
+              </Pressable>
+            )}
           </View>
         </Pressable>
       </Modal>

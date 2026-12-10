@@ -28,6 +28,7 @@ import type { SectionProps } from "../primitives.tsx";
 import { RuledRows } from "./layout-helpers.tsx";
 import { fontFamilyStyle } from "./palette.ts";
 import { detailStyles } from "./row-detail.tsx";
+import { androidSectionHeading, sectionHeadingStyle } from "./section-heading.ts";
 import { NativeStatusBadge } from "./status-badge.tsx";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
@@ -46,6 +47,7 @@ const partStyles = createThemedStyles((colors) => {
       color: colors.mutedForeground,
       ...font,
     },
+    groupTitleAndroid: androidSectionHeading(colors),
     stacked: { alignItems: "flex-start", flexDirection: "column", gap: 4 },
     stackedValue: { fontSize: 17, color: colors.foreground, ...font },
     sectionCount: { fontSize: 17, color: colors.mutedForeground, ...font },
@@ -198,7 +200,9 @@ export function FillSection({ children, actions }: SectionProps): ReactNode {
 function GroupTitle({ title }: { readonly title: string | undefined }): ReactNode {
   const styles = useThemedStyles(partStyles);
   if (title === undefined || title === "") return null;
-  return <Text style={styles.groupTitle}>{title}</Text>;
+  return (
+    <Text style={sectionHeadingStyle(styles.groupTitle, styles.groupTitleAndroid)}>{title}</Text>
+  );
 }
 
 export function ValueRow({

@@ -196,7 +196,7 @@ export function AndroidOutlinedField({
   );
   const failed = chrome.hasError || hasError === true;
   const width = highlighted ? OUTLINE_WIDTH_ACTIVE : OUTLINE_WIDTH;
-  let borderColor = colors.borderStrong;
+  let borderColor = colors.mutedForeground;
   if (failed) borderColor = colors.destructive;
   else if (highlighted) borderColor = colors.primary;
   let labelColor = colors.mutedForeground;

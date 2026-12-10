@@ -1,18 +1,9 @@
 import { type ReactNode, useRef, useState } from "react";
-import { TextInput, View } from "react-native";
 import { useLocale, useTranslation } from "../index.ts";
-import { HairlineRule } from "./layout-helpers.tsx";
 import type { NativeSession } from "./native-session.ts";
 import { signIn, signInMessage, withTypedEmail } from "./sign-in.ts";
 import { MfaCodePage, MfaSetupRequiredPage } from "./sign-in-mfa-pages.tsx";
-import {
-  ROW_INSET,
-  SignInFrame,
-  SubmitButton,
-  signInStyles,
-  useCardStyle,
-} from "./sign-in-parts.tsx";
-import { useNativeTheme } from "./theme.tsx";
+import { SignInFields, SignInFrame, SignInTextField, SubmitButton } from "./sign-in-parts.tsx";
 
 type Step =
   | { readonly kind: "password" }
@@ -37,10 +28,8 @@ export function SignInPage({
   readonly sessionExpired?: boolean;
   readonly onSignedIn: (session: NativeSession) => void;
 }): ReactNode {
-  const colors = useNativeTheme();
   const t = useTranslation();
   const locale = useLocale().locale();
-  const card = useCardStyle();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -94,7 +83,6 @@ export function SignInPage({
   if (step.kind === "mfa-setup")
     return <MfaSetupRequiredPage webUrl={webUrl} onRestart={restart} />;
 
-  const inputStyle = [signInStyles.input, { color: colors.foreground }];
   return (
     <SignInFrame
       title={appName ?? t("kumiko.native.signIn.title")}
@@ -105,13 +93,10 @@ export function SignInPage({
       }
       error={error}
     >
-      <View style={card}>
-        <TextInput
+      <SignInFields>
+        <SignInTextField
           testID="login-email"
-          accessibilityLabel={t("kumiko.native.signIn.email")}
-          placeholder={t("kumiko.native.signIn.email")}
-          placeholderTextColor={colors.mutedForeground}
-          style={inputStyle}
+          label={t("kumiko.native.signIn.email")}
           value={email}
           onChangeText={setEmail}
           autoCapitalize="none"
@@ -120,13 +105,9 @@ export function SignInPage({
           textContentType="username"
           autoComplete="email"
         />
-        <HairlineRule inset={ROW_INSET} />
-        <TextInput
+        <SignInTextField
           testID="login-password"
-          accessibilityLabel={t("kumiko.native.signIn.password")}
-          placeholder={t("kumiko.native.signIn.password")}
-          placeholderTextColor={colors.mutedForeground}
-          style={inputStyle}
+          label={t("kumiko.native.signIn.password")}
           value={password}
           onChangeText={setPassword}
           secureTextEntry
@@ -136,7 +117,7 @@ export function SignInPage({
           autoCorrect={false}
           onSubmitEditing={() => void submit()}
         />
-      </View>
+      </SignInFields>
       <SubmitButton
         testId="login-submit"
         label={t("kumiko.native.signIn.submit")}

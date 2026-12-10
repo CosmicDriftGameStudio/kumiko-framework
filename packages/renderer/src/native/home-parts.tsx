@@ -16,6 +16,11 @@ import { WebOnlyScreensContext } from "./custom-screen-web.ts";
 import type { HomeEntry, HomeGroup } from "./home-groups.ts";
 import type { HomeListTarget } from "./home-lists.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import {
+  androidSectionHeading,
+  sectionHeadingStyle,
+  sectionHeadingText,
+} from "./section-heading.ts";
 import { useSystemControls } from "./system-controls.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
@@ -35,6 +40,7 @@ export const homeStyles = createThemedStyles((colors) => {
       paddingBottom: 6,
       ...font,
     },
+    headingAndroid: androidSectionHeading(colors),
     group: {
       marginHorizontal: 16,
       marginTop: 20,
@@ -225,8 +231,13 @@ export function Group({
   return (
     <>
       {title === undefined ? null : (
-        <Text style={[styles.heading, sidebar && styles.sidebarHeading]}>
-          {title.toLocaleUpperCase()}
+        <Text
+          style={[
+            sectionHeadingStyle(styles.heading, styles.headingAndroid),
+            sidebar && styles.sidebarHeading,
+          ]}
+        >
+          {sectionHeadingText(title)}
         </Text>
       )}
       <View

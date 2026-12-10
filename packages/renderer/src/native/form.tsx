@@ -15,6 +15,7 @@ import { ReportGap } from "./placeholders.tsx";
 import { isSameName, ShownNamesContext } from "./redundant-titles.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
 import { useScrollToFirstError } from "./scroll-to-first-error.ts";
+import { androidSectionHeading, sectionHeadingStyle } from "./section-heading.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
@@ -273,6 +274,7 @@ const sectionStyles = createThemedStyles((colors) => {
       color: colors.mutedForeground,
       ...headingFont,
     },
+    titleLabelAndroid: androidSectionHeading(colors),
     subtitle: { fontSize: 13, color: colors.mutedForeground, ...font },
     fields: { gap: Platform.OS === "android" ? 16 : 12 },
     fieldsDestructive: {
@@ -318,7 +320,9 @@ function SectionTitleRow({
         {showTitle && (
           <View role="heading" style={styles.heading}>
             {icon !== undefined && <ControlSymbol name={icon} size={14} />}
-            <Text style={styles.titleLabel}>{title}</Text>
+            <Text style={sectionHeadingStyle(styles.titleLabel, styles.titleLabelAndroid)}>
+              {title}
+            </Text>
           </View>
         )}
         {isRenderedNode(subtitle) && asText(subtitle, styles.subtitle)}

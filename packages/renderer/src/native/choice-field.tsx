@@ -95,10 +95,12 @@ function ChoiceFieldOutlined({
       <Text numberOfLines={1} style={styles.text}>
         {showsPlaceholder ? "" : text}
       </Text>
-      <ControlSymbol
-        name={opensMenu === true ? "chevron-up-down" : "chevron-down"}
-        size={FIELD_FONT_SIZE + 4}
-      />
+      {!blocked && (
+        <ControlSymbol
+          name={opensMenu === true ? "chevron-up-down" : "chevron-down"}
+          size={FIELD_FONT_SIZE + 4}
+        />
+      )}
     </AndroidOutlinedField>
   );
 }

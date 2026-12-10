@@ -1,16 +1,15 @@
 import { type ReactNode, useRef, useState } from "react";
-import { Linking, TextInput, View } from "react-native";
+import { Linking } from "react-native";
 import { useLocale, useTranslation } from "../index.ts";
 import { type MfaVerifyFailure, mfaVerifyMessage, verifyMfaCode } from "./mfa-sign-in.ts";
 import type { NativeSession } from "./native-session.ts";
 import {
   LinkButton,
+  SignInFields,
   SignInFrame,
+  SignInTextField,
   SubmitButton,
-  signInStyles,
-  useCardStyle,
 } from "./sign-in-parts.tsx";
-import { useNativeTheme } from "./theme.tsx";
 
 /** Second step of the login: a code from the authenticator app, or a recovery code. */
 export function MfaCodePage({
@@ -25,10 +24,8 @@ export function MfaCodePage({
   /** Back to the password step, e.g. when the challenge ran out. */
   readonly onRestart: () => void;
 }): ReactNode {
-  const colors = useNativeTheme();
   const t = useTranslation();
   const locale = useLocale().locale();
-  const card = useCardStyle();
   const [code, setCode] = useState("");
   const [recovery, setRecovery] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -61,15 +58,10 @@ export function MfaCodePage({
       }}
       error={failure === undefined ? undefined : mfaVerifyMessage(failure, t)}
     >
-      <View style={card}>
-        <TextInput
+      <SignInFields>
+        <SignInTextField
           testID="mfa-code"
-          accessibilityLabel={t(
-            recovery ? "kumiko.native.mfa.recoveryCode" : "kumiko.native.mfa.code",
-          )}
-          placeholder={t(recovery ? "kumiko.native.mfa.recoveryCode" : "kumiko.native.mfa.code")}
-          placeholderTextColor={colors.mutedForeground}
-          style={[signInStyles.input, { color: colors.foreground }]}
+          label={t(recovery ? "kumiko.native.mfa.recoveryCode" : "kumiko.native.mfa.code")}
           value={code}
           onChangeText={setCode}
           keyboardType={recovery ? "default" : "number-pad"}
@@ -80,7 +72,7 @@ export function MfaCodePage({
           autoCorrect={false}
           onSubmitEditing={() => void submit()}
         />
-      </View>
+      </SignInFields>
       <SubmitButton
         testId="mfa-submit"
         label={t("kumiko.native.mfa.submit")}

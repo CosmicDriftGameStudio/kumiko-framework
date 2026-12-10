@@ -58,6 +58,8 @@ const rowStyles = createThemedStyles((colors) => {
     rowSelected: { backgroundColor: colors.statusActiveSurface },
     tileRound: { borderRadius: TILE_SIZE / 2 },
     opener: { flex: 1, flexDirection: "row", alignItems: "center", paddingVertical: 10 },
+    // Several lines of text: the tile stays at the first line, not beside the middle.
+    openerEmbedded: { alignItems: "flex-start" },
     tile: {
       width: TILE_SIZE,
       height: TILE_SIZE,
@@ -74,7 +76,13 @@ const rowStyles = createThemedStyles((colors) => {
     titleLine: { flexDirection: "row", alignItems: "baseline", gap: 8 },
     titleText: { flexShrink: 1 },
     meta: { fontSize: 14, color: colors.mutedForeground, ...font },
-    trailing: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 8 },
+    trailing: {
+      flexDirection: "row",
+      alignItems: "center",
+      alignSelf: "center",
+      gap: 6,
+      paddingHorizontal: 8,
+    },
     paragraph: { fontSize: 15, color: colors.foreground, paddingTop: 4, ...font },
     time: { fontSize: 13, marginLeft: "auto", color: colors.mutedForeground, ...font },
     // Rows end before the edge of the card; a row that opens something ends with its chevron on iOS.
@@ -467,13 +475,14 @@ function RowBody({
   readonly children: ReactNode;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
+  const openerStyle = useEmbeddedRows() ? [styles.opener, styles.openerEmbedded] : styles.opener;
   if (open === undefined && toggle === undefined) {
-    return <View style={styles.opener}>{children}</View>;
+    return <View style={openerStyle}>{children}</View>;
   }
   return (
     <RowOpener
       testID={testID}
-      style={styles.opener}
+      style={openerStyle}
       onPress={(selecting ? toggle : open) ?? noop}
       onHold={toggle}
       row={row}

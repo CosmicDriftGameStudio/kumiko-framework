@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { StyleSheet, Text } from "react-native";
 import type { HeadingProps, TextProps } from "../primitives.tsx";
 import { fontFamilyStyle } from "./palette.ts";
+import { androidSectionHeading, sectionHeadingStyle } from "./section-heading.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 const textStyles = createThemedStyles((colors) => {
@@ -27,6 +28,7 @@ const textStyles = createThemedStyles((colors) => {
       color: colors.mutedForeground,
       ...headingFont,
     },
+    sectionAndroid: androidSectionHeading(colors),
     group: { fontSize: 16, fontWeight: "600", color: colors.foreground, ...headingFont },
   });
 });
@@ -70,7 +72,11 @@ export function NativeHeading({ variant = "page", children, testId }: HeadingPro
       role="heading"
       aria-level={HEADING_LEVEL[variant]}
       testID={testId}
-      style={styles[variant]}
+      style={
+        variant === "section"
+          ? sectionHeadingStyle(styles.section, styles.sectionAndroid)
+          : styles[variant]
+      }
     >
       {children}
     </Text>

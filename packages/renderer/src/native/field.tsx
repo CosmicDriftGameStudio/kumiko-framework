@@ -32,6 +32,7 @@ import { FieldGroupCellContext, type GroupEntry, type GroupPosition } from "./fi
 import { NativeInput } from "./input.tsx";
 import { asText, flattenChildren, HairlineRule, isRenderedNode } from "./layout-helpers.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { androidSectionHeading } from "./section-heading.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { toneColors } from "./tone-colors.ts";
 
@@ -73,6 +74,7 @@ const fieldStyles = createThemedStyles((colors) => {
       color: colors.mutedForeground,
       ...fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily),
     },
+    labelHeadingAndroid: androidSectionHeading(colors),
     rowSubtitle: {
       marginTop: -4,
       paddingBottom: 10,
@@ -281,6 +283,7 @@ function FieldLabelRow({
         style={[
           styles.label,
           lookStyle !== undefined && styles[lookStyle],
+          look === "heading" && Platform.OS === "android" && styles.labelHeadingAndroid,
           hasError && styles.labelError,
         ]}
       >

@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { groupOptions } from "../headless/option-groups.ts";
 import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT } from "./field-box-styles.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { androidSectionHeading, sectionHeadingStyle } from "./section-heading.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
@@ -35,6 +36,7 @@ export const choiceListStyles = createThemedStyles((colors) => {
       color: colors.mutedForeground,
       ...font,
     },
+    headingAndroid: androidSectionHeading(colors),
     group: {
       backgroundColor: colors.card,
       borderRadius: radiusScale(colors.radius).xl + 6,
@@ -194,7 +196,7 @@ export function ChoiceList({
       {groupOptions(options).map((section) => (
         <View key={section.heading ?? ""} style={styles.section}>
           {section.heading === undefined ? null : (
-            <Text role="heading" style={styles.heading}>
+            <Text role="heading" style={sectionHeadingStyle(styles.heading, styles.headingAndroid)}>
               {section.heading}
             </Text>
           )}

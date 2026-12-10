@@ -26,6 +26,11 @@ import { useNativeDashboardFormats } from "./dashboard-format.ts";
 import { useDashboardQuery } from "./dashboard-queries.tsx";
 import { SYMBOL_ON_FILL } from "./dashboard-stat-tiles.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import {
+  androidSectionHeading,
+  sectionHeadingStyle,
+  sectionHeadingText,
+} from "./section-heading.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { toneFill, toneNameOf } from "./tone-colors.ts";
@@ -42,6 +47,7 @@ const rowStyles = createThemedStyles((colors) => {
       paddingBottom: 6,
       ...font,
     },
+    headingAndroid: androidSectionHeading(colors),
     headingRow: { flexDirection: "row", alignItems: "flex-end" },
     headingAfterIcon: { paddingLeft: 6 },
     headingIcon: { paddingLeft: 32, paddingBottom: 6 },
@@ -86,13 +92,15 @@ export function GroupHeading({
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
   const theme = useNativeTheme();
-  if (iconKey === undefined) return <Text style={styles.heading}>{title.toLocaleUpperCase()}</Text>;
+  const headingStyle = sectionHeadingStyle(styles.heading, styles.headingAndroid);
+  const headingText = sectionHeadingText(title);
+  if (iconKey === undefined) return <Text style={headingStyle}>{headingText}</Text>;
   return (
     <View testID="group-heading-icon-row" style={styles.headingRow}>
       <View style={styles.headingIcon}>
         <ControlSymbol name={iconKey} size={14} color={theme.mutedForeground} />
       </View>
-      <Text style={[styles.heading, styles.headingAfterIcon]}>{title.toLocaleUpperCase()}</Text>
+      <Text style={[headingStyle, styles.headingAfterIcon]}>{headingText}</Text>
     </View>
   );
 }
