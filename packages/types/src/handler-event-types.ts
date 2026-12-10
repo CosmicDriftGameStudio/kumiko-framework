@@ -143,8 +143,8 @@ export type AppendConcurrency =
   | { readonly expectedVersion: number; readonly blindAppendReason?: never }
   | { readonly blindAppendReason: string; readonly expectedVersion?: never };
 
-// Archiving states the same expectation as appending: expectedVersion is checked against the stream in
-// the same transaction; blindArchiveReason says why archiving is valid whatever was appended meanwhile.
+// expectedVersion is compared with the stream when archive runs. Archiving takes no per-stream lock, so an
+// append committing between that check and the archive is not refused; blindArchiveReason says why that is fine.
 export type ArchiveConcurrency =
   | { readonly expectedVersion: number; readonly blindArchiveReason?: never }
   | { readonly blindArchiveReason: string; readonly expectedVersion?: never };

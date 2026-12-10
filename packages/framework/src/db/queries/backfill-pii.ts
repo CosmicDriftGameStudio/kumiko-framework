@@ -384,6 +384,7 @@ export async function backfillEventPiiEncryptionBatch(
       result.ownerFromProjection += outcome.ownerFromProjection;
       result.erasedUnresolvable += outcome.erasedUnresolvable;
       if (!options.dryRun) {
+        // ponytail: one transaction per updated event; batch the writes if a large backfill gets slow
         await withEsMaintenance(db, (tx) =>
           asRawClient(tx).unsafe(
             `UPDATE "kumiko_events" SET "payload" = $1::jsonb WHERE "id" = $2`,

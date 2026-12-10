@@ -4,7 +4,7 @@
 "@cosmicdrift/kumiko-bundled-features": minor
 ---
 
-ctx.events.archive and ctx.events.restore need the streamArchive grant, archive states its concurrency expectation, and an event payload schema changed without a version bump fails validate, generate and boot.
+ctx.events.archive and ctx.events.restore need the streamArchive grant, archive states its concurrency expectation, and an event payload schema changed without a version bump fails validate and generate.
 
 <!-- kumiko-changes
 feature: framework
@@ -27,8 +27,8 @@ affects: ctx.events.restore, streamArchive, stream-archive, stream-restore, Esca
 <!-- kumiko-changes
 feature: framework
 type: improvement
-title: Event schema fingerprints in .snapshot.json catch a payload change without a version bump
-detail: kumiko-schema generate records a fingerprint per event schema and version in .snapshot.json. When the payload schema differs at the same version, generate aborts, kumiko-schema validate fails and the boot drift gate reports it, with the instruction to raise the version and register an upcaster. Snapshots without fingerprints pass; the next generate records them. Label-only edits (description, title) do not count; additive optional fields still need the bump.
+title: Event schema fingerprints in .snapshot.json catch a payload change without a version bump in validate and generate
+detail: kumiko-schema generate records a fingerprint per event schema and version in .snapshot.json. When the payload schema differs at the same version, generate aborts and kumiko-schema validate fails, naming two ways out: raise the version and register an upcaster when the shape changed, or run `kumiko schema generate <name> --accept-event-schemas` when the stored events still fit (e.g. after a framework or Zod update). The flag re-records the fingerprints in .snapshot.json, logs each accepted event and writes no migration file when no table changed. The check runs in development and CI only; the boot drift gate (assertKumikoSchemaCurrent) ignores fingerprints, so a framework or Zod update never blocks a production start. Snapshots without fingerprints pass; the next generate records them. Label-only edits (description, title) do not count; additive optional fields still need the bump.
 migration: Run `bunx kumiko-schema generate` once after upgrading and commit the updated .snapshot.json.
-affects: kumiko-schema, event schema fingerprint, .snapshot.json, defineEvent
+affects: kumiko-schema, --accept-event-schemas, event schema fingerprint, .snapshot.json, defineEvent
 -->

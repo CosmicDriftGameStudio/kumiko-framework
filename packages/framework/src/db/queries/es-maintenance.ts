@@ -42,8 +42,16 @@ export async function withEsMaintenance<T>(
     });
   }
   if (!isDbRunner(db)) throw new Error("withEsMaintenance: expected a Bun.SQL runner or tx handle");
+  // Restore only after success: on error the transaction is aborted anyway.
+  const [before] = await asRawClient(db).unsafe<{ value: string | null }>(
+    `SELECT current_setting('kumiko.es_maintenance', true) AS value`,
+  );
   await enableEsMaintenance(db);
-  return fn(db);
+  const result = await fn(db);
+  await asRawClient(db).unsafe(`SELECT set_config('kumiko.es_maintenance', $1, true)`, [
+    before?.value ?? "",
+  ]);
+  return result;
 }
 
 function guardTriggersSql(table: EventStoreTableName): string {
@@ -55,8 +63,9 @@ function guardTriggersSql(table: EventStoreTableName): string {
   return create(`${table}_guard_rows`, rowOps) + create(`${table}_guard_truncate`, "TRUNCATE");
 }
 
-// Idempotent: the function is replaced, each trigger is created only when missing. The advisory
-// lock serialises parallel boots, which would otherwise race on the catalog.
+// Idempotent: function and each trigger are created only when missing, so a role that owns just the
+// table never needs function ownership. A later change to the function body needs a new function name.
+// The advisory lock serialises parallel boots, which would otherwise race on the catalog.
 export async function ensureEventStoreAppendOnlyGuard(
   db: AnyDb,
   table: EventStoreTableName,
@@ -65,7 +74,8 @@ export async function ensureEventStoreAppendOnlyGuard(
 DO $guard$
 BEGIN
   PERFORM pg_advisory_xact_lock(hashtext('${ADVISORY_LOCK_KEY}'));
-  CREATE OR REPLACE FUNCTION public.${ES_GUARD_FUNCTION}() RETURNS trigger LANGUAGE plpgsql AS $fn$
+  IF NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname = '${ES_GUARD_FUNCTION}') THEN
+  CREATE FUNCTION public.${ES_GUARD_FUNCTION}() RETURNS trigger LANGUAGE plpgsql AS $fn$
   BEGIN
     IF current_setting('kumiko.es_maintenance', true) = 'on' THEN
       IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
@@ -75,7 +85,8 @@ BEGIN
     RAISE EXCEPTION '% on % is blocked: the event store is append-only outside the framework maintenance primitives', TG_OP, TG_TABLE_NAME
       USING HINT = 'Use the event-store primitives; a maintenance script wraps its writes in withEsMaintenance.';
   END
-  $fn$;${guardTriggersSql(table)}
+  $fn$;
+  END IF;${guardTriggersSql(table)}
 END
 $guard$`);
 }

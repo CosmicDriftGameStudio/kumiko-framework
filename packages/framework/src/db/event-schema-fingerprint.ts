@@ -83,6 +83,7 @@ export function describeUnversionedEventSchemaChanges(
 ): readonly string[] {
   return [
     ...changes.map((c) => `    ${c.eventName}: payload schema changed, still version ${c.version}`),
-    "    Raise the event version in r.defineEvent and register an upcaster (r.eventMigration) from the old version; stored events keep the old shape.",
+    "    Shape changed: raise the event version in r.defineEvent and register an upcaster (r.eventMigration) from the old version; stored events keep the old shape.",
+    "    Stored events still fit (e.g. after a framework or Zod update): run `kumiko schema generate <name> --accept-event-schemas` to record the new fingerprints.",
   ];
 }

@@ -25,6 +25,7 @@ import {
   resetPiiSubjectKmsForTests,
 } from "../crypto/pii-field-encryption.ts";
 import { createEventStoreExecutor } from "../db/event-store-executor.ts";
+import { withEsMaintenance } from "../db/queries/es-maintenance.ts";
 import { asRawClient } from "../db/query.ts";
 import { writeRebuildMarker } from "../db/rebuild-marker.ts";
 import { tableExists } from "../db/schema-inspection.ts";
@@ -337,8 +338,10 @@ describe("runSchemaCli apply — rebuild uses the wired blind-index key", () => 
   test("a queued rebuild recomputes email_bidx with the env-provided key and exits 0", async () => {
     const admin = TestUsers.admin;
     const raw = asRawClient(testDb.db);
-    await raw.unsafe(
-      `TRUNCATE kumiko_events, ${BIDX_TABLE}, kumiko_projections RESTART IDENTITY CASCADE`,
+    await withEsMaintenance(testDb.db, (tx) =>
+      asRawClient(tx).unsafe(
+        `TRUNCATE kumiko_events, ${BIDX_TABLE}, kumiko_projections RESTART IDENTITY CASCADE`,
+      ),
     );
 
     configureBlindIndexKey(BLIND_INDEX_PLAINTEXT);

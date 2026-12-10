@@ -146,6 +146,31 @@ describe("event-store append-only trigger", () => {
     expect(await count("kumiko_events")).toBe(0);
   });
 
+  test("withEsMaintenance on a transaction handle gives the lock back afterwards", async () => {
+    await seed();
+    // The blocked statement aborts the transaction, so its COMMIT is refused by the server.
+    await expect(
+      transaction(bun.db, async (tx) => {
+        await withEsMaintenance(tx, (inner) =>
+          asRawClient(inner).unsafe("DELETE FROM kumiko_events"),
+        );
+        await expect(asRawClient(tx).unsafe("TRUNCATE kumiko_events")).rejects.toThrow(
+          /is blocked/,
+        );
+      }),
+    ).rejects.toThrow(/already aborted/);
+  });
+
+  test("a nested helper keeps the outer enableEsMaintenance active", async () => {
+    await seed();
+    await transaction(bun.db, async (tx) => {
+      await enableEsMaintenance(tx);
+      await withEsMaintenance(tx, (inner) => asRawClient(inner).unsafe("SELECT 1"));
+      await asRawClient(tx).unsafe("DELETE FROM kumiko_events");
+    });
+    expect(await count("kumiko_events")).toBe(0);
+  });
+
   test("installing the guard twice leaves two triggers per table", async () => {
     for (const table of ALL_TABLES) {
       await ensureEventStoreAppendOnlyGuard(bun.db, table);
