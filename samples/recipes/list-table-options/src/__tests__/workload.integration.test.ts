@@ -198,7 +198,9 @@ describe("form bulk action handler", () => {
       { taskIds: created.map((task) => task.data.id), status: "done" },
       user,
     );
-    const optionValues: readonly string[] = TASK_STATUS_PREVIEW_OPTIONS.map((option) => option.value);
+    const optionValues: readonly string[] = TASK_STATUS_PREVIEW_OPTIONS.map(
+      (option) => option.value,
+    );
     expect(preview.tasks.map((row) => row.before).sort()).toEqual([...optionValues].sort());
     for (const row of preview.tasks) {
       expect(optionValues).toContain(row.before);
