@@ -143,6 +143,8 @@ export function buildDispatchFacet(
       // hooks or an event-triggered job.
       const warnKey = `${type}\u0000${targetType}`;
       if (!postCommitWriteWarned.has(warnKey)) {
+        // The target is a caller-supplied string that is not validated yet, so the set must not grow without limit.
+        if (postCommitWriteWarned.size >= 1000) postCommitWriteWarned.clear();
         postCommitWriteWarned.add(warnKey);
         createFallbackLogger("dispatcher", ctx.appContext.log).warn(
           "ctx.dispatch.write in a post-commit context can be lost on failure or crash",
