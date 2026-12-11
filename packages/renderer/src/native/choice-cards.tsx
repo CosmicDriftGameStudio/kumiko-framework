@@ -7,7 +7,7 @@ import { FieldLabelContext } from "./field-context.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
-import { toneFill, toneNameOf } from "./tone-colors.ts";
+import { toneColors, toneFill, toneNameOf } from "./tone-colors.ts";
 
 const TONE_DOT_SIZE = 14;
 
@@ -83,6 +83,7 @@ export function ChoiceCards({
           tones !== undefined && Object.hasOwn(tones, option.value)
             ? tones[option.value]
             : undefined;
+        const toneName = tone === undefined ? undefined : toneNameOf(tone);
         return (
           <Pressable
             key={option.value}
@@ -96,6 +97,9 @@ export function ChoiceCards({
               styles.row,
               index > 0 ? styles.rowRule : undefined,
               selected ? styles.rowSelected : undefined,
+              selected && toneName !== undefined
+                ? { backgroundColor: toneColors(theme, toneName).surface }
+                : undefined,
               blocked ? styles.rowDim : undefined,
             ]}
           >

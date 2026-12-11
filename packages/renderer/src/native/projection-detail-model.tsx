@@ -42,6 +42,9 @@ export type NativeDetailModel = {
   readonly translate: Translate;
   readonly locale: string;
   readonly entityId: string | undefined;
+  readonly featureName: string;
+  /** What the edit view model calls the host entity; extension sections default to it. */
+  readonly entityName: string;
   readonly sections: readonly EditSectionViewModel[];
   readonly aboveTabsStepLists: number;
   readonly hasFooterForm: boolean;
@@ -212,6 +215,8 @@ export function useNativeDetailModel(input: {
     translate,
     locale,
     entityId,
+    featureName: schema.featureName,
+    entityName: allSectionsScreen.entity,
     sections,
     aboveTabsStepLists: data.aboveTabsStepLists.length,
     hasFooterForm: footerSection !== undefined,

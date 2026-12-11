@@ -10,6 +10,9 @@ import { RenderEditActionButton } from "../components/render-edit-action-button.
 import type { EditSectionViewModel } from "../headless/index.ts";
 import type { DataTableRowAction } from "../primitives.tsx";
 import { PrimitivesProvider, usePrimitives } from "../primitives.tsx";
+import { DetailExtensionSection } from "./detail-extension-section.tsx";
+import { DetailInlineList, isInlineList } from "./detail-inline-list.tsx";
+import { CardFieldRows, DetailSectionCard } from "./detail-section-card.tsx";
 import { type DetailSectionTarget, OpenDetailSectionContext } from "./detail-section-context.ts";
 import { isNavBarEditAction } from "./nav-bar-edit-action.ts";
 import { ReportGap } from "./placeholders.tsx";
@@ -86,7 +89,9 @@ function HeaderActions({
 function unrenderableSectionGaps(model: NativeDetailModel): ReactNode {
   const kinds = new Set(
     model.sections.flatMap((section) =>
-      section.kind === "fields" || section.kind === "relatedList" ? [] : [section.kind],
+      section.kind === "fields" || section.kind === "relatedList" || section.kind === "extension"
+        ? []
+        : [section.kind],
     ),
   );
   if (model.aboveTabsStepLists > 0) kinds.add("stepList");
@@ -125,21 +130,74 @@ function FieldSectionActions({
   );
 }
 
-function fieldGroupsOf(
+// A section with an explanation reads as one card: heading, text, rows, then its actions as buttons.
+function ExplainedFieldsCard({
+  section,
+  model,
+}: {
+  readonly section: Extract<EditSectionViewModel, { readonly kind: "fields" }>;
+  readonly model: NativeDetailModel;
+}): ReactNode {
+  const built =
+    section.actions === undefined || section.actions.length === 0
+      ? undefined
+      : model.buildSectionActions(section.actions);
+  const fields = (section.groups ?? [{ fields: section.fields }]).flatMap((group) => group.fields);
+  const hasRows = section.visible && fields.some((field) => field.visible);
+  if (!hasRows && (built === undefined || built.length === 0)) return null;
+  return (
+    <DetailSectionCard
+      title={section.title ?? ""}
+      description={section.description}
+      actions={built}
+      testId={`projection-detail-card-${section.title ?? ""}`}
+    >
+      {hasRows ? (
+        <CardFieldRows fields={fields} locale={model.locale} translate={model.translate} />
+      ) : null}
+    </DetailSectionCard>
+  );
+}
+
+function sectionBlocksOf(
   model: NativeDetailModel,
   record: Readonly<Record<string, unknown>>,
 ): ReactNode {
   return model.sections.map((section, index) => {
+    if (section.kind === "extension") {
+      return (
+        <DetailExtensionSection
+          key={sectionKeyOf(section, index)}
+          section={section}
+          model={model}
+          record={record}
+        />
+      );
+    }
+    if (section.kind === "relatedList" && isInlineList(section)) {
+      return (
+        <DetailInlineList
+          key={sectionKeyOf(section, index)}
+          section={section}
+          model={model}
+          record={record}
+        />
+      );
+    }
     if (section.kind !== "fields") return null;
+    if (section.description !== undefined && section.description !== "") {
+      return (
+        <ExplainedFieldsCard key={sectionKeyOf(section, index)} section={section} model={model} />
+      );
+    }
     const actions = <FieldSectionActions section={section} model={model} record={record} />;
     if (!section.visible) return <Fragment key={sectionKeyOf(section, index)}>{actions}</Fragment>;
     const groups = section.groups ?? [{ title: section.title, fields: section.fields }];
     return (
       <Fragment key={sectionKeyOf(section, index)}>
-        {groups.map((group, groupIndex) => (
+        {groups.map((group) => (
           <FieldGroup
             key={group.fields.map((field) => field.field).join("|")}
-            footnote={groupIndex === groups.length - 1 ? section.description : undefined}
             title={group.title}
             fields={group.fields}
             locale={model.locale}
@@ -162,7 +220,7 @@ function sectionRowsOf(
   open: ((target: DetailSectionTarget) => void) | undefined,
 ): readonly SectionRowModel[] {
   return model.sections.flatMap((section): SectionRowModel[] => {
-    if (section.kind !== "relatedList") return [];
+    if (section.kind !== "relatedList" || isInlineList(section)) return [];
     const key = relatedListKeyOf(section);
     return [
       {
@@ -215,7 +273,7 @@ function DetailContent({
           locale={model.locale}
         />
       )}
-      {fieldGroupsOf(model, record)}
+      {sectionBlocksOf(model, record)}
       <SectionRows rows={sectionRowsOf(model, model.screen.id, openSection)} />
       <HeaderActions actions={rowActions} record={record} destructive={false} />
       <HeaderActions actions={rowActions} record={record} destructive />

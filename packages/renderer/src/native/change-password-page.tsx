@@ -1,8 +1,9 @@
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useContext, useRef, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useDispatcher } from "../context/dispatcher-context.tsx";
 import type { DispatcherError } from "../headless/index.ts";
 import { useTranslation } from "../index.ts";
+import { ScreenHeaderContext } from "./screen-header.ts";
 import { shellStyles } from "./shell-styles.ts";
 import {
   BrandedCard,
@@ -65,6 +66,8 @@ export function ChangePasswordPage({
   const dispatcher = useDispatcher();
   const toast = useNativeToast();
   const shell = useThemedStyles(shellStyles);
+  // The header's back arrow (guarded in the account page) leads back, so no link is needed.
+  const hasHeaderBack = useContext(ScreenHeaderContext)?.setTitle !== undefined;
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [repeatedPassword, setRepeatedPassword] = useState("");
@@ -176,13 +179,15 @@ export function ChangePasswordPage({
             onPress={() => void submit()}
           />
         </BrandedCard>
-        <View>
-          <LinkButton
-            testId="change-password-back"
-            label={t("kumiko.native.emailRequest.backToAccount")}
-            onPress={onBack}
-          />
-        </View>
+        {hasHeaderBack ? null : (
+          <View>
+            <LinkButton
+              testId="change-password-back"
+              label={t("kumiko.native.emailRequest.backToAccount")}
+              onPress={onBack}
+            />
+          </View>
+        )}
       </ScrollView>
     </BrandedLookScope>
   );

@@ -16,6 +16,7 @@ const { AccountPage } = await import("../account-page.tsx");
 const { Platform } = await import("react-native");
 const { AndroidDialogHost } = await import("../android-dialog.tsx");
 const { AccountContext } = await import("../account-context.ts");
+const { ScreenHeaderContext } = await import("../screen-header.ts");
 const { kumikoDefaultTranslations } = await import("../../i18n-defaults.ts");
 const { ActionSheetPresenterContext } = await import("../row-action-sheet.ts");
 type AccountEntry = import("../account-context.ts").AccountEntry;
@@ -226,5 +227,30 @@ describe("account page change password", () => {
     expect(screen.queryByTestId("email-request-email")).toBeNull();
     fireEvent.click(screen.getByTestId("change-password-back"));
     expect(screen.getByTestId("account-change-password").textContent).toContain("Change password");
+  });
+
+  test("under a screen header the subpage names itself there, repeats no title and has no back link", () => {
+    const titles: string[] = [];
+    render(
+      <ScreenHeaderContext
+        value={{
+          setSpec: () => {},
+          enableLargeTitle: () => {},
+          setTitle: (title) => titles.push(title),
+        }}
+      >
+        {page([], [], [], { ...withEmail, accountActions: { resetPassword: true } })}
+      </ScreenHeaderContext>,
+    );
+    fireEvent.click(screen.getByTestId("account-change-password"));
+    expect(titles).toEqual(["Change password"]);
+    expect(screen.queryByTestId("change-password-back")).toBeNull();
+    expect(screen.queryByRole("heading")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("change-password-forgot"));
+    expect(titles).toEqual(["Change password", "Reset password"]);
+
+    fireEvent.click(screen.getByTestId("email-request-back"));
+    expect(titles.at(-1)).toBe("Change password");
   });
 });

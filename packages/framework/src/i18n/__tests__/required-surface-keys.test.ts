@@ -203,6 +203,27 @@ describe("requiredKeysFromScreen — emptyLabel", () => {
   });
 });
 
+describe("requiredKeysFromScreen — optionDescriptions", () => {
+  test("an actionForm select requires the i18n key of every option description", () => {
+    const keys = requiredKeysFromScreen("shop", {
+      id: "pick-plan",
+      type: "actionForm",
+      handler: "shop:write:pick",
+      fields: {
+        plan: {
+          type: "select",
+          options: ["a", "b"],
+          optionDescriptions: { a: "shop:plan:a-description", b: "shop:plan:b-description" },
+        },
+      },
+      layout: { sections: [{ fields: ["plan"] }] },
+    } as unknown as Parameters<typeof requiredKeysFromScreen>[1]);
+    expect(keys).toEqual(
+      expect.arrayContaining(["shop:plan:a-description", "shop:plan:b-description"]),
+    );
+  });
+});
+
 describe("requiredKeysFromScreen — field texts and success links", () => {
   const fieldSpec = {
     field: "slug",

@@ -8,6 +8,11 @@ import { useUserRoles } from "../context/user-roles-context.tsx";
 import { useTranslation } from "../index.ts";
 import { useAccount, type WorkspaceChoice } from "./account-context.ts";
 import { AccountSummaryHeader } from "./account-row.tsx";
+import {
+  AccountSubpageBackGuard,
+  type PasswordPage,
+  useAccountSubpageTitle,
+} from "./account-subpage.tsx";
 import { openAppLink } from "./app-links.tsx";
 import { ChangePasswordPage } from "./change-password-page.tsx";
 import { EmailRequestPage } from "./email-request-page.tsx";
@@ -46,8 +51,6 @@ function WorkspaceSection({ workspaces, activeId, onSelect }: WorkspaceChoice): 
   );
 }
 
-type PasswordPage = "none" | "change" | "forgot";
-
 /** The account page: who is signed in, the workspace choice when there is one, and signing out as a red row. */
 export function AccountPage(): ReactNode {
   const t = useTranslation();
@@ -60,6 +63,7 @@ export function AccountPage(): ReactNode {
   const roles = useUserRoles();
   const askSignOut = useSignOutQuestion();
   const [passwordPage, setPasswordPage] = useState<PasswordPage>("none");
+  useAccountSubpageTitle(passwordPage);
   if (account === undefined) return null;
   const accountEmail = account.user.email?.trim() ?? "";
   const canChangePassword =
@@ -68,22 +72,28 @@ export function AccountPage(): ReactNode {
     accountEmail !== "";
   if (passwordPage === "change") {
     return (
-      <ChangePasswordPage
-        onDone={account.onSignOut}
-        onForgotPassword={() => setPasswordPage("forgot")}
-        onBack={() => setPasswordPage("none")}
-      />
+      <>
+        <AccountSubpageBackGuard onBack={() => setPasswordPage("none")} />
+        <ChangePasswordPage
+          onDone={account.onSignOut}
+          onForgotPassword={() => setPasswordPage("forgot")}
+          onBack={() => setPasswordPage("none")}
+        />
+      </>
     );
   }
   if (passwordPage === "forgot" && account.serverUrl !== undefined) {
     return (
-      <EmailRequestPage
-        serverUrl={account.serverUrl}
-        flow="reset-password"
-        initialEmail={accountEmail}
-        backLabelKey="kumiko.native.emailRequest.backToAccount"
-        onBack={() => setPasswordPage("change")}
-      />
+      <>
+        <AccountSubpageBackGuard onBack={() => setPasswordPage("change")} />
+        <EmailRequestPage
+          serverUrl={account.serverUrl}
+          flow="reset-password"
+          initialEmail={accountEmail}
+          backLabelKey="kumiko.native.emailRequest.backToAccount"
+          onBack={() => setPasswordPage("change")}
+        />
+      </>
     );
   }
   const links = account.links ?? [];

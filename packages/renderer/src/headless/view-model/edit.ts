@@ -284,6 +284,7 @@ export function computeRelatedListSectionViewModel(
     ...(sectionSpec.metaField !== undefined && { metaField: sectionSpec.metaField }),
     ...(sectionSpec.valueField !== undefined && { valueField: sectionSpec.valueField }),
     ...(sectionSpec.showHeader !== undefined && { showHeader: sectionSpec.showHeader }),
+    ...(sectionSpec.readOnly !== undefined && { readOnly: sectionSpec.readOnly }),
     ...relatedListQueryProps(sectionSpec),
     ...relatedListRowProps(sectionSpec),
     ...relatedListEmptyStateProps(sectionSpec, translate),

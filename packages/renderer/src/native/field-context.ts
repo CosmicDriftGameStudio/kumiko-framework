@@ -20,8 +20,8 @@ export type ErrorFieldRegistry = {
 /** Set by NativeForm: fields with an error register so the form can scroll to the first one. */
 export const ErrorFieldRegistryContext = createContext<ErrorFieldRegistry | undefined>(undefined);
 
-/** "group": the control is a whole group of rows (a checkbox list), so the field draws no card around it. */
-export type FieldShape = "line" | "area" | "choice" | "switch" | "group";
+/** "cards": a radio list drawn as its own card; the field only adds the heading above it. "group": the control is a whole group of rows (a checkbox list), so the field draws no card around it. */
+export type FieldShape = "line" | "area" | "choice" | "switch" | "group" | "cards";
 
 /** Set around a row group: its own toggle ("Select all") becomes an accent text row, drawn by this component as the last row of the group's card. */
 export const GroupToggleLookContext = createContext<

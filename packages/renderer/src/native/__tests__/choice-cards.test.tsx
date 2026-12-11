@@ -75,4 +75,23 @@ describe("Native choice cards", () => {
     await userEvent.click(rows[0] as HTMLElement);
     expect(screen.getAllByRole("radio")[0]?.getAttribute("aria-checked")).toBe("true");
   });
+
+  test("the chosen row takes the surface of its tone, one without a tone keeps the plain selection", () => {
+    render(<Cards initial="early" optionTones={{ early: "warn" }} />);
+    const toned = getComputedStyle(screen.getAllByRole("radio")[0] as HTMLElement).backgroundColor;
+    cleanup();
+    render(<Cards initial="early" />);
+    const plain = getComputedStyle(screen.getAllByRole("radio")[0] as HTMLElement).backgroundColor;
+    expect(toned).not.toBe("");
+    expect(toned).not.toBe(plain);
+  });
+
+  test("the field name is a heading above the cards, drawn once and outside them", () => {
+    render(<Cards />);
+    const heading = screen.getByRole("heading", { name: "Stand" });
+    const group = screen.getByRole("radiogroup");
+    expect(group.contains(heading)).toBe(false);
+    expect(heading.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getAllByText("Stand")).toHaveLength(1);
+  });
 });

@@ -28,6 +28,7 @@ import { AndroidOutlinedField, OutlineAwareTextInput } from "./android-outlined-
 import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT } from "./field-box-styles.ts";
 import { HairlineRule } from "./layout-helpers.tsx";
 import { fontFamilyStyle, type NativeTheme, radiusScale } from "./palette.ts";
+import { ScreenHeaderContext } from "./screen-header.ts";
 import { mixHex } from "./surface-container.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { useNativeTheme } from "./theme.tsx";
@@ -174,20 +175,24 @@ export function BrandedCard({
   readonly children: ReactNode;
 }): ReactNode {
   const colors = useNativeTheme();
+  // A screen header that owns the title already says it.
+  const titledByHeader = useContext(ScreenHeaderContext)?.setTitle !== undefined;
   return (
     <View
       style={[brandedStyles.card, { backgroundColor: colors.card, borderColor: colors.borderRow }]}
     >
-      <Text
-        style={[
-          brandedStyles.cardTitle,
-          { color: colors.foreground },
-          fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily),
-        ]}
-        accessibilityRole="header"
-      >
-        {title}
-      </Text>
+      {titledByHeader ? null : (
+        <Text
+          style={[
+            brandedStyles.cardTitle,
+            { color: colors.foreground },
+            fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily),
+          ]}
+          accessibilityRole="header"
+        >
+          {title}
+        </Text>
+      )}
       {notice === undefined ? null : (
         <Text
           style={[

@@ -30,8 +30,7 @@ const DEFAULT_PLOT_HEIGHT = 160;
 const BAR_PLOT_HEIGHT = 140;
 const LINE_THICKNESS = 1.75;
 const MAX_AREA_COLUMNS = 160;
-const AREA_BASE_OPACITY = 0.08;
-const AREA_TOP_OPACITY = 0.1;
+const AREA_OPACITY = 0.12;
 const GRIDLINE_WIDTH = StyleSheet.hairlineWidth;
 const Y_LABEL_HEIGHT = 14;
 const Y_LABEL_CHAR_WIDTH = 6.5;
@@ -72,6 +71,8 @@ const chartStyles = createThemedStyles((colors) => {
     plotRow: { flexDirection: "row", gap: PLOT_ROW_GAP },
     // Room above for the top scale label, which is centred on the top line.
     linePlotRow: { flexDirection: "row", gap: PLOT_ROW_GAP, paddingTop: Y_LABEL_HEIGHT / 2 },
+    // The caption of a line near the top of the scale still fits above it.
+    linePlotRowReference: { paddingTop: REFERENCE_LABEL_HEIGHT },
     yLabel: {
       position: "absolute",
       right: 0,
@@ -422,7 +423,9 @@ function LinePlot({
 
   return (
     <View style={styles.root}>
-      <View style={styles.linePlotRow}>
+      <View
+        style={[styles.linePlotRow, referenceLine !== undefined && styles.linePlotRowReference]}
+      >
         <View style={{ width: yAxisWidth, height }}>
           {tickValues.map((value) => (
             <Text
@@ -459,26 +462,10 @@ function LinePlot({
                     PixelRatio.roundToNearestPixel(column.left + column.width) -
                     PixelRatio.roundToNearestPixel(column.left),
                   height: height - column.y,
+                  backgroundColor: areaColor,
+                  opacity: AREA_OPACITY,
                 }}
-              >
-                <View
-                  style={[
-                    StyleSheet.absoluteFill,
-                    { backgroundColor: areaColor, opacity: AREA_BASE_OPACITY },
-                  ]}
-                />
-                <View
-                  style={{
-                    position: "absolute",
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    height: "50%",
-                    backgroundColor: areaColor,
-                    opacity: AREA_TOP_OPACITY,
-                  }}
-                />
-              </View>
+              />
             ))}
           {referenceLine !== undefined && (
             <>
@@ -492,15 +479,7 @@ function LinePlot({
               </View>
               <Text
                 numberOfLines={1}
-                style={[
-                  styles.referenceLabel,
-                  {
-                    top:
-                      referenceY - REFERENCE_LABEL_HEIGHT < 0
-                        ? referenceY + 3
-                        : referenceY - REFERENCE_LABEL_HEIGHT,
-                  },
-                ]}
+                style={[styles.referenceLabel, { top: referenceY - REFERENCE_LABEL_HEIGHT }]}
               >
                 {referenceLine.label}
               </Text>
