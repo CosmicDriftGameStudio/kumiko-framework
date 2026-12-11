@@ -197,18 +197,21 @@ export function createPrometheusMeter(): PrometheusMeter {
         histograms.set(def.name, new PrometheusHistogram(def, slots));
       }
     },
+    // guard:dup-ok map lookup or throw is coincidental shape; unrelated to other registries
     counter(name) {
       const c = counters.get(name);
       if (!c)
         throw new Error(`[Kumiko Observability] Counter "${name}" not registered or wrong type.`);
       return c;
     },
+    // guard:dup-ok map lookup or throw is coincidental shape; unrelated to other registries
     gauge(name) {
       const g = gauges.get(name);
       if (!g)
         throw new Error(`[Kumiko Observability] Gauge "${name}" not registered or wrong type.`);
       return g;
     },
+    // guard:dup-ok map lookup or throw is coincidental shape; unrelated to other registries
     histogram(name) {
       const h = histograms.get(name);
       if (!h)

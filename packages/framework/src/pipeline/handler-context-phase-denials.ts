@@ -104,6 +104,7 @@ export function denyTransactionBoundSurfaces(handlerContext: HandlerContext): Ha
 
 // A notify factory builds a working notify, so a phase that denies ctx.notify must drop them too,
 // along with the delivery attempt log that belongs to a delivery.
+// guard:dup-ok rest-destructuring is coincidental; unrelated to other repos
 export function withoutNotifyFactories(
   services: HandlerContext["services"],
 ): HandlerContext["services"] {

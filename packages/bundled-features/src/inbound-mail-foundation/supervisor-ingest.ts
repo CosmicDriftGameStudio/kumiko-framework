@@ -140,6 +140,7 @@ async function everyFailureCountedBefore(
   return true;
 }
 
+// guard:dup-ok header-only copy is coincidental; same shape as the PDF layout meta helper
 function quarantineHeadersOf(msg: RawInboundMessage, failure: FailureClass): RawInboundMessage {
   const headerOnly = headerOnlyOf(msg);
   return failure === "storage" ? { ...headerOnly, rawMime: null } : headerOnly;

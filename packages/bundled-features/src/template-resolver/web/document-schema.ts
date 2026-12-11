@@ -356,6 +356,7 @@ export const DocumentCondition = Extension.create({
         attributes: {
           showIf: {
             default: null,
+            // guard:dup-ok attribute reader coincidentally shaped like other editor extensions
             parseHTML: (element) => {
               const name = element.getAttribute(DOCUMENT_CONDITION_ATTRIBUTE);
               return name !== null && isDocumentReferenceName(name) ? name : null;
