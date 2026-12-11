@@ -26,8 +26,6 @@ const TEXT_KEYS: Readonly<Record<EmailRequestFlow, { title: string; intro: strin
   },
 };
 
-const NO_LINKS: readonly AppLink[] = [];
-
 /** One page for sign-up, password reset and unlock: the address in, a mailed link out. The link opens the website. */
 export function EmailRequestPage({
   serverUrl,
@@ -35,7 +33,7 @@ export function EmailRequestPage({
   initialEmail,
   onBack,
   backLabelKey,
-  links = NO_LINKS,
+  links = [],
 }: {
   readonly serverUrl: string;
   readonly flow: EmailRequestFlow;
@@ -99,6 +97,7 @@ export function EmailRequestPage({
           onPress={() => void send(sentTo)}
         />
         {backLink}
+        <SignInLinks links={links} />
       </SignInFrame>
     );
   }

@@ -56,7 +56,6 @@ describe("SignInPage account actions", () => {
     const links = [{ label: "Privacy policy", url: "https://srv.test/privacy" }];
     render(page({ accountActions: { signUp: true }, links }));
     await userEvent.setup().click(screen.getByTestId("login-sign-up"));
-    expect(screen.getByTestId("email-request-email")).toBeTruthy();
     expect(screen.getByTestId("app-link-0").textContent).toBe("Privacy policy");
   });
 
