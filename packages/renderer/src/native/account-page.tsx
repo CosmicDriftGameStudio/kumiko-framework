@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ScrollView, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useAppFeatures } from "../app/app-features-context.tsx";
 import { useNav } from "../app/nav.tsx";
 import { navigateTargetAllows } from "../app/screen-access.ts";
@@ -8,10 +8,17 @@ import { useUserRoles } from "../context/user-roles-context.tsx";
 import { useTranslation } from "../index.ts";
 import { useAccount, type WorkspaceChoice } from "./account-context.ts";
 import { AccountSummaryHeader } from "./account-row.tsx";
+import { openAppLink } from "./app-links.tsx";
 import { Group, homeStyles, Row } from "./home-parts.tsx";
 import { shellStyles } from "./shell-styles.ts";
 import { useSignOutQuestion } from "./sign-out-question.ts";
-import { useThemedStyles } from "./theme.tsx";
+import { createThemedStyles, useThemedStyles } from "./theme.tsx";
+
+const versionStyles = createThemedStyles((colors) =>
+  StyleSheet.create({
+    line: { fontSize: 13, textAlign: "center", color: colors.mutedForeground, marginTop: 16 },
+  }),
+);
 
 function WorkspaceSection({ workspaces, activeId, onSelect }: WorkspaceChoice): ReactNode {
   const t = useTranslation();
@@ -43,11 +50,13 @@ export function AccountPage(): ReactNode {
   const account = useAccount();
   const styles = useThemedStyles(shellStyles);
   const home = useThemedStyles(homeStyles);
+  const version = useThemedStyles(versionStyles);
   const nav = useNav();
   const features = useAppFeatures();
   const roles = useUserRoles();
   const askSignOut = useSignOutQuestion();
   if (account === undefined) return null;
+  const links = account.links ?? [];
   const entries = account.entries.filter((entry) =>
     navigateTargetAllows({ screen: entry.screenId }, features, roles),
   );
@@ -76,6 +85,21 @@ export function AccountPage(): ReactNode {
           </Group>
         </View>
       )}
+      {links.length === 0 ? null : (
+        <View testID="account-links">
+          <Group title={undefined}>
+            {links.map((link, index) => (
+              <Row
+                key={link.url}
+                testID={`account-link-${index}`}
+                label={t(link.label)}
+                ruled={index > 0}
+                onPress={() => openAppLink(link.url)}
+              />
+            ))}
+          </Group>
+        </View>
+      )}
       <Group title={undefined}>
         <Row
           testID="sign-out"
@@ -86,6 +110,11 @@ export function AccountPage(): ReactNode {
           onPress={() => askSignOut(account.onSignOut)}
         />
       </Group>
+      {account.appVersion === undefined ? null : (
+        <Text testID="account-version" style={version.line}>
+          {t("kumiko.native.account.version", { version: account.appVersion })}
+        </Text>
+      )}
       <View style={home.bottom} />
     </ScrollView>
   );

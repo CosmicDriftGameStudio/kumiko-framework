@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import type { WorkspaceSchema } from "../app/feature-schema.ts";
+import type { AppLink } from "./app-links.tsx";
 import type { NativeAppUser } from "./native-session.ts";
 
 export type WorkspaceChoice = {
@@ -20,6 +21,9 @@ export type AccountContextValue = {
   /** Absent when there is nothing to choose between. */
   readonly workspaceChoice: WorkspaceChoice | undefined;
   readonly entries: readonly AccountEntry[];
+  /** Legal and help pages, already reduced to the https ones. */
+  readonly links?: readonly AppLink[];
+  readonly appVersion?: string;
   readonly onSignOut: () => void;
 };
 

@@ -39,6 +39,7 @@ import { createLiveDispatcher, type FetchLike } from "../live/index.ts";
 import { ListCreateInToolbarProvider } from "../page-header-slot.ts";
 import type { AccountEntry } from "./account-context.ts";
 import { useAccountProfile } from "./account-profile.ts";
+import type { AppLink } from "./app-links.tsx";
 import { NativeAppThemeScope } from "./app-theme-scope.tsx";
 import { WebOnlyScreensContext, webOnlyScreenIdsOf } from "./custom-screen-web.ts";
 import { NativeDashboardBody } from "./dashboard-body.tsx";
@@ -81,6 +82,10 @@ export type KumikoNativeAppProps = {
   readonly webUrl?: string;
   /** Screens the account page lists above signing out, like the items an app puts into the web's user menu (`UserMenu` children). The schema declares none: the web leaves the list to the app too. */
   readonly accountEntries?: readonly AccountEntry[];
+  /** Legal and help pages (`label` is a translation key); a group on the account page. Only https addresses show. */
+  readonly links?: readonly AppLink[];
+  /** The app version, a quiet line at the bottom of the account page. */
+  readonly appVersion?: string;
   /** Native implementations of extension sections by `__component` name. */
   readonly extensionSections?: ExtensionSectionsMap;
   /** Fixed language. Without it the device language applies where there are translations for it. */
@@ -350,6 +355,12 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
                                             })}
                                             {...(props.accountEntries !== undefined && {
                                               accountEntries: props.accountEntries,
+                                            })}
+                                            {...(props.links !== undefined && {
+                                              links: props.links,
+                                            })}
+                                            {...(props.appVersion !== undefined && {
+                                              appVersion: props.appVersion,
                                             })}
                                             onSignOut={signOut}
                                           />

@@ -1,14 +1,33 @@
 import { type ReactNode, useRef, useState } from "react";
 import { useLocale, useTranslation } from "../index.ts";
+import { type AppLink, openableLinks, SignInLinks } from "./app-links.tsx";
+import type { EmailRequestFlow } from "./email-request.ts";
+import { EmailRequestPage } from "./email-request-page.tsx";
 import type { NativeSession } from "./native-session.ts";
 import { signIn, signInMessage, withTypedEmail } from "./sign-in.ts";
 import { MfaCodePage, MfaSetupRequiredPage } from "./sign-in-mfa-pages.tsx";
-import { SignInFields, SignInFrame, SignInTextField, SubmitButton } from "./sign-in-parts.tsx";
+import {
+  LinkButton,
+  SignInFields,
+  SignInFrame,
+  SignInTextField,
+  SubmitButton,
+} from "./sign-in-parts.tsx";
 
 type Step =
   | { readonly kind: "password" }
   | { readonly kind: "mfa-code"; readonly challengeToken: string }
-  | { readonly kind: "mfa-setup" };
+  | { readonly kind: "mfa-setup" }
+  | { readonly kind: "email-request"; readonly flow: EmailRequestFlow };
+
+/** Which account paths the sign-in offers; each needs its server route mounted, so all are off unless the app turns them on. */
+export type SignInAccountActions = {
+  readonly signUp?: boolean;
+  readonly resetPassword?: boolean;
+  readonly unlockAccount?: boolean;
+};
+
+const NO_ACCOUNT_ACTIONS: SignInAccountActions = {};
 
 const PASSWORD_STEP: Step = { kind: "password" };
 
@@ -18,6 +37,8 @@ export function SignInPage({
   webUrl = serverUrl,
   appName,
   sessionExpired = false,
+  accountActions = NO_ACCOUNT_ACTIONS,
+  links,
   onSignedIn,
 }: {
   readonly serverUrl: string;
@@ -26,6 +47,10 @@ export function SignInPage({
   readonly appName?: string | undefined;
   /** The last session ended because the server refused its token, not because the user left. */
   readonly sessionExpired?: boolean;
+  /** Sign-up, password reset and unlock links under the sign-in. Default: none. */
+  readonly accountActions?: SignInAccountActions;
+  /** Legal and help pages shown small under the sign-in; only https addresses. */
+  readonly links?: readonly AppLink[];
   readonly onSignedIn: (session: NativeSession) => void;
 }): ReactNode {
   const t = useTranslation();
@@ -34,6 +59,7 @@ export function SignInPage({
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
+  const [locked, setLocked] = useState(false);
   const [step, setStep] = useState<Step>(PASSWORD_STEP);
 
   // A ref, because the keyboard's return key can fire twice before `busy` re-renders.
@@ -45,6 +71,7 @@ export function SignInPage({
     submitting.current = true;
     setBusy(true);
     setError(undefined);
+    setLocked(false);
     const outcome = await signIn({ serverUrl, email, password, locale });
     if (outcome.kind === "signed-in") {
       onSignedIn(outcome.session);
@@ -61,6 +88,7 @@ export function SignInPage({
     } else if (outcome.kind === "mfa-setup-required") {
       setStep({ kind: "mfa-setup" });
     } else {
+      setLocked(outcome.kind === "account-locked");
       setError(signInMessage(outcome, t));
     }
   };
@@ -82,6 +110,17 @@ export function SignInPage({
   }
   if (step.kind === "mfa-setup")
     return <MfaSetupRequiredPage webUrl={webUrl} onRestart={restart} />;
+  if (step.kind === "email-request") {
+    return (
+      <EmailRequestPage
+        serverUrl={serverUrl}
+        flow={step.flow}
+        initialEmail={email.trim()}
+        onBack={restart}
+      />
+    );
+  }
+  const openRequest = (flow: EmailRequestFlow): void => setStep({ kind: "email-request", flow });
 
   return (
     <SignInFrame
@@ -125,6 +164,28 @@ export function SignInPage({
         busy={busy}
         onPress={() => void submit()}
       />
+      {accountActions.resetPassword === true && (
+        <LinkButton
+          testId="login-forgot-password"
+          label={t("kumiko.native.signIn.forgotPassword")}
+          onPress={() => openRequest("reset-password")}
+        />
+      )}
+      {accountActions.unlockAccount === true && locked && (
+        <LinkButton
+          testId="login-unlock-account"
+          label={t("kumiko.native.signIn.unlockAccount")}
+          onPress={() => openRequest("unlock-account")}
+        />
+      )}
+      {accountActions.signUp === true && (
+        <LinkButton
+          testId="login-sign-up"
+          label={t("kumiko.native.signIn.signUp")}
+          onPress={() => openRequest("sign-up")}
+        />
+      )}
+      <SignInLinks links={openableLinks(links)} />
     </SignInFrame>
   );
 }

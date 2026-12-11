@@ -18,6 +18,7 @@ import {
 } from "./account-context.ts";
 import { AccountPage } from "./account-page.tsx";
 import { AndroidDialogHost } from "./android-dialog.tsx";
+import { type AppLink, openableLinks } from "./app-links.tsx";
 import { GapFooter } from "./gap-footer.tsx";
 import { homeDashboardOf, startEntryOf } from "./home-groups.ts";
 import { HomeDashboardContext } from "./home-screen-context.ts";
@@ -94,6 +95,8 @@ export function NativeShell({
   showGaps,
   appName,
   accountEntries = NO_ACCOUNT_ENTRIES,
+  links,
+  appVersion,
   onSignOut,
 }: {
   readonly app: AppSchema;
@@ -103,13 +106,24 @@ export function NativeShell({
   readonly appName?: string | undefined;
   /** Screens the account page lists above signing out. */
   readonly accountEntries?: readonly AccountEntry[];
+  /** Legal and help pages, a group on the account page above signing out. */
+  readonly links?: readonly AppLink[];
+  /** A quiet line at the bottom of the account page. */
+  readonly appVersion?: string | undefined;
   readonly onSignOut: () => void;
 }): ReactNode {
   const t = useTranslation();
   const { nodes, choice, activeWorkspaceId } = useWorkspaceNavigation(app, user);
   const account = useMemo(
-    () => ({ user, workspaceChoice: choice, entries: accountEntries, onSignOut }),
-    [user, choice, accountEntries, onSignOut],
+    () => ({
+      user,
+      workspaceChoice: choice,
+      entries: accountEntries,
+      links: openableLinks(links),
+      ...(appVersion !== undefined && { appVersion }),
+      onSignOut,
+    }),
+    [user, choice, accountEntries, links, appVersion, onSignOut],
   );
   const labels = useMemo(() => {
     const byScreen = new Map<string, string>();
