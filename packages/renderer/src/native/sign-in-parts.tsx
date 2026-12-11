@@ -24,6 +24,7 @@ import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT } from "./field-box-styles.ts";
 import { HairlineRule } from "./layout-helpers.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { mixHex } from "./surface-container.ts";
+import { ControlSymbol } from "./system-symbol.tsx";
 import { useNativeTheme } from "./theme.tsx";
 
 export const ROW_INSET = 16;
@@ -60,20 +61,32 @@ export const signInStyles = StyleSheet.create({
   submitLabel: { fontSize: 17, fontWeight: "600" },
   link: { alignSelf: "center", paddingVertical: 8 },
   linkLabel: { fontSize: 15 },
+  back: {
+    position: "absolute",
+    left: 8,
+    width: 48,
+    height: 48,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   error: { fontSize: 14, lineHeight: 20 },
   notice: { fontSize: 14, lineHeight: 20 },
 });
 
-/** Title, optional notice and error, then the page's own content. */
+/** Title, optional notice and error, then the page's own content. `back` puts an arrow into the top corner, as on a pushed page. */
 export function SignInFrame({
   title,
   notice,
   error,
+  back,
   children,
 }: {
   readonly title: string;
   readonly notice?: { readonly testId: string; readonly text: string } | undefined;
   readonly error: string | undefined;
+  readonly back?:
+    | { readonly testId: string; readonly label: string; readonly onPress: () => void }
+    | undefined;
   readonly children: ReactNode;
 }): ReactNode {
   const colors = useNativeTheme();
@@ -90,6 +103,21 @@ export function SignInFrame({
         },
       ]}
     >
+      {back === undefined ? null : (
+        <Pressable
+          role="button"
+          testID={back.testId}
+          accessibilityLabel={back.label}
+          onPress={back.onPress}
+          style={[signInStyles.back, { top: insets.top }]}
+        >
+          <ControlSymbol
+            name={Platform.OS === "android" ? "arrow-left" : "chevron-left"}
+            size={24}
+            color={colors.foreground}
+          />
+        </Pressable>
+      )}
       <Text
         style={[
           signInStyles.title,
