@@ -1,6 +1,6 @@
 ---
 status: reference
-verified: 2026-12-09
+verified: 2026-12-11
 evidence: "packages/renderer/src/native/kumiko-native-root.tsx, system-controls.ts, control-contract.ts, gaps.ts, kumiko-native-app.tsx; packages/renderer/src/native-ios/index.ts, native-android/index.ts; packages/types/src/screen-custom-config.ts, screen.ts, select-field.ts, screen-entity-list.ts, nav.ts, action-intent.ts, screen-dashboard.ts; packages/cli/src/commands/native-screen-gaps.ts; packages/guards/src/guard-native-parity.ts; samples/native-shell; samples/recipes/list-table-options; samples/recipes/screens-nav"
 ---
 
@@ -85,6 +85,17 @@ An app-specific part of a declarative screen needs a native component under its 
 - `webUrl`: address of the web app, where "Open on the web" leads (default: `serverUrl`). The shell opens `<webUrl>/[workspace/]<short-id>`. If the web app is mounted under a path prefix, put the prefix into `webUrl`; the schema carries none.
 - Menu entries of web-only screens show a grey "On the web".
 - `createAudioPlayer` (optional, in `NativeSystemControls`): playback behind the audio file row (play, pause, duration). Without it the row has no play button. The Expo template implements it with `expo-audio`.
+- `accountActions`: sign-up, password reset and account unlock on the sign-in. Each is off unless set, and needs its `/api/auth` route on the server.
+- `signedOutHome`: a component shown instead of the sign-in while nobody is signed in, for an app that offers something without an account. It gets `openSignIn`; the sign-in then links back.
+
+  ```tsx illustration
+  function Welcome({ openSignIn }: SignedOutHomeProps) {
+    return <NativeButton onPress={openSignIn}>Sign in</NativeButton>;
+  }
+  // <KumikoNativeRoot signedOutHome={Welcome} … />
+  ```
+- `links`, `appVersion`: legal pages (https only) and the version on the sign-in and the account page.
+- `hiddenScreens`: qualified screen names left out of menu, search and plus menu. Display only, no access rule.
 - Two-factor sign-in: the shell asks for the code and offers the recovery code. Setting up the second factor is web only; the shell shows a page with "Set up on the web".
 
 ## iPhone, iPad, Android

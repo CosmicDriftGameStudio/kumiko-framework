@@ -8,7 +8,7 @@ A native app can show a page of its own without a session, and a native record p
 feature: renderer
 type: improvement
 title: Native: a page of the app's own without a session
-detail: `KumikoNativeRoot` takes `signedOutHome`, a component shown instead of the sign-in while nobody is signed in. Its `openSignIn` prop leads to the sign-in, which then has a link back (and the back key on Android). A session the server ended still goes straight to the sign-in. Without the prop nothing changes.
+detail: `KumikoNativeRoot` takes `signedOutHome`, a component shown instead of the sign-in while nobody is signed in. Its `openSignIn` prop leads to the sign-in, which then has a link back (and the back key on Android). A session the server ended still goes straight to the sign-in. Without the prop nothing changes there. On Android the back key now also closes the second-factor and email pages of the sign-in; before, it left the app.
 -->
 
 <!-- kumiko-changes
