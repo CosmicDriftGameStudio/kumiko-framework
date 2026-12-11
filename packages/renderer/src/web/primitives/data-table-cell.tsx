@@ -38,7 +38,7 @@ import {
   useOptionalPrimitives,
 } from "../../index.ts";
 import { serverNowMs } from "../../server-clock.ts";
-import { isSelectOptionTone } from "../../status-tone.ts";
+import { enumOptionTones, isSelectOptionTone } from "../../status-tone.ts";
 import { Icon } from "../icons.tsx";
 import { cn } from "../lib/cn.ts";
 import { Badge } from "../ui/badge.tsx";
@@ -239,21 +239,6 @@ export function selectPill(
       {label}
     </Badge>
   );
-}
-
-// enumOption's `tones` arrive with the untyped spec, so each entry is checked here.
-function enumOptionTones(
-  spec: Readonly<Record<string, unknown>>,
-): Readonly<Partial<Record<string, SelectOptionTone>>> | undefined {
-  const tones = spec["tones"];
-  if (spec["format"] !== "enumOption" || typeof tones !== "object" || tones === null) {
-    return undefined;
-  }
-  const out: Partial<Record<string, SelectOptionTone>> = {};
-  for (const [option, tone] of Object.entries(tones)) {
-    if (isSelectOptionTone(tone)) out[option] = tone;
-  }
-  return out;
 }
 
 type DataTableCellProps = {

@@ -205,6 +205,7 @@ function RowText({
   hasTile,
   time,
   atEdge,
+  opens,
 }: {
   readonly columns: readonly ListColumnViewModel[];
   readonly row: ListRowViewModel;
@@ -212,6 +213,7 @@ function RowText({
   readonly hasTile: boolean;
   readonly time: string;
   readonly atEdge: boolean;
+  readonly opens: boolean;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
   const t = useTranslation();
@@ -226,9 +228,11 @@ function RowText({
         : text(col),
   });
   // One subtitle line like the system apps: every meta line is folded into it and cut off at the edge.
-  const embedded = useEmbeddedRows();
+  // A row that opens nothing has no other place for its long text.
+  const showsParagraphs = useEmbeddedRows() || !opens;
   const lineColumns = cardMetaLines(roles.meta.filter((col) => col !== roles.time)).flat();
-  const isParagraph = (col: ListColumnViewModel): boolean => embedded && col.multiline === true;
+  const isParagraph = (col: ListColumnViewModel): boolean =>
+    showsParagraphs && col.multiline === true;
   const metaColumns = lineColumns.filter((col) => !isParagraph(col));
   const paragraphs = lineColumns.filter(isParagraph).filter((col) => text(col) !== "");
   // The card's lead sentence and leading image are not drawn
@@ -352,6 +356,7 @@ function RowContent({
         hasTile={tile.drawn}
         time={time}
         atEdge={!hasChevron}
+        opens={opens}
       />
       {hasChevron ? (
         <View style={styles.trailing}>
@@ -484,8 +489,10 @@ function RowBody({
   readonly children: ReactNode;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
-  const openerStyle = useEmbeddedRows() ? [styles.opener, styles.openerEmbedded] : styles.opener;
-  if (open === undefined && toggle === undefined) {
+  const embedded = useEmbeddedRows();
+  const opens = open !== undefined || toggle !== undefined;
+  const openerStyle = embedded || !opens ? [styles.opener, styles.openerEmbedded] : styles.opener;
+  if (!opens) {
     return <View style={openerStyle}>{children}</View>;
   }
   return (

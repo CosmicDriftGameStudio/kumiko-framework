@@ -5,7 +5,7 @@ import { applyFormatSpec } from "../headless/format/index.ts";
 import { cachedDateTimeFormat } from "../headless/format/number-format-cache.ts";
 import type { ListColumnViewModel, ListRowViewModel } from "../headless/index.ts";
 import type { useTranslation } from "../i18n.tsx";
-import { statusToneForOption, statusToneForOptionTone } from "../status-tone.ts";
+import { enumOptionTones, statusToneForOption, statusToneForOptionTone } from "../status-tone.ts";
 import { type NativeToneName, toneNameOf } from "./tone-colors.ts";
 
 export type Translate = ReturnType<typeof useTranslation>;
@@ -196,6 +196,10 @@ export function detailText(
   return `${t("kumiko.timeline.today")}, ${clockTime(atMs, locale)}`;
 }
 
+function rendererTones(col: ListColumnViewModel): ReturnType<typeof enumOptionTones> {
+  return isPlainObject(col.renderer) ? enumOptionTones(col.renderer) : undefined;
+}
+
 /** The tone of the status value of a row: the tone column's word, else the option tone or value heuristic. */
 export function statusToneOf(
   row: ListRowViewModel,
@@ -207,7 +211,9 @@ export function statusToneOf(
     return typeof word === "string" ? toneNameOf(word) : undefined;
   }
   const value = row.values[col.field];
-  return typeof value === "string" ? statusToneForOption(value, col.optionTones) : undefined;
+  return typeof value === "string"
+    ? statusToneForOption(value, col.optionTones ?? rendererTones(col))
+    : undefined;
 }
 
 /** The tile tone of a row: the first status or badge column that has a tone, else the row's own tone. */
@@ -218,7 +224,11 @@ export function rowStatusTone(
   rowTone: ((row: ListRowViewModel) => SelectOptionTone | undefined) | undefined,
 ): NativeToneName | undefined {
   const toneColumns = columns.filter(
-    (col) => col !== status && (col.type === "select" || col.badgeToneField !== undefined),
+    (col) =>
+      col !== status &&
+      (col.type === "select" ||
+        col.badgeToneField !== undefined ||
+        rendererTones(col) !== undefined),
   );
   for (const col of [status, ...toneColumns]) {
     const tone = statusToneOf(row, col);

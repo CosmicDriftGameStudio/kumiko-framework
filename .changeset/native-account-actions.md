@@ -49,3 +49,10 @@ type: improvement
 title: Native: a list tap opens the entity's own detail page
 detail: In a native entityList whose entity has a screen with `detailFor`, tapping a row with actions now opens that screen, as on the web. Before, rows with actions always opened the page drawn from the row's columns. The actions stay in the swipe, the hold menu (iPhone) and the dots (Android). Lists with a `rowClick` action are unchanged.
 -->
+
+<!-- kumiko-changes
+feature: renderer
+type: improvement
+title: Native: long texts and status colors in list rows
+detail: A native list row that opens nothing shows its `multiline` columns in full below the subtitle instead of cut off, and a column with `renderer: { format: "enumOption", tones }` now colors the row's tile, as it draws a pill on the web.
+-->
