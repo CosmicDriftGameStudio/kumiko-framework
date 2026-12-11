@@ -1,6 +1,13 @@
 import type { EntityTableMeta, SchemaTable } from "@cosmicdrift/kumiko-framework/db";
-import { deleteMany, requireEntityTableMeta } from "@cosmicdrift/kumiko-framework/db";
-import type { AnyDb } from "@cosmicdrift/kumiko-framework/internal/stack-support";
+import {
+  deleteMany,
+  requireEntityTableMeta,
+  withEsMaintenance,
+} from "@cosmicdrift/kumiko-framework/db";
+import {
+  type AnyDb,
+  isEventStoreTableName,
+} from "@cosmicdrift/kumiko-framework/internal/stack-support";
 import { withExecutorManagedWritesForTests } from "@cosmicdrift/kumiko-framework/internal/testing";
 
 /** EntityTableMeta, a built table, or a plain table name string. */
@@ -22,7 +29,15 @@ function resolveClearableTable(table: ClearableTable): EntityTableMeta {
 export async function clearTables(db: AnyDb, tables: readonly ClearableTable[]): Promise<void> {
   for (const table of tables) {
     // Test teardown: clearing a managed projection between tests is not a production write.
-    await deleteMany(withExecutorManagedWritesForTests(db), resolveClearableTable(table), {});
+    const meta = resolveClearableTable(table);
+    // The event-store tables are append-only in the database; a test reset is the sanctioned wipe.
+    if (isEventStoreTableName(meta.tableName)) {
+      await withEsMaintenance(db, (tx) =>
+        deleteMany(withExecutorManagedWritesForTests(tx), meta, {}),
+      );
+    } else {
+      await deleteMany(withExecutorManagedWritesForTests(db), meta, {});
+    }
   }
 }
 

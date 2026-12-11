@@ -10,6 +10,7 @@ import {
 } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createEventStoreExecutor, WritePurposes } from "../../db/event-store-executor.ts";
+import { withEsMaintenance } from "../../db/queries/es-maintenance.ts";
 import { asRawClient } from "../../db/query.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
 import {
@@ -210,8 +211,10 @@ afterAll(async () => {
 });
 
 afterEach(async () => {
-  await asRawClient(stack.db).unsafe(
-    `TRUNCATE kumiko_events, lock_cascade_projects, lock_cascade_tasks, lock_cascade_notes, lock_cascade_chores, lock_cascade_subtasks, lock_cascade_pins, kumiko_event_consumers RESTART IDENTITY CASCADE`,
+  await withEsMaintenance(stack.db, (tx) =>
+    asRawClient(tx).unsafe(
+      `TRUNCATE kumiko_events, lock_cascade_projects, lock_cascade_tasks, lock_cascade_notes, lock_cascade_chores, lock_cascade_subtasks, lock_cascade_pins, kumiko_event_consumers RESTART IDENTITY CASCADE`,
+    ),
   );
   await stack.eventDispatcher?.ensureRegistered();
 });

@@ -115,7 +115,7 @@ import {
   TierEngineHandlers,
   TierEngineQueries,
 } from "@cosmicdrift/kumiko-bundled-features/tier-engine";
-import { asRawClient } from "@cosmicdrift/kumiko-framework/db";
+import { asRawClient, withEsMaintenance } from "@cosmicdrift/kumiko-framework/db";
 import { findTierResolverUsage, isTierResolverPlugin } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
@@ -149,8 +149,10 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await asRawClient(stack.db).unsafe(
-    "TRUNCATE read_tier_assignments, kumiko_events RESTART IDENTITY CASCADE",
+  await withEsMaintenance(stack.db, (tx) =>
+    asRawClient(tx).unsafe(
+      "TRUNCATE read_tier_assignments, kumiko_events RESTART IDENTITY CASCADE",
+    ),
   );
 });
 

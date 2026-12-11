@@ -12,11 +12,11 @@ import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
 import { asRawClient } from "../../db/query.ts";
 import { createEntity, createTextField, from } from "../../engine/index.ts";
-
 import { createInMemorySearchAdapter } from "../../search/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import { ensureTemporalPolyfill } from "../../time/polyfill.ts";
 import { createEventStoreExecutor } from "../event-store-executor.ts";
+import { withEsMaintenance } from "../queries/es-maintenance.ts";
 import { buildEntityTable } from "../table-builder.ts";
 import { createTenantDb, type TenantDb } from "../tenant-db.ts";
 import { type BunTestDb, createTestDb } from "./query/bun-test-db.ts";
@@ -223,11 +223,13 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await asRawClient(testDb.db).unsafe(
-    "TRUNCATE kumiko_events, read_ref_search_customers, read_ref_search_orders, " +
-      "read_ref_search_restricted_orders, read_ref_search_pii_customers, " +
-      "read_ref_search_pii_orders, read_ref_search_owned_customers, " +
-      "read_ref_search_label_restricted_customers, read_tenants RESTART IDENTITY CASCADE",
+  await withEsMaintenance(testDb.db, (tx) =>
+    asRawClient(tx).unsafe(
+      "TRUNCATE kumiko_events, read_ref_search_customers, read_ref_search_orders, " +
+        "read_ref_search_restricted_orders, read_ref_search_pii_customers, " +
+        "read_ref_search_pii_orders, read_ref_search_owned_customers, " +
+        "read_ref_search_label_restricted_customers, read_tenants RESTART IDENTITY CASCADE",
+    ),
   );
 });
 

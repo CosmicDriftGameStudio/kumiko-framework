@@ -5,12 +5,12 @@
 // binding into the freshly provisioned tenant. Spec is this test itself.
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-
 import {
   asRawClient,
   buildEntityTable,
   createEventStoreExecutor,
   executeRawQuery,
+  withEsMaintenance,
 } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
@@ -169,8 +169,10 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [userTable, tenantMembershipsTable, tenantTable]);
-  await asRawClient(stack.db).unsafe(
-    `TRUNCATE kumiko_events, kumiko_snapshots, signup_handover_run, signup_handover_photo, signup_handover_note, file_refs RESTART IDENTITY CASCADE`,
+  await withEsMaintenance(stack.db, (tx) =>
+    asRawClient(tx).unsafe(
+      `TRUNCATE kumiko_events, kumiko_snapshots, signup_handover_run, signup_handover_photo, signup_handover_note, file_refs RESTART IDENTITY CASCADE`,
+    ),
   );
   emailTransport.sent.length = 0;
   await stack.redis.flushNamespace();

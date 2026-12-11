@@ -1,12 +1,14 @@
 // The real kumiko_events table must be accepted by the typed read helpers
 // (selectMany with jsonText, aggregateWhere with orderByKeys). Events are
 // seeded through the event store's own appendRaw, never by direct INSERT.
+
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createTestDb, type TestDb } from "@cosmicdrift/kumiko-testing/stack";
 import type { TenantId } from "../../../engine/types/index.ts";
 import { appendRaw } from "../../../event-store/admin-api.ts";
 import { eventsTable } from "../../../event-store/events-schema.ts";
 import { generateId } from "../../../utils/index.ts";
+import { withEsMaintenance } from "../../queries/es-maintenance.ts";
 import { aggregateWhere, asRawClient, selectMany } from "../../query.ts";
 
 let testDb: TestDb;
@@ -20,7 +22,9 @@ afterAll(async () => {
   await testDb.cleanup();
 });
 beforeEach(async () => {
-  await asRawClient(testDb.db).unsafe("TRUNCATE kumiko_events RESTART IDENTITY");
+  await withEsMaintenance(testDb.db, (tx) =>
+    asRawClient(tx).unsafe("TRUNCATE kumiko_events RESTART IDENTITY"),
+  );
 });
 
 async function seed(

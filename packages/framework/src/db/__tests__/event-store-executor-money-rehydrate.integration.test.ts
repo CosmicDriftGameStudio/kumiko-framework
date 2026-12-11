@@ -17,6 +17,7 @@ import {
   resetEntityFieldEncryptionCacheForTests,
 } from "../entity-field-encryption.ts";
 import { createEventStoreExecutor } from "../event-store-executor.ts";
+import { withEsMaintenance } from "../queries/es-maintenance.ts";
 import { buildEntityTable } from "../table-builder.ts";
 import { createTenantDb, type TenantDb } from "../tenant-db.ts";
 import { type BunTestDb, createTestDb } from "./query/bun-test-db.ts";
@@ -70,8 +71,8 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await asRawClient(testDb.db).unsafe(
-    `TRUNCATE kumiko_events, read_money_orders RESTART IDENTITY CASCADE`,
+  await withEsMaintenance(testDb.db, (tx) =>
+    asRawClient(tx).unsafe(`TRUNCATE kumiko_events, read_money_orders RESTART IDENTITY CASCADE`),
   );
 });
 

@@ -11,11 +11,11 @@ import {
   SYSTEM_TENANT_ID,
 } from "../../engine/index.ts";
 import type { Registry } from "../../engine/types/index.ts";
-
 import { createEnvMasterKeyProvider } from "../../secrets/env-master-key-provider.ts";
 import { createEnvelopeCipher } from "../../secrets/envelope-cipher.ts";
 import { ensureTemporalPolyfill } from "../../time/polyfill.ts";
 import { seedConfigValues } from "../config-seed.ts";
+import { withEsMaintenance } from "../queries/es-maintenance.ts";
 import { buildEntityTable } from "../table-builder.ts";
 import { type BunTestDb, createTestDb } from "./query/bun-test-db.ts";
 
@@ -94,8 +94,8 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await asRawClient(testDb.db).unsafe(
-    `TRUNCATE kumiko_events, read_cfg_seed_test RESTART IDENTITY CASCADE`,
+  await withEsMaintenance(testDb.db, (tx) =>
+    asRawClient(tx).unsafe(`TRUNCATE kumiko_events, read_cfg_seed_test RESTART IDENTITY CASCADE`),
   );
 });
 

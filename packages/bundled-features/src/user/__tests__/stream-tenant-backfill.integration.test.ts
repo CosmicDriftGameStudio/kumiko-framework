@@ -7,8 +7,11 @@
 // events_aggregate_version_uq violation).
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-
-import { asRawClient, createEventStoreExecutor } from "@cosmicdrift/kumiko-framework/db";
+import {
+  asRawClient,
+  createEventStoreExecutor,
+  withEsMaintenance,
+} from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
   SYSTEM_TENANT_ID,
@@ -44,8 +47,10 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await asRawClient(testDb.db).unsafe(
-    `TRUNCATE kumiko_events, kumiko_snapshots, kumiko_archived_streams, read_users RESTART IDENTITY CASCADE`,
+  await withEsMaintenance(testDb.db, (tx) =>
+    asRawClient(tx).unsafe(
+      `TRUNCATE kumiko_events, kumiko_snapshots, kumiko_archived_streams, read_users RESTART IDENTITY CASCADE`,
+    ),
   );
 });
 

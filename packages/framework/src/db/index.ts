@@ -94,6 +94,7 @@ export {
 export { createTenantDb, type PublicCreateTenantDbOptions } from "./public-tenant-db.ts";
 export { acquireNamespacedAdvisoryLock } from "./queries/advisory-lock.ts";
 export { queryDatabaseNow, readDatabaseNow } from "./queries/database-now.ts";
+export { enableEsMaintenance, withEsMaintenance } from "./queries/es-maintenance.ts";
 export { listEventTenantIds } from "./queries/event-tenants.ts";
 export { toPostgresArrayLiteral } from "./queries/postgres-array-literal.ts";
 export { executeRawQuery } from "./queries/raw-sql.ts";

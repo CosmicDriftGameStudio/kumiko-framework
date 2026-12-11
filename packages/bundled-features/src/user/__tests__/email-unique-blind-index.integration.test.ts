@@ -16,7 +16,6 @@
 // the surviving row.
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-
 import {
   computeBlindIndex,
   configureBlindIndexKey,
@@ -24,7 +23,11 @@ import {
   decodeBlindIndexKey,
   InMemoryKmsAdapter,
 } from "@cosmicdrift/kumiko-framework/crypto";
-import { asRawClient, createEventStoreExecutor } from "@cosmicdrift/kumiko-framework/db";
+import {
+  asRawClient,
+  createEventStoreExecutor,
+  withEsMaintenance,
+} from "@cosmicdrift/kumiko-framework/db";
 import { createSystemUser, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import {
@@ -54,8 +57,8 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await asRawClient(testDb.db).unsafe(
-    `TRUNCATE kumiko_events, read_users RESTART IDENTITY CASCADE`,
+  await withEsMaintenance(testDb.db, (tx) =>
+    asRawClient(tx).unsafe(`TRUNCATE kumiko_events, read_users RESTART IDENTITY CASCADE`),
   );
   configurePiiSubjectKms(new InMemoryKmsAdapter());
   configureBlindIndexKey(TEST_KEY_B64);

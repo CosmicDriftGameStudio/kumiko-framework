@@ -2,6 +2,7 @@
 import type { ProjectionDefinition } from "@cosmicdrift/kumiko-types/projection";
 import { isEncryptionUnavailable } from "../crypto/index.ts";
 import type { DbConnection, DbTx } from "../db/connection.ts";
+import type { EntityTableMeta } from "../db/entity-table-meta.ts";
 import { executorManagedEntitySourceOf } from "../db/executor-managed-tables.ts";
 import {
   countSubscribedEvents,
@@ -127,9 +128,10 @@ export type RebuildResult = {
   readonly durationMs: number;
   // Live rows whose columns differ from the freshly-replayed shadow (bidx
   // columns excluded — see countColumnDrift). Non-blocking: the swap
-  // proceeds regardless. 0 for explicit projections (guard is
-  // implicit-only) or when no drift was found.
+  // proceeds regardless. 0 when no drift was found or the check was skipped.
   readonly columnDriftCount: number;
+  // Likely cause when drift was found, or why the check was skipped (table has no `id` column).
+  readonly columnDriftNote?: string | undefined;
 };
 
 type RebuildDeps = {
@@ -180,16 +182,43 @@ function sampledRowIds(drift: ColumnDriftResult): Set<string> {
   return new Set(drift.sample.map((s) => s.slice(0, s.lastIndexOf("."))));
 }
 
-export function columnDriftLikelyCause(drift: ColumnDriftResult): string {
+export function columnDriftLikelyCause(drift: ColumnDriftResult, multiSource = false): string {
   // A stream-tenant move (boot backfill) changes the stream's tenant, so the replayed row differs only in tenant_id.
   // A truncated or empty sample proves nothing about the rows outside it.
   const onlyTenantColumn =
     drift.sample.length > 0 &&
     sampledRowIds(drift).size === drift.rowCount &&
     drift.sample.every((s) => s.endsWith(TENANT_COLUMN_SUFFIX));
-  return onlyTenantColumn
-    ? "Expected cause: a stream-tenant move by the boot backfill (the replay carries the new stream tenant)."
-    : "Likely cause: a legacy direct-write predating the row's event history (#494), or a sensitive custom field pending #972. Investigate if unexpected.";
+  if (onlyTenantColumn) {
+    return "Expected cause: a stream-tenant move by the boot backfill (the replay carries the new stream tenant).";
+  }
+  const base =
+    "Likely cause: a legacy direct-write predating the row's event history (#494), or a sensitive custom field pending #972.";
+  const ordering = multiSource
+    ? " Or several source streams write the same column: live they applied in commit order, the replay applies them in event-id order."
+    : "";
+  return `${base}${ordering} Investigate if unexpected.`;
+}
+
+// Non-blocking counterpart: reports column-level drift (bidx excluded)
+// without aborting — see countColumnDrift for why this isn't fail-hard.
+// It joins live and shadow on "id", so tables without one are skipped, visibly.
+async function reportColumnDrift(
+  tx: DbTx,
+  projectionName: string,
+  meta: EntityTableMeta,
+  multiSource: boolean,
+): Promise<{ readonly count: number; readonly note?: string }> {
+  if (!meta.columns.some((c) => c.name === "id")) {
+    const note = `column drift check skipped: "${meta.tableName}" has no id column to join live and shadow on`;
+    log.info(`projection "${projectionName}": ${note}`);
+    return { count: 0, note };
+  }
+  const drift = await countColumnDrift(tx, meta.tableName, meta);
+  if (drift.rowCount === 0) return { count: 0 };
+  const note = columnDriftLikelyCause(drift, multiSource);
+  warnOnColumnDrift(projectionName, meta.tableName, drift, note);
+  return { count: drift.rowCount, note };
 }
 
 // Ops-facing log line for countColumnDrift's result. No-op when clean.
@@ -197,6 +226,7 @@ function warnOnColumnDrift(
   projectionName: string,
   tableName: string,
   drift: ColumnDriftResult,
+  likelyCause: string,
 ): void {
   // skip: no drift found — nothing to warn about
   if (drift.rowCount === 0) return;
@@ -205,7 +235,6 @@ function warnOnColumnDrift(
     sampledIds.size < drift.rowCount
       ? `${drift.rowCount} (sample truncated)`
       : String(drift.rowCount);
-  const likelyCause = columnDriftLikelyCause(drift);
   log.warn(
     `projection "${projectionName}": ${countLabel} live row(s) in "${tableName}" have ` +
       `column values that differ from the freshly-replayed shadow (sample: ${drift.sample.join(", ")}). ` +
@@ -272,6 +301,7 @@ async function replayProjectionIntoShadow(
   const startedAt = Date.now();
   let eventsProcessed = 0;
   let columnDriftCount = 0;
+  let columnDriftNote: string | undefined;
   let lastProcessedEventId = 0n;
   const skipApplyErrors = deps.errorPolicy?.skipApplyErrors === true;
   // Quarantined events, collected in memory and written once after the
@@ -446,12 +476,10 @@ async function replayProjectionIntoShadow(
           sourcesList,
           projection.extraSourceRowIds,
         );
-        // Non-blocking counterpart: reports column-level drift (bidx excluded)
-        // without aborting — see countColumnDrift for why this isn't fail-hard.
-        const drift = await countColumnDrift(tx, meta.tableName, meta);
-        columnDriftCount = drift.rowCount;
-        warnOnColumnDrift(projectionName, meta.tableName, drift);
       }
+      const driftReport = await reportColumnDrift(tx, projectionName, meta, sourcesList.length > 1);
+      columnDriftCount = driftReport.count;
+      columnDriftNote = driftReport.note;
       await finalizeProjectionRebuild(tx, projectionName, lastProcessedEventId);
       await swapShadowIntoLive(tx, meta.tableName);
     });
@@ -481,6 +509,7 @@ async function replayProjectionIntoShadow(
     lastProcessedEventId,
     durationMs: Date.now() - startedAt,
     columnDriftCount,
+    columnDriftNote,
   };
   if (deps.meter) {
     emitProjectionRebuild(

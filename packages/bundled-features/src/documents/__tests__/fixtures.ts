@@ -199,8 +199,15 @@ export const hostFeature = defineFeature("doc-fixtures", (r) => {
     name: "archive-document",
     schema: z.object({ id: z.uuid() }),
     access: { roles: [SYSTEM_ROLE] },
+    escapeHatch: {
+      reason: "test fixture archives a filed document stream",
+      grants: ["streamArchive"],
+    },
     handler: async (event, ctx) => {
-      await ctx.events.archive(event.payload.id, { aggregateType: "filed-document" });
+      await ctx.events.archive(event.payload.id, {
+        aggregateType: "filed-document",
+        blindArchiveReason: "test fixture archives regardless of concurrent appends",
+      });
       return { isSuccess: true as const, data: {} };
     },
   });

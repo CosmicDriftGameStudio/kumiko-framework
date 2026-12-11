@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
-import { asRawClient } from "@cosmicdrift/kumiko-framework/db";
+import { asRawClient, withEsMaintenance } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
@@ -210,8 +210,8 @@ beforeEach(async () => {
   checkoutCalls.length = 0;
   providerThrows = false;
   billingEnabled = true;
-  await asRawClient(stack.db).unsafe(
-    `TRUNCATE kumiko_events, read_subscriptions, read_payments CASCADE`,
+  await withEsMaintenance(stack.db, (tx) =>
+    asRawClient(tx).unsafe(`TRUNCATE kumiko_events, read_subscriptions, read_payments CASCADE`),
   );
   await resetTestTables(stack.db, [templateResourcesTable]);
   await seedTerms("de", TERMS_CONTENT_DE);

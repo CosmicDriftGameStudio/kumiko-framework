@@ -3,6 +3,7 @@ import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import { IN_APP_NOTIFICATION_DELIVERED_EVENT } from "@cosmicdrift/kumiko-types/in-app-notification-types";
 import type { DeliveryChannel } from "../delivery/index.ts";
 import { targetOfNotificationData } from "./in-app-target.ts";
+import { encryptMessageTexts } from "./message-pii.ts";
 import { inAppMessagesTable } from "./tables.ts";
 
 const log = createFallbackLogger("channel-in-app");
@@ -27,12 +28,15 @@ export const inAppChannel: DeliveryChannel = {
         ? null
         : JSON.stringify({ ...message.data, target: target ?? undefined });
 
-    const row = await ctx.db.insertOne<{ id: string }>(inAppMessagesTable, {
-      userId,
-      notificationType: message.notificationType,
+    const texts = await encryptMessageTexts(userId, {
       title: message.title,
       body: message.body ?? null,
       data: storedData,
+    });
+    const row = await ctx.db.insertOne<{ id: string }>(inAppMessagesTable, {
+      userId,
+      notificationType: message.notificationType,
+      ...texts,
       idempotencyKey: ctx.idempotencyKey ?? null,
     });
 

@@ -10,7 +10,7 @@ import {
   configurePiiSubjectKms,
   InMemoryKmsAdapter,
 } from "@cosmicdrift/kumiko-framework/crypto";
-import { asRawClient } from "@cosmicdrift/kumiko-framework/db";
+import { asRawClient, withEsMaintenance } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import {
@@ -176,8 +176,8 @@ afterAll(async () => {
 beforeEach(async () => {
   emailTransport.sent.length = 0;
   lastCheckoutId = undefined;
-  await asRawClient(stack.db).unsafe(
-    `TRUNCATE kumiko_events, read_subscriptions, read_payments CASCADE`,
+  await withEsMaintenance(stack.db, (tx) =>
+    asRawClient(tx).unsafe(`TRUNCATE kumiko_events, read_subscriptions, read_payments CASCADE`),
   );
   await resetTestTables(stack.db, [userTable, templateResourcesTable]);
   await seedNotificationTemplates(stack.db, stack.registry);

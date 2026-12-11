@@ -4,7 +4,7 @@ import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { runRetentionCleanup } from "../../data-retention/index.ts";
-import { waitlistEntryEntity, waitlistEntryTable } from "../entity.ts";
+import { DEFAULT_WAITLIST_KEEP_FOR, waitlistEntryEntity, waitlistEntryTable } from "../entity.ts";
 import { WaitlistHandlers } from "../web/constants.ts";
 import {
   createWaitlistTestStack,
@@ -77,7 +77,11 @@ describe("waitlist retention option", () => {
 });
 
 describe("waitlist without the retention option", () => {
-  test("the entry entity declares no retention", () => {
-    expect(waitlistEntryEntity.retention).toBeUndefined();
+  test("the entry entity keeps entries for the default 12 months from creation", () => {
+    expect(waitlistEntryEntity.retention).toEqual({
+      keepFor: DEFAULT_WAITLIST_KEEP_FOR,
+      strategy: "hardDelete",
+      reference: "createdAt",
+    });
   });
 });

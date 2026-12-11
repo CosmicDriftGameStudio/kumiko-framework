@@ -36,15 +36,18 @@ export type WaitlistRetention = {
 // search alive; sortable stays off, the boot validator rejects it on subject fields.
 // tenancy "global" + systemStream: entries are platform-wide and live on
 // SYSTEM_TENANT_ID, which also lets the per-tenant GDPR hooks read them.
-export function createWaitlistEntryEntity(retention?: WaitlistRetention) {
+// "1y" is 365 days; "12m" would be 12 x 30 = 360.
+export const DEFAULT_WAITLIST_KEEP_FOR = "1y";
+
+export function createWaitlistEntryEntity(
+  retention: WaitlistRetention = { keepFor: DEFAULT_WAITLIST_KEEP_FOR },
+) {
   return createEntity({
     name: "waitlistEntry",
     table: "read_waitlist_entries",
     description:
       "A prospect's signup on the platform waitlist, tracked through pending, invited, provisioned and rejected status as admins process it; name, email and message are the entry's own personal data.",
-    ...(retention !== undefined && {
-      retention: { keepFor: retention.keepFor, strategy: "hardDelete", reference: "createdAt" },
-    }),
+    retention: { keepFor: retention.keepFor, strategy: "hardDelete", reference: "createdAt" },
     systemStream: true,
     tenancy: "global",
     fields: {

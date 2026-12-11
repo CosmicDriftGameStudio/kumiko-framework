@@ -1,5 +1,5 @@
 import type { UserDataDeleteHook, UserDataExportHook } from "@cosmicdrift/kumiko-framework/engine";
-import { inAppMessagesTable } from "../../channel-in-app/index.ts";
+import { decryptStoredText, inAppMessagesTable } from "../../channel-in-app/index.ts";
 import { featureMounted } from "./feature-mounted.ts";
 import { hardDeleteOwnRowsDeleteHook } from "./hard-delete-own-rows-hook.ts";
 
@@ -8,6 +8,8 @@ import { hardDeleteOwnRowsDeleteHook } from "./hard-delete-own-rows-hook.ts";
 // direct INSERT in the channel adapter, so a direct DELETE is rebuild-safe.
 // Messages are addressed TO the user (title/body can quote personal content);
 // both strategies hard-delete.
+//
+// title/body/data are encrypted under the user's key (channel-in-app/message-pii.ts).
 //
 // This table has no entity fields, so the V3 pii-annotation boot guard cannot
 // see it — coverage lives solely in these hooks.
@@ -21,13 +23,15 @@ export const inAppMessageExportHook: UserDataExportHook = async (ctx) => {
   if (rows.length === 0) return null;
   return {
     entity: "in-app-message",
-    rows: rows.map((r) => ({
-      notificationType: r["notificationType"] ?? null,
-      title: r["title"] ?? null,
-      body: r["body"] ?? null,
-      isRead: r["isRead"] ?? false,
-      createdAt: String(r["createdAt"] ?? ""),
-    })),
+    rows: await Promise.all(
+      rows.map(async (r) => ({
+        notificationType: r["notificationType"] ?? null,
+        title: await decryptStoredText("title", r["title"]),
+        body: await decryptStoredText("body", r["body"]),
+        isRead: r["isRead"] ?? false,
+        createdAt: String(r["createdAt"] ?? ""),
+      })),
+    ),
   };
 };
 

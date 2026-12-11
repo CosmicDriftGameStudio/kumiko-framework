@@ -20,6 +20,8 @@ const VIEWPORT = { width: 1440, height: 900 } as const;
 const LOCALE_STORAGE_KEY = "kumiko:locale";
 const LIST_PATH = "/tenant-admin/connector-list";
 const SATELLITE_IP = "203.0.113.45";
+// The pairing request stores and shows the network prefix, never the single address.
+const SATELLITE_NETWORK = "203.0.113.0/24";
 const CLIENT_ID = "kumiko-satellite";
 const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 
@@ -62,7 +64,7 @@ async function reachConfirmStep(page: Page, userCode: string): Promise<void> {
   await checkCode(page, userCode);
   const preview = page.getByTestId("action-form-preview");
   await expect(preview).toBeVisible();
-  await expect(preview).toContainText(SATELLITE_IP);
+  await expect(preview).toContainText(SATELLITE_NETWORK);
 }
 
 async function pairThroughScreen(page: Page, userCode: string, name: string): Promise<void> {
@@ -271,5 +273,5 @@ test("the verification link the satellite shows opens the pair screen", async ({
   // The link only fills the field: nothing is sent until the admin presses Check.
   await expect(page.getByTestId("action-form-preview")).toHaveCount(0);
   await page.getByRole("button", { name: "Prüfen" }).click();
-  await expect(page.getByTestId("action-form-preview")).toContainText(SATELLITE_IP);
+  await expect(page.getByTestId("action-form-preview")).toContainText(SATELLITE_NETWORK);
 });

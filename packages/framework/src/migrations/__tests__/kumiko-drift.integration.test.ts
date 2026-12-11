@@ -4,9 +4,10 @@
 // through.
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import * as z from "zod";
 import { type BunTestDb, createTestDb } from "../../db/__tests__/query/bun-test-db.ts";
 import { deriveEntityTableMeta } from "../../db/entity-table-meta.ts";
 import { generateMigration, writeSnapshotJson } from "../../db/migrate-generator.ts";
@@ -285,5 +286,20 @@ describe("kumiko-drift booted-tables layer", () => {
     const error = await assertKumikoSchemaCurrent(testDb.db, dir, booted).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(SchemaDriftError);
     expect(String(error)).toContain("kdrift_widget");
+  });
+
+  test("a changed event fingerprint at the same version does not fail the boot gate", async () => {
+    await applyInit("kdrift_gen");
+    const snapshotPath = join(dir, ".snapshot.json");
+    const snapshot = JSON.parse(readFileSync(snapshotPath, "utf8"));
+    snapshot.eventSchemas = { "kdrift-booted:event:thing": { version: 1, fingerprint: "stale" } };
+    writeFileSync(snapshotPath, JSON.stringify(snapshot));
+    const booted = defineFeature("kdrift-booted", (r) => {
+      r.entity(bootedEntity("kdrift_gen"));
+      r.defineEvent("thing", z.object({ id: z.string() }), { piiFields: "none" });
+    });
+    const report = await detectKumikoDrift(testDb.db, dir, [booted]);
+    expect(report.ok).toBe(true);
+    await assertKumikoSchemaCurrent(testDb.db, dir, [booted]);
   });
 });

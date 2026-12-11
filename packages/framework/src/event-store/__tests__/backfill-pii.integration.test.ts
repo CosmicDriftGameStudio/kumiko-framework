@@ -33,9 +33,9 @@ import {
 } from "../../crypto/index.ts";
 import { KeyNotFoundError } from "../../crypto/kms-adapter.ts";
 import { PgKmsAdapter } from "../../crypto/pg-kms-adapter.ts";
-
 import { applyEntityEvent } from "../../db/apply-entity-event.ts";
 import { backfillEventPiiEncryption } from "../../db/queries/backfill-pii.ts";
+import { withEsMaintenance } from "../../db/queries/es-maintenance.ts";
 import { asRawClient, fetchOne } from "../../db/query.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
 import { withExecutorManagedWrites } from "../../db/tenant-db.ts";
@@ -205,7 +205,9 @@ afterAll(async () => {
 
 beforeEach(async () => {
   const raw = asRawClient(testDb.db);
-  await raw.unsafe(`TRUNCATE "kumiko_events" RESTART IDENTITY`);
+  await withEsMaintenance(testDb.db, (tx) =>
+    asRawClient(tx).unsafe(`TRUNCATE "kumiko_events" RESTART IDENTITY`),
+  );
   await raw.unsafe(`TRUNCATE "${contactTable.tableName}"`);
   await raw.unsafe(`TRUNCATE "${noteTable.tableName}"`);
   await raw.unsafe(`TRUNCATE "${memoTable.tableName}"`);

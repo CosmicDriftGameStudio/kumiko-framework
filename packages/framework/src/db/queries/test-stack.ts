@@ -3,6 +3,7 @@ import type { AnyDb } from "../query.ts";
 import { asRawClient } from "../query.ts";
 import { outsideRowLevelSecurityScope } from "../row-level-security-scope.ts";
 import { quoteIdent, quoteLiteral } from "../sql-identifier.ts";
+import { withEsMaintenance } from "./es-maintenance.ts";
 import { toPostgresArrayLiteral } from "./postgres-array-literal.ts";
 import { PROJECTION_REBUILD_SCHEMA } from "./shadow-swap.ts";
 
@@ -16,7 +17,9 @@ export async function truncateTablesRestartIdentity(
   tableNames: readonly string[],
 ): Promise<void> {
   const quoted = tableNames.map((name) => quoteIdent(name)).join(", ");
-  await asRawClient(db).unsafe(`TRUNCATE ${quoted} RESTART IDENTITY CASCADE`);
+  await withEsMaintenance(db, (tx) =>
+    asRawClient(tx).unsafe(`TRUNCATE ${quoted} RESTART IDENTITY CASCADE`),
+  );
 }
 
 export async function databaseExists(db: AnyDb, dbName: string): Promise<boolean> {
@@ -121,6 +124,18 @@ export async function transferPublicSchemaOwnership(db: AnyDb, owner: string): P
     await raw.unsafe(
       `ALTER SCHEMA ${quoteIdent(PROJECTION_REBUILD_SCHEMA)} OWNER TO ${quoteIdent(owner)}`,
     );
+  }
+  const functions = await raw.unsafe<{ signature: string }>(
+    `SELECT p.oid::regprocedure::text AS signature
+       FROM pg_proc p
+       JOIN pg_namespace n ON n.oid = p.pronamespace
+       JOIN pg_roles r ON r.oid = p.proowner
+      WHERE n.nspname = $2 AND r.rolname <> $1
+        AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e')`,
+    [owner, OWNED_SCHEMA_PUBLIC],
+  );
+  for (const { signature } of functions) {
+    await raw.unsafe(`ALTER FUNCTION ${signature} OWNER TO ${quoteIdent(owner)}`);
   }
   const relations = await raw.unsafe<{ nspname: string; relname: string; relkind: string }>(
     `SELECT n.nspname, c.relname, c.relkind::text AS relkind

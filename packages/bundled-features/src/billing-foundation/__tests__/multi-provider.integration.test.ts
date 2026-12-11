@@ -5,6 +5,7 @@
 // stubs that record what they were asked.
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { withEsMaintenance } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
@@ -284,7 +285,11 @@ beforeEach(async () => {
   enabled[IN_APP] = true;
   lastCheckoutId = undefined;
   emailTransport.sent.length = 0;
-  await stack.db.unsafe?.(`TRUNCATE kumiko_events, read_subscriptions, read_payments CASCADE`);
+  await withEsMaintenance(
+    stack.db,
+    async (tx) =>
+      await tx.unsafe?.(`TRUNCATE kumiko_events, read_subscriptions, read_payments CASCADE`),
+  );
   await resetTestTables(stack.db, [userTable, templateResourcesTable]);
   await seedRowViaEventStore(stack.db, templateResourcesTable, {
     tenantId: SYSTEM_TENANT_ID,

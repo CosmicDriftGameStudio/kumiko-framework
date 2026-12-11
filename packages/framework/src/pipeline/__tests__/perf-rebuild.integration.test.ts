@@ -12,6 +12,7 @@ import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import type { ProjectionDefinition } from "@cosmicdrift/kumiko-types/projection";
 import { type BunTestDb, createTestDb } from "../../db/__tests__/query/bun-test-db.ts";
 import { integer, table as pgTable, uuid as pgUuid } from "../../db/dialect.ts";
+import { withEsMaintenance } from "../../db/queries/es-maintenance.ts";
 import { asRawClient } from "../../db/query.ts";
 import {
   createEntity,
@@ -122,8 +123,10 @@ function isRebuildBatchRead(query: string): boolean {
 }
 
 beforeEach(async () => {
-  await asRawClient(testDb.db).unsafe(
-    `TRUNCATE kumiko_events, read_perf_rebuild_task_count, kumiko_projections RESTART IDENTITY CASCADE`,
+  await withEsMaintenance(testDb.db, (tx) =>
+    asRawClient(tx).unsafe(
+      `TRUNCATE kumiko_events, read_perf_rebuild_task_count, kumiko_projections RESTART IDENTITY CASCADE`,
+    ),
   );
 });
 

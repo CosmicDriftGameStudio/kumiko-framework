@@ -2,6 +2,7 @@
 
 import type { ExecutorManagedRunner } from "@cosmicdrift/kumiko-types/executor-brand";
 import type { DbConnection, DbTx } from "../db/connection.ts";
+import { enableEsMaintenance } from "../db/queries/es-maintenance.ts";
 import { lockEventConsumersShareMode } from "../db/queries/event-consumer.ts";
 import { selectExpiredStreamEventIds } from "../db/queries/event-store.ts";
 import { deleteMany, selectMany, transaction } from "../db/query.ts";
@@ -233,6 +234,7 @@ export async function pruneEvents(
         }
 
         // Step 3 — actual delete, bounded to the candidate set.
+        await enableEsMaintenance(tx);
         const managed = withExecutorManagedWrites(tx);
         const streams = await selectMany<StreamRef>(
           tx,

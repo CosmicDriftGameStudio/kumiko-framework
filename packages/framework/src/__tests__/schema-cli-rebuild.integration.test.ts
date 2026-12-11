@@ -19,6 +19,7 @@ import {
 import type { ProjectionDefinition } from "@cosmicdrift/kumiko-types/projection";
 import { integer, table as pgTable, uuid } from "../db/dialect.ts";
 import { createEventStoreExecutor } from "../db/event-store-executor.ts";
+import { withEsMaintenance } from "../db/queries/es-maintenance.ts";
 
 import { asRawClient, selectMany } from "../db/query.ts";
 import { writeRebuildMarker } from "../db/rebuild-marker.ts";
@@ -123,8 +124,10 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await asRawClient(testDb.db).unsafe(
-    `TRUNCATE kumiko_events, read_apply_items, ${COUNTER_TABLE}, kumiko_projections RESTART IDENTITY CASCADE`,
+  await withEsMaintenance(testDb.db, (tx) =>
+    asRawClient(tx).unsafe(
+      `TRUNCATE kumiko_events, read_apply_items, ${COUNTER_TABLE}, kumiko_projections RESTART IDENTITY CASCADE`,
+    ),
   );
   // The queue is persistent by design: the "without features" case leaves its entry open, and the
   // next apply with features would drain it. The table only exists after the first apply.

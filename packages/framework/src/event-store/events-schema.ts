@@ -14,6 +14,7 @@ import {
 } from "../db/dialect.ts";
 import { markExecutorManagedTable } from "../db/executor-managed-tables.ts";
 import { type DbConnection, tableExists } from "../db/index.ts";
+import { ensureEventStoreAppendOnlyGuard } from "../db/queries/es-maintenance.ts";
 import {
   ensureIdempotencyKeyIndex,
   ensureSecondaryEventIndexes,
@@ -93,6 +94,7 @@ export async function createEventsTable(db: DbConnection): Promise<void> {
   // ensureSnapshotVersionColumn heals kumiko_snapshots.
   await ensureIdempotencyKeyIndex(db);
   await ensureSecondaryEventIndexes(db);
+  await ensureEventStoreAppendOnlyGuard(db, "kumiko_events");
   await createArchivedStreamsTable(db);
   await createSnapshotsTable(db);
 }

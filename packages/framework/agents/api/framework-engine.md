@@ -763,7 +763,7 @@ type EscapeHatchDeclaration<TGrant extends EscapeHatchGrant = EscapeHatchGrant> 
   reason: string;
   grants: [ TGrant, ...TGrant[] ];
 };
-type EscapeHatchKind = "unsafe-raw" | "acknowledge-cross-tenant" | "global-write" | "identity-switch" | "unsafe-all-tenants" | "cross-tenant-read";
+type EscapeHatchKind = "unsafe-raw" | "acknowledge-cross-tenant" | "global-write" | "identity-switch" | "unsafe-all-tenants" | "cross-tenant-read" | "stream-archive" | "stream-restore";
 type EscapeHatchUseEvent = {
   handler: string;
   kind: EscapeHatchKind;
@@ -1012,7 +1012,7 @@ type HandlerEvents<TMap extends object = KumikoEventTypeMap> = { // Event-store 
   fetchForWriting: (args: FetchForWritingArgs) => Promise<AggregateStreamHandle>;
   load: (aggregateId: string, options?: { asOf?: Temporal.Instant; atVersion?: never; includeArchived?: boolean; aggregateType?: string; } | { atVersion?: number; asOf?: never; includeArchived?: boolean; aggregateType?: string; }) => Promise<Store…;
   loadByTypes: (args: { aggregateIds: string[]; eventTypes: string[]; includeArchived?: boolean; }) => Promise<StoredEvent[]>;
-  archive: (aggregateId: string, args: { aggregateType: string; reason?: string; }) => Promise<void>;
+  archive: (aggregateId: string, args: { aggregateType: string; reason?: string; } & ArchiveConcurrency) => Promise<void>;
   restore: (aggregateId: string) => Promise<void>;
   isArchived: (aggregateId: string) => Promise<boolean>;
   streamVersion: (aggregateId: string) => Promise<number>;

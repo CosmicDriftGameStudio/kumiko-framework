@@ -14,6 +14,7 @@ import {
   createEventStoreExecutor,
   createTenantDataDestroyDb,
   selectMany,
+  withEsMaintenance,
 } from "@cosmicdrift/kumiko-framework/db";
 import {
   bridgeStub,
@@ -113,7 +114,10 @@ beforeEach(async () => {
   stack.events.reset();
   provider.clear();
   await resetTestTables(db, [tenantTable, tenantComplianceProfileTable]);
-  await stack.db.unsafe?.(`TRUNCATE kumiko_events, file_refs RESTART IDENTITY CASCADE`);
+  await withEsMaintenance(
+    stack.db,
+    async (tx) => await tx.unsafe?.(`TRUNCATE kumiko_events, file_refs RESTART IDENTITY CASCADE`),
+  );
 });
 
 async function seedTenant(user: typeof tenantA): Promise<void> {
