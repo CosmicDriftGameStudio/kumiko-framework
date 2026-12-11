@@ -29,6 +29,11 @@ function tokenColor(tokens: unknown, scheme: Scheme, token: string): string | un
   return typeof value === "string" && value !== "" ? value : undefined;
 }
 
+/** A token file can ask for the app's own look on the signed-in pages too (`"nativeLook": "brand"`). */
+function nativeLookOf(tokens: unknown): AppTheme["nativeLook"] {
+  return propertyAt(tokens, "nativeLook") === "brand" ? "brand" : undefined;
+}
+
 /** Maps a token file to the app theme; without a `color.dark` block the theme is light only. */
 export function appThemeFromTokens(tokens: unknown): AppTheme {
   const colors: Record<string, { light: string; dark?: string }> = {};
@@ -38,5 +43,6 @@ export function appThemeFromTokens(tokens: unknown): AppTheme {
     const dark = tokenColor(tokens, "dark", token);
     colors[name] = dark === undefined ? { light } : { light, dark };
   }
-  return { defaultColorScheme: "auto", colors };
+  const nativeLook = nativeLookOf(tokens);
+  return { defaultColorScheme: "auto", colors, ...(nativeLook !== undefined && { nativeLook }) };
 }

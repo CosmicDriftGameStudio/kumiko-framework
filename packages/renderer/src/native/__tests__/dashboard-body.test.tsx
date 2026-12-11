@@ -12,6 +12,7 @@ import {
   screen,
   waitFor,
 } from "../../web/__tests__/test-utils.tsx";
+import type { HomeStatusProps } from "../dashboard-status-card.tsx";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 
 mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 20 });
@@ -19,7 +20,7 @@ mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 20 });
 await import("../test-setup/react-native-web-alias.ts");
 const { NativeDashboardBody } = await import("../dashboard-body.tsx");
 const { StatBoardProvider, useStatBoard } = await import("../dashboard-stat-board.tsx");
-const { HomeStatusCard } = await import("../dashboard-status-card.tsx");
+const { HomeStatusCard, HomeStatusContext } = await import("../dashboard-status-card.tsx");
 const { createGapCollector } = await import("../gaps.ts");
 const { GapCollectorProvider } = await import("../placeholders.tsx");
 const { ScreenHeaderContext } = await import("../screen-header.ts");
@@ -134,6 +135,14 @@ function inNativeDashboard(
   );
 }
 
+function AppStatus({ tone, headline, onPress }: HomeStatusProps): ReactElement {
+  return (
+    <button type="button" data-testid="app-status" onClick={onPress}>
+      {`${tone}: ${headline}`}
+    </button>
+  );
+}
+
 describe("NativeDashboardBody", () => {
   test("draws stat tiles, a list group and a text card; the chart is drawn", async () => {
     const gaps = createGapCollector();
@@ -168,6 +177,21 @@ describe("NativeDashboardBody", () => {
     const status = await waitFor(() => screen.getByTestId("dashboard-home-status"));
     expect(status.textContent).toContain("2 Failed jobs");
     expect(status.textContent).not.toContain("Open jobs");
+  });
+
+  test("an app's own status drawing replaces the card and opens what is behind it", async () => {
+    const navigations: unknown[][] = [];
+    render(
+      <HomeStatusContext value={AppStatus}>
+        {inNativeDashboard(navigations, createGapCollector(), true)}
+      </HomeStatusContext>,
+    );
+
+    const status = await waitFor(() => screen.getByTestId("app-status"));
+    expect(status.textContent).toBe("negative: 2 Failed jobs");
+    expect(screen.queryByTestId("dashboard-home-status")).toBeNull();
+    fireEvent.click(status);
+    expect(navigations.length).toBe(1);
   });
 
   test("the status card waits until every tile on screen has answered", async () => {

@@ -38,6 +38,11 @@ export type NativeColorRoles = {
 };
 
 export type NativeBaseTheme = { readonly [Field in NativeColorField]: string } & {
+  /** The app's own main colour, kept when `primary` takes the system accent: for the one big button of a brand page. Everything else stays `primary`. */
+  readonly brand?: string;
+  readonly brandForeground?: string;
+  /** The app's own look (edged cards, large headings, buttons in `brand`) instead of the platform's. */
+  readonly brandLook?: boolean;
   /** System chrome (navigation bar, status bar) follows this, not the colors. */
   readonly dark: boolean;
   /** Base radius in points; smaller steps derive from it (see radiusScale). */
@@ -57,6 +62,8 @@ export const PRESS_RIPPLE = { color: "rgba(120,120,128,0.24)", foreground: true 
 /** Default light palette; the native components read their colors from the theme context, with this as its default. */
 export const COLORS: NativeTheme = withColorRoles({
   ...LIGHT_COLORS,
+  brand: LIGHT_COLORS.primary,
+  brandForeground: LIGHT_COLORS.primaryForeground,
   dark: false,
   radius: DEFAULT_RADIUS,
 });
@@ -85,6 +92,8 @@ export const DARK_COLORS: NativeTheme = withColorRoles({
   statusNeutralSurface: "#2a2926",
   statusActive: "#7fb3c9",
   statusActiveSurface: "#14303c",
+  brand: "#ecebe7",
+  brandForeground: "#1a1a19",
   dark: true,
   radius: DEFAULT_RADIUS,
 });
@@ -97,6 +106,27 @@ export function radiusScale(base: number): {
   readonly xl: number;
 } {
   return { sm: Math.max(0, base - 4), md: Math.max(0, base - 2), lg: base, xl: base + 4 };
+}
+
+/** The hairline around a card in the brand look; the system look has none. */
+export function cardEdgeStyle(colors: NativeTheme): {
+  readonly borderWidth?: number;
+  readonly borderColor?: string;
+} {
+  return colors.brandLook === true ? { borderWidth: 1, borderColor: colors.borderRow } : {};
+}
+
+/** The two colours of a main button. */
+export function mainButtonColors(colors: NativeTheme): {
+  readonly fill: string;
+  readonly label: string;
+} {
+  return colors.brandLook === true
+    ? {
+        fill: colors.brand ?? colors.primary,
+        label: colors.brandForeground ?? colors.primaryForeground,
+      }
+    : { fill: colors.primary, label: colors.primaryForeground };
 }
 
 export function fontFamilyStyle(fontFamily: string | undefined): { readonly fontFamily?: string } {

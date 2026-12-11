@@ -68,6 +68,9 @@ export type ChartProps = {
   readonly spec: DashboardChartSpec;
   readonly data: unknown;
   readonly label: string;
+  /** Only for chart "timeseries": dashed horizontal line at `value` (same unit as the points),
+   *  captioned with the already translated `label`. The scale always includes it. */
+  readonly referenceLine?: { readonly value: number; readonly label: string };
   readonly testId?: string;
 };
 

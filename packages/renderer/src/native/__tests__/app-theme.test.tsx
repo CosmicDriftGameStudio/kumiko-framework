@@ -5,13 +5,49 @@ import type { AppTheme } from "../../app/app-theme.ts";
 await import("../test-setup/react-native-web-alias.ts");
 const { Appearance } = await import("react-native");
 const { nativeThemeFromAppTheme } = await import("../app-theme.ts");
-const { COLORS, DARK_COLORS, DEFAULT_RADIUS } = await import("../palette.ts");
+const { cardEdgeStyle, COLORS, DARK_COLORS, DEFAULT_RADIUS, mainButtonColors } = await import(
+  "../palette.ts"
+);
 const { useNativeColorScheme } = await import("../theme.tsx");
 
 describe("nativeThemeFromAppTheme", () => {
   test("without an app theme the defaults of the scheme apply", () => {
     expect(nativeThemeFromAppTheme(undefined, "light")).toEqual(COLORS);
     expect(nativeThemeFromAppTheme(undefined, "dark")).toEqual(DARK_COLORS);
+  });
+
+  test("brand keeps the app's own main colour while the tint takes primary", () => {
+    const appTheme: AppTheme = {
+      colors: { primary: "#112233", "primary-foreground": "#ffeedd", tint: "#ff0000" },
+    };
+    const theme = nativeThemeFromAppTheme(appTheme, "light", "ios");
+    expect(theme.primary).toBe("#ff0000");
+    expect(theme.brand).toBe("#112233");
+    expect(theme.brandForeground).toBe("#ffeedd");
+  });
+
+  test("main buttons and cards take the app's look only when it asks for it", () => {
+    const colors = { primary: "#112233", "primary-foreground": "#ffeedd", tint: "#ff0000" };
+    const system = nativeThemeFromAppTheme({ colors }, "light", "ios");
+    const brand = nativeThemeFromAppTheme({ colors, nativeLook: "brand" }, "light", "ios");
+    expect(mainButtonColors(system).fill).toBe("#ff0000");
+    expect(cardEdgeStyle(system)).toEqual({});
+    expect(mainButtonColors(brand)).toEqual({ fill: "#112233", label: "#ffeedd" });
+    expect(cardEdgeStyle(brand).borderWidth).toBe(1);
+  });
+
+  test("brand survives the system accent that replaces a grey base colour", () => {
+    const appTheme: AppTheme = { colors: { primary: "#1a1c1e", "primary-foreground": "#ffffff" } };
+    const theme = nativeThemeFromAppTheme(appTheme, "light", "ios");
+    expect(theme.primary).toBe("#007AFF");
+    expect(theme.brand).toBe("#1a1c1e");
+  });
+
+  test("without an app colour brand equals the primary of the scheme", () => {
+    expect(nativeThemeFromAppTheme(undefined, "light").brand).toBe(COLORS.primary);
+    expect(nativeThemeFromAppTheme(undefined, "dark").brandForeground).toBe(
+      DARK_COLORS.primaryForeground,
+    );
   });
 
   test("a color takes the value of the requested mode", () => {

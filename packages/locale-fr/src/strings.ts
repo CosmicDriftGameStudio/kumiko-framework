@@ -1290,6 +1290,26 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.native.account.version": "Version {version}",
   "kumiko.native.emailRequest.backToAccount": "Retour",
   "kumiko.native.account.changePassword": "Modifier le mot de passe",
+  "kumiko.native.signIn.intro": "Connectez-vous à votre compte.",
+  "kumiko.native.signIn.noAccount": "Pas encore de compte ?",
+  "kumiko.native.emailRequest.sentTitle": "Consultez vos e-mails",
+  "kumiko.native.emailRequest.done": "Aller à la connexion",
+  "kumiko.native.emailRequest.haveAccount": "Déjà un compte ?",
+  "kumiko.native.changePassword.intro":
+    "Ensuite, reconnectez-vous sur tous vos appareils avec le nouveau mot de passe.",
+  "kumiko.native.changePassword.current": "Mot de passe actuel",
+  "kumiko.native.changePassword.new": "Nouveau mot de passe",
+  "kumiko.native.changePassword.repeat": "Répétez le nouveau mot de passe",
+  "kumiko.native.changePassword.hint": "Au moins {count} caractères",
+  "kumiko.native.signIn.incomplete": "Remplissez d'abord correctement tous les champs.",
+  "kumiko.native.changePassword.success":
+    "Votre mot de passe est modifié. Connectez-vous avec le nouveau.",
+  "kumiko.native.changePassword.wrongCurrent": "Le mot de passe actuel est incorrect.",
+  "kumiko.native.changePassword.tooCommon":
+    "Ce mot de passe est trop courant. Choisissez-en un autre.",
+  "kumiko.native.changePassword.tooShort":
+    "Le nouveau mot de passe doit comporter au moins {count} caractères.",
+  "kumiko.native.changePassword.mismatch": "Les deux nouveaux mots de passe ne correspondent pas.",
   "kumiko.notifications.label": "Notifications",
   "kumiko.notifications.labelUnread": "Notifications, {count} non lues",
   "kumiko.notifications.title": "Notifications",
@@ -1552,7 +1572,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "profile.password.old": "Mot de passe actuel",
   "profile.password.submit": "Modifier le mot de passe",
   "profile.password.success": "Mot de passe modifié.",
-  "profile.password.nativeHint": "Vous modifiez votre mot de passe sur le web.",
+  "profile.password.nativeHint": "Vous modifiez votre mot de passe sous « Compte » ou sur le web.",
   "profile.password.title": "Mot de passe",
   "rateLimiting.errors.bucketOutsideTenant":
     "Vous ne pouvez consulter que les compartiments de limitation de débit qui appartiennent à votre propre organisation ou à votre propre utilisateur.",

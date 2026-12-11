@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
 await import("../test-setup/react-native-web-alias.ts");
-const { largeTitleOptions, pageLookOptions } = await import("../screen-header.ts");
+const { Platform } = await import("react-native");
+const { largeTitleOptions, pageLookOptions, withHeadingFont } = await import("../screen-header.ts");
 
 describe("page look and large title", () => {
   test("the page look colours the bar, a large title screen leaves it transparent", () => {
@@ -11,6 +12,17 @@ describe("page look and large title", () => {
     expect(merged.headerStyle).not.toHaveProperty("backgroundColor");
     expect(merged.headerShadowVisible).toBe(false);
     expect(merged.contentStyle).toEqual({ backgroundColor: "#f2f2f7" });
+  });
+
+  test("on Android, without a system large title, the bar keeps the page's colour", () => {
+    const previousOs = Platform.OS;
+    Platform.OS = "android";
+    try {
+      const merged = { ...pageLookOptions("#f2f2f7"), ...largeTitleOptions() };
+      expect(merged.headerStyle).toEqual({ backgroundColor: "#f2f2f7" });
+    } finally {
+      Platform.OS = previousOs;
+    }
   });
 
   test("a title too long for a phone is set smaller, a short one keeps the system size", () => {
@@ -23,5 +35,26 @@ describe("page look and large title", () => {
       fontWeight: "bold",
     });
     expect(largeTitleOptions("Offene Vorfälle").headerLargeTitleStyle).toEqual({});
+  });
+});
+
+describe("heading font in the header", () => {
+  test("a custom font reaches the title and the large title, even next to a long-title size", () => {
+    const options = withHeadingFont(largeTitleOptions("Dienstleistungsverträge"), "Fraunces");
+    expect(options.headerTitleStyle).toEqual({ fontFamily: "Fraunces" });
+    expect(options.headerLargeTitleStyle).toEqual({
+      fontSize: 26,
+      fontWeight: "bold",
+      fontFamily: "Fraunces",
+    });
+    expect(pageLookOptions("#fff", "Fraunces").headerTitleStyle).toEqual({
+      fontFamily: "Fraunces",
+    });
+  });
+
+  test("without a custom font the system font stays", () => {
+    const plain = largeTitleOptions("Offene Vorfälle");
+    expect(withHeadingFont(plain, undefined)).toBe(plain);
+    expect(pageLookOptions("#fff").headerTitleStyle).toBeUndefined();
   });
 });

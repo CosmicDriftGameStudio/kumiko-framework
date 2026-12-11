@@ -4,6 +4,15 @@ import { localeDeBundle } from "./strings";
 export type GermanAddress = "informal" | "formal";
 
 export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
+  "kumiko.native.signIn.intro": "Melden Sie sich mit Ihrem Konto an.",
+  "kumiko.native.emailRequest.sentTitle": "Schauen Sie in Ihre E‑Mails",
+  "kumiko.native.changePassword.intro":
+    "Danach melden Sie sich auf allen Geräten mit dem neuen Passwort neu an.",
+  "kumiko.native.signIn.incomplete": "Füllen Sie zuerst alle Felder richtig aus.",
+  "kumiko.native.changePassword.success":
+    "Ihr Passwort ist geändert. Bitte melden Sie sich mit dem neuen an.",
+  "kumiko.native.changePassword.tooCommon":
+    "Dieses Passwort ist zu verbreitet. Wählen Sie ein anderes.",
   "kumiko.native.signIn.rateLimitedRetry":
     "Zu viele Versuche. Versuchen Sie es in {seconds} Sekunden erneut.",
   "kumiko.native.mfa.hint":
@@ -525,7 +534,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Die verfügbaren Profile vergleichen Sie im Web.",
   "helpdesk:detail.section.notes.nativeHint": "Notizen schreiben Sie im Web.",
   "profile.email.nativeHint": "Ihre E-Mail-Adresse ändern Sie im Web.",
-  "profile.password.nativeHint": "Ihr Passwort ändern Sie im Web.",
+  "profile.password.nativeHint": "Ihr Passwort ändern Sie unter „Konto“ oder im Web.",
   "userDataRights.privacyCenter.export.nativeHint":
     "Den Datenexport beantragen und laden Sie im Web herunter.",
 };

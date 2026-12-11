@@ -52,6 +52,21 @@ describe("SignInPage account actions", () => {
     expect(screen.queryByTestId("login-unlock-account")).toBeNull();
   });
 
+  test("after a password change the sign-in says to use the new one", () => {
+    render(page({ passwordChanged: true }));
+    expect(screen.getByTestId("login-password-changed").textContent).toBe(
+      "Your password is changed. Sign in with the new one.",
+    );
+  });
+
+  test("the sign-up page shows the app's legal links", async () => {
+    const links = [{ label: "Privacy policy", url: "https://srv.test/privacy" }];
+    render(page({ accountActions: { signUp: true }, links }));
+    await userEvent.setup().click(screen.getByTestId("login-sign-up"));
+    expect(screen.queryByTestId("login-password")).toBeNull();
+    expect(screen.getByTestId("app-link-0").textContent).toBe("Privacy policy");
+  });
+
   test("the unlock button waits for a sign-in that failed with a locked account", async () => {
     serverAnswering(423);
     render(page({ accountActions: { unlockAccount: true } }));

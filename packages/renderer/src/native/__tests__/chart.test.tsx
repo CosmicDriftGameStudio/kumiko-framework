@@ -164,9 +164,100 @@ describe("Chart native", () => {
     expect(plot.textContent).toMatch(/\d{1,2}:\d{2}.*\d{1,2}:\d{2}/);
   });
 
-  test("a line chart spanning months keeps date labels", () => {
+  test("a line chart within a year labels its axis with short dates, without the year", () => {
     renderChart({ chart: "timeseries" }, { points: [point(0, 1), point(40, 2)] });
+    const axis = screen.getByTestId("chart-plot").textContent ?? "";
+    expect(axis).toContain("Jan");
+    expect(axis).not.toContain("2026");
+  });
+
+  test("a line chart spanning more than a year keeps the year in its date labels", () => {
+    renderChart({ chart: "timeseries" }, { points: [point(0, 1), point(500, 2)] });
     expect(screen.getByTestId("chart-plot").textContent).toContain("2026");
+  });
+
+  test("a line chart ending today names the end of the axis today", () => {
+    renderChart(
+      { chart: "timeseries" },
+      { points: [point(0, 1), point(40, 2)], todayMs: START_MS + 40 * DAY_MS + 3_600_000 },
+    );
+    expect(screen.getAllByText("Today")).toHaveLength(1);
+  });
+
+  test("the scale rounds up to a round top value with a middle and a zero, each with the unit", () => {
+    renderChart(
+      { chart: "timeseries", unit: "ms" },
+      { points: [point(0, 120), point(1, 171), point(2, 90)] },
+    );
+    expect(screen.getAllByText("200 ms")).toHaveLength(1);
+    expect(screen.getAllByText("100 ms")).toHaveLength(1);
+    expect(screen.getAllByText("0 ms")).toHaveLength(1);
+    expect(screen.getAllByTestId("chart-gridline")).toHaveLength(3);
+  });
+
+  test("yMax from the spec wins over the rounded scale", () => {
+    renderChart({ chart: "timeseries", yMax: 400 }, { points: [point(0, 120), point(1, 171)] });
+    expect(screen.getAllByText("400")).toHaveLength(1);
+    expect(screen.getAllByText("200")).toHaveLength(1);
+  });
+
+  test("a single series gets an area under its line", () => {
+    renderChart({ chart: "timeseries" }, { points: [point(0, 10), point(1, 30), point(2, 20)] });
+    expect(screen.getAllByTestId("chart-area").length).toBeGreaterThan(50);
+  });
+
+  test("several series get no area", () => {
+    renderChart(
+      { chart: "timeseries" },
+      {
+        lines: [
+          { key: "a", label: "A", points: [point(0, 10), point(1, 30)] },
+          { key: "b", label: "B", points: [point(0, 5), point(1, 8)] },
+        ],
+      },
+    );
+    expect(screen.queryAllByTestId("chart-area")).toHaveLength(0);
+    expect(screen.getAllByTestId("chart-segment")).toHaveLength(2);
+  });
+
+  test("a gap in the line leaves the area under it empty", () => {
+    renderChart(
+      { chart: "timeseries" },
+      { points: [point(0, 10), point(1, 20), point(2, null), point(3, 30), point(4, 40)] },
+    );
+    const columns = screen.getAllByTestId("chart-area");
+    // Unmeasured width 300 spans 4 days: the gap covers x 75 to 225.
+    const centers = columns.map(
+      (column) =>
+        Number.parseFloat(getComputedStyle(column).left) +
+        Number.parseFloat(getComputedStyle(column).width) / 2,
+    );
+    expect(centers.length).toBeGreaterThan(0);
+    expect(centers.every((center) => center <= 75 || center >= 225)).toBe(true);
+  });
+
+  test("a reference line is drawn dashed with its caption and lifts the scale", () => {
+    renderChart(
+      { chart: "timeseries", unit: "ms" },
+      {
+        points: [point(0, 120), point(1, 90)],
+      },
+    );
+    expect(screen.queryByTestId("chart-reference")).toBeNull();
+    cleanup();
+    render(
+      <NativeChart
+        spec={{ chart: "timeseries", unit: "ms" }}
+        data={{ points: [point(0, 120), point(1, 90)] }}
+        label="Revenue"
+        referenceLine={{ value: 400, label: "p95 · 400 ms" }}
+        testId="chart"
+      />,
+    );
+    expect(screen.getByTestId("chart-reference").children.length).toBeGreaterThan(5);
+    expect(screen.getAllByText("p95 · 400 ms")).toHaveLength(1);
+    expect(screen.getAllByText("400 ms")).toHaveLength(1);
+    expect(summary()).not.toContain("p95");
   });
 
   test("a missing value leaves a gap in the line instead of dropping to zero", () => {
@@ -220,7 +311,8 @@ describe("Chart native", () => {
 
   test("a line chart draws a hairline guide at the top axis value", () => {
     renderChart({ chart: "timeseries" }, { points: [point(0, 10), point(1, 30)] });
-    const guide = screen.getByTestId("chart-gridline");
+    const guide = screen.getAllByTestId("chart-gridline").at(-1);
+    if (guide === undefined) throw new Error("no gridline");
     const guideStyle = getComputedStyle(guide);
     expect(guideStyle.position).toBe("absolute");
     expect(guideStyle.top).toBe("0px");

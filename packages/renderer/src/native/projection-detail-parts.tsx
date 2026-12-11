@@ -1,7 +1,7 @@
 import { isFormatSpec } from "@cosmicdrift/kumiko-framework/ui-types";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import type { FeatureSchema } from "../app/feature-schema.ts";
 import type { NavApi } from "../app/nav.tsx";
 import { metricLabel } from "../app/projection-detail-header.tsx";
@@ -28,16 +28,35 @@ import type { SectionProps } from "../primitives.tsx";
 import { RuledRows } from "./layout-helpers.tsx";
 import { fontFamilyStyle } from "./palette.ts";
 import { detailStyles } from "./row-detail.tsx";
-import { androidSectionHeading, sectionHeadingStyle } from "./section-heading.ts";
+import {
+  androidSectionHeading,
+  brandSectionHeading,
+  sectionHeadingStyle,
+} from "./section-heading.ts";
 import { NativeStatusBadge } from "./status-badge.tsx";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 const partStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
   return StyleSheet.create({
-    header: { marginHorizontal: 20, marginTop: 4, gap: 8 },
+    // Android's bar is a surface of its own without a large title under it, so the badge needs the gap to it.
+    header: { marginHorizontal: 20, marginTop: Platform.OS === "android" ? 16 : 4, gap: 8 },
     badges: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
     subtitle: { fontSize: 15, color: colors.mutedForeground, ...font },
+    screenDescription: {
+      marginHorizontal: 20,
+      marginTop: 4,
+      fontSize: 16,
+      color: colors.mutedForeground,
+      ...font,
+    },
+    footnote: {
+      marginHorizontal: 32,
+      marginTop: 8,
+      fontSize: 13,
+      color: colors.mutedForeground,
+      ...font,
+    },
     groupTitle: {
       marginHorizontal: 32,
       marginTop: 20,
@@ -48,6 +67,11 @@ const partStyles = createThemedStyles((colors) => {
       ...font,
     },
     groupTitleAndroid: androidSectionHeading(colors),
+    groupTitleBrand: brandSectionHeading(colors, {
+      marginHorizontal: 20,
+      marginTop: 24,
+      marginBottom: -8,
+    }),
     stacked: { alignItems: "flex-start", flexDirection: "column", gap: 4 },
     stackedValue: { fontSize: 17, color: colors.foreground, ...font },
     sectionCount: { fontSize: 17, color: colors.mutedForeground, ...font },
@@ -197,11 +221,40 @@ export function FillSection({ children, actions }: SectionProps): ReactNode {
   );
 }
 
+/** The screen's own description as a paragraph under the title. */
+export function ScreenDescription({ text }: { readonly text: string | undefined }): ReactNode {
+  const styles = useThemedStyles(partStyles);
+  if (text === undefined || text === "") return null;
+  return (
+    <Text style={styles.screenDescription} testID="projection-detail-description">
+      {text}
+    </Text>
+  );
+}
+
+/** Small explanatory text under a group, like an iOS section footer. */
+export function GroupFootnote({ text }: { readonly text: string | undefined }): ReactNode {
+  const styles = useThemedStyles(partStyles);
+  if (text === undefined || text === "") return null;
+  return (
+    <Text style={styles.footnote} testID="projection-detail-section-description">
+      {text}
+    </Text>
+  );
+}
+
 export function GroupTitle({ title }: { readonly title: string | undefined }): ReactNode {
   const styles = useThemedStyles(partStyles);
   if (title === undefined || title === "") return null;
   return (
-    <Text style={sectionHeadingStyle(styles.groupTitle, styles.groupTitleAndroid)}>{title}</Text>
+    <Text
+      style={[
+        sectionHeadingStyle(styles.groupTitle, styles.groupTitleAndroid),
+        styles.groupTitleBrand,
+      ]}
+    >
+      {title}
+    </Text>
   );
 }
 
@@ -276,11 +329,13 @@ export function FieldGroup({
   fields,
   locale,
   translate,
+  footnote,
 }: {
   readonly title: string | undefined;
   readonly fields: readonly EditFieldViewModel[];
   readonly locale: string;
   readonly translate: Translate;
+  readonly footnote?: string | undefined;
 }): ReactNode {
   const base = useThemedStyles(detailStyles);
   const visible = fields.filter((field) => field.visible);
@@ -300,6 +355,7 @@ export function FieldGroup({
           ))}
         </RuledRows>
       </View>
+      <GroupFootnote text={footnote} />
     </>
   );
 }

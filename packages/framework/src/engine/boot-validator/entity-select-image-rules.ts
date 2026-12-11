@@ -36,6 +36,11 @@ export const ENTITY_SELECT_IMAGE_RULES = {
     summary: "Every select optionIcons key is one of the field's options.",
     fix: "Key optionIcons by values listed in options.",
   },
+  selectOptionDescriptionNotAnOption: {
+    id: "select/option-description-not-an-option",
+    summary: "Every select optionDescriptions key is one of the field's options.",
+    fix: "Key optionDescriptions by values listed in options.",
+  },
   selectOptionsQueryUnsupported: {
     id: "select/options-query-unsupported",
     summary: "An entity select or multiSelect field has static options, no optionsQuery.",

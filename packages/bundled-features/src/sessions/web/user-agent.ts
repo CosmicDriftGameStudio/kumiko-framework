@@ -54,6 +54,10 @@ const OPERATING_SYSTEM_PATTERNS: readonly {
   { os: "macOS", pattern: /\bMacintosh\b/ },
   { os: "ChromeOS", pattern: /\bCrOS\b/ },
   { os: "Linux", pattern: /\bLinux\b/ },
+  // React Native apps send no browser user agent, only the HTTP stack of their platform.
+  // ponytail: a native macOS app or a JVM client counts as iOS or Android too; a user agent of our own would tell them apart.
+  { os: "iOS", pattern: /\bCFNetwork\// },
+  { os: "Android", pattern: /\bokhttp\// },
 ];
 
 export function formatDeviceLabel(device: ParsedDevice): string | null {

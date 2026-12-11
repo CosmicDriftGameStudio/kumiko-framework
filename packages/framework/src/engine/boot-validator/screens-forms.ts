@@ -30,6 +30,7 @@ import type {
 import { validateActionFormPreview } from "./action-form-preview.ts";
 import { bootRuleError } from "./boot-rule.ts";
 import { assertConditionShape } from "./condition-shape.ts";
+import { assertSelectOptionDescriptions } from "./entity-select.ts";
 import { validateFormDerivations, validateFormDerivationsEnforced } from "./form-derivations.ts";
 import type { NavigateTargetLookups } from "./screens-actions.ts";
 import {
@@ -751,6 +752,7 @@ export function validateFormSelectOptions(
   if (fdef.type === "select") {
     const where = `[Feature ${featureName}] Screen "${screenId}" (${context}) select field "${fieldName}"`;
     assertRadioVariantIsRadio(fdef, where);
+    assertSelectOptionDescriptions(fdef, where);
     if (fdef.conditionalOptions !== undefined) {
       throw bootRuleError(FORM_FIELD_RULES.selectConditionalOptions, {
         message: `${where} declares conditionalOptions — ${CONDITIONAL_OPTIONS_ENTITY_ONLY}. Remove conditionalOptions from this field.`,

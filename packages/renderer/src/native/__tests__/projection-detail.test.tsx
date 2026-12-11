@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { ProjectionDetailScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
-import type { ReactElement, ReactNode } from "react";
+import { type ReactElement, type ReactNode, useEffect } from "react";
+import {
+  type ExtensionSectionProps,
+  ExtensionSectionsProvider,
+} from "../../app/extension-sections.tsx";
 import type { Dispatcher } from "../../headless/index.ts";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import {
@@ -18,6 +22,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "../../web/__tests__/test-utils.tsx";
 import type { HeaderSpec } from "../header-bridge.ts";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
@@ -25,15 +30,28 @@ import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 20 });
 
 await import("../test-setup/react-native-web-alias.ts");
-const { Alert } = await import("react-native");
+const { Alert, Text } = await import("react-native");
+const { COLORS } = await import("../palette.ts");
 const { createNativePrimitives } = await import("../primitives.tsx");
 const { NativeProjectionDetail } = await import("../projection-detail.tsx");
 const { ScreenHeaderContext } = await import("../screen-header.ts");
 const { RowDetailContext } = await import("../row-detail-store.ts");
 const { OpenDetailSectionContext } = await import("../detail-section-context.ts");
 const { returnSubscriptionOf, ScreenReturnContext } = await import("../screen-return.ts");
+const { NativeThemeProvider } = await import("../theme.tsx");
 
 afterEach(cleanup);
+
+function StubNotes({ entityId, initialValues }: ExtensionSectionProps): ReactNode {
+  return <Text testID="stub-notes">{`${entityId}|${String(initialValues?.["email"])}`}</Text>;
+}
+
+function QuietSection({ reportEmpty }: ExtensionSectionProps): ReactNode {
+  useEffect(() => {
+    reportEmpty?.(true);
+  }, [reportEmpty]);
+  return <Text testID="quiet-body">quiet</Text>;
+}
 
 const detailScreen: ProjectionDetailScreenDefinition = {
   id: "contact-detail",
@@ -126,10 +144,63 @@ const privacyScreen: ProjectionDetailScreenDefinition = {
   fieldLabels: { email: "Email" },
 };
 
+const describedScreen: ProjectionDetailScreenDefinition = {
+  id: "described-detail",
+  type: "projectionDetail",
+  query: "contacts:query:described:detail",
+  idParam: "id",
+  description: "What we hold about you",
+  layout: {
+    sections: [
+      { title: "Your data", description: "Shown only to you", fields: ["email"] },
+      { title: "Other", fields: ["email"] },
+    ],
+  },
+  fieldLabels: { email: "Email" },
+};
+
+const sectionsScreen: ProjectionDetailScreenDefinition = {
+  id: "sections-detail",
+  type: "projectionDetail",
+  query: "contacts:query:sections:detail",
+  idParam: "id",
+  layout: {
+    sections: [
+      {
+        title: "Your data",
+        description: "Shown only to you",
+        fields: ["email"],
+        actions: [
+          {
+            kind: "writeHandler",
+            id: "delete-account",
+            label: "Delete account",
+            handler: "contacts:write:account:delete",
+            style: "danger",
+            confirm: "All data is gone for good",
+          },
+        ],
+      },
+      { title: "Notes", kind: "extension", component: { react: { __component: "Stub" } } },
+      { title: "Quiet", kind: "extension", component: { react: { __component: "Quiet" } } },
+      {
+        id: "tasks",
+        kind: "relatedList",
+        title: "Tasks",
+        query: "contacts:query:task:list",
+        columns: ["name"],
+        readOnly: true,
+        showHeader: false,
+      },
+    ],
+  },
+  fieldLabels: { email: "Email" },
+};
+
 const schema: FeatureSchema = {
   featureName: "contacts",
   entities: {},
-  screens: [detailScreen, accountScreen, phasedScreen, privacyScreen],
+  screens: [detailScreen, accountScreen, phasedScreen, privacyScreen, describedScreen],
 };
 
 let changedStatus: string | undefined;
@@ -302,6 +373,37 @@ describe("NativeProjectionDetail", () => {
     await waitFor(() => expect(calls.navigations.length).toBe(1));
   });
 
+  test("in the brand look the primary and inline actions are buttons, the rest stay rows", async () => {
+    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
+    const branded: ProjectionDetailScreenDefinition = {
+      ...detailScreen,
+      primaryAction: "open-account",
+      inlineActions: ["close"],
+      actions: [
+        { kind: "navigate", id: "open-account", label: "Open account", screen: "account-detail" },
+        { kind: "navigate", id: "close", label: "Close", screen: "account-detail" },
+        { kind: "navigate", id: "other", label: "Other", screen: "account-detail" },
+      ],
+    };
+    render(
+      <NativeThemeProvider theme={{ ...COLORS, brandLook: true }}>
+        <PrimitivesProvider value={createNativePrimitives()}>
+          {inNativeDetail(
+            calls,
+            <NativeProjectionDetail schema={schema} screen={branded} entityId="c-1" />,
+          )}
+        </PrimitivesProvider>
+      </NativeThemeProvider>,
+    );
+
+    const main = await waitFor(() => screen.getByTestId("projection-detail-main-actions"));
+    expect(main.textContent).toBe("Open accountClose");
+    expect(screen.queryByTestId("row-detail-action-open-account")).toBeNull();
+    screen.getByTestId("row-detail-action-other");
+    fireEvent.click(within(main).getByText("Close"));
+    await waitFor(() => expect(calls.navigations.length).toBe(1));
+  });
+
   test("Edit sits in the navigation bar and is no longer a row", async () => {
     const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
     render(
@@ -433,5 +535,109 @@ describe("NativeProjectionDetail", () => {
     );
 
     await waitFor(() => screen.getByTestId("kumiko-screen-record-missing"));
+  });
+
+  test("shows the screen description above and a section description under its group", async () => {
+    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
+    render(
+      inNativeDetail(
+        calls,
+        <NativeProjectionDetail schema={schema} screen={describedScreen} entityId="c-1" />,
+      ),
+    );
+
+    const screenText = await waitFor(() => screen.getByTestId("projection-detail-description"));
+    expect(screenText.textContent).toBe("What we hold about you");
+    const footnotes = screen.getAllByTestId("projection-detail-section-description");
+    expect(footnotes).toHaveLength(1);
+    expect(footnotes[0]?.textContent).toBe("Shown only to you");
+    const firstField = screen.getAllByTestId("projection-detail-field-email")[0] as HTMLElement;
+    expect(firstField.compareDocumentPosition(footnotes[0] as HTMLElement)).toBe(
+      Node.DOCUMENT_POSITION_PRECEDING,
+    );
+  });
+
+  test("an explained section is one card: heading, text, rows, then full-width action buttons", async () => {
+    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
+    render(
+      inNativeDetail(
+        calls,
+        <ExtensionSectionsProvider value={{ Stub: StubNotes, Quiet: QuietSection }}>
+          <NativeProjectionDetail schema={schema} screen={sectionsScreen} entityId="c-1" />
+        </ExtensionSectionsProvider>,
+      ),
+    );
+
+    const card = await waitFor(() => screen.getByTestId("projection-detail-card-Your data"));
+    expect(within(card).getByRole("heading").textContent).toBe("Your data");
+    expect(screen.getAllByText("Your data")).toHaveLength(1);
+    expect(screen.getAllByText("Shown only to you")).toHaveLength(1);
+    const description = within(card).getByTestId("projection-detail-section-description");
+    const row = within(card).getByTestId("projection-detail-field-email");
+    expect(
+      description.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    const button = within(card).getByTestId("render-edit-action-delete-account");
+    expect(row.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  test("an explained section keeps the titles of its field groups", async () => {
+    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
+    const groupedScreen: ProjectionDetailScreenDefinition = {
+      ...describedScreen,
+      layout: {
+        sections: [
+          {
+            title: "Your data",
+            description: "Shown only to you",
+            groups: [{ title: "Reachable at", fields: ["email"] }],
+          },
+        ],
+      },
+    };
+    render(
+      inNativeDetail(
+        calls,
+        <NativeProjectionDetail schema={schema} screen={groupedScreen} entityId="c-1" />,
+      ),
+    );
+    const card = await waitFor(() => screen.getByTestId("projection-detail-card-Your data"));
+    const groupTitle = within(card).getByText("Reachable at");
+    const row = within(card).getByTestId("projection-detail-field-email");
+    expect(groupTitle.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  test("an extension section gets the record and sits in a card; one that reports itself empty vanishes with its title", async () => {
+    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
+    render(
+      inNativeDetail(
+        calls,
+        <ExtensionSectionsProvider value={{ Stub: StubNotes, Quiet: QuietSection }}>
+          <NativeProjectionDetail schema={schema} screen={sectionsScreen} entityId="c-1" />
+        </ExtensionSectionsProvider>,
+      ),
+    );
+
+    const card = await waitFor(() => screen.getByTestId("projection-detail-extension-Notes"));
+    expect(within(card).getByRole("heading").textContent).toBe("Notes");
+    expect(within(card).getByTestId("stub-notes").textContent).toBe("c-1|ada@example.com");
+    await waitFor(() => expect(screen.queryByText("Quiet")).toBeNull());
+    expect(screen.queryByTestId("quiet-body")).toBeNull();
+  });
+
+  test("a short read-only list stands on the page with its rows instead of behind a row", async () => {
+    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
+    render(
+      inNativeDetail(
+        calls,
+        <ExtensionSectionsProvider value={{ Stub: StubNotes, Quiet: QuietSection }}>
+          <NativeProjectionDetail schema={schema} screen={sectionsScreen} entityId="c-1" />
+        </ExtensionSectionsProvider>,
+      ),
+    );
+
+    await waitFor(() => screen.getByText("Call back"));
+    expect(screen.queryByTestId("projection-detail-section-tasks")).toBeNull();
+    expect(screen.getAllByText("Tasks").length).toBeGreaterThan(0);
   });
 });

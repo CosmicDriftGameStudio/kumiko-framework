@@ -14,7 +14,7 @@ import {
   SELECTION_DELETE_KEY,
   SELECTION_END_KEY,
 } from "./header-spec.ts";
-import type { ScreenHeaderControl } from "./screen-header.ts";
+import { headingFontOf, type ScreenHeaderControl, withHeadingFont } from "./screen-header.ts";
 import type { SheetHeaderStore } from "./sheet-header-context.ts";
 import { surfaceContainerOf } from "./surface-container.ts";
 import { useNativeTheme } from "./theme.tsx";
@@ -30,9 +30,14 @@ export type {
 export { SELECTION_DELETE_KEY, SELECTION_END_KEY } from "./header-spec.ts";
 
 /** What changes how the header looks; handlers are not part of it, so a new closure per render leaves the header alone. `destructiveColor` is the theme tint of destructive buttons: a light/dark switch must reset the header. */
-export function headerSignature(spec: HeaderSpec, destructiveColor?: string): string {
+export function headerSignature(
+  spec: HeaderSpec,
+  destructiveColor?: string,
+  accentColor?: string,
+): string {
   return JSON.stringify([
     destructiveColor,
+    accentColor,
     (spec.buttons ?? []).map(
       ({ key, label, symbol, iconKey, active, emphasis, destructive, disabled, menu }) => [
         key,
@@ -73,6 +78,7 @@ function itemOf(
   button: HeaderButtonSpec,
   pressLatest: (key: string) => void,
   destructiveColor: string | undefined,
+  accentColor: string | undefined,
 ): NativeStackHeaderItem {
   const shared = {
     label: button.label,
@@ -81,6 +87,11 @@ function itemOf(
     ...(button.emphasis !== undefined && { variant: button.emphasis }),
     ...(button.destructive === true &&
       destructiveColor !== undefined && { tintColor: destructiveColor }),
+    // The system look of a prominent button is a blue pill; the app's accent replaces it. A disabled one keeps the system look.
+    ...(button.emphasis === "prominent" &&
+      button.destructive !== true &&
+      button.disabled !== true &&
+      accentColor !== undefined && { tintColor: accentColor }),
     ...(button.symbol !== undefined && {
       icon: { type: "sfSymbol" as const, name: button.symbol },
     }),
@@ -143,12 +154,16 @@ export function headerOptionsOf(
     readonly closeLatest?: () => void;
     /** Theme color (light/dark) of a destructive button's tint; without it the button keeps the default tint. */
     readonly destructiveColor?: string;
+    /** Theme accent (light/dark) of a prominent button's tint. */
+    readonly accentColor?: string;
   },
 ): NativeStackNavigationOptions {
   const buttons = spec.buttons ?? [];
   const shared: NativeStackNavigationOptions = {
     unstable_headerRightItems: () =>
-      buttons.map((button) => itemOf(button, latest.pressLatest, latest.destructiveColor)),
+      buttons.map((button) =>
+        itemOf(button, latest.pressLatest, latest.destructiveColor, latest.accentColor),
+      ),
     // The field sits at the bottom on iOS 26 and in the bar below the title before.
     headerSearchBarOptions:
       spec.search === undefined
@@ -183,6 +198,7 @@ export function useHeaderBridge(
   themeRef.current = theme;
   // Part of `show`'s identity: a light/dark switch re-runs it (effect below) and the new tint reaches the bar.
   const destructiveColor = theme.destructive;
+  const accentColor = theme.brandLook === true ? theme.primary : undefined;
   const titleRef = useRef(title);
   titleRef.current = title;
   const [scrollY] = useState(() => new Animated.Value(0));
@@ -227,7 +243,7 @@ export function useHeaderBridge(
       }),
     };
     shownSpec.current = spec;
-    const signature = headerSignature(spec, destructiveColor);
+    const signature = headerSignature(spec, destructiveColor, accentColor);
     if (signature === shownSignature.current) return;
     shownSignature.current = signature;
     navigation.setOptions(
@@ -236,9 +252,10 @@ export function useHeaderBridge(
         searchLatest,
         closeLatest: () => navigation.goBack?.(),
         destructiveColor,
+        accentColor,
       }),
     );
-  }, [navigation, pressLatest, searchLatest, scrollY, destructiveColor]);
+  }, [navigation, pressLatest, searchLatest, scrollY, destructiveColor, accentColor]);
   useEffect(() => {
     show();
   }, [show]);
@@ -284,14 +301,20 @@ export function useHeaderBridge(
       setExtraButtons,
       enableLargeTitle: () => {
         largeTitleOn.current = true;
-        navigation.setOptions(extras(titleRef.current));
+        navigation.setOptions(
+          withHeadingFont(extras(titleRef.current), headingFontOf(themeRef.current)),
+        );
         if (!collapseState.current.active) return;
         shownSignature.current = "";
         show();
       },
       // The size of a large title depends on its length, so a title that arrives later sets it again.
       setTitle: (next: string) =>
-        navigation.setOptions({ title: next, ...(largeTitleOn.current && extras(next)) }),
+        navigation.setOptions({
+          title: next,
+          ...(largeTitleOn.current &&
+            withHeadingFont(extras(next), headingFontOf(themeRef.current))),
+        }),
       collapsing,
     }),
     [setSpec, setExtraButtons, navigation, extras, collapsing, show],

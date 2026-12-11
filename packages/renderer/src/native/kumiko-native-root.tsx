@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import type { AppTheme } from "../app/app-theme.ts";
 import type { ExtensionSectionsMap } from "../app/extension-sections.tsx";
@@ -19,12 +19,15 @@ import {
   type TranslationsByLocale,
 } from "../index.ts";
 import type { AccountEntry } from "./account-context.ts";
+import { AndroidDialogHost } from "./android-dialog.tsx";
 import type { AppLink } from "./app-links.tsx";
 import { NativeAppThemeScope } from "./app-theme-scope.tsx";
+import { HomeStatusContext, type HomeStatusProps } from "./dashboard-status-card.tsx";
 import { deviceLocaleTag, resolveNativeLocale } from "./device-locale.ts";
-import { KumikoNativeApp, type SessionEndReason } from "./kumiko-native-app.tsx";
+import { KumikoNativeApp, type SessionEndReason, settledEndReason } from "./kumiko-native-app.tsx";
 import type { NativeSession } from "./native-session.ts";
 import { type SignInAccountActions, SignInPage } from "./sign-in-page.tsx";
+import { SignInBrandProvider } from "./sign-in-parts.tsx";
 import { clearStoredToken, restoreStoredSession, saveStoredToken } from "./stored-session.ts";
 import { type NativeSystemControls, SystemControlsContext } from "./system-controls.ts";
 import { useNativeTheme } from "./theme.tsx";
@@ -60,6 +63,12 @@ export type KumikoNativeRootProps = {
   readonly hiddenScreens?: readonly string[];
   /** Shown above the sign-in title. */
   readonly appName?: string;
+  /** A logo or wordmark above the sign-in. When set, the sign-in, sign-up, password link and second factor show the brand card look. */
+  readonly signInBrand?: ReactNode;
+  /** A decoration behind the brand card, e.g. a pattern over the whole page; needs `signInBrand`. */
+  readonly signInBackdrop?: ReactNode;
+  /** The app's own drawing of the start page's status, in place of the coloured card. */
+  readonly homeStatus?: ComponentType<HomeStatusProps>;
   /** Platform pieces from a binding package, e.g. `iosSystemControls`; missing ones fall back to drawn parts. */
   readonly systemControls?: NativeSystemControls;
   readonly showGaps?: boolean;
@@ -96,29 +105,42 @@ function optionalAppPropsOf(props: KumikoNativeRootProps) {
 
 function SignedOut({
   props,
-  sessionExpired,
+  endReason,
   onSignedIn,
 }: {
   readonly props: KumikoNativeRootProps;
-  readonly sessionExpired: boolean;
+  readonly endReason: SessionEndReason | undefined;
   readonly onSignedIn: (session: NativeSession) => void;
 }): ReactNode {
   const Home = props.signedOutHome;
-  const [signingIn, setSigningIn] = useState(sessionExpired);
+  // Only someone who chose to leave starts on the app's own page.
+  const [signingIn, setSigningIn] = useState(
+    endReason === "expired" || endReason === "password-changed",
+  );
   const onHome = Home !== undefined && !signingIn;
   const leaveSignIn = Home === undefined ? undefined : () => setSigningIn(false);
-  if (onHome) return <Home openSignIn={() => setSigningIn(true)} />;
+  if (onHome) {
+    return (
+      <>
+        <Home openSignIn={() => setSigningIn(true)} />
+        {Platform.OS === "android" ? <AndroidDialogHost /> : null}
+      </>
+    );
+  }
   return (
-    <SignInPage
-      serverUrl={props.serverUrl}
-      {...(props.webUrl !== undefined && { webUrl: props.webUrl })}
-      appName={props.appName}
-      sessionExpired={sessionExpired}
-      {...(props.accountActions !== undefined && { accountActions: props.accountActions })}
-      {...(props.links !== undefined && { links: props.links })}
-      {...(leaveSignIn !== undefined && { onBack: leaveSignIn })}
-      onSignedIn={onSignedIn}
-    />
+    <SignInBrandProvider brand={props.signInBrand} backdrop={props.signInBackdrop}>
+      <SignInPage
+        serverUrl={props.serverUrl}
+        {...(props.webUrl !== undefined && { webUrl: props.webUrl })}
+        appName={props.appName}
+        sessionExpired={endReason === "expired"}
+        passwordChanged={endReason === "password-changed"}
+        {...(props.accountActions !== undefined && { accountActions: props.accountActions })}
+        {...(props.links !== undefined && { links: props.links })}
+        {...(leaveSignIn !== undefined && { onBack: leaveSignIn })}
+        onSignedIn={onSignedIn}
+      />
+    </SignInBrandProvider>
   );
 }
 
@@ -135,10 +157,10 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
   const getToken = useCallback(() => tokenRef.current, []);
   const { secureStorage } = controls;
   const [restoring, setRestoring] = useState(secureStorage !== undefined);
-  const [sessionExpired, setSessionExpired] = useState(false);
+  const [endReason, setEndReason] = useState<SessionEndReason | undefined>(undefined);
   const endSession = useCallback(
     (reason: SessionEndReason) => {
-      setSessionExpired(reason === "expired");
+      setEndReason((known) => settledEndReason(known, reason));
       setSession(undefined);
       if (secureStorage !== undefined) void clearStoredToken(secureStorage, serverUrl);
     },
@@ -149,7 +171,7 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
   const startSession = useCallback(
     (next: NativeSession) => {
       signInCount.current += 1;
-      setSessionExpired(false);
+      setEndReason(undefined);
       setSession(next);
       if (secureStorage !== undefined) void saveStoredToken(secureStorage, serverUrl, next.token);
     },
@@ -164,7 +186,7 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
         signInCount.current += 1;
         setSession(restored.session);
       } else {
-        setSessionExpired(restored.kind === "expired");
+        setEndReason(restored.kind === "expired" ? "expired" : undefined);
       }
       setRestoring(false);
     });
@@ -194,23 +216,21 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
               <BlankSurface />
             ) : session === undefined ? (
               <LocaleProvider resolver={resolver} fallbackBundles={signInBundles}>
-                <SignedOut
-                  props={props}
-                  sessionExpired={sessionExpired}
-                  onSignedIn={startSession}
-                />
+                <SignedOut props={props} endReason={endReason} onSignedIn={startSession} />
               </LocaleProvider>
             ) : (
-              <KumikoNativeApp
-                // A new sign-in means a new user: remount so nothing of the previous session lingers.
-                key={signInCount.current}
-                serverUrl={serverUrl}
-                getToken={getToken}
-                user={session.user}
-                onSessionEnded={endSession}
-                translations={translations}
-                {...optionalAppPropsOf(props)}
-              />
+              <HomeStatusContext value={props.homeStatus}>
+                <KumikoNativeApp
+                  // A new sign-in means a new user: remount so nothing of the previous session lingers.
+                  key={signInCount.current}
+                  serverUrl={serverUrl}
+                  getToken={getToken}
+                  user={session.user}
+                  onSessionEnded={endSession}
+                  translations={translations}
+                  {...optionalAppPropsOf(props)}
+                />
+              </HomeStatusContext>
             )}
           </NativeAppThemeScope>
         </SafeAreaProvider>

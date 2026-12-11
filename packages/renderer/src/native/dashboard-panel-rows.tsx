@@ -25,9 +25,10 @@ import { panelCellText, panelColumnsOf, panelTimeText } from "./dashboard-cells.
 import { useNativeDashboardFormats } from "./dashboard-format.ts";
 import { useDashboardQuery } from "./dashboard-queries.tsx";
 import { SYMBOL_ON_FILL } from "./dashboard-stat-tiles.tsx";
-import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { cardEdgeStyle, fontFamilyStyle, radiusScale } from "./palette.ts";
 import {
   androidSectionHeading,
+  brandSectionHeading,
   sectionHeadingStyle,
   sectionHeadingText,
 } from "./section-heading.ts";
@@ -48,6 +49,7 @@ const rowStyles = createThemedStyles((colors) => {
       ...font,
     },
     headingAndroid: androidSectionHeading(colors),
+    headingBrand: brandSectionHeading(colors, { paddingHorizontal: 20, paddingBottom: 10 }),
     headingRow: { flexDirection: "row", alignItems: "flex-end" },
     headingAfterIcon: { paddingLeft: 6 },
     headingIcon: { paddingLeft: 32, paddingBottom: 6 },
@@ -55,6 +57,7 @@ const rowStyles = createThemedStyles((colors) => {
       marginHorizontal: 16,
       backgroundColor: colors.card,
       borderRadius: radiusScale(colors.radius).xl + 6,
+      ...cardEdgeStyle(colors),
       overflow: "hidden",
     },
     row: {
@@ -92,8 +95,11 @@ export function GroupHeading({
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
   const theme = useNativeTheme();
-  const headingStyle = sectionHeadingStyle(styles.heading, styles.headingAndroid);
-  const headingText = sectionHeadingText(title);
+  const headingStyle = [
+    sectionHeadingStyle(styles.heading, styles.headingAndroid),
+    styles.headingBrand,
+  ];
+  const headingText = sectionHeadingText(title, theme);
   if (iconKey === undefined) return <Text style={headingStyle}>{headingText}</Text>;
   return (
     <View testID="group-heading-icon-row" style={styles.headingRow}>

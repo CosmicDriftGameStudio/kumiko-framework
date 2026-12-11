@@ -5,7 +5,7 @@ import type { DataTableProps } from "../primitives.tsx";
 import { asText } from "./layout-helpers.tsx";
 import { ListGaps } from "./list-controls.tsx";
 import { ListRow } from "./list-row.tsx";
-import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { cardEdgeStyle, fontFamilyStyle, radiusScale } from "./palette.ts";
 import { RowHidingContext, useRowHiding } from "./row-hiding.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
@@ -17,6 +17,7 @@ const embeddedStyles = createThemedStyles((colors) => {
     card: {
       backgroundColor: colors.card,
       borderRadius: radiusScale(colors.radius).xl + 6,
+      ...cardEdgeStyle(colors),
       overflow: "hidden",
     },
     empty: { padding: 16, fontSize: 15, color: colors.mutedForeground, ...font },

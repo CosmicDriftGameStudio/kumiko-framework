@@ -1,8 +1,10 @@
 import { type ReactNode, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import { useTranslation } from "../i18n.tsx";
+import { PixelRatio, Pressable, StyleSheet, Text, View } from "react-native";
+import { cachedDateTimeFormat } from "../headless/format/number-format-cache.ts";
+import { useLocale, useTranslation } from "../i18n.tsx";
 import type { ChartProps } from "../primitives.tsx";
 import {
+  areaColumnsOf,
   axisLabelFormatterOf,
   type Bucket,
   bucketsOf,
@@ -12,9 +14,11 @@ import {
   columnGapOf,
   isChartEmpty,
   readChartData,
+  scaleTopOf,
   seriesColorOf,
   withinDays,
   withinMonths,
+  yTickValuesOf,
 } from "./chart-model.ts";
 import { useNativeDashboardFormats } from "./dashboard-format.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
@@ -24,7 +28,19 @@ import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx
 
 const DEFAULT_PLOT_HEIGHT = 160;
 const BAR_PLOT_HEIGHT = 140;
-const LINE_THICKNESS = 2;
+const LINE_THICKNESS = 1.75;
+const MAX_AREA_COLUMNS = 160;
+const AREA_OPACITY = 0.12;
+const GRIDLINE_WIDTH = StyleSheet.hairlineWidth;
+const Y_LABEL_HEIGHT = 14;
+const Y_LABEL_CHAR_WIDTH = 6.5;
+const PLOT_ROW_GAP = 8;
+const X_LABEL_HEIGHT = 14;
+const X_MIDDLE_LABEL_WIDTH = 72;
+const X_MIDDLE_FRACTIONS = [1 / 3, 2 / 3] as const;
+const DASH_LENGTH = 4;
+const DASH_PERIOD = 7;
+const REFERENCE_LABEL_HEIGHT = 14;
 const DOT_SIZE = 6;
 // A long series reads as one line; a dot per value would turn it into a string of beads.
 const MAX_DOT_POINTS = 12;
@@ -52,15 +68,46 @@ const chartStyles = createThemedStyles((colors) => {
     },
     rangeText: { fontSize: 13, color: colors.foreground, ...font },
     rangeTextActive: { color: colors.onSecondaryContainer },
-    plotRow: { flexDirection: "row", gap: 8 },
+    plotRow: { flexDirection: "row", gap: PLOT_ROW_GAP },
+    // Room above for the top scale label, which is centred on the top line.
+    linePlotRow: { flexDirection: "row", gap: PLOT_ROW_GAP, paddingTop: Y_LABEL_HEIGHT / 2 },
+    // The caption of a line near the top of the scale still fits above it.
+    linePlotRowReference: { paddingTop: REFERENCE_LABEL_HEIGHT },
+    yLabel: {
+      position: "absolute",
+      right: 0,
+      height: Y_LABEL_HEIGHT,
+      lineHeight: Y_LABEL_HEIGHT,
+      textAlign: "right",
+    },
+    xLabels: { height: X_LABEL_HEIGHT },
+    xLabel: { position: "absolute", top: 0, lineHeight: X_LABEL_HEIGHT },
+    referenceLine: {
+      position: "absolute",
+      left: 0,
+      right: 0,
+      height: 1,
+      flexDirection: "row",
+      gap: DASH_PERIOD - DASH_LENGTH,
+      overflow: "hidden",
+    },
+    referenceDash: { width: DASH_LENGTH, height: 1, backgroundColor: colors.mutedForeground },
+    referenceLabel: {
+      position: "absolute",
+      right: 0,
+      height: REFERENCE_LABEL_HEIGHT,
+      lineHeight: REFERENCE_LABEL_HEIGHT,
+      fontSize: 10,
+      color: colors.mutedForeground,
+      ...font,
+    },
     yAxis: { justifyContent: "space-between", alignItems: "flex-end" },
     axisText: { fontSize: 11, color: colors.mutedForeground, ...font },
     gridline: {
       position: "absolute",
-      top: 0,
       left: 0,
       right: 0,
-      height: StyleSheet.hairlineWidth,
+      height: GRIDLINE_WIDTH,
       backgroundColor: colors.borderRow,
     },
     plot: {
@@ -92,7 +139,7 @@ const chartStyles = createThemedStyles((colors) => {
 
 type Styles = ReturnType<typeof chartStyles.create>;
 
-export function NativeChart({ spec, data, label, testId }: ChartProps): ReactNode {
+export function NativeChart({ spec, data, label, referenceLine, testId }: ChartProps): ReactNode {
   const styles = useThemedStyles(chartStyles);
   const theme = useNativeTheme();
   const translate = useTranslation();
@@ -102,25 +149,15 @@ export function NativeChart({ spec, data, label, testId }: ChartProps): ReactNod
   const rangeOption = spec.ranges?.options.find((option) => option.value === rangeValue);
   const rangeDays = rangeOption?.days;
   const rangeMonths = rangeOption?.months;
-  const visible: ChartData = {
-    ...readData,
-    series:
-      rangeMonths === undefined
-        ? withinDays(readData.series, rangeDays)
-        : withinMonths(readData.series, rangeMonths, readData.todayMs),
-  };
+  const visible = withinRange(readData, rangeDays, rangeMonths);
   const formatValue = (value: number): string => formats.formatStatValue(value, spec.valueFormat);
+  const { formatAxisDate, isToday } = useAxisDates(visible);
 
   if (isChartEmpty(spec, visible) && rangeDays === undefined && rangeMonths === undefined) {
     return <Text style={styles.empty}>{translate("kumiko.list.no-entries")}</Text>;
   }
   const summary = chartSummary(spec, visible, label, formatValue, formats.formatMedium);
   const colorOf = (key: string, index: number): string => seriesColorOf(spec, theme, key, index);
-  const formatAxisDate = axisLabelFormatterOf(
-    visible.series,
-    formats.formatClock,
-    formats.formatMedium,
-  );
   const hideLegend = spec.hideLegend === true || visible.series.length < 2;
 
   return (
@@ -154,9 +191,12 @@ export function NativeChart({ spec, data, label, testId }: ChartProps): ReactNod
             series={visible.series}
             height={spec.plotHeight ?? DEFAULT_PLOT_HEIGHT}
             yMax={spec.yMax}
+            unit={spec.unit === undefined ? undefined : translate(spec.unit)}
+            referenceLine={referenceLine}
             styles={styles}
             formatValue={formatValue}
             formatDate={formatAxisDate}
+            isToday={isToday}
             colorOf={colorOf}
           />
         ) : (
@@ -177,15 +217,63 @@ export function NativeChart({ spec, data, label, testId }: ChartProps): ReactNod
         )}
       </View>
       {!hideLegend && spec.chart !== "segment-bars" && (
-        <View style={styles.legend}>
-          {visible.series.map((s, index) => (
-            <View key={s.key} style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: colorOf(s.key, index) }]} />
-              <Text style={styles.legendText}>{s.label}</Text>
-            </View>
-          ))}
-        </View>
+        <SeriesLegend series={visible.series} styles={styles} colorOf={colorOf} />
       )}
+    </View>
+  );
+}
+
+function useAxisDates(visible: ChartData): {
+  readonly formatAxisDate: (atMs: number) => string;
+  readonly isToday: (atMs: number) => boolean;
+} {
+  const formats = useNativeDashboardFormats();
+  const resolver = useLocale();
+  const formatAxisDate = axisLabelFormatterOf(
+    visible.series,
+    formats.formatClock,
+    formats.formatMedium,
+    cachedDateTimeFormat(resolver.locale(), {
+      day: "numeric",
+      month: "short",
+      timeZone: resolver.timeZone(),
+    }).format,
+  );
+  const todayLabel = formats.formatMedium(visible.todayMs ?? Date.now());
+  return { formatAxisDate, isToday: (atMs) => formats.formatMedium(atMs) === todayLabel };
+}
+
+function withinRange(
+  data: ChartData,
+  days: number | undefined,
+  months: number | undefined,
+): ChartData {
+  return {
+    ...data,
+    series:
+      months === undefined
+        ? withinDays(data.series, days)
+        : withinMonths(data.series, months, data.todayMs),
+  };
+}
+
+function SeriesLegend({
+  series,
+  styles,
+  colorOf,
+}: {
+  readonly series: readonly ChartSeries[];
+  readonly styles: Styles;
+  readonly colorOf: (key: string, index: number) => string;
+}): ReactNode {
+  return (
+    <View style={styles.legend}>
+      {series.map((s, index) => (
+        <View key={s.key} style={styles.legendItem}>
+          <View style={[styles.legendDot, { backgroundColor: colorOf(s.key, index) }]} />
+          <Text style={styles.legendText}>{s.label}</Text>
+        </View>
+      ))}
     </View>
   );
 }
@@ -273,9 +361,12 @@ function LinePlot({
   series,
   height,
   yMax,
+  unit,
+  referenceLine,
   styles,
   formatValue,
   formatDate,
+  isToday,
   colorOf,
   testId,
 }: PlotCommon & {
@@ -283,35 +374,117 @@ function LinePlot({
   readonly series: readonly ChartSeries[];
   readonly height: number;
   readonly yMax: number | undefined;
+  readonly unit: string | undefined;
+  readonly referenceLine: ChartProps["referenceLine"];
   readonly formatDate: (atMs: number) => string;
+  readonly isToday: (atMs: number) => boolean;
   readonly colorOf: (key: string, index: number) => string;
 }): ReactNode {
+  const translate = useTranslation();
   const [width, setWidth] = useState(UNMEASURED_WIDTH);
   const points = series.flatMap((s) => s.points);
   const times = points.map((p) => p.atMs);
   const startMs = Math.min(...times);
   const endMs = Math.max(...times);
-  const top = yMax ?? Math.max(1, ...points.map((p) => p.value ?? 0));
+  const dataMax = points.reduce((max, p) => Math.max(max, p.value ?? 0), 0);
+  const top = yMax ?? scaleTopOf(Math.max(dataMax, referenceLine?.value ?? 0));
   const xOf = (atMs: number): number =>
     endMs === startMs ? width / 2 : ((atMs - startMs) / (endMs - startMs)) * width;
   const yOf = (value: number): number =>
     height - (Math.min(Math.max(value, 0), top) / top) * height;
+  const withUnit = (value: number): string =>
+    unit === undefined ? formatValue(value) : `${formatValue(value)} ${unit}`;
+  const tickValues = yTickValuesOf(top);
+  const yAxisWidth =
+    Math.max(...tickValues.map((value) => withUnit(value).length)) * Y_LABEL_CHAR_WIDTH + 2;
+  const onlySeries = series.length === 1 ? series[0] : undefined;
+  const areaColumns =
+    onlySeries === undefined
+      ? []
+      : areaColumnsOf(
+          onlySeries.points.map((point) => ({
+            x: xOf(point.atMs),
+            y: point.value === null ? null : yOf(point.value),
+          })),
+          width,
+          MAX_AREA_COLUMNS,
+        );
+  const areaColor = onlySeries === undefined ? undefined : colorOf(onlySeries.key, 0);
+  const endLabel = isToday(endMs) ? translate("kumiko.timeline.today") : formatDate(endMs);
+  const middleStamps =
+    endMs === startMs
+      ? []
+      : X_MIDDLE_FRACTIONS.map((fraction) => startMs + (endMs - startMs) * fraction);
+  const referenceY = referenceLine === undefined ? 0 : yOf(referenceLine.value);
+  const dashStarts = Array.from(
+    { length: Math.ceil(width / DASH_PERIOD) },
+    (_, i) => i * DASH_PERIOD,
+  );
 
   return (
     <View style={styles.root}>
-      <View style={styles.plotRow}>
-        <View style={[styles.yAxis, { height }]}>
-          <Text style={styles.axisText}>{formatValue(top)}</Text>
-          <Text style={styles.axisText}>{formatValue(0)}</Text>
+      <View
+        style={[styles.linePlotRow, referenceLine !== undefined && styles.linePlotRowReference]}
+      >
+        <View style={{ width: yAxisWidth, height }}>
+          {tickValues.map((value) => (
+            <Text
+              key={value}
+              numberOfLines={1}
+              style={[styles.axisText, styles.yLabel, { top: yOf(value) - Y_LABEL_HEIGHT / 2 }]}
+            >
+              {withUnit(value)}
+            </Text>
+          ))}
         </View>
         <View
           style={[styles.plot, { height }]}
           onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
         >
-          <View
-            testID={testId === undefined ? undefined : `${testId}-gridline`}
-            style={styles.gridline}
-          />
+          {tickValues.map((value) => (
+            <View
+              key={value}
+              testID={testId === undefined ? undefined : `${testId}-gridline`}
+              style={[styles.gridline, { top: Math.min(yOf(value), height - GRIDLINE_WIDTH) }]}
+            />
+          ))}
+          {areaColor !== undefined &&
+            areaColumns.map((column) => (
+              <View
+                key={column.left}
+                testID={testId === undefined ? undefined : `${testId}-area`}
+                style={{
+                  position: "absolute",
+                  // Whole pixels: translucent columns that overlap or leave a gap draw stripes.
+                  left: PixelRatio.roundToNearestPixel(column.left),
+                  bottom: 0,
+                  width:
+                    PixelRatio.roundToNearestPixel(column.left + column.width) -
+                    PixelRatio.roundToNearestPixel(column.left),
+                  height: height - column.y,
+                  backgroundColor: areaColor,
+                  opacity: AREA_OPACITY,
+                }}
+              />
+            ))}
+          {referenceLine !== undefined && (
+            <>
+              <View
+                testID={testId === undefined ? undefined : `${testId}-reference`}
+                style={[styles.referenceLine, { top: referenceY - 0.5 }]}
+              >
+                {dashStarts.map((start) => (
+                  <View key={start} style={styles.referenceDash} />
+                ))}
+              </View>
+              <Text
+                numberOfLines={1}
+                style={[styles.referenceLabel, { top: referenceY - REFERENCE_LABEL_HEIGHT }]}
+              >
+                {referenceLine.label}
+              </Text>
+            </>
+          )}
           {series.map((s, seriesIndex) => {
             const color = colorOf(s.key, seriesIndex);
             const showDots = s.points.length <= MAX_DOT_POINTS;
@@ -353,7 +526,28 @@ function LinePlot({
           })}
         </View>
       </View>
-      <AxisEnds styles={styles} start={formatDate(startMs)} end={formatDate(endMs)} />
+      <View style={[styles.xLabels, { marginLeft: yAxisWidth + PLOT_ROW_GAP }]}>
+        <Text style={[styles.axisText, styles.xLabel, { left: 0 }]}>{formatDate(startMs)}</Text>
+        {middleStamps.map((stamp) => (
+          <Text
+            key={stamp}
+            style={[
+              styles.axisText,
+              styles.xLabel,
+              {
+                left: xOf(stamp) - X_MIDDLE_LABEL_WIDTH / 2,
+                width: X_MIDDLE_LABEL_WIDTH,
+                textAlign: "center",
+              },
+            ]}
+          >
+            {formatDate(stamp)}
+          </Text>
+        ))}
+        {endMs !== startMs && (
+          <Text style={[styles.axisText, styles.xLabel, { right: 0 }]}>{endLabel}</Text>
+        )}
+      </View>
     </View>
   );
 }
@@ -373,7 +567,8 @@ function LineSegment({
   readonly toY: number;
   readonly color: string;
 }): ReactNode {
-  const length = Math.hypot(toX - fromX, toY - fromY);
+  // Longer by one stroke so neighbouring segments overlap at the joint instead of leaving a notch.
+  const length = Math.hypot(toX - fromX, toY - fromY) + LINE_THICKNESS;
   const angle = Math.atan2(toY - fromY, toX - fromX);
   return (
     <View
@@ -384,6 +579,7 @@ function LineSegment({
         top: (fromY + toY) / 2 - LINE_THICKNESS / 2,
         width: length,
         height: LINE_THICKNESS,
+        borderRadius: LINE_THICKNESS / 2,
         backgroundColor: color,
         transform: [{ rotate: `${angle}rad` }],
       }}

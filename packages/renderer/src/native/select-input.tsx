@@ -5,6 +5,7 @@ import { useTranslation } from "../i18n.tsx";
 import type { InputProps } from "../primitives.tsx";
 import { AndroidChoiceDialog } from "./android-dialog.tsx";
 import { AndroidPage } from "./android-page.tsx";
+import { ChoiceCards } from "./choice-cards.tsx";
 import { ChoiceField } from "./choice-field.tsx";
 import { ChoiceList, type ChoiceOption, toChoiceOptions } from "./choice-list.tsx";
 import { FieldLabelContext } from "./field-context.ts";
@@ -85,6 +86,18 @@ export function NativeSelectInput(props: SelectProps): ReactNode {
     props.emptyLabel,
     props.required,
   );
+  if (props.display === "radio" && props.radioVariant === "card") {
+    return (
+      <ChoiceCards
+        id={props.id}
+        options={options}
+        value={props.value}
+        tones={props.optionTones}
+        disabled={props.disabled}
+        onPick={(option) => props.onChange(option.value)}
+      />
+    );
+  }
   const current = options.find((option) => option.value === props.value);
   const showsEmpty =
     current === undefined || (current.value === "" && props.emptyLabel !== undefined);

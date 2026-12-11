@@ -25,6 +25,17 @@ describe("appThemeFromTokens", () => {
     });
   });
 
+  test("the brand look is opt-in per token file", () => {
+    expect(
+      appThemeFromTokens({ color: { light: { primary: "#111111" } } }).nativeLook,
+    ).toBeUndefined();
+    expect(
+      appThemeFromTokens({ nativeLook: "brand", color: { light: { primary: "#111111" } } })
+        .nativeLook,
+    ).toBe("brand");
+    expect(appThemeFromTokens({ nativeLook: "fancy" }).nativeLook).toBeUndefined();
+  });
+
   test("anything that is not a token file yields no colors", () => {
     expect(appThemeFromTokens(null).colors).toEqual({});
     expect(appThemeFromTokens({ color: { light: { bg: 3 } } }).colors).toEqual({});

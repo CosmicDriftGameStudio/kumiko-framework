@@ -37,7 +37,7 @@ import { ACCOUNT_SCREEN_ID, HOME_SCREEN_ID, useGapBoard } from "./shell-shared.t
 import { shellStyles } from "./shell-styles.ts";
 import { SidebarSearchRow } from "./sidebar-search.tsx";
 import { useSystemControls } from "./system-controls.ts";
-import { useThemedStyles } from "./theme.tsx";
+import { useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 // The sidebar column shows what lies behind it (system glass or the drawn column tone), so its list paints no page background.
 const sidebarFill = { flex: 1 } as const;
@@ -249,6 +249,8 @@ export function HomeList({
     sidebar,
   });
   const { scrollRef, viewport, revealRow } = useScrollReveal();
+  // An app with its own look leads with its state; the account moves to the end like a settings entry.
+  const accountLast = useNativeTheme().brandLook === true && !inSidebar;
   return (
     <GapCollectorProvider collector={useGapBoard().collectorFor(HOME_SCREEN_ID)}>
       <SidebarLookContext value={inSidebar}>
@@ -279,7 +281,7 @@ export function HomeList({
                   onOpen={openSearchPage}
                 />
               ) : null}
-              {searching && inSidebar ? null : (
+              {(searching && inSidebar) || accountLast ? null : (
                 <AccountRow onPress={() => openScreen(ACCOUNT_SCREEN_ID)} />
               )}
               <HomeSections
@@ -292,6 +294,9 @@ export function HomeList({
                 <SearchResults hits={hits} features={features} onOpen={openTarget} />
               ) : null}
               {nothingFound ? <SearchEmpty label={t("kumiko.native.home.searchEmpty")} /> : null}
+              {accountLast && !searching ? (
+                <AccountRow onPress={() => openScreen(ACCOUNT_SCREEN_ID)} />
+              ) : null}
               <View style={home.bottom} />
             </ScrollView>
             <HomeSearchPage

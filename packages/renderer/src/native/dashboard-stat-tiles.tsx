@@ -16,7 +16,7 @@ import { useNativeDashboardFormats } from "./dashboard-format.ts";
 import { useDashboardQuery, VisibleWhenGate } from "./dashboard-queries.tsx";
 import { useStatBoard } from "./dashboard-stat-board.tsx";
 import { useIsWideLayout } from "./layout-helpers.tsx";
-import { fontFamilyStyle, PRESS_RIPPLE, radiusScale } from "./palette.ts";
+import { cardEdgeStyle, fontFamilyStyle, PRESS_RIPPLE, radiusScale } from "./palette.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { type NativeToneName, toneFill } from "./tone-colors.ts";
@@ -42,6 +42,7 @@ const tileStyles = createThemedStyles((colors) => {
       padding: 14,
       backgroundColor: colors.card,
       borderRadius: radiusScale(colors.radius).xl + 6,
+      ...cardEdgeStyle(colors),
     },
     top: { flexDirection: "row", alignItems: "center", justifyContent: "flex-start", gap: 10 },
     symbol: {
@@ -57,7 +58,9 @@ const tileStyles = createThemedStyles((colors) => {
       fontWeight: "700",
       textAlign: "left",
       color: colors.foreground,
-      ...font,
+      ...(colors.brandLook === true
+        ? fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily)
+        : font),
     },
     labelRow: { flexDirection: "row", alignItems: "center", gap: 2 },
     label: { flexShrink: 1, fontSize: 13, color: colors.mutedForeground, ...font },

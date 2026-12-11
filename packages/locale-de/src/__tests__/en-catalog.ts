@@ -707,7 +707,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "profile.password.old": "Current password",
   "profile.password.submit": "Change password",
   "profile.password.success": "Password changed.",
-  "profile.password.nativeHint": "You change your password on the web.",
+  "profile.password.nativeHint": "You change your password under Account or on the web.",
   "profile.password.title": "Password",
   "rateLimiting.errors.bucketOutsideTenant":
     "You can only inspect rate-limit buckets that belong to your own tenant or user.",

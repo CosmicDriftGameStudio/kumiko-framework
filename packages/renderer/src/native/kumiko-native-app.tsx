@@ -61,7 +61,15 @@ import { NativeToastHost } from "./toast.tsx";
 export type { NativeAppUser };
 
 /** "expired": the server refused the token; "signed-out": the user chose to leave. */
-export type SessionEndReason = "expired" | "signed-out";
+export type SessionEndReason = "expired" | "signed-out" | "password-changed";
+
+// A password change ends the session on the server, so requests still running come back refused; they must not turn the reason into "expired".
+export function settledEndReason(
+  known: SessionEndReason | undefined,
+  next: SessionEndReason,
+): SessionEndReason {
+  return known === "password-changed" ? known : next;
+}
 
 export type KumikoNativeAppProps = {
   readonly serverUrl: string;
@@ -317,6 +325,7 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
     void revokeServerSession({ serverUrl, fetchWithToken });
     props.onSessionEnded("signed-out");
   };
+  const endAfterPasswordChange = (): void => props.onSessionEnded("password-changed");
 
   return (
     <GapBoardContext value={board}>
@@ -363,6 +372,7 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
                                               appVersion: props.appVersion,
                                             })}
                                             onSignOut={signOut}
+                                            onPasswordChanged={endAfterPasswordChange}
                                           />
                                         ) : (
                                           <SchemaStatus

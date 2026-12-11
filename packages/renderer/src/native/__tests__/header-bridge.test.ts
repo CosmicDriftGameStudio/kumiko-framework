@@ -21,9 +21,40 @@ describe("headerSignature", () => {
     };
     expect(headerSignature(spec, "#ff453a")).not.toBe(headerSignature(spec, "#ff3b30"));
   });
+
+  test("the accent color changes it too", () => {
+    const spec = {
+      buttons: [{ key: "x", label: "Sichern", emphasis: "prominent" as const, onPress: () => {} }],
+    };
+    expect(headerSignature(spec, undefined, "#111111")).not.toBe(
+      headerSignature(spec, undefined, "#222222"),
+    );
+  });
 });
 
 describe("headerOptionsOf", () => {
+  test("a prominent button takes the accent unless destructive or disabled", () => {
+    const base = {
+      key: "save",
+      label: "Sichern",
+      emphasis: "prominent" as const,
+      onPress: () => {},
+    };
+    const items = headerOptionsOf(
+      {
+        buttons: [
+          base,
+          { ...base, key: "del", destructive: true },
+          { ...base, key: "off", disabled: true },
+        ],
+      },
+      { ...latest, destructiveColor: "#d00", accentColor: "#0a0" },
+    ).unstable_headerRightItems?.({ tintColor: undefined, canGoBack: false });
+    expect(items?.[0]).toMatchObject({ tintColor: "#0a0" });
+    expect(items?.[1]).toMatchObject({ tintColor: "#d00" });
+    expect(items?.[2]).not.toHaveProperty("tintColor");
+  });
+
   test("a create button is a system item with the plus symbol and the action's label", () => {
     const options = headerOptionsOf(
       { buttons: [{ key: "create", label: "Vorfall öffnen", symbol: "plus", onPress: () => {} }] },

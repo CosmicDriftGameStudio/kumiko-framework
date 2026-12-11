@@ -89,6 +89,7 @@
     "./files-tenant-data": "./src/files-tenant-data/index.ts",
     "./user-data-rights": "./src/user-data-rights/index.ts",
     "./user-data-rights/web": "./src/user-data-rights/web/index.ts",
+    "./user-data-rights/native": "./src/user-data-rights/native/index.ts",
     "./user-data-rights/email-templates": "./src/user-data-rights/email-templates.ts",
     "./user-data-rights-defaults": "./src/user-data-rights-defaults/index.ts",
     "./tenant": "./src/tenant/index.ts",
@@ -512,6 +513,10 @@
       "./user-data-rights/web": {
         "types": "./dist/user-data-rights/web/index.d.ts",
         "default": "./dist/user-data-rights/web/index.js"
+      },
+      "./user-data-rights/native": {
+        "types": "./dist/user-data-rights/native/index.d.ts",
+        "default": "./dist/user-data-rights/native/index.js"
       },
       "./user-data-rights-defaults": {
         "types": "./dist/user-data-rights-defaults/index.d.ts",

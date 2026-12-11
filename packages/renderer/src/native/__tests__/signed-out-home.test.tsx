@@ -15,6 +15,7 @@ mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
 
 await import("../test-setup/react-native-web-alias.ts");
 const { KumikoNativeRoot } = await import("../kumiko-native-root.tsx");
+const { settledEndReason } = await import("../kumiko-native-app.tsx");
 
 const SERVER = "https://srv.test";
 
@@ -71,6 +72,12 @@ test("a session the server ended goes straight to the sign-in", async () => {
   await waitFor(() => screen.getByTestId("login-session-expired"));
 });
 
+test("a refused request after a password change does not turn it into an expired session", () => {
+  expect(settledEndReason("password-changed", "expired")).toBe("password-changed");
+  expect(settledEndReason("expired", "password-changed")).toBe("password-changed");
+  expect(settledEndReason(undefined, "expired")).toBe("expired");
+});
+
 test("the Android back key closes an inner step first, then the sign-in", () => {
   const previousOs = Platform.OS;
   Platform.OS = "android";
@@ -104,4 +111,69 @@ test("the Android back key closes an inner step first, then the sign-in", () => 
     listen.mockRestore();
     Platform.OS = previousOs;
   }
+});
+
+function Brand(): ReactNode {
+  return <Text testID="sign-in-brand">Acme</Text>;
+}
+
+test("without signInBrand the sign-in shows no brand and no intro line", () => {
+  render(<KumikoNativeRoot serverUrl={SERVER} accountActions={{ signUp: true }} />);
+  expect(screen.queryByTestId("sign-in-brand")).toBeNull();
+  expect(screen.queryByTestId("login-intro")).toBeNull();
+  expect(screen.getByTestId("login-sign-up").textContent).toBe("Sign up for free");
+});
+
+test("with signInBrand the sign-in shows the brand, the intro and the account links", () => {
+  render(
+    <KumikoNativeRoot
+      serverUrl={SERVER}
+      signInBrand={<Brand />}
+      signInBackdrop={<Text testID="sign-in-backdrop">dots</Text>}
+      accountActions={{ signUp: true, resetPassword: true }}
+    />,
+  );
+  expect(screen.getByTestId("sign-in-backdrop").textContent).toBe("dots");
+  expect(screen.getByTestId("sign-in-brand").textContent).toBe("Acme");
+  expect(screen.getByTestId("login-intro").textContent).toBe("Sign in to your account.");
+  expect(screen.getByTestId("login-forgot-password").textContent).toBe("Forgot password?");
+  expect(screen.getByTestId("login-sign-up").textContent).toBe("Sign up for free");
+});
+
+test("the brand sign-in button pressed too early says what is missing", () => {
+  render(<KumikoNativeRoot serverUrl={SERVER} signInBrand={<Brand />} />);
+  expect(screen.queryByTestId("login-submit-incomplete")).toBeNull();
+  fireEvent.click(screen.getByTestId("login-submit"));
+  expect(screen.getByTestId("login-submit-incomplete").textContent).toBe(
+    "Fill in all fields correctly first.",
+  );
+});
+
+test("with signInBrand the forgot-password link leads to the reset page, still with the brand", () => {
+  render(
+    <KumikoNativeRoot
+      serverUrl={SERVER}
+      signInBrand={<Brand />}
+      accountActions={{ resetPassword: true }}
+    />,
+  );
+  fireEvent.click(screen.getByTestId("login-forgot-password"));
+  expect(screen.queryByTestId("login-email")).toBeNull();
+  expect(screen.getByTestId("email-request-intro").textContent).toContain("reset the password");
+  expect(screen.getByTestId("sign-in-brand").textContent).toBe("Acme");
+});
+
+test("with signInBrand the sign-up page offers the way back to the sign-in", () => {
+  render(
+    <KumikoNativeRoot
+      serverUrl={SERVER}
+      signInBrand={<Brand />}
+      accountActions={{ signUp: true }}
+    />,
+  );
+  fireEvent.click(screen.getByTestId("login-sign-up"));
+  expect(screen.getByTestId("email-request-intro").textContent).toContain("activation link");
+  expect(screen.getByTestId("email-request-have-account").textContent).toBe("Sign in");
+  fireEvent.click(screen.getByTestId("email-request-have-account"));
+  screen.getByTestId("login-email");
 });

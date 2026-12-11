@@ -141,6 +141,7 @@ export function QueryOptionsSelect({
       {...(field.emptyLabel !== undefined && { emptyLabel: field.emptyLabel })}
       {...(display === "radio" &&
         field.radioVariant !== undefined && { radioVariant: field.radioVariant })}
+      {...(field.optionTones !== undefined && { optionTones: field.optionTones })}
     />
   );
 }

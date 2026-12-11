@@ -1,5 +1,5 @@
 import type { DashboardStatPanel } from "@cosmicdrift/kumiko-framework/ui-types";
-import type { ReactNode } from "react";
+import { type ComponentType, createContext, type ReactNode, useContext } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { homeStatusOf } from "../app/dashboard-home-status.ts";
 import { dashboardNavigationParts } from "../app/dashboard-navigation-target.ts";
@@ -12,6 +12,20 @@ import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 import { toneCardFill } from "./tone-colors.ts";
+
+export type HomeStatusProps = {
+  readonly tone: "ok" | "warn" | "negative";
+  readonly headline: string;
+  /** When the figures were read, e.g. "As of 17:39". */
+  readonly asOf: string;
+  /** Opens what is behind the state; missing when there is nothing to open. */
+  readonly onPress: (() => void) | undefined;
+};
+
+/** The app's own drawing of the start page's status, in place of the coloured card. */
+export const HomeStatusContext = createContext<ComponentType<HomeStatusProps> | undefined>(
+  undefined,
+);
 
 const statusStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
@@ -42,6 +56,7 @@ export function HomeStatusCard({
   const nav = useNav();
   const formats = useNativeDashboardFormats();
   const { reports, mounted } = useStatBoard();
+  const AppStatus = useContext(HomeStatusContext);
   const answered = stats.flatMap((stat) => {
     const report = reports.get(stat.id);
     return report === undefined ? [] : [{ stat, report }];
@@ -59,6 +74,24 @@ export function HomeStatusCard({
   )?.stat;
   const lastAnswerMs = Math.max(...answered.map(({ report }) => report.answeredAtMs));
   const target = contributing?.navigate;
+  const headline =
+    status.tone === "ok" ? t("kumiko.native.home.allClear") : status.parts.join(" · ");
+  const asOf = t("kumiko.native.home.statusAsOf", { time: formats.formatClock(lastAnswerMs) });
+  const open = (): void => {
+    if (target === undefined) return;
+    const { target: screenTarget, options } = dashboardNavigationParts(target);
+    nav.navigate(screenTarget, options);
+  };
+  if (AppStatus !== undefined) {
+    return (
+      <AppStatus
+        tone={status.tone}
+        headline={headline}
+        asOf={asOf}
+        onPress={target === undefined ? undefined : open}
+      />
+    );
+  }
   const card = (
     <View
       testID="dashboard-home-status"
@@ -70,19 +103,14 @@ export function HomeStatusCard({
         color={SYMBOL_ON_FILL}
       />
       <View style={styles.text}>
-        <Text style={styles.headline}>
-          {status.tone === "ok" ? t("kumiko.native.home.allClear") : status.parts.join(" · ")}
-        </Text>
-        <Text style={styles.asOf}>
-          {t("kumiko.native.home.statusAsOf", { time: formats.formatClock(lastAnswerMs) })}
-        </Text>
+        <Text style={styles.headline}>{headline}</Text>
+        <Text style={styles.asOf}>{asOf}</Text>
       </View>
     </View>
   );
   if (target === undefined) return card;
-  const { target: screenTarget, options } = dashboardNavigationParts(target);
   return (
-    <Pressable role="button" onPress={() => nav.navigate(screenTarget, options)}>
+    <Pressable role="button" onPress={open}>
       {card}
     </Pressable>
   );

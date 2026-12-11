@@ -1,8 +1,10 @@
 export type { AppTheme, FrameworkColorName } from "../app/app-theme.ts";
 export type { AccountEntry } from "./account-context.ts";
+export { type AndroidDialogSpec, showAndroidDialog } from "./android-dialog.tsx";
 export type { AppLink } from "./app-links.tsx";
 export { type NativeColorScheme, nativeThemeFromAppTheme } from "./app-theme.ts";
 export { NativeButton } from "./button.tsx";
+export type { HomeStatusProps } from "./dashboard-status-card.tsx";
 export { NativeDataTable } from "./data-table.tsx";
 export type { EmailRequestFlow } from "./email-request.ts";
 export type { GapBoard, GapCollector } from "./gaps.ts";

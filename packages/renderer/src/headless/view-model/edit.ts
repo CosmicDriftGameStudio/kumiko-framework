@@ -284,6 +284,7 @@ export function computeRelatedListSectionViewModel(
     ...(sectionSpec.metaField !== undefined && { metaField: sectionSpec.metaField }),
     ...(sectionSpec.valueField !== undefined && { valueField: sectionSpec.valueField }),
     ...(sectionSpec.showHeader !== undefined && { showHeader: sectionSpec.showHeader }),
+    ...(sectionSpec.readOnly !== undefined && { readOnly: sectionSpec.readOnly }),
     ...relatedListQueryProps(sectionSpec),
     ...relatedListRowProps(sectionSpec),
     ...relatedListEmptyStateProps(sectionSpec, translate),
@@ -485,6 +486,7 @@ type SelectFieldHints = Pick<
   | "display"
   | "radioVariant"
   | "optionTones"
+  | "optionDescriptions"
   | "columns"
   | "maxRows"
   | "selectOptionsQuery"
@@ -558,6 +560,18 @@ function deriveSelectDisplay(
   };
 }
 
+function deriveOptionDescriptions(
+  fieldDef: EntityFieldDef,
+  translate: Translate,
+): Pick<EditFieldViewModel, "optionDescriptions"> {
+  if (fieldDef.type !== "select" || fieldDef.optionDescriptions === undefined) return {};
+  const entries = Object.entries(fieldDef.optionDescriptions).flatMap(
+    ([value, key]): readonly (readonly [string, string])[] =>
+      key === undefined ? [] : [[value, translate(key)]],
+  );
+  return entries.length > 0 ? { optionDescriptions: Object.fromEntries(entries) } : {};
+}
+
 function deriveSelectFieldHints(
   fieldDef: EntityFieldDef,
   translate: Translate,
@@ -583,6 +597,7 @@ function deriveSelectFieldHints(
     ...(options !== undefined && { options }),
     ...(optionLabels !== undefined && { optionLabels }),
     ...deriveSelectDisplay(fieldDef),
+    ...deriveOptionDescriptions(fieldDef, translate),
     ...(columns !== undefined && { columns }),
     ...(maxRows !== undefined && { maxRows }),
   };

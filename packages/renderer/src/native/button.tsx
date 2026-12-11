@@ -15,7 +15,7 @@ import {
   PillButtonLookContext,
 } from "./field-context.ts";
 import { FormSubmitContext } from "./form-submit-context.ts";
-import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { fontFamilyStyle, mainButtonColors, radiusScale } from "./palette.ts";
 import { SheetHeaderContext } from "./sheet-header-context.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
@@ -33,7 +33,12 @@ const buttonStyles = createThemedStyles((colors) => {
     md: { height: 36, paddingHorizontal: 16 },
     sm: { height: 32, paddingHorizontal: 12 },
     icon: { height: 36, width: 36 },
-    full: { alignSelf: "stretch", width: "100%" },
+    full: {
+      alignSelf: "stretch",
+      width: "100%",
+      minHeight: MIN_TAP_HEIGHT,
+      borderRadius: radiusScale(colors.radius).lg,
+    },
     pill: { borderRadius: 999 },
     dim: { opacity: 0.5 },
     groupToggle: {
@@ -47,7 +52,7 @@ const buttonStyles = createThemedStyles((colors) => {
     rowLabel: { fontSize: 17, fontWeight: "400" },
     label: { fontSize: 14, fontWeight: "500", ...fontFamilyStyle(colors.fontFamily) },
     underline: { textDecorationLine: "underline" },
-    primary: { backgroundColor: colors.primary },
+    primary: { backgroundColor: mainButtonColors(colors).fill },
     secondary: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.borderStrong },
     danger: { backgroundColor: colors.destructive },
     bare: { backgroundColor: "transparent" },
@@ -70,7 +75,7 @@ const buttonStyles = createThemedStyles((colors) => {
   } satisfies Record<Variant, object>;
 
   const labelColor: Record<Variant, string> = {
-    primary: colors.primaryForeground,
+    primary: mainButtonColors(colors).label,
     secondary: colors.foreground,
     danger: colors.destructiveForeground,
     link: colors.primary,
@@ -185,8 +190,8 @@ function pressableStyleOf(
     sized,
     variantStyle[look.variant],
     state.pressed ? styles.pressedTint : undefined,
-    state.pill && sized !== undefined ? styles.pill : undefined,
     state.full ? styles.full : undefined,
+    state.pill && sized !== undefined ? styles.pill : undefined,
     look.buttonStyle,
     state.blocked ? styles.dim : undefined,
   ];

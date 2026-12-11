@@ -92,7 +92,9 @@ export function renderSelectInput(
   // If no translations are registered, fall back to the raw value as the
   // label, which ComboboxInput then shows unchanged.
   const selectOptions =
-    field.optionLabels !== undefined ? staticSelectOptions(field) : (field.options ?? []);
+    field.optionLabels !== undefined || field.optionDescriptions !== undefined
+      ? staticSelectOptions(field)
+      : (field.options ?? []);
   // `display` is shared with multiSelect's "checkboxes", which is not a
   // select presentation — narrow to the two a select field can request.
   const display =

@@ -75,6 +75,13 @@ const fieldStyles = createThemedStyles((colors) => {
       ...fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily),
     },
     labelHeadingAndroid: androidSectionHeading(colors),
+    // The name of a card list is a heading of its own, outside the cards.
+    labelCards: {
+      fontSize: 18,
+      fontWeight: "700",
+      color: colors.foreground,
+      ...fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily),
+    },
     rowSubtitle: {
       marginTop: -4,
       paddingBottom: 10,
@@ -172,10 +179,19 @@ function shapeOf({
     hideLabel === true;
   if (hasExtras) return undefined;
   const control = findControl(children);
-  if (!isValidElement<{ readonly kind?: unknown }>(control)) return undefined;
+  if (
+    !isValidElement<{
+      readonly kind?: unknown;
+      readonly display?: unknown;
+      readonly radioVariant?: unknown;
+    }>(control)
+  ) {
+    return undefined;
+  }
   if (control.type === ReferenceInput) return "choice";
   if (control.type === MultiSelectCheckboxes) return "group";
-  const { kind } = control.props;
+  const { kind, display, radioVariant } = control.props;
+  if (kind === "select" && display === "radio" && radioVariant === "card") return "cards";
   return typeof kind === "string" ? SHAPE_BY_KIND[kind] : undefined;
 }
 
@@ -250,6 +266,7 @@ const LABEL_LOOK_STYLE = {
   plain: undefined,
   secondary: "labelSecondary",
   heading: "labelHeading",
+  cards: "labelCards",
 } as const;
 
 function FieldLabelRow({
@@ -270,7 +287,7 @@ function FieldLabelRow({
   readonly starRequired: boolean;
   readonly onLabelPress: () => void;
   readonly testId: string | undefined;
-  readonly look: "plain" | "secondary" | "heading";
+  readonly look: "plain" | "secondary" | "heading" | "cards";
 }): ReactNode {
   const styles = useThemedStyles(fieldStyles);
   const t = useTranslation();
@@ -280,6 +297,7 @@ function FieldLabelRow({
       <Text
         nativeID={`${id}-label`}
         onPress={onLabelPress}
+        role={look === "cards" ? "heading" : undefined}
         style={[
           styles.label,
           lookStyle !== undefined && styles[lookStyle],
@@ -353,7 +371,7 @@ function chromeOf(
     readonly outlined: boolean;
   },
 ): FieldChrome | undefined {
-  if (shape === undefined || shape === "group") return undefined;
+  if (shape === undefined || shape === "group" || shape === "cards") return undefined;
   return {
     shape,
     label,
@@ -522,8 +540,9 @@ function GroupMemberRow({ children }: { readonly children: ReactNode }): ReactNo
   );
 }
 
-function labelLookOf(shape: FieldShape | undefined): "plain" | "secondary" | "heading" {
+function labelLookOf(shape: FieldShape | undefined): "plain" | "secondary" | "heading" | "cards" {
   if (shape === "area") return "secondary";
+  if (shape === "cards") return "cards";
   return shape === "group" ? "heading" : "plain";
 }
 
@@ -559,6 +578,32 @@ function FieldCard({
           {subtitle}
         </Text>
       )}
+    </View>
+  );
+}
+
+// A card list draws its own frame, so the field adds only the heading above and the notes below.
+function CardsFieldFrame({
+  groupRef,
+  testId,
+  labelProps,
+  labelElement,
+  notes,
+  children,
+}: {
+  readonly groupRef: RefObject<HostInstance | null>;
+  readonly testId: string | undefined;
+  readonly labelProps: { readonly "aria-labelledby": string } | { readonly "aria-label": string };
+  readonly labelElement: ReactNode;
+  readonly notes: ReactNode;
+  readonly children: ReactNode;
+}): ReactNode {
+  const styles = useThemedStyles(fieldStyles);
+  return (
+    <View ref={groupRef} testID={testId} role="group" {...labelProps} style={styles.field}>
+      {labelElement === null ? null : <View style={styles.groupHeader}>{labelElement}</View>}
+      {children}
+      {notes}
     </View>
   );
 }
@@ -631,6 +676,31 @@ export function NativeField(fieldProps: FieldProps): ReactNode {
         onLabelPress={() => controlFocus.current?.()}
       />
     );
+
+  if (shape === "cards") {
+    return (
+      <FieldLabelContext value={label}>
+        <CardsFieldFrame
+          groupRef={groupRef}
+          testId={testId}
+          labelProps={labelProps}
+          labelElement={labelElement}
+          notes={
+            <NotesBelow
+              field={props}
+              hasError={hasError}
+              noteBelow={noteBelow}
+              appendixIsDefaultNote={defaultNote !== undefined}
+              outlined={false}
+              membership={membership}
+            />
+          }
+        >
+          {props.children}
+        </CardsFieldFrame>
+      </FieldLabelContext>
+    );
+  }
 
   if (shape === "group") {
     return (

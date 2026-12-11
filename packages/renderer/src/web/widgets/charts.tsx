@@ -1,4 +1,5 @@
 import { type ReactNode, useId } from "react";
+import { niceCeil } from "../../app/chart-scale.ts";
 import { cn } from "../lib/cn.ts";
 import {
   NARROW_VIEWPORT_BREAKPOINT_PX,
@@ -624,14 +625,6 @@ export type SegmentBarRow = {
     readonly value: number;
   }[];
 };
-
-function niceCeil(max: number): number {
-  if (max <= 0) return 1;
-  const magnitude = 10 ** Math.floor(Math.log10(max));
-  const normalized = max / magnitude;
-  const step = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10;
-  return step * magnitude;
-}
 
 // Whole-number data gets whole-number ticks only, so a maximum of 1 reads 0 and 1 instead of 0, 0.5, 1.
 function niceYTicks(max: number, tickCount: number, wholeNumbers = false): readonly number[] {

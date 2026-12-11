@@ -2465,6 +2465,7 @@ type EditFieldViewModel = {
   display?: "checkboxes" | "chips" | "dropdown" | "radio" | "count"; // Set for `type: "multiSelect"` when MultiSelectFieldDef.display is "checkboxes" — the renderer shows a checkbox grid with a select-all toggle instead of the default combobox dropdown.
   radioVariant?: "list" | "card"; // `type: "select"` with `display: "radio"` only: cards instead of a plain list.
   optionTones?: Readonly<Partial<Record<string, SelectOptionTone>>>; // `type: "select"` only: tone per option, shown on the selected radio segment.
+  optionDescriptions?: Readonly<Record<string, string>>; // `type: "select"` only: translated second line per option, shown under the label of a radio row or card.
   columns?: 1 | 2 | 3 | 4; // Set for `type: "multiSelect"` when MultiSelectFieldDef.columns is defined — column count for the checkbox grid at the widest breakpoint.
   maxRows?: number; // Set for `type: "multiSelect"` when MultiSelectFieldDef.maxRows is defined — grid rows visible before the checkbox grid becomes scrollable.
   multiline?: boolean | { rows?: number; }; // For `type: "text"`, set when TextFieldDef.multiline is true — the renderer then renders a textarea instead of a single-line input.
@@ -2722,6 +2723,10 @@ type ChartProps = { // Chart of a record screen: `data` is the value the chart k
   spec: DashboardChartSpec;
   data: unknown;
   label: string;
+  referenceLine?: {
+    value: number;
+    label: string;
+  }; // Only for chart "timeseries": dashed horizontal line at `value` (same unit as the points), captioned with the already translated `label`.
   testId?: string;
 };
 type PhotoGridProps = { // Grid of image tiles; each tile shows a stored file and its own action buttons underneath.
@@ -5914,6 +5919,7 @@ type SelectFieldDef<TOptions extends string[] = string[]> = PiiAndFieldState & {
   display?: "radio" | "dropdown"; // Renderer metadata: `"radio"` always renders the option set as a visible radio group, `"dropdown"` always renders the combobox.
   radioVariant?: "list" | "card"; // `"card"` draws bordered option cards (label, description, `aside`); needs `display: "radio"`.
   optionTones?: { [K in TOptions[number]]?: SelectOptionTone; }; // Status tone per option (toned badge in lists and detail bands); unlisted options keep the value heuristic.
+  optionDescriptions?: { [K in TOptions[number]]?: string; }; // Muted second line per option, as translation keys; the translated text shows under the label of a radio card or list row.
   optionIcons?: { [K in TOptions[number]]?: IconKey; }; // Icon per option, drawn beside the status by native shells only; the web ignores it.
   optionsQuery?: string; // Loads the options from this query (QN), labels shown verbatim: `{ rows: { value, label, description?, group?, default?, disabled?, hint?, aside?
   optionsQueryPayload?: OptionsQueryPayload; // Payload sent with every `optionsQuery` call.

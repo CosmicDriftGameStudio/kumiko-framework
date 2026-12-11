@@ -1,13 +1,16 @@
 import { type ReactNode, useRef, useState } from "react";
 import { useLocale, useTranslation } from "../index.ts";
+import { type AppLink, SignInLinks } from "./app-links.tsx";
 import { type EmailRequestFlow, requestByEmail } from "./email-request.ts";
 import { rateLimitedText } from "./sign-in.ts";
 import {
   LinkButton,
+  PromptLink,
   SignInFields,
   SignInFrame,
   SignInTextField,
   SubmitButton,
+  useIsBrandedSignIn,
 } from "./sign-in-parts.tsx";
 
 const TEXT_KEYS: Readonly<Record<EmailRequestFlow, { title: string; intro: string }>> = {
@@ -31,18 +34,22 @@ export function EmailRequestPage({
   flow,
   initialEmail,
   onBack,
-  backLabelKey = "kumiko.native.emailRequest.back",
+  backLabelKey,
+  links = [],
 }: {
   readonly serverUrl: string;
   readonly flow: EmailRequestFlow;
   /** The address already typed on the sign-in. */
   readonly initialEmail: string;
   readonly onBack: () => void;
-  /** Translation key of the back button; default leads back to the sign-in. */
+  /** Set under a screen header, which already holds an arrow: the way back is then a link with this text. Default: an arrow at the top. */
   readonly backLabelKey?: string;
+  /** Legal pages under the form, already reduced to the ones the app may open. */
+  readonly links?: readonly AppLink[];
 }): ReactNode {
   const t = useTranslation();
   const locale = useLocale().locale();
+  const branded = useIsBrandedSignIn();
   const [email, setEmail] = useState(initialEmail);
   const [sentTo, setSentTo] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -68,24 +75,44 @@ export function EmailRequestPage({
     }
   };
 
-  const back = <LinkButton testId="email-request-back" label={t(backLabelKey)} onPress={onBack} />;
+  const back = {
+    testId: "email-request-back",
+    label: t(backLabelKey ?? "kumiko.native.emailRequest.back"),
+    onPress: onBack,
+  };
+  const backArrow = backLabelKey === undefined ? back : undefined;
+  const backLink = backLabelKey === undefined ? null : <LinkButton {...back} />;
+
+  // Under a screen header the plain look stays, whatever the sign-in wears.
+  const brandedSent = branded && backLabelKey === undefined;
 
   if (sentTo !== undefined) {
     return (
       <SignInFrame
-        title={t(TEXT_KEYS[flow].title)}
+        title={brandedSent ? t("kumiko.native.emailRequest.sentTitle") : t(TEXT_KEYS[flow].title)}
+        footer={<SignInLinks links={links} />}
         notice={{
           testId: "email-request-sent",
           text: t("kumiko.native.emailRequest.sent", { email: sentTo }),
         }}
         error={error}
+        back={backArrow}
       >
+        {brandedSent && (
+          <SubmitButton
+            testId="email-request-done"
+            label={t("kumiko.native.emailRequest.done")}
+            disabled={false}
+            busy={false}
+            onPress={onBack}
+          />
+        )}
         <LinkButton
           testId="email-request-resend"
           label={t("kumiko.native.emailRequest.resend")}
           onPress={() => void send(sentTo)}
         />
-        {back}
+        {backLink}
       </SignInFrame>
     );
   }
@@ -95,6 +122,8 @@ export function EmailRequestPage({
       title={t(TEXT_KEYS[flow].title)}
       notice={{ testId: "email-request-intro", text: t(TEXT_KEYS[flow].intro) }}
       error={error}
+      back={backArrow}
+      footer={<SignInLinks links={links} />}
     >
       <SignInFields>
         <SignInTextField
@@ -117,7 +146,15 @@ export function EmailRequestPage({
         busy={busy}
         onPress={() => void send(email)}
       />
-      {back}
+      {backLink}
+      {brandedSent && flow === "sign-up" && (
+        <PromptLink
+          testId="email-request-have-account"
+          prompt={t("kumiko.native.emailRequest.haveAccount")}
+          label={t("kumiko.native.signIn.title")}
+          onPress={onBack}
+        />
+      )}
     </SignInFrame>
   );
 }

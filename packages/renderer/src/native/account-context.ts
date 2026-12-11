@@ -25,10 +25,12 @@ export type AccountContextValue = {
   /** Legal and help pages, already reduced to the https ones. */
   readonly links?: readonly AppLink[];
   readonly appVersion?: string;
-  /** Which account paths the app has mounted; "Change password" needs `resetPassword` and the server address. */
+  /** Which account paths the app has mounted; "Forgot password?" on the change-password page needs `resetPassword`, the server address and a known email. */
   readonly accountActions?: SignInAccountActions;
   readonly serverUrl?: string;
   readonly onSignOut: () => void;
+  /** The password was changed, so the server already ended this session; the sign-in says so. */
+  readonly onPasswordChanged?: (() => void) | undefined;
 };
 
 /** Set by the shell; without it (a bare start page) there is no account row. */

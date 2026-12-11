@@ -46,7 +46,13 @@ import {
   RowDetailContext,
   type RowDetailStore,
 } from "./row-detail-store.ts";
-import { largeTitleOptions, pageLookOptions, ScreenHeaderContext } from "./screen-header.ts";
+import {
+  headingFontOf,
+  largeTitleOptions,
+  pageLookOptions,
+  ScreenHeaderContext,
+  withHeadingFont,
+} from "./screen-header.ts";
 import { returnSubscriptionOf, ScreenReturnContext } from "./screen-return.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
 import { stackEntryOptions } from "./sheet-header.tsx";
@@ -353,8 +359,8 @@ export function NativeNavigation({
     [theme, transparent],
   );
   const pageLook = useMemo(
-    () => pageLookOptions(transparent ? "transparent" : theme.background),
-    [theme.background, transparent],
+    () => pageLookOptions(transparent ? "transparent" : theme.background, headingFontOf(theme)),
+    [theme, transparent],
   );
 
   return (
@@ -368,7 +374,10 @@ export function NativeNavigation({
                 initialParams={paramsOf(initialRoute)}
                 options={({ route, navigation }) => ({
                   ...(largeTitleFor?.(routeOf(route.params)) === true &&
-                    largeTitleOptions(titleFor(routeOf(route.params)))),
+                    withHeadingFont(
+                      largeTitleOptions(titleFor(routeOf(route.params))),
+                      headingFontOf(theme),
+                    )),
                   ...stackEntryOptions({
                     title: titleFor(routeOf(route.params)),
                     asSheet: presentationFor?.(routeOf(route.params)) === "sheet",

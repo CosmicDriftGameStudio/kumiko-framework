@@ -568,6 +568,47 @@ describe("validateBoot — select optionTones", () => {
   });
 });
 
+describe("validateBoot — select optionDescriptions", () => {
+  const withDescriptions = (optionDescriptions: Record<string, string>) =>
+    defineFeature("shop", (r) => {
+      r.entity({
+        name: "item",
+        fields: {
+          state: { type: "select", options: ["open", "closed"], optionDescriptions },
+        } as never,
+      });
+    });
+
+  test("descriptions keyed by options boot", () => {
+    expect(() => validateBoot([withDescriptions({ open: "shop:state:open" })])).not.toThrow();
+  });
+
+  test("select/option-description-not-an-option: a key outside options throws", () => {
+    expect(() => validateBoot([withDescriptions({ ghost: "shop:state:ghost" })])).toThrow(
+      /optionDescriptions has the key "ghost"/,
+    );
+  });
+});
+
+describe.each([
+  ["actionForm", featureWithActionForm],
+  ["configEdit", featureWithConfigEdit],
+] as const)("validateBoot — select optionDescriptions on %s fields", (_screenType, build) => {
+  const state = (optionDescriptions: Record<string, string>) => ({
+    state: { type: "select", options: ["open", "closed"], optionDescriptions },
+  });
+
+  test("descriptions keyed by options boot", () => {
+    expect(() => validateBoot([build(state({ open: "shop:state:open" }))])).not.toThrow();
+  });
+
+  test("select/option-description-not-an-option: a key outside options throws", () => {
+    expect(() => validateBoot([build(state({ ghost: "shop:state:ghost" }))])).toThrow(
+      /select field "state" optionDescriptions has the key "ghost"/,
+    );
+  });
+});
+
 describe("validateBoot — select optionIcons", () => {
   const withIcons = (optionIcons: Record<string, string>) =>
     defineFeature("shop", (r) => {
