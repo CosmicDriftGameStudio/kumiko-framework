@@ -29,6 +29,10 @@ import { clearStoredToken, restoreStoredSession, saveStoredToken } from "./store
 import { type NativeSystemControls, SystemControlsContext } from "./system-controls.ts";
 import { useNativeTheme } from "./theme.tsx";
 
+export type SignedOutHomeProps = {
+  readonly openSignIn: () => void;
+};
+
 export type KumikoNativeRootProps = {
   readonly serverUrl: string;
   readonly appTheme?: AppTheme;
@@ -46,6 +50,8 @@ export type KumikoNativeRootProps = {
   readonly accountEntries?: readonly AccountEntry[];
   /** Sign-up, password reset and unlock links on the sign-in. Each needs its `/api/auth` route on the server; default: none. */
   readonly accountActions?: SignInAccountActions;
+  /** The page shown without a session instead of the sign-in; `openSignIn` leads there and the sign-in leads back. A session the server ended still goes straight to the sign-in. */
+  readonly signedOutHome?: ComponentType<SignedOutHomeProps>;
   /** Legal and help pages (`label` is a translation key): small under the sign-in and a group on the account page. Only https addresses show. */
   readonly links?: readonly AppLink[];
   /** The app version, a quiet line at the bottom of the account page. */
@@ -86,6 +92,34 @@ function optionalAppPropsOf(props: KumikoNativeRootProps) {
     ...(showGaps !== undefined && { showGaps }),
     ...(onGapLine !== undefined && { onGapLine }),
   };
+}
+
+function SignedOut({
+  props,
+  sessionExpired,
+  onSignedIn,
+}: {
+  readonly props: KumikoNativeRootProps;
+  readonly sessionExpired: boolean;
+  readonly onSignedIn: (session: NativeSession) => void;
+}): ReactNode {
+  const Home = props.signedOutHome;
+  const [signingIn, setSigningIn] = useState(sessionExpired);
+  const onHome = Home !== undefined && !signingIn;
+  const leaveSignIn = Home === undefined ? undefined : () => setSigningIn(false);
+  if (onHome) return <Home openSignIn={() => setSigningIn(true)} />;
+  return (
+    <SignInPage
+      serverUrl={props.serverUrl}
+      {...(props.webUrl !== undefined && { webUrl: props.webUrl })}
+      appName={props.appName}
+      sessionExpired={sessionExpired}
+      {...(props.accountActions !== undefined && { accountActions: props.accountActions })}
+      {...(props.links !== undefined && { links: props.links })}
+      {...(leaveSignIn !== undefined && { onBack: leaveSignIn })}
+      onSignedIn={onSignedIn}
+    />
+  );
 }
 
 /** Sign-in, then the app. The session lives in memory; with `secureStorage` it also survives a restart. */
@@ -160,15 +194,9 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
               <BlankSurface />
             ) : session === undefined ? (
               <LocaleProvider resolver={resolver} fallbackBundles={signInBundles}>
-                <SignInPage
-                  serverUrl={serverUrl}
-                  {...(props.webUrl !== undefined && { webUrl: props.webUrl })}
-                  appName={props.appName}
+                <SignedOut
+                  props={props}
                   sessionExpired={sessionExpired}
-                  {...(props.accountActions !== undefined && {
-                    accountActions: props.accountActions,
-                  })}
-                  {...(props.links !== undefined && { links: props.links })}
                   onSignedIn={startSession}
                 />
               </LocaleProvider>

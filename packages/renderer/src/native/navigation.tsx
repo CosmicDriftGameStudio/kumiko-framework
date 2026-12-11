@@ -47,6 +47,7 @@ import {
   type RowDetailStore,
 } from "./row-detail-store.ts";
 import { largeTitleOptions, pageLookOptions, ScreenHeaderContext } from "./screen-header.ts";
+import { returnSubscriptionOf, ScreenReturnContext } from "./screen-return.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
 import { stackEntryOptions } from "./sheet-header.tsx";
 import { SheetHeaderContext } from "./sheet-header-context.ts";
@@ -204,6 +205,7 @@ function DetailSectionScreen({
   );
   const nav = useEntryNav(features, params, entryNavigation, route.key, false);
   const header = useHeaderBridge(navigation, largeTitleOptions);
+  const onReturn = useMemo(() => returnSubscriptionOf(navigation), [navigation]);
   const openRowDetail = useCallback(
     (detail: RowDetail) => navigation.navigate("rowDetail", { detailKey: rowDetails.put(detail) }),
     [navigation, rowDetails],
@@ -213,7 +215,9 @@ function DetailSectionScreen({
       <ScreenHeaderContext value={header}>
         <RowDetailContext value={openRowDetail}>
           <ScreenTitleContext value={target.title}>
-            <InsetListContext value>{renderDetailSection?.(target)}</InsetListContext>
+            <ScreenReturnContext value={onReturn}>
+              <InsetListContext value>{renderDetailSection?.(target)}</InsetListContext>
+            </ScreenReturnContext>
           </ScreenTitleContext>
         </RowDetailContext>
       </ScreenHeaderContext>
@@ -237,6 +241,7 @@ function StackEntry({
   const nav = useEntryNav(features, params, navigation, route.key, isSheet);
   const header = useHeaderBridge(navigation, largeTitleOptions, titleFor(routeOf(params)));
   const sheetStore = useMemo(() => sheetStoreOf(header), [header]);
+  const onReturn = useMemo(() => returnSubscriptionOf(navigation), [navigation]);
   const openRowDetail = useCallback(
     (detail: RowDetail) => navigation.navigate("rowDetail", { detailKey: rowDetails.put(detail) }),
     [navigation, rowDetails],
@@ -252,7 +257,9 @@ function StackEntry({
           <CollapsingTitleContext value={isSheet ? undefined : header.collapsing}>
             <RowDetailContext value={openRowDetail}>
               <OpenDetailSectionContext value={openDetailSection}>
-                {renderScreen(routeOf(params))}
+                <ScreenReturnContext value={onReturn}>
+                  {renderScreen(routeOf(params))}
+                </ScreenReturnContext>
               </OpenDetailSectionContext>
             </RowDetailContext>
           </CollapsingTitleContext>

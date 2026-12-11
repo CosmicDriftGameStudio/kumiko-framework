@@ -1,4 +1,5 @@
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { BackHandler, Platform } from "react-native";
 import { useLocale, useTranslation } from "../index.ts";
 import { type AppLink, openableLinks, SignInLinks } from "./app-links.tsx";
 import type { EmailRequestFlow } from "./email-request.ts";
@@ -39,6 +40,7 @@ export function SignInPage({
   sessionExpired = false,
   accountActions = NO_ACCOUNT_ACTIONS,
   links,
+  onBack,
   onSignedIn,
 }: {
   readonly serverUrl: string;
@@ -51,6 +53,8 @@ export function SignInPage({
   readonly accountActions?: SignInAccountActions;
   /** Legal and help pages shown small under the sign-in; only https addresses. */
   readonly links?: readonly AppLink[];
+  /** Set when the app shows a page of its own without a session: a link leads back to it. */
+  readonly onBack?: () => void;
   readonly onSignedIn: (session: NativeSession) => void;
 }): ReactNode {
   const t = useTranslation();
@@ -99,6 +103,21 @@ export function SignInPage({
     setLocked(false);
     setStep(PASSWORD_STEP);
   };
+
+  // The back key does what the link on the page does; with no link it leaves the app as usual.
+  const onBackKey = step.kind === "password" ? onBack : restart;
+  const backKeyRef = useRef(onBackKey);
+  backKeyRef.current = onBackKey;
+  useEffect(() => {
+    // skip: only Android has a system back key
+    if (Platform.OS !== "android") return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (backKeyRef.current === undefined) return false;
+      backKeyRef.current();
+      return true;
+    });
+    return () => subscription.remove();
+  }, []);
 
   if (step.kind === "mfa-code") {
     return (
@@ -186,6 +205,9 @@ export function SignInPage({
           label={t("kumiko.native.signIn.signUp")}
           onPress={() => openRequest("sign-up")}
         />
+      )}
+      {onBack !== undefined && (
+        <LinkButton testId="login-back" label={t("kumiko.actions.back")} onPress={onBack} />
       )}
       <SignInLinks links={openableLinks(links)} />
     </SignInFrame>

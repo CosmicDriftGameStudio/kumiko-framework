@@ -30,6 +30,7 @@ import {
 } from "./projection-detail-parts.tsx";
 import { ActionGroup, detailStyles } from "./row-detail.tsx";
 import { ScreenHeaderContext } from "./screen-header.ts";
+import { useReloadOnReturn } from "./screen-return.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
 import { useThemedStyles } from "./theme.tsx";
 
@@ -357,6 +358,7 @@ export function NativeProjectionDetail({
 }): ReactNode {
   const model = useNativeDetailModel({ schema, screen, entityId });
   const { record } = model;
+  useReloadOnReturn(model.reload);
   if (sectionId === undefined) {
     return (
       <>

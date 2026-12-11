@@ -12,7 +12,11 @@ export {
   type KumikoNativeAppProps,
   type NativeAppUser,
 } from "./kumiko-native-app.tsx";
-export { KumikoNativeRoot, type KumikoNativeRootProps } from "./kumiko-native-root.tsx";
+export {
+  KumikoNativeRoot,
+  type KumikoNativeRootProps,
+  type SignedOutHomeProps,
+} from "./kumiko-native-root.tsx";
 export { type CreateNativeLiveEventsOptions, createNativeLiveEvents } from "./live-events.ts";
 export type { NativeSession } from "./native-session.ts";
 export { NativeNavigation, type NativeNavigationProps } from "./navigation.tsx";
