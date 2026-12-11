@@ -2,7 +2,9 @@ import { describe, expect, spyOn, test } from "bun:test";
 import type { ListColumnViewModel, ListRowViewModel } from "../../headless/index.ts";
 
 await import("../test-setup/react-native-web-alias.ts");
-const { rowStatusTone, cellText, detailText, timeText } = await import("../data-table-text.ts");
+const { rowStatusTone, cellText, detailText, isUndrawableCell, timeText } = await import(
+  "../data-table-text.ts"
+);
 
 const status: ListColumnViewModel = {
   field: "status",
@@ -55,6 +57,28 @@ describe("rowStatusTone of an enumOption column", () => {
       renderer: { format: "enumOption", keyPrefix: "x:option:" },
     };
     expect(rowStatusTone([plain], row, undefined, undefined)).toBeUndefined();
+  });
+});
+
+describe("a structured value without a format", () => {
+  const usedBy: ListColumnViewModel = {
+    field: "usedBy",
+    label: "Verwendet von",
+    type: "text",
+    sortable: false,
+  };
+  const rowOf = (value: unknown): ListRowViewModel => ({ id: "1", values: { usedBy: value } });
+
+  test("is not drawn as [object Object]", () => {
+    for (const value of [{ feature: "a" }, [{ feature: "a" }]]) {
+      expect(isUndrawableCell(rowOf(value), usedBy)).toBe(true);
+      expect(cellText(rowOf(value), usedBy, "de-DE", (key) => key)).toBe("");
+    }
+  });
+
+  test("plain lists stay readable", () => {
+    expect(isUndrawableCell(rowOf(["a", "b"]), usedBy)).toBe(false);
+    expect(cellText(rowOf(["a", "b"]), usedBy, "de-DE", (key) => key)).toBe("a, b");
   });
 });
 

@@ -25,7 +25,15 @@ export function pageLookOptions(background: string): NativeStackNavigationOption
 
 // The system cuts a large title off instead of shrinking it; German compounds run past a phone's width.
 const LONG_TITLE_LENGTH = 20;
-const LONG_TITLE_STYLE = { fontSize: 28, fontWeight: "bold" } as const;
+const LONG_TITLE_MAX_SIZE = 28;
+const LONG_TITLE_MIN_SIZE = 20;
+// Bold text of size s takes about 0.6 s per character; this is what 370 points of a phone's width hold.
+const LONG_TITLE_SIZE_TIMES_LENGTH = 616;
+
+function longTitleSize(length: number): number {
+  const fitting = Math.floor(LONG_TITLE_SIZE_TIMES_LENGTH / length);
+  return Math.min(LONG_TITLE_MAX_SIZE, Math.max(LONG_TITLE_MIN_SIZE, fitting));
+}
 
 /**
  * The system's large title in the navigation bar. An explicit header background makes the large title invisible
@@ -36,6 +44,8 @@ export function largeTitleOptions(title = ""): NativeStackNavigationOptions {
   return {
     headerLargeTitleEnabled: true,
     headerStyle: {},
-    ...(title.length > LONG_TITLE_LENGTH && { headerLargeTitleStyle: LONG_TITLE_STYLE }),
+    ...(title.length > LONG_TITLE_LENGTH && {
+      headerLargeTitleStyle: { fontSize: longTitleSize(title.length), fontWeight: "bold" },
+    }),
   };
 }

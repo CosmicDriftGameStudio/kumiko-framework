@@ -129,11 +129,24 @@ export function cellText(
   if (typeof col.renderer === "function") return col.renderer(value, row.values);
   const valueSpec = valueTextSpecOf(col, locale);
   if (valueSpec !== undefined) return applyFormatSpec(valueSpec, value, t);
+  if (isUndrawableCell(row, col)) return "";
   if (Array.isArray(value) && !isSelectColumn(col)) return listCellText(value, col);
   // Projection lists type every column "text", so an ISO string is told by its shape.
   if (isIsoTimestampText(value, col)) return shortTimestamp(Date.parse(value), locale, Date.now());
   // Column renderers (format specs, components, links, badges, files, hints) fall back to the type default
   return defaultCellRender(value, col.type, col.optionLabels, locale, col.field);
+}
+
+/** A structured value with no format to turn it into text; its web cell is a component the app cannot draw. */
+export function isUndrawableCell(row: ListRowViewModel, col: ListColumnViewModel): boolean {
+  if (col.type === "money" || col.fileDisplay !== undefined || isSelectColumn(col)) return false;
+  if (typeof col.renderer === "function") return false;
+  if (i18nTextSpecOf(col) !== undefined || valueTextSpecOf(col, undefined) !== undefined)
+    return false;
+  const value = row.values[col.field];
+  return (
+    isPlainObject(value) || (Array.isArray(value) && value.some((item) => isPlainObject(item)))
+  );
 }
 
 /** The name of a row as its list shows it: the card title column, else the first column. */
