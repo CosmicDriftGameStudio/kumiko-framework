@@ -298,7 +298,7 @@ jq --argjson deps "$deps" '
      dependencies: (($native + ["@types/react"] | map({key: ., value: $dev[.]}) | from_entries)
        + {"@babel/plugin-transform-export-namespace-from": "^7.27.1", "@react-native/babel-preset": $rn, "@react-native/metro-config": $rn} + $deps),
      overrides: $deps}' packages/renderer/package.json >"$metro_consumer/package.json"
-(cd "$metro_consumer" && bun install --omit peer >&2)
+(cd "$metro_consumer" && bun install --ignore-scripts --omit peer >&2)
 cat >"$metro_consumer/babel.config.js" <<'JS'
 module.exports = { presets: ["module:@react-native/babel-preset"], plugins: ["@babel/plugin-transform-export-namespace-from", "react-native-worklets/plugin"] };
 JS
@@ -314,7 +314,7 @@ for platform in ios android; do
     problems+=("metro consumer: the React Native layer does not bundle for $platform")
   fi
 done
-if [ -x "$tsc_bin" ]; then
+if [[ -x "$tsc_bin" ]]; then
   metro_types="$(cd "$metro_consumer" && "$tsc_bin" --noEmit --strict --skipLibCheck --module ESNext --moduleResolution bundler --jsx react-jsx --target ES2023 --lib ES2023,DOM --types react-native entry-ios.tsx entry-android.tsx 2>&1)" \
     || { sed -n "1,20p" <<<"$metro_types" >&2; problems+=("metro consumer: the React Native layer does not typecheck"); }
 fi

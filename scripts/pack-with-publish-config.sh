@@ -33,7 +33,7 @@ if [ "$(jq -r '.publishConfig.exports // empty | type' "$pkg_dir/package.json")"
   "$repo_root/node_modules/.bin/tsc" -p "$pkg_dir/tsconfig.build.json" --outDir "$work/package/dist" >&2
   # The React Native layer compiles in its own program: its ambient types would change the declarations of
   # everything else. Only its own folders are taken over; the shared modules come from the build above.
-  if [ -f "$pkg_dir/tsconfig.build.native.json" ]; then
+  if [[ -f "$pkg_dir/tsconfig.build.native.json" ]]; then
     "$repo_root/node_modules/.bin/tsc" -p "$pkg_dir/tsconfig.build.native.json" --outDir "$work/native-dist" >&2
     while IFS= read -r native_dir; do
       cp -R "$work/native-dist/${native_dir#./}" "$work/package/dist/"
