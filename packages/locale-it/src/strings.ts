@@ -1252,6 +1252,27 @@ export const localeItBundle: Readonly<Record<string, string>> = {
     "Questo account richiede la verifica in due passaggi. La shell non può ancora richiedere il codice.",
   "kumiko.native.signIn.unexpected":
     "Accesso non riuscito. Controlla che il server sia in esecuzione.",
+  "kumiko.native.signIn.forgotPassword": "Password dimenticata?",
+  "kumiko.native.signIn.signUp": "Registrati gratis",
+  "kumiko.native.signIn.unlockAccount": "Sblocca account",
+  "kumiko.native.emailRequest.signUp.title": "Crea account",
+  "kumiko.native.emailRequest.signUp.intro":
+    "Inviamo un link di attivazione a questo indirizzo. La password si imposta lì.",
+  "kumiko.native.emailRequest.resetPassword.title": "Reimposta password",
+  "kumiko.native.emailRequest.resetPassword.intro":
+    "Inviamo un link per reimpostare la password se esiste un account con questo indirizzo.",
+  "kumiko.native.emailRequest.unlockAccount.title": "Sblocca account",
+  "kumiko.native.emailRequest.unlockAccount.intro":
+    "Inviamo un link di sblocco a questo indirizzo se l'account è bloccato.",
+  "kumiko.native.emailRequest.submit": "Invia link",
+  "kumiko.native.emailRequest.sent":
+    "Se è tutto corretto, un'e-mail è in arrivo a {email}. Il link apre il sito web; l'accesso continua poi qui nell'app.",
+  "kumiko.native.emailRequest.resend": "Invia di nuovo",
+  "kumiko.native.emailRequest.back": "Torna all'accesso",
+  "kumiko.native.emailRequest.unexpected": "Non ha funzionato. Riprova più tardi.",
+  "kumiko.native.account.version": "Versione {version}",
+  "kumiko.native.emailRequest.backToAccount": "Indietro",
+  "kumiko.native.account.changePassword": "Cambia password",
   "kumiko.notifications.label": "Notifiche",
   "kumiko.notifications.labelUnread": "Notifiche, {count} non lette",
   "kumiko.notifications.title": "Notifiche",

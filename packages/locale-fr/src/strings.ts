@@ -1269,6 +1269,27 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Ce compte exige une vérification en deux étapes. La coque ne peut pas encore demander le code.",
   "kumiko.native.signIn.unexpected":
     "La connexion a échoué. Vérifiez que le serveur est en marche.",
+  "kumiko.native.signIn.forgotPassword": "Mot de passe oublié ?",
+  "kumiko.native.signIn.signUp": "S'inscrire gratuitement",
+  "kumiko.native.signIn.unlockAccount": "Déverrouiller le compte",
+  "kumiko.native.emailRequest.signUp.title": "Créer un compte",
+  "kumiko.native.emailRequest.signUp.intro":
+    "Nous envoyons un lien d'activation à cette adresse. Le mot de passe s'y définit ensuite.",
+  "kumiko.native.emailRequest.resetPassword.title": "Réinitialiser le mot de passe",
+  "kumiko.native.emailRequest.resetPassword.intro":
+    "Nous envoyons un lien de réinitialisation si un compte existe pour cette adresse.",
+  "kumiko.native.emailRequest.unlockAccount.title": "Déverrouiller le compte",
+  "kumiko.native.emailRequest.unlockAccount.intro":
+    "Nous envoyons un lien de déverrouillage à cette adresse si le compte est verrouillé.",
+  "kumiko.native.emailRequest.submit": "Envoyer le lien",
+  "kumiko.native.emailRequest.sent":
+    "Si tout est correct, un e-mail est en route vers {email}. Le lien ouvre le site web ; la connexion se fait ensuite ici, dans l'application.",
+  "kumiko.native.emailRequest.resend": "Renvoyer",
+  "kumiko.native.emailRequest.back": "Retour à la connexion",
+  "kumiko.native.emailRequest.unexpected": "Cela n'a pas fonctionné. Réessayez plus tard.",
+  "kumiko.native.account.version": "Version {version}",
+  "kumiko.native.emailRequest.backToAccount": "Retour",
+  "kumiko.native.account.changePassword": "Modifier le mot de passe",
   "kumiko.notifications.label": "Notifications",
   "kumiko.notifications.labelUnread": "Notifications, {count} non lues",
   "kumiko.notifications.title": "Notifications",

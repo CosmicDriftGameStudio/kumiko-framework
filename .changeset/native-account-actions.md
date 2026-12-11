@@ -1,6 +1,9 @@
 ---
 "@cosmicdrift/kumiko-renderer": patch
 "@cosmicdrift/kumiko-locale-de": patch
+"@cosmicdrift/kumiko-locale-es": patch
+"@cosmicdrift/kumiko-locale-fr": patch
+"@cosmicdrift/kumiko-locale-it": patch
 ---
 
 Native sign-in can offer sign-up, password reset and account unlock, and the app can show legal links and its version.
