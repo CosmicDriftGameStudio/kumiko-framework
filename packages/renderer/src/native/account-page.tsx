@@ -6,7 +6,7 @@ import { navigateTargetAllows } from "../app/screen-access.ts";
 import { workspaceLabel } from "../app/workspace-access.ts";
 import { useUserRoles } from "../context/user-roles-context.tsx";
 import { useTranslation } from "../index.ts";
-import { useAccount, type WorkspaceChoice } from "./account-context.ts";
+import { type AccountContextValue, useAccount, type WorkspaceChoice } from "./account-context.ts";
 import { AccountSummaryHeader } from "./account-row.tsx";
 import {
   AccountSubpageBackGuard,
@@ -53,6 +53,20 @@ function WorkspaceSection({ workspaces, activeId, onSelect }: WorkspaceChoice): 
 }
 
 /** The account page: who is signed in, the workspace choice when there is one, and signing out as a red row. */
+function passwordOptionsOf(account: AccountContextValue): {
+  readonly canChangePassword: boolean;
+  readonly canResetByMail: boolean;
+} {
+  const actions = account.accountActions;
+  return {
+    canChangePassword: actions?.changePassword === true || actions?.resetPassword === true,
+    canResetByMail:
+      actions?.resetPassword === true &&
+      account.serverUrl !== undefined &&
+      (account.user.email?.trim() ?? "") !== "",
+  };
+}
+
 export function AccountPage(): ReactNode {
   const t = useTranslation();
   const account = useAccount();
@@ -66,14 +80,7 @@ export function AccountPage(): ReactNode {
   const [passwordPage, setPasswordPage] = useState<PasswordPage>("none");
   useAccountSubpageTitle(passwordPage);
   if (account === undefined) return null;
-  const accountEmail = account.user.email?.trim() ?? "";
-  const canChangePassword =
-    account.accountActions?.changePassword === true ||
-    account.accountActions?.resetPassword === true;
-  const canResetByMail =
-    account.accountActions?.resetPassword === true &&
-    account.serverUrl !== undefined &&
-    accountEmail !== "";
+  const { canChangePassword, canResetByMail } = passwordOptionsOf(account);
   if (passwordPage === "change") {
     return (
       <>
@@ -93,7 +100,7 @@ export function AccountPage(): ReactNode {
         <EmailRequestPage
           serverUrl={account.serverUrl}
           flow="reset-password"
-          initialEmail={accountEmail}
+          initialEmail={account.user.email?.trim() ?? ""}
           backLabelKey="kumiko.native.emailRequest.backToAccount"
           onBack={() => setPasswordPage("change")}
         />
