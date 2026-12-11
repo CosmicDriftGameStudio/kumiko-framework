@@ -1571,7 +1571,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "profile.password.old": "Mot de passe actuel",
   "profile.password.submit": "Modifier le mot de passe",
   "profile.password.success": "Mot de passe modifié.",
-  "profile.password.nativeHint": "Vous modifiez votre mot de passe sur le web.",
+  "profile.password.nativeHint": "Vous modifiez votre mot de passe sous « Compte » ou sur le web.",
   "profile.password.title": "Mot de passe",
   "rateLimiting.errors.bucketOutsideTenant":
     "Vous ne pouvez consulter que les compartiments de limitation de débit qui appartiennent à votre propre organisation ou à votre propre utilisateur.",

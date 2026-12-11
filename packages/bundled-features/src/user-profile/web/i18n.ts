@@ -22,7 +22,7 @@ export const defaultTranslations: TranslationsByLocale = {
     "profile.email.success": "Email changed. Please confirm your new address.",
 
     "profile.password.title": "Password",
-    "profile.password.nativeHint": "You change your password on the web.",
+    "profile.password.nativeHint": "You change your password under Account or on the web.",
     "profile.password.old": "Current password",
     "profile.password.new": "New password",
     "profile.password.confirm": "Confirm new password",

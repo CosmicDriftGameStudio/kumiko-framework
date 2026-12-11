@@ -1550,7 +1550,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "profile.password.old": "Contraseña actual",
   "profile.password.submit": "Cambiar contraseña",
   "profile.password.success": "Contraseña cambiada.",
-  "profile.password.nativeHint": "Cambias tu contraseña en la web.",
+  "profile.password.nativeHint": "Cambias tu contraseña en «Cuenta» o en la web.",
   "profile.password.title": "Contraseña",
   "rateLimiting.errors.bucketOutsideTenant":
     "Solo puedes consultar los buckets de límite de tasa de tu propia organización o usuario.",

@@ -74,7 +74,7 @@ export function createUserProfileFeature(options?: UserProfileFeatureOptions): F
         "profile.email.title": { en: "Email address" },
         "profile.email.nativeHint": { en: "You change your email address on the web." },
         "profile.password.title": { en: "Password" },
-        "profile.password.nativeHint": { en: "You change your password on the web." },
+        "profile.password.nativeHint": { en: "You change your password under Account or on the web." },
         "profile.danger.title": { en: "Delete account" },
         "profile.danger.explainer": {
           en: "Your account will be permanently deleted after a grace period. Until then you can cancel the deletion at any time.",

@@ -1559,7 +1559,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "profile.password.old": "Aktuelles Passwort",
   "profile.password.submit": "Passwort ändern",
   "profile.password.success": "Passwort geändert.",
-  "profile.password.nativeHint": "Dein Passwort änderst du im Web.",
+  "profile.password.nativeHint": "Dein Passwort änderst du unter „Konto“ oder im Web.",
   "profile.password.title": "Passwort",
   "rateLimiting.errors.bucketOutsideTenant":
     "Du kannst nur Rate-Limit-Buckets deines eigenen Mandanten oder Benutzers einsehen.",

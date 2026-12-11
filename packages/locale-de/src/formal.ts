@@ -533,7 +533,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Die verfügbaren Profile vergleichen Sie im Web.",
   "helpdesk:detail.section.notes.nativeHint": "Notizen schreiben Sie im Web.",
   "profile.email.nativeHint": "Ihre E-Mail-Adresse ändern Sie im Web.",
-  "profile.password.nativeHint": "Ihr Passwort ändern Sie im Web.",
+  "profile.password.nativeHint": "Ihr Passwort ändern Sie unter „Konto“ oder im Web.",
   "userDataRights.privacyCenter.export.nativeHint":
     "Den Datenexport beantragen und laden Sie im Web herunter.",
 };
