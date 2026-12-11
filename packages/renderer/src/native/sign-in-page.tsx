@@ -137,6 +137,7 @@ export function SignInPage({
         serverUrl={serverUrl}
         flow={step.flow}
         initialEmail={email.trim()}
+        links={openableLinks(links)}
         onBack={restart}
       />
     );

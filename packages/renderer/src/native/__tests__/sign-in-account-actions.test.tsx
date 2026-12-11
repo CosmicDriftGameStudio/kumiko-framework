@@ -52,6 +52,14 @@ describe("SignInPage account actions", () => {
     expect(screen.queryByTestId("login-unlock-account")).toBeNull();
   });
 
+  test("the sign-up page shows the app's legal links", async () => {
+    const links = [{ label: "Privacy policy", url: "https://srv.test/privacy" }];
+    render(page({ accountActions: { signUp: true }, links }));
+    await userEvent.setup().click(screen.getByTestId("login-sign-up"));
+    expect(screen.getByTestId("email-request-email")).toBeTruthy();
+    expect(screen.getByTestId("app-link-0").textContent).toBe("Privacy policy");
+  });
+
   test("the unlock button waits for a sign-in that failed with a locked account", async () => {
     serverAnswering(423);
     render(page({ accountActions: { unlockAccount: true } }));

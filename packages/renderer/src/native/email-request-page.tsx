@@ -1,5 +1,6 @@
 import { type ReactNode, useRef, useState } from "react";
 import { useLocale, useTranslation } from "../index.ts";
+import { type AppLink, SignInLinks } from "./app-links.tsx";
 import { type EmailRequestFlow, requestByEmail } from "./email-request.ts";
 import { rateLimitedText } from "./sign-in.ts";
 import {
@@ -25,6 +26,8 @@ const TEXT_KEYS: Readonly<Record<EmailRequestFlow, { title: string; intro: strin
   },
 };
 
+const NO_LINKS: readonly AppLink[] = [];
+
 /** One page for sign-up, password reset and unlock: the address in, a mailed link out. The link opens the website. */
 export function EmailRequestPage({
   serverUrl,
@@ -32,6 +35,7 @@ export function EmailRequestPage({
   initialEmail,
   onBack,
   backLabelKey = "kumiko.native.emailRequest.back",
+  links = NO_LINKS,
 }: {
   readonly serverUrl: string;
   readonly flow: EmailRequestFlow;
@@ -40,6 +44,8 @@ export function EmailRequestPage({
   readonly onBack: () => void;
   /** Translation key of the back button; default leads back to the sign-in. */
   readonly backLabelKey?: string;
+  /** Legal pages under the form, already reduced to the ones the app may open. */
+  readonly links?: readonly AppLink[];
 }): ReactNode {
   const t = useTranslation();
   const locale = useLocale().locale();
@@ -118,6 +124,7 @@ export function EmailRequestPage({
         onPress={() => void send(email)}
       />
       {back}
+      <SignInLinks links={links} />
     </SignInFrame>
   );
 }
