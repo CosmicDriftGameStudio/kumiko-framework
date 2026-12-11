@@ -90,6 +90,20 @@ describe("upgrade entry for the Migration-DML Guard uses the guard's rule", () =
     ]);
   });
 
+  test("DML frozen in the baseline does not keep the entry open", async () => {
+    const cwd = appWith({
+      "kumiko/migrations/0001_seed.sql": 'INSERT INTO "read_x" (id)\nSELECT id FROM src;\n',
+      ".kumiko-migration-dml-baseline.json": JSON.stringify({
+        format: 1,
+        perFile: { "kumiko/migrations/0001_seed.sql": 1 },
+      }),
+    });
+    const { marker } = await apply(cwd);
+    expect(marker.resolvedManual).toEqual([
+      expect.objectContaining({ title: ENTRY.title, resolution: "not-applicable" }),
+    ]);
+  });
+
   test("without an injected detector the needle falls back to the text search", async () => {
     const mentioning = appWith({ "notes.md": "see migration-dml\n" });
     expect((await apply(mentioning, false)).marker.pendingManual?.map((e) => e.title)).toEqual([

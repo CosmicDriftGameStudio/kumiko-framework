@@ -125,12 +125,17 @@ function mentionedNeedles(
 export type AffectsDetector = (targetDir: string) => string | undefined;
 export type AffectsDetectors = ReadonlyMap<string, AffectsDetector>;
 
-function notApplicableReason(affects: readonly string[]): string {
-  const quoted = affects.map((needle) => `"${needle}"`).join(", ");
-  return `no file in the app mentions ${quoted} (kumiko-upgrade affects scan)`.slice(
-    0,
-    MAX_RESOLVE_REASON_LENGTH,
-  );
+function notApplicableReason(affects: readonly string[], detectors: AffectsDetectors): string {
+  const decided = affects.filter((needle) => detectors.has(needle));
+  const quoted = affects
+    .filter((needle) => !detectors.has(needle))
+    .map((needle) => `"${needle}"`)
+    .join(", ");
+  const parts = [
+    ...(quoted === "" ? [] : [`no file in the app mentions ${quoted}`]),
+    ...decided.map((needle) => `the "${needle}" check found nothing`),
+  ];
+  return `${parts.join(", ")} (kumiko-upgrade affects scan)`.slice(0, MAX_RESOLVE_REASON_LENGTH);
 }
 
 // Published entries keep their fields, so a phrase that went out as a needle and that no file
@@ -148,7 +153,7 @@ export function resolveUnaffectedEntries(
   entries: readonly ChangelogEntry[],
   resolvedAt: string,
   detectors: AffectsDetectors = new Map(),
-  onAffected: (entry: ChangelogEntry, message: string) => void = () => {},
+  out?: UpgradeCliOut,
 ): UpgradeMarkerResolvedManual[] {
   const resolved: UpgradeMarkerResolvedManual[] = [];
   const scannable = entries.filter(
@@ -166,7 +171,9 @@ export function resolveUnaffectedEntries(
     if (affects.some((needle) => mentioned.has(needle))) continue;
     const detected = affects.flatMap((needle) => detectors.get(needle)?.(targetDir) ?? []);
     if (detected.length > 0) {
-      for (const message of detected) onAffected(entry, message);
+      for (const message of detected) {
+        out?.log(`  ! ${entry.version} · ${entry.title}: applies, ${message}`);
+      }
       continue;
     }
     resolved.push({
@@ -174,7 +181,7 @@ export function resolveUnaffectedEntries(
       version: entry.version,
       title: entry.title,
       resolution: "not-applicable",
-      reason: notApplicableReason(affects),
+      reason: notApplicableReason(affects, detectors),
       resolvedAt,
     });
   }
@@ -204,7 +211,7 @@ export function autoResolveUnaffected(
     [...manualEntries, ...reopened],
     resolvedAt,
     detectors,
-    (entry, message) => out.log(`  ! ${entry.version} · ${entry.title}: applies, ${message}`),
+    out,
   );
   for (const entry of autoResolved) {
     out.log(`  ✓ ${entry.version} · ${entry.title}: not applicable, ${entry.reason}`);
