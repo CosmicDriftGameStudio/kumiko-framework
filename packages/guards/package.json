@@ -22,6 +22,10 @@
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./migration-dml": {
+      "types": "./src/guard-migration-dml.ts",
+      "default": "./src/guard-migration-dml.ts"
+    },
     "./repo-manifest": {
       "types": "./src/repo-manifest/index.ts",
       "default": "./src/repo-manifest/index.ts"

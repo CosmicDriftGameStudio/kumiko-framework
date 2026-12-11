@@ -119,6 +119,12 @@ function mentionedNeedles(
   return fromWalk === undefined ? undefined : new Set([...fromGit, ...fromWalk]);
 }
 
+// An `affects` needle with a detector is not text-matched: the detector decides, so the entry uses
+// the same rule as the guard that enforces it. It returns a message when the app is affected
+// (the entry stays open and the message is logged), undefined when it is not.
+export type AffectsDetector = (targetDir: string) => string | undefined;
+export type AffectsDetectors = ReadonlyMap<string, AffectsDetector>;
+
 function notApplicableReason(affects: readonly string[]): string {
   const quoted = affects.map((needle) => `"${needle}"`).join(", ");
   return `no file in the app mentions ${quoted} (kumiko-upgrade affects scan)`.slice(
@@ -141,17 +147,28 @@ export function resolveUnaffectedEntries(
   targetDir: string,
   entries: readonly ChangelogEntry[],
   resolvedAt: string,
+  detectors: AffectsDetectors = new Map(),
+  onAffected: (entry: ChangelogEntry, message: string) => void = () => {},
 ): UpgradeMarkerResolvedManual[] {
   const resolved: UpgradeMarkerResolvedManual[] = [];
   const scannable = entries.filter(
     (entry) => entry.affects !== undefined && entry.affects.length > 0,
   );
   if (scannable.length === 0) return resolved;
-  const mentioned = mentionedNeedles(targetDir, [...new Set(scannable.flatMap(affectsNeedles))]);
+  const textNeedles = [...new Set(scannable.flatMap(affectsNeedles))].filter(
+    (needle) => !detectors.has(needle),
+  );
+  const mentioned =
+    textNeedles.length === 0 ? new Set<string>() : mentionedNeedles(targetDir, textNeedles);
   if (mentioned === undefined) return resolved;
   for (const entry of scannable) {
     const affects = affectsNeedles(entry);
     if (affects.some((needle) => mentioned.has(needle))) continue;
+    const detected = affects.flatMap((needle) => detectors.get(needle)?.(targetDir) ?? []);
+    if (detected.length > 0) {
+      for (const message of detected) onAffected(entry, message);
+      continue;
+    }
     resolved.push({
       id: manualEntryId(entry.version, entry.title),
       version: entry.version,
@@ -174,6 +191,7 @@ export function autoResolveUnaffected(
   allEntries: readonly ChangelogEntry[],
   previous: MarkerCarry,
   resolvedAt: string,
+  detectors: AffectsDetectors = new Map(),
 ): MarkerCarry {
   const newIds = new Set(manualEntries.map((entry) => manualEntryId(entry.version, entry.title)));
   const openIds = new Set(previous.pendingManual.map((entry) => entry.id));
@@ -185,6 +203,8 @@ export function autoResolveUnaffected(
     targetDir,
     [...manualEntries, ...reopened],
     resolvedAt,
+    detectors,
+    (entry, message) => out.log(`  ! ${entry.version} · ${entry.title}: applies, ${message}`),
   );
   for (const entry of autoResolved) {
     out.log(`  ✓ ${entry.version} · ${entry.title}: not applicable, ${entry.reason}`);

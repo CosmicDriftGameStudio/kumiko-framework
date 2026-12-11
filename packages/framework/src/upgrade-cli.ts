@@ -19,7 +19,7 @@ import {
 } from "./engine/index.ts";
 
 import { ensureTemporalPolyfill } from "./time/index.ts";
-import { autoResolveUnaffected } from "./upgrade-affects.ts";
+import { type AffectsDetectors, autoResolveUnaffected } from "./upgrade-affects.ts";
 import {
   mergeUpgradeSection,
   syncResolvedManualStatuses,
@@ -272,6 +272,7 @@ type CodemodLocation = {
   // Working directory of the codemod subprocess and the fallback search start.
   readonly repoRoot: string;
   readonly resolveFrom?: string;
+  readonly affectsDetectors?: AffectsDetectors;
 };
 
 function findCodemodScriptsRootPreferring(
@@ -560,6 +561,7 @@ async function applyCodemods(
         allEntries,
         previous,
         Temporal.Now.instant().toString(),
+        codemodLocation.affectsDetectors,
       );
       const carried = carryOverManual(afterAffectsScan, []);
       writeUpgradeMarker(targetDir, {
@@ -617,6 +619,7 @@ async function applyCodemods(
         allEntries,
         previous,
         Temporal.Now.instant().toString(),
+        codemodLocation.affectsDetectors,
       );
       const carried = carryOverManual(afterAffectsScan, manualEntries.map(toMarkerManual));
       writeUpgradeMarker(targetDir, {
@@ -683,6 +686,7 @@ async function applyCodemods(
     allEntries,
     previous,
     Temporal.Now.instant().toString(),
+    codemodLocation.affectsDetectors,
   );
   const carried = carryOverManual(afterAffectsScan, manualEntries.map(toMarkerManual));
   writeUpgradeMarker(targetDir, {
@@ -1134,6 +1138,9 @@ export async function runUpgradeCli(
     // The bin's own directory: codemods then come from the feature-ast its own install resolves, not
     // from whichever copy sits first above the app (a workspace parent may hoist another version).
     readonly codemodResolveFrom?: string;
+    // Entries whose `affects` needle needs the rule of a guard (packages/guards), which the
+    // framework cannot import; the bins pass them in.
+    readonly affectsDetectors?: AffectsDetectors;
   },
 ): Promise<number> {
   if (argv.includes("--help") || argv.includes("-h")) {
@@ -1163,6 +1170,9 @@ export async function runUpgradeCli(
       repoRoot: options?.repoRoot ?? cwd,
       ...(options?.codemodResolveFrom !== undefined && {
         resolveFrom: options.codemodResolveFrom,
+      }),
+      ...(options?.affectsDetectors !== undefined && {
+        affectsDetectors: options.affectsDetectors,
       }),
     };
     return applyPlannedUpgrade(out, args, planned.value, codemodLocation, targetDir);
