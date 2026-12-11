@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
-import { runUpgradeCli } from "@cosmicdrift/kumiko-framework/upgrade-cli";
 // guard-upgrade-state runs this bin from node_modules/.bin; kumiko-cli is the only package that ships it.
+import { runUpgradeCli } from "@cosmicdrift/kumiko-framework/upgrade-cli";
 import { migrationDmlAffectsMessage } from "@cosmicdrift/kumiko-guards/migration-dml";
 
 // biome-ignore lint/suspicious/noConsole: CLI output is the feature.
