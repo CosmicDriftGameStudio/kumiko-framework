@@ -39,8 +39,8 @@ export type NativeColorRoles = {
 
 export type NativeBaseTheme = { readonly [Field in NativeColorField]: string } & {
   /** The app's own main colour, kept when `primary` takes the system accent: for the one big button of a brand page. Everything else stays `primary`. */
-  readonly brand: string;
-  readonly brandForeground: string;
+  readonly brand?: string;
+  readonly brandForeground?: string;
   /** The app's own look (edged cards, large headings, buttons in `brand`) instead of the platform's. */
   readonly brandLook?: boolean;
   /** System chrome (navigation bar, status bar) follows this, not the colors. */
@@ -122,7 +122,10 @@ export function mainButtonColors(colors: NativeTheme): {
   readonly label: string;
 } {
   return colors.brandLook === true
-    ? { fill: colors.brand, label: colors.brandForeground }
+    ? {
+        fill: colors.brand ?? colors.primary,
+        label: colors.brandForeground ?? colors.primaryForeground,
+      }
     : { fill: colors.primary, label: colors.primaryForeground };
 }
 

@@ -203,14 +203,17 @@ describe("account page change password", () => {
     serverUrl: "https://srv.test",
   };
 
-  test("the row needs the option and a known address", () => {
-    render(page([], [], [], { ...withEmail }));
-    expect(screen.queryByTestId("account-change-password")).toBeNull();
+  test("the row does not depend on the mailed reset; Forgot password does", () => {
+    render(page([], [], [], { user: withEmail.user }));
+    screen.getByTestId("account-change-password");
+    fireEvent.click(screen.getByTestId("account-change-password"));
+    expect(screen.queryByTestId("change-password-forgot")).toBeNull();
     cleanup();
     render(
       page([], [], [], { serverUrl: "https://srv.test", accountActions: { resetPassword: true } }),
     );
-    expect(screen.queryByTestId("account-change-password")).toBeNull();
+    fireEvent.click(screen.getByTestId("account-change-password"));
+    expect(screen.queryByTestId("change-password-forgot")).toBeNull();
   });
 
   test("it opens the change page; Forgot password leads to the reset page with the account address", () => {

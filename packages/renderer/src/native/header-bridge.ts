@@ -198,7 +198,7 @@ export function useHeaderBridge(
   themeRef.current = theme;
   // Part of `show`'s identity: a light/dark switch re-runs it (effect below) and the new tint reaches the bar.
   const destructiveColor = theme.destructive;
-  const accentColor = theme.primary;
+  const accentColor = theme.brandLook === true ? theme.primary : undefined;
   const titleRef = useRef(title);
   titleRef.current = title;
   const [scrollY] = useState(() => new Animated.Value(0));

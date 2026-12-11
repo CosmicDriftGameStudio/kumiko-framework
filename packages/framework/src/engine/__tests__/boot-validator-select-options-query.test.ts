@@ -590,6 +590,25 @@ describe("validateBoot — select optionDescriptions", () => {
   });
 });
 
+describe.each([
+  ["actionForm", featureWithActionForm],
+  ["configEdit", featureWithConfigEdit],
+] as const)("validateBoot — select optionDescriptions on %s fields", (_screenType, build) => {
+  const state = (optionDescriptions: Record<string, string>) => ({
+    state: { type: "select", options: ["open", "closed"], optionDescriptions },
+  });
+
+  test("descriptions keyed by options boot", () => {
+    expect(() => validateBoot([build(state({ open: "shop:state:open" }))])).not.toThrow();
+  });
+
+  test("select/option-description-not-an-option: a key outside options throws", () => {
+    expect(() => validateBoot([build(state({ ghost: "shop:state:ghost" }))])).toThrow(
+      /select field "state" optionDescriptions has the key "ghost"/,
+    );
+  });
+});
+
 describe("validateBoot — select optionIcons", () => {
   const withIcons = (optionIcons: Record<string, string>) =>
     defineFeature("shop", (r) => {

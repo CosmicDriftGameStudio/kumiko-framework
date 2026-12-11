@@ -57,8 +57,8 @@ export function ChangePasswordPage({
 }: {
   /** The password was changed; the server has ended every session of the account, this one included. */
   readonly onDone: () => void;
-  /** "Forgot password?" next to the current password. */
-  readonly onForgotPassword: () => void;
+  /** "Forgot password?" next to the current password; absent when the app has no mailed reset. */
+  readonly onForgotPassword?: (() => void) | undefined;
   readonly onBack: () => void;
 }): ReactNode {
   const t = useTranslation();
@@ -137,11 +137,15 @@ export function ChangePasswordPage({
               autoComplete="current-password"
               autoCapitalize="none"
               autoCorrect={false}
-              labelAction={{
-                testId: "change-password-forgot",
-                label: t("kumiko.native.signIn.forgotPassword"),
-                onPress: onForgotPassword,
-              }}
+              labelAction={
+                onForgotPassword === undefined
+                  ? undefined
+                  : {
+                      testId: "change-password-forgot",
+                      label: t("kumiko.native.signIn.forgotPassword"),
+                      onPress: onForgotPassword,
+                    }
+              }
             />
             <SignInTextField
               testID="change-password-new"

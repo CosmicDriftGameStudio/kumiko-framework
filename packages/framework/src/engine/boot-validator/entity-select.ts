@@ -96,17 +96,13 @@ function assertSelectOptionIcons(field: FieldDefinition, path: string, featureNa
   }
 }
 
-function assertSelectOptionDescriptions(
-  field: FieldDefinition,
-  path: string,
-  featureName: string,
-): void {
+export function assertSelectOptionDescriptions(field: FieldDefinition, where: string): void {
   if (field.type !== "select" || field.optionDescriptions === undefined) return;
   for (const optionValue of Object.keys(field.optionDescriptions)) {
     if (!field.options.includes(optionValue)) {
       throw bootRuleError(ENTITY_SELECT_IMAGE_RULES.selectOptionDescriptionNotAnOption, {
         message:
-          `[Feature ${featureName}] Entity select field "${path}" optionDescriptions has the key ` +
+          `${where} optionDescriptions has the key ` +
           `"${optionValue}", which is not one of its options (${field.options.join(", ")}).`,
       });
     }
@@ -119,7 +115,10 @@ export function validateEntitySelectOptionsQuery(feature: FeatureDefinition): vo
       assertNoSelectOptionsQuery(field, `${entityName}.${fieldName}`, feature.name);
       assertSelectOptionTones(field, `${entityName}.${fieldName}`, feature.name);
       assertSelectOptionIcons(field, `${entityName}.${fieldName}`, feature.name);
-      assertSelectOptionDescriptions(field, `${entityName}.${fieldName}`, feature.name);
+      assertSelectOptionDescriptions(
+        field,
+        `[Feature ${feature.name}] Entity select field "${entityName}.${fieldName}"`,
+      );
       assertRadioVariantIsRadio(
         field,
         `[Feature ${feature.name}] Entity select field "${entityName}.${fieldName}"`,

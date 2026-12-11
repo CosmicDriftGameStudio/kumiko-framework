@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import type { ErrorNotice } from "../app/error-reference.tsx";
 import type { RenderEditAction } from "../components/render-edit.tsx";
@@ -150,8 +150,9 @@ export function BareSection({ children }: { readonly children: ReactNode }): Rea
 export function CardContent({ children }: { readonly children: ReactNode }): ReactNode {
   const styles = useThemedStyles(cardStyles);
   const primitives = usePrimitives();
+  const cardPrimitives = useMemo(() => ({ ...primitives, Button: FullWidthButton }), [primitives]);
   return (
-    <PrimitivesProvider value={{ ...primitives, Button: FullWidthButton }}>
+    <PrimitivesProvider value={cardPrimitives}>
       <View style={styles.content}>{children}</View>
     </PrimitivesProvider>
   );

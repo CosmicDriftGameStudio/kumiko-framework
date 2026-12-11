@@ -573,11 +573,11 @@ function submitLookOf(
     return {
       box: [
         brandedStyles.submit,
-        { backgroundColor: colors.brand },
+        { backgroundColor: colors.brand ?? colors.primary },
         state.busy && brandedStyles.submitDim,
       ],
-      label: colors.brandForeground,
-      spinner: colors.brandForeground,
+      label: colors.brandForeground ?? colors.primaryForeground,
+      spinner: colors.brandForeground ?? colors.primaryForeground,
     };
   }
   // Material 3 disabled button: the text colour at 12% on the surface, its label at 38%.
