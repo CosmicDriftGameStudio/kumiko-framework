@@ -45,7 +45,7 @@ import {
 import { needsPager, PagerFooter } from "./list-pager.tsx";
 import { ListRow } from "./list-row.tsx";
 import { ListSectionHeader, ListSectionMore, sectionsOf } from "./list-sections.tsx";
-import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { cardEdgeStyle, fontFamilyStyle, radiusScale } from "./palette.ts";
 import { useReportRowFailure } from "./row-actions.ts";
 import { RowHidingContext, useRowHiding } from "./row-hiding.ts";
 import { headerSelectionOf, type SelectionBarModel, useListSelection } from "./row-selection.ts";
@@ -64,6 +64,7 @@ const tableStyles = createThemedStyles((colors) => {
       marginBottom: 32,
       backgroundColor: colors.card,
       borderRadius: radiusScale(colors.radius).xl + 6,
+      ...cardEdgeStyle(colors),
       overflow: "hidden",
     },
     // The slices carry the side margins and the card colour, so the large title above them stays on the page.

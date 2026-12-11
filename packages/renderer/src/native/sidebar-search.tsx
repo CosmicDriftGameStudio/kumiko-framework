@@ -1,7 +1,7 @@
 import { type ReactNode, useMemo } from "react";
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import type { HeaderButtonSpec } from "./header-bridge.ts";
-import { fontFamilyStyle, PRESS_RIPPLE } from "./palette.ts";
+import { cardEdgeStyle, fontFamilyStyle, PRESS_RIPPLE } from "./palette.ts";
 import { type SystemMenuAction, useSystemControls } from "./system-controls.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
@@ -38,7 +38,8 @@ const rowStyles = createThemedStyles((colors) =>
       gap: 12,
       paddingHorizontal: 16,
       borderRadius: PILL_HEIGHT / 2,
-      backgroundColor: SYSTEM_FILL,
+      backgroundColor: colors.brandLook === true ? colors.card : SYSTEM_FILL,
+      ...cardEdgeStyle(colors),
       overflow: "hidden",
     },
     pillField: {

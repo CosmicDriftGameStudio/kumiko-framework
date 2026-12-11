@@ -31,12 +31,14 @@ mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 20 });
 
 await import("../test-setup/react-native-web-alias.ts");
 const { Alert, Text } = await import("react-native");
+const { COLORS } = await import("../palette.ts");
 const { createNativePrimitives } = await import("../primitives.tsx");
 const { NativeProjectionDetail } = await import("../projection-detail.tsx");
 const { ScreenHeaderContext } = await import("../screen-header.ts");
 const { RowDetailContext } = await import("../row-detail-store.ts");
 const { OpenDetailSectionContext } = await import("../detail-section-context.ts");
 const { returnSubscriptionOf, ScreenReturnContext } = await import("../screen-return.ts");
+const { NativeThemeProvider } = await import("../theme.tsx");
 
 afterEach(cleanup);
 
@@ -368,6 +370,37 @@ describe("NativeProjectionDetail", () => {
     expect(action.textContent).toContain("Open account");
     fireEvent.click(action);
 
+    await waitFor(() => expect(calls.navigations.length).toBe(1));
+  });
+
+  test("in the brand look the primary and inline actions are buttons, the rest stay rows", async () => {
+    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
+    const branded: ProjectionDetailScreenDefinition = {
+      ...detailScreen,
+      primaryAction: "open-account",
+      inlineActions: ["close"],
+      actions: [
+        { kind: "navigate", id: "open-account", label: "Open account", screen: "account-detail" },
+        { kind: "navigate", id: "close", label: "Close", screen: "account-detail" },
+        { kind: "navigate", id: "other", label: "Other", screen: "account-detail" },
+      ],
+    };
+    render(
+      <NativeThemeProvider theme={{ ...COLORS, brandLook: true }}>
+        <PrimitivesProvider value={createNativePrimitives()}>
+          {inNativeDetail(
+            calls,
+            <NativeProjectionDetail schema={schema} screen={branded} entityId="c-1" />,
+          )}
+        </PrimitivesProvider>
+      </NativeThemeProvider>,
+    );
+
+    const main = await waitFor(() => screen.getByTestId("projection-detail-main-actions"));
+    expect(main.textContent).toBe("Open accountClose");
+    expect(screen.queryByTestId("row-detail-action-open-account")).toBeNull();
+    screen.getByTestId("row-detail-action-other");
+    fireEvent.click(within(main).getByText("Close"));
     await waitFor(() => expect(calls.navigations.length).toBe(1));
   });
 

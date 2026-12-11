@@ -23,7 +23,7 @@ import {
 import { ScreenPanelRow } from "./dashboard-screen-panel.tsx";
 import { StatBoardProvider } from "./dashboard-stat-board.tsx";
 import { StatTileGrid } from "./dashboard-stat-tiles.tsx";
-import { HomeStatusCard } from "./dashboard-status-card.tsx";
+import { HomeStatusCard, HomeStatusContext } from "./dashboard-status-card.tsx";
 import { TextPanel } from "./dashboard-text-panel.tsx";
 import { HomeDashboardContext } from "./home-screen-context.ts";
 import { useIsWideLayout } from "./layout-helpers.tsx";
@@ -138,6 +138,7 @@ function BlockView({
   readonly translate: Translate;
   readonly narrow: boolean;
 }): ReactNode {
+  const statusLeads = useContext(HomeStatusContext) !== undefined;
   if (block.kind === "panel") {
     return (
       <VisibleWhenGate panel={block.panel} screenParams={screenParams}>
@@ -153,10 +154,11 @@ function BlockView({
   }
   const grid = (
     <View testID={`dashboard-panel-${block.id}`}>
+      {withStatus && statusLeads ? <HomeStatusCard stats={statusStats} /> : null}
       {block.label === undefined ? null : (
         <GroupHeading title={translate(block.label)} iconKey={block.iconKey} />
       )}
-      {withStatus ? <HomeStatusCard stats={statusStats} /> : null}
+      {withStatus && !statusLeads ? <HomeStatusCard stats={statusStats} /> : null}
       <StatTileGrid
         stats={block.stats}
         columns={block.columns}

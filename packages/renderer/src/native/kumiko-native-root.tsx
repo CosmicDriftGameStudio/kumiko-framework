@@ -22,6 +22,7 @@ import type { AccountEntry } from "./account-context.ts";
 import { AndroidDialogHost } from "./android-dialog.tsx";
 import type { AppLink } from "./app-links.tsx";
 import { NativeAppThemeScope } from "./app-theme-scope.tsx";
+import { HomeStatusContext, type HomeStatusProps } from "./dashboard-status-card.tsx";
 import { deviceLocaleTag, resolveNativeLocale } from "./device-locale.ts";
 import { KumikoNativeApp, type SessionEndReason, settledEndReason } from "./kumiko-native-app.tsx";
 import type { NativeSession } from "./native-session.ts";
@@ -66,6 +67,8 @@ export type KumikoNativeRootProps = {
   readonly signInBrand?: ReactNode;
   /** A decoration behind the brand card, e.g. a pattern over the whole page; needs `signInBrand`. */
   readonly signInBackdrop?: ReactNode;
+  /** The app's own drawing of the start page's status, in place of the coloured card. */
+  readonly homeStatus?: ComponentType<HomeStatusProps>;
   /** Platform pieces from a binding package, e.g. `iosSystemControls`; missing ones fall back to drawn parts. */
   readonly systemControls?: NativeSystemControls;
   readonly showGaps?: boolean;
@@ -216,16 +219,18 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
                 <SignedOut props={props} endReason={endReason} onSignedIn={startSession} />
               </LocaleProvider>
             ) : (
-              <KumikoNativeApp
-                // A new sign-in means a new user: remount so nothing of the previous session lingers.
-                key={signInCount.current}
-                serverUrl={serverUrl}
-                getToken={getToken}
-                user={session.user}
-                onSessionEnded={endSession}
-                translations={translations}
-                {...optionalAppPropsOf(props)}
-              />
+              <HomeStatusContext value={props.homeStatus}>
+                <KumikoNativeApp
+                  // A new sign-in means a new user: remount so nothing of the previous session lingers.
+                  key={signInCount.current}
+                  serverUrl={serverUrl}
+                  getToken={getToken}
+                  user={session.user}
+                  onSessionEnded={endSession}
+                  translations={translations}
+                  {...optionalAppPropsOf(props)}
+                />
+              </HomeStatusContext>
             )}
           </NativeAppThemeScope>
         </SafeAreaProvider>

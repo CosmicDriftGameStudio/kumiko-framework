@@ -35,6 +35,10 @@ const cardStyles = createThemedStyles((colors) => {
     actions: { padding: 16, gap: 8 },
     content: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 16, gap: 12 },
     bare: { marginHorizontal: 16, marginTop: 20 },
+    mainActions: { marginHorizontal: 16, marginTop: 16, gap: 8 },
+    mainActionStack: { gap: 8 },
+    mainActionRow: { flexDirection: "row", gap: 10 },
+    mainActionCell: { flex: 1 },
   });
 });
 
@@ -66,6 +70,39 @@ function CardActions({ actions }: { readonly actions: readonly RenderEditAction[
           onError={setError}
         />
       ))}
+    </View>
+  );
+}
+
+/** A page's main actions as buttons under its header: two share a row. */
+export function MainActions({
+  actions,
+}: {
+  readonly actions: readonly RenderEditAction[];
+}): ReactNode {
+  const styles = useThemedStyles(cardStyles);
+  const { Banner, Dialog } = usePrimitives();
+  const [error, setError] = useState<ErrorNotice | null>(null);
+  if (actions.length === 0) return null;
+  return (
+    <View style={styles.mainActions} testID="projection-detail-main-actions">
+      {error === null ? null : (
+        <Banner variant="error" testId="render-edit-action-error">
+          {error.message}
+        </Banner>
+      )}
+      <View style={actions.length === 2 ? styles.mainActionRow : styles.mainActionStack}>
+        {actions.map((action) => (
+          <View key={action.id} style={actions.length === 2 ? styles.mainActionCell : undefined}>
+            <RenderEditActionButton
+              action={action}
+              Button={FullWidthButton}
+              Dialog={Dialog}
+              onError={setError}
+            />
+          </View>
+        ))}
+      </View>
     </View>
   );
 }

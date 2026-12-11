@@ -41,6 +41,8 @@ export type NativeBaseTheme = { readonly [Field in NativeColorField]: string } &
   /** The app's own main colour, kept when `primary` takes the system accent: for the one big button of a brand page. Everything else stays `primary`. */
   readonly brand: string;
   readonly brandForeground: string;
+  /** The app's own look (edged cards, large headings, buttons in `brand`) instead of the platform's. */
+  readonly brandLook?: boolean;
   /** System chrome (navigation bar, status bar) follows this, not the colors. */
   readonly dark: boolean;
   /** Base radius in points; smaller steps derive from it (see radiusScale). */
@@ -104,6 +106,24 @@ export function radiusScale(base: number): {
   readonly xl: number;
 } {
   return { sm: Math.max(0, base - 4), md: Math.max(0, base - 2), lg: base, xl: base + 4 };
+}
+
+/** The hairline around a card in the brand look; the system look has none. */
+export function cardEdgeStyle(colors: NativeTheme): {
+  readonly borderWidth?: number;
+  readonly borderColor?: string;
+} {
+  return colors.brandLook === true ? { borderWidth: 1, borderColor: colors.borderRow } : {};
+}
+
+/** The two colours of a main button. */
+export function mainButtonColors(colors: NativeTheme): {
+  readonly fill: string;
+  readonly label: string;
+} {
+  return colors.brandLook === true
+    ? { fill: colors.brand, label: colors.brandForeground }
+    : { fill: colors.primary, label: colors.primaryForeground };
 }
 
 export function fontFamilyStyle(fontFamily: string | undefined): { readonly fontFamily?: string } {

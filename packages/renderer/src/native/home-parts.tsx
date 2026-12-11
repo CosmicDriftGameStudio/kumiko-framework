@@ -15,9 +15,10 @@ import { lastSegment, useTranslation } from "../index.ts";
 import { WebOnlyScreensContext } from "./custom-screen-web.ts";
 import type { HomeEntry, HomeGroup } from "./home-groups.ts";
 import type { HomeListTarget } from "./home-lists.ts";
-import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { cardEdgeStyle, fontFamilyStyle, mainButtonColors, radiusScale } from "./palette.ts";
 import {
   androidSectionHeading,
+  brandSectionHeading,
   sectionHeadingStyle,
   sectionHeadingText,
 } from "./section-heading.ts";
@@ -41,11 +42,13 @@ export const homeStyles = createThemedStyles((colors) => {
       ...font,
     },
     headingAndroid: androidSectionHeading(colors),
+    headingBrand: brandSectionHeading(colors, { paddingHorizontal: 20, paddingBottom: 10 }),
     group: {
       marginHorizontal: 16,
       marginTop: 20,
       backgroundColor: colors.card,
       borderRadius: radiusScale(colors.radius).xl + 6,
+      ...cardEdgeStyle(colors),
       overflow: "hidden",
     },
     groupAfterHeading: { marginTop: 0 },
@@ -63,7 +66,7 @@ export const homeStyles = createThemedStyles((colors) => {
       width: TILE_SIZE,
       height: TILE_SIZE,
       borderRadius: 8,
-      backgroundColor: colors.primary,
+      backgroundColor: mainButtonColors(colors).fill,
       alignItems: "center",
       justifyContent: "center",
     },
@@ -80,7 +83,12 @@ export const homeStyles = createThemedStyles((colors) => {
     },
     pillText: { fontSize: 13, fontWeight: "600", ...font },
     bottom: { height: 32 },
-    sidebarGroup: { marginHorizontal: 12, marginTop: 12, backgroundColor: "transparent" },
+    sidebarGroup: {
+      marginHorizontal: 12,
+      marginTop: 12,
+      backgroundColor: "transparent",
+      borderWidth: 0,
+    },
     sidebarHeading: { paddingHorizontal: 24, paddingTop: 16, paddingBottom: 4 },
     sidebarRow: { minHeight: 44, borderRadius: 12, paddingHorizontal: 12 },
     sidebarRowSelected: { backgroundColor: colors.primary },
@@ -127,7 +135,11 @@ function RowTile({
   if (icon === undefined || SymbolControl === undefined) return null;
   return (
     <View style={[styles.tile, onAccent && styles.sidebarTileSelected]}>
-      <ControlSymbol name={icon} size={18} color={theme.primaryForeground} />
+      <ControlSymbol
+        name={icon}
+        size={18}
+        color={onAccent ? theme.primaryForeground : mainButtonColors(theme).label}
+      />
     </View>
   );
 }
@@ -227,6 +239,7 @@ export function Group({
   readonly children: ReactNode;
 }): ReactNode {
   const styles = useThemedStyles(homeStyles);
+  const theme = useNativeTheme();
   const sidebar = useContext(SidebarLookContext);
   return (
     <>
@@ -234,10 +247,11 @@ export function Group({
         <Text
           style={[
             sectionHeadingStyle(styles.heading, styles.headingAndroid),
+            !sidebar && styles.headingBrand,
             sidebar && styles.sidebarHeading,
           ]}
         >
-          {sectionHeadingText(title)}
+          {sectionHeadingText(title, theme)}
         </Text>
       )}
       <View

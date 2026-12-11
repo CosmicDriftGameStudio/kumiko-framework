@@ -205,6 +205,7 @@ export function nativeThemeFromAppTheme(
     ...accentOverride(appTheme?.colors, scheme, platform),
     brand: mapped["primary"] ?? base.primary,
     brandForeground: mapped["primaryForeground"] ?? base.primaryForeground,
+    ...(appTheme?.nativeLook === "brand" && { brandLook: true }),
     radius: radiusInPoints(appTheme?.radius),
     ...(fontFamily === undefined ? {} : { fontFamily }),
     ...(headingFontFamily === undefined ? {} : { headingFontFamily }),

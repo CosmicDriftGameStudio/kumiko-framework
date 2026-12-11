@@ -28,7 +28,11 @@ import type { SectionProps } from "../primitives.tsx";
 import { RuledRows } from "./layout-helpers.tsx";
 import { fontFamilyStyle } from "./palette.ts";
 import { detailStyles } from "./row-detail.tsx";
-import { androidSectionHeading, sectionHeadingStyle } from "./section-heading.ts";
+import {
+  androidSectionHeading,
+  brandSectionHeading,
+  sectionHeadingStyle,
+} from "./section-heading.ts";
 import { NativeStatusBadge } from "./status-badge.tsx";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
@@ -63,6 +67,11 @@ const partStyles = createThemedStyles((colors) => {
       ...font,
     },
     groupTitleAndroid: androidSectionHeading(colors),
+    groupTitleBrand: brandSectionHeading(colors, {
+      marginHorizontal: 20,
+      marginTop: 24,
+      marginBottom: -8,
+    }),
     stacked: { alignItems: "flex-start", flexDirection: "column", gap: 4 },
     stackedValue: { fontSize: 17, color: colors.foreground, ...font },
     sectionCount: { fontSize: 17, color: colors.mutedForeground, ...font },
@@ -238,7 +247,14 @@ export function GroupTitle({ title }: { readonly title: string | undefined }): R
   const styles = useThemedStyles(partStyles);
   if (title === undefined || title === "") return null;
   return (
-    <Text style={sectionHeadingStyle(styles.groupTitle, styles.groupTitleAndroid)}>{title}</Text>
+    <Text
+      style={[
+        sectionHeadingStyle(styles.groupTitle, styles.groupTitleAndroid),
+        styles.groupTitleBrand,
+      ]}
+    >
+      {title}
+    </Text>
   );
 }
 

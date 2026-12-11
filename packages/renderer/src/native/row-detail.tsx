@@ -5,7 +5,7 @@ import type { DataTableRowAction } from "../primitives.tsx";
 import { FileRow } from "./file-rows.tsx";
 import { RuledRows } from "./layout-helpers.tsx";
 import { isNavBarEditAction } from "./nav-bar-edit-action.ts";
-import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { cardEdgeStyle, fontFamilyStyle, radiusScale } from "./palette.ts";
 import { ReportGap } from "./placeholders.tsx";
 import { offeredActions, triggerWithConfirm, useReportRowFailure } from "./row-actions.ts";
 import type { RowDetail, RowDetailEntry } from "./row-detail-store.ts";
@@ -24,6 +24,7 @@ export const detailStyles = createThemedStyles((colors) => {
       marginTop: 20,
       backgroundColor: colors.card,
       borderRadius: radiusScale(colors.radius).xl + 6,
+      ...cardEdgeStyle(colors),
       overflow: "hidden",
     },
     row: {

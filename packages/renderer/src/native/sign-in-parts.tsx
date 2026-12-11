@@ -9,6 +9,7 @@ import {
   useId,
   useMemo,
   useRef,
+  useState,
 } from "react";
 import {
   ActivityIndicator,
@@ -24,10 +25,11 @@ import {
   type ViewStyle,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useTranslation } from "../index.ts";
 import { AndroidOutlinedField, OutlineAwareTextInput } from "./android-outlined-field.tsx";
 import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT } from "./field-box-styles.ts";
 import { HairlineRule } from "./layout-helpers.tsx";
-import { fontFamilyStyle, type NativeTheme, radiusScale } from "./palette.ts";
+import { cardEdgeStyle, fontFamilyStyle, type NativeTheme, radiusScale } from "./palette.ts";
 import { ScreenHeaderContext } from "./screen-header.ts";
 import { mixHex } from "./surface-container.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
@@ -409,7 +411,11 @@ export function useCardStyle(): ViewStyle[] {
   const colors = useNativeTheme();
   return [
     signInStyles.card,
-    { backgroundColor: colors.card, borderRadius: radiusScale(colors.radius).xl + 6 },
+    {
+      backgroundColor: colors.card,
+      borderRadius: radiusScale(colors.radius).xl + 6,
+      ...cardEdgeStyle(colors),
+    },
   ];
 }
 
@@ -562,12 +568,13 @@ function submitLookOf(
   state: { readonly branded: boolean; readonly disabled: boolean; readonly busy: boolean },
 ): SubmitLook {
   const inert = state.disabled || state.busy;
+  // The brand button keeps its full colour while fields are open: pressing it says what is missing.
   if (state.branded) {
     return {
       box: [
         brandedStyles.submit,
         { backgroundColor: colors.brand },
-        inert && brandedStyles.submitDim,
+        state.busy && brandedStyles.submitDim,
       ],
       label: colors.brandForeground,
       spinner: colors.brandForeground,
@@ -608,14 +615,18 @@ export function SubmitButton({
   readonly onPress: () => void;
 }): ReactNode {
   const colors = useNativeTheme();
-  const look = submitLookOf(colors, { branded: useIsBrandedSignIn(), disabled, busy });
-  return (
+  const t = useTranslation();
+  const branded = useIsBrandedSignIn();
+  const look = submitLookOf(colors, { branded, disabled, busy });
+  const [pressedTooEarly, setPressedTooEarly] = useState(false);
+  const inert = busy || (disabled && !branded);
+  const button = (
     <Pressable
       role="button"
       testID={testId}
-      disabled={disabled || busy}
-      accessibilityState={{ disabled: disabled || busy, busy }}
-      onPress={onPress}
+      disabled={inert}
+      accessibilityState={{ disabled: inert, busy }}
+      onPress={branded && disabled ? () => setPressedTooEarly(true) : onPress}
       style={look.box}
     >
       {busy ? (
@@ -632,6 +643,19 @@ export function SubmitButton({
         </Text>
       )}
     </Pressable>
+  );
+  if (!pressedTooEarly || !disabled) return button;
+  return (
+    <>
+      <Text
+        role="alert"
+        testID={`${testId}-incomplete`}
+        style={[{ fontSize: 15, color: colors.destructive }, fontFamilyStyle(colors.fontFamily)]}
+      >
+        {t("kumiko.native.signIn.incomplete")}
+      </Text>
+      {button}
+    </>
   );
 }
 

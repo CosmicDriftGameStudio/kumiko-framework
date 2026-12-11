@@ -87,6 +87,8 @@ export type AppTheme = {
   };
   readonly shadows?: { readonly card?: string };
   readonly spacing?: { readonly card?: string };
+  /** Native apps: "brand" draws cards, headings and main buttons in the app's own look instead of the platform's. Default "system". */
+  readonly nativeLook?: "system" | "brand";
 };
 
 export function defineAppTheme<Theme extends AppTheme>(theme: Theme): Theme {

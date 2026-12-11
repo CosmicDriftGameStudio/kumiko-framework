@@ -1,16 +1,34 @@
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
-import { radiusScale } from "./palette.ts";
+import { cardEdgeStyle, radiusScale } from "./palette.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 export type CardEdge = "top" | "bottom" | "both" | "middle";
 
 const cardStyles = createThemedStyles((colors) => {
   const radius = radiusScale(colors.radius).xl + 6;
+  const { borderWidth = 0, borderColor } = cardEdgeStyle(colors);
   return StyleSheet.create({
-    slice: { marginHorizontal: 16, backgroundColor: colors.card, overflow: "hidden" },
-    top: { borderTopLeftRadius: radius, borderTopRightRadius: radius },
-    bottom: { borderBottomLeftRadius: radius, borderBottomRightRadius: radius },
+    slice: {
+      marginHorizontal: 16,
+      backgroundColor: colors.card,
+      overflow: "hidden",
+      ...(borderColor !== undefined && {
+        borderColor,
+        borderLeftWidth: borderWidth,
+        borderRightWidth: borderWidth,
+      }),
+    },
+    top: {
+      borderTopLeftRadius: radius,
+      borderTopRightRadius: radius,
+      borderTopWidth: borderWidth,
+    },
+    bottom: {
+      borderBottomLeftRadius: radius,
+      borderBottomRightRadius: radius,
+      borderBottomWidth: borderWidth,
+    },
   });
 });
 

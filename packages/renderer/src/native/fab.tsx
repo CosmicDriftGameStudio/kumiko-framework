@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode, useState } from "react";
 import { Modal, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { AndroidSheetHandle } from "./android-sheet-handle.tsx";
-import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { fontFamilyStyle, mainButtonColors, radiusScale } from "./palette.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { useToastClearance } from "./toast.tsx";
@@ -116,13 +116,22 @@ export function NativeFab({
         style={[
           styles.fab,
           { bottom: Math.max(FAB_BOTTOM, toastClearance ?? 0) },
-          android && { backgroundColor: theme.primaryContainer },
+          {
+            backgroundColor:
+              android && theme.brandLook !== true
+                ? theme.primaryContainer
+                : mainButtonColors(theme).fill,
+          },
         ]}
       >
         <ControlSymbol
           name="plus"
           size={24}
-          color={android ? theme.onPrimaryContainer : theme.primaryForeground}
+          color={
+            android && theme.brandLook !== true
+              ? theme.onPrimaryContainer
+              : mainButtonColors(theme).label
+          }
         />
       </Pressable>
       <Modal transparent visible={open} animationType="none" onRequestClose={() => setOpen(false)}>

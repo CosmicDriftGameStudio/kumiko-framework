@@ -15,7 +15,7 @@ import {
   PillButtonLookContext,
 } from "./field-context.ts";
 import { FormSubmitContext } from "./form-submit-context.ts";
-import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { fontFamilyStyle, mainButtonColors, radiusScale } from "./palette.ts";
 import { SheetHeaderContext } from "./sheet-header-context.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
@@ -52,7 +52,7 @@ const buttonStyles = createThemedStyles((colors) => {
     rowLabel: { fontSize: 17, fontWeight: "400" },
     label: { fontSize: 14, fontWeight: "500", ...fontFamilyStyle(colors.fontFamily) },
     underline: { textDecorationLine: "underline" },
-    primary: { backgroundColor: colors.primary },
+    primary: { backgroundColor: mainButtonColors(colors).fill },
     secondary: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.borderStrong },
     danger: { backgroundColor: colors.destructive },
     bare: { backgroundColor: "transparent" },
@@ -75,7 +75,7 @@ const buttonStyles = createThemedStyles((colors) => {
   } satisfies Record<Variant, object>;
 
   const labelColor: Record<Variant, string> = {
-    primary: colors.primaryForeground,
+    primary: mainButtonColors(colors).label,
     secondary: colors.foreground,
     danger: colors.destructiveForeground,
     link: colors.primary,

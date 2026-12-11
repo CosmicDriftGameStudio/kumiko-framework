@@ -8,6 +8,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "kumiko.native.emailRequest.sentTitle": "Schauen Sie in Ihre E‑Mails",
   "kumiko.native.changePassword.intro":
     "Danach melden Sie sich auf allen Geräten mit dem neuen Passwort neu an.",
+  "kumiko.native.signIn.incomplete": "Füllen Sie zuerst alle Felder richtig aus.",
   "kumiko.native.changePassword.success":
     "Ihr Passwort ist geändert. Bitte melden Sie sich mit dem neuen an.",
   "kumiko.native.changePassword.tooCommon":

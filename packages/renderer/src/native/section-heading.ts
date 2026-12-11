@@ -1,5 +1,5 @@
 import { Platform, type StyleProp, type TextStyle } from "react-native";
-import type { NativeTheme } from "./palette.ts";
+import { fontFamilyStyle, type NativeTheme } from "./palette.ts";
 
 /** Material 3 label of a section: sentence case, no tracking, accent colour. */
 export function androidSectionHeading(colors: NativeTheme): TextStyle {
@@ -8,7 +8,21 @@ export function androidSectionHeading(colors: NativeTheme): TextStyle {
     fontWeight: "500",
     letterSpacing: 0,
     textTransform: "none",
-    color: colors.primary,
+    color: colors.brandLook === true ? colors.foreground : colors.primary,
+  };
+}
+
+/** The heading over a page's cards in the brand look; nothing in the system look. */
+export function brandSectionHeading(colors: NativeTheme, inset: TextStyle): TextStyle {
+  if (colors.brandLook !== true) return {};
+  return {
+    fontSize: 20,
+    fontWeight: "700",
+    letterSpacing: -0.4,
+    textTransform: "none",
+    color: colors.foreground,
+    ...fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily),
+    ...inset,
   };
 }
 
@@ -17,6 +31,6 @@ export function sectionHeadingStyle(base: TextStyle, android: TextStyle): StyleP
   return Platform.OS === "android" ? [base, android] : base;
 }
 
-export function sectionHeadingText(title: string): string {
-  return Platform.OS === "android" ? title : title.toLocaleUpperCase();
+export function sectionHeadingText(title: string, colors: NativeTheme): string {
+  return Platform.OS === "android" || colors.brandLook === true ? title : title.toLocaleUpperCase();
 }

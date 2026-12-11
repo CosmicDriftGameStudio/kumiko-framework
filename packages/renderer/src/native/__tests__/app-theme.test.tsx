@@ -5,7 +5,9 @@ import type { AppTheme } from "../../app/app-theme.ts";
 await import("../test-setup/react-native-web-alias.ts");
 const { Appearance } = await import("react-native");
 const { nativeThemeFromAppTheme } = await import("../app-theme.ts");
-const { COLORS, DARK_COLORS, DEFAULT_RADIUS } = await import("../palette.ts");
+const { cardEdgeStyle, COLORS, DARK_COLORS, DEFAULT_RADIUS, mainButtonColors } = await import(
+  "../palette.ts"
+);
 const { useNativeColorScheme } = await import("../theme.tsx");
 
 describe("nativeThemeFromAppTheme", () => {
@@ -22,6 +24,16 @@ describe("nativeThemeFromAppTheme", () => {
     expect(theme.primary).toBe("#ff0000");
     expect(theme.brand).toBe("#112233");
     expect(theme.brandForeground).toBe("#ffeedd");
+  });
+
+  test("main buttons and cards take the app's look only when it asks for it", () => {
+    const colors = { primary: "#112233", "primary-foreground": "#ffeedd", tint: "#ff0000" };
+    const system = nativeThemeFromAppTheme({ colors }, "light", "ios");
+    const brand = nativeThemeFromAppTheme({ colors, nativeLook: "brand" }, "light", "ios");
+    expect(mainButtonColors(system).fill).toBe("#ff0000");
+    expect(cardEdgeStyle(system)).toEqual({});
+    expect(mainButtonColors(brand)).toEqual({ fill: "#112233", label: "#ffeedd" });
+    expect(cardEdgeStyle(brand).borderWidth).toBe(1);
   });
 
   test("brand survives the system accent that replaces a grey base colour", () => {

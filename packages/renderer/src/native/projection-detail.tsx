@@ -12,7 +12,7 @@ import type { DataTableRowAction } from "../primitives.tsx";
 import { PrimitivesProvider, usePrimitives } from "../primitives.tsx";
 import { DetailExtensionSection } from "./detail-extension-section.tsx";
 import { DetailInlineList, isInlineList } from "./detail-inline-list.tsx";
-import { CardFieldRows, DetailSectionCard } from "./detail-section-card.tsx";
+import { CardFieldRows, DetailSectionCard, MainActions } from "./detail-section-card.tsx";
 import { type DetailSectionTarget, OpenDetailSectionContext } from "./detail-section-context.ts";
 import { isNavBarEditAction } from "./nav-bar-edit-action.ts";
 import { ReportGap } from "./placeholders.tsx";
@@ -36,7 +36,7 @@ import { ActionGroup, detailStyles } from "./row-detail.tsx";
 import { ScreenHeaderContext } from "./screen-header.ts";
 import { useReloadOnReturn } from "./screen-return.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
-import { useThemedStyles } from "./theme.tsx";
+import { useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 type RelatedListModel = Extract<EditSectionViewModel, { readonly kind: "relatedList" }>;
 
@@ -255,6 +255,20 @@ function screenDescriptionOf(model: NativeDetailModel): string | undefined {
   return key === undefined ? undefined : model.translate(key);
 }
 
+// What the web keeps as buttons in the header: the primary action and the inline ones.
+function mainActionsOf(
+  model: NativeDetailModel,
+  actions: readonly RenderEditAction[],
+): readonly RenderEditAction[] {
+  const { primaryAction, inlineActions = [] } = model.screen;
+  return actions.filter(
+    (action) =>
+      action.style !== "danger" &&
+      action.typeToConfirm === undefined &&
+      (action.id === primaryAction || inlineActions.includes(action.id)),
+  );
+}
+
 function DetailContent({
   model,
   record,
@@ -265,6 +279,9 @@ function DetailContent({
   readonly rowActions: readonly RenderEditAction[];
 }): ReactNode {
   const openSection = useContext(OpenDetailSectionContext);
+  const brandLook = useNativeTheme().brandLook === true;
+  const mainActions = brandLook ? mainActionsOf(model, rowActions) : [];
+  const otherActions = rowActions.filter((action) => !mainActions.includes(action));
   return (
     <>
       {model.refetchError}
@@ -284,10 +301,11 @@ function DetailContent({
           locale={model.locale}
         />
       )}
+      <MainActions actions={mainActions} />
       {sectionBlocksOf(model, record)}
       <SectionRows rows={sectionRowsOf(model, model.screen.id, openSection)} />
-      <HeaderActions actions={rowActions} record={record} destructive={false} />
-      <HeaderActions actions={rowActions} record={record} destructive />
+      <HeaderActions actions={otherActions} record={record} destructive={false} />
+      <HeaderActions actions={otherActions} record={record} destructive />
       {unrenderableSectionGaps(model)}
     </>
   );

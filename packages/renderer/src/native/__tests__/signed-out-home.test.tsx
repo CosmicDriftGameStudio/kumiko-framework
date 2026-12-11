@@ -140,6 +140,15 @@ test("with signInBrand the sign-in shows the brand, the intro and the account li
   expect(screen.getByTestId("login-sign-up").textContent).toBe("Sign up for free");
 });
 
+test("the brand sign-in button pressed too early says what is missing", () => {
+  render(<KumikoNativeRoot serverUrl={SERVER} signInBrand={<Brand />} />);
+  expect(screen.queryByTestId("login-submit-incomplete")).toBeNull();
+  fireEvent.click(screen.getByTestId("login-submit"));
+  expect(screen.getByTestId("login-submit-incomplete").textContent).toBe(
+    "Fill in all fields correctly first.",
+  );
+});
+
 test("with signInBrand the forgot-password link leads to the reset page, still with the brand", () => {
   render(
     <KumikoNativeRoot

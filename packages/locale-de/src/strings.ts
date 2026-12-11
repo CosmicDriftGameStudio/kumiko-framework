@@ -1291,6 +1291,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.native.changePassword.new": "Neues Passwort",
   "kumiko.native.changePassword.repeat": "Neues Passwort wiederholen",
   "kumiko.native.changePassword.hint": "Mindestens {count} Zeichen",
+  "kumiko.native.signIn.incomplete": "Fülle zuerst alle Felder richtig aus.",
   "kumiko.native.changePassword.success":
     "Dein Passwort ist geändert. Melde dich mit dem neuen an.",
   "kumiko.native.changePassword.wrongCurrent": "Das aktuelle Passwort stimmt nicht.",
