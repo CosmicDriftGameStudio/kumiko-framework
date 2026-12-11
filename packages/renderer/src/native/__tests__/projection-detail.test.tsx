@@ -31,6 +31,7 @@ const { NativeProjectionDetail } = await import("../projection-detail.tsx");
 const { ScreenHeaderContext } = await import("../screen-header.ts");
 const { RowDetailContext } = await import("../row-detail-store.ts");
 const { OpenDetailSectionContext } = await import("../detail-section-context.ts");
+const { returnSubscriptionOf, ScreenReturnContext } = await import("../screen-return.ts");
 
 afterEach(cleanup);
 
@@ -131,6 +132,11 @@ const schema: FeatureSchema = {
   screens: [detailScreen, accountScreen, phasedScreen, privacyScreen],
 };
 
+let changedStatus: string | undefined;
+afterEach(() => {
+  changedStatus = undefined;
+});
+
 const dispatcher: Dispatcher = createMockDispatcher({
   query: async (qn: string) => {
     if (qn === "contacts:query:position:list") {
@@ -153,7 +159,7 @@ const dispatcher: Dispatcher = createMockDispatcher({
       data: {
         id: "c-1",
         name: "Ada Lovelace",
-        status: "active",
+        status: changedStatus ?? "active",
         company: "Analytical Engines",
         email: "ada@example.com",
         total: 12,
@@ -232,6 +238,33 @@ describe("NativeProjectionDetail", () => {
       "ada@example.com",
     );
     expect(screen.getByTestId("projection-detail-field-email").textContent).toContain("Email");
+  });
+
+  test("shows what changed while a sheet covered the page", async () => {
+    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
+    const listeners = new Map<string, () => void>();
+    const navigation = {
+      addListener: (event: "focus" | "blur", listener: () => void) => {
+        listeners.set(event, listener);
+        return () => listeners.delete(event);
+      },
+    };
+    const onReturn = returnSubscriptionOf(navigation);
+    render(
+      inNativeDetail(
+        calls,
+        <ScreenReturnContext value={onReturn}>
+          <NativeProjectionDetail schema={schema} screen={detailScreen} entityId="c-1" />
+        </ScreenReturnContext>,
+      ),
+    );
+    await waitFor(() => screen.getByTestId("projection-detail-status"));
+    listeners.get("blur")?.();
+    changedStatus = "resolved";
+    listeners.get("focus")?.();
+    await waitFor(() =>
+      expect(screen.getByTestId("projection-detail-status").textContent).toBe("resolved"),
+    );
   });
 
   test("a related list is one row with its count; tapping it opens the section page", async () => {
