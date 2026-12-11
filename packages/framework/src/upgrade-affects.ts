@@ -148,6 +148,18 @@ function affectsNeedles(entry: ChangelogEntry): readonly string[] {
   return (entry.affects ?? []).map((needle) => PUBLISHED_NEEDLE_CORRECTIONS.get(needle) ?? needle);
 }
 
+// A detector that throws proves nothing, so the entry stays open and the error is shown.
+function detectedBy(detector: AffectsDetector | undefined, targetDir: string): string[] {
+  if (detector === undefined) return [];
+  try {
+    const message = detector(targetDir);
+    return message === undefined ? [] : [message];
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    return [`the check failed, so it could not be ruled out: ${reason}`];
+  }
+}
+
 export function resolveUnaffectedEntries(
   targetDir: string,
   entries: readonly ChangelogEntry[],
@@ -169,7 +181,7 @@ export function resolveUnaffectedEntries(
   for (const entry of scannable) {
     const affects = affectsNeedles(entry);
     if (affects.some((needle) => mentioned.has(needle))) continue;
-    const detected = affects.flatMap((needle) => detectors.get(needle)?.(targetDir) ?? []);
+    const detected = affects.flatMap((needle) => detectedBy(detectors.get(needle), targetDir));
     if (detected.length > 0) {
       for (const message of detected) {
         out?.log(`  ! ${entry.version} · ${entry.title}: applies, ${message}`);

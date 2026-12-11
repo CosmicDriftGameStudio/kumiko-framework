@@ -104,6 +104,49 @@ describe("upgrade entry for the Migration-DML Guard uses the guard's rule", () =
     ]);
   });
 
+  test("a baseline with headroom or a broken baseline file", async () => {
+    const headroom = appWith({
+      "kumiko/migrations/0001_seed.sql": 'INSERT INTO "read_x" (id)\nSELECT id FROM src;\n',
+      ".kumiko-migration-dml-baseline.json": JSON.stringify({
+        format: 1,
+        perFile: { "kumiko/migrations/0001_seed.sql": 5 },
+      }),
+    });
+    expect((await apply(headroom)).marker.resolvedManual).toEqual([
+      expect.objectContaining({ title: ENTRY.title, resolution: "not-applicable" }),
+    ]);
+    const broken = await apply(appWith({ ".kumiko-migration-dml-baseline.json": "{ nope" }));
+    expect(broken.marker.pendingManual?.map((entry) => entry.title)).toEqual([ENTRY.title]);
+    expect(broken.log).toContain("is unusable");
+  });
+
+  test("a throwing detector keeps the entry open and logs the error", async () => {
+    const lines: string[] = [];
+    const cwd = appWith({});
+    const exit = await runUpgradeCli(
+      ["--from", "0.427.0", "--apply"],
+      cwd,
+      { log: (line) => lines.push(line), err: () => {} },
+      {
+        repoRoot: REAL_REPO_ROOT,
+        affectsDetectors: new Map([
+          [
+            "migration-dml",
+            () => {
+              throw new Error("disk on fire");
+            },
+          ],
+        ]),
+      },
+    );
+    expect(exit).toBe(0);
+    expect(lines.join("\n")).toContain("disk on fire");
+    const marker = JSON.parse(
+      readFileSync(join(cwd, ".kumiko/upgrade-state.json"), "utf-8"),
+    ) as MarkerFile;
+    expect(marker.pendingManual?.map((entry) => entry.title)).toEqual([ENTRY.title]);
+  });
+
   test("without an injected detector the needle falls back to the text search", async () => {
     const mentioning = appWith({ "notes.md": "see migration-dml\n" });
     expect((await apply(mentioning, false)).marker.pendingManual?.map((e) => e.title)).toEqual([

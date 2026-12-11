@@ -111,11 +111,12 @@ function ratchetFor(baselineFile: string) {
   });
 }
 
-function violationsOf(baselineFile: string, rootDirs: readonly string[]) {
+function violationsOf(baselineFile: string, rootDirs: readonly string[], quiet = false) {
   const { counts, firstLine } = collectHits(rootDirs);
   return ratchetFor(baselineFile).check(counts, REMEDIATION, {
     formatDriftRemediation: `Run \`${BASELINE_COMMAND}\` once.`,
     resolveLine: (file) => firstLine[file] ?? 1,
+    quiet,
   });
 }
 
@@ -142,8 +143,12 @@ export function createGuard(args: { readonly baselineFile: string }): AstGuard {
 // The upgrade entry for this guard asks the same question with the guard itself (baseline
 // included), so an app the guard would fail never gets the entry resolved as "not applicable".
 export function migrationDmlAffectsMessage(rootDir: string): string | undefined {
-  const violations = violationsOf(path.join(rootDir, BASELINE_FILE_NAME), [rootDir]);
+  const baselineFile = path.join(rootDir, BASELINE_FILE_NAME);
+  const violations = violationsOf(baselineFile, [rootDir], true);
   if (violations.length === 0) return undefined;
+  const brokenBaseline = violations.find((violation) => violation.file === baselineFile);
+  if (brokenBaseline !== undefined)
+    return `${BASELINE_FILE_NAME} is unusable: ${brokenBaseline.message}`;
   const files = [...new Set(violations.map((violation) => violation.file))];
   const shown = files.slice(0, 3).join(", ");
   const more = files.length > 3 ? ` and ${files.length - 3} more` : "";
