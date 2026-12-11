@@ -13,6 +13,7 @@ export {
   LAYOUT_PRESETS,
   LOGO_ACCEPTED_MIME,
   LOGO_MAX_BYTES,
+  type LogoMimeType,
 } from "./constants.ts";
 export { createBrandingCssFeature } from "./css-gate.ts";
 export { type BrandingOptions, createBrandingFeature } from "./feature.ts";
@@ -23,4 +24,5 @@ export {
   readBrandingText,
   readCustomCss,
 } from "./legacy-fallback.ts";
+export { isLogoMimeType, sniffLogoMimeType } from "./logo-format.ts";
 export { type BrandingLogoRoutesOptions, createBrandingLogoRoutes } from "./logo-routes.ts";

@@ -25,6 +25,7 @@ export type TemplateDraft = {
   readonly parentTemplateId: string | null;
 };
 
+// guard:dup-ok zod-parse of a JSON string; same shape elsewhere, different types
 export function parseTemplateDraft(raw: string | null): TemplateDraft | null {
   if (raw === null) return null;
   try {

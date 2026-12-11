@@ -46,6 +46,7 @@ export function loginFailureMessageKey(reason: string, step: LoginStep): LoginFa
   return keyOf(CREDENTIAL_REASON_KEYS, reason) ?? "invalidCredentials";
 }
 
+// guard:dup-ok type guard over this feature's own key list; other repos keep their own list
 export function isLoginFailureMessages(value: unknown): value is LoginFailureMessages {
   if (typeof value !== "object" || value === null) return false;
   const record: Record<string, unknown> = { ...value };
