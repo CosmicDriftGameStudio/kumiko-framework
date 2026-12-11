@@ -1,8 +1,10 @@
 export type { AppTheme, FrameworkColorName } from "../app/app-theme.ts";
 export type { AccountEntry } from "./account-context.ts";
+export type { AppLink } from "./app-links.tsx";
 export { type NativeColorScheme, nativeThemeFromAppTheme } from "./app-theme.ts";
 export { NativeButton } from "./button.tsx";
 export { NativeDataTable } from "./data-table.tsx";
+export type { EmailRequestFlow } from "./email-request.ts";
 export type { GapBoard, GapCollector } from "./gaps.ts";
 export { createGapBoard, createGapCollector, formatGapLine, GAP_LOG_MARKER } from "./gaps.ts";
 export {
@@ -18,6 +20,7 @@ export type { NativeTheme } from "./palette.ts";
 export { COLORS, DARK_COLORS } from "./palette.ts";
 export { createCustomScreenPlaceholder, createPlaceholder } from "./placeholders.tsx";
 export { createNativePrimitives } from "./primitives.tsx";
+export type { SignInAccountActions } from "./sign-in-page.tsx";
 export type {
   DeviceFile,
   DeviceFileToOpen,

@@ -18,7 +18,9 @@ import {
 } from "./account-context.ts";
 import { AccountPage } from "./account-page.tsx";
 import { AndroidDialogHost } from "./android-dialog.tsx";
+import { type AppLink, openableLinks } from "./app-links.tsx";
 import { GapFooter } from "./gap-footer.tsx";
+import { withoutHiddenScreens } from "./hidden-screens.ts";
 import { homeDashboardOf, startEntryOf } from "./home-groups.ts";
 import { HomeDashboardContext } from "./home-screen-context.ts";
 import { useIsWideLayout } from "./layout-helpers.tsx";
@@ -34,6 +36,7 @@ import { ScreenTitleContext } from "./screen-title-context.ts";
 import { SheetChromeContext } from "./sheet-chrome-context.ts";
 import { presentationOf } from "./shell-presentation.ts";
 import { ACCOUNT_SCREEN_ID, HOME_SCREEN_ID } from "./shell-shared.ts";
+import type { SignInAccountActions } from "./sign-in-page.tsx";
 import { type SplitSelection, SplitShell } from "./split-shell.tsx";
 import { useSystemControls } from "./system-controls.ts";
 import { SheetStackHost, SystemHeaderSheet } from "./system-sheet.tsx";
@@ -94,6 +97,11 @@ export function NativeShell({
   showGaps,
   appName,
   accountEntries = NO_ACCOUNT_ENTRIES,
+  links,
+  appVersion,
+  hiddenScreens,
+  accountActions,
+  serverUrl,
   onSignOut,
 }: {
   readonly app: AppSchema;
@@ -103,13 +111,35 @@ export function NativeShell({
   readonly appName?: string | undefined;
   /** Screens the account page lists above signing out. */
   readonly accountEntries?: readonly AccountEntry[];
+  /** Legal and help pages, a group on the account page above signing out. */
+  readonly links?: readonly AppLink[];
+  /** A quiet line at the bottom of the account page. */
+  readonly appVersion?: string | undefined;
+  /** Qualified screen names left out of the menu, search and plus menu. */
+  readonly hiddenScreens?: readonly string[];
+  readonly accountActions?: SignInAccountActions;
+  readonly serverUrl?: string;
   readonly onSignOut: () => void;
 }): ReactNode {
   const t = useTranslation();
   const { nodes, choice, activeWorkspaceId } = useWorkspaceNavigation(app, user);
+  // Titles and icons come from all nodes: a hidden screen opened by link keeps its menu name.
+  const menuNodes = useMemo(
+    () => withoutHiddenScreens(nodes, hiddenScreens),
+    [nodes, hiddenScreens],
+  );
   const account = useMemo(
-    () => ({ user, workspaceChoice: choice, entries: accountEntries, onSignOut }),
-    [user, choice, accountEntries, onSignOut],
+    () => ({
+      user,
+      workspaceChoice: choice,
+      entries: accountEntries,
+      links: openableLinks(links),
+      ...(appVersion !== undefined && { appVersion }),
+      ...(accountActions !== undefined && { accountActions }),
+      ...(serverUrl !== undefined && { serverUrl }),
+      onSignOut,
+    }),
+    [user, choice, accountEntries, links, appVersion, accountActions, serverUrl, onSignOut],
   );
   const labels = useMemo(() => {
     const byScreen = new Map<string, string>();
@@ -117,11 +147,11 @@ export function NativeShell({
     return byScreen;
   }, [nodes]);
   const icons = useMemo(() => collectScreenIcons(nodes), [nodes]);
-  const homeDashboard = useMemo(() => homeDashboardOf(nodes, app, t), [nodes, app, t]);
+  const homeDashboard = useMemo(() => homeDashboardOf(menuNodes, app, t), [menuNodes, app, t]);
   const wide = useIsWideLayout();
   const startEntry = useMemo(
-    () => startEntryOf(nodes, t, homeDashboard),
-    [nodes, t, homeDashboard],
+    () => startEntryOf(menuNodes, t, homeDashboard),
+    [menuNodes, t, homeDashboard],
   );
   const [picked, setPicked] = useState<SplitSelection | undefined>(undefined);
   // The detail stack's top page: a tile or link can land on a page that is itself a menu entry, and the sidebar follows it.
@@ -145,7 +175,7 @@ export function NativeShell({
       presentationFor={(route) => presentationOf(isActionFormScreen(app, route.screenId))}
       renderScreen={(route) =>
         route.screenId === HOME_SCREEN_ID ? (
-          <HomeList nodes={nodes} features={app.features} homeDashboard={homeDashboard} />
+          <HomeList nodes={menuNodes} features={app.features} homeDashboard={homeDashboard} />
         ) : route.screenId === ACCOUNT_SCREEN_ID ? (
           <AccountPage />
         ) : (
@@ -190,7 +220,7 @@ export function NativeShell({
               {wide && selection !== undefined ? (
                 <SplitShell
                   features={app.features}
-                  nodes={nodes}
+                  nodes={menuNodes}
                   homeDashboard={homeDashboard}
                   title={title}
                   selection={selection}

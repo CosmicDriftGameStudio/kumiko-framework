@@ -93,8 +93,13 @@ describe("a list inside a plain scroll view", () => {
     expect(screen.queryByText(/Update:/)).toBeNull();
   });
 
-  test("outside the context a multiline column stays on the one subtitle line", () => {
+  test("outside the context a row that opens nothing shows its long text in full", () => {
     render(<NativeDataTable {...props} />);
+    expect(isSingleLine(screen.getByText(LONG_BODY))).toBe(false);
+  });
+
+  test("outside the context a row that opens a page keeps the one subtitle line", () => {
+    render(<NativeDataTable {...props} onRowClick={() => {}} />);
     expect(isSingleLine(screen.getByText(/Update: Anmeldung/))).toBe(true);
   });
 

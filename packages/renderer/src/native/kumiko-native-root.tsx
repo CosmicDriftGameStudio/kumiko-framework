@@ -19,11 +19,12 @@ import {
   type TranslationsByLocale,
 } from "../index.ts";
 import type { AccountEntry } from "./account-context.ts";
+import type { AppLink } from "./app-links.tsx";
 import { NativeAppThemeScope } from "./app-theme-scope.tsx";
 import { deviceLocaleTag, resolveNativeLocale } from "./device-locale.ts";
 import { KumikoNativeApp, type SessionEndReason } from "./kumiko-native-app.tsx";
 import type { NativeSession } from "./native-session.ts";
-import { SignInPage } from "./sign-in-page.tsx";
+import { type SignInAccountActions, SignInPage } from "./sign-in-page.tsx";
 import { clearStoredToken, restoreStoredSession, saveStoredToken } from "./stored-session.ts";
 import { type NativeSystemControls, SystemControlsContext } from "./system-controls.ts";
 import { useNativeTheme } from "./theme.tsx";
@@ -37,12 +38,20 @@ export type KumikoNativeRootProps = {
   readonly extensionSections?: ExtensionSectionsMap;
   /** Fixed language. Without it the device language applies where there are translations for it. */
   readonly locale?: string;
-  /** Language packs the app brings, e.g. `localeDeClient().translations`; they count for the language choice. */
+  /** Language packs the app brings, e.g. `localeDeClient().translations`; they count for the language choice. The first pack with a key wins, also over the server's text. */
   readonly translations?: readonly TranslationsByLocale[];
   /** Address of the web app (with its path prefix when it is mounted under one); where "open on the web" leads. Default: `serverUrl`. */
   readonly webUrl?: string;
   /** Screens the account page lists above signing out, e.g. `profile` and `privacy-center`; the web's user menu gets them from the app as well. */
   readonly accountEntries?: readonly AccountEntry[];
+  /** Sign-up, password reset and unlock links on the sign-in. Each needs its `/api/auth` route on the server; default: none. */
+  readonly accountActions?: SignInAccountActions;
+  /** Legal and help pages (`label` is a translation key): small under the sign-in and a group on the account page. Only https addresses show. */
+  readonly links?: readonly AppLink[];
+  /** The app version, a quiet line at the bottom of the account page. */
+  readonly appVersion?: string;
+  /** Qualified screen names (`feature:screen:id`) left out of the start page menu, the search and the plus menu; groups left empty go too. Display only, not an access rule: the screens stay reachable by link. */
+  readonly hiddenScreens?: readonly string[];
   /** Shown above the sign-in title. */
   readonly appName?: string;
   /** Platform pieces from a binding package, e.g. `iosSystemControls`; missing ones fall back to drawn parts. */
@@ -69,6 +78,10 @@ function optionalAppPropsOf(props: KumikoNativeRootProps) {
     ...(props.appName !== undefined && { appName: props.appName }),
     ...(props.webUrl !== undefined && { webUrl: props.webUrl }),
     ...(props.accountEntries !== undefined && { accountEntries: props.accountEntries }),
+    ...(props.links !== undefined && { links: props.links }),
+    ...(props.appVersion !== undefined && { appVersion: props.appVersion }),
+    ...(props.hiddenScreens !== undefined && { hiddenScreens: props.hiddenScreens }),
+    ...(props.accountActions !== undefined && { accountActions: props.accountActions }),
     ...(locale !== undefined && { locale }),
     ...(showGaps !== undefined && { showGaps }),
     ...(onGapLine !== undefined && { onGapLine }),
@@ -152,6 +165,10 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
                   {...(props.webUrl !== undefined && { webUrl: props.webUrl })}
                   appName={props.appName}
                   sessionExpired={sessionExpired}
+                  {...(props.accountActions !== undefined && {
+                    accountActions: props.accountActions,
+                  })}
+                  {...(props.links !== undefined && { links: props.links })}
                   onSignedIn={startSession}
                 />
               </LocaleProvider>

@@ -16,6 +16,7 @@ import {
 import { AndroidDialogHost } from "./android-dialog.tsx";
 import { GapCollectorProvider } from "./placeholders.tsx";
 import { NativeProjectionDetail } from "./projection-detail.tsx";
+import { RowsOpenOwnPageContext } from "./row-detail-store.ts";
 import { routeKey, useGapBoard } from "./shell-shared.ts";
 import { shellStyles } from "./shell-styles.ts";
 import { SheetStackHost } from "./system-sheet.tsx";
@@ -93,12 +94,16 @@ export function ScreenEntry({
               />
             </ScreenGates>
           ) : (
-            <KumikoScreen
-              schema={owner}
-              qn={`${owner.featureName}:screen:${screen.id}`}
-              {...(route.entityId !== undefined && { entityId: route.entityId })}
-              {...(onRowClick !== undefined && { onRowClick })}
-            />
+            <RowsOpenOwnPageContext
+              value={screen.type === "entityList" && hasDetailScreen(features, screen.entity)}
+            >
+              <KumikoScreen
+                schema={owner}
+                qn={`${owner.featureName}:screen:${screen.id}`}
+                {...(route.entityId !== undefined && { entityId: route.entityId })}
+                {...(onRowClick !== undefined && { onRowClick })}
+              />
+            </RowsOpenOwnPageContext>
           )}
         </SheetStackHost>
       </ErrorBoundary>

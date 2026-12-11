@@ -170,6 +170,7 @@ function shell(
   onSignOut: () => void = () => {},
   appOf: AppSchema = { features: [feature] },
   roles: readonly string[] = ["admin"],
+  hiddenScreens?: readonly string[],
 ): ReactElement {
   return (
     <LocaleProvider resolver={createStaticLocaleResolver()}>
@@ -190,6 +191,7 @@ function shell(
                       }}
                       showGaps={false}
                       appName="Ops"
+                      {...(hiddenScreens !== undefined && { hiddenScreens })}
                       onSignOut={onSignOut}
                     />
                   </DashboardBodyProvider>
@@ -216,6 +218,13 @@ describe("wide window", () => {
     expect(isSelected("nav-ops:nav:overview")).toBe(true);
     expect(isSelected("nav-ops:nav:tickets")).toBe(false);
     await waitFor(() => screen.getByTestId("dashboard-home-status"));
+  });
+
+  test("a hidden screen leaves the sidebar, the others stay", () => {
+    setWindowWidth(WIDE);
+    render(shell({}, () => {}, { features: [feature] }, ["admin"], ["ops:screen:notes"]));
+    const order = screen.getAllByTestId(/^nav-ops:/).map((row) => row.getAttribute("data-testid"));
+    expect(order).toEqual(["nav-ops:nav:overview", "nav-ops:nav:tickets"]);
   });
 
   test("picking an entry replaces the detail; the sidebar stays and marks the pick", async () => {

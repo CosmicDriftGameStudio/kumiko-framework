@@ -1259,6 +1259,27 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Dieses Konto verlangt eine Bestätigung in zwei Schritten. Die Hülle kann den Code noch nicht abfragen.",
   "kumiko.native.signIn.unexpected":
     "Die Anmeldung hat nicht geklappt. Prüfe, ob der Server läuft.",
+  "kumiko.native.signIn.forgotPassword": "Passwort vergessen?",
+  "kumiko.native.signIn.signUp": "Kostenlos registrieren",
+  "kumiko.native.signIn.unlockAccount": "Konto entsperren",
+  "kumiko.native.emailRequest.signUp.title": "Konto erstellen",
+  "kumiko.native.emailRequest.signUp.intro":
+    "Wir schicken einen Aktivierungslink an diese E-Mail-Adresse. Über den Link wird das Passwort festgelegt.",
+  "kumiko.native.emailRequest.resetPassword.title": "Passwort zurücksetzen",
+  "kumiko.native.emailRequest.resetPassword.intro":
+    "Wir schicken einen Link zum Zurücksetzen, wenn es zu dieser E-Mail-Adresse ein Konto gibt.",
+  "kumiko.native.emailRequest.unlockAccount.title": "Konto entsperren",
+  "kumiko.native.emailRequest.unlockAccount.intro":
+    "Wir schicken einen Entsperr-Link an diese E-Mail-Adresse, wenn das Konto gesperrt ist.",
+  "kumiko.native.emailRequest.submit": "Link senden",
+  "kumiko.native.emailRequest.sent":
+    "Wenn alles passt, ist eine E-Mail an {email} unterwegs. Der Link darin öffnet die Website; danach geht es hier in der App mit der Anmeldung weiter.",
+  "kumiko.native.emailRequest.resend": "Erneut senden",
+  "kumiko.native.emailRequest.back": "Zurück zur Anmeldung",
+  "kumiko.native.emailRequest.unexpected": "Das hat nicht geklappt. Später noch einmal versuchen.",
+  "kumiko.native.account.version": "Version {version}",
+  "kumiko.native.emailRequest.backToAccount": "Zurück",
+  "kumiko.native.account.changePassword": "Passwort ändern",
   "kumiko.notifications.label": "Benachrichtigungen",
   "kumiko.notifications.labelUnread": "Benachrichtigungen, {count} ungelesen",
   "kumiko.notifications.title": "Benachrichtigungen",

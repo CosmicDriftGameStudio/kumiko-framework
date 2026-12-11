@@ -69,6 +69,21 @@ export function isSelectOptionTone(value: unknown): value is SelectOptionTone {
   return isOneOf(SELECT_OPTION_TONES, value);
 }
 
+// enumOption's `tones` arrive with the untyped spec, so each entry is checked here.
+export function enumOptionTones(
+  spec: Readonly<Record<string, unknown>>,
+): Readonly<Partial<Record<string, SelectOptionTone>>> | undefined {
+  const tones = spec["tones"];
+  if (spec["format"] !== "enumOption" || typeof tones !== "object" || tones === null) {
+    return undefined;
+  }
+  const out: Partial<Record<string, SelectOptionTone>> = {};
+  for (const [option, tone] of Object.entries(tones)) {
+    if (isSelectOptionTone(tone)) out[option] = tone;
+  }
+  return out;
+}
+
 /** Tone of one select value: the declared option tone, else the value heuristic. */
 export function statusToneForOption(
   value: string,

@@ -447,6 +447,27 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.native.signIn.mfaRequired":
     "This account requires two-step verification. The shell cannot ask for the code yet.",
   "kumiko.native.signIn.unexpected": "Signing in failed. Check that the server is running.",
+  "kumiko.native.signIn.forgotPassword": "Forgot password?",
+  "kumiko.native.signIn.signUp": "Sign up for free",
+  "kumiko.native.signIn.unlockAccount": "Unlock account",
+  "kumiko.native.emailRequest.signUp.title": "Create account",
+  "kumiko.native.emailRequest.signUp.intro":
+    "We'll send an activation link to this email. You set your password there.",
+  "kumiko.native.emailRequest.resetPassword.title": "Reset password",
+  "kumiko.native.emailRequest.resetPassword.intro":
+    "We'll send a link to reset the password if an account exists for this email.",
+  "kumiko.native.emailRequest.unlockAccount.title": "Unlock account",
+  "kumiko.native.emailRequest.unlockAccount.intro":
+    "We'll send an unlock link to this email if the account is locked.",
+  "kumiko.native.emailRequest.submit": "Send link",
+  "kumiko.native.emailRequest.sent":
+    "If everything checks out, an email to {email} is on its way. The link in it opens the website; signing in continues here in the app afterwards.",
+  "kumiko.native.emailRequest.resend": "Send again",
+  "kumiko.native.emailRequest.back": "Back to sign in",
+  "kumiko.native.emailRequest.unexpected": "That did not work. Try again later.",
+  "kumiko.native.account.version": "Version {version}",
+  "kumiko.native.emailRequest.backToAccount": "Back",
+  "kumiko.native.account.changePassword": "Change password",
   "kumiko.notifications.label": "Notifications",
   "kumiko.notifications.labelUnread": "Notifications, {count} unread",
   "kumiko.notifications.title": "Notifications",

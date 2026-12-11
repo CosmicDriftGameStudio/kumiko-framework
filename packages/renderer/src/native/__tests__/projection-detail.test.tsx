@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { ProjectionDetailScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactElement, ReactNode } from "react";
 import type { Dispatcher } from "../../headless/index.ts";
@@ -25,6 +25,7 @@ import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 20 });
 
 await import("../test-setup/react-native-web-alias.ts");
+const { Alert } = await import("react-native");
 const { createNativePrimitives } = await import("../primitives.tsx");
 const { NativeProjectionDetail } = await import("../projection-detail.tsx");
 const { ScreenHeaderContext } = await import("../screen-header.ts");
@@ -98,10 +99,36 @@ const phasedScreen: ProjectionDetailScreenDefinition = {
   },
 };
 
+const privacyScreen: ProjectionDetailScreenDefinition = {
+  id: "privacy-detail",
+  type: "projectionDetail",
+  query: "contacts:query:privacy:detail",
+  idParam: "id",
+  layout: {
+    sections: [
+      {
+        title: "Your data",
+        fields: ["email"],
+        actions: [
+          {
+            kind: "writeHandler",
+            id: "delete-account",
+            label: "Delete account",
+            handler: "contacts:write:account:delete",
+            style: "danger",
+            confirm: "All data is gone for good",
+          },
+        ],
+      },
+    ],
+  },
+  fieldLabels: { email: "Email" },
+};
+
 const schema: FeatureSchema = {
   featureName: "contacts",
   entities: {},
-  screens: [detailScreen, accountScreen, phasedScreen],
+  screens: [detailScreen, accountScreen, phasedScreen, privacyScreen],
 };
 
 const dispatcher: Dispatcher = createMockDispatcher({
@@ -286,6 +313,25 @@ describe("NativeProjectionDetail", () => {
     );
     fireEvent.click(screen.getByText("Grundmiete"));
     await waitFor(() => expect(calls.rowDetails.length).toBe(1));
+  });
+
+  test("an action of a field section sits under its fields and a danger action asks first", async () => {
+    const alert = spyOn(Alert, "alert").mockImplementation(() => {});
+    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
+    render(
+      inNativeDetail(
+        calls,
+        <NativeProjectionDetail schema={schema} screen={privacyScreen} entityId="c-1" />,
+      ),
+    );
+
+    const action = await waitFor(() => screen.getByTestId("row-detail-action-delete-account"));
+    const field = screen.getByTestId("projection-detail-field-email");
+    expect(field.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(action);
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(alert.mock.calls[0]?.[1]).toBe("All data is gone for good");
+    alert.mockRestore();
   });
 
   test("header actions come after the related list rows", async () => {

@@ -41,3 +41,6 @@ export function createRowDetailStore(): RowDetailStore {
 
 /** Set by the navigation: opens the detail page of a row. Absent outside a navigation, where rows keep their menu. */
 export const RowDetailContext = createContext<((detail: RowDetail) => void) | undefined>(undefined);
+
+/** True in an entity list whose entity has its own detail page: a tap opens that page, not one drawn from the row. */
+export const RowsOpenOwnPageContext = createContext(false);

@@ -197,7 +197,7 @@ export function FillSection({ children, actions }: SectionProps): ReactNode {
   );
 }
 
-function GroupTitle({ title }: { readonly title: string | undefined }): ReactNode {
+export function GroupTitle({ title }: { readonly title: string | undefined }): ReactNode {
   const styles = useThemedStyles(partStyles);
   if (title === undefined || title === "") return null;
   return (

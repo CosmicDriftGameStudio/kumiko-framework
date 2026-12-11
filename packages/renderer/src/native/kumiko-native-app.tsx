@@ -26,19 +26,17 @@ import {
   AppFeaturesProvider,
   createSessionEndedSignal,
   createStaticLocaleResolver,
-  kumikoDefaultTranslations,
   LiveEventsProvider,
   LocaleProvider,
-  mergeTranslations,
   PrimitivesProvider,
   type TranslationsByLocale,
-  translationsByLocaleFromKeys,
   withSessionEndedDetection,
 } from "../index.ts";
 import { createLiveDispatcher, type FetchLike } from "../live/index.ts";
 import { ListCreateInToolbarProvider } from "../page-header-slot.ts";
 import type { AccountEntry } from "./account-context.ts";
 import { useAccountProfile } from "./account-profile.ts";
+import type { AppLink } from "./app-links.tsx";
 import { NativeAppThemeScope } from "./app-theme-scope.tsx";
 import { WebOnlyScreensContext, webOnlyScreenIdsOf } from "./custom-screen-web.ts";
 import { NativeDashboardBody } from "./dashboard-body.tsx";
@@ -55,7 +53,9 @@ import { NativePushRegistration } from "./push.tsx";
 import { createBearerFetch, fetchNativeAppSchema } from "./server-access.ts";
 import { GapBoardContext } from "./shell-shared.ts";
 import { type SchemaState, SchemaStatus } from "./shell-status.tsx";
+import type { SignInAccountActions } from "./sign-in-page.tsx";
 import { revokeServerSession } from "./sign-out.ts";
+import { nativeTextBundles } from "./text-bundles.ts";
 import { NativeToastHost } from "./toast.tsx";
 
 export type { NativeAppUser };
@@ -81,11 +81,19 @@ export type KumikoNativeAppProps = {
   readonly webUrl?: string;
   /** Screens the account page lists above signing out, like the items an app puts into the web's user menu (`UserMenu` children). The schema declares none: the web leaves the list to the app too. */
   readonly accountEntries?: readonly AccountEntry[];
+  /** Legal and help pages (`label` is a translation key); a group on the account page. Only https addresses show. */
+  readonly links?: readonly AppLink[];
+  /** The app version, a quiet line at the bottom of the account page. */
+  readonly appVersion?: string;
+  /** Qualified screen names (`feature:screen:id`) left out of the start page menu, the search and the plus menu; groups left empty go too. Display only, not an access rule: the screens stay reachable by link. */
+  readonly hiddenScreens?: readonly string[];
+  /** With `resetPassword` the account page offers "Change password": the mailed reset link, opened on the web. */
+  readonly accountActions?: SignInAccountActions;
   /** Native implementations of extension sections by `__component` name. */
   readonly extensionSections?: ExtensionSectionsMap;
   /** Fixed language. Without it the device language applies where there are translations for it. */
   readonly locale?: string;
-  /** Language packs the app brings, e.g. `localeDeClient().translations`; they count for the language choice. */
+  /** Language packs the app brings, e.g. `localeDeClient().translations`; they count for the language choice. The first pack with a key wins, also over the server's text. */
   readonly translations?: readonly TranslationsByLocale[];
   /** Shown as the large title of the start page. */
   readonly appName?: string;
@@ -149,16 +157,6 @@ function useWarnWebOnlyScreens(
       `[kumiko] ${names.length} hand-built screen(s) have no native component and show the "open on the web" page: ${names.join(", ")}. Register them in customScreens or declare native: "web-only".`,
     );
   }, [features, provided]);
-}
-
-function schemaTranslationsOf(features: readonly FeatureSchema[]): TranslationsByLocale {
-  return features.reduce<TranslationsByLocale>(
-    (merged, feature) =>
-      feature.translations === undefined
-        ? merged
-        : mergeTranslations(merged, translationsByLocaleFromKeys(feature.translations)),
-    {},
-  );
 }
 
 function useSchemaState(
@@ -281,7 +279,7 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
   const features = schema.kind === "loaded" ? schema.app.features : EMPTY_FEATURES;
   const translations = props.translations ?? NO_TRANSLATIONS;
   const fallbackBundles = useMemo(
-    () => [schemaTranslationsOf(features), ...translations, kumikoDefaultTranslations],
+    () => nativeTextBundles(features, translations),
     [features, translations],
   );
   // Without a SafeAreaProvider (app used without the root) the inset is 0 instead of a throw.
@@ -350,6 +348,19 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
                                             })}
                                             {...(props.accountEntries !== undefined && {
                                               accountEntries: props.accountEntries,
+                                            })}
+                                            {...(props.links !== undefined && {
+                                              links: props.links,
+                                            })}
+                                            serverUrl={props.serverUrl}
+                                            {...(props.accountActions !== undefined && {
+                                              accountActions: props.accountActions,
+                                            })}
+                                            {...(props.hiddenScreens !== undefined && {
+                                              hiddenScreens: props.hiddenScreens,
+                                            })}
+                                            {...(props.appVersion !== undefined && {
+                                              appVersion: props.appVersion,
                                             })}
                                             onSignOut={signOut}
                                           />

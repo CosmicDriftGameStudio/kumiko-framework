@@ -23,7 +23,11 @@ import { useEmbeddedRows } from "./embedded-rows-context.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { useReportGap } from "./placeholders.tsx";
 import { offeredActions } from "./row-actions.ts";
-import { RowDetailContext, type RowDetailEntry } from "./row-detail-store.ts";
+import {
+  RowDetailContext,
+  type RowDetailEntry,
+  RowsOpenOwnPageContext,
+} from "./row-detail-store.ts";
 import { initialsOf } from "./row-initials.ts";
 import { RowMenu } from "./row-menu.tsx";
 import { RowOpener } from "./row-opener.tsx";
@@ -201,6 +205,7 @@ function RowText({
   hasTile,
   time,
   atEdge,
+  opens,
 }: {
   readonly columns: readonly ListColumnViewModel[];
   readonly row: ListRowViewModel;
@@ -208,6 +213,7 @@ function RowText({
   readonly hasTile: boolean;
   readonly time: string;
   readonly atEdge: boolean;
+  readonly opens: boolean;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
   const t = useTranslation();
@@ -222,9 +228,11 @@ function RowText({
         : text(col),
   });
   // One subtitle line like the system apps: every meta line is folded into it and cut off at the edge.
-  const embedded = useEmbeddedRows();
+  // A row that opens nothing has no other place for its long text.
+  const showsParagraphs = useEmbeddedRows() || !opens;
   const lineColumns = cardMetaLines(roles.meta.filter((col) => col !== roles.time)).flat();
-  const isParagraph = (col: ListColumnViewModel): boolean => embedded && col.multiline === true;
+  const isParagraph = (col: ListColumnViewModel): boolean =>
+    showsParagraphs && col.multiline === true;
   const metaColumns = lineColumns.filter((col) => !isParagraph(col));
   const paragraphs = lineColumns.filter(isParagraph).filter((col) => text(col) !== "");
   // The card's lead sentence and leading image are not drawn
@@ -348,6 +356,7 @@ function RowContent({
         hasTile={tile.drawn}
         time={time}
         atEdge={!hasChevron}
+        opens={opens}
       />
       {hasChevron ? (
         <View style={styles.trailing}>
@@ -407,8 +416,13 @@ function useListRowParts(props: DataTableProps, row: ListRowViewModel) {
   const title = rowTitleText(props.columns, row, locale, t);
   const opener = rowOpener(row);
   const openDetailPage = useDetailPageOpener(props, row, title, opener);
+  // A row action declared as the row click leads elsewhere, so there the page drawn from the row stays.
+  const opensOwnPage =
+    useContext(RowsOpenOwnPageContext) &&
+    props.rowActions?.some((action) => action.rowClick === true) !== true;
   // Actions behind a row are reached on its detail page; the menu is only for lists outside a navigation.
-  const detailOpener = actions.length > 0 ? openDetailPage : undefined;
+  const detailOpener =
+    actions.length > 0 ? ((opensOwnPage ? opener : undefined) ?? openDetailPage) : undefined;
   return {
     locale,
     actions,
@@ -475,8 +489,10 @@ function RowBody({
   readonly children: ReactNode;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
-  const openerStyle = useEmbeddedRows() ? [styles.opener, styles.openerEmbedded] : styles.opener;
-  if (open === undefined && toggle === undefined) {
+  const embedded = useEmbeddedRows();
+  const opens = open !== undefined || toggle !== undefined;
+  const openerStyle = embedded || !opens ? [styles.opener, styles.openerEmbedded] : styles.opener;
+  if (!opens) {
     return <View style={openerStyle}>{children}</View>;
   }
   return (

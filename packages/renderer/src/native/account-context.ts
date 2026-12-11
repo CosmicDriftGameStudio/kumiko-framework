@@ -1,6 +1,8 @@
 import { createContext, useContext } from "react";
 import type { WorkspaceSchema } from "../app/feature-schema.ts";
+import type { AppLink } from "./app-links.tsx";
 import type { NativeAppUser } from "./native-session.ts";
+import type { SignInAccountActions } from "./sign-in-page.tsx";
 
 export type WorkspaceChoice = {
   readonly workspaces: readonly WorkspaceSchema[];
@@ -20,6 +22,12 @@ export type AccountContextValue = {
   /** Absent when there is nothing to choose between. */
   readonly workspaceChoice: WorkspaceChoice | undefined;
   readonly entries: readonly AccountEntry[];
+  /** Legal and help pages, already reduced to the https ones. */
+  readonly links?: readonly AppLink[];
+  readonly appVersion?: string;
+  /** Which account paths the app has mounted; "Change password" needs `resetPassword` and the server address. */
+  readonly accountActions?: SignInAccountActions;
+  readonly serverUrl?: string;
   readonly onSignOut: () => void;
 };
 

@@ -36,6 +36,28 @@ describe("rowStatusTone", () => {
   });
 });
 
+describe("rowStatusTone of an enumOption column", () => {
+  const enumColumn: ListColumnViewModel = {
+    field: "status",
+    label: "Status",
+    type: "text",
+    sortable: false,
+    renderer: { format: "enumOption", keyPrefix: "x:option:", tones: { monitoring: "bad" } },
+  };
+
+  test("takes the tone its format spec declares", () => {
+    expect(rowStatusTone([enumColumn], row, undefined, undefined)).toBe("bad");
+  });
+
+  test("a column without declared tones gives the row none", () => {
+    const plain: ListColumnViewModel = {
+      ...enumColumn,
+      renderer: { format: "enumOption", keyPrefix: "x:option:" },
+    };
+    expect(rowStatusTone([plain], row, undefined, undefined)).toBeUndefined();
+  });
+});
+
 describe("cellText of raw values", () => {
   const t = (key: string): string => key;
   const textColumn: ListColumnViewModel = {
