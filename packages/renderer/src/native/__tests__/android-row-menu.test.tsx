@@ -8,7 +8,7 @@ const { Platform } = await import("react-native");
 const { NativeDataTable } = await import("../data-table.tsx");
 const { RowMenu } = await import("../row-menu.tsx");
 const { SystemControlsContext } = await import("../system-controls.ts");
-const { RowDetailContext } = await import("../row-detail-store.ts");
+const { RowDetailContext, RowsOpenOwnPageContext } = await import("../row-detail-store.ts");
 const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
 
 afterEach(cleanup);
@@ -132,6 +132,22 @@ describe("Android row menu behind the vertical dots", () => {
     renderWithDetail(tableWith([]), opened);
     fireEvent.click(screen.getByTestId("row-l1-open"));
     expect(opened).toHaveLength(1);
+  });
+
+  test("tapping a row of an entity with its own detail page opens that page and keeps the dots", () => {
+    const opened: string[] = [];
+    const clicked: string[] = [];
+    render(
+      <RowDetailContext value={(detail) => opened.push(detail.title)}>
+        <RowsOpenOwnPageContext value={true}>
+          <NativeDataTable {...tableWith([])} onRowClick={(row) => clicked.push(row.id)} />
+        </RowsOpenOwnPageContext>
+      </RowDetailContext>,
+    );
+    fireEvent.click(screen.getByTestId("row-l1-open"));
+    expect(clicked).toEqual(["l1"]);
+    expect(opened).toEqual([]);
+    expect(screen.queryByTestId("row-l1-menu")).not.toBeNull();
   });
 
   test("a row without actions has no dots", () => {

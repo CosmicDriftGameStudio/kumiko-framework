@@ -42,3 +42,10 @@ type: improvement
 title: Native: app texts win over the server's
 detail: `translations` of `KumikoNativeRoot` and `KumikoNativeApp` now come before the texts in the server's schema, so an app can word single keys differently, e.g. without a plan upgrade prompt. Before, the server's text won.
 -->
+
+<!-- kumiko-changes
+feature: renderer
+type: improvement
+title: Native: a list tap opens the entity's own detail page
+detail: In a native entityList whose entity has a screen with `detailFor`, tapping a row with actions now opens that screen, as on the web. Before, rows with actions always opened the page drawn from the row's columns. The actions stay in the swipe, the hold menu (iPhone) and the dots (Android). Lists with a `rowClick` action are unchanged.
+-->
