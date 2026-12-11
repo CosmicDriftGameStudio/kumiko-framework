@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { composeAppEnv } from "../env";
+import type { KumikoBootError } from "@cosmicdrift/kumiko-framework/env";
+import { runProdApp } from "@cosmicdrift/kumiko-server-runtime";
+import { composeAppEnv, createEnvCompositionFeatures } from "../env";
 
 const serverEntry = join(import.meta.dir, "..", "..", "bin", "server.ts");
 
@@ -30,6 +32,35 @@ async function runBootDryRun(variables: Readonly<Record<string, string>>) {
   return { stdout, stderr, exitCode };
 }
 
+// Same wiring as bin/server.ts, run in-process: the process exit codes are pinned by the two
+// real-subprocess tests, the rest of the contract needs no second `bun` start.
+async function runBootDryRunInProcess(variables: Readonly<Record<string, string>>) {
+  const features = createEnvCompositionFeatures();
+  const stdoutLines: string[] = [];
+  const reportedErrors: KumikoBootError[] = [];
+  const originalLog = console.log;
+  console.log = (...args: unknown[]) => {
+    stdoutLines.push(args.map(String).join(" "));
+  };
+  try {
+    await runProdApp({
+      features: [...features],
+      envSchema: composeAppEnv(features),
+      allowPlaintextPii: "env-composition recipe has no PII fields",
+      autoListen: false,
+      migrations: false,
+      bootErrorReporter: (err) => {
+        reportedErrors.push(err);
+      },
+      envSource: { KUMIKO_DRY_RUN_ENV: "boot", ...variables },
+    });
+  } finally {
+    console.log = originalLog;
+  }
+  const reportedText = reportedErrors.map((err) => err.format()).join("\n");
+  return { stdout: stdoutLines.join("\n"), reportedErrors, reportedText };
+}
+
 function requiredVariableNames(): readonly string[] {
   const { schema } = composeAppEnv();
   return Object.entries(schema.shape)
@@ -38,7 +69,7 @@ function requiredVariableNames(): readonly string[] {
 }
 
 describe("KUMIKO_DRY_RUN_ENV=boot", () => {
-  test("exits 0 on an empty env and lists every required variable as missing", async () => {
+  test("real subprocess: exits 0 on an empty env and lists every required variable as missing", async () => {
     const { stdout, exitCode } = await runBootDryRun({});
 
     expect(exitCode).toBe(0);
@@ -50,40 +81,7 @@ describe("KUMIKO_DRY_RUN_ENV=boot", () => {
     expect(stdout).toContain("Feature wiring was NOT validated");
   });
 
-  test("exits 0 on an empty env with NODE_ENV=production", async () => {
-    const { exitCode } = await runBootDryRun({ NODE_ENV: "production" });
-
-    expect(exitCode).toBe(0);
-  });
-
-  test("validates the wiring once every required variable is set", async () => {
-    const { stdout, exitCode } = await runBootDryRun(completeValues);
-
-    expect(exitCode).toBe(0);
-    expect(stdout).toContain("All variables present.");
-  });
-
-  test("rejects a keyring the master-key provider cannot use", async () => {
-    const { exitCode } = await runBootDryRun({
-      ...completeValues,
-      KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: "2",
-    });
-
-    expect(exitCode).toBe(1);
-  });
-
-  test("prints no value even when every variable is invalid", async () => {
-    const { schema } = composeAppEnv();
-    const leaking = Object.fromEntries(
-      Object.keys(schema.shape).map((name) => [name, `LEAK_${name}`]),
-    );
-    const { stdout, stderr, exitCode } = await runBootDryRun(leaking);
-
-    expect(exitCode).toBe(1);
-    expect(`${stdout}${stderr}`).not.toContain("LEAK_");
-  });
-
-  test("exits 1 on an invalid value and never prints it", async () => {
+  test("real subprocess: exits 1 on an invalid value and never prints it", async () => {
     const endpoint = "http://s3.leak-check.example.com";
     const { stdout, stderr, exitCode } = await runBootDryRun({
       NODE_ENV: "production",
@@ -93,5 +91,40 @@ describe("KUMIKO_DRY_RUN_ENV=boot", () => {
     expect(exitCode).toBe(1);
     expect(stdout).toMatch(/S3_ENDPOINT\s+file-provider-s3-env\s+optional\s+invalid/);
     expect(`${stdout}${stderr}`).not.toContain("leak-check");
+  });
+
+  test("an empty env with NODE_ENV=production lists the missing variables without a boot error", async () => {
+    const { stdout, reportedErrors } = await runBootDryRunInProcess({ NODE_ENV: "production" });
+
+    expect(reportedErrors).toEqual([]);
+    expect(stdout).toContain("Feature wiring was NOT validated");
+  });
+
+  test("validates the wiring once every required variable is set", async () => {
+    const { stdout, reportedErrors } = await runBootDryRunInProcess(completeValues);
+
+    expect(reportedErrors).toEqual([]);
+    expect(stdout).toContain("All variables present.");
+    expect(stdout).toContain("boot validation OK");
+  });
+
+  test("rejects a keyring the master-key provider cannot use", async () => {
+    await expect(
+      runBootDryRunInProcess({
+        ...completeValues,
+        KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: "2",
+      }),
+    ).rejects.toThrow("currentVersion=2 not present in keyring");
+  });
+
+  test("prints no value even when every variable is invalid", async () => {
+    const { schema } = composeAppEnv();
+    const leaking = Object.fromEntries(
+      Object.keys(schema.shape).map((name) => [name, `LEAK_${name}`]),
+    );
+    const { stdout, reportedErrors, reportedText } = await runBootDryRunInProcess(leaking);
+
+    expect(reportedErrors).toHaveLength(1);
+    expect(`${stdout}${reportedText}`).not.toContain("LEAK_");
   });
 });
